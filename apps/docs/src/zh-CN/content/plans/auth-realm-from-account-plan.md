@@ -1,6 +1,6 @@
 # 账号定 realm（K7）：realm 权威、载体中立与 admin-mobile 收敛
 
-> **状态**：已完成 · K7a / K7b / K7c 都已完成（工作区；主会话验证中，2026-12-14）。K7c 已放开
+> **状态**：已完成 · K7a / K7b / K7c 都已完成（2026-12-14；K7c 为自动化完成，真机 / DevTools 证据待补）。K7c 已放开
 > miniapp / mobile-app 的 admin realm（管理员 OTP + MFA）、补齐 MFA / 扫码允许集，并**完全移除
 > `admin-mobile`**（无兼容层，不再签发，只保留审计历史值）。实现进度以仓库代码与批次记录为准。
 >
@@ -347,8 +347,8 @@ K7a 之所以能做到**无 DB 迁移**，是因为权威数据已经落库：
 
 ### 5.8 K7a 实施记录（已完成，2026-12-14）
 
-> 本段只记录**本批实际落地范围与测试**。K7a 已完成（工作区）：security / integration 套件绿；
-> e2e 最终确认中。状态以 §11 为准。
+> 本段只记录**本批实际落地范围与测试**。K7a 已完成：security / integration / e2e 套件绿
+> （2026-12-14 全量证据见文末「2026-12-14 K7c 独立复审与修复」）。状态以 §11 为准。
 
 **已落地**
 
@@ -381,7 +381,7 @@ K7a 之所以能做到**无 DB 迁移**，是因为权威数据已经落库：
 **完成情况**
 
 - 契约 / 登录 / 会话 / 维护 / 数据权限已切账号 realm；security / integration 套件绿，
-  e2e 最终确认中。
+  e2e 已确认（六模式，见文末 2026-12-14 证据）。
 - `getRealmByClientType` 的策略面使用已在 K7b 收紧为 `(realm, clientType)` 显式策略；
   drift spec allowlist 继续守住剩余历史解释点。
 
@@ -523,8 +523,8 @@ K7a 之所以能做到**无 DB 迁移**，是因为权威数据已经落库：
 
 ### 6.8 K7b 实施记录（已完成，2026-12-14）
 
-> 本段只记录**本批实际落地范围与测试**。K7b 已完成（工作区）：security / integration 套件绿；
-> e2e 最终重跑中。状态以 §11 为准。
+> 本段只记录**本批实际落地范围与测试**。K7b 已完成：security / integration / e2e 套件绿。
+> 状态以 §11 为准。
 
 **已落地**
 
@@ -768,11 +768,11 @@ CI / pre-push 执行。至少断言：
 
 ## 11. 状态与文档维护
 
-- **K7a 已完成（工作区）**：security / integration 套件绿，e2e 最终确认中；本计划与路线图的
-  K7 状态已同步。
-- **K7b 已完成（工作区）**：策略表按 `(realm, clientType)` 落库，admin realm 安全下限与 CAP 等价
-  例外已登记；security / integration 套件绿，e2e 最终重跑中。
-- **K7c 已完成（工作区；主会话验证中）**：放开 miniapp / mobile-app 的 admin realm、补齐服务端
+- **K7a 已完成**：security / integration / e2e 套件绿（六模式，2026-12-14 全量证据见文末）；
+  本计划与路线图的 K7 状态已同步。
+- **K7b 已完成**：策略表按 `(realm, clientType)` 落库，admin realm 安全下限与 CAP 等价
+  例外已登记；security / integration / e2e 套件绿。
+- **K7c 已完成（自动化；真机 / DevTools 证据待补）**：放开 miniapp / mobile-app 的 admin realm、补齐服务端
   MFA / 扫码允许集、启用 `(admin, miniapp)` / `(admin, mobile-app)` 策略行、执行删除 admin-mobile
   （无兼容层）；客户端 MFA / 扫码与单载体改造已完成。本计划与路线图的 K7 状态已同步。
 - 每次批次切换同步 [路线图总览](../roadmap/index.md) 的载体表 / 共享层、[移动端](../roadmap/mobile-app.md)、
@@ -797,3 +797,74 @@ CI / pre-push 执行。至少断言：
 - **多端形态**：[ADR 0039 多端客户端选型](../adr/0039-multi-end-client-selection.md)；
   [ADR 0040 桌面壳 loopback 集成](../adr/0040-desktop-shell-loopback-integration.md)；
   [ADR 0042 桌面固定端口与设备密钥](../adr/0042-desktop-quick-login-fixed-port-device-key.md)。
+
+## 2026-12-14 K7c 独立复审与修复
+
+> 本节是 K7c 交付后的独立复审记录：只写发现、修法、证据与仍待项；批次设计与验收仍以 §7 为准。
+> 状态：**K7c 已完成（自动化；真机 / DevTools 证据待补）**。
+
+### P0（已修）
+
+- **全新设备 admin native 的 signKey 死锁**：管理员在小程序 / mobile-app 完成第一因子后，
+  业务端点被 MFA guard 拦住，而 signKey 端点自身也要求 MFA 已验证，客户端无法先取 signKey
+  完成签名请求，形成死锁。修法：`SecuritySignMiniAppController` 加
+  `@WalnutAdminGuardMFAFree()`（MFAFree；signKey 只绑定已认证的 user / device / sid，
+  不读业务数据）；补**真实 TOTP e2e**（不预写 verified 标记 / ticket），覆盖 miniapp /
+  mobile-app 两个 carrier；证据 13 passed（`54d0e86a`）。
+
+### P1（已修）
+
+- **CAP pre-auth 窄回退**：admin 行 `status=false` 或 `require_cap=true` 时，预认证 CAP
+  按 **app 行**能力判定（原生端无 cap.js 时不因 admin 行占位而误拦）；app 行读取失败 /
+  停用 **不回退**到 admin 档位（`45cf4ade`）。
+- **签发 / 轮换按账号 realm 拒绝不可满足的 native 策略**：登录签发与 RT 轮换在读取策略前，
+  按账号 realm 校验「该 `(realm, clientType)` 是否存在可满足的 native 策略」，不满足返回
+  **40122**；校验发生在建 session / 写 RT 之前，**旧 RT 不撤销**（避免一次失败登录踢掉
+  现役会话）。修法 `58af35f9`，策略面 integration spec 见 `5f0256e2`。
+- **override 过期 fail-closed**：`hasAdminNativeException` 仍按「条目存在」拦截；CAP
+  等价例外的 `expiresAt` 过期后不再兑现门禁；CI 增加未过期断言；不静默降级到 app 档位。
+
+### P2（已修）
+
+- JWT / WS 非法 `clientType` 统一 **40121**（`271ad2e8`）；
+- seed 的 root / visitor 跨 spec 污染修复（`efd45d64` / `6ae38f39`）；
+- 迁移回放夹具补齐：admin-mobile RT 删除、179349 parity、策略列恢复（`046b0a12` 一并重生成
+  manifest）；
+- 小程序删除「管理端账号请用 admin 端登录」，补未绑定 MFA 的引导文案
+  （`e1f37414` / `025ee733` / `abb08831`）；
+- 过时注释清理；
+- `lint:no-npx` 门禁接入 prepush / CI / 发版电池
+  （`d3b63cd8` / `173ff624` / `47e760e3` / `a5a34c3f`）。
+
+### 验证证据（2026-12-14 本地全量快照）
+
+> 以下是**当日**的本地快照，不是永久计数；后续以门禁输出为准。
+
+| 套件 | 结果 |
+| --- | --- |
+| unit（`pnpm -C apps/server test`） | 301 files passed / 1 skipped；2781 tests passed / 2 skipped / 0 failed |
+| security（`test:security`） | 19 files / 155 tests passed |
+| integration（`test:integration`） | 118 files passed；1091 tests passed / 1 skipped；无文件级 beforeAll 失败 |
+| server-e2e observe | 35 passed / 46 skipped（5 files pass / 5 skip） |
+| server-e2e entry | 45 passed / 36 skipped（6 files pass / 4 skip） |
+| server-e2e all | 42 passed / 39 skipped（6 files pass / 4 skip） |
+| server-e2e default-deny | 40 passed / 41 skipped（6 files pass / 4 skip） |
+| server-e2e admin-native | 13 passed（1 file） |
+| server-e2e app-password | 9 passed（1 file） |
+| OpenAPI | `openapi:check` exit 0；signKey 的 `x-walnut-guards.mfa: free` 已重导 |
+| 文档构建 | `build:docs` exit 0；pagefind Indexed 298 pages |
+| prepush | 40 段，39 段通过 / 1 段跳过（`contract-diff` 本机缺 oasdiff / docker，CI 权威） |
+
+### 仍待 / 登记
+
+- **真机 Keystore 证据**：mobile-app 安全存储的自动化解密 / 重启恢复已测，真机 Keystore
+  证据待补。
+- **miniapp DevTools / 真机扫码**：小程序 MFA / 扫码确认的客户端 UI 已落地，DevTools 与
+  真机证据待补。
+- **桌面 Electron 人工证据**：D4a 深链一键登录的自动化已绿，安装包 / 真实更新 / 真机人工
+  证据待补。
+- **APP OPAQUE**：原生 WebView WASM 可用性与包体预算评估通过前不排期（触发条件未满足）。
+- **失败 OTP 审计的 realm**：仍按载体域记录，账号 realm 未解析；成功审计已改用
+  `request.user.realm`。
+- **Q-App / D4b 产品面**：Q-App（app realm Web 扫码）生产入口、D4b loopback 探测 UI 仍待
+  产品决策。

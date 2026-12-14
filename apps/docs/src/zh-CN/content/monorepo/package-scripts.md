@@ -131,7 +131,7 @@ pre-push   → pnpm --silent prepush（单条聚合门禁：跑一张门禁表�
 
 > 注意 `lint:root` 是**命令表**里的一项（`pnpm walnut lint:root`），同时根 `turbo.json` 已存在 `//#lint:root` 任务（`//#` 前缀表示根任务）。因此 `pnpm walnut lint:root` 与 `turbo run lint:root` 都能调用，后者还会命中 turbo 缓存；`lint:root` 不会跟着任何包的 `lint` 跑。
 
-> **脚本里禁止 `npx` / `npm <子命令>`**：npx 是 npm 的 CLI，pnpm 不会接管它；npm 11 在 pnpm 的符号链接布局下会把路径解析错（实测 `npx pagefind` 被解析成一个不存在的 `bin.cjs` 路径，而 `pnpm install` 是 up to date）。仓库自己的可执行面只许 `pnpm exec <bin>`（本地依赖）/ `pnpm dlx <pkg>`（临时包）/ `node <abs path>`（绕开路径解析）；判据是 `pnpm walnut lint:no-npx`（prepush、CI、发版电池同一条，注释行按扩展名跳过）。
+> **脚本里禁止 `npx` / `npm <子命令>`**：npx 是 npm 的 CLI，pnpm 不会接管它；npm 11 在 pnpm 的符号链接布局下会把路径解析错（实测 `npx pagefind` 被解析成一个不存在的 `bin.cjs` 路径，而 `pnpm install` 是 up to date）。仓库自己的可执行面只许 `pnpm exec <bin>`（本地依赖）/ `pnpm dlx <pkg>`（临时包）/ `node <abs path>`（绕开路径解析）；判据是 `pnpm walnut lint:no-npx`（prepush、CI、发版电池同一条，注释行按扩展名跳过）。脚本 / CI / 发版电池里出现 `npx` 或 `npm run` / `exec` / `install` / `ci` 都会被 `lint:no-npx` 拦下；要跑可执行文件用 `pnpm exec`（本地依赖）/ `pnpm dlx`（临时包）/ `node`（绝对路径）。
 
 ## 没做什么 / 为什么
 

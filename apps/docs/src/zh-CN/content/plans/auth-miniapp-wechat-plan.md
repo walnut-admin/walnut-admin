@@ -1685,7 +1685,7 @@ pnpm walnut format:check
 | `pnpm -C apps/miniapp check:size` / `check:analyze` | 1521.6 KB < 2048 KB；包体预算检查通过                                                                    |
 | `pnpm walnut boundaries`                            | 无问题（turbo boundaries 全量扫描）                                                                      |
 | `pnpm walnut lint:docs-refs` / `lint:doc-ts`        | 全绿                                                                                                     |
-| `pnpm walnut build:docs`                            | VitePress 渲染与死链阶段通过；pagefind 后处理本机失败（既有 R1-3C-4 环境问题，非本批文档）               |
+| `pnpm walnut build:docs`                            | VitePress 渲染与死链阶段通过；pagefind 后处理本机失败（既有 R1-3C-4 环境问题，非本批文档；2026-12-14 已修：`indexingCommand` 直调 workspace 内 pagefind CLI，本地 exit 0 / 298 pages） |
 | `oxfmt --check`（本批 11 个文件）                   | 通过                                                                                                     |
 | `pnpm walnut format:check`（全仓）                  | **红**：5 个文件全在 `apps/server`（observability / metrics，R3 在途），**不在本批改动面**；本批文件均绿 |
 | 一次性探针（未落测试）                              | Node `createHmac` 交叉：64/65 字节 key、长消息、emoji/中文、两条业务向量、RFC 4231 六条——全部一致        |

@@ -1152,7 +1152,7 @@ R3-B4 收口
 - `client-policy.service.spec.ts`：读表异常时 `walnut_auth_policy_cache_total` 恰好一条 `error` 样本，不同时出现 `miss`。
 - 定向复跑：6 个 spec / 70 用例全绿（4 个目标 spec + 2 个 metrics spec）；`repo-global.drift.spec.ts` 6 用例全绿；改动文件 ESLint 与 oxfmt 绿。
 - 类型：本批文件无类型错误；独立复验时全仓 `types:check` 仍受两个并行在途文件影响（临时 `vitest.config.broadprobe2.ts`、`device.service.spec.ts` 的 mock 类型），不归因本批。
-- 文档门禁：`lint:docs-refs` / `lint:doc-ts` / `lint:doc-budget` 绿；`pnpm walnut build:docs` 的 VitePress 构建与 sitemap 成功（死链校验通过），末尾 `vite-plugin-pagefind` 调 `npx pagefind` 时因本机把 runner 解析到不存在的安装路径失败 —— 属工具链 / 环境问题，不是文档死链。
+- 文档门禁：`lint:docs-refs` / `lint:doc-ts` / `lint:doc-budget` 绿；`pnpm walnut build:docs` 的 VitePress 构建与 sitemap 成功（死链校验通过），末尾 `vite-plugin-pagefind` 调 `npx pagefind` 时因本机把 runner 解析到不存在的安装路径失败 —— 属工具链 / 环境问题，不是文档死链。**2026-12-14 已修**：`indexingCommand` 直接调 workspace 内 pagefind CLI，本地 `build:docs` exit 0（298 pages）。
 - 集成 `auth.metrics.pg.int-spec.ts`：独立复验时 PG/Redis 可用，真实 HTTP + PG + Redis **5/5 通过**（401/405/200、文本、登录计数、真实 40120、无敏感标签）。
 
 ### 遗留登记
@@ -1219,6 +1219,7 @@ R3-B4 收口
 - 文档门禁：`lint:docs-refs` / `lint:doc-ts` / `lint:doc-budget` 通过；`pnpm walnut build:docs`
   的 VitePress 构建（含死链校验）成功，末尾 `vite-plugin-pagefind` 调 `npx pagefind` 时因本机
   runner 解析不到安装路径失败 —— 与 B0 记录的既有环境问题相同，不是文档死链。
+  **2026-12-14 已修**：`indexingCommand` 直接调 workspace 内 pagefind CLI，本地 `build:docs` exit 0。
 
 ### 遗留
 

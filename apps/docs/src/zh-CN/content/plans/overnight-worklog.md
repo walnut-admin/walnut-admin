@@ -464,7 +464,7 @@
 | 09:09 | 3C 日志门禁首跑：抓到 `request.url` / `req.path` 等 URL 插值 → 红；收窄为 query-bearing 判据                |
 | 09:10 | 修 decrypt / encrypt 拦截器 `request.url → request.path`；微信在途文件登记 R1-3C-1；日志门禁 2 tests 绿     |
 | 09:13 | `lint:docs-refs` 398 篇 / `lint:doc-ts` 157+5 块 / workflow lint 全绿                                       |
-| 09:19 | `build:docs` 渲染与死链阶段通过；pagefind 后处理因本机 npx 解析失败（环境问题，登记 R1-3C-4）               |
+| 09:19 | `build:docs` 渲染与死链阶段通过；pagefind 后处理因本机 npx 解析失败（环境问题，登记 R1-3C-4；2026-12-14 已修：indexingCommand 直调 workspace 内 pagefind CLI，build:docs 绿）               |
 | 09:23 | 定向 ESLint / oxfmt 修正后复跑；admin types 0 error、admin 25 tests、server 定向 46 tests 绿                |
 | 09:34 | R1-3C-1 收口：微信失败日志改 `method + pathname`、删除临时豁免；log spec 3 tests + wechat-api 23 tests 绿   |
 | 09:35 | 微信 4 个单测文件 36 tests、`wechat-login.api-spec` 15 tests 绿（真实 PG/Redis + HTTP stub，Redis 残留 0）  |
@@ -485,7 +485,7 @@
 | R1-3C-1 | 3C   | P2   | 中  | 已完成（Batch B 后） | `wechat-api.service.ts` 失败日志改为 `method + pathname`（`toLogPathname` 剥 query/hash）；临时豁免已删除，微信目录纳入通用扫描；新增带 query/hash 的脱敏单测 |
 | R1-3C-2 | 3C   | P3   | 中  | 登记                 | `test:security` 未本地执行（禁止对在用 env-local 跑 setup-env，且需隔离 PG/Redis）；由 CI `auth-api` job 跑                                                   |
 | R1-3C-3 | 3A   | P3   | 低  | 登记                 | e2e DevTools 断言（localStorage 无 AT / F5 / 新标签页）未跑；已由 admin 单测 + drift spec 覆盖                                                                |
-| R1-3C-4 | 3C   | P3   | 低  | 登记                 | `build:docs` 的 pagefind 后处理本机失败（npx 路径解析），与文档死链无关；干净环境复跑                                                                         |
+| R1-3C-4 | 3C   | P3   | 低  | 已修复（2026-12-14） | `build:docs` 的 pagefind 后处理曾在本机失败（npx 路径解析），与文档死链无关；2026-12-14 已修：`indexingCommand` 直调 workspace 内 pagefind CLI，本地 `build:docs` exit 0（298 pages） |
 
 ### 门禁记录
 
@@ -495,7 +495,7 @@
 - R1-3C-1 收口：微信单测 4 files / 36 tests；`wechat-login.api-spec` 1 file / 15 tests（真实 PG/Redis + HTTP stub；只 drop 本轮库，Redis 残留 0，未 FLUSH DB 0）。
 - server `types:check`：本批 0 error；全仓仍有并行在途文件的错误，本批未新增。
 - 文档：`lint:docs-refs` 398 篇 0 引用错误；`lint:doc-ts` 157 ts + 5 json 全绿；`lint:workflows` 通过。
-- `build:docs`：VitePress 渲染 / 死链阶段通过，pagefind 后处理环境失败（R1-3C-4）。
+- `build:docs`：VitePress 渲染 / 死链阶段通过，pagefind 后处理环境失败（R1-3C-4；2026-12-14 已修，`indexingCommand` 直调 workspace 内 pagefind CLI，本地 exit 0）。
 - 本批文件 `oxfmt --check` / 定向 ESLint 全绿；未跑全量 `format:check`（脏工作区含并行在途文件）。
 - 未 commit / 未 push。
 

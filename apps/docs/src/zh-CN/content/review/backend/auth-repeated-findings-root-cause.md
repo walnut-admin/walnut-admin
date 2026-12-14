@@ -11,8 +11,8 @@
 >
 > **后续进展（2026-12-14）**：文中的核心判断「没有 `AuthContext`、没有统一 `RealmGuard`」已由
 > **K0–K6 落地**修正（`AuthContext` / `RealmGuard` / `AuthPolicyService` / 声明式元数据 /
-> `EnforceAll` / default-deny）；**K7a（账号定 realm）已完成**，K7b（策略 / 守卫 / 义务）已完成
-> （工作区；主会话验证中）。本文保留为根因分析的历史证据，具体缺陷状态以代码与 [Auth 路线图](../../roadmap/auth.md) 为准。
+> `EnforceAll` / default-deny）；**K7a（账号定 realm）/ K7b（策略 / 守卫 / 义务）/ K7c 均已完成（自动化）**，
+> 复审修复见 [账号定 realm（K7）计划](../../plans/auth-realm-from-account-plan.md)。本文保留为根因分析的历史证据，具体缺陷状态以代码与 [Auth 路线图](../../roadmap/auth.md) 为准。
 
 ---
 
@@ -554,3 +554,10 @@ flowchart TB
 - 本文不打印任何 secret / token / PII；引用的日志/审计字段只到字段名与摘要语义。
 - 未覆盖：socket/SSE 的真实鉴权、微信真机、邮件/SMS 投递、多副本事件总线；
   这些是 R3 B1-B4 与小程序 Batch C 的范围，不应被本文的「已修」误导。
+
+---
+
+> **2026-12-14 复审结论**：K7c 独立复审发现的 P0 / P1 / P2 已修复（signKey 死锁、CAP 窄回退、
+> 签发 / 轮换 realm 拒绝、override 过期 fail-closed、JWT/WS 非法 clientType 等），自动化证据见
+> [账号定 realm（K7）计划](../../plans/auth-realm-from-account-plan.md) 的「2026-12-14 K7c 独立复审与修复」一节。
+> 本文保留为 2026-12-12 根因分析快照，不追改正文。

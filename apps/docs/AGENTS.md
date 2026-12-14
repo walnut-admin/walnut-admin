@@ -112,3 +112,5 @@ src/
     `AGENTS.md` / 本页。**超上限红，用不到一半也红**（那种预算已经约束不到任何东西了）。
     所以往这几份里加内容前先问一句：这是**每次会话都要进上下文**的常驻规则，还是应该放文档站的
     参考资料？后者不该写在这里。
+11. **脚本不许调 `npx` / `npm`**：脚本、CI、发版电池里出现 `npx` 或 `npm run` / `exec` / `install` / `ci`
+    会被 `pnpm walnut lint:no-npx` 拦；改用 `pnpm exec` / `pnpm dlx` / `node`。
