@@ -22,7 +22,7 @@ import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../helpers/
  * 乐观锁并发（恰一成功）、NULL 继承、启停自锁、sys_log_operate / AuthAudit、
  * 停用端旧 AT 40122 与重新启用后恢复。
  *
- * 注意：策略表是全局配置，每个用例后恢复「五端、配置全 NULL、status=true」，
+ * 注意：策略表是全局配置，每个用例后恢复「四端、配置全 NULL、status=true」，
  * 避免污染后续 integration/api spec。
  */
 
@@ -222,14 +222,19 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     await app?.close()
   })
 
-  it('root GET 列表 / 详情：五端全量、字段与 sources 齐全', async () => {
+  it('root GET 列表 / 详情：四端全量、字段与 sources 齐全', async () => {
     const listRes = await api.root('GET', api.apiPath('/system/auth/policy'))
     expectOk(listRes, 'root list policies')
     const list = bodyOf<{ data: PolicyView[]; total: number }>(listRes).data
 
-    // K7b：(realm, clientType) 矩阵，共 realm × clientType 组合
+    // K7c：(realm, clientType) 矩阵 = 2 realm × 四端（admin-mobile 已移除）
     const expectedKeys = ['admin', 'app'].flatMap((realm) =>
-      Object.values(ClientType).map((clientType) => `${realm}:${clientType}`),
+      [
+        ClientType.ADMIN_WEB,
+        ClientType.ADMIN_DESKTOP,
+        ClientType.MINIAPP,
+        ClientType.MOBILE_APP,
+      ].map((clientType) => `${realm}:${clientType}`),
     )
     expect(list.total).toBe(expectedKeys.length)
     expect(list.data.map((item) => `${item.realm}:${item.clientType}`)).toEqual(expectedKeys)
@@ -259,13 +264,22 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
       }
     }
 
-    // K7b 占位行：admin native 在 K7c 前停用；app native 保持启用
-    expect(
-      list.data.find((item) => `${item.realm}:${item.clientType}` === 'admin:miniapp'),
-    ).toMatchObject({ status: false, requireMfa: true })
-    expect(
-      list.data.find((item) => `${item.realm}:${item.clientType}` === 'app:miniapp'),
-    ).toMatchObject({ status: true, requireMfa: false })
+    // K7c：admin native 已启用，realm floor 仍要求 MFA / device / sign；app native 保持基线
+    for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
+      expect(
+        list.data.find((item) => `${item.realm}:${item.clientType}` === `admin:${clientType}`),
+        `admin:${clientType}`,
+      ).toMatchObject({
+        status: true,
+        requireMfa: true,
+        requireDevice: true,
+        requireSign: true,
+      })
+      expect(
+        list.data.find((item) => `${item.realm}:${item.clientType}` === `app:${clientType}`),
+        `app:${clientType}`,
+      ).toMatchObject({ status: true, requireMfa: false })
+    }
 
     const read = await readPolicy(as(rootAuth), 'admin', 'admin-web')
     expect(read).toMatchObject({
@@ -312,10 +326,10 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     expect(audit.getMetricsSnapshot().byType.policy_update ?? 0).toBeGreaterThanOrEqual(1)
   })
 
-  it('K7b：同一 clientType 的 (admin,miniapp) / (app,miniapp) 可分别配置', async () => {
+  it('k7c：同一 clientType 的 (admin,miniapp) / (app,miniapp) 可分别配置', async () => {
     const adminBefore = await readPolicy(as(developerAuth), 'admin', 'miniapp')
     const appBefore = await readPolicy(as(developerAuth), 'app', 'miniapp')
-    expect(adminBefore.status).toBe(false)
+    expect(adminBefore.status).toBe(true)
     expect(appBefore.status).toBe(true)
 
     const res = await patchPolicy(as(developerAuth), 'app', 'miniapp', {
@@ -332,13 +346,13 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     // admin 行完全不受影响：realm 是策略键的一部分
     expect(adminAfter.maxSessions).toBe(5)
     expect(adminAfter.version).toBe(adminBefore.version)
-    expect(adminAfter.status).toBe(false)
+    expect(adminAfter.status).toBe(true)
   })
 
-  it('K7b：启用 (admin,miniapp) 时仍要求 admin floor（MFA/device/sign=true）', async () => {
+  it('k7c：启用 (admin,miniapp) 后仍要求 admin floor（MFA/device/sign=true）', async () => {
     const before = await readPolicy(as(developerAuth), 'admin', 'miniapp')
     expect(before).toMatchObject({
-      status: false,
+      status: true,
       requireMfa: true,
       requireDevice: true,
       requireSign: true,
@@ -347,7 +361,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     const res = await patchPolicy(as(developerAuth), 'admin', 'miniapp/status', {
       status: true,
       expectedVersion: before.version,
-      reason: `enable admin miniapp placeholder ${seed8}`,
+      reason: `keep admin miniapp enabled ${seed8}`,
     })
     expectOk(res, 'enable (admin, miniapp)')
     const after = bodyOf<PolicyView>(res).data

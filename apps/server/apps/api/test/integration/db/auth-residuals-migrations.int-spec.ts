@@ -92,6 +92,16 @@ async function normalizePolicyTable(): Promise<void> {
   )
   // K7c 基线：admin-mobile 策略行不再存在（历史迁移可能重放过 179352）
   await pg.query("DELETE FROM auth_client_policy WHERE client_type = 'admin-mobile'")
+  // pre-K7b 形态要能构造历史 admin-mobile 行：临时换回历史五端 CHECK。
+  // 产品约束不放宽 —— afterEach 的 restore 会经 179356 重新收窄到四端。
+  await pg.query(
+    'ALTER TABLE auth_client_policy DROP CONSTRAINT IF EXISTS ck_client_policy_client_type',
+  )
+  await pg.query(
+    `ALTER TABLE auth_client_policy
+       ADD CONSTRAINT ck_client_policy_client_type
+       CHECK (client_type IN ('admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app'))`,
+  )
 }
 
 /** 本 spec 会把策略表退回 pre-K7b 形态；afterEach 必须恢复到 K7c 基线，避免污染共享库 */
@@ -403,6 +413,12 @@ describe('179356 K7c 移除 admin-mobile', () => {
   }
 
   it('UP 幂等：重复执行不报错；admin-mobile 策略/RT 清零，admin native 启用，CHECK 收窄', async () => {
+    // 上一组构造 pre-K7b 形态时临时放宽过 CHECK；afterEach 必须已恢复四端（不污染共享库）
+    expect(
+      await constraintDef('ck_client_policy_client_type'),
+      'afterEach 必须恢复 K7c 四端 CHECK',
+    ).not.toContain('admin-mobile')
+
     const migration = new DropAdminMobileClient1793560000000()
     await expect(migration.up(pg)).resolves.toBeUndefined()
     await expect(migration.up(pg)).resolves.toBeUndefined()
