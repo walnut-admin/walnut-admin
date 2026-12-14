@@ -1,6 +1,13 @@
 import { Realm, RoleMode } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
-import { HOME_ROUTE, MFA_ROUTE, resolveMfaRedirect, resolvePostLoginRoute } from './post-login'
+import {
+  HOME_ROUTE,
+  MFA_ROUTE,
+  MFA_SETUP_REQUIRED_NOTICE,
+  needsMfaSetupNotice,
+  resolveMfaRedirect,
+  resolvePostLoginRoute,
+} from './post-login'
 
 const BASE_PAYLOAD = {
   userName: 'alice',
@@ -39,6 +46,22 @@ describe('resolvePostLoginRoute（OTP / 密码 / 微信登录共用）', () => {
     expect(
       resolvePostLoginRoute({ ...BASE_PAYLOAD, mfaSetup: true }, '/pages/profile/index'),
     ).toContain(`redirect=${encodeURIComponent('/pages/profile/index')}`)
+  })
+})
+
+describe('needsMfaSetupNotice（管理员首绑引导）', () => {
+  it('admin + mfaSetup=false → 触发 admin-web 首绑引导', () => {
+    expect(needsMfaSetupNotice({ ...BASE_PAYLOAD, mfaSetup: false })).toBe(true)
+    expect(MFA_SETUP_REQUIRED_NOTICE).toContain('admin-web')
+    expect(MFA_SETUP_REQUIRED_NOTICE).toContain('MFA 绑定')
+    expect(MFA_SETUP_REQUIRED_NOTICE).toContain('再回到小程序登录')
+  })
+
+  it('app + mfaSetup=false / 已绑定 / 已验证 / 无 payload → 不触发', () => {
+    expect(needsMfaSetupNotice({ ...BASE_PAYLOAD, realm: Realm.APP, mfaSetup: false })).toBe(false)
+    expect(needsMfaSetupNotice({ ...BASE_PAYLOAD, mfaSetup: true })).toBe(false)
+    expect(needsMfaSetupNotice({ ...BASE_PAYLOAD, mfaSetup: true, mfaVerified: true })).toBe(false)
+    expect(needsMfaSetupNotice(null)).toBe(false)
   })
 })
 

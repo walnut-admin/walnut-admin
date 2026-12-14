@@ -20,10 +20,12 @@
 - **clientType 是 `miniapp`**：它是载体传输形态；realm 由账号决定。K7c 起管理员账号可登录
   （OTP + MFA），app 账号仍走 app realm；登录页不提供 realm 选择器。
 - **管理员账号路径**：管理员账号在小程序走「OTP → TOTP / 备用码 MFA → admin realm 会话」；
-  未完成 MFA 时业务端点 40115，不进入业务页。管理员不能用 app 账号密码通道；OPAQUE 另立批次
-  （WASM / 包体风险）。
-- **MFA 页**：MFA 页与服务端允许集都已落地（K7c）；登录页的「管理端账号请使用 admin 端登录」
-  阻断提示已随管理员登录放开删除。
+  未完成 MFA 时业务端点 40115，不进入业务页。**小程序没有 TOTP 首绑 UI**：尚未绑定 MFA
+  （`mfaSetup=false`）的管理员登录后会提示先去 admin-web 完成绑定，不进入业务页。管理员不能用
+  app 账号密码通道；OPAQUE 另立批次（WASM / 包体风险）。
+- **MFA 页**：MFA 页与服务端允许集都已落地（K7c），只负责已绑定后的第二因子验证；
+  TOTP 首绑仍需在 admin-web 完成。登录页的「管理端账号请使用 admin 端登录」阻断提示
+  已随管理员登录放开删除。
 - **页面集合构建期固定**：`app.json` 的 `pages` / `tabBar` 必须编译期声明；新增扫码页必须进
   `src/app-page-registry.ts`，运行期只能投影顺序 / 文案 / 图标 / 可见性，不能注册新页面。
 - **admin-mobile 已移除**：管理员手机端的正式载体是 `mobile-app` 与小程序自身；`admin-mobile`
@@ -34,17 +36,17 @@
 
 ## 1. 现状基线（代码证据）
 
-| 能力         | 现状                                                                                                                                                                                | 主要证据                                                                                                        |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| 框架         | weapp-vite 7 + wevu + Vue SFC（无 vDOM）；Wot UI + Tailwind 4；Taro 已退场                                                                                                          | `apps/miniapp`、`apps/miniapp/AGENTS.md`                                                                        |
-| 页面与 tab   | `src/app-page-registry.ts` 是构建期页面真源：tab 成员、普通页与隐藏登录页；`defineAppJson` 由 registry 生成                                                                         | `apps/miniapp/src/app-page-registry.ts`                                                                         |
-| 登录方式     | 手机 / 邮箱 OTP 主卡片；密码模式（B4）；基础 openid 登录仅在能力探测开启 + 本地开关允许时渲染，默认不显示；协议勾选                                                                 | `apps/miniapp/src/pages/login/index.vue`、`apps/miniapp/src/api/otp.ts`、`apps/miniapp/src/api/app-password.ts` |
-| 当前登录边界 | 管理员账号经 OTP + MFA 登录后拿到 admin realm 会话；app 账号仍进 app realm。未完成 MFA 时业务端点 40115；登录页不再有「管理员端请用 admin」阻断提示                                 | `apps/miniapp/src/pages/login/index.vue`、[登录账号口径](../backend/permissions/login-account.md)               |
-| MFA          | **已落地**：TOTP / 备用码验证页，登录成功后按 AT realm 分流；40114 / 40115 / 40122 有明确失败态。服务端允许集随 K7c 放开                                                            | `apps/miniapp/src/pages/mfa`、`apps/miniapp/src/pages/login/post-login.ts`                                      |
-| 会话与守卫   | token store 为 storage 唯一真源；三层路由守卫；请求层复用 `@walnut/http`（ADR 0041）                                                                                                | `apps/miniapp/src/pages/login/guard.ts`、`apps/miniapp/AGENTS.md`                                               |
-| 扫码         | **已落地**：registry 含扫码页，PageShell 入口、相册兜底、确认页默认拒绝且不持 token；服务端允许集已随 K7c 放开（admin 会话可确认，app 会话拒绝）；Q-App（app realm Web 扫码）未开始 | `apps/miniapp/src/app-page-registry.ts`、[全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)       |
-| 工程门禁     | lint / types / unit / `test:runtime` / `test:weapp`（automator）/ build / size / boundaries                                                                                         | `apps/miniapp/package.json`、`apps/miniapp/AGENTS.md`                                                           |
-| 验收现状     | 框架迁移与 L1 联调已完成（DevTools / 真实后端取数）；MFA / 扫码客户端 UI 自动化已绿，真机 / DevTools 人工证据待补；服务端 K7c 已放开                                                | [小程序路线图（计划口径）](../plans/miniapp-roadmap.md)                                                         |
+| 能力         | 现状                                                                                                                                                                                                | 主要证据                                                                                                        |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 框架         | weapp-vite 7 + wevu + Vue SFC（无 vDOM）；Wot UI + Tailwind 4；Taro 已退场                                                                                                                          | `apps/miniapp`、`apps/miniapp/AGENTS.md`                                                                        |
+| 页面与 tab   | `src/app-page-registry.ts` 是构建期页面真源：tab 成员、普通页与隐藏登录页；`defineAppJson` 由 registry 生成                                                                                         | `apps/miniapp/src/app-page-registry.ts`                                                                         |
+| 登录方式     | 手机 / 邮箱 OTP 主卡片；密码模式（B4）；基础 openid 登录仅在能力探测开启 + 本地开关允许时渲染，默认不显示；协议勾选                                                                                 | `apps/miniapp/src/pages/login/index.vue`、`apps/miniapp/src/api/otp.ts`、`apps/miniapp/src/api/app-password.ts` |
+| 当前登录边界 | 管理员账号经 OTP + MFA 登录后拿到 admin realm 会话；app 账号仍进 app realm。未完成 MFA 时业务端点 40115；未绑定 MFA 的管理员会被引导先去 admin-web 首绑；登录页不再有「管理员端请用 admin」阻断提示 | `apps/miniapp/src/pages/login/index.vue`、[登录账号口径](../backend/permissions/login-account.md)               |
+| MFA          | **已落地**：TOTP / 备用码验证页，登录成功后按 AT realm 分流；40114 / 40115 / 40122 有明确失败态。服务端允许集随 K7c 放开                                                                            | `apps/miniapp/src/pages/mfa`、`apps/miniapp/src/pages/login/post-login.ts`                                      |
+| 会话与守卫   | token store 为 storage 唯一真源；三层路由守卫；请求层复用 `@walnut/http`（ADR 0041）                                                                                                                | `apps/miniapp/src/pages/login/guard.ts`、`apps/miniapp/AGENTS.md`                                               |
+| 扫码         | **已落地**：registry 含扫码页，PageShell 入口、相册兜底、确认页默认拒绝且不持 token；服务端允许集已随 K7c 放开（admin 会话可确认，app 会话拒绝）；Q-App（app realm Web 扫码）未开始                 | `apps/miniapp/src/app-page-registry.ts`、[全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)       |
+| 工程门禁     | lint / types / unit / `test:runtime` / `test:weapp`（automator）/ build / size / boundaries                                                                                                         | `apps/miniapp/package.json`、`apps/miniapp/AGENTS.md`                                                           |
+| 验收现状     | 框架迁移与 L1 联调已完成（DevTools / 真实后端取数）；MFA / 扫码客户端 UI 自动化已绿，真机 / DevTools 人工证据待补；服务端 K7c 已放开                                                                | [小程序路线图（计划口径）](../plans/miniapp-roadmap.md)                                                         |
 
 ## 2. 阶段
 
@@ -74,6 +76,7 @@
     未完成时业务端点 40115；服务端允许集已放开。
   - **管理员登录（已完成）**：管理员账号走 OTP + MFA → admin realm；app 账号仍走 OTP / 密码 → app realm。
     登录页不出现 realm 选择器；「管理端账号请使用 admin 端」的阻断提示已删除。
+    首绑 MFA 需在 admin-web 完成，小程序只做已绑定后的第二因子验证。
   - **管理员密码边界**：当前只做 OTP + MFA；管理员 OPAQUE 另立批次（WASM / 包体风险），
     不复用 app 账号密码通道。
   - **扫码页（已完成）**：registry 已增加扫码页（非 tab），从首页 / 我的进入；

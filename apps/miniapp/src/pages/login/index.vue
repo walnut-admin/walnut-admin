@@ -32,7 +32,7 @@ import {
   tickCountdown,
 } from './otp-login'
 import { describePasswordError } from './password-error'
-import { resolvePostLoginRoute } from './post-login'
+import { MFA_SETUP_REQUIRED_NOTICE, needsMfaSetupNotice, resolvePostLoginRoute } from './post-login'
 import { describeWechatError } from './wechat-error'
 
 definePageJson({
@@ -206,10 +206,25 @@ function stopCountdown() {
 
 /**
  * 登录成功后的统一出口：管理员账号（K7c 后）若尚未完成第二因子，先去 MFA 页；
+ * 尚未绑定 MFA 的管理员先引导去 admin-web 首绑（小程序没有 TOTP 首绑 UI）；
  * app realm 账号 payload 的 mfaSetup/mfaVerified 不参与，仍然直接回首页。
  */
 function finishLogin(accessToken: string) {
-  wx.reLaunch({ url: resolvePostLoginRoute(decodeAccessTokenPayload(accessToken)) })
+  const payload = decodeAccessTokenPayload(accessToken)
+
+  if (needsMfaSetupNotice(payload)) {
+    wx.showModal({
+      title: t('miniapp.auth.mfaSetup.title', '需要先绑定 MFA'),
+      content: t('miniapp.auth.mfaSetup.notice', MFA_SETUP_REQUIRED_NOTICE),
+      showCancel: false,
+      success: () => {
+        wx.reLaunch({ url: HOME_ROUTE })
+      },
+    })
+    return
+  }
+
+  wx.reLaunch({ url: resolvePostLoginRoute(payload) })
 }
 
 function startCountdown() {
