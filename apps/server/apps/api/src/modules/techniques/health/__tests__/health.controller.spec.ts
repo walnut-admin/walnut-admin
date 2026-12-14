@@ -111,11 +111,15 @@ describe('app/health swagger 声明（F-09：覆盖 terminus 默认、去 503）
     }
   })
 
-  it('壳里的 code 带着全量响应码枚举（F-09 的 code enum 在 health 上同样生效）', () => {
+  it('壳里的 code 带着全量响应码枚举与 x-extensible-enum（F-09 在 health 上同样生效）', () => {
+    const expected = Object.values(WalnutAdminConstAppResponseCode)
     for (const { path } of HEALTH_ENDPOINTS) {
       const properties = okShellProperties(document, path)
+      const code = properties.code as SchemaObject & { 'x-extensible-enum'?: number[] }
+      const branches = code?.allOf as SchemaObject[]
 
-      expect(properties.code?.enum, path).toEqual(Object.values(WalnutAdminConstAppResponseCode))
+      expect(branches?.[0]?.enum, path).toEqual(expected)
+      expect(code?.['x-extensible-enum'], path).toEqual(expected)
     }
   })
 })
