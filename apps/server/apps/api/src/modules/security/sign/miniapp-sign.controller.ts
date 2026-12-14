@@ -19,6 +19,7 @@ import {
   WalnutAdminDecoratorThrottle,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardCapFree,
+  WalnutAdminGuardMFAFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import { AppTokenService } from '@walnut-server/token'
@@ -28,6 +29,9 @@ import { AuthMiniAppSignKeyResponseDTO } from '@/modules/auth/modules/wechat/dto
 /**
  * native per-session 签名密钥重发端点。
  * 必须 JWT + Device（密钥只发已认证会话），只 SignFree（还没有 signKey 时也要能签发）。
+ * MFAFree：signKey 只绑定已认证的 user / device / sid，是管理员在原生端完成第二因子
+ * （签名访问 `/auth/mfa/status`、TOTP / WebAuthn verify）所必需的通道；它**不豁免业务
+ * 端点** —— 那些端点仍由 MFA guard 按账号 realm 返回 40114 / 40115。
  * K7c：miniapp / mobile-app 的 admin 与 app 会话共用同一通道（UA / 算法 / Redis 前缀），
  * 通道由 AT `ct` 选择，声明头不能越权选通道。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md §5.2
@@ -36,6 +40,7 @@ import { AuthMiniAppSignKeyResponseDTO } from '@/modules/auth/modules/wechat/dto
 @ApiTags('security/sign')
 @WalnutAdminGuardSignFree()
 @WalnutAdminGuardCapFree()
+@WalnutAdminGuardMFAFree()
 // K3.5：签名密钥只发给已认证会话；K7c 后原生载体只有 miniapp / mobile-app（两个账号域）。
 @RequireRealm(Realm.APP, Realm.ADMIN)
 @RequireClientType(ClientType.MINIAPP, ClientType.MOBILE_APP)

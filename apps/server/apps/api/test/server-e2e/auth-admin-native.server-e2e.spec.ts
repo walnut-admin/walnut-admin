@@ -3,17 +3,22 @@ import type { RedisClientType } from 'redis'
 import type { ServerE2eHttpResponse } from './helpers/client'
 import type { ServerE2eNativeClientType, ServerE2eNativeSession } from './helpers/native-client'
 import { Buffer } from 'node:buffer'
+import { createCipheriv, randomBytes } from 'node:crypto'
 import { AuthRoutes, Role, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { AES_GCM_WIRE } from '@walnut/contract/crypto-wire'
+import { generate, generateSecret } from 'otplib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { clearOtpAbuseKeys } from './helpers/app-users'
 import { ServerE2eApiClient } from './helpers/client'
 import { serverE2eIdentity } from './helpers/const'
+import { readServerEnvFile, requireEnvValue } from './helpers/env'
 import { nativeCodeOf, ServerE2eNativeClient } from './helpers/native-client'
 import {
   assertServerE2eExpectedMode,
   assertServerE2eSuiteFlag,
   SERVER_E2E_ADMIN_NATIVE_OTP_ENV,
 } from './helpers/sentinels'
+import { resolveServerRoot } from './helpers/server-process'
 import { createHarnessPgClient, createHarnessRedisClient } from './helpers/setup'
 
 /**
@@ -114,6 +119,23 @@ function primeSettingsPayload(): string {
     start: Date.now(),
     t: 'built-in',
   })
+}
+
+/**
+ * 生成 `sys_user_mfa.totp_secret_ciphertext` 的真实密文：与
+ * `AppTechCryptoService.encrypt(secret, 'crypto.mfaKey')` 逐字节同源 ——
+ * AES-256-GCM，key = base64 decode(`MFA_ENCRYPTION_KEY`)，`base64(iv || ciphertext || authTag)`。
+ * 只用内存里的 key / secret，不写日志。
+ */
+function encryptMfaSecret(secret: string): string {
+  const envFile = readServerEnvFile(resolveServerRoot())
+  const key = Buffer.from(requireEnvValue(envFile.values, 'MFA_ENCRYPTION_KEY'), 'base64')
+  const iv = randomBytes(AES_GCM_WIRE.IV_LENGTH)
+  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  const ciphertext = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()])
+  const authTag = cipher.getAuthTag()
+
+  return Buffer.concat([iv, ciphertext, authTag]).toString('base64')
 }
 
 /** 每个客户端一个独立 realIp：OTP send 的设备 / IP 限流分桶（同 full-chain 口径） */
@@ -234,7 +256,14 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
    * OTP 自动注册 app 账号 → 提升 realm / mfa_setup → 绑 TOTP → 新设备 OTP 登录。
    * 不复用 seed admin，也不碰它的 root junction。
    */
-  async function createAdminNativeAccount(clientType: ServerE2eNativeClientType): Promise<{
+  async function createAdminNativeAccount(
+    clientType: ServerE2eNativeClientType,
+    /**
+     * 可选：真实 TOTP secret（base32）。缺省时沿用假密文夹具 —— 那些用例靠手写
+     * verified / ticket 缓存绕过第二因子校验，不读 secret；真实 TOTP 用例必须传。
+     */
+    options: { totpSecret?: string } = {},
+  ): Promise<{
     client: ServerE2eNativeClient
     identifier: string
     userId: string
@@ -273,10 +302,14 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     )
 
     const mfaRowName = `k7c-e2e-${identity.runId}-${identifierSeq}`
+    const totpSecretCiphertext =
+      options.totpSecret === undefined
+        ? 'k7c-e2e-not-a-secret'
+        : encryptMfaSecret(options.totpSecret)
     await pg.query(
       `INSERT INTO sys_user_mfa (user_id, type, device_id, name, totp_secret_ciphertext, status)
-       VALUES ($1, 'totp', $2, $3, 'k7c-e2e-not-a-secret', true)`,
-      [userId, bootstrap.serverDeviceId, mfaRowName],
+       VALUES ($1, 'totp', $2, $3, $4, true)`,
+      [userId, bootstrap.serverDeviceId, mfaRowName, totpSecretCiphertext],
     )
     mfaRowNames.add(mfaRowName)
 
@@ -521,6 +554,75 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
         const rotatedPayload = decodeAt(rotated.accessToken)
         expect(rotatedPayload.realm).toBe('admin')
         expect(rotatedPayload.ct).toBe(clientType)
+      },
+    )
+  })
+
+  describe('全新设备管理员：signKey 先于第二因子签发（真实 TOTP 闭环）', () => {
+    it.each(APP_CARRIERS)(
+      '%s：不预写 verified/ticket 缓存 → signKey → 签名读 MFA 状态 → 真实 TOTP → 业务端点',
+      async (clientType) => {
+        // 真实 secret 只在本进程内生成 / 加密 / 现算码，不落日志
+        const totpSecret = generateSecret()
+        const { client, userId } = await createAdminNativeAccount(clientType, { totpSecret })
+        const session = client.currentSession
+        if (session === null) throw new Error('[k7c-e2e] 真实 TOTP 用例缺会话')
+        const payload = decodeAt(session.accessToken)
+        const sid = payload.sid ?? ''
+        if (sid === '') throw new Error('[k7c-e2e] 真实 TOTP 用例的 AT 缺 sid')
+
+        expect(payload.realm).toBe('admin')
+        expect(payload.ct).toBe(clientType)
+        expect(payload.mfaSetup).toBe(true)
+
+        // 前置事实：全新设备 / 新会话，没有任何第二因子证明缓存（旧用例在这里手工写入）
+        expect(
+          await redis.get(cacheKey(`AUTH:MFA:VERIFIED:${userId}:${client.serverDeviceId}:${sid}`)),
+        ).toBeNull()
+        expect(
+          await redis.get(cacheKey(`AUTH:MFA:TICKET:${userId}:${client.serverDeviceId}:${sid}`)),
+        ).toBeNull()
+
+        // 死锁回归点：signKey 只绑定已认证的 user/device/sid，必须在第二因子完成前可签发
+        const issued = await client.issueSignKey()
+        expect(issued.signKey).toMatch(/^[0-9a-f]{64}$/)
+        expect(issued.signKeyId).toMatch(/^[0-9a-f]{32}$/)
+
+        // 非 SignFree 端点：能带签名读取 MFA 状态，才算 signKey 真可用
+        const status = await client.signed('GET', '/auth/mfa/status')
+        expect(nativeCodeOf(status), 'mfa status').toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+
+        // 真实 TOTP：secret 由本用例生成，6 位码在请求前现算
+        const code = await generate({ strategy: 'totp', secret: totpSecret })
+        const verified = await client.signed(
+          'POST',
+          '/system/user/mfa/totp/verify',
+          { code, trusted: true },
+          // 原生端 RT jti 走 header 通道；body 加字段会被全局 whitelist 判 40099
+          { 'x-refresh-token': session.refreshToken },
+        )
+        const verifiedBody = verified.body as Envelope<OtpSessionData>
+        expect(verifiedBody.code, `totp verify: ${String(verifiedBody.msg ?? '')}`).toBe(
+          WalnutAdminConstAppResponseCode.SUCCESS,
+        )
+        expect(verifiedBody.data.clientType).toBe(clientType)
+        expect(typeof verifiedBody.data.refreshToken).toBe('string')
+        expect(verifiedBody.data.refreshToken).not.toBe(session.refreshToken)
+
+        const nextToken = verifiedBody.data.accessToken ?? ''
+        const nextPayload = decodeAt(nextToken)
+        expect(nextPayload.realm).toBe('admin')
+        expect(nextPayload.ct).toBe(clientType)
+
+        client.setSession({
+          accessToken: nextToken,
+          sessionKey: session.sessionKey,
+          refreshToken: verifiedBody.data.refreshToken ?? '',
+        })
+
+        // 第二因子已通过 guard：同一 signKey 继续签业务端点，20000 而不是 40115
+        const allowed = await client.signed('GET', '/auth/permissions')
+        expect(nativeCodeOf(allowed)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
       },
     )
   })
