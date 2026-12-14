@@ -122,7 +122,7 @@ describe('parseTally —— 统计行', () => {
   })
 
   it('全部 change 被两份 ignore 吃掉（`No breaking changes to report…`）也读成全 0', () => {
-    // C12 收紧到 --fail-on WARN 且 80 条全部入账后，1.41.0 打的是这句（不是 No changes）
+    // C12 收紧到 --fail-on WARN 且全部条目入账后，1.41.0 打的是这句（不是 No changes）
     expect(parseTally('No breaking changes to report, but the specs are different.')).toEqual({
       changes: 0,
       errors: 0,
@@ -165,15 +165,18 @@ describe('已批准的 breaking 账本（ERR + WARN 两份）', () => {
     }
   })
 
-  it('warn 账本当前入账 80 条（C0 3 / C2 20 / C6 57）—— 删行即红，证明档位确实在判 WARN', () => {
+  it('warn 账本当前入账 93 条（C0 3 / C2 20 / C6 57 / R1-K7 13）—— 删行即红，证明档位确实在判 WARN', () => {
     // 这是一次性账本（合并后清空），数量在这里只是「C12 收敛时的快照」；清空后本用例
     // 会随账本一起删（见文件头生命周期）。分组数比总数更重要：漏一组说明来源没对齐。
     const lines = ledgerLines(WARN_IGNORE_FILE)
-    expect(lines).toHaveLength(80)
-    expect(lines.filter((line) => line.includes('added the new'))).toHaveLength(3)
+    expect(lines).toHaveLength(93)
+    const addedEnumValues = lines.filter((line) => line.includes('added the new'))
+    expect(addedEnumValues).toHaveLength(12) // C0 3 + R1 auth log type 9
+    expect(addedEnumValues.filter((line) => line.includes('/system/log/auth'))).toHaveLength(9)
     // C2 组：4 type-changed + 16 required-removed（locale 18 + log/operate 2）
     expect(lines.filter((line) => line.includes('`type` changed'))).toHaveLength(4)
-    expect(lines.filter((line) => line.includes('removed the required property'))).toHaveLength(16)
+    expect(lines.filter((line) => line.includes('removed the required property'))).toHaveLength(20)
+    expect(lines.filter((line) => line.includes('/data/sessionKey'))).toHaveLength(4)
     expect(lines.filter((line) => line.includes('request property'))).toHaveLength(57)
   })
 })

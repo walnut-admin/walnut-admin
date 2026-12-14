@@ -4,13 +4,17 @@
 # 匹配是「方法 + 路径 + 说明」的精确组合 —— 同一端点新增一条**不同**的 WARN 也不会被放过去，
 # 未入账的 WARN 在 --fail-on WARN 档下直接判红。以 # 开头的行不是变更行，oasdiff 会忽略。
 #
-# 本表的 80 条全部来自已评审、已执行的契约批次（相对 main 的累计差异），按来源分组：
+# 本表中的条目全部来自已评审、已执行的契约批次（相对 main 的累计差异），按来源分组：
 #   · C6（校验常量 + field 装饰器把 min/max 同步进 OpenAPI）：57 条 —— 19 个 list 端点的
 #     page min 1 / pageSize min 1 / pageSize max 9999（WalnutAdminRequestListPageDTO）；
 #   · C2（响应面 DTO 拆分）：20 条 —— /system/locale 的 data 由单行对象变数组、required 形状
 #     随之调整（18 条：4 type-changed + 14 required-removed），以及 /system/log/operate/{id} 的
 #     快照列退出 read 文档（2 required-removed）；
-#   · C0（D2 BasicMode 统一为 scope）：3 条 —— /app/setting/private 的 mode enum 追加 `scope`。
+#   · C0（D2 BasicMode 统一为 scope）：3 条 —— /app/setting/private 的 mode enum 追加 `scope`；
+#   · R1 / K7（auth cleanup + 新登录方式）：4 条 sessionKey required 退出（R1-3A 明确
+#     refresh 不重发 sessionKey；mfa/totp/webauthn 轮换响应改引用不含 sessionKey 的
+#     AuthTokenRotationDTO）；9 条 auth log 响应 `type` 枚举追加 device / password / wechat
+#     （对应新登录方式，迁移 1793510000000-AuthDeviceLogin / 1793540000000-AppPassword）。
 #
 # 生命周期与 oasdiff-approved-breakings.txt 同款：这是「相对 main 的一次性账本」，
 # **合并入 main 后整表清空**（文件缺失或为空都合法）—— 空白账本 + --fail-on WARN 会让
@@ -106,3 +110,20 @@ GET /app/setting/private added the new `scope` enum value to the `allOf[subschem
 GET /app/setting/private added the new `scope` enum value to the `allOf[subschema #1]/data/transition/allOf[#/components/schemas/AppSettingDTOPrivateTransitionResponse]/mode` response property for the response status `200`
 GET /app/setting/private added the new `scope` enum value to the `allOf[subschema #1]/data/watermark/allOf[#/components/schemas/AppSettingDTOPrivateWatermarkResponse]/mode` response property for the response status `200`
 
+
+# ─── R1-3A / auth cleanup（轮换响应不再把 sessionKey 标 required；refresh 不重发 sessionKey）───
+POST /auth/mfa/verify removed the required property `allOf[subschema #1]/data/sessionKey` from the response with the `200` status
+POST /auth/refresh removed the required property `allOf[subschema #1]/data/sessionKey` from the response with the `200` status
+POST /system/user/mfa/totp/verify removed the required property `allOf[subschema #1]/data/sessionKey` from the response with the `200` status
+POST /system/user/mfa/webauthn/authenticate/verify removed the required property `allOf[subschema #1]/data/sessionKey` from the response with the `200` status
+
+# ─── R1 新登录方式（auth log type 枚举追加 device / password / wechat）───
+DELETE /system/log/auth/deleteMany/{ids} added the new `device` enum value to the `allOf[subschema #1]/data/type` response property for the response status `200`
+DELETE /system/log/auth/deleteMany/{ids} added the new `password` enum value to the `allOf[subschema #1]/data/type` response property for the response status `200`
+DELETE /system/log/auth/deleteMany/{ids} added the new `wechat` enum value to the `allOf[subschema #1]/data/type` response property for the response status `200`
+POST /system/log/auth/list added the new `device` enum value to the `allOf[subschema #1]/data/data/items/type` response property for the response status `200`
+POST /system/log/auth/list added the new `password` enum value to the `allOf[subschema #1]/data/data/items/type` response property for the response status `200`
+POST /system/log/auth/list added the new `wechat` enum value to the `allOf[subschema #1]/data/data/items/type` response property for the response status `200`
+DELETE /system/log/auth/{id} added the new `device` enum value to the `allOf[subschema #1]/data/type` response property for the response status `200`
+DELETE /system/log/auth/{id} added the new `password` enum value to the `allOf[subschema #1]/data/type` response property for the response status `200`
+DELETE /system/log/auth/{id} added the new `wechat` enum value to the `allOf[subschema #1]/data/type` response property for the response status `200`
