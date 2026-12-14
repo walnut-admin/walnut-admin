@@ -883,7 +883,7 @@ apps/server/apps/api/test/api/app/error/error.api-spec.ts
 - `pnpm walnut contract:routes`：扫描 50 controller / 219 路由 / 159 常量，全量对齐。
 - `pnpm walnut contract:permissions`：887 源文件 / 142 装饰器实参 / 119 contract 权限码，双向对齐。
 - `packages/platform-any/contract`：`pnpm exec vitest run -u` → 55 用例通过、5 个快照更新（响应码 / 权限码 / 路由 / 校验常量 / 来源枚举）。
-- `pnpm openapi:export` → `pnpm openapi:generate`：`openapi.json` 与 `schema.d.ts` 重导出；4 个新 operation 均带 `x-walnut-permission`，DTO 字段 nullable / min / max 与实现一致。
+- `pnpm -C apps/server openapi:export` → `pnpm -C apps/server openapi:generate`：`openapi.json` 与 `schema.d.ts` 重导出；4 个新 operation 均带 `x-walnut-permission`，DTO 字段 nullable / min / max 与实现一致。
 - `pnpm -C apps/server types:check`：**本批文件 0 错**；全仓剩余错误全部落在并行工作区的 auth 测试 / token key-ring / socket 等文件（示例：`wechat-login.api-spec.ts`、`client-account.api-spec.ts`、`admin-target-protection.api-spec.ts`、`mfa.cache.spec.ts`、`socket.middleware.spec.ts`），与本批无关。
 - `pnpm exec eslint <本批文件>`：0 error / 0 warning。
 - `pnpm walnut lint:seed`：本批新增的菜单 / 角色授权行通过；唯一失败是并行微信批次的 `sys_dict_data.json` 缺 `wechat` 值（与本批无关）。

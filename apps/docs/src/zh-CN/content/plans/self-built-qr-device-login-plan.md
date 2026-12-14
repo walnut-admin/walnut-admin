@@ -48,6 +48,11 @@
 > 5. Web 扫码确认后签发 **admin-web** 的 AT/RT（RT 走 HttpOnly cookie，AT 仅内存）；
 >    桌面端经 loopback 发起时是 **admin-desktop** 会话，同一规则的另一端。
 >
+> **2026-12-14 后续（K7c）**：上面第 1 条拍板的 `admin-mobile` 载体已被
+> [账号定 realm（K7）计划](./auth-realm-from-account-plan.md) 完全移除（无兼容层，不再签发）；
+> 现役确认端是 `admin-web` / `admin-desktop` / `miniapp` / `mobile-app` 的 **admin 会话**，
+> app 会话仍被拒绝。正文中的 `admin-mobile` 只作历史设计值。
+>
 > **一句话目标**：用**一套 Redis 状态机**承载「扫码 ticket」与「本机 intent」两种一次性票据，
 > 让 admin-web 能在「已登录 admin realm 设备确认」后拿到自己的会话，让 Web 能在本机桌面端
 > 用户当面确认后一键登录；扫码端与桌面端**永远拿不到 Web 的 RT**，且不新增第二套会话。
@@ -69,8 +74,9 @@
   Web 用 verifier 调 claim → 拿到 admin-web AT/RT。**D2 本身可演示（集成测试 / 手工 harness），
   但外部 Web 入口在 D4a**。这条闭环不引入 CORS / LNA / 固定端口 / 摄像头。
 - **产品可用顺序**：桌面一键登录先以 **D4a（深链-only Web UI）** 灰度；**D4b（loopback 探测）**
-  依赖 D3，条件批准、后置。扫码（Q 系列）后端与 Web UI 先落地，**真正的手机扫码端依赖
-  `admin-mobile`（M 系列）**，在此之前 QR tab 只在 e2e/内部环境验证，不对生产用户暴露。
+  依赖 D3，条件批准、后置。扫码（Q 系列）后端与 Web UI 已落地；**2026-12-14 K7c 后**确认端改为
+  `miniapp` / `mobile-app` 的 admin 会话（`admin-mobile` 已完全移除），admin-web 二维码已是正式能力
+  （app 会话仍拒绝、Q-App 未开始）。
 - **不造第二套会话**：兑换/领取只调 `AuthSharedService.generateAuthTokens`，`clientContext`
   取票据里服务端写入的 `web.clientType`；RT 只经 `AuthCookieService.setRTJtiCookie` 写 HttpOnly
   cookie；不新增 token 类型、cookie 名、session 表。

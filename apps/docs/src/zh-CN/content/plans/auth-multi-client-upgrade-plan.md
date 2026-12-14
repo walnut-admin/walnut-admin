@@ -63,6 +63,10 @@
 | D5   | 绝对会话上限        | admin 7 天、app 30 天；按 client policy 可配                                                           | 不设上限，仅 idle TTL                          | 被盗 RT 的有效期              |
 | D6   | 策略引擎/IdP        | 暂不引入；按 §3.6 触发条件再评估                                                                       | 现在就上 Casbin/OpenFGA/Keycloak               | 架构复杂度与运维成本          |
 
+> **2026-12-12 方向变更**：D2 的「小程序用微信一键 + 手机号」与「App 用 OPAQUE（原生模块）」已取消 /
+> 不采用——小程序改为账号密码 + 手机/邮箱 OTP（B2–B4 已落地），App 与小程序的管理员账号在 K7c 后
+> 经 OTP + MFA 获得 admin realm（细则见 §9 第 2 条与 K7 计划）。
+
 ## 2. 目标架构
 
 ### 2.1 请求链路
@@ -458,6 +462,10 @@ API：`password-forget.api-spec.ts`（4，真实 HTTP + OPAQUE）、`opaque-admi
 | P3-3 | 微信小程序    | 微信一键 + 手机号 + OTP；RT header + 安全存储；设备证明/签名档位；移除 OPAQUE 依赖假设 |
 | P3-4 | 手机 App      | Capacitor 安全存储；OPAQUE 原生模块或 OTP；RT header；设备证明                         |
 | P3-5 | E2E 矩阵      | 四端 × 登录/刷新/权限/踢人/绝对过期；e2e 沙盒跑通                                      |
+
+> **2026-12-12 方向变更**：P3-3 的「微信一键 + 手机号」已取消，改为账号密码 + 手机/邮箱 OTP
+> （B3/B4 已落地）；P3-4 的原生 OPAQUE 已放弃，管理员走 OTP + MFA（K7c 已放开），
+> app 密码登录在客户端的启用另立决策。
 
 ### 3.5 P4 · 收尾与观测
 

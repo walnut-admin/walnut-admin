@@ -37,7 +37,7 @@
 | 设备与登录     | 匿名设备登记（`d1_...` 本地复用）；统一 `mobile-app` 登录：OTP 后按 AT realm 分流，admin realm 进 TOTP / 备用码 MFA、app realm 直接进首页；服务端 K7c 已放开 admin realm，旧 `admin-mobile` 已删除；body RT；401 分流（刷新 / 重签 / 清态）；启动恢复                              | `apps/mobile-app/src/api`、`apps/mobile-app/src/session/session.ts`                                                     |
 | 签名通道       | 业务请求取 per-session signKey，构造 native 签名头；客户端固定 `mobile-app` 通道，服务端把 `mobile-app` 与 `miniapp` 并入同一 native 通道（admin / app 会话共用），admin-mobile 独立通道已随 K7c 删除                                                                              | `apps/mobile-app/src/http/sign.ts`、`apps/server/libs/guards/src/guards/sign.guard.ts`                                  |
 | 扫码确认（M2） | `/scan` 路由始终注册，但只有 admin realm 会话可进入；相机 / 相册经 `@capacitor/camera` 取图，QR 解码为纯 JS；确认页只展示服务端白名单字段，默认焦点「拒绝」，确认端不持有 Web AT / RT；服务端 QR 允许集已随 K7c 放开（`miniapp` / `mobile-app` 的 admin 会话可确认，app 会话拒绝） | `apps/mobile-app/src/views/scan/index.vue`、`apps/mobile-app/src/qr/camera-scanner.ts`、`apps/mobile-app/src/api/qr.ts` |
-| 密码登录（B4） | 服务端 app 密码已具备，但客户端 `allowsPasswordLogin=false`，登录页密码 tab 仍是禁用占位；当前管理员走 OTP + MFA，app 密码登录启用另立决策                                                                                                                                         | `apps/mobile-app/src/http/clientType.ts`、`apps/mobile-app/src/views/login/index.vue`                                   |
+| 密码登录（B4） | 服务端 app 密码已具备（`/auth/app/password/*`），但客户端登录页密码 tab 仍是禁用占位（未接密码表单）；当前管理员走 OTP + MFA，app 密码登录启用另立决策                                                                                                                             | `apps/mobile-app/src/views/login/index.vue`                                                                             |
 | OPAQUE         | 管理员 OPAQUE 未接（先验证原生 WebView 的 WASM 可用性）；当前管理员走 OTP + MFA，OPAQUE 另立批次（WASM / 包体风险）                                                                                                                                                                | `apps/mobile-app/README.md`、`apps/mobile-app/src/http/clientType.ts`                                                   |
 | 会话存储       | AT / RT / sessionKey / signKey 进入自研 Capacitor 安全存储（Android Keystore AES-256-GCM，fail-closed）；deviceId / fingerprint 留普通存储；真机 Keystore 验证待补                                                                                                                 | `apps/mobile-app/src/session/secure-storage.ts`、`infra/native/android/app/src/main/java/com/walnut/mobile/`            |
 | 发布           | tag 触发的 Android job 产出 `WalnutMobile-<version>-debug.apk` 并挂 GitHub Release；debug keystore 自签，不能上应用商店；客户端单载体后仍只产出一个包                                                                                                                              | `.github/workflows/release.yml`、`apps/mobile-app/README.md`                                                            |
@@ -120,7 +120,7 @@
    40137 只保留给「账号 realm 与通道允许域不匹配」的跨域拒绝。审计标签仍分列 realm / clientType。
 2. **admin-mobile 的旧数据处置**：旧 RT 行已由 179356 直接删除，策略行与 CHECK 已收窄；
    审计历史值保留、不再签发；剩余只需确认内测环境无旧 APK 依赖。
-3. **密码 KDF**：Argon2id（新增依赖）还是 scrypt（零新依赖回退）。
+3. **密码 KDF（已裁决并落地）**：Argon2id（`@node-rs/argon2`）已用于 app 口令哈希；scrypt 仅保留为原生依赖构建失败时的回退预案，不再是未决项。
 4. **安全存储后端（客户端已裁决）**：自研 Capacitor app-local 插件 + Android Keystore
    AES-256-GCM，fail-closed；剩余 WebView / 模拟器降级口径与真机 Keystore 证据。
 5. **分发方式**：继续侧载 debug APK，还是进入商店 / 企业分发；与签名成本一起拍板。

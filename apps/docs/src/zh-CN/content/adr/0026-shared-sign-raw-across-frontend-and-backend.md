@@ -36,8 +36,8 @@ AES Key、会话绑定）与运行时环境强相关，不适合下沉。
 
 ## Consequences
 
-- 签名正确性由共享函数 + fixture 单测保证（`packages/platform-any/utils-core/src/sign-raw.test.ts`
-  的 7 组逐字节用例 + 路径预处理断言），不再是两端口头约定。
+- 签名正确性由共享函数 + fixture 单测保证（`packages/platform-any/utils-core/src/__tests__/sign-raw.test.ts`
+  的逐字节用例 + 路径预处理断言），不再是两端口头约定。
 - 两处既有不一致被修正：前缀根 query 形态、空序列化 query 形态 —— 修正方向均为与 server 对齐，
   admin 侧同步改了签名入口。
 - `undefined` 字段的序列化边界仍是已知限制：admin 在 `JSON.stringify` 前签名，服务端丢弃该

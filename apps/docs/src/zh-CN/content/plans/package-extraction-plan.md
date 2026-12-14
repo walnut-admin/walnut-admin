@@ -190,7 +190,7 @@ D5 是本系列最容易被默认建议带偏的一条：它推翻了「只服�
 1. 先读 `apps/docs/src/zh-CN/content/adr/index.md` 的形状约定（`pnpm walnut lint:adr` 会验）；编号取索引里的下一个可用号，**不自造**。
 2. 写完后在 ADR 索引页登记；ADR 正文里的历史路径不受 `lint:docs-refs` 路径检查（`content/adr/` 被排除），但 markdown 链接仍受死链校验。
 
-**验收**：`pnpm walnut lint:adr` 绿；`pnpm build:docs` 通过（死链门禁）。
+**验收**：`pnpm walnut lint:adr` 绿；`pnpm walnut build:docs` 通过（死链门禁）。
 
 ## 4. 中期（无触发条件，按序执行）
 

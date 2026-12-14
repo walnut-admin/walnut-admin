@@ -425,7 +425,7 @@ apps/docs/src/zh-CN/content/backend/permissions/runbook.md           # 4 个 run
 ### 7.2 配置
 
 - 新增 env 键：两个强制开关（已有读取，补校验/文档）、四个 JWT key ring 键、四个已有但未校验的数值键。
-- **不在本任务改 `apps/server/env-encrypted/`**：`pnpm encrypt-env` 会全量重建 `.env.keys` 并使 CI 的 `ENV_KEYS` 失效，成本远大于收益。部署侧在服务器挂载的 `deploy/env/.env.production` 显式设置（`deploy/docker-compose.yml` 是 bind mount 该文件）；仓库内只保留代码默认值与文档。
+- **不在本任务改 `apps/server/env-encrypted/`**：`pnpm walnut encrypt-env` 会全量重建 `.env.keys` 并使 CI 的 `ENV_KEYS` 失效，成本远大于收益。部署侧在服务器挂载的 `deploy/env/.env.production` 显式设置（`deploy/docker-compose.yml` 是 bind mount 该文件）；仓库内只保留代码默认值与文档。
 - `apps/server/env-local/` 是 gitignored 的本地明文，测试按现有 setup 流程解密，不需要新键即可跑（默认 observe / 单 key）。
 
 ### 7.3 迁移

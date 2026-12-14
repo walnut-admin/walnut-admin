@@ -79,7 +79,7 @@ export default nestConfig()
 
 ## Related
 
-- `packages/tooling/eslint-config/` — source code for the config package（预设为 `base.ts` / `vue.ts` / `nest.ts`，另有本地规则插件 `nest-local-rules.ts`）
+- `tooling/eslint-config/` — source code for the config package（预设为 `base.ts` / `vue.ts` / `nest.ts`，另有本地规则插件 `nest-local-rules.ts`）
 - [ADR 0012](0012-toolchain-divergence.md) Decision 7 — ESLint type-aware rules relaxed for workspace imports
 - [ADR 0019](0019-tsconfig-presets-and-no-mjs.md) — 全仓 `.mjs` → `.ts`（含本包的 4 个文件：3 个预设 + `nest-local-rules`），以及 `jiti` 的引入
 - `apps/docs/src/zh-CN/content/industry-research/02-eslint-configuration.md` — industry standard practices for ESLint in monorepos

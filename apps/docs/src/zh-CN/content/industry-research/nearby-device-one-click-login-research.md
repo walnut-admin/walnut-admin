@@ -2,6 +2,11 @@
 
 > **状态：调研 · 2026-12-12 定版（as-of 快照，不随代码维护）**
 >
+> **后续事实（2026-12-14）**：K7c 已完全移除 `admin-mobile`（无兼容层，不再签发）；
+> 现役扫码确认端是 `admin-web` / `admin-desktop` / `miniapp` / `mobile-app` 的 admin 会话。
+> 下文中的 `admin-mobile` 都是当时的设计 / 裁决记录，以
+> [账号定 realm（K7）计划](../plans/auth-realm-from-account-plan.md) 为准。
+>
 > **范围**：只讨论「浏览器里的 Walnut Admin 登录页发现**同一台机器上正在运行的 Walnut Desktop**，
 > 并让用户一键登录 Web」。**不讨论**「桌面端扫描同局域网其他设备」，也不把 mDNS/BLE 作为 P0。
 >

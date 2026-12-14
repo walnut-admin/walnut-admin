@@ -345,6 +345,14 @@ K7a 之所以能做到**无 DB 迁移**，是因为权威数据已经落库：
 | 刷新快照与用户变更冲突     | 用户 realm 变更后旧 RT 仍可刷新                                     | 刷新时比对当前用户 realm；不一致撤销并重登                               |
 | 契约 legacy 映射被重新使用 | 后续代码图省事继续 `getRealmByClientType`                           | drift spec 禁止；K7b 策略迁移后删除调用；K7c 删除导出                    |
 
+> **实现说明注记（2026-12-14）**：上表末行写的是原设计目标，K7c 实际**未删除** legacy 映射——
+> `getRealmByClientType` 仍从 `@walnut/contract` 导出并在 JSDoc 标 `@deprecated`；
+> `CLIENT_TYPE_REALM_MAP` 保留为 `packages/platform-any/contract/src/client.ts` 的模块内私有常量
+> （不再对外导出，仅供 `getRealmByClientType` 使用）。`realm-authority.drift.spec.ts` 的 allowlist
+> 约束 `getRealmByClientType` 只允许用于注册默认 / 历史解释 / 策略面（诊断 / 管理）/ 匿名入口与匿名
+> 审计回退 / 测试；登录、会话、刷新、守卫、维护等决策链新增使用即红。realm 权威仍以账号
+> `user.realm` / AT `realm` 为准。
+
 ### 5.8 K7a 实施记录（已完成，2026-12-14）
 
 > 本段只记录**本批实际落地范围与测试**。K7a 已完成：security / integration / e2e 套件绿

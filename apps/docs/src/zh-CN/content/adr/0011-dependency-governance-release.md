@@ -62,7 +62,7 @@ changes must not drive the product version.
 (`pnpm change` writes intents, `pnpm version -r` consumes them, `.changeset/ledger.yaml` is the
 consumption ledger), configured by the `versioning:` block in `pnpm-workspace.yaml`.
 Per-package `CHANGELOG.md` is rendered by **git-cliff** and written by
-`packages/tooling/release/src/release/changelog.ts` (`@walnut/release`) — the **sole writer**.
+`tooling/release/src/release/changelog.ts` (`@walnut/release`) — the **sole writer**.
 
 **Rationale:**
 
@@ -85,13 +85,13 @@ Per-package `CHANGELOG.md` is rendered by **git-cliff** and written by
 
 **Tool responsibilities:**
 
-| Tool                | Role                                                                                                                                                                  |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm change`       | Write a change intent (`.changeset/*.md`) — invoked per commit by the orchestrator                                                                                    |
-| `pnpm version -r`   | Bump versions across the fixed group, write `ledger.yaml`                                                                                                             |
-| `pnpm change check` | Validate committed versions against `versioning.fixed` (CI + prepush gate)                                                                                            |
-| git-cliff           | Render changelog sections (`--unreleased --tag vX.Y.Z`, per-package include/exclude paths)                                                                            |
-| `walnut-release`    | Orchestrate the six steps: intents → bump confirm → consume → changelog → summary → commit/gates/tag/push（bin of `@walnut/release`, in `packages/tooling/release/`） |
+| Tool                | Role                                                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm change`       | Write a change intent (`.changeset/*.md`) — invoked per commit by the orchestrator                                                                           |
+| `pnpm version -r`   | Bump versions across the fixed group, write `ledger.yaml`                                                                                                    |
+| `pnpm change check` | Validate committed versions against `versioning.fixed` (CI + prepush gate)                                                                                   |
+| git-cliff           | Render changelog sections (`--unreleased --tag vX.Y.Z`, per-package include/exclude paths)                                                                   |
+| `walnut-release`    | Orchestrate the six steps: intents → bump confirm → consume → changelog → summary → commit/gates/tag/push（bin of `@walnut/release`, in `tooling/release/`） |
 
 **Key configuration:**
 
@@ -147,6 +147,6 @@ Per-package `CHANGELOG.md` is rendered by **git-cliff** and written by
 - ADR 0018 records the git-hook migration (`simple-git-hooks` → lefthook) that this pipeline assumes
 - ADR 0019 records the tooling split (`@walnut/tooling` → `@walnut/scripts` + `@walnut/release`) and the
   `fixed` group growing from 12 to 14 packages
-- References: release orchestration lives in `packages/tooling/release/src/release/`
+- References: release orchestration lives in `tooling/release/src/release/`
   (module map in that package's `README.md`); operator guide in
   [`monorepo/release.md`](/content/monorepo/release)

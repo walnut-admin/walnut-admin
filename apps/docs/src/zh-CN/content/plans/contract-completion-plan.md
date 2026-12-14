@@ -59,7 +59,7 @@
 
 机械验收，全绿才准提交：`pnpm lint` / `pnpm types:check` / `pnpm test` / `pnpm prepush`（已含 contract 快照、entries drift、route parity、openapi 零 diff、docs-refs、adr、doc-ts）+ 该批新增门禁通过 + 该批「手测点」。
 
-**openapi 有意 diff 的串行约束**：C0（BasicMode / MFA transport）、C2（响应 DTO）、C6（min/max 进 OpenAPI）都会改 `apps/server/openapi.json`。这三个批次之间**串行推进**（每批单独 PR、diff 逐条审、重跑 `pnpm openapi:generate`），与其他批次并行不受限。
+**openapi 有意 diff 的串行约束**：C0（BasicMode / MFA transport）、C2（响应 DTO）、C6（min/max 进 OpenAPI）都会改 `apps/server/openapi.json`。这三个批次之间**串行推进**（每批单独 PR、diff 逐条审、重跑 `pnpm -C apps/server openapi:generate`），与其他批次并行不受限。
 
 **提交口径**：scope 用真实包名（`feat(admin)` / `feat(server)` / `feat(contract)` / `feat(e2e)` 等）；C0 / C2 / C6 的 openapi 变更各自单独成批，不与其他职责混提交。
 

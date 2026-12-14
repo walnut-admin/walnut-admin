@@ -70,8 +70,9 @@ admin realm 既有的 OPAQUE、OTP、Google、GitHub / Gitee OAuth 保持现状�
    边界替换，OTP 的生成、缓存、校验、限流、审计必须真实执行。
 3. **不造第二套会话**：扫码与快捷登录只调用既有 `generateAuthTokens`，不新增 token 类型、
    cookie 名或会话表；RT 仍按端策略走 HttpOnly cookie 或 body。
-4. **realm 由服务端签发的 clientType 推导**：请求自报的 clientType 只用于匿名入口白名单，
-   不参与已登录请求的 realm 推导；跨 realm 一律拒绝。
+4. **realm 由账号决定、clientType 只描述载体**（2026-12-14 K7 已完成）：登录身份校验通过后读
+   `sys_user.realm`，会话 / AT / RT 的 realm 都写这个值；请求自报的 clientType 只用于匿名入口
+   白名单与载体画像，不参与 realm 推导；跨 realm 一律拒绝。
 
 ## 1. 目标链路
 
@@ -134,7 +135,7 @@ sequenceDiagram
   participant W as admin-web
   participant S as Auth 服务端
   participant D as admin-desktop
-  participant M as admin-mobile
+  participant M as 确认端（admin 会话）
 
   W->>S: 创建 QR ticket
   S-->>W: ticket + matchCode
@@ -168,7 +169,7 @@ sequenceDiagram
 | Auth 内核 K0/K1   | 请求级 `AuthContext`、JWT facts、`RealmGuard` observe（零行为变化）、admission 指标与边界 drift spec                                                                            | [K 计划](./auth-kernel-refactor-plan.md)、[夜间留痕](./overnight-worklog.md)                                                                                                                                                                                                    |
 | S1–S5 / T1 修复   | 设备与 visitor 越权、CRUD/类级权限覆盖、MFA/OPAQUE 限流与日志、40109 自愈、OAuth 指标、auth api-spec 收集失败                                                                   | [夜间留痕](./overnight-worklog.md) 的修复批次记录                                                                                                                                                                                                                               |
 | app realm 计划    | 账号密码 + 手机 OTP + 邮箱 OTP 的接口、数据流、错误码、测试矩阵与 B2/B3/B4 批次已落地（后端 OTP / app 密码、小程序 OTP 登录页与密码 tab）                                       | [App realm 计划](./auth-app-realm-otp-plan.md)                                                                                                                                                                                                                                  |
-| 扫码 / 设备计划   | login intent 状态机与 QR / device 端点、桌面深链 / loopback / 设备密钥已落地（Q0–Q3、H0/H1/H2/H4、D0–D3、D4a）；Q-App / Q4 / D4b / M3 未开始                                    | [自建扫码计划](./self-built-qr-device-login-plan.md)                                                                                                                                                                                                                            |
+| 扫码 / 设备计划   | login intent 状态机与 QR / device 端点、桌面深链 / loopback / 设备密钥已落地（Q0–Q3、H0/H1/H2/H4、D0–D3、D4a）；Q-App / Q4 / M3 未开始，D4b 条件批准 / blocked                  | [自建扫码计划](./self-built-qr-device-login-plan.md)                                                                                                                                                                                                                            |
 | 小程序历史        | weapp-vite 迁移与登录页已落地；微信 Batch A/B 有历史实现；**微信高级生态已取消；基础 openid 模块 / 表 / 绑定 / 小程序 openid 登录保留，默认关闭**                               | [小程序微信计划（历史）](./auth-miniapp-wechat-plan.md)、[小程序路线图](./miniapp-roadmap.md)                                                                                                                                                                                   |
 | 桌面壳            | loopback 静态服务 + `/api` `/socket` 反代（固定端口 47821–47823 已落地）；deep link 已注册协议并完成解析 / 白名单 / 冷启动排队；本地发现面 `/v1/desktop/*` 与设备密钥原语已落地 | `apps/desktop/src/main/loopback.ts`、`deeplink.ts`、`local-api.ts`、`device-key.ts`                                                                                                                                                                                             |
 | 测试基建          | 真实 server-e2e 底座已完成（T）：真实子进程 + 真实 HTTP + 隔离 PG/Redis + 全链矩阵                                                                                              | 集成测试按轮隔离 PG 库与 Redis 逻辑库 / 键前缀；e2e 有真实后端进程、独立 PG/Redis 栈与 baseline；`server-e2e` 已有真实子进程 + 真实 HTTP + 隔离 PG/Redis 的底座与全链矩阵；证据：`apps/server/apps/api/test/integration/`、`apps/server/apps/api/test/server-e2e/`、`apps/e2e/` |

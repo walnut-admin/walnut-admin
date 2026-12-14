@@ -170,8 +170,8 @@ repo 调用/请求」（ALL 档同样走 RLS 隐式事务路径，连接形态�
 1. **单元**：4.1 的 config 两分支。
 2. **接口/集成**：RLS 专项 9 例重跑（密码断言不破坏既有迁移行为）；concurrency 采集跑通。
 3. **功能场景**：无（运维批次）。
-4. **全量回归**：§6 四件套 + 文档门禁（`pnpm lint:docs-refs`、`pnpm lint:doc-ts`、
-   `pnpm build:docs` 死链）。
+4. **全量回归**：§6 四件套 + 文档门禁（`pnpm walnut lint:docs-refs`、`pnpm walnut lint:doc-ts`、
+   `pnpm walnut build:docs` 死链）。
 
 ## 5. 批 7：体验与审计（feat(server) + feat(admin)）
 

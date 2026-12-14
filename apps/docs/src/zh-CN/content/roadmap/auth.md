@@ -178,7 +178,7 @@
 | P1     | B3 / B4 小程序 OTP UI 与账号密码               | 高    | 中-高 | B2                     |
 | P1     | Q0 / Q1 / Q2 自建扫码                          | 高    | 高    | K4、H0                 |
 | P1     | H0 / H1 / H4 / D0 / D1 / D2 / D4a 桌面快捷登录 | 高    | 高    | K4、ADR 0042（已批准） |
-| P1     | M0a / M0b / M1 移动端登录                      | 中-高 | 高    | K3 / K4、B2 / B4       |
+| P1     | M1 移动端登录（M0a / M0b 已随 K7c 删除）       | 中-高 | 高    | K3 / K4、B2 / B4       |
 | P1     | Q-App 小程序 app realm 扫码                    | 中-高 | 中    | B3 / B4、Q1            |
 | P1.5   | M2 / M3 真实手机扫码与发布                     | 中-高 | 高    | Q1、M1                 |
 | P1.5   | Q3 审计 / 限流 / 40109；D3 / D4b loopback 增强 | 中    | 中    | Q2 / D4a               |
@@ -210,8 +210,9 @@
 
 1. **K7c 的观察时长与回滚阈值**：admin native gate 已随 K7c 打开并删除；剩余决策是观察期长度与
    「MFA / CAP 等价门禁命中」指标阈值，以及触发回滚时的降级路径。
-2. **admin native CAP 等价例外的 owner / 有效期限**：K7b 登记带 owner / reason / expiresAt 的
-   短期限例外；谁负责到期评审、是否在 cap.js 原生可用后回到标准 CAP。
+2. **admin native CAP 等价例外的到期评审**：代码已登记 owner=`auth-realm/K7b` /
+   `expiresAt=2027-12-31`（`apps/server/libs/const/src/app/auth-admission-overrides.ts`）；
+   谁负责到期评审、是否在 cap.js 原生可用后回到标准 CAP 仍待所有者确认。
 3. **桌面固定端口与设备密钥（已裁决，2026-12-12）**：[ADR 0042](../adr/0042-desktop-quick-login-fixed-port-device-key.md)
    已批准——loopback 固定端口 `47821 / 47822 / 47823`（顺序探测，Windows excluded range 记录并跳过）、
    只读 `hello` 与唤醒 `intent`、Ed25519 设备密钥（`safeStorage`）+ `auth_device_key`、服务端签名
@@ -221,11 +222,13 @@
    （K7c 已放开）；app 账号仍不能确认 admin-web。Q-App（app realm Web 扫码）的生产入口仍待产品决策。
 5. **admin-mobile 的旧数据处置**：旧 RT 行已由 179356 直接删除，策略行与 CHECK 已收窄；
    审计历史值保留、不再签发。剩余只需确认内测环境无旧 APK 依赖。
-6. **app 密码 KDF**：Argon2id（新增 `@node-rs/argon2`）还是 scrypt（零新依赖回退）。
+6. **app 密码 KDF（已裁决并落地）**：Argon2id（`@node-rs/argon2`）已用于 app 口令哈希
+   （`apps/server/libs/auth/src/modules/app-password/`）；scrypt 只保留为原生依赖构建失败时的
+   回退预案，不再是未决项。
 7. **R3 事件总线与清理保留窗口**：Redis pub/sub、reconcile 兜底、RT / 会话 / 审计的保留周期。
 8. **admin 策略管理 UI 的时点**：R2 后端已可用，UI 是否在最终 Review 前补齐。
 9. **小程序端侧安全存储**：另立批次，不在 K7c 内。
-10. **真实设备 / Electron 验收责任人**：M2/M3、D2/D4a/D4b、K7c 小程序 MFA / 扫码的人工证据由谁在什么环境执行。
+10. **真实设备 / Electron 验收责任人**：移动端 M2/M3、D2/D4a/D4b、K7c 小程序 MFA / 扫码的人工证据由谁在什么环境执行。
 
 ## 6. 里程碑与验收
 
@@ -241,7 +244,7 @@
 | M7 自建扫码           | Q0–Q3：QR 端点、Web UI、审计 / 限流 / 40109；小程序 app realm 扫码另列                      | Q0–Q3 已完成；admin 确认端已放开；Q-App 未开始                        |
 | M8 桌面快捷登录       | H0–H4 / D0–D4b：深链一键登录可用，loopback 探测为增强                                       | 主路径已完成；D4b blocked                                             |
 | M9 账号定 realm（K7） | K7a 权威 / K7b 策略义务 / K7c 放开 admin realm、MFA / 扫码、移除 admin-mobile、单客户端     | K7a / K7b / K7c 已完成（K7c 自动化；真机 / DevTools 证据待补）        |
-| M10 最终集成与 Review | 全端、全登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据的真实集成测试与独立 Review | 未开始                                                                |
+| M10 最终集成与 Review | 全端、全登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据的真实集成测试与独立 Review | 自动化部分完成（2026-12-14；真机 / 产品面待补）                       |
 
 ## 7. 与其他文档的关系
 

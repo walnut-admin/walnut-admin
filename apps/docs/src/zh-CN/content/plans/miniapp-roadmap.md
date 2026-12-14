@@ -19,7 +19,7 @@
 | 登录 UI 与守卫 | 登录页为**手机/邮箱 OTP + 账号密码**（B2–B4 已落地）；storage 唯一真源的 token store + 三层路由守卫；OPAQUE 与微信手机号快速验证入口已移除，微信仅保留默认关闭的基础 openid 入口 | D23 / D24 / D25、B2–B4                                       |
 | i18n / 主题    | 语言包走后端接口、tabBar/导航栏运行期本地化、亮暗模式                                                                                                                            | D23                                                          |
 | 工程门禁       | lint / types / unit / 无头 runtime / automator e2e / build / size / analyze / boundaries                                                                                         | MIGRATION-PLAN 批次 0-6                                      |
-| 动态能力       | page registry 定 3 个 tab 成员 + custom-tab-bar；菜单投影（fixture）负责顺序 / 文案 / 图标 / 徽标 / 可见性 / 二级入口                                                            | D26 / D28 · `src/app-page-registry.ts`                       |
+| 动态能力       | page registry 定 tab 成员 + custom-tab-bar；菜单投影（fixture）负责顺序 / 文案 / 图标 / 徽标 / 可见性 / 二级入口                                                                 | D26 / D28 · `src/app-page-registry.ts`                       |
 | MFA / 扫码确认 | **客户端 UI 已落地**：MFA 页（TOTP / 备用码）+ 扫码确认页 + PageShell 入口（仅 realm=admin / feature flag）；服务端允许集已随 K7c 放开，**已联调（自动化）**，真机验收待补       | `apps/miniapp/src/pages/{mfa,scan}/` · `src/api/{mfa,qr}.ts` |
 
 ## 1. 阶段规划

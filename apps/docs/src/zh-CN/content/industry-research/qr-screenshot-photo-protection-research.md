@@ -2,6 +2,10 @@
 
 > **状态：调研 · 2026-12-12 定版（as-of 快照，不随代码维护）。**
 >
+> **后续事实（2026-12-14）**：`admin-mobile` 已在 K7c 完全移除（无兼容层，不再签发）；本文中的
+> `admin-mobile` 确认端现由 `miniapp` / `mobile-app` 的 admin 会话承担
+> （见 [账号定 realm（K7）计划](../plans/auth-realm-from-account-plan.md)）。
+>
 > **范围**：只讨论「Web 生成二维码，已登录的 admin realm 客户端确认，Web 换取自己的会话」这条
 > 自建扫码链路。小程序 app realm 扫码（Q-App）只在边界处提及，不展开。**不讨论**微信外部登录，
 > 也不把「检测截图」当成登录安全的兜底。

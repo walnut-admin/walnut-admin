@@ -2,6 +2,10 @@
 
 > **状态**：K0–K6 已完成 · 2026-12-13（K6 删除旧开关 / 过渡装饰器，policy 成为唯一形态）
 >
+> **2026-12-14 后续**：`admin-mobile` 已在 K7c 完全删除（无兼容层，不再签发）；文中出现的
+> `admin-mobile` 是 K0–K6 阶段的历史声明端，现役原生载体为 `miniapp` / `mobile-app`（见
+> [账号定 realm（K7）计划](./auth-realm-from-account-plan.md)）。
+>
 > **定位**：把架构调研与功能计划里的认证前置约束，落成**可分批执行、可回滚、可被门禁验证**的
 > Auth 内核重构计划。目标形态以 [多账号域/端类型/会话/授权收口调研](../industry-research/auth-enforcement-architecture-research.md)
 > 的**方案 A** 为准，吸收 [现状测绘](../review/backend/auth-enforcement-architecture-review.md) 的
