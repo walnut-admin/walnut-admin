@@ -44,11 +44,15 @@ export const OSV_CONFIG_FILE = 'osv-scanner.toml'
  */
 export const OSV_CONFIG_TTL_DAYS = 90
 
-/** 一条 `audit.ignore` 登记：GHSA + 从条目上方注释块提取的短标签（reason 的定位锚点） */
+/** 一条 `audit.ignore` 登记：GHSA + 从条目上方注释块提取的短标签（reason 的定位锚点）与复核元数据 */
 export interface IgnoreEntry {
   ghsa: string
   /** 分组短标签（`# ── … ──` 头，或缺省时的首行注释；超长会截断） */
   group: string
+  /** 分组注释里的责任人（`owner: @handle`，大小写不敏感）；缺省为 null */
+  owner: string | null
+  /** 分组注释里的复核到期日（`review-by: YYYY-MM-DD`）；缺省或非法日期为 null */
+  reviewBy: string | null
 }
 
 /** 一条 osv-scanner 忽略项（`[[IgnoredVulns]]`） */
@@ -125,6 +129,8 @@ export interface DependabotAlert {
   ghsa: string
   pkg: string
   severity: string
+  /** GitHub advisory 自带的 EPSS 利用概率（0-1）；字段缺失 / 非数值 / 越界均为 null */
+  epss: number | null
 }
 
 export interface ReconcileBuckets {
@@ -204,9 +210,24 @@ export function parseDependabotAlerts(raw: unknown): DependabotAlert[] {
           typeof advisory.severity === 'string' && advisory.severity !== ''
             ? advisory.severity
             : 'unknown',
+        epss: parseEpss(advisory.epss),
       }
     })
     .sort(compareAlerts)
+}
+
+/** `security_advisory.epss.percentage`（0-1）→ number；缺失 / 非数字 / 越界一律退 null（不抛） */
+function parseEpss(raw: unknown): number | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const percentage = (raw as Record<string, unknown>).percentage
+  if (typeof percentage !== 'number' || !Number.isFinite(percentage)) return null
+  if (percentage < 0 || percentage > 1) return null
+  return percentage
+}
+
+/** EPSS 展示文本：有值显示百分比（两位小数），null 显示破折号 */
+export function formatEpss(epss: number | null): string {
+  return epss === null ? 'EPSS —' : `EPSS ${(epss * 100).toFixed(2)}%`
 }
 
 function compareAlerts(a: DependabotAlert, b: DependabotAlert): number {
@@ -234,10 +255,12 @@ export function extractIgnoreEntries(text: string): IgnoreEntry[] {
     ...new Set(value.filter((item): item is string => typeof item === 'string' && item !== '')),
   ]
 
-  const groups = new Map<string, string>()
+  const groups = new Map<string, Omit<IgnoreEntry, 'ghsa'>>()
   let inIgnore = false
   let commentBlock: string[] = []
   let lastGroup = 'audit.ignore 段头（判据①②③）'
+  let lastOwner: string | null = null
+  let lastReviewBy: string | null = null
   let index = 0
   for (const raw of text.split(/\r?\n/)) {
     const trimmed = raw.trim()
@@ -255,12 +278,63 @@ export function extractIgnoreEntries(text: string): IgnoreEntry[] {
     const id = item[1]
     if (id === undefined || id !== ids[index]) continue
     const group = summarizeCommentBlock(commentBlock) ?? lastGroup
-    groups.set(id, group)
+    let owner: string | null = lastOwner
+    let reviewBy: string | null = lastReviewBy
+    if (commentBlock.length > 0) {
+      const meta = parseCommentMeta(commentBlock)
+      owner = meta.owner
+      reviewBy = meta.reviewBy
+    }
+    groups.set(id, { group, owner, reviewBy })
     lastGroup = group
+    lastOwner = owner
+    lastReviewBy = reviewBy
     commentBlock = []
     index++
   }
-  return ids.map((ghsa) => ({ ghsa, group: groups.get(ghsa) ?? lastGroup }))
+  return ids.map((ghsa) => ({
+    ghsa,
+    ...(groups.get(ghsa) ?? { group: lastGroup, owner: lastOwner, reviewBy: lastReviewBy }),
+  }))
+}
+
+/** 从已剥掉 `#` 的注释块提取 `owner:` / `review-by:` 元数据（字段缺省或非法日期为 null） */
+function parseCommentMeta(block: readonly string[]): Pick<IgnoreEntry, 'owner' | 'reviewBy'> {
+  let owner: string | null = null
+  let reviewBy: string | null = null
+  for (const line of block) {
+    const ownerMatch = /^owner\s*[:：](.*)$/i.exec(line)
+    if (ownerMatch !== null) {
+      const value = (ownerMatch[1] ?? '').trim()
+      if (value !== '') owner = value
+      continue
+    }
+    const reviewMatch = /^review-by\s*[:：](.*)$/i.exec(line)
+    if (reviewMatch !== null) {
+      const value = (reviewMatch[1] ?? '').trim()
+      const valid = parseIsoDateOrNull(value)
+      if (valid !== null) reviewBy = valid
+    }
+  }
+  return { owner, reviewBy }
+}
+
+/** 严格解析真实存在的 `YYYY-MM-DD`；非法日期返回 null（不抛，元数据校验用） */
+function parseIsoDateOrNull(value: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (match === null) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const check = new Date(Date.UTC(year, month - 1, day))
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null
+  }
+  return value
 }
 
 /** 注释块 → 一行短标签：优先 `# ── … ──` 头，否则首行；超过 80 字符截断 */
@@ -279,6 +353,49 @@ function summarizeCommentBlock(block: readonly string[]): string | null {
 /** 只要 GHSA 的调用方（既有对账 / 规则生成）用的薄包装 */
 export function extractIgnoreGhsas(text: string): string[] {
   return extractIgnoreEntries(text).map((entry) => entry.ghsa)
+}
+
+/** 登记元数据临近到期的提醒窗口（天） */
+export const REVIEW_DUE_SOON_DAYS = 30
+
+/** 登记元数据校验结果（每条按 GHSA 去重；纯函数，时间由调用方传入） */
+export interface ReviewMetaReport {
+  /** 缺 `owner` 的登记 */
+  missingOwner: IgnoreEntry[]
+  /** 缺 `review-by`（或日期非法）的登记 */
+  missingReviewBy: IgnoreEntry[]
+  /** `review-by < today`：已到期 */
+  overdue: IgnoreEntry[]
+  /** `today ≤ review-by ≤ today + 30`：30 天内到期 */
+  dueSoon: IgnoreEntry[]
+}
+
+/**
+ * 校验登记条目的复核元数据：缺 owner / 缺 review-by / 已到期 / 30 天内到期。
+ *
+ * 纯函数：不读时钟，`today` 由调用方传入（YYYY-MM-DD）；按 GHSA 去重。
+ */
+export function reviewMetaReport(entries: readonly IgnoreEntry[], today: string): ReviewMetaReport {
+  const dueUntil = isoDateAfterDays(today, REVIEW_DUE_SOON_DAYS)
+  const seen = new Set<string>()
+  const report: ReviewMetaReport = {
+    missingOwner: [],
+    missingReviewBy: [],
+    overdue: [],
+    dueSoon: [],
+  }
+  for (const entry of entries) {
+    if (seen.has(entry.ghsa)) continue
+    seen.add(entry.ghsa)
+    if (entry.owner === null || entry.owner.trim() === '') report.missingOwner.push(entry)
+    if (entry.reviewBy === null) {
+      report.missingReviewBy.push(entry)
+      continue
+    }
+    if (entry.reviewBy < today) report.overdue.push(entry)
+    else if (entry.reviewBy <= dueUntil) report.dueSoon.push(entry)
+  }
+  return report
 }
 
 /** 生成日 + N 天（纯日期运算；拒绝不存在的日期，避免 2 月 30 日静默滚成 3 月 2 日） */
@@ -593,7 +710,9 @@ function readBaseline(): { entries: AuditBaselineEntry[]; present: boolean } {
 function printBucket(title: string, bucket: readonly DependabotAlert[]): void {
   out(`${title}：${bucket.length} 条`)
   for (const alert of bucket) {
-    out(`   - #${alert.number}  ${alert.pkg}  ${alert.ghsa}  [${alert.severity}]`)
+    out(
+      `   - #${alert.number}  ${alert.pkg}  ${alert.ghsa}  [${alert.severity}]  ${formatEpss(alert.epss)}`,
+    )
   }
 }
 
@@ -748,6 +867,43 @@ export async function main(argv: readonly string[] = []): Promise<void> {
       `账面多出（已登记但看板无告警，可能已修复 → 清理候选）：${invariant.registryOnly.length} 条`,
     )
     for (const ghsa of invariant.registryOnly) out(`   - ${ghsa}`)
+  }
+
+  const meta = reviewMetaReport(ignoreEntries, todayIsoDate())
+  out(
+    `登记元数据（owner / review-by）：缺 owner ${meta.missingOwner.length} 条；` +
+      `缺 review-by ${meta.missingReviewBy.length} 条；已到期 ${meta.overdue.length} 条；` +
+      `${REVIEW_DUE_SOON_DAYS} 天内到期 ${meta.dueSoon.length} 条。`,
+  )
+  if (meta.missingOwner.length > 0) {
+    lineErr(
+      'warning',
+      `登记条目缺少 owner：${meta.missingOwner.length} 条（分组注释写 owner: @handle）`,
+    )
+    for (const entry of meta.missingOwner) {
+      err(`   - ${entry.ghsa}（分组：${entry.group}）`)
+    }
+  }
+  if (meta.missingReviewBy.length > 0) {
+    lineErr(
+      'warning',
+      `登记条目缺少 review-by：${meta.missingReviewBy.length} 条（分组注释写 review-by: YYYY-MM-DD）`,
+    )
+    for (const entry of meta.missingReviewBy) {
+      err(`   - ${entry.ghsa}（分组：${entry.group}）`)
+    }
+  }
+  if (meta.overdue.length > 0) {
+    lineErr('warning', `登记条目 review-by 已到期：${meta.overdue.length} 条（按判据复核并续期）`)
+    for (const entry of meta.overdue) {
+      err(`   - ${entry.ghsa}（review-by ${entry.reviewBy}）`)
+    }
+  }
+  if (meta.dueSoon.length > 0) {
+    out(`登记条目即将到期（${REVIEW_DUE_SOON_DAYS} 天内，安排复核）：${meta.dueSoon.length} 条`)
+    for (const entry of meta.dueSoon) {
+      out(`   - ${entry.ghsa}（review-by ${entry.reviewBy}）`)
+    }
   }
   out(
     '本工具只做只读对账，不执行 dismiss。dismiss 的 PATCH 方法与理由映射' +

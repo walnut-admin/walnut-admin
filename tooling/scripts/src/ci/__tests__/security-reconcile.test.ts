@@ -16,6 +16,7 @@ import {
   buildTriageRule,
   extractIgnoreEntries,
   extractIgnoreGhsas,
+  formatEpss,
   isoDateAfterDays,
   OSV_CONFIG_TTL_DAYS,
   parseDependabotAlerts,
@@ -23,12 +24,20 @@ import {
   parseReconcileFlags,
   reconcileBuckets,
   reconcileInvariant,
+  REVIEW_DUE_SOON_DAYS,
+  reviewMetaReport,
   tomlString,
   TRIAGE_RULE_NAME,
 } from '../security-reconcile.ts'
 
-function alert(number: number, pkg: string, ghsa: string, severity = 'high'): DependabotAlert {
-  return { number, pkg, ghsa, severity }
+function alert(
+  number: number,
+  pkg: string,
+  ghsa: string,
+  severity = 'high',
+  epss: number | null = null,
+): DependabotAlert {
+  return { number, pkg, ghsa, severity, epss }
 }
 
 function entry(ghsa: string, pkg: string): AuditBaselineEntry {
@@ -79,6 +88,66 @@ describe('parseDependabotAlerts —— 只读判定字段', () => {
       alert(1, 'aaa', 'GHSA-aaaa-bbbb-cccc', 'low'),
       alert(2, 'zzz', 'GHSA-bbbb-cccc-dddd', 'critical'),
     ])
+  })
+
+  it('从 security_advisory.epss.percentage 解析 EPSS（0-1）', () => {
+    const parsed = parseDependabotAlerts([
+      {
+        number: 1,
+        dependency: { package: { name: 'aaa' } },
+        security_advisory: {
+          ghsa_id: 'GHSA-aaaa-bbbb-cccc',
+          severity: 'high',
+          epss: { percentage: 0.9012, percentile: 0.99 },
+        },
+      },
+      {
+        number: 2,
+        dependency: { package: { name: 'bbb' } },
+        security_advisory: {
+          ghsa_id: 'GHSA-bbbb-cccc-dddd',
+          severity: 'low',
+          epss: { percentage: 0 },
+        },
+      },
+    ])
+    expect(parsed[0]?.epss).toBe(0.9012)
+    expect(parsed[1]?.epss).toBe(0)
+    expect(formatEpss(parsed[0]?.epss ?? null)).toBe('EPSS 90.12%')
+    expect(formatEpss(0)).toBe('EPSS 0.00%')
+    expect(formatEpss(null)).toBe('EPSS —')
+  })
+
+  it('epss 字段缺失 / 非数字 / 越界一律退 null，不抛', () => {
+    const base = {
+      number: 1,
+      dependency: { package: { name: 'aaa' } },
+      security_advisory: { ghsa_id: 'GHSA-aaaa-bbbb-cccc', severity: 'high' },
+    }
+    expect(parseDependabotAlerts([base])[0]?.epss).toBeNull()
+    expect(
+      parseDependabotAlerts([
+        { ...base, security_advisory: { ...base.security_advisory, epss: { percentage: '0.5' } } },
+      ])[0]?.epss,
+    ).toBeNull()
+    expect(
+      parseDependabotAlerts([
+        {
+          ...base,
+          security_advisory: { ...base.security_advisory, epss: { percentage: Number.NaN } },
+        },
+      ])[0]?.epss,
+    ).toBeNull()
+    expect(
+      parseDependabotAlerts([
+        { ...base, security_advisory: { ...base.security_advisory, epss: { percentage: 1.5 } } },
+      ])[0]?.epss,
+    ).toBeNull()
+    expect(
+      parseDependabotAlerts([
+        { ...base, security_advisory: { ...base.security_advisory, epss: null } },
+      ])[0]?.epss,
+    ).toBeNull()
   })
 
   it('severity 缺失时退 unknown，但 GHSA / 包名缺失直接抛', () => {
@@ -314,8 +383,8 @@ describe('extractIgnoreEntries —— 登记条目与分组锚点', () => {
       '    - GHSA-dddd-eeee-ffff',
     ].join('\n')
     expect(extractIgnoreEntries(yaml)).toEqual([
-      { ghsa: 'GHSA-aaaa-bbbb-cccc', group: 'docs 站：vitepress 段' },
-      { ghsa: 'GHSA-dddd-eeee-ffff', group: 'docs 站：vitepress 段' },
+      { ghsa: 'GHSA-aaaa-bbbb-cccc', group: 'docs 站：vitepress 段', owner: null, reviewBy: null },
+      { ghsa: 'GHSA-dddd-eeee-ffff', group: 'docs 站：vitepress 段', owner: null, reviewBy: null },
     ])
   })
 
@@ -330,8 +399,91 @@ describe('extractIgnoreEntries —— 登记条目与分组锚点', () => {
       '    - GHSA-dddd-eeee-ffff',
     ].join('\n')
     expect(extractIgnoreEntries(yaml)).toEqual([
-      { ghsa: 'GHSA-aaaa-bbbb-cccc', group: 'lodash@4.17.21：Taro 构建期副本。' },
-      { ghsa: 'GHSA-dddd-eeee-ffff', group: '下一组' },
+      {
+        ghsa: 'GHSA-aaaa-bbbb-cccc',
+        group: 'lodash@4.17.21：Taro 构建期副本。',
+        owner: null,
+        reviewBy: null,
+      },
+      { ghsa: 'GHSA-dddd-eeee-ffff', group: '下一组', owner: null, reviewBy: null },
+    ])
+  })
+
+  it('从分组注释块解析 owner / review-by（大小写与全角冒号不敏感）', () => {
+    const yaml = [
+      'audit:',
+      '  ignore:',
+      '    # ── docs 站：vitepress ──',
+      '    # OWNER： @Zhaocl1997',
+      '    # review-by: 2027-03-10',
+      '    - GHSA-aaaa-bbbb-cccc',
+    ].join('\n')
+    expect(extractIgnoreEntries(yaml)).toEqual([
+      {
+        ghsa: 'GHSA-aaaa-bbbb-cccc',
+        group: 'docs 站：vitepress',
+        owner: '@Zhaocl1997',
+        reviewBy: '2027-03-10',
+      },
+    ])
+  })
+
+  it('同组后续条目没有新注释块时沿用上一组元数据', () => {
+    const yaml = [
+      'audit:',
+      '  ignore:',
+      '    # ── 第一组 ──',
+      '    # owner: @alice',
+      '    # review-by: 2027-03-10',
+      '    - GHSA-aaaa-bbbb-cccc',
+      '    - GHSA-dddd-eeee-ffff',
+      '    # ── 第二组 ──',
+      '    - GHSA-gggg-hhhh-iiii',
+      '    - GHSA-jjjj-kkkk-llll',
+      '    # ── 第三组 ──',
+      '    # owner: @bob',
+      '    # review-by: 2028-01-01',
+      '    - GHSA-mmmm-nnnn-oooo',
+    ].join('\n')
+    expect(extractIgnoreEntries(yaml)).toEqual([
+      {
+        ghsa: 'GHSA-aaaa-bbbb-cccc',
+        group: '第一组',
+        owner: '@alice',
+        reviewBy: '2027-03-10',
+      },
+      {
+        ghsa: 'GHSA-dddd-eeee-ffff',
+        group: '第一组',
+        owner: '@alice',
+        reviewBy: '2027-03-10',
+      },
+      { ghsa: 'GHSA-gggg-hhhh-iiii', group: '第二组', owner: null, reviewBy: null },
+      { ghsa: 'GHSA-jjjj-kkkk-llll', group: '第二组', owner: null, reviewBy: null },
+      {
+        ghsa: 'GHSA-mmmm-nnnn-oooo',
+        group: '第三组',
+        owner: '@bob',
+        reviewBy: '2028-01-01',
+      },
+    ])
+  })
+
+  it('非法日期当作缺失（退 null），不静默滚动日期', () => {
+    const yaml = [
+      'audit:',
+      '  ignore:',
+      '    # ── 第一组 ──',
+      '    # owner: @alice',
+      '    # review-by: 2026-02-30',
+      '    - GHSA-aaaa-bbbb-cccc',
+      '    # ── 第二组 ──',
+      '    # review-by: 2026-12-8',
+      '    - GHSA-dddd-eeee-ffff',
+    ].join('\n')
+    expect(extractIgnoreEntries(yaml)).toEqual([
+      { ghsa: 'GHSA-aaaa-bbbb-cccc', group: '第一组', owner: '@alice', reviewBy: null },
+      { ghsa: 'GHSA-dddd-eeee-ffff', group: '第二组', owner: null, reviewBy: null },
     ])
   })
 
@@ -359,6 +511,44 @@ describe('extractIgnoreEntries —— 登记条目与分组锚点', () => {
       'GHSA-aaaa-bbbb-cccc',
       'GHSA-dddd-eeee-ffff',
     ])
+  })
+})
+
+describe('reviewMetaReport —— 登记元数据校验', () => {
+  function metaEntry(ghsa: string, owner: string | null, reviewBy: string | null): IgnoreEntry {
+    return { ghsa, group: '测试分组', owner, reviewBy }
+  }
+
+  it('列出缺 owner / 缺 review-by / 已到期 / 30 天内到期，按 GHSA 去重', () => {
+    const report = reviewMetaReport(
+      [
+        metaEntry('G-missing-all', null, null),
+        metaEntry('G-missing-owner', null, '2027-03-10'),
+        metaEntry('G-missing-review', '@alice', null),
+        metaEntry('G-overdue', '@alice', '2026-12-13'),
+        metaEntry('G-today', '@alice', '2026-12-14'),
+        metaEntry('G-soon-edge', '@bob', '2027-01-13'),
+        metaEntry('G-future', '@bob', '2027-01-14'),
+        metaEntry('G-today', '@alice', '2026-12-14'),
+      ],
+      '2026-12-14',
+    )
+    expect(REVIEW_DUE_SOON_DAYS).toBe(30)
+    expect(report.missingOwner.map((entry) => entry.ghsa)).toEqual([
+      'G-missing-all',
+      'G-missing-owner',
+    ])
+    expect(report.missingReviewBy.map((entry) => entry.ghsa)).toEqual([
+      'G-missing-all',
+      'G-missing-review',
+    ])
+    expect(report.overdue.map((entry) => entry.ghsa)).toEqual(['G-overdue'])
+    expect(report.dueSoon.map((entry) => entry.ghsa)).toEqual(['G-today', 'G-soon-edge'])
+  })
+
+  it('全部带合法元数据且未到期时各清单为空', () => {
+    const report = reviewMetaReport([metaEntry('G-ok', '@alice', '2027-03-10')], '2026-12-14')
+    expect(report).toEqual({ missingOwner: [], missingReviewBy: [], overdue: [], dueSoon: [] })
   })
 })
 
@@ -393,7 +583,7 @@ describe('tomlString —— 基本字符串转义', () => {
 
 describe('buildOsvConfig —— osv-scanner 投影', () => {
   function ignore(ghsa: string, group = '测试分组'): IgnoreEntry {
-    return { ghsa, group }
+    return { ghsa, group, owner: '@tester', reviewBy: '2027-03-10' }
   }
 
   it('42 条 audit.ignore + hbs = 43 条 IgnoredVulns，hbs 带残余指针', () => {
