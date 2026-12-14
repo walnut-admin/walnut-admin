@@ -25,17 +25,17 @@
 
 ## 1. 现状基线（代码证据）
 
-| 能力       | 现状                                                                                                                                                                | 主要证据                                                                               |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| 壳与构建   | Electron + electron-vite 三段构建；主进程零 workspace 内 platform-node 依赖；NSIS 安装器                                                                            | `apps/desktop`、`apps/desktop/build`                                                   |
-| loopback   | 按 `@walnut/contract` 固定端口列表顺序绑定；静态托管 admin dist + SPA fallback；`/api` / `/socket` 反代（含 WebSocket upgrade）；Host / Origin / 转发头适配         | `apps/desktop/src/main/loopback.ts`、`packages/platform-any/contract/src/desktop.ts`   |
-| 端口回退   | 固定端口整组不可用时只回退随机端口承载页面并关闭发现面，深链仍可用；不在运行时随机挑发现端口                                                                        | `apps/desktop/README.md`、`apps/desktop/src/main/loopback.ts`                          |
-| 本地发现面 | `/v1/desktop/hello` 只读握手、`/v1/desktop/intent` 唤醒、`/v1/desktop/health`；强制自定义头触发 preflight；限流与 `Sec-Fetch-Site` 记录                             | `apps/desktop/src/main/local-api.ts`、`apps/desktop/src/main/loopback.ts`              |
-| 深链       | `walnut-admin://auth/device`、`auth/qr#t=`、`qr/confirm#t=` 等限定路径；host / path 白名单、参数上限、冷启动排队、renderer ready 握手；日志只打 path + ref          | `apps/desktop/src/main/deeplink.ts`、`apps/desktop/src/main/index.ts`                  |
-| 设备密钥   | Ed25519 生成 / 签名 / 验签；私钥经 `safeStorage` 加密落盘；Linux `basic_text` 后端禁用设备登录；服务端 `auth_device_key` 存储与轮换 / 吊销端点                      | `apps/desktop/src/main/device-key.ts`、`packages/platform-any/contract/src/desktop.ts` |
-| 摘要与确认 | 主进程直连 `POST /auth/device/intent/summary`，用 env 提供的 Ed25519 公钥验签后才展示；验签失败 fail-closed；原生确认只展示服务端签名摘要，不把 token 交给 renderer | `apps/desktop/src/main/device-summary.ts`、`apps/desktop/src/main/device-confirm.ts`   |
-| 发布       | tag 触发的 Windows 安装器 job；NSIS 未签名；`latest.yml` / blockmap 挂 GitHub Release；electron-updater 已接线                                                      | `.github/workflows/release.yml`、`apps/desktop/src/main/updater.ts`                    |
-| 真实证据   | D4a 深链一键登录有自动化覆盖；**真实安装包 / 真实更新 / 真机人工证据待补**                                                                                          | [全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)                       |
+| 能力       | 现状                                                                                                                                                                                                       | 主要证据                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 壳与构建   | Electron + electron-vite 三段构建；主进程零 workspace 内 platform-node 依赖；NSIS 安装器                                                                                                                   | `apps/desktop`、`apps/desktop/build`                                                   |
+| loopback   | 按 `@walnut/contract` 固定端口列表顺序绑定；静态托管 admin dist + SPA fallback；`/api` / `/socket` 反代（含 WebSocket upgrade）；Host / Origin / 转发头适配                                                | `apps/desktop/src/main/loopback.ts`、`packages/platform-any/contract/src/desktop.ts`   |
+| 端口回退   | 固定端口整组不可用时只回退随机端口承载页面并关闭发现面，深链仍可用；不在运行时随机挑发现端口                                                                                                               | `apps/desktop/README.md`、`apps/desktop/src/main/loopback.ts`                          |
+| 本地发现面 | `/v1/desktop/hello` 只读握手、`/v1/desktop/intent` 唤醒、`/v1/desktop/health`；强制自定义头触发 preflight；限流与 `Sec-Fetch-Site` 记录                                                                    | `apps/desktop/src/main/local-api.ts`、`apps/desktop/src/main/loopback.ts`              |
+| 深链       | `walnut-admin://auth/device`、`auth/qr#t=`、`qr/confirm#t=` 等限定路径；host / path 白名单、参数上限、冷启动排队、renderer ready 握手；日志只打 path + ref                                                 | `apps/desktop/src/main/deeplink.ts`、`apps/desktop/src/main/index.ts`                  |
+| 设备密钥   | Ed25519 生成 / 签名 / 验签；私钥经 `safeStorage` 加密落盘；Linux `basic_text` 后端禁用设备登录；服务端 `auth_device_key` 存储与轮换 / 吊销端点                                                             | `apps/desktop/src/main/device-key.ts`、`packages/platform-any/contract/src/desktop.ts` |
+| 摘要与确认 | 主进程直连 `POST /auth/device/intent/summary`，用 env 提供的 Ed25519 公钥验签后才展示；验签失败 fail-closed；原生确认只展示服务端签名摘要，不把 token 交给 renderer                                        | `apps/desktop/src/main/device-summary.ts`、`apps/desktop/src/main/device-confirm.ts`   |
+| 发布       | tag 触发的 Windows 安装器 job；NSIS 未签名；`latest.yml` / blockmap 挂 GitHub Release；electron-updater 已接线                                                                                             | `.github/workflows/release.yml`、`apps/desktop/src/main/updater.ts`                    |
+| 真实证据   | D4a Web 侧真实 e2e 已补（`device-login.spec.ts`，2026-12-14 快照 4 passed）；**OS 协议唤起 Electron / 桌面原生确认框 / 窗口焦点 / 托盘 / DPAPI·Keystore 跨重启、真实安装包 / 真实更新 / 真机人工证据待补** | [全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)                       |
 
 ## 2. 阶段
 
@@ -53,7 +53,7 @@
   [ADR 0042](../adr/0042-desktop-quick-login-fixed-port-device-key.md)（已批准）。
 - **验收**：固定端口绑定与 Host / Origin 拒绝；深链冷启动不丢事件；摘要篡改 / 过期 / 公钥缺失
   一律拒绝；确认端拿不到 Web AT / RT；Web claim 成功；未安装 / 取消 / 超时降级到密码或 OTP。
-- **状态**：已完成（工作区；自动化）。真机 / 真实安装包证据仍待补，不写成「真机已验收」。
+- **状态**：已完成（工作区；自动化）。D4a Web 侧真实 e2e 已补（2026-12-14 快照 4 passed）；OS 深链唤起 Electron / 原生确认框 / 窗口焦点 / 托盘 / DPAPI·Keystore 跨重启与真机 / 真实安装包证据仍待补，不写成「真机已验收」。
 
 ### R2 · 发现面与发布收口（计划；D4b 条件批准 / blocked）
 

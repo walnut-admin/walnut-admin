@@ -1,7 +1,9 @@
 # 自建扫码登录 + Web 发现本机桌面端一键登录：实施计划
 
 > **状态：主路径已完成（2026-12-14 更新；2026-12-12 立项）**。已完成：H0–H4、Q0–Q3、
-> D0–D3、D4a、M0a、M0b、M1、M2（自动化；真机 / 扫码人工证据待补）。未完成：Q-App（app realm
+> D0–D3、D4a、M0a、M0b、M1、M2（自动化；D4a Web 侧真实 e2e 已补（目标 run 4 passed），
+> 小程序 DevTools automator 10/10（含扫码 mock）；OS 深链 / Electron 原生确认与真机相机 /
+> 相册等人工证据待补）。未完成：Q-App（app realm
 > Web 扫码）未开始、M3（商店 / 真机矩阵 / 发布）未开始、D4b（loopback 探测 UI）条件批准 /
 > blocked、Q4（SSE）暂缓、Q5（抗截图 / 抗翻拍）backlog。**K7c 已放开 admin-web 的确认端：
 > `admin-web` / `admin-desktop` / `miniapp` / `mobile-app` 的 admin 会话都可确认，app 会话
@@ -194,17 +196,17 @@ flowchart LR
 > 本计划**实际依赖的字段、装饰器语义、policy 决策与错误码 owner** 固定下来。K 改这些接口 =
 > 改本计划的集成契约，必须先更新 K 与本节的对应行，再允许端点批开工。
 
-**批次与 K 阶段的依赖（K4 已满足；状态为 2026-12-13 口径）**：
+**批次与 K 阶段的依赖（K4 已满足；状态为 2026-12-14 口径）**：
 
-| 本计划批次                             | 需要的 K 阶段                                       | 状态               | 说明                                                            |
-| -------------------------------------- | --------------------------------------------------- | ------------------ | --------------------------------------------------------------- |
-| H0 / H1 / H2 / H4 / Q0 / M0a           | 无（K0 可并行，但不得 import K 的运行时）           | 已完成             | 契约 / 本地能力 / 状态机 / 数据面已落地                         |
-| Q1 / D0 / D1 / D2 / D3 / D4a / Q2 / Q3 | **K4**（元数据全量 + enforce 契约冻结）             | 已完成（自动化）   | 端点 / Web UI / 审计限流已落地；真机扫码人工证据待补            |
-| D4b                                    | K4                                                  | 条件批准 / blocked | loopback 探测 UI 不得早于 D4a 真实证据稳定                      |
-| Q4                                     | K4 + R3-B1                                          | 暂缓（可选）       | SSE 非关键路径，轮询是 P0                                       |
-| M0b                                    | **K3 + K4 + K 的 admin-mobile 预认证 CAP 契约扩展** | 已完成（自动化）   | Risk / CAP / Sign 原生预认证与 admin-mobile CAP override 已落地 |
-| M1 / M2                                | M0b 之后                                            | 已完成（自动化）   | App 登录 / 扫码确认代码已落地；真机扫码待补                     |
-| M3                                     | M2 之后                                             | 未开始             | 商店 / 真机矩阵 / 发布链                                        |
+| 本计划批次                             | 需要的 K 阶段                                       | 状态               | 说明                                                                                                                    |
+| -------------------------------------- | --------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| H0 / H1 / H2 / H4 / Q0 / M0a           | 无（K0 可并行，但不得 import K 的运行时）           | 已完成             | 契约 / 本地能力 / 状态机 / 数据面已落地                                                                                 |
+| Q1 / D0 / D1 / D2 / D3 / D4a / Q2 / Q3 | **K4**（元数据全量 + enforce 契约冻结）             | 已完成（自动化）   | 端点 / Web UI / 审计限流已落地；D4a Web 侧真实 e2e 已补（4 passed）；真机扫码与 OS 深链 / Electron 原生确认人工证据待补 |
+| D4b                                    | K4                                                  | 条件批准 / blocked | loopback 探测 UI 不得早于 D4a 真实证据稳定                                                                              |
+| Q4                                     | K4 + R3-B1                                          | 暂缓（可选）       | SSE 非关键路径，轮询是 P0                                                                                               |
+| M0b                                    | **K3 + K4 + K 的 admin-mobile 预认证 CAP 契约扩展** | 已完成（自动化）   | Risk / CAP / Sign 原生预认证与 admin-mobile CAP override 已落地                                                         |
+| M1 / M2                                | M0b 之后                                            | 已完成（自动化）   | App 登录 / 扫码确认代码已落地；小程序 DevTools automator 10/10（含扫码 mock）；真机相机 / 相册待补                      |
+| M3                                     | M2 之后                                             | 未开始             | 商店 / 真机矩阵 / 发布链                                                                                                |
 
 **本计划读取的 AuthContext 字段**（只读；写入者见 K §1.2.2）：
 
@@ -1509,6 +1511,20 @@ apps/mobile-app/capacitor.config.ts                          改（深链 / 相�
 - 移动端：`apps/mobile-app` 的 Maestro 用例（登录 + 手动输入 ticket）作为可选层，
   不作为 CI 硬门禁；至少断言请求头是 `x-client-type: admin-mobile`。
 
+> **2026-12-14 自动化补充**
+>
+> - **D4a Web 侧真实 e2e**：`apps/e2e/tests/journey/device-login.spec.ts` 用真实浏览器点击
+>   `DesktopLoginButton` → 创建 intent → 测试侧真实 admin-desktop 会话 + 临时 Ed25519 设备密钥
+>   走 detail / summary / attach / approve → claim → Web 登录；另有 deny 负向（claim 40062）。
+>   目标 run 4 passed；`pnpm --filter @walnut/e2e test` 18 files / 277 tests passed。
+> - **仍待人工（D4a）**：OS 协议真正唤起 Electron、桌面原生确认框、窗口焦点、托盘、
+>   DPAPI / Keystore 跨重启。**D4b 未实现**，保持条件批准 / blocked；真实 Chromium LNA 权限弹窗
+>   需人工。
+> - **miniapp DevTools automator**：`pnpm --filter @walnut/miniapp test:weapp` 10 passed / 10；
+>   新增扫码页 mock（mock `wx.scanCode` 返回 `walnut-admin://auth/qr#t=<ticket>` + mock
+>   `/auth/qr/scan`，验证进入 confirm 阶段、短码、origin、掩码账号与 ticket 上报）。
+>   真机相机 / 相册选择 / 微信原生扫码 UI / 权限弹窗仍需人工。
+
 ### 8.4 安全专项
 
 | 攻击                               | 用例                                                              | 期望                                                         |
@@ -1531,6 +1547,9 @@ apps/mobile-app/capacitor.config.ts                          改（深链 / 相�
 - canary：用固定 ticket / token 字符串跑完整流程，grep 服务端与桌面端日志，断言零命中。
 - 审计行：`sys_log_auth.identifier` 只含 `qr:<intentRef>` / `device:<intentRef>`，不含账号 / 设备名。
 - `[AuthAudit]` 行不含 verifier / signature / AT / RT / 手机号 / 邮箱。
+- **2026-12-14 补充**：`verifier` 已加入 `REQUEST_LOG_SENSITIVE_KEYS` / `SENSITIVE_TEXT_KEYS`
+  与 `log-redaction.drift.spec.ts` 的敏感键基线（`99dc8b24`）；claim 请求体不再原样落日志 /
+  审计。
 
 ## 9. 契约、DB 与迁移
 
