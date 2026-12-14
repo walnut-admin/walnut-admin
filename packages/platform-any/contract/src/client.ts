@@ -125,7 +125,7 @@ function freezeProfile(profile: IWalnutAdminClientProfile): IWalnutAdminClientPr
   })
 }
 
-/** 五端载体画像（唯一真源；server 与前端共用） */
+/** 四端载体画像（唯一真源；server 与前端共用） */
 export const CLIENT_PROFILES: Readonly<Record<IWalnutAdminClientType, IWalnutAdminClientProfile>> =
   Object.freeze({
     [ClientType.ADMIN_WEB]: freezeProfile({

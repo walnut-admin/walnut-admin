@@ -55,7 +55,7 @@ export class MiniAppQrError extends Error {
 /**
  * 服务端业务码 → UI 分类。
  *
- * 40054（确认端账号 / 设备不匹配）与 40122（端不被允许）是 K7c 前最常见的拒绝：
+ * 40054（确认端账号 / 设备不匹配）与 40122（端 / 策略不允许）仍是拒绝路径：
  * 两者都必须有明确文案，绝不能显示「已确认」。
  */
 const QR_HTTP_ERROR_MAP: Readonly<Record<number, MiniAppQrErrorCode>> = {
@@ -98,8 +98,7 @@ const QR_ERROR_MESSAGES: Readonly<Record<MiniAppQrErrorCode, string>> = {
   MFA_REQUIRED: '当前登录会话还未完成二次验证，请先完成 MFA 再扫码确认',
   MFA_VERIFY_FAILED: 'MFA 验证未通过，请重新完成二次验证后再试',
   CLIENT_MISMATCH: '登录端类型不匹配，请重新登录后再确认',
-  CLIENT_NOT_ALLOWED:
-    '当前端暂不能确认这次登录：服务端尚未开放小程序扫码确认，请使用管理员 App 或等待服务端放开（K7c）后重试。',
+  CLIENT_NOT_ALLOWED: '当前端暂不能确认这次登录，请稍后重试。',
   SESSION_ENDED: '当前登录会话已结束，请重新登录后再扫码',
   UNAVAILABLE: '扫码登录暂不可用，请稍后再试',
   UNKNOWN: '扫码确认失败，请稍后再试',

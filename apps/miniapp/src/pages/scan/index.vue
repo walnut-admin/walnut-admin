@@ -89,7 +89,7 @@ const expiredLabel = computed(() =>
   t('miniapp.scan.expired', '二维码已过期，请让网页刷新后重新扫码。'),
 )
 const unconfirmedLabel = computed(() =>
-  t('miniapp.scan.unconfirmed', '当前服务端尚未放开小程序确认（K7c 前），本次操作没有成功。'),
+  t('miniapp.scan.unconfirmed', '本次操作没有成功，请稍后重试。'),
 )
 
 const expired = computed(() => phase.value === 'confirm' && secondsLeft.value <= 0)

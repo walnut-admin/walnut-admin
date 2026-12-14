@@ -19,8 +19,9 @@ import { createMfaController } from './mfa-controller'
  * 登录页在 OTP / 密码 / 微信登录成功后按 AT payload 的 `mfaSetup && !mfaVerified`
  * 跳到这里；成功后用轮换后的 AT / RT 覆盖本地会话并回到原页面（默认首页）。
  *
- * 当前服务端 `RequireClientType` 尚未包含 miniapp：40122 时页面明确提示
- * 「当前端暂不能完成 MFA」，不伪装成功（K7c 放开后自然可用）。
+ * K7c 起服务端 `RequireClientType` 已包含 miniapp / mobile-app：管理员在 miniapp
+ * 用 OTP 登录后走同一条 TOTP 第二因子通道；若端被策略关闭，40122 映射为明确错误，
+ * 不伪装成功。
  */
 
 definePageJson({

@@ -12,11 +12,12 @@ import {
 } from '../helpers/create-integration-app'
 
 /**
- * 179346（数据库审计去重）的库级判据：
- * `auth_client_policy.realm` 列已删除，realm 由 `client_type` 推导；
- * 唯一键是 `client_type` 单列（`uq_client_policy_client_type`），同 clientType 不能两行；
- * 五端初始策略仍可读（经真实 Repository / Service 读，不是直接查列）；
- * 新增的 CHECK 约束真实存在于五张表上。
+ * 多端认证策略 schema 的库级判据（K7b / K7c 后的现役形态）：
+ * `auth_client_policy.realm` 列存在（179355 恢复），realm 权威是账号 `sys_user.realm`（K7a）；
+ * 唯一键是组合 `(realm, client_type)`（`uq_client_policy_realm_client_type`），同组合不能两行；
+ * 策略行矩阵（admin / app 两域 × 现存客户端组合）经真实 Repository / Service 读取，不是直接查列；
+ * K7c（179356）删除 `(admin, admin-mobile)`，启用 `(admin, miniapp)` / `(admin, mobile-app)`；
+ * RT / 策略 CHECK 只接受四端，审计表保留 `admin-mobile` 历史值。
  * 迁移的 up / down / 重复 up 可逆性由 globalSetup 的 `runMigrations → undo 全部 → 重跑` 覆盖（每个 integration run 都会走一遍）。
  */
 describe('179346 auth schema dedup (on real PG)', () => {

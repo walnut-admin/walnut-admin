@@ -15,7 +15,8 @@ import {
  * 扫码确认页（M2；计划 §3.1 / §3.4 / §7.5 M2）。
  *
  * 路由对所有单载体安装包注册，可用性由会话 realm 决定（router 先挡一层，页面兜底）。
- * 服务端未放开 mobile-app 的 admin realm 时回 40122：UI 展示未开放，不清会话。
+ * K7c 起 mobile-app 的 admin 会话可扫码确认；端被策略关闭时服务端回 40122，
+ * UI 展示未开放，不清会话。
  * 确认页只展示服务端白名单字段；确认端不持有 Web AT / RT；默认焦点「拒绝」。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
  */

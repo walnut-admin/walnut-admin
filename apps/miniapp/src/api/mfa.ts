@@ -12,8 +12,9 @@ import { MiniAppHttpError } from '@/http/http-client'
  * MFA（TOTP / 备用码）第二因子 API —— 复用服务端既有端点，不新造协议：
  * `GET /auth/mfa/status` + `POST /system/user/mfa/totp/verify`。
  *
- * 当前服务端 `RequireClientType` 尚未包含 miniapp：40122 时页面明确提示
- * 「当前端暂不能完成 MFA」，不伪装成功（K7c 放开后自然可用）。
+ * K7c 起服务端 `RequireClientType` 已包含 miniapp / mobile-app：管理员在 miniapp
+ * 用 OTP 登录后走同一条 TOTP 第二因子通道；若端被策略关闭，40122 仍映射为
+ * CLIENT_NOT_ALLOWED 并明确提示，不伪装成功。
  *
  * LINK: apps/docs/src/zh-CN/content/plans/mobile-miniapp-plan.md
  */
@@ -74,8 +75,7 @@ const MFA_ERROR_MESSAGES: Readonly<Record<MiniAppMfaErrorCode, string>> = {
   NOT_ENROLLED: '当前账号尚未绑定 TOTP，请先在管理端完成 MFA 绑定。',
   SESSION_ENDED: '当前登录会话已结束，请重新登录。',
   CLIENT_MISMATCH: '登录端类型不匹配，请重新登录。',
-  CLIENT_NOT_ALLOWED:
-    '当前端暂不能完成 MFA 验证：服务端尚未开放小程序管理员登录，请使用管理端或等待 K7c 放开后重试。',
+  CLIENT_NOT_ALLOWED: '当前端暂不能完成 MFA 验证，请稍后重试。',
   RATE_LIMITED: '操作过于频繁，请稍后重试。',
   UNAVAILABLE: 'MFA 服务暂不可用，请稍后再试。',
   UNKNOWN: 'MFA 验证失败，请稍后再试。',
