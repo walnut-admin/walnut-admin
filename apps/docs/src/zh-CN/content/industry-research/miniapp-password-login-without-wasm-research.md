@@ -33,7 +33,8 @@
 
 1. **小程序登录 = 账号密码（手机/邮箱标识）+ 手机/邮箱 OTP**；微信 legacy 默认关闭、只保留不扩展。
 2. **小程序是 app realm（`app-user`），不扫 admin-web**；扫码登录由
-   [QR 调研](./self-built-qr-login-research.md)与实施计划接管，确认端是 `admin-mobile`。
+   [QR 调研](./self-built-qr-login-research.md)与实施计划接管，确认端当时记为 `admin-mobile`
+   （历史值：K7c 已完全删除；现为 `miniapp` / `mobile-app` 的 admin 会话）。
 3. **路由以 B4 的 `/auth/app/password/*` 为基线**：`login` / `set` / `change` /
    `reauth/otp/send` / `reauth/otp/verify`。**forget / reset 不在 B4**，列为 P1（需要时另立批次）；
    本篇不再把 `/auth/password/*` 当现行契约。

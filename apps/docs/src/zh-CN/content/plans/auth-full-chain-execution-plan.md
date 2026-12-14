@@ -115,6 +115,10 @@ pnpm walnut prepush
 
 ### 3.3 移动端
 
+> **历史标注**：M0a / M0b / M1 / M2 的 `admin-mobile` 是立项时的过渡载体，K7c（迁移 179356）
+> 已完全删除，不再签发；现役统一 `mobile-app` 的 admin / app 会话（管理员 OTP + MFA）。
+> 批次记录保留为实施历史。
+
 | 批次 | 目标                                                                                               | 依赖              | 验收                                                                                                                                                      | 测试类型                       | 状态                                          |
 | ---- | -------------------------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | --------------------------------------------- |
 | M0a  | admin-mobile 数据面：contract / realm 映射 / DB CHECK / 策略种子 / 默认策略 / 维护任务；无登录入口 | H0a（已完成）     | contract 测试与快照；迁移 + 策略种子 parity；维护任务对 admin-mobile 的过滤正确；无新端流量                                                               | integration（contract / 迁移） | **已完成**                                    |
@@ -161,9 +165,9 @@ pnpm walnut prepush
 
 ### 3.7 最终集成
 
-| 批次             | 目标                                                                                                                       | 依赖                                         | 验收                                                                                                                                                                                                                                                                                                                                         | 测试类型                   | 状态                             |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------- |
-| T2 / 最终 Review | 全端、全登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据、刷新 / 踢人 / 绝对过期的系统性真实集成测试 + 独立 Review | T、K6、B4、M3、Q3、Q-App、D4b、R3-B1 / R3-B2 | 矩阵全绿；无 mock 认证链；Review P0 / P1 关闭或书面接受；runbook 可执行；文档与计划状态一致。自动化：四模式（observe/entry/all/default-deny）+ 两个专用 suite（admin-mobile/app-password）server-e2e 全绿；integration 1073 为本地全量证据，CI 覆盖 test:security（154）+ server-e2e；真机证据（M3 / B3/B4/M1 / M2 扫码 / D4a 桌面）仍待补。 | 真实 HTTP + e2e + 真机证据 | **自动化部分完成（2026-12-13）** |
+| 批次             | 目标                                                                                                                       | 依赖                                         | 验收                                                                                                                                                                                                                                                                                                                                                                            | 测试类型                   | 状态                             |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------- |
+| T2 / 最终 Review | 全端、全登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据、刷新 / 踢人 / 绝对过期的系统性真实集成测试 + 独立 Review | T、K6、B4、M3、Q3、Q-App、D4b、R3-B1 / R3-B2 | 矩阵全绿；无 mock 认证链；Review P0 / P1 关闭或书面接受；runbook 可执行；文档与计划状态一致。自动化：四模式（observe/entry/all/default-deny）+ 两个专用 suite（**历史值 admin-mobile**；K7c 后为 admin-native、app-password）server-e2e 全绿；integration 1073 为本地全量证据，CI 覆盖 test:security（154）+ server-e2e；真机证据（M3 / B3/B4/M1 / M2 扫码 / D4a 桌面）仍待补。 | 真实 HTTP + e2e + 真机证据 | **自动化部分完成（2026-12-13）** |
 
 ## 4. 真实集成测试矩阵
 
@@ -182,34 +186,34 @@ pnpm walnut prepush
 
 ### 4.2 矩阵
 
-| #   | 用户      | token / 端               | 端点族              | 期望码            | 构造 / 断言                                                              |
-| --- | --------- | ------------------------ | ------------------- | ----------------- | ------------------------------------------------------------------------ |
-| 1   | root      | admin-web                | 系统 CRUD           | 20000             | 真实 root 登录；验证 realm / client 仍受端点声明约束                     |
-| 2   | admin     | admin-web                | 系统 CRUD（有权限） | 20000             | 真实授权账号；权限与角色同时满足                                         |
-| 3   | admin     | admin-web                | 系统 CRUD（无权限） | 40105             | 移除该角色权限后重登 / 刷新；断言权限面拒绝                              |
-| 4   | admin     | admin-web                | 角色门端点          | 40106             | 用不含目标角色的真实账号；断言角色面拒绝                                 |
-| 5   | developer | admin-web                | 管理面只读          | 20000             | developer 角色允许的管理面端点；不越权写                                 |
-| 6   | visitor   | admin-web                | 系统 CRUD 写        | 40105             | 真实 visitor 登录；写动作被 visitor 语义拒绝                             |
-| 7   | visitor   | admin-web                | 系统 CRUD 读        | 20000             | 仅访问 visitor 被授予的只读子集                                          |
-| 8   | app-user  | miniapp                  | app 自助            | 20000             | 真实 OTP / 密码登录；`/auth/permissions`、`/system/user/me/profile` 全链 |
-| 9   | app-user  | miniapp                  | 系统 CRUD           | 40122             | app realm token 打 admin 端点；端点不允许该 client / realm               |
-| 10  | app-user  | miniapp                  | 刷新                | 40121             | 用 app realm 的真实 RT，但请求声明 admin-web；断言客户端 / 会话不一致    |
-| 11  | locked    | admin-web                | 登录                | 40118 / 40104     | 锁定记录命中 40118；账号停用命中 40104；两者都来自真实 DB 状态           |
-| 12  | MFA       | admin-web                | 敏感操作            | 40119             | 未完成 step-up 的真实请求；完成真实 ticket 后重放同一请求得 20000        |
-| 13  | admin     | admin-web                | 登录                | 40109             | 同 `(user, device, clientType)` 已有现役 RT；真实第二次登录              |
-| 14  | 匿名      | admin-web                | CAP 保护的登录入口  | 40116             | 真实 CAP 挑战未完成；不是伪造 header                                     |
-| 15  | 匿名      | admin-web                | CAP 保护的登录入口  | 40117             | 真实 CAP 挑战过期后重试                                                  |
-| 16  | app-user  | miniapp                  | OTP send            | 42901（HTTP 429） | 真实连续发送触发限流 / 日预算；断言冷却与 `Retry-After`                  |
-| 17  | app-user  | miniapp                  | QR / device         | 50301             | `app.auth.qrcode=0` / `app.auth.deviceLogin=0`；真实开关关闭             |
-| 18  | app-user  | miniapp                  | app 密码            | 50301             | `app.auth.password.authEnable=0`；密码入口不可用                         |
-| 19  | admin     | admin-web（AT 过期）     | 任意受保护端点      | 40101             | 真实短 TTL 等待 AT 过期；刷新后重放成功                                  |
-| 20  | admin     | admin-web（RT 被踢）     | 刷新                | 40102             | 真实按 sid 踢 / 全端登出后拿旧 RT 刷新；断言终态                         |
-| 21  | admin     | admin-desktop            | 快捷登录 / 确认     | 20000 / 40122     | 桌面 cookie + 设备签名真实链；admin-web token 打桌面专属端点断言 40122   |
-| 22  | app-user  | miniapp（跨 realm 身份） | OTP / 密码登录      | 40137             | 用 admin 账号的手机 / 邮箱走 app realm 登录；真实身份解析点拒绝          |
-| 23  | admin     | admin-web                | OPAQUE 登录         | 20000             | 真实 OPAQUE start / finish；错误口令另断言 40103                         |
-| 24  | app-user  | mobile-app（app）        | app 自助            | 20000             | 真实 app realm 无 cookie 登录；body RT；与 admin-mobile header 隔离      |
-| 25  | admin     | admin-web                | 刷新                | 20000             | 真实 RT 轮换成功；旧 RT 在宽限期外重放另断言 40124                       |
-| 26  | admin     | admin-web                | 自助（profile 等）  | 20000             | 真实登录后访问本人资料 / 偏好；不依赖管理面权限                          |
+| #   | 用户      | token / 端               | 端点族              | 期望码            | 构造 / 断言                                                                           |
+| --- | --------- | ------------------------ | ------------------- | ----------------- | ------------------------------------------------------------------------------------- |
+| 1   | root      | admin-web                | 系统 CRUD           | 20000             | 真实 root 登录；验证 realm / client 仍受端点声明约束                                  |
+| 2   | admin     | admin-web                | 系统 CRUD（有权限） | 20000             | 真实授权账号；权限与角色同时满足                                                      |
+| 3   | admin     | admin-web                | 系统 CRUD（无权限） | 40105             | 移除该角色权限后重登 / 刷新；断言权限面拒绝                                           |
+| 4   | admin     | admin-web                | 角色门端点          | 40106             | 用不含目标角色的真实账号；断言角色面拒绝                                              |
+| 5   | developer | admin-web                | 管理面只读          | 20000             | developer 角色允许的管理面端点；不越权写                                              |
+| 6   | visitor   | admin-web                | 系统 CRUD 写        | 40105             | 真实 visitor 登录；写动作被 visitor 语义拒绝                                          |
+| 7   | visitor   | admin-web                | 系统 CRUD 读        | 20000             | 仅访问 visitor 被授予的只读子集                                                       |
+| 8   | app-user  | miniapp                  | app 自助            | 20000             | 真实 OTP / 密码登录；`/auth/permissions`、`/system/user/me/profile` 全链              |
+| 9   | app-user  | miniapp                  | 系统 CRUD           | 40122             | app realm token 打 admin 端点；端点不允许该 client / realm                            |
+| 10  | app-user  | miniapp                  | 刷新                | 40121             | 用 app realm 的真实 RT，但请求声明 admin-web；断言客户端 / 会话不一致                 |
+| 11  | locked    | admin-web                | 登录                | 40118 / 40104     | 锁定记录命中 40118；账号停用命中 40104；两者都来自真实 DB 状态                        |
+| 12  | MFA       | admin-web                | 敏感操作            | 40119             | 未完成 step-up 的真实请求；完成真实 ticket 后重放同一请求得 20000                     |
+| 13  | admin     | admin-web                | 登录                | 40109             | 同 `(user, device, clientType)` 已有现役 RT；真实第二次登录                           |
+| 14  | 匿名      | admin-web                | CAP 保护的登录入口  | 40116             | 真实 CAP 挑战未完成；不是伪造 header                                                  |
+| 15  | 匿名      | admin-web                | CAP 保护的登录入口  | 40117             | 真实 CAP 挑战过期后重试                                                               |
+| 16  | app-user  | miniapp                  | OTP send            | 42901（HTTP 429） | 真实连续发送触发限流 / 日预算；断言冷却与 `Retry-After`                               |
+| 17  | app-user  | miniapp                  | QR / device         | 50301             | `app.auth.qrcode=0` / `app.auth.deviceLogin=0`；真实开关关闭                          |
+| 18  | app-user  | miniapp                  | app 密码            | 50301             | `app.auth.password.authEnable=0`；密码入口不可用                                      |
+| 19  | admin     | admin-web（AT 过期）     | 任意受保护端点      | 40101             | 真实短 TTL 等待 AT 过期；刷新后重放成功                                               |
+| 20  | admin     | admin-web（RT 被踢）     | 刷新                | 40102             | 真实按 sid 踢 / 全端登出后拿旧 RT 刷新；断言终态                                      |
+| 21  | admin     | admin-desktop            | 快捷登录 / 确认     | 20000 / 40122     | 桌面 cookie + 设备签名真实链；admin-web token 打桌面专属端点断言 40122                |
+| 22  | app-user  | miniapp（跨 realm 身份） | OTP / 密码登录      | 40137             | 用 app 账号走 OPAQUE / admin 通道，或用 admin 账号走 app 账号密码；真实身份解析点拒绝 |
+| 23  | admin     | admin-web                | OPAQUE 登录         | 20000             | 真实 OPAQUE start / finish；错误口令另断言 40103                                      |
+| 24  | app-user  | mobile-app（app）        | app 自助            | 20000             | 真实 app realm 无 cookie 登录；body RT；与 `mobile-app` admin 会话的端点隔离          |
+| 25  | admin     | admin-web                | 刷新                | 20000             | 真实 RT 轮换成功；旧 RT 在宽限期外重放另断言 40124                                    |
+| 26  | admin     | admin-web                | 自助（profile 等）  | 20000             | 真实登录后访问本人资料 / 偏好；不依赖管理面权限                                       |
 
 > 矩阵里的 `42901` 是业务码，HTTP 状态为 429；`50301` 是端点 / 通道关闭；`40137` 是 app realm
 > 身份归属冲突。三者都不要用别的错误码兜底。
@@ -237,7 +241,7 @@ pnpm -C apps/server test:server:e2e
 pnpm -C apps/server test:server:e2e:entry
 pnpm -C apps/server test:server:e2e:all
 pnpm -C apps/server test:server:e2e:default-deny
-pnpm -C apps/server test:server:e2e:admin-mobile
+pnpm -C apps/server test:server:e2e:admin-native
 pnpm -C apps/server test:server:e2e:app-password
 pnpm walnut e2e:default
 pnpm walnut prepush

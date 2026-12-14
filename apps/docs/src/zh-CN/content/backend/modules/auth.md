@@ -115,11 +115,11 @@ CAP 的**强制时点**不在这里，而在全局 `cap.guard`：风险守卫给
 
 端点与守卫：
 
-| 端点                                        | 守卫                                                                                                                            | 说明                                                                                            |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `POST /auth/opaque/user/login/start`        | JwtFree + Functional(`app.auth.opaque.authEnable`) + 签名（单因子）                                                             | body `{ userName, start }`，返回 base64 的 `loginResponse`                                      |
-| `POST /auth/opaque/user/login/finish`       | JwtFree + Functional + `AuthOpaqueUserGuard`（passport-local，字段 `userName` / `finish`）                                      | 返回 `{ accessToken, sessionKey, clientType }` 并下发 `RT_JTI` cookie                           |
-| `POST /auth/opaque/user/login/client-error` | 浏览器端签名；admin-mobile pre-auth 由 `@NativePreAuth` 免签，CAP 由 M0b override 判定（设备已验证 + 策略 `require_cap=false`） | body `{ userName, clientError }`；无论哪种 `clientError` 都落一条失败 `log_auth` 并抛 **40103** |
+| 端点                                        | 守卫                                                                                       | 说明                                                                                            |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `POST /auth/opaque/user/login/start`        | JwtFree + Functional(`app.auth.opaque.authEnable`) + 签名（单因子）                        | body `{ userName, start }`，返回 base64 的 `loginResponse`                                      |
+| `POST /auth/opaque/user/login/finish`       | JwtFree + Functional + `AuthOpaqueUserGuard`（passport-local，字段 `userName` / `finish`） | 返回 `{ accessToken, sessionKey, clientType }` 并下发 `RT_JTI` cookie                           |
+| `POST /auth/opaque/user/login/client-error` | 浏览器端签名；入口白名单只有 `admin-web` / `admin-desktop`（原生端 40122）                 | body `{ userName, clientError }`；无论哪种 `clientError` 都落一条失败 `log_auth` 并抛 **40103** |
 
 `login/start`（`AuthOpaqueCoreService.startLogin`）：
 
@@ -380,10 +380,10 @@ P2-32 修复后（2026-10-29）：`security-policy`（改密/敏感操作）在 
   179346 起这三列与 `auth_refresh_token.realm` / `sys_log_auth.realm` 均有
   `CHECK (realm IN ('admin', 'app'))`，新增域必须同时改迁移。
 - 登录入口不再推导 realm：身份校验通过后取 `sys_user.realm` 作为会话 / AT / RT 的权威域
-  （K7a 已落地）。登录前只做载体与登录通道的**允许域**校验：`admin-web` / `admin-desktop` /
-  `admin-mobile` 当前只承载 `admin`，`miniapp` / `mobile-app` 当前只承载 `app`；OPAQUE / OAuth
-  只服务 `admin`，OTP 双域，app 账号密码只服务 `app`。不一致在身份解析点返回 **40137**；
-  token / 会话 / RT 行 / 端点声明之间的不一致仍是 **40121**（K6 起没有观察模式开关）。
+  （K7a 已落地）。登录前只做载体与登录通道的**允许域**校验：`admin-web` / `admin-desktop`
+  只承载 `admin`；`miniapp` / `mobile-app` 同时承载 `admin` / `app`（K7c，管理员必须 OTP + MFA）；
+  OPAQUE / OAuth 只服务 `admin`，OTP 双域，app 账号密码只服务 `app`。不一致在身份解析点返回
+  **40137**；token / 会话 / RT 行 / 端点声明之间的不一致仍是 **40121**（K6 起没有观察模式开关）。
 - **身份一致性覆盖存量会话**：`validateAccessPayload`（HTTP / WS 共用）与 `getNewAccessToken`
   校验 AT × 会话记录，以及 RT 行 `(realm, client_type)` 是否被载体画像允许；K7a 起不再用
   `getRealmByClientType(行 client_type)` 反推 realm。观察期留下的跨域旧会话无法继续用旧 AT /
@@ -426,13 +426,13 @@ admin-web（审计是旁路写，不反向影响登录响应）。
 #### 3.6.3 端级策略 `auth_client_policy`
 
 当前持久化是每 `(realm, client_type)` 一行（K7b / 迁移 179355 恢复 `realm` 列与组合唯一键）；
-同一载体在 admin / app 两个域下可分别配置。`(admin, miniapp)` / `(admin, mobile-app)` 是
-全 NULL + `status=false` 的占位行，K7c 才启用。
+同一载体在 admin / app 两个域下可分别配置。`(admin, miniapp)` / `(admin, mobile-app)` 在 K7c
+（179356）启用为 `status=true`（其余配置列仍 NULL），`(admin, admin-mobile)` 行已删除。
 字段：`allow_concurrent`、`share_token`、`max_sessions`、`on_new_login`（`reject` / `replace` /
 `allow`）、`replace_scope`（`same_client` / `all_clients`）、`absolute_ttl_seconds`、
 `require_device/sign/cap/mfa`、`status`。
-迁移内置各端初始行（`admin-web` / `admin-desktop` / `admin-mobile` / `miniapp` / `mobile-app`，
-以 contract `ClientType` 为准），有效默认 `on_new_login=reject`
+迁移内置各端初始行（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`，
+以 contract `ClientType` 为准；K7c 起四端），有效默认 `on_new_login=reject`
 （与 P1 之前的 40109 语义一致；179350 起行内配置列可为 `NULL`，表示继承 env/默认）。
 
 读取顺序：进程内缓存（60s）→ DB 行 → 内置默认 + env 兜底
@@ -449,9 +449,10 @@ admin-web（审计是旁路写，不反向影响登录响应）。
 
 ##### 3.6.3.1 安全档位在 Guard 链内的消费（P1-7，2026-12-11）
 
-P1-7 的完成范围是 **admin-web / admin-desktop**：`require_device` / `require_sign` /
-`require_cap` / `require_mfa` 由**现有全局守卫**读取 `AuthClientPolicyService` 的端级行
-决定，**没有新增全局 APP_GUARD、黄金顺序未改**：
+P1-7 的初始完成范围是 **admin-web / admin-desktop**；K7c 起四端都走现役策略行
+（`(admin, miniapp)` / `(admin, mobile-app)` 由 179356 启用）。`require_device` /
+`require_sign` / `require_cap` / `require_mfa` 由**现有全局守卫**读取
+`AuthClientPolicyService` 的端级行决定，**没有新增全局 APP_GUARD、黄金顺序未改**：
 
 | 档位             | 消费点                 | 语义                                                                                                                                                                                            |
 | ---------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -471,8 +472,8 @@ Device / Sign / CAP 按默认最严档位执行，MFA 回落 `require_mfa=false`
 时只接受签名 `DEVICE_ID` cookie，`x-device-id` header 仅对 miniapp / mobile-app 生效；
 浏览器 AT 只带 header 直接 40101。
 
-**原生端 deviceId 读取（部分落地）**：`require_*` 字段已能被 admin 端 Guard 消费；
-`DeviceGuard` / `SignGuard` / `MFA Guard` / `RiskGuard` 的 deviceId 已走统一 helper
+**原生端 deviceId 读取（部分落地）**：`require_*` 字段已能被四端的 Guard 消费（含 K7c 的
+admin 原生会话）；`DeviceGuard` / `SignGuard` / `MFA Guard` / `RiskGuard` 的 deviceId 已走统一 helper
 （签名 cookie 优先、`x-device-id` 回落），但 `CapGuard` / `LockGuard`
 仍只读 `DEVICE_ID` cookie。因此 miniapp/mobile-app 的 CAP / 锁定闸尚未打通；
 接入时必须把这些 guard 的 deviceId 读取切到统一 helper，**不得**用 `SignFree` 或放宽
@@ -586,10 +587,12 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
   只允许注册默认 / 历史解释 / 测试。零用户可见变化、无 DB 迁移。
 - **K7b 已完成（工作区；主会话验证中）**：策略 / 守卫 / 义务按 `(realm, clientType)` 与 realm
   安全下限收口；迁移 `1793550000000-AuthClientPolicyRealm` 已恢复 `auth_client_policy.realm` 列与
-  组合唯一键，`(admin, miniapp)` / `(admin, mobile-app)` 仅是全 NULL + `status=false` 占位行。
-- **K7c 计划中**：放开 `miniapp` / `mobile-app` 的 admin realm，移除过渡 `admin-mobile`，统一
-  `mobile-app`。小程序 MFA / 扫码确认的**客户端 UI 已落地**，但服务端允许集与 MFA / 扫码前置仍
-  由 K7c 放开；K7c 之前管理员账号在 `miniapp` / `mobile-app` 仍按 40137 拒绝，扫码不可端到端使用。
+  组合唯一键，并追加 `(admin, miniapp)` / `(admin, mobile-app)` 占位行。
+- **K7c 已完成（工作区；主会话验证中）**：`miniapp` / `mobile-app` 放开 admin realm（管理员账号
+  OTP + MFA），MFA / QR 允许集补齐；迁移 `1793560000000-DropAdminMobileClient` 启用
+  `(admin, miniapp)` / `(admin, mobile-app)` 为 `status=true`、删除 `admin-mobile` 策略行与 RT 行，
+  RT / 策略 CHECK 收窄为四端。`admin-mobile` 已完全移除，无兼容层；统一 `mobile-app`。
+  `admin-mobile` 只作为 **历史值** 保留在审计历史与迁移 DOWN 说明里，不再签发。
 
 ## 4. 外部 OAuth
 

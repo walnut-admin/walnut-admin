@@ -127,12 +127,12 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 - 设备名由服务端生成且全局唯一，客户端不能传。
 - Device Guard 先校验设备 id 形态（`d1_` + 32 hex），再查 `SYSTEM:DEVICE` 缓存，miss 回源 `sys_device`；`banned` 先于 `locked` 判定。
 - **端档位解析是 fail-closed 的**：`resolveGuardRequestClientType` 只看已登录 AT 的 `ct`（缺失按 `admin-web`）；未登录请求**忽略** header / body / query 的自报值，一律按 `admin-web`（最严档位）处理。否则匿名请求自报 `admin-desktop` 就能选到 `require_cap=false` 的档位，等于让攻击者自行关闭人机验证。
-- **已落地的读取通道**：Device Guard 按「cookie 优先，回落 `x-device-id` / `x-refresh-token` / `body.refreshToken`」读取；**认证层**（JWT strategy / WS 握手 / 匿名心跳的已验证身份）保留来源并按 AT `ct` 门控：浏览器端（`admin-web` / `admin-desktop`）只接受签名 `DEVICE_ID` cookie，`x-device-id` header 仅对 `miniapp` / `mobile-app` 生效 —— 知道受害者 deviceId 不能替代签名 cookie 重放 AT。`require_device/sign/cap/mfa` 由对应 Guard 按 `(realm, client_type)` 策略消费。**部分落地**：Device / Sign / MFA / Risk 已走统一 `getWalnutAdminDeviceId` helper；CAP / Lock 仍只认 `DEVICE_ID` cookie，原生端 CAP / 锁定闸待打通；Risk / Lock 没有端级档位。
+- **已落地的读取通道**：Device Guard 按「cookie 优先，回落 `x-device-id` / `x-refresh-token` / `body.refreshToken`」读取；**认证层**（JWT strategy / WS 握手 / 匿名心跳的已验证身份）保留来源并按 AT `ct` 门控：浏览器端（`admin-web` / `admin-desktop`）只接受签名 `DEVICE_ID` cookie，`x-device-id` header 仅对 `miniapp` / `mobile-app` 生效 —— 知道受害者 deviceId 不能替代签名 cookie 重放 AT。`require_device/sign/cap/mfa` 由对应 Guard 按 `(realm, client_type)` 策略消费。**部分落地**：Device / Sign / MFA / Risk 已走统一 `getWalnutAdminDeviceId` helper；CAP / Lock 仍只认 `DEVICE_ID` cookie，原生端（含 K7c 起的 admin 会话）的 CAP / 锁定闸待打通；Risk / Lock 没有端级档位。
 - 校验全通过后按 80% 窗口滑动续期 cookie，因此剩余寿命恒大于 20%。
 
 ### 5.2 端级安全档位 {#client-policy}
 
-`auth_client_policy` 每个 `(realm, client_type)` 一行（K7b 已落地；迁移 179355），Guards 按端消费：
+`auth_client_policy` 每个 `(realm, client_type)` 一行（K7b 已落地；迁移 179355），Guards 按端消费。K7c（迁移 179356）把 `(admin, miniapp)` / `(admin, mobile-app)` 两行从 `status=false` 占位启用为 `status=true`（其余配置列仍为 NULL，按 realm floor / 默认），并删除 `(admin, admin-mobile)` 行；`admin-mobile` 不再是合法 `client_type`。
 
 | 字段             | 消费方                | 语义                                                                                                       |
 | ---------------- | --------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -143,7 +143,8 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 | `status`         | 登录链 / 刷新链       | `false` 时新登录与旧 RT 刷新都 40122                                                                       |
 
 - 策略读取顺序：进程内缓存（60 秒）→ DB 行 → 内置默认 + env 兜底；表缺失或读失败回落默认并记 error，认证可用性优先于策略新鲜度。
-- **未配置端的地板**：`clientType` 是客户端自报的，声明一个没有配置行的端会落到内置默认（可能更宽松）。只要同 realm 已有策略行，未配置端会被拉到同 realm 最严值（`allowConcurrent` / `maxSessions` / `onNewLogin` / `absoluteTtl` / 四个 `require_*`）；已配置端保留自己的档位（含 `admin-desktop` 的 `require_cap=false`）。`replace_scope` 与 `share_token` 不作为地板维度。
+- **未配置端的地板**：`clientType` 是客户端自报的，声明一个没有配置行的端会落到内置默认（可能更宽松）。只要同 realm 已有策略行，未配置端会被拉到同 realm 最严值（`allowConcurrent` / `maxSessions` / `onNewLogin` / `absoluteTtl` / 四个 `require_*`）；已配置端保留自己的档位（含 `admin-desktop` 的 `require_cap=false`，以及 K7c 启用的 `(admin, miniapp)` / `(admin, mobile-app)` 全 NULL 行）。`replace_scope` 与 `share_token` 不作为地板维度。
+- **admin native 不是免 CAP**：`miniapp` / `mobile-app` 的 admin 会话按 `(admin, miniapp)` / `(admin, mobile-app)` 档位判定；CAP 义务仍按 K3 的原生等价门禁（设备已验证 + 风险评分 + 请求签名 + MFA，带 owner / expiresAt 的短期例外）。CAP / Lock 的 deviceId 仍只认 cookie，是原生端的已知缺口，不是放开策略。
 - **未接线**：Risk / Lock 没有端级档位；策略表的 CRUD API 已落地（`GET/PATCH /system/auth/policy/:realm/:clientType`），admin 前端配置页尚未接线。
 
 ### 5.3 Risk 与 CAP {#risk-cap}
@@ -259,4 +260,4 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 - [ADR 0039：多端客户端选型](../../adr/0039-multi-end-client-selection.md) —— 第一方桌面 UA 白名单。
 - [安全与 guard 链](../modules/security.md) —— 逐 Guard 细节、CAP 单实例前提、IP 转发头部署约束。
 - [接口签名安全防护](../../shared/sign.md)、[Cap.js 简易人机验证](../../shared/capjs.md)、[设备追踪](../../shared/device.md)。
-- **端级档位现状**：`require_device` / `require_sign` / `require_cap` / `require_mfa` 已由对应 Guard 消费（admin-web / admin-desktop 完成）；认证层已按 AT `ct` 限制 `x-device-id` 只服务原生端。原生端 Sign/CAP/MFA/Risk/Lock 仍只读 cookie deviceId，设备证明/密钥绑定随端侧批次。本页 §4 的通用链不变。
+- **端级档位现状**：`require_device` / `require_sign` / `require_cap` / `require_mfa` 已由对应 Guard 对四端消费（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`；K7c 起后两端的 admin 会话也走现役策略行）。认证层已按 AT `ct` 限制 `x-device-id` 只服务原生端；CAP / Lock 仍只读 cookie deviceId，原生端的 CAP / 锁定闸仍待打通。本页 §4 的通用链不变。

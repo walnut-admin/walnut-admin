@@ -60,6 +60,12 @@ interface IWalnutAdminRefreshTokenPayload {
 
 ### 2.3 端侧凭据存储与小程序存储边界 {#client-credential-storage}
 
+四端的 RT 交付通道按**载体画像**固定，与账号 realm 无关：`admin-web` / `admin-desktop` 以
+HttpOnly `RT_JTI` cookie 为准；`miniapp` / `mobile-app` 以 `x-refresh-token` header 或
+`body.refreshToken` 为准（K7c 起同一通道同时服务 admin 与 app 会话；服务端仍会无条件回种
+cookie，原生端没有 cookie jar，不能依赖它）。判断依据永远是 RT 行的 `client_type`
+（`shouldExposeRefreshTokenInBody`），不是请求自报的 `x-client-type`。
+
 **admin（浏览器 / 桌面壳）**
 
 | 凭据            | 存储位置                                                   | 生命周期                           |
@@ -236,19 +242,19 @@ sequenceDiagram
 
 ## 5. 失败模式与撤销范围 {#errors}
 
-| 码            | 含义               | 触发与处置                                                                                                                                                                                                                                                                               |
-| ------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 40101         | AT 过期/会话不存在 | JWT 验签失败、AT 过期、`AUTH:SESSIONS` 查无（登出/踢人/按 sid 撤会话后也走这里）；客户端走刷新。注意绝对上限不是 40101，而是 40123                                                                                                                                                       |
-| 40102         | RT 过期/已撤销     | 行不存在、行已过期、设备不匹配、行 `session_id` 与 RT `sid` 不一致；旧 jti 在 reuse 宽限期内也按此处理                                                                                                                                                                                   |
-| 40104         | 账号被禁止登录     | 用户禁用、当前角色停用、COMBINE 全角色停用                                                                                                                                                                                                                                               |
-| 40109         | 重复认证           | `on_new_login=reject` 且同 `(userId, deviceId, clientType)` 已有**未过期**现役 RT；`expired_at <= now` 的未 purge 行不再阻断登录（登录写腿会先撤销它们）。客户端 admin/miniapp 收到 40109 会先 best-effort signout 撤当前设备 RT，再清本地回登录并提示「已结束本设备旧会话，请重新登录」 |
-| 40120         | 授权版本落后       | 角色/状态/改密/全端登出变更后旧 AT 的 `av` 落后；强制刷新后重拉权限                                                                                                                                                                                                                      |
-| 40121         | 端/域不匹配        | AT/RT 的 `realm` / `ct` 与会话/RT 行不一致；或 `getRealmByClientType(ct)` 与会话/行 realm 不一致（登录 / AT 校验 / refresh 三处都拦，**始终 enforce**；owner = JWT 内核 / admission policy / refresh policy）                                                                            |
-| 40122         | 端不被允许         | 登录入口白名单不允许该 `clientType`（如 OPAQUE 收到 `miniapp`）；或策略 `status=false`（端被停用）；或 `default-deny` 下缺准入元数据（owner = RealmGuard / admission policy）                                                                                                            |
-| 40137         | 跨 realm 身份冲突  | OTP / 账号密码在身份解析点发现用户行 realm × 入口 realm 不一致（owner = `AuthPolicyService.assertLoginEntryRealm`；不是 40121）                                                                                                                                                          |
-| 40123         | 会话绝对过期       | `absolute_expires_at` 到点；滑动 TTL 仍有效也不能续，撤销该设备该端 RT + 当前 sid 会话                                                                                                                                                                                                   |
-| 40124         | RT 重用            | 旧 jti 超过 `AUTH_RT_REUSE_GRACE_SECONDS`（默认 10 秒）被重放；撤销该设备全部端会话并打 `[AuthMetrics] rt_reuse_detected`                                                                                                                                                                |
-| 40606 / 40607 | 设备锁定/封禁      | 刷新链不再 DeviceFree；封禁设备不能续 AT                                                                                                                                                                                                                                                 |
+| 码            | 含义               | 触发与处置                                                                                                                                                                                                                                                                                          |
+| ------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 40101         | AT 过期/会话不存在 | JWT 验签失败、AT 过期、`AUTH:SESSIONS` 查无（登出/踢人/按 sid 撤会话后也走这里）；客户端走刷新。注意绝对上限不是 40101，而是 40123                                                                                                                                                                  |
+| 40102         | RT 过期/已撤销     | 行不存在、行已过期、设备不匹配、行 `session_id` 与 RT `sid` 不一致；旧 jti 在 reuse 宽限期内也按此处理                                                                                                                                                                                              |
+| 40104         | 账号被禁止登录     | 用户禁用、当前角色停用、COMBINE 全角色停用                                                                                                                                                                                                                                                          |
+| 40109         | 重复认证           | `on_new_login=reject` 且同 `(userId, deviceId, clientType)` 已有**未过期**现役 RT；`expired_at <= now` 的未 purge 行不再阻断登录（登录写腿会先撤销它们）。客户端 admin/miniapp/mobile-app 收到 40109 会先 best-effort signout 撤当前设备 RT，再清本地回登录并提示「已结束本设备旧会话，请重新登录」 |
+| 40120         | 授权版本落后       | 角色/状态/改密/全端登出变更后旧 AT 的 `av` 落后；强制刷新后重拉权限                                                                                                                                                                                                                                 |
+| 40121         | 端/域不匹配        | AT/RT 的 `realm` / `ct` 与会话/RT 行不一致；或 RT 行 `(realm, client_type)` 不被载体画像允许（`assertCarrierAllowsRealm`；登录 / AT 校验 / refresh 三处都拦，**始终 enforce**；owner = JWT 内核 / admission policy / refresh policy）                                                               |
+| 40122         | 端不被允许         | 登录入口白名单不允许该 `clientType`（如 OPAQUE 收到 `miniapp`）；或策略 `status=false`（端被停用）；或 `default-deny` 下缺准入元数据（owner = RealmGuard / admission policy）                                                                                                                       |
+| 40137         | 跨 realm 身份冲突  | OTP / 账号密码在身份解析点发现用户行 realm × 入口 realm 不一致（owner = `AuthPolicyService.assertLoginEntryRealm`；不是 40121）                                                                                                                                                                     |
+| 40123         | 会话绝对过期       | `absolute_expires_at` 到点；滑动 TTL 仍有效也不能续，撤销该设备该端 RT + 当前 sid 会话                                                                                                                                                                                                              |
+| 40124         | RT 重用            | 旧 jti 超过 `AUTH_RT_REUSE_GRACE_SECONDS`（默认 10 秒）被重放；撤销该设备全部端会话并打 `[AuthMetrics] rt_reuse_detected`                                                                                                                                                                           |
+| 40606 / 40607 | 设备锁定/封禁      | 刷新链不再 DeviceFree；封禁设备不能续 AT                                                                                                                                                                                                                                                            |
 
 ### 5.1 登出与踢人的撤销范围 {#revocation-matrix}
 
@@ -272,5 +278,9 @@ sequenceDiagram
 ## 7. 关联 ADR 与计划 {#related}
 
 - [认证全链](../modules/auth.md) §3 —— revoke-and-insert、会话一致性、signout 三清。
-- [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-4（RT 多通道）、P1-5（会话管理 API）、P1-6（绝对上限与重用检测）已落地；P1-7 的 admin-web/desktop 档位已接 Guard，原生端随 P1-8。
-- **原生端档位现状**：Sign / MFA / Device / Risk 已走统一 `getWalnutAdminDeviceId` helper（cookie 优先、非浏览器支持 `x-device-id`）；CAP / Lock 仍只读 `DEVICE_ID` cookie，原生端 CAP / 锁定闸仍待打通。app realm 的账号密码 / 手机 OTP / 邮箱 OTP（B2 / B4）已落地（自动化；真机 / runtime 证据待补）。微信 `/auth/wechat/*` 代码存在但 `app.auth.wechat.authEnable=0` 默认关闭，属 legacy；当前登录方式不含微信。`AUTH:PERMISSIONS` / `AUTH:USER:LIVE` 不再是现役键。
+- [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-4（RT 多通道）、P1-5（会话管理 API）、P1-6（绝对上限与重用检测）已落地；P1-7 的端级档位已覆盖四端（K7c 起 `(admin, miniapp)` / `(admin, mobile-app)` 策略行启用）。
+- **扫码确认的会话边界**：`/auth/qr/scan` / `confirm` 要求 admin realm 会话；K7c 起
+  `admin-web` / `admin-desktop` / `miniapp` / `mobile-app` 都可作为确认端（app 会话被
+  `@RequireRealm(admin)` 拒绝）。确认端用自己的 AT，永远不持有 Web 发起端的 AT / RT；
+  `ticket` / `status` / `cancel` / `exchange` 仍只允许 Web 载体。
+- **原生端档位现状**：Sign / MFA / Device / Risk 已走统一 `getWalnutAdminDeviceId` helper（cookie 优先、非浏览器支持 `x-device-id`）；CAP / Lock 仍只读 `DEVICE_ID` cookie，原生端（含 `miniapp` / `mobile-app` 的 admin 会话）CAP / 锁定闸仍待打通。app realm 的账号密码 / 手机 OTP / 邮箱 OTP（B2 / B4）已落地（自动化；真机 / runtime 证据待补）；管理员在 `miniapp` / `mobile-app` 走 OTP + MFA 获得 admin realm 会话（K7c）；`admin-mobile` 已完全移除，不再签发。微信 `/auth/wechat/*` 代码存在但 `app.auth.wechat.authEnable=0` 默认关闭，属 legacy；当前登录方式不含微信。`AUTH:PERMISSIONS` / `AUTH:USER:LIVE` 不再是现役键。

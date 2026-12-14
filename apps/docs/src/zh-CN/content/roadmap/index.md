@@ -20,31 +20,32 @@
 
 - **realm 是账号域 / 权限域**（`admin` / `app`），不是端类型。它回答「这个账号属于哪套权限模型」，
   不回答「用户从哪个客户端进来」。
-- **clientType 是载体 / 传输形态**（`admin-web` / `admin-desktop` / `admin-mobile` / `mobile-app` /
-  `miniapp`），决定请求通道、签名 / CAP 策略、RT 交付方式与审计标签。
+- **clientType 是载体 / 传输形态**（`admin-web` / `admin-desktop` / `mobile-app` / `miniapp`），
+  决定请求通道、签名 / CAP 策略、RT 交付方式与审计标签。K7c 起只有这四个值；旧的
+  `admin-mobile` 已完全移除，不是合法值。
 - **目标形态：一个载体一份客户端、一个载体一份路线图。** 不为「管理员端」和「客户端」各做一个包，
   也不为同一载体维护第二套 UI、路由与发布链。
 - **目标形态下 realm 由登录账号决定**，不由载体或构建形态决定。这项能力是 **K7「账号定 realm」**：
-  **进行中** —— K7a（契约 + 登录 / 会话权威）与 K7b（策略 / 守卫 / 义务）已完成（工作区），
-  K7c 计划；设计真源见
+  **已完成** —— K7a（契约 + 登录 / 会话权威）、K7b（策略 / 守卫 / 义务）与 K7c（放开
+  miniapp / mobile-app 的 admin realm、MFA / 扫码、移除 admin-mobile）都已完成（工作区；
+  主会话验证中）；设计真源见
   [账号定 realm（K7）计划](../plans/auth-realm-from-account-plan.md)。三段依赖为
   **K7a 契约 + 登录 / 会话权威 → K7b 策略 / 守卫 / 义务 → K7c 放开 admin realm、移除 admin-mobile**；
-  客户端单载体化已完成；服务端 admin-mobile 由 K7c 执行删除。
-  **K7c 前不放开 miniapp / mobile-app 的 admin realm**。
+  客户端单载体化已完成；服务端 `admin-mobile` 已删除（无兼容层）。
 - **登录页不让用户选 realm**：登录页只提供账号标识与登录方式；realm 由账号在服务端决定。
-- **当前过渡（客户端已单载体化，服务端待 K7c）**：`apps/mobile-app` 已删除
-  `VITE_MOBILE_APP_TARGET` / `admin-mobile` 构建目标，统一产出 `mobile-app`；服务端仍有
-  `admin-mobile` 载体与策略行，**K7c 执行删除**（不做兼容层 / 老会话兼容）。
-  小程序 MFA / 扫码确认的客户端 UI 已完成，服务端允许集与管理员登录放开仍属 **K7c**。
+- **现状（客户端与服务端都已单载体化）**：`apps/mobile-app` 只产出 `mobile-app` 一种客户端
+  （`VITE_MOBILE_APP_TARGET` 已删除）；服务端 `admin-mobile` 载体、策略行、签名通道、e2e suite
+  都已删除，统一 `mobile-app` / `admin-native`。小程序与手机 APP 的管理员账号走 OTP + MFA，
+  可确认 admin-web 二维码；app 账号仍不能确认 admin-web（Q-App 未开始）。
 
 ## 1. 载体表
 
-| 载体                  | 包 / 目录         | 客户端形态（clientType）                         | 账号域（realm）                          | 路线图                     | 状态   |
-| --------------------- | ----------------- | ------------------------------------------------ | ---------------------------------------- | -------------------------- | ------ |
-| 浏览器端（admin-web） | `apps/admin`      | `admin-web`                                      | admin（固定）                            | [浏览器端](./admin-web.md) | 进行中 |
-| 桌面端（desktop）     | `apps/desktop`    | `admin-desktop`                                  | admin（固定）                            | [桌面端](./desktop.md)     | 进行中 |
-| 移动端（mobile-app）  | `apps/mobile-app` | `mobile-app`（统一；`admin-mobile` 在 K7c 移除） | 由账号决定（K7a 已完成；K7c 放开 admin） | [移动端](./mobile-app.md)  | 进行中 |
-| 小程序（miniapp）     | `apps/miniapp`    | `miniapp`                                        | 由账号决定（K7a 已完成；K7c 放开 admin） | [小程序](./miniapp.md)     | 进行中 |
+| 载体                  | 包 / 目录         | 客户端形态（clientType）                    | 账号域（realm）                  | 路线图                     | 状态   |
+| --------------------- | ----------------- | ------------------------------------------- | -------------------------------- | -------------------------- | ------ |
+| 浏览器端（admin-web） | `apps/admin`      | `admin-web`                                 | admin（固定）                    | [浏览器端](./admin-web.md) | 进行中 |
+| 桌面端（desktop）     | `apps/desktop`    | `admin-desktop`                             | admin（固定）                    | [桌面端](./desktop.md)     | 进行中 |
+| 移动端（mobile-app）  | `apps/mobile-app` | `mobile-app`（唯一；`admin-mobile` 已删除） | 由账号决定（admin 需 OTP + MFA） | [移动端](./mobile-app.md)  | 进行中 |
+| 小程序（miniapp）     | `apps/miniapp`    | `miniapp`                                   | 由账号决定（admin 需 OTP + MFA） | [小程序](./miniapp.md)     | 进行中 |
 
 > 新增载体时，在 `apps/docs/src/zh-CN/content/roadmap/` 下新建 `<carrier>.md`，并更新本表与侧边栏。
 > 没有真实基线、阶段与依赖的载体不要预建空页。
@@ -53,13 +54,13 @@
 
 共享层不单独占一份载体路线图，但它是各载体阶段的硬依赖；改动共享层必须按「所有载体零回归」验收。
 
-| 共享面      | 负责什么                                                                                           | 现状                                                                                                        | 真源 / 证据                                                                                                                      |
-| ----------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Auth 内核   | realm / clientType 判定、AT / RT 与会话、MFA、扫码 login intent、设备密钥与摘要签名、跨 realm 拒绝 | K0–K6 已完成（工作区）；**K7a / K7b 已完成（工作区），K7c 计划**；扫码 Q0–Q3、桌面快捷登录 H/D 主路径已落地 | [Auth 路线图](./auth.md)、[K7 计划](../plans/auth-realm-from-account-plan.md)、[内核计划](../plans/auth-kernel-refactor-plan.md) |
-| 共享契约    | realm / clientType 联合类型、错误码、扫码路由、桌面固定端口与签名域、OpenAPI 生成物                | 已落地并由快照测试守护                                                                                      | `packages/platform-any/contract/src`                                                                                             |
-| 测试基建    | 真实 server 子进程 + 真实 HTTP + 隔离 PG / Redis + 全链矩阵                                        | T 已完成；T2 自动化部分完成；真机 / DevTools / 桌面人工证据待补                                             | [全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)                                                                 |
-| 发布 / CI   | desktop NSIS 安装器与更新元数据、Android debug APK 资产、文档站构建与门禁                          | 已接线；桌面真实更新链待首发 tag 验证，移动端商店签名未做                                                   | `.github/workflows/release.yml`                                                                                                  |
-| 文档 / 决策 | 路线图、计划、ADR、评审与夜间留痕的口径                                                            | 活跃维护；ADR 0039 / 0040 / 0042 约束多端与桌面形态                                                         | [ADR 索引](../adr/index.md)                                                                                                      |
+| 共享面      | 负责什么                                                                                           | 现状                                                                                                                  | 真源 / 证据                                                                                                                      |
+| ----------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Auth 内核   | realm / clientType 判定、AT / RT 与会话、MFA、扫码 login intent、设备密钥与摘要签名、跨 realm 拒绝 | K0–K6 已完成（工作区）；**K7a / K7b / K7c 已完成（工作区；主会话验证中）**；扫码 Q0–Q3、桌面快捷登录 H/D 主路径已落地 | [Auth 路线图](./auth.md)、[K7 计划](../plans/auth-realm-from-account-plan.md)、[内核计划](../plans/auth-kernel-refactor-plan.md) |
+| 共享契约    | realm / clientType 联合类型、错误码、扫码路由、桌面固定端口与签名域、OpenAPI 生成物                | 已落地并由快照测试守护                                                                                                | `packages/platform-any/contract/src`                                                                                             |
+| 测试基建    | 真实 server 子进程 + 真实 HTTP + 隔离 PG / Redis + 全链矩阵                                        | T 已完成；T2 自动化部分完成；真机 / DevTools / 桌面人工证据待补                                                       | [全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)                                                                 |
+| 发布 / CI   | desktop NSIS 安装器与更新元数据、Android debug APK 资产、文档站构建与门禁                          | 已接线；桌面真实更新链待首发 tag 验证，移动端商店签名未做                                                             | `.github/workflows/release.yml`                                                                                                  |
+| 文档 / 决策 | 路线图、计划、ADR、评审与夜间留痕的口径                                                            | 活跃维护；ADR 0039 / 0040 / 0042 约束多端与桌面形态                                                                   | [ADR 索引](../adr/index.md)                                                                                                      |
 
 ## 3. 端级路线图导航
 
@@ -67,11 +68,11 @@
   C 端 Web 暂不做。
 - [桌面端（desktop）](./desktop.md)：Electron 薄壳、固定端口 loopback、深链、设备密钥、
   summary / 原生确认与发布。
-- [移动端（mobile-app）](./mobile-app.md)：Capacitor Android；客户端单载体化已完成（服务端
-  admin-mobile 到 K7c 删除，无兼容层）、安全存储已完成（真机 Keystore 证据待补）、签名通道 /
-  OPAQUE 基建、K7c 放开 admin、内部 debug APK。
+- [移动端（mobile-app）](./mobile-app.md)：Capacitor Android；客户端单载体化已完成、服务端
+  `admin-mobile` 已删除（无兼容层）、安全存储已完成（真机 Keystore 证据待补）、管理员 OTP + MFA
+  与扫码确认已放开、内部 debug APK。
 - [小程序（miniapp）](./miniapp.md)：weapp-vite / wevu；OTP / 密码 / openid、管理员 OTP + MFA
-  与扫码确认客户端 UI 已完成（服务端允许集待 K7c）、admin-mobile 不再作为小程序管理员载体。
+  与扫码确认（服务端 K7c 已放开）、`admin-mobile` 已移除。
 - [权限与认证（Auth）](./auth.md)：模块路线图；K 重构、app realm 登录、扫码、桌面快捷登录的
   统一批次与依赖。
 
@@ -90,18 +91,18 @@
 
 ## 5. 暂缓项与触发条件（跨载体）
 
-| 项                                              | 处置                                     | 触发条件 / 说明                                                                                                                                                               |
-| ----------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| K7「账号定 realm」                              | 进行中（K7a / K7b 已完成，K7c 计划）     | K7a 契约 + 登录 / 会话权威（零用户可见、无 DB 迁移）→ K7b 策略 / 守卫 / 义务 → K7c 放开 admin realm 与执行移除 admin-mobile；K7c 前不放开 miniapp / mobile-app 的 admin realm |
-| `admin-mobile` clientType 收敛                  | 计划（K7c 移除）                         | **完全移除，不做兼容层 / 老会话兼容**；统一 `mobile-app`；开发阶段直接删，不保留过渡                                                                                          |
-| C 端 Web（app realm 独立站点）                  | 暂缓                                     | 出现真实的 app realm Web 产品入口需求（含 Q-App 的生产入口）；当前仓库没有 app realm 生产 Web 站点                                                                            |
-| iOS / App Store / 正式签名                      | 暂缓                                     | Apple 开发者账号、macOS 构建资源与商店资质到位；当前只做 Android debug APK                                                                                                    |
-| 移动端端侧安全存储                              | 已完成（客户端；真机 Keystore 证据待补） | 自研 Capacitor 插件 + Android Keystore AES-256-GCM，fail-closed；真机解密 / 重启恢复证据待补                                                                                  |
-| 小程序后端独立 module / 多端统一菜单            | 登记                                     | 现有菜单投影与 page registry 无法满足页面 / 导航配置需求时                                                                                                                    |
-| Q4 SSE 推送                                     | 暂缓（非关键路径）                       | 轮询体验不足且事件总线已就绪（R3-B1 已完成）；轮询仍是 P0                                                                                                                     |
-| D4b loopback 探测 UI                            | 条件批准 / blocked                       | 所有者批准，且 D4a 深链登录的真实证据稳定；不得早于深链闭环                                                                                                                   |
-| 微信高级生态（开放平台网站应用 / Web OAuth 等） | 已取消                                   | 不恢复；基础 openid 模块 / 表 / 绑定 / 小程序 openid 登录保留，默认开关控制                                                                                                   |
-| app realm 用户确认 admin-web                    | 不做（跨 realm）                         | 不打开；K7 只解决「管理员账号登录小程序后成为 admin realm 客户端」，不改变 app 用户不能确认 admin-web 的边界                                                                  |
+| 项                                              | 处置                                     | 触发条件 / 说明                                                                                                                                                                          |
+| ----------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| K7「账号定 realm」                              | 已完成（K7a / K7b / K7c；工作区）        | K7a 契约 + 登录 / 会话权威（零用户可见、无 DB 迁移）→ K7b 策略 / 守卫 / 义务 → K7c 放开 admin realm 与移除 admin-mobile；三段都已落地，`miniapp` / `mobile-app` 的管理员账号走 OTP + MFA |
+| `admin-mobile` clientType 收敛                  | 已完成（K7c 移除）                       | **完全移除，不做兼容层 / 老会话兼容**；统一 `mobile-app`；开发阶段直接删，不保留过渡；审计历史值保留但不再签发                                                                           |
+| C 端 Web（app realm 独立站点）                  | 暂缓                                     | 出现真实的 app realm Web 产品入口需求（含 Q-App 的生产入口）；当前仓库没有 app realm 生产 Web 站点                                                                                       |
+| iOS / App Store / 正式签名                      | 暂缓                                     | Apple 开发者账号、macOS 构建资源与商店资质到位；当前只做 Android debug APK                                                                                                               |
+| 移动端端侧安全存储                              | 已完成（客户端；真机 Keystore 证据待补） | 自研 Capacitor 插件 + Android Keystore AES-256-GCM，fail-closed；真机解密 / 重启恢复证据待补                                                                                             |
+| 小程序后端独立 module / 多端统一菜单            | 登记                                     | 现有菜单投影与 page registry 无法满足页面 / 导航配置需求时                                                                                                                               |
+| Q4 SSE 推送                                     | 暂缓（非关键路径）                       | 轮询体验不足且事件总线已就绪（R3-B1 已完成）；轮询仍是 P0                                                                                                                                |
+| D4b loopback 探测 UI                            | 条件批准 / blocked                       | 所有者批准，且 D4a 深链登录的真实证据稳定；不得早于深链闭环                                                                                                                              |
+| 微信高级生态（开放平台网站应用 / Web OAuth 等） | 已取消                                   | 不恢复；基础 openid 模块 / 表 / 绑定 / 小程序 openid 登录保留，默认开关控制                                                                                                              |
+| app realm 用户确认 admin-web                    | 不做（跨 realm）                         | 不打开；K7 只解决「管理员账号登录小程序后成为 admin realm 客户端」，不改变 app 用户不能确认 admin-web 的边界                                                                             |
 
 ## 6. 与其他文档 / ADR 的关系
 

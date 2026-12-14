@@ -1,10 +1,12 @@
 # 自建扫码登录 + Web 发现本机桌面端一键登录：实施计划
 
-> **状态：主路径已完成（2026-12-13 更新；2026-12-12 立项）**。已完成：H0–H4、Q0–Q3、
+> **状态：主路径已完成（2026-12-14 更新；2026-12-12 立项）**。已完成：H0–H4、Q0–Q3、
 > D0–D3、D4a、M0a、M0b、M1、M2（自动化；真机 / 扫码人工证据待补）。未完成：Q-App（app realm
 > Web 扫码）未开始、M3（商店 / 真机矩阵 / 发布）未开始、D4b（loopback 探测 UI）条件批准 /
-> blocked、Q4（SSE）暂缓、Q5（抗截图 / 抗翻拍）backlog。**K7c 之前，小程序 app 账号不能确认
-> admin-web**；当前确认端是 `admin-mobile`。
+> blocked、Q4（SSE）暂缓、Q5（抗截图 / 抗翻拍）backlog。**K7c 已放开 admin-web 的确认端：
+> `admin-web` / `admin-desktop` / `miniapp` / `mobile-app` 的 admin 会话都可确认，app 会话
+> 仍拒绝；`admin-mobile` 已完全删除（无兼容层），不再作为确认端。** 正文中的 `admin-mobile`
+> 是立项时的历史设计值（M0a/M0b/M2 的实施记录），K7c 后不再签发；现役统一 `mobile-app`。
 > 本文保留范围、共享原语、接口、批次、验收与回滚；不改业务代码、不改其它计划/研究文档、
 > 不 commit / push、不加文档侧边栏（留主对话处理）。
 >

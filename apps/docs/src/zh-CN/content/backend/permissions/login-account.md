@@ -35,7 +35,7 @@
 | 缓存 | `AUTH:USER:VERSION:<userId>` / `AUTH:USER:AUTHZ:<userId>:<av>`                                         | 授权版本与用户级授权快照，登录时初始化                                                                                                                                                                                           |
 | 缓存 | `SYSTEM:DEVICE:<deviceId>`                                                                             | 设备行缓存；登录前必须先完成设备登记                                                                                                                                                                                             |
 
-> **登录没有 `realm` 入参**。服务端只接受 `clientType`（header `x-client-type` → body `clientType` → query → 默认 `admin-web`）。realm 由**账号**决定：身份校验通过后读 `sys_user.realm`（K7a 已落地），会话 / AT / RT 都写这个值，不再从 `clientType` 推导。登录入口只校验「载体 / 通道是否允许该账号域」：例如 `miniapp` 当前只承载 `app`、OPAQUE 只服务 `admin`，不一致在身份解析点（自动注册之前）抛 **40137**；token / 会话 / RT 行 / 端点声明之间的不一致才是 **40121**（K6 起无观察开关）。app realm 的自动注册在 `newUserSignup=1` 时建号并授予 `app-user`（SELF、零菜单）；identity 存在但 user 缺失 → 50001。OTP 入口放行 `admin-web` / `admin-desktop` / `miniapp` / `mobile-app`；app 账号密码（B4）已落地，只服务 app realm。
+> **登录没有 `realm` 入参**。服务端只接受 `clientType`（header `x-client-type` → body `clientType` → query → 默认 `admin-web`）。realm 由**账号**决定：身份校验通过后读 `sys_user.realm`（K7a 已落地），会话 / AT / RT 都写这个值，不再从 `clientType` 推导。登录入口只校验「载体 / 通道是否允许该账号域」：`admin-web` / `admin-desktop` 只承载 `admin`，`miniapp` / `mobile-app` 同时承载 `admin` / `app`（K7c），OPAQUE 只服务 `admin`；不一致在身份解析点（自动注册之前）抛 **40137**；token / 会话 / RT 行 / 端点声明之间的不一致才是 **40121**（K6 起无观察开关）。app realm 的自动注册在 `newUserSignup=1` 时建号并授予 `app-user`（SELF、零菜单）；identity 存在但 user 缺失 → 50001。OTP 入口放行四端；**管理员账号在 `miniapp` / `mobile-app` 走 OTP 会先拿到 admin realm 会话，但必须先完成 MFA（TOTP / 备用码）才能进业务端点（否则 40115）**；app 账号密码（B4）已落地，只服务 app realm。`admin-mobile` 已随 K7c 完全移除，不是合法 `clientType`。
 
 ## 3. 接口清单 {#endpoints}
 
@@ -47,7 +47,7 @@
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | POST `/auth/opaque/user/login/start`        | JwtFree + Functional(`app.auth.opaque.authEnable`) + 签名                                                                                                  | 生成 OPAQUE `loginResponse`；服务端状态 30 秒                                                                                                                          |
 | POST `/auth/opaque/user/login/finish`       | JwtFree + Functional + `AuthOpaqueUserGuard` + 入口白名单（仅 `admin-web` / `admin-desktop`）                                                              | 解析 `clientType`；校验 `finish`，签发 AT/RT；其他端 40122                                                                                                             |
-| POST `/auth/opaque/user/login/client-error` | 浏览器端签名；admin-mobile pre-auth 由 `@NativePreAuth` 免签，CAP 由 M0b override 判定（设备已验证 + 策略 `require_cap=false`）                            | 记失败登录并恒抛 40103                                                                                                                                                 |
+| POST `/auth/opaque/user/login/client-error` | 浏览器端签名；入口白名单只有 `admin-web` / `admin-desktop`（原生端 40122）                                                                                 | 记失败登录并恒抛 40103                                                                                                                                                 |
 | POST `/auth/otp/send`                       | JwtFree + 签名 + Functional(`authEnable`) + `OtpSendFunctionalGuard(setting.sendEnable)` + 动态限流                                                        | 发送邮箱/短信验证码；验证码不进日志                                                                                                                                    |
 | POST `/auth/otp/verify`                     | JwtFree + 签名 + Functional(`authEnable`) + `OtpGuard` + 认证日志 + `@WalnutTx()` + 入口白名单（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`） | 解析 `clientType`；入口白名单外 40122；已有身份则登录，否则按 `newUserSignup` 自动注册                                                                                 |
 | POST `/auth/google`                         | JwtFree + SignFree + Functional(`app.auth.google.authEnable`) + `AuthGoogleGuard` + 入口白名单（仅 `admin-web` / `admin-desktop`）+ `@WalnutTx()`          | FedCM `credential`；P1-10 起不再 `defaultClosed`（显式 `authEnable != 1` 才 50301）；解析 `clientType` 并传给 `generateAuthTokens`；同邮箱复用并写 identity/oauth 绑定 |
@@ -55,7 +55,7 @@
 | GET `/auth/oauth/{gitee,github}/callback`   | JwtFree + SignFree + Functional + `OAuth{Gitee,GitHub}Guard` + `@WalnutTx()` + 认证日志                                                                    | 端白名单先于 state 消费/换码；再验 `state`（签名/一次性/设备一致）换 `code`；成功后按入口 `clientType` 签发并 SSE 投递令牌                                             |
 | GET `/auth/oauth/{gitee,github}/sse/:fp`    | JwtFree + SignFree；其余全局守卫生效                                                                                                                       | SSE 长连接；频道键由服务端签名的 `DEVICE_ID` 推导，`:fp` 不参与                                                                                                        |
 
-> 上述登录入口（OPAQUE / OTP / Google / Gitee / GitHub）都解析 `clientType` 并声明允许集：OPAQUE / Google / Gitee / GitHub 只放行 `admin-web` / `admin-desktop`，**OTP 额外放行 `miniapp` / `mobile-app`**；非法值 40099、其他端 40122，声明会随 `generateAuthTokens` 写入 AT `ct` / RT 行 / 会话记录。逐入口的声明方式、白名单与 RT 交付形态见 [数据库与接口变更 §3.1](./database-and-api-changes.md#login-entry-matrix)。
+> 上述登录入口（OPAQUE / OTP / Google / Gitee / GitHub）都解析 `clientType` 并声明允许集：OPAQUE / Google / Gitee / GitHub 只放行 `admin-web` / `admin-desktop`，**OTP 额外放行 `miniapp` / `mobile-app`**；非法值 40099、其他端 40122，声明会随 `generateAuthTokens` 写入 AT `ct` / RT 行 / 会话记录。K7c 起 `miniapp` / `mobile-app` 的 OTP 入口同时承载 admin / app 两个账号域：管理员账号 OTP 后仍需完成 MFA（否则业务端点 40115），app 账号直接进入 app realm。逐入口的声明方式、白名单与 RT 交付形态见 [数据库与接口变更 §3.1](./database-and-api-changes.md#login-entry-matrix)。
 >
 > **legacy 微信入口**：`/auth/wechat/{login,phone,bind,unbind,phone/change,status}` 由 `WechatController` 注册，只允许 `miniapp`，且 `app.auth.wechat.authEnable=0` 默认关闭（50301）。这是历史 Batch A（迁移 179349）的微信小程序登录/绑定；2026-12-12 方向变更后不再依赖微信外部登录，它不是当前支持的登录方式。app realm 的手机/邮箱 OTP（B2）与账号密码（B4）均已落地，不要按「所有端已全通」理解。
 
@@ -145,10 +145,13 @@ sequenceDiagram
 - **登录前必须先有设备**：`POST /system/device/initial` 下发服务端签发的设备 id；浏览器/桌面壳读签名 `DEVICE_ID` cookie，非浏览器端读 `x-device-id` header；缺失或形态非法时 Device Guard 直接 40605，登录端点也不例外（详见 [设备与请求安全](./request-security.md)）。
 - **OPAQUE 的服务器状态只活 30 秒**：`login/start` 与 `login/finish` 之间必须完成浏览器端计算；失败即 40103，状态不可复用。
 - **OPAQUE 只允许 admin realm 的浏览器/桌面壳**：`login/finish` 的入口白名单是 `admin-web` / `admin-desktop`，其他端 40122。
-- **OTP 同时服务 admin 与 app realm**：`/auth/otp/{send,verify}` 的入口 metadata 放行
-  `admin-web` / `admin-desktop` / `miniapp` / `mobile-app`（realm 声明 `admin` + `app`）；
-  原生端 pre-auth 免签由 `@NativePreAuth` 表达。跨 realm 标识（admin 用户走 app OTP /
-  app 用户走 admin OTP）在验码后由身份解析点抛 **40137**，不签发任何 AT/RT。
+- **OTP 同时服务四端与两个 realm**：`/auth/otp/{send,verify}` 的入口 metadata 放行
+  `admin-web` / `admin-desktop` / `miniapp` / `mobile-app`（realm 声明 `admin` + `app`）。
+  `admin` 账号走 OTP 会先拿到 admin realm 的 AT/RT，但 `mfaSetup=true` 且本设备未证明时
+  业务端点由 MFA Guard 拦 **40115**；必须先完成 TOTP / 备用码的 MFA verify（轮换 AT/RT，
+  `mfaVerified=true`）才进入业务面。`miniapp` / `mobile-app` 的原生 pre-auth 由
+  `@NativePreAuth` 表达。跨域标识（app 账号走 OPAQUE / admin 通道、admin 账号走 app
+  账号密码通道）在身份解析点由通道的允许域拒绝 **40137**，不签发任何 AT/RT。
   验证码一次性（邮箱原子 get-and-delete + 失败计数；短信由阿里云一次性校验）。
 - **app realm 自助注册不是「一律在建号前拒绝」**：OTP 首次登录且 `newUserSignup=1` 时会建号并授予 `app-user`（SELF、零菜单）；对应通道 `newUserSignup=0` 时新用户建号分支抛 40108，不会产生用户行；identity 存在但 user 缺失 → **50001**（数据完整性，不再复用 40108）。
 - **OAuth 的 `state` 是签名 + 一次性 nonce + 设备绑定**：篡改、重放、跨设备都受控 40000，不进入外部 token 交换。OAuth/Google 入口同时解析 `clientType`（非法 40099、非 admin 端 40122），并把入口上下文传给 `generateAuthTokens`（AT `ct` / RT 行 / 会话同源）。
@@ -170,8 +173,8 @@ sequenceDiagram
 | 40667 | 风控不可用                    | 凭据面 fail-close 清单中的登录/刷新/握手端点无法完成风险评估                                                                                                       |
 | 40120 | 授权版本落后                  | 登录签发 AT 期间角色/状态变更；`generateAuthTokens` 会删刚建会话并拒绝                                                                                             |
 | 40121 | 端不匹配                      | token / 会话 / RT 行 / 端点声明不一致（K6 起无条件拒绝）；登录入口的账号域冲突先返回 40137                                                                         |
-| 40122 | 端不被允许                    | 登录入口白名单不允许该 `clientType`（OPAQUE / Google / Gitee / GitHub 收到 `miniapp` / `mobile-app`；OTP 已放行这两端）                                            |
-| 40137 | 跨 realm 身份冲突             | 账号 `realm` 不被当前载体 / 登录通道允许（如 admin 账号走 miniapp OTP、app 账号走 OPAQUE）                                                                         |
+| 40122 | 端不被允许                    | 登录入口白名单不允许该 `clientType`（OPAQUE / Google / Gitee / GitHub 收到 `miniapp` / `mobile-app`；OTP 已放行这两端）；或端策略 `status=false`                   |
+| 40137 | 跨 realm 身份冲突             | 账号 `realm` 不被当前载体 / 登录通道允许（如 app 账号走 OPAQUE、admin 账号走 app 账号密码通道）                                                                    |
 
 ## 6. 测试覆盖 {#tests}
 
@@ -186,7 +189,7 @@ sequenceDiagram
 ## 7. 关联 ADR 与计划 {#related}
 
 - [ADR 0039：多端客户端选型](../../adr/0039-multi-end-client-selection.md) —— 桌面端 UA 白名单与端形态。
-- [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-1（realm）、P1-2（clientType）、P1-3（client policy）、P1-4（RT 多通道）、P1-7（端级 guard 档位）、P1-9（OPAQUE/OTP 收口）、P1-10（Google 补全）已落地；realm 权威已由 K7a 收口到账号（不再是 `clientType` 推导）。app realm 的手机/邮箱 OTP 与账号密码见 [App realm 登录计划](../../plans/auth-app-realm-otp-plan.md)（B2 / B3 / B4 已落地；真机 / runtime 证据待补）。
+- [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-1（realm）、P1-2（clientType）、P1-3（client policy）、P1-4（RT 多通道）、P1-7（端级 guard 档位）、P1-9（OPAQUE/OTP 收口）、P1-10（Google 补全）已落地；realm 权威已由 K7a 收口到账号（不再是 `clientType` 推导）。app realm 的手机/邮箱 OTP 与账号密码见 [App realm 登录计划](../../plans/auth-app-realm-otp-plan.md)（B2 / B3 / B4 已落地；真机 / runtime 证据待补）；`miniapp` / `mobile-app` 的 admin 登录（OTP + MFA）与 `admin-mobile` 删除见 [账号定 realm（K7）计划](../../plans/auth-realm-from-account-plan.md)（K7c 已完成，工作区）。
 - [认证全链](../modules/auth.md) —— 端点细节、已知缺陷编号与逐条守卫。
 - [OPAQUE 认证](../../shared/opaque.md) —— 协议侧的两段握手。
 - **登录方向（2026-12-12）**：不再依赖微信外部登录；`/auth/wechat/*` 与微信代码是 **legacy / 默认关闭**（`app.auth.wechat.authEnable=0`，历史 Batch A，迁移 179349），不是当前登录方式，也不是「未接线」。app 默认角色 `app-user` 已随 179349 落地；admin 浏览器 AT 内存化与小程序端侧存储欠账仍按 [Token 与会话](./token-session.md) 的口径处理。

@@ -48,7 +48,8 @@ admin realm 既有的 OPAQUE、OTP、Google、GitHub / Gitee OAuth 保持现状�
 ### 0.3 扫码与快捷登录
 
 - **自建扫码**：Web 生成二维码，已登录的 **admin realm** 客户端确认后，Web 换取自己的会话。
-  admin-web 的确认端是 **admin-desktop / admin-mobile**；确认端永远拿不到 Web 的 AT / RT。
+  admin-web 的确认端是 **admin-desktop / miniapp / mobile-app 的 admin 会话**（K7c 已放开）；
+  确认端永远拿不到 Web 的 AT / RT。
 - **小程序扫码**：小程序作为 **app realm 已登录客户端**，扫 **app realm 的 Web 二维码**。
   小程序 `app-user` **不确认 admin-web**；跨 realm 确认需要单独的授权模型，不在本路线。
   当前仓库没有 app realm 的独立 Web 站点，Q-App 先用测试 Web 页 / e2e 验证这条链路，
@@ -56,8 +57,9 @@ admin realm 既有的 OPAQUE、OTP、Google、GitHub / Gitee OAuth 保持现状�
 - **桌面快捷登录**：Web 发现本机正在运行的桌面端，用户当面在桌面端原生确认后，Web 一键登录。
   深链是首期主路径；loopback 探测是增强路径，必须晚于深链闭环。固定端口、设备密钥与 summary
   签名的口径见 [ADR 0042](../adr/0042-desktop-quick-login-fixed-port-device-key.md)。
-- **桌面 / APP 作为 admin-web 扫码确认端**：admin-desktop 与 admin-mobile 走同一套 login intent
-  状态机；admin-mobile 只是新的 admin realm clientType，不复用 `mobile-app` 的 app realm 语义。
+- **桌面 / 原生载体作为 admin-web 扫码确认端**：admin-desktop / miniapp / mobile-app 走同一套
+  login intent 状态机；`admin-mobile` 曾是独立的 admin realm clientType，已在 K7c 完全删除，
+  现役统一 `mobile-app`（无兼容层）。
 
 ### 0.4 执行铁律
 
@@ -120,9 +122,10 @@ flowchart LR
   MINI --> APPQR
 ```
 
-> 图里把「admin-mobile」与「mobile-app」分开：前者是 admin realm 的管理员 APP 端，
-> 后者是 app realm 的移动壳。同一个 `apps/mobile-app` 包可以按构建形态分别固定
-> `x-client-type`，但**不能把 `mobile-app` 的请求发进 admin 端点**。
+> **图是立项时的历史形态（`admin-mobile` 已删除）**：图里把「admin-mobile」与「mobile-app」
+> 分开是当时的双目标方案；K7c 起客户端只产出 `mobile-app`，服务端不再有 `admin-mobile`
+> clientType，管理员与 app 账号由同一个 `mobile-app` 载体按账号 realm 分流。读图时把
+> `admin-mobile` 换成「`mobile-app` 的 admin 会话」即可。
 
 ### 1.2 扫码与快捷登录时序（简化）
 
@@ -207,7 +210,11 @@ sequenceDiagram
 | B3   | 小程序登录页改成「手机 / 邮箱 OTP」主卡片 + 可选 openid 登录（开关控制），删除手机号快速验证与 OPAQUE 必败表单；不删 `sys_user_wechat` / 微信模块     | B2                                                       | 小程序 runtime / 真机：发送倒计时、验证码登录、协议勾选、错误文案；`sys_locale` 双语言 key；登录页无 `getPhoneNumber`、无 OPAQUE 表单；openid 入口仅开关开启时出现；微信模块 / 表保留；admin 不受影响                                                          | 回滚小程序版本；`app.auth.wechat.authEnable=0` 保持不变                                                                       | **已完成（自动化；真机/runtime 待人工证据）** |
 | B4   | app 账号密码：登录、设置、修改、reauth OTP；小程序密码 tab                                                                                            | B2、B3                                                   | 真实无 cookie 小程序：密码登录 / 设置 / 修改 / reauth ticket 全链；错误口令常数时间假校验；KDF 耗时与限流；reauth OTP 的 send/verify 开关与限流生效；admin OPAQUE 不受影响；OpenAPI 零 diff                                                                    | `app.auth.password.authEnable=0` → 50301；reauth ticket 消费即删；代码回滚部署上一版                                          | **已完成（自动化；真机/runtime 待人工证据）** |
 
-### 3.4 M · 移动端（admin-mobile / mobile-app）
+### 3.4 M · 移动端（M0a / M0b / M1 / M2 为历史批次，`admin-mobile` 已随 K7c 删除）
+
+> **历史标注**：下表 M0a / M0b / M1 / M2 的 `admin-mobile` 是立项时的过渡载体，迁移 179356
+> 已完全删除（无兼容层）。现役实现统一为 `mobile-app` 的 admin / app 会话，管理员走
+> OTP + MFA；批次记录保留，不再作为可执行目标。
 
 | 批次 | 目标                                                                                                                                                                | 依赖                                     | 验收（真实链路）                                                                                                                                               | 回滚 / 开关                                         | 状态                                          |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------- |
@@ -248,15 +255,21 @@ sequenceDiagram
 
 ### 3.7 K5 / K6 · R3 · 最终 Review
 
-| 批次             | 目标                                                                                                                                 | 依赖                                    | 验收（真实链路）                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 回滚 / 开关                          | 状态                             |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | -------------------------------- |
-| K5               | 见 §3.2                                                                                                                              | K4                                      | 见 §3.2                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 见 §3.2                              | **已完成**                       |
-| K6               | 见 §3.2                                                                                                                              | K5                                      | 见 §3.2                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 见 §3.2                              | **已完成**                       |
-| R3-B1            | 跨实例事件总线：会话撤销、authzVersion、policy 失效、OAuth SSE 结果投递；reconcile 兜底                                              | R3-B0                                   | 双实例 + 真实 Redis：A 踢人 B 可见；总线断开后 reconcile 收敛；重复 / 乱序 / 未知版本不炸；指标与 runbook                                                                                                                                                                                                                                                                                                                                                                           | 关闭总线 → reconcile；配置回退       | **已完成**                       |
-| R3-B2            | 清理任务：RT 保留窗口、过期撤销批处理、孤儿 / legacy / policy / audit 收敛、dry-run、指标                                            | R3-B0                                   | 真实 PG/Redis：两次执行幂等；保留窗口正确；锁 / 失败 / 并发测试绿；不误删现役会话；指标可抓取                                                                                                                                                                                                                                                                                                                                                                                       | 关闭 cron；代码 revert               | **已完成**                       |
-| T2 / 最终 Review | 全链路系统性真实集成测试 + 独立 Review：所有端、所有登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据、刷新 / 踢人 / 绝对过期 | T、K6、B4、M3、Q3、Q-App、D4b、R3-B1/B2 | 真实 dev server + 测试 PG/Redis + 真实 HTTP / e2e：矩阵全绿；无 mock 认证链；Review P0/P1 关闭或书面接受；runbook 可执行；文档与计划状态一致。自动化证据：unit 2691 / security 154 / integration 1073（本地全量）；四模式（observe/entry/all/default-deny）+ 两个专用 suite（admin-mobile/app-password）server-e2e 全绿；CI 覆盖 test:security（154）+ server-e2e；M3 真机、B3/B4/M1 真机/runtime、M2 扫码、D4a 桌面仍待人工证据；Q-App 产品面、D4b loopback UI 仍待人工/产品决策。 | 发布门禁，无业务回滚；失败则阻断发版 | **自动化部分完成（2026-12-13）** |
+| 批次             | 目标                                                                                                                                 | 依赖                                    | 验收（真实链路）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 回滚 / 开关                          | 状态                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | -------------------------------- |
+| K5               | 见 §3.2                                                                                                                              | K4                                      | 见 §3.2                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 见 §3.2                              | **已完成**                       |
+| K6               | 见 §3.2                                                                                                                              | K5                                      | 见 §3.2                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 见 §3.2                              | **已完成**                       |
+| R3-B1            | 跨实例事件总线：会话撤销、authzVersion、policy 失效、OAuth SSE 结果投递；reconcile 兜底                                              | R3-B0                                   | 双实例 + 真实 Redis：A 踢人 B 可见；总线断开后 reconcile 收敛；重复 / 乱序 / 未知版本不炸；指标与 runbook                                                                                                                                                                                                                                                                                                                                                                                                           | 关闭总线 → reconcile；配置回退       | **已完成**                       |
+| R3-B2            | 清理任务：RT 保留窗口、过期撤销批处理、孤儿 / legacy / policy / audit 收敛、dry-run、指标                                            | R3-B0                                   | 真实 PG/Redis：两次执行幂等；保留窗口正确；锁 / 失败 / 并发测试绿；不误删现役会话；指标可抓取                                                                                                                                                                                                                                                                                                                                                                                                                       | 关闭 cron；代码 revert               | **已完成**                       |
+| T2 / 最终 Review | 全链路系统性真实集成测试 + 独立 Review：所有端、所有登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据、刷新 / 踢人 / 绝对过期 | T、K6、B4、M3、Q3、Q-App、D4b、R3-B1/B2 | 真实 dev server + 测试 PG/Redis + 真实 HTTP / e2e：矩阵全绿；无 mock 认证链；Review P0/P1 关闭或书面接受；runbook 可执行；文档与计划状态一致。自动化证据：unit 2691 / security 154 / integration 1073（本地全量）；四模式（observe/entry/all/default-deny）+ 两个专用 suite（历史值 admin-mobile；K7c 后为 admin-native / app-password）server-e2e 全绿；CI 覆盖 test:security（154）+ server-e2e；M3 真机、B3/B4/M1 真机/runtime、M2 扫码、D4a 桌面仍待人工证据；Q-App 产品面、D4b loopback UI 仍待人工/产品决策。 | 发布门禁，无业务回滚；失败则阻断发版 | **自动化部分完成（2026-12-13）** |
 
-> 2026-12-13 T2 自动化证据：`pnpm -C apps/server test` 2691 passed；`test:security` 154；`test:integration` 1073（本地全量）；四模式（observe/entry/all/default-deny）+ 两个专用 suite（admin-mobile/app-password）`test:server:e2e*`：observe 46 / entry 56 / all 53 / default-deny 51 / admin-mobile 12 / app-password 9，均 0 failed；CI 覆盖 `test:security`（154）+ server-e2e。jwt-guard 已纳入 test:security（CAP 满足后 JWT 设备通道用例随 CI 执行）。真机 / 产品面项见上表状态。
+> 2026-12-13 T2 自动化证据（**历史值**：当时专用 suite 名为 `admin-mobile`，K7c 后已改名
+> `admin-native`）：`pnpm -C apps/server test` 2691 passed；`test:security` 154；`test:integration`
+> 1073（本地全量）；四模式（observe/entry/all/default-deny）+ 两个专用 suite
+> （admin-mobile / app-password）`test:server:e2e*`：observe 46 / entry 56 / all 53 /
+> default-deny 51 / admin-mobile 12 / app-password 9，均 0 failed；CI 覆盖 `test:security`（154）+
+> server-e2e。jwt-guard 已纳入 test:security（CAP 满足后 JWT 设备通道用例随 CI 执行）。
+> 真机 / 产品面项见上表状态。
 
 ### 3.8 执行顺序（关键路径）
 
@@ -388,7 +401,7 @@ flowchart TB
   真实 Redis 会话、真实 PG 行、真实 Guard 顺序。禁止用「直接调用 service」代替 HTTP 用例，
   也禁止用内存 Map 代替 Redis 状态机。
 - **测试客户端要与真实端同形**：浏览器带签名 device cookie 与 CAP；桌面走 loopback cookie；
-  admin-mobile / mobile-app / miniapp 走无 cookie 的 `x-device-id` + body RT + signKey；
+  `mobile-app` / `miniapp` 走无 cookie 的 `x-device-id` + body RT + signKey（admin 与 app 会话同通道）；
   不得用 `WalnutApiClient` 的浏览器握手冒充原生端。
 - **每个批次至少有一条跨层用例**：入口 → Guard → handler → DB/Redis → 审计 / 指标，而不是
   只测纯函数。
@@ -430,18 +443,18 @@ flowchart LR
 
 ### 4.4 覆盖矩阵
 
-| 端 / 链路               | 必测场景                                                                                                                                 |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| admin-web               | 账号密码 / OTP / OPAQUE 登录；刷新；页面刷新恢复 AT；RT HttpOnly；40121–40124 终态；会话列表 / 踢人 / 登出；QR tab；快捷登录入口         |
-| admin-desktop           | loopback cookie；设备 cookie / 签名；QR 确认；原生确认框；深链冷启动 / 二次实例；claim 后会话；确认端无 token                            |
-| admin-mobile            | 无 cookie 原生登录；Risk / CAP / Sign 预认证；扫码确认；相机权限；会话持久化；真机人工验收                                               |
-| mobile-app（app realm） | 账号密码 / OTP 登录；body RT；刷新；跨 realm 拒绝；与 admin-mobile 的 header 隔离                                                        |
-| miniapp（app realm）    | 手机 / 邮箱 OTP；账号密码；自动注册；限流 / 日预算；signKey；刷新；踢人；绝对过期；app realm 扫码                                        |
-| 扫码（admin-web）       | create → scan → confirm → exchange；matchCode；重复兑换；过期；取消；40109；跨 realm 确认端拒绝；开关关闭 50301                          |
-| 快捷登录                | 深链创建 / 确认 / claim；未安装 / 取消 / 超时降级；loopback 探测成功与失败；40109；确认端拿不到 Web RT                                   |
-| 跨 realm / 错误码       | 40137、40121、40122、40099、40109、40050–40066 的触发点与 owner；错误文案；审计                                                          |
-| 装饰器元数据            | 每个 handler 恰好一个准入类别；`@Public` 有 reason；`@AuthenticatedOnly` 登记；`@RequireRealm` / `@RequireClientType` 覆盖；豁免过期即红 |
-| 会话 / 刷新             | RT 轮换、reuse detection、按 sid 踢、全端登出、绝对 TTL、过期行过滤、onNewLogin 策略                                                     |
+| 端 / 链路                                    | 必测场景                                                                                                                                 |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| admin-web                                    | 账号密码 / OTP / OPAQUE 登录；刷新；页面刷新恢复 AT；RT HttpOnly；40121–40124 终态；会话列表 / 踢人 / 登出；QR tab；快捷登录入口         |
+| admin-desktop                                | loopback cookie；设备 cookie / 签名；QR 确认；原生确认框；深链冷启动 / 二次实例；claim 后会话；确认端无 token                            |
+| admin-mobile（历史值，K7c 已删除，不再签发） | 无 cookie 原生登录；Risk / CAP / Sign 预认证；扫码确认；相机权限；会话持久化；真机人工验收                                               |
+| mobile-app（admin / app realm）              | admin 账号 OTP → MFA；app 账号密码 / OTP；body RT；刷新；跨 realm 拒绝；QR 确认（仅 admin 会话）；真机人工验收                           |
+| miniapp（admin / app realm）                 | 手机 / 邮箱 OTP；账号密码；自动注册；限流 / 日预算；signKey；刷新；踢人；绝对过期；app realm 扫码；admin 账号 MFA + QR 确认              |
+| 扫码（admin-web）                            | create → scan → confirm → exchange；matchCode；重复兑换；过期；取消；40109；跨 realm 确认端拒绝；开关关闭 50301                          |
+| 快捷登录                                     | 深链创建 / 确认 / claim；未安装 / 取消 / 超时降级；loopback 探测成功与失败；40109；确认端拿不到 Web RT                                   |
+| 跨 realm / 错误码                            | 40137、40121、40122、40099、40109、40050–40066 的触发点与 owner；错误文案；审计                                                          |
+| 装饰器元数据                                 | 每个 handler 恰好一个准入类别；`@Public` 有 reason；`@AuthenticatedOnly` 登记；`@RequireRealm` / `@RequireClientType` 覆盖；豁免过期即红 |
+| 会话 / 刷新                                  | RT 轮换、reuse detection、按 sid 踢、全端登出、绝对 TTL、过期行过滤、onNewLogin 策略                                                     |
 
 ### 4.5 人工验收
 
@@ -464,7 +477,7 @@ pnpm -C apps/server test:server:e2e
 pnpm -C apps/server test:server:e2e:entry
 pnpm -C apps/server test:server:e2e:all
 pnpm -C apps/server test:server:e2e:default-deny
-pnpm -C apps/server test:server:e2e:admin-mobile
+pnpm -C apps/server test:server:e2e:admin-native
 pnpm -C apps/server test:server:e2e:app-password
 pnpm walnut e2e:default
 pnpm walnut prepush

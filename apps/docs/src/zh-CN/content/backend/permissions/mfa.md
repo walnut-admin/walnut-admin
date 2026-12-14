@@ -114,4 +114,4 @@ flowchart LR
 - [系统账户外围域](../modules/system-account.md) §5 —— 表形态、TOTP 闭环、WebAuthn 边界与两套端点分工。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-7（按 clientType 声明是否需要 MFA）与 P0-A 的安全复审背景。
 - [认证全链](../modules/auth.md) §3.4 —— `auth/mfa/verify` 与 system 两个验证通道的现行口径。
-- **P1-7 现状**：`require_mfa` 已由 `mfa.guard` 按 `client_type` 消费（`true` 取消 visitor 豁免，`false` 保持账号级基线），admin-web/admin-desktop 完成。原生端 MFA Guard 读 deviceId 仍只认 cookie，`x-device-id` 路径随 P1-8；本页的守卫判定在原生端接入时需按端复核。`auth/mfa/verify` 若被会话管理 API 取代，§3 与 §4 的收尾路径也要同步。
+- **P1-7 现状**：`require_mfa` 已由 `mfa.guard` 按 `(realm, client_type)` 消费（`true` 取消 visitor 豁免，`false` 保持账号级基线），四端都已接线（K7c 起 `(admin, miniapp)` / `(admin, mobile-app)` 也走现役策略行）。MFA Guard 读 deviceId 已走统一 helper（签名 cookie 优先、`x-device-id` 回落）；CAP / Lock 仍只读 cookie，不是 MFA 链的阻塞项。管理员在 `miniapp` / `mobile-app` 的 OTP 登录后必须先完成 MFA verify（否则业务端点 40115）。`auth/mfa/verify` 若被会话管理 API 取代，§3 与 §4 的收尾路径也要同步。

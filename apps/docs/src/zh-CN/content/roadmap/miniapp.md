@@ -1,49 +1,50 @@
 # 小程序（miniapp）路线图
 
-> **定位**：`apps/miniapp` 微信小程序载体的路线图。当前是 **app realm** 客户端；K7c 后同一客户端
-> 由登录账号决定 realm：app 账号进入 app 权限模型，管理员账号经 OTP + MFA 后成为 **admin realm
-> 客户端**，并可作为 **admin-web 的扫码确认端**。共享前置与 realm / clientType 口径见
+> **定位**：`apps/miniapp` 微信小程序载体的路线图。同一客户端由登录账号决定 realm：
+> app 账号进入 app 权限模型，管理员账号经 OTP + MFA 后成为 **admin realm 客户端**，
+> 并可作为 **admin-web 的扫码确认端**（K7c 已放开）。共享前置与 realm / clientType 口径见
 > [路线图总览](./index.md)，设计与批次见 [账号定 realm（K7）计划](../plans/auth-realm-from-account-plan.md)。
 >
 > **状态**：进行中。weapp-vite / wevu 迁移、登录（OTP / 密码 / 可选 openid）、页面 registry 与守卫
 > 已落地；**MFA 与扫码确认客户端 UI 已完成**（TOTP / 备用码、登录后分流、PageShell 入口、
-> 相册兜底、40122 失败态）；服务端允许集 / MFA / QR 仍待 K7c。**K7a / K7b 已完成（工作区），
-> K7c 计划**；管理员登录与 Q-App 都要等 K7c；真机 / DevTools 证据待补齐。
+> 相册兜底、40122 失败态）；**服务端 K7c 已完成（工作区；主会话验证中）**：admin realm、MFA / QR
+> 允许集已放开，`admin-mobile` 已删除。真机 / DevTools 证据待补齐。
 >
-> **一句话判断**：小程序客户端侧已补齐「管理员 OTP + MFA 前置 + 扫码确认」的 UI；服务端
-> 放开与允许集在 K7c。K7c 前管理员账号登录仍会被 40137 拒绝，这是当前事实，不是待修的 bug。
+> **一句话判断**：小程序已具备「管理员 OTP + MFA 前置 + 扫码确认」的完整链路（客户端 UI 与
+> 服务端允许集都已就绪）；剩下的是真机 / DevTools 验收。`admin-mobile` 已完全移除，无兼容层。
 
 ## 0. 定位与边界
 
 - **一个载体一份客户端**：`@walnut/miniapp` 是小程序唯一客户端；不按 realm 拆成两个小程序，
   也不复制 admin 的业务面。
-- **clientType 是 `miniapp`**：它是载体传输形态；realm 由账号决定。K7c 前管理员账号仍被
-  40137 拒绝；K7c 才放开管理员登录（OTP + MFA）。登录页不提供 realm 选择器。
-- **管理员账号路径**：K7c 后管理员账号在小程序走「OTP → TOTP / 备用码 MFA → admin realm 会话」；
-  未完成 MFA 不进入业务页。管理员不能用 app 账号密码通道；OPAQUE 另立批次（WASM / 包体风险）。
-- **MFA 页前置**：MFA 页已完成（客户端）；服务端允许集与 admin 登录放开在 K7c，K7c 前不放开。
-  登录页的「管理端账号请使用 admin 端登录」提示在 K7c 随管理员登录一起修改。
+- **clientType 是 `miniapp`**：它是载体传输形态；realm 由账号决定。K7c 起管理员账号可登录
+  （OTP + MFA），app 账号仍走 app realm；登录页不提供 realm 选择器。
+- **管理员账号路径**：管理员账号在小程序走「OTP → TOTP / 备用码 MFA → admin realm 会话」；
+  未完成 MFA 时业务端点 40115，不进入业务页。管理员不能用 app 账号密码通道；OPAQUE 另立批次
+  （WASM / 包体风险）。
+- **MFA 页**：MFA 页与服务端允许集都已落地（K7c）；登录页的「管理端账号请使用 admin 端登录」
+  阻断提示已随管理员登录放开删除。
 - **页面集合构建期固定**：`app.json` 的 `pages` / `tabBar` 必须编译期声明；新增扫码页必须进
   `src/app-page-registry.ts`，运行期只能投影顺序 / 文案 / 图标 / 可见性，不能注册新页面。
-- **admin-mobile 不再作为小程序管理员载体**：管理员手机端的正式载体是统一后的 `mobile-app`
-  与小程序自身；`admin-mobile` 在 K7c 完全移除，不保留兼容层，也不作为小程序管理员的替代路径。
+- **admin-mobile 已移除**：管理员手机端的正式载体是 `mobile-app` 与小程序自身；`admin-mobile`
+  已随 K7c 完全删除，不保留兼容层，也不作为小程序管理员的替代路径。
 - **不做**：微信高级生态（开放平台网站应用 / Web OAuth / 手机号快速验证 / 微信扫码登录）；
   app realm 用户确认 admin-web（跨 realm 不打开）；用小程序绕过服务端 CAP / Sign / 设备链；
   登录页让用户选 realm。
 
 ## 1. 现状基线（代码证据）
 
-| 能力         | 现状                                                                                                                                                                | 主要证据                                                                                                        |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| 框架         | weapp-vite 7 + wevu + Vue SFC（无 vDOM）；Wot UI + Tailwind 4；Taro 已退场                                                                                          | `apps/miniapp`、`apps/miniapp/AGENTS.md`                                                                        |
-| 页面与 tab   | `src/app-page-registry.ts` 是构建期页面真源：tab 成员、普通页与隐藏登录页；`defineAppJson` 由 registry 生成                                                         | `apps/miniapp/src/app-page-registry.ts`                                                                         |
-| 登录方式     | 手机 / 邮箱 OTP 主卡片；密码模式（B4）；基础 openid 登录仅在能力探测开启 + 本地开关允许时渲染，默认不显示；协议勾选                                                 | `apps/miniapp/src/pages/login/index.vue`、`apps/miniapp/src/api/otp.ts`、`apps/miniapp/src/api/app-password.ts` |
-| 当前登录边界 | 管理员账号在小程序登录会被 40137 拒绝；登录页提示「管理端账号请使用 admin 端登录」。K7c 前这是预期边界；客户端 MFA / 扫码 UI 已完成，服务端未放开                   | `apps/miniapp/src/pages/login/index.vue`、[登录账号口径](../backend/permissions/login-account.md)               |
-| MFA          | **客户端已完成**：TOTP / 备用码验证页，登录成功后按 AT realm 分流；40114 / 40115 / 40122 有明确失败态。服务端允许集待 K7c                                           | `apps/miniapp/src/pages/mfa`、`apps/miniapp/src/pages/login/post-login.ts`                                      |
-| 会话与守卫   | token store 为 storage 唯一真源；三层路由守卫；请求层复用 `@walnut/http`（ADR 0041）                                                                                | `apps/miniapp/src/pages/login/guard.ts`、`apps/miniapp/AGENTS.md`                                               |
-| 扫码         | **客户端已完成**：registry 含扫码页，PageShell 入口、相册兜底、确认页默认拒绝且不持 token；服务端允许集与 admin realm 放开属 K7c；Q-App（app realm Web 扫码）未开始 | `apps/miniapp/src/app-page-registry.ts`、[全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)       |
-| 工程门禁     | lint / types / unit / `test:runtime` / `test:weapp`（automator）/ build / size / boundaries                                                                         | `apps/miniapp/package.json`、`apps/miniapp/AGENTS.md`                                                           |
-| 验收现状     | 框架迁移与 L1 联调已完成（DevTools / 真实后端取数）；MFA / 扫码客户端 UI 自动化已绿，真机 / DevTools 人工证据待补；服务端 K7c 放开后联调                            | [小程序路线图（计划口径）](../plans/miniapp-roadmap.md)                                                         |
+| 能力         | 现状                                                                                                                                                                                | 主要证据                                                                                                        |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 框架         | weapp-vite 7 + wevu + Vue SFC（无 vDOM）；Wot UI + Tailwind 4；Taro 已退场                                                                                                          | `apps/miniapp`、`apps/miniapp/AGENTS.md`                                                                        |
+| 页面与 tab   | `src/app-page-registry.ts` 是构建期页面真源：tab 成员、普通页与隐藏登录页；`defineAppJson` 由 registry 生成                                                                         | `apps/miniapp/src/app-page-registry.ts`                                                                         |
+| 登录方式     | 手机 / 邮箱 OTP 主卡片；密码模式（B4）；基础 openid 登录仅在能力探测开启 + 本地开关允许时渲染，默认不显示；协议勾选                                                                 | `apps/miniapp/src/pages/login/index.vue`、`apps/miniapp/src/api/otp.ts`、`apps/miniapp/src/api/app-password.ts` |
+| 当前登录边界 | 管理员账号经 OTP + MFA 登录后拿到 admin realm 会话；app 账号仍进 app realm。未完成 MFA 时业务端点 40115；登录页不再有「管理员端请用 admin」阻断提示                                 | `apps/miniapp/src/pages/login/index.vue`、[登录账号口径](../backend/permissions/login-account.md)               |
+| MFA          | **已落地**：TOTP / 备用码验证页，登录成功后按 AT realm 分流；40114 / 40115 / 40122 有明确失败态。服务端允许集随 K7c 放开                                                            | `apps/miniapp/src/pages/mfa`、`apps/miniapp/src/pages/login/post-login.ts`                                      |
+| 会话与守卫   | token store 为 storage 唯一真源；三层路由守卫；请求层复用 `@walnut/http`（ADR 0041）                                                                                                | `apps/miniapp/src/pages/login/guard.ts`、`apps/miniapp/AGENTS.md`                                               |
+| 扫码         | **已落地**：registry 含扫码页，PageShell 入口、相册兜底、确认页默认拒绝且不持 token；服务端允许集已随 K7c 放开（admin 会话可确认，app 会话拒绝）；Q-App（app realm Web 扫码）未开始 | `apps/miniapp/src/app-page-registry.ts`、[全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)       |
+| 工程门禁     | lint / types / unit / `test:runtime` / `test:weapp`（automator）/ build / size / boundaries                                                                                         | `apps/miniapp/package.json`、`apps/miniapp/AGENTS.md`                                                           |
+| 验收现状     | 框架迁移与 L1 联调已完成（DevTools / 真实后端取数）；MFA / 扫码客户端 UI 自动化已绿，真机 / DevTools 人工证据待补；服务端 K7c 已放开                                                | [小程序路线图（计划口径）](../plans/miniapp-roadmap.md)                                                         |
 
 ## 2. 阶段
 
@@ -58,39 +59,38 @@
   - token store、三层守卫、刷新与登出；
   - `test:runtime` / `test:weapp` 门禁。
 - **依赖**：B2 服务端 OTP、B4 服务端密码、`@walnut/http` 上收（ADR 0041）。
-- **验收**：L0 门禁全绿；登录 → token → 守卫 → 刷新闭环；管理员账号被 40137 拒绝且提示明确；
-  openid 入口只在开关开启时出现；无 `getPhoneNumber` / OPAQUE 必败表单；DevTools / 真机冒烟留证。
+- **验收**：L0 门禁全绿；登录 → token → 守卫 → 刷新闭环；openid 入口只在开关开启时出现；
+  无 `getPhoneNumber` / OPAQUE 必败表单；DevTools / 真机冒烟留证。R1 当时还验收了「管理员账号
+  被 40137 拒绝」——该边界已由 K7c 放开，不再是现役行为。
 - **状态**：已完成（自动化）。框架迁移与 L1 联调已留痕；B3 / B4 的真机 / runtime 证据仍待补。
 
-### R2 · 管理员登录、MFA 与扫码确认（进行中；客户端已完成，服务端待 K7c）
+### R2 · 管理员登录、MFA 与扫码确认（已完成；客户端与服务端都在工作区）
 
-- **目标**：小程序在 **K7c** 支持「管理员账号 OTP + MFA 登录 → 成为 admin realm 客户端 →
+- **目标**：小程序支持「管理员账号 OTP + MFA 登录 → 成为 admin realm 客户端 →
   扫 admin-web 二维码 → 确认」。这是小程序作为 admin-web 确认端的唯一路径；
-  客户端 UI 已完成，服务端允许集在 K7c 放开；K7c 前不提供可用入口，也不伪造成功。
+  客户端 UI 与服务端允许集都已落地（K7c）。
 - **范围**：
-  - **MFA 页前置（客户端已完成）**：TOTP / 备用码验证页已建；管理员 OTP 通过后必须先完成 MFA，
-    未完成不进入业务页；服务端放开在 K7c。
-  - **管理员登录（计划）**：管理员账号走 OTP + MFA → admin realm；app 账号仍走 OTP / 密码 → app realm。
-    登录页不出现 realm 选择器；K7c 同步删除「管理端账号请使用 admin 端」的阻断提示。
-  - **管理员密码边界**：K7c 先 OTP + MFA；管理员 OPAQUE 另立批次（WASM / 包体风险），
+  - **MFA 页（已完成）**：TOTP / 备用码验证页；管理员 OTP 通过后必须先完成 MFA，
+    未完成时业务端点 40115；服务端允许集已放开。
+  - **管理员登录（已完成）**：管理员账号走 OTP + MFA → admin realm；app 账号仍走 OTP / 密码 → app realm。
+    登录页不出现 realm 选择器；「管理端账号请使用 admin 端」的阻断提示已删除。
+  - **管理员密码边界**：当前只做 OTP + MFA；管理员 OPAQUE 另立批次（WASM / 包体风险），
     不复用 app 账号密码通道。
-  - **扫码页（客户端已完成）**：registry 已增加扫码页（非 tab），从首页 / 我的进入；
+  - **扫码页（已完成）**：registry 已增加扫码页（非 tab），从首页 / 我的进入；
     优先相机扫码，**相册选图兜底**（相机不可用 / 无障碍场景）；相册来源只用于链路可用性，
-    不作为安全判据。服务端允许集与 admin realm 放开在 K7c。
+    不作为安全判据。服务端允许集与 admin realm 已放开。
   - **确认链**：解析 `walnut-admin://auth/qr#t=`，调 `scan` → 展示服务端白名单字段 →
     显式 `confirm` / `deny`；确认页默认焦点「拒绝」，不持有 Web AT / RT / sessionKey，
-    ticket 只存内存；只有 admin realm 会话可确认 admin-web，app 账号必须被拒绝。
+    ticket 只存内存；只有 admin realm 会话可确认 admin-web，app 账号被 `@RequireRealm(admin)` 拒绝。
   - **入口开关**：受服务端开关控制，关闭时隐藏并返回 50301。
-  - **admin-mobile 边界**：`admin-mobile` 不再作为小程序管理员载体；K7c 随手机 APP
-    执行删除，无兼容层。
-- **依赖**：K7a / K7b 已完成（工作区）；**K7c 计划**；客户端 MFA / 扫码 UI 已完成；
-  Q1 / Q2 扫码端点与 Web 登录已完成；小程序 `wx.scanCode` / 相册 API 与隐私说明；
-  服务端允许集、登录页提示与准入策略在 K7c 同步修改。
-- **验收**：真机 / DevTools：管理员 OTP → MFA → admin realm 会话；未完成 MFA 不能进入业务页；
+  - **admin-mobile 边界**：`admin-mobile` 已随 K7c 删除，无兼容层；小程序管理员不再依赖该载体。
+- **依赖**：K7a / K7b / K7c 已完成（工作区）；客户端 MFA / 扫码 UI 已完成；
+  Q1 / Q2 扫码端点与 Web 登录已完成；小程序 `wx.scanCode` / 相册 API 与隐私说明。
+- **验收**：真机 / DevTools：管理员 OTP → MFA → admin realm 会话；未完成 MFA 进不了业务端点；
   扫码 → 确认 → Web exchange 全链；确认端响应不含 token；app 账号尝试确认被拒绝；
   相册兜底可用且有提示；ticket 不进 URL / storage / 日志；开关关闭时入口不可见。
-- **状态**：进行中。客户端 MFA / 扫码确认 UI 已完成（工作区）；服务端允许集、MFA / QR 与
-  admin realm 放开在 K7c。**K7c 前不放开 admin 登录**，也不先写一套跨 realm 旁路。
+- **状态**：已完成（工作区；主会话验证中）。客户端 MFA / 扫码确认 UI 与服务端允许集都已落地；
+  真机 / DevTools 人工证据待补。
 
 ### R3 · 后端模块与规模化（登记）
 
@@ -103,24 +103,24 @@
 
 ## 3. 暂缓与触发条件
 
-| 项                             | 处置                                   | 触发条件 / 说明                                                                                 |
-| ------------------------------ | -------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| 管理员账号登录后确认 admin-web | 进行中（客户端 UI 已完成；服务端 K7c） | 服务端允许集与 K7c 放开；K7c 前管理员账号登录仍 40137，不能靠前端绕过                           |
-| 管理员 OPAQUE                  | 暂缓（另立批次）                       | 小程序包体 / WASM 能力评估通过；K7c 先 OTP + MFA，不复用 app 密码通道                           |
-| Q-App（app realm Web 扫码）    | 未开始（P1）                           | app realm 出现真实 Web 入口；首期只做测试 Web / e2e 验收，不确认 admin-web                      |
-| 相册扫码作为安全依据           | 不做                                   | 相册来源是弱信号，只能做无障碍 / 相机不可用兜底；安全仍靠 ticket 绑定、短 TTL、一次性与显式确认 |
-| 微信高级生态                   | 已取消                                 | 不恢复；基础 openid 保留，默认开关控制                                                          |
-| 小程序后端独立 module          | 登记                                   | 现有菜单投影与 registry 无法满足配置需求时                                                      |
-| 端侧安全存储                   | 暂缓                                   | 小程序运行期能力与存储方案一起评估；不阻塞登录主链                                              |
-| 生产 app realm Web 站点        | 暂缓                                   | 产品明确 C 端 Web 需求；当前没有该站点，Q-App 只能测试验收                                      |
-| admin-mobile 作为管理员载体    | 不做（K7c 移除）                       | 统一 `mobile-app`；admin-mobile 完全移除，不做兼容层 / 老会话兼容                               |
-| 登录页选择 realm               | 不做                                   | realm 由账号决定；客户端不得按本地开关或页面选项改 realm                                        |
+| 项                             | 处置             | 触发条件 / 说明                                                                                 |
+| ------------------------------ | ---------------- | ----------------------------------------------------------------------------------------------- |
+| 管理员账号登录后确认 admin-web | 已完成（K7c）    | 服务端允许集已放开；admin 会话可确认，app 会话被 `@RequireRealm(admin)` 拒绝                    |
+| 管理员 OPAQUE                  | 暂缓（另立批次） | 小程序包体 / WASM 能力评估通过；当前只做 OTP + MFA，不复用 app 密码通道                         |
+| Q-App（app realm Web 扫码）    | 未开始（P1）     | app realm 出现真实 Web 入口；首期只做测试 Web / e2e 验收，不确认 admin-web                      |
+| 相册扫码作为安全依据           | 不做             | 相册来源是弱信号，只能做无障碍 / 相机不可用兜底；安全仍靠 ticket 绑定、短 TTL、一次性与显式确认 |
+| 微信高级生态                   | 已取消           | 不恢复；基础 openid 保留，默认开关控制                                                          |
+| 小程序后端独立 module          | 登记             | 现有菜单投影与 registry 无法满足配置需求时                                                      |
+| 端侧安全存储                   | 暂缓             | 小程序运行期能力与存储方案一起评估；不阻塞登录主链                                              |
+| 生产 app realm Web 站点        | 暂缓             | 产品明确 C 端 Web 需求；当前没有该站点，Q-App 只能测试验收                                      |
+| admin-mobile 作为管理员载体    | 已移除（K7c）    | 统一 `mobile-app`；admin-mobile 完全删除，不做兼容层 / 老会话兼容                               |
+| 登录页选择 realm               | 不做             | realm 由账号决定；客户端不得按本地开关或页面选项改 realm                                        |
 
 ## 4. 未决决策
 
-1. **K7c 的设备可信度 / 审计口径**：管理员账号登录小程序后，设备已验证、CAP 等价门禁、签名通道
-   与审计标签如何与 admin-web / mobile-app 对齐；MFA 前置是硬条件。
-2. **管理员账号在小程序的密码边界**：K7c 只做 OTP + MFA；OPAQUE 另立批次，需评估 WASM 与包体预算。
+1. **K7c 的设备可信度 / 审计口径（已落地，待真机复核）**：管理员账号登录小程序后，设备已验证、
+   CAP 等价门禁、签名通道与审计标签与 admin-web / mobile-app 对齐；MFA 前置是硬条件。
+2. **管理员账号在小程序的密码边界**：当前只做 OTP + MFA；OPAQUE 另立批次，需评估 WASM 与包体预算。
 3. **扫码来源策略**：`wx.scanCode` 是否限制仅相机；相册兜底是否按风险策略关闭（无障碍与安全的取舍）。
 4. **Q-App 的生产入口**：是否新建 app realm Web 页面，还是长期只做测试链路。
 5. **小程序后端 module 的时点**：R2 扫码页先用现有接口，独立 module 另立计划。

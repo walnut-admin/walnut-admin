@@ -5,6 +5,8 @@
 >
 > **2026-12-13 进展**：本文列出的缺口已由后续批次闭合——Q0–Q3、D0–D3、D4a、M0a / M0b / M1 / M2
 > 已落地（自动化；真机 / 扫码人工证据待补）；Q-App、M3 未开始，D4b 条件批准，Q4 暂缓。
+> **2026-12-14**：K7c 已完全移除 `admin-mobile`（无兼容层，不再签发），
+> `miniapp` / `mobile-app` 的 admin 会话接管扫码确认；正文中的 `admin-mobile` 为历史判据。
 > 现状以 [实施计划](./self-built-qr-device-login-plan.md) 与 [Auth 路线图](../roadmap/auth.md) 为准。
 >
 > **所有者裁决与实施口径（2026-12-12，不再论证）**：

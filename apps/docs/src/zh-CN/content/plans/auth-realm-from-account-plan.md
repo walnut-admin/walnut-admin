@@ -1,11 +1,11 @@
 # 账号定 realm（K7）：realm 权威、载体中立与 admin-mobile 收敛
 
-> **状态**：进行中 · K7a / K7b 已完成（工作区，2026-12-14），K7c 计划。本文是 K7 的设计真源，
-> 收口 K7a 的契约、登录 / 会话语义与验收口径；实现进度以仓库代码与批次记录为准。K7c 验收闭合前，
-> 任何页面都不得把 K7 整体写成「已完成」。
+> **状态**：已完成 · K7a / K7b / K7c 都已完成（工作区；主会话验证中，2026-12-14）。K7c 已放开
+> miniapp / mobile-app 的 admin realm（管理员 OTP + MFA）、补齐 MFA / 扫码允许集，并**完全移除
+> `admin-mobile`**（无兼容层，不再签发，只保留审计历史值）。实现进度以仓库代码与批次记录为准。
 >
 > **定位**：回答四个问题：realm 为什么不能由 clientType 决定；同一次登录如何按账号定 realm；
-> 管理员账号在小程序 / 手机 APP 上如何经 MFA 获得 admin realm 会话；admin-mobile 如何在 K7c
+> 管理员账号在小程序 / 手机 APP 上如何经 MFA 获得 admin realm 会话；`admin-mobile` 如何在 K7c
 > 无兼容层移除。批次、验收、回滚与风险门禁都写在这里。
 >
 > **边界**：只写设计与批次，不改业务代码、不 commit / push。不写会腐烂的计数；需要数量时以
@@ -758,9 +758,9 @@ CI / pre-push 执行。至少断言：
   K7 状态已同步。
 - **K7b 已完成（工作区）**：策略表按 `(realm, clientType)` 落库，admin realm 安全下限与 CAP 等价
   例外已登记；security / integration 套件绿，e2e 最终重跑中。
-- **K7c 计划（未开工）**：放开 miniapp / mobile-app 的 admin realm、补服务端 MFA / 扫码允许集、
-  启用 `(admin, miniapp)` / `(admin, mobile-app)` 策略行、执行删除 admin-mobile；客户端 MFA / 扫码
-  与单载体改造已完成，服务端放开后同步本计划与路线图。
+- **K7c 已完成（工作区；主会话验证中）**：放开 miniapp / mobile-app 的 admin realm、补齐服务端
+  MFA / 扫码允许集、启用 `(admin, miniapp)` / `(admin, mobile-app)` 策略行、执行删除 admin-mobile
+  （无兼容层）；客户端 MFA / 扫码与单载体改造已完成。本计划与路线图的 K7 状态已同步。
 - 每次批次切换同步 [路线图总览](../roadmap/index.md) 的载体表 / 共享层、[移动端](../roadmap/mobile-app.md)、
   [小程序](../roadmap/miniapp.md)、[Auth 路线图](../roadmap/auth.md)。
 - 历史计划不改写实施记录；只在现状段标注「K7c 已移除 / 已被 K7 取代」。

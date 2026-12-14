@@ -13,8 +13,8 @@
 5. 方案 C 动态菜单：page registry 定 tab 成员，菜单投影只做顺序 / 文案 / 图标 / 徽标 /
    可见性与二级入口（R1 用 DB 导出的 fixture）；
 6. 主包 ≤ 2MB（`scripts/check-main-package-size.ts` 在 `build` 后置跑）；
-7. 管理员 MFA（TOTP / 备用码）与扫码确认的**客户端 UI**（服务端 K7c 放开后联调，
-   当前 `RequireClientType` 仍会拒绝 miniapp，见下方「MFA / 扫码确认」）。
+7. 管理员 MFA（TOTP / 备用码）与扫码确认：客户端 UI 与服务端允许集都已落地（K7c）；
+   管理员账号 OTP 后走 MFA → admin realm，可确认 admin-web 二维码；真机 / DevTools 证据待补。
 
 技术栈：**weapp-vite 7.13.0 + wevu 7.13.0**（严格同版本）、Vue 3 SFC、Wot UI 2.5.1
 （官方 `WotUiResolver` 兼容层，版本由本仓自行验收）、Tailwind CSS 4（weapp-vite 内置，`rem2rpx`）。
@@ -30,7 +30,7 @@
   **OPAQUE 登录本身仍不可用**（小程序无标准 WebAssembly / 安全随机数，服务端还有 CAP / Sign /
   RT cookie 门槛，见 D23 / D24）；不要把「登录页可打开」当成「登录链路已通」。
 
-## MFA / 扫码确认（客户端 UI 已落地，等待 K7c）
+## MFA / 扫码确认（已落地；K7c 服务端已放开）
 
 - **MFA 页**（`src/pages/mfa/`）：OTP / 密码 / 微信登录成功后，按 AT payload 的
   `mfaSetup && !mfaVerified` 跳转；支持 TOTP 6 位码与 12 位备用码；40114 / 40115 / 40122
@@ -41,9 +41,9 @@
 - **扫码确认页**（`src/pages/scan/`）：解析 `walnut-admin://auth/qr#t=<ticket>`，ticket
   只存内存（不进 storage / URL / 日志）；确认页只展示服务端白名单字段（站点 / UA / 地点 /
   短码 / 掩码账号 / 时间），显式 approve / deny，默认动作是拒绝；确认端不持有 Web AT / RT。
-- **当前边界**：服务端 QR scan / confirm 的 `RequireClientType` 仍只允许
-  admin-web / admin-desktop / admin-mobile，miniapp 会收到 40122（或 40054）；页面明确提示
-  「当前账号 / 端暂不能确认」，**不会假成功**。K7c 放开后可直接联调。
+- **当前边界**：服务端 QR scan / confirm 的 `RequireClientType` 已放开到四端，但要求
+  **admin realm 会话**（`@RequireRealm(admin)`）；app 账号扫码会收到 40122。页面明确提示
+  「当前账号 / 端暂不能确认」，**不会假成功**。
 - **真机 / DevTools 待验证**：`wx.scanCode` 的相机权限拒绝文案、相册入口、扫码确认页在
   真机上的布局与倒计时；MFA 页在 DevTools 的键盘 / 输入类型。当前只覆盖纯逻辑单测与
   `wv build`，未做真机验收。
@@ -263,7 +263,7 @@ pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 aut
 - 大纲与批次判据：[`MIGRATION-PLAN.md`](./MIGRATION-PLAN.md)；逐条决策与实测约束：
   [`MIGRATION-DECISIONS.md`](./MIGRATION-DECISIONS.md)。
 - 当前口径：**L0 / L1 均已验证**（见文首）；R1 动态菜单 fixture 投影已落地（M3），
-  管理员 MFA / 扫码确认**客户端 UI 已落地**（服务端 K7c 放开后联调）；M4 登录真实可用
+  管理员 MFA / 扫码确认已落地（客户端 UI + 服务端 K7c 允许集）；M4 登录真实可用
   仍待 D24 路线拍板。其余里程碑见
   [`miniapp-roadmap.md`](../docs/src/zh-CN/content/plans/miniapp-roadmap.md)。
 - 不要重新引入 Taro 依赖或旧 Webpack5 构建链；共享包接入只走 `resolve.conditions` 的

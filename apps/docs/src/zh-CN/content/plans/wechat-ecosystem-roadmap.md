@@ -4,8 +4,9 @@
 > 以下能力全部取消，不再投入：微信开放平台网站应用、Web/PC 微信 OAuth 与快速登录、
 > 微信「手机号快速验证」组件、`WECHAT_WEB_APPID` / `WECHAT_WEB_SECRET`。
 > 登录收敛为**账号密码 + 手机验证码 + 邮箱验证码**；扫码登录改为**自建**（Web 生成二维码，
-> 已登录的 **admin realm** 客户端确认；当前确认端是 `admin-mobile`，K7c 后统一 `mobile-app`。
-> 小程序 app 账号在 K7c 前**不能**确认 admin-web）；桌面端做 **Web 发现本机桌面端 + 一键登录**，
+> 已登录的 **admin realm** 客户端确认；K7c 后确认端是 `admin-web` / `admin-desktop` /
+> `miniapp` / `mobile-app` 的 admin 会话，`admin-mobile` 已完全删除、不再是现役载体，
+> app 账号仍不能确认 admin-web）；桌面端做 **Web 发现本机桌面端 + 一键登录**，
 > 不做局域网其他设备扫描。
 > 本文件保留为历史调研、后台配置与失败记录；新方向见
 > [自建扫码登录调研](../industry-research/self-built-qr-login-research.md)、

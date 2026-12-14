@@ -7,9 +7,10 @@ AT 的 realm 决定能力：admin realm 可走 MFA / 扫码确认，app realm �
 密码 tab 仍只占位（B4）。AT/RT/sessionKey 与 signKey 在 Android Keystore 安全存储
 （AES-256-GCM，见「安全存储与备份」）。
 
-**服务端现状**：本批只做客户端单载体化。服务端仍保留 admin-mobile 载体，且 mobile-app
-仍只承载 app realm（管理员账号 OTP 仍 40137，扫码 / MFA 等仍可能 40122）。服务端放开
-admin realm 与删除 admin-mobile 在 K7c 后续批次；本文不把客户端改造写成端到端已完成。
+**服务端现状（K7c 已完成）**：服务端 `admin-mobile` 载体、策略行、签名通道与 e2e suite 已全部删除
+（无兼容层）；`miniapp` / `mobile-app` 的 `allowedRealms` 同时包含 `app` / `admin`，管理员账号
+OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫码确认允许集也已放开。真实设备 /
+模拟器的人工证据（登录、MFA、扫码、Keystore）仍待补，本文不把自动化通过写成真机已验收。
 批次计划见
 [`auth-realm-from-account-plan.md`](../../apps/docs/src/zh-CN/content/plans/auth-realm-from-account-plan.md)
 与 [`self-built-qr-device-login-plan.md`](../../apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md)。
@@ -37,9 +38,9 @@ admin realm 与删除 admin-mobile 在 K7c 后续批次；本文不把客户端�
   反过来拒绝 `/auth/app/**`、`/auth/opaque/user/**` 等 app 自助端点；小程序入口恒拒绝。
   绝对 URL 与非 `/` 路径同样直接拒绝。
 - 登录页不区分「管理员 App / 用户 App」：OTP 成功后若 AT realm 是 admin，读取 MFA
-  状态并在需要时进入 TOTP；app realm 直接进首页。扫码入口与 `/scan` 路由只对 admin
-  realm 会话显示 / 放行。服务端未放开时仍可能 40122，UI 展示「尚未开放」，不清会话。
-- 密码 tab 仍按服务端 app-password 能力只做禁用占位；本批不伪造密码登录。
+  状态并在需要时进入 TOTP / 备用码；app realm 直接进首页。扫码入口与 `/scan` 路由只对 admin
+  realm 会话显示 / 放行。服务端 K7c 已放开 admin realm 与 QR 允许集；真机证据待补。
+- 密码 tab 仍按服务端 app-password 能力只做禁用占位；当前管理员走 OTP + MFA，不伪造密码登录。
 
 ### 请求 / 签名 / 会话
 
@@ -56,8 +57,8 @@ admin realm 与删除 admin-mobile 在 K7c 后续批次；本文不把客户端�
 - RT 只在 `/auth/refresh` / `/auth/signout` 的 **body** 回传（`{ refreshToken }`），
   不进 URL / 日志。401 分流：40101/40120 刷新一次；40112/40113 重签一次；
   40109/40121/40123/40124/40102 清本地会话（40109/40121 先 best-effort 撤服务端 RT）；
-  **40122 是载体 / 能力拒绝（服务端尚未开放 admin realm 也会回它），保留会话与 signKey**；
-  40114/40115 留给登录页的 MFA 步骤。
+  **40122 是载体 / 能力拒绝（例如 app 会话访问 admin 端点，或端策略 `status=false`），保留
+  会话与 signKey**；40114/40115 留给登录页的 MFA 步骤。
 - 启动恢复 / 刷新 / signKey / 401 分流都不依赖构建 target：只校验 AT 的 clientType
   与过期状态，realm 从 AT 读。
 - 会话持久化：AT/RT/sessionKey/userName 一个 JSON 包（`WALNUT_MOBILE_APP_SESSION`），
@@ -90,9 +91,10 @@ admin realm 与删除 admin-mobile 在 K7c 后续批次；本文不把客户端�
 
 ### 已知边界
 
-- **服务端仍是 K7b 现状**：mobile-app 只承载 app realm；管理员账号 OTP 仍 40137，
-  扫码 / MFA 等 admin 能力仍可能 40122。客户端已按会话 realm 准备好，但不宣称全链已通。
-- 管理员 OPAQUE 登录未接（先验证原生 WebView 的 WASM 可用性）；当前只做 OTP。
+- **服务端 K7c 已完成（工作区；主会话验证中）**：`mobile-app` 同时承载 admin / app 账号域，
+  管理员 OTP 后必须完成 MFA（否则业务端点 40115），扫码确认已放开。真实设备 /
+  模拟器证据仍待补，不宣称真机全链已验收。
+- 管理员 OPAQUE 登录未接（先验证原生 WebView 的 WASM 可用性）；当前只做 OTP + MFA。
 - B4：密码 tab 只禁用占位，不渲染必败表单。
 - mobile-app 的 native 签名通道与 miniapp 共用；若服务端返回 40122，
   客户端保留会话并提示「签名通道未就绪」，不清态。
@@ -169,8 +171,8 @@ pnpm --filter @walnut/mobile-app dev      # http://127.0.0.1:5173
 
 `/api/*` 由 Vite dev server 按 `.env` 的 `VITE_PROXY` 代理到 `http://127.0.0.1:3000/w/v1`，
 与 `apps/admin` 的 `useAppEnvProxy` 同语义（前缀去掉、尾部保留）。dev / build 都只有
-`mobile-app` 一个客户端；首屏会自动登记设备，随后可发 OTP / 登录。管理员账号能否登录取决于
-服务端是否已放开 mobile-app 的 admin realm（当前 K7b 仍会 40137）。
+`mobile-app` 一个客户端；首屏会自动登记设备，随后可发 OTP / 登录。管理员账号 OTP 后按
+账号 realm 进入 MFA（K7c 已放开 admin realm）；app 账号直接进首页。
 
 ### Bootstrap 冒烟（`dev:smoke`）
 
@@ -348,8 +350,8 @@ adb install -r infra/native/android/app/build/outputs/apk/debug/app-debug.apk
 ## 本批没做的
 
 - **B4**：app 账号密码登录 / 设置 / 修改；当前密码 tab 只禁用占位。
-- **管理员 OPAQUE**：待验证原生 WebView 的 WASM 可用性后再接。
-- **服务端放开 mobile-app 的 admin realm / 删除 admin-mobile**：K7c 后续批次；本批只改客户端，不宣称管理员登录 / 扫码已端到端可用。
+- **管理员 OPAQUE**：待验证原生 WebView 的 WASM 可用性后再接；当前管理员走 OTP + MFA。
+- **真机证据**：登录 / MFA / 扫码 / Keystore 的模拟器与真机验收仍待补（服务端 K7c 已完成）。
 - iOS 工程与 CI；Android **debug** APK 已随 release tag 挂资产（M3），但 gradle 不进 PR CI。
 - `server.url` / API 地址的发布形态（P4 定 HTTPS 域名与 CORS 白名单）。
 - 正式签名 / 应用商店分发；当前 release 资产仍是 debug APK。
