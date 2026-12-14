@@ -12367,7 +12367,7 @@
           "device": "required",
           "sign": "free",
           "cap": "free",
-          "mfa": "required",
+          "mfa": "free",
           "lock": "required"
         }
       }
