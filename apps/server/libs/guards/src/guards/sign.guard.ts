@@ -15,7 +15,6 @@ import { ConfigService } from '@nestjs/config'
 import { Reflector } from '@nestjs/core'
 import { AuthSessionService } from '@walnut-server/auth'
 import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
-import { AdminMobileSignService } from '@walnut-server/auth/modules/sign/admin-mobile-sign.service'
 import { MiniAppSignService } from '@walnut-server/auth/modules/sign/miniapp-sign.service'
 import { AppTechCacheRsaService, AppTechCacheSignService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
@@ -36,7 +35,6 @@ import { AppTokenService } from '@walnut-server/token'
 import { ClientType, isBrowserClientType, Realm } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
 import {
-  ADMIN_MOBILE_SIGN_UA,
   buildSignRaw,
   MINIAPP_SIGN_UA,
   splitPathAndQuery,
@@ -85,9 +83,6 @@ export class WalnutAdminGuardSign implements CanActivate {
     /** native per-session signKey（缺失时 native 请求 fail-closed 40112） */
     @Optional()
     private readonly miniAppSignService?: MiniAppSignService,
-    /** admin-mobile per-session signKey 通道（M0b；缺失时该端 fail-closed 40112） */
-    @Optional()
-    private readonly adminMobileSignService?: AdminMobileSignService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -225,9 +220,9 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * 3'. 非浏览器端签名校验（小程序 / C 端 APP / 管理员 APP）。
+   * 3'. 非浏览器端签名校验（miniapp / mobile-app，admin 与 app 会话共用）。
    * `X-Sign-Mode: native`（`miniapp` 为兼容别名）+ keyId/sign/nonce/timestamp + device；
-   * raw 用 `buildSignRaw` + 按 AT `ct` 选择的通道 UA。失败一律 40112，时间戳越窗 40113；
+   * raw 用 `buildSignRaw` + native 通道固定 UA。失败一律 40112，时间戳越窗 40113；
    * **不回落浏览器分支**（不允许无签名继续）。
    */
   private async canActivateNative(
@@ -265,7 +260,7 @@ export class WalnutAdminGuardSign implements CanActivate {
       throw new WalnutAdminExceptionInvalidSignature()
     }
 
-    // 通道由 **AT ct**（服务端签发值）决定；声明头不能把 admin-mobile 指到 miniapp 通道。
+    // 通道由 **AT ct**（服务端签发值）决定；声明头不能把别的端指到 native 通道。
     const channel = this.resolveNativeSignChannel(clientType)
 
     if (channel === null) {
@@ -342,22 +337,14 @@ export class WalnutAdminGuardSign implements CanActivate {
 
   /**
    * 选 native 签名通道：只认 AT `ct`。miniapp 与 mobile-app 共用同一 UA / signKey 通道
-   * （同属 app realm，signKey 已绑定 user/device/sid，无需另建 Redis 前缀）；
-   * admin-mobile 独立；其余端 `service: undefined` 由调用方 fail-closed。
+   * （admin 与 app 会话都走这里，signKey 已绑定 user/device/sid）；
+   * 其余端 `service: undefined` 由调用方 fail-closed。
    */
   private resolveNativeSignChannel(clientType: IWalnutAdminClientType): {
     name: string
     ua: string
-    service: MiniAppSignService | AdminMobileSignService | undefined
+    service: MiniAppSignService | undefined
   } {
-    if (clientType === ClientType.ADMIN_MOBILE) {
-      return {
-        name: 'admin-mobile',
-        ua: ADMIN_MOBILE_SIGN_UA,
-        service: this.adminMobileSignService,
-      }
-    }
-
     if (clientType === ClientType.MINIAPP || clientType === ClientType.MOBILE_APP) {
       return { name: clientType, ua: MINIAPP_SIGN_UA, service: this.miniAppSignService }
     }

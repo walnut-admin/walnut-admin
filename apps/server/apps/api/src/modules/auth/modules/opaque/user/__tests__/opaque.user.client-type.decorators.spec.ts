@@ -6,9 +6,9 @@ import { AuthOpaqueUserController } from '../opaque.user.controller'
 
 /**
  * OPAQUE 登录链端点的 clientType 白名单必须与真实可达链路一致：
- * - 登录 start / finish 与登录错误上报服务 admin realm 的浏览器 / 桌面壳 / 管理员 APP；
- * - 口令找回只服务 Web / 桌面 —— admin-mobile 未提供找回 UI / OPAQUE 重置链路，且该端
- *   没有 cap.js 通道。只加白名单而不补 NativePreAuth / CAP override 只会在 handler 前 40117。
+ * - 登录 start / finish 与登录错误上报只服务 admin realm 的浏览器 / 桌面壳；
+ * - K7c 起 miniapp / mobile-app 的管理员走 OTP + MFA，不使用 OPAQUE（另立批次）；
+ * - 口令找回同样只服务 Web / 桌面。
  */
 const proto = AuthOpaqueUserController.prototype
 
@@ -29,37 +29,24 @@ function clientTypesOf(name: keyof typeof proto): readonly string[] {
   return metadata ?? []
 }
 
-const LOGIN_ADMIN_CLIENT_TYPES = [
-  ClientType.ADMIN_WEB,
-  ClientType.ADMIN_DESKTOP,
-  ClientType.ADMIN_MOBILE,
-] as const
+const OPAQUE_CLIENT_TYPES = [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const
 
 describe('opaque login chain：admin realm 端白名单与链路可达性一致', () => {
   it.each(['startLogin', 'finishLogin', 'reportClientError'] as const)(
-    '%s 的白名单包含 admin-web / admin-desktop / admin-mobile',
+    '%s 的白名单是 admin-web / admin-desktop',
     (name) => {
-      expect(clientTypesOf(name)).toEqual(expect.arrayContaining([...LOGIN_ADMIN_CLIENT_TYPES]))
+      expect(clientTypesOf(name)).toEqual([...OPAQUE_CLIENT_TYPES])
     },
   )
 
   it.each(['passwordForgetSend', 'passwordForgetStart', 'passwordForgetFinish'] as const)(
-    '%s 不含 admin-mobile（找回只走 Web / 桌面）',
+    '%s 不含原生端（找回只走 Web / 桌面）',
     (name) => {
-      expect(clientTypesOf(name)).toEqual([ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP])
+      expect(clientTypesOf(name)).toEqual([...OPAQUE_CLIENT_TYPES])
     },
   )
 
-  it('reportClientError 标 @NativePreAuth（admin-mobile 无 cookie / CAP 通道）', () => {
-    expect(
-      Reflect.getMetadata(
-        WalnutAdminConstDecoratorAuthMetadataKey.NATIVE_PREAUTH,
-        handlerOf('reportClientError'),
-      ),
-    ).toBe(true)
-  })
-
-  it('白名单不混入 app realm 端（miniapp / mobile-app 走 app 账号域）', () => {
+  it('白名单不混入原生端（miniapp / mobile-app 走 OTP + MFA 或 app 通道）', () => {
     for (const name of [
       'startLogin',
       'finishLogin',

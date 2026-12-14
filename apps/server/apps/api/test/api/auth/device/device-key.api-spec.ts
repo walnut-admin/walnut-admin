@@ -5,7 +5,10 @@ import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { Buffer } from 'node:buffer'
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import * as process from 'node:process'
+import { AuthSessionService } from '@walnut-server/auth'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
+import { SysUserRepositoryService, SysUserSharedService } from '@walnut-server/identity'
+import { AppTokenService } from '@walnut-server/token'
 import {
   AuthRoutes,
   ClientType,
@@ -25,7 +28,7 @@ import { createApiApp } from '../../helpers/create-api-app'
  * 覆盖：注册 → 列表 → 同设备 active 冲突 40066 → 用注册的 key 批准 intent
  * → 轮换（旧 key 不能再验签 40065 / 新 key 可以）→ 吊销（幂等、不复活）→ 列表；
  * 算法 / 公钥 / keyId 不一致 40065；跨设备 + 跨用户不可读 / 不可改；
- * admin-web / admin-mobile 40122；admin-desktop 20000；`app.auth.deviceLogin=0` → 50301。
+ * admin-web / miniapp 40122；admin-desktop 20000；`app.auth.deviceLogin=0` → 50301。
  * deviceId 只取 AT 会话：body 里出现 deviceId 会被白名单校验直接拒绝（40099）。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
  */
@@ -140,7 +143,9 @@ describe('device key · 真实 HTTP + PG + Redis', () => {
 
     await loginAs(desktop, fixture, ClientType.ADMIN_DESKTOP)
     await loginAs(otherDesktop, otherFixture, ClientType.ADMIN_DESKTOP)
-    await loginAs(mobile, fixture, ClientType.ADMIN_MOBILE)
+    // K7c：miniapp / mobile-app 的管理员走 OTP + MFA，不走 OPAQUE；这里用服务层造
+    // 一条真实 admin×miniapp 会话（只用于断言设备密钥端点的 40122 白名单）。
+    await loginAsNativeAdmin(mobile, fixture, ClientType.MINIAPP)
     // web 保持匿名：intent create 走 `anon()`（单因子签名）；登录留到 40122 用例，
     // 否则 api-client 会按已登录态算双因子签名 → 40112。
   })
@@ -205,6 +210,44 @@ describe('device key · 真实 HTTP + PG + Redis', () => {
     const tokens = await performHttpOpaqueLoginWithClient(client, app, userFixture, {
       'x-client-type': clientType,
     })
+    client.setAuth(tokens)
+    await client.seedMfaVerifiedCache(userFixture.userId)
+    return tokens
+  }
+
+  async function loginAsNativeAdmin(
+    client: WalnutApiClient,
+    userFixture: WalnutRootUserFixture,
+    clientType: string,
+  ): Promise<WalnutAuthTokens> {
+    const authSessionService = app.get(AuthSessionService)
+    const userRepo = app.get(SysUserRepositoryService)
+    const userShared = app.get(SysUserSharedService)
+    const tokenService = app.get(AppTokenService)
+    const { sessionId, authSessionKey } = await authSessionService.createAuthSession(
+      userFixture.userId,
+      client.deviceId,
+      undefined,
+      { realm: 'admin', clientType: clientType as never },
+    )
+    const user = await userRepo.findUserByUserId(userFixture.userId)
+    if (user === null) throw new Error('[device-key] fixture user must exist')
+    const payload = await userShared.getAccessTokenPayloadWhenUserExisted(
+      user,
+      client.deviceId,
+      undefined,
+      clientType as never,
+    )
+    const accessToken = await tokenService.generateJwtAccessToken({
+      ...payload,
+      sid: sessionId,
+    })
+    const tokens: WalnutAuthTokens = {
+      userId: userFixture.userId,
+      userName: userFixture.userName,
+      accessToken,
+      sessionKey: authSessionKey.toString('base64'),
+    }
     client.setAuth(tokens)
     await client.seedMfaVerifiedCache(userFixture.userId)
     return tokens
@@ -518,7 +561,7 @@ describe('device key · 真实 HTTP + PG + Redis', () => {
     expect(otherAfter[0]).toMatchObject({ keyId: otherKey.keyId, status: 'active' })
   })
 
-  it('admin-web / admin-mobile 调用设备密钥端点 → 40122；admin-desktop → 20000', async () => {
+  it('admin-web / miniapp 调用设备密钥端点 → 40122；admin-desktop → 20000', async () => {
     // web 此前保持匿名（intent create 需要单因子签名），这里再登录成 admin-web。
     await loginAs(web, fixture, ClientType.ADMIN_WEB)
 
@@ -537,7 +580,7 @@ describe('device key · 真实 HTTP + PG + Redis', () => {
     await expectCode(
       await list(mobile),
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
-      'admin-mobile list',
+      'miniapp list',
     )
 
     expectOk(await list(desktop), 'admin-desktop list')

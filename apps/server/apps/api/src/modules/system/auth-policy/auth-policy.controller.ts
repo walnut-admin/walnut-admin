@@ -74,7 +74,7 @@ export class AuthClientPolicyController {
     name: 'clientType',
     enum: ClientType,
     required: true,
-    description: 'client type (admin-web / admin-desktop / admin-mobile / miniapp / mobile-app)',
+    description: 'client type (admin-web / admin-desktop / miniapp / mobile-app)',
   })
   @ApiWalnutOkResponse({
     description: 'single (realm, client) policy with effective values and per-field sources',
@@ -107,7 +107,7 @@ export class AuthClientPolicyController {
     name: 'clientType',
     enum: ClientType,
     required: true,
-    description: 'client type (admin-web / admin-desktop / admin-mobile / miniapp / mobile-app)',
+    description: 'client type (admin-web / admin-desktop / miniapp / mobile-app)',
   })
   @ApiWalnutOkResponse({
     description: 'partially update a (realm, client) policy (null = inherit; upsert when absent)',
@@ -155,7 +155,7 @@ export class AuthClientPolicyController {
     name: 'clientType',
     enum: ClientType,
     required: true,
-    description: 'client type (admin-web / admin-desktop / admin-mobile / miniapp / mobile-app)',
+    description: 'client type (admin-web / admin-desktop / miniapp / mobile-app)',
   })
   @ApiWalnutOkResponse({
     description: 'enable / disable a (realm, client) policy',

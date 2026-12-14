@@ -65,7 +65,7 @@ export class WalnutAdminGuardCap implements CanActivate {
     ])
 
     // 端点是否匿名可达（`@Public` 组合 JwtFree / JwtOptional）与请求是否带 AT。
-    // 只用于把 admin-mobile 的已认证请求推迟到 post-auth CAP；
+    // 只用于把原生载体的已认证请求推迟到 post-auth CAP；
     // Public 端点仍按静态 override 判定，不因自报 Authorization 降档。
     const isPublic =
       this.reflector.getAllAndOverride<unknown>(WalnutAdminConstDecoratorAuthMetadataKey.PUBLIC, [

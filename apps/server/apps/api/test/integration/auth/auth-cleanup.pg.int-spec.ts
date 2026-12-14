@@ -449,7 +449,7 @@ describe('r3-b2 清理任务（真实 PG + Redis）', () => {
       await pgDataSource.query(
         `ALTER TABLE auth_client_policy
            ADD CONSTRAINT ck_client_policy_client_type
-           CHECK (client_type IN ('admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app'))`,
+           CHECK (client_type IN ('admin-web', 'admin-desktop', 'miniapp', 'mobile-app'))`,
       )
       await pgDataSource.query(
         `ALTER TABLE auth_client_policy

@@ -9,6 +9,7 @@ import { AuthSchemaDedup1793460000000 } from '../../../migrations/1793460000000-
 import { AuthDataCanon1793470000000 } from '../../../migrations/1793470000000-AuthDataCanon'
 import { AdminMobileClientType1793520000000 } from '../../../migrations/1793520000000-AdminMobileClientType'
 import { AuthClientPolicyRealm1793550000000 } from '../../../migrations/1793550000000-AuthClientPolicyRealm'
+import { DropAdminMobileClient1793560000000 } from '../../../migrations/1793560000000-DropAdminMobileClient'
 
 /**
  * 迁移在**本轮集成库**上的可重放 / 收敛性（不碰 dev 库；库名由 integration globalSetup 生成）。
@@ -89,12 +90,15 @@ async function normalizePolicyTable(): Promise<void> {
   await pg.query(
     'CREATE UNIQUE INDEX IF NOT EXISTS uq_client_policy_client_type ON auth_client_policy (client_type)',
   )
+  // K7c 基线：admin-mobile 策略行不再存在（历史迁移可能重放过 179352）
+  await pg.query("DELETE FROM auth_client_policy WHERE client_type = 'admin-mobile'")
 }
 
-/** 本 spec 会把策略表退回 pre-K7b 形态；afterEach 必须恢复到 K7b 基线，避免污染共享库 */
+/** 本 spec 会把策略表退回 pre-K7b 形态；afterEach 必须恢复到 K7c 基线，避免污染共享库 */
 async function restorePolicyRealmSchema(): Promise<void> {
   await normalizePolicyTable()
   await new AuthClientPolicyRealm1793550000000().up(pg)
+  await new DropAdminMobileClient1793560000000().up(pg)
 }
 
 beforeAll(async () => {
@@ -228,7 +232,6 @@ describe('179347 数据归一', () => {
 
     expect(rows.map((row) => row.client_type)).toEqual([
       'admin-desktop',
-      'admin-mobile',
       'admin-web',
       'miniapp',
       'mobile-app',
@@ -279,21 +282,12 @@ describe('179352 回退护栏：down 不静默删数据', () => {
     }, /admin-mobile 审计行/)
   })
 
-  it('策略种子行被改成显式配置 → 明确失败', async () => {
-    await expectDownRejected(async (runner) => {
-      // 共享库可能已有其它 spec 留下的 admin-mobile 审计/RT 行；down 先查它们再查
-      // policy，不清理就到不了本用例的目标分支。同事务清理且回滚会恢复，不污染共享库。
-      await runner.query(`DELETE FROM sys_log_auth WHERE client_type = 'admin-mobile'`)
-      await runner.query(`DELETE FROM auth_refresh_token WHERE client_type = 'admin-mobile'`)
-      await runner.query(
-        `UPDATE auth_client_policy SET max_sessions = 7 WHERE client_type = 'admin-mobile'`,
-      )
-    }, /已改为显式配置/)
-  })
+  // K7c 已删除策略行 / 收窄 RT CHECK：179352 down 的另外两条护栏已由 179356 覆盖，
+  // 这里只保留审计历史（不可变）仍会阻止回退的用例。
 })
 
 describe('179355 K7b 策略表 realm 化', () => {
-  it('UP 幂等：K7b 库上重复执行不报错，行矩阵不漂移', async () => {
+  it('UP 幂等：K7c 库上重复执行不报错，行矩阵不漂移（已启用行不被翻回 false）', async () => {
     const migration = new AuthClientPolicyRealm1793550000000()
     await expect(migration.up(pg)).resolves.toBeUndefined()
     await expect(migration.up(pg)).resolves.toBeUndefined()
@@ -304,12 +298,20 @@ describe('179355 K7b 策略表 realm 化', () => {
     )
     expect(
       rows.map((row) => `${row.realm}:${row.client_type}:${String(row.status)}`).sort(),
-    ).toEqual(['admin:miniapp:false', 'admin:mobile-app:false'])
+    ).toEqual(['admin:miniapp:true', 'admin:mobile-app:true'])
   })
 
   it('pre-K7b 形态（无 realm 列）→ 回填 legacy realm + 追加 admin native 占位行', async () => {
     await normalizePolicyTable()
     expect(await columnExists('auth_client_policy', 'realm')).toBe(false)
+
+    // 历史 pre-K7b 库仍有 admin-mobile 行（179352 种子）；normalize 会按 K7c 基线清掉，
+    // 这里显式补回，验证 179355 的 legacy 回填仍覆盖该历史值。
+    await pg.query(
+      `INSERT INTO auth_client_policy (client_type, status)
+       VALUES ('admin-mobile', true)
+       ON CONFLICT (client_type) DO NOTHING`,
+    )
 
     await new AuthClientPolicyRealm1793550000000().up(pg)
 
@@ -354,6 +356,11 @@ describe('179355 K7b 策略表 realm 化', () => {
     await runner.connect()
     try {
       await runner.startTransaction()
+      // K7c 已把 admin native 行启用；179355 down 只接受 K7b 的停用占位形态。
+      await runner.query(
+        `UPDATE auth_client_policy SET status = false
+          WHERE realm = 'admin' AND client_type IN ('miniapp', 'mobile-app')`,
+      )
       await new AuthClientPolicyRealm1793550000000().down(runner)
 
       const columns: Array<{ column_name: string }> = await runner.query(
@@ -379,6 +386,135 @@ describe('179355 K7b 策略表 realm 化', () => {
             AND column_name = 'realm'`,
       )
       expect(reAdded[0]?.c).toBe(1)
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction()
+      await runner.release()
+    }
+  })
+})
+
+describe('179356 K7c 移除 admin-mobile', () => {
+  async function constraintDef(conname: string): Promise<string | null> {
+    const rows: Array<{ def: string }> = await pg.query(
+      `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = $1`,
+      [conname],
+    )
+    return rows[0]?.def ?? null
+  }
+
+  it('UP 幂等：重复执行不报错；admin-mobile 策略/RT 清零，admin native 启用，CHECK 收窄', async () => {
+    const migration = new DropAdminMobileClient1793560000000()
+    await expect(migration.up(pg)).resolves.toBeUndefined()
+    await expect(migration.up(pg)).resolves.toBeUndefined()
+
+    const policy = await pg.query(
+      `SELECT realm, client_type, status FROM auth_client_policy
+        WHERE client_type = 'admin-mobile'`,
+    )
+    expect(policy).toEqual([])
+    expect(await constraintDef('ck_client_policy_client_type')).not.toContain('admin-mobile')
+    expect(await constraintDef('ck_rt_client_type')).not.toContain('admin-mobile')
+    // 审计历史值不可变：CHECK 继续接受 admin-mobile（代码不再写）
+    expect(await constraintDef('ck_log_auth_client_type')).toContain('admin-mobile')
+
+    const native = await pg.query(
+      `SELECT realm, client_type, status FROM auth_client_policy
+        WHERE realm = 'admin' AND client_type IN ('miniapp', 'mobile-app')
+        ORDER BY client_type`,
+    )
+    expect(native).toEqual([
+      { realm: 'admin', client_type: 'miniapp', status: true },
+      { realm: 'admin', client_type: 'mobile-app', status: true },
+    ])
+  })
+
+  it('DOWN：恢复 admin-mobile CHECK 与策略种子行、admin native 退回 status=false（事务内验证后回滚）', async () => {
+    const runner = dataSource.createQueryRunner()
+    await runner.connect()
+    try {
+      await runner.startTransaction()
+      await new DropAdminMobileClient1793560000000().down(runner)
+
+      const restored = await runner.query(
+        `SELECT realm, client_type, status, max_sessions FROM auth_client_policy
+          WHERE realm = 'admin' AND client_type = 'admin-mobile'`,
+      )
+      expect(restored).toEqual([
+        { realm: 'admin', client_type: 'admin-mobile', status: true, max_sessions: null },
+      ])
+
+      const native = await runner.query(
+        `SELECT client_type, status FROM auth_client_policy
+          WHERE realm = 'admin' AND client_type IN ('miniapp', 'mobile-app')
+          ORDER BY client_type`,
+      )
+      expect(native).toEqual([
+        { client_type: 'miniapp', status: false },
+        { client_type: 'mobile-app', status: false },
+      ])
+
+      const defs: Array<{ conname: string; def: string }> = await runner.query(
+        `SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
+          WHERE conname IN ('ck_rt_client_type', 'ck_client_policy_client_type')`,
+      )
+      for (const row of defs) {
+        expect(row.def, row.conname).toContain('admin-mobile')
+      }
+
+      // 再跑 UP 应恢复 K7c 终态（幂等）
+      await new DropAdminMobileClient1793560000000().up(runner)
+      const afterUp = await runner.query(
+        `SELECT client_type, status FROM auth_client_policy
+          WHERE realm = 'admin' AND client_type IN ('miniapp', 'mobile-app')
+          ORDER BY client_type`,
+      )
+      expect(afterUp).toEqual([
+        { client_type: 'miniapp', status: true },
+        { client_type: 'mobile-app', status: true },
+      ])
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction()
+      await runner.release()
+    }
+  })
+
+  it('UP：admin-mobile 策略行被改成显式配置 → 响亮失败（不静默丢配置）', async () => {
+    const runner = dataSource.createQueryRunner()
+    await runner.connect()
+    try {
+      await runner.startTransaction()
+      // K7c 的 CHECK 已不接受 admin-mobile；本用例在事务内先放宽再插配置行。
+      await runner.query(
+        `ALTER TABLE auth_client_policy DROP CONSTRAINT IF EXISTS ck_client_policy_client_type`,
+      )
+      await runner.query(
+        `ALTER TABLE auth_client_policy ADD CONSTRAINT ck_client_policy_client_type
+           CHECK (client_type IN ('admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app'))`,
+      )
+      await runner.query(
+        `INSERT INTO auth_client_policy (realm, client_type, max_sessions, status)
+         VALUES ('admin', 'admin-mobile', 7, true)`,
+      )
+
+      await expect(new DropAdminMobileClient1793560000000().up(runner)).rejects.toThrow(/显式配置/)
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction()
+      await runner.release()
+    }
+  })
+
+  it('DOWN：admin native 行已有显式配置 → 响亮失败（不静默丢配置）', async () => {
+    const runner = dataSource.createQueryRunner()
+    await runner.connect()
+    try {
+      await runner.startTransaction()
+      await runner.query(
+        `UPDATE auth_client_policy SET max_sessions = 7
+          WHERE realm = 'admin' AND client_type = 'miniapp'`,
+      )
+      await expect(new DropAdminMobileClient1793560000000().down(runner)).rejects.toThrow(
+        /已有显式配置/,
+      )
     } finally {
       if (runner.isTransactionActive) await runner.rollbackTransaction()
       await runner.release()

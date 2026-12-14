@@ -15,7 +15,7 @@ export class AuthMfaVerifyDTO {
    * refresh token jti 的 body 通道（原生端没有 cookie jar）。
    *
    * `AuthRefreshEntryGuard` 在 pipe 之前读 `body.refreshToken`；字段必须在这里声明，
-   * 否则全局 `whitelist + forbidNonWhitelisted` 会把 admin-mobile / miniapp 的
+   * 否则全局 `whitelist + forbidNonWhitelisted` 会把 miniapp 的
    * MFA verify 请求判成 40099。浏览器仍可只用 HttpOnly cookie。
    */
   @WalnutAdminDecoratorFieldString({

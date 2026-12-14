@@ -153,21 +153,36 @@ describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
     declared: true,
   } as const
 
-  it('入口 realm 与用户 realm 不一致 → 40121 且不建会话', async () => {
+  it('载体不能承载用户 realm → 40121 且不建会话', async () => {
     const mocks = makeService()
 
     await expect(
       mocks.service.generateAuthTokens(
-        { ...PAYLOAD, realm: 'admin' } as never,
+        { ...PAYLOAD, realm: 'app' } as never,
         DEVICE_ID,
         EM,
         undefined,
-        nativeContext as never,
+        { ...nativeContext, clientType: 'admin-web', isBrowser: true } as never,
       ),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionClientMismatch)
 
     expect(mocks.createAuthSession).not.toHaveBeenCalled()
     expect(mocks.applyNewLoginPolicy).not.toHaveBeenCalled()
+  })
+
+  it('k7c：miniapp 承载 admin 账号 → 放行并按 admin realm 落会话', async () => {
+    const mocks = makeService()
+
+    const result = await mocks.service.generateAuthTokens(
+      { ...PAYLOAD, realm: 'admin' } as never,
+      DEVICE_ID,
+      EM,
+      undefined,
+      nativeContext,
+    )
+
+    expect(result.clientType).toBe('miniapp')
+    expect(mocks.createAuthSession).toHaveBeenCalled()
   })
 
   it('同 realm 登录：AT/RT/会话按用户实体 realm 与入口 clientType 落库', async () => {

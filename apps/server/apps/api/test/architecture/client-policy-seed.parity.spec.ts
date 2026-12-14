@@ -13,16 +13,18 @@ import {
 import { describe, expect, it } from 'vitest'
 
 /**
- * 端策略种子 parity：`// -- row:` 注释是 seed 的可机读真源（K7b 起含 realm）。
- * 179350 / 179352 的历史行按 legacy 映射回填；179355 为 admin native 追加
- * status=false 占位行并建立 `(realm, client_type)` 唯一键。
- * 默认值只在 contract 定义一份（`createDefaultClientPolicy(realm, clientType)`），
- * 本 spec 同时读旧行与新行，任何一侧漂移即红。
+ * 端策略种子 parity：`// -- row:` 是 seed 可机读真源；最终形态 = 179350/179352 历史行
+ * + 179355 realm 化 + 179356（K7c）删除 admin-mobile、启用 admin native。
+ * 默认值只在 contract 定义一份；本 spec 在内存里应用全链，任何一侧漂移即红。
  */
 
 const MIGRATIONS_DIR = join(process.cwd(), 'apps/api/migrations')
 const LEGACY_SEED_PREFIXES = ['1793500000000-', '1793520000000-'] as const
 const REALM_SEED_PREFIX = '1793550000000-'
+const K7C_SEED_PREFIX = '1793560000000-'
+
+/** K7c 删除的种子键：admin-mobile 载体不再存在（历史迁移仍有它的行，最终状态没有） */
+const K7C_DELETED_KEYS = new Set(['admin:admin-mobile'])
 
 type SeedPolicyRow = Omit<IWalnutAdminClientPolicy, 'realm'> & { realm?: IWalnutAdminRealm }
 
@@ -39,45 +41,62 @@ const CONFIG_FIELDS = [
   'requireMfa',
 ] as const
 
-function readSeedRows(): SeedPolicyRow[] {
-  const rows: SeedPolicyRow[] = []
+function readRowsFromMigration(prefix: string): SeedPolicyRow[] {
   const pattern = /^\s*(?:\/\/\s*)?-- row:(.*)$/
+  const file = readdirSync(MIGRATIONS_DIR).find((name) => name.startsWith(prefix))
+  if (file === undefined) {
+    throw new Error(`缺少 ${prefix}* 迁移：端策略种子的可机读真源不存在（parity 无从校验）`)
+  }
 
-  for (const prefix of [...LEGACY_SEED_PREFIXES, REALM_SEED_PREFIX]) {
-    const file = readdirSync(MIGRATIONS_DIR).find((name) => name.startsWith(prefix))
-    if (file === undefined) {
-      throw new Error(`缺少 ${prefix}* 迁移：端策略种子的可机读真源不存在（parity 无从校验）`)
-    }
-
-    const text = readFileSync(join(MIGRATIONS_DIR, file), 'utf8')
-    for (const line of text.split(/\r?\n/)) {
-      const match = pattern.exec(line)
-      if (match === null) continue
-      const row = JSON.parse(match[1] ?? '') as SeedPolicyRow
-      // 历史行没有 realm：按迁移 179355 的 legacy 回填映射还原最终库内形态
-      rows.push({
-        ...row,
-        realm: row.realm ?? getRealmByClientType(row.clientType),
-      })
-    }
+  const rows: SeedPolicyRow[] = []
+  const text = readFileSync(join(MIGRATIONS_DIR, file), 'utf8')
+  for (const line of text.split(/\r?\n/)) {
+    const match = pattern.exec(line)
+    if (match === null) continue
+    const row = JSON.parse(match[1] ?? '') as SeedPolicyRow
+    // 历史行没有 realm：按迁移 179355 的 legacy 回填映射还原最终库内形态
+    rows.push({
+      ...row,
+      realm: row.realm ?? getRealmByClientType(row.clientType),
+    })
   }
 
   return rows
+}
+
+function readSeedRows(): SeedPolicyRow[] {
+  const byKey = new Map<string, SeedPolicyRow>()
+
+  for (const prefix of [...LEGACY_SEED_PREFIXES, REALM_SEED_PREFIX]) {
+    for (const row of readRowsFromMigration(prefix)) {
+      byKey.set(`${row.realm}:${row.clientType}`, row)
+    }
+  }
+
+  for (const key of K7C_DELETED_KEYS) {
+    byKey.delete(key)
+  }
+
+  // K7c 只写最终启用行（status=true，其余字段仍 NULL）；同键覆盖 179355 的占位行
+  for (const row of readRowsFromMigration(K7C_SEED_PREFIX)) {
+    byKey.set(`${row.realm}:${row.clientType}`, row)
+  }
+
+  return [...byKey.values()]
 }
 
 function seedKey(row: SeedPolicyRow): string {
   return `${row.realm}:${row.clientType}`
 }
 
-describe('auth_client_policy 种子（179350 + 179352 + 179355）↔ contract 默认策略', () => {
-  it('七行矩阵：每个 clientType 保留 legacy 行，admin native 各追加 status=false 占位', () => {
+describe('auth_client_policy 种子（179350 + 179352 + 179355 + 179356）↔ contract 默认策略', () => {
+  it('六行矩阵：四端 × 允许域；admin-mobile 随 K7c 删除', () => {
     const rows = readSeedRows()
 
     expect(rows.map(seedKey).sort()).toEqual(
       [
         'admin:admin-web',
         'admin:admin-desktop',
-        'admin:admin-mobile',
         'admin:miniapp',
         'admin:mobile-app',
         'app:miniapp',
@@ -91,25 +110,18 @@ describe('auth_client_policy 种子（179350 + 179352 + 179355）↔ contract �
     }
   })
 
-  it('配置列全部为 NULL（继承 env / 默认）；只有 K7c 前的 admin native 占位行 status=false', () => {
+  it('k7c 后 admin native 已启用：配置列全部 NULL（继承 env / 默认），status=true', () => {
     for (const row of readSeedRows()) {
       for (const field of CONFIG_FIELDS) {
         expect(row[field], `${row.realm}:${row.clientType}.${field} 必须是 NULL（继承）`).toBeNull()
       }
 
-      const adminNativePlaceholder =
-        row.realm === Realm.ADMIN &&
-        (row.clientType === ClientType.MINIAPP || row.clientType === ClientType.MOBILE_APP)
-      expect(row.status, `${row.realm}:${row.clientType}.status`).toBe(!adminNativePlaceholder)
+      expect(row.status, `${row.realm}:${row.clientType}.status`).toBe(true)
     }
   })
 
   it('contract 默认按 realm 区分：admin native 有 MFA floor，app 保持基线', () => {
-    for (const clientType of [
-      ClientType.ADMIN_WEB,
-      ClientType.ADMIN_DESKTOP,
-      ClientType.ADMIN_MOBILE,
-    ] as const) {
+    for (const clientType of [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const) {
       const defaults = createDefaultClientPolicy(Realm.ADMIN, clientType)
       expect(defaults.realm).toBe(Realm.ADMIN)
       expect(defaults.clientType).toBe(clientType)
@@ -140,7 +152,7 @@ describe('auth_client_policy 种子（179350 + 179352 + 179355）↔ contract �
     }
   })
 
-  it('admin-web / admin-desktop 保持既有档位（K7b 对二者零变化）', () => {
+  it('admin-web / admin-desktop 保持既有档位（K7b/K7c 对二者零变化）', () => {
     expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)).toMatchObject({
       requireCap: true,
       requireMfa: false,
@@ -153,36 +165,38 @@ describe('auth_client_policy 种子（179350 + 179352 + 179355）↔ contract �
     })
   })
 
-  it('admin-mobile 默认与 179352 行同源：maxSessions=3 / replace', () => {
-    expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_MOBILE)).toEqual({
-      realm: Realm.ADMIN,
-      clientType: ClientType.ADMIN_MOBILE,
-      allowConcurrent: true,
-      shareToken: false,
-      maxSessions: 3,
-      onNewLogin: 'replace',
-      replaceScope: 'same_client',
-      absoluteTtlSeconds: null,
-      requireDevice: true,
-      requireSign: true,
-      requireCap: false,
-      requireMfa: true,
-      status: true,
-    })
+  it('admin native 默认与启用的种子行同源（maxSessions=5 / reject）', () => {
+    for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
+      expect(createDefaultClientPolicy(Realm.ADMIN, clientType)).toEqual({
+        realm: Realm.ADMIN,
+        clientType,
+        allowConcurrent: true,
+        shareToken: false,
+        maxSessions: 5,
+        onNewLogin: 'reject',
+        replaceScope: 'same_client',
+        absoluteTtlSeconds: null,
+        requireDevice: true,
+        requireSign: true,
+        requireCap: false,
+        requireMfa: true,
+        status: true,
+      })
+    }
   })
 })
 
-describe('auth_client_policy 迁移 / entity drift（K7b）', () => {
-  function readMigration(): string {
-    const file = readdirSync(MIGRATIONS_DIR).find((name) => name.startsWith(REALM_SEED_PREFIX))
-    if (file === undefined) throw new Error(`缺少 ${REALM_SEED_PREFIX}* 迁移`)
+describe('auth_client_policy 迁移 / entity drift（K7b/K7c）', () => {
+  function readMigration(prefix: string): string {
+    const file = readdirSync(MIGRATIONS_DIR).find((name) => name.startsWith(prefix))
+    if (file === undefined) throw new Error(`缺少 ${prefix}* 迁移`)
     return readFileSync(join(MIGRATIONS_DIR, file), 'utf8')
   }
 
-  it('backfill 映射与 contract legacy 映射同源（admin-mobile 归 admin）', () => {
-    const sql = readMigration()
+  it('179355 backfill 映射仍覆盖历史 admin-mobile（迁移历史不可变）', () => {
+    const sql = readMigration(REALM_SEED_PREFIX)
 
-    // 只做一次性回填的 CASE；不要求格式，但必须覆盖三类 admin 端 + 两类 app 端
+    // 只做一次性回填的 CASE；不要求格式，但必须覆盖三类历史 admin 端 + 两类 app 端
     expect(sql).toMatch(/admin-web[\s\S]*admin-desktop[\s\S]*admin-mobile[\s\S]*'admin'/)
     expect(sql).toMatch(/miniapp[\s\S]*mobile-app[\s\S]*'app'/)
   })
@@ -196,8 +210,26 @@ describe('auth_client_policy 迁移 / entity drift（K7b）', () => {
     expect(entity).toContain("@Index('uq_client_policy_realm_client_type', ['realm', 'clientType']")
     expect(entity).not.toContain("'uq_client_policy_client_type'")
 
-    const sql = readMigration()
+    const sql = readMigration(REALM_SEED_PREFIX)
     expect(sql).toContain('DROP INDEX IF EXISTS uq_client_policy_client_type')
     expect(sql).toContain('uq_client_policy_realm_client_type')
+  })
+
+  it('k7c 迁移：删除 admin-mobile 策略行 / RT 行，启用 admin native，收窄两处 CHECK', () => {
+    const sql = readMigration(K7C_SEED_PREFIX)
+
+    expect(sql).toMatch(/DELETE FROM auth_client_policy[\s\S]*admin-mobile/)
+    expect(sql).toMatch(/DELETE FROM auth_refresh_token[\s\S]*admin-mobile/)
+    expect(sql).toMatch(
+      /SET status = true[\s\S]*'miniapp', 'mobile-app'|'miniapp'[\s\S]*'mobile-app'/,
+    )
+    expect(sql).toContain(
+      "const CLIENT_TYPE_CHECK_FOUR = `client_type IN ('admin-web', 'admin-desktop', 'miniapp', 'mobile-app')`",
+    )
+    for (const constraint of ['ck_rt_client_type', 'ck_client_policy_client_type']) {
+      expect(sql).toContain(`ADD CONSTRAINT ${constraint} CHECK (\${CLIENT_TYPE_CHECK_FOUR})`)
+    }
+    // 审计历史不可变：sys_log_auth 的 CHECK 保留 admin-mobile 历史值，代码不再写
+    expect(sql).not.toContain('ck_log_auth_client_type')
   })
 })

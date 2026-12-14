@@ -46,7 +46,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/opaque/user/login/finish',
     flow: 'login',
     realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile'],
+    clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/opaque',
   },
   {
@@ -57,12 +57,12 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/opaque/user/login/client-error',
     flow: 'login',
     realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile'],
+    clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/opaque',
   },
   {
     // 口令找回（send / start / finish）：admin 登录链的匿名恢复入口。
-    // admin-mobile 不提供找回 UI / 链路（且没有 cap.js 通道），只服务 Web / 桌面。
+    // 原生载体不提供找回 UI / OPAQUE 重置链路，只服务 Web / 桌面。
     handler: 'AuthOpaqueUserController.passwordForgetSend',
     method: 'POST',
     route: '/auth/opaque/user/password/forget/send',
@@ -95,7 +95,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/opaque/user/login/start',
     flow: 'login',
     realms: ['admin'],
-    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile'],
+    clientTypes: ['admin-web', 'admin-desktop'],
     owner: 'auth/opaque',
   },
   {
@@ -104,7 +104,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/refresh',
     flow: 'refresh',
     realms: ['admin', 'app'],
-    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/refresh',
   },
   {
@@ -131,9 +131,9 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/otp/verify',
     flow: 'login',
     // B2：同一端点承载 admin 与 app 两个账号域；原生端 pre-auth 免签
-    // M0b：admin-mobile 是 admin realm 的原生登录入口
+    // K7c：miniapp / mobile-app 的 admin 账号经 OTP 登录（再走 MFA）
     realms: ['admin', 'app'],
-    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/otp',
   },
   {
@@ -142,7 +142,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/otp/send',
     flow: 'login',
     realms: ['admin', 'app'],
-    clientTypes: ['admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/otp',
   },
   {

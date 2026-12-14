@@ -5,7 +5,7 @@ import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-serv
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { ClientType } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
-import { ADMIN_MOBILE_SIGN_UA, buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
+import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient, walnutCacheKey } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
@@ -17,7 +17,7 @@ import { generateNonce } from '../helpers/sign-handshake'
  *
  * 与 miniapp 共用同一通道（`MINIAPP_SIGN_UA` + `MiniAppSignService`），因此真实链路是：
  * 无 cookie OTP 登录（app realm）→ `/security/sign/miniapp/key` 取 per-session signKey →
- * native HMAC 访问受保护端点。反例：用 admin-mobile 的 UA 签名必须 40122（通道 UA 不串用）。
+ * native HMAC 访问受保护端点。反例：用未知通道 UA 签名必须 40122（通道 UA 不串用）。
  *
  * OTP 登录入口的 `@NativePreAuth` 免签由 policy 唯一裁决（K6 起无模式开关）。
  */
@@ -247,7 +247,7 @@ describe('mobile-app native 签名通道（M1：与 miniapp 共用 UA / signKey�
     expectOk(res, 'mobile-app native signed GET /auth/permissions')
   })
 
-  it('mobile-app 用 admin-mobile 的 UA 签名 → 40122（通道 UA 不串用）', async () => {
+  it('mobile-app 用未知通道 UA 签名 → 40122（通道 UA 不串用）', async () => {
     expect(session, '登录用例必须先通过').not.toBeNull()
     expect(signKey, 'signKey 用例必须先通过').not.toBeNull()
 
@@ -258,7 +258,7 @@ describe('mobile-app native 签名通道（M1：与 miniapp 共用 UA / signKey�
       path: '/auth/permissions',
       timestamp,
       nonce,
-      ua: ADMIN_MOBILE_SIGN_UA,
+      ua: 'walnut-legacy-native',
     })
     const sign = createHmac('sha256', signKey!.signKey).update(raw, 'utf8').digest('hex')
 

@@ -2,12 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { SessionMaintenanceBasicRepository } from '../session-maintenance.basic.repository'
 
 /**
- * `admin-mobile` 不得被存量维护任务当成「遗留端」清掉。
+ * K7c：admin×miniapp / admin×mobile-app 新会话不得被存量维护任务当成「遗留端」清掉。
  *
- * 判据（K7a）：`listLegacy` 的 `NOT IN` 含 `admin-mobile`；realm 判据只剩
+ * 判据（K7a）：`listLegacy` 的 `NOT IN` 只含四端；realm 判据只剩
  * `rt.realm <> u.realm`，**不再**有 `CASE rt.client_type` 推导 —— admin 账号的
- * miniapp 行（realm 一致）不得被误杀。
- * `getActiveStats` 按行值 GROUP BY，admin-mobile 自动进入 byClientType。
+ * miniapp / mobile-app 行（realm 一致）不得被误杀。
+ * `getActiveStats` 按行值 GROUP BY，新端自动进入 byClientType。
  * 单测不连 PG：管理通道用假 manager，只钉 SQL 形状与聚合；真实库行为由
  * `auth.policy-schema.pg.int-spec.ts` 的 CHECK / 种子断言兜底。
  */
@@ -44,16 +44,18 @@ function createRepository(rows: Array<Record<string, unknown>> = []) {
   return { repository, calls }
 }
 
-describe('sessionMaintenanceBasicRepository：admin-mobile 不是遗留端', () => {
-  it('listLegacy 的 NOT IN 值集包含 admin-mobile（五端）', async () => {
+const LEGAL_CLIENT_TYPE_SQL =
+  "rt.client_type NOT IN ('admin-web', 'admin-desktop', 'miniapp', 'mobile-app')"
+
+describe('sessionMaintenanceBasicRepository：原生载体不是遗留端', () => {
+  it('listLegacy 的 NOT IN 值集是四端，且不含已移除的 admin-mobile', async () => {
     const { repository, calls } = createRepository()
 
     await repository.listLegacy({})
 
     const sql = calls[0]?.sql ?? ''
-    expect(sql).toContain(
-      "rt.client_type NOT IN ('admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app')",
-    )
+    expect(sql).toContain(LEGAL_CLIENT_TYPE_SQL)
+    expect(sql).not.toContain('admin-mobile')
   })
 
   it('listLegacy 不再从 client_type 推导 realm：只有 rt.realm <> u.realm', async () => {
@@ -66,39 +68,34 @@ describe('sessionMaintenanceBasicRepository：admin-mobile 不是遗留端', () 
     expect(sql).not.toContain('CASE rt.client_type')
     expect(sql).not.toContain("WHEN 'miniapp' THEN 'app'")
     expect(sql).toContain('rt.realm <> u.realm')
-
-    // 四端旧值集不得残留（漏改一个字符就会把 admin-mobile 当 legacy 清掉）
-    expect(sql).not.toContain(
-      "rt.client_type NOT IN ('admin-web', 'admin-desktop', 'miniapp', 'mobile-app')",
-    )
   })
 
-  it('admin 账号 × miniapp 行不会被 SQL 选中（realm 一致）', async () => {
+  it('admin 账号 × miniapp / mobile-app 行不会被 SQL 选中（realm 一致）', async () => {
     const { repository, calls } = createRepository()
 
     await repository.listLegacy({})
 
     const sql = calls[0]?.sql ?? ''
     // 唯一 realm 条件是「行 realm ≠ 用户 realm」：admin×miniapp 两列都是 admin，
-    // 该条件为 false；ct 在合法五端内，NOT IN 也为 false → 不被清理。
+    // 该条件为 false；ct 在合法四端内，NOT IN 也为 false → 不被清理。
     expect(sql.match(/rt\.realm\s*<>\s*u\.realm/g)?.length).toBe(1)
     expect(sql).not.toMatch(/rt\.realm\s*<>\s*\(/)
-    expect(sql).toContain(
-      "rt.client_type NOT IN ('admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app')",
-    )
+    expect(sql).toContain(LEGAL_CLIENT_TYPE_SQL)
   })
 
-  it('getActiveStats 按行值分组：admin-mobile 会话进入 byClientType / byRealm', async () => {
+  it('getActiveStats 按行值分组：admin×miniapp / mobile-app 会话进入 byClientType / byRealm', async () => {
     const { repository } = createRepository([
       { clientType: 'admin-web', realm: 'admin', count: 2 },
-      { clientType: 'admin-mobile', realm: 'admin', count: 3 },
+      { clientType: 'miniapp', realm: 'admin', count: 3 },
+      { clientType: 'mobile-app', realm: 'admin', count: 1 },
       { clientType: 'miniapp', realm: 'app', count: 1 },
     ])
 
     const stats = await repository.getActiveStats()
 
-    expect(stats.total).toBe(6)
-    expect(stats.byClientType['admin-mobile']).toBe(3)
-    expect(stats.byRealm).toEqual({ admin: 5, app: 1 })
+    expect(stats.total).toBe(7)
+    expect(stats.byClientType.miniapp).toBe(4)
+    expect(stats.byClientType['mobile-app']).toBe(1)
+    expect(stats.byRealm).toEqual({ admin: 6, app: 1 })
   })
 })

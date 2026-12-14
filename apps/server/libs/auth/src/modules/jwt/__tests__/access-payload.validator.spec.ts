@@ -137,18 +137,16 @@ describe('access-payload.validator facts：shareToken 只放宽 ct（I6）', () 
     expect(facts[0]?.realmFacts.consistent).toBe(true)
   })
 
-  it('k7a：admin realm × miniapp 会话（载体只承载 app）→ 40121，无 facts', async () => {
-    const { deps, facts, calls } = createDeps({
-      session: { realm: 'admin', clientType: 'miniapp' },
-    })
+  it('k7c：admin realm × miniapp / mobile-app 会话 → 放行（载体双域）', async () => {
+    for (const clientType of ['miniapp', 'mobile-app'] as const) {
+      const { deps, facts } = createDeps({
+        session: { realm: 'admin', clientType },
+      })
 
-    const payload = { ...BASE_PAYLOAD, realm: 'admin' as const, ct: 'miniapp' as const }
-    await expect(validateAccessPayload(payload, DEVICE, deps)).rejects.toBeInstanceOf(
-      WalnutAdminExceptionClientMismatch,
-    )
-    expect(facts).toEqual([])
-    // realm / ct 都相等 → 不读 shareToken 策略；拒绝来自载体矩阵
-    expect(calls.share).toBe(0)
+      const payload = { ...BASE_PAYLOAD, realm: 'admin' as const, ct: clientType }
+      await validateAccessPayload(payload, DEVICE, deps)
+      expect(facts[0]?.realmFacts.consistent).toBe(true)
+    }
   })
 
   it('k7a：app realm × miniapp / mobile-app 会话 → 放行', async () => {
@@ -171,12 +169,12 @@ describe('access-payload.validator facts：shareToken 只放宽 ct（I6）', () 
     }
   })
 
-  it('k7a：app realm × admin-mobile 会话（载体只承载 admin）→ 40121，无 facts', async () => {
+  it('k7c：app realm × admin-web 会话（载体只承载 admin）→ 40121，无 facts', async () => {
     const { deps, facts } = createDeps({
-      session: { realm: 'app', clientType: 'admin-mobile' },
+      session: { realm: 'app', clientType: 'admin-web' },
     })
 
-    const payload = { ...BASE_PAYLOAD, realm: 'app' as const, ct: 'admin-mobile' as const }
+    const payload = { ...BASE_PAYLOAD, realm: 'app' as const, ct: 'admin-web' as const }
     await expect(validateAccessPayload(payload, DEVICE, deps)).rejects.toBeInstanceOf(
       WalnutAdminExceptionClientMismatch,
     )

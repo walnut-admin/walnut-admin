@@ -319,9 +319,9 @@ describe('authRefreshSharedService.getNewAccessToken：P1-2 跨端混用 / P1-6 
  * 不再有 derivedRealm 推导；非法组合一律 40121 且不轮换。
  */
 describe('authRefreshSharedService.getNewAccessToken：行 (realm, clientType) 载体矩阵', () => {
-  it('admin realm × miniapp 行 → 40121，不轮换', async () => {
+  it('app realm × admin-web 行 → 40121，不轮换', async () => {
     const { service, saves, creates } = makeService({
-      record: row({ realm: 'admin', clientType: 'miniapp' }),
+      record: row({ realm: 'app', clientType: 'admin-web' }),
     })
 
     try {
@@ -336,27 +336,12 @@ describe('authRefreshSharedService.getNewAccessToken：行 (realm, clientType) �
     expect(creates).toEqual([])
   })
 
-  it('app realm × admin-mobile 行 → 40121，不轮换', async () => {
-    const { service, saves, creates } = makeService({
-      record: row({ realm: 'app', clientType: 'admin-mobile' }),
-    })
-
-    try {
-      await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager)
-      throw new Error('expected throw')
-    } catch (error) {
-      expect(error).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
-      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH)
-    }
-
-    expect(saves).toEqual([])
-    expect(creates).toEqual([])
-  })
-
-  it('合法组合：admin-web + admin / miniapp + app → 轮换成功', async () => {
+  it('合法组合：admin-web + admin / miniapp + app / admin + miniapp / admin + mobile-app → 轮换成功', async () => {
     for (const record of [
       row({ realm: 'admin', clientType: 'admin-web' }),
       row({ realm: 'app', clientType: 'miniapp' }),
+      row({ realm: 'admin', clientType: 'miniapp' }),
+      row({ realm: 'admin', clientType: 'mobile-app' }),
     ]) {
       const { service, saves, creates } = makeService({ record })
 

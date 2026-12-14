@@ -47,7 +47,7 @@ export interface ServerE2eApiClientOptions {
 export interface ServerE2eAuthTokens {
   accessToken: string
   sessionKey: string
-  /** 非浏览器端的 body RT（admin-mobile / miniapp / mobile-app）；浏览器端为 undefined */
+  /** 非浏览器端的 body RT（miniapp / mobile-app）；浏览器端为 undefined */
   refreshToken?: string
 }
 

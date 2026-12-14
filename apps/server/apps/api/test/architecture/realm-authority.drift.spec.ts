@@ -46,10 +46,6 @@ const ALLOWED_USES: readonly IAllowedUse[] = [
     file: 'libs/system/src/logs/auth/shared/log.auth.shared.service.ts',
     reason: '匿名登录审计没有账号时的历史回退（无 user 可读）',
   },
-  {
-    file: 'apps/api/src/modules/security/sign/miniapp-sign.controller.ts',
-    reason: '小程序签名静态端点（miniapp 专属，历史静态白名单）',
-  },
 ]
 
 /**

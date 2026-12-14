@@ -32,9 +32,14 @@ import { ClientType, Realm, SystemRoutes } from '@walnut/contract'
 @Controller(SystemRoutes.USER_MFA_WEBAUTHN)
 @ApiTags('system/user/mfa/webauthn')
 @RequireRealm(Realm.ADMIN)
-// M0b：admin-mobile 登录后可走 WebAuthn 第二因子通道（真机 WebView 支持时）；
-// 不支持时客户端提示改用 Web / 桌面端。端点允许集与 TOTP 同源。
-@RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
+// K7c：miniapp / mobile-app 的 admin 会话可走 WebAuthn 第二因子通道（设备支持时）；
+// 不支持时客户端提示改用 TOTP / 备用码 / Web。端点允许集与 TOTP 同源。
+@RequireClientType(
+  ClientType.ADMIN_WEB,
+  ClientType.ADMIN_DESKTOP,
+  ClientType.MINIAPP,
+  ClientType.MOBILE_APP,
+)
 @WalnutAdminGuardMFAFree()
 @WalnutAdminGuardLockFree()
 export class SysUserMfaWebauthnController {

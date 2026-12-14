@@ -5,8 +5,8 @@ import { serverE2eIdentity } from './helpers/const'
 /**
  * K3/M0b 真实 server 冒烟（policy 唯一形态，K6）。
  *
- * 无 cookie 的 native 请求在 signout 上跳过 CAP：miniapp（K3）与 admin-mobile（M0b）
- * 都只走到 RT 入口；admin-mobile 用有效 body RT 真正撤销（20000，重放 40102）。
+ * 无 cookie 的 native 请求在 signout 上跳过 CAP：miniapp（K3）与 mobile-app（K7c）
+ * 都只走到 RT 入口（40102）；有效 body RT 撤销在 admin-native e2e 覆盖。
  * 未声明（admin-web）仍被 CAP 拦住（40116/40117）。
  */
 
@@ -62,44 +62,12 @@ describe('server-e2e K3 obligations（policy 唯一形态）', () => {
     expect(codeOf(response)).toBe(40102)
   })
 
-  it('admin-mobile 声明 + 无 cookie / CAP + 有效 body RT → 20000，RT 已撤销（重放 40102）', async () => {
-    const attempt = await api.attemptOpaqueLogin({
-      userName: identity.adminUserName,
-      password: identity.adminPassword,
-      clientTypeHeader: 'admin-mobile',
-    })
-    expect(attempt.code).toBe(20000)
-    const refreshToken = attempt.tokens?.refreshToken
-    expect(refreshToken).toBeTruthy()
+  it('mobile-app 声明 + 无 cookie / CAP → 跳过 CAP，走到 RT 入口（40102）', async () => {
+    // K7c：admin 账号不再有 OPAQUE 原生入口（OTP + MFA），这里只验证 mobile-app
+    // 的 signout 仍走 native CAP override；有效 body RT 撤销在 admin-native e2e。
+    const response = await signoutWithoutCookies({ 'x-client-type': 'mobile-app' })
 
-    const signout = await api.request({
-      method: 'POST',
-      path: '/auth/signout',
-      body: { refreshToken },
-      headers: {
-        'x-device-id': api.serverDeviceId,
-        'x-client-type': 'admin-mobile',
-      },
-      sign: false,
-      sendCookies: false,
-      captureCookies: false,
-    })
-    expect(codeOf(signout)).toBe(20000)
-
-    // 已撤销：同一条 RT 再撤 → 40102（不是 CAP 的 40116/40117）
-    const replay = await api.request({
-      method: 'POST',
-      path: '/auth/signout',
-      body: { refreshToken },
-      headers: {
-        'x-device-id': api.serverDeviceId,
-        'x-client-type': 'admin-mobile',
-      },
-      sign: false,
-      sendCookies: false,
-      captureCookies: false,
-    })
-    expect(codeOf(replay)).toBe(40102)
+    expect(codeOf(response)).toBe(40102)
   })
 
   it('未声明（默认 admin-web）→ 仍要求 CAP（40116/40117）', async () => {

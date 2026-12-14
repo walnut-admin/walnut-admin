@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto'
 
 import type { ServerE2eHttpResponse } from './client'
-import { ADMIN_MOBILE_SIGN_UA } from '@walnut/utils/sign-raw'
+import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import {
   buildSignRaw,
   generateNonce,
@@ -10,18 +10,22 @@ import {
 import { loadOpaqueClient } from './client'
 
 /**
- * 真实 server e2e 的 **admin-mobile 无 cookie 客户端**（M0b）。
+ * 真实 server e2e 的 **原生载体无 cookie 客户端**（miniapp / mobile-app）。
  *
- * 刻意不复用 `ServerE2eApiClient` 的 cookie / RSA 握手：admin-mobile 是原生端，
- * 没有 cookie jar、不跑 cap.js，登录入口按 `@NativePreAuth` 免签；登录后只走
- * `x-device-id` + body RT + per-session signKey（HMAC）。本客户端把这条真实通道
- * 完整走一遍，用来证明服务端不是「因为带了浏览器凭据才放行」。
+ * 刻意不复用 `ServerE2eApiClient` 的 cookie / RSA 握手：原生端没有 cookie jar、
+ * 不跑 cap.js，登录入口按 `@NativePreAuth` 免签；登录后只走 `x-device-id` +
+ * body RT + per-session signKey（HMAC）。K7c 起 miniapp / mobile-app 共用同一
+ * native 通道（`MINIAPP_SIGN_UA`），admin 与 app 会话都不改变签名通道。
  */
+export type ServerE2eNativeClientType = 'miniapp' | 'mobile-app'
+
 export interface ServerE2eNativeClientOptions {
   apiPrefix: string
   apiVersion: string
-  /** OPAQUE server identifier —— 与服务端 `app.name` 同源 */
-  opaqueServerIdentifier: string
+  /** 载体：miniapp / mobile-app（同一 native 通道，只有 x-client-type 不同） */
+  clientType: ServerE2eNativeClientType
+  /** OPAQUE server identifier —— 与服务端 `app.name` 同源（仅 app 账号 OPAQUE 用） */
+  opaqueServerIdentifier?: string
   forwardedFor?: string
   userAgent?: string
 }
@@ -29,7 +33,7 @@ export interface ServerE2eNativeClientOptions {
 export interface ServerE2eNativeSession {
   accessToken: string
   sessionKey: string
-  /** RT jti（admin-mobile 行必须回 body；没有 cookie） */
+  /** RT jti（原生行必须回 body；没有 cookie） */
   refreshToken: string
 }
 
@@ -70,7 +74,7 @@ export class ServerE2eNativeClient {
   ): Promise<ServerE2eNativeClient> {
     const headers: Record<string, string> = {
       'user-agent': options.userAgent ?? WALNUT_TEST_USER_AGENT,
-      'x-client-type': 'admin-mobile',
+      'x-client-type': options.clientType,
     }
     if (options.forwardedFor !== undefined) {
       headers['x-forwarded-for'] = options.forwardedFor
@@ -105,6 +109,10 @@ export class ServerE2eNativeClient {
     return new ServerE2eNativeClient(baseUrl, options, body.data.deviceId)
   }
 
+  get declaredClientType(): ServerE2eNativeClientType {
+    return this.options.clientType
+  }
+
   get serverDeviceId(): string {
     return this.deviceId
   }
@@ -126,7 +134,7 @@ export class ServerE2eNativeClient {
   async request(options: NativeRequestOptions): Promise<ServerE2eHttpResponse> {
     const headers: Record<string, string> = {
       'user-agent': this.options.userAgent ?? WALNUT_TEST_USER_AGENT,
-      'x-client-type': 'admin-mobile',
+      'x-client-type': this.options.clientType,
       'x-device-id': this.deviceId,
       ...(this.options.forwardedFor === undefined
         ? {}
@@ -158,7 +166,7 @@ export class ServerE2eNativeClient {
         body: options.body,
         timestamp,
         nonce,
-        ua: ADMIN_MOBILE_SIGN_UA,
+        ua: MINIAPP_SIGN_UA,
       })
 
       headers['x-sign-mode'] = 'native'
@@ -227,8 +235,11 @@ export class ServerE2eNativeClient {
     this.signKeyId = issued.signKeyId
   }
 
-  /** 真实 OPAQUE 登录（admin-mobile，无 cookie / 无 CAP / 无签名） */
+  /** 真实 OPAQUE 登录（仅 app 账号的原生入口；admin 账号走 OTP + MFA） */
   async loginWithOpaque(userName: string, password: string): Promise<ServerE2eNativeSession> {
+    if (this.options.opaqueServerIdentifier === undefined) {
+      throw new Error('[native-client] loginWithOpaque 需要 opaqueServerIdentifier')
+    }
     const opaque = await loadOpaqueClient()
     const { clientLoginState, startLoginRequest } = opaque.client.startLogin({ password })
 
@@ -277,7 +288,7 @@ export class ServerE2eNativeClient {
     return this.session
   }
 
-  /** 登录后签发 per-session signKey（SignFree + CapFree + 要求 AT/Device） */
+  /** 登录后签发 per-session signKey（SignFree + CapFree + 要求 AT/Device；admin 会话还需 MFA 通过） */
   async issueSignKey(): Promise<{ signKey: string; signKeyId: string }> {
     if (this.session === null) {
       throw new Error('[native-client] issueSignKey 需要先登录')
@@ -297,7 +308,7 @@ export class ServerE2eNativeClient {
     return { signKey: body.data.signKey, signKeyId: body.data.signKeyId }
   }
 
-  /** body RT 刷新（admin-mobile 没有 cookie）；SignFree，但仍要求设备与 RT 归属 */
+  /** body RT 刷新（原生端没有 cookie）；SignFree，但仍要求设备与 RT 归属 */
   async refresh(): Promise<{ accessToken: string; refreshToken: string }> {
     if (this.session === null) {
       throw new Error('[native-client] refresh 需要先登录')
@@ -305,7 +316,7 @@ export class ServerE2eNativeClient {
 
     const response = await this.anon('POST', '/auth/refresh', {
       refreshToken: this.session.refreshToken,
-      clientType: 'admin-mobile',
+      clientType: this.options.clientType,
     })
     const body = response.body as Envelope<{ accessToken?: string; refreshToken?: string }>
     if (

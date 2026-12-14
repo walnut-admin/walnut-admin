@@ -36,9 +36,9 @@ function clientPolicy(clientType: string): IWalnutAdminClientPolicy {
     absoluteTtlSeconds: null,
     requireDevice: true,
     requireSign: true,
-    // 与 contract 默认一致：只有 admin-web 要求 CAP
+    // 与 contract 默认一致：只有 admin-web 要求 CAP；admin native 的 MFA floor 为真
     requireCap: clientType === ClientType.ADMIN_WEB,
-    requireMfa: false,
+    requireMfa: clientType === ClientType.MINIAPP || clientType === ClientType.MOBILE_APP,
     status: true,
   }
 }
@@ -212,10 +212,10 @@ describe('cap guard · K3 policy decision', () => {
     await expect(guard.canActivate(context)).resolves.toBe(true)
   })
 
-  it('pOST /auth/signout + admin-mobile 声明 ⇒ 静态 override 跳过（M0b）', async () => {
+  it('pOST /auth/signout + mobile-app 声明 ⇒ 静态 override 跳过（K7c）', async () => {
     const guard = createGuard({})
     const { context } = createContext({
-      declaration: ClientType.ADMIN_MOBILE,
+      declaration: ClientType.MOBILE_APP,
       method: 'POST',
       path: '/w/v1/auth/signout',
       deviceVerified: false,
@@ -238,24 +238,24 @@ describe('cap guard · K3 policy decision', () => {
     )
   })
 
-  it('m0b：admin-mobile 登录入口 + 设备已验证 + 策略 ok → 跳过 CAP', async () => {
+  it('k7c：mobile-app 登录入口 + 设备已验证 + 策略 ok → 跳过 CAP', async () => {
     const guard = createGuard({})
     const { context } = createContext({
-      declaration: ClientType.ADMIN_MOBILE,
+      declaration: ClientType.MOBILE_APP,
       method: 'POST',
-      path: '/w/v1/auth/opaque/user/login/start',
+      path: '/w/v1/auth/otp/send',
       deviceVerified: true,
     })
 
     await expect(guard.canActivate(context)).resolves.toBe(true)
   })
 
-  it('m0b：admin-mobile 登录入口 + 设备未验证 → 仍要求 CAP（40117）', async () => {
+  it('k7c：mobile-app 登录入口 + 设备未验证 → 仍要求 CAP（40117）', async () => {
     const guard = createGuard({})
     const { context } = createContext({
-      declaration: ClientType.ADMIN_MOBILE,
+      declaration: ClientType.MOBILE_APP,
       method: 'POST',
-      path: '/w/v1/auth/opaque/user/login/start',
+      path: '/w/v1/auth/otp/send',
       deviceVerified: false,
     })
 
@@ -264,10 +264,10 @@ describe('cap guard · K3 policy decision', () => {
     )
   })
 
-  it('m0b：admin-mobile 登录入口 + 策略读失败 → 仍要求 CAP（40117）', async () => {
+  it('k7c：mobile-app 登录入口 + 策略读失败 → 仍要求 CAP（40117）', async () => {
     const guard = createGuard({ readFailed: true })
     const { context } = createContext({
-      declaration: ClientType.ADMIN_MOBILE,
+      declaration: ClientType.MOBILE_APP,
       method: 'POST',
       path: '/w/v1/auth/otp/verify',
       deviceVerified: true,
@@ -278,12 +278,12 @@ describe('cap guard · K3 policy decision', () => {
     )
   })
 
-  it('m0b：admin-web 在登录入口仍按 admin 档位要求 CAP（override 只列 admin-mobile）', async () => {
+  it('k7c：admin-web 在登录入口仍按 admin 档位要求 CAP（override 只列 mobile-app）', async () => {
     const guard = createGuard({})
     const { context } = createContext({
       declaration: ClientType.ADMIN_WEB,
       method: 'POST',
-      path: '/w/v1/auth/opaque/user/login/start',
+      path: '/w/v1/auth/otp/send',
       deviceVerified: true,
     })
 

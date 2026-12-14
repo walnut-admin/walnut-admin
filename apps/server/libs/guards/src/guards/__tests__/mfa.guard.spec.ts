@@ -370,31 +370,33 @@ describe('mfa guard：AuthPolicyService 未装配时按 realm fail-closed', () =
     }
   }
 
-  it.each([ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE])(
-    'admin realm %s：visitor-only 也不豁免，未配置 MFA → 40114',
-    async (clientType) => {
-      const { guard } = createGuard({ provider: visitorProvider() })
-
-      const error = await caught(
-        guard.canActivate(
-          createContext({
-            user: { ...VISITOR_USER, ct: clientType, mfaSetup: false },
-            deviceId: 'device-1',
-          }),
-        ),
-      )
-
-      expect(error).toBeInstanceOf(WalnutAdminExceptionMfaRequired)
-    },
-  )
-
-  it('admin-mobile 已配置 MFA 但本次未验证：visitor-only 不豁免 → 40115', async () => {
+  it.each([
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  ])('admin realm %s：visitor-only 也不豁免，未配置 MFA → 40114', async (clientType) => {
     const { guard } = createGuard({ provider: visitorProvider() })
 
     const error = await caught(
       guard.canActivate(
         createContext({
-          user: { ...VISITOR_USER, ct: ClientType.ADMIN_MOBILE },
+          user: { ...VISITOR_USER, ct: clientType, mfaSetup: false },
+          deviceId: 'device-1',
+        }),
+      ),
+    )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionMfaRequired)
+  })
+
+  it('mobile-app 已配置 MFA 但本次未验证：visitor-only 不豁免 → 40115', async () => {
+    const { guard } = createGuard({ provider: visitorProvider() })
+
+    const error = await caught(
+      guard.canActivate(
+        createContext({
+          user: { ...VISITOR_USER, ct: ClientType.MOBILE_APP },
           deviceId: 'device-1',
         }),
       ),

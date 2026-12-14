@@ -46,9 +46,8 @@ export interface INativeSignKeyVerifyInput {
 /**
  * native 签名通道描述符（K3 参数化）。
  *
- * - miniapp 与 C 端 APP（mobile-app）共用 `NATIVE_SIGN_CHANNEL_MINIAPP`（UA / 算法 /
- *   Redis 前缀一致，二者同属 app realm）；
- * - `admin-mobile` 是独立通道（独立 key 前缀与签名 UA）。
+ * K7c 起原生载体只有一个通道：miniapp 与 mobile-app 共用 `NATIVE_SIGN_CHANNEL_MINIAPP`
+ * （UA / 算法 / Redis 前缀一致），admin 会话与 app 会话都不改变签名通道。
  * 新增通道只改通道描述符，不改本服务的算法与 Redis 记录形状。缓存前缀必须来自
  * `WalnutAdminConstAppCacheKeys`（受保护键前缀登记在 cache-protected.ts）。
  */
@@ -219,17 +218,8 @@ export class NativeSignService {
   }
 }
 
-/** app realm native 通道：miniapp 与 C 端 APP（mobile-app）共用（键格式与 K2 一致） */
+/** 原生载体通道：miniapp 与 mobile-app 共用（键格式与 K2 一致） */
 export const NATIVE_SIGN_CHANNEL_MINIAPP: INativeSignChannel = {
   name: 'miniapp',
   cacheKeyPrefix: WalnutAdminConstAppCacheKeys.SECURITY_SIGN_MINIAPP_KEY,
-}
-
-/**
- * admin-mobile 通道（M0b）：独立键前缀，避免与小程序 signKey 互换后仍能通过
- * （`keyHash` 只做完整性，真正的通道隔离在键前缀 + UA 常量）。
- */
-export const NATIVE_SIGN_CHANNEL_ADMIN_MOBILE: INativeSignChannel = {
-  name: 'admin-mobile',
-  cacheKeyPrefix: WalnutAdminConstAppCacheKeys.SECURITY_SIGN_ADMIN_MOBILE_KEY,
 }

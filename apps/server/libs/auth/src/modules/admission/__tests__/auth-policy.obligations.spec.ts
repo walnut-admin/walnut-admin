@@ -5,9 +5,9 @@ import { AuthPolicyService } from '../auth-policy.service'
 
 /**
  * K3 · 义务决策矩阵（CAP / Sign / MFA / Device / Risk / stepUp）。
- * 判据：admin-web 永要 CAP；app native 四条件才跳过；admin-mobile 只能走显式
- * override（K3 表只列 signout）；策略读失败仍要 CAP；`@NativePreAuth` 只免
- * pre-auth 的 native 签名；MFA visitor 豁免只看 effective 集合恰为 visitor。
+ * 判据：admin-web 永要 CAP；app native 四条件才跳过；admin native 的登录入口只能走
+ * 显式等价门禁（adminNativeOnly + requiresSignAndMfa）；策略读失败仍要 CAP；
+ * `@NativePreAuth` 只免 pre-auth 的 native 签名；MFA visitor 豁免只看 effective 集合。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-kernel-refactor-plan.md §1.5.3
  */
 
@@ -44,7 +44,7 @@ function basePolicy(realm: string, clientType: string): IWalnutAdminClientPolicy
     requireSign: true,
     // K7b floor：admin native 默认 MFA=true；app 基线 false
     requireMfa: adminNative,
-    // 与 contract 默认一致：只有 admin-web 要求 CAP；admin-mobile / native 默认 false
+    // 与 contract 默认一致：只有 admin-web 要求 CAP；mobile-app / native 默认 false
     requireCap: clientType === ClientType.ADMIN_WEB,
     status: true,
   }
@@ -181,14 +181,16 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
     expect(decision.reason).toBe('policy_read_failed')
   })
 
-  it('admin-mobile（admin realm）不因 require_cap=false 自动跳过 → 仍要求 admin 档位', async () => {
-    const { policy } = createPolicy()
+  it('admin native 登录入口：admin 策略 require_cap=true → 不回落 app 档位，仍要求 CAP', async () => {
+    const { policy } = createPolicy({
+      overrides: { 'admin:mobile-app': { requireCap: true } },
+    })
     const decision = await policy.evaluateCap({
       stage: 'pre-auth',
       subject: null,
-      declaration: declaration(ClientType.ADMIN_MOBILE),
+      declaration: declaration(ClientType.MOBILE_APP),
       deviceVerified: true,
-      endpoint: NO_ENDPOINT,
+      endpoint: { ...NO_ENDPOINT, method: 'POST', path: '/w/v1/auth/otp/verify' },
       isPostman: false,
     })
 
@@ -230,12 +232,12 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
     expect(decision.source).toBe('native-override')
   })
 
-  it('signout 静态 override 覆盖 admin-mobile（DeviceFree 允许无设备）→ 跳过 CAP', async () => {
+  it('signout 静态 override 覆盖 mobile-app（DeviceFree 允许无设备）→ 跳过 CAP', async () => {
     const { policy } = createPolicy()
     const decision = await policy.evaluateCap({
       stage: 'pre-auth',
       subject: null,
-      declaration: declaration(ClientType.ADMIN_MOBILE),
+      declaration: declaration(ClientType.MOBILE_APP),
       deviceVerified: false,
       endpoint: {
         ...NO_ENDPOINT,
@@ -249,17 +251,17 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
     expect(decision.source).toBe('native-override')
   })
 
-  it('m0b 登录条目：admin-mobile + 设备已验证 + 策略 ok → 跳过 CAP', async () => {
+  it('k7c 登录条目：mobile-app + 设备已验证 + 策略 ok → 跳过 CAP', async () => {
     const { policy } = createPolicy()
     const decision = await policy.evaluateCap({
       stage: 'pre-auth',
       subject: null,
-      declaration: declaration(ClientType.ADMIN_MOBILE),
+      declaration: declaration(ClientType.MOBILE_APP),
       deviceVerified: true,
       endpoint: {
         ...NO_ENDPOINT,
         method: 'POST',
-        path: '/w/v1/auth/opaque/user/login/start',
+        path: '/w/v1/auth/otp/send',
       },
       isPostman: false,
     })
@@ -269,7 +271,7 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
     expect(decision.reason).toBe('native_pre_auth_override')
   })
 
-  it('m0b 登录条目：设备未验证 / 策略读失败 / require_cap=true → 仍要求 CAP', async () => {
+  it('k7c 登录条目：设备未验证 / 策略读失败 / require_cap=true → 仍要求 CAP', async () => {
     const loginEndpoint = {
       ...NO_ENDPOINT,
       method: 'POST',
@@ -281,7 +283,7 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
       unverified.policy.evaluateCap({
         stage: 'pre-auth',
         subject: null,
-        declaration: declaration(ClientType.ADMIN_MOBILE),
+        declaration: declaration(ClientType.MOBILE_APP),
         deviceVerified: false,
         endpoint: loginEndpoint,
         isPostman: false,
@@ -293,7 +295,7 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
       readFailed.policy.evaluateCap({
         stage: 'pre-auth',
         subject: null,
-        declaration: declaration(ClientType.ADMIN_MOBILE),
+        declaration: declaration(ClientType.MOBILE_APP),
         deviceVerified: true,
         endpoint: loginEndpoint,
         isPostman: false,
@@ -301,13 +303,13 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
     ).resolves.toMatchObject({ requireCap: true, source: 'policy-failure' })
 
     const requiresCap = createPolicy({
-      overrides: { 'admin:admin-mobile': { requireCap: true } },
+      overrides: { 'admin:mobile-app': { requireCap: true } },
     })
     await expect(
       requiresCap.policy.evaluateCap({
         stage: 'pre-auth',
         subject: null,
-        declaration: declaration(ClientType.ADMIN_MOBILE),
+        declaration: declaration(ClientType.MOBILE_APP),
         deviceVerified: true,
         endpoint: loginEndpoint,
         isPostman: false,
@@ -315,12 +317,12 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
     ).resolves.toMatchObject({ requireCap: true })
   })
 
-  it('m0b 已认证请求：admin-mobile + 带 AT + 非 Public + 设备已验证 + 策略 ok → 推迟到 post-auth', async () => {
+  it('k7c 已认证请求：mobile-app + 带 AT + 非 Public + 设备已验证 + 策略 ok → 推迟到 post-auth', async () => {
     const { policy } = createPolicy()
     const decision = await policy.evaluateCap({
       stage: 'pre-auth',
       subject: null,
-      declaration: declaration(ClientType.ADMIN_MOBILE),
+      declaration: declaration(ClientType.MOBILE_APP),
       deviceVerified: true,
       hasAccessToken: true,
       endpoint: { ...NO_ENDPOINT, isPublic: false },
@@ -332,51 +334,45 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
     expect(decision.reason).toBe('native_pre_auth_defer')
   })
 
-  it('m0b 推迟只限「admin-mobile + 带 AT + 非 Public + 设备已验证 + 策略 ok」', async () => {
+  it('k7c 推迟只限「原生声明 + 带 AT + 非 Public + 设备已验证」', async () => {
     const base = {
       stage: 'pre-auth' as const,
       subject: null,
-      declaration: declaration(ClientType.ADMIN_MOBILE),
+      declaration: declaration(ClientType.MOBILE_APP),
       deviceVerified: true,
       hasAccessToken: true,
       endpoint: { ...NO_ENDPOINT, isPublic: false },
       isPostman: false,
     }
 
+    // 无 AT：仍走 pre-auth 的原生四条件（app 档位），不是 defer
     await expect(
       createPolicy().policy.evaluateCap({ ...base, hasAccessToken: false }),
-    ).resolves.toMatchObject({ requireCap: true })
+    ).resolves.toMatchObject({ source: 'native-pre-auth' })
 
+    // Public 端点：静态 override / native 四条件判定，不 defer
     await expect(
       createPolicy().policy.evaluateCap({
         ...base,
         endpoint: { ...NO_ENDPOINT, isPublic: true },
       }),
-    ).resolves.toMatchObject({ requireCap: true })
+    ).resolves.toMatchObject({ source: 'native-pre-auth' })
 
+    // 设备未验证：不 defer，CAP 仍要求（fail-closed）
     await expect(
       createPolicy().policy.evaluateCap({ ...base, deviceVerified: false }),
     ).resolves.toMatchObject({ requireCap: true })
 
+    // 浏览器声明不适用 native defer，按 admin-web 档位要求 CAP
     await expect(
       createPolicy().policy.evaluateCap({
         ...base,
         declaration: declaration(ClientType.ADMIN_WEB),
       }),
     ).resolves.toMatchObject({ requireCap: true })
-
-    await expect(
-      createPolicy({ readFailed: true }).policy.evaluateCap(base),
-    ).resolves.toMatchObject({ requireCap: true, source: 'policy-failure' })
-
-    await expect(
-      createPolicy({
-        overrides: { 'admin:admin-mobile': { requireCap: true } },
-      }).policy.evaluateCap(base),
-    ).resolves.toMatchObject({ requireCap: true })
   })
 
-  it('m0b 登录条目：admin-web 仍有 CAP（override 只列 admin-mobile）', async () => {
+  it('k7c 登录条目：admin-web 仍有 CAP（override 只列原生端）', async () => {
     const { policy } = createPolicy()
     const decision = await policy.evaluateCap({
       stage: 'pre-auth',
@@ -386,7 +382,7 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
       endpoint: {
         ...NO_ENDPOINT,
         method: 'POST',
-        path: '/w/v1/auth/opaque/user/login/start',
+        path: '/w/v1/auth/otp/send',
       },
       isPostman: false,
     })
@@ -455,14 +451,14 @@ describe('auth policy obligations · Sign', () => {
     expect(decision.obligations).toEqual([{ type: 'sign', mode: 'session' }])
   })
 
-  it('m0b：admin-mobile 登录入口 pre-auth 免签；登录后仍 mode=session', async () => {
+  it('k7c：mobile-app 登录入口 pre-auth 免签；登录后仍 mode=session', async () => {
     const { policy } = createPolicy()
 
     await expect(
       policy.evaluateSign({
         stage: 'pre-auth',
         subject: null,
-        declaration: declaration(ClientType.ADMIN_MOBILE),
+        declaration: declaration(ClientType.MOBILE_APP),
         endpoint: { signFree: false, nativePreAuth: true },
         isPostman: false,
       }),
@@ -471,8 +467,8 @@ describe('auth policy obligations · Sign', () => {
     await expect(
       policy.evaluateSign({
         stage: 'post-auth',
-        subject: { realm: 'admin', clientType: ClientType.ADMIN_MOBILE },
-        declaration: declaration(ClientType.ADMIN_MOBILE),
+        subject: { realm: 'admin', clientType: ClientType.MOBILE_APP },
+        declaration: declaration(ClientType.MOBILE_APP),
         endpoint: { signFree: false, nativePreAuth: false },
         isPostman: false,
       }),
@@ -483,7 +479,7 @@ describe('auth policy obligations · Sign', () => {
     })
   })
 
-  it('m0b：@NativePreAuth 不放宽浏览器（admin-web 登录入口仍要浏览器签名）', async () => {
+  it('k7c：@NativePreAuth 不放宽浏览器（admin-web 登录入口仍要浏览器签名）', async () => {
     const { policy } = createPolicy()
     const decision = await policy.evaluateSign({
       stage: 'pre-auth',
@@ -575,10 +571,10 @@ describe('auth policy obligations · MFA（effective 集合）', () => {
     expect(decision.reason).toBe('allowed')
   })
 
-  it('策略读失败 → admin realm 的 native 端（admin-mobile）同样 fail-closed', async () => {
+  it('策略读失败 → admin realm 的 native 端（mobile-app）同样 fail-closed', async () => {
     const { policy } = createPolicy({ readFailed: true })
     const decision = await policy.evaluateMfa({
-      subject: { realm: 'admin', clientType: ClientType.ADMIN_MOBILE },
+      subject: { realm: 'admin', clientType: ClientType.MOBILE_APP },
       effectiveRoleNames: [Role.VISITOR],
       endpoint: { mfaFree: false },
     })
@@ -597,12 +593,12 @@ describe('auth policy obligations · MFA（effective 集合）', () => {
     expect(decision.policyVersion).toBe('n/a')
   })
 
-  it('admin 端策略 status=false：admin-mobile 同样 fail-closed（requireMfa=true / visitor 不豁免）', async () => {
+  it('admin 端策略 status=false：mobile-app 同样 fail-closed（requireMfa=true / visitor 不豁免）', async () => {
     const { policy } = createPolicy({
-      overrides: { 'admin:admin-mobile': { status: false } },
+      overrides: { 'admin:mobile-app': { status: false } },
     })
     const decision = await policy.evaluateMfa({
-      subject: { realm: 'admin', clientType: ClientType.ADMIN_MOBILE },
+      subject: { realm: 'admin', clientType: ClientType.MOBILE_APP },
       effectiveRoleNames: [Role.VISITOR],
       endpoint: { mfaFree: false },
     })
@@ -769,7 +765,7 @@ describe('auth policy obligations · K7b admin realm × native 载体（不按 a
     ).resolves.toMatchObject({ requireDevice: true })
   })
 
-  it('k7b：miniapp app 用户在 OTP send 仍走 app native 预认证（占位 admin 例外不可达）', async () => {
+  it('k7c：admin 策略停用时 miniapp 的 OTP send fail-closed（不回落 app 免 CAP）', async () => {
     const { policy } = createPolicy({
       overrides: { 'admin:miniapp': { status: false } },
     })
@@ -787,8 +783,10 @@ describe('auth policy obligations · K7b admin realm × native 载体（不按 a
       isPostman: false,
     })
 
-    expect(decision.requireCap).toBe(false)
-    expect(decision.source).toBe('native-pre-auth')
+    // 声明端可承载 admin ⇒ 登录入口先按 admin 等价门禁；admin 行停用即不放行，
+    // 不能拿 app 的 require_cap=false 当依据（§6.3）。
+    expect(decision.requireCap).toBe(true)
+    expect(decision.source).toBe('admin-tier')
   })
 
   it('app×admin-web 仍按 app realm 基线（守卫侧不回退到 admin 档位）', async () => {

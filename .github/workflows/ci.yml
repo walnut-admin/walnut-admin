@@ -672,8 +672,8 @@ jobs:
         run: pnpm test:server:e2e
 
       # 复用上一步构建好的 dist：按 observe → entry → all → default-deny →
-      # admin-mobile → app-password 顺序跑同一份真实进程 harness。
-      # 每个专用脚本都注入 SERVER_E2E_EXPECT_MODE（admin-mobile / app-password 另带
+      # admin-native → app-password 顺序跑同一份真实进程 harness。
+      # 每个专用脚本都注入 SERVER_E2E_EXPECT_MODE（admin-native / app-password 另带
       # SERVER_E2E_EXPECT_SUITE + 配套开关）：模式没传到服务端时 spec 顶层直接 fail，
       # 不会因为 describe.skipIf 整组跳过而出现「0 个用例、全绿」。
       - name: Real server e2e · entry admission
@@ -691,10 +691,10 @@ jobs:
         working-directory: apps/server
         run: pnpm test:server:e2e:default-deny
 
-      - name: Real server e2e · admin-mobile (native, OTP on)
+      - name: Real server e2e · admin-native (native, OTP on)
         if: env.DOTENVX_KEYS != ''
         working-directory: apps/server
-        run: pnpm test:server:e2e:admin-mobile
+        run: pnpm test:server:e2e:admin-native
 
       - name: Real server e2e · app-password (app realm)
         if: env.DOTENVX_KEYS != ''
@@ -703,4 +703,4 @@ jobs:
 
       - name: Note skipped server e2e
         if: env.DOTENVX_KEYS == ''
-        run: echo "::notice::未配置 ENV_KEYS secret，跳过真实 server e2e（observe / entry / all / default-deny / admin-mobile / app-password，fork PR）；合并前请在受信环境跑 pnpm -C apps/server test:server:e2e 与各 test:server:e2e:<mode> 专用脚本"
+        run: echo "::notice::未配置 ENV_KEYS secret，跳过真实 server e2e（observe / entry / all / default-deny / admin-native / app-password，fork PR）；合并前请在受信环境跑 pnpm -C apps/server test:server:e2e 与各 test:server:e2e:<mode> 专用脚本"

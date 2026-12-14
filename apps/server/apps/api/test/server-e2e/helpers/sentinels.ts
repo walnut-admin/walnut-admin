@@ -15,22 +15,22 @@ import { resolveServerE2eAuthAdmissionMode } from './const'
 export const SERVER_E2E_EXPECT_MODE_ENV = 'SERVER_E2E_EXPECT_MODE'
 /** 专用脚本注入：本轮期望的专用套件（模式相同但 spec 不同的场合） */
 export const SERVER_E2E_EXPECT_SUITE_ENV = 'SERVER_E2E_EXPECT_SUITE'
-/** admin-mobile 专用 run 的 OTP 开关（必须显式为 1） */
-export const SERVER_E2E_ADMIN_MOBILE_OTP_ENV = 'SERVER_E2E_ADMIN_MOBILE_OTP'
+/** admin-native 专用 run 的 OTP 开关（必须显式为 1） */
+export const SERVER_E2E_ADMIN_NATIVE_OTP_ENV = 'SERVER_E2E_ADMIN_NATIVE_OTP'
 /** app-password 专用 run 的开关（必须显式为 1） */
 export const SERVER_E2E_APP_PASSWORD_ENV = 'SERVER_E2E_APP_PASSWORD'
 
-export type ServerE2eExpectedSuite = 'admin-mobile' | 'app-password'
+export type ServerE2eExpectedSuite = 'admin-native' | 'app-password'
 
-const EXPECTED_SUITES: readonly ServerE2eExpectedSuite[] = ['admin-mobile', 'app-password']
+const EXPECTED_SUITES: readonly ServerE2eExpectedSuite[] = ['admin-native', 'app-password']
 
 /** 每个专用套件必需的配套开关（脚本与 spec 共用同一份判据） */
 export const SERVER_E2E_SUITE_FLAGS: Record<
   ServerE2eExpectedSuite,
   { flagName: string; hint: string }
 > = {
-  'admin-mobile': {
-    flagName: SERVER_E2E_ADMIN_MOBILE_OTP_ENV,
+  'admin-native': {
+    flagName: SERVER_E2E_ADMIN_NATIVE_OTP_ENV,
     hint: 'OTP 用例依赖专用 run 预热的 settings（进程内 memo），共享 run 不跑',
   },
   'app-password': {

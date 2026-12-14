@@ -137,16 +137,15 @@ describe('authClientPolicyAdminService：读', () => {
     })
 
     const list = await service.list()
-    // K7b：矩阵是 (realm, clientType)；同一 ct 在两个域下各一行
+    // K7b：矩阵是 (realm, clientType)；同一 ct 在两个域下各一行。
+    // K7c：四端 × 两域 = 8 行（admin-mobile 已移除）。
     expect(list.map((item) => `${item.realm}:${item.clientType}`)).toEqual([
       'admin:admin-web',
       'admin:admin-desktop',
-      'admin:admin-mobile',
       'admin:miniapp',
       'admin:mobile-app',
       'app:admin-web',
       'app:admin-desktop',
-      'app:admin-mobile',
       'app:miniapp',
       'app:mobile-app',
     ])
@@ -160,12 +159,12 @@ describe('authClientPolicyAdminService：读', () => {
     expect(list[0]?.sources.maxSessions).toBe('row')
     // 缺行端：version=0 / updatedAt=null / 默认值
     expect(list[1]).toMatchObject({ clientType: 'admin-desktop', version: 0, updatedAt: null })
-    // admin-mobile 是显式默认档位（H0）：会话数比 web / desktop 更紧。
-    // 注意 onNewLogin 仍受同 realm floor 约束（strictest 胜出），不在本用例断言。
+    // K7c：admin × miniapp 是双域载体的 admin 档位（默认 maxSessions=5 + MFA floor）。
     expect(list[2]).toMatchObject({
-      clientType: 'admin-mobile',
+      clientType: 'miniapp',
       realm: 'admin',
-      maxSessions: 3,
+      maxSessions: 5,
+      requireMfa: true,
       version: 0,
       updatedAt: null,
     })

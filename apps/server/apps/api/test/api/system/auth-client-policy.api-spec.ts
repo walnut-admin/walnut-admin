@@ -100,7 +100,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
   }
 
   async function resetPolicies(): Promise<void> {
-    // 策略表是全局配置：按 K7b 基线重种 7 行（admin native 占位行 status=false）
+    // 策略表是全局配置：按 K7c 基线重种 6 行（admin native 已启用）
     await api.pgDataSource.query('DELETE FROM auth_client_policy')
     await api.pgDataSource.query(
       `INSERT INTO auth_client_policy
@@ -110,9 +110,8 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
        VALUES
          ('admin', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
          ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'admin-mobile', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
-         ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
+         ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
          ('app', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
          ('app', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`,
     )
@@ -238,7 +237,6 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     const seededRows = new Set([
       'admin:admin-web',
       'admin:admin-desktop',
-      'admin:admin-mobile',
       'admin:miniapp',
       'admin:mobile-app',
       'app:miniapp',

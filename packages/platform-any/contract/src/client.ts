@@ -21,12 +21,16 @@ export type IWalnutAdminRealm = ValueOf<typeof Realm>
 
 export const RealmList = [Realm.ADMIN, Realm.APP] as const
 
-/** 客户端形态（桌面端独立 clientType、共享 admin realm） */
+/**
+ * 客户端形态（桌面端独立 clientType、共享 admin realm）。
+ *
+ * K7c 起四端：admin-web / admin-desktop（浏览器与桌面壳）承载 admin 账号；
+ * miniapp / mobile-app（原生载体）可承载 admin 与 app 两个账号域（管理员 OTP + MFA），
+ * 新账号注册域仍是 app。旧的管理员手机 APP 载体已完全移除，不再是合法 clientType。
+ */
 export const ClientType = {
   ADMIN_WEB: 'admin-web',
   ADMIN_DESKTOP: 'admin-desktop',
-  /** 管理员手机 APP（admin realm；QR 扫码确认端，RT 走 body —— 原生端无 cookie jar） */
-  ADMIN_MOBILE: 'admin-mobile',
   MINIAPP: 'miniapp',
   MOBILE_APP: 'mobile-app',
 } as const
@@ -36,7 +40,6 @@ export type IWalnutAdminClientType = ValueOf<typeof ClientType>
 export const ClientTypeList = [
   ClientType.ADMIN_WEB,
   ClientType.ADMIN_DESKTOP,
-  ClientType.ADMIN_MOBILE,
   ClientType.MINIAPP,
   ClientType.MOBILE_APP,
 ] as const
@@ -51,10 +54,14 @@ export const DefaultRealm = Realm.ADMIN
 export const ClientTypeHeader = WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE
 export const ClientTypeBodyField = 'clientType'
 
+/**
+ * legacy 映射：**只用于注册默认 / 历史解释 / 匿名入口**，不是任何会话或权限决策的权威。
+ * K7c 起 miniapp / mobile-app 在 `CLIENT_PROFILES.allowedRealms` 同时允许 admin / app，
+ * 但本映射仍给出 app —— 已登录账号的 realm 只读 `user.realm` / AT `realm`。
+ */
 const CLIENT_TYPE_REALM_MAP: Record<IWalnutAdminClientType, IWalnutAdminRealm> = {
   [ClientType.ADMIN_WEB]: Realm.ADMIN,
   [ClientType.ADMIN_DESKTOP]: Realm.ADMIN,
-  [ClientType.ADMIN_MOBILE]: Realm.ADMIN,
   [ClientType.MINIAPP]: Realm.APP,
   [ClientType.MOBILE_APP]: Realm.APP,
 }
@@ -90,8 +97,9 @@ export type IWalnutAdminRefreshTokenTransport = 'cookie' | 'body'
 /**
  * 载体画像（K7a）：描述一个 clientType **如何承载登录会话**，不描述它是谁。
  *
- * `allowedRealms` 是载体能承载的账号域；K7a 保持历史单域（admin 端只承载 admin、
- * app 端只承载 app），K7b 才放开跨域。`registrationRealm` 是该载体新账号的默认域。
+ * `allowedRealms` 是载体能承载的账号域；K7c 起 admin-web / admin-desktop 只承载 admin，
+ * miniapp / mobile-app 同时承载 app 与 admin（管理员 OTP + MFA）。`registrationRealm`
+ * 是该载体新账号的默认域 —— 原生载体始终注册 app 账号，不因管理员登录而改变。
  */
 export interface IWalnutAdminClientProfile {
   clientType: IWalnutAdminClientType
@@ -100,9 +108,9 @@ export interface IWalnutAdminClientProfile {
   cap: 'cap-js' | null
   /** 请求签名通道：浏览器 anonymous；原生端 per-session signKey */
   sign: 'browser' | 'session'
-  /** 是否支持 MFA verify（仅 admin realm 的端） */
+  /** 载体是否具备 MFA verify 通道（app realm 会话不会因此被要求 MFA） */
   mfaVerify: boolean
-  /** 是否可作为 QR 扫码确认端（仅 admin realm 的端） */
+  /** 载体是否可作为 QR 扫码确认端（只有 admin realm 会话可以实际 confirm） */
   qrConfirm: boolean
   /** 该载体允许承载的账号域 */
   allowedRealms: readonly IWalnutAdminRealm[]
@@ -140,24 +148,15 @@ export const CLIENT_PROFILES: Readonly<Record<IWalnutAdminClientType, IWalnutAdm
       allowedRealms: [Realm.ADMIN],
       registrationRealm: Realm.ADMIN,
     }),
-    [ClientType.ADMIN_MOBILE]: freezeProfile({
-      clientType: ClientType.ADMIN_MOBILE,
-      refreshToken: 'body',
-      cap: null,
-      sign: 'session',
-      mfaVerify: true,
-      qrConfirm: true,
-      allowedRealms: [Realm.ADMIN],
-      registrationRealm: Realm.ADMIN,
-    }),
     [ClientType.MINIAPP]: freezeProfile({
       clientType: ClientType.MINIAPP,
       refreshToken: 'body',
       cap: null,
       sign: 'session',
-      mfaVerify: false,
-      qrConfirm: false,
-      allowedRealms: [Realm.APP],
+      // 小程序有 MFA / 扫码确认 UI；能力描述与账号域正交，app 会话不会被要求 MFA
+      mfaVerify: true,
+      qrConfirm: true,
+      allowedRealms: [Realm.APP, Realm.ADMIN],
       registrationRealm: Realm.APP,
     }),
     [ClientType.MOBILE_APP]: freezeProfile({
@@ -165,9 +164,10 @@ export const CLIENT_PROFILES: Readonly<Record<IWalnutAdminClientType, IWalnutAdm
       refreshToken: 'body',
       cap: null,
       sign: 'session',
-      mfaVerify: false,
-      qrConfirm: false,
-      allowedRealms: [Realm.APP],
+      // 手机 APP 有 MFA / 扫码确认 UI；能力描述与账号域正交，app 会话不会被要求 MFA
+      mfaVerify: true,
+      qrConfirm: true,
+      allowedRealms: [Realm.APP, Realm.ADMIN],
       registrationRealm: Realm.APP,
     }),
   })
@@ -372,7 +372,7 @@ export const DefaultAbsoluteTtlSeconds: Record<IWalnutAdminRealm, number> = {
 /**
  * realm 安全下限（K7b）：**账号域**决定义务，载体只决定传输能力。
  *
- * - admin 域在原生载体（admin-mobile / miniapp / mobile-app）上必须 MFA + device + sign；
+ * - admin 域在原生载体（miniapp / mobile-app）上必须 MFA + device + sign；
  *   浏览器 admin-web / admin-desktop 保持既有档位（浏览器本身已有 MFA setup 闸门 /
  *   独立桌面信任边界），因此下限只对非浏览器载体生效。
  * - app 域保持既有基线：device + sign 是首方原生端的传输能力，不新增 MFA。
@@ -410,28 +410,6 @@ export function createDefaultClientPolicy(
    */
   const requireCap = getClientProfile(clientType).cap === 'cap-js'
   const requireMfa = native ? floor.requireMfa : false
-
-  /**
-   * `admin-mobile` 是**显式档位**：手机 APP 的会话比 web / desktop 更紧（每用户 3 个），
-   * 且同端新登录替换旧会话而不是 40109。K7c 随载体一起移除。
-   */
-  if (clientType === ClientType.ADMIN_MOBILE) {
-    return {
-      realm,
-      clientType,
-      allowConcurrent: true,
-      shareToken: false,
-      maxSessions: 3,
-      onNewLogin: ClientPolicyOnNewLogin.REPLACE,
-      replaceScope: ClientPolicyReplaceScope.SAME_CLIENT,
-      absoluteTtlSeconds: null,
-      requireDevice: floor.requireDevice,
-      requireSign: floor.requireSign,
-      requireCap,
-      requireMfa,
-      status: true,
-    }
-  }
 
   return {
     realm,

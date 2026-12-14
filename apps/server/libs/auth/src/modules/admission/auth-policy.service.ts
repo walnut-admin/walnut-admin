@@ -21,7 +21,6 @@ import {
 import {
   assertCarrierAllowsRealm,
   assertChannelAllowsRealm,
-  ClientType,
   DefaultClientType,
   getClientProfile,
   getRealmByClientType,
@@ -588,8 +587,8 @@ export class AuthPolicyService {
 
   /**
    * CAP 义务（pre-auth 按声明 / post-auth 按 AT ct）。
-   * 追加 native 四条件 + 静态 override；其余（admin / admin-mobile / 未声明 /
-   * 读失败）一律按 admin-web 最严档位。
+   * 追加 native 四条件 + 静态 override；其余（admin / 未声明 / 读失败）
+   * 一律按 admin-web 最严档位。
    * LINK: apps/docs/src/zh-CN/content/plans/auth-kernel-refactor-plan.md §1.5.3
    */
   async evaluateCap(input: IWalnutAdminAuthCapPolicyInput): Promise<IWalnutAdminAuthCapDecision> {
@@ -608,9 +607,9 @@ export class AuthPolicyService {
     const declaredRealm =
       declaredClientType === null ? null : getRealmByClientType(declaredClientType)
 
-    // 2. 静态 override：端点 + 声明端 + 设备 + 策略四组条件（admin-mobile / K7c 的
-    //    admin native 只有被显式列进 clientTypes 才可能通过）。同一端点可以有多条
-    //    按 clientTypes 收窄的例外，按声明端选第一条匹配。
+    // 2. 静态 override：端点 + 声明端 + 设备 + 策略四组条件（admin native 只有被
+    //    显式列进 clientTypes 才可能通过）。同一端点可以有多条按 clientTypes 收窄的
+    //    例外，按声明端选第一条匹配。
     const overrides = resolveWalnutAdminAuthAdmissionOverrides(
       input.endpoint.method,
       input.endpoint.path,
@@ -657,32 +656,19 @@ export class AuthPolicyService {
       }
     }
 
-    // 2'. 已带 AT 的 admin-mobile 请求（非 Public）：pre-auth CAP 推迟到 post-auth。
-    // 无效 AT 由 JWT 先 40101；有效 AT 由 post-auth 按 AT ct 策略判定；Public 入口仍走静态 override。
+    // 2'. 已带 AT 的原生请求（非 Public）：pre-auth 读不到账号 realm，推迟到 post-auth。
+    // CAP 认证后用 AT `(realm, ct)` 判定（admin 仍 admin 档、app 仍 app 档，不是免 CAP）。
     // LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md §5.2
     if (
       input.stage === 'pre-auth' &&
       input.hasAccessToken === true &&
       input.endpoint.isPublic === false &&
       nativeDeclared &&
-      declaredClientType === ClientType.ADMIN_MOBILE &&
+      declaredClientType !== null &&
+      getClientProfile(declaredClientType).allowedRealms.includes(Realm.ADMIN) &&
       input.deviceVerified
     ) {
-      const meta = await this.readPolicyMeta(Realm.ADMIN, ClientType.ADMIN_MOBILE)
-
-      if (
-        meta !== null &&
-        meta.meta.readFailed === false &&
-        meta.meta.policy.status &&
-        !meta.meta.policy.requireCap
-      ) {
-        return this.capDecision(
-          false,
-          'native-pre-auth-defer',
-          'native_pre_auth_defer',
-          policyVersionOf(meta.meta),
-        )
-      }
+      return this.capDecision(false, 'native-pre-auth-defer', 'native_pre_auth_defer')
     }
 
     // 3'. post-auth：AT 的 `(realm, ct)` 都是服务端签发值，按账号域 + 载体读策略。
@@ -710,8 +696,8 @@ export class AuthPolicyService {
       )
     }
 
-    // 3. native 预认证四条件（app realm 先行）。admin native 例外只在载体实际允许
-    // admin 时接管 CAP；K7b 载体仍单域，app 用户继续走 app native 分支。
+    // 3. native 预认证四条件。声明端若能承载 admin（miniapp / mobile-app），
+    //    先看 admin native 例外；app 账号仍可走 app native 分支（app 档位不变）。
     const hasAdminNativeException =
       declaredClientType !== null &&
       getClientProfile(declaredClientType).allowedRealms.includes(Realm.ADMIN) &&
@@ -752,7 +738,7 @@ export class AuthPolicyService {
       return this.capDecision(true, 'policy-failure', 'policy_read_failed')
     }
 
-    // 4. 其余声明按 admin-web 最严档位（admin-mobile 不得靠 realm floor 降档）。
+    // 4. 其余声明按 admin-web 最严档位（原生端不得靠 realm floor 降档）。
     const adminWeb = await this.readPolicyMeta(Realm.ADMIN, DefaultClientType)
 
     if (adminWeb !== null && adminWeb.meta.readFailed === false) {

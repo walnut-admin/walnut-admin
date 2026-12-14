@@ -121,7 +121,7 @@ describe.skipIf(!IS_ALL)('server-e2e all（AUTH_ADMISSION_MODE=all）', () => {
   })
 
   afterAll(async () => {
-    // 还原 seed admin：后续 spec（admin-mobile / obligations / matrix）共用同一个 server 进程。
+    // 还原 seed admin：后续 spec（miniapp / mobile-app / obligations / matrix）共用同一个 server 进程。
     if (seedUserId !== '' && seedUserBaseline !== null) {
       await pg.query('DELETE FROM sys_user_role WHERE user_id = $1', [seedUserId])
       for (const roleId of seedRoleIds) {

@@ -64,7 +64,6 @@ describe('179346 auth schema dedup (on real PG)', () => {
       new Set([
         'admin:admin-web',
         'admin:admin-desktop',
-        'admin:admin-mobile',
         'admin:miniapp',
         'admin:mobile-app',
         'app:miniapp',
@@ -88,7 +87,6 @@ describe('179346 auth schema dedup (on real PG)', () => {
       new Set([
         ClientType.ADMIN_WEB,
         ClientType.ADMIN_DESKTOP,
-        ClientType.ADMIN_MOBILE,
         ClientType.MINIAPP,
         ClientType.MOBILE_APP,
       ]),
@@ -111,35 +109,44 @@ describe('179346 auth schema dedup (on real PG)', () => {
     ).rejects.toMatchObject({ code: '23505', constraint: 'uq_client_policy_realm_client_type' })
   })
 
-  it('179352 种子行：admin-mobile 配置列全 NULL、status=true（默认值留给 contract）', async () => {
+  it('k7c：admin-mobile 策略行已删除，admin native 行已启用（其余配置列仍 NULL）', async () => {
+    const removed: Array<Record<string, unknown>> = await pgDataSource.query(
+      `SELECT realm, client_type FROM auth_client_policy WHERE client_type = 'admin-mobile'`,
+    )
+    expect(removed).toEqual([])
+
     const rows: Array<Record<string, unknown>> = await pgDataSource.query(
-      `SELECT realm, client_type, status, allow_concurrent, share_token, max_sessions,
-              on_new_login, replace_scope, absolute_ttl_seconds,
-              require_device, require_sign, require_cap, require_mfa
+      `SELECT realm, client_type, status,
+              allow_concurrent, share_token, max_sessions, on_new_login, replace_scope,
+              absolute_ttl_seconds, require_device, require_sign, require_cap, require_mfa
          FROM auth_client_policy
-        WHERE realm = 'admin' AND client_type = 'admin-mobile'`,
+        WHERE realm = 'admin' AND client_type IN ('miniapp', 'mobile-app')
+        ORDER BY client_type`,
     )
 
-    expect(rows).toEqual([
-      {
-        realm: 'admin',
-        client_type: 'admin-mobile',
-        status: true,
-        allow_concurrent: null,
-        share_token: null,
-        max_sessions: null,
-        on_new_login: null,
-        replace_scope: null,
-        absolute_ttl_seconds: null,
-        require_device: null,
-        require_sign: null,
-        require_cap: null,
-        require_mfa: null,
-      },
-    ])
+    expect(
+      rows.map((row) => `${String(row.realm)}:${String(row.client_type)}:${String(row.status)}`),
+    ).toEqual(['admin:miniapp:true', 'admin:mobile-app:true'])
+
+    for (const row of rows) {
+      for (const column of [
+        'allow_concurrent',
+        'share_token',
+        'max_sessions',
+        'on_new_login',
+        'replace_scope',
+        'absolute_ttl_seconds',
+        'require_device',
+        'require_sign',
+        'require_cap',
+        'require_mfa',
+      ]) {
+        expect(row[column], `${String(row.client_type)}.${column}`).toBeNull()
+      }
+    }
   })
 
-  it('CHECK 约束已落到五张表，且 client_type 值集包含 admin-mobile', async () => {
+  it('CHECK 约束已落到五张表：RT / 策略只接受四端，审计保留 admin-mobile 历史值', async () => {
     const constraints: Array<{ conname: string; conrelid: string; def: string }> =
       await pgDataSource.query(
         `SELECT conname, conrelid::regclass::text AS conrelid,
@@ -164,15 +171,17 @@ describe('179346 auth schema dedup (on real PG)', () => {
     expect(byTable.get('ck_client_policy_client_type')).toBe('auth_client_policy')
     expect(byTable.get('ck_client_policy_realm')).toBe('auth_client_policy')
 
-    // 179352（M0a）把 admin-mobile 同步进三处 client_type CHECK
-    for (const name of [
-      'ck_rt_client_type',
-      'ck_log_auth_client_type',
-      'ck_client_policy_client_type',
-    ]) {
+    // K7c：RT / 策略 CHECK 收窄到四端；审计表保留历史值（不可变）
+    for (const name of ['ck_rt_client_type', 'ck_client_policy_client_type']) {
       const constraint = constraints.find((row) => row.conname === name)
-      expect(constraint?.def, `${name} 缺少 admin-mobile`).toContain("'admin-mobile'")
+      expect(constraint?.def, `${name} 仍含 admin-mobile`).not.toContain("'admin-mobile'")
+      expect(constraint?.def, `${name} 缺少 miniapp`).toContain("'miniapp'")
     }
+
+    const logConstraint = constraints.find((row) => row.conname === 'ck_log_auth_client_type')
+    expect(logConstraint?.def, '审计 CHECK 必须保留 admin-mobile 历史值').toContain(
+      "'admin-mobile'",
+    )
 
     // 实际拦脏值（审计表无 FK，插入失败即回滚，不落数据）
     await expect(
@@ -318,7 +327,7 @@ describe('179346 auth schema dedup (on real PG)', () => {
       })
     })
 
-    it('K7b 行矩阵保留，配置列全部 NULL（继承）', async () => {
+    it('k7c 行矩阵保留（六行），配置列全部 NULL（继承）', async () => {
       const rows: Array<Record<string, unknown>> = await pgDataSource.query(
         `SELECT realm, client_type, status, version,
                 allow_concurrent, share_token, max_sessions, on_new_login, replace_scope,
@@ -328,7 +337,6 @@ describe('179346 auth schema dedup (on real PG)', () => {
 
       expect(rows.map((row) => `${String(row.realm)}:${String(row.client_type)}`)).toEqual([
         'admin:admin-desktop',
-        'admin:admin-mobile',
         'admin:admin-web',
         'admin:miniapp',
         'admin:mobile-app',
@@ -376,7 +384,6 @@ describe('179346 auth schema dedup (on real PG)', () => {
         const resolved = await policyService.resolveWithSources(realm, clientType)
 
         const isMiniapp = clientType === ClientType.MINIAPP
-        const isAdminMobile = clientType === ClientType.ADMIN_MOBILE
         const isAdminNative =
           realm === Realm.ADMIN &&
           (clientType === ClientType.MINIAPP || clientType === ClientType.MOBILE_APP)
@@ -384,11 +391,10 @@ describe('179346 auth schema dedup (on real PG)', () => {
         expect(resolved.policy).toMatchObject({
           clientType,
           realm,
-          // admin-mobile 的 contract 默认比 web/desktop 更紧（3 个会话）
-          maxSessions: isAdminMobile ? 3 : 5,
-          onNewLogin: isMiniapp || isAdminMobile ? 'replace' : 'reject',
+          maxSessions: 5,
+          onNewLogin: isMiniapp ? 'replace' : 'reject',
           requireCap: clientType === ClientType.ADMIN_WEB,
-          requireMfa: isAdminNative || isAdminMobile,
+          requireMfa: isAdminNative,
           status: true,
         })
         expect(resolved.sources.maxSessions).toBe('default')

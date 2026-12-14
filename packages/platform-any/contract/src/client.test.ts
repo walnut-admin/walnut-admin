@@ -19,23 +19,29 @@ import {
 } from './client'
 
 /**
- * K7a：realm 权威从「clientType 推导」转为「账号 user.realm」。
- *
- * 本文件钉住两台矩阵：
- * - 载体画像 `CLIENT_PROFILES`：RT 通道 / CAP / 签名 / MFA / QR 确认 / 允许域；
- * - 登录通道允许域 `LOGIN_CHANNEL_ALLOWED_REALMS`：通道本身服务哪些账号域。
- *
- * K7a 的允许域保持现状（admin 端只服务 admin，app 端只服务 app），
- * K7b 才放宽载体域、K7c 才动 MFA / CAP 策略。
+ * K7c：账号 realm 放开的载体矩阵（载体画像 / 通道允许域 / realm floor + 默认策略）。
+ * miniapp / mobile-app 可承载 admin 与 app；新账号注册域仍是 app；旧管理员 APP 载体已移除。
  */
 
-describe('载体画像 CLIENT_PROFILES：五端矩阵', () => {
+describe('载体画像 CLIENT_PROFILES：四端矩阵', () => {
   it('覆盖全部 ClientType，且与 ClientTypeList 一一对应', () => {
     expect(Object.keys(CLIENT_PROFILES).sort()).toEqual([...ClientTypeList].sort())
 
     for (const clientType of ClientTypeList) {
       expect(CLIENT_PROFILES[clientType].clientType).toBe(clientType)
     }
+  })
+
+  it('admin-mobile 不再是合法 clientType（K7c 移除）', () => {
+    expect(Object.values(ClientType)).not.toContain('admin-mobile')
+    expect(ClientTypeList).toEqual([
+      ClientType.ADMIN_WEB,
+      ClientType.ADMIN_DESKTOP,
+      ClientType.MINIAPP,
+      ClientType.MOBILE_APP,
+    ])
+    expect(Object.hasOwn(CLIENT_PROFILES, 'admin-mobile')).toBe(false)
+    expect(getClientProfile('admin-mobile' as never)).toBe(CLIENT_PROFILES[DefaultClientType])
   })
 
   it('admin-web：cookie RT + cap-js + browser 签名 + 可 MFA / QR', () => {
@@ -64,37 +70,19 @@ describe('载体画像 CLIENT_PROFILES：五端矩阵', () => {
     })
   })
 
-  it('admin-mobile：body RT + 无 CAP + session 签名 + 可 MFA / QR', () => {
-    expect(CLIENT_PROFILES[ClientType.ADMIN_MOBILE]).toEqual({
-      clientType: ClientType.ADMIN_MOBILE,
-      refreshToken: 'body',
-      cap: null,
-      sign: 'session',
-      mfaVerify: true,
-      qrConfirm: true,
-      allowedRealms: [Realm.ADMIN],
-      registrationRealm: Realm.ADMIN,
-    })
-  })
-
-  it('miniapp / mobile-app：body RT + 无 CAP + session 签名 + 无 MFA / QR，只服务 app', () => {
+  it('miniapp / mobile-app：body RT + 无 CAP + session 签名 + 可 MFA / QR，可承载 admin 与 app', () => {
     for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
       expect(CLIENT_PROFILES[clientType]).toEqual({
         clientType,
         refreshToken: 'body',
         cap: null,
         sign: 'session',
-        mfaVerify: false,
-        qrConfirm: false,
-        allowedRealms: [Realm.APP],
+        mfaVerify: true,
+        qrConfirm: true,
+        allowedRealms: [Realm.APP, Realm.ADMIN],
+        // 管理员账号登录不改变新账号注册域：匿名 / 新用户仍注册成 app 账号
         registrationRealm: Realm.APP,
       })
-    }
-  })
-
-  it('k7a 不放宽载体域：每个载体的允许域仍只有自己的历史账号域', () => {
-    for (const clientType of ClientTypeList) {
-      expect(CLIENT_PROFILES[clientType].allowedRealms).toHaveLength(1)
     }
   })
 
@@ -106,7 +94,6 @@ describe('载体画像 CLIENT_PROFILES：五端矩阵', () => {
   it('getRegistrationRealm：新账号默认域 = 载体注册域', () => {
     expect(getRegistrationRealm(ClientType.ADMIN_WEB)).toBe(Realm.ADMIN)
     expect(getRegistrationRealm(ClientType.ADMIN_DESKTOP)).toBe(Realm.ADMIN)
-    expect(getRegistrationRealm(ClientType.ADMIN_MOBILE)).toBe(Realm.ADMIN)
     expect(getRegistrationRealm(ClientType.MINIAPP)).toBe(Realm.APP)
     expect(getRegistrationRealm(ClientType.MOBILE_APP)).toBe(Realm.APP)
     expect(getRegistrationRealm('bogus' as never)).toBe(Realm.ADMIN)
@@ -127,12 +114,8 @@ describe('登录通道允许域 LOGIN_CHANNEL_ALLOWED_REALMS：矩阵', () => {
 })
 
 describe('assertCarrierAllowsRealm：载体允许域', () => {
-  it('admin 账号在 admin-web / admin-desktop / admin-mobile 载体放行', () => {
-    for (const clientType of [
-      ClientType.ADMIN_WEB,
-      ClientType.ADMIN_DESKTOP,
-      ClientType.ADMIN_MOBILE,
-    ] as const) {
+  it('admin 账号在 admin-web / admin-desktop / miniapp / mobile-app 载体放行', () => {
+    for (const clientType of ClientTypeList) {
       expect(() => assertCarrierAllowsRealm(Realm.ADMIN, clientType)).not.toThrow()
     }
   })
@@ -143,25 +126,21 @@ describe('assertCarrierAllowsRealm：载体允许域', () => {
     }
   })
 
-  it('admin 账号走 miniapp → 抛 carrier 域不匹配（K7a 保持现状）', () => {
-    expect(() => assertCarrierAllowsRealm(Realm.ADMIN, ClientType.MINIAPP)).toThrow(
-      WalnutAdminRealmNotAllowedError,
-    )
+  it('app 账号走 admin-web / admin-desktop → 抛 carrier 域不匹配', () => {
+    for (const clientType of [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const) {
+      expect(() => assertCarrierAllowsRealm(Realm.APP, clientType)).toThrow(
+        WalnutAdminRealmNotAllowedError,
+      )
+    }
 
     try {
-      assertCarrierAllowsRealm(Realm.ADMIN, ClientType.MINIAPP)
+      assertCarrierAllowsRealm(Realm.APP, ClientType.ADMIN_WEB)
     } catch (error) {
       expect(error).toBeInstanceOf(WalnutAdminRealmNotAllowedError)
       expect((error as WalnutAdminRealmNotAllowedError).gate).toBe('carrier')
-      expect((error as WalnutAdminRealmNotAllowedError).realm).toBe(Realm.ADMIN)
-      expect((error as WalnutAdminRealmNotAllowedError).clientType).toBe(ClientType.MINIAPP)
+      expect((error as WalnutAdminRealmNotAllowedError).realm).toBe(Realm.APP)
+      expect((error as WalnutAdminRealmNotAllowedError).clientType).toBe(ClientType.ADMIN_WEB)
     }
-  })
-
-  it('app 账号走 admin-web → 抛 carrier 域不匹配', () => {
-    expect(() => assertCarrierAllowsRealm(Realm.APP, ClientType.ADMIN_WEB)).toThrow(
-      WalnutAdminRealmNotAllowedError,
-    )
   })
 })
 
@@ -196,7 +175,7 @@ describe('assertChannelAllowsRealm：登录通道允许域', () => {
   })
 })
 
-describe('rEALM_SECURITY_FLOOR：realm 安全下限（K7b）', () => {
+describe('realm 安全下限 REALM_SECURITY_FLOOR：realm 安全下限（K7b/K7c）', () => {
   it('admin 域要求 MFA / device / sign；app 域保持既有基线', () => {
     expect(REALM_SECURITY_FLOOR[Realm.ADMIN]).toEqual({
       requireDevice: true,
@@ -210,12 +189,8 @@ describe('rEALM_SECURITY_FLOOR：realm 安全下限（K7b）', () => {
     })
   })
 
-  it('admin native 默认 MFA / device / sign 为真；CAP 只随载体的 cap 通道', () => {
-    for (const clientType of [
-      ClientType.ADMIN_MOBILE,
-      ClientType.MINIAPP,
-      ClientType.MOBILE_APP,
-    ] as const) {
+  it('admin native（miniapp / mobile-app）默认 MFA / device / sign 为真；CAP 只随载体的 cap 通道', () => {
+    for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
       expect(createDefaultClientPolicy(Realm.ADMIN, clientType)).toMatchObject({
         realm: Realm.ADMIN,
         clientType,
@@ -223,11 +198,12 @@ describe('rEALM_SECURITY_FLOOR：realm 安全下限（K7b）', () => {
         requireSign: true,
         requireMfa: true,
         requireCap: false,
+        maxSessions: 5,
       })
     }
   })
 
-  it('admin-web / admin-desktop 保留既有档位（K7b 对二者零变化）', () => {
+  it('admin-web / admin-desktop 保留既有档位（对二者零变化）', () => {
     expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)).toMatchObject({
       requireDevice: true,
       requireSign: true,
@@ -239,17 +215,6 @@ describe('rEALM_SECURITY_FLOOR：realm 安全下限（K7b）', () => {
       requireMfa: false,
       requireCap: false,
       maxSessions: 5,
-    })
-  })
-
-  it('admin-mobile 保留显式会话档位（K7c 才移除）', () => {
-    expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_MOBILE)).toMatchObject({
-      maxSessions: 3,
-      onNewLogin: 'replace',
-      requireDevice: true,
-      requireSign: true,
-      requireMfa: true,
-      requireCap: false,
     })
   })
 
@@ -272,11 +237,10 @@ describe('rEALM_SECURITY_FLOOR：realm 安全下限（K7b）', () => {
   })
 })
 
-describe('getRealmByClientType：历史解释保留（K7b 策略面收口后仅注册 / 匿名入口）', () => {
+describe('getRealmByClientType：历史解释保留（仅注册 / 匿名入口）', () => {
   it('既有映射保持不变（注册默认 / 历史数据的兼容入口）', () => {
     expect(getRealmByClientType(ClientType.ADMIN_WEB)).toBe(Realm.ADMIN)
     expect(getRealmByClientType(ClientType.ADMIN_DESKTOP)).toBe(Realm.ADMIN)
-    expect(getRealmByClientType(ClientType.ADMIN_MOBILE)).toBe(Realm.ADMIN)
     expect(getRealmByClientType(ClientType.MINIAPP)).toBe(Realm.APP)
     expect(getRealmByClientType(ClientType.MOBILE_APP)).toBe(Realm.APP)
   })

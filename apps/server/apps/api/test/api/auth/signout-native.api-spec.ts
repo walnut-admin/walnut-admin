@@ -13,7 +13,7 @@ import { createApiApp } from '../helpers/create-api-app'
 /**
  * K3/M0b · 无 cookie 原生登出（真实 HTTP 全链）：`POST /auth/signout` 只带 RT + 声明 +
  * `x-device-id`，无 cookie / CAP token → 200 且 RT 行 revoked（CAP 跳过来自静态
- * override，不是 DeviceFree 被当成已验证）；miniapp 与 admin-mobile 同权。
+ * override，不是 DeviceFree 被当成已验证）；两个原生载体同权。
  * K6 起义务决策只有 policy 一种形态，无需显式打开模式开关。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-kernel-refactor-plan.md K3
  */
@@ -113,13 +113,13 @@ describe('K3 无 cookie signout（policy 唯一形态）', () => {
     expect(await revokedOf(jti)).toBe(true)
   })
 
-  it('admin-mobile 声明 + RT header + x-device-id，无 cookie / CAP token → 200 且 RT 行 revoked（M0b）', async () => {
-    const jti = await createNativeRtRow(ClientType.ADMIN_MOBILE)
+  it('mobile-app 声明 + RT header + x-device-id，无 cookie / CAP token → 200 且 RT 行 revoked（K7c）', async () => {
+    const jti = await createNativeRtRow(ClientType.MOBILE_APP)
     expect(await revokedOf(jti)).toBe(false)
 
     const response = await withoutCookies(async () =>
       api.unsigned('POST', api.apiPath('/auth/signout'), undefined, {
-        'x-client-type': ClientType.ADMIN_MOBILE,
+        'x-client-type': ClientType.MOBILE_APP,
         'x-device-id': deviceId,
         'x-refresh-token': jti,
       }),

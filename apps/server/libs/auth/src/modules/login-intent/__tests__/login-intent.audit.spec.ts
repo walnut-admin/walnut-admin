@@ -47,7 +47,7 @@ describe('login intent audit：AuthAuditService 事件', () => {
       intentRef: INTENT_REF,
       userId: 'user-1',
       deviceId: 'phone-device-1',
-      clientType: 'admin-mobile',
+      clientType: 'mobile-app',
     })
     service.approve({
       outcome: 'success',
@@ -55,7 +55,7 @@ describe('login intent audit：AuthAuditService 事件', () => {
       intentRef: INTENT_REF,
       userId: 'user-1',
       deviceId: 'phone-device-1',
-      clientType: 'admin-mobile',
+      clientType: 'mobile-app',
       method: 'confirm',
     })
     service.deny({
@@ -64,7 +64,7 @@ describe('login intent audit：AuthAuditService 事件', () => {
       intentRef: INTENT_REF,
       userId: 'user-1',
       deviceId: 'phone-device-1',
-      clientType: 'admin-mobile',
+      clientType: 'mobile-app',
     })
     service.consume({
       outcome: 'success',
@@ -110,7 +110,7 @@ describe('login intent audit：AuthAuditService 事件', () => {
       outcome: 'success',
       userId: 'user-1',
       deviceId: 'phone-device-1',
-      clientType: 'admin-mobile',
+      clientType: 'mobile-app',
     })
     expect(events[2]?.meta).toEqual({ method: 'confirm' })
     expect(events[3]).toMatchObject({ outcome: 'success', reason: 'user_denied' })

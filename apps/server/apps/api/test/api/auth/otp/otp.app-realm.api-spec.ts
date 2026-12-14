@@ -412,7 +412,7 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     expect(identitiesAfter).toEqual(identitiesBefore)
   })
 
-  it('跨 realm：admin 用户标识走 app OTP → 40137，不建新 user / identity', async () => {
+  it('k7c：admin 用户标识走 miniapp OTP → admin 会话（不建新 user / identity）', async () => {
     const usersBefore: Array<{ c: number }> = await native.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_user',
     )
@@ -424,11 +424,10 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
       verifyCode: '314159',
     })
 
-    expect(bodyOf(res).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
-    )
-    expect(bodyOf<unknown>(res).data).toBeNull()
-    expect(bodyOf<{ meta?: unknown }>(res).meta).toBeUndefined()
+    const body = bodyOf<{ accessToken?: string; clientType?: string }>(res)
+    expect(body.code).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+    expect(body.data.clientType).toBe('miniapp')
+    expect(decodeAccessToken(body.data.accessToken ?? '').realm).toBe('admin')
 
     const usersAfter: Array<{ c: number }> = await native.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_user',

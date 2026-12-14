@@ -27,7 +27,7 @@ export const CONFIRMER = {
   userId: 'u_1',
   realm: Realm.ADMIN,
   deviceId: 'd1_fedcba9876543210fedcba9876543210',
-  clientType: ClientType.ADMIN_MOBILE,
+  clientType: ClientType.MOBILE_APP,
   sid: 'sid_1',
 }
 

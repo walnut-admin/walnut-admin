@@ -3,9 +3,9 @@ import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { Buffer } from 'node:buffer'
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import {
-  AdminMobileSignService,
   AuthRefreshSharedService,
   AuthSessionService,
+  MiniAppSignService,
 } from '@walnut-server/auth'
 import {
   AppTechCacheAuthzService,
@@ -25,7 +25,7 @@ import { SysRoleRepoService } from '@walnut-server/system'
 import { AppTokenService } from '@walnut-server/token'
 import { SystemRoutes } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
-import { ADMIN_MOBILE_SIGN_UA, buildSignRaw } from '@walnut/utils/sign-raw'
+import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { generate } from 'otplib'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { SocketService } from '../../../src/socket/socket.service'
@@ -60,10 +60,10 @@ function decodePayload(token: string): Record<string, unknown> {
 }
 
 /**
- * admin-mobile native sign 通道：admin realm 原生端不回落浏览器签名，必须是
+ * miniapp native sign 通道：admin realm 原生端不回落浏览器签名，必须是
  * `X-Sign-Mode: native` + per-session signKey 的 HMAC（SignGuard 按 AT `ct`
- * 选择 `ADMIN_MOBILE_SIGN_UA` 通道）。这里按 guard 的 raw 口径
- * （`buildSignRaw` + `ADMIN_MOBILE_SIGN_UA`，path 已剥 API 前缀）生成头。
+ * 选择 `MINIAPP_SIGN_UA` 通道）。这里按 guard 的 raw 口径
+ * （`buildSignRaw` + `MINIAPP_SIGN_UA`，path 已剥 API 前缀）生成头。
  */
 function nativeSignHeaders(
   signKeyId: string,
@@ -78,7 +78,7 @@ function nativeSignHeaders(
     body: options.body,
     timestamp,
     nonce,
-    ua: ADMIN_MOBILE_SIGN_UA,
+    ua: MINIAPP_SIGN_UA,
   })
 
   return {
@@ -254,7 +254,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     ).toBe(true)
   })
 
-  it('P1-2 native-mfa-fidelity：真实 admin-mobile 会话/RT 行走 MFA 轮换，响应 clientType 与行/会话一致', async () => {
+  it('P1-2 native-mfa-fidelity：真实 miniapp 管理员会话/RT 行走 MFA 轮换，响应 clientType 与行/会话一致', async () => {
     const originalTokens = api.getAuth()
     if (originalTokens === null) throw new Error('api must be logged in')
 
@@ -264,27 +264,27 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     const userShared = app.get(SysUserSharedService)
     const tokenService = app.get(AppTokenService)
 
-    // 1. 造**真实** admin-mobile 会话 + RT 行（admin realm 合法原生端；登录链目前
+    // 1. 造**真实** miniapp 会话 + RT 行（admin realm 合法原生端；登录链目前
     // 只有 admin-web HTTP 入口，此前用 service 层接缝生成；不再用「admin-web 行 +
-    // 自报 admin-mobile」的观察模式）。
+    // 自报 miniapp」的观察模式）。
     const { sessionId: nativeSid, authSessionKey } = await authSessionService.createAuthSession(
       fixture.userId,
       api.deviceId,
       undefined,
-      { realm: 'admin', clientType: 'admin-mobile' },
+      { realm: 'admin', clientType: 'miniapp' },
     )
     const parentJti = await refreshShared.generateRefreshToken(
       fixture.userId,
       api.deviceId,
       nativeSid,
       undefined,
-      { clientType: 'admin-mobile', realm: 'admin' },
+      { clientType: 'miniapp', realm: 'admin' },
     )
 
-    // admin-mobile 请求必须带 per-session signKey（guard native 分支不回落浏览器的
+    // miniapp 请求必须带 per-session signKey（guard native 分支不回落浏览器的
     // cookie + RSA/AES，缺签名是 40112 的 fail-closed 语义）。signKey 由会话 hash 派生，
-    // 与下面手工构造的 admin-mobile AT 同一 sid；UA 按 AT ct 走 admin-mobile 通道。
-    const nativeSignKey = await app.get(AdminMobileSignService).issue({
+    // 与下面手工构造的 miniapp AT 同一 sid；UA 按 AT ct 走 miniapp 通道。
+    const nativeSignKey = await app.get(MiniAppSignService).issue({
       userId: fixture.userId,
       deviceId: api.deviceId,
       sessionId: nativeSid,
@@ -297,7 +297,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
       user,
       api.deviceId,
       undefined,
-      'admin-mobile',
+      'miniapp',
     )
     const nativeAccessToken = await tokenService.generateJwtAccessToken({
       ...payload,
@@ -332,7 +332,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
         { trusted: false },
         {
           Authorization: `Bearer ${nativeAccessToken}`,
-          'x-client-type': 'admin-mobile',
+          'x-client-type': 'miniapp',
           'x-refresh-token': parentJti,
           'x-device-id': api.deviceId,
           ...nativeSignHeaders(nativeSignKey.signKeyId, nativeSignKey.signKey, {
@@ -342,20 +342,20 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
           }),
         },
       )
-      expectOk(verify, 'native mfa verify with real admin-mobile session')
+      expectOk(verify, 'native mfa verify with real miniapp session')
 
       const firstBody = bodyOf<{
         accessToken: string
         refreshToken?: string
         clientType?: string
       }>(verify).data
-      expect(firstBody.clientType).toBe('admin-mobile')
+      expect(firstBody.clientType).toBe('miniapp')
       expect(
         firstBody.refreshToken,
         'non-browser MFA rotation must return new jti in body',
       ).toBeTruthy()
 
-      // RT 行：父 jti 被 rotate 撤销；现役行仍是 admin-mobile 且 session_id 与 AT sid 一致
+      // RT 行：父 jti 被 rotate 撤销；现役行仍是 miniapp 且 session_id 与 AT sid 一致
       const rows: Array<{
         jti: string
         client_type: string
@@ -365,7 +365,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
       }> = await api.pgDataSource.query(
         `SELECT jti, client_type, session_id, revoked, revoke_reason
            FROM auth_refresh_token
-          WHERE user_id = $1 AND device_id = $2 AND client_type = 'admin-mobile'
+          WHERE user_id = $1 AND device_id = $2 AND client_type = 'miniapp'
           ORDER BY created_at ASC`,
         [fixture.userId, api.deviceId],
       )
@@ -373,7 +373,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
       expect(rows.find((row) => row.jti === parentJti)?.revoke_reason).toBe('rotate')
       const active = rows.filter((row) => !row.revoked)
       expect(active).toHaveLength(1)
-      expect(active[0]?.client_type).toBe('admin-mobile')
+      expect(active[0]?.client_type).toBe('miniapp')
       expect(String(active[0]?.session_id).replaceAll('-', '')).toBe(nativeSid)
 
       // 会话记录：登录/构造时写入的 clientType 与响应、RT 行三方一致（不是观察模式）
@@ -382,18 +382,18 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
         api.deviceId,
         nativeSid,
       )
-      expect(sessionRecord?.clientType).toBe('admin-mobile')
+      expect(sessionRecord?.clientType).toBe('miniapp')
 
       // 2. header / body 双通道刷新（每次都先清 cookie，避免 RT_JTI cookie 优先掩盖通道）
       api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
       const headerRefresh = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
-        'x-client-type': 'admin-mobile',
+        'x-client-type': 'miniapp',
         'x-refresh-token': firstBody.refreshToken!,
         'x-device-id': api.deviceId,
       })
       expectOk(headerRefresh, 'native refresh via header')
       const secondBody = bodyOf<{ refreshToken?: string; clientType?: string }>(headerRefresh).data
-      expect(secondBody.clientType).toBe('admin-mobile')
+      expect(secondBody.clientType).toBe('miniapp')
       expect(secondBody.refreshToken).toBeTruthy()
 
       api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
@@ -401,13 +401,13 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
         'POST',
         api.apiPath('/auth/refresh'),
         { refreshToken: secondBody.refreshToken },
-        { 'x-client-type': 'admin-mobile', 'x-device-id': api.deviceId },
+        { 'x-client-type': 'miniapp', 'x-device-id': api.deviceId },
       )
       expectOk(bodyRefresh, 'native refresh via body')
-      expect(bodyOf<{ clientType?: string }>(bodyRefresh).data.clientType).toBe('admin-mobile')
+      expect(bodyOf<{ clientType?: string }>(bodyRefresh).data.clientType).toBe('miniapp')
     } finally {
-      // 恢复 admin-web 登录态并清掉 admin-mobile 会话/行 —— 后续用例按 (user, device) 断言
-      // 「恰一行现役」，admin-mobile 残留会让断言变成 2 行。
+      // 恢复 admin-web 登录态并清掉 miniapp 会话/行 —— 后续用例按 (user, device) 断言
+      // 「恰一行现役」，miniapp 残留会让断言变成 2 行。
       api.setAuth(originalTokens)
       if (savedCookie === undefined) {
         api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
@@ -418,7 +418,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
       await authSessionService.revokeSession(fixture.userId, api.deviceId, nativeSid)
       await api.pgDataSource.query(
         `UPDATE auth_refresh_token SET revoked = true
-          WHERE user_id = $1 AND device_id = $2 AND client_type = 'admin-mobile' AND revoked = false`,
+          WHERE user_id = $1 AND device_id = $2 AND client_type = 'miniapp' AND revoked = false`,
         [fixture.userId, api.deviceId],
       )
     }

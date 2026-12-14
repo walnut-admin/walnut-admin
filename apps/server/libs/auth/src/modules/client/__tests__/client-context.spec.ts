@@ -56,22 +56,25 @@ describe('resolveClientTransportFacts', () => {
     expect(context.clientType).toBe('mobile-app')
   })
 
-  it('五端到传输通道的映射（realm 由账号决定，不在此处）', () => {
+  it('四端到传输通道的映射（realm 由账号决定，不在此处）', () => {
     expect(
       resolveClientTransportFacts({ headers: { 'x-client-type': 'admin-web' } }).isBrowser,
     ).toBe(true)
     expect(
       resolveClientTransportFacts({ headers: { 'x-client-type': 'admin-desktop' } }).isBrowser,
     ).toBe(true)
-    expect(
-      resolveClientTransportFacts({ headers: { 'x-client-type': 'admin-mobile' } }).isBrowser,
-    ).toBe(false)
     expect(resolveClientTransportFacts({ headers: { 'x-client-type': 'miniapp' } }).isBrowser).toBe(
       false,
     )
     expect(
       resolveClientTransportFacts({ headers: { 'x-client-type': 'mobile-app' } }).isBrowser,
     ).toBe(false)
+  })
+
+  it('已移除的 admin-mobile 声明不再合法（传输事实回落默认 admin-web，40099 归准入层）', () => {
+    const facts = resolveClientTransportFacts({ headers: { 'x-client-type': 'admin-mobile' } })
+    expect(facts.clientType).toBe('admin-web')
+    expect(facts.isBrowser).toBe(true)
   })
 
   it('有 AuthContext declaration 时以其为准（不再重复解析 header/body）', () => {

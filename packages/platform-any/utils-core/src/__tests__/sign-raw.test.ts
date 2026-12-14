@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  ADMIN_MOBILE_SIGN_UA,
-  buildSignRaw,
-  MINIAPP_SIGN_UA,
-  splitPathAndQuery,
-  stripApiPrefix,
-} from '../sign-raw'
+import * as signRaw from '../sign-raw'
+import { buildSignRaw, MINIAPP_SIGN_UA, splitPathAndQuery, stripApiPrefix } from '../sign-raw'
 
 /**
  * fixture 一致性测试：期望串取自上收前**两端现行实现**在同一组输入上的逐字节产出
@@ -167,20 +162,20 @@ describe('miniapp 签名 UA 固定段（MINIAPP_SIGN_UA）', () => {
   })
 })
 
-describe('admin-mobile 签名 UA 固定段（ADMIN_MOBILE_SIGN_UA）', () => {
-  it('是固定值，且与 miniapp 通道不同源', () => {
-    expect(ADMIN_MOBILE_SIGN_UA).toBe('walnut-admin-mobile')
-    expect(ADMIN_MOBILE_SIGN_UA).not.toBe(MINIAPP_SIGN_UA)
+describe('native 签名 UA 固定段（K7c：miniapp / mobile-app 共用）', () => {
+  it('没有 admin-mobile 专用常量；两端都使用同一个固定 UA', () => {
+    expect(Object.hasOwn(signRaw, 'ADMIN_MOBILE_SIGN_UA')).toBe(false)
+    expect(MINIAPP_SIGN_UA).toBe('walnut-miniapp')
     expect(
       buildSignRaw({
         method: 'GET',
         path: '/auth/permissions',
         timestamp: 1767225600123,
         nonce: '0123456789abcdef0123456789abcdef',
-        ua: ADMIN_MOBILE_SIGN_UA,
+        ua: MINIAPP_SIGN_UA,
       }),
     ).toBe(
-      'GET|/auth/permissions||timestamp=1767225600123|nonce=0123456789abcdef0123456789abcdef|ua=walnut-admin-mobile',
+      'GET|/auth/permissions||timestamp=1767225600123|nonce=0123456789abcdef0123456789abcdef|ua=walnut-miniapp',
     )
   })
 })

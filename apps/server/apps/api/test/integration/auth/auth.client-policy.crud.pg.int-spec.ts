@@ -45,8 +45,8 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
   let adminService: AuthClientPolicyAdminService
 
   async function resetRows(): Promise<void> {
-    // 策略表是全局配置：删掉本 spec 可能改过的行，再按 K7b 基线重种 7 行
-    // （配置全 NULL 继承；admin native 占位行 status=false，K7c 才启用）。
+    // 策略表是全局配置：删掉本 spec 可能改过的行，再按 K7c 基线重种 6 行
+    // （配置全 NULL 继承；admin native 已启用）。
     await pgDataSource.query('DELETE FROM auth_client_policy')
     await pgDataSource.query(
       `INSERT INTO auth_client_policy
@@ -56,9 +56,8 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
        VALUES
          ('admin', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
          ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'admin-mobile', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
-         ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
+         ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
          ('app', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
          ('app', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`,
     )
@@ -253,11 +252,12 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
 
   it('自锁保护并发：同时停用两个 admin 端，恰一路被拒（跨行 FOR UPDATE 串行化）', async () => {
     await resetRows()
-    // admin realm 现在有三个端（admin-mobile 是 M0a 新增）。先停用 admin-mobile，
-    // 让「至少保留一个 admin 端」的判定回到 web / desktop 两个候选；否则它是第三个
+    // admin realm 现在有四个端（K7c 启用 miniapp / mobile-app）。先停用两个原生端，
+    // 让「至少保留一个 admin 端」的判定回到 web / desktop 两个候选；否则它们是额外
     // 可用端，并发停用 web + desktop 会被分别放行。
     await pgDataSource.query(
-      `UPDATE auth_client_policy SET status = false WHERE client_type = 'admin-mobile'`,
+      `UPDATE auth_client_policy SET status = false
+        WHERE client_type IN ('miniapp', 'mobile-app')`,
     )
 
     const desktop = await repo.findByRealmAndClientType('admin', ClientType.ADMIN_DESKTOP)

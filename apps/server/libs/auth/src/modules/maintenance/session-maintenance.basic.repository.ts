@@ -95,7 +95,7 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
       'rt.expired_at > now()',
       `(
          rt.realm <> u.realm
-         OR rt.client_type NOT IN ('admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app')
+         OR rt.client_type NOT IN ('admin-web', 'admin-desktop', 'miniapp', 'mobile-app')
        )`,
     ]
     const params: unknown[] = []
@@ -192,7 +192,7 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
   /** 活跃会话基线：现役行总数 + 按端 / 域分组（不含任何行级凭据） */
   async getActiveStats(): Promise<ISessionMaintenanceStats> {
     const manager = await this.getManager()
-    // GROUP BY 直接按行值分组、不硬编码端集：新增端（admin-mobile）自动进入 byClientType，
+    // GROUP BY 直接按行值分组、不硬编码端集：新增端自动进入 byClientType，
     // 不会像 listLegacy 的 NOT IN / CASE 那样漏改后把新端当 legacy。
     const rows: Array<{ clientType: string; realm: string; count: number | string }> =
       await manager.query(

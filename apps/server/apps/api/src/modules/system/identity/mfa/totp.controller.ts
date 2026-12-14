@@ -47,8 +47,13 @@ import { ClientType, Realm, SystemPermissions, SystemRoutes } from '@walnut/cont
 @Controller(SystemRoutes.USER_MFA_TOTP)
 @ApiTags('system/user/mfa/totp')
 @RequireRealm(Realm.ADMIN)
-// M0b：admin-mobile 登录后走同一条 TOTP 第二因子通道（admin realm 已知端显式收窄）。
-@RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
+// K7c：miniapp / mobile-app 的 admin 会话走同一条 TOTP 第二因子通道（显式收窄）。
+@RequireClientType(
+  ClientType.ADMIN_WEB,
+  ClientType.ADMIN_DESKTOP,
+  ClientType.MINIAPP,
+  ClientType.MOBILE_APP,
+)
 @WalnutAdminGuardMFAFree()
 @WalnutAdminGuardLockFree()
 export class SysUserMfaTotpController {

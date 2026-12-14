@@ -11,7 +11,7 @@ import {
 /**
  * 真实 server e2e 的 **miniapp 无 cookie 客户端**（B4）。
  *
- * 与 M0b 的 admin-mobile client 同形但独立：`x-client-type: miniapp`、
+ * 与 native-client（无 cookie 原生客户端）同形但独立：`x-client-type: miniapp`、
  * per-session signKey 走 `/security/sign/miniapp/key`，签名 UA 用 `MINIAPP_SIGN_UA`。
  * 刻意不共享 M0b helper，避免两个并行批次互相改同一个测试夹具。
  */

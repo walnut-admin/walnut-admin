@@ -51,7 +51,6 @@ import {
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorFunctionalGuard,
   WalnutAdminDecoratorHasPermission,
-  WalnutAdminDecoratorNativePreAuth,
   WalnutAdminDecoratorThrottle,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardMFAFree,
@@ -114,14 +113,12 @@ export class AuthOpaqueUserController {
   @UseGuards(AuthOpaqueLoginThrottleGuard)
   @AuthOpaqueLoginThrottle(AuthOpaqueLoginStartSettingService)
   @WalnutAdminDecoratorDataScopeSystemChannel()
-  // K2 登录入口元数据：口令登录只服务 admin realm 的浏览器/桌面壳/管理员 APP。
-  // 原生端（admin-mobile）没有 cookie / CAP 通道：pre-auth 免签由 `@NativePreAuth`
-  // 表达，CAP 由 `auth-admission-overrides.ts` 的显式 M0b 条目判定。
+  // K2 登录入口元数据：口令登录只服务 admin realm 的浏览器 / 桌面壳。
+  // 原生载体（miniapp / mobile-app）的 OPAQUE 登录不在 K7c 承诺内（另立批次）。
   @Public({ reason: 'OPAQUE login start: anonymous password handshake entry' })
   @AuthFlow('login')
   @RequireRealm('admin')
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
-  @WalnutAdminDecoratorNativePreAuth()
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async startLogin(
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -162,10 +159,7 @@ export class AuthOpaqueUserController {
   // entry 模式真正执行（Public 但无 AuthFlow 的端点运行期不消费 clientType 白名单）。
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
-  // admin-mobile 没有 cookie / CAP 通道：pre-auth 免签由 `@NativePreAuth` 表达，
-  // CAP 免检由 `auth-admission-overrides.ts` 的显式 M0b 条目判定（设备/策略前提不放宽）。
-  @WalnutAdminDecoratorNativePreAuth()
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async reportClientError(
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Req() req: IWalnutAdminExpressRequest,
@@ -208,12 +202,11 @@ export class AuthOpaqueUserController {
   @AuthOpaqueLoginThrottle(AuthOpaqueLoginSettingService)
   @WalnutAdminDecoratorDataScopeSystemChannel()
   // K2 登录入口元数据：entry 模式下 RealmGuard 在换发 AT/RT 前拒绝错误端。
-  // 原生端（admin-mobile）pre-auth 免签由 `@NativePreAuth` 表达；CAP 由 K3 override 判定。
+  // OPAQUE 只在浏览器 / 桌面壳；CAP 按 admin 档位判定。
   @Public({ reason: 'OPAQUE login finish: anonymous login entry (issues AT/RT)' })
   @AuthFlow('login')
   @RequireRealm('admin')
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.ADMIN_MOBILE)
-  @WalnutAdminDecoratorNativePreAuth()
+  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
   async finishLogin(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -517,8 +510,7 @@ export class AuthOpaqueUserController {
   })
   @Public({ reason: 'password reset code send: anonymous recovery entry (admin accounts)' })
   // 找回口令是 admin 登录链的匿名恢复入口：@AuthFlow('login') 让端白名单在入口执行。
-  // admin-mobile 不使用口令找回：APP 未提供对应 UI / OPAQUE 重置链路，找回走 Web / 桌面。
-  // 不要在这里加 ADMIN_MOBILE —— 该端没有 cap.js 通道，白名单放行也只会在 handler 前 40117。
+  // 原生载体（miniapp / mobile-app）未提供找回 UI / OPAQUE 重置链路，找回走 Web / 桌面。
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN)
   @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)

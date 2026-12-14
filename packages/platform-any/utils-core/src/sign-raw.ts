@@ -28,26 +28,12 @@ export interface SignRawParts {
 }
 
 /**
- * 小程序签名通道的固定 UA 段。
- *
- * 为什么不用网络 UA：`wx.request` 实际发送的 User-Agent 与
- * `wx.getRendererUserAgent()` 不保证一致（调研篇 §4.4）。把网络 UA 放进 raw 会造成
- * 「客户端签的和服务端算的不一致」。签名密钥本身已绑定用户/设备/会话，UA 不构成额外
- * 安全边界 —— 双端固定传本常量即可。
+ * 原生载体（miniapp / mobile-app）签名通道的固定 UA 段。
+ * 为什么不用网络 UA：实际 UA 与端侧可读值不保证一致（调研篇 §4.4），放进 raw 会让双端
+ * 算不出同一份原文；密钥本身已绑定用户/设备/会话，UA 不构成额外安全边界。
+ * K7c 起 admin 与 app 会话共用同一通道（UA / 算法 / Redis 前缀不变）。
  */
 export const MINIAPP_SIGN_UA = 'walnut-miniapp'
-
-/**
- * admin-mobile（管理员 APP）签名通道的固定 UA 段。
- *
- * 与 `MINIAPP_SIGN_UA` 同理由：原生 WebView 的网络 UA 随系统 / 壳版本漂移，放进
- * raw 会让客户端与服务端算不出同一份原文。签名密钥已绑定用户 / 设备 / 会话，
- * UA 不构成额外安全边界 —— 双端固定传本常量即可。
- *
- * **不要**把它与 `MINIAPP_SIGN_UA` 混用：两个端各自走独立的 per-session signKey
- * 通道（Redis 前缀不同），UA 漂移会让其中一端全量 40112。
- */
-export const ADMIN_MOBILE_SIGN_UA = 'walnut-admin-mobile'
 
 /**
  * @description 拆分 `url` 为 path + query 原文（不做解码/重新编码）。

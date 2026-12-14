@@ -64,10 +64,8 @@ export const WalnutAdminConstAppCacheKeys = {
   SECURITY_SIGN_TICKET: 'SECURITY:SIGN:TICKET',
   SECURITY_SIGN_AES_KEY: 'SECURITY:SIGN:AES_KEY',
   SECURITY_SIGN_NONCE: 'SECURITY:SIGN:NONCE',
-  // 小程序 per-session 签名密钥（Redis 只存 SHA-256 与归属元数据；keyId → 记录）
+  // 原生载体（miniapp / mobile-app）per-session 签名密钥（Redis 只存 SHA-256 与归属元数据）
   SECURITY_SIGN_MINIAPP_KEY: 'SECURITY:SIGN:MINIAPP',
-  // admin-mobile per-session 签名密钥通道（与小程序分开前缀：UA / 通道互不串用）
-  SECURITY_SIGN_ADMIN_MOBILE_KEY: 'SECURITY:SIGN:ADMIN_MOBILE',
   SECURITY_CAP_TOKEN: 'SECURITY:CAP_TOKEN',
 
   SYS_LOCALE_MESSAGES: 'SYSTEM:LOCALE',

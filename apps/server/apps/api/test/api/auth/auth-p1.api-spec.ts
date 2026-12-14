@@ -96,32 +96,30 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
     expect(bodyOf<{ items: SessionItem[] }>(res).data.items).toEqual([])
   })
 
-  it('同设备跨端：admin-mobile + admin-web 并存；按 sid 踢 admin-mobile 不影响 admin-web（P1-5）', async () => {
-    // 端侧登录尚未提供第二个 HTTP 登录入口 —— 这里直接落一条同设备 admin-mobile
-    // RT 行（admin realm 合法原生端，等价于 admin-mobile 登录的存储形态），验证
+  it('同设备跨端：miniapp + admin-web 并存；按 sid 踢 miniapp 不影响 admin-web（P1-5）', async () => {
+    // 端侧登录尚未提供第二个 HTTP 登录入口 —— 这里直接落一条同设备 miniapp
+    // RT 行（admin realm 合法原生端，等价于 miniapp 登录的存储形态），验证
     // 唯一索引 / 会话列表 / 按 sid 精确踢。
     const nativeSid = randomUUID()
     await api.pgDataSource.query(
       `INSERT INTO auth_refresh_token
          (jti, user_id, device_id, encrypted_token, expired_at, session_id, client_type, realm, absolute_expires_at)
-       VALUES ($1, $2, $3, 'enc-simulated', now() + interval '1 hour', $4, 'admin-mobile', 'admin', now() + interval '7 days')`,
+       VALUES ($1, $2, $3, 'enc-simulated', now() + interval '1 hour', $4, 'miniapp', 'admin', now() + interval '7 days')`,
       [`p1-native-${randomUUID()}`, fixture!.userId, api.deviceId, nativeSid],
     )
 
     const list = await api.root('GET', api.apiPath('/auth/sessions'))
     const items = bodyOf<{ items: SessionItem[] }>(list).data.items
     expect(items).toHaveLength(2)
-    expect(new Set(items.map((item) => item.clientType))).toEqual(
-      new Set(['admin-web', 'admin-mobile']),
-    )
+    expect(new Set(items.map((item) => item.clientType))).toEqual(new Set(['admin-web', 'miniapp']))
 
-    const native = items.find((item) => item.clientType === 'admin-mobile')!
+    const native = items.find((item) => item.clientType === 'miniapp')!
     expect(native.sid).toBe(nativeSid)
     const removed = await api.root(
       'DELETE',
       api.apiPath(`/auth/sessions/${encodeURIComponent(native.sid!)}`),
     )
-    expectOk(removed, 'revoke admin-mobile session by sid')
+    expectOk(removed, 'revoke miniapp session by sid')
 
     // admin-web 的会话不受影响
     expectOk(await api.root('GET', api.apiPath('/auth/permissions')), 'admin-web still alive')
@@ -133,18 +131,18 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
     expect(remaining[0]?.current).toBe(true)
   })
 
-  it('N1 同设备重登只影响本端：不劫持 admin-mobile 行、B 仍可刷新（登录不 revive）', async () => {
+  it('N1 同设备重登只影响本端：不劫持 miniapp 行、B 仍可刷新（登录不 revive）', async () => {
     const refreshShared = app.get(AuthRefreshSharedService)
     const nativeSid = randomUUID().replaceAll('-', '')
 
     try {
-      // 在同设备造一条 admin-mobile RT 行（admin realm 合法原生端；比 web 行更新）
+      // 在同设备造一条 miniapp RT 行（admin realm 合法原生端；比 web 行更新）
       const nativeJti = await refreshShared.generateRefreshToken(
         fixture!.userId,
         api.deviceId,
         nativeSid,
         undefined,
-        { clientType: 'admin-mobile', realm: 'admin' },
+        { clientType: 'miniapp', realm: 'admin' },
       )
 
       // B 先刷新一次，确保它就是「同设备最新行」；header 通道要求临时移走 web RT cookie
@@ -154,14 +152,14 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
       let bFirst
       try {
         bFirst = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
-          'x-client-type': 'admin-mobile',
+          'x-client-type': 'miniapp',
           'x-refresh-token': nativeJti,
           'x-device-id': api.deviceId,
         })
       } finally {
         api.setCookie(WalnutAdminConstCookieKeys.RT_JTI, webCookie)
       }
-      expectOk(bFirst, 'admin-mobile refresh before web re-login')
+      expectOk(bFirst, 'miniapp refresh before web re-login')
       const nativeJti2 = bodyOf<{ refreshToken?: string }>(bFirst).data.refreshToken!
       expect(nativeJti2).toBeTruthy()
 
@@ -169,13 +167,13 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
         api.pgDataSource.query<Array<Record<string, unknown>>>(
           `SELECT jti, client_type, session_id, revoked
              FROM auth_refresh_token
-            WHERE user_id = $1 AND device_id = $2 AND client_type = 'admin-mobile' AND revoked = false`,
+            WHERE user_id = $1 AND device_id = $2 AND client_type = 'miniapp' AND revoked = false`,
           [fixture!.userId, api.deviceId],
         )
       const bBefore = await selectBNow()
       expect(bBefore).toHaveLength(1)
 
-      // web 登出 → 同设备 web 重登（此时「任意端最新行」是 admin-mobile 行 B）
+      // web 登出 → 同设备 web 重登（此时「任意端最新行」是 miniapp 行 B）
       expectOk(await api.root('POST', api.apiPath('/auth/signout')), 'web signout')
 
       // HTTP 重登需要完整签名握手；这里直接走登录服务（同一 device / 同一生成链），
@@ -197,30 +195,30 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
 
       const bAfter = await selectBNow()
       expect(bAfter).toEqual(bBefore)
-      expect(bAfter[0]?.client_type).toBe('admin-mobile')
+      expect(bAfter[0]?.client_type).toBe('miniapp')
       expect(bAfter[0]?.session_id).toBe(bBefore[0]?.session_id)
 
       // B 仍可正常刷新（未被改写成 web / 未被撤销）
       api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
       const bSecond = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
-        'x-client-type': 'admin-mobile',
+        'x-client-type': 'miniapp',
         'x-refresh-token': nativeJti2,
         'x-device-id': api.deviceId,
       })
-      expectOk(bSecond, 'admin-mobile refresh after web re-login')
+      expectOk(bSecond, 'miniapp refresh after web re-login')
       // B 响应会回种 B 的 cookie；清掉，后续用 web jti header
       api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
     } finally {
-      // 失败路径也必须清掉本用例创建的 admin-mobile 行：残留会让 N2 的
+      // 失败路径也必须清掉本用例创建的 miniapp 行：残留会让 N2 的
       // generateRefreshToken 撞 40109（DuplicateSignIn），级联污染 keepCurrent 断言。
       await api.pgDataSource.query(
-        "DELETE FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2 AND client_type = 'admin-mobile'",
+        "DELETE FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2 AND client_type = 'miniapp'",
         [fixture!.userId, api.deviceId],
       )
     }
   })
 
-  it('N2 绝对过期只撤该端：admin-mobile 到点 → 40123，admin-web 仍可刷新', async () => {
+  it('N2 绝对过期只撤该端：miniapp 到点 → 40123，admin-web 仍可刷新', async () => {
     const refreshShared = app.get(AuthRefreshSharedService)
     const nativeSid = randomUUID().replaceAll('-', '')
 
@@ -231,7 +229,7 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
         nativeSid,
         undefined,
         {
-          clientType: 'admin-mobile',
+          clientType: 'miniapp',
           realm: 'admin',
           absoluteExpiresAt: new Date(Date.now() - 1_000),
         },
@@ -239,7 +237,7 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
 
       api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
       const expired = await api.root('POST', api.apiPath('/auth/refresh'), undefined, {
-        'x-client-type': 'admin-mobile',
+        'x-client-type': 'miniapp',
         'x-refresh-token': nativeJti,
         'x-device-id': api.deviceId,
       })
@@ -247,7 +245,7 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
         WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED,
       )
 
-      // 只撤 admin-mobile 端（同设备 admin-web 现役行仍在）
+      // 只撤 miniapp 端（同设备 admin-web 现役行仍在）
       const status: Array<{ client_type: string; revoked: boolean; revoke_reason: string | null }> =
         await api.pgDataSource.query(
           `SELECT client_type, revoked, revoke_reason
@@ -257,8 +255,8 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
           [fixture!.userId, api.deviceId],
         )
       expect(
-        status.find((row) => row.client_type === 'admin-mobile')?.revoked,
-        'admin-mobile row must be revoked',
+        status.find((row) => row.client_type === 'miniapp')?.revoked,
+        'miniapp row must be revoked',
       ).toBe(true)
       expect(
         status.filter((row) => row.client_type === 'admin-web' && !row.revoked),
@@ -270,9 +268,9 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
       // 令牌可解出」，通道限制本身由 refresh-rotation.api-spec 覆盖。
       await expect(refreshShared.getTokenByJti(webJtiForN2)).resolves.toBeTruthy()
     } finally {
-      // 失败路径同样清理：admin-mobile 现役行残留会污染 keepCurrent 的 revoked=0 断言。
+      // 失败路径同样清理：miniapp 现役行残留会污染 keepCurrent 的 revoked=0 断言。
       await api.pgDataSource.query(
-        "DELETE FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2 AND client_type = 'admin-mobile'",
+        "DELETE FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2 AND client_type = 'miniapp'",
         [fixture!.userId, api.deviceId],
       )
     }

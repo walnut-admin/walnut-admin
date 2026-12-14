@@ -5,7 +5,7 @@ import {
   assertServerE2eSuiteFlag,
   readServerE2eExpectedMode,
   readServerE2eExpectedSuite,
-  SERVER_E2E_ADMIN_MOBILE_OTP_ENV,
+  SERVER_E2E_ADMIN_NATIVE_OTP_ENV,
   SERVER_E2E_EXPECT_MODE_ENV,
   SERVER_E2E_EXPECT_SUITE_ENV,
 } from './sentinels'
@@ -56,24 +56,24 @@ describe('assertServerE2eExpectedMode', () => {
 })
 
 describe('assertServerE2eSuiteFlag', () => {
-  it('套件 admin-mobile 缺 OTP 开关 → 抛错', () => {
-    vi.stubEnv(SERVER_E2E_EXPECT_SUITE_ENV, 'admin-mobile')
+  it('套件 admin-native 缺 OTP 开关 → 抛错', () => {
+    vi.stubEnv(SERVER_E2E_EXPECT_SUITE_ENV, 'admin-native')
     expect(() =>
       assertServerE2eSuiteFlag({
-        suite: 'admin-mobile',
-        flagName: 'SERVER_E2E_ADMIN_MOBILE_OTP',
+        suite: 'admin-native',
+        flagName: 'SERVER_E2E_ADMIN_NATIVE_OTP',
         enabled: false,
         hint: 'test',
       }),
-    ).toThrow(/缺少 SERVER_E2E_ADMIN_MOBILE_OTP=1[\s\S]*静默绿/)
+    ).toThrow(/缺少 SERVER_E2E_ADMIN_NATIVE_OTP=1[\s\S]*静默绿/)
   })
 
-  it('套件 admin-mobile + OTP=1 → 返回 true', () => {
-    vi.stubEnv(SERVER_E2E_EXPECT_SUITE_ENV, 'admin-mobile')
+  it('套件 admin-native + OTP=1 → 返回 true', () => {
+    vi.stubEnv(SERVER_E2E_EXPECT_SUITE_ENV, 'admin-native')
     expect(
       assertServerE2eSuiteFlag({
-        suite: 'admin-mobile',
-        flagName: 'SERVER_E2E_ADMIN_MOBILE_OTP',
+        suite: 'admin-native',
+        flagName: 'SERVER_E2E_ADMIN_NATIVE_OTP',
         enabled: true,
         hint: 'test',
       }),
@@ -84,8 +84,8 @@ describe('assertServerE2eSuiteFlag', () => {
     vi.stubEnv(SERVER_E2E_EXPECT_SUITE_ENV, 'app-password')
     expect(
       assertServerE2eSuiteFlag({
-        suite: 'admin-mobile',
-        flagName: 'SERVER_E2E_ADMIN_MOBILE_OTP',
+        suite: 'admin-native',
+        flagName: 'SERVER_E2E_ADMIN_NATIVE_OTP',
         enabled: false,
         hint: 'test',
       }),
@@ -93,7 +93,7 @@ describe('assertServerE2eSuiteFlag', () => {
   })
 
   it('非法 EXPECT_SUITE → 直接抛错', () => {
-    vi.stubEnv(SERVER_E2E_EXPECT_SUITE_ENV, 'admin-mobile-otp')
+    vi.stubEnv(SERVER_E2E_EXPECT_SUITE_ENV, 'admin-native-otp')
     expect(() => readServerE2eExpectedSuite()).toThrow(/非法/)
   })
 })
@@ -104,15 +104,15 @@ describe('assertServerE2eSuiteEnv', () => {
     expect(assertServerE2eSuiteEnv()).toBeNull()
   })
 
-  it('套件 admin-mobile 但缺 OTP 开关 → 在 globalSetup 阶段就抛错', () => {
-    vi.stubEnv(SERVER_E2E_EXPECT_SUITE_ENV, 'admin-mobile')
-    vi.stubEnv(SERVER_E2E_ADMIN_MOBILE_OTP_ENV, '')
-    expect(() => assertServerE2eSuiteEnv()).toThrow(/缺少 SERVER_E2E_ADMIN_MOBILE_OTP=1/)
+  it('套件 admin-native 但缺 OTP 开关 → 在 globalSetup 阶段就抛错', () => {
+    vi.stubEnv(SERVER_E2E_EXPECT_SUITE_ENV, 'admin-native')
+    vi.stubEnv(SERVER_E2E_ADMIN_NATIVE_OTP_ENV, '')
+    expect(() => assertServerE2eSuiteEnv()).toThrow(/缺少 SERVER_E2E_ADMIN_NATIVE_OTP=1/)
   })
 
-  it('套件 admin-mobile 且 OTP=1 → 返回套件名', () => {
-    vi.stubEnv(SERVER_E2E_EXPECT_SUITE_ENV, 'admin-mobile')
-    vi.stubEnv(SERVER_E2E_ADMIN_MOBILE_OTP_ENV, '1')
-    expect(assertServerE2eSuiteEnv()).toBe('admin-mobile')
+  it('套件 admin-native 且 OTP=1 → 返回套件名', () => {
+    vi.stubEnv(SERVER_E2E_EXPECT_SUITE_ENV, 'admin-native')
+    vi.stubEnv(SERVER_E2E_ADMIN_NATIVE_OTP_ENV, '1')
+    expect(assertServerE2eSuiteEnv()).toBe('admin-native')
   })
 })

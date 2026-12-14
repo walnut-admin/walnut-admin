@@ -122,15 +122,29 @@ describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', ()
     await app?.close()
   })
 
-  it('K7a：admin × miniapp 行（载体只承载 app）refresh → 40121，且不轮换', async () => {
-    const crossCarrier = await makeCrossCarrierRow(legacyClient)
+  it('k7c：app realm × admin-web 行（载体只承载 admin）refresh → 40121，且不轮换', async () => {
+    const [row] = await rowsOf(legacyClient)
+    if (row === undefined) {
+      throw new Error('[auth-r1-enforce] expected an active RT row after login')
+    }
+    await legacyClient.pgDataSource.query(
+      `UPDATE auth_refresh_token SET realm = 'app', client_type = 'admin-web' WHERE id = $1`,
+      [row.id],
+    )
 
-    const res = await legacyClient.root('POST', legacyClient.apiPath('/auth/refresh'))
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH)
+    try {
+      const res = await legacyClient.root('POST', legacyClient.apiPath('/auth/refresh'))
+      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH)
 
-    const rows = await rowsOf(legacyClient)
-    expect(rows.find((row) => row.id === crossCarrier.id)?.revoked).toBe(false)
-    expect(rows.find((row) => row.revoked === false)?.id).toBe(crossCarrier.id)
+      const rows = await rowsOf(legacyClient)
+      expect(rows.find((item) => item.id === row.id)?.revoked).toBe(false)
+      expect(rows.find((item) => item.revoked === false)?.id).toBe(row.id)
+    } finally {
+      await legacyClient.pgDataSource.query(
+        `UPDATE auth_refresh_token SET realm = 'admin' WHERE id = $1`,
+        [row.id],
+      )
+    }
   })
 
   it('preview（dry-run）：识别真正的跨域 legacy 行、不误杀 admin×miniapp、输出不含 jti', async () => {
