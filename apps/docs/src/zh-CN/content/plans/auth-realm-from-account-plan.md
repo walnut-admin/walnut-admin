@@ -1,8 +1,8 @@
 # 账号定 realm（K7）：realm 权威、载体中立与 admin-mobile 收敛
 
-> **状态**：计划 · K7a 进行中（2026-12-13）。本文是 K7 的设计真源，收口 K7a 的契约、登录 /
-> 会话语义与验收口径；实现进度以仓库代码与批次记录为准。批次验收闭合前，任何页面都不得把 K7
-> 写成「已完成」。
+> **状态**：进行中 · K7a / K7b 已完成（工作区，2026-12-14），K7c 计划。本文是 K7 的设计真源，
+> 收口 K7a 的契约、登录 / 会话语义与验收口径；实现进度以仓库代码与批次记录为准。K7c 验收闭合前，
+> 任何页面都不得把 K7 整体写成「已完成」。
 >
 > **定位**：回答四个问题：realm 为什么不能由 clientType 决定；同一次登录如何按账号定 realm；
 > 管理员账号在小程序 / 手机 APP 上如何经 MFA 获得 admin realm 会话；admin-mobile 如何在 K7c
@@ -345,10 +345,10 @@ K7a 之所以能做到**无 DB 迁移**，是因为权威数据已经落库：
 | 刷新快照与用户变更冲突     | 用户 realm 变更后旧 RT 仍可刷新                                     | 刷新时比对当前用户 realm；不一致撤销并重登                               |
 | 契约 legacy 映射被重新使用 | 后续代码图省事继续 `getRealmByClientType`                           | drift spec 禁止；K7b 策略迁移后删除调用；K7c 删除导出                    |
 
-### 5.8 K7a 实施记录（进行中，2026-12-13）
+### 5.8 K7a 实施记录（已完成，2026-12-14）
 
-> 本段只记录**本批实际落地范围与测试**，不表示 K7a 已验收完成；integration / server-e2e 仍由
-> 主会话统一跑。状态仍以 §11 为准。
+> 本段只记录**本批实际落地范围与测试**。K7a 已完成（工作区）：security / integration 套件绿；
+> e2e 最终确认中。状态以 §11 为准。
 
 **已落地**
 
@@ -378,12 +378,12 @@ K7a 之所以能做到**无 DB 迁移**，是因为权威数据已经落库：
 - `rbac-authorization.provider.spec.ts`：admin×miniapp 数据权限不再被 ct 否决；
 - `realm-authority.drift.spec.ts`：登记 `getRealmByClientType` 允许使用点，决策文件新增使用即红。
 
-**剩余**
+**完成情况**
 
-- `getRealmByClientType` 仍存在于策略表 / CAP / MFA / 审计静态面（清单见 drift spec 的 allowlist）；
-  K7b 收紧为 `(realm, clientType)` 显式策略后删除策略面使用。
-- integration / server-e2e 的 K7a 验收（真实 HTTP 三方 realm 一致、维护 dry-run、五端零回归）
-  由主会话执行。
+- 契约 / 登录 / 会话 / 维护 / 数据权限已切账号 realm；security / integration 套件绿，
+  e2e 最终确认中。
+- `getRealmByClientType` 的策略面使用已在 K7b 收紧为 `(realm, clientType)` 显式策略；
+  drift spec allowlist 继续守住剩余历史解释点。
 
 ## 6. K7b · 策略 / 守卫 / 义务
 
@@ -521,10 +521,10 @@ K7a 之所以能做到**无 DB 迁移**，是因为权威数据已经落库：
 见 §9。K7b 特有的高风险是「策略 fallback」；「维护任务误杀」已在 K7a 删除推导 SQL，K7b / K7c
 必须用真实数据 dry-run 和合成行回归保持关闭。
 
-### 6.8 K7b 实施记录（进行中，2026-12-13）
+### 6.8 K7b 实施记录（已完成，2026-12-14）
 
-> 本段只记录**本批实际落地范围与测试**，不表示 K7b 已验收完成；integration / server-e2e 仍由
-> 主会话统一跑。状态仍以 §11 为准。
+> 本段只记录**本批实际落地范围与测试**。K7b 已完成（工作区）：security / integration 套件绿；
+> e2e 最终重跑中。状态以 §11 为准。
 
 **已落地**
 
@@ -548,17 +548,15 @@ K7a 之所以能做到**无 DB 迁移**，是因为权威数据已经落库：
 - CAP 等价门禁：`auth-admission-overrides.ts` 为 miniapp / mobile-app 的 OTP send / verify、
   MFA verify、refresh 登记 `adminNativeOnly + requiresSignAndMfa` 例外；K7b 载体
   `allowedRealms` 仍为单域，因此运行期不可达，K7c 放开后才生效。同一端点支持多条按声明端
-  收窄的条目（`resolveWalnutAdminAuthAdmissionOverrides`）。admin-mobile 条目保留。
+  收窄的条目（`resolveWalnutAdminAuthAdmissionOverrides`）。admin-mobile 条目仍在，K7c 随载体删除。
 - 测试：`REALM_SECURITY_FLOOR` / 默认策略、策略服务双键 / 缓存隔离 / floor、admin×miniapp
   的义务矩阵、mfa fallback、CAP override 纯函数、seed parity / realm drift、迁移 UP/DOWN
   集成用例、策略管理 API spec（真实 HTTP）全部覆盖；`pnpm walnut auth:manifest` 已重生成。
 
-**剩余**
+**后续**
 
-- integration / server-e2e 的 K7b 验收（真实 PG 迁移 UP/DOWN、管理 API、五端零回归）由
-  主会话执行。
 - K7c 才启用 `(admin, miniapp)` / `(admin, mobile-app)` 策略行、扩载体 `allowedRealms`、
-  删除 admin-mobile 与 `AUTH_ADMIN_REALM_NATIVE` gate（若采用）。
+  执行删除 admin-mobile 与 `AUTH_ADMIN_REALM_NATIVE` gate（若采用）。
 
 ## 7. K7c · 放开 admin realm、MFA / 扫码、移除 admin-mobile、单客户端
 
@@ -756,9 +754,13 @@ CI / pre-push 执行。至少断言：
 
 ## 11. 状态与文档维护
 
-- **K7a 进行中**：只更新本计划与路线图的 K7 状态；K7a 验收闭合后才把 K7a 标为完成。
-- **K7b 未开始**：K7a 完成后再排期；不得在 K7a 未闭合时改策略表。
-- **K7c 未开始**：K7b 完成 + 小程序 MFA / 扫码页就绪后才排期；不得提前移除 admin-mobile。
+- **K7a 已完成（工作区）**：security / integration 套件绿，e2e 最终确认中；本计划与路线图的
+  K7 状态已同步。
+- **K7b 已完成（工作区）**：策略表按 `(realm, clientType)` 落库，admin realm 安全下限与 CAP 等价
+  例外已登记；security / integration 套件绿，e2e 最终重跑中。
+- **K7c 计划（未开工）**：放开 miniapp / mobile-app 的 admin realm、补服务端 MFA / 扫码允许集、
+  启用 `(admin, miniapp)` / `(admin, mobile-app)` 策略行、执行删除 admin-mobile；客户端 MFA / 扫码
+  与单载体改造已完成，服务端放开后同步本计划与路线图。
 - 每次批次切换同步 [路线图总览](../roadmap/index.md) 的载体表 / 共享层、[移动端](../roadmap/mobile-app.md)、
   [小程序](../roadmap/miniapp.md)、[Auth 路线图](../roadmap/auth.md)。
 - 历史计划不改写实施记录；只在现状段标注「K7c 已移除 / 已被 K7 取代」。

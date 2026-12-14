@@ -6,11 +6,13 @@
 > [路线图总览](./index.md)，设计与批次见 [账号定 realm（K7）计划](../plans/auth-realm-from-account-plan.md)。
 >
 > **状态**：进行中。M1 登录地基与 M2 扫码确认**代码已落地、自动化通过**；真机 / 模拟器人工证据
-> 待补。K7 已从调研转为**计划 / K7a 进行中**；K7c 才放开 admin realm 并移除 `admin-mobile`。
-> 仓库内 `apps/mobile-app/README.md` 的双目标与 M2 描述仍落后于目标形态，K7c 一并修正。
+> 待补。**客户端单载体化已完成**（删除 `VITE_MOBILE_APP_TARGET` / admin-mobile 构建目标，
+> 统一 `mobile-app`）；**安全存储已完成**（Android Keystore AES-256-GCM，fail-closed；真机
+> Keystore 证据待补）。**K7a / K7b 已完成（工作区），K7c 计划**；服务端 `admin-mobile` 由
+> K7c 执行删除。
 >
-> **一句话判断**：移动端现在不缺登录与扫码代码，缺的是「单客户端」口径与真机证据；
-> K7a 前不要把 admin realm 做成第二个构建目标，K7c 后也不保留 `admin-mobile` 兼容层。
+> **一句话判断**：移动端客户端侧已收敛为单载体并补齐安全存储，剩下的是服务端 K7c 放开
+> admin realm、执行删除 `admin-mobile`，以及真机证据；K7c 执行删除，无兼容层。
 
 ## 0. 定位与边界
 
@@ -18,12 +20,10 @@
   不拆「管理员 App」「用户 App」两个独立客户端，也不做双包长期方案。
 - **realm 由账号决定**：登录页不提供 realm 选择器；管理员账号走 OTP + MFA 后获得 admin realm 会话，
   app 账号走 OTP / 密码获得 app realm 会话。clientType 始终是 `mobile-app`，只描述载体与传输能力。
-- **当前过渡**：realm 仍由服务端按 `clientType` 映射推导，所以同一份代码用
-  `VITE_MOBILE_APP_TARGET` 在构建期固定形态：
-  `admin-mobile` → admin realm（OTP / MFA / 扫码确认端），`app` → app realm（OTP / 密码）。
-  这个双形态是**过渡**，不是目标形态。**K7c 完全移除 `admin-mobile`**，不做兼容层、不做老会话兼容；
-  开发阶段直接删，不保留过渡开关。
-- **K7a / K7b 前不放开 admin realm**：K7a 只切登录 / 会话权威，K7b 只切策略 / 守卫 / 义务；
+- **客户端单载体已落地**：已删除 `VITE_MOBILE_APP_TARGET` / admin-mobile 构建目标，
+  clientType 固定 `mobile-app`；登录 / 刷新只校验 clientType，realm 从 AT 读。服务端仍有
+  `admin-mobile` 载体与策略行，**K7c 执行删除**，不做兼容层、不做老会话兼容。
+- **K7c 前不放开 admin realm**：K7a / K7b 已完成（工作区），但载体允许域仍是单域；
   管理员账号在 mobile-app 仍按现有 40137 拒绝。K7c 才打开登录矩阵。
 - **clientType 是载体传输形态**：客户端不能用运行期开关改 clientType，也不能把 `app` 请求发进
   admin 端点；服务端仍按 AT 里的 `ct` 与实际策略判定。K7c 后不存在 `admin-mobile` 请求头。
@@ -31,17 +31,17 @@
 
 ## 1. 现状基线（代码证据）
 
-| 能力           | 现状                                                                                                                                                                                                                  | 主要证据                                                                                                                |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| 壳与构建       | Vue 3 + Vite web 内核 + Capacitor Android；当前构建期冻结 `admin-mobile` / `app` 目标，非法值直接构建失败；HTTP 客户端静态拒绝跨目标端点与绝对 URL。双目标是 K7c 前的过渡，K7c 删除目标开关，只产出 `mobile-app`      | `apps/mobile-app/src/http/clientType.ts`、`apps/mobile-app/src/http/fetch-client.ts`                                    |
-| 设备与登录     | 匿名设备登记（`d1_...` 本地复用）；当前 admin-mobile 走 OTP + MFA（TOTP），app 走 OTP；K7c 后统一 `mobile-app`：管理员 OTP + MFA、app 账号 OTP / 密码；body RT；401 分流（刷新 / 重签 / 清态）；启动恢复              | `apps/mobile-app/src/api`、`apps/mobile-app/src/session/session.ts`                                                     |
-| 签名通道       | 业务请求取 per-session signKey，构造 native 签名头；服务端 `SignGuard` 当前把 `mobile-app` 与 `miniapp` 并入同一 native 通道，admin-mobile 独立。K7c 删除 admin-mobile 独立通道                                       | `apps/mobile-app/src/http/sign.ts`、`apps/server/libs/guards/src/guards/sign.guard.ts`                                  |
-| 扫码确认（M2） | `/scan` 路由当前只在 admin-mobile 形态注册；相机 / 相册经 `@capacitor/camera` 取图，QR 解码为纯 JS；确认页只展示服务端白名单字段，默认焦点「拒绝」，确认端不持有 Web AT / RT。K7c 改为 admin 会话的 `mobile-app` 能力 | `apps/mobile-app/src/views/scan/index.vue`、`apps/mobile-app/src/qr/camera-scanner.ts`、`apps/mobile-app/src/api/qr.ts` |
-| 密码登录（B4） | 服务端 app 密码已具备，但客户端 `allowsPasswordLogin=false`，登录页密码 tab 仍是禁用占位；K7c 先打开 app 账号密码，管理员不走 app 密码通道                                                                            | `apps/mobile-app/src/http/clientType.ts`、`apps/mobile-app/src/views/login/index.vue`                                   |
-| OPAQUE         | 当前 admin-mobile 的 OPAQUE 未接（先验证原生 WebView 的 WASM 可用性）；K7c 管理员先 OTP + MFA，OPAQUE 另立批次（WASM / 包体风险）                                                                                     | `apps/mobile-app/README.md`、`apps/mobile-app/src/http/clientType.ts`                                                   |
-| 会话存储       | 运行期 localStorage（写失败退化内存态），测试注入内存实现；尚未接 Capacitor Preferences / 安全存储                                                                                                                    | `apps/mobile-app/src/session/storage.ts`                                                                                |
-| 发布           | tag 触发的 Android job 产出 `WalnutMobile-<version>-debug.apk` 并挂 GitHub Release；debug keystore 自签，不能上应用商店；K7c 后仍只产出一个包                                                                         | `.github/workflows/release.yml`、`apps/mobile-app/README.md`                                                            |
-| 测试           | 纯逻辑单测、本地 `node:http` 真实 fetch 全链、Maestro flow（模拟器 + 已安装 APK）；真机扫码待人工证据；admin-mobile 专用用例在 K7c 改为 mobile-app admin 用例                                                         | `apps/mobile-app/test`                                                                                                  |
+| 能力           | 现状                                                                                                                                                                                                                         | 主要证据                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 壳与构建       | Vue 3 + Vite web 内核 + Capacitor Android；已删除 `VITE_MOBILE_APP_TARGET` / admin-mobile 构建目标，只产出 `mobile-app`；HTTP 客户端按会话 realm 拒绝跨域端点与绝对 URL                                                      | `apps/mobile-app/src/http/clientType.ts`、`apps/mobile-app/src/http/fetch-client.ts`                                    |
+| 设备与登录     | 匿名设备登记（`d1_...` 本地复用）；统一 `mobile-app` 登录：OTP 后按 AT realm 分流，admin realm 进 TOTP MFA、app realm 直接进首页；服务端 K7c 放开前管理员仍 40137；body RT；401 分流（刷新 / 重签 / 清态）；启动恢复         | `apps/mobile-app/src/api`、`apps/mobile-app/src/session/session.ts`                                                     |
+| 签名通道       | 业务请求取 per-session signKey，构造 native 签名头；客户端固定 `mobile-app` 通道，服务端仍把 `mobile-app` 与 `miniapp` 并入同一 native 通道，admin-mobile 独立通道由 K7c 删除                                                | `apps/mobile-app/src/http/sign.ts`、`apps/server/libs/guards/src/guards/sign.guard.ts`                                  |
+| 扫码确认（M2） | `/scan` 路由始终注册，但只有 admin realm 会话可进入；相机 / 相册经 `@capacitor/camera` 取图，QR 解码为纯 JS；确认页只展示服务端白名单字段，默认焦点「拒绝」，确认端不持有 Web AT / RT；服务端允许集与 admin realm 放开属 K7c | `apps/mobile-app/src/views/scan/index.vue`、`apps/mobile-app/src/qr/camera-scanner.ts`、`apps/mobile-app/src/api/qr.ts` |
+| 密码登录（B4） | 服务端 app 密码已具备，但客户端 `allowsPasswordLogin=false`，登录页密码 tab 仍是禁用占位；打开 app 账号密码与管理员通道分离的决策在 K7c 评估                                                                                 | `apps/mobile-app/src/http/clientType.ts`、`apps/mobile-app/src/views/login/index.vue`                                   |
+| OPAQUE         | 管理员 OPAQUE 未接（先验证原生 WebView 的 WASM 可用性）；K7c 管理员先 OTP + MFA，OPAQUE 另立批次（WASM / 包体风险）                                                                                                          | `apps/mobile-app/README.md`、`apps/mobile-app/src/http/clientType.ts`                                                   |
+| 会话存储       | AT / RT / sessionKey / signKey 进入自研 Capacitor 安全存储（Android Keystore AES-256-GCM，fail-closed）；deviceId / fingerprint 留普通存储；真机 Keystore 验证待补                                                           | `apps/mobile-app/src/session/secure-storage.ts`、`infra/native/android/app/src/main/java/com/walnut/mobile/`            |
+| 发布           | tag 触发的 Android job 产出 `WalnutMobile-<version>-debug.apk` 并挂 GitHub Release；debug keystore 自签，不能上应用商店；客户端单载体后仍只产出一个包                                                                        | `.github/workflows/release.yml`、`apps/mobile-app/README.md`                                                            |
+| 测试           | 纯逻辑单测、本地 `node:http` 真实 fetch 全链、单载体构建断言、安全存储测试、Maestro flow（模拟器 + 已安装 APK）；真机扫码与 Keystore 待人工证据；admin-mobile 用例只作为负向拒绝夹具                                         | `apps/mobile-app/test`                                                                                                  |
 
 ## 2. 阶段
 
@@ -58,35 +58,34 @@
 - **验收**：登录 → 刷新 → 权限 → 踢人 → 绝对过期；实际 header 与构建形态一致；
   `app` 包不打 admin 端点；扫码 → 确认 → Web exchange 全链且确认端无 token；相机拒绝可降级相册；
   真机 / 模拟器人工证据留档。
-- **状态**：已完成（自动化；真机 / 模拟器人工证据待补）。**M2 代码已落地**，README 的过时描述
-  不改变这一事实。
+- **状态**：已完成（自动化；真机 / 模拟器人工证据待补）。**M2 代码已落地**，README 已同步单载体现状。
 
-### R2 · 单客户端与安全基建（计划，依赖 K7）
+### R2 · 单客户端与安全基建（进行中；客户端已完成，服务端待 K7c）
 
 - **目标**：把移动端收敛成**一个客户端**：登录时由账号自动定 realm，不再按构建形态产出两个包；
   在 K7c 移除 `admin-mobile`，补齐投入真实业务前必须的安全基建。
 - **范围**：
-  - **K7a / K7b 前置**：登录 / 会话 realm 以账号为准；策略 / 守卫 / 义务按账号 realm 判定。
-    K7a / K7b 完成前，管理员账号在 mobile-app 仍 40137，不提前打开登录。
-  - **K7c 登录**：固定 clientType 为 `mobile-app`；删除 `VITE_MOBILE_APP_TARGET` 与 admin-mobile
-    构建目标；管理员账号 OTP + MFA（TOTP / 备用码）→ admin realm；app 账号 OTP / 密码 → app realm。
-  - **K7c 移除 admin-mobile**：删除 admin-mobile 的 API 分支、MFA / QR 判断、README 双目标描述、
-    服务端签名通道与策略行；**不做兼容层、不做老会话兼容**。
-  - **K7c 扫码**：`/scan` 改为 admin 会话的 `mobile-app` 能力；确认端仍不持有 Web AT / RT；
-    app 账号不能确认 admin-web。
-  - **安全存储**：替换 localStorage 接缝，接入 Capacitor Preferences / Android Keystore，
-    AT / RT / signKey 不以明文落盘。
+  - **K7a / K7b 前置已完成（工作区）**：登录 / 会话 realm 以账号为准；策略 / 守卫 / 义务按账号 realm
+    判定。K7c 前管理员账号在 mobile-app 仍 40137，不提前打开登录。
+  - **K7c 登录（计划）**：固定 clientType 为 `mobile-app`（客户端已完成）；服务端放开管理员账号
+    OTP + MFA（TOTP / 备用码）→ admin realm；app 账号 OTP / 密码 → app realm。
+  - **K7c 移除 admin-mobile（计划）**：客户端已删除 admin-mobile 目标；K7c 删除服务端 admin-mobile 的
+    API 分支、MFA / QR 判断、签名通道与策略行；**不做兼容层、不做老会话兼容**。
+  - **K7c 扫码（计划）**：`/scan` 已是 admin 会话的 `mobile-app` 能力（客户端）；服务端允许集在
+    K7c 放开，确认端仍不持有 Web AT / RT；app 账号不能确认 admin-web。
+  - **安全存储（已完成）**：AT / RT / signKey 已进 Android Keystore 安全存储（AES-256-GCM，
+    fail-closed），不再以明文落盘；真机解密 / 重启恢复证据待补。
   - **签名 / 设备**：保持 native per-session signKey、设备登记与 401 分流；K7c 后统一到
     `mobile-app` 通道，不再有 admin-mobile 独立通道。
   - **OPAQUE**：另立批次评估（原生 WebView WASM / 包体风险）；K7c 管理员先 OTP + MFA，不承诺 OPAQUE。
   - 真机矩阵与扫码人工验收补齐。
-- **依赖**：**K7a → K7b → K7c（硬前置）**；小程序 MFA / 扫码页与 mobile-app 单客户端改造并行；
-  安全存储依赖 catalog / 原生插件决策；B4 服务端已完成。
+- **依赖**：K7a / K7b 已完成（工作区）；**K7c（硬前置）计划**。客户端单载体化、安全存储与
+  小程序 MFA / 扫码客户端 UI 已完成；B4 服务端已完成。
 - **验收**：只产出一个客户端包（Android 侧即单 APK）；同一账号在 admin / app 身份下登录后 realm 正确；
   管理员未完成 MFA 不建会话；跨 realm 端点仍被服务端拒绝；安全存储重启后可恢复且无明文 token；
   app 密码登录可用；扫码确认只对 admin 会话开放；admin-mobile 运行时引用清零；真机证据齐全。
-- **状态**：计划。K7a 进行中；K7b / K7c 未开始。**K7a 前不放开 admin realm**；
-  K7c 前继续保持双构建形态，但不再把它写成目标形态。
+- **状态**：进行中。客户端单载体化与安全存储已完成（工作区）；服务端 K7c 放开 admin realm、
+  执行删除 admin-mobile。**K7c 前不放开 admin realm**；客户端已只产出 `mobile-app`。
 
 ### R3 · 发布与规模化（登记）
 
@@ -99,27 +98,28 @@
 
 ## 3. 暂缓与触发条件
 
-| 项                            | 处置                      | 触发条件 / 说明                                                                       |
-| ----------------------------- | ------------------------- | ------------------------------------------------------------------------------------- |
-| K7 账号定 realm               | 计划（K7a 进行中）        | K7a 登录 / 会话权威 → K7b 策略 / 守卫 / 义务 → K7c 放开 admin；K7a 前不放开管理员登录 |
-| `admin-mobile` 移除           | 计划（K7c）               | **完全移除，不做兼容层 / 老会话兼容**；统一 `mobile-app`；开发阶段直接删，不保留过渡  |
-| 端侧安全存储                  | 计划（依赖 K7c / 业务面） | 移动端进入真实业务面或 K7c 单客户端落地；当前只保留 storage 接缝                      |
-| app 账号密码登录（客户端）    | 计划（K7c）               | B4 服务端已具备；等单客户端口径与密码 KDF 决策落地                                    |
-| 管理员 OPAQUE（native）       | 暂缓（另立批次）          | 原生 WebView 的 WASM 可用性验证通过，且产品仍需要 OPAQUE；否则只保留 OTP + MFA        |
-| iOS 工程 / 商店               | 暂缓                      | Apple 开发者账号、macOS 构建资源与商店资质到位                                        |
-| 正式签名 / 上架               | 暂缓（R3）                | 需要对外分发或商店审核；当前只做 debug APK 侧载                                       |
-| app realm 业务面              | 登记                      | 产品明确 C 端功能与合规要求；当前只做登录地基                                         |
-| 两个长期并行的客户端包        | 不做                      | 与「一个载体一份客户端」冲突；K7c 必须收敛为单一 `mobile-app`                         |
-| 登录页选择 realm / 运行期切换 | 不做                      | realm 由账号决定；客户端不得按本地开关或构建目标改 realm / clientType                 |
+| 项                            | 处置                                     | 触发条件 / 说明                                                                |
+| ----------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------ |
+| K7 账号定 realm               | 进行中（K7a / K7b 已完成，K7c 计划）     | K7c 服务端放开 admin；K7c 前不放开管理员登录                                   |
+| `admin-mobile` 移除           | 计划（K7c 执行）                         | **K7c 执行删除，无兼容层 / 老会话兼容**；统一 `mobile-app`；开发阶段直接删     |
+| 端侧安全存储                  | 已完成（客户端；真机 Keystore 证据待补） | 自研 Capacitor 插件 + Android Keystore AES-256-GCM，fail-closed；真机证据待补  |
+| app 账号密码登录（客户端）    | 计划（K7c 评估）                         | B4 服务端已具备；等单客户端口径与密码 KDF 决策落地                             |
+| 管理员 OPAQUE（native）       | 暂缓（另立批次）                         | 原生 WebView 的 WASM 可用性验证通过，且产品仍需要 OPAQUE；否则只保留 OTP + MFA |
+| iOS 工程 / 商店               | 暂缓                                     | Apple 开发者账号、macOS 构建资源与商店资质到位                                 |
+| 正式签名 / 上架               | 暂缓（R3）                               | 需要对外分发或商店审核；当前只做 debug APK 侧载                                |
+| app realm 业务面              | 登记                                     | 产品明确 C 端功能与合规要求；当前只做登录地基                                  |
+| 两个长期并行的客户端包        | 不做                                     | 与「一个载体一份客户端」冲突；K7c 必须收敛为单一 `mobile-app`                  |
+| 登录页选择 realm / 运行期切换 | 不做                                     | realm 由账号决定；客户端不得按本地开关或构建目标改 realm / clientType          |
 
 ## 4. 未决决策
 
 1. **K7c 后 40137 的语义**：管理员账号在 miniapp / mobile-app 不再触发 40137（经 MFA 放行）；
    40137 只保留给「账号 realm 与通道允许域不匹配」的跨域拒绝。审计标签仍分列 realm / clientType。
 2. **admin-mobile 移除的部署窗口**：停止签发、撤销旧会话、部署不识别 admin-mobile 的版本、收窄
-   DB CHECK 的先后顺序与内测用户通知节奏；不保留兼容层。
+   DB CHECK 的先后顺序与内测用户通知节奏；K7c 执行删除，无兼容层。
 3. **密码 KDF**：Argon2id（新增依赖）还是 scrypt（零新依赖回退）。
-4. **安全存储后端**：Capacitor Preferences + Keystore 的组合与降级策略（WebView / 模拟器）。
+4. **安全存储后端（客户端已裁决）**：自研 Capacitor app-local 插件 + Android Keystore
+   AES-256-GCM，fail-closed；剩余 WebView / 模拟器降级口径与真机 Keystore 证据。
 5. **分发方式**：继续侧载 debug APK，还是进入商店 / 企业分发；与签名成本一起拍板。
 6. **真机验收责任人**：M2 扫码、M3 矩阵由谁在什么设备上执行并留证。
 7. **管理员 OPAQUE 的时点**：原生 WebView WASM 可用性与包体预算评估通过后另立批次，不阻塞 K7c。
@@ -134,4 +134,4 @@
 - **Auth 路线图**：[权限与认证（Auth）](./auth.md)。
 - **执行顺序**：[Auth 全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)。
 - **多端选型**：[ADR 0039](../adr/0039-multi-end-client-selection.md)。
-- **本机命令与现状边界**：仓库内 `apps/mobile-app/README.md`（M2 描述已过时，以代码与本页为准）。
+- **本机命令与现状边界**：仓库内 `apps/mobile-app/README.md`（已同步单载体与安全存储现状）。

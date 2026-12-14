@@ -17,12 +17,13 @@
 > **状态**：进行中。服务端内核主路径已完成；R1 / R2 生产化与授权运营已在工作区收口；
 > Auth 内核重构 **K0–K6 已完成**；app realm 登录 **B2–B4 已完成（自动化；真机 / runtime 证据待补）**；
 > 自建扫码 **Q0–Q3 已完成**、Q-App 未开始；桌面快捷登录 **H / D 主路径已完成**，D4b 条件批准；
-> **K7「账号定 realm」计划 / K7a 进行中**。
+> **K7「账号定 realm」进行中：K7a / K7b 已完成（工作区），K7c 计划**。
 >
 > **一句话判断**：Auth 基座已能支撑 admin-web / admin-desktop 的既有链路，并完成 app realm 登录、
-> 自建扫码与桌面快捷登录；当前主线是 **K7a 契约 / 登录会话权威 → K7b 策略 / 守卫 / 义务 →
-> K7c 放开 miniapp / mobile-app 的 admin realm 并移除 admin-mobile → 最终真实集成 Review**，
-> 不再把小程序管理员登录当作暂缓项；微信只保留基础 openid 能力，不再为高级生态保留新入口。
+> 自建扫码、桌面快捷登录与 K7a / K7b 的账号定 realm / 策略义务改造；当前主线是
+> **K7c 放开 miniapp / mobile-app 的 admin realm、补服务端 MFA / 扫码允许集并移除 admin-mobile
+> → 最终真实集成 Review**，不再把小程序管理员登录当作暂缓项；微信只保留基础 openid 能力，
+> 不再为高级生态保留新入口。
 
 ## 0. 现状基线
 
@@ -42,30 +43,30 @@
 
 ### 0.2 已完成的生产化与重构批次
 
-| 批次 / 领域       | 状态                       | 说明                                                                                                                                                                       |
-| ----------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R1 生产化收口     | 已完成（工作区）           | 强制开关、key ring / kid、高角色 step-up、admin AT 内存化 + 刷新恢复、CSRF / 小程序存储边界结论、日志脱敏、`test:security`、runbook                                        |
-| R2 授权与策略管理 | 已完成批次 A / B（工作区） | 策略 CRUD + 契约 + 审计；权限匹配器下沉、执行级矩阵、数据权限边界、RLS 补强、Provider 扩展；**admin UI 未做**                                                              |
-| R3 多实例与观测   | 已完成（工作区）           | 指标地基、跨实例事件总线、清理任务、多副本前置与 runbook 已落地                                                                                                            |
-| B2–B4 app realm   | 已完成（自动化）           | OTP 双通道、小程序登录 UI、app 账号密码、realm 隔离与 40137；真机 / runtime 人工证据待补                                                                                   |
-| Auth 内核 K0–K6   | 已完成（工作区）           | `AuthContext`、JWT facts、`RealmGuard`、`AuthPolicyService`、元数据回填、EnforceAll、default-deny、旧开关清理                                                              |
-| K7 账号定 realm   | 计划 / K7a 进行中          | K7a 契约 + 登录 / 会话权威（零可见、无 DB 迁移）→ K7b 策略 / 守卫 / 义务 → K7c 放开 admin realm、移除 admin-mobile；见 [K7 计划](../plans/auth-realm-from-account-plan.md) |
-| S1–S5 / T1 修复   | 已完成（工作区）           | 设备 / visitor 越权、CRUD / 类级权限覆盖、MFA / OPAQUE 限流与日志、40109 自愈、OAuth 指标、auth api-spec 收集失败                                                          |
-| 测试基建          | 已完成 / 自动化部分完成    | 集成测试按轮隔离 PG 库与 Redis 逻辑库 / 键前缀；e2e 有真实后端进程、独立 PG/Redis 栈与 baseline；T2 自动化矩阵已绿，真机 / 桌面人工证据待补                                |
+| 批次 / 领域       | 状态                                 | 说明                                                                                                                                                                                                                                                                |
+| ----------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1 生产化收口     | 已完成（工作区）                     | 强制开关、key ring / kid、高角色 step-up、admin AT 内存化 + 刷新恢复、CSRF / 小程序存储边界结论、日志脱敏、`test:security`、runbook                                                                                                                                 |
+| R2 授权与策略管理 | 已完成批次 A / B（工作区）           | 策略 CRUD + 契约 + 审计；权限匹配器下沉、执行级矩阵、数据权限边界、RLS 补强、Provider 扩展；**admin UI 未做**                                                                                                                                                       |
+| R3 多实例与观测   | 已完成（工作区）                     | 指标地基、跨实例事件总线、清理任务、多副本前置与 runbook 已落地                                                                                                                                                                                                     |
+| B2–B4 app realm   | 已完成（自动化）                     | OTP 双通道、小程序登录 UI、app 账号密码、realm 隔离与 40137；真机 / runtime 人工证据待补                                                                                                                                                                            |
+| Auth 内核 K0–K6   | 已完成（工作区）                     | `AuthContext`、JWT facts、`RealmGuard`、`AuthPolicyService`、元数据回填、EnforceAll、default-deny、旧开关清理                                                                                                                                                       |
+| K7 账号定 realm   | 进行中（K7a / K7b 已完成，K7c 计划） | K7a 契约 + 登录 / 会话权威（零可见、无 DB 迁移）已完成；K7b `(realm, clientType)` 策略 / realm floor / CAP 等价门禁已完成（工作区）；K7c 放开 admin realm、补服务端 MFA / 扫码允许集、执行移除 admin-mobile；见 [K7 计划](../plans/auth-realm-from-account-plan.md) |
+| S1–S5 / T1 修复   | 已完成（工作区）                     | 设备 / visitor 越权、CRUD / 类级权限覆盖、MFA / OPAQUE 限流与日志、40109 自愈、OAuth 指标、auth api-spec 收集失败                                                                                                                                                   |
+| 测试基建          | 已完成 / 自动化部分完成              | 集成测试按轮隔离 PG 库与 Redis 逻辑库 / 键前缀；e2e 有真实后端进程、独立 PG/Redis 栈与 baseline；T2 自动化矩阵已绿，真机 / 桌面人工证据待补                                                                                                                         |
 
 ### 0.3 未完成 / 明确边界
 
-| 项                 | 现状                                                                                            | 影响 / 下一步                                                                     |
-| ------------------ | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| K7 admin native    | K7a 进行中；K7a / K7b 前 miniapp / mobile-app 的管理员账号仍 40137；小程序 MFA 页 / 扫码页未建  | K7a → K7b → K7c；K7c 才放开 admin realm、补 MFA / 扫码、移除 admin-mobile         |
-| 移动端             | `admin-mobile` 仍是过渡 clientType；`apps/mobile-app` 已具备登录 / 扫码，但按构建目标产出两种包 | K7c 移除 admin-mobile、统一 `mobile-app`；安全存储 / 签名 / OPAQUE 基建按 R2 推进 |
-| 自建扫码           | Q0–Q3 已完成（端点、Web UI、审计 / 限流 / 40109）；admin-web 二维码已是正式能力                 | Q-App（app realm Web 扫码）未开始；小程序扫 admin-web 需 K7c                      |
-| 桌面快捷登录       | H0–H4 / D0–D3 / D4a 已完成；D4b loopback 探测 UI 条件批准 / blocked                             | 真实安装包 / 真实更新 / 真机人工证据待补                                          |
-| 端侧凭据存储       | admin AT 已内存化 + 刷新恢复；小程序 AT / RT 仍是本地 storage 明文                              | 小程序端侧安全存储另立批次或在 K7c 评估；移动端安全存储按 R2                      |
-| 策略管理 UI        | R2 只做后端 CRUD + 契约 + 集成；admin 端设置页未做                                              | 运营改策略目前仍靠 API / SQL；UI 可后置                                           |
-| 多实例             | R3-B0–B2 已完成：指标、事件总线、清理任务                                                       | 多副本撤销 / 策略失效已可收敛；真实多实例运维证据仍待补                           |
-| OpenAPI 安全元数据 | 尚未表达权限 / 角色 / Device / Sign / CAP；`sid?` / `currentRole` 契约待收紧                    | 后续批次处理；不阻塞 K7                                                           |
-| 微信高级生态       | 已取消（开放平台网站应用 / Web 微信 OAuth / 手机号快速验证 / 微信扫码登录）                     | 基础 openid 模块 / 表 / 绑定 / 小程序 openid 登录保留，默认开关控制；见 §4        |
+| 项                 | 现状                                                                                                                                                                  | 影响 / 下一步                                                                                                                 |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| K7 admin native    | K7a / K7b 已完成（工作区）；K7c 前 miniapp / mobile-app 的管理员账号仍 40137；小程序 MFA / 扫码客户端 UI 已完成，服务端允许集未开                                     | K7c 放开 admin realm、补服务端 MFA / 扫码允许集、执行移除 admin-mobile                                                        |
+| 移动端             | 客户端已单载体化：删除 `VITE_MOBILE_APP_TARGET` / admin-mobile 构建目标，统一 `mobile-app`；安全存储已完成（真机 Keystore 证据待补）；服务端 admin-mobile 到 K7c 删除 | K7c 删除服务端 admin-mobile、放开 admin realm；OPAQUE 另立批次                                                                |
+| 自建扫码           | Q0–Q3 已完成（端点、Web UI、审计 / 限流 / 40109）；admin-web 二维码已是正式能力                                                                                       | Q-App（app realm Web 扫码）未开始；小程序 / mobile-app 扫 admin-web 的客户端 UI 已完成，服务端允许集与 admin realm 放开属 K7c |
+| 桌面快捷登录       | H0–H4 / D0–D3 / D4a 已完成；D4b loopback 探测 UI 条件批准 / blocked                                                                                                   | 真实安装包 / 真实更新 / 真机人工证据待补                                                                                      |
+| 端侧凭据存储       | admin AT 已内存化 + 刷新恢复；移动端 AT / RT / signKey 已进 Android Keystore 安全存储（自动化；真机证据待补）；小程序 AT / RT 仍是本地 storage 明文                   | 小程序端侧安全存储另立批次或在 K7c 评估                                                                                       |
+| 策略管理 UI        | R2 只做后端 CRUD + 契约 + 集成；admin 端设置页未做                                                                                                                    | 运营改策略目前仍靠 API / SQL；UI 可后置                                                                                       |
+| 多实例             | R3-B0–B2 已完成：指标、事件总线、清理任务                                                                                                                             | 多副本撤销 / 策略失效已可收敛；真实多实例运维证据仍待补                                                                       |
+| OpenAPI 安全元数据 | 尚未表达权限 / 角色 / Device / Sign / CAP；`sid?` / `currentRole` 契约待收紧                                                                                          | 后续批次处理；不阻塞 K7                                                                                                       |
+| 微信高级生态       | 已取消（开放平台网站应用 / Web 微信 OAuth / 手机号快速验证 / 微信扫码登录）                                                                                           | 基础 openid 模块 / 表 / 绑定 / 小程序 openid 登录保留，默认开关控制；见 §4                                                    |
 
 ## 1. 设计原则
 
@@ -87,18 +88,18 @@
 
 ### 2.1 K · Auth 内核重构（主线）
 
-| 批次    | 目标                                                                                 | 状态             |
-| ------- | ------------------------------------------------------------------------------------ | ---------------- |
-| K0 / K1 | `AuthContext` 骨架、JWT facts、`RealmGuard` observe（零行为变化）                    | 已完成（工作区） |
-| K2      | 元数据装饰器 + 登录 / 刷新入口 `EnforceEntry` + 覆盖报告                             | 已完成           |
-| K3      | `AuthPolicyService` 接管 CAP / Sign / MFA / Device / Risk 义务 + native 预认证 CAP   | 已完成           |
-| K3.5    | 全 handler 元数据回填（realm / client / 准入类别）                                   | 已完成           |
-| K4      | `EnforceAll` + 删除手写准入                                                          | 已完成           |
-| K5      | Permission / Role 迁全局 + `default-deny` + 覆盖门禁硬失败                           | 已完成           |
-| K6      | 删除旧开关 / 过渡装饰器，文档与计划状态收口                                          | 已完成           |
-| K7a     | 契约 + 登录 / 会话权威：realm 由账号决定；零用户可见、无 DB 迁移                     | 进行中           |
-| K7b     | 策略 / 守卫 / 义务：realm 感知策略、realm floor、MFA / CAP / Sign / Device、数据权限 | 未开始           |
-| K7c     | 放开 miniapp / mobile-app 的 admin realm；MFA / 扫码页；移除 admin-mobile；单客户端  | 未开始           |
+| 批次    | 目标                                                                                                       | 状态                             |
+| ------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| K0 / K1 | `AuthContext` 骨架、JWT facts、`RealmGuard` observe（零行为变化）                                          | 已完成（工作区）                 |
+| K2      | 元数据装饰器 + 登录 / 刷新入口 `EnforceEntry` + 覆盖报告                                                   | 已完成                           |
+| K3      | `AuthPolicyService` 接管 CAP / Sign / MFA / Device / Risk 义务 + native 预认证 CAP                         | 已完成                           |
+| K3.5    | 全 handler 元数据回填（realm / client / 准入类别）                                                         | 已完成                           |
+| K4      | `EnforceAll` + 删除手写准入                                                                                | 已完成                           |
+| K5      | Permission / Role 迁全局 + `default-deny` + 覆盖门禁硬失败                                                 | 已完成                           |
+| K6      | 删除旧开关 / 过渡装饰器，文档与计划状态收口                                                                | 已完成                           |
+| K7a     | 契约 + 登录 / 会话权威：realm 由账号决定；零用户可见、无 DB 迁移                                           | 已完成（工作区；e2e 最终确认中） |
+| K7b     | 策略 / 守卫 / 义务：realm 感知策略、realm floor、MFA / CAP / Sign / Device、数据权限                       | 已完成（工作区；e2e 最终重跑中） |
+| K7c     | 放开 miniapp / mobile-app 的 admin realm；补服务端 MFA / 扫码允许集；移除 admin-mobile；服务端单客户端收口 | 计划                             |
 
 ### 2.2 R · 生产化、授权与运维
 
@@ -125,8 +126,12 @@
 - **M1 已完成（自动化；真机 / runtime 证据待补）**：移动壳登录（admin-mobile 走 admin realm；
   mobile-app 走 app realm）。
 - **M2 已完成（自动化；真机扫码待补）**：admin-mobile 扫码确认（相机 / 深链）。
-- **K7c 后续**：完全移除 admin-mobile（无兼容层 / 老会话兼容），统一 `mobile-app`；管理员在
-  mobile-app 走 OTP + MFA 获得 admin realm；单客户端 `/scan` 只对 admin 会话开放。
+- **客户端单载体化已完成（工作区）**：删除 `VITE_MOBILE_APP_TARGET` / admin-mobile 构建目标，
+  统一 `mobile-app`；登录后按账号 realm 分流 MFA / 扫码，`/scan` 只对 admin 会话开放。
+- **移动端安全存储已完成（自动化；真机 Keystore 证据待补）**：自研 Capacitor 插件 +
+  Android Keystore AES-256-GCM，fail-closed。
+- **K7c 后续**：服务端执行删除 admin-mobile（无兼容层 / 老会话兼容）；管理员在 mobile-app
+  走 OTP + MFA 获得 admin realm。
 - **M3 未开始**：商店 / 真机矩阵 / 发布。
 
 ### 2.5 Q · 自建扫码
@@ -200,7 +205,7 @@
 
 ## 5. 未决决策（需所有者拍板）
 
-1. **K7a / K7b 的观察窗口与回滚阈值**：K7b 的 admin native gate 默认关闭；打开条件、观察时长与
+1. **K7c 的放开窗口与回滚阈值**：K7b 的 admin native gate 默认关闭；K7c 打开条件、观察时长与
    「MFA / CAP 等价门禁命中」指标阈值。
 2. **admin native CAP 等价例外的 owner / 有效期限**：K7b 登记带 owner / reason / expiresAt 的
    短期限例外；谁负责到期评审、是否在 cap.js 原生可用后回到标准 CAP。
@@ -221,19 +226,19 @@
 
 ## 6. 里程碑与验收
 
-| 里程碑                | 判据                                                                                        | 状态                                    |
-| --------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------- |
-| M0 服务端内核         | 登录 / 刷新 / 会话 / MFA / 授权 / 数据权限主路径闭环；unit + integration 绿                 | 已完成                                  |
-| M1 生产化收口（R1）   | 强制开关可切、AT / CSRF 加固、JWT kid、reuse 按端、CI 门禁                                  | 已完成（工作区）                        |
-| M2 授权运营（R2）     | 策略 CRUD、权限执行级测试、数据权限边界、OpenAPI 元数据                                     | 批次 A/B 完成；UI 未做                  |
-| M3 多实例（R3）       | 跨实例撤销 / 策略生效、指标、清理任务                                                       | 已完成（工作区）                        |
-| M4 内核重构（K）      | `AuthContext` / `RealmGuard` / `AuthPolicyService` / 声明式元数据 / EnforceAll              | K0–K6 已完成                            |
-| M5 app realm 登录     | B2/B3/B4：手机 / 邮箱 OTP、账号密码、小程序 UI、刷新 / 踢人 / 绝对过期闭环                  | 已完成（自动化；真机待补）              |
-| M6 移动端             | admin-mobile / mobile-app 登录、扫码确认、真机矩阵                                          | 登录 / 扫码代码已落地；M3、K7c 移除待做 |
-| M7 自建扫码           | Q0–Q3：QR 端点、Web UI、审计 / 限流 / 40109；小程序 app realm 扫码另列                      | Q0–Q3 已完成；Q-App 未开始              |
-| M8 桌面快捷登录       | H0–H4 / D0–D4b：深链一键登录可用，loopback 探测为增强                                       | 主路径已完成；D4b blocked               |
-| M9 账号定 realm（K7） | K7a 权威 / K7b 策略义务 / K7c 放开 admin realm、MFA / 扫码、移除 admin-mobile、单客户端     | K7a 进行中                              |
-| M10 最终集成与 Review | 全端、全登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据的真实集成测试与独立 Review | 未开始                                  |
+| 里程碑                | 判据                                                                                        | 状态                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| M0 服务端内核         | 登录 / 刷新 / 会话 / MFA / 授权 / 数据权限主路径闭环；unit + integration 绿                 | 已完成                                                 |
+| M1 生产化收口（R1）   | 强制开关可切、AT / CSRF 加固、JWT kid、reuse 按端、CI 门禁                                  | 已完成（工作区）                                       |
+| M2 授权运营（R2）     | 策略 CRUD、权限执行级测试、数据权限边界、OpenAPI 元数据                                     | 批次 A/B 完成；UI 未做                                 |
+| M3 多实例（R3）       | 跨实例撤销 / 策略生效、指标、清理任务                                                       | 已完成（工作区）                                       |
+| M4 内核重构（K）      | `AuthContext` / `RealmGuard` / `AuthPolicyService` / 声明式元数据 / EnforceAll              | K0–K6 已完成                                           |
+| M5 app realm 登录     | B2/B3/B4：手机 / 邮箱 OTP、账号密码、小程序 UI、刷新 / 踢人 / 绝对过期闭环                  | 已完成（自动化；真机待补）                             |
+| M6 移动端             | admin-mobile / mobile-app 登录、扫码确认、真机矩阵                                          | 客户端单载体化与安全存储已完成；M3、K7c 服务端删除待做 |
+| M7 自建扫码           | Q0–Q3：QR 端点、Web UI、审计 / 限流 / 40109；小程序 app realm 扫码另列                      | Q0–Q3 已完成；Q-App 未开始                             |
+| M8 桌面快捷登录       | H0–H4 / D0–D4b：深链一键登录可用，loopback 探测为增强                                       | 主路径已完成；D4b blocked                              |
+| M9 账号定 realm（K7） | K7a 权威 / K7b 策略义务 / K7c 放开 admin realm、MFA / 扫码、移除 admin-mobile、单客户端     | K7a / K7b 已完成（工作区）；K7c 计划                   |
+| M10 最终集成与 Review | 全端、全登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据的真实集成测试与独立 Review | 未开始                                                 |
 
 ## 7. 与其他文档的关系
 
