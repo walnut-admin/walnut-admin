@@ -229,6 +229,10 @@ tooling（Taro `init`、miniprogram-automator、electron-builder）尤其不友�
 动态加载，工具很难给可靠结论。**可行用法是 triage 优先级**，若要把结论固化就出 VEX
 （OpenVEX 的 `not_affected` + justification），并人工 review + 到期复审。
 
+**2026-12-14 复核（本仓适用性）**：GitHub 原生 reachability analysis 需要 GitHub Enterprise
+Cloud，本仓个人账号 Free 不可用（实测 alert 的 `reachability.verdict = disabled`），因此本仓的
+可达性仍由人工沿锁文件链路判定；若未来转入 GHEC，可开启该能力作为排序信号（仍不自动 dismiss）。
+
 ### 2.5 2025-2026 时间线（与本主题相关）
 
 | 时间       | 变化                                                             | 来源                                                                                                                                                                                                       |
@@ -458,6 +462,12 @@ null（无修复版）。因此「升级 / override」在本条上不成立，�
 2. **不用 `pnpm dlx` 跑 Taro build / electron-builder**：不继承 overrides、项目插件解析不可控。
 3. **不用可达性结论自动删登记**：Snyk 官方都写明「No path found」不是不可达证明。
 4. **不把 patch 当清账手段**：它保留告警、绑定精确版本，只适合「最后一档」。
+
+### 5.4 Mend Developer Portal 免费版实测（2026-12-14）
+
+Mend 免费版可用面实测（2026-12-14）：仅 **Dependency Updates (Renovate)** 为 Interactive；
+**SCA / SAST / IaC 均 Unavailable**。与本仓工具组合的关系：**Dependabot（发现）+ OSV-Scanner
+（独立扫描）+ Renovate（修复自动化）三层互补，不重叠**。
 
 ## 6. 未核实 / 存疑
 
