@@ -5,8 +5,8 @@
 > Auth 内核与批次见 [Auth 路线图](./auth.md)。
 >
 > **状态**：进行中。登录面（账号密码 / 短信 / 邮箱 / 扫码 / OAuth / 桌面一键登录）与 R1 生产化
-> 已在工作区落地；策略管理 UI 仍是计划项；C 端 Web 明确暂不做。K7a / K7b 已完成（工作区），
-> admin realm 链路零变化；K7c 完成后新增 miniapp / mobile-app 作为 admin realm 确认端。
+> 已在工作区落地；策略管理 UI 仍是计划项；C 端 Web 明确暂不做。K7a / K7b / K7c 已完成（K7c 自动化），
+> admin realm 链路零变化；新增 miniapp / mobile-app 作为 admin realm 确认端。
 >
 > **一句话判断**：admin-web 的「登录 + 会话 + 扫码登录」已经闭环，接下来不是再加登录方式，
 > 而是把运营面（策略管理、审计 / 会话运维）补齐，并守住「一个载体一份客户端」。

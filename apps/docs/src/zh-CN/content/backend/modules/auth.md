@@ -585,10 +585,10 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
   只返回 `{ clientType, isBrowser, declared }`；契约新增载体画像 / 登录通道允许域与
   `assertCarrierAllowsRealm` / `assertChannelAllowsRealm`；`getRealmByClientType` 标 deprecated，
   只允许注册默认 / 历史解释 / 测试。零用户可见变化、无 DB 迁移。
-- **K7b 已完成（工作区；主会话验证中）**：策略 / 守卫 / 义务按 `(realm, clientType)` 与 realm
+- **K7b 已完成**：策略 / 守卫 / 义务按 `(realm, clientType)` 与 realm
   安全下限收口；迁移 `1793550000000-AuthClientPolicyRealm` 已恢复 `auth_client_policy.realm` 列与
   组合唯一键，并追加 `(admin, miniapp)` / `(admin, mobile-app)` 占位行。
-- **K7c 已完成（工作区；主会话验证中）**：`miniapp` / `mobile-app` 放开 admin realm（管理员账号
+- **K7c 已完成（自动化；真机 / DevTools 证据待补）**：`miniapp` / `mobile-app` 放开 admin realm（管理员账号
   OTP + MFA），MFA / QR 允许集补齐；迁移 `1793560000000-DropAdminMobileClient` 启用
   `(admin, miniapp)` / `(admin, mobile-app)` 为 `status=true`、删除 `admin-mobile` 策略行与 RT 行，
   RT / 策略 CHECK 收窄为四端。`admin-mobile` 已完全移除，无兼容层；统一 `mobile-app`。

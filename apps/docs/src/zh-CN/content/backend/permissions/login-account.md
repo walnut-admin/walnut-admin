@@ -189,7 +189,7 @@ sequenceDiagram
 ## 7. 关联 ADR 与计划 {#related}
 
 - [ADR 0039：多端客户端选型](../../adr/0039-multi-end-client-selection.md) —— 桌面端 UA 白名单与端形态。
-- [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-1（realm）、P1-2（clientType）、P1-3（client policy）、P1-4（RT 多通道）、P1-7（端级 guard 档位）、P1-9（OPAQUE/OTP 收口）、P1-10（Google 补全）已落地；realm 权威已由 K7a 收口到账号（不再是 `clientType` 推导）。app realm 的手机/邮箱 OTP 与账号密码见 [App realm 登录计划](../../plans/auth-app-realm-otp-plan.md)（B2 / B3 / B4 已落地；真机 / runtime 证据待补）；`miniapp` / `mobile-app` 的 admin 登录（OTP + MFA）与 `admin-mobile` 删除见 [账号定 realm（K7）计划](../../plans/auth-realm-from-account-plan.md)（K7c 已完成，工作区）。
+- [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-1（realm）、P1-2（clientType）、P1-3（client policy）、P1-4（RT 多通道）、P1-7（端级 guard 档位）、P1-9（OPAQUE/OTP 收口）、P1-10（Google 补全）已落地；realm 权威已由 K7a 收口到账号（不再是 `clientType` 推导）。app realm 的手机/邮箱 OTP 与账号密码见 [App realm 登录计划](../../plans/auth-app-realm-otp-plan.md)（B2 / B3 / B4 已落地；真机 / runtime 证据待补）；`miniapp` / `mobile-app` 的 admin 登录（OTP + MFA）与 `admin-mobile` 删除见 [账号定 realm（K7）计划](../../plans/auth-realm-from-account-plan.md)（K7c 已完成（自动化））。
 - [认证全链](../modules/auth.md) —— 端点细节、已知缺陷编号与逐条守卫。
 - [OPAQUE 认证](../../shared/opaque.md) —— 协议侧的两段握手。
 - **登录方向（2026-12-12）**：不再依赖微信外部登录；`/auth/wechat/*` 与微信代码是 **legacy / 默认关闭**（`app.auth.wechat.authEnable=0`，历史 Batch A，迁移 179349），不是当前登录方式，也不是「未接线」。app 默认角色 `app-user` 已随 179349 落地；admin 浏览器 AT 内存化与小程序端侧存储欠账仍按 [Token 与会话](./token-session.md) 的口径处理。

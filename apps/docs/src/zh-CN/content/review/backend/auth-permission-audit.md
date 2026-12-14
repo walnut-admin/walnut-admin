@@ -1,7 +1,8 @@
 # 认证与权限专项审查（AUTHZ）— 2026-12-10 快照
 
 > **后续进展（2026-12-14）**：本文是历史快照，文中多数 P0/P1 已由 R1 / R2 / R3 与 K0–K6 收口；
-> K7a（账号定 realm）已完成，K7b（策略 / 守卫 / 义务）已完成（工作区；主会话验证中）。具体缺陷状态以代码、
+> K7a（账号定 realm）已完成，K7b（策略 / 守卫 / 义务）已完成，K7c（放开 admin realm / 移除 admin-mobile）已完成（自动化）。
+> 2026-12-14 后续：K7a/b/c 已完成（自动化），K7c 复审修复见 [账号定 realm（K7）计划](../../plans/auth-realm-from-account-plan.md)。具体缺陷状态以代码、
 > [Auth 路线图](../../roadmap/auth.md) 与 [夜间任务留痕](../../plans/overnight-worklog.md) 为准，
 > 不要直接按本文的「未修」清单排期。
 

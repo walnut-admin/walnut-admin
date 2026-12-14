@@ -17,12 +17,12 @@
 > **状态**：进行中。服务端内核主路径已完成；R1 / R2 生产化与授权运营已在工作区收口；
 > Auth 内核重构 **K0–K6 已完成**；app realm 登录 **B2–B4 已完成（自动化；真机 / runtime 证据待补）**；
 > 自建扫码 **Q0–Q3 已完成**、Q-App 未开始；桌面快捷登录 **H / D 主路径已完成**，D4b 条件批准；
-> **K7「账号定 realm」已完成：K7a / K7b / K7c 都已落地（工作区；主会话验证中）**，
+> **K7「账号定 realm」已完成：K7a / K7b / K7c 都已落地（K7c 为自动化完成，真机 / DevTools 证据待补）**，
 > `admin-mobile` 已完全移除（无兼容层）。
 >
 > **一句话判断**：Auth 基座已能支撑 admin-web / admin-desktop 的既有链路，并完成 app realm 登录、
 > 自建扫码、桌面快捷登录与 K7 的账号定 realm / 策略义务 / admin native 放开；当前主线是
-> **K7c 收尾验证与真实集成 Review**，不再把小程序 / 手机 APP 的管理员登录当作暂缓项；微信只保留
+> **T2 最终集成 / 复审与真机证据补齐**，不再把小程序 / 手机 APP 的管理员登录当作暂缓项；微信只保留
 > 基础 openid 能力，不再为高级生态保留新入口。
 
 ## 0. 现状基线
@@ -50,7 +50,7 @@
 | R3 多实例与观测   | 已完成（工作区）               | 指标地基、跨实例事件总线、清理任务、多副本前置与 runbook 已落地                                                                                                                                                                                 |
 | B2–B4 app realm   | 已完成（自动化）               | OTP 双通道、小程序登录 UI、app 账号密码、realm 隔离与 40137；真机 / runtime 人工证据待补                                                                                                                                                        |
 | Auth 内核 K0–K6   | 已完成（工作区）               | `AuthContext`、JWT facts、`RealmGuard`、`AuthPolicyService`、元数据回填、EnforceAll、default-deny、旧开关清理                                                                                                                                   |
-| K7 账号定 realm   | 已完成（工作区；主会话验证中） | K7a 契约 + 登录 / 会话权威（零可见、无 DB 迁移）；K7b `(realm, clientType)` 策略 / realm floor / CAP 等价门禁；K7c 放开 admin realm、补 MFA / 扫码允许集、移除 admin-mobile（无兼容层）；见 [K7 计划](../plans/auth-realm-from-account-plan.md) |
+| K7 账号定 realm   | 已完成（K7c 自动化；真机 / DevTools 证据待补） | K7a 契约 + 登录 / 会话权威（零可见、无 DB 迁移）；K7b `(realm, clientType)` 策略 / realm floor / CAP 等价门禁；K7c 放开 admin realm、补 MFA / 扫码允许集、移除 admin-mobile（无兼容层）；见 [K7 计划](../plans/auth-realm-from-account-plan.md) |
 | S1–S5 / T1 修复   | 已完成（工作区）               | 设备 / visitor 越权、CRUD / 类级权限覆盖、MFA / OPAQUE 限流与日志、40109 自愈、OAuth 指标、auth api-spec 收集失败                                                                                                                               |
 | 测试基建          | 已完成 / 自动化部分完成        | 集成测试按轮隔离 PG 库与 Redis 逻辑库 / 键前缀；e2e 有真实后端进程、独立 PG/Redis 栈与 baseline；T2 自动化矩阵已绿，真机 / 桌面人工证据待补                                                                                                     |
 
@@ -58,7 +58,7 @@
 
 | 项                 | 现状                                                                                                                                                             | 影响 / 下一步                                                                                            |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| K7 admin native    | K7a / K7b / K7c 已完成（工作区）：miniapp / mobile-app 的管理员账号走 OTP + MFA；MFA / 扫码允许集已放开；`admin-mobile` 已删除                                   | 收尾验证（主会话）与真实集成 Review；真机 / DevTools 证据待补                                            |
+| K7 admin native    | K7a / K7b / K7c 已完成：miniapp / mobile-app 的管理员账号走 OTP + MFA；MFA / 扫码允许集已放开；`admin-mobile` 已删除                                   | T2 最终集成 / 复审；真机 / DevTools 证据待补                                                             |
 | 移动端             | 客户端单载体化：删除 `VITE_MOBILE_APP_TARGET` / admin-mobile 构建目标，统一 `mobile-app`；安全存储已完成（真机 Keystore 证据待补）；服务端 `admin-mobile` 已删除 | 管理员 OTP + MFA 与扫码已放开；OPAQUE 另立批次                                                           |
 | 自建扫码           | Q0–Q3 已完成（端点、Web UI、审计 / 限流 / 40109）；admin-web 二维码已是正式能力                                                                                  | Q-App（app realm Web 扫码）未开始；小程序 / mobile-app 扫 admin-web 已放开（admin 会话），app 会话仍拒绝 |
 | 桌面快捷登录       | H0–H4 / D0–D3 / D4a 已完成；D4b loopback 探测 UI 条件批准 / blocked                                                                                              | 真实安装包 / 真实更新 / 真机人工证据待补                                                                 |
@@ -97,9 +97,9 @@
 | K4      | `EnforceAll` + 删除手写准入                                                                                | 已完成                           |
 | K5      | Permission / Role 迁全局 + `default-deny` + 覆盖门禁硬失败                                                 | 已完成                           |
 | K6      | 删除旧开关 / 过渡装饰器，文档与计划状态收口                                                                | 已完成                           |
-| K7a     | 契约 + 登录 / 会话权威：realm 由账号决定；零用户可见、无 DB 迁移                                           | 已完成（工作区；e2e 最终确认中） |
-| K7b     | 策略 / 守卫 / 义务：realm 感知策略、realm floor、MFA / CAP / Sign / Device、数据权限                       | 已完成（工作区；e2e 最终重跑中） |
-| K7c     | 放开 miniapp / mobile-app 的 admin realm；补服务端 MFA / 扫码允许集；移除 admin-mobile；服务端单客户端收口 | 已完成（工作区；主会话验证中）   |
+| K7a     | 契约 + 登录 / 会话权威：realm 由账号决定；零用户可见、无 DB 迁移                                           | 已完成                           |
+| K7b     | 策略 / 守卫 / 义务：realm 感知策略、realm floor、MFA / CAP / Sign / Device、数据权限                       | 已完成                           |
+| K7c     | 放开 miniapp / mobile-app 的 admin realm；补服务端 MFA / 扫码允许集；移除 admin-mobile；服务端单客户端收口 | 已完成（自动化；真机 / DevTools 证据待补） |
 
 ### 2.2 R · 生产化、授权与运维
 
@@ -116,7 +116,7 @@
   - 删除手机号快速验证与 OPAQUE 必败表单；`sys_user_wechat` / 微信模块保留。
 - **B4 已完成（自动化；真机 / runtime 证据待补）**：app 账号密码（登录 / 设置 / 修改 / reauth OTP）+
   小程序密码 tab。
-- **K7c 已完成（工作区）**：miniapp / mobile-app 的管理员账号走 OTP + MFA 获得 admin realm；
+- **K7c 已完成（自动化）**：miniapp / mobile-app 的管理员账号走 OTP + MFA 获得 admin realm；
   app 账号密码仍只服务 app realm，不复用于管理员；管理员 OPAQUE 另立批次。
 
 ### 2.4 M · 移动端（admin-mobile 历史 · mobile-app 现役）
@@ -131,7 +131,7 @@
   统一 `mobile-app`；登录后按账号 realm 分流 MFA / 扫码，`/scan` 只对 admin 会话开放。
 - **移动端安全存储已完成（自动化；真机 Keystore 证据待补）**：自研 Capacitor 插件 +
   Android Keystore AES-256-GCM，fail-closed。
-- **K7c 已完成（工作区）**：服务端删除 admin-mobile（无兼容层 / 老会话兼容）；管理员在
+- **K7c 已完成（自动化）**：服务端删除 admin-mobile（无兼容层 / 老会话兼容）；管理员在
   mobile-app 走 OTP + MFA 获得 admin realm。
 - **M3 未开始**：商店 / 真机矩阵 / 发布。
 
@@ -240,7 +240,7 @@
 | M6 移动端             | mobile-app 登录（admin / app 账号）、扫码确认、真机矩阵                                     | 客户端单载体化与安全存储已完成；K7c 服务端放开已完成；M3 真机矩阵待做 |
 | M7 自建扫码           | Q0–Q3：QR 端点、Web UI、审计 / 限流 / 40109；小程序 app realm 扫码另列                      | Q0–Q3 已完成；admin 确认端已放开；Q-App 未开始                        |
 | M8 桌面快捷登录       | H0–H4 / D0–D4b：深链一键登录可用，loopback 探测为增强                                       | 主路径已完成；D4b blocked                                             |
-| M9 账号定 realm（K7） | K7a 权威 / K7b 策略义务 / K7c 放开 admin realm、MFA / 扫码、移除 admin-mobile、单客户端     | K7a / K7b / K7c 已完成（工作区；主会话验证中）                        |
+| M9 账号定 realm（K7） | K7a 权威 / K7b 策略义务 / K7c 放开 admin realm、MFA / 扫码、移除 admin-mobile、单客户端     | K7a / K7b / K7c 已完成（K7c 自动化；真机 / DevTools 证据待补）        |
 | M10 最终集成与 Review | 全端、全登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据的真实集成测试与独立 Review | 未开始                                                                |
 
 ## 7. 与其他文档的关系

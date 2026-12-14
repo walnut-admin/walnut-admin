@@ -1611,8 +1611,8 @@ operation；reauth OTP 的 send/verify functional guard + throttle 生效；`per
 
 - 账号互联（手机号 ↔ 邮箱同一人合并/绑定）。
 - 自建扫码登录（Web 二维码 + 已登录的 admin realm 客户端确认；见
-  [自建扫码 + 本机桌面端一键登录计划](./self-built-qr-device-login-plan.md)，K7c 前小程序
-  app 账号不能确认 admin-web）。
+  [自建扫码 + 本机桌面端一键登录计划](./self-built-qr-device-login-plan.md)；K7c 后小程序
+  app 账号仍不能确认 admin-web，admin 会话可以）。
 - app realm MFA（TOTP/WebAuthn）与新设备二次确认。
 - 用户资料/昵称/头像。
 - admin 端设置 UI（新开关的可视化编辑）。

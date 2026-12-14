@@ -8,7 +8,7 @@
 >
 > **后续进展（2026-12-13）**：本文提出的判定点收口已由 **K0–K6 落地**（`AuthContext` /
 > `RealmGuard` / `AuthPolicyService` / 声明式元数据 / `EnforceAll` / default-deny）；
-> **K7a（账号定 realm）已完成**，K7b（策略 / 守卫 / 义务）已完成（工作区；主会话验证中）。文中「realm 由 `clientType`
+> **K7a（账号定 realm）已完成**，K7b（策略 / 守卫 / 义务）已完成，K7c（放开 admin realm / 移除 admin-mobile）已完成（自动化；真机 / DevTools 证据待补）。文中「realm 由 `clientType`
 > 推导」「`AUTH_REALM_ENFORCE` 观察模式」等描述是**测绘时基线**，已被 K6 / K7a 取代；
 > 现状见 [Auth 路线图](../../roadmap/auth.md)。本文保留原始判定点清单作为重构输入证据。
 

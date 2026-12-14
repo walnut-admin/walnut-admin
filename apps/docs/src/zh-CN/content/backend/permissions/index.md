@@ -123,7 +123,7 @@ P2-3 收口后只有三份**授权派生缓存**（外加版本号与数据权�
 
 ## 6. 状态、legacy 与未接线 {#status}
 
-P1 多端认证内核已落地（2026-12-11）；K0–K6 已完成，K7a（账号定 realm）、K7b（策略 / 守卫 / 义务）、K7c（放开 admin realm、移除 admin-mobile）已完成（工作区；主会话验证中）。`admin-mobile` 已完全移除，无兼容层；统一 `mobile-app` / `admin-native`。下面是本章使用的状态口径。计划真源见 [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) 与 [账号定 realm（K7）计划](../../plans/auth-realm-from-account-plan.md)。
+P1 多端认证内核已落地（2026-12-11）；K0–K6 已完成，K7a（账号定 realm）、K7b（策略 / 守卫 / 义务）已完成，K7c（放开 admin realm、移除 admin-mobile）已完成（自动化；真机 / DevTools 证据待补）。`admin-mobile` 已完全移除，无兼容层；统一 `mobile-app` / `admin-native`。下面是本章使用的状态口径。计划真源见 [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) 与 [账号定 realm（K7）计划](../../plans/auth-realm-from-account-plan.md)。
 
 > **登录方向变更（2026-12-12）**：不再依赖微信外部登录。微信登录代码与 `/auth/wechat/*` 端点保留，但标记 **legacy / 默认关闭**（`app.auth.wechat.authEnable=0`，历史 Batch A，迁移 179349），当前登录方式不含微信；app realm 的登录方式为账号密码 + 手机/邮箱 OTP，B2 / B3 / B4 已落地（自动化；真机 / runtime 证据待补）。不要把微信写成当前能力，也不要写成「未接线」——它是保留但默认关闭的 legacy 通道。
 
@@ -157,7 +157,7 @@ P1 多端认证内核已落地（2026-12-11）；K0–K6 已完成，K7a（账�
 | `AuthorizationProvider` 端口与 `PermissionMatcher` 通配符                  | 已落地                | `RbacAuthorizationProvider` 只读实时 membership；精确 + 授予侧通配符 + AND/OR + `orRole`，`*` 仅 root；Guard 不再直接读缓存；admin 前端 `hasPermission` 仍是精确匹配（已知缺口）                                                                                                                   |
 | Prometheus / 指标端点                                                      | 已落地（opt-in）      | `/internal/metrics` 已实现：`METRICS_ENABLED=true` 且 `METRICS_TOKEN`（>=32 字符）才挂载，Bearer token 鉴权；默认关闭。授权/重用指标同时保留 `[AuthzMetrics]` / `[AuthMetrics]` / `[AuthAudit]` 结构化日志                                                                                         |
 
-> 本章是 **2026-12-14 的状态快照**。引用前先看代码，冲突时以代码为准。剩余未接线项以 §6 状态表的状态列为准：策略表前端配置页尚未接线；CAP / Lock 的原生端 deviceId 读取仍是部分落地。app realm 的账号密码 / 手机 OTP / 邮箱 OTP 已落地（自动化），不再是「计划中」；K7a / K7b / K7c 已完成（工作区），`miniapp` / `mobile-app` 的 admin realm 已放开，`admin-mobile` 已完全移除（无兼容层）。微信是 legacy / 默认关闭，不算「未接线」。
+> 本章是 **2026-12-14 的状态快照**。引用前先看代码，冲突时以代码为准。剩余未接线项以 §6 状态表的状态列为准：策略表前端配置页尚未接线；CAP / Lock 的原生端 deviceId 读取仍是部分落地。app realm 的账号密码 / 手机 OTP / 邮箱 OTP 已落地（自动化），不再是「计划中」；K7a / K7b / K7c 已完成（K7c 自动化），`miniapp` / `mobile-app` 的 admin realm 已放开，`admin-mobile` 已完全移除（无兼容层）。微信是 legacy / 默认关闭，不算「未接线」。
 
 ## 7. 约定 {#conventions}
 

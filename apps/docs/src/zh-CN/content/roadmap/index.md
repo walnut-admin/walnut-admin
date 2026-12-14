@@ -27,8 +27,8 @@
   也不为同一载体维护第二套 UI、路由与发布链。
 - **目标形态下 realm 由登录账号决定**，不由载体或构建形态决定。这项能力是 **K7「账号定 realm」**：
   **已完成** —— K7a（契约 + 登录 / 会话权威）、K7b（策略 / 守卫 / 义务）与 K7c（放开
-  miniapp / mobile-app 的 admin realm、MFA / 扫码、移除 admin-mobile）都已完成（工作区；
-  主会话验证中）；设计真源见
+  miniapp / mobile-app 的 admin realm、MFA / 扫码、移除 admin-mobile）都已完成（K7c 为
+  自动化完成，真机 / DevTools 证据待补）；设计真源见
   [账号定 realm（K7）计划](../plans/auth-realm-from-account-plan.md)。三段依赖为
   **K7a 契约 + 登录 / 会话权威 → K7b 策略 / 守卫 / 义务 → K7c 放开 admin realm、移除 admin-mobile**；
   客户端单载体化已完成；服务端 `admin-mobile` 已删除（无兼容层）。
@@ -56,7 +56,7 @@
 
 | 共享面      | 负责什么                                                                                           | 现状                                                                                                                  | 真源 / 证据                                                                                                                      |
 | ----------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Auth 内核   | realm / clientType 判定、AT / RT 与会话、MFA、扫码 login intent、设备密钥与摘要签名、跨 realm 拒绝 | K0–K6 已完成（工作区）；**K7a / K7b / K7c 已完成（工作区；主会话验证中）**；扫码 Q0–Q3、桌面快捷登录 H/D 主路径已落地 | [Auth 路线图](./auth.md)、[K7 计划](../plans/auth-realm-from-account-plan.md)、[内核计划](../plans/auth-kernel-refactor-plan.md) |
+| Auth 内核   | realm / clientType 判定、AT / RT 与会话、MFA、扫码 login intent、设备密钥与摘要签名、跨 realm 拒绝 | K0–K6 已完成（工作区）；**K7a / K7b / K7c 已完成（K7c 自动化；真机 / DevTools 证据待补）**；扫码 Q0–Q3、桌面快捷登录 H/D 主路径已落地 | [Auth 路线图](./auth.md)、[K7 计划](../plans/auth-realm-from-account-plan.md)、[内核计划](../plans/auth-kernel-refactor-plan.md) |
 | 共享契约    | realm / clientType 联合类型、错误码、扫码路由、桌面固定端口与签名域、OpenAPI 生成物                | 已落地并由快照测试守护                                                                                                | `packages/platform-any/contract/src`                                                                                             |
 | 测试基建    | 真实 server 子进程 + 真实 HTTP + 隔离 PG / Redis + 全链矩阵                                        | T 已完成；T2 自动化部分完成；真机 / DevTools / 桌面人工证据待补                                                       | [全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)                                                                 |
 | 发布 / CI   | desktop NSIS 安装器与更新元数据、Android debug APK 资产、文档站构建与门禁                          | 已接线；桌面真实更新链待首发 tag 验证，移动端商店签名未做                                                             | `.github/workflows/release.yml`                                                                                                  |
@@ -93,7 +93,7 @@
 
 | 项                                              | 处置                                     | 触发条件 / 说明                                                                                                                                                                          |
 | ----------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| K7「账号定 realm」                              | 已完成（K7a / K7b / K7c；工作区）        | K7a 契约 + 登录 / 会话权威（零用户可见、无 DB 迁移）→ K7b 策略 / 守卫 / 义务 → K7c 放开 admin realm 与移除 admin-mobile；三段都已落地，`miniapp` / `mobile-app` 的管理员账号走 OTP + MFA |
+| K7「账号定 realm」                              | 已完成（K7a / K7b / K7c；K7c 自动化）    | K7a 契约 + 登录 / 会话权威（零用户可见、无 DB 迁移）→ K7b 策略 / 守卫 / 义务 → K7c 放开 admin realm 与移除 admin-mobile；三段都已落地，`miniapp` / `mobile-app` 的管理员账号走 OTP + MFA；真机 / DevTools 证据待补 |
 | `admin-mobile` clientType 收敛                  | 已完成（K7c 移除）                       | **完全移除，不做兼容层 / 老会话兼容**；统一 `mobile-app`；开发阶段直接删，不保留过渡；审计历史值保留但不再签发                                                                           |
 | C 端 Web（app realm 独立站点）                  | 暂缓                                     | 出现真实的 app realm Web 产品入口需求（含 Q-App 的生产入口）；当前仓库没有 app realm 生产 Web 站点                                                                                       |
 | iOS / App Store / 正式签名                      | 暂缓                                     | Apple 开发者账号、macOS 构建资源与商店资质到位；当前只做 Android debug APK                                                                                                               |

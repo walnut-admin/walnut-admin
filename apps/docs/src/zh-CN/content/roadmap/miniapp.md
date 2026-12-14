@@ -7,7 +7,7 @@
 >
 > **状态**：进行中。weapp-vite / wevu 迁移、登录（OTP / 密码 / 可选 openid）、页面 registry 与守卫
 > 已落地；**MFA 与扫码确认客户端 UI 已完成**（TOTP / 备用码、登录后分流、PageShell 入口、
-> 相册兜底、40122 失败态）；**服务端 K7c 已完成（工作区；主会话验证中）**：admin realm、MFA / QR
+> 相册兜底、40122 失败态）；**服务端 K7c 已完成（自动化）**：admin realm、MFA / QR
 > 允许集已放开，`admin-mobile` 已删除。真机 / DevTools 证据待补齐。
 >
 > **一句话判断**：小程序已具备「管理员 OTP + MFA 前置 + 扫码确认」的完整链路（客户端 UI 与
@@ -87,13 +87,12 @@
     ticket 只存内存；只有 admin realm 会话可确认 admin-web，app 账号被 `@RequireRealm(admin)` 拒绝。
   - **入口开关**：受服务端开关控制，关闭时隐藏并返回 50301。
   - **admin-mobile 边界**：`admin-mobile` 已随 K7c 删除，无兼容层；小程序管理员不再依赖该载体。
-- **依赖**：K7a / K7b / K7c 已完成（工作区）；客户端 MFA / 扫码 UI 已完成；
+- **依赖**：K7a / K7b / K7c 已完成（K7c 自动化；真机 / DevTools 证据待补）；客户端 MFA / 扫码 UI 已完成；
   Q1 / Q2 扫码端点与 Web 登录已完成；小程序 `wx.scanCode` / 相册 API 与隐私说明。
 - **验收**：真机 / DevTools：管理员 OTP → MFA → admin realm 会话；未完成 MFA 进不了业务端点；
   扫码 → 确认 → Web exchange 全链；确认端响应不含 token；app 账号尝试确认被拒绝；
   相册兜底可用且有提示；ticket 不进 URL / storage / 日志；开关关闭时入口不可见。
-- **状态**：已完成（工作区；主会话验证中）。客户端 MFA / 扫码确认 UI 与服务端允许集都已落地；
-  真机 / DevTools 人工证据待补。
+- **状态**：已完成（自动化；真机 / DevTools 人工证据待补）。客户端 MFA / 扫码确认 UI 与服务端允许集都已落地。
 
 ### R3 · 后端模块与规模化（登记）
 

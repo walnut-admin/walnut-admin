@@ -20,7 +20,7 @@
 | i18n / 主题    | 语言包走后端接口、tabBar/导航栏运行期本地化、亮暗模式                                                                                                                                                     | D23                                                          |
 | 工程门禁       | lint / types / unit / 无头 runtime / automator e2e / build / size / analyze / boundaries                                                                                                                  | MIGRATION-PLAN 批次 0-6                                      |
 | 动态能力       | page registry 定 3 个 tab 成员 + custom-tab-bar；菜单投影（fixture）负责顺序 / 文案 / 图标 / 徽标 / 可见性 / 二级入口                                                                                     | D26 / D28 · `src/app-page-registry.ts`                       |
-| MFA / 扫码确认 | **客户端 UI 已落地**：MFA 页（TOTP / 备用码）+ 扫码确认页 + PageShell 入口（仅 realm=admin / feature flag）；服务端 `RequireClientType` 仍拒绝 miniapp（40122 / 40054），**K7c 放开后联调**，未做真机验收 | `apps/miniapp/src/pages/{mfa,scan}/` · `src/api/{mfa,qr}.ts` |
+| MFA / 扫码确认 | **客户端 UI 已落地**：MFA 页（TOTP / 备用码）+ 扫码确认页 + PageShell 入口（仅 realm=admin / feature flag）；服务端允许集已随 K7c 放开，**已联调（自动化）**，真机验收待补 | `apps/miniapp/src/pages/{mfa,scan}/` · `src/api/{mfa,qr}.ts` |
 
 ## 1. 阶段规划
 
@@ -65,7 +65,7 @@
 | M1 框架迁移       | L0 全绿 + Taro 零残留 + automator 可跑                                                                                                                                                                                                          | ✅ 2026-12-10               |
 | M2 L1 联调        | 真机/DevTools 通过真实后端取数，首页数据可见                                                                                                                                                                                                    | ✅ 2026-12-10               |
 | M3 动态菜单 Demo  | fixture/抓取响应的投影验证：registry 定 tab 成员、菜单投影顺序/文案/图标/隐藏/二级入口；无后端代码改动。真实接口调用留到 M4                                                                                                                     | ✅ 2026-12-10（fixture）    |
-| M4 登录可用       | 真实登录 → token → 守卫 → 刷新闭环。**app realm 已可用**（B2–B4：OTP / 账号密码，自动化）；管理员 MFA / 扫码确认客户端 UI 已落地，服务端 K7c 放开 miniapp 承载 admin realm 后联调（当前 40122 / 40054 有明确失败文案）；真机 / runtime 证据待补 | 部分完成（app realm） / K7c |
+| M4 登录可用       | 真实登录 → token → 守卫 → 刷新闭环。**app realm 已可用**（B2–B4：OTP / 账号密码，自动化）；管理员 MFA / 扫码确认客户端 UI 已落地，服务端 K7c 已放开 miniapp 承载 admin realm 并完成联调（自动化）；真机 / runtime 证据待补 | 已完成（自动化） / 真机待补 |
 | M5 小程序后端模块 | 独立表/接口上线，web 菜单接口解耦                                                                                                                                                                                                               | 长期                        |
 | M6 多端统一菜单   | contract 统一形状，三端各自投影                                                                                                                                                                                                                 | 长期                        |
 

@@ -4,7 +4,7 @@
 >
 > **后续进展（2026-12-14）**：本文的收口方案已被采纳并落地为 **K0–K6**（`AuthContext` /
 > `RealmGuard` / `AuthPolicyService` / 声明式元数据 / `EnforceAll` / default-deny）；
-> **K7a（账号定 realm）已完成**，K7b（策略 / 守卫 / 义务）已完成（工作区；主会话验证中）。本文保留为设计依据。
+> **K7a（账号定 realm）已完成**，K7b（策略 / 守卫 / 义务）已完成，K7c（放开 admin realm / 移除 admin-mobile）已完成（自动化；真机 / DevTools 证据待补）。本文保留为设计依据。
 >
 > **定位**：回答一个架构问题——当系统同时有「账号域（realm）」「端类型（clientType）」「会话（session）」
 > 「授权（permission/role/data scope）」四个维度时，判定逻辑应该收口到哪里，才不会散落在 controller、
