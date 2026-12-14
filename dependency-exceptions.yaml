@@ -1,0 +1,93 @@
+# 依赖安全例外登记 —— 唯一真源（single source of truth）。
+#
+# 这里记录「已判不可达、按判据接受」的 GHSA；pnpm-workspace.yaml 不再保留审计忽略（ignore）块。
+# 判据（criteria，每条必须满足其一，可多选）：
+#   · docs-only   ① 只存在于 docs 站（不随 admin / server 产物出包）
+#   · build-only  ② 只在构建期工具链执行（不进 dist、不进运行时）
+#   · not-loaded  ③ 服务端装了但运行期不加载的链
+# **真实可达且确实处置不了的项不登记**（走 audit 快照 + 残余注释，宁可留在 audit 可见面）。
+#
+# 消费方（改完本文件后重跑生成器并提交投影；务必保持投影与真源锁步）：
+#   · pnpm walnut audit:check / audit:baseline —— 扣除此处覆盖的 GHSA 后再与快照比较
+#   · pnpm walnut security:reconcile --emit-osv-config  → 根 osv-scanner.toml
+#   · pnpm walnut security:reconcile --emit-triage-rule → dependabot-triage-rule.txt
+#   · pnpm walnut security:reconcile —— 在线对账与 owner / review-by 到期校验
+#
+# 复核节拍：review-by 与 osv-scanner.toml 的 effectiveUntil 对齐（季度复核）；到期后扫描复红，
+# 续期前先按判据复核该条仍成立，不许只为消警改日期。owner 为责任人 @handle。
+# 设计说明与判据全文见 apps/docs/src/zh-CN/content/monorepo/dependency-security.md。
+version: 1
+groups:
+  - id: docs-vitepress-vite
+    title: docs 站：vitepress 1.x → vite 5.4.21
+    criteria: [docs-only]
+    packages: [vite]
+    owner: '@Zhaocl1997'
+    review-by: 2027-03-14
+    reason: |
+      只在 docs 站构建 / 预览时可达，不随发布产物出包；app 侧 vite 8.4.0 干净。
+      剩余 8 条的修复都在 vite 6.4.x，vitepress 1.x 锁死 vite ^5 到不了，
+      等 vitepress 2 stable（与 Vite 8 同一独立批次）。
+      复评触发：vitepress 升级 / 上游发补丁 / 季度复核。
+    advisories:
+      - GHSA-4w7w-66w2-5vf9
+      - GHSA-587h-7wmj-h5pm
+      - GHSA-698v-4r3x-3vcv
+      - GHSA-9jrq-w75r-8gcw
+      - GHSA-fx2h-pf6j-xcff
+      - GHSA-r825-w8mm-5pxw
+      - GHSA-rq7h-c2jc-7f22
+      - GHSA-v6wh-96g9-6wx3
+  - id: docs-katex
+    title: docs / eslint-config：KaTeX 渲染期
+    criteria: [docs-only, build-only]
+    packages: [katex]
+    owner: '@Zhaocl1997'
+    review-by: 2027-03-14
+    reason: |
+      KaTeX 只在 docs / eslint-config 的渲染期使用，不进发布产物。
+      复评触发：上游发补丁 / 不再被渲染链使用 / 季度复核。
+    advisories:
+      - GHSA-238p-pmpm-9mq7
+  - id: build-esbuild
+    title: 构建期工具链：esbuild 0.21.5
+    criteria: [build-only]
+    packages: [esbuild]
+    owner: '@Zhaocl1997'
+    review-by: 2027-03-14
+    reason: |
+      esbuild 0.21.5 只在 docs 的 vite 5.4.21 及 css-minimizer / terser 的 peer 上下文出现，
+      只影响 dev server 的文件读取面；本仓构建不跑长驻 dev server，产物里也没有 esbuild。
+      0.28.2 干净副本无需处理。
+      复评触发：上游发补丁 / vite 升级 / 季度复核。
+    advisories:
+      - GHSA-67mh-4wv8-2f99
+  - id: build-glob
+    title: 构建期：glob <=14.0.5
+    criteria: [build-only]
+    packages: [glob]
+    owner: '@Zhaocl1997'
+    review-by: 2027-03-14
+    reason: |
+      当前命中 glob@7.2.3 的副本来自 electron-builder 链（@electron/asar / @electron/universal /
+      app-builder-lib）、spectral 的 @rollup/plugin-commonjs 链与 server(dev) 的 del-cli；
+      全部在构建 / CLI 期，修复版 14.0.6 在父包声明范围之外，跨 major 强升会破坏其导入解析面。
+      glob/brace-expansion 家族的历史条目已随 overrides 收敛。
+      复评触发：glob 父包升级批次 / 季度复核。
+    advisories:
+      - GHSA-c6wh-w8c3-cv3g
+  - id: build-minimatch
+    title: 构建 / 不加载残余副本：minimatch 9.0.9 · 10.2.6
+    criteria: [build-only, not-loaded]
+    packages: [minimatch]
+    owner: '@Zhaocl1997'
+    review-by: 2027-03-14
+    reason: |
+      minimatch 两条（GHSA-g3hv <11.0.1；GHSA-c859 <=11.0.7）同时命中 9.0.9
+      （@electron/universal、@swc/cli）与 10.2.6（@nestjs/cli、app-builder-lib、editorconfig）
+      残留副本；10.2.6 的运行期副本（mailer → glob 13）已随 overrides 闭环，
+      余下全是构建期 / CLI / 不加载链，等上游升级副本来清。
+      复评触发：minimatch 父包升级 / 季度复核。
+    advisories:
+      - GHSA-g3hv-75wg-m249
+      - GHSA-c859-jr93-m5j4

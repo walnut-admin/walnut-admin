@@ -1,12 +1,10 @@
 /**
- * `pnpm walnut osv:scan` —— 第二审计源 osv-scanner 的本地入口（计划）。
+ * `pnpm walnut osv:scan` —— 第二审计源 osv-scanner 的本地入口。
  *
- * ## 定位
- *
- * `pnpm audit` 查 npm registry 的 bulk advisories（只有 GHSA），`osv-scanner` 查 OSV.dev
- * （带 CVE / GHSA 别名与跨生态数据）。两者是**独立数据源**，互相校验；它不是 `audit:check`
- * 的替代品 —— OSV 没有「只减不增」的快照棘轮，接受项靠根目录 `osv-scanner.toml` 的
- * `[[IgnoredVulns]]`（由 `security:reconcile --emit-osv-config` 从登记簿 + 快照投影生成）。
+ * `pnpm audit` 查 npm registry（只有 GHSA），`osv-scanner` 查 OSV.dev（CVE / GHSA 别名与
+ * 跨生态数据）。两者独立、互相校验；OSV 没有「只减不增」快照棘轮，接受项靠根目录
+ * `osv-scanner.toml` 的 `[[IgnoredVulns]]`（由 `--emit-osv-config` 从
+ * `dependency-exceptions.yaml` 例外登记 + 快照投影生成）。
  */
 
 import { spawnSync } from 'node:child_process'
@@ -78,7 +76,7 @@ export function main(): void {
   if (!fs.existsSync(path.join(REPO_ROOT, OSV_CONFIG_FILE))) {
     throw new PreconditionError(
       `${OSV_CONFIG_FILE} 不存在：先跑 \`pnpm walnut security:reconcile --emit-osv-config\` ` +
-        '生成投影并提交（真源是 pnpm-workspace.yaml#audit.ignore + audit 快照）。',
+        '生成投影并提交（真源是 dependency-exceptions.yaml + audit 快照）。',
     )
   }
   if (!hasOsvScanner()) {
@@ -109,8 +107,8 @@ export function main(): void {
   if (result.status === 1) {
     throw new ViolationError(
       'osv-scanner 报告了 osv-scanner.toml 未覆盖的漏洞（退出码 1）：' +
-        '按治理页三档处置；确认不可达才登记进 audit.ignore（并重跑 --emit-osv-config），' +
-        '真实可达走残余注释 + 快照，不许为看板干净而 ignore。',
+        '按治理页三档处置；确认不可达才登记进 dependency-exceptions.yaml（并重跑 --emit-osv-config），' +
+        '真实可达走残余注释 + 快照，不许为看板干净而例外。',
     )
   }
   throw new PreconditionError(

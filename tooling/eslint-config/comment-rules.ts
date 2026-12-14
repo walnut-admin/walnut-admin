@@ -102,7 +102,7 @@ const MASKED_PATTERNS: RegExp[] = [
   /apps\/docs\/src\/zh-CN\/content\/[\w./#?=&%-]+/g,
   // 版权年份：© 2020、Copyright 2020、© 2020-2024、© 2020-present
   /(?:©|\(c\)|Copyright)\s*20\d{2}(?:\s*[-–—]\s*(?:20\d{2}|present))?/gi,
-  // audit.ignore 分组登记元数据（机器读取，security:reconcile 校验复核期限）：
+  // dependency-exceptions.yaml 例外登记元数据（机器读取，security:reconcile 校验复核期限）：
   // `review-by: YYYY-MM-DD` 是结构化字段，不是叙述性的实施日期
   /\breview-by\s*[:：]\s*\d{4}-\d{2}-\d{2}\b/g,
 ]

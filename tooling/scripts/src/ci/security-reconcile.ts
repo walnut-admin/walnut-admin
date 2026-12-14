@@ -1,35 +1,43 @@
 /**
  * GitHub Dependabot 告警**三向对账**（G3 升级版，**只读**）：`open` + `auto_dismissed` ↔
- * `audit.ignore`（登记簿历史称呼 `auditConfig`）↔ audit 快照，外加 auto-triage 规则内容生成（计划）。
+ * 根目录 `dependency-exceptions.yaml` 例外登记 ↔ audit 快照，外加 auto-triage 规则内容生成（计划）。
  *
  * ## 它回答的问题
  *
- * pnpm 侧的「接受登记」与 GitHub 侧的告警看板是两本账：登记过的条目在 Dependabot 上仍然开着，
- * 真欠账被淹没；auto-triage 规则上线后又有反向风险 —— 规则压着登记簿里已经删掉的 GHSA。
+ * pnpm 侧的「例外登记」与 GitHub 侧的告警看板是两本账：登记过的条目在 Dependabot 上仍然开着，
+ * 真欠账被淹没；auto-triage 规则上线后又有反向风险 —— 规则压着登记里已经删掉的 GHSA。
  * 本工具把两个状态的告警分四桶，供人工 dismiss / reopen：
  */
 
 import type { AuditBaselineEntry } from './audit-gate.ts'
+import type { ExceptionEntry } from './dependency-exceptions.ts'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { parse as parseYaml } from 'yaml'
 import { PreconditionError } from '../lib/errors.ts'
 import { gitRemoteUrl } from '../lib/git.ts'
 import { apiBase, parseGithubRemote } from '../lib/github.ts'
 import { err, line, lineErr, out } from '../lib/log.ts'
 import { REPO_ROOT } from '../lib/repo-root.ts'
 import { AUDIT_BASELINE_FILE, parseBaseline } from './audit-gate.ts'
+import {
+  extractExceptionGhsas,
+  isoDateAfterDays,
+  readDependencyExceptions,
+  REVIEW_DUE_SOON_DAYS,
+  reviewDueReport,
+  todayIsoDate,
+} from './dependency-exceptions.ts'
 
 /**
  * 规则内容的落盘位置（仓库根相对）。
  *
  * 放生成器旁边（与 `audit-baseline.json` 同目录）而不是 gitignored 的 `.tmp/`：规则虽然只能在
  * GitHub 网页创建、没有 API / IaC，但这份内容是全仓唯一的复制源，而且
- * `__tests__/triage-rule.test.ts` 会拿它和真源（`audit.ignore` + audit 快照）锁步 ——
+ * `__tests__/triage-rule.test.ts` 会拿它和真源（`dependency-exceptions.yaml` + audit 快照）锁步 ——
  * 丢了它，漂移就只能等季度对账时人肉发现。它是**机器投影**、不是文档，所以不进 `apps/docs/`；
- * 真源仍是 `pnpm-workspace.yaml#audit.ignore`，改真源后必须重跑本命令。
+ * 真源仍是根目录 `dependency-exceptions.yaml`，改真源后必须重跑本命令。
  */
 export const TRIAGE_RULE_FILE = 'tooling/scripts/src/ci/dependabot-triage-rule.txt'
 
@@ -37,23 +45,12 @@ export const TRIAGE_RULE_FILE = 'tooling/scripts/src/ci/dependabot-triage-rule.t
 export const OSV_CONFIG_FILE = 'osv-scanner.toml'
 
 /**
- * osv-scanner 投影的有效期：生成日 + 90 天。
+ * 已知残余条目的投影有效期：生成日 + 90 天（例外登记条目用所属分组的 `review-by`）。
  *
  * 与季度复核节律对齐：到期后 `[[IgnoredVulns]]` 不再生效，OSV 扫描复红 —— 这是刻意的
  * 「到期复检」，不是漏配。续期必须先把该条按治理页判据重新复核一遍，再重跑生成器。
  */
 export const OSV_CONFIG_TTL_DAYS = 90
-
-/** 一条 `audit.ignore` 登记：GHSA + 从条目上方注释块提取的短标签（reason 的定位锚点）与复核元数据 */
-export interface IgnoreEntry {
-  ghsa: string
-  /** 分组短标签（`# ── … ──` 头，或缺省时的首行注释；超长会截断） */
-  group: string
-  /** 分组注释里的责任人（`owner: @handle`，大小写不敏感）；缺省为 null */
-  owner: string | null
-  /** 分组注释里的复核到期日（`review-by: YYYY-MM-DD`）；缺省或非法日期为 null */
-  reviewBy: string | null
-}
 
 /** 一条 osv-scanner 忽略项（`[[IgnoredVulns]]`） */
 export interface OsvIgnoredEntry {
@@ -65,12 +62,11 @@ export interface OsvIgnoredEntry {
 /**
  * osv-scanner 专属的**数据质量例外**（`[[PackageOverrides]]`，不是接受登记）。
  *
- * 为什么不能进 `IgnoredVulns` / `audit.ignore`：
+ * 为什么不能进 `IgnoredVulns` / `dependency-exceptions.yaml` 例外登记：
  * - OSV 的 SEMVER 语义里，只有 `introduced`、没有 `fixed` / `last_affected` 的 range 表示
  *   「从该版本起全部受影响」。GitHub advisory 的 `last_known_affected_version_range`（人读字段）
  *   可能与机器 range 不一致 —— 这是 OSV 已知的数据建模 artifact（google/osv.dev#3787）。
- * - 这类条目不是「不可达」（判据①②③ 都不成立），进 `audit.ignore` 会被
- *   `audit.ignorePrune` 当僵尸条目清掉；它只对 OSV 扫描器成立。
+ * - 这类条目不是「不可达」（判据①②③ 都不成立），它只对 OSV 扫描器成立。
  */
 export interface OsvPackageOverride {
   name: string
@@ -106,8 +102,11 @@ export const OSV_PACKAGE_OVERRIDES: readonly OsvPackageOverride[] = [
 export interface OsvConfig {
   /** 生成日（YYYY-MM-DD） */
   generatedOn: string
-  /** 到期日（生成日 + {@link OSV_CONFIG_TTL_DAYS} 天） */
-  effectiveUntil: string
+  /**
+   * 全部条目共享同一致效日时为其值（`YYYY-MM-DD`）；混合（例外登记 review-by 与残余
+   * 生成日 + 90 天不一致）时为 `null`，各条到期日见 `entries` / `overrides`。
+   */
+  effectiveUntil: string | null
   entries: OsvIgnoredEntry[]
   overrides: readonly OsvPackageOverride[]
   /** 落盘内容 */
@@ -115,12 +114,9 @@ export interface OsvConfig {
 }
 
 /**
- * 建议的规则名：带审计指针，人一看就知道规则压的是哪本账。
- *
- * `auditConfig` 是这本接受登记簿的**历史称呼**（GitHub 侧规则可能已按它命名，改名只会制造
- * 无谓漂移）；YAML 现键是 `audit.ignore`，所以指针的锚点写现键。
+ * 建议的规则名：带真源指针，人一看就知道规则压的是哪本账。
  */
-export const TRIAGE_RULE_NAME = 'auditConfig accepted (see pnpm-workspace.yaml#audit.ignore)'
+export const TRIAGE_RULE_NAME = 'dependency exceptions accepted (see dependency-exceptions.yaml)'
 
 /** 一条 Dependabot alert 的对账所需字段（其余字段不读，避免把 API 形状带进判定面） */
 export interface DependabotAlert {
@@ -134,21 +130,21 @@ export interface DependabotAlert {
 }
 
 export interface ReconcileBuckets {
-  /** `open` 且命中 audit.ignore：可 dismiss */
+  /** `open` 且命中例外登记：可 dismiss */
   dismissible: DependabotAlert[]
   /** `open` 且命中 audit 快照：真实可达但暂未修，保持 open */
   watch: DependabotAlert[]
   /** `open` 且两边都不在：新增欠账 */
   newDebt: DependabotAlert[]
-  /** `auto_dismissed` 且已不在 audit.ignore：规则漂移，建议 reopen */
+  /** `auto_dismissed` 且已不在例外登记：规则漂移，建议 reopen */
   drift: DependabotAlert[]
-  /** `auto_dismissed` 且仍命中 audit.ignore：规则投影正确（不是问题） */
+  /** `auto_dismissed` 且仍命中例外登记：规则投影正确（不是问题） */
   suppressed: DependabotAlert[]
 }
 
 /** 两向集合差（GHSA 粒度：登记簿只登记 GHSA，规则也按 GHSA 聚合） */
 export interface ReconcileInvariant {
-  /** 看板（open ∪ auto_dismissed）有、登记（audit.ignore ∪ 快照）没有 ⇒ 新增欠账 + 规则漂移 */
+  /** 看板（open ∪ auto_dismissed）有、登记（例外登记 ∪ 快照）没有 ⇒ 新增欠账 + 规则漂移 */
   boardOnly: string[]
   /** 登记有、看板没有 ⇒ 可能已修复（清理候选），不是违规 */
   registryOnly: string[]
@@ -237,217 +233,30 @@ function compareAlerts(a: DependabotAlert, b: DependabotAlert): number {
   return byGhsa !== 0 ? byGhsa : a.number - b.number
 }
 
-/**
- * 从 `pnpm-workspace.yaml` 提取接受登记（顺序与去重口径同文件里的列表）。
- *
- * 键名是 pnpm 12 现行的 `audit.ignore`（迁移后本仓已不再使用旧键）。
- * **只认现行键**，不把 `auditConfig.ignoreGhsas` 当兜底：旧键虽仍被 pnpm 读取，但两本账
- */
-export function extractIgnoreEntries(text: string): IgnoreEntry[] {
-  const doc = parseYaml(text) as unknown
-  if (typeof doc !== 'object' || doc === null) return []
-  const root = doc as Record<string, unknown>
-  const audit = root.audit
-  if (typeof audit !== 'object' || audit === null) return []
-  const value = (audit as Record<string, unknown>).ignore
-  if (!Array.isArray(value)) return []
-  const ids = [
-    ...new Set(value.filter((item): item is string => typeof item === 'string' && item !== '')),
-  ]
-
-  const groups = new Map<string, Omit<IgnoreEntry, 'ghsa'>>()
-  let inIgnore = false
-  let commentBlock: string[] = []
-  let lastGroup = 'audit.ignore 段头（判据①②③）'
-  let lastOwner: string | null = null
-  let lastReviewBy: string | null = null
-  let index = 0
-  for (const raw of text.split(/\r?\n/)) {
-    const trimmed = raw.trim()
-    if (!inIgnore) {
-      if (trimmed === 'ignore:' && raw.startsWith('  ')) inIgnore = true
-      continue
-    }
-    if (trimmed === '') continue
-    if (trimmed.startsWith('#')) {
-      commentBlock.push(trimmed.replace(/^#+\s?/, '').trim())
-      continue
-    }
-    const item = /^-\s+(\S+)\s*$/.exec(trimmed)
-    if (item === null) continue
-    const id = item[1]
-    if (id === undefined || id !== ids[index]) continue
-    const group = summarizeCommentBlock(commentBlock) ?? lastGroup
-    let owner: string | null = lastOwner
-    let reviewBy: string | null = lastReviewBy
-    if (commentBlock.length > 0) {
-      const meta = parseCommentMeta(commentBlock)
-      owner = meta.owner
-      reviewBy = meta.reviewBy
-    }
-    groups.set(id, { group, owner, reviewBy })
-    lastGroup = group
-    lastOwner = owner
-    lastReviewBy = reviewBy
-    commentBlock = []
-    index++
-  }
-  return ids.map((ghsa) => ({
-    ghsa,
-    ...(groups.get(ghsa) ?? { group: lastGroup, owner: lastOwner, reviewBy: lastReviewBy }),
-  }))
-}
-
-/** 从已剥掉 `#` 的注释块提取 `owner:` / `review-by:` 元数据（字段缺省或非法日期为 null） */
-function parseCommentMeta(block: readonly string[]): Pick<IgnoreEntry, 'owner' | 'reviewBy'> {
-  let owner: string | null = null
-  let reviewBy: string | null = null
-  for (const line of block) {
-    const ownerMatch = /^owner\s*[:：](.*)$/i.exec(line)
-    if (ownerMatch !== null) {
-      const value = (ownerMatch[1] ?? '').trim()
-      if (value !== '') owner = value
-      continue
-    }
-    const reviewMatch = /^review-by\s*[:：](.*)$/i.exec(line)
-    if (reviewMatch !== null) {
-      const value = (reviewMatch[1] ?? '').trim()
-      const valid = parseIsoDateOrNull(value)
-      if (valid !== null) reviewBy = valid
-    }
-  }
-  return { owner, reviewBy }
-}
-
-/** 严格解析真实存在的 `YYYY-MM-DD`；非法日期返回 null（不抛，元数据校验用） */
-function parseIsoDateOrNull(value: string): string | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
-  if (match === null) return null
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  const check = new Date(Date.UTC(year, month - 1, day))
-  if (
-    check.getUTCFullYear() !== year ||
-    check.getUTCMonth() !== month - 1 ||
-    check.getUTCDate() !== day
-  ) {
-    return null
-  }
-  return value
-}
-
-/** 注释块 → 一行短标签：优先 `# ── … ──` 头，否则首行；超过 80 字符截断 */
-function summarizeCommentBlock(block: readonly string[]): string | null {
-  const header = block.find((line) => line.includes('──'))
-  const source = header ?? block[0]
-  if (source === undefined) return null
-  const cleaned = source
-    .replace(/^─+\s*/, '')
-    .replace(/\s*─+$/, '')
-    .trim()
-  if (cleaned === '') return null
-  return cleaned.length > 80 ? `${cleaned.slice(0, 79)}…` : cleaned
-}
-
-/** 只要 GHSA 的调用方（既有对账 / 规则生成）用的薄包装 */
-export function extractIgnoreGhsas(text: string): string[] {
-  return extractIgnoreEntries(text).map((entry) => entry.ghsa)
-}
-
-/** 登记元数据临近到期的提醒窗口（天） */
-export const REVIEW_DUE_SOON_DAYS = 30
-
-/** 登记元数据校验结果（每条按 GHSA 去重；纯函数，时间由调用方传入） */
-export interface ReviewMetaReport {
-  /** 缺 `owner` 的登记 */
-  missingOwner: IgnoreEntry[]
-  /** 缺 `review-by`（或日期非法）的登记 */
-  missingReviewBy: IgnoreEntry[]
-  /** `review-by < today`：已到期 */
-  overdue: IgnoreEntry[]
-  /** `today ≤ review-by ≤ today + 30`：30 天内到期 */
-  dueSoon: IgnoreEntry[]
-}
-
-/**
- * 校验登记条目的复核元数据：缺 owner / 缺 review-by / 已到期 / 30 天内到期。
- *
- * 纯函数：不读时钟，`today` 由调用方传入（YYYY-MM-DD）；按 GHSA 去重。
- */
-export function reviewMetaReport(entries: readonly IgnoreEntry[], today: string): ReviewMetaReport {
-  const dueUntil = isoDateAfterDays(today, REVIEW_DUE_SOON_DAYS)
-  const seen = new Set<string>()
-  const report: ReviewMetaReport = {
-    missingOwner: [],
-    missingReviewBy: [],
-    overdue: [],
-    dueSoon: [],
-  }
-  for (const entry of entries) {
-    if (seen.has(entry.ghsa)) continue
-    seen.add(entry.ghsa)
-    if (entry.owner === null || entry.owner.trim() === '') report.missingOwner.push(entry)
-    if (entry.reviewBy === null) {
-      report.missingReviewBy.push(entry)
-      continue
-    }
-    if (entry.reviewBy < today) report.overdue.push(entry)
-    else if (entry.reviewBy <= dueUntil) report.dueSoon.push(entry)
-  }
-  return report
-}
-
-/** 生成日 + N 天（纯日期运算；拒绝不存在的日期，避免 2 月 30 日静默滚成 3 月 2 日） */
-export function isoDateAfterDays(date: string, days: number): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
-  if (match === null) throw new TypeError(`日期必须是 YYYY-MM-DD：${JSON.stringify(date)}`)
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  const base = Date.UTC(year, month - 1, day)
-  const check = new Date(base)
-  if (
-    check.getUTCFullYear() !== year ||
-    check.getUTCMonth() !== month - 1 ||
-    check.getUTCDate() !== day
-  ) {
-    throw new TypeError(`不是真实存在的日期：${date}`)
-  }
-  return new Date(base + days * 86_400_000).toISOString().slice(0, 10)
-}
-
-/** 今天的 UTC 日期（`YYYY-MM-DD`）；配置生成只认日期，不写时刻 */
-export function todayIsoDate(now: Date = new Date()): string {
-  return now.toISOString().slice(0, 10)
-}
-
 /** TOML 基本字符串转义（reason 全是单行；只处理会破坏语法的 `\` / `"` / 换行） */
 export function tomlString(value: string): string {
   return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, '\\n')}"`
 }
 
 /**
- * 从真源生成 osv-scanner 配置（纯函数：不读时间、不读文件）。
- *
- * 条目来源两条，按 GHSA 去重、升序输出：
- * - `audit.ignore`（接受登记）：reason 指向登记簿分组判据；
+ * 从真源生成 osv-scanner 配置（纯函数）：例外条目 `effectiveUntil` 取分组 `review-by`，
+ * 已知残余取生成日 + 90 天；按 GHSA 去重、升序输出。
  */
 export function buildOsvConfig(
-  ignoreEntries: readonly IgnoreEntry[],
+  exceptionEntries: readonly ExceptionEntry[],
   baseline: readonly AuditBaselineEntry[],
   generatedOn: string,
 ): OsvConfig {
-  const effectiveUntil = isoDateAfterDays(generatedOn, OSV_CONFIG_TTL_DAYS)
+  const ttlUntil = isoDateAfterDays(generatedOn, OSV_CONFIG_TTL_DAYS)
   const byId = new Map<string, OsvIgnoredEntry>()
-  for (const entry of ignoreEntries) {
+  for (const entry of exceptionEntries) {
     if (byId.has(entry.ghsa)) continue
     byId.set(entry.ghsa, {
       id: entry.ghsa,
       reason:
-        `已按 pnpm-workspace.yaml#audit.ignore 登记接受（判据①②③；分组：${entry.group}）。` +
+        `已按 dependency-exceptions.yaml 登记接受（${entry.criteria.join(' / ')}；${entry.groupTitle}）。` +
         `到期后扫描复红，触发季度复核；续期前先复核该条仍成立。`,
-      effectiveUntil,
+      effectiveUntil: entry.reviewBy,
     })
   }
   const baselinePkgs = new Map<string, string[]>()
@@ -463,19 +272,27 @@ export function buildOsvConfig(
         `已知残余，见 pnpm-workspace.yaml 文件尾「残余」注释与 ${AUDIT_BASELINE_FILE}` +
         `（${pkgs.sort().join(' / ')}）。真实可达、上游无补丁，不属于接受登记；` +
         `到期后扫描复红，触发季度复核。`,
-      effectiveUntil,
+      effectiveUntil: ttlUntil,
     })
   }
   const entries = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id))
-  const ignoreCount = new Set(ignoreEntries.map((entry) => entry.ghsa)).size
+  const exceptionCount = new Set(exceptionEntries.map((entry) => entry.ghsa)).size
   const baselineCount = baselinePkgs.size
+  const distinctUntil = new Set([
+    ...entries.map((entry) => entry.effectiveUntil),
+    ttlUntil, // PackageOverrides 共用生成日 + 90 天
+  ])
+  const effectiveUntil = distinctUntil.size === 1 ? ([...distinctUntil][0] ?? null) : null
   const text = [
     '# osv-scanner 配置（第二审计源的投影，不是真源）',
     '# 由 `pnpm walnut security:reconcile --emit-osv-config` 机械生成：',
-    `#   - pnpm-workspace.yaml#audit.ignore（${ignoreCount} 条接受登记）`,
+    `#   - dependency-exceptions.yaml（${exceptionCount} 条例外登记）`,
     ...(baselineCount > 0 ? [`#   - ${AUDIT_BASELINE_FILE}（${baselineCount} 条已知残余）`] : []),
-    `# 合计 ${entries.length} 条 [[IgnoredVulns]]；生成日 ${generatedOn}，` +
-      `effectiveUntil ${effectiveUntil}（生成日 + ${OSV_CONFIG_TTL_DAYS} 天）。`,
+    `# 合计 ${entries.length} 条 [[IgnoredVulns]]；生成日 ${generatedOn}，${
+      effectiveUntil !== null
+        ? `effectiveUntil ${effectiveUntil}。`
+        : `effectiveUntil 逐条标注（例外登记取 review-by，已知残余取生成日 + ${OSV_CONFIG_TTL_DAYS} 天）。`
+    }`,
     ...(OSV_PACKAGE_OVERRIDES.length > 0
       ? [
           `# 另 ${OSV_PACKAGE_OVERRIDES.length} 条 [[PackageOverrides]]：OSV 数据质量例外，` +
@@ -483,7 +300,7 @@ export function buildOsvConfig(
         ]
       : []),
     '# 到期后扫描复红，触发季度复核；续期须先复核该条仍成立，再重跑生成器。',
-    '# 不要手改本文件：改真源（audit.ignore / 残余注释 / 快照）后重跑生成器。',
+    '# 不要手改本文件：改真源（dependency-exceptions.yaml / 快照）后重跑生成器。',
     '#',
     `# 扫描：osv-scanner scan source -L pnpm-lock.yaml --config ${OSV_CONFIG_FILE}`,
     '',
@@ -500,7 +317,7 @@ export function buildOsvConfig(
       `version = ${tomlString(override.version)}`,
       `ecosystem = ${tomlString(override.ecosystem)}`,
       'vulnerability.ignore = true',
-      `effectiveUntil = ${effectiveUntil}`,
+      `effectiveUntil = ${ttlUntil}`,
       `reason = ${tomlString(override.reason)}`,
       '',
     ]),
@@ -516,11 +333,11 @@ export function buildOsvConfig(
  */
 export function reconcileBuckets(
   open: readonly DependabotAlert[],
-  ignoreGhsas: readonly string[],
+  exceptionGhsas: readonly string[],
   baseline: readonly AuditBaselineEntry[],
   autoDismissed: readonly DependabotAlert[] = [],
 ): ReconcileBuckets {
-  const ignored = new Set(ignoreGhsas)
+  const ignored = new Set(exceptionGhsas)
   const tracked = new Set(baseline.map((entry) => `${entry.ghsa}\u0000${entry.pkg}`))
   const buckets: ReconcileBuckets = {
     dismissible: [],
@@ -555,14 +372,14 @@ export function reconcileBuckets(
 export function reconcileInvariant(
   open: readonly DependabotAlert[],
   autoDismissed: readonly DependabotAlert[],
-  ignoreGhsas: readonly string[],
+  exceptionGhsas: readonly string[],
   baseline: readonly AuditBaselineEntry[],
 ): ReconcileInvariant {
   const board = new Set<string>()
   for (const alert of open) board.add(alert.ghsa)
   for (const alert of autoDismissed) board.add(alert.ghsa)
   for (const entry of baseline) board.add(entry.ghsa)
-  const registry = new Set<string>(ignoreGhsas)
+  const registry = new Set<string>(exceptionGhsas)
   for (const entry of baseline) registry.add(entry.ghsa)
   return {
     boardOnly: [...board].filter((ghsa) => !registry.has(ghsa)).sort(),
@@ -577,7 +394,7 @@ export function reconcileInvariant(
  * 去重 + 升序：规则内容是给人复制、给 diff 审的，顺序必须稳定（同一登记簿永远生成同一份文本）。
  */
 export function buildTriageRule(
-  ignoreGhsas: readonly string[],
+  exceptionGhsas: readonly string[],
   baseline: readonly AuditBaselineEntry[],
 ): TriageRule {
   const seenExcluded = new Set<string>()
@@ -589,21 +406,21 @@ export function buildTriageRule(
     })
     .sort((a, b) => a.ghsa.localeCompare(b.ghsa))
   const excludedGhsas = new Set(excluded.map((entry) => entry.ghsa))
-  const ghsas = [...new Set(ignoreGhsas)]
+  const ghsas = [...new Set(exceptionGhsas)]
     .filter((ghsa) => !excludedGhsas.has(ghsa))
     .sort((a, b) => a.localeCompare(b))
   const lines = [
     '# GitHub Dependabot auto-triage 规则内容（计划 D2）',
-    '# 由 `pnpm walnut security:reconcile --emit-triage-rule` 从 pnpm-workspace.yaml 的',
-    '# `audit.ignore` 生成（`auditConfig` 是这本接受登记簿的历史称呼）。',
+    '# 由 `pnpm walnut security:reconcile --emit-triage-rule` 从根目录',
+    '# `dependency-exceptions.yaml`（唯一真源）生成。',
     '# 规则**没有 API / IaC**，只能在网页创建：',
     '# repo Settings → Code security → Dependabot alert rules → New rule。',
     '#',
     `# 规则名：${TRIAGE_RULE_NAME}`,
     '# 动作：Dismiss alerts → indefinitely',
-    '# 理由：auditConfig accepted（判据①②③，口径见文档站 dependency-security 页）',
+    '# 理由：dependency exceptions（判据 ①②③，口径见文档站 dependency-security 页）',
     '# 粘贴：下面每行一个 `ghsa_id:`，重复键 = OR 语义；整段填进规则的 GHSA ID 清单。',
-    '# 维护：编辑规则不重评 —— 登记簿增减后要删掉重建，再跑 security:reconcile 核对漂移桶。',
+    '# 维护：编辑规则不重评 —— 登记增减后要删掉重建，再跑 security:reconcile 核对漂移桶。',
     '#',
     ...(excluded.length > 0
       ? [
@@ -612,7 +429,7 @@ export function buildTriageRule(
           '#',
         ]
       : []),
-    `# 清单（${ghsas.length} 条，来源 pnpm-workspace.yaml#audit.ignore）：`,
+    `# 清单（${ghsas.length} 条，来源 dependency-exceptions.yaml）：`,
     ...ghsas.map((ghsa) => `ghsa_id: ${ghsa}`),
     '',
   ]
@@ -744,19 +561,18 @@ export function parseReconcileFlags(argv: readonly string[]): ReconcileFlags {
   return { emitTriageRule, emitOsvConfig }
 }
 
-/** 读本地登记簿与快照（两个命令形态都要用；不涉及网络与凭据） */
+/** 读本地例外登记与快照（两个命令形态都要用；不涉及网络与凭据） */
 function readRegistries(): {
-  ignoreEntries: IgnoreEntry[]
-  ignoreGhsas: string[]
+  exceptionEntries: ExceptionEntry[]
+  exceptionGhsas: string[]
   baseline: AuditBaselineEntry[]
   present: boolean
 } {
-  const workspaceText = fs.readFileSync(path.join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8')
   const { entries, present } = readBaseline()
-  const ignoreEntries = extractIgnoreEntries(workspaceText)
+  const exceptionEntries = readDependencyExceptions()
   return {
-    ignoreEntries,
-    ignoreGhsas: ignoreEntries.map((entry) => entry.ghsa),
+    exceptionEntries,
+    exceptionGhsas: extractExceptionGhsas(exceptionEntries),
     baseline: entries,
     present,
   }
@@ -764,10 +580,10 @@ function readRegistries(): {
 
 /** 生成并写入规则内容；路径打印出来供复制（tracked 文件，漂移由 triage-rule.test.ts 拦） */
 function emitTriageRuleText(
-  ignoreGhsas: readonly string[],
+  exceptionGhsas: readonly string[],
   baseline: readonly AuditBaselineEntry[],
 ): void {
-  const rule = buildTriageRule(ignoreGhsas, baseline)
+  const rule = buildTriageRule(exceptionGhsas, baseline)
   const file = path.join(REPO_ROOT, TRIAGE_RULE_FILE)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, rule.text, 'utf8')
@@ -776,7 +592,8 @@ function emitTriageRuleText(
   out(`   规则名：${rule.ruleName}`)
   out(
     `   ghsa_id 清单：${rule.ghsas.length} 条` +
-      `（audit.ignore ${ignoreGhsas.length} 条，排除快照内真实欠账 ${rule.excluded.length} 条）`,
+      `（dependency-exceptions.yaml 例外登记 ${exceptionGhsas.length} 条，` +
+      `排除快照内真实欠账 ${rule.excluded.length} 条）`,
   )
   if (rule.excluded.length > 0) {
     const excluded = rule.excluded.map((entry) => `${entry.pkg} / ${entry.ghsa}`).join('、')
@@ -788,24 +605,24 @@ function emitTriageRuleText(
   )
 }
 
-/** 生成并写入 osv-scanner 配置；生成日固定为今天（UTC），到期日 = 今天 + 90 天 */
+/** 生成并写入 osv-scanner 配置；生成日固定为今天（UTC），例外取 review-by、残余取 +90 天 */
 function emitOsvConfigText(
-  ignoreEntries: readonly IgnoreEntry[],
+  exceptionEntries: readonly ExceptionEntry[],
   baseline: readonly AuditBaselineEntry[],
   generatedOn: string = todayIsoDate(),
 ): void {
-  const config = buildOsvConfig(ignoreEntries, baseline, generatedOn)
+  const config = buildOsvConfig(exceptionEntries, baseline, generatedOn)
   const file = path.join(REPO_ROOT, OSV_CONFIG_FILE)
   fs.writeFileSync(file, config.text, 'utf8')
-  const ignoreCount = new Set(ignoreEntries.map((entry) => entry.ghsa)).size
+  const exceptionCount = new Set(exceptionEntries.map((entry) => entry.ghsa)).size
   const baselineCount = new Set(baseline.map((entry) => entry.ghsa)).size
   out(
     `osv-scanner 配置已写入 ${OSV_CONFIG_FILE}（${config.entries.length} 条 [[IgnoredVulns]]）：${file}`,
   )
   out(
-    `   来源：audit.ignore ${ignoreCount} 条 + 已知残余 ${baselineCount} 条；` +
+    `   来源：dependency-exceptions.yaml 例外登记 ${exceptionCount} 条 + 已知残余 ${baselineCount} 条；` +
       `另有 ${config.overrides.length} 条 OSV 数据质量例外（[[PackageOverrides]]，不是接受登记）；` +
-      `生成日 ${config.generatedOn}，effectiveUntil ${config.effectiveUntil}（+${OSV_CONFIG_TTL_DAYS} 天）。`,
+      `生成日 ${config.generatedOn}，effectiveUntil ${config.effectiveUntil ?? '逐条标注（见条目）'}。`,
   )
   out(
     '到期后 OSV 扫描会重新报红，届时按文档站 dependency-security 页的季度复核流程处理，' +
@@ -816,15 +633,15 @@ function emitOsvConfigText(
 /** `pnpm walnut security:reconcile [--emit-triage-rule] [--emit-osv-config]`（只读；不执行 dismiss） */
 export async function main(argv: readonly string[] = []): Promise<void> {
   const flags = parseReconcileFlags(argv)
-  const { ignoreEntries, ignoreGhsas, baseline, present } = readRegistries()
+  const { exceptionEntries, exceptionGhsas, baseline, present } = readRegistries()
   if (!present) {
     out(
       `提示：audit 快照（${AUDIT_BASELINE_FILE}）尚未生成 —— 「应关注」清单为空。` +
         '先跑 `pnpm walnut audit:baseline`，再重新对账。',
     )
   }
-  if (flags.emitTriageRule) emitTriageRuleText(ignoreGhsas, baseline)
-  if (flags.emitOsvConfig) emitOsvConfigText(ignoreEntries, baseline)
+  if (flags.emitTriageRule) emitTriageRuleText(exceptionGhsas, baseline)
+  if (flags.emitOsvConfig) emitOsvConfigText(exceptionEntries, baseline)
   if (flags.emitTriageRule || flags.emitOsvConfig) return
   const repo = resolveRepo()
   const token = readGithubToken(repo.host)
@@ -832,16 +649,19 @@ export async function main(argv: readonly string[] = []): Promise<void> {
     fetchAlerts(repo, token, 'open'),
     fetchAlerts(repo, token, 'auto_dismissed'),
   ])
-  const buckets = reconcileBuckets(open, ignoreGhsas, baseline, autoDismissed)
+  const buckets = reconcileBuckets(open, exceptionGhsas, baseline, autoDismissed)
   out(
     `Dependabot open alerts：${open.length} 条；auto_dismissed：${autoDismissed.length} 条；` +
-      `audit.ignore（登记簿历史称呼 auditConfig）：${ignoreGhsas.length} 条；audit 快照：${baseline.length} 条。`,
+      `dependency-exceptions.yaml 例外登记：${exceptionGhsas.length} 条；audit 快照：${baseline.length} 条。`,
   )
-  printBucket('可 dismiss（open 且命中 audit.ignore）', buckets.dismissible)
+  printBucket('可 dismiss（open 且命中 dependency-exceptions.yaml 例外登记）', buckets.dismissible)
   printBucket('应关注（open 且在 audit 快照里）', buckets.watch)
   printBucket('新增欠账（open 且两边都不在）', buckets.newDebt)
-  printBucket('规则漂移（auto_dismissed 但已不在 audit.ignore）', buckets.drift)
-  out(`已由规则正确压住（auto_dismissed 且仍命中 audit.ignore）：${buckets.suppressed.length} 条`)
+  printBucket(
+    '规则漂移（auto_dismissed 但已不在 dependency-exceptions.yaml 例外登记）',
+    buckets.drift,
+  )
+  out(`已由规则正确压住（auto_dismissed 且仍命中例外登记）：${buckets.suppressed.length} 条`)
   if (buckets.drift.length > 0) {
     out(
       '漂移处置：先删掉 GitHub 侧规则并重建（清单里去掉这些 GHSA），再在告警上 Reopen ——' +
@@ -849,11 +669,12 @@ export async function main(argv: readonly string[] = []): Promise<void> {
     )
   }
 
-  const invariant = reconcileInvariant(open, autoDismissed, ignoreGhsas, baseline)
+  const invariant = reconcileInvariant(open, autoDismissed, exceptionGhsas, baseline)
   if (invariant.boardOnly.length === 0) {
     line(
       'ok',
-      '对账不变量：看板（open ∪ auto_dismissed ∪ 快照）⊆ 账面（audit.ignore ∪ 快照），集合差为空。',
+      '对账不变量：看板（open ∪ auto_dismissed ∪ 快照）⊆ 账面' +
+        '（dependency-exceptions.yaml 例外登记 ∪ 快照），集合差为空。',
     )
   } else {
     lineErr(
@@ -869,38 +690,19 @@ export async function main(argv: readonly string[] = []): Promise<void> {
     for (const ghsa of invariant.registryOnly) out(`   - ${ghsa}`)
   }
 
-  const meta = reviewMetaReport(ignoreEntries, todayIsoDate())
+  const meta = reviewDueReport(exceptionEntries, todayIsoDate())
   out(
-    `登记元数据（owner / review-by）：缺 owner ${meta.missingOwner.length} 条；` +
-      `缺 review-by ${meta.missingReviewBy.length} 条；已到期 ${meta.overdue.length} 条；` +
+    `例外登记元数据（owner / review-by）：已到期 ${meta.overdue.length} 条；` +
       `${REVIEW_DUE_SOON_DAYS} 天内到期 ${meta.dueSoon.length} 条。`,
   )
-  if (meta.missingOwner.length > 0) {
-    lineErr(
-      'warning',
-      `登记条目缺少 owner：${meta.missingOwner.length} 条（分组注释写 owner: @handle）`,
-    )
-    for (const entry of meta.missingOwner) {
-      err(`   - ${entry.ghsa}（分组：${entry.group}）`)
-    }
-  }
-  if (meta.missingReviewBy.length > 0) {
-    lineErr(
-      'warning',
-      `登记条目缺少 review-by：${meta.missingReviewBy.length} 条（分组注释写 review-by: YYYY-MM-DD）`,
-    )
-    for (const entry of meta.missingReviewBy) {
-      err(`   - ${entry.ghsa}（分组：${entry.group}）`)
-    }
-  }
   if (meta.overdue.length > 0) {
-    lineErr('warning', `登记条目 review-by 已到期：${meta.overdue.length} 条（按判据复核并续期）`)
+    lineErr('warning', `例外登记 review-by 已到期：${meta.overdue.length} 条（按判据复核并续期）`)
     for (const entry of meta.overdue) {
       err(`   - ${entry.ghsa}（review-by ${entry.reviewBy}）`)
     }
   }
   if (meta.dueSoon.length > 0) {
-    out(`登记条目即将到期（${REVIEW_DUE_SOON_DAYS} 天内，安排复核）：${meta.dueSoon.length} 条`)
+    out(`例外登记即将到期（${REVIEW_DUE_SOON_DAYS} 天内，安排复核）：${meta.dueSoon.length} 条`)
     for (const entry of meta.dueSoon) {
       out(`   - ${entry.ghsa}（review-by ${entry.reviewBy}）`)
     }
