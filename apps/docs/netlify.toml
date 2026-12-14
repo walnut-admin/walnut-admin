@@ -12,3 +12,16 @@ publish = "apps/docs/.vitepress/dist"
 [build.environment]
 NODE_VERSION = "24.22.1"
 PNPM_VERSION = "12.26.0"
+
+# 英文站已下线（`src/en-US/**` 与 `.vitepress/config/en.ts` 已删除），旧路径 301 回根站。
+[[redirects]]
+from = "/en-US/*"
+to = "/"
+status = 301
+force = true
+
+[[redirects]]
+from = "/en-us/*"
+to = "/"
+status = 301
+force = true

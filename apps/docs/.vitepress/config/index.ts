@@ -2,7 +2,6 @@ import { defineConfig } from 'vitepress'
 import { pagefindPlugin } from 'vitepress-plugin-pagefind'
 import { tabsMarkdownPlugin } from 'vitepress-plugin-tabs'
 
-import { search as enSearch } from './en'
 import { shared } from './shared'
 import { zh, search as zhSearch } from './zh'
 
@@ -17,9 +16,8 @@ export default defineConfig({
   ],
   locales: {
     root: { label: '简体中文', ...zh },
-    // `en-US` locale **有意保持注释状态**（的裁决：**不要英文站**）。
-    // 现状：`apps/docs/src/en-US/**` 有 40+ 篇，但它**不被服务** —— 而且它的内容其实是**中文**
-    // （例如 `component/UI/table.md` 开头是「# 表格」），并不是英文站，只是一棵没被服务的副本。
+    // 英文站已下线：`src/en-US/**` 与 `config/en.ts` 均已删除，旧 `/en-US/**`、`/en-us/**`
+    // 由 `apps/docs/netlify.toml` 的 301 规则回根站。不要再加回英文 locale 配置。
   },
   markdown: {
     image: {
@@ -39,7 +37,6 @@ export default defineConfig({
       pagefindPlugin({
         locales: {
           ...zhSearch,
-          ...enSearch,
         },
       }),
     ],

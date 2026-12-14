@@ -6,7 +6,7 @@
 
 ## Project Overview
 
-Walnut Admin 的文档站，VitePress 构建，中英双语（**实际以中文为主**）。
+Walnut Admin 的文档站，VitePress 构建，中文单语（英文站已下线）。
 上游仓库：https://github.com/walnut-admin/walnut-admin ｜ 线上：https://walnut-admin-doc.netlify.app
 
 ## 开发命令
@@ -29,7 +29,6 @@ pnpm taze       # 更新依赖（-i 是 --install；交互式选择用 taze -I�
 - `index.ts` — 主入口，合并 shared + 各 locale 配置
 - `shared.ts` — 通用设置（title / base / sitemap / logo / social）
 - `zh.ts` — 中文 locale（nav / sidebar / search / footer）
-- `en.ts` — 英文 locale（当前基本未启用）
 
 关键点：dev 端口 **8886**；源码在 `src/`；**URL rewrites `zh-CN/:rest*` → `:rest*`**
 （中文是根 locale）；插件：pagefind（搜索）、tabs（选项卡）、mermaid（图表）。
@@ -44,7 +43,6 @@ src/
 │   ├── announcement/   # 版本公告
 │   ├── index.md        # 首页
 │   └── support.md      # 支持页
-├── en-US/              # 英文内容（少量）
 └── public/             # 静态资源
 ```
 
@@ -92,7 +90,8 @@ src/
    `${{ x }}` 会被当**插值**求值，构建直接以 `Cannot read properties of undefined` 失败
    （2026-09-23 实测踩到）。**围栏代码块里是安全的**（VitePress 用 `v-pre` 渲染）。要行内展示，
    要么去掉外层花括号只写表达式，要么用 `<span v-pre>` 包起来。
-7. **Locale**：根 locale 是中文（靠 rewrites），所以中文在 `/`，英文在 `/en-US/`。
+7. **Locale**：根 locale 是中文（靠 rewrites），所以中文在 `/`。英文站已删除；旧 `/en-US/**`、
+   `/en-us/**` 由 `netlify.toml` 的 301 规则回根站，不要再加回英文 locale 或英文内容树。
 8. **别在正文里写会变的计数**（包数 / 包清单 / bin 数 / catalog 条目数 / 「N 份配置」）。
    2026-09-23 一天之内就在这批文档里抓到 **三处已经烂掉的计数**：`14 个 workspace 包`（实为 15）、
    `@walnut/scripts 的 4 个 bin`、`248 个依赖`（实为 242）—— 它们**没有任何门禁**能拦，因为没有
