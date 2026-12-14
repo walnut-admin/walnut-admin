@@ -11,6 +11,10 @@ const frontendContent = [
     link: '/content/frontend/introduction',
   },
   {
+    text: '基础配置总览',
+    link: '/content/frontend/base/',
+  },
+  {
     text: '简化的项目配置',
     link: '/content/frontend/base/project',
   },
@@ -106,6 +110,11 @@ const backendContent = [
     text: '数据模型与表设计',
     link: '/content/backend/schema',
   },
+  // 模块设计的章节入口：按域拆分的模块页共用它，避免 `/content/backend/modules/` 404。
+  {
+    text: '模块设计总览',
+    link: '/content/backend/modules/',
+  },
   {
     text: '认证与令牌',
     link: '/content/backend/modules/auth',
@@ -140,18 +149,22 @@ const backendContent = [
 const nav: DefaultTheme.NavItem[] = [
   {
     text: '包含内容',
-    activeMatch: '^/(content|component)/',
+    activeMatch: '^/(content|component|guide)',
     items: [
       { text: '介绍', link: '/content/introduction' },
+      { text: '内容总览', link: '/content' },
       { text: '架构', link: '/content/monorepo/' },
       { text: 'ADR', link: '/content/adr/' },
       { text: '路线图', link: '/content/roadmap/' },
+      { text: '计划总览', link: '/content/plans/' },
+      { text: '评审总览', link: '/content/review/' },
       { text: '行业调研', link: '/content/industry-research/' },
       { text: '归档', link: '/content/archive/' },
       { text: '前端', link: '/content/frontend/introduction' },
       { text: '组件文档（legacy 快照）', link: '/component/' },
       { text: '后端', link: '/content/backend/introduction' },
-      { text: '共享', link: '/content/shared/introduction' },
+      { text: '共享', link: '/content/shared/' },
+      { text: '旧版指南（归档）', link: '/guide/' },
     ],
   },
   {
@@ -165,6 +178,7 @@ const nav: DefaultTheme.NavItem[] = [
     text: '记录',
     activeMatch: '/record/',
     items: [
+      { text: '记录总览', link: '/record/' },
       { text: 'wsl', link: '/record/wsl' },
       { text: '日常记录', link: '/record/daily' },
       { text: '服务器记录', link: '/record/server' },
@@ -320,6 +334,8 @@ const sidebar: DefaultTheme.Sidebar = {
     },
     {
       text: '架构决策记录 (ADR)',
+      // ADR 条目多，默认展开会把侧栏撑满；收起后仍保留索引与全部链接，点组标题即可展开。
+      collapsed: true,
       items: [
         { text: 'ADR 索引', link: '/content/adr/' },
         { text: '0001 包命名', link: '/content/adr/0001-package-naming' },
@@ -444,8 +460,11 @@ const sidebar: DefaultTheme.Sidebar = {
     {
       // 计划与设计：活跃的设计真源 / 路线图与已完结的实施计划（自仓库根 docs/plans/
       // 迁入）。每篇篇头有状态与后续演进指向；已完全闭环、仅作历史留痕的过程文档归「归档」段；本段的「已完结」篇仍是当前设计真源。
+      // 默认收起：先露「计划总览」入口，避免首屏可见条目过多。
       text: '计划与设计',
+      collapsed: true,
       items: [
+        { text: '计划总览', link: '/content/plans/' },
         { text: '数据权限行级设计', link: '/content/plans/data-scope-design' },
         { text: '数据权限 Phase 2-3 计划', link: '/content/plans/data-scope-phase2-3-plan' },
         { text: '数据权限整改计划', link: '/content/plans/data-scope-remediation-plan' },
@@ -545,6 +564,8 @@ const sidebar: DefaultTheme.Sidebar = {
     },
     {
       text: '行业调研',
+      // 调研是冻结语料，数量多且不是日常入口；默认收起，索引仍排在首位。
+      collapsed: true,
       items: [
         { text: '调研索引', link: '/content/industry-research/' },
         {
@@ -747,6 +768,7 @@ const sidebar: DefaultTheme.Sidebar = {
       // 不为任何目录做门禁特例。正文是评审当时的快照，未追改；现状看 ADR 0022 与各专题文档。
       text: '后端评审',
       items: [
+        { text: '评审总览', link: '/content/review/' },
         { text: '评审汇总（FINDINGS）', link: '/content/review/backend/' },
         { text: '接口清单（API Catalog）', link: '/content/review/backend/api-catalog' },
         { text: '接口文档注解审查（DOC）', link: '/content/review/backend/api-docs-findings' },
@@ -771,11 +793,44 @@ const sidebar: DefaultTheme.Sidebar = {
     {
       text: '共享',
       items: [
+        { text: '章节总览', link: '/content/shared/' },
         { text: '介绍', link: '/content/shared/introduction' },
         { text: '设备追踪', link: '/content/shared/device' },
         { text: 'Cap.js简易人机验证', link: '/content/shared/capjs' },
         { text: '接口签名安全防护', link: '/content/shared/sign' },
         { text: 'opaque认证', link: '/content/shared/opaque' },
+        {
+          text: '写作规范（内部，非用户文档）',
+          link: '/content/shared/WRITING_GUIDE',
+        },
+      ],
+    },
+  ],
+
+  // 旧版指南：多仓合并前的入门 / 深入文档。页面本身不可删（历史参考），
+  // 但统一按「归档」定位，入口页负责把读者送回现行文档。
+  '/guide/': [
+    {
+      text: '旧版指南（归档）',
+      items: [
+        { text: '指南总览', link: '/guide/' },
+        { text: '旧版简介', link: '/guide/introduction' },
+        { text: '旧版开始', link: '/guide/start' },
+        { text: '项目配置', link: '/guide/configuration' },
+        { text: '项目规范（旧版）', link: '/guide/lint' },
+        {
+          text: '深入（历史实现）',
+          collapsed: true,
+          items: [
+            { text: '配置', link: '/guide/deep/config' },
+            { text: '图标', link: '/guide/deep/icon' },
+            { text: '菜单', link: '/guide/deep/menu' },
+            { text: '权限', link: '/guide/deep/permission' },
+            { text: '路由', link: '/guide/deep/route' },
+            { text: '状态管理', link: '/guide/deep/state' },
+            { text: '选项卡', link: '/guide/deep/tab' },
+          ],
+        },
       ],
     },
   ],
@@ -784,6 +839,7 @@ const sidebar: DefaultTheme.Sidebar = {
     {
       text: '记录',
       items: [
+        { text: '记录总览', link: '/record/' },
         { text: 'wsl', link: '/record/wsl' },
         { text: '日常记录', link: '/record/daily' },
         { text: '服务器记录', link: '/record/server' },

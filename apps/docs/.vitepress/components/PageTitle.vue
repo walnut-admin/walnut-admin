@@ -22,36 +22,71 @@ function isItemsNode(node: NavNode): node is { items: NavNode[] } {
   return 'items' in node
 }
 
-// 从导航配置中查找匹配的标题
-function findTitleInNav(nodes: readonly NavNode[], path: string): string | null {
-  for (const node of nodes) {
-    if (isLinkNode(node) && path.startsWith(node.link)) {
-      return node.text
-    }
-    if (isItemsNode(node)) {
-      const nestedTitle = findTitleInNav(node.items, path)
-      if (nestedTitle) return nestedTitle
-    }
-  }
-  return null
+// 标题候选：保留「发现顺序」用于同长度竞争的 tie-break。
+// nav 先于 sidebar 收集 —— 两者链接长度相同时（通常是精确命中同一页）沿用原先
+// 「nav 优先」的可见结果，避免这次修复顺手改掉现有页面标题。
+interface TitleCandidate {
+  text: string
+  link: string
 }
 
-// 从侧边栏配置中查找匹配的标题。侧边栏节点直接用 VitePress 的 `SidebarItem`
-// （它的 `text?` / `link?` / `items?` 本来就是全可选的，不需要另立类型）。
-function findTitleInSidebar(
-  nodes: readonly DefaultTheme.SidebarItem[],
-  path: string,
-): string | null {
+// 只比较路径部分：侧边栏里有 `…/architecture-todo#搁置-…` 这类锚点链接，
+// 带 hash 直接 `startsWith` 永远匹配不到 route.path，还会被误当成页面链接。
+function normalizeLink(link: string): string {
+  const [pathname = ''] = link.split(/[#?]/)
+  if (!pathname || pathname === '/') return '/'
+  return pathname.replace(/\/+$/, '')
+}
+
+// 边界感知的前缀判断：`/content/plans` 不应匹配 `/content/plans-extra`。
+function matchesPath(path: string, link: string): boolean {
+  if (link === '/') return path === '/'
+  return path === link || path.startsWith(`${link}/`)
+}
+
+function collectNavTitles(nodes: readonly NavNode[], candidates: TitleCandidate[]): void {
   for (const node of nodes) {
-    if (node.link && path.startsWith(node.link)) {
-      return node.text ?? null
-    }
-    if (node.items) {
-      const nestedTitle = findTitleInSidebar(node.items, path)
-      if (nestedTitle) return nestedTitle
+    if (isLinkNode(node)) {
+      candidates.push({ text: node.text, link: node.link })
+    } else if (isItemsNode(node)) {
+      collectNavTitles(node.items, candidates)
     }
   }
-  return null
+}
+
+// 侧边栏节点直接用 VitePress 的 `SidebarItem`
+// （它的 `text?` / `link?` / `items?` 本来就是全可选的，不需要另立类型）。
+function collectSidebarTitles(
+  nodes: readonly DefaultTheme.SidebarItem[],
+  candidates: TitleCandidate[],
+): void {
+  for (const node of nodes) {
+    if (node.link && node.text) {
+      candidates.push({ text: node.text, link: node.link })
+    }
+    if (node.items) {
+      collectSidebarTitles(node.items, candidates)
+    }
+  }
+}
+
+// 最长匹配优先：精确匹配天然是最长前缀；长度相同时保留先收集到的候选（nav → sidebar、各自原顺序）。
+// 这是章节索引页能进 sidebar 的前提：子页会命中自己更长的精确链接，不会被组标题抢先。
+function findBestTitle(candidates: readonly TitleCandidate[], path: string): string | null {
+  const normalizedPath = normalizeLink(path)
+  let best: TitleCandidate | null = null
+  let bestLength = -1
+
+  for (const candidate of candidates) {
+    const link = normalizeLink(candidate.link)
+    if (!matchesPath(normalizedPath, link)) continue
+    if (link.length > bestLength) {
+      best = candidate
+      bestLength = link.length
+    }
+  }
+
+  return best?.text ?? null
 }
 
 // `themeConfig.sidebar` 有两种形态：`SidebarItem[]`（单组）或 `SidebarMulti`（按路径分组，
@@ -65,16 +100,17 @@ function sidebarGroupsOf(sidebar: DefaultTheme.Sidebar | undefined): DefaultThem
 // 计算当前页面的标题
 function getPageTitle(): string {
   const path = route.path
+  const candidates: TitleCandidate[] = []
 
-  // 优先从导航中查找
-  const navTitle = findTitleInNav(theme.value.nav ?? [], path)
-  if (navTitle) return navTitle
-
-  // 然后从侧边栏查找
+  // nav 与 sidebar 合并成一组候选后统一按「最长匹配」裁决。不要退回「nav 先命中就返回」：
+  // nav 里的组入口（如 `/guide/`）会把 `guide/start` 这类子页的标题全部改写成组标题。
+  collectNavTitles(theme.value.nav ?? [], candidates)
   for (const group of sidebarGroupsOf(theme.value.sidebar)) {
-    const sidebarTitle = findTitleInSidebar(group, path)
-    if (sidebarTitle) return sidebarTitle
+    collectSidebarTitles(group, candidates)
   }
+
+  const matchedTitle = findBestTitle(candidates, path)
+  if (matchedTitle) return matchedTitle
 
   // 最后使用frontmatter或默认标题
   return page.value.title || '未设置标题'
