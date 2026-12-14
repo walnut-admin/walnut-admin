@@ -224,8 +224,8 @@ monitor 由三个互不依赖的子 controller 组成。
 
 force-quit 撤该 `(userId, deviceId)` 的全部 RT（P1-9 已修为全量撤销）并向在线设备发
 `FORCE_QUIT` socket 事件；P2-12 修复后（2026-10-28）事务提交后还按设备清
-`AUTH:SESSIONS` / `AUTH:PERMISSIONS` / `AUTH:MFA:VERIFIED` 三键 —— 配合 JWT validate 的
-会话键校验，被踢设备的旧 AT 立即 40101。monitor 行不存在时返回 `false`（不是 404）；
+`AUTH:SESSIONS` / `AUTH:MFA:VERIFIED`（`AUTH:PERMISSIONS` 设备缓存已随 P2-3 删除读写路径） ——
+配合 JWT validate 的会话键校验，被踢设备的旧 AT 立即 40101。monitor 行不存在时返回 `false`（不是 404）；
 非法 uuid 由参数管道拒绝 40002。
 
 列表默认排序是 `lastActiveAt`（admin 列表），但 `app_monitor_user` 的索引只有
@@ -352,7 +352,7 @@ list 行与 read 响应都没有 `id` 字段（P3-14），前端以 `filePath` �
 | `postgres`    | `TypeOrmHealthIndicator.pingCheck`，显式传 `WalnutPGConnectionName` 的 DataSource —— **迁移回归哨兵**（B 段用它直接验证连接可用） |
 | `memory-heap` | `checkHeap`，阈值 200 MB                                                                                                          |
 | `memory-rss`  | `checkRSS`，阈值 200 MB                                                                                                           |
-| `disk`        | `checkStorage`，阈值 75%，路径硬编码 `C:/`（P3-22：Linux / 容器没有 `C:/`，会抛错并被兜底成 50000）                               |
+| `disk`        | `checkStorage`，阈值 75%，检查根按 `process.platform` 取（Windows `C:/`、类 Unix `/`；P3-22 已修复）                              |
 
 terminus 在本仓不抛 503：超阈时返回 `status: 'down'`，HTTP 仍是 200 + 统一响应壳；只有
 indicator 自身抛异常（如 `disk` 路径不存在）才走全局兜底 50000。
@@ -421,15 +421,16 @@ indicator 自身抛异常（如 `disk` 路径不存在）才走全局兜底 5000
 | GET `/app/health/postgres`    | 同左                                | `app:health:postgres`           | — → indicator（迁移哨兵）               |
 | GET `/app/health/memory-heap` | 同左                                | `app:health:memory-heap`        | — → indicator（200 MB）                 |
 | GET `/app/health/memory-rss`  | 同左                                | `app:health:memory-rss`         | — → indicator（200 MB）                 |
-| GET `/app/health/disk`        | 同左                                | `app:health:disk`               | — → indicator（75%，`C:/`，P3-22）      |
+| GET `/app/health/disk`        | 同左                                | `app:health:disk`               | — → indicator（75%，按平台取根）        |
 
 ## 6. 已知行为注记
 
 以下均已在 `apps/server/apps/api/test/api/DESIGN-ISSUES.md` 登记，这里只写与本篇相关的现状与指向。
 
-- **P0-6（D 段新登记）**：`GET /app/key/current/:type` 无角色/权限点，任何已登录用户可读取
-  `RSA_PAIR.privateKeyPem` 与 `AES_KEY_URL.keyB64`。`key.api-spec.ts` 已断言私钥出现在响应里；
-  该端点不是「公开公钥」，与 `GET /security/rsa/public-key` 的定位不同。
+- **P0-6（已修复，2026-10-28）**：`GET /app/key/current/:type` 的 `RSA_PAIR` 视图挂
+  `app:key:read`（root 短路），`AES_KEY_URL` 视图保持登录可读；响应只含公开面
+  （`publicKeyPem` / `keyB64`），**永不包含 `privateKeyPem`**。与 `GET /security/rsa/public-key`
+  的定位不同。
 - **P2-30（D 段新登记）**：key 轮转没有重叠窗口与旧密文回退。`rotate` 把旧行置 DEPRECATED 后，
   `DecryptRequest` 只能拿当前 ACTIVE 私钥解密；轮转瞬间在途的旧公钥密文 40011。同时
   `getCurrentActiveKey` 不校验 `validEnd`，过期未轮转的 key 仍被当作当前 key。

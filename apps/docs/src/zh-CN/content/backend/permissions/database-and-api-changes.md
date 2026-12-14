@@ -289,14 +289,14 @@ erDiagram
 - `realm` 不是外键。`sys_user` / `sys_role` / `sys_menu` 三张表各有一列，但彼此之间没有 `realm` 外键；跨表一致性靠登录入口、权限计算与读路径过滤，不靠 DB 约束。
 - `realm` 不是租户（tenant）。它没有进入 DataScope 谓词，也不是 PG RLS 的策略维度；数据权限仍按部门/owner 等既有维度解析（worklog W-15 明确记「DataScope 未按 realm 分支」，`apps/docs/src/zh-CN/content/plans/overnight-worklog.md:101`）。`auth_client_policy` 在 DataScope 里只是「全局共享配置」的系统通道例外（`apps/server/apps/api/src/common/repository/data-scope.ts:170-172`）。
 - **最小真源是 3 处**：`sys_user.realm`（用户属于哪个账号域）、`sys_role.realm`（角色属于哪个域）、`sys_menu.realm`（菜单/权限码属于哪个域）。角色轴按 `user.realm` 过滤（`user.repo.service.ts:211-246`），菜单/权限按 `realm` 过滤（`menu.shared.service.ts:143-152`）。
-- `auth_refresh_token.realm`、`sys_log_auth.realm` 是**快照**：前者让 RT 行在用户被删/改域后仍能解释会话归属，后者让审计比被引用对象活得久；它们不是第二套账号域定义。`auth_client_policy.realm` **已删除**（179346，见 §2.4）：realm 由 `client_type` 推导，策略表不再落 realm。
+- `auth_refresh_token.realm`、`sys_log_auth.realm` 是**快照**：前者让 RT 行在用户被删/改域后仍能解释会话归属，后者让审计比被引用对象活得久；它们不是第二套账号域定义。`auth_client_policy.realm` 曾被 179346 删除、**179355（K7b）已恢复**为显式 `(realm, client_type)` 策略行（见 §2.4 / §2.4.1）。
 - `sys_user_role` / `sys_role_menu` **没有 `realm` 列**（DDL 见 `1792922206018-InitSchema.ts:322-340`）。这意味着写入侧可以在 junction 里制造「admin 用户绑 app 角色」或「app 角色绑 admin 菜单」的跨域行；读路径会按 `user.realm` / 菜单 realm 过滤，所以这些行不会真正授予跨域权限，但 DB 里会留下脏绑定。这是**已知完整性缺口**：当前靠读路径过滤 + 测试/运维清理，不是 DB 约束。
 
 #### 2.5.4 重复与可派生清单 {#dedup-list}
 
 | 对象                                | 审计结论                                                         | 依据 / 说明                                                                                                                                                                                       | 处置（2026-12-11 已落地）                                                                     |
 | ----------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `auth_client_policy.realm`          | 可从 `client_type` 派生                                          | `client.ts:51-56` 的映射是唯一规则；策略行曾用它做 `(realm, client_type)` 唯一键与可读配置                                                                                                        | **已删除列**（179346）：唯一键改为 `client_type` 单列，realm 读取时推导                       |
+| `auth_client_policy.realm`          | 179346 时曾被当作可从 `client_type` 派生                         | `client.ts:51-56` 的映射是唯一规则；策略行曾用它做 `(realm, client_type)` 唯一键与可读配置                                                                                                        | 179346 删除列、**179355（K7b）恢复为显式 `realm` 列与组合唯一键**（见 §2.4.1）                |
 | RT JWT 的 `realm` / `ct`            | 当前**没有业务消费点**                                           | 签发时写入（旧 `token.service.ts`），`refresh.strategy` 只透传到 `req.RT`；刷新链比对的是请求声明 × RT 行的 `client_type`，signout 用行上的 `clientType`，没有业务逻辑读 RT JWT 的 `realm` / `ct` | **已停止签发**（179346）：只签 `{ jti, sid }`；旧 RT 多 claim 仍可验签，strategy 丢弃多余字段 |
 | `idx_sys_user_realm`                | 无直接查询使用点                                                 | 用户查询按 id / userName；角色轴过滤走 `sys_user_role` join，不按 `sys_user.realm` 单列过滤                                                                                                       | **已删除**（179346）                                                                          |
 | `idx_sys_role_realm`                | 使用点弱/与 junction 路径重叠                                    | 角色查询按 `user_role.userId` join 后过滤 `role.realm`；按 realm 的过滤被 `uq_sys_role_realm_name` 前缀覆盖                                                                                       | **已删除**（179346）                                                                          |
@@ -310,7 +310,7 @@ erDiagram
 
 - **没有第二套会话表**，也没有 1:1 复刻 Sa-Token。P0/P1 的做法是扩展 `auth_refresh_token` 并复用既有 Redis `AUTH:SESSIONS`：RT 行负责持久会话与撤销，Redis 键负责 AT 在线性。
 - **唯一新增表是 `auth_client_policy`**，它是端级策略配置，不是会话表、不是权限表，也不参与登录身份判定。
-- `realm` 的权威定义只在 `sys_user` / `sys_role` / `sys_menu` 三处；RT / 审计上的 `realm` 是快照，策略的 `realm` 是纯派生值（179346 起不再落库）。
+- `realm` 的权威定义只在 `sys_user` / `sys_role` / `sys_menu` 三处；RT / 审计上的 `realm` 是快照；策略表的 `realm` 在 179346 曾被删除，**179355（K7b）已恢复为显式列**（`(realm, client_type)` 组合唯一），见 §2.4.1。
 
 #### 2.5.6 两条结构风险 {#structural-risks}
 

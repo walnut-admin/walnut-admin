@@ -101,7 +101,8 @@ sys_user_device 1 ── 1 当前用户的锁屏状态  (locked 列；与 sys_de
 `apps/server/libs/guards/src/guards/device.guard.ts` 的判定顺序：
 
 1. `@WalnutAdminGuardDeviceFree()` → 放行；开发态 `req.isPostman` → 放行。
-2. 取签名 `DEVICE_ID` cookie；缺失**或形态不是** `d1_` + 32 位小写 hex（旧裸 64 hex /
+2. 经统一 helper `getWalnutAdminDeviceIdWithSource` 读取设备 id（签名 `DEVICE_ID` cookie 优先；
+   非浏览器端回落 `x-device-id` header）；缺失**或形态不是** `d1_` + 32 位小写 hex（旧裸 64 hex /
    伪造 / 空）→ **40605**（`WalnutAdminExceptionDeviceNotAcceptable`）。判据唯一真源是
    `apps/server/libs/const/src/app/device.ts` 的 `isValidDeviceId`。
 3. 读 `SYSTEM:DEVICE:<deviceId>` 缓存（经 `AppTechCacheDeviceService`，实际 Redis 键带
@@ -163,7 +164,8 @@ sys_user_device 1 ── 1 当前用户的锁屏状态  (locked 列；与 sys_de
 - lock 端点的 body 只有 `lockRoute`（可空），**不接受** `lockMode` / `lockPwdHash` /
   `lockCrossDevice`；因此 user_device 的 lock 与 me 的 lock 走同一条共享服务，语义一致。
 - force-quit 的 `user-kick-other` 在撤 RT + socket 通知之外，事务提交后按设备清
-  `AUTH:SESSIONS` / `AUTH:PERMISSIONS` / `AUTH:MFA:VERIFIED`（P2-12 已修复，2026-10-28）：
+  `AUTH:SESSIONS` / `AUTH:MFA:VERIFIED`（P2-12 已修复，2026-10-28；`AUTH:PERMISSIONS`
+  设备缓存已被 P2-3 删除读写路径）：
   配合 JWT validate 的会话键校验，被踢设备的旧 AT 立即 40101。
 - 锁屏不撤 RT：锁屏是「会话仍有效、界面被遮」的语义，由 Lock guard 在 API 层拦 40118，
   解锁后用同一 AT 继续。
@@ -457,16 +459,17 @@ user_mfa/webauthn 行）。
 
 ### 5.4 auth/mfa 与 user_mfa 两套端点的分工
 
-| 端点                                                 | 是否校验第二因子         | 职责                                                                                                                                                                                   |
-| ---------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /auth/mfa/status`                               | 否                       | 当前用户/当前设备可用的方法：`[{ type: totp, enabled }, { type: webauthn, enabled }]`；totp 按用户、webauthn 按当前设备                                                                |
-| `POST /auth/mfa/verify`                              | **否**（只查已绑定记录） | body `{ trusted }`；用 `methodsRequiredCount` 与**用户维度已启用的类型数**（跨设备按 type 去重）比较，满足后写 `sys_user.mfa_setup=true`、设备 trusted、`AUTH:MFA:VERIFIED`，并轮换 RT |
-| `POST /system/user/mfa/totp/verify`                  | 是（TOTP 码）            | 验码成功后同一 post-verification                                                                                                                                                       |
-| `POST /system/user/mfa/webauthn/authenticate/verify` | 是（WebAuthn 断言）      | 验签成功后同一 post-verification                                                                                                                                                       |
+| 端点                                                 | 是否校验第二因子                           | 职责                                                                                                                                                                                                                                                                                                          |
+| ---------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /auth/mfa/status`                               | 否                                         | 当前用户/当前设备可用的方法：`[{ type: totp, enabled }, { type: webauthn, enabled }]`；totp 按用户、webauthn 按当前设备                                                                                                                                                                                       |
+| `POST /auth/mfa/verify`                              | **否**（只消费 ticket 并检查已绑定类型数） | **P0-1（2026-12-10）起必须先消费一次性 ticket**（`AUTH:MFA:TICKET:<userId>:<deviceId>:<sessionId>`，120s，`GETDEL`；没有 ticket → 40115）；再比较 `methodsRequiredCount` 与**用户维度已启用的类型数**（跨设备按 type 去重），满足后写 `sys_user.mfa_setup=true`、设备 trusted、`AUTH:MFA:VERIFIED`，并轮换 RT |
+| `POST /system/user/mfa/totp/verify`                  | 是（TOTP 码）                              | 验码成功后同一 post-verification                                                                                                                                                                                                                                                                              |
+| `POST /system/user/mfa/webauthn/authenticate/verify` | 是（WebAuthn 断言）                        | 验签成功后同一 post-verification                                                                                                                                                                                                                                                                              |
 
-因此 `/auth/mfa/verify` 是「登录后的设备可信声明」，不是输入验证码的端点；真正的第二因子
-校验在 system 模块的两个通道。两条链最终都落到同一 `handlePostVerification`（trusted 落库、
-`AUTH:MFA:VERIFIED`、RT revoke-and-insert、回种新 jti cookie）。
+因此 `/auth/mfa/verify` 不是通用第二因子输入端点，而是**首次绑定流程的收尾动作**（凭 ticket）；
+新设备登录后的第二因子校验走 system 模块两个通道（TOTP / WebAuthn verify）。两条链最终都落到
+同一 `handlePostVerification`（trusted 落库、`AUTH:MFA:VERIFIED`、RT revoke-and-insert、
+回种新 jti cookie）。
 
 MFA 成立判据已统一（P2-24，2026-10-29）：`getIsCurrentUserMfaVerified` 与 cron 的
 `updateMfaSetupStatusForCronJob` 都按**用户 + 类型集合**计算
@@ -589,7 +592,7 @@ read / lock / unlock 三个端点是 LockFree，因此**不能**用它们验证 
 - **P1-6（已修复）**：identity 的 `POST list` 空 DTO、bind 的 `setAsSecurity` 缺省、
   `update` 的 null 判据、`update/status` 的探测腿四簇已处理。
 - **P2-12（已修复，2026-10-28）**：force-quit / admin-kick 撤 RT 之外，事务提交后按设备清
-  会话 / 权限 / MFA verified 三键，旧 AT 立即失效。
+  会话 / MFA verified（`AUTH:PERMISSIONS` 设备缓存已随 P2-3 删除读写路径），旧 AT 立即失效。
 - **P2-21（C 段新登记）**：device 的 lock/ban 是 read-modify-write，无行锁；并发两把状态位
   会丢更新。Device guard 缓存 miss 时用「读库时的整行快照」回填缓存，若与 lock/ban 的
   after-commit 双写交错，旧快照会覆盖新缓存，DB 的 locked/banned 在缓存无 TTL 的情况下

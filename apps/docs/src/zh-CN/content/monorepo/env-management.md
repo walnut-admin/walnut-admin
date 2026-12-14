@@ -24,10 +24,10 @@ walnut-admin/
     └── env-local/         ← 明文真实值
 ```
 
-| 目录             | 内容                                   | 提交 Git?     | 谁生成             |
-| ---------------- | -------------------------------------- | ------------- | ------------------ |
-| `env-encrypted/` | `encrypted:...` 密文，文件内注释即模板 | ✅ 是（安全） | `pnpm encrypt-env` |
-| `env-local/`     | 明文真实值                             | ❌ 否         | `pnpm setup-env`   |
+| 目录             | 内容                                   | 提交 Git?     | 谁生成                    |
+| ---------------- | -------------------------------------- | ------------- | ------------------------- |
+| `env-encrypted/` | `encrypted:...` 密文，文件内注释即模板 | ✅ 是（安全） | `pnpm walnut encrypt-env` |
+| `env-local/`     | 明文真实值                             | ❌ 否         | `pnpm setup-env`          |
 
 ### 2. 多环境密钥
 
@@ -44,7 +44,7 @@ walnut-admin/
 解密时 dotenvx 逐个尝试，哪个能解开就用哪个。
 
 ::: info 2026-08-09 encrypt 行为变更
-`pnpm encrypt-env` 每次对全部 7 个文件生成**全新密钥**，并从零重建 `.env.keys`
+`pnpm walnut encrypt-env` 每次对全部 7 个文件生成**全新密钥**，并从零重建 `.env.keys`
 （基础 .env 1 行 + 每环境 2 个 key，**不会累积**历史密钥）。旧密钥立即作废，改完需将
 新 `.env.keys` 同步到 1Password，并提交 `env-encrypted/` 到 Git。加密先在临时
 目录完成、校验可解密后才原子替换正式文件，任一步失败都不会改动现有内容。
@@ -53,8 +53,8 @@ walnut-admin/
 ### 3. 日常命令
 
 ```bash
-pnpm setup-env     # 一键解密 env-encrypted/ → env-local/
-pnpm encrypt-env   # 修改 env-local/ 后重新加密（每次全量重建 .env.keys，旧密钥作废）
+pnpm setup-env            # 一键解密 env-encrypted/ → env-local/（根脚本）
+pnpm walnut encrypt-env   # 修改 env-local/ 后重新加密（每次全量重建 .env.keys，旧密钥作废）
 ```
 
 > **dotenvx CLI 从哪来**：`@dotenvx/dotenvx` 是 `@walnut/scripts` **自己的 dependency**（不再挂在根
@@ -131,7 +131,7 @@ admin 的基础 `.env`（无环境后缀）存放构建必填的 `VITE_*` 变量
 `dotenvx encrypt -f <file> -fk .env.keys` 对**没有** `DOTENV_PUBLIC_KEY_*` 头的明文会生成
 **新的密钥对并追加进 `.env.keys`**（等于悄悄轮换环境主密钥）。只想轮换单个值时，要把原
 密文解出的明文连同 `DOTENV_PUBLIC_KEY_*` 头一起喂回 encrypt（F2 轮换 `APP_COOKIE_SECRET`
-的做法，见 2026-11-26 提交说明）；全量轮换走 `pnpm encrypt-env`。
+的做法，见 2026-11-26 提交说明）；全量轮换走 `pnpm walnut encrypt-env`。
 :::
 
 ::: tip 2026-11-26：值里不要有未加引号的 `#`

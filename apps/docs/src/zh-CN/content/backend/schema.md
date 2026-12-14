@@ -21,7 +21,7 @@ MongoDB 侧的 24 个集合 1:1 映射为表，数组字段 `sys_user.roles` / `
 **表数 / 列数 / jsonb / FK 不以本篇为准，判据是 migration**：
 `pnpm exec typeorm migration:show -d ./apps/cli/src/data-source.cli.ts`（从 `apps/server/` 执行）
 列出全部已应用的 migration，`apps/api/migrations/1792922206018-InitSchema.ts` 与后续 migration
-的 DDL 是结构真源（当前快照 **30 张业务表**；数字随 migration 演进，改表时不要拿本篇当列清单）。
+的 DDL 是结构真源（表数随 migration 演进，以 migration 为准；改表时不要拿本篇当列清单）。
 
 ### 1.2 uuid 三通道
 
@@ -188,7 +188,7 @@ ETL 装载后的孤儿/环检测兜底；递归 CTE 再以 `CYCLE` 子句做 SQL
 
 ### 3.6 jsonb 与 text[] 的边界（§5.5）
 
-17 个 jsonb 列的共同判据是「整体读写、无字段级查询，或一列多型」：设备画像四列、身份 metadata、
+jsonb 列的共同判据是「整体读写、无字段级查询，或一列多型」：设备画像四列、身份 metadata、
 锁屏 lock_route、偏好 layout、操作日志的请求/响应与前后快照、`sys_deleted.content`、
 `app_demo.demo_object`、`app_error.headers` / `payload`、`app_key.meta`、`sys_menu.watermark`。
 同质字符串数组用 `text[]`（可建 GIN、元素类型明确），不用 jsonb 数组；`sys_menu.meta` 主体
@@ -239,7 +239,7 @@ ETL 装载后的孤儿/环检测兜底；递归 CTE 再以 `CYCLE` 子句做 SQL
 | `app_key`         |             11 |             11 |          11 | `pk_app_key`、`ck_app_key_type` / `ck_app_key_status`、`uq_key`、`idx_app_key_status` 一致；无 `(type, version)` 唯一 / ACTIVE 部分唯一，与 P1-1 的「锁方案」一致                                                                                        |
 
 **结论：结构层面无漂移。** 表数 / 列数 / FK 数以 migration 与实体对账为准（本节抽样四张表；
-总览计数口径见 §1.1 的判据，当前快照 30 张业务表）；抽样四张表的
+总览计数口径见 §1.1 的判据）；抽样四张表的
 约束名与索引名全部对得上。发现的是**注释/文档层面的滞后**：
 
 1. **`sys_menu.cache_key_strategy` 的 CHECK 取值域**：phase2 §4.3 写 `('name','path')`，实体

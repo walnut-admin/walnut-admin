@@ -13,22 +13,25 @@
 ### 1.1 顺序与职责
 
 ```
-IP -> Security -> Device -> Risk(前) -> CAP(前) -> JWT -> Risk(后) -> CAP(后) -> MFA -> Sign -> Lock
+IP -> Security -> Device -> Risk(前) -> CAP(前) -> JWT -> Realm -> Risk(后) -> CAP(后) -> MFA -> Sign -> Lock -> Throttler -> Authorization
 ```
 
-| #   | Guard                        | 职责                                                                                           | 主要失败码                                    | 跳过装饰器                                                                                                               |
-| --- | ---------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 1   | `WalnutAdminGuardIP`         | 查 `realIp` 是否在永久（`APP:SETTING` 的 `app.global.ipBlackList`）或临时（Redis）黑名单       | 40603                                         | `@WalnutAdminGuardIpFree()`（**当前 0 处调用**：批次 8 / B3 撤掉了全部 4 处豁免 —— IP 黑名单没有中间件兜底，豁免即缺口） |
-| 2   | `WalnutAdminGuardSecurity`   | UA 存在性、恶意路径、bot、可疑请求、OS/浏览器白名单（第一方桌面 token 显式放行）               | 40604 / 40610 / 40608 / 40609 / 40601 / 40602 | 无（仅 dev 的 `isPostman` 旁路）                                                                                         |
-| 3   | `WalnutAdminGuardDevice`     | 校验签名 `DEVICE_ID` cookie；缓存/DB 查设备行；封禁与锁定判定；IP 漂移时更新设备 IP            | 40605 / 40606 / 40607                         | `@WalnutAdminGuardDeviceFree()`                                                                                          |
-| 4   | `WalnutAdminGuardRisk`（前） | 采集 pre-auth 频率，评估 IP/设备/失败登录/位置/频率，写 `request.risk`                         | 40666（当前不可达，见 P1-13）                 | 无                                                                                                                       |
-| 5   | `WalnutAdminGuardCap`（前）  | 读 `request.risk.comprehensive.recommendation`；强制 `CAPJS_TOKEN` cookie 与缓存校验           | 40111 / 40116 / 40117                         | `@WalnutAdminGuardCapFree()`                                                                                             |
-| 6   | `JwtAccessGuard`             | `Authorization: Bearer <AT>`；`validate` 查 `AUTH:SESSIONS`                                    | 40101                                         | `@WalnutAdminGuardJwtFree()`；另有 `@WalnutAdminGuardJwtOptional()`                                                      |
-| 7   | `WalnutAdminGuardRisk`（后） | 合并 post-auth 的 user/userDevice 评估，重写 `request.risk`                                    | 40666（同前）                                 | 无                                                                                                                       |
-| 8   | `WalnutAdminGuardCap`（后）  | 与 #5 同一实现；已有 userId 时把 critical factor 标记为用户-设备维度                           | 40116 / 40117                                 | `@WalnutAdminGuardCapFree()`                                                                                             |
-| 9   | `WalnutAdminGuardMFA`        | 已登录用户的 `mfaSetup` 强制与设备级 MFA 可信缓存                                              | 40114 / 40115                                 | `@WalnutAdminGuardMFAFree()`                                                                                             |
-| 10  | `WalnutAdminGuardSign`       | HMAC 签名验签（未登录单因子 / 已登录双因子）                                                   | 40112 / 40113                                 | `@WalnutAdminGuardSignFree()`                                                                                            |
-| 11  | `WalnutAdminGuardLock`       | 用户-设备锁定状态（两个缓存键都缺失时回源 DB；P1-20 修复了旧实现把 miss 折叠成「未锁定」的洞） | 40118                                         | `@WalnutAdminGuardLockFree()`                                                                                            |
+| #   | Guard                           | 职责                                                                                                                                     | 主要失败码                                    | 跳过装饰器 / 开关                                                                                                        |
+| --- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 1   | `WalnutAdminGuardIP`            | 查 `realIp` 是否在永久（`APP:SETTING` 的 `app.global.ipBlackList`）或临时（Redis）黑名单                                                 | 40603                                         | `@WalnutAdminGuardIpFree()`（**当前 0 处调用**：批次 8 / B3 撤掉了全部 4 处豁免 —— IP 黑名单没有中间件兜底，豁免即缺口） |
+| 2   | `WalnutAdminGuardSecurity`      | UA 存在性、恶意路径、bot、可疑请求、OS/浏览器白名单（第一方桌面 token 显式放行）                                                         | 40604 / 40610 / 40608 / 40609 / 40601 / 40602 | 无（仅 dev 的 `isPostman` 旁路）                                                                                         |
+| 3   | `WalnutAdminGuardDevice`        | 校验签名 `DEVICE_ID` cookie；缓存/DB 查设备行；封禁与锁定判定；IP 漂移时更新设备 IP                                                      | 40605 / 40606 / 40607                         | `@WalnutAdminGuardDeviceFree()`                                                                                          |
+| 4   | `WalnutAdminGuardRisk`（前）    | 采集 pre-auth 频率，评估 IP/设备/失败登录/位置/频率，写 `request.risk`                                                                   | 40666（当前不可达，见 P1-13）                 | 无                                                                                                                       |
+| 5   | `WalnutAdminGuardCap`（前）     | 读 `request.risk.comprehensive.recommendation`；强制 `CAPJS_TOKEN` cookie 与缓存校验                                                     | 40111 / 40116 / 40117                         | `@WalnutAdminGuardCapFree()`                                                                                             |
+| 6   | `JwtAccessGuard`                | `Authorization: Bearer <AT>`；`validate` 查 `AUTH:SESSIONS`                                                                              | 40101 / 40120 / 40121 / 40123                 | `@WalnutAdminGuardJwtFree()`；另有 `@WalnutAdminGuardJwtOptional()`                                                      |
+| 7   | `WalnutAdminGuardRealm`         | realm / clientType 准入：非法声明 40099、入口白名单 / 策略停用 / default-deny 缺元数据 40122；`AUTH_ADMISSION_MODE` 决定 enforce 面      | 40099 / 40122                                 | `@RequireRealm` / `@RequireClientType` metadata；`AUTH_ADMISSION_MODE`                                                   |
+| 8   | `WalnutAdminGuardRisk`（后）    | 合并 post-auth 的 user/userDevice 评估，重写 `request.risk`                                                                              | 40666（同前）                                 | 无                                                                                                                       |
+| 9   | `WalnutAdminGuardCap`（后）     | 与 #5 同一实现；已有 userId 时把 critical factor 标记为用户-设备维度                                                                     | 40116 / 40117                                 | `@WalnutAdminGuardCapFree()`                                                                                             |
+| 10  | `WalnutAdminGuardMFA`           | 已登录用户的 `mfaSetup` 强制与设备级 MFA 可信缓存                                                                                        | 40114 / 40115                                 | `@WalnutAdminGuardMFAFree()`                                                                                             |
+| 11  | `WalnutAdminGuardSign`          | HMAC 签名验签（未登录单因子 / 已登录双因子）                                                                                             | 40112 / 40113                                 | `@WalnutAdminGuardSignFree()`                                                                                            |
+| 12  | `WalnutAdminGuardLock`          | 用户-设备锁定状态（两个缓存键都缺失时回源 DB；P1-20 修复了旧实现把 miss 折叠成「未锁定」的洞）                                           | 40118                                         | `@WalnutAdminGuardLockFree()`                                                                                            |
+| 13  | `WalnutAdminGuardThrottler`     | 全局限流（K5 从 tech.module 迁回组合根）；`@WalnutAdminDecoratorThrottle` 动态覆盖该端点的 limit / ttl / blockDuration                   | 42900                                         | 端点装饰器 `@WalnutAdminDecoratorThrottle`                                                                               |
+| 14  | `WalnutAdminGuardAuthorization` | `@HasPermission` / `@HasRole` 的唯一全局执行点（K5），严格在 Throttler 之后；`@Public` 跳过；`@DynamicAuthorization` 跳过静态 PERMISSION | 40105 / 40106                                 | `@Public`、`@DynamicAuthorization`；无资源元数据直接放行（缺准入元数据由 RealmGuard 拒）                                 |
 
 顺序的隐含约束（改装配顺序前必须逐条核对）：
 
@@ -40,8 +43,11 @@ IP -> Security -> Device -> Risk(前) -> CAP(前) -> JWT -> Risk(后) -> CAP(后
 - **Risk 跑两次、CAP 跑两次**是为了「登录前按设备/IP 判、登录后叠加用户维度」；
   `app.module.ts` 里 Risk/CAP 各注册了两个 `APP_GUARD` provider（同一个类、两个实例），
   两轮共享 `request.risk`。
-- **方法级 Guard 在全局链之后**：`@HasPermission` / `@HasRole` / `@RequireSensitive` /
-  functional / throttle 都晚于 Sign 与 Lock。
+- **Realm 紧跟 JWT**：它读 JWT 解析出的身份 / 端点 metadata；必须排在 post-auth Risk / CAP 之前。
+- **Authorization 严格在 Throttler 之后**（K5）：未授权请求同样消耗配额，40105 / 40106 不抢 429。
+- **资源授权已全局化**：`@HasPermission` / `@HasRole` 不再由方法级 `@UseGuards` 执行，而是统一的
+  `WalnutAdminGuardAuthorization`；仍走方法级装饰器的是敏感操作（`@UseGuards` / `@RequireSensitive`）、
+  functional 与动态授权等（晚于全局链）。
 
 Free 装饰器的实现都是 `SetMetadata(Symbol(...), true)`，Guard 用
 `reflector.getAllAndOverride([handler, class])` 读取，**handler 优先于 controller 类**。
@@ -61,30 +67,33 @@ Security guard 在 bot 检查之后直接放行，不再查 OS / 浏览器白名
 ### 1.2 权限与角色（方法级）
 
 **权限守卫** `WalnutAdminGuardPermission`，经 `@WalnutAdminDecoratorHasPermission(permission,
-mode = 'and')` 挂载：
+mode = 'and')` 挂载（由全局 `Authorization` Guard 在 Throttler 之后调用）：
 
-1. 没有权限元数据：告警并放行（装饰器使用错误）。
+1. 没有权限元数据：fail-closed —— 记 error 并抛 40105（装配错误不能把端点向所有登录用户开放）。
 2. 没有 `req.user`：40105。
-3. **root 短路**：`roleMode === 'combinable' && roleNames[0] === 'root'`，或
-   `roleMode === 'switchable' && currentRoleName === 'root'`，直接放行。
-4. **visitor 特例**：`switchable + visitor` 时只允许 `app:shared:ali:sts` 与所有以
-   `:list` / `:read` 结尾的权限串；数组按 `every` 判定。
-5. 其余用户读缓存 `AUTH:PERMISSIONS:<userId>:<deviceId>`：
-   - 键缺失 → **40105（无懒重建）**；
-   - 单串：`includes`；
-   - 数组：默认 `and`（`every`）或显式 `or`（`some`）。
-6. 缓存的**唯一写入口**是 `GET /auth/permissions`（`SysMenuSharedService.getPermissions`）；
-   signout 删除该键。缓存 TTL 现状见 P1-15。
+3. **角色 / 权限快照来自 `AuthorizationProvider`**（默认 `RbacAuthorizationProvider`）：读实时
+   membership 并派生有效角色集与权限串；**不读 AT payload 快照、不读 `AUTH:PERMISSIONS` 设备缓存**
+   （P2-3 / K5 后该设备维度缓存已无读写方）。memo 不可用或读取失败一律 fail-closed 40105。
+4. **root 短路**：`isWalnutAdminRootActor` —— COMBINE 下 `roleNames.includes('root')`，SWITCH 下
+   `currentRoleName === 'root'`（不再依赖「首位角色」）。
+5. **visitor 特例**：effective 集合恰好只有 visitor 且 `roleMode=switchable + currentRoleName=visitor`
+   时生效：required 的每条必须在只读后缀白名单内（`isWalnutAdminVisitorReadOnlyPermission`，含
+   `app:shared:ali:sts`），且仍须由 effective 权限集实际授予；数组按 `and` / `or`。
+6. 其余用户走 `PermissionMatcher`：精确匹配 + 授予侧前缀通配（`system:user:*` / `art.*`）+ 数组
+   默认 `and`（fail-closed）/ 显式 `or`；`*` 仅 root。
+7. 细节与失效通道见 [授权](../permissions/authorization.md)；缓存键是 `AUTH:USER:AUTHZ:<userId>:<av>`
+   等派生缓存，见 [权限与安全](../permissions/index.md) §5。
 
-**角色守卫** `WalnutAdminGuardRole`（`@WalnutAdminDecoratorHasRole`）只读 AT payload 的
-`roleNames` / `currentRoleName`，不走缓存；root 短路与 visitor 拒绝同上。数组 `and` 模式仅在
-COMBINE 下真正判定；`switchable + and` 是误配组合 —— P3-32（2026-10-29）起直接抛 40106，
-不再只打日志静默放行（全仓数组调用方都显式传 `or`，零破坏）。
+**角色守卫** `WalnutAdminGuardRole`（`@WalnutAdminDecoratorHasRole`）同样只依赖
+`AuthorizationProvider` 的 effective 角色快照（memo 不可用 / 失败 fail-closed 40106），不再回退
+AT payload 快照；root 短路与 visitor 拒绝同上。数组 `and` 模式仅在 COMBINE 下真正判定；
+`switchable + and` 是误配组合 —— P3-32（2026-10-29）起直接抛 40106，不再只打日志静默放行。
 
 **visitor 拒绝守卫** `WalnutAdminGuardVisitorDeny`（`@WalnutAdminDecoratorVisitorDeny`）：
-方法级守卫，`switchable + currentRoleName=visitor` → 40105；未登录放行（交 JWT 守卫）。
-当前挂在 `GET /system/menu/tree`（P2-20：菜单树含隐藏行与权限串，visitor 无导航需求 ——
-导航来自 `/auth/permissions`）。
+effective 角色集合**恰好只有 visitor** → 40105（通过 `AuthorizationProvider` 取 effective 快照；
+端口异常 fail-closed）；未登录放行（交 JWT 守卫）。全局 `Authorization` Guard 会在角色/权限之前按
+同一判据复算它。当前挂在 `GET /system/menu/tree`（P2-20：菜单树含隐藏行与权限串，visitor 无
+导航需求 —— 导航来自 `/auth/permissions`）与设备敏感读端点（P0-B）。
 
 **敏感操作守卫** `WalnutAdminGuardSensitive`（`@WalnutAdminGuardRequireSensitive({ level,
 type })`）：要求已登录；Redis 键 `sensitive_op:<userId>:<deviceId>:<level>` 存在即放行
@@ -103,12 +112,11 @@ type })`）：要求已登录；Redis 键 `sensitive_op:<userId>:<deviceId>:<lev
 50301）；P1-10（2026-12-11）起 Google 登录已补全、不再使用该选项，当前仓库内没有
 `defaultClosed` 端点 —— 保留能力供将来「上线前默认关闭」的新 provider 使用。
 
-**throttle** 不是全局 Guard，只在挂了 `@WalnutAdminDecoratorThrottle(...)` 的端点生效
-（CAP challenge/redeem、`system/device/initial`、OTP send）。tracker 默认取 `realIp`；
-OTP 的 tracker 是 `identifier:ip`。动态覆盖只改该端点的 limit/ttl，P1-10 起同步覆盖
-`blockDuration`；P1-16（2026-10-28）修正了 OTP 的元数据键（装饰器 Symbol ↔ 守卫字符串
-错位），`OtpSettingService.sendLimit/sendTtl` 自此真实生效，且动态 ttl 同步进
-`blockDuration`。超限响应是 **HTTP 200 + `body.code = 42900`**（P3-1 裁决），`Retry-After`
+**throttle** 由全局 `WalnutAdminGuardThrottler`（链尾、Authorization 之前）执行；挂了
+`@WalnutAdminDecoratorThrottle(...)` 的端点（CAP challenge/redeem、`system/device/initial`、
+OTP send）会动态覆盖该端点的 limit / ttl。tracker 默认取 `realIp`；OTP 的 tracker 是
+`identifier:ip`。动态覆盖同步覆盖 `blockDuration`；`OtpSettingService.sendLimit/sendTtl`
+由此真实生效。超限响应是 **HTTP 200 + `body.code = 42900`**（P3-1 裁决），`Retry-After`
 头给出剩余秒数。
 
 ### 1.3 数据权限（行级 scope）
@@ -303,7 +311,8 @@ cap.js 本身的接入方式、前端 widget 的挑战/兑换两段、以及 401
 
 ### 4.2 Device Guard
 
-1. 取签名 `DEVICE_ID` cookie；缺失**或形态不是** `d1_` + 32 位小写 hex（旧裸 64 hex /
+1. 经统一 helper `getWalnutAdminDeviceIdWithSource` 读取设备 id（签名 `DEVICE_ID` cookie 优先；
+   非浏览器端回落 `x-device-id` header）；缺失**或形态不是** `d1_` + 32 位小写 hex（旧裸 64 hex /
    伪造 / 空）→ **40605**。判据唯一真源是 `libs/const/src/app/device.ts`，DB 侧同形态 CHECK。
 2. `SYSTEM:DEVICE:<deviceId>` 缓存未命中时回源 `sys_device`（P2-2：DB 是 `locked/banned`
    真源），查无 → 40605；命中则回填缓存。
@@ -423,17 +432,18 @@ User 0.2、UserDevice 0.3。
 - **P1-13（已修复，2026-10-28）**：风险层口径定为「只触发 CAP 升级、不做阻塞」——
   `shouldBlock` 字段摘除；risk.guard 不再自行拒绝请求，受控异常不再被自身 catch 吞掉
   （40666 若未来由受控路径抛出可直达全局过滤器）。
-- **P1-15（新登记）**：`AUTH:PERMISSIONS` 缓存 TTL 被写成 `AT 秒数 * 1000`，权限撤销/角色
-  调整在缓存层面可驻留约 1000 倍 AT 时长；permission.guard 只读该缓存。
-- **P1-16（新登记）**：OTP 发送端点的动态限流不生效 —— 装饰器写元数据的键是 Symbol，
-  `OtpThrottleGuard` 用字符串 `'OTP_THROTTLE_SERVICE'` 读取，永远取不到 provider，
-  实际退回全局 throttle 配置。
+- **P1-15（已修复 / 历史口径）**：`AUTH:PERMISSIONS` 设备维度缓存已被 P2-3 删除读写路径
+  （Guard 改读 `AuthorizationProvider`，现役用户快照是 `AUTH:USER:AUTHZ:<userId>:<av>`），
+  本条只保留历史记录，不再描述现役行为。
+- **P1-16（已修复，2026-10-28）**：OTP 动态限流的元数据键错位已修，`sendLimit` / `sendTtl`
+  自此真实生效。
 - **P2-11（已修复，2026-10-29）**：nonce 去重改为单命令 `SET NX EX`，并发同 nonce 恰一通过
   （guard-matrix 新增 `Promise.all` 双请求用例）。
 - **P2-15（已修复，2026-10-28）**：永久 IP 黑名单的锚点行 `app.global.ipBlackList` 由 seed
   显式落盘（`apps/server/db/seed/app_setting.json`，值与读腿同为 JSON 字符串数组），
   `check-seed` 新增机械判据防止未来再导出时丢行。
 - **P2-12（已修复，2026-10-28）**：踢下线（force-quit / admin-kick）在撤 RT 之外，事务
-  提交后按设备清 `AUTH:SESSIONS` / `AUTH:PERMISSIONS` / `AUTH:MFA:VERIFIED`；旧 AT 立即失效。
+  提交后按设备清 `AUTH:SESSIONS` / `AUTH:MFA:VERIFIED`（P2-3 后设备维度权限缓存已无读写方，
+  不再清）；配合 JWT 会话键校验，旧 AT 立即失效。
 - **P3-17（新登记）**：`ENDPOINTS.md` 把 `security/sensitive/verify` 的请求登记为
   `{basic,action,type,code}`，与 DTO 实际字段 `{level,operationType,method,credential}` 不符。

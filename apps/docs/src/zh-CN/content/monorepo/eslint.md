@@ -33,7 +33,7 @@ export default baseConfig()
 |------|------|---------|
 | `vue` | `vue.ts` | `apps/admin`、`apps/docs`、`packages/platform-web/ui`——Vue 3 + TypeScript（+ UnoCSS） |
 | `nest` | `nest.ts` | `apps/server`——NestJS + ESM + decorators（带本地装饰器排序规则 `nest-local-rules.ts`；`ts/consistent-type-imports` 刻意关闭，理由见 [ADR 0033](../adr/0033-server-esm-migration.md) Decision 3） |
-| `base` | `base.ts` | **根 `eslint.config.ts`**、`apps/e2e`、`packages/generated/api-types`，以及没有自己配置的包（platform-any/*、platform-web 的 client / http / hoc、tooling/*）—— 纯平台无关基线（不开 Vue / UnoCSS）+ 两条脚本入口规则 `script-rules.ts` |
+| `base` | `base.ts` | **根 `eslint.config.ts`**、`apps/e2e`、`packages/generated/api-types`，以及没有自己配置的包（platform-any/*、platform-web 的 client / hoc、tooling/*）—— 纯平台无关基线（不开 Vue / UnoCSS）+ 两条脚本入口规则 `script-rules.ts` |
 
 各消费者在包根写一行 `eslint.config.ts`：
 
@@ -44,7 +44,7 @@ import nestConfig from '@walnut/eslint-config/nest'
 export default nestConfig()
 ```
 
-目前有本地 `eslint.config.ts` 的是：根、`apps/admin`、`apps/docs`、`apps/e2e`、`apps/server`、`packages/generated/api-types`、`packages/platform-web/ui`（admin / docs / ui 用 `vue`、server 用 `nest`、其余用 `base`；两个 base 消费方都带自己的 `ignores`，理由写在各文件顶部）。其余包（platform-any/*、platform-web 的 client / http / hoc、tooling/*）在 `pnpm lint` 时向上回溯到**根配置**（= `base` 预设）—— 也就是说 `base.ts` 的改动会直接改这些包的 lint 行为。`ui` 因包内有 `.vue` 而建本地 `vue` 预设 config（与 admin / docs 同判据）。
+目前有本地 `eslint.config.ts` 的是：根、`apps/admin`、`apps/desktop`、`apps/docs`、`apps/e2e`、`apps/miniapp`、`apps/mobile-app`、`apps/server`、`packages/generated/api-types`，以及 UI 目录组内的四个子包（`packages/platform-web/ui/{base,composite,motion,plugin}`）。admin / docs / miniapp / mobile-app / 四个 UI 子包用 `vue`，server 用 `nest`，desktop / e2e / api-types 与根入口用 `base`；自带 `ignores` 的配置在文件顶部写了理由。没有本地配置的包（platform-any/*、platform-web 的 client / hoc、tooling/*）在 `pnpm lint` 时向上回溯到**根配置**（= `base` 预设）—— 也就是说 `base.ts` 的改动会直接改这些包的 lint 行为。
 
 `types:check` 在本包是真正的类型检查（此前是空跑的 `echo`；现在与全仓其余包一致走 `tsrs --noEmit --pretty`）——预设本身是 TS 源码，写错类型会在 `pnpm types:check` 当场报错。
 

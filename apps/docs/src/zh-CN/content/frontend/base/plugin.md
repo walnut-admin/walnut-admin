@@ -2,7 +2,7 @@
 
 ## 一、插件概述
 
-项目基于<WBaseLink preset="vite">Vite</WBaseLink>生态，使用了近20种插件以实现功能开发、性能优化及开发体验提升。插件配置入口已抽成共享包，位于 <WFrontLink path="/tooling/vite-config/src/plugins/index.ts">`tooling/vite-config/src/plugins/index.ts`</WFrontLink>（2026-11 从 admin 的 `build/vite/` 抽出，说明见 <WFrontLink path="/tooling/vite-config/README.md">`tooling/vite-config/README.md`</WFrontLink>）。
+项目基于<WBaseLink preset="vite">Vite</WBaseLink>生态，使用多种插件以实现功能开发、性能优化及开发体验提升（插件清单以 `tooling/vite-config/src/plugins/index.ts` 为准，本页只解释分类与判据）。插件配置入口已抽成共享包，位于 <WFrontLink path="/tooling/vite-config/src/plugins/index.ts">`tooling/vite-config/src/plugins/index.ts`</WFrontLink>（2026-11 从 admin 的 `build/vite/` 抽出，说明见 <WFrontLink path="/tooling/vite-config/README.md">`tooling/vite-config/README.md`</WFrontLink>）。
 
 ## 二、基础插件
 
@@ -44,7 +44,7 @@
 
 - [vite-plugin-csp-guard]（[CSP] 插件）：
   - 作用：增强应用安全性，加固内容安全策略。
-  - 现状：暂被注释（因开发环境下存在热加载问题，待问题解决后可启用）。
+  - 现状：**默认关**，按构建期 env 开关启用（`VITE_BUILD_CSP`；开发试错另走 `VITE_DEV_CSP`），见 `tooling/vite-config/src/plugins/index.ts` 的 `createCSPPlugin` 分支。
 
 ### 6. 自定义插件
 
@@ -116,22 +116,10 @@
    - 配置：需在Sentry平台创建项目并获取一系列配置项，例如dsn/org/project/authToken
    - 注意：authToken是涉密的配置，这种东西就不要随便上传到公开的仓库中了。
 
-## 五、补充说明：PWA 插件
+## 五、PWA 插件（已不在仓库中）
 
-项目中还包含[vite-plugin-pwa]，目前处于注释状态，具体说明如下：
-
-### 功能目标
-
-该插件主要用于实现PWA（渐进式Web应用）相关能力，核心目标是在用户网络断开时仍能加载部分资源，提供基础离线体验。类似[YouTube]的离线表现：断网状态下刷新页面，仍能打开页面并显示头部、侧边栏等基础结构，同时提示网络断开。
-
-### 实现原理
-
-通过在后台挂载`service worker`，将项目运行所需的最小必要资源（如基础页面结构、离线状态提示组件等）由`service worker`管理。当用户断网时，`service worker`会接管请求，渲染预设的离线内容，保障基础访问体验。
-
-### 当前状态及原因
-
-- 开发环境：已实现断网刷新页面时的离线功能（可打开页面并渲染离线状态图标及提示）。
-- 生产环境：暂被注释，因打包后与代码混淆等生产环境插件存在冲突，导致功能异常，待后续排查解决后可启用。
+项目当前**不再包含** `vite-plugin-pwa`：依赖与插件配置都已移除，`tooling/vite-config/src/plugins/index.ts`
+里没有对应的注册分支。本节保留标题只为指向历史（旧版本曾做过断网离线页试验，因与生产混淆插件冲突没有启用）。
 
 <!-- urls -->
 

@@ -11,7 +11,7 @@
 1. **角色成员关系**：`sys_user_role` 决定用户绑定哪些角色；`sys_role.status` 过滤停用角色；`sys_user.realm` / `sys_role.realm` 做账号域过滤。
 2. **角色 → 菜单授权**：`sys_role_menu` 决定角色能拿到哪些菜单；菜单行的 `meta.permission` 是权限串来源。
 3. **权限计算与缓存**：`AuthorizationProvider`（默认 `RbacAuthorizationProvider`）按实时 membership 合并角色菜单，产出权限串；用户级快照 `AUTH:USER:AUTHZ:<userId>:<av>` 由 JWT strategy 与 Provider 共读，角色 / realm 维度是派生缓存。`GET /auth/permissions` 只负责返回菜单树 / 路由树 / 权限串，**不再写设备维度缓存**。
-4. **放行判定**：方法级 `PermissionGuard` / `RoleGuard` 只依赖授权端口；`authzVersion` 与实时快照负责「授权变更后旧 AT 立即失效」。
+4. **放行判定**：全局 `Authorization` Guard（Throttler 之后）调用 `PermissionGuard` / `RoleGuard`，两者只依赖授权端口；`authzVersion` 与实时快照负责「授权变更后旧 AT 立即失效」。
 
 `AuthorizationProvider` 端口（P2-1）已落地：Guard 不再直接依赖菜单 / 角色服务或权限缓存服务；未来接 ABAC / OpenFGA / Casbin 只换绑定。D4 默认**不建 `sys_permission` 表**，权限码仍由 `sys_menu.permission` 承载。
 
@@ -93,7 +93,7 @@ flowchart TD
 
 ### 5.1 PermissionGuard {#permission-guard}
 
-- 没有权限元数据：告警并放行（装饰器使用错误）。
+- 没有权限元数据：**fail-closed**（记 error 并 40105；装配错误不能把端点向所有登录用户开放）。
 - 没有 `req.user` → 40105。
 - **只依赖 `AuthorizationProvider`**：角色快照与权限串都从端口取（默认实现读实时 membership），不读 AT payload 快照，也不读设备维度缓存。
 - **root 短路**：COMBINE 下 `roleNames.includes('root')`；SWITCH 下 `currentRoleName === 'root'`。`isWalnutAdminRootActor` 与 `permission-matcher.ts` 统一口径，不依赖「首位角色」。

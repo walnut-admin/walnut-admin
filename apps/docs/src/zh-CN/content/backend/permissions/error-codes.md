@@ -94,7 +94,7 @@
 ### 3.2 40108 与 40104 {#signup-banned-vs-account-banned}
 
 - **40108 = 还没建号**：新用户建号分支被关闭（对应通道 `newUserSignup=0`），或身份/绑定数据异常（OTP identity 存在但用户不存在、Google 绑定行存在但用户不存在、同邮箱身份未验证/停用、身份存在但用户不存在）。请求不会产生 `sys_user` 行。
-- **app realm 不是「一律禁止」**：开关打开时，OTP / Google / Gitee / GitHub / 微信（legacy）的新用户会正常建号并授予 `app-user`（SELF、零菜单）；开关关闭只影响**新用户建号分支**，身份/绑定行指向的用户不存在等异常另有 40108 分支。当前 OTP 入口仍只放行 `admin-web` / `admin-desktop`，app realm 的 OTP 开放见计划。
+- **app realm 不是「一律禁止」**：开关打开时，OTP / Google / Gitee / GitHub / 微信（legacy）的新用户会正常建号并授予 `app-user`（SELF、零菜单）；开关关闭只影响**新用户建号分支**，身份/绑定行指向的用户不存在等异常另有 40108 分支。OTP 入口放行四端（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`，K7c 后 miniapp / mobile-app 可承载 admin / app 两域）；app realm 的账号密码（B4）只服务 app realm。
 - **40104 = 已有账号被停用**：用户停用、无角色、全角色停用、当前角色停用，或微信绑定的手机身份停用（legacy 微信链）。
 - 排查时先确认用户行是否存在，再区分「不能注册」与「不能登录」。
 

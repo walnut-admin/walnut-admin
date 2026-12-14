@@ -78,7 +78,9 @@ flowchart TD
   JWT -->|会话绝对上限到点| E40123["40123"]
   JWT -->|realm / ct 与会话记录不一致且强制| E40121["40121"]
   JWT -->|AT.av 落后当前版本| E40120["40120"]
-  JWT -->|通过| R2["Risk 后：合并 user / userDevice"]
+  JWT -->|通过| REALM{"Realm Guard<br/>准入：非法声明 40099 / 入口与策略 40122"}
+  REALM -->|拒绝| E40122["40099 / 40122"]
+  REALM -->|通过| R2["Risk 后：合并 user / userDevice"]
   R2 --> C2{"CAP 后"}
   C2 -->|挑战失败| E4011X
   C2 -->|通过| MFA{"MFA Guard"}
@@ -89,11 +91,12 @@ flowchart TD
   SIGN -->|签名无效或 nonce 重复| E40112["40112"]
   SIGN -->|通过| LOCK{"Lock Guard"}
   LOCK -->|账号-设备锁定| E40118["40118"]
-  LOCK -->|通过| MG["方法级 Guard<br/>Permission / Role / Sensitive / Functional / Throttle"]
-  MG -->|权限缓存缺失/无权| E40105["40105"]
-  MG -->|角色不符| E40106["40106"]
+  LOCK -->|通过| THROTTLE{"Throttler<br/>全局限流"}
+  THROTTLE -->|超限| E42900["42900"]
+  THROTTLE -->|通过| AUTHZ{"Authorization<br/>Permission / Role"}
+  AUTHZ -->|无权 / 角色不符| E4010X["40105 / 40106"]
+  AUTHZ -->|通过| MG["方法级 Guard<br/>Sensitive / Functional / 动态授权等"]
   MG -->|敏感操作未验证| E40119["40119"]
-  MG -->|限流| E42900["42900"]
   MG -->|通过| H["业务 Handler"]
 ```
 
@@ -103,7 +106,9 @@ flowchart TD
 - **Sign 依赖 JWT**：已登录请求的双因子密钥需要 `req.user.userId/sid`。
 - **MFA 依赖 JWT**：`mfaSetup/mfaVerified` 来自 AT payload；JWT 之后才有 `req.user`。
 - **Lock 依赖 JWT**：锁定判定按 `userId + deviceId`。
-- **方法级 Guard 晚于全局链**：`@HasPermission` / `@HasRole` / `@RequireSensitive` / functional / throttle 都在 Sign 与 Lock 之后。
+- **Realm 紧跟 JWT**：准入读 JWT 解析出的身份与端点 metadata，必须在 post-auth Risk / CAP 之前。
+- **Authorization 严格在 Throttler 之后**（K5）：未授权请求同样消耗配额，40105 / 40106 不抢 429。
+- **方法级 Guard 晚于全局链**：敏感操作、functional 与动态授权等仍由 `@UseGuards` / 装饰器挂在具体 handler 上，晚于 Sign / Lock；资源授权（Permission / Role）已收口到全局 Authorization。
 - **Risk 与 CAP 各跑两次**：登录前按设备/IP 判，登录后叠加用户维度；两个实例共享 `request.risk`。
 
 JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-payload.validator.ts`）是：

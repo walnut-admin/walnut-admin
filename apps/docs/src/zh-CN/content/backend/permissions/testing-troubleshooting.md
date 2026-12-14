@@ -101,24 +101,24 @@ flowchart TD
 
 ## 5. 常见排查点 {#common-checks}
 
-| 现象                                 | 先看哪里                                                                                                                                                |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 登录返回 40103，但用户名密码确认正确 | OPAQUE 是否已有 `user_identity(type=password, purpose=login)`；`AUTH:OPAQUE_STATE` 是否 30 秒过期；OTP 是否走了 `newUserSignup`                         |
-| 刷新一直 40102                       | `auth_refresh_token` 是否有未撤销现役行；`session_id` 与 RT JWT 的 `sid` 是否一致；是否漏回种新 jti；旧 jti 是否已超过 reuse 宽限期（超过应看到 40124） |
-| 刷新返回 40124                       | 旧 jti 在轮换后被重放；该设备会话已被撤销。检查客户端是否多标签/多实例共享了同一 jti，查 `[AuthMetrics] rt_reuse_detected` 与异常 IP                    |
-| 刷新/请求返回 40121                  | 请求声明的 `clientType` 与 RT 行/会话记录不一致；K6 起无条件拒绝（share_token 是唯一放行腿）                                                            |
-| OPAQUE / OTP 登录返回 40122          | 该端不在入口白名单（P1-8 前仅 `admin-web` / `admin-desktop`）；`miniapp` / `mobile-app` 待 P1-8 端侧登录开放                                            |
-| `GET /auth/sessions` 看不到某会话    | 只列 `revoked=false` 现役行；已登出/被踢/绝对过期的行不在列表；`current` 由本次 AT 的 `sid` 归一化比较                                                  |
-| 按 sid 踢人返回 40401                | sid 不属于当前用户，或已不是现役行；列表接口返回的 `sid` 是 PG uuid 形态，会话键比较时归一化                                                            |
-| 权限刚改完仍能访问                   | 旧 AT 的 `av` 是否还没刷新（40120 通道）；`AUTH:USER:AUTHZ:<user>:<av>` 是否仍是旧快照；两者不是同一层                                                  |
-| 改 `app.functional.role` 后要求重登  | 不应发生：AUTHZ-02 只清 `AUTH:USER:AUTHZ:*`、不 INCR 版本；如果客户端被踢，查是否误走了角色变更/改密路径                                                |
-| 角色已移除但 `@HasRole` 仍通过       | 确认 effectiveRoleMode（COMBINE/SWITCH）；RoleGuard 已走 `AuthorizationProvider` 的 effective 快照，SWITCH 只看当前角色（AUTHZ-01）                     |
-| visitor 能调用写接口                 | 检查 effective 集合是否只有 visitor；COMBINE 含业务角色时写权限来自业务角色（预期）；只有 visitor 时 `PermissionGuard` 白名单外一律 40105               |
-| visitor 看不到某些页面               | 页面来自 `status=true && show=true` 的本 realm 菜单；隐藏菜单（`show=false`）不下发，SWITCH 当前业务角色不触发 visitor 放大                             |
-| 数据权限看不到本部门数据             | `sys_user.dept_id` 是否为空；角色档位是 DEPT 还是 DEPT_AND_CHILD；部门子树 CTE 是否包含自身                                                             |
-| 接口 200 但列表为空                  | 是否 RLS `anonymous`（事务没写设置）；是否应用层谓词空集；查 `sys_log_operate` 的请求                                                                   |
-| MFA 换绑 40115                       | 本设备是否有 `AUTH:MFA:VERIFIED` 或 trusted；首次开启是否已产生 ticket                                                                                  |
-| 风控偶发 40667                       | 是否在 `risk.sensitivity.ts` 的 fail-close 清单；deviceId / Risk 评估是否异常                                                                           |
+| 现象                                 | 先看哪里                                                                                                                                                                |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 登录返回 40103，但用户名密码确认正确 | OPAQUE 是否已有 `user_identity(type=password, purpose=login)`；`AUTH:OPAQUE_STATE` 是否 30 秒过期；OTP 是否走了 `newUserSignup`                                         |
+| 刷新一直 40102                       | `auth_refresh_token` 是否有未撤销现役行；`session_id` 与 RT JWT 的 `sid` 是否一致；是否漏回种新 jti；旧 jti 是否已超过 reuse 宽限期（超过应看到 40124）                 |
+| 刷新返回 40124                       | 旧 jti 在轮换后被重放；该设备会话已被撤销。检查客户端是否多标签/多实例共享了同一 jti，查 `[AuthMetrics] rt_reuse_detected` 与异常 IP                                    |
+| 刷新/请求返回 40121                  | 请求声明的 `clientType` 与 RT 行/会话记录不一致；K6 起无条件拒绝（share_token 是唯一放行腿）                                                                            |
+| OPAQUE / OAuth 登录返回 40122        | 该端不在入口白名单：OPAQUE / Google / Gitee / GitHub 仅允许 `admin-web` / `admin-desktop`；OTP 入口放行四端（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`） |
+| `GET /auth/sessions` 看不到某会话    | 只列 `revoked=false` 现役行；已登出/被踢/绝对过期的行不在列表；`current` 由本次 AT 的 `sid` 归一化比较                                                                  |
+| 按 sid 踢人返回 40401                | sid 不属于当前用户，或已不是现役行；列表接口返回的 `sid` 是 PG uuid 形态，会话键比较时归一化                                                                            |
+| 权限刚改完仍能访问                   | 旧 AT 的 `av` 是否还没刷新（40120 通道）；`AUTH:USER:AUTHZ:<user>:<av>` 是否仍是旧快照；两者不是同一层                                                                  |
+| 改 `app.functional.role` 后要求重登  | 不应发生：AUTHZ-02 只清 `AUTH:USER:AUTHZ:*`、不 INCR 版本；如果客户端被踢，查是否误走了角色变更/改密路径                                                                |
+| 角色已移除但 `@HasRole` 仍通过       | 确认 effectiveRoleMode（COMBINE/SWITCH）；RoleGuard 已走 `AuthorizationProvider` 的 effective 快照，SWITCH 只看当前角色（AUTHZ-01）                                     |
+| visitor 能调用写接口                 | 检查 effective 集合是否只有 visitor；COMBINE 含业务角色时写权限来自业务角色（预期）；只有 visitor 时 `PermissionGuard` 白名单外一律 40105                               |
+| visitor 看不到某些页面               | 页面来自 `status=true && show=true` 的本 realm 菜单；隐藏菜单（`show=false`）不下发，SWITCH 当前业务角色不触发 visitor 放大                                             |
+| 数据权限看不到本部门数据             | `sys_user.dept_id` 是否为空；角色档位是 DEPT 还是 DEPT_AND_CHILD；部门子树 CTE 是否包含自身                                                                             |
+| 接口 200 但列表为空                  | 是否 RLS `anonymous`（事务没写设置）；是否应用层谓词空集；查 `sys_log_operate` 的请求                                                                                   |
+| MFA 换绑 40115                       | 本设备是否有 `AUTH:MFA:VERIFIED` 或 trusted；首次开启是否已产生 ticket                                                                                                  |
+| 风控偶发 40667                       | 是否在 `risk.sensitivity.ts` 的 fail-close 清单；deviceId / Risk 评估是否异常                                                                                           |
 
 ## 6. 测试覆盖入口 {#test-entry}
 
@@ -132,4 +132,4 @@ flowchart TD
 
 - [ADR 0015：测试策略](../../adr/0015-testing-strategy.md)、[ADR 0016：验证策略](../../adr/0016-validation-strategy.md)。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) §3.5 验收与 §4 表变更 —— 新增断言时以计划里的判据为准。
-- **未接线**：P1-7 原生端 —— Sign/CAP/MFA/Risk/Lock 读取 deviceId 仍只认 cookie，`x-device-id` 的签名/设备闸随 P1-8；P1-8 微信/手机号与 app realm 默认角色仍是端侧批次范围。socket 主动断开已落地（`AUTH_SESSION_REVOKED` / `AUTH_AUTHZ_VERSION_BUMPED` 事件），P1-9/P1-10 与 P2 授权抽象已收口，负向用例按计划 §3.2.4/§3.3 已登记的边界写。
+- **部分落地 / 未接线**：Device / Sign / MFA / Risk 的 deviceId 已走统一 helper（cookie 优先、`x-device-id` 回落），**CAP / Lock 仍只读 `DEVICE_ID` cookie**，原生端（含 K7c 起的 admin 会话）的 CAP / 锁定闸待打通；Risk / Lock 没有端级档位；策略表 CRUD API 已落地但 admin 前端配置页未接线。socket 主动断开已落地（`AUTH_SESSION_REVOKED` / `AUTH_AUTHZ_VERSION_BUMPED` 事件），P1-9/P1-10 与 P2 授权抽象已收口；K7a/K7b/K7c 已完成（K7c 为自动化，真机证据待补），`admin-mobile` 已完全移除。负向用例按计划 §3.2.4/§3.3 已登记的边界写。

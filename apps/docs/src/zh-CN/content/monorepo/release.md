@@ -64,14 +64,14 @@ chore(release): v0.1.0            ← 发版记账提交专用 scope（不是包
 feat(deploy): 部署后验证           ← 基础设施 scope
 ```
 
-| 层           | scope                                                                                    |
-| ------------ | ---------------------------------------------------------------------------------------- |
-| apps         | `admin` `server` `docs`                                                                  |
-| platform-any | `utils` `contract` `types`                                                               |
-| platform-web | `client` `http`                                                                          |
-| generated    | （**没有 scope**）`api-types` 的改动按**路径**归属 —— 它几乎总是随 server DTO 一起重生成 |
-| tooling      | `eslint-config` `commitlint-config` `tooling`                                            |
-| 基础设施     | `docker` `deploy` `pnpm` `release`                                                       |
+| 层           | scope                                                                   |
+| ------------ | ----------------------------------------------------------------------- |
+| apps         | `admin` `desktop` `mobile-app` `miniapp` `server` `docs` `e2e`          |
+| platform-any | `utils` `contract` `types` `http`                                       |
+| platform-web | `client` `hoc` `ui` `ui-composite` `ui-motion` `ui-plugin`              |
+| generated    | `api-types`（改动按**路径**归属 —— 它几乎总是随 server DTO 一起重生成） |
+| tooling      | `eslint-config` `commitlint-config` `tooling`                           |
+| 基础设施     | `docker` `deploy` `pnpm` `release`                                      |
 
 > 白名单真源是 `tooling/commitlint-config/index.ts` 的 `SCOPES`。`tooling` 这个 scope 保留给
 > 工具链包的改动（`@walnut/scripts` / `@walnut/release` / `@walnut/tsconfig` 都在 `tooling/` 下，

@@ -48,7 +48,7 @@ versioning:
 
 > 本次发版迁移对 catalog 的增删：新增 `git-cliff@2.13.1`、`lefthook@2.1.14`、`yaml@2.9.0`；移除 `@changesets/cli`、`@changesets/changelog-github`、`simple-git-hooks`。
 
-> 2026-09-23 工具链拆分对 catalog 的增删：新增 `jiti@2.7.0`（ESLint 加载 `eslint.config.ts` 的官方 TS 加载器，根 devDependency）；`yaml@2.9.0` 与 `git-cliff@2.13.1` 的所有权从根/`@walnut/tooling` 下沉——`yaml` 变为 `@walnut/release` 的 dependency（同时是 `@walnut/scripts` 的 devDependency，只给 lefthook 配置的审计用例用），`git-cliff` 变为 `@walnut/release` 的 dependency；`@dotenvx/dotenvx@2.19.0` 变为 `@walnut/scripts` 的 dependency；**移除 `tsx@4.21.0`**（仓内最后一个使用者是 `apps/admin` 的 `predev` / `types:check:log`，两个脚本改由 Node 24 原生类型剥离执行后已无任何直接依赖）。改动后 catalog 共 242 条。
+> 2026-09-23 工具链拆分对 catalog 的增删：新增 `jiti@2.7.0`（ESLint 加载 `eslint.config.ts` 的官方 TS 加载器，根 devDependency）；`yaml@2.9.0` 与 `git-cliff@2.13.1` 的所有权从根/`@walnut/tooling` 下沉——`yaml` 变为 `@walnut/release` 的 dependency（同时是 `@walnut/scripts` 的 devDependency，只给 lefthook 配置的审计用例用），`git-cliff` 变为 `@walnut/release` 的 dependency；`@dotenvx/dotenvx@2.19.0` 变为 `@walnut/scripts` 的 dependency；**移除 `tsx@4.21.0`**（仓内最后一个使用者是 `apps/admin` 的 `predev` / `types:check:log`，两个脚本改由 Node 24 原生类型剥离执行后已无任何直接依赖）。catalog 条目数随增删变化，以 `pnpm-workspace.yaml` 的 `catalog:` 段为准。
 
 ### `hoist: false`
 
@@ -95,6 +95,7 @@ saveExact: true
 ### `publicHoistPattern`
 
 ```yaml
+# 完整清单以 pnpm-workspace.yaml 的 publicHoistPattern 为准；下面只列代表项
 publicHoistPattern:
   - '@types/sortablejs'
   - '@typescript-eslint/types'
@@ -103,6 +104,7 @@ publicHoistPattern:
   - 'vscode-languageserver-protocol'
   - 'vscode-languageserver-types'
   - 'vue'
+  # 另有 sass / @unocss/eslint-plugin / lodash / alicloud / logform 等，逐条理由写在配置里
 ```
 
 把匹配的包从 `node_modules/.pnpm/` 提升到根 `node_modules/`，使它们能从依赖树的任意位置解析到——这是 `hoist: false` 下唯一的放行通道，只用于确有必要的例外。
@@ -127,8 +129,9 @@ pnpm 10+ 默认禁止依赖执行 `postinstall` 等构建脚本（供应链防�
 strictDepBuilds: false
 allowBuilds:
   '@sentry/cli': true
+  electron: true # 桌面壳：postinstall 下载 Electron 二进制
   lefthook: true # 它的 postinstall 就是 `lefthook install`（装 git 钩子）
-  # 以下全部显式 false
+  # 其余全部显式 false（完整清单见 pnpm-workspace.yaml）
   '@alicloud/openapi-core': false
   '@compodoc/compodoc': false
   '@nestjs/core': false
@@ -137,14 +140,9 @@ allowBuilds:
   '@swc/core': false
   core-js: false
   esbuild: false
-  json-editor-vue: false
-  msgpackr-extract: false
-  rs-module-lexer: false
-  sharp: false
-  vue-demi: false
 ```
 
-**为什么放行项只有两条**：原配置放行 16 条，逐条实测后确认绝大多数不需要构建脚本：
+**为什么放行项只有三条**：原配置放行 16 条，逐条实测后确认绝大多数不需要构建脚本：
 
 - `@swc/core`、`esbuild`、`sharp`、`@parcel/watcher`、`msgpackr-extract`、`rs-module-lexer` 等原生模块都通过 `optionalDependencies` 分发**预编译产物**（如 `@swc/core-win32-x64-msvc`），不需要编译；`git-cliff` 同理（平台二进制同样走 `optionalDependencies`，所以它**没有** `allowBuilds` 条目）；
 - `@nestjs/core`、`core-js`、`@scarf/scarf` 的脚本只是 funding / 遥测提示。
@@ -154,6 +152,8 @@ allowBuilds:
 **`@sentry/cli` 为何保留**：其二进制实际由 `@sentry/cli-<platform>` 提供，实测同样不需要 postinstall；但 Sentry 上传路径本地无法验证（缺真实 DSN / org / project / token），保留其构建脚本作为低成本保险。
 
 **`lefthook` 为何必须放行**：它的 postinstall **就是装 git 钩子那一步**（`lefthook install`）。不放行时本仓 `strictDepBuilds: false` 只会**告警**、不阻断安装 ⇒ pre-commit / commit-msg / pre-push 门禁全部静默消失。装没装上用 `pnpm walnut hooks:check` 机械核对（见 [ADR 0018](/content/adr/0018-git-hooks-lefthook)）。
+
+**`electron` 为何必须放行**：`postinstall` 下载 Electron 二进制；不放行时本地 / CI 没有 `electron` 可执行文件，`electron --version` 与桌面壳冒烟直接失败。这是一次逐条评审后的显式供应链批准。
 
 **`strictDepBuilds: false` 的作用**：pnpm 12 默认在存在被忽略的构建脚本时以 `ERR_PNPM_IGNORED_BUILDS` **阻断安装**。设为 `false` 后只告警，便于逐步确认。新增依赖若确实需要构建脚本，pnpm 会列出包名，照此加入 `allowBuilds` 并置 `true`。
 
@@ -170,6 +170,7 @@ trustPolicyExclude:
   - semver@5.7.2
   - semver@6.3.1
   - undici-types@6.21.0
+  # …其余精确版本（tsrs / @vercel/detect-agent / rollup / vite 等）见 pnpm-workspace.yaml
 blockExoticSubdeps: true
 ```
 
@@ -181,7 +182,7 @@ blockExoticSubdeps: true
 
 `minimumReleaseAge` 显式写出是为了避免默认值变化时策略无声失效。
 
-**`trustPolicyExclude` 的 5 条例外**：均为 2019–2024 年间发布的历史版本，发布时 provenance 机制尚未普及，因而被 `no-downgrade` 判为"可信度下降"。这些版本已冻结且被广泛使用，逐条豁免而非整体关闭策略。
+**`trustPolicyExclude` 的例外**（条数以 `pnpm-workspace.yaml` 为准）：均为历史版本或「发布者身份切换」被 `no-downgrade` 误判的精确版本（如 `chokidar` / `langium` / `semver` / `tsrs` / `@vercel/detect-agent` / `undici-types` / `rollup` / `vite`）。这些版本已冻结且被广泛使用，逐条豁免而非整体关闭策略。
 
 **成本**：pnpm 12 会在安装路径上校验 lockfile 是否满足上述策略（约 2870 条目）。冷缓存实测 11–35 秒（受 registry 网络影响），热缓存约 0.2 秒。
 

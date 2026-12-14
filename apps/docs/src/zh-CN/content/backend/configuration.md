@@ -10,11 +10,11 @@
 
 - `pnpm setup-env` —— 解密 `env-encrypted/` → `env-local/`（新成员初始化，需要根目录的 `.env.keys`，
   私钥经 1Password 共享）
-- `pnpm encrypt-env` —— 改完密钥后把 `env-local/` 重新加密回 `env-encrypted/`
+- `pnpm walnut encrypt-env` —— 改完密钥后把 `env-local/` 重新加密回 `env-encrypted/`
 
 `apps/server/env-local/` 是 gitignored 的。所以「改了 env 却不生效」的第一嫌疑永远是这个顺序问题：
 先 `setup-env`，并且**后端必须从 `apps/server/` 目录启动**（ConfigModule 用 `process.cwd()` 定位 env；
-从仓库根起后端走 `pnpm dev` 或 `pnpm dev:server` —— 它们由 turbo 在 `apps/server/` 下执行，cwd 正确）。
+从仓库根起后端走 `pnpm dev` 或 `pnpm walnut dev:server` —— 它们由 turbo 在 `apps/server/` 下执行，cwd 正确）。
 
 CI 里通过 GitHub Secret `ENV_KEYS`（内容就是 `.env.keys` 全文）自动解密；旧文档里的
 `DOTENVX_KEYS_FILE` 已废弃。
@@ -86,7 +86,7 @@ CI 里通过 GitHub Secret `ENV_KEYS`（内容就是 `.env.keys` 全文）自动
 
 两个都是**可选**项，默认值就是本仓的部署形态（容器前面恰好一层 nginx）。也都不在 `env-encrypted/`
 的模板注释里 —— 需要时手动写进 `env-local/.env.<环境>`（文件名后缀见上面「加载哪几个文件」），
-再 `pnpm encrypt-env` 回写密文（`setup-env` 只负责解密，不会替你补 key）。两者都进
+再 `pnpm walnut encrypt-env` 回写密文（`setup-env` 只负责解密，不会替你补 key）。两者都进
 `apps/server/libs/config/src/validation.ts` 的 env schema，由 `ConfigModule` 在**启动时**校验：
 值不合法是**起不来**，不是静默降级。
 

@@ -28,12 +28,12 @@ Walnut Admin 的 `package.json` 遵循一套严格的脚本约定：**每个 wor
 
 **一致性 > 自由度**。不要有的包叫 `lint`，有的叫 `eslint`——Turbo 需要统一的 task 名来编排。
 
-> 注：以上是**理想约定**，实际并非每个包都齐备——有 `test` 脚本的是 server / contract / utils / client / eslint-config / vite-config / scripts / release（server 的覆盖率脚本叫 `test:cov` 而非 `test:coverage`，utils / client 带 `--passWithNoTests`）；commitlint-config / tsconfig / vitest-config 只有 `lint` / `lint:fix` / `types:check`，没有 `test`（tsconfig 是纯 JSON 预设，`types:check` 只是一句 `echo`）。
+> 注：以上是**理想约定**，实际并非每个包都齐备。哪些包有 `test` / `build` / `dev` 以各包 `package.json` 为准（没有产物的包不是「漏了脚本」，`build` 往往只是一句 `echo` 占位以让 turbo 的 `build` 拓扑成立）；server 的覆盖率脚本叫 `test:cov` 而非 `test:coverage`，部分包带 `--passWithNoTests`；`@walnut/tsconfig` 是纯 JSON 预设，`types:check` 只是一句 `echo`。
 
 ### 2. 根 scripts 只做委托，其余命令住命令表
 
 根 `package.json` 只留**一小组**脚本：`dev`、`build`、`lint`、`lint:fix`、`types:check`、`test`、
-`prepush`、`setup-env`、`release`，入口本身 `walnut`，以及 `lint:root`。保留的判据（见
+`check`、`prepush`、`sbom`、`setup-env`、`release`，入口本身 `walnut`，以及 `lint:root`。保留的判据（见
 [ADR 0029](../adr/0029-command-table-and-entry.md)）：
 
 1. **外部按名字调用它们**：`prepush`（lefthook 的 pre-push）、`setup-env`
@@ -71,6 +71,7 @@ pnpm walnut             # 人在终端里：上下键移动、空格勾选、回
     "test": "turbo test",
     "check": "walnut-check", // 完整本地检查：三步表在 tooling/scripts/src/ci/check.ts
     "prepush": "walnut-prepush", // 门禁表在 tooling/scripts/src/ci/prepush.ts
+    "sbom": "pnpm sbom --sbom-format cyclonedx --prod --out sbom/sbom.cdx.json",
     "setup-env": "walnut-setup-env decrypt",
     "release": "walnut-release",
   },

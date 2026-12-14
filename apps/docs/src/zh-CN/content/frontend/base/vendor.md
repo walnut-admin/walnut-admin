@@ -58,8 +58,8 @@
 
 ### 8. [ua-parser-js]
 
-- **功能**：解析User Agent字符串。
-- **项目状态**：暂未使用。原计划用于指纹追踪逻辑，后期改造后不再需要，但依赖仍保留在项目中。
+- **功能**：解析 User Agent 字符串。
+- **项目状态**：**服务端**的 `UserAgentMiddleware` / Security Guard 与 `@walnut/types` 使用它做 UA 解析与白名单判定；admin 前端当前不直接使用（原计划用于前端指纹追踪，已改用 `@fingerprintjs/fingerprintjs`）。
 
 ## 三、项目后续插件集成计划
 

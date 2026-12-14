@@ -183,8 +183,8 @@ dictData 快照）；junction（`sys_user_role` / `sys_role_menu`）与设备行
 `AppTechCacheService` 把业务键统一加前缀 **`WALNUT_CACHE_`**，值统一包成
 `{ v, ttl, start, t }`（`t` 是 `WalnutAdminConstAppCacheType`：`built-in` / `auth` /
 `controller` / `shared` / `system`）。ttl > 0 走 `SETEX`（秒），ttl 缺省/0 走 `SET`（永不过期）。
-文档与代码里写 `AUTH:PERMISSIONS` 等是**逻辑键**，Redis 里实际是
-`WALNUT_CACHE_AUTH:PERMISSIONS:...`。
+文档与代码里写 `AUTH:USER:AUTHZ:<userId>:<av>` 等是**逻辑键**，Redis 里实际前缀是
+`WALNUT_CACHE_`（如 `WALNUT_CACHE_AUTH:USER:AUTHZ:...`）。
 
 | 通道                             | 入口                                                                                                                                                                                                                                         | 键形态                                                                                                                              | 失效方式                                                                                                                                                 |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -198,8 +198,9 @@ dictData 快照）；junction（`sys_user_role` / `sys_role_menu`）与设备行
   `SECURITY:LOCK:<userId>:global|deviceId`（常量 `SECURITY_LOCK`）**没有 TTL**，
   只能被业务写路径覆盖/删除；`cache.clear()` 也不会清它们（`built-in` / `auth` / `system`
   三类受保护）。
-- 权限缓存 TTL 被写成 `AT 秒数 × 1000`（P1-15），实际驻留时间放大约 1000 倍；
-  `AUTH:MFA:VERIFIED` 用 RT 秒数，单位正确。
+- 授权缓存现役形态是用户级快照 `AUTH:USER:AUTHZ:<userId>:<av>` + 角色 / realm 派生缓存
+  （TTL 与 AT 同寿命；旧的设备维度 `AUTH:PERMISSIONS` 已无读写方，见
+  [权限与安全](../permissions/index.md) §5）；`AUTH:MFA:VERIFIED` 用 RT 秒数，单位正确。
 - appSettings 的 memo 是**进程内**的：多实例部署下，其他实例写 setting 不会失效本进程 memo，
   本进程最长要等到下一次本地 `setAppSettings` 才回正；绕过服务直删 Redis 键也不会失效
   （只有监控台的删缓存端点接了防御性失效）。当前部署形态是单实例，这条边界登记为 P2-27。
@@ -369,7 +370,8 @@ cache / event / queue / task 没有 HTTP 端点；cache 的只读/删除面在 `
 - **P1-12（已修复）**：dictData 的 deleteMany 装饰器已接线。
 - **P1-2（已修复）**：`delByPattern` 改为 SCAN 分批 + `unlink`，node-redis v5 的批次数组
   不再丢键。
-- **P1-15**：`AUTH:PERMISSIONS` 的 TTL 是 AT 秒数 × 1000，权限变更后旧权限串长期驻留。
+- **P1-15（已修复 / 历史口径）**：`AUTH:PERMISSIONS` 设备维度缓存已被 P2-3 删除读写路径；
+  现役授权派生缓存见 `AUTH:USER:AUTHZ` 与 [授权](../permissions/authorization.md)。
 - **P2-17（已修复，2026-10-29）**：lang create/update 与 locale 共用刷新通道（重算
   `SYS_LANG_ID_LIST` / `SYS_LOCALE_MESSAGES`）。
 - **P2-18**：软删恢复不恢复 junction；恢复菜单丢全部角色授权、恢复用户无法登录。

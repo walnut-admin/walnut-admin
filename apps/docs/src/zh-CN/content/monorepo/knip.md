@@ -29,7 +29,7 @@ pnpm walnut knip:apps
 pnpm walnut knip:fix
 ```
 
-> 实际命令为 `cross-env NODE_OPTIONS=--max-old-space-size=8192 knip ...`（防 OOM + Windows 兼容）。`knip:packages` 使用 `--workspace ./packages/*/*`——此前写的 `packages/*` 匹配不到 `platform-any/*` 这类**两层**目录，knip 静默空操作，当时声称的"零发现"是假象；2026-08-08 修复为两层通配后才是真实结果。
+> 实际命令为 `cross-env NODE_OPTIONS=--max-old-space-size=8192 knip ...`（防 OOM + Windows 兼容）。`knip:packages` 同时给 `--workspace ./packages/*/*`（`platform-any/*` 这类两层目录）、`--workspace ./packages/*/*/*`（UI 目录组的子包）与 `--workspace ./tooling/*`——只写 `packages/*` 会匹配不到两层目录，knip 静默空操作；完整 argv 以命令表为准。
 
 ---
 
@@ -298,8 +298,8 @@ Configuration hints     ← 冗余配置建议；不是 issues，不影响退出
 当成「需要定期复审的白名单」，而不是当成永不失败的配置。
 
 若将来接门禁，建议先只接 `knip:packages`（分析面最稳定），全仓命令继续做信息性检查。
-若直接调 knip，`--workspace ./packages/*/*` 的两层通配写法仍然成立——`packages/*` 匹配不到
-`platform-any/*` 这类两层目录，会静默空操作。
+若直接调 knip，要同时给 `./packages/*/*`、`./packages/*/*/*` 与 `./tooling/*` 三段 `--workspace`
+（与命令表一致）——只写 `packages/*` 会匹配不到 `platform-any/*` 这类两层目录，静默空操作。
 
 ```yaml
 # .github/workflows/ci.yml 示例片段

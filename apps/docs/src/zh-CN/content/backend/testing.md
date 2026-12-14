@@ -46,7 +46,7 @@ globalSetup（`apps/server/apps/api/test/integration/helpers/global-setup.ts`）
 2. **回收孤儿库**：在独立 PG advisory lock 下，只 drop「名字符合本套规则 + 启动超过 6 小时 +
    当前无活动连接」的测试库 —— 崩溃 run 的残留不会无限堆积，长跑轮次也不会被误收；
 3. 建本轮库 → 跑 migration → **undo 全部 migration 验证可逆** → 重建 → 再跑 migration；
-4. 灌数据：默认 seed 层（7 个参考数据集合，复用 `db:seed:pg` 的 CLI 并做幂等重放）；`TEST_DATA=real`
+4. 灌数据：默认 seed 层（参考数据集合以 `apps/server/db/seed/` 为准，复用 `db:seed:pg` 的 CLI 并做幂等重放）；`TEST_DATA=real`
    时改走 dev 库全量 dump/restore；
 5. 租 Redis 逻辑库（优先 15）。租约保证**新版 run** 不共用同一 index（murlock / risk / Bull
    这些不经过缓存前缀的键也随之隔离）；清理只动 `WALNUT_CACHE_IT_*` 前缀 —— 检测到其他测试
@@ -120,7 +120,7 @@ suite 已随 K7c 删除，没有兼容入口。
    记录 DB 0 只读键数；
 3. 回收超过 6 小时且无活动连接的孤儿测试库（前缀 `walnut_admin_e2e_`）；
 4. 创建 `walnut_admin_e2e_<runId>` → 跑 migration → 走与部署同一条 `db:seed:pg --admin`
-   CLI 播 7 个参考集合并生成 admin 的 OPAQUE 口令身份（CLI 会做登录握手自验）；
+   CLI 播参考集合并生成 admin 的 OPAQUE 口令身份（CLI 会做登录握手自验）；
 5. 用 `DATABASE_PG_APP_USER/PASS` 真连一次新库（运行时角色不可用就不要启动子进程）；
 6. 分配两个随机高位端口（HTTP / socket.io），以 `NODE_ENV=test` + 覆盖后的
    `DATABASE_PG_NAME` / `APP_REDIS_DB` / `APP_CACHE_PREFIX`（`WALNUT_CACHE_SE2E_<runId>`）

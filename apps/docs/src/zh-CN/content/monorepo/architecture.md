@@ -13,24 +13,24 @@ Walnut Admin 是一个**全栈 TypeScript monorepo**，采用 **Turborepo + pnpm
 
 ### 技术栈速览
 
-| 层级       | 技术                                                                                                                                                                                                                                                 |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 包管理     | pnpm 12+（workspace + catalog，`catalogMode: strict`）                                                                                                                                                                                               |
-| 任务编排   | Turborepo 2.11.2（任务拓扑 + 缓存 + 架构边界）                                                                                                                                                                                                       |
-| 类型系统   | TypeScript 双形态：包面是 TNB（classic 6.0.3 外壳 + 进程内 tsgo 7.0.2 引擎），检查器按「包内含不含 `.vue` / Vue JSX」选：有则 `vue-tsc`（admin、docs、hoc、四个 UI 包、miniapp），其余用 tsrs（[ADR 0031](../adr/0031-rust-toolchain-migration.md)） |
-| 代码检查   | oxlint（`correctness` 兜底 + 少量显式增量）+ ESLint 10.3 flat config（`@antfu/eslint-config` + `@walnut/eslint-config`）；Vue 模板、本地规则、类型感知分层留 ESLint                                                                                  |
-| 格式化     | oxfmt（`oxfmt --check` 是唯一真源，含 `sortPackageJson` / `sortImports`；ESLint 已 `stylistic: false`、`eslint-config-prettier` 兜底）                                                                                                               |
-| 版本管理   | pnpm 原生 release management（`versioning.fixed` 单一组：**全部 workspace 包**永远同版本，组成员数由 `versioning-config.test.ts` 机械拦）                                                                                                            |
-| 变更日志   | git-cliff 逐包渲染 `CHANGELOG.md`（PR 链接 + 贡献者）；`pnpm release` 另生成根 `changelog-latest.md`                                                                                                                                                 |
-| 死代码检测 | Knip 6.29（**exit 1 状态为 admin 既存问题**（2026-12-10 迁移期间确认）；仍不进硬门禁，见 [Knip](./knip.md)）                                                                                                                                         |
-| Git Hooks  | lefthook（`lefthook.yml`）+ lint-staged                                                                                                                                                                                                              |
-| 前端框架   | Vue 3 + Vite 8 + Naive UI + UnoCSS                                                                                                                                                                                                                   |
-| 后端框架   | NestJS 12 + SWC + PostgreSQL（TypeORM）+ Redis                                                                                                                                                                                                       |
-| 桌面壳     | Electron 45 + electron-vite 6（主进程 loopback 服务承载 admin dist，`/api` / `/socket` 反代到后端）                                                                                                                                                  |
-| 移动端     | Vue 3 + Vite 8 + Capacitor 9（Android debug APK 先行；iOS 仅 CI 出包）                                                                                                                                                                               |
-| 小程序     | weapp-vite 7（Vite 8）+ wevu + Vue 3 SFC + Wot UI 2.5.1 + Tailwind 4（微信小程序；`touristappid` 占位、构建产物手动上传微信后台）                                                                                                                    |
-| 文档引擎   | VitePress 1.6                                                                                                                                                                                                                                        |
-| Node 要求  | >= 24.24.0                                                                                                                                                                                                                                           |
+| 层级       | 技术                                                                                                                                                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 包管理     | pnpm 12+（workspace + catalog，`catalogMode: strict`）                                                                                                                                                                                                           |
+| 任务编排   | Turborepo 2.11.2（任务拓扑 + 缓存 + 架构边界）                                                                                                                                                                                                                   |
+| 类型系统   | TypeScript 双形态：包面是 TNB（classic 6.0.3 外壳 + 进程内 tsgo 7.0.2 引擎），检查器按「包内含不含 `.vue` / Vue JSX」选：有则 `vue-tsc`（admin、docs、mobile-app、hoc、四个 UI 包、miniapp），其余用 tsrs（[ADR 0031](../adr/0031-rust-toolchain-migration.md)） |
+| 代码检查   | oxlint（`correctness` 兜底 + 少量显式增量）+ ESLint 10.3 flat config（`@antfu/eslint-config` + `@walnut/eslint-config`）；Vue 模板、本地规则、类型感知分层留 ESLint                                                                                              |
+| 格式化     | oxfmt（`oxfmt --check` 是唯一真源，含 `sortPackageJson` / `sortImports`；ESLint 已 `stylistic: false`、`eslint-config-prettier` 兜底）                                                                                                                           |
+| 版本管理   | pnpm 原生 release management（`versioning.fixed` 单一组：**全部 workspace 包**永远同版本，组成员数由 `versioning-config.test.ts` 机械拦）                                                                                                                        |
+| 变更日志   | git-cliff 逐包渲染 `CHANGELOG.md`（PR 链接 + 贡献者）；`pnpm release` 另生成根 `changelog-latest.md`                                                                                                                                                             |
+| 死代码检测 | Knip（当前读数与剩余 `ignoreIssues` 以 `pnpm walnut knip` 与 `knip.config.ts` 为准；仍不进硬门禁，见 [Knip](./knip.md)）                                                                                                                                         |
+| Git Hooks  | lefthook（`lefthook.yml`）+ lint-staged                                                                                                                                                                                                                          |
+| 前端框架   | Vue 3 + Vite 8 + Naive UI + UnoCSS                                                                                                                                                                                                                               |
+| 后端框架   | NestJS 12 + SWC + PostgreSQL（TypeORM）+ Redis                                                                                                                                                                                                                   |
+| 桌面壳     | Electron 45 + electron-vite 6（主进程 loopback 服务承载 admin dist，`/api` / `/socket` 反代到后端）                                                                                                                                                              |
+| 移动端     | Vue 3 + Vite 8 + Capacitor 9（Android debug APK 先行；iOS 仅 CI 出包）                                                                                                                                                                                           |
+| 小程序     | weapp-vite 7（Vite 8）+ wevu + Vue 3 SFC + Wot UI 2.5.1 + Tailwind 4（微信小程序；`touristappid` 占位、构建产物手动上传微信后台）                                                                                                                                |
+| 文档引擎   | VitePress 1.6                                                                                                                                                                                                                                                    |
+| Node 要求  | >= 24.24.0                                                                                                                                                                                                                                                       |
 
 ## 「我要加 X，该放哪」
 
@@ -188,7 +188,7 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
 3. **catalog 统一版本**：依赖版本只写在 `pnpm-workspace.yaml` 的 `catalog:` 段，`catalogMode: strict` 阻止包内直接写版本号。
 4. **`hoist: false`**：严格依赖隔离 —— 每个包只能解析自己 `package.json` 中声明的依赖。仅有少数**精确包名**的 `publicHoistPattern` 例外被提升到根 `node_modules/`。
 5. **供应链防护**：`minimumReleaseAge`（发布冷却期）、`trustPolicy: no-downgrade`（拒绝可信度下降的版本）、`blockExoticSubdeps`（传递依赖禁止异源）三项由 pnpm 在安装时校验 lockfile。
-6. **依赖构建脚本白名单只放行两条**：`@sentry/cli` 与 `lefthook`（它的 postinstall 就是 `lefthook install`，不放行则 git 钩子静默消失，见 ADR 0018）；其余原生模块通过 `optionalDependencies` 分发预编译产物，不需要构建脚本。
+6. **依赖构建脚本白名单只放行少数几条**：`@sentry/cli`、`electron`（postinstall 下载 Electron 二进制）与 `lefthook`（postinstall 就是 `lefthook install`，不放行则 git 钩子静默消失，见 ADR 0018）；其余原生模块通过 `optionalDependencies` 分发预编译产物，不需要构建脚本。完整清单以 `pnpm-workspace.yaml` 的 `allowBuilds` 为准。
 
 ## 共享包体系
 

@@ -8,7 +8,8 @@ Walnut Admin 使用 **Turborepo 2.11** 作为任务编排引擎。它负责解�
 
 ### 1. 任务拓扑编排
 
-[`turbo.json`](https://github.com/walnut-admin/walnut-admin/blob/main/turbo.json) 定义了 11 个任务：
+[`turbo.json`](https://github.com/walnut-admin/walnut-admin/blob/main/turbo.json) 是任务定义的唯一真源
+（任务集合随门禁增删而变，本文只摘录主要任务）：
 
 ```jsonc
 {
@@ -49,7 +50,8 @@ Walnut Admin 使用 **Turborepo 2.11** 作为任务编排引擎。它负责解�
 }
 ```
 
-**`transit` 为什么存在**：本仓 6 个共享包**不构建**（`build` 只是一句 echo），下游读到的是它们的**源码**，
+**`transit` 为什么存在**：本仓多个共享包**不构建**（`build` 只是一句 echo，哪些包属于这一类以各包
+`package.json` 的 `build` 脚本为准），下游读到的是它们的**源码**，
 而 `types:check` 原本 `dependsOn: []` ⇒ 改依赖包源码时它**不失效**、直接回放旧的类型结论。
 `transit` 是没有脚本的传递节点，让「上游的 inputs」沿依赖图逐级并进本 task 的哈希。
 实测与取舍见 [Turbo 缓存边界 §4.2](./turbo-cache-boundary)。
@@ -61,7 +63,7 @@ Walnut Admin 使用 **Turborepo 2.11** 作为任务编排引擎。它负责解�
 执行序：contract#build → utils#build → client#build → admin#build
 ```
 
-**`dev` / `test` 也依赖 `^build`**：后端运行时 `import '@walnut/contract'` 走 `exports.import` → `dist/index.js`（见 ADR 0002 / 0033），而 `dist/` 是 gitignore 的构建产物。fresh clone 后直接 `pnpm dev:server` 若缺这一步会 MODULE_NOT_FOUND——因此 `dev` 与 `test` 都先跑一次 `^build`（Turbo 缓存，通常 <1s）。
+**`dev` / `test` 也依赖 `^build`**：后端运行时 `import '@walnut/contract'` 走 `exports.import` → `dist/index.js`（见 ADR 0002 / 0033），而 `dist/` 是 gitignore 的构建产物。fresh clone 后直接 `pnpm walnut dev:server` 若缺这一步会 MODULE_NOT_FOUND——因此 `dev` 与 `test` 都先跑一次 `^build`（Turbo 缓存，通常 <1s）。
 
 **`build:stage` 是独立任务**：`pnpm walnut build:stage` = `turbo build:stage --filter=@walnut/admin`，由 admin 的 `build:stage`（`vite build --mode stage`）脚本承载，替代早期 `turbo build -- -- --mode stage` 的三重 `--` 透传（透传参数会泄漏给图中所有任务，且链路脆弱）。
 
@@ -112,7 +114,7 @@ Turbo 2.x 的 **Strict Environment Mode** 要求显式声明 task 依赖哪些�
 ]
 ```
 
-`VITE_*` 通配符覆盖所有 26 个前端构建时变量。后端环境变量不需要声明——后端在运行时从 `.env` 读取，不影响构建产物。
+`VITE_*` 通配符覆盖所有前端构建时变量（具体变量集合以 `@walnut/vite-config` 的 env schema 为准）。后端环境变量不需要声明——后端在运行时从 `.env` 读取，不影响构建产物。
 
 > 更细的一层：`VITE_*` 是**进程环境**里的变量；Vite 构建时还会从磁盘读 `env-local/.env*`
 > （`envDir`），那一份靠 `inputs` 里的 `env-local/**` 进缓存键 —— 两条通道都要管，
@@ -166,7 +168,7 @@ L3/L5 真正把 server lib 升包时启用。轴完整性由 `pnpm walnut lint:t
 | `@walnut/types`             | `kind-lib`, `platform-any`, `layer-infra`（`walnut.platform` 标 `web`：只有前端消费；tag 表达「可被谁依赖」，元数据表达「实际消费方」）                |
 | `@walnut/utils`             | `kind-lib`, `platform-any`, `layer-infra`                                                                                                              |
 | `@walnut/client`            | `kind-lib`, `platform-web`                                                                                                                             |
-| `@walnut/http`              | `kind-lib`, `platform-web`                                                                                                                             |
+| `@walnut/http`              | `kind-lib`, `platform-any`（2026-12-10 从 platform-web 上收，ADR 0041）                                                                                |
 | `@walnut/hoc`               | `kind-lib`, `platform-web`                                                                                                                             |
 | `@walnut/ui`                | `kind-lib`, `platform-web`                                                                                                                             |
 | `@walnut/ui-composite`      | `kind-lib`, `platform-web`                                                                                                                             |
@@ -253,10 +255,10 @@ turbo boundaries               # 检查架构边界
 
 ## 关键文件
 
-| 文件                                                                            | 作用                                          |
-| ------------------------------------------------------------------------------- | --------------------------------------------- |
-| [turbo.json](https://github.com/walnut-admin/walnut-admin/blob/main/turbo.json) | 任务定义 + 缓存 + 边界 + 环境变量             |
-| 各包的 `turbo.json`                                                             | 包级标签声明（`"tags": ["app", "frontend"]`） |
+| 文件                                                                            | 作用                                                                                               |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [turbo.json](https://github.com/walnut-admin/walnut-admin/blob/main/turbo.json) | 任务定义 + 缓存 + 边界 + 环境变量                                                                  |
+| 各包的 `turbo.json`                                                             | 包级三轴标签声明（`kind-*` / `platform-*` / `layer-*`，如 `"tags": ["kind-lib", "platform-web"]`） |
 
 ## 相关 ADR
 
