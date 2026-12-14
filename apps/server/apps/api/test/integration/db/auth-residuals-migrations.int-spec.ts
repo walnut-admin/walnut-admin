@@ -182,6 +182,9 @@ describe('179347 数据归一', () => {
       ],
     )
 
+    // 179347 的策略种子 SQL 以 client_type 单列唯一为前提；K7b 后必须先退回该形态再重放。
+    await normalizePolicyTable()
+
     const migration = new AuthDataCanon1793470000000()
     await migration.up(pg)
     await migration.up(pg) // 幂等
