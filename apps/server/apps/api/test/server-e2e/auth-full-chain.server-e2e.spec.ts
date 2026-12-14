@@ -16,12 +16,7 @@ import {
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { solveCapChallenge, WALNUT_TEST_USER_AGENT } from '../api/helpers/sign-handshake'
-import {
-  clearOtpAbuseKeys,
-  loginAppUserWithOtp,
-  readVerifyCode,
-  sendOtpCode,
-} from './helpers/app-users'
+import { clearOtpAbuseKeys, loginAppUserWithOtp, readVerifyCode } from './helpers/app-users'
 import { ServerE2eApiClient } from './helpers/client'
 import { serverE2eIdentity } from './helpers/const'
 import { createFullChainActor } from './helpers/full-chain-fixture'
@@ -1263,47 +1258,39 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
       )
     })
 
-    it('跨 realm：admin 用户标识走 miniapp OTP → 40137（不建新用户）', async () => {
-      // 先真实 OTP 建一个 app 用户，再把它翻成 admin realm（身份 / 用户行都是真实数据）
-      const crossIdentifier = `se2e-cross-${identity.runId.slice(-8)}@example.com`
-      const crossSession = await loginAppUserWithOtp({
-        identity,
-        redis,
-        identifier: crossIdentifier,
-        forwardedFor: nextMiniAppForwardedFor(),
+    it('跨 realm：app 用户标识走 admin-web OTP → 40137（不建新用户）', async () => {
+      // K7c：admin 账号走 miniapp OTP 已合法（见 admin-native 专用套件）；
+      // 这里保留 app 账号跨到 admin-web 载体的负向断言（载体只承载 admin）。
+      const usersBefore = (await pg.query<{ c: number }>('SELECT count(*)::int AS c FROM sys_user'))
+        .rows
+
+      await clearOtpAbuseKeys(redis, identity)
+      const adminWebClient = await createClient()
+      const send = await adminWebClient.anon('POST', '/auth/otp/send', {
+        type: 'email',
+        identifier: appSession.identifier,
       })
-      expect(crossSession.userId).toBeTruthy()
+      expectOk(send, 'app identifier otp send via admin-web')
 
-      await pg.query("UPDATE sys_user SET realm = 'admin', updated_at = now() WHERE id = $1", [
-        crossSession.userId,
-      ])
+      const code = await readVerifyCode(
+        redis,
+        identity,
+        `AUTH:VERIFY_CODE:visitor:login:${appSession.identifier}`,
+      )
+      const verify = await adminWebClient.anon('POST', '/auth/otp/verify', {
+        type: 'email',
+        identifier: appSession.identifier,
+        verifyCode: code,
+      })
+      expectCode(
+        verify,
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
+        'app account admin-web otp verify',
+      )
 
-      try {
-        await clearOtpAbuseKeys(redis, identity)
-        const loginClient = await createMiniApp()
-        const code = await sendOtpCode({
-          client: loginClient,
-          redis,
-          identity,
-          identifier: crossIdentifier,
-          key: `AUTH:VERIFY_CODE:visitor:login:${crossIdentifier}`,
-        })
-        const verify = await loginClient.anon('POST', '/auth/otp/verify', {
-          type: 'email',
-          identifier: crossIdentifier,
-          verifyCode: code,
-          clientType: 'miniapp',
-        })
-        expectCode(
-          verify,
-          WalnutAdminConstAppResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
-          'cross realm otp verify',
-        )
-      } finally {
-        await pg.query("UPDATE sys_user SET realm = 'app', updated_at = now() WHERE id = $1", [
-          crossSession.userId,
-        ])
-      }
+      const usersAfter = (await pg.query<{ c: number }>('SELECT count(*)::int AS c FROM sys_user'))
+        .rows
+      expect(usersAfter).toEqual(usersBefore)
     })
 
     it('app 密码交叉：密码登录 AT 打 admin 端点 40122 / app 自助 20000', async () => {

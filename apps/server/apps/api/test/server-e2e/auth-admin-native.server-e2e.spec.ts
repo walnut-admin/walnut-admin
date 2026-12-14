@@ -3,8 +3,9 @@ import type { RedisClientType } from 'redis'
 import type { ServerE2eHttpResponse } from './helpers/client'
 import type { ServerE2eNativeClientType, ServerE2eNativeSession } from './helpers/native-client'
 import { Buffer } from 'node:buffer'
-import { AuthRoutes, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { AuthRoutes, Role, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { clearOtpAbuseKeys } from './helpers/app-users'
 import { ServerE2eApiClient } from './helpers/client'
 import { serverE2eIdentity } from './helpers/const'
 import { nativeCodeOf, ServerE2eNativeClient } from './helpers/native-client'
@@ -19,14 +20,17 @@ import { createHarnessPgClient, createHarnessRedisClient } from './helpers/setup
  * K7c · miniapp / mobile-app 的 **admin 账号**真实全链（子进程 + HTTP + PG/Redis）。
  *
  * 覆盖管理员 OTP→MFA 会话、app 账号仍 app realm、QR 权限只随账号 realm、body RT 刷新。
- * OTP 需要预热 settings：只在专用 run 打开（`SERVER_E2E_ADMIN_NATIVE_OTP=1`）。
+ * 本套件会预热 OTP / QR settings（进程内 memo 不可回退），因此**只在 admin-native
+ * 专用 run 执行**：observe / entry / all / default-deny 全量 run 一律 skip，避免
+ * 污染同进程后续 spec。
  */
 
 const identity = serverE2eIdentity()
 const RUN_OTP = process.env[SERVER_E2E_ADMIN_NATIVE_OTP_ENV] === '1'
+const RUN_SUITE = RUN_OTP && identity.authAdmissionMode === 'all'
 
 // 专用 run sentinel：EXPECT_MODE=all 时实际模式不匹配 → 抛错；EXPECT_SUITE=admin-native
-// 时 OTP 开关必须为 1（缺开关直接 fail，而不是让 it.skipIf 静默跳过）。
+// 时 OTP 开关必须为 1（缺开关直接 fail，而不是让 skipIf 静默跳过）。
 assertServerE2eExpectedMode({ specMode: 'all', actualMode: identity.authAdmissionMode })
 assertServerE2eSuiteFlag({
   suite: 'admin-native',
@@ -38,6 +42,7 @@ assertServerE2eSuiteFlag({
 const SETTING_CACHE_KEY = 'APP:SETTING'
 const EMAIL_SETTING_KEY = 'app.auth.email'
 const QRCODE_SETTING_KEY = 'app.auth.qrcode'
+const AUTH_SETTING_KEYS = [EMAIL_SETTING_KEY, QRCODE_SETTING_KEY] as const
 
 interface AtPayload {
   ct?: string
@@ -111,6 +116,7 @@ function primeSettingsPayload(): string {
   })
 }
 
+/** 每个客户端一个独立 realIp：OTP send 的设备 / IP 限流分桶（同 full-chain 口径） */
 let forwardedCounter = 0
 function nextForwardedFor(): string {
   forwardedCounter += 1
@@ -119,11 +125,33 @@ function nextForwardedFor(): string {
 
 const APP_CARRIERS: readonly ServerE2eNativeClientType[] = ['miniapp', 'mobile-app']
 
-describe('server-e2e · K7c 原生载体 admin 账号（OTP + MFA / QR）', () => {
+describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP + MFA / QR）', () => {
   let pg: Client
   let redis: RedisClientType
-  let settingsPrimed = false
+  let settingsCacheSnapshot: string | null = null
+  let settingRowsSnapshot: Array<{ setting_key: string; setting_value: string }> = []
+  let seedAdminSnapshot: {
+    mfa_setup: boolean
+    role_mode: string
+    current_role_id: string | null
+  } | null = null
+
   const createdUserIds = new Set<string>()
+  const createdIdentifiers = new Set<string>()
+  const mfaRowNames = new Set<string>()
+  let identifierSeq = 0
+
+  /** 唯一 email：同一 identifier 的连续发码会撞 cooldown，每个用例各自独立 */
+  function nextIdentifier(kind: 'admin' | 'app'): string {
+    identifierSeq += 1
+    return `k7c-${kind}-${identity.runId.slice(-8)}-${identifierSeq}@example.com`
+  }
+
+  /** 清掉本 run 的 OTP 计数 / 冷却 / 预算与目标 identifier 的旧验证码（不 FLUSH） */
+  async function resetOtpState(identifier: string): Promise<void> {
+    await clearOtpAbuseKeys(redis, identity)
+    await redis.del(cacheKey(`AUTH:VERIFY_CODE:visitor:login:${identifier}`))
+  }
 
   /** 创建一台原生设备（独立 realIp / deviceId） */
   async function createNative(
@@ -146,16 +174,23 @@ describe('server-e2e · K7c 原生载体 admin 账号（OTP + MFA / QR）', () =
     })
   }
 
-  /** 真实 OTP：send → Redis 读码 → verify（自动注册 app 账号，再由调用方提升 realm） */
+  /** 真实 OTP：先清限流状态 → send → Redis 读码 → verify */
   async function otpLogin(
     client: ServerE2eNativeClient,
     identifier: string,
   ): Promise<{ session: ServerE2eNativeSession; payload: AtPayload }> {
+    createdIdentifiers.add(identifier)
+    await resetOtpState(identifier)
+
     const send = await client.anon('POST', '/auth/otp/send', {
       type: 'email',
       identifier,
     })
-    expect(nativeCodeOf(send), 'otp send').toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+    const sendBody = send.body as Envelope<unknown>
+    expect(
+      nativeCodeOf(send),
+      `otp send: code=${String(sendBody.code)} msg=${String(sendBody.msg ?? '')}`,
+    ).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
 
     const raw = await redis.get(cacheKey(`AUTH:VERIFY_CODE:visitor:login:${identifier}`))
     if (raw === null) {
@@ -194,6 +229,75 @@ describe('server-e2e · K7c 原生载体 admin 账号（OTP + MFA / QR）', () =
     return { session, payload }
   }
 
+  /**
+   * 每个管理员用例各自建一个真实 admin 账号：
+   * OTP 自动注册 app 账号 → 提升 realm / mfa_setup → 绑 TOTP → 新设备 OTP 登录。
+   * 不复用 seed admin，也不碰它的 root junction。
+   */
+  async function createAdminNativeAccount(clientType: ServerE2eNativeClientType): Promise<{
+    client: ServerE2eNativeClient
+    identifier: string
+    userId: string
+  }> {
+    const identifier = nextIdentifier('admin')
+    const bootstrap = await createNative(clientType)
+    const signup = await otpLogin(bootstrap, identifier)
+    expect(signup.payload.realm).toBe('app')
+    const userId = signup.payload.userId ?? ''
+    if (userId === '') throw new Error('[k7c-e2e] 自动注册账号缺 userId')
+
+    // 只改 realm 会留下 app 角色 junction：admin realm 查不到角色 → OTP verify 40104。
+    // 换成 seed 的 admin visitor 角色（登录只要求「有启用角色」，QR/自助不要求权限点）。
+    const visitorRole = await pg.query<{ id: string }>(
+      `SELECT id FROM sys_role WHERE role_name = $1 AND realm = 'admin' LIMIT 1`,
+      [Role.VISITOR],
+    )
+    const visitorRoleId = visitorRole.rows[0]?.id
+    if (visitorRoleId === undefined) {
+      throw new Error('[k7c-e2e] seed 里找不到 admin visitor 角色')
+    }
+    await pg.query('DELETE FROM sys_user_role WHERE user_id = $1', [userId])
+    await pg.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
+      userId,
+      visitorRoleId,
+    ])
+    await pg.query(
+      `UPDATE sys_user
+          SET realm = 'admin',
+              mfa_setup = true,
+              role_mode = 'switchable',
+              current_role_id = $2,
+              updated_at = now()
+        WHERE id = $1`,
+      [userId, visitorRoleId],
+    )
+
+    const mfaRowName = `k7c-e2e-${identity.runId}-${identifierSeq}`
+    await pg.query(
+      `INSERT INTO sys_user_mfa (user_id, type, device_id, name, totp_secret_ciphertext, status)
+       VALUES ($1, 'totp', $2, $3, 'k7c-e2e-not-a-secret', true)`,
+      [userId, bootstrap.serverDeviceId, mfaRowName],
+    )
+    mfaRowNames.add(mfaRowName)
+
+    const client = await createNative(clientType)
+    await otpLogin(client, identifier)
+    return { client, identifier, userId }
+  }
+
+  async function createAppNativeAccount(clientType: ServerE2eNativeClientType): Promise<{
+    client: ServerE2eNativeClient
+    identifier: string
+    userId: string
+  }> {
+    const identifier = nextIdentifier('app')
+    const client = await createNative(clientType)
+    const { payload } = await otpLogin(client, identifier)
+    const userId = payload.userId ?? ''
+    if (userId === '') throw new Error('[k7c-e2e] app 账号缺 userId')
+    return { client, identifier, userId }
+  }
+
   /** 写产品同源的 MFA verified 缓存（让 signKey 签发 / 业务端点通过真实 guard） */
   async function markSessionMfaVerified(client: ServerE2eNativeClient): Promise<void> {
     const session = client.currentSession
@@ -226,7 +330,16 @@ describe('server-e2e · K7c 原生载体 admin 账号（OTP + MFA / QR）', () =
     )
   }
 
+  /** 清掉本 run 的 intent / QR 票限流计数（与 full-chain 同口径，不 FLUSH） */
+  async function clearQrRateKeys(): Promise<void> {
+    const keys = await redis.keys(cacheKey('AUTH:INTENT:RATE:*'))
+    if (keys.length > 0) {
+      await redis.del(keys)
+    }
+  }
+
   async function createQrTicket(web: ServerE2eApiClient): Promise<QrTicketData> {
+    await clearQrRateKeys()
     const response = await web.anon('POST', AuthRoutes.QR_TICKET, { replace: true })
     const body = response.body as Envelope<QrTicketData>
     expect(body.code, 'qr ticket').toBe(WalnutAdminConstAppResponseCode.SUCCESS)
@@ -248,65 +361,117 @@ describe('server-e2e · K7c 原生载体 admin 账号（OTP + MFA / QR）', () =
     return typeof body?.code === 'number' ? body.code : response.status
   }
 
-  let adminIdentifier = ''
-  let appIdentifier = ''
-  let adminUserId = ''
-  let mfaRowName = ''
-
   beforeAll(async () => {
     pg = await createHarnessPgClient()
     redis = await createHarnessRedisClient()
 
-    // 专用 run：预热 settings 缓存（email OTP + QR 开关）。进程内 memo 只在本 run 生效。
+    // 记录并临时启用 OTP / QR settings（DB + 缓存都写，缓存是进程内 memo 的实际读源）
+    const settingRows = await pg.query<{ setting_key: string; setting_value: string }>(
+      'SELECT setting_key, setting_value FROM app_setting WHERE setting_key = ANY($1::text[])',
+      [AUTH_SETTING_KEYS],
+    )
+    settingRowsSnapshot = settingRows.rows
+    for (const [key, value] of [
+      [EMAIL_SETTING_KEY, emailSettingValue()],
+      [QRCODE_SETTING_KEY, '1'],
+    ] as const) {
+      await pg.query(
+        `INSERT INTO app_setting (setting_name, setting_key, setting_value, setting_type)
+         VALUES ($1, $2, $3, 'auth')
+         ON CONFLICT (setting_key) DO UPDATE
+           SET setting_value = EXCLUDED.setting_value,
+               updated_at = now()`,
+        [key, key, value],
+      )
+    }
+
+    settingsCacheSnapshot = await redis.get(cacheKey(SETTING_CACHE_KEY))
     await redis.set(cacheKey(SETTING_CACHE_KEY), primeSettingsPayload())
-    settingsPrimed = true
 
-    adminIdentifier = `k7c-admin-${identity.runId.slice(-8)}@example.com`
-    appIdentifier = `k7c-app-${identity.runId.slice(-8)}@example.com`
-
-    // 1. 用 miniapp OTP 自动注册一个 app 账号（新账号注册域 = app）
-    const bootstrap = await createNative('miniapp')
-    const first = await otpLogin(bootstrap, adminIdentifier)
-    expect(first.payload.realm).toBe('app')
-    adminUserId = first.payload.userId ?? ''
-    if (adminUserId === '') throw new Error('[k7c-e2e] 自动注册账号缺 userId')
-
-    // 2. 提升为 admin 账号并置 mfa_setup=true（等价于既有的管理员账号 + 已绑定 TOTP）
-    await pg.query(
-      `UPDATE sys_user SET realm = 'admin', mfa_setup = true, updated_at = now() WHERE id = $1`,
-      [adminUserId],
+    // seed admin 快照：本套件不修改它，但 afterAll 仍按快照恢复，防止其它夹具链式污染
+    const seedAdmin = await pg.query<{
+      mfa_setup: boolean
+      role_mode: string
+      current_role_id: string | null
+    }>(
+      `SELECT mfa_setup, role_mode, current_role_id
+         FROM sys_user
+        WHERE user_name = $1 AND realm = 'admin'
+        LIMIT 1`,
+      [identity.adminUserName],
     )
-
-    // 3. 绑一条已启用 TOTP 因子：MFA verify 的就绪判据是「类型集合达标」，
-    //    真实 TOTP secret 不是本 spec 的取证对象（ticket 由产品同源缓存写入）。
-    mfaRowName = `k7c-e2e-${identity.runId}`
-    await pg.query(
-      `INSERT INTO sys_user_mfa (user_id, type, device_id, name, totp_secret_ciphertext, status)
-       VALUES ($1, 'totp', $2, $3, 'k7c-e2e-not-a-secret', true)`,
-      [adminUserId, bootstrap.serverDeviceId, mfaRowName],
-    )
+    seedAdminSnapshot = seedAdmin.rows[0] ?? null
   })
 
   afterAll(async () => {
-    if (mfaRowName !== '') {
-      await pg.query('DELETE FROM sys_user_mfa WHERE name = $1', [mfaRowName])
+    try {
+      // 1. 本 run 的 OTP / MFA / code 键（不 FLUSH，只按前缀清）
+      await clearOtpAbuseKeys(redis, identity)
+      for (const identifier of createdIdentifiers) {
+        await redis.del(cacheKey(`AUTH:VERIFY_CODE:visitor:login:${identifier}`))
+      }
+      for (const userId of createdUserIds) {
+        for (const pattern of [`AUTH:MFA:VERIFIED:${userId}:*`, `AUTH:MFA:TICKET:${userId}:*`]) {
+          const keys = await redis.keys(cacheKey(pattern))
+          if (keys.length > 0) await redis.del(keys)
+        }
+      }
+
+      // 2. 恢复 settings 缓存与 DB 行（只动本套件用到的两个 auth 开关）
+      if (settingsCacheSnapshot === null) {
+        await redis.del(cacheKey(SETTING_CACHE_KEY))
+      } else {
+        await redis.set(cacheKey(SETTING_CACHE_KEY), settingsCacheSnapshot)
+      }
+      const snapshotKeys = new Set(settingRowsSnapshot.map((row) => row.setting_key))
+      for (const key of AUTH_SETTING_KEYS) {
+        if (!snapshotKeys.has(key)) {
+          await pg.query('DELETE FROM app_setting WHERE setting_key = $1', [key])
+        }
+      }
+      for (const row of settingRowsSnapshot) {
+        await pg.query(
+          `UPDATE app_setting SET setting_value = $2, updated_at = now() WHERE setting_key = $1`,
+          [row.setting_key, row.setting_value],
+        )
+      }
+
+      // 3. 恢复 seed admin 的 MFA / 角色选择（本套件不动 root junction）
+      if (seedAdminSnapshot !== null) {
+        await pg.query(
+          `UPDATE sys_user
+              SET mfa_setup = $2, role_mode = $3, current_role_id = $4, updated_at = now()
+            WHERE user_name = $1 AND realm = 'admin'`,
+          [
+            identity.adminUserName,
+            seedAdminSnapshot.mfa_setup,
+            seedAdminSnapshot.role_mode,
+            seedAdminSnapshot.current_role_id,
+          ],
+        )
+      }
+
+      // 4. 清理本套件建的用户 / MFA 行
+      if (mfaRowNames.size > 0) {
+        await pg.query('DELETE FROM sys_user_mfa WHERE name = ANY($1::text[])', [[...mfaRowNames]])
+      }
+      if (createdUserIds.size > 0) {
+        await pg.query('DELETE FROM sys_user WHERE id = ANY($1::uuid[])', [[...createdUserIds]])
+      }
+    } finally {
+      await pg.end().catch(() => undefined)
+      await redis.quit().catch(() => undefined)
     }
-    if (createdUserIds.size > 0) {
-      await pg.query('DELETE FROM sys_user WHERE id = ANY($1::uuid[])', [[...createdUserIds]])
-    }
-    if (settingsPrimed) {
-      await redis.del(cacheKey(SETTING_CACHE_KEY))
-    }
-    await pg.end().catch(() => undefined)
-    await redis.quit().catch(() => undefined)
   })
 
   describe('管理员 OTP 第一因子 + MFA 第二因子', () => {
     it.each(APP_CARRIERS)(
       '%s：OTP → admin realm；未完成 MFA 进不了业务端点；MFA verify 后签发 mfaVerified 会话',
       async (clientType) => {
-        const client = await createNative(clientType)
-        const { session, payload } = await otpLogin(client, adminIdentifier)
+        const { client } = await createAdminNativeAccount(clientType)
+        const session = client.currentSession
+        if (session === null) throw new Error('[k7c-e2e] admin 登录缺会话')
+        const payload = decodeAt(session.accessToken)
 
         expect(payload.realm).toBe('admin')
         expect(payload.ct).toBe(clientType)
@@ -339,7 +504,8 @@ describe('server-e2e · K7c 原生载体 admin 账号（OTP + MFA / QR）', () =
         const nextPayload = decodeAt(nextToken)
         expect(nextPayload.realm).toBe('admin')
         expect(nextPayload.ct).toBe(clientType)
-        expect(nextPayload.mfaVerified).toBe(true)
+        // `mfaVerified` 不是 AT claim（由缓存 / 会话事实派生）；下面 signed 请求 20000
+        // 才是「第二因子已通过 guard」的判据。
 
         client.setSession({
           accessToken: nextToken,
@@ -361,8 +527,10 @@ describe('server-e2e · K7c 原生载体 admin 账号（OTP + MFA / QR）', () =
 
   describe('app 账号：仍 app realm / 不要求 MFA', () => {
     it.each(APP_CARRIERS)('%s：OTP → app realm；签名访问零 MFA', async (clientType) => {
-      const client = await createNative(clientType)
-      const { payload } = await otpLogin(client, appIdentifier)
+      const { client } = await createAppNativeAccount(clientType)
+      const session = client.currentSession
+      if (session === null) throw new Error('[k7c-e2e] app 登录缺会话')
+      const payload = decodeAt(session.accessToken)
 
       expect(payload.realm).toBe('app')
       expect(payload.ct).toBe(clientType)
@@ -370,44 +538,25 @@ describe('server-e2e · K7c 原生载体 admin 账号（OTP + MFA / QR）', () =
 
       await client.issueSignKey()
       const allowed = await client.signed('GET', '/auth/permissions')
-      // app 账号访问 admin 端点：RealmGuard 40122（不是 MFA 40114/40115）
       expect(nativeCodeOf(allowed)).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
     })
   })
 
   describe('qr scan / confirm：权限只随账号 realm', () => {
     let web: ServerE2eApiClient
-    let adminNative: Record<ServerE2eNativeClientType, ServerE2eNativeClient>
-    let appNative: Record<ServerE2eNativeClientType, ServerE2eNativeClient>
 
     beforeAll(async () => {
       web = await createWeb()
-      adminNative = {
-        miniapp: await createNative('miniapp'),
-        'mobile-app': await createNative('mobile-app'),
-      }
-      appNative = {
-        miniapp: await createNative('miniapp'),
-        'mobile-app': await createNative('mobile-app'),
-      }
-
-      for (const clientType of APP_CARRIERS) {
-        // admin：OTP → verified 缓存 → signKey（与上一组同一账号，换设备）
-        await otpLogin(adminNative[clientType], adminIdentifier)
-        await markSessionMfaVerified(adminNative[clientType])
-        await adminNative[clientType].issueSignKey()
-
-        // app：OTP → signKey
-        await otpLogin(appNative[clientType], appIdentifier)
-        await appNative[clientType].issueSignKey()
-      }
     })
 
     it.each(APP_CARRIERS)(
       '%s：admin 会话 scan → confirm 成功（票内不泄露 token）',
       async (clientType) => {
+        const { client } = await createAdminNativeAccount(clientType)
+        await markSessionMfaVerified(client)
+        await client.issueSignKey()
+
         const ticket = await createQrTicket(web)
-        const client = adminNative[clientType]
 
         const scan = await client.signed('POST', AuthRoutes.QR_SCAN, { ticket: ticket.ticket })
         const scanBody = scan.body as Envelope<QrScanData>
@@ -430,10 +579,13 @@ describe('server-e2e · K7c 原生载体 admin 账号（OTP + MFA / QR）', () =
     it.each(APP_CARRIERS)(
       '%s：app 会话 scan / confirm → 40122（票保持 PENDING）',
       async (clientType) => {
-        const scanTicket = await createQrTicket(web)
-        const client = appNative[clientType]
+        const { client } = await createAppNativeAccount(clientType)
+        await client.issueSignKey()
 
-        const scan = await client.signed('POST', AuthRoutes.QR_SCAN, { ticket: scanTicket.ticket })
+        const scanTicket = await createQrTicket(web)
+        const scan = await client.signed('POST', AuthRoutes.QR_SCAN, {
+          ticket: scanTicket.ticket,
+        })
         expect(codeOf(scan)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
 
         const confirmTicket = await createQrTicket(web)
@@ -449,8 +601,9 @@ describe('server-e2e · K7c 原生载体 admin 账号（OTP + MFA / QR）', () =
   })
 
   it('signout：原生 body RT 撤销后重放 40102（无 cookie / CAP）', async () => {
-    const client = await createNative('miniapp')
-    const { session } = await otpLogin(client, appIdentifier)
+    const { client } = await createAppNativeAccount('miniapp')
+    const session = client.currentSession
+    if (session === null) throw new Error('[k7c-e2e] signout 缺会话')
 
     const signout = await client.anon('POST', '/auth/signout', {
       refreshToken: session.refreshToken,
