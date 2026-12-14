@@ -107,7 +107,43 @@ describe('server-e2e · admin-mobile 原生登录（无 cookie / CAP / pre-auth 
     pg = await createHarnessPgClient()
     redis = await createHarnessRedisClient()
     native = await createNative()
+
+    // K7b admin floor：admin-mobile 默认 require_mfa=true。seed admin 初始 mfa_setup=false，
+    // AT 会把该快照固化；受保护端点 / signKey 会先被 MFA guard 40114 拦下。这里在**登录前**
+    // 打开 mfa_setup，并记录快照供 afterAll 恢复（不改产品策略，只改夹具基线）。
+    const snapshot = await pg.query<{ mfa_setup: boolean }>(
+      'SELECT mfa_setup FROM sys_user WHERE user_name = $1',
+      [identity.adminUserName],
+    )
+    adminMfaSetupSnapshot = snapshot.rows[0]?.mfa_setup ?? false
+    await pg.query(
+      'UPDATE sys_user SET mfa_setup = true, updated_at = now() WHERE user_name = $1',
+      [identity.adminUserName],
+    )
   })
+
+  /**
+   * 写产品同源的 MFA verified 缓存（`AUTH:MFA:VERIFIED:<userId>:<deviceId>:<sid>`），
+   * 让**已登录 AT** 的第二因子腿通过真实 guard 读取；不 mock guard、不改 AT 签发逻辑。
+   * 用于 seed admin 的 mfa_setup=true 但本次登录尚未完成 MFA 的夹具会话。
+   */
+  async function markSessionMfaVerified(client: ServerE2eNativeClient): Promise<void> {
+    const session = client.currentSession
+    if (session === null) {
+      throw new Error('[m0b-e2e] markSessionMfaVerified 需要先登录')
+    }
+
+    const payload = decodeAt(session.accessToken)
+    if (payload.userId === undefined || payload.sid === undefined) {
+      throw new Error('[m0b-e2e] AT 缺少 userId / sid，无法写 MFA verified 缓存')
+    }
+
+    await redis.set(
+      cacheKey(`AUTH:MFA:VERIFIED:${payload.userId}:${client.serverDeviceId}:${payload.sid}`),
+      JSON.stringify({ v: true, ttl: 600, start: Date.now(), t: 'auth' }),
+      { EX: 600 },
+    )
+  }
 
   afterAll(async () => {
     // 恢复 seed admin 的 MFA 基线（不把 fixture 泄漏给后续 spec）
@@ -145,6 +181,10 @@ describe('server-e2e · admin-mobile 原生登录（无 cookie / CAP / pre-auth 
   })
 
   it('登录后 Sign：无 signKey 40112；签发后受保护端点 20000', async () => {
+    // AT 的 mfaSetup 已在登录前置 true；本次登录未走第二因子，补产品同源的 verified 缓存，
+    // 让请求落到 Sign guard（40112），而不是被 MFA guard 先拦成 40114。
+    await markSessionMfaVerified(native)
+
     const blocked = await native.authed('GET', '/auth/permissions')
     expect(nativeCodeOf(blocked)).toBe(40112)
 
@@ -257,15 +297,9 @@ describe('server-e2e · admin-mobile 原生登录（无 cookie / CAP / pre-auth 
          VALUES ($1, 'totp', $2, $3, 'm0b-e2e-not-a-secret', true)`,
       [payload.userId, mfaNative.serverDeviceId, mfaRowName],
     )
-    const snapshot = await pg.query<{ mfa_setup: boolean }>(
-      'SELECT mfa_setup FROM sys_user WHERE id = $1',
-      [payload.userId],
-    )
-    adminMfaSetupSnapshot = snapshot.rows[0]?.mfa_setup ?? false
-    await pg.query('UPDATE sys_user SET mfa_setup = true, updated_at = now() WHERE id = $1', [
-      payload.userId,
-    ])
-
+    // mfa_setup 已在 beforeAll 置 true（AT 登录时固化）；这里补本次会话的 verified 缓存，
+    // signKey 签发会先过 MFA guard，再由 Sign/Cap 规则放行。
+    await markSessionMfaVerified(mfaNative)
     await mfaNative.issueSignKey()
 
     // 真实前端路径：TOTP 因子校验成功后写 MFA ticket；这里直接写同一份 Redis 记录，
