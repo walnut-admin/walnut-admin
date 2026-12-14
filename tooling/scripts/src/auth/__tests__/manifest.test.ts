@@ -49,26 +49,27 @@ afterEach(() => {
 
 describe('参数解析', () => {
   it('缺省落点是仓库内的 apps/server/auth-admission-coverage.json', () => {
-    const parsed = parseAuthManifestArgs([], { repoRoot: 'D:/repo', cwd: 'D:/repo' })
+    const repoRoot = join(dir, 'repo')
+    const parsed = parseAuthManifestArgs([], { repoRoot, cwd: repoRoot })
 
     expect(parsed).toEqual({
-      outPath: join('D:/repo', AUTH_MANIFEST_DEFAULT_RELATIVE_PATH),
+      outPath: join(repoRoot, AUTH_MANIFEST_DEFAULT_RELATIVE_PATH),
       help: false,
     })
   })
 
   it('--out 相对路径按 cwd 解析，绝对路径原样', () => {
+    const repoRoot = join(dir, 'repo')
+    const cwd = join(dir, 'work')
     expect(
       parseAuthManifestArgs(['--out', 'custom/manifest.json'], {
-        repoRoot: 'D:/repo',
-        cwd: 'D:/work',
+        repoRoot,
+        cwd,
       }).outPath,
-    ).toBe(join('D:/work', 'custom/manifest.json'))
+    ).toBe(join(cwd, 'custom/manifest.json'))
 
     const absolute = join(dir, 'absolute.json')
-    expect(parseAuthManifestArgs(['--out', absolute], { repoRoot: 'D:/repo' }).outPath).toBe(
-      absolute,
-    )
+    expect(parseAuthManifestArgs(['--out', absolute], { repoRoot }).outPath).toBe(absolute)
   })
 
   it('--help / -h 进入帮助模式', () => {
@@ -100,7 +101,7 @@ describe('generateAuthManifest', () => {
     const calls: Array<{ args: string[]; env: NodeJS.ProcessEnv }> = []
     const manifest = await generateAuthManifest(
       { outPath, help: false },
-      { run: fakeRun(VALID_MANIFEST, calls), pnpmBin: 'pnpm', repoRoot: 'D:/repo' },
+      { run: fakeRun(VALID_MANIFEST, calls), pnpmBin: 'pnpm', repoRoot: join(dir, 'repo') },
     )
 
     expect(manifest).toEqual(VALID_MANIFEST)
@@ -124,7 +125,7 @@ describe('generateAuthManifest', () => {
     await expect(
       generateAuthManifest(
         { outPath: join(dir, 'missing.json'), help: false },
-        { run: noopRun, pnpmBin: 'pnpm', repoRoot: 'D:/repo' },
+        { run: noopRun, pnpmBin: 'pnpm', repoRoot: join(dir, 'repo') },
       ),
     ).rejects.toThrow(ViolationError)
 
@@ -139,7 +140,7 @@ describe('generateAuthManifest', () => {
       await expect(
         generateAuthManifest(
           { outPath: join(dir, `bad-${index}.json`), help: false },
-          { run: fakeRun(manifest, calls), pnpmBin: 'pnpm', repoRoot: 'D:/repo' },
+          { run: fakeRun(manifest, calls), pnpmBin: 'pnpm', repoRoot: join(dir, 'repo') },
         ),
         `case ${index}`,
       ).rejects.toThrow(ViolationError)
@@ -159,7 +160,7 @@ describe('generateAuthManifest', () => {
       main(['--out', outPath], {
         run: fakeRun(notZero, calls),
         pnpmBin: 'pnpm',
-        repoRoot: 'D:/repo',
+        repoRoot: join(dir, 'repo'),
       }),
     ).rejects.toThrow(/准入元数据未清零/)
 
@@ -174,7 +175,7 @@ describe('generateAuthManifest', () => {
       main(['--out', outPath], {
         run: fakeRun(VALID_MANIFEST, calls),
         pnpmBin: 'pnpm',
-        repoRoot: 'D:/repo',
+        repoRoot: join(dir, 'repo'),
       }),
     ).resolves.toBeUndefined()
   })
@@ -182,14 +183,15 @@ describe('generateAuthManifest', () => {
 
 describe('formatAuthManifestSummary', () => {
   it('仓库内路径显示为相对路径，缺计数求和', () => {
+    const repoRoot = join(dir, 'repo')
     const summary = formatAuthManifestSummary(
-      join('D:/repo', AUTH_MANIFEST_DEFAULT_RELATIVE_PATH),
+      join(repoRoot, AUTH_MANIFEST_DEFAULT_RELATIVE_PATH),
       {
         ...VALID_MANIFEST,
         totals: { ...VALID_MANIFEST.totals, missingRealm: 1, socketUncovered: 2 },
         allZero: false,
       },
-      'D:/repo',
+      repoRoot,
     )
 
     expect(summary).toContain('apps/server/auth-admission-coverage.json')
