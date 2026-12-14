@@ -382,6 +382,17 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     return body.data
   }
 
+  /** QR 票状态查询（匿名 capability；只回 state / version / masked 账号，无会话物料） */
+  async function fetchQrTicketState(
+    web: ServerE2eApiClient,
+    ticket: string,
+  ): Promise<{ state?: string; version?: number }> {
+    const response = await web.anon('POST', AuthRoutes.QR_STATUS, { ticket })
+    const body = response.body as Envelope<{ state?: string; version?: number }>
+    expect(body.code, 'qr status').toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+    return body.data
+  }
+
   function expectNoSessionMaterial(data: unknown, label: string): void {
     const record = (data ?? {}) as Record<string, unknown>
     for (const key of ['accessToken', 'refreshToken', 'sessionKey', 'token']) {
@@ -644,6 +655,32 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     })
   })
 
+  describe('app 会话访问 admin-realm MFA 端点：RealmGuard 40122', () => {
+    it.each(APP_CARRIERS)(
+      '%s：mfa status / totp verify 均 40122（不是 40114 / 40115）',
+      async (clientType) => {
+        const { client } = await createAppNativeAccount(clientType)
+        await client.issueSignKey()
+
+        // RealmGuard 先于 MFA guard：app 会话在 admin-realm 端点不得被误判成
+        // 「未配置 MFA」（40114）或「未完成第二因子」（40115），统一是 40122。
+        const status = await client.signed('GET', '/auth/mfa/status')
+        expect(codeOf(status), 'app 会话不得被 MFA 流程误伤').toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+        )
+
+        // body 给合法形状即可；预期在进入 controller / 校验码之前就被 RealmGuard 拦下
+        const verify = await client.signed('POST', '/system/user/mfa/totp/verify', {
+          code: '000000',
+          trusted: true,
+        })
+        expect(codeOf(verify), 'app 会话 totp verify 不得进入 MFA 校验').toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+        )
+      },
+    )
+  })
+
   describe('qr scan / confirm：权限只随账号 realm', () => {
     let web: ServerE2eApiClient
 
@@ -689,6 +726,8 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
           ticket: scanTicket.ticket,
         })
         expect(codeOf(scan)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
+        // 拒绝只是权限门禁：票的真状态仍由 QR 状态机决定，必须仍是 PENDING
+        expect((await fetchQrTicketState(web, scanTicket.ticket!)).state).toBe('PENDING')
 
         const confirmTicket = await createQrTicket(web)
         const confirm = await client.signed('POST', AuthRoutes.QR_CONFIRM, {
@@ -698,6 +737,7 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
         expect(codeOf(confirm)).toBe(
           WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
         )
+        expect((await fetchQrTicketState(web, confirmTicket.ticket!)).state).toBe('PENDING')
       },
     )
   })
