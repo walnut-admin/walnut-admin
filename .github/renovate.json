@@ -40,14 +40,22 @@
       "enabled": false
     },
     {
-      // 关闭 gradle manager：Android native 的 gradle 文件不由 Renovate 管
-      // （顺带消掉 Maven Central rate-limit 噪音与 java-jdk v25 提案）。
-      "matchManagers": ["gradle"],
+      // 关闭 gradle / gradle-wrapper manager：Android native 的 gradle 文件不由 Renovate 管
+      // （gradle-wrapper.properties 来自 gradle-wrapper manager；顺带消掉 Maven Central rate-limit 噪音与 java-jdk v25 提案）。
+      "matchManagers": ["gradle", "gradle-wrapper"],
       "enabled": false
     },
     {
       // 关闭 dockerfile 的 node 更新：保持 Node 24 基线，升级走独立批次。
       "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["node"],
+      "enabled": false
+    },
+    {
+      // 关闭 node-version 数据源更新：.nvmrc（nvm manager）、workflows 的 node-version:
+      // （github-actions manager）、package.json engines.node（npm manager）都会报 node.js to v26，
+      // 统一保持 Node 24 基线；Dockerfile 的 node 镜像已由 dockerfile 规则关闭。
+      "matchDatasources": ["node-version"],
       "matchPackageNames": ["node"],
       "enabled": false
     },
