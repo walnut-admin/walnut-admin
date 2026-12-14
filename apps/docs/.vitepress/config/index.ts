@@ -1,9 +1,18 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitepress'
 import { pagefindPlugin } from 'vitepress-plugin-pagefind'
 import { tabsMarkdownPlugin } from 'vitepress-plugin-tabs'
 
 import { shared } from './shared'
 import { zh, search as zhSearch } from './zh'
+
+// 插件硬编码 `npx pagefind --site "<outDir>"`：npm 11 + pnpm 的符号链接布局会把它解析到
+// `apps/pagefind/lib/runner/bin.cjs` → MODULE_NOT_FOUND。改用 workspace 内已安装的 CLI 绝对路径；
+// 插件在有 indexingCommand 时不再追加 --site / --exclude-selectors，故下面自带全。
+const pagefindBin = fileURLToPath(
+  new URL('../../node_modules/pagefind/lib/runner/bin.cjs', import.meta.url),
+)
+const pagefindSite = fileURLToPath(new URL('../dist', import.meta.url))
 
 export default defineConfig({
   ...shared,
@@ -35,6 +44,7 @@ export default defineConfig({
 
     plugins: [
       pagefindPlugin({
+        indexingCommand: `node "${pagefindBin}" --site "${pagefindSite}" --exclude-selectors "div.aside, a.header-anchor"`,
         locales: {
           ...zhSearch,
         },
