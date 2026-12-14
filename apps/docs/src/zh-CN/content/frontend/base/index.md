@@ -21,4 +21,4 @@
 ## 相关
 
 - [前端介绍](./../introduction.md) ｜ [组件文档](/component/) ｜ [前端功能集成](./../features/) ｜ [Monorepo 架构](/content/monorepo/)
-- 旧的深入说明（菜单 / 路由 / 状态 / 权限 / 选项卡）在 [旧版指南](/guide/)，只作参考。
+- 旧的深入说明（菜单 / 路由 / 状态 / 权限 / 选项卡）已归档，仅作参考；现行入口见 [前端介绍](./../introduction.md)。

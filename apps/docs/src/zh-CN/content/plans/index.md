@@ -5,24 +5,24 @@
 
 ## 活跃（当前执行 / 仍是设计真源）
 
-| 计划                                                                          | 状态                                 | 备注                                      |
-| ----------------------------------------------------------------------------- | ------------------------------------ | ----------------------------------------- |
-| [Auth 全链路交付路线图](./auth-full-chain-delivery-roadmap.md)                | 当前执行路线图                       | 2026-12-12 按所有者口径重排；管顺序与依赖 |
-| [Auth 全链路执行清单](./auth-full-chain-execution-plan.md)                    | 进行中                               | 可逐项勾选；不替代路线图                  |
-| [后端多端认证与权限升级计划](./auth-multi-client-upgrade-plan.md)             | P0–P2 完成；P3 进行中；P5 未启动     | 批次拆分与已拍板决策的真源                |
-| [App realm 登录：账号密码 + 手机/邮箱验证码](./auth-app-realm-otp-plan.md)    | B2–B4 完成（自动化）；B5 未开始      | 真机 / runtime 人工证据待补               |
-| [账号定 realm（K7）](./auth-realm-from-account-plan.md)                       | K7a 进行中                           | K7 的设计真源                             |
-| [Auth R3：运维、观测与多实例](./auth-r3-multi-instance-observability-plan.md) | B0–B2 完成；B3–B4 未开始             | 多实例与观测批次                          |
-| [小程序（miniapp）路线图](./miniapp-roadmap.md)                               | 进行中                               | 框架迁移已收口，L1 联调已打通             |
-| [mobile-app / miniapp 新端实施计划](./mobile-miniapp-plan.md)                 | 进行中                               | 批次执行与决策真源                        |
-| [自建扫码 + 本机桌面端一键登录计划](./self-built-qr-device-login-plan.md)     | 主路径完成；Q-App / M3 未做          | 真机 / 扫码人工证据待补                   |
-| [依赖安全长期治理计划](./dependency-security-longterm-plan.md)                | 已批准，分批实施中                   | D1–D8                                     |
-| [E2E 沙盒测试工程](./e2e-sandbox-plan.md)                                     | Phase 3 进行中                       | Phase 2 收尾、Phase 3 分项推进            |
-| [apps/e2e 改造优化方案](./e2e-optimization-plan.md)                           | 草案                                 | E2E 计划的 Phase 2 / 3 工程细化           |
-| [数据权限（Data Scope）设计方案](./data-scope-design.md)                      | 活跃                                 | 行级数据权限的设计真源                    |
-| [libs 解耦：终审残留事项](./libs-decoupling-residuals.md)                     | 活跃                                 | 只保留仍未修条目与决策记录                |
-| [现代化路线图（迁移后时代）](./modernization-roadmap.md)                      | 活跃                                 | PostgreSQL 迁移后的调研结论与排期         |
-| [测试基建 Rust 化](./testing-infrastructure-rust-plan.md)                     | P0–P2 已执行；P3 起待拍板 / 前置条件 | 阶段标记见篇内                            |
+| 计划                                                                          | 状态                                                     | 备注                                      |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------- |
+| [Auth 全链路交付路线图](./auth-full-chain-delivery-roadmap.md)                | 当前执行路线图                                           | 2026-12-12 按所有者口径重排；管顺序与依赖 |
+| [Auth 全链路执行清单](./auth-full-chain-execution-plan.md)                    | 进行中                                                   | 可逐项勾选；不替代路线图                  |
+| [后端多端认证与权限升级计划](./auth-multi-client-upgrade-plan.md)             | P0–P2 完成；P3 进行中；P5 未启动                         | 批次拆分与已拍板决策的真源                |
+| [App realm 登录：账号密码 + 手机/邮箱验证码](./auth-app-realm-otp-plan.md)    | B2–B4 完成（自动化）；B5 未开始                          | 真机 / runtime 人工证据待补               |
+| [账号定 realm（K7）](./auth-realm-from-account-plan.md)                       | K7a / K7b / K7c 已完成（自动化；真机/DevTools 证据待补） | K7 的设计真源                             |
+| [Auth R3：运维、观测与多实例](./auth-r3-multi-instance-observability-plan.md) | B0–B2 完成；B3–B4 未开始                                 | 多实例与观测批次                          |
+| [小程序（miniapp）路线图](./miniapp-roadmap.md)                               | 进行中                                                   | 框架迁移已收口，L1 联调已打通             |
+| [mobile-app / miniapp 新端实施计划](./mobile-miniapp-plan.md)                 | 进行中                                                   | 批次执行与决策真源                        |
+| [自建扫码 + 本机桌面端一键登录计划](./self-built-qr-device-login-plan.md)     | 主路径完成；Q-App / M3 未做                              | 真机 / 扫码人工证据待补                   |
+| [依赖安全长期治理计划](./dependency-security-longterm-plan.md)                | 已批准，分批实施中                                       | D1–D8                                     |
+| [E2E 沙盒测试工程](./e2e-sandbox-plan.md)                                     | Phase 3 进行中                                           | Phase 2 收尾、Phase 3 分项推进            |
+| [apps/e2e 改造优化方案](./e2e-optimization-plan.md)                           | 草案                                                     | E2E 计划的 Phase 2 / 3 工程细化           |
+| [数据权限（Data Scope）设计方案](./data-scope-design.md)                      | 活跃                                                     | 行级数据权限的设计真源                    |
+| [libs 解耦：终审残留事项](./libs-decoupling-residuals.md)                     | 活跃                                                     | 只保留仍未修条目与决策记录                |
+| [现代化路线图（迁移后时代）](./modernization-roadmap.md)                      | 活跃                                                     | PostgreSQL 迁移后的调研结论与排期         |
+| [测试基建 Rust 化](./testing-infrastructure-rust-plan.md)                     | P0–P2 已执行；P3 起待拍板 / 前置条件                     | 阶段标记见篇内                            |
 
 ## 已完结（计划已收口，结论仍可引用）
 

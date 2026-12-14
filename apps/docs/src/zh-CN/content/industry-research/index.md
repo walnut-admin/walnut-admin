@@ -39,6 +39,14 @@
 | [Web 发现本机桌面端一键登录调研](./nearby-device-one-click-login-research.md)    | 同机 loopback 探测 + 桌面端密钥/原生确认 + 后端 ticket + Web verifier、Chrome LNA/深链降级、自签名 TLS 与 DNS rebinding 边界                                                |
 | [小程序无 WASM 密码登录调研](./miniapp-password-login-without-wasm-research.md)  | 纯 JS OPAQUE 不可互通、传统口令 + Argon2id/scrypt、限流/设备绑定/OTP step-up、与 admin OPAQUE 的账号域边界                                                                  |
 | [扫码抗截图 / 抗翻拍调研](./qr-screenshot-photo-protection-research.md)          | 截图/翻拍/录屏/远程共享/二维码转发与 QRLJacking 威胁模型、动态 QR/一次性 ticket/设备绑定/确认上下文/相机-only/OS 检测/抗翻拍的能力边界与 Walnut 分期                        |
+| [微信小程序快捷登录最新调研](./wechat-miniapp-login-latest-research.md)          | 微信小程序一键 / 手机号等快捷登录方案的最新现状与可行性（2026-12，历史）                                                                                                    |
+| [Web/桌面端微信快捷登录与二维码调研](./wechat-web-pc-qr-login-research.md)       | Web / PC 微信快捷登录与二维码登录方案（2026-12，历史）                                                                                                                      |
+
+## 归档调研
+
+| 文档                                                                                   | 主题                                                                   |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [packages / server 架构调研汇总（决策已定版）](./backend-architecture-review/index.md) | 2026-11 架构收尾调研：跨批核对、决策记录、推荐方案、调研摘要与实施计划 |
 
 ## 主要参考来源
 

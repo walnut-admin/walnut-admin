@@ -79,7 +79,7 @@ src/
 
 1. **语言**：以中文（`zh-CN`）为主，编辑时保持既有中文风格一致。
 2. **Mermaid**：改动图表（尤其 `shared/sign.md`）要确认亮/暗两种主题下都能正确渲染。
-3. **导航 / 侧边栏**：新增页面必须在 `.vitepress/config/zh.ts` 的 sidebar 数组里登记，否则页面不可达。
+3. **导航 / 侧边栏与索引页**：新增页面必须在 `.vitepress/config/zh.ts` 的 sidebar 数组里登记，并在所在章节的 `index.md` 补一行入口，否则页面不可达或难以发现（占位页按 `frontend/features/index.md` 的约定只登记在索引表）。
 4. **自定义组件**：`WPageTitle` / `WFrontLink` / `WBaseLink` 全局注册，任意 markdown 可直接用。
 5. **死链校验就是构建本身**：`ignoreDeadLinks` 已从 `true` 收窄成**白名单**，2026-09-23 起白名单
    **只剩「冻结语料」一条**（`archive/` + `industry-research/`），全站其余链接一律受查；

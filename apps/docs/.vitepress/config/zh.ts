@@ -11,7 +11,7 @@ const frontendContent = [
     link: '/content/frontend/introduction',
   },
   {
-    text: '基础配置总览',
+    text: '前端基础配置总览',
     link: '/content/frontend/base/',
   },
   {
@@ -29,10 +29,6 @@ const frontendContent = [
   {
     text: 'vite插件',
     link: '/content/frontend/base/plugin',
-  },
-  {
-    text: '组件',
-    link: '/content/frontend/component/',
   },
   {
     text: 'axios',
@@ -55,32 +51,28 @@ const frontendContent = [
     link: '/content/frontend/base/hooks',
   },
   {
-    text: '功能集成（含待写清单）',
+    text: '组件',
+    link: '/content/frontend/component/',
+  },
+  {
+    text: '前端功能集成',
     link: '/content/frontend/features/',
   },
 ]
 
 const backendContent = [
   {
+    text: '后端文档总览',
+    link: '/content/backend/',
+  },
+  {
     text: '介绍',
     link: '/content/backend/introduction',
-  },
-  {
-    text: '跨域',
-    link: '/content/backend/cors',
-  },
-  {
-    text: '数据库与初始化数据',
-    link: '/content/backend/postgresql',
-  },
-  {
-    text: '测试与夹具（集成库 / Redis / 账号矩阵）',
-    link: '/content/backend/testing',
   },
   // 「后端规范」一簇：原 apps/server/AGENTS.md 的参考部分（拆分）。
   // 每篇都在 AGENTS.md 的「先看哪份」表里有对应的 repo 相对路径。
   {
-    text: '架构与模块结构',
+    text: '后端架构与模块结构',
     link: '/content/backend/architecture',
   },
   {
@@ -104,46 +96,55 @@ const backendContent = [
     text: '代码文档（compodoc）',
     link: '/content/backend/code-doc',
   },
-  // 「模块设计」一簇：按域拆分的模块设计文档（文档大轮次产出）。
-  // 接口表/关键流程/已知行为注记；测试规划追踪仍在 apps/server/apps/api/test/api/。
   {
-    text: '数据模型与表设计',
+    text: '跨域',
+    link: '/content/backend/cors',
+  },
+  {
+    text: '数据库与初始化数据',
+    link: '/content/backend/postgresql',
+  },
+  {
+    text: '测试与夹具（集成库 / Redis / 账号矩阵）',
+    link: '/content/backend/testing',
+  },
+  {
+    text: '数据模型与表设计（PostgreSQL）',
     link: '/content/backend/schema',
   },
+  // 「模块设计」一簇：按域拆分的模块设计文档（文档大轮次产出）。
+  // 接口表/关键流程/已知行为注记；测试规划追踪仍在 apps/server/apps/api/test/api/。
   // 模块设计的章节入口：按域拆分的模块页共用它，避免 `/content/backend/modules/` 404。
   {
     text: '模块设计总览',
     link: '/content/backend/modules/',
   },
   {
-    text: '认证与令牌',
+    text: '认证全链（auth 模块）',
     link: '/content/backend/modules/auth',
   },
   {
-    text: 'Guard 链与安全',
+    text: '安全与 guard 链',
     link: '/content/backend/modules/security',
   },
   {
-    text: '用户 · 角色 · 菜单 · 字典 · 国际化',
+    text: '系统核心域（user / role / menu / dict / lang / locale）',
     link: '/content/backend/modules/system-core',
   },
   {
-    text: '设备 · 身份 · 锁 · MFA · 偏好',
+    text: '系统账户外围域（device / user_device / identity / lock / mfa / preference）',
     link: '/content/backend/modules/system-account',
   },
   {
-    text: '回收站 · 日志 · 缓存 · 任务',
+    text: '数据域与 techniques（deleted / logs / cache / event / queue / task / health）',
     link: '/content/backend/modules/system-data',
   },
   {
-    text: '应用族与共享',
+    text: 'app 模块族与 shared（demo / error / key / setting / monitor / logger / area / ali）',
     link: '/content/backend/modules/app-shared',
   },
   // 专题指针：权限与安全按安全域重新组织为独立章节；模块页仍是接口细节深潜。
-  {
-    text: '权限与安全（专题章节）',
-    link: '/content/backend/permissions/',
-  },
+  // 侧栏里单独的「权限与安全」组已提供完整入口，这里不重复挂同一链接。
 ]
 
 const nav: DefaultTheme.NavItem[] = [
@@ -151,19 +152,19 @@ const nav: DefaultTheme.NavItem[] = [
     text: '包含内容',
     activeMatch: '^/(content|component|guide)',
     items: [
-      { text: '介绍', link: '/content/introduction' },
+      { text: '简介', link: '/content/introduction' },
       { text: '内容总览', link: '/content' },
       { text: '架构', link: '/content/monorepo/' },
       { text: 'ADR', link: '/content/adr/' },
+      { text: '后端', link: '/content/backend/' },
+      { text: '前端', link: '/content/frontend/introduction' },
+      { text: '共享能力', link: '/content/shared/' },
       { text: '路线图', link: '/content/roadmap/' },
       { text: '计划总览', link: '/content/plans/' },
       { text: '评审总览', link: '/content/review/' },
       { text: '行业调研', link: '/content/industry-research/' },
       { text: '归档', link: '/content/archive/' },
-      { text: '前端', link: '/content/frontend/introduction' },
       { text: '组件文档（legacy 快照）', link: '/component/' },
-      { text: '后端', link: '/content/backend/introduction' },
-      { text: '共享', link: '/content/shared/' },
       { text: '旧版指南（归档）', link: '/guide/' },
     ],
   },
@@ -237,8 +238,8 @@ const sidebar: DefaultTheme.Sidebar = {
             { text: '暗色模式', link: '/component/App/darkmode' },
             { text: '全屏组件', link: '/component/App/fullscreen' },
             { text: '国际化组件', link: '/component/App/localepicker' },
-            { text: 'lock', link: '/component/App/lock' },
-            { text: 'settings', link: '/component/App/settings' },
+            { text: '锁屏（AppLock）', link: '/component/App/lock' },
+            { text: '开发者设置（AppSettings）', link: '/component/App/settings' },
           ],
         },
         {
@@ -302,38 +303,48 @@ const sidebar: DefaultTheme.Sidebar = {
   ],
   '/content/': [
     {
+      text: '入门',
+      items: [
+        { text: '简介', link: '/content/introduction' },
+        { text: '内容总览', link: '/content' },
+      ],
+    },
+    {
       text: '架构',
       items: [
         { text: 'Monorepo 架构与设计', link: '/content/monorepo/' },
-        { text: '📍 架构地图（先看这个）', link: '/content/monorepo/architecture' },
+        { text: 'Monorepo 架构地图', link: '/content/monorepo/architecture' },
         { text: '术语表', link: '/content/monorepo/glossary' },
         { text: 'TypeScript 配置', link: '/content/monorepo/typescript' },
         { text: 'ESLint 配置', link: '/content/monorepo/eslint' },
         { text: '注释规范', link: '/content/monorepo/comment-conventions' },
+        { text: '文档规范（写之前先看这一页）', link: '/content/monorepo/doc-conventions' },
         { text: 'package.json & Scripts', link: '/content/monorepo/package-scripts' },
         { text: 'pnpm Catalog', link: '/content/monorepo/pnpm-catalog' },
+        { text: 'pnpm-workspace.yaml 配置详解', link: '/content/monorepo/pnpm-workspace-config' },
         { text: 'Turbo', link: '/content/monorepo/turbo' },
-        { text: '🧊 Turbo 缓存边界（实测判据表）', link: '/content/monorepo/turbo-cache-boundary' },
         {
-          text: '🔍 与参考仓 Z 的基建交叉对比',
-          link: '/content/monorepo/reference-repo-comparison',
+          text: 'Turborepo 缓存边界（实测判据表）',
+          link: '/content/monorepo/turbo-cache-boundary',
         },
-        { text: '✍️ 文档规范（写之前先看）', link: '/content/monorepo/doc-conventions' },
-        { text: '📦 发布 & 发版指南', link: '/content/monorepo/release' },
-        { text: '🚀 CI/CD 与容器构建', link: '/content/monorepo/ci-cd' },
-        { text: 'Knip 死代码检测', link: '/content/monorepo/knip' },
-        { text: 'pnpm-workspace.yaml 详解', link: '/content/monorepo/pnpm-workspace-config' },
-        { text: '依赖安全治理（三档处置 / 门禁）', link: '/content/monorepo/dependency-security' },
-        { text: 'Syncpack 版本一致性', link: '/content/monorepo/syncpack' },
+        { text: 'Syncpack 依赖版本一致性', link: '/content/monorepo/syncpack' },
+        {
+          text: '依赖安全治理：三档处置、门禁与对账',
+          link: '/content/monorepo/dependency-security',
+        },
+        { text: '发布 & 发版指南', link: '/content/monorepo/release' },
+        { text: 'CI/CD 与容器构建', link: '/content/monorepo/ci-cd' },
+        { text: 'Knip：死代码与无用依赖检测', link: '/content/monorepo/knip' },
         { text: '环境变量加密管理', link: '/content/monorepo/env-management' },
         { text: 'Worktree 环境初始化', link: '/content/monorepo/worktree' },
-        { text: '📋 架构待办事项', link: '/content/monorepo/architecture-todo' },
+        { text: '与参考仓 Z 的基建交叉对比', link: '/content/monorepo/reference-repo-comparison' },
+        { text: '架构待办事项', link: '/content/monorepo/architecture-todo' },
         {
-          text: '　⤷ 搁置（未落地的设计）',
+          text: '　⤷ 搁置（等条件成熟）',
           link: '/content/monorepo/architecture-todo#搁置-等条件成熟',
         },
         {
-          text: '　⤷ 未裁决（等你拍板）',
+          text: '　⤷ 未裁决（等你一句话）',
           link: '/content/monorepo/architecture-todo#未裁决-等你一句话',
         },
       ],
@@ -453,14 +464,62 @@ const sidebar: DefaultTheme.Sidebar = {
       ],
     },
     {
-      text: '路线图',
+      text: '后端',
+      items: backendContent,
+    },
+    {
+      // 权限与安全专题：按安全域重新组织认证/令牌/MFA/请求安全/授权/数据权限/审计，
+      // 每页固定「职责 → 表与缓存 → 接口 → 流程图 → 失败模式 → 测试 → ADR/计划」结构。
+      text: '权限与安全',
       items: [
-        { text: '路线图总览', link: '/content/roadmap/' },
-        { text: '权限与认证（Auth）', link: '/content/roadmap/auth' },
-        { text: '浏览器端（admin-web）', link: '/content/roadmap/admin-web' },
-        { text: '桌面端（desktop）', link: '/content/roadmap/desktop' },
-        { text: '移动端（mobile-app）', link: '/content/roadmap/mobile-app' },
-        { text: '小程序（miniapp）', link: '/content/roadmap/miniapp' },
+        { text: '权限与安全', link: '/content/backend/permissions/' },
+        { text: '登录与账号域', link: '/content/backend/permissions/login-account' },
+        { text: 'Token 与会话', link: '/content/backend/permissions/token-session' },
+        { text: '认证与权限错误码目录', link: '/content/backend/permissions/error-codes' },
+        {
+          text: '数据库与接口变更：多端认证改造到底改了什么',
+          link: '/content/backend/permissions/database-and-api-changes',
+        },
+        { text: 'MFA', link: '/content/backend/permissions/mfa' },
+        { text: '设备与请求安全', link: '/content/backend/permissions/request-security' },
+        { text: '授权', link: '/content/backend/permissions/authorization' },
+        { text: '数据权限', link: '/content/backend/permissions/data-scope' },
+        { text: '审计与指标', link: '/content/backend/permissions/audit-metrics' },
+        { text: '认证运维 Runbook', link: '/content/backend/permissions/runbook' },
+        {
+          text: '测试与故障排查',
+          link: '/content/backend/permissions/testing-troubleshooting',
+        },
+      ],
+    },
+    {
+      text: '前端',
+      items: frontendContent,
+    },
+    {
+      text: '共享能力',
+      items: [
+        { text: '共享能力总览', link: '/content/shared/' },
+        { text: '介绍', link: '/content/shared/introduction' },
+        { text: '设备追踪', link: '/content/shared/device' },
+        { text: 'Cap.js 简易人机验证', link: '/content/shared/capjs' },
+        { text: '接口签名安全防护', link: '/content/shared/sign' },
+        { text: 'OPAQUE 认证', link: '/content/shared/opaque' },
+        {
+          text: 'Shared 文档编写规范',
+          link: '/content/shared/WRITING_GUIDE',
+        },
+      ],
+    },
+    {
+      text: '多端与路线图',
+      items: [
+        { text: '路线图总览（共享大纲）', link: '/content/roadmap/' },
+        { text: '权限与认证（Auth）路线图', link: '/content/roadmap/auth' },
+        { text: '浏览器端（admin-web）路线图', link: '/content/roadmap/admin-web' },
+        { text: '桌面端（desktop）路线图', link: '/content/roadmap/desktop' },
+        { text: '移动端（mobile-app）路线图', link: '/content/roadmap/mobile-app' },
+        { text: '小程序（miniapp）路线图', link: '/content/roadmap/miniapp' },
       ],
     },
     {
@@ -569,11 +628,48 @@ const sidebar: DefaultTheme.Sidebar = {
       ],
     },
     {
+      // 评审（自 `apps/server/review/` 迁入）：与 ADR 同一条口径 —— md 一律住文档站，
+      // 不为任何目录做门禁特例。正文是评审当时的快照，未追改；现状看 ADR 0022 与各专题文档。
+      text: '评审',
+      items: [
+        { text: '评审总览', link: '/content/review/' },
+        { text: '评审汇总（FINDINGS）', link: '/content/review/backend/' },
+        { text: '接口清单（API Catalog）', link: '/content/review/backend/api-catalog' },
+        { text: '接口文档注解审查（DOC）', link: '/content/review/backend/api-docs-findings' },
+        { text: '架构与模块构成（ARCH）', link: '/content/review/backend/architecture' },
+        { text: '代码质量（CQ）', link: '/content/review/backend/code-quality' },
+        { text: '安全审查（SEC）', link: '/content/review/backend/security' },
+        { text: '认证与权限专项（AUTHZ）', link: '/content/review/backend/auth-permission-audit' },
+        {
+          text: '认证与权限复审（2026-12-11 快照）',
+          link: '/content/review/backend/auth-audit-2026-12-11',
+        },
+        {
+          text: 'Auth 判定点架构测绘（2026-12-12）',
+          link: '/content/review/backend/auth-enforcement-architecture-review',
+        },
+        {
+          text: '认证权限反复 review 的根因',
+          link: '/content/review/backend/auth-repeated-findings-root-cause',
+        },
+      ],
+    },
+    {
+      // 工程记录：本轮架构收尾的结论索引与执行摘要。原始证据不进文档站
+      // （已随收尾归档至 git 历史）；对应的调研快照见下方「后端架构调研（归档）」。
+      text: '工程记录',
+      items: [
+        { text: '工程记录', link: '/content/reports/' },
+        { text: '需要拍板的', link: '/content/reports/decisions' },
+        { text: '批次执行记录', link: '/content/reports/batches' },
+      ],
+    },
+    {
       text: '行业调研',
       // 调研是冻结语料，数量多且不是日常入口；默认收起，索引仍排在首位。
       collapsed: true,
       items: [
-        { text: '调研索引', link: '/content/industry-research/' },
+        { text: '行业调研', link: '/content/industry-research/' },
         {
           text: 'TypeScript 配置策略',
           link: '/content/industry-research/01-typescript-configuration',
@@ -692,19 +788,9 @@ const sidebar: DefaultTheme.Sidebar = {
       ],
     },
     {
-      // 工程记录：上面那个「后端架构调研」是 的调研快照，这一组是本轮收尾的
-      // 结论索引与执行摘要。原始证据不进文档站（已随 收尾归档至 git 历史）。
-      text: '工程记录',
+      text: '归档：设计 / 计划 / 评审',
       items: [
-        { text: '总览（答案落在哪一篇）', link: '/content/reports/' },
-        { text: '需要拍板的', link: '/content/reports/decisions' },
-        { text: '批次执行记录', link: '/content/reports/batches' },
-      ],
-    },
-    {
-      text: '归档（设计 / 计划 / 评审）',
-      items: [
-        { text: '归档说明与索引', link: '/content/archive/' },
+        { text: '归档：设计 / 计划 / 评审', link: '/content/archive/' },
         {
           text: '2026-07-26 内部 lib 抽取建议',
           link: '/content/archive/2026-07-26-lib-extraction-recommendations',
@@ -733,81 +819,6 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '2026-09-24 架构待办的历史',
           link: '/content/archive/2026-09-24-architecture-ledger-history',
-        },
-      ],
-    },
-    {
-      text: '前端',
-      items: frontendContent,
-    },
-    {
-      text: '后端',
-      items: backendContent,
-    },
-    {
-      // 权限与安全专题：按安全域重新组织认证/令牌/MFA/请求安全/授权/数据权限/审计，
-      // 每页固定「职责 → 表与缓存 → 接口 → 流程图 → 失败模式 → 测试 → ADR/计划」结构。
-      text: '权限与安全',
-      items: [
-        { text: '章节总览', link: '/content/backend/permissions/' },
-        { text: '登录与账号域', link: '/content/backend/permissions/login-account' },
-        { text: 'Token 与会话', link: '/content/backend/permissions/token-session' },
-        { text: '错误码目录', link: '/content/backend/permissions/error-codes' },
-        {
-          text: '数据库与接口变更',
-          link: '/content/backend/permissions/database-and-api-changes',
-        },
-        { text: 'MFA', link: '/content/backend/permissions/mfa' },
-        { text: '设备与请求安全', link: '/content/backend/permissions/request-security' },
-        { text: '授权', link: '/content/backend/permissions/authorization' },
-        { text: '数据权限', link: '/content/backend/permissions/data-scope' },
-        { text: '审计与指标', link: '/content/backend/permissions/audit-metrics' },
-        { text: '运维 Runbook', link: '/content/backend/permissions/runbook' },
-        {
-          text: '测试与故障排查',
-          link: '/content/backend/permissions/testing-troubleshooting',
-        },
-      ],
-    },
-    {
-      // 后端评审（自 `apps/server/review/` 迁入）：与 ADR 同一条口径 —— md 一律住文档站，
-      // 不为任何目录做门禁特例。正文是评审当时的快照，未追改；现状看 ADR 0022 与各专题文档。
-      text: '后端评审',
-      items: [
-        { text: '评审总览', link: '/content/review/' },
-        { text: '评审汇总（FINDINGS）', link: '/content/review/backend/' },
-        { text: '接口清单（API Catalog）', link: '/content/review/backend/api-catalog' },
-        { text: '接口文档注解审查（DOC）', link: '/content/review/backend/api-docs-findings' },
-        { text: '架构与模块构成（ARCH）', link: '/content/review/backend/architecture' },
-        { text: '代码质量（CQ）', link: '/content/review/backend/code-quality' },
-        { text: '安全审查（SEC）', link: '/content/review/backend/security' },
-        { text: '认证与权限专项（AUTHZ）', link: '/content/review/backend/auth-permission-audit' },
-        {
-          text: '认证与权限复审（2026-12-11 快照）',
-          link: '/content/review/backend/auth-audit-2026-12-11',
-        },
-        {
-          text: 'Auth 判定点架构测绘（2026-12-12）',
-          link: '/content/review/backend/auth-enforcement-architecture-review',
-        },
-        {
-          text: '认证权限反复 review 的根因',
-          link: '/content/review/backend/auth-repeated-findings-root-cause',
-        },
-      ],
-    },
-    {
-      text: '共享',
-      items: [
-        { text: '章节总览', link: '/content/shared/' },
-        { text: '介绍', link: '/content/shared/introduction' },
-        { text: '设备追踪', link: '/content/shared/device' },
-        { text: 'Cap.js简易人机验证', link: '/content/shared/capjs' },
-        { text: '接口签名安全防护', link: '/content/shared/sign' },
-        { text: 'opaque认证', link: '/content/shared/opaque' },
-        {
-          text: '写作规范（内部，非用户文档）',
-          link: '/content/shared/WRITING_GUIDE',
         },
       ],
     },
