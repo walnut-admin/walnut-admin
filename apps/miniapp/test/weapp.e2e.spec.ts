@@ -1,8 +1,9 @@
 import type { MiniProgram, Page } from '@weapp-vite/miniprogram-automator'
+import { Buffer } from 'node:buffer'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { WalnutAdminConstAppTokenKey } from '@walnut/contract'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 /**
  * 微信开发者工具冒烟（automator 挂点）。
@@ -91,6 +92,73 @@ async function waitForRoute(expected: string, timeout = 10_000): Promise<string>
   return last
 }
 
+/** 轮询页面 data 到满足谓词（页面 setup 就绪 / 异步状态迁移）。 */
+async function waitForPageData(
+  page: Page,
+  predicate: (data: Record<string, unknown>) => boolean,
+  timeout = 15_000,
+): Promise<Record<string, unknown> | undefined> {
+  const deadline = Date.now() + timeout
+  let data: Record<string, unknown> | undefined
+  while (Date.now() < deadline) {
+    data = (await page.data()) as Record<string, unknown> | undefined
+    if (data && predicate(data)) return data
+    await page.waitFor(200)
+  }
+  return data
+}
+
+/**
+ * DevTools 冷启动 / 编译尚未完成时首次 reLaunch 可能丢命令（停在原页面）；失败后重试一次。
+ */
+async function reLaunchWithRetry(url: string, attempts = 2): Promise<Page> {
+  let lastError: unknown
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const page = await miniProgram!.reLaunch(url)
+      if (normalizeRoute(page.path) === normalizeRoute(url)) return page
+    } catch (error) {
+      lastError = error
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+  throw lastError instanceof Error ? lastError : new Error(`reLaunch ${url} failed`)
+}
+
+/** wx.scanCode / wx.request 的 mock 入参与返回形状（只声明测试用到的字段）。 */
+interface ScanCodeMockResult {
+  result: string
+  scanType: string
+  charSet: string
+  errMsg: string
+}
+
+interface ScanCodeMockOptions {
+  success?: (result: ScanCodeMockResult) => void
+  complete?: (result: ScanCodeMockResult) => void
+}
+
+interface RequestMockResult {
+  data: string
+  statusCode: number
+  header: Record<string, string>
+  errMsg: string
+}
+
+interface RequestMockOptions {
+  url?: string
+  method?: string
+  data?: unknown
+  success?: (result: RequestMockResult) => void
+  complete?: (result: RequestMockResult) => void
+}
+
+interface CapturedRequest {
+  url?: string
+  method?: string
+  data?: unknown
+}
+
 /** automator 里读到的 custom-tab-bar 实例 data 探针形状。 */
 interface TabBarProbeData {
   tabs?: { pageKey: string }[]
@@ -145,6 +213,9 @@ describe.skipIf(!distReady)('构建产物：registry 生成的 app.json 与 cust
       'pages/profile/index',
       'pages/about/index',
       'pages/login/index',
+      'pages/password/index',
+      'pages/scan/index',
+      'pages/mfa/index',
     ])
     expect(appJson.tabBar.custom).toBe(true)
     expect(appJson.tabBar.list.map((item) => item.pagePath)).toEqual([
@@ -166,29 +237,77 @@ describe.skipIf(!distReady)('构建产物：registry 生成的 app.json 与 cust
   })
 })
 
-/** 首页的请求是异步的：等 status 离开 loading，避免固定 500ms 在慢机器上截到中间态。 */
-async function waitForHomeSettled(page: Page) {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const data = await page.data()
-    if (data.status !== 'loading') {
+/**
+ * 首页的请求是异步的：等页面数据就绪且 status 离开 loading，避免固定 500ms 在慢机器上
+ * 截到中间态（或页面尚未挂载时读到 undefined）。
+ */
+async function waitForHomeSettled(page: Page, timeout = 15_000) {
+  const deadline = Date.now() + timeout
+  let data: Record<string, unknown> | undefined
+  while (Date.now() < deadline) {
+    data = (await page.data()) as Record<string, unknown> | undefined
+    if (data && data.status !== 'loading') {
       return data
     }
     await page.waitFor(200)
   }
-  return await page.data()
+  return data
 }
 
 /**
- * e2e 只验证路由 / 组件挂载，不重复登录协议。
- *
- * 登录守卫上线后，未登录用户进入 tab 页会被 `app.vue` 的 onShow reLaunch 到登录页；
- * 而真实 OPAQUE 登录在 DevTools 里无法完成（标准 WebAssembly 缺失 + 服务端 CAP/签名门槛，
+ * 扫码 / 签名相关的存储键（与 `src/api/auth-token.ts`、contract 的 token-key 同值）。
+ * e2e 配置不经过 `@` 别名，这里不直接 import 页面侧模块。
+ */
+const SIGN_KEY_STORAGE_KEY = 'WALNUT_MINI_SIGN_KEY'
+const REFRESH_TOKEN_STORAGE_KEY = WalnutAdminConstAppTokenKey.REFRESH
+
+/** 构造可被 `decodeAccessTokenPayload` 解出的 admin realm JWT stub（只解码不验签）。 */
+function createAdminStubJwt(): string {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url')
+  const payload = Buffer.from(
+    JSON.stringify({
+      userId: 'e2e-user',
+      userName: 'e2e',
+      roleIds: [],
+      roleNames: [],
+      currentRole: null,
+      roleMode: 'single',
+      realm: 'admin',
+      mfaSetup: true,
+      mfaVerified: true,
+    }),
+  ).toString('base64url')
+  return `${header}.${payload}.e2e-signature`
+}
+
+const STUB_ACCESS_TOKEN = createAdminStubJwt()
+
+/** 清掉所有会话级存储（AT / RT / signKey），避免用例之间相互污染。 */
+async function clearE2EStubSession() {
+  await miniProgram!.callWxMethod('removeStorageSync', WalnutAdminConstAppTokenKey.ACCESS)
+  await miniProgram!.callWxMethod('removeStorageSync', REFRESH_TOKEN_STORAGE_KEY)
+  await miniProgram!.callWxMethod('removeStorageSync', SIGN_KEY_STORAGE_KEY)
+}
+
+/**
+ * 种 admin realm JWT stub + 未过期 signKey：真 OPAQUE 登录在 DevTools 不可完成。
+ * 必须带 signKey，否则已登录请求先签 signKey，占位域名不可达触发
+ * `endAuthSession()` 清 token 并回登录页（此前用例级联失败的根因）。
  */
 async function seedE2EStubToken() {
   await miniProgram!.callWxMethod(
     'setStorageSync',
     WalnutAdminConstAppTokenKey.ACCESS,
-    JSON.stringify({ accessToken: 'e2e-stub-token', sessionKey: '', userName: 'e2e' }),
+    JSON.stringify({ accessToken: STUB_ACCESS_TOKEN, sessionKey: '', userName: 'e2e' }),
+  )
+  await miniProgram!.callWxMethod(
+    'setStorageSync',
+    SIGN_KEY_STORAGE_KEY,
+    JSON.stringify({
+      signKey: 'e2e-sign-key',
+      signKeyId: 'e2e-sign-key-id',
+      expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+    }),
   )
 }
 
@@ -203,14 +322,17 @@ suite('weapp 冒烟（微信开发者工具 automator）', () => {
     })
   })
 
+  beforeEach(async () => {
+    // DevTools 会复用项目 storage：每个用例从「无会话」开始，登录态由用例自己种。
+    await clearE2EStubSession()
+  })
+
   afterAll(async () => {
     await miniProgram?.close()
   })
 
   it('未登录时登录页可直接 reLaunch（守卫的放行终点）', async () => {
-    // 放在第一个用例：先显式清掉可能残留的 stub token（DevTools 会复用项目 storage），
-    // 验证「无 token 进登录页不会被再重定向」。
-    await miniProgram!.callWxMethod('removeStorageSync', WalnutAdminConstAppTokenKey.ACCESS)
+    // 放在第一个用例：无 token 进登录页不会被再重定向。
     const page = await miniProgram!.reLaunch('/pages/login/index')
     await page.waitFor(500)
     expect(normalizeRoute(page.path)).toBe('pages/login/index')
@@ -218,8 +340,9 @@ suite('weapp 冒烟（微信开发者工具 automator）', () => {
     const loginComponents = readUsingComponents('pages/login/index')
     expect(loginComponents['page-shell']).toBe('/components/PageShell/index')
     expect(loginComponents['wd-input']).toBeTruthy()
-    expect(loginComponents['wd-switch']).toBeTruthy()
     expect(loginComponents['wd-button']).toBeTruthy()
+    // 登录页已改为手机 / 邮箱 OTP + 密码双模式，不再有 wd-switch（读 dist/json 为准）。
+    expect(loginComponents['wd-switch']).toBeUndefined()
   })
 
   it('首页渲染 PageShell、共享层探针与 Wot UI 组件', async () => {
@@ -231,16 +354,17 @@ suite('weapp 冒烟（微信开发者工具 automator）', () => {
     // 共享层（@walnut/utils 的 stripApiPrefix / @walnut/types 的 Fn）在运行期真的执行了：
     // 页面 data 由 setup 暴露，值直接断言。
     const data = await waitForHomeSettled(page)
-    expect(data.apiPathProbe).toBe('/system/locale/message/zh_CN')
-    expect(data.fnProbe).toBe('WALNUT')
+    expect(data).toBeDefined()
+    expect(data?.apiPathProbe).toBe('/system/locale/message/zh_CN')
+    expect(data?.fnProbe).toBe('WALNUT')
 
     // L1 判据：真实请求要么成功（拿到语言包），要么失败态可读 —— 不允许白屏 / 卡在 loading。
-    expect(['success', 'error']).toContain(data.status)
-    if (data.status === 'success') {
+    expect(['success', 'error']).toContain(data?.status)
+    if (data?.status === 'success') {
       expect(data.messageCount).toBeGreaterThan(0)
-      expect(data.sampleKeys.length).toBeGreaterThan(0)
+      expect((data.sampleKeys as unknown[] | undefined)?.length).toBeGreaterThan(0)
     } else {
-      expect(data.errorMessage.length).toBeGreaterThan(0)
+      expect((data?.errorMessage as string | undefined)?.length).toBeGreaterThan(0)
     }
 
     // 组件挂载的运行期查询（page.$ / renderedNodes）在 DevTools 2.02.2611301 上恒为空：
@@ -369,5 +493,116 @@ suite('weapp 冒烟（微信开发者工具 automator）', () => {
     const homeAgain = await miniProgram!.switchTab('/pages/home/index').catch(() => undefined)
     if (homeAgain) await homeAgain.waitFor(300).catch(() => undefined)
     expect(await waitForRoute('pages/login/index')).toBe('pages/login/index')
+  })
+
+  it('扫码页：mock wx.scanCode 返回深链后解析 ticket 并进入确认页（不依赖后端）', async () => {
+    await seedE2EStubToken()
+
+    const ticket = 'qr-e2e-ticket-0123456789abcdefghijklmnopqrstuvwxyz'
+
+    try {
+      // mockWxMethod 的函数会被序列化进 DevTools（无法闭包外部变量）且入参里的回调函数
+      // 不会跨边界保留：函数返回值会作为 API 结果分发给 success —— 所以响应字面量直接
+      // 内联在函数体内，同时兼容「有 success 回调」的宿主版本。
+      await miniProgram!.mockWxMethod(
+        'scanCode',
+        (options: ScanCodeMockOptions): ScanCodeMockResult => {
+          const result: ScanCodeMockResult = {
+            result: 'walnut-admin://auth/qr#t=qr-e2e-ticket-0123456789abcdefghijklmnopqrstuvwxyz',
+            scanType: 'QR_CODE',
+            charSet: 'utf-8',
+            errMsg: 'scanCode:ok',
+          }
+          Promise.resolve().then(() => {
+            options.success?.(result)
+            options.complete?.(result)
+          })
+          return result
+        },
+      )
+
+      await miniProgram!.mockWxMethod(
+        'request',
+        (options: RequestMockOptions): RequestMockResult => {
+          const url = String(options.url ?? '')
+
+          if (!url.includes('/auth/qr/scan')) {
+            return {
+              data: '',
+              statusCode: 502,
+              header: {},
+              errMsg: 'request:fail e2e-mock-unhandled',
+            }
+          }
+
+          const scope = globalThis as { __e2eQrScanRequest?: unknown }
+          scope.__e2eQrScanRequest = {
+            url,
+            method: options.method,
+            data: options.data,
+          }
+
+          const now = Date.now()
+          const response: RequestMockResult = {
+            data: JSON.stringify({
+              code: 20000,
+              msg: 'ok',
+              data: {
+                state: 'ATTACHED',
+                version: 3,
+                matchCode: '123456',
+                origin: 'https://admin.example.com',
+                uaLabel: 'Chrome 142 / Windows',
+                region: 'Shanghai',
+                createdAt: now,
+                expiresAt: now + 120_000,
+                account: { userNameMasked: 'a***n' },
+              },
+            }),
+            statusCode: 200,
+            header: { 'content-type': 'application/json' },
+            errMsg: 'request:ok',
+          }
+          Promise.resolve().then(() => {
+            options.success?.(response)
+            options.complete?.(response)
+          })
+          return response
+        },
+      )
+
+      const page = await reLaunchWithRetry('/pages/scan/index')
+      expect(normalizeRoute(page.path)).toBe('pages/scan/index')
+
+      // 进入确认页即证明：scanCode → parseQrLoginPayload 成功 → ticket 已发给 /auth/qr/scan。
+      const data = await waitForPageData(page, (current) => current.phase === 'confirm')
+      expect(data?.phase).toBe('confirm')
+      expect(data?.errorCode ?? null).toBeNull()
+      const scan = data?.scan as
+        | { matchCode?: string; origin?: string; account?: { userNameMasked?: string } }
+        | undefined
+      expect(scan?.matchCode).toBe('123456')
+      expect(scan?.origin).toBe('https://admin.example.com')
+      expect(scan?.account?.userNameMasked).toBe('a***n')
+
+      // 断言解析出的 ticket 原样进入 /auth/qr/scan 请求体。
+      const captured = (await miniProgram!.evaluate(
+        () => (globalThis as { __e2eQrScanRequest?: CapturedRequest }).__e2eQrScanRequest ?? null,
+      )) as CapturedRequest | null
+      expect(captured?.url).toContain('/auth/qr/scan')
+      const body =
+        typeof captured?.data === 'string'
+          ? (JSON.parse(captured.data) as { ticket?: string })
+          : (captured?.data as { ticket?: string } | undefined)
+      expect(body?.ticket).toBe(ticket)
+    } finally {
+      await miniProgram!.restoreWxMethod('scanCode').catch(() => undefined)
+      await miniProgram!.restoreWxMethod('request').catch(() => undefined)
+      await miniProgram!
+        .evaluate(() => {
+          delete (globalThis as { __e2eQrScanRequest?: unknown }).__e2eQrScanRequest
+        })
+        .catch(() => undefined)
+    }
   })
 })
