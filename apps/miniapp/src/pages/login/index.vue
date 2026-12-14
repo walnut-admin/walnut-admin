@@ -156,7 +156,6 @@ const capabilitiesUnknownNotice = computed(() =>
 const agreementText = computed(() =>
   t('miniapp.auth.otp.agreement', '我已阅读并同意《用户协议》与《隐私政策》'),
 )
-const adminHint = computed(() => t('miniapp.auth.otp.adminHint', '管理端账号请使用 admin 端登录。'))
 const wechatSectionTitle = computed(() => t('miniapp.auth.wechatTitle', '微信登录'))
 const wechatLoginLabel = computed(() =>
   wechatLoading.value
@@ -596,7 +595,6 @@ async function handleWechatLogin() {
       <text v-if="capabilitiesState === 'unknown'" class="login__notice">
         {{ capabilitiesUnknownNotice }}
       </text>
-      <text class="login__notice">{{ adminHint }}</text>
     </view>
   </PageShell>
 </template>

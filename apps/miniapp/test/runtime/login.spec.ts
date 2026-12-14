@@ -82,7 +82,8 @@ describe('登录页 headless 渲染（weapp-vite/test）', () => {
       expect(result.screen.getByText('验证码')).toBeDefined()
       expect(result.screen.getByText('获取验证码')).toBeDefined()
       expect(result.screen.getByText('我已阅读并同意《用户协议》与《隐私政策》')).toBeDefined()
-      expect(result.screen.getByText('管理端账号请使用 admin 端登录。')).toBeDefined()
+      // K7c 起管理员可在 miniapp 用 OTP + MFA 登录，不再提示去 admin 端。
+      expect(() => result.screen.getByText('管理端账号请使用 admin 端登录。')).toThrow()
 
       const button = await result.screen.findByRole('button', { name: /^登\s*录$/ })
       expect(button.textContent).toContain('登')
