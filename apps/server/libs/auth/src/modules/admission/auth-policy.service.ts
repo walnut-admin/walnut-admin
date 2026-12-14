@@ -496,8 +496,8 @@ export class AuthPolicyService {
   }
 
   /**
-   * 匿名入口准入：声明合法 → 端允许集 → 推导 realm → 端策略；未声明按 admin-web。
-   * 非 @AuthFlow 的 Public 不判定（not_auth_flow）；refresh 的 metadata 由刷新入口消费。
+   * 匿名入口准入：声明合法 → 端允许集 → 载体允许域 ∩ 端点 realms → 端策略；
+   * 未声明按 admin-web。非 @AuthFlow 的 Public 不判定（not_auth_flow）。
    */
   async evaluateEntry(
     input: IWalnutAdminAuthEntryPolicyInput,
@@ -524,24 +524,38 @@ export class AuthPolicyService {
       return deny(40122, 'client_not_allowed')
     }
 
-    // realm 只由服务端签发的 clientType 推导；请求声明本身不是身份（I3 / I4）。
-    const declaredRealm = getRealmByClientType(declaredClientType)
-    if (metadata.realms.length > 0 && !metadata.realms.includes(declaredRealm)) {
+    // 入口 realm 准入 = 载体画像允许域 ∩ 端点 @RequireRealm。
+    // K7c 起 miniapp / mobile-app 是 dual-realm，不能再用 legacy 单值推导。
+    const carrierRealms = getClientProfile(declaredClientType).allowedRealms
+    const eligibleRealms =
+      metadata.realms.length === 0
+        ? [...carrierRealms]
+        : carrierRealms.filter((realm) => metadata.realms.includes(realm))
+
+    if (eligibleRealms.length === 0) {
       return deny(40122, 'realm_not_allowed')
     }
 
-    // 端策略 status：调用方显式给值优先（例如 K2 只 enforce 时解析一次）；
-    // undefined 才由本 service 解析，null 表示「尚未解析」，不据此拒绝。
-    const policyStatus =
-      input.policyStatus === undefined
-        ? await this.resolveEntryPolicyStatus(declaredRealm, declaredClientType)
-        : input.policyStatus
+    if (eligibleRealms.length === 1) {
+      // 单 realm：保持原语义；调用方显式 policyStatus 覆盖只在这里生效。
+      const policyStatus =
+        input.policyStatus === undefined
+          ? await this.resolveEntryPolicyStatus(eligibleRealms[0]!, declaredClientType)
+          : input.policyStatus
 
-    if (policyStatus === false) {
-      return deny(40122, 'policy_disabled')
+      return policyStatus === false ? deny(40122, 'policy_disabled') : allow('allowed')
     }
 
-    return allow('allowed')
+    // 多 realm：任一 eligible 行启用 / 未解析成功即允许进入登录链；具体账号能否使用
+    // 由登录后的 `(realm, clientType)` access policy 决定。单值 policyStatus 不能
+    // 代表两行，故忽略并自行解析。
+    const statuses = await Promise.all(
+      eligibleRealms.map(async (realm) => this.resolveEntryPolicyStatus(realm, declaredClientType)),
+    )
+
+    return statuses.every((status) => status === false)
+      ? deny(40122, 'policy_disabled')
+      : allow('allowed')
   }
 
   /**

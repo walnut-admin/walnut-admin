@@ -24,6 +24,8 @@ interface IPolicyOptions {
   mode?: string
   policyStatus?: boolean
   policyStatusThrows?: boolean
+  /** 按 `realm:clientType` 覆盖 status（dual-realm 入口用；未命中回落到 policyStatus） */
+  policyStatusByKey?: Record<string, boolean | undefined>
 }
 
 function createPolicy(options: IPolicyOptions = {}): AuthPolicyService {
@@ -34,17 +36,28 @@ function createPolicy(options: IPolicyOptions = {}): AuthPolicyService {
     },
   }
 
-  const clientPolicyService =
-    options.policyStatus === undefined && options.policyStatusThrows !== true
-      ? undefined
-      : {
-          resolve: async () => {
-            if (options.policyStatusThrows === true) {
-              throw new Error('policy read failed')
-            }
-            return { status: options.policyStatus ?? true }
-          },
-        }
+  const needsPolicy =
+    options.policyStatus !== undefined ||
+    options.policyStatusThrows === true ||
+    options.policyStatusByKey !== undefined
+
+  const clientPolicyService = !needsPolicy
+    ? undefined
+    : {
+        resolve: async (realm: string, clientType: string) => {
+          if (options.policyStatusThrows === true) {
+            throw new Error('policy read failed')
+          }
+          const key = `${realm}:${clientType}`
+          if (
+            options.policyStatusByKey !== undefined &&
+            Object.hasOwn(options.policyStatusByKey, key)
+          ) {
+            return { status: options.policyStatusByKey[key] }
+          }
+          return { status: options.policyStatus ?? true }
+        },
+      }
 
   return new AuthPolicyService(
     configService as unknown as ConfigService,
@@ -79,6 +92,22 @@ const INVALID: IWalnutAdminAuthEntryPolicyInput['declaration'] = {
 const ADMIN_LOGIN_METADATA = {
   realms: [Realm.ADMIN],
   clientTypes: [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP],
+  authenticatedOnly: false,
+  authFlow: 'login',
+} as const
+
+/** K7c dual-realm 载体入口（OTP 同时服务 admin / app） */
+const DUAL_REALM_LOGIN_METADATA = {
+  realms: [Realm.ADMIN, Realm.APP],
+  clientTypes: [ClientType.MINIAPP, ClientType.MOBILE_APP],
+  authenticatedOnly: false,
+  authFlow: 'login',
+} as const
+
+/** 单 realm 端点（只服务 admin）但允许 miniapp 声明 */
+const ADMIN_ONLY_NATIVE_METADATA = {
+  realms: [Realm.ADMIN],
+  clientTypes: [ClientType.MINIAPP, ClientType.MOBILE_APP],
   authenticatedOnly: false,
   authFlow: 'login',
 } as const
@@ -153,7 +182,7 @@ describe('auth policy · evaluateEntry 矩阵', () => {
     ).resolves.toEqual({ allow: false, code: 40122, reason: 'client_not_allowed' })
   })
 
-  it('推导 realm 不在允许集 → 40122(realm_not_allowed)', async () => {
+  it('载体允许域与端点 realms 无交集 → 40122(realm_not_allowed)', async () => {
     const policy = createPolicy()
 
     await expect(
@@ -227,6 +256,107 @@ describe('auth policy · evaluateEntry 矩阵', () => {
     await expect(
       policy.evaluateEntry({ declaration: ADMIN_DECLARATION, metadata: ADMIN_LOGIN_METADATA }),
     ).resolves.toEqual({ allow: true, reason: 'allowed' })
+  })
+
+  it('k7c dual realm：任一 eligible realm 启用即放行入口（app 停用不误杀 admin）', async () => {
+    const policy = createPolicy({
+      policyStatusByKey: { 'app:miniapp': false, 'admin:miniapp': true },
+    })
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: MINIAPP_DECLARATION,
+        metadata: DUAL_REALM_LOGIN_METADATA,
+      }),
+    ).resolves.toEqual({ allow: true, reason: 'allowed' })
+  })
+
+  it('k7c dual realm：全部 eligible realm 停用 → 40122(policy_disabled)', async () => {
+    const policy = createPolicy({
+      policyStatusByKey: { 'app:miniapp': false, 'admin:miniapp': false },
+    })
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: MINIAPP_DECLARATION,
+        metadata: DUAL_REALM_LOGIN_METADATA,
+      }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_disabled' })
+  })
+
+  it('k7c dual realm：eligible status undefined 视为放行（读失败不误杀）', async () => {
+    const policy = createPolicy({
+      policyStatusByKey: { 'app:miniapp': false, 'admin:miniapp': undefined },
+    })
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: MINIAPP_DECLARATION,
+        metadata: DUAL_REALM_LOGIN_METADATA,
+      }),
+    ).resolves.toEqual({ allow: true, reason: 'allowed' })
+  })
+
+  it('k7c dual realm：忽略调用方 policyStatus 覆盖，按 eligible realms 自行解析', async () => {
+    const enabled = createPolicy({
+      policyStatusByKey: { 'app:miniapp': false, 'admin:miniapp': true },
+    })
+    await expect(
+      enabled.evaluateEntry({
+        declaration: MINIAPP_DECLARATION,
+        metadata: DUAL_REALM_LOGIN_METADATA,
+        policyStatus: false,
+      }),
+    ).resolves.toEqual({ allow: true, reason: 'allowed' })
+
+    const disabled = createPolicy({
+      policyStatusByKey: { 'app:miniapp': false, 'admin:miniapp': false },
+    })
+    await expect(
+      disabled.evaluateEntry({
+        declaration: MINIAPP_DECLARATION,
+        metadata: DUAL_REALM_LOGIN_METADATA,
+        policyStatus: true,
+      }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_disabled' })
+  })
+
+  it('k7c 单 realm 端点：只读该 realm 的 status（app 启用不能救 admin 停用）', async () => {
+    const adminEnabled = createPolicy({
+      policyStatusByKey: { 'app:miniapp': false, 'admin:miniapp': true },
+    })
+    await expect(
+      adminEnabled.evaluateEntry({
+        declaration: MINIAPP_DECLARATION,
+        metadata: ADMIN_ONLY_NATIVE_METADATA,
+      }),
+    ).resolves.toEqual({ allow: true, reason: 'allowed' })
+
+    const adminDisabled = createPolicy({
+      policyStatusByKey: { 'app:miniapp': true, 'admin:miniapp': false },
+    })
+    await expect(
+      adminDisabled.evaluateEntry({
+        declaration: MINIAPP_DECLARATION,
+        metadata: ADMIN_ONLY_NATIVE_METADATA,
+      }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_disabled' })
+  })
+
+  it('k7c admin-web 单 realm 行为不变（只看 admin 行）', async () => {
+    const enabled = createPolicy({
+      policyStatusByKey: { 'app:admin-web': false, 'admin:admin-web': true },
+    })
+    await expect(
+      enabled.evaluateEntry({ declaration: ADMIN_DECLARATION, metadata: ADMIN_LOGIN_METADATA }),
+    ).resolves.toEqual({ allow: true, reason: 'allowed' })
+
+    const disabled = createPolicy({
+      policyStatusByKey: { 'app:admin-web': true, 'admin:admin-web': false },
+    })
+    await expect(
+      disabled.evaluateEntry({ declaration: ADMIN_DECLARATION, metadata: ADMIN_LOGIN_METADATA }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_disabled' })
   })
 
   it('refresh 元数据：全端允许集下 miniapp 放行（消费者不是 RealmGuard entry）', async () => {
