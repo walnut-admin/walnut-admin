@@ -140,14 +140,16 @@ const backendContent = [
 const nav: DefaultTheme.NavItem[] = [
   {
     text: '包含内容',
-    activeMatch: '^/content/',
+    activeMatch: '^/(content|component)/',
     items: [
       { text: '介绍', link: '/content/introduction' },
       { text: '架构', link: '/content/monorepo/' },
       { text: 'ADR', link: '/content/adr/' },
+      { text: '路线图', link: '/content/roadmap/' },
       { text: '行业调研', link: '/content/industry-research/' },
       { text: '归档', link: '/content/archive/' },
       { text: '前端', link: '/content/frontend/introduction' },
+      { text: '组件文档（legacy 快照）', link: '/component/' },
       { text: '后端', link: '/content/backend/introduction' },
       { text: '共享', link: '/content/shared/introduction' },
     ],
@@ -166,6 +168,7 @@ const nav: DefaultTheme.NavItem[] = [
       { text: 'wsl', link: '/record/wsl' },
       { text: '日常记录', link: '/record/daily' },
       { text: '服务器记录', link: '/record/server' },
+      { text: '部署记录', link: '/record/deploy' },
       { text: 'docker记录', link: '/record/docker' },
       { text: 'redis记录', link: '/record/redis' },
       { text: 'mongoDB记录', link: '/record/mongo' },
@@ -206,6 +209,7 @@ const sidebar: DefaultTheme.Sidebar = {
           text: 'Advanced —— 通用高级组件',
           collapsed: true,
           items: [
+            { text: '组件文档总览', link: '/component/' },
             { text: 'ApiSelect', link: '/component/Advanced/apiSelect' },
             { text: 'AreaCascader', link: '/component/Advanced/areaCascader' },
             { text: 'LocaleSelect', link: '/component/Advanced/localeSelect' },
@@ -310,7 +314,7 @@ const sidebar: DefaultTheme.Sidebar = {
         },
         {
           text: '　⤷ 未裁决（等你拍板）',
-          link: '/content/monorepo/architecture-todo#未裁决-2026-09-21-评审提出-尚未决定做不做',
+          link: '/content/monorepo/architecture-todo#未裁决-等你一句话',
         },
       ],
     },
@@ -675,6 +679,10 @@ const sidebar: DefaultTheme.Sidebar = {
       items: [
         { text: '归档说明与索引', link: '/content/archive/' },
         {
+          text: '2026-07-26 内部 lib 抽取建议',
+          link: '/content/archive/2026-07-26-lib-extraction-recommendations',
+        },
+        {
           text: '2026-08-08 全容器化部署设计',
           link: '/content/archive/2026-08-08-dockerized-deployment-design',
         },
@@ -694,6 +702,10 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '2026-09-21 pnpm 12 迁移计划',
           link: '/content/archive/2026-09-21-pnpm12-and-hoist-migration-plan',
+        },
+        {
+          text: '2026-09-24 架构待办的历史',
+          link: '/content/archive/2026-09-24-architecture-ledger-history',
         },
       ],
     },
@@ -775,6 +787,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: 'wsl', link: '/record/wsl' },
         { text: '日常记录', link: '/record/daily' },
         { text: '服务器记录', link: '/record/server' },
+        { text: '部署记录', link: '/record/deploy' },
         { text: 'docker记录', link: '/record/docker' },
         { text: 'redis记录', link: '/record/redis' },
         { text: 'mongoDB记录', link: '/record/mongo' },

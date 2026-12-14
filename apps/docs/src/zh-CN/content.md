@@ -2,7 +2,7 @@
 
 ## 前端
 
-[看这里吧](./content/frontend/introduction.md)
+[看这里吧](/content/frontend/introduction)
 
 ## 后端
 
