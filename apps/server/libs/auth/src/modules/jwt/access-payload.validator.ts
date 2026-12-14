@@ -11,7 +11,7 @@ import {
   WalnutAdminExceptionClientNotAllowed,
   WalnutAdminExceptionSessionAbsoluteExpired,
 } from '@walnut-server/exceptions/business/auth'
-import { isBrowserClientType } from '@walnut/contract'
+import { isBrowserClientType, isWalnutAdminClientType } from '@walnut/contract'
 
 /**
  * HTTP/WS 共用的 AT 校验内核：
@@ -116,6 +116,18 @@ export async function validateAccessPayload(
   const sessionClientType = session.clientType ?? 'admin-web'
   const tokenRealm = payload.realm ?? 'admin'
   const tokenClientType = payload.ct ?? 'admin-web'
+
+  // 显式未知 ct（旧 admin-mobile 等）一律 40121，不做画像回落：`getClientProfile` /
+  // 端策略解析对未知值会退到 admin-web 画像；缺省字段仍按 admin-web 兼容。
+  // WS 没有 SignGuard，握手共用本内核（中间件把异常映射为 next(Error) 断连）。
+  if (!isWalnutAdminClientType(tokenClientType) || !isWalnutAdminClientType(sessionClientType)) {
+    deps.logger?.warn(
+      `Access denied: unknown clientType token=${String(tokenClientType)}, ` +
+        `session=${String(sessionClientType)} (userId=${payload.userId})`,
+    )
+    recordSecurityError(40121)
+    throw new WalnutAdminExceptionClientMismatch()
+  }
 
   // shareToken 只放宽「同 realm 的 ct 不一致」，跨 realm 永远不算一致（K1 I6）。
   // 只在既有不一致分支里读取策略，保持旧实现的选择性策略读（不放宽时不多一次查询）。

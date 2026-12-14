@@ -314,6 +314,29 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
     expect(socket.data).toBeUndefined()
   })
 
+  it('旧 admin-mobile AT（会话 ct 同为 admin-mobile）→ next(Error)，不挂 socket.data', async () => {
+    // K7c 起 admin-mobile 已不是合法 clientType：WS 握手与 HTTP 共用 validateAccessPayload，
+    // 显式未知 ct 在一致性比较前就 40121（不再回落 admin-web 画像判合法）。
+    const { middleware } = createMiddleware(undefined, undefined, true, {
+      realm: 'admin',
+      clientType: 'admin-mobile',
+    })
+    const token = await createTokenService().generateJwtAccessToken({
+      ...makePayload(),
+      realm: 'admin',
+      ct: 'admin-mobile' as never,
+    })
+    const socket = createSocket({ token })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(next.mock.calls[0]?.[0]).toBeInstanceOf(Error)
+    expect((next.mock.calls[0]?.[0] as Error).message).toBe('Invalid access token')
+    expect(socket.data).toBeUndefined()
+  })
+
   it('浏览器端（admin-web）x-device-id header（无 cookie）→ 拒绝（P1-7）', async () => {
     const { middleware } = createMiddleware()
     const token = await createTokenService().generateJwtAccessToken(makePayload())

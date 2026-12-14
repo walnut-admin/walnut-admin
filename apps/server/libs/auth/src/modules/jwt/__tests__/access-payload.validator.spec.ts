@@ -6,6 +6,7 @@ import {
   WalnutAdminExceptionClientMismatch,
   WalnutAdminExceptionClientNotAllowed,
 } from '@walnut-server/exceptions/business/auth'
+import { ClientTypeList } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { validateAccessPayload } from '../access-payload.validator'
@@ -34,6 +35,10 @@ const BASE_PAYLOAD: IWalnutAdminAccessTokenPayload = {
 }
 
 const DEVICE = { deviceId: 'device-1', source: 'cookie' as const }
+
+function codeOf(error: unknown): number | undefined {
+  return (error as { getResponse?: () => { errCode?: number } })?.getResponse?.()?.errCode
+}
 
 interface IDepsOptions {
   session?: Record<string, unknown> | null
@@ -113,6 +118,86 @@ describe('access-payload.validator facts：一致 / 缺省兼容', () => {
     await validateAccessPayload(BASE_PAYLOAD, DEVICE, deps)
 
     expect(facts[0]?.session.absoluteExpiresAt).toBeGreaterThan(Date.now())
+  })
+})
+
+describe('access-payload.validator：非法 clientType（旧 admin-mobile）一律 40121', () => {
+  it('旧 admin-mobile：AT 与会话同值 → 40121，不读 shareToken / 端策略，无 facts', async () => {
+    const { deps, facts, calls } = createDeps({
+      shareToken: true,
+      session: { realm: 'admin', clientType: 'admin-mobile' },
+    })
+
+    const payload = { ...BASE_PAYLOAD, realm: 'admin' as const, ct: 'admin-mobile' as never }
+    const error = await validateAccessPayload(payload, DEVICE, deps).catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
+    expect(codeOf(error)).toBe(40121)
+    expect(facts).toEqual([])
+    // 早于 shareToken / 端策略 / 一致性比较：不靠画像回落判合法
+    expect(calls.share).toBe(0)
+    expect(calls.resolve).toBe(0)
+  })
+
+  it('仅 AT 侧 unknown ct（会话合法、shareToken=true）→ 40121，不读 shareToken 策略', async () => {
+    const { deps, facts, calls } = createDeps({ shareToken: true })
+
+    const payload = { ...BASE_PAYLOAD, realm: 'admin' as const, ct: 'admin-mobile' as never }
+    const error = await validateAccessPayload(payload, DEVICE, deps).catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
+    expect(codeOf(error)).toBe(40121)
+    expect(facts).toEqual([])
+    expect(calls.share).toBe(0)
+  })
+
+  it('仅会话侧 unknown ct（AT 合法、shareToken=true）→ 40121，不读 shareToken 策略', async () => {
+    const { deps, facts, calls } = createDeps({
+      shareToken: true,
+      session: { realm: 'admin', clientType: 'admin-mobile' },
+    })
+
+    const payload = { ...BASE_PAYLOAD, realm: 'admin' as const, ct: 'admin-web' as const }
+    const error = await validateAccessPayload(payload, DEVICE, deps).catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
+    expect(codeOf(error)).toBe(40121)
+    expect(facts).toEqual([])
+    expect(calls.share).toBe(0)
+  })
+
+  it('k7c 四个合法 clientType（admin realm）→ 正常通过', async () => {
+    expect(ClientTypeList).toHaveLength(4)
+
+    for (const clientType of ClientTypeList) {
+      const { deps, facts } = createDeps({ session: { realm: 'admin', clientType } })
+
+      const payload = { ...BASE_PAYLOAD, realm: 'admin' as const, ct: clientType }
+      const result = await validateAccessPayload(payload, DEVICE, deps)
+
+      expect(result).toBe(payload)
+      expect(facts).toHaveLength(1)
+      expect(facts[0]?.realmFacts).toMatchObject({
+        tokenClientType: clientType,
+        sessionClientType: clientType,
+        consistent: true,
+      })
+    }
+  })
+
+  it('旧 AT 与会话都缺省 ct → 仍按 admin-web 兼容通过', async () => {
+    const { deps, facts } = createDeps({ session: { realm: 'admin' } })
+
+    const result = await validateAccessPayload(BASE_PAYLOAD, DEVICE, deps)
+
+    expect(result).toBe(BASE_PAYLOAD)
+    expect(facts[0]?.realmFacts).toMatchObject({
+      tokenRealm: 'admin',
+      tokenClientType: 'admin-web',
+      sessionRealm: 'admin',
+      sessionClientType: 'admin-web',
+      consistent: true,
+    })
   })
 })
 
