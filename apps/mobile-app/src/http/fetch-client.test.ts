@@ -1,7 +1,8 @@
 import { createHmac } from 'node:crypto'
-import { ADMIN_MOBILE_SIGN_UA, buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
+import { AuthRoutes } from '@walnut/contract'
+import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { describe, expect, it, vi } from 'vitest'
-import { createSessionStore } from '@/session/session'
+import { createSessionStore, getSessionRealm } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
 import {
   accessTokenFor,
@@ -15,7 +16,7 @@ import {
   success,
   TEST_NOW,
 } from './__tests__/test-utils'
-import { MobileTargetEndpointError } from './clientType'
+import { MobileRealmEndpointError } from './clientType'
 import { createFetchHttpClient, FetchHttpError, SignChannelUnavailableError } from './fetch-client'
 
 const BASE_URL = 'https://api.example/w/v1'
@@ -25,13 +26,11 @@ const SIGN_KEY = 'e'.repeat(64)
 function createClient(
   store: ReturnType<typeof createTestStore>['store'],
   handler: Parameters<typeof createRecordingFetch>[0],
-  target: 'admin-mobile' | 'app' = 'admin-mobile',
   onSessionCleared?: (reason: 'duplicate' | 'client-mismatch' | 'expired') => void,
 ) {
   const recording = createRecordingFetch(handler)
   const client = createFetchHttpClient({
     baseURL: BASE_URL,
-    target,
     sessionStore: store,
     fetch: recording.fetch,
     now: () => TEST_NOW,
@@ -45,6 +44,7 @@ function createClient(
 /** 带 flush 探针的 store：验证刷新 / 登出 / 清态会把异步安全存储写完。 */
 function createFlushStore(
   options: {
+    realm?: 'admin' | 'app'
     withSession?: boolean
   } = {},
 ): {
@@ -59,8 +59,8 @@ function createFlushStore(
   if (options.withSession !== false) {
     store.setSession({
       accessToken: accessTokenFor({
-        clientType: 'admin-mobile',
-        realm: 'admin',
+        clientType: 'mobile-app',
+        realm: options.realm ?? 'admin',
         userName: 'tester',
       }),
       refreshToken: 'rt-1',
@@ -93,13 +93,9 @@ function expectedSign(
   return createHmac('sha256', signKey).update(raw, 'utf8').digest('hex')
 }
 
-describe('fetch-client：固定端与无 cookie', () => {
-  it('每笔请求固定 x-client-type / x-device-id / x-fingerprint，credentials=omit', async () => {
-    const { store } = createTestStore({
-      clientType: 'admin-mobile',
-      realm: 'admin',
-      withSession: true,
-    })
+describe('fetch-client：单载体固定头与无 cookie', () => {
+  it('每笔请求固定 x-client-type=mobile-app / x-device-id / x-fingerprint，credentials=omit', async () => {
+    const { store } = createTestStore({ realm: 'admin', withSession: true })
     const { client, calls } = createClient(store, () => jsonResponse(success(true)))
 
     await client.post({
@@ -112,7 +108,7 @@ describe('fetch-client：固定端与无 cookie', () => {
 
     expect(call.url).toBe(`${BASE_URL}/auth/otp/send`)
     expect(call.init.credentials).toBe('omit')
-    expect(headerOf(call, 'x-client-type')).toBe('admin-mobile')
+    expect(headerOf(call, 'x-client-type')).toBe('mobile-app')
     expect(headerOf(call, 'x-device-id')).toBe(`d1_${'a'.repeat(32)}`)
     expect(headerOf(call, 'X-Fingerprint')).toMatch(/^[0-9a-f]{32}$/)
     expect(headerOf(call, 'Authorization')).toMatch(/^Bearer /)
@@ -121,12 +117,8 @@ describe('fetch-client：固定端与无 cookie', () => {
     expect(headerOf(call, 'X-Sign')).toBeUndefined()
   })
 
-  it('登录后的业务请求先签 signKey，再带 native 签名头（admin-mobile UA）', async () => {
-    const { store } = createTestStore({
-      clientType: 'admin-mobile',
-      realm: 'admin',
-      withSession: true,
-    })
+  it('admin realm 会话的业务请求用 MINIAPP_SIGN_UA 签名（与 miniapp 共用通道）', async () => {
+    const { store } = createTestStore({ realm: 'admin', withSession: true })
 
     const { client, calls } = createClient(store, ({ url }) => {
       if (url.includes('/security/sign/miniapp/key')) {
@@ -149,48 +141,18 @@ describe('fetch-client：固定端与无 cookie', () => {
     expect(headerOf(businessCall, 'X-Sign-Key-Id')).toBe('kid-1')
     expect(headerOf(businessCall, 'X-Nonce')).toBe(FIXED_NONCE)
     expect(headerOf(businessCall, 'X-Timestamp')).toBe(String(TEST_NOW))
-    expect(headerOf(businessCall, 'X-Sign')).toBe(expectedSign(businessCall, ADMIN_MOBILE_SIGN_UA))
+    expect(headerOf(businessCall, 'X-Sign')).toBe(expectedSign(businessCall, MINIAPP_SIGN_UA))
 
     expect(store.getSignCredentials()?.signKeyId).toBe('kid-1')
   })
 
-  it('app 构建用 mobile-app 的 clientType 与 MINIAPP_SIGN_UA', async () => {
-    const { store } = createTestStore({
-      clientType: 'mobile-app',
-      realm: 'app',
-      withSession: true,
-    })
-
-    const { client, calls } = createClient(
-      store,
-      ({ url }) =>
-        url.includes('/security/sign/miniapp/key')
-          ? jsonResponse(success(signKeyPayload()))
-          : jsonResponse(success({ ok: true })),
-      'app',
-    )
-
-    await client.get({ url: '/system/user/me' })
-
-    const businessCall = calls.at(-1)!
-    expect(headerOf(businessCall, 'x-client-type')).toBe('mobile-app')
-    expect(headerOf(businessCall, 'X-Sign')).toBe(expectedSign(businessCall, MINIAPP_SIGN_UA))
-  })
-
   it('服务端拒绝 sign 通道时保留会话（不清态）', async () => {
-    const { store } = createTestStore({
-      clientType: 'mobile-app',
-      realm: 'app',
-      withSession: true,
-    })
+    const { store } = createTestStore({ realm: 'app', withSession: true })
 
-    const { client } = createClient(
-      store,
-      ({ url }) =>
-        url.includes('/security/sign/miniapp/key')
-          ? jsonResponse(failure(40122, 'client not allowed'), 401)
-          : jsonResponse(success({ ok: true })),
-      'app',
+    const { client } = createClient(store, ({ url }) =>
+      url.includes('/security/sign/miniapp/key')
+        ? jsonResponse(failure(40122, 'client not allowed'), 401)
+        : jsonResponse(success({ ok: true })),
     )
 
     await expect(client.get({ url: '/system/user/me' })).rejects.toBeInstanceOf(
@@ -199,53 +161,140 @@ describe('fetch-client：固定端与无 cookie', () => {
     expect(store.getSession()).not.toBeNull()
   })
 
-  it('拒绝跨目标的端点与绝对 URL（fetch 不会被调用）', async () => {
+  it('绝对 URL 与跨 realm 端点直接拒绝（fetch 不会被调用）', async () => {
+    const { store } = createTestStore({ realm: 'app', withSession: true })
     const fetchMock = vi.fn()
-    const { store } = createTestStore({
-      clientType: 'admin-mobile',
-      realm: 'admin',
-      withSession: true,
-    })
     const client = createFetchHttpClient({
       baseURL: BASE_URL,
-      target: 'admin-mobile',
       sessionStore: store,
       fetch: fetchMock,
     })
 
-    await expect(client.post({ url: '/auth/app/password/login' })).rejects.toBeInstanceOf(
-      MobileTargetEndpointError,
+    await expect(client.post({ url: '/auth/qr/scan', data: {} })).rejects.toBeInstanceOf(
+      MobileRealmEndpointError,
+    )
+    await expect(client.post({ url: '/auth/mfa/verify', data: {} })).rejects.toBeInstanceOf(
+      MobileRealmEndpointError,
     )
     await expect(client.get({ url: 'https://evil.example/steal' })).rejects.toBeInstanceOf(
-      MobileTargetEndpointError,
+      MobileRealmEndpointError,
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(store.getSession()).not.toBeNull()
+  })
+})
+
+describe('fetch-client：会话 realm 驱动端点准入', () => {
+  it('admin realm 可用扫码 / MFA，app realm 的能力端点被拒绝', async () => {
+    const admin = createTestStore({ realm: 'admin', withSession: true })
+    const adminRecording = createRecordingFetch(({ url }) =>
+      url.includes('/security/sign/miniapp/key')
+        ? jsonResponse(success(signKeyPayload()))
+        : jsonResponse(success([])),
+    )
+    const adminClient = createFetchHttpClient({
+      baseURL: BASE_URL,
+      sessionStore: admin.store,
+      fetch: adminRecording.fetch,
+      now: () => TEST_NOW,
+      nonce: () => FIXED_NONCE,
+      language: () => 'zh_CN',
+    })
+
+    await expect(adminClient.get({ url: AuthRoutes.MFA_STATUS })).resolves.toEqual([])
+    await expect(
+      adminClient.post({ url: AuthRoutes.QR_SCAN, data: { ticket: 't'.repeat(43) } }),
+    ).resolves.toEqual([])
+    expect(
+      adminRecording.calls.filter(
+        (call) => call.url.endsWith(AuthRoutes.MFA_STATUS) || call.url.endsWith(AuthRoutes.QR_SCAN),
+      ),
+    ).toHaveLength(2)
+
+    const app = createTestStore({ realm: 'app', withSession: true })
+    const appFetch = vi.fn()
+    const appClient = createFetchHttpClient({
+      baseURL: BASE_URL,
+      sessionStore: app.store,
+      fetch: appFetch,
+    })
+
+    await expect(appClient.get({ url: AuthRoutes.MFA_STATUS })).rejects.toBeInstanceOf(
+      MobileRealmEndpointError,
+    )
+    await expect(appClient.post({ url: AuthRoutes.QR_SCAN, data: {} })).rejects.toBeInstanceOf(
+      MobileRealmEndpointError,
+    )
+    expect(appFetch).not.toHaveBeenCalled()
+    expect(app.store.getSession()).not.toBeNull()
+  })
+
+  it('app realm 可用 app 自助端点，admin realm 不能被 app 端点串用', async () => {
+    const app = createTestStore({ realm: 'app', withSession: true })
+    const appRecording = createRecordingFetch(() => jsonResponse(success({ otp: true })))
+    const appClient = createFetchHttpClient({
+      baseURL: BASE_URL,
+      sessionStore: app.store,
+      fetch: appRecording.fetch,
+      language: () => 'zh_CN',
+    })
+
+    await expect(appClient.get({ url: AuthRoutes.APP_CAPABILITIES })).resolves.toEqual({
+      otp: true,
+    })
+    expect(appRecording.calls).toHaveLength(1)
+
+    const admin = createTestStore({ realm: 'admin', withSession: true })
+    const adminFetch = vi.fn()
+    const adminClient = createFetchHttpClient({
+      baseURL: BASE_URL,
+      sessionStore: admin.store,
+      fetch: adminFetch,
+    })
+
+    await expect(adminClient.get({ url: AuthRoutes.APP_CAPABILITIES })).rejects.toBeInstanceOf(
+      MobileRealmEndpointError,
+    )
+    expect(adminFetch).not.toHaveBeenCalled()
+  })
+
+  it('登录前（无会话）不猜 realm：admin 能力端点被客户端拒绝', async () => {
+    const { store } = createTestStore({ realm: 'app' })
+    const fetchMock = vi.fn()
+    const client = createFetchHttpClient({
+      baseURL: BASE_URL,
+      sessionStore: store,
+      fetch: fetchMock,
+    })
+
+    await expect(client.post({ url: AuthRoutes.QR_SCAN, data: {} })).rejects.toBeInstanceOf(
+      MobileRealmEndpointError,
+    )
+    await expect(client.get({ url: '/system/user/mfa/totp/status' })).rejects.toBeInstanceOf(
+      MobileRealmEndpointError,
     )
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 
 describe('fetch-client：body RT 与刷新', () => {
-  it('refresh 把 RT 放 body，不出现 URL；成功后更新 AT/RT', async () => {
-    const { store } = createTestStore({
-      clientType: 'admin-mobile',
-      realm: 'admin',
-      withSession: true,
-    })
+  it.each(['admin', 'app'] as const)('%s realm 的刷新都能接受（不写死 realm）', async (realm) => {
+    const { store } = createTestStore({ realm, withSession: true })
     const nextAt = accessTokenFor({
-      clientType: 'admin-mobile',
-      realm: 'admin',
+      clientType: 'mobile-app',
+      realm,
       userName: 'tester',
     })
 
     const { client, calls } = createClient(store, ({ url }) => {
       if (url.endsWith('/auth/refresh')) {
-        return jsonResponse(success(authSuccess(nextAt, 'admin-mobile', 'rt-2')))
+        return jsonResponse(success(authSuccess(nextAt, 'rt-2')))
       }
       return jsonResponse(success(true))
     })
 
     await client.refresh()
 
-    expect(calls).toHaveLength(1)
     const refreshCall = calls[0]!
     expect(refreshCall.url).not.toContain('rt-1')
     expect(bodyOf(refreshCall)).toEqual({ refreshToken: 'rt-1' })
@@ -255,18 +304,19 @@ describe('fetch-client：body RT 与刷新', () => {
       refreshToken: 'rt-2',
       sessionKey: 'session-key-1',
     })
+    expect(getSessionRealm(store.getSession())).toBe(realm)
   })
 
   it('refresh 成功后 await 会话存储 flush（新 RT 先落盘）', async () => {
     const { store, flush } = createFlushStore()
     const nextAt = accessTokenFor({
-      clientType: 'admin-mobile',
+      clientType: 'mobile-app',
       realm: 'admin',
       userName: 'tester',
     })
     const { client } = createClient(store, ({ url }) =>
       url.endsWith('/auth/refresh')
-        ? jsonResponse(success(authSuccess(nextAt, 'admin-mobile', 'rt-2')))
+        ? jsonResponse(success(authSuccess(nextAt, 'rt-2')))
         : jsonResponse(success(true)),
     )
 
@@ -277,13 +327,9 @@ describe('fetch-client：body RT 与刷新', () => {
   })
 
   it.each([40101, 40120])('%s 自动刷新一次并重放（新 AT 生效）', async (code) => {
-    const { store } = createTestStore({
-      clientType: 'admin-mobile',
-      realm: 'admin',
-      withSession: true,
-    })
+    const { store } = createTestStore({ realm: 'admin', withSession: true })
     const nextAt = accessTokenFor({
-      clientType: 'admin-mobile',
+      clientType: 'mobile-app',
       realm: 'admin',
       userName: 'tester',
     })
@@ -294,7 +340,7 @@ describe('fetch-client：body RT 与刷新', () => {
         return jsonResponse(success(signKeyPayload()))
       }
       if (url.endsWith('/auth/refresh')) {
-        return jsonResponse(success(authSuccess(nextAt, 'admin-mobile', 'rt-2')))
+        return jsonResponse(success(authSuccess(nextAt, 'rt-2')))
       }
 
       businessCalls += 1
@@ -312,27 +358,33 @@ describe('fetch-client：body RT 与刷新', () => {
   })
 
   it('刷新响应缺 refreshToken / 串端时清态并拒绝', async () => {
-    const { store } = createTestStore({
-      clientType: 'admin-mobile',
-      realm: 'admin',
-      withSession: true,
-    })
+    const { store } = createTestStore({ realm: 'admin', withSession: true })
 
     const { client } = createClient(store, () =>
       jsonResponse(
         success({
-          accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
-          clientType: 'admin-mobile',
+          accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
+          clientType: 'mobile-app',
         }),
       ),
     )
 
-    await expect(client.refresh()).rejects.toThrow(/AT for mobile-app/)
+    await expect(client.refresh()).rejects.toThrow(/AT for admin-mobile/)
     expect(store.getSession()).toBeNull()
   })
 
+  it('40122 即使发生在 refresh 也不清会话（能力拒绝不是会话终态）', async () => {
+    const { store } = createTestStore({ realm: 'app', withSession: true })
+    const { client } = createClient(store, () =>
+      jsonResponse(failure(40122, 'client not allowed'), 401),
+    )
+
+    await expect(client.refresh()).rejects.toMatchObject({ code: 40122 })
+    expect(store.getSession()).not.toBeNull()
+  })
+
   it('没有 RT 时 refresh 直接清态', async () => {
-    const { store } = createTestStore({ clientType: 'admin-mobile', realm: 'admin' })
+    const { store } = createTestStore({ realm: 'admin' })
     const { client } = createClient(store, () => jsonResponse(success(true)))
 
     await expect(client.refresh()).rejects.toMatchObject({ code: 'MISSING_REFRESH_TOKEN' })
@@ -340,13 +392,9 @@ describe('fetch-client：body RT 与刷新', () => {
   })
 })
 
-describe('fetch-client：40109 / 40121 / 40112 处理', () => {
+describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
   it('40109 先 best-effort signout（body RT）再清本地', async () => {
-    const { store } = createTestStore({
-      clientType: 'admin-mobile',
-      realm: 'admin',
-      withSession: true,
-    })
+    const { store } = createTestStore({ realm: 'admin', withSession: true })
     const cleared = vi.fn()
 
     const { client, calls } = createClient(
@@ -360,7 +408,6 @@ describe('fetch-client：40109 / 40121 / 40112 处理', () => {
         }
         return jsonResponse(failure(40109, 'duplicate'), 401)
       },
-      'admin-mobile',
       cleared,
     )
 
@@ -375,11 +422,7 @@ describe('fetch-client：40109 / 40121 / 40112 处理', () => {
   })
 
   it('40121 撤服务端会话后清态，回调 client-mismatch', async () => {
-    const { store } = createTestStore({
-      clientType: 'admin-mobile',
-      realm: 'admin',
-      withSession: true,
-    })
+    const { store } = createTestStore({ realm: 'admin', withSession: true })
     const cleared = vi.fn()
 
     const { client, calls } = createClient(
@@ -393,7 +436,6 @@ describe('fetch-client：40109 / 40121 / 40112 处理', () => {
         }
         return jsonResponse(failure(40121, 'client mismatch'), 401)
       },
-      'admin-mobile',
       cleared,
     )
 
@@ -404,12 +446,31 @@ describe('fetch-client：40109 / 40121 / 40112 处理', () => {
     expect(cleared).toHaveBeenCalledWith('client-mismatch')
   })
 
+  it('40122 不清会话，也不触发 onSessionCleared', async () => {
+    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const cleared = vi.fn()
+
+    const { client } = createClient(
+      store,
+      ({ url }) => {
+        if (url.includes('/security/sign/miniapp/key')) {
+          return jsonResponse(success(signKeyPayload()))
+        }
+        return jsonResponse(failure(40122, 'client not allowed'), 401)
+      },
+      cleared,
+    )
+
+    await expect(
+      client.post({ url: AuthRoutes.QR_SCAN, data: { ticket: 't'.repeat(43) } }),
+    ).rejects.toMatchObject({ code: 40122 })
+
+    expect(store.getSession()).not.toBeNull()
+    expect(cleared).not.toHaveBeenCalled()
+  })
+
   it('40112 丢掉旧 signKey 后重签一次并重放，第二次用新 keyId', async () => {
-    const { store } = createTestStore({
-      clientType: 'admin-mobile',
-      realm: 'admin',
-      withSession: true,
-    })
+    const { store } = createTestStore({ realm: 'admin', withSession: true })
     let keyIssues = 0
     let businessCalls = 0
 
@@ -458,7 +519,7 @@ describe('fetch-client：40109 / 40121 / 40112 处理', () => {
   })
 
   it('失败响应包成 FetchHttpError（带业务码与文案）', async () => {
-    const { store } = createTestStore({ clientType: 'admin-mobile', realm: 'admin' })
+    const { store } = createTestStore({ realm: 'admin' })
     const { client } = createClient(store, () => jsonResponse(failure(40000, 'bad'), 400))
 
     await expect(client.post({ url: '/auth/otp/send', data: {} })).rejects.toEqual(

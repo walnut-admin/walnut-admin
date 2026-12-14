@@ -6,23 +6,27 @@ import { createSessionStore } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
 import { createSessionApi } from './session'
 
-const IDENTITY = { clientType: 'admin-mobile', realm: 'admin' } as const
+const IDENTITY = { clientType: 'mobile-app' } as const
 
-function sessionAt(options: { expired: boolean; refreshToken?: string }): StoredAuthSession {
+function sessionAt(options: {
+  expired: boolean
+  realm?: 'admin' | 'app'
+  refreshToken?: string
+}): StoredAuthSession {
   const expSeconds = options.expired
     ? Math.floor(TEST_NOW / 1000) - 10
     : Math.floor(TEST_NOW / 1000) + 3600
 
   return {
     accessToken: accessTokenFor({
-      clientType: 'admin-mobile',
-      realm: 'admin',
-      userName: 'admin',
+      clientType: 'mobile-app',
+      realm: options.realm ?? 'admin',
+      userName: 'tester',
       expSeconds,
     }),
     refreshToken: options.refreshToken ?? 'rt-1',
     sessionKey: 'sk-1',
-    userName: 'admin',
+    userName: 'tester',
   }
 }
 
@@ -55,20 +59,23 @@ describe('sessionApi.restore', () => {
     expect(refresh).not.toHaveBeenCalled()
   })
 
-  it('仍在窗口内的 AT → restored，不刷新', async () => {
+  it.each(['admin', 'app'] as const)(
+    '%s realm 的 AT 仍在窗口内 → restored，不刷新',
+    async (realm) => {
+      const store = createSessionStore(createMemoryStorage())
+      store.setSession(sessionAt({ expired: false, realm }))
+      const { client, refresh } = fakeClient()
+
+      const api = createSessionApi({ client, store, identity: IDENTITY, now: () => TEST_NOW })
+
+      await expect(api.restore()).resolves.toBe('restored')
+      expect(refresh).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(['admin', 'app'] as const)('%s realm 的过期 AT → 用 RT 刷新一次', async (realm) => {
     const store = createSessionStore(createMemoryStorage())
-    store.setSession(sessionAt({ expired: false }))
-    const { client, refresh } = fakeClient()
-
-    const api = createSessionApi({ client, store, identity: IDENTITY, now: () => TEST_NOW })
-
-    await expect(api.restore()).resolves.toBe('restored')
-    expect(refresh).not.toHaveBeenCalled()
-  })
-
-  it('过期 AT → 用 RT 刷新一次', async () => {
-    const store = createSessionStore(createMemoryStorage())
-    store.setSession(sessionAt({ expired: true }))
+    store.setSession(sessionAt({ expired: true, realm }))
     const { client, refresh } = fakeClient()
 
     const api = createSessionApi({ client, store, identity: IDENTITY, now: () => TEST_NOW })
@@ -89,13 +96,13 @@ describe('sessionApi.restore', () => {
     expect(store.getSession()).not.toBeNull()
   })
 
-  it('串端 AT → expired 并清态', async () => {
+  it('另一 clientType 的 AT → expired 并清态（realm 不参与）', async () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({
-      accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
+      accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
       refreshToken: 'rt-1',
       sessionKey: 'sk-1',
-      userName: 'app-user',
+      userName: 'legacy-admin',
     })
     const { client } = fakeClient()
 
@@ -108,7 +115,7 @@ describe('sessionApi.restore', () => {
   it('串端 AT 清态后 await flush', async () => {
     const { store, flush } = createFlushStore()
     store.setSession({
-      accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
+      accessToken: accessTokenFor({ clientType: 'miniapp', realm: 'app' }),
       refreshToken: 'rt-1',
       sessionKey: 'sk-1',
       userName: 'app-user',

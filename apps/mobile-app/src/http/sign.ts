@@ -6,7 +6,7 @@ import { hmacSha256Hex } from '@/utils/hmac-sha256'
 /**
  * native per-session 签名（服务端 SignGuard 的 mode === 'session' 分支）。
  *
- * raw 用 @walnut/utils/sign-raw 的 buildSignRaw（UA 按构建形态固定）；X-Sign =
+ * raw 用 @walnut/utils/sign-raw 的 buildSignRaw（UA 固定为 mobile-app 与 miniapp 共用通道常量）；X-Sign =
  * hex(HMAC-SHA256(raw, signKey))；头为 X-Sign-Mode: native / X-Sign-Key-Id / X-Sign /
  * X-Nonce（32 hex）/ X-Timestamp（epoch ms，±5 分钟）。
  * 签名 path 用业务路由（不含 /api 或 /w/v1），baseURL 不参与签名。
@@ -28,7 +28,7 @@ export interface SignableRequest {
 export interface BuildNativeSignHeadersInput extends SignableRequest {
   signKey: string
   signKeyId: string
-  /** 通道固定 UA（`ADMIN_MOBILE_SIGN_UA` / `MINIAPP_SIGN_UA`） */
+  /** 通道固定 UA（mobile-app / miniapp 共用 `MINIAPP_SIGN_UA`） */
   ua: string
   /** 单测注入固定值；运行期省略 = Date.now() */
   timestamp?: number

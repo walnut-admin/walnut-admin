@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto'
-import { ADMIN_MOBILE_SIGN_UA, buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
+import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { describe, expect, it, vi } from 'vitest'
 import { hmacSha256Hex } from '@/utils/hmac-sha256'
 import {
@@ -41,7 +41,7 @@ describe('buildNativeSignRaw', () => {
       },
       1_760_000_000_000,
       'a'.repeat(32),
-      ADMIN_MOBILE_SIGN_UA,
+      MINIAPP_SIGN_UA,
     )
 
     expect(raw).toBe(
@@ -51,7 +51,7 @@ describe('buildNativeSignRaw', () => {
         'a=1&b.c=3&b.d=4',
         'timestamp=1760000000000',
         `nonce=${'a'.repeat(32)}`,
-        `ua=${ADMIN_MOBILE_SIGN_UA}`,
+        `ua=${MINIAPP_SIGN_UA}`,
       ].join('|'),
     )
   })
@@ -92,7 +92,7 @@ describe('buildNativeSignHeaders', () => {
       path: '/auth/permissions',
       signKey,
       signKeyId: 'kid-1',
-      ua: ADMIN_MOBILE_SIGN_UA,
+      ua: MINIAPP_SIGN_UA,
       timestamp,
       nonce,
     })
@@ -103,7 +103,7 @@ describe('buildNativeSignHeaders', () => {
       body: undefined,
       timestamp,
       nonce,
-      ua: ADMIN_MOBILE_SIGN_UA,
+      ua: MINIAPP_SIGN_UA,
     })
 
     expect(headers).toMatchObject({

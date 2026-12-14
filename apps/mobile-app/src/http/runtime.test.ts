@@ -2,7 +2,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { Buffer } from 'node:buffer'
 import { createHmac } from 'node:crypto'
 import { createServer } from 'node:http'
-import { ADMIN_MOBILE_SIGN_UA, buildSignRaw } from '@walnut/utils/sign-raw'
+import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDeviceApi } from '@/api/device'
 import { createOtpApi } from '@/api/otp'
@@ -10,6 +10,7 @@ import { createSessionApi } from '@/api/session'
 import { accessTokenFor } from '@/http/__tests__/test-utils'
 import { createSessionStore } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
+import { MobileRealmEndpointError } from './clientType'
 import { createFetchHttpClient } from './fetch-client'
 
 const DEVICE_ID = `d1_${'d'.repeat(32)}`
@@ -17,6 +18,7 @@ const SIGN_KEY = '9'.repeat(64)
 const RUNTIME_EXP_SECONDS = Math.floor(Date.now() / 1000) + 3600
 
 type HeaderBag = IncomingMessage['headers']
+type RuntimeRealm = 'admin' | 'app'
 
 interface RuntimeRequest {
   method: string
@@ -62,16 +64,21 @@ function verifyNativeSignature(req: RuntimeRequest): boolean {
     body: req.body,
     timestamp: Number(timestamp),
     nonce,
-    ua: ADMIN_MOBILE_SIGN_UA,
+    ua: MINIAPP_SIGN_UA,
   })
   const expected = createHmac('sha256', SIGN_KEY).update(raw, 'utf8').digest('hex')
   return signature === expected
+}
+
+function realmFromIdentifier(value: unknown): RuntimeRealm {
+  return value === 'admin@example.com' ? 'admin' : 'app'
 }
 
 describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () => {
   let server: Server
   let baseURL: string
   const requests: RuntimeRequest[] = []
+  const realmByRefreshToken = new Map<string, RuntimeRealm>()
 
   beforeAll(async () => {
     server = createServer(async (req, res) => {
@@ -106,22 +113,23 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
       }
 
       if (record.method === 'POST' && path === '/w/v1/auth/otp/verify') {
-        const clientType =
-          header(req.headers, 'x-client-type') === 'admin-mobile' ? 'admin-mobile' : 'mobile-app'
-        const realm = clientType === 'admin-mobile' ? 'admin' : 'app'
+        const verifyBody = body as { identifier?: string } | undefined
+        const realm = realmFromIdentifier(verifyBody?.identifier)
+        const refreshToken = `rt-login-${realm}`
+        realmByRefreshToken.set(refreshToken, realm)
         sendJson(res, {
           code: 20000,
           msg: 'ok',
           data: {
             accessToken: accessTokenFor({
-              clientType,
+              clientType: 'mobile-app',
               realm,
-              userName: 'runtime-user',
+              userName: `${realm}-user`,
               expSeconds: RUNTIME_EXP_SECONDS,
             }),
-            refreshToken: `rt-login-${clientType}`,
+            refreshToken,
             sessionKey: 'runtime-session-key',
-            clientType,
+            clientType: 'mobile-app',
           },
         })
         return
@@ -147,21 +155,21 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
 
       if (record.method === 'POST' && path === '/w/v1/auth/refresh') {
         const refreshToken = (body as { refreshToken?: string } | undefined)?.refreshToken ?? ''
-        const clientType =
-          header(req.headers, 'x-client-type') === 'admin-mobile' ? 'admin-mobile' : 'mobile-app'
-        const realm = clientType === 'admin-mobile' ? 'admin' : 'app'
+        const realm = realmByRefreshToken.get(refreshToken) ?? 'app'
+        const rotated = `rt-rotated-from-${refreshToken || 'none'}`
+        realmByRefreshToken.set(rotated, realm)
         sendJson(res, {
           code: 20000,
           msg: 'ok',
           data: {
             accessToken: accessTokenFor({
-              clientType,
+              clientType: 'mobile-app',
               realm,
-              userName: 'runtime-user',
+              userName: `${realm}-user`,
               expSeconds: RUNTIME_EXP_SECONDS,
             }),
-            refreshToken: `rt-rotated-from-${refreshToken || 'none'}`,
-            clientType,
+            refreshToken: rotated,
+            clientType: 'mobile-app',
           },
         })
         return
@@ -192,17 +200,17 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     })
   })
 
-  it('admin-mobile：设备登记 → OTP → 签名业务请求 → body RT 刷新 → 登出', async () => {
+  it('admin realm：设备登记 → OTP → 签名业务请求 → body RT 刷新 → 登出', async () => {
     requests.length = 0
+    realmByRefreshToken.clear()
     const storage = createMemoryStorage()
     const store = createSessionStore(storage)
     const client = createFetchHttpClient({
       baseURL,
-      target: 'admin-mobile',
       sessionStore: store,
       language: () => 'zh_CN',
     })
-    const identity = { clientType: 'admin-mobile', realm: 'admin' } as const
+    const identity = { clientType: 'mobile-app' } as const
     const device = createDeviceApi({ client, store })
     const otp = createOtpApi({ client, store, identity, device })
     const sessionApi = createSessionApi({ client, store, identity })
@@ -210,7 +218,7 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     await expect(device.ensureRegistered()).resolves.toBe(DEVICE_ID)
 
     const deviceCall = requests[0]!
-    expect(header(deviceCall.headers, 'x-client-type')).toBe('admin-mobile')
+    expect(header(deviceCall.headers, 'x-client-type')).toBe('mobile-app')
     expect(header(deviceCall.headers, 'cookie')).toBe('')
 
     await expect(otp.send({ type: 'email', identifier: 'Admin@Example.com' })).resolves.toBe(true)
@@ -220,50 +228,51 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
       identifier: 'Admin@Example.com',
       verifyCode: '123456',
     })
-    expect(session.userName).toBe('runtime-user')
+    expect(session.userName).toBe('admin-user')
     expect(store.getSession()).toMatchObject({
-      refreshToken: 'rt-login-admin-mobile',
+      refreshToken: 'rt-login-admin',
       sessionKey: 'runtime-session-key',
     })
 
     // 杀进程恢复：换一个 store 实例读同一份 storage。
-    expect(createSessionStore(storage).getSession()?.refreshToken).toBe('rt-login-admin-mobile')
+    expect(createSessionStore(storage).getSession()?.refreshToken).toBe('rt-login-admin')
 
     const me = await client.get<{ id: string }>({ url: '/system/user/me' })
     expect(me).toEqual({ id: 'u1', userName: 'runtime-user' })
 
     const meCall = requests.find((request) => request.url === '/w/v1/system/user/me')!
     expect(header(meCall.headers, 'x-sign-mode')).toBe('native')
+    expect(header(meCall.headers, 'x-client-type')).toBe('mobile-app')
     expect(header(meCall.headers, 'cookie')).toBe('')
 
     // 启动恢复：AT 仍可用 → 不刷新。
     await expect(sessionApi.restore()).resolves.toBe('restored')
 
     await client.refresh()
-    expect(store.getSession()?.refreshToken).toBe('rt-rotated-from-rt-login-admin-mobile')
+    expect(store.getSession()?.refreshToken).toBe('rt-rotated-from-rt-login-admin')
     const refreshCall = requests.find((request) => request.url === '/w/v1/auth/refresh')!
-    expect(refreshCall.body).toEqual({ refreshToken: 'rt-login-admin-mobile' })
-    expect(refreshCall.url).not.toContain('rt-login-admin-mobile')
+    expect(refreshCall.body).toEqual({ refreshToken: 'rt-login-admin' })
+    expect(refreshCall.url).not.toContain('rt-login-admin')
 
     await client.signout()
     expect(store.getSession()).toBeNull()
     const signoutCall = requests.find((request) => request.url === '/w/v1/auth/signout')!
     expect(signoutCall.body).toEqual({
-      refreshToken: 'rt-rotated-from-rt-login-admin-mobile',
+      refreshToken: 'rt-rotated-from-rt-login-admin',
     })
-    expect(signoutCall.url).not.toContain('rt-rotated-from-rt-login-admin-mobile')
+    expect(signoutCall.url).not.toContain('rt-rotated-from-rt-login-admin')
   })
 
-  it('app：OTP 登录固定 mobile-app 端，body RT 刷新可用', async () => {
+  it('app realm：OTP 登录固定 mobile-app 端，admin 端点被客户端拒绝，body RT 刷新可用', async () => {
     requests.length = 0
+    realmByRefreshToken.clear()
     const store = createSessionStore(createMemoryStorage())
     const client = createFetchHttpClient({
       baseURL,
-      target: 'app',
       sessionStore: store,
       language: () => 'zh_CN',
     })
-    const identity = { clientType: 'mobile-app', realm: 'app' } as const
+    const identity = { clientType: 'mobile-app' } as const
     const device = createDeviceApi({ client, store })
     const otp = createOtpApi({ client, store, identity, device })
 
@@ -279,9 +288,15 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     }
     expect(verifyBody.clientType).toBe('mobile-app')
     expect(verifyBody.identifier).toBe('13800138000')
-    expect(store.getSession()?.userName).toBe('runtime-user')
+    expect(store.getSession()?.userName).toBe('app-user')
+
+    const requestCount = requests.length
+    await expect(
+      client.post({ url: '/auth/qr/scan', data: { ticket: 't'.repeat(43) } }),
+    ).rejects.toBeInstanceOf(MobileRealmEndpointError)
+    expect(requests).toHaveLength(requestCount)
 
     await client.refresh()
-    expect(store.getSession()?.refreshToken).toBe('rt-rotated-from-rt-login-mobile-app')
+    expect(store.getSession()?.refreshToken).toBe('rt-rotated-from-rt-login-app')
   })
 })

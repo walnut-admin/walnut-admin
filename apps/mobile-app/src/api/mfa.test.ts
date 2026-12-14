@@ -1,11 +1,11 @@
 import type { MobileHttpClient } from '@/http/fetch-client'
 import { describe, expect, it, vi } from 'vitest'
 import { accessTokenFor } from '@/http/__tests__/test-utils'
-import { createSessionStore } from '@/session/session'
+import { createSessionStore, getSessionRealm } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
 import { createMfaApi, hasTotpChannel } from './mfa'
 
-const IDENTITY = { clientType: 'admin-mobile', realm: 'admin' } as const
+const IDENTITY = { clientType: 'mobile-app' } as const
 
 function fakeClient() {
   const get = vi.fn()
@@ -26,7 +26,7 @@ describe('hasTotpChannel', () => {
   })
 })
 
-describe('mfa API', () => {
+describe('mfa API（admin realm 会话）', () => {
   it('getStatus 对非数组响应回落 []', async () => {
     const { client, get } = fakeClient()
     get.mockResolvedValue({ nope: true })
@@ -39,16 +39,16 @@ describe('mfa API', () => {
     await expect(api.getStatus()).resolves.toEqual([])
   })
 
-  it('verifyTotp 提交 { code, trusted } 并更新会话', async () => {
+  it('verifyTotp 提交 { code, trusted } 并更新会话（realm 不写死）', async () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({
-      accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
+      accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'admin' }),
       refreshToken: 'rt-1',
       sessionKey: 'sk-1',
       userName: 'admin',
     })
     const nextAt = accessTokenFor({
-      clientType: 'admin-mobile',
+      clientType: 'mobile-app',
       realm: 'admin',
       userName: 'admin',
     })
@@ -56,7 +56,7 @@ describe('mfa API', () => {
     post.mockResolvedValue({
       accessToken: nextAt,
       refreshToken: 'rt-2',
-      clientType: 'admin-mobile',
+      clientType: 'mobile-app',
     })
 
     const api = createMfaApi({ client, store, identity: IDENTITY })
@@ -68,6 +68,7 @@ describe('mfa API', () => {
     })
     expect(session.accessToken).toBe(nextAt)
     expect(store.getSession()?.refreshToken).toBe('rt-2')
+    expect(getSessionRealm(store.getSession())).toBe('admin')
     // sessionKey 不在轮换响应里：必须保留登录时的值。
     expect(store.getSession()?.sessionKey).toBe('sk-1')
   })

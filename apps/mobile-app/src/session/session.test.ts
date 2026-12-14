@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { accessTokenFor, TEST_NOW } from '@/http/__tests__/test-utils'
+import { accessTokenFor, makeJwt, TEST_NOW } from '@/http/__tests__/test-utils'
 import {
   applyAuthResponse,
+  canUseAdminCapabilities,
   createSessionStore,
+  getCurrentSessionRealm,
+  getSessionRealm,
+  isAdminRealmSession,
   isSignCredentialsUsable,
   isStoredSessionForIdentity,
   MobileSessionError,
@@ -10,8 +14,7 @@ import {
 } from './session'
 import { createMemoryStorage } from './storage'
 
-const ADMIN_IDENTITY = { clientType: 'admin-mobile', realm: 'admin' } as const
-const APP_IDENTITY = { clientType: 'mobile-app', realm: 'app' } as const
+const MOBILE_APP_IDENTITY = { clientType: 'mobile-app' } as const
 
 describe('createSessionStore：持久化与边界', () => {
   it('会话（AT/RT/sessionKey）写入后可按 storage 重新读出（杀进程恢复）', () => {
@@ -109,19 +112,19 @@ describe('createSessionStore：持久化与边界', () => {
   })
 })
 
-describe('applyAuthResponse：三层端一致性', () => {
-  it('写入 AT/RT/sessionKey，用户名从 AT payload 解出', () => {
+describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
+  it('写入 AT/RT/sessionKey，用户名从 AT payload 解出（admin realm 也接受）', () => {
     const store = createSessionStore(createMemoryStorage())
     const accessToken = accessTokenFor({
-      clientType: 'admin-mobile',
+      clientType: 'mobile-app',
       realm: 'admin',
       userName: '管理员',
     })
 
     const session = applyAuthResponse(
       store,
-      { accessToken, refreshToken: 'rt-1', sessionKey: 'sk-1', clientType: 'admin-mobile' },
-      ADMIN_IDENTITY,
+      { accessToken, refreshToken: 'rt-1', sessionKey: 'sk-1', clientType: 'mobile-app' },
+      MOBILE_APP_IDENTITY,
       { requireRefreshToken: true, requireSessionKey: true },
     )
 
@@ -131,47 +134,71 @@ describe('applyAuthResponse：三层端一致性', () => {
       sessionKey: 'sk-1',
       userName: '管理员',
     })
+    expect(getSessionRealm(session)).toBe('admin')
     expect(store.getSession()).toEqual(session)
   })
 
-  it('响应 clientType 不匹配 → 拒绝', () => {
+  it('app realm 的 AT 同样接受（realm 由账号决定）', () => {
     const store = createSessionStore(createMemoryStorage())
-    const accessToken = accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' })
+    const accessToken = accessTokenFor({
+      clientType: 'mobile-app',
+      realm: 'app',
+      userName: '普通用户',
+    })
+
+    const session = applyAuthResponse(
+      store,
+      { accessToken, refreshToken: 'rt-1', sessionKey: 'sk-1', clientType: 'mobile-app' },
+      MOBILE_APP_IDENTITY,
+      { requireRefreshToken: true, requireSessionKey: true },
+    )
+
+    expect(getSessionRealm(session)).toBe('app')
+  })
+
+  it('响应 clientType 不是 mobile-app → 拒绝', () => {
+    const store = createSessionStore(createMemoryStorage())
+    const accessToken = accessTokenFor({ clientType: 'mobile-app', realm: 'admin' })
 
     expect(() =>
       applyAuthResponse(
         store,
-        { accessToken, refreshToken: 'rt', sessionKey: 'sk', clientType: 'mobile-app' },
-        ADMIN_IDENTITY,
+        { accessToken, refreshToken: 'rt', sessionKey: 'sk', clientType: 'admin-mobile' },
+        MOBILE_APP_IDENTITY,
         { requireRefreshToken: true },
       ),
     ).toThrow(MobileSessionError)
     expect(store.getSession()).toBeNull()
   })
 
-  it('令牌 ct / realm 不匹配 → 拒绝（即使响应 clientType 撒谎）', () => {
+  it('令牌 ct 不是 mobile-app → 拒绝（即使响应 clientType 撒谎）', () => {
     const store = createSessionStore(createMemoryStorage())
-    const appAt = accessTokenFor({ clientType: 'mobile-app', realm: 'app' })
+    const adminMobileAt = accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' })
 
     expect(() =>
       applyAuthResponse(
         store,
-        { accessToken: appAt, refreshToken: 'rt', sessionKey: 'sk', clientType: 'admin-mobile' },
-        ADMIN_IDENTITY,
+        {
+          accessToken: adminMobileAt,
+          refreshToken: 'rt',
+          sessionKey: 'sk',
+          clientType: 'mobile-app',
+        },
+        MOBILE_APP_IDENTITY,
         { requireRefreshToken: true },
       ),
-    ).toThrow(/AT for mobile-app/)
+    ).toThrow(/AT for admin-mobile/)
   })
 
   it('requireRefreshToken / requireSessionKey 缺字段 → 拒绝', () => {
     const store = createSessionStore(createMemoryStorage())
-    const at = accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' })
+    const at = accessTokenFor({ clientType: 'mobile-app', realm: 'admin' })
 
     expect(() =>
       applyAuthResponse(
         store,
-        { accessToken: at, sessionKey: 'sk', clientType: 'admin-mobile' },
-        ADMIN_IDENTITY,
+        { accessToken: at, sessionKey: 'sk', clientType: 'mobile-app' },
+        MOBILE_APP_IDENTITY,
         { requireRefreshToken: true },
       ),
     ).toThrow(/refreshToken/)
@@ -179,8 +206,8 @@ describe('applyAuthResponse：三层端一致性', () => {
     expect(() =>
       applyAuthResponse(
         store,
-        { accessToken: at, refreshToken: 'rt', clientType: 'admin-mobile' },
-        ADMIN_IDENTITY,
+        { accessToken: at, refreshToken: 'rt', clientType: 'mobile-app' },
+        MOBILE_APP_IDENTITY,
         { requireSessionKey: true },
       ),
     ).toThrow(/sessionKey/)
@@ -189,7 +216,7 @@ describe('applyAuthResponse：三层端一致性', () => {
   it('login 模式：不沿用旧 RT / sessionKey，并清掉旧 signKey', () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({
-      accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
+      accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
       refreshToken: 'rt-old',
       sessionKey: 'sk-old',
       userName: 'old-user',
@@ -197,14 +224,14 @@ describe('applyAuthResponse：三层端一致性', () => {
     store.setSignCredentials({ signKey: 'sign-old', signKeyId: 'kid-old', expiresAt: 1 })
 
     const nextAt = accessTokenFor({
-      clientType: 'admin-mobile',
+      clientType: 'mobile-app',
       realm: 'admin',
       userName: 'new-user',
     })
     const session = applyAuthResponse(
       store,
       { accessToken: nextAt, refreshToken: 'rt-new', sessionKey: 'sk-new' },
-      ADMIN_IDENTITY,
+      MOBILE_APP_IDENTITY,
       { requireRefreshToken: true, requireSessionKey: true, mode: 'login' },
     )
 
@@ -221,7 +248,7 @@ describe('applyAuthResponse：三层端一致性', () => {
   it('login 模式：响应缺 sessionKey 时不能沿用旧会话的 sessionKey', () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({
-      accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
+      accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'admin' }),
       refreshToken: 'rt-old',
       sessionKey: 'sk-old',
       userName: 'old-user',
@@ -231,10 +258,10 @@ describe('applyAuthResponse：三层端一致性', () => {
       applyAuthResponse(
         store,
         {
-          accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
+          accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
           refreshToken: 'rt-new',
         },
-        ADMIN_IDENTITY,
+        MOBILE_APP_IDENTITY,
         { requireSessionKey: true, mode: 'login' },
       ),
     ).toThrow(/sessionKey/)
@@ -243,7 +270,7 @@ describe('applyAuthResponse：三层端一致性', () => {
   it('login 模式：响应缺 RT 时不能沿用旧 RT', () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({
-      accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
+      accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'admin' }),
       refreshToken: 'rt-old',
       sessionKey: 'sk-old',
       userName: 'old-user',
@@ -252,10 +279,10 @@ describe('applyAuthResponse：三层端一致性', () => {
     const session = applyAuthResponse(
       store,
       {
-        accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
+        accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
         sessionKey: 'sk-new',
       },
-      ADMIN_IDENTITY,
+      MOBILE_APP_IDENTITY,
       { mode: 'login' },
     )
 
@@ -265,17 +292,17 @@ describe('applyAuthResponse：三层端一致性', () => {
   it('刷新响应无 sessionKey 时沿用旧值（不能被清空）', () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({
-      accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
+      accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'admin' }),
       refreshToken: 'rt-old',
       sessionKey: 'sk-old',
       userName: 'alice',
     })
 
-    const nextAt = accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' })
+    const nextAt = accessTokenFor({ clientType: 'mobile-app', realm: 'admin' })
     const session = applyAuthResponse(
       store,
-      { accessToken: nextAt, refreshToken: 'rt-new', clientType: 'admin-mobile' },
-      ADMIN_IDENTITY,
+      { accessToken: nextAt, refreshToken: 'rt-new', clientType: 'mobile-app' },
+      MOBILE_APP_IDENTITY,
       { requireRefreshToken: true },
     )
 
@@ -285,15 +312,108 @@ describe('applyAuthResponse：三层端一致性', () => {
 })
 
 describe('isStoredSessionForIdentity', () => {
-  it('识别串端 AT', () => {
-    const appSession = {
-      accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
+  it('mobile-app 的 admin / app 会话都有效（realm 不参与身份校验）', () => {
+    for (const realm of ['admin', 'app'] as const) {
+      const session = {
+        accessToken: accessTokenFor({ clientType: 'mobile-app', realm }),
+        refreshToken: 'rt',
+        sessionKey: 'sk',
+        userName: 'alice',
+      }
+
+      expect(isStoredSessionForIdentity(session, MOBILE_APP_IDENTITY)).toBe(true)
+    }
+  })
+
+  it('识别另一个 clientType 的 AT', () => {
+    const legacyAdminMobile = {
+      accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
       refreshToken: 'rt',
       sessionKey: 'sk',
       userName: 'alice',
     }
 
-    expect(isStoredSessionForIdentity(appSession, APP_IDENTITY)).toBe(true)
-    expect(isStoredSessionForIdentity(appSession, ADMIN_IDENTITY)).toBe(false)
+    expect(isStoredSessionForIdentity(legacyAdminMobile, MOBILE_APP_IDENTITY)).toBe(false)
+  })
+
+  it('令牌缺 ct 时放行（滚动发布窗口交给服务端 40121）', () => {
+    const legacyToken = makeJwt({
+      userId: 'user-1',
+      userName: 'alice',
+      realm: 'admin',
+      exp: Math.floor(TEST_NOW / 1000) + 3_600,
+    })
+
+    expect(
+      isStoredSessionForIdentity(
+        {
+          accessToken: legacyToken,
+          refreshToken: 'rt',
+          sessionKey: 'sk',
+          userName: 'alice',
+        },
+        MOBILE_APP_IDENTITY,
+      ),
+    ).toBe(true)
+  })
+})
+
+describe('会话 realm 驱动的能力', () => {
+  it('从 AT 解出 admin / app realm；未知或缺 realm → null', () => {
+    expect(
+      getSessionRealm({
+        accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'admin' }),
+        refreshToken: 'rt',
+        sessionKey: 'sk',
+        userName: 'admin',
+      }),
+    ).toBe('admin')
+
+    expect(
+      getSessionRealm({
+        accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
+        refreshToken: 'rt',
+        sessionKey: 'sk',
+        userName: 'app',
+      }),
+    ).toBe('app')
+
+    expect(getSessionRealm(null)).toBeNull()
+    expect(
+      getSessionRealm({
+        accessToken: makeJwt({ userName: 'legacy' }),
+        refreshToken: 'rt',
+        sessionKey: 'sk',
+        userName: 'legacy',
+      }),
+    ).toBeNull()
+  })
+
+  it('扫码 / MFA 等管理员能力只对 admin realm 会话开放', () => {
+    expect(canUseAdminCapabilities('admin')).toBe(true)
+    expect(canUseAdminCapabilities('app')).toBe(false)
+    expect(canUseAdminCapabilities(null)).toBe(false)
+
+    const store = createSessionStore(createMemoryStorage())
+    expect(getCurrentSessionRealm(store)).toBeNull()
+    expect(isAdminRealmSession(store)).toBe(false)
+
+    store.setSession({
+      accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
+      refreshToken: 'rt',
+      sessionKey: 'sk',
+      userName: 'app',
+    })
+    expect(getCurrentSessionRealm(store)).toBe('app')
+    expect(isAdminRealmSession(store)).toBe(false)
+
+    store.setSession({
+      accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'admin' }),
+      refreshToken: 'rt',
+      sessionKey: 'sk',
+      userName: 'admin',
+    })
+    expect(getCurrentSessionRealm(store)).toBe('admin')
+    expect(isAdminRealmSession(store)).toBe(true)
   })
 })

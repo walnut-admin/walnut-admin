@@ -1,32 +1,25 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { sessionStore } from '@/api'
-import { MOBILE_APP_TARGET_CONFIG } from '@/http/clientType'
+import { canUseAdminCapabilities, getSessionRealm } from '@/session/session'
 import HomeView from '@/views/home/index.vue'
 import LoginView from '@/views/login/index.vue'
 
 /**
- * 最小路由表：登录 / 会话首页 / 扫码确认（M2，仅 admin-mobile）。
+ * 最小路由表：登录 / 首页 / 扫码确认。
  *
- * 用 hash history：Capacitor 打包产物从 `file://` / `https://localhost` 加载，
- * history 模式在原生壳里需要额外的 fallback 配置；hash 是 Capacitor 的稳妥默认。
- *
- * `/scan` 只在 admin-mobile 形态注册：app 形态即使手动拼 hash 也只会命中兜底路由，
- * 配合 `clientType.ts` 对 `/auth/qr` 的静态禁止，扫码确认不会串到 C 端包。
+ * hash history 是 Capacitor 的稳妥默认。单载体：`/scan` 始终注册，但只有 admin realm
+ * 会话能进入；app realm 会被重定向回首页，fetch-client 也在请求层按 realm 拒绝 `/auth/qr`。
  */
 const routes = [
   { path: '/', redirect: '/login' },
   { path: '/login', name: 'login', component: LoginView },
   { path: '/home', name: 'home', component: HomeView },
-  ...(MOBILE_APP_TARGET_CONFIG.allowsQrConfirm
-    ? [
-        {
-          path: '/scan',
-          name: 'scan',
-          // 懒加载：相机 / 解码代码只在管理员 App 真正进入扫码页时才加载。
-          component: () => import('@/views/scan/index.vue'),
-        },
-      ]
-    : []),
+  {
+    path: '/scan',
+    name: 'scan',
+    // 懒加载：相机 / 解码代码只在真正进入扫码页时才加载。
+    component: () => import('@/views/scan/index.vue'),
+  },
   { path: '/:pathMatch(.*)*', redirect: '/login' },
 ]
 
@@ -36,13 +29,17 @@ export const router = createRouter({
 })
 
 router.beforeEach((to) => {
-  const hasSession = sessionStore.hasSession()
+  const session = sessionStore.getSession()
 
-  if (!hasSession && to.name !== 'login') {
+  if (session === null && to.name !== 'login') {
     return { name: 'login' }
   }
 
-  if (hasSession && to.name === 'login') {
+  if (session !== null && to.name === 'login') {
+    return { name: 'home' }
+  }
+
+  if (to.name === 'scan' && !canUseAdminCapabilities(getSessionRealm(session))) {
     return { name: 'home' }
   }
 

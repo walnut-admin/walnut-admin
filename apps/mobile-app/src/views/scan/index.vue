@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { qrApi, sessionStore, targetConfig } from '@/api'
+import { qrApi, sessionStore } from '@/api'
 import { createCameraQrScanner } from '@/qr/camera-scanner'
 import { decodeQrImageUrl } from '@/qr/decode'
+import { canUseAdminCapabilities, getCurrentSessionRealm } from '@/session/session'
 import {
   createQrScanController,
   focusQrDenyButton,
@@ -13,22 +14,17 @@ import {
 /**
  * 扫码确认页（M2；计划 §3.1 / §3.4 / §7.5 M2）。
  *
- * - 仅 admin-mobile 构建注册本路由（app 形态由 router / clientType 双重挡掉）；
- * - 相机 / 相册通过 @capacitor/camera 取图，QR 解码由纯 JS 的 jsqr 完成（无原生扫码库）；
- * - 确认页只展示服务端 `QrScanResponse` 的白名单字段；确认端**不持有** Web AT / RT；
- * - 默认焦点在「拒绝」；approve / deny 都是显式动作。
- *
+ * 路由对所有单载体安装包注册，可用性由会话 realm 决定（router 先挡一层，页面兜底）。
+ * 服务端未放开 mobile-app 的 admin realm 时回 40122：UI 展示未开放，不清会话。
+ * 确认页只展示服务端白名单字段；确认端不持有 Web AT / RT；默认焦点「拒绝」。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
  */
 
 const router = useRouter()
-const supported = qrApi !== null
+const supported = canUseAdminCapabilities(getCurrentSessionRealm(sessionStore))
 
 const controller = createQrScanController({
-  api: qrApi ?? {
-    scan: () => Promise.reject(new Error('qr confirm is not available in this build')),
-    confirm: () => Promise.reject(new Error('qr confirm is not available in this build')),
-  },
+  api: qrApi,
   scanner: createCameraQrScanner(),
   decode: (imageUrl) => decodeQrImageUrl(imageUrl),
   onApproved: () => {
@@ -95,13 +91,15 @@ onUnmounted(dispose)
 <template>
   <main class="scan" data-testid="scan-screen">
     <header class="hero">
-      <p class="eyebrow">Walnut · {{ targetConfig.label }}</p>
+      <p class="eyebrow">Walnut · 扫码确认</p>
       <h1 class="title">扫码确认登录</h1>
       <p class="subtitle">扫描网页登录页上的二维码，确认后网页即可进入管理后台。</p>
     </header>
 
     <template v-if="!supported">
-      <p class="hint" role="alert">当前安装包是用户端，不支持扫码确认。请安装管理员 App 后重试。</p>
+      <p class="hint" role="alert">
+        当前账号不是管理员会话，不能确认网页登录。请使用管理员账号登录后再扫码。
+      </p>
       <button type="button" class="secondary" @click="goHome">返回首页</button>
     </template>
 

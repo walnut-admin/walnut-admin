@@ -95,7 +95,6 @@ export function bodyOf<T = unknown>(call: RecordedCall): T | undefined {
 }
 
 export function createTestStore(options: {
-  clientType: 'admin-mobile' | 'mobile-app'
   realm: 'admin' | 'app'
   withSession?: boolean
   refreshToken?: string
@@ -105,7 +104,7 @@ export function createTestStore(options: {
   store.setDeviceId(`d1_${'a'.repeat(32)}`)
 
   const accessToken = accessTokenFor({
-    clientType: options.clientType,
+    clientType: 'mobile-app',
     realm: options.realm,
   })
 
@@ -123,9 +122,8 @@ export function createTestStore(options: {
 
 export function authSuccess(
   accessToken: string,
-  clientType: 'admin-mobile' | 'mobile-app',
   refreshToken = 'rt-2',
   sessionKey = 'session-key-1',
 ): AuthTokenResponseLike {
-  return { accessToken, refreshToken, sessionKey, clientType }
+  return { accessToken, refreshToken, sessionKey, clientType: 'mobile-app' }
 }

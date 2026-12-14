@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import type { StoredAuthSession } from '@/session/session'
+import { Realm } from '@walnut/contract'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { http, sessionApi, sessionStore, targetConfig } from '@/api'
+import { http, sessionApi, sessionStore } from '@/api'
 import { decodeAccessTokenPayload } from '@/session/jwt'
+import { canUseAdminCapabilities, getSessionRealm } from '@/session/session'
 
 /**
  * 会话首页（M1 登录地基 + M2 扫码入口）。
  *
+ * 单 APK：账号 realm 来自 AT。admin realm 才显示扫码确认入口；app realm 只展示
+ * 普通用户会话事实。扫码确认成功后会带 `?qr=approved` 回到本页。
+ *
  * 杀进程恢复：`sessionApi.restore()` 在 AT 仍在窗口内时直接复用；过期则用 body RT
  * 刷新一次。服务端终态（RT 过期 / 重用 / 端不一致）清态回登录；网络错误保留会话。
- *
- * 扫码确认成功后会带 `?qr=approved` 回到本页，首页展示「已确认，请回到网页」。
  */
 
 const route = useRoute()
@@ -26,8 +29,15 @@ const payload = computed(() =>
   session.value === null ? null : decodeAccessTokenPayload(session.value.accessToken),
 )
 
+const realm = computed(() => getSessionRealm(session.value))
+const realmLabel = computed(() => {
+  if (realm.value === Realm.ADMIN) return '管理员账号'
+  if (realm.value === Realm.APP) return '普通用户账号'
+  return '未知账号域'
+})
+
 const qrApproved = computed(() => route.query.qr === 'approved')
-const canScan = computed(() => targetConfig.allowsQrConfirm)
+const canScan = computed(() => canUseAdminCapabilities(realm.value))
 
 const expiresAtText = computed(() => {
   const exp = payload.value?.exp
@@ -91,12 +101,9 @@ async function signout(): Promise<void> {
 <template>
   <main class="home" data-testid="home-screen">
     <header class="hero">
-      <p class="eyebrow">Walnut · {{ targetConfig.label }}</p>
+      <p class="eyebrow">Walnut · 移动端</p>
       <h1 class="title">已登录</h1>
-      <p class="subtitle">
-        <code>{{ targetConfig.clientType }}</code> · realm
-        <code>{{ targetConfig.realm }}</code>
-      </p>
+      <p class="subtitle"><code>mobile-app</code> · {{ realmLabel }}</p>
     </header>
 
     <section v-if="session" class="card">

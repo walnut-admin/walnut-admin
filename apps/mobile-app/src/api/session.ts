@@ -37,7 +37,7 @@ export function createSessionApi(deps: {
         return 'anonymous'
       }
 
-      // 串端 AT（例如把 admin-mobile 的包换成 app 目标）不继续用。
+      // 载体不一致的 AT（不是 mobile-app 签发）不继续用；realm 不参与校验。
       if (!isStoredSessionForIdentity(session, deps.identity)) {
         deps.store.clearAuthSession()
         await deps.store.flush()

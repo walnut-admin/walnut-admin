@@ -5,7 +5,7 @@ import type { SecureStorageMode, SecureStorageStatus } from '@/session/secure-st
 import { OtpType } from '@walnut/contract'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { deviceApi, mfaApi, otpApi, targetConfig } from '@/api'
+import { deviceApi, mfaApi, otpApi } from '@/api'
 import { hasTotpChannel } from '@/api/mfa'
 import { isLoginIdentifierValid, OTP_RESEND_SECONDS, toMobileOtpError } from '@/api/otp'
 import {
@@ -14,12 +14,13 @@ import {
   sessionStorageReady,
   subscribeSessionStorageStatus,
 } from '@/http/http'
+import { canUseAdminCapabilities, getSessionRealm } from '@/session/session'
 
 /**
- * 登录页：OTP（短信 / 邮箱）+ MFA(TOTP，仅 admin-mobile)。
+ * 登录页：OTP（短信 / 邮箱）；登录成功后按 AT 的账号 realm 决定是否进入 MFA。
  *
  * - 密码 tab 只占位 / 禁用：B4 的 `/auth/app/password/*` 未落地，不渲染必败表单；
- * - 目标形态由构建期决定（`targetConfig`），页面只展示，不提供切换入口；
+ * - 单 APK：不再按构建形态展示「管理员 App / 用户 App」，realm 由登录账号决定；
  * - OPAQUE 不在 M1：桌面壳的 WASM 方案在原生 WebView 的可用性未验证，先不接。
  *
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md §5.3 M1
@@ -47,7 +48,6 @@ let countdownTimer: ReturnType<typeof setInterval> | null = null
 let unsubscribeStorage: (() => void) | null = null
 
 const isSms = computed(() => channel.value === OtpType.SMS)
-const targetLabel = computed(() => targetConfig.label)
 const canSubmit = computed(
   () =>
     deviceReady.value &&
@@ -80,7 +80,7 @@ function describeOtpError(reason: unknown): string {
   const messages: Record<MobileOtpError['code'], string> = {
     INVALID_IDENTIFIER: '请输入有效的手机号或邮箱',
     INVALID_VERIFY_CODE: '验证码错误或已过期',
-    REALM_CONFLICT: '该账号属于另一账号域，请使用对应端的 App 登录',
+    REALM_CONFLICT: '该账号无法通过当前方式登录，请联系管理员或稍后再试',
     RATE_LIMITED: '请求过于频繁，请稍后再试',
     CHANNEL_DISABLED: '该登录方式已关闭',
     CHANNEL_UNAVAILABLE: '登录服务暂不可用，请稍后再试',
@@ -88,7 +88,7 @@ function describeOtpError(reason: unknown): string {
     ACCOUNT_BANNED: '账号已被禁用',
     DUPLICATE_SIGN_IN: '该设备已有会话，请稍后重试',
     SESSION_ENDED: '会话已结束，请重新登录',
-    CLIENT_MISMATCH: '登录端类型不匹配，请使用正确的安装包',
+    CLIENT_MISMATCH: '登录会话不匹配，请重新登录',
     UNKNOWN: otpError.message || '登录失败，请稍后再试',
   }
   return messages[otpError.code]
@@ -156,13 +156,14 @@ async function submitLogin(): Promise<void> {
 
   submitting.value = true
   try {
-    await otpApi.login({
+    const session = await otpApi.login({
       type: channel.value,
       identifier: identifier.value,
       verifyCode: verifyCode.value,
     })
 
-    if (targetConfig.allowsMfa && mfaApi !== null) {
+    // realm 由服务端按账号签发：只有 admin realm 才走 MFA 前置。
+    if (canUseAdminCapabilities(getSessionRealm(session))) {
       try {
         const status = await mfaApi.getStatus()
         if (hasTotpChannel(status)) {
@@ -185,10 +186,6 @@ async function submitLogin(): Promise<void> {
 }
 
 async function submitMfa(): Promise<void> {
-  if (mfaApi === null) {
-    return
-  }
-
   error.value = ''
   info.value = ''
 
@@ -214,12 +211,8 @@ async function submitMfa(): Promise<void> {
   <main class="login" data-testid="login-screen">
     <header class="hero">
       <p class="eyebrow">Walnut</p>
-      <h1 class="title">{{ targetLabel }}</h1>
-      <p class="subtitle">
-        构建形态 <code>{{ targetConfig.target }}</code> ·
-        <code>{{ targetConfig.clientType }}</code> · realm
-        <code>{{ targetConfig.realm }}</code>
-      </p>
+      <h1 class="title">登录</h1>
+      <p class="subtitle">使用手机号或邮箱验证码登录；管理员账号登录后按需完成两步验证。</p>
     </header>
 
     <p
@@ -344,7 +337,7 @@ async function submitMfa(): Promise<void> {
 
     <footer class="foot">
       <span>{{ deviceReady ? '设备已登记' : '正在登记设备…' }}</span>
-      <span v-if="!targetConfig.allowsPasswordLogin">密码登录将在 B4 开放</span>
+      <span>密码登录将在后续批次开放</span>
     </footer>
   </main>
 </template>

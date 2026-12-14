@@ -10,8 +10,6 @@ interface ImportMetaEnv {
   readonly VITE_HOST: string
   readonly VITE_PORT: string
   readonly VITE_PROXY: string
-  /** 构建形态：admin-mobile | app（缺省 app；非法值构建失败） */
-  readonly VITE_MOBILE_APP_TARGET?: string
 }
 
 interface ImportMeta {

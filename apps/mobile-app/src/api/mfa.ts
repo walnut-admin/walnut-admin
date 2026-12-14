@@ -5,7 +5,7 @@ import { AuthRoutes, SystemEndpointRoutes } from '@walnut/contract'
 import { applyAuthResponse } from '@/session/session'
 
 /**
- * MFA(TOTP) 第二因子（仅 admin-mobile）。
+ * MFA(TOTP) 第二因子（仅 admin realm 会话有义务 / 权限）。
  *
  * 登录后 GET /auth/mfa/status 看 totp；用户输入 6 位码/备用码 → POST
  * /system/user/mfa/totp/verify（AT+Device+native 签名）。verify 返回轮换后的 AT/RT，
@@ -46,7 +46,7 @@ export function createMfaApi(deps: {
   }
 }
 
-/** 只有 admin-mobile 有 MFA 通道；app 形态不应调用本模块。 */
+/** 只有 admin realm 有 MFA 通道；app realm 会话不应调用本模块。 */
 export function hasTotpChannel(status: MfaStatus[]): boolean {
   return status.some((item) => item.type === 'totp' && item.enabled)
 }

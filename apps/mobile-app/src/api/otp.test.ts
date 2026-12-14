@@ -3,11 +3,11 @@ import type { MobileHttpClient } from '@/http/fetch-client'
 import { describe, expect, it, vi } from 'vitest'
 import { accessTokenFor } from '@/http/__tests__/test-utils'
 import { FetchHttpError } from '@/http/fetch-client'
-import { createSessionStore } from '@/session/session'
+import { createSessionStore, getSessionRealm } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
 import { createOtpApi, isLoginIdentifierValid, MobileOtpError, toMobileOtpError } from './otp'
 
-const ADMIN_IDENTITY = { clientType: 'admin-mobile', realm: 'admin' } as const
+const IDENTITY = { clientType: 'mobile-app' } as const
 const DEVICE_ID = `d1_${'c'.repeat(32)}`
 
 function createDevice(): DeviceApi {
@@ -38,7 +38,7 @@ describe('otp send', () => {
     const store = createStore()
     const device = createDevice()
     const { client, post } = createPostMock(() => true)
-    const api = createOtpApi({ client, store, identity: ADMIN_IDENTITY, device })
+    const api = createOtpApi({ client, store, identity: IDENTITY, device })
 
     await expect(api.send({ type: 'email', identifier: '  Admin@Example.COM ' })).resolves.toBe(
       true,
@@ -56,7 +56,7 @@ describe('otp send', () => {
     const api = createOtpApi({
       client,
       store: createStore(),
-      identity: ADMIN_IDENTITY,
+      identity: IDENTITY,
       device: createDevice(),
     })
 
@@ -73,7 +73,7 @@ describe('otp send', () => {
     const api = createOtpApi({
       client,
       store: createStore(),
-      identity: ADMIN_IDENTITY,
+      identity: IDENTITY,
       device: createDevice(),
     })
 
@@ -85,54 +85,58 @@ describe('otp send', () => {
 })
 
 describe('otp login', () => {
-  it('verify 带 clientType，成功后落 AT/RT/sessionKey 与用户名', async () => {
-    const store = createStore()
-    const accessToken = accessTokenFor({
-      clientType: 'admin-mobile',
-      realm: 'admin',
-      userName: '管理员',
-    })
-    const { client, post } = createPostMock(() => ({
-      accessToken,
-      refreshToken: 'rt-1',
-      sessionKey: 'sk-1',
-      clientType: 'admin-mobile',
-    }))
-    const api = createOtpApi({ client, store, identity: ADMIN_IDENTITY, device: createDevice() })
+  it.each(['admin', 'app'] as const)(
+    'verify 固定 clientType=mobile-app，%s realm 的 AT 都按账号接受',
+    async (realm) => {
+      const store = createStore()
+      const accessToken = accessTokenFor({
+        clientType: 'mobile-app',
+        realm,
+        userName: realm === 'admin' ? '管理员' : '普通用户',
+      })
+      const { client, post } = createPostMock(() => ({
+        accessToken,
+        refreshToken: 'rt-1',
+        sessionKey: 'sk-1',
+        clientType: 'mobile-app',
+      }))
+      const api = createOtpApi({ client, store, identity: IDENTITY, device: createDevice() })
 
-    const session = await api.login({
-      type: 'sms',
-      identifier: '13800138000',
-      verifyCode: ' 123456 ',
-    })
-
-    expect(post).toHaveBeenCalledWith({
-      url: '/auth/otp/verify',
-      data: {
+      const session = await api.login({
         type: 'sms',
         identifier: '13800138000',
-        verifyCode: '123456',
-        clientType: 'admin-mobile',
-      },
-    })
-    expect(session).toMatchObject({
-      accessToken,
-      refreshToken: 'rt-1',
-      sessionKey: 'sk-1',
-      userName: '管理员',
-    })
-    expect(store.getSession()).toEqual(session)
-  })
+        verifyCode: ' 123456 ',
+      })
 
-  it('服务端回了另一端的 AT → CLIENT_MISMATCH 且不留会话', async () => {
+      expect(post).toHaveBeenCalledWith({
+        url: '/auth/otp/verify',
+        data: {
+          type: 'sms',
+          identifier: '13800138000',
+          verifyCode: '123456',
+          clientType: 'mobile-app',
+        },
+      })
+      expect(session).toMatchObject({
+        accessToken,
+        refreshToken: 'rt-1',
+        sessionKey: 'sk-1',
+        userName: realm === 'admin' ? '管理员' : '普通用户',
+      })
+      expect(getSessionRealm(session)).toBe(realm)
+      expect(store.getSession()).toEqual(session)
+    },
+  )
+
+  it('服务端回了 admin-mobile 的 AT → CLIENT_MISMATCH 且不留会话', async () => {
     const store = createStore()
     const { client } = createPostMock(() => ({
-      accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
+      accessToken: accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' }),
       refreshToken: 'rt-1',
       sessionKey: 'sk-1',
       clientType: 'mobile-app',
     }))
-    const api = createOtpApi({ client, store, identity: ADMIN_IDENTITY, device: createDevice() })
+    const api = createOtpApi({ client, store, identity: IDENTITY, device: createDevice() })
 
     await expect(
       api.login({ type: 'sms', identifier: '13800138000', verifyCode: '123456' }),
@@ -142,13 +146,13 @@ describe('otp login', () => {
 
   it('缺 refreshToken / sessionKey → 不落半截会话', async () => {
     const store = createStore()
-    const accessToken = accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' })
+    const accessToken = accessTokenFor({ clientType: 'mobile-app', realm: 'admin' })
     const { client } = createPostMock(() => ({
       accessToken,
       sessionKey: 'sk-1',
-      clientType: 'admin-mobile',
+      clientType: 'mobile-app',
     }))
-    const api = createOtpApi({ client, store, identity: ADMIN_IDENTITY, device: createDevice() })
+    const api = createOtpApi({ client, store, identity: IDENTITY, device: createDevice() })
 
     await expect(
       api.login({ type: 'sms', identifier: '13800138000', verifyCode: '123456' }),
@@ -158,14 +162,14 @@ describe('otp login', () => {
 
   it('登录成功写入后 await flush（安全存储落盘后才返回）', async () => {
     const { store, flush } = createFlushStore()
-    const accessToken = accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' })
+    const accessToken = accessTokenFor({ clientType: 'mobile-app', realm: 'admin' })
     const { client } = createPostMock(() => ({
       accessToken,
       refreshToken: 'rt-1',
       sessionKey: 'sk-1',
-      clientType: 'admin-mobile',
+      clientType: 'mobile-app',
     }))
-    const api = createOtpApi({ client, store, identity: ADMIN_IDENTITY, device: createDevice() })
+    const api = createOtpApi({ client, store, identity: IDENTITY, device: createDevice() })
 
     await api.login({ type: 'sms', identifier: '13800138000', verifyCode: '123456' })
 
@@ -174,13 +178,13 @@ describe('otp login', () => {
 
   it('登录响应残缺：清态后 await flush，不留下半截会话', async () => {
     const { store, flush } = createFlushStore()
-    const accessToken = accessTokenFor({ clientType: 'admin-mobile', realm: 'admin' })
+    const accessToken = accessTokenFor({ clientType: 'mobile-app', realm: 'admin' })
     const { client } = createPostMock(() => ({
       accessToken,
       sessionKey: 'sk-1',
-      clientType: 'admin-mobile',
+      clientType: 'mobile-app',
     }))
-    const api = createOtpApi({ client, store, identity: ADMIN_IDENTITY, device: createDevice() })
+    const api = createOtpApi({ client, store, identity: IDENTITY, device: createDevice() })
 
     await expect(
       api.login({ type: 'sms', identifier: '13800138000', verifyCode: '123456' }),
@@ -196,7 +200,7 @@ describe('otp login', () => {
     const api = createOtpApi({
       client,
       store: createStore(),
-      identity: ADMIN_IDENTITY,
+      identity: IDENTITY,
       device: createDevice(),
     })
 

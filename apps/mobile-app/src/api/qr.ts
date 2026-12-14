@@ -8,7 +8,8 @@ import { FetchHttpError } from '@/http/fetch-client'
  * 只做两件事：把确认端 ticket 发给 `/auth/qr/scan` 换确认页事实，再把显式
  * approve / deny 发给 `/auth/qr/confirm`。两个响应都**不含** token：确认端不持有
  * 发起端（admin-web）的 AT / RT / sessionKey，兑换只在 Web 侧发生。
- * 鉴权 / 设备头 / native 签名由 `fetch-client` 统一附加；app 形态静态禁止 `/auth/qr`。
+ * 鉴权 / 设备头 / native 签名由 `fetch-client` 统一附加；app realm 会话由会话 realm
+ * 静态禁止 `/auth/qr`（服务端未放开时仍可能回 40122，由本模块映射为 UI 文案）。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
  */
 
@@ -83,8 +84,8 @@ const QR_ERROR_MESSAGES: Readonly<Record<MobileQrErrorCode, string>> = {
   EXCHANGE_DEVICE_MISMATCH: '兑换设备与发起登录的设备不一致，请回到发起登录的设备上完成',
   RATE_LIMITED: '操作过于频繁，请稍后重试',
   DUPLICATE_AUTH: '该账号已在其他设备登录，请重新登录后再确认',
-  CLIENT_NOT_ALLOWED: '当前安装包不允许扫码确认，请确认安装的是管理员 App 并更新到最新版本',
-  CLIENT_MISMATCH: '登录端类型不匹配，请使用管理员 App 重新登录',
+  CLIENT_NOT_ALLOWED: '服务端尚未开放当前账号的扫码确认能力，请稍后再试或更新版本',
+  CLIENT_MISMATCH: '登录会话与当前客户端不匹配，请重新登录',
   SESSION_ENDED: '当前登录会话已结束，请重新登录后再扫码',
   UNAVAILABLE: '扫码登录暂不可用，请稍后再试',
   UNKNOWN: '扫码确认失败，请稍后再试',

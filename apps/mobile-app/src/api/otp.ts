@@ -13,11 +13,11 @@ import { FetchHttpError } from '@/http/fetch-client'
 import { applyAuthResponse, MobileSessionError } from '@/session/session'
 
 /**
- * OTP 登录（admin-mobile → admin realm；app → app realm）。
+ * OTP 登录（同一 mobile-app 载体；realm 由账号决定）。
  *
- * /auth/otp/send|verify 两端共用，服务端按 x-client-type 推导 realm/策略/RT 通道；
+ * /auth/otp/send|verify 两端共用，服务端按 x-client-type 选择载体通道、按账号签发 realm；
  * 发送端恒 200 true。登录成功立即落 AT/RT/sessionKey（RT 只在响应体），用户名从 AT 解出。
- * MFA 不在本模块处理（登录页按目标形态决定是否进入 TOTP）。
+ * MFA 不在本模块处理（登录页按登录后 AT 的 realm 决定是否进入 TOTP）。
  *
  * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §4.2/§5.1
  */

@@ -1,5 +1,6 @@
 import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type { KeyValueStorage } from './storage'
+import { Realm } from '@walnut/contract'
 import { decodeAccessTokenPayload } from './jwt'
 
 /** 会话整体（AT/RT/sessionKey/userName 一起落盘，避免半截态）。 */
@@ -28,9 +29,12 @@ export interface AuthTokenResponseLike {
   clientType?: string
 }
 
+/**
+ * 登录 / 刷新响应的载体一致性：只校验 clientType=mobile-app。
+ * realm 由服务端按账号签发，客户端不写死（同一安装包可承载 admin / app）。
+ */
 export interface ExpectedSessionIdentity {
   clientType: IWalnutAdminClientType
-  realm: IWalnutAdminRealm
 }
 
 export type MobileSessionErrorCode =
@@ -260,7 +264,7 @@ export function applyAuthResponse(
   if (payload.clientType !== undefined && payload.clientType !== expected.clientType) {
     throw new MobileSessionError(
       'CLIENT_MISMATCH',
-      `${expected.clientType} build received a ${payload.clientType} token payload`,
+      `${expected.clientType} client received a ${payload.clientType} token payload`,
     )
   }
 
@@ -269,14 +273,7 @@ export function applyAuthResponse(
     if (decoded.ct !== undefined && decoded.ct !== expected.clientType) {
       throw new MobileSessionError(
         'CLIENT_MISMATCH',
-        `${expected.clientType} build received an AT for ${decoded.ct}`,
-      )
-    }
-
-    if (decoded.realm !== undefined && decoded.realm !== expected.realm) {
-      throw new MobileSessionError(
-        'CLIENT_MISMATCH',
-        `${expected.clientType} build received an AT in realm ${decoded.realm}`,
+        `${expected.clientType} client received an AT for ${decoded.ct}`,
       )
     }
   }
@@ -321,7 +318,7 @@ export function applyAuthResponse(
   return session
 }
 
-/** 本地已存 AT 的端一致性（启动恢复时先判，避免拿着串端 AT 继续请求）。 */
+/** 本地已存 AT 的载体一致性（启动恢复时先判，避免拿着串端 AT 继续请求）。 */
 export function isStoredSessionForIdentity(
   session: StoredAuthSession,
   expected: ExpectedSessionIdentity,
@@ -332,9 +329,35 @@ export function isStoredSessionForIdentity(
     return true
   }
 
-  if (decoded.ct !== undefined && decoded.ct !== expected.clientType) {
-    return false
+  return decoded.ct === undefined || decoded.ct === expected.clientType
+}
+
+/**
+ * 从 AT 解出会话 realm（账号域）。缺 realm / 解析失败返回 null —— 调用方按
+ * 「没有管理员能力」处理，不根据 clientType 或构建形态猜 realm。
+ */
+export function getSessionRealm(session: StoredAuthSession | null): IWalnutAdminRealm | null {
+  if (session === null) {
+    return null
   }
 
-  return decoded.realm === undefined || decoded.realm === expected.realm
+  const decoded = decodeAccessTokenPayload(session.accessToken)
+  if (decoded?.realm === Realm.ADMIN || decoded?.realm === Realm.APP) {
+    return decoded.realm
+  }
+
+  return null
+}
+
+export function getCurrentSessionRealm(store: SessionStore): IWalnutAdminRealm | null {
+  return getSessionRealm(store.getSession())
+}
+
+/** 扫码 / MFA 等管理员能力只对 admin realm 会话开放。 */
+export function canUseAdminCapabilities(realm: IWalnutAdminRealm | null): boolean {
+  return realm === Realm.ADMIN
+}
+
+export function isAdminRealmSession(store: SessionStore): boolean {
+  return canUseAdminCapabilities(getCurrentSessionRealm(store))
 }

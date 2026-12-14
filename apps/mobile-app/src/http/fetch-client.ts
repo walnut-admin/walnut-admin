@@ -1,6 +1,5 @@
 import type { components } from '@walnut/api-types'
 import type { BaseAPIHttpClient } from '@walnut/client/api/base'
-import type { MobileAppTarget } from './clientType'
 import type { AuthTokenResponseLike, SessionStore, SignCredentials } from '@/session/session'
 import {
   AuthRoutes,
@@ -16,26 +15,23 @@ import { splitPathAndQuery } from '@walnut/utils/sign-raw'
 import {
   applyAuthResponse,
   createSessionStore,
+  getSessionRealm,
   isSignCredentialsUsable,
   MobileSessionError,
 } from '@/session/session'
 import { createBrowserStorage } from '@/session/storage'
-import {
-  assertTargetAllowsRequest,
-  getMobileAppTargetConfig,
-  MOBILE_APP_TARGET,
-} from './clientType'
+import { assertRealmAllowsRequest, MOBILE_APP_CLIENT_TYPE, MOBILE_APP_SIGN_UA } from './clientType'
 import { buildNativeSignHeaders } from './sign'
 import { joinApiUrl } from './url'
 
 /**
  * 移动壳的真实 HTTP 客户端（fetch，无 cookie jar）。
  *
- * 固定 x-client-type/x-device-id/x-fingerprint；登录后 Authorization + native 签名头（signKey 按需
- * 签发）；credentials=omit；RT 只在 refresh/signout 的 body 回传，不进 URL/日志。
- * 401：40101/40120 刷新一次；40112/40113 重签一次；40109/40121/40122/40123/40124/40102 清态
- * （40109/40121/40122 先撤服务端 RT）；40114/40115 交给登录页。
- * LINK: self-built-qr-device-login-plan.md §5.2/§5.3 ｜ auth-app-realm-otp-plan.md §4.7
+ * 固定 x-client-type=mobile-app / device / fingerprint；登录后 Authorization + native 签名；
+ * RT 只走 body。端点准入按会话 realm（AT claim），登录前不用构建形态猜。
+ * 401：40101/40120 刷新；40112/40113 重签；40109/40121/40123/40124/40102 清态；
+ * 40122 是能力拒绝，不清会话；40114/40115 交给登录页 MFA。
+ * LINK: self-built-qr-device-login-plan.md §5.2/§5.3 ｜ auth-realm-from-account-plan.md §2
  */
 
 type SignKeyResponse = components['schemas']['AuthMiniAppSignKeyResponseDTO']
@@ -43,8 +39,6 @@ type SignKeyResponse = components['schemas']['AuthMiniAppSignKeyResponseDTO']
 export interface FetchHttpClientOptions {
   /** 空串 = 同源相对路径（浏览器开发经 Vite proxy）；绝对地址用于原生壳 / 生产。 */
   baseURL?: string
-  /** 构建形态；缺省读构建期 `VITE_MOBILE_APP_TARGET`（默认 app）。 */
-  target?: MobileAppTarget
   /** 会话存储；缺省创建一个 localStorage 后端（app 内应注入共享单例）。 */
   sessionStore?: SessionStore
   /** 单测注入点；默认 `globalThis.fetch`。 */
@@ -108,7 +102,6 @@ const SIGNATURE_ERROR_CODES: ReadonlySet<number> = new Set([
 const TERMINAL_AUTH_CODES: ReadonlySet<number> = new Set([
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED,
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH,
-  WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED,
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED,
 ])
@@ -122,24 +115,6 @@ function detectLanguage(): string {
   return language.toLowerCase().startsWith('en') ? Locale.en_US : Locale.zh_CN
 }
 
-/**
- * 生产构建禁止用 options.target 切换端：目标只在构建期由 VITE_MOBILE_APP_TARGET 决定。
- * 单测 / 本地开发可显式传 target 验证另一形态（打包后这条旁路被 `import.meta.env.PROD` 关死）。
- */
-function resolveRuntimeTarget(explicit?: MobileAppTarget): MobileAppTarget {
-  if (explicit === undefined || explicit === MOBILE_APP_TARGET) {
-    return MOBILE_APP_TARGET
-  }
-
-  if (import.meta.env.PROD) {
-    throw new Error(
-      `[mobile-app] runtime target override (${explicit}) is forbidden in production builds`,
-    )
-  }
-
-  return explicit
-}
-
 interface SendFlags {
   /** 不发 Authorization（刷新 / 登出 / 匿名端点） */
   skipAuth?: boolean
@@ -148,7 +123,6 @@ interface SendFlags {
 }
 
 export interface MobileHttpClient extends BaseAPIHttpClient {
-  readonly target: MobileAppTarget
   readonly sessionStore: SessionStore
   /** 刷新一次（并发单飞）。失败时按 clearOnFailure 决定是否清本地会话。 */
   refresh: (options?: { clearOnFailure?: boolean }) => Promise<void>
@@ -157,8 +131,6 @@ export interface MobileHttpClient extends BaseAPIHttpClient {
 }
 
 export function createFetchHttpClient(options: FetchHttpClientOptions = {}): MobileHttpClient {
-  const target = resolveRuntimeTarget(options.target)
-  const targetConfig = getMobileAppTargetConfig(target)
   const baseURL = options.baseURL ?? ''
   const store = options.sessionStore ?? createSessionStore(createBrowserStorage())
   const fetchImpl = options.fetch ?? ((input, init) => globalThis.fetch(input, init))
@@ -178,7 +150,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
 
   function buildBaseHeaders(skipAuth: boolean): Record<string, string> {
     const headers: Record<string, string> = {
-      [WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]: targetConfig.clientType,
+      [WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]: MOBILE_APP_CLIENT_TYPE,
       [RequestHeaders.FINGERPRINT]: store.getFingerprint(),
       'Accept-Language': language(),
     }
@@ -202,8 +174,8 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     data: unknown,
     flags: SendFlags = {},
   ): Promise<T> {
-    // 端 = 构建期固定：绝对 URL / 跨目标端点直接拒绝，绝不带出去。
-    assertTargetAllowsRequest(target, path)
+    // 单载体 + 会话 realm：绝对 URL / 跨 realm 端点直接拒绝，绝不带出去。
+    assertRealmAllowsRequest(getSessionRealm(store.getSession()), path)
 
     const headers = buildBaseHeaders(flags.skipAuth === true)
     const session = store.getSession()
@@ -228,7 +200,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
         body: data,
         signKey: credentials.signKey,
         signKeyId: credentials.signKeyId,
-        ua: targetConfig.signUa,
+        ua: MOBILE_APP_SIGN_UA,
         timestamp: now(),
         ...(options.nonce === undefined ? {} : { nonce: options.nonce() }),
       })
@@ -301,10 +273,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
         }
 
         if (TERMINAL_AUTH_CODES.has(code)) {
-          if (
-            code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH ||
-            code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED
-          ) {
+          if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH) {
             await revokeServerSessionQuietly()
             await notifyCleared('client-mismatch')
           } else {
@@ -313,6 +282,9 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
           throw error
         }
 
+        // 40122（client not allowed）是载体 / 能力拒绝，不是会话终态：
+        // 例如服务端尚未开放 mobile-app 的 admin realm 时，扫码 / MFA 端会回它。
+        // 保留本地会话，由 UI 展示「服务端未开放」；不清 signKey / RT。
         throw error
       }
     }
@@ -366,10 +338,10 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
           error instanceof FetchHttpError &&
           error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED
         ) {
-          // 服务端拒绝该端的 sign 通道（例如部署版本未开）：会话有效，不能清态。
+          // 服务端拒绝该载体的 sign 通道（例如部署版本未开）：会话有效，不能清态。
           throw new SignChannelUnavailableError(
             error.code,
-            'server has no native sign channel for this build',
+            'server has no native sign channel for this client',
           )
         }
         throw error
@@ -432,11 +404,16 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
         }
 
         try {
-          applyAuthResponse(store, response, targetConfig, {
-            // 非浏览器端每次轮换都必须回新 jti；缺失说明端通道不对，不能继续用旧 RT。
-            requireRefreshToken: true,
-            mode: 'refresh',
-          })
+          applyAuthResponse(
+            store,
+            response,
+            { clientType: MOBILE_APP_CLIENT_TYPE },
+            {
+              // 非浏览器端每次轮换都必须回新 jti；缺失说明端通道不对，不能继续用旧 RT。
+              requireRefreshToken: true,
+              mode: 'refresh',
+            },
+          )
           // 新 RT 必须先落盘：服务端已轮换旧 RT，丢掉新值等于丢会话。
           await store.flush()
           if (store.getSession() === null) {
@@ -454,7 +431,9 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
       } catch (error) {
         if ((store.getSession()?.accessToken ?? '') === sessionAtStart.accessToken) {
           if (error instanceof FetchHttpError) {
-            if (
+            if (error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED) {
+              // 40122：服务端拒绝该载体的能力 / 通道，会话本身仍有效，不能清态。
+            } else if (
               TERMINAL_AUTH_CODES.has(error.code) ||
               error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH
             ) {
@@ -476,7 +455,6 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
   }
 
   return {
-    target,
     sessionStore: store,
     get: <T = unknown>(config: { url: string }) => request<T>('GET', config.url),
     post: <T = unknown>(config: { url: string; data?: unknown }) =>
