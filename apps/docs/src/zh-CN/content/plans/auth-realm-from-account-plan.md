@@ -844,19 +844,19 @@ CI / pre-push 执行。至少断言：
 
 > 以下是**当日**的本地快照，不是永久计数；后续以门禁输出为准。
 
-| 套件                               | 结果                                                                            |
-| ---------------------------------- | ------------------------------------------------------------------------------- |
-| unit（`pnpm -C apps/server test`） | 301 files passed / 1 skipped；2783 tests passed / 2 skipped / 0 failed          |
-| security（`test:security`）        | 19 files / 155 tests passed                                                     |
-| integration（`test:integration`）  | 118 files passed；1091 tests passed / 1 skipped；无文件级 beforeAll 失败        |
-| server-e2e observe                 | 35 passed / 46 skipped（5 files pass / 5 skip）                                 |
-| server-e2e entry                   | 45 passed / 36 skipped（6 files pass / 4 skip）                                 |
-| server-e2e all                     | 42 passed / 39 skipped（6 files pass / 4 skip）                                 |
-| server-e2e default-deny            | 40 passed / 41 skipped（6 files pass / 4 skip）                                 |
-| server-e2e admin-native            | 13 passed（1 file）                                                             |
-| server-e2e app-password            | 9 passed（1 file）                                                              |
-| OpenAPI                            | `openapi:check` exit 0；signKey 的 `x-walnut-guards.mfa: free` 已重导           |
-| 文档构建                           | `build:docs` exit 0；pagefind Indexed 298 pages                                 |
+| 套件                               | 结果                                                                             |
+| ---------------------------------- | -------------------------------------------------------------------------------- |
+| unit（`pnpm -C apps/server test`） | 301 files passed / 1 skipped；2783 tests passed / 2 skipped / 0 failed           |
+| security（`test:security`）        | 19 files / 155 tests passed                                                      |
+| integration（`test:integration`）  | 118 files passed；1091 tests passed / 1 skipped；无文件级 beforeAll 失败         |
+| server-e2e observe                 | 35 passed / 46 skipped（5 files pass / 5 skip）                                  |
+| server-e2e entry                   | 45 passed / 36 skipped（6 files pass / 4 skip）                                  |
+| server-e2e all                     | 42 passed / 39 skipped（6 files pass / 4 skip）                                  |
+| server-e2e default-deny            | 40 passed / 41 skipped（6 files pass / 4 skip）                                  |
+| server-e2e admin-native            | 13 passed（1 file）                                                              |
+| server-e2e app-password            | 9 passed（1 file）                                                               |
+| OpenAPI                            | `openapi:check` exit 0；signKey 的 `x-walnut-guards.mfa: free` 已重导            |
+| 文档构建                           | `build:docs` exit 0；pagefind Indexed 298 pages                                  |
 | prepush                            | 40 段，40 段真跑通过（`contract-diff` 25.5s 真跑，0 error / 0 warning / 0 info） |
 
 ### 仍待 / 登记
