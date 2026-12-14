@@ -16,7 +16,7 @@
 | `apps/desktop/` | `@walnut/desktop` | Electron 45 + electron-vite（桌面壳：loopback 承载 admin dist + 反代后端） |
 | `apps/miniapp/` | `@walnut/miniapp` | weapp-vite 7 + wevu + Vue 3 SFC + Wot UI 2.3.2 + Tailwind 4（微信小程序，产物手动上传微信后台） |
 
-Node >= 24.22.1 ｜ pnpm >= 12.10.0 ｜ TypeScript TNB（6.0.3 外壳 + tsgo 7.0.2 引擎）｜ Turbo 2.11.2
+Node >= 24.24.0 ｜ pnpm >= 12.10.0 ｜ TypeScript TNB（6.0.3 外壳 + tsgo 7.0.2 引擎）｜ Turbo 2.11.2
 
 ## 仓库结构
 

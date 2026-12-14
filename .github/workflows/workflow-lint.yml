@@ -3,7 +3,7 @@ name: Workflow lint
 # 为什么单独一个 workflow 来校验 workflow：
 # 非法的 workflow 文件自己不会运行 —— GitHub 把它判为 "Invalid workflow file"，
 # 结果是启动即失败、0 个 job，在 Actions 列表里表现为一个"跑失败了的红叉"。
-# 2026-08-13 起本仓 CI 正是这样静默失效（ci.yml 的 steps.if 里用了 secrets 上下文），
+# 本仓 CI 曾正是这样静默失效（ci.yml 的 steps.if 里用了 secrets 上下文），
 # 五周无人察觉。所以校验必须由另一个文件承担：它坏了，别人还能报出来。
 #
 # 触发条件限定在 .github/** 变更时，避免每次提交都多跑一个 job。
@@ -38,17 +38,17 @@ jobs:
         run: ./actionlint -color
 
       # setup-node 必须先于 corepack enable：runner 默认 Node 可能低于根 engines 的
-      # >=24.22.1，engineStrict 会直接拒绝 pnpm install（本文件是仓内唯一 setup-node
+      # >=24.24.0，engineStrict 会直接拒绝 pnpm install（本文件是仓内唯一 setup-node
       # 前置 corepack 的写法，与新 workflow 对齐请照 ci.yml 的顺序）。
       - name: Enable corepack
         run: corepack enable
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: pnpm
 
-      # actionlint **看不见** `run:` / `with.script:` 字符串里的 shell 语法 —— 2026-09-30 两次实测
+      # actionlint **看不见** `run:` / `with.script:` 字符串里的 shell 语法 —— 两次实测
       # （注入步骤的三层嵌套引号、带引号 heredoc 的缩进）都是发版才撞出来的。这一步把每个 shell 块
       # 抽出来过 `bash -n`（ubuntu runner 自带 bash，所以这里一定真跑）。
       - name: Workflow shell syntax (bash -n per block)

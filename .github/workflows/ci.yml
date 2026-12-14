@@ -35,7 +35,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -295,7 +295,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -407,7 +407,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -578,7 +578,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -646,7 +646,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies

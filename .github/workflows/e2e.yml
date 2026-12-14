@@ -7,7 +7,7 @@ name: E2E (nightly)
 # - fork PR 拿不到 ENV_KEYS secret（没有解密后的 stage env 就构建不出 admin 产物）；
 # - 全量 E2E 的职责是「长尾 + 真实链路」的周期性证据，不是合并阻塞项。
 #
-# **矩阵：stack-per-profile（P1-6 Phase A，2026-11-26）**
+# **矩阵：stack-per-profile**
 # - 五个 job 并行，每个 job 一个 profile（`smoke` / `risk` / `network` / `pages` / `journey`），
 #   `fail-fast: false`：一个 profile 红，其余 job 照跑（失败隔离）。前三个 job 覆盖改造前的
 #   default 面（`@network` 只由 network job 跑；risk 的 grepInvert 不变）；`pages` / `journey`
@@ -20,7 +20,7 @@ name: E2E (nightly)
 # - `--project=${{ matrix.profile }}` 与 profile 同名 1:1；`scripts/run.ts` 还会机械校验
 #   （命名 profile 跑别的 project 直接按退出码 2 拒绝），所以一个 job 不可能跑别的 profile 的用例。
 #
-# **产物共享：prepare job（F3，2026-11-26）**
+# **产物共享：prepare job**
 # - 改造前（R3）三个 matrix job 各自 install / `pnpm build` / 两处 stage 构建 —— 同一 commit、
 #   同一份 env 下产出的是**同一份**产物，等于付三遍机器时间（R3 实测：总机器时间约 3×）。
 # - 现在只有 **prepare** 一个 job 构建，产物经 artifact（`e2e-stage-bundle`，保留 1 天）广播给矩阵；
@@ -47,28 +47,28 @@ name: E2E (nightly)
 #
 # 三条**硬约束**（踩过或差点踩过的坑）：
 # 1. **secrets 不写进 step/job 的 `if`**：该位置不暴露 secrets 上下文，整个文件会被判
-#    "Invalid workflow file" —— 启动即失败、0 个 job（2026-08-13 到 09-21 本仓 CI 就这样静默失效过五周）。
+#    "Invalid workflow file" —— 启动即失败、0 个 job（本仓 CI 曾就这样静默失效过五周）。
 #    这里绑到 job 级 `env`，step 里用 `env` 的 shell 变量判断（见 Decrypt environment 一步）。
 # 2. **浏览器不缓存**：`playwright install --with-deps chromium` 每次装（每个 runner 各自装一次，
 #    浏览器不进 bundle —— 它由 runner 的系统依赖决定）。缓存坏了导致假红的排查成本
-#    高于下载时间（计划页 P0-1 改法第 6 条）。
+#    高于下载时间。
 # 3. **concurrency 固定 group、不取消在途**：同一时间只允许一份 e2e（与本地「一台机器一个全量 run」
 #    同一语义）；nightly 与手动 dispatch 撞车时排队，不互相杀。matrix 的并发在同一个 group 里。
 #
-# **artifact 严格口径**（所有者 2026-11-25 拍板）：诊断 artifact 只上传 junit / results.json /
+# **artifact 严格口径**（所有者拍板）：诊断 artifact 只上传 junit / results.json /
 # 脱敏后端日志 / stack.json / 基线清单五样，每个 job 的 artifact 名带 profile。trace、截图、HTML
 # 报告含请求头与响应体（token、cookie）——**一律不上传**，这是 `apps/e2e/AGENTS.md` 不变量 8 的直接落地。
 # （`e2e-stage-bundle` 是另一类：它只含公开前端包与后端编译产物 —— 前端包本来就要发给浏览器、
 # 后端源码本来就在仓库里；不含 env-local、不含任何密钥，所以允许跨 job 中转。）
 #
-# **基线（baseline）跨 run 缓存，按 profile 分开**（所有者 2026-11-26 批准切回；seal 一次、restore 每轮）：
+# **基线（baseline）跨 run 缓存，按 profile 分开**（所有者批准；seal 一次、restore 每轮）：
 # - 每个 profile 的封板三件套在 `apps/e2e/.e2e/<profile>/`，cache key =
 #   `e2e-baseline-<profile>-v<清单格式版本>-<dataKey>`：profile 维度防止 risk 的基线被 smoke job
 #   拿走（清单 v3 会因 database / profile 不符拒收，缓存键先分离）；dataKey 变（seed / 迁移 / 数据工具改）
 #   必然 miss。**只做精确 key，不做前缀兜底**。
 # - 缓存未命中（首跑必为 miss）⇒ `ensureTestDatabase` 的全量 prepare + seal 兜底路径自动工作；
 #   job 成功后 `actions/cache` 的 post 步骤自动保存这一份，下一轮起走 restore。
-# - 执行层是可移植的（P1-1，apps/e2e/scripts/pg-container.ts）：`E2E_PG_CONTAINER` 未设时，
+# - 执行层是可移植的（apps/e2e/scripts/pg-container.ts）：`E2E_PG_CONTAINER` 未设时，
 #   `CI=true` 且非 WSL 投递会按镜像 `postgres:18-alpine` 解析 service 容器；Linux runner 直接
 #   `docker exec`（不经 WSL）；`pg_dump` / `pg_restore` 在 postgres 官方镜像里自带。
 #
@@ -120,7 +120,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -197,7 +197,7 @@ jobs:
     # 必须明显大于 Playwright 的 globalTimeout 与 webServer timeout。
     timeout-minutes: 60
     strategy:
-      # 失败隔离：一个 profile 红，其余 job 照跑（设计稿 P1-6 的验收）
+      # 失败隔离：一个 profile 红，其余 job 照跑（设计稿的验收口径）
       fail-fast: false
       matrix:
         # pages / journey 是扩面批次（E4 / E5'）的 profile，spec 已落地（预期绿）。
@@ -249,7 +249,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: pnpm
 
       # install 不是可省项：e2e 自己的依赖（playwright / pg / redis / otplib）+ 后端运行时的
