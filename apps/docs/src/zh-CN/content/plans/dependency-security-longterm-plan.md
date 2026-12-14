@@ -329,3 +329,46 @@ server 的 `express@5.3.0` 不受影响）。
 | E3   | GitHub reachability analysis 可用性记录                                  | 不可用记录（需 GHEC；个人账号 Free 下 API `verdict = disabled`） |
 | E4   | `audit.ignore` 登记 owner / review-by 元数据 + reconcile 缺失 / 到期告警 | 已实施                                                           |
 | E5   | 分支保护 required status checks（CI 5 个 job + Dependency review）       | 已实施（`main` 分支保护配置）                                    |
+
+## 7. 例外登记现代化与 Renovate 护栏（2026-12-14）
+
+**动机**：`pnpm-workspace.yaml` 里的 `audit.ignore`（旧称 `auditConfig`）已积累成大段 GHSA 哈希 +
+分组注释，结构化字段（owner / review-by / 判据 / 链路理由）只能从注释里正则提取；文档里多处
+「三本账」也把旧键名当现行设计。维护者要求把它改成一处结构化单一真源，并顺手清掉本轮可修的条目。
+
+**新单一真源**：根目录 `dependency-exceptions.yaml`（`version: 1` + `groups`：每组带 `id` / `title` /
+`criteria`（`docs-only` / `build-only` / `not-loaded`）/ `packages` / `owner` / `review-by` /
+`reason` / `advisories`）。解析模块 `tooling/scripts/src/ci/dependency-exceptions.ts` 严格校验
+（版本、分组 id 唯一、判据合法且非空、owner 以 `@` 开头、真实 `YYYY-MM-DD`、GHSA 正则与全文件唯一、
+reason 非空、packages 非空字符串数组），并提供 `readDependencyExceptions` / `extractExceptionGhsas` /
+`reviewDueReport`（已到期 / 30 天内到期）。`pnpm-workspace.yaml` 的整个 `audit:` 块（`ignore` +
+`ignorePrune`）删除，原位只留指针注释。
+
+**投影与门禁改造**：
+
+- `security-reconcile.ts`：删掉旧注释解析（`extractIgnoreEntries` 等）与 `yaml` 依赖；OSV 投影的
+  例外条目 `effectiveUntil` 取所属分组 `review-by`（已知残余仍取生成日 + 90 天）；auto-triage 规则名
+  改为 `dependency exceptions accepted (see dependency-exceptions.yaml)`；元数据校验改用
+  `reviewDueReport`（输出「例外登记元数据（owner / review-by）：已到期 X 条；30 天内到期 Y 条」）。
+  重新生成并提交 `osv-scanner.toml` 与 `dependabot-triage-rule.txt`。
+- `audit-gate.ts`：新增纯函数 `filterExceptedHits`，`audit:check` / `audit:baseline` 现在运行
+  `pnpm audit` 全量（不再依赖 pnpm ignore），扣除例外登记覆盖的 GHSA 后再与快照比较（只减不增语义不变）。
+- 同步更新 `osv-scan.ts`、`commands.ts`、`prepush.ts`、`dependency-review.yml`（保留
+  `GHSA-587h-7wmj-h5pm` 豁免，指针改指 `dependency-exceptions.yaml` 的 `docs-vitepress-vite` 分组）、
+  `comment-rules.ts` 与文档页 `monorepo/dependency-security.md`。
+
+**可修条目清理**：catalog 的 `sharp` 从 0.35.5 统一到 0.35.6（`pnpm why sharp -r` 收敛为单副本，
+admin 构建的 image optimizer 链通过），原 3 条 sharp GHSA 不再需要例外；新增 scoped override
+`undici@6.28.0: 6.29.2`（只抬 6.x 副本，7.30.3 / 8.14.0 保留），8 条 undici GHSA 从 `pnpm audit`
+消失，server 构建通过。例外登记从 24 条降到 13 条（docs vite 8 / katex 1 / esbuild 1 / glob 1 /
+minimatch 2）。
+
+**Renovate 4 条护栏**（`.github/renovate.json`，保留 overrides 冻结规则）：① 冻结 `typescript` 与
+`typescript-native-bridge`（catalog 是 `npm:typescript-native-bridge@…`，必须人工升级验证）；② 关闭
+gradle manager（Android native gradle 文件不归 Renovate 管，顺带消掉 Maven Central rate-limit 噪音与
+java-jdk v25 提案）；③ 关闭 dockerfile `node` 更新（保持 Node 24 基线）与 postgres major（DB 大版本走
+独立迁移）；④ GitHub Actions major 单独分组 `GitHub Actions (major)` / `github-actions-major`
+（非 major 仍走 `group:allNonMajor`）。配置经 `renovate-config-validator` 校验通过。
+
+> 旧称说明：历史章节里的 `auditConfig` / `audit.ignore` / `audit.ignorePrune` 均指旧登记机制，
+> 现行设计以 `dependency-exceptions.yaml` 为准。

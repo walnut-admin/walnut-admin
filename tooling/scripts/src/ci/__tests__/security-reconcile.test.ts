@@ -9,23 +9,20 @@
  */
 
 import type { AuditBaselineEntry } from '../audit-gate.ts'
-import type { DependabotAlert, IgnoreEntry } from '../security-reconcile.ts'
+import type { ExceptionEntry } from '../dependency-exceptions.ts'
+import type { DependabotAlert } from '../security-reconcile.ts'
 import { describe, expect, it } from 'vitest'
+import { isoDateAfterDays } from '../dependency-exceptions.ts'
 import {
   buildOsvConfig,
   buildTriageRule,
-  extractIgnoreEntries,
-  extractIgnoreGhsas,
   formatEpss,
-  isoDateAfterDays,
   OSV_CONFIG_TTL_DAYS,
   parseDependabotAlerts,
   parseNextLink,
   parseReconcileFlags,
   reconcileBuckets,
   reconcileInvariant,
-  REVIEW_DUE_SOON_DAYS,
-  reviewMetaReport,
   tomlString,
   TRIAGE_RULE_NAME,
 } from '../security-reconcile.ts'
@@ -170,46 +167,10 @@ describe('parseDependabotAlerts —— 只读判定字段', () => {
   })
 })
 
-describe('extractIgnoreGhsas —— 只认现行键 audit.ignore', () => {
-  it('读 audit.ignore 并去重', () => {
-    const yaml = [
-      'audit:',
-      '  ignore:',
-      '    - GHSA-aaaa-bbbb-cccc',
-      '    - GHSA-aaaa-bbbb-cccc',
-      '    - GHSA-dddd-eeee-ffff',
-    ].join('\n')
-    expect(extractIgnoreGhsas(yaml)).toEqual(['GHSA-aaaa-bbbb-cccc', 'GHSA-dddd-eeee-ffff'])
-  })
-
-  it('旧键 auditConfig.ignoreGhsas 不再被读取（D3 已迁移，避免两本账并存）', () => {
-    const yaml = ['auditConfig:', '  ignoreGhsas:', '    - GHSA-1111-2222-3333'].join('\n')
-    expect(extractIgnoreGhsas(yaml)).toEqual([])
-  })
-
-  it('新旧键同时出现时只取 audit.ignore', () => {
-    const yaml = [
-      'audit:',
-      '  ignore:',
-      '    - GHSA-1111-2222-3333',
-      'auditConfig:',
-      '  ignoreGhsas:',
-      '    - GHSA-9999-8888-7777',
-    ].join('\n')
-    expect(extractIgnoreGhsas(yaml)).toEqual(['GHSA-1111-2222-3333'])
-  })
-
-  it('键不存在 / 值不是数组时返回空集，不误报', () => {
-    expect(extractIgnoreGhsas('audit: {}')).toEqual([])
-    expect(extractIgnoreGhsas('audit:\n  ignore: nope')).toEqual([])
-    expect(extractIgnoreGhsas('auditConfig:\n  ignoreGhsas: nope')).toEqual([])
-  })
-})
-
 describe('reconcileBuckets —— 三桶划分', () => {
   const baseline = [entry('GHSA-bbbb-cccc-dddd', 'tracked'), entry('GHSA-cccc-dddd-eeee', 'both')]
 
-  it('ignore 命中优先于快照；快照命中进 watch；都不在进 newDebt', () => {
+  it('例外登记命中优先于快照；快照命中进 watch；都不在进 newDebt', () => {
     const buckets = reconcileBuckets(
       [
         alert(1, 'dismiss-me', 'GHSA-aaaa-bbbb-cccc'),
@@ -250,7 +211,7 @@ describe('reconcileBuckets —— 三桶划分', () => {
 describe('reconcileBuckets —— auto_dismissed 与规则漂移', () => {
   const baseline = [entry('GHSA-7f5c-rpf4-86p8', 'hbs')]
 
-  it('auto_dismissed 中已从 audit.ignore 删除的 GHSA 进漂移桶（reopen 建议）', () => {
+  it('auto_dismissed 中已从例外登记删除的 GHSA 进漂移桶（reopen 建议）', () => {
     const buckets = reconcileBuckets([], ['GHSA-aaaa-bbbb-cccc'], baseline, [
       alert(9, 'old-pkg', 'GHSA-dddd-eeee-ffff'),
     ])
@@ -258,7 +219,7 @@ describe('reconcileBuckets —— auto_dismissed 与规则漂移', () => {
     expect(buckets.suppressed).toEqual([])
   })
 
-  it('auto_dismissed 仍命中 audit.ignore 时进 suppressed，不进漂移桶', () => {
+  it('auto_dismissed 仍命中例外登记时进 suppressed，不进漂移桶', () => {
     const buckets = reconcileBuckets([], ['GHSA-aaaa-bbbb-cccc'], baseline, [
       alert(8, 'accepted', 'GHSA-aaaa-bbbb-cccc'),
     ])
@@ -271,7 +232,7 @@ describe('reconcileBuckets —— auto_dismissed 与规则漂移', () => {
     expect(buckets.drift).toEqual([alert(7, 'hbs', 'GHSA-7f5c-rpf4-86p8')])
   })
 
-  it('audit.ignore 新增条目但 GitHub 仍 open → 可 dismiss 桶（不是新增欠账）', () => {
+  it('例外登记新增条目但 GitHub 仍 open → 可 dismiss 桶（不是新增欠账）', () => {
     const buckets = reconcileBuckets(
       [alert(1, 'newly-registered', 'GHSA-aaaa-bbbb-cccc')],
       ['GHSA-aaaa-bbbb-cccc'],
@@ -348,6 +309,7 @@ describe('buildTriageRule —— auto-triage 规则内容', () => {
     ])
     expect(rule.ruleName).toBe(TRIAGE_RULE_NAME)
     expect(rule.text).toContain(`# 规则名：${TRIAGE_RULE_NAME}`)
+    expect(rule.text).toContain('dependency-exceptions.yaml')
     expect(rule.text).toContain('Dismiss alerts → indefinitely')
     expect(rule.text).toContain('重复键 = OR')
     expect(rule.text).toContain('编辑规则不重评')
@@ -369,186 +331,6 @@ describe('buildTriageRule —— auto-triage 规则内容', () => {
     expect(rule.excluded).toEqual([])
     expect(rule.text).not.toContain('排除')
     expect(rule.ghsas).toEqual(['GHSA-aaaa-bbbb-cccc'])
-  })
-})
-
-describe('extractIgnoreEntries —— 登记条目与分组锚点', () => {
-  it('把条目挂到上方 ── 分组头；头部符号被剥掉', () => {
-    const yaml = [
-      'audit:',
-      '  ignore:',
-      '    # ── docs 站：vitepress 段 ──',
-      '    # 只在构建期可达。',
-      '    - GHSA-aaaa-bbbb-cccc',
-      '    - GHSA-dddd-eeee-ffff',
-    ].join('\n')
-    expect(extractIgnoreEntries(yaml)).toEqual([
-      { ghsa: 'GHSA-aaaa-bbbb-cccc', group: 'docs 站：vitepress 段', owner: null, reviewBy: null },
-      { ghsa: 'GHSA-dddd-eeee-ffff', group: 'docs 站：vitepress 段', owner: null, reviewBy: null },
-    ])
-  })
-
-  it('没有 ── 头时用注释块首行；后续条目沿用上一个分组', () => {
-    const yaml = [
-      'audit:',
-      '  ignore:',
-      '    # lodash@4.17.21：Taro 构建期副本。',
-      '    # 升级随 Taro 批次。',
-      '    - GHSA-aaaa-bbbb-cccc',
-      '    # ── 下一组 ──',
-      '    - GHSA-dddd-eeee-ffff',
-    ].join('\n')
-    expect(extractIgnoreEntries(yaml)).toEqual([
-      {
-        ghsa: 'GHSA-aaaa-bbbb-cccc',
-        group: 'lodash@4.17.21：Taro 构建期副本。',
-        owner: null,
-        reviewBy: null,
-      },
-      { ghsa: 'GHSA-dddd-eeee-ffff', group: '下一组', owner: null, reviewBy: null },
-    ])
-  })
-
-  it('从分组注释块解析 owner / review-by（大小写与全角冒号不敏感）', () => {
-    const yaml = [
-      'audit:',
-      '  ignore:',
-      '    # ── docs 站：vitepress ──',
-      '    # OWNER： @Zhaocl1997',
-      '    # review-by: 2027-03-10',
-      '    - GHSA-aaaa-bbbb-cccc',
-    ].join('\n')
-    expect(extractIgnoreEntries(yaml)).toEqual([
-      {
-        ghsa: 'GHSA-aaaa-bbbb-cccc',
-        group: 'docs 站：vitepress',
-        owner: '@Zhaocl1997',
-        reviewBy: '2027-03-10',
-      },
-    ])
-  })
-
-  it('同组后续条目没有新注释块时沿用上一组元数据', () => {
-    const yaml = [
-      'audit:',
-      '  ignore:',
-      '    # ── 第一组 ──',
-      '    # owner: @alice',
-      '    # review-by: 2027-03-10',
-      '    - GHSA-aaaa-bbbb-cccc',
-      '    - GHSA-dddd-eeee-ffff',
-      '    # ── 第二组 ──',
-      '    - GHSA-gggg-hhhh-iiii',
-      '    - GHSA-jjjj-kkkk-llll',
-      '    # ── 第三组 ──',
-      '    # owner: @bob',
-      '    # review-by: 2028-01-01',
-      '    - GHSA-mmmm-nnnn-oooo',
-    ].join('\n')
-    expect(extractIgnoreEntries(yaml)).toEqual([
-      {
-        ghsa: 'GHSA-aaaa-bbbb-cccc',
-        group: '第一组',
-        owner: '@alice',
-        reviewBy: '2027-03-10',
-      },
-      {
-        ghsa: 'GHSA-dddd-eeee-ffff',
-        group: '第一组',
-        owner: '@alice',
-        reviewBy: '2027-03-10',
-      },
-      { ghsa: 'GHSA-gggg-hhhh-iiii', group: '第二组', owner: null, reviewBy: null },
-      { ghsa: 'GHSA-jjjj-kkkk-llll', group: '第二组', owner: null, reviewBy: null },
-      {
-        ghsa: 'GHSA-mmmm-nnnn-oooo',
-        group: '第三组',
-        owner: '@bob',
-        reviewBy: '2028-01-01',
-      },
-    ])
-  })
-
-  it('非法日期当作缺失（退 null），不静默滚动日期', () => {
-    const yaml = [
-      'audit:',
-      '  ignore:',
-      '    # ── 第一组 ──',
-      '    # owner: @alice',
-      '    # review-by: 2026-02-30',
-      '    - GHSA-aaaa-bbbb-cccc',
-      '    # ── 第二组 ──',
-      '    # review-by: 2026-12-8',
-      '    - GHSA-dddd-eeee-ffff',
-    ].join('\n')
-    expect(extractIgnoreEntries(yaml)).toEqual([
-      { ghsa: 'GHSA-aaaa-bbbb-cccc', group: '第一组', owner: '@alice', reviewBy: null },
-      { ghsa: 'GHSA-dddd-eeee-ffff', group: '第二组', owner: null, reviewBy: null },
-    ])
-  })
-
-  it('分组标签超过 80 字符时截断（reason 不跟着注释无限膨胀）', () => {
-    const long = `# ${'很长的说明'.repeat(30)}`
-    const yaml = ['audit:', '  ignore:', `    ${long}`, '    - GHSA-aaaa-bbbb-cccc'].join('\n')
-    const [entry] = extractIgnoreEntries(yaml)
-    expect(entry?.group.length).toBe(80)
-    expect(entry?.group.endsWith('…')).toBe(true)
-  })
-
-  it('旧键 / 非数组 / 空条目都不算登记；重复 GHSA 只留第一次', () => {
-    expect(extractIgnoreEntries('auditConfig:\n  ignoreGhsas:\n    - GHSA-1111-2222-3333')).toEqual(
-      [],
-    )
-    expect(extractIgnoreEntries('audit:\n  ignore: nope')).toEqual([])
-    const yaml = [
-      'audit:',
-      '  ignore:',
-      '    - GHSA-aaaa-bbbb-cccc',
-      '    - GHSA-aaaa-bbbb-cccc',
-      '    - GHSA-dddd-eeee-ffff',
-    ].join('\n')
-    expect(extractIgnoreEntries(yaml).map((entry) => entry.ghsa)).toEqual([
-      'GHSA-aaaa-bbbb-cccc',
-      'GHSA-dddd-eeee-ffff',
-    ])
-  })
-})
-
-describe('reviewMetaReport —— 登记元数据校验', () => {
-  function metaEntry(ghsa: string, owner: string | null, reviewBy: string | null): IgnoreEntry {
-    return { ghsa, group: '测试分组', owner, reviewBy }
-  }
-
-  it('列出缺 owner / 缺 review-by / 已到期 / 30 天内到期，按 GHSA 去重', () => {
-    const report = reviewMetaReport(
-      [
-        metaEntry('G-missing-all', null, null),
-        metaEntry('G-missing-owner', null, '2027-03-10'),
-        metaEntry('G-missing-review', '@alice', null),
-        metaEntry('G-overdue', '@alice', '2026-12-13'),
-        metaEntry('G-today', '@alice', '2026-12-14'),
-        metaEntry('G-soon-edge', '@bob', '2027-01-13'),
-        metaEntry('G-future', '@bob', '2027-01-14'),
-        metaEntry('G-today', '@alice', '2026-12-14'),
-      ],
-      '2026-12-14',
-    )
-    expect(REVIEW_DUE_SOON_DAYS).toBe(30)
-    expect(report.missingOwner.map((entry) => entry.ghsa)).toEqual([
-      'G-missing-all',
-      'G-missing-owner',
-    ])
-    expect(report.missingReviewBy.map((entry) => entry.ghsa)).toEqual([
-      'G-missing-all',
-      'G-missing-review',
-    ])
-    expect(report.overdue.map((entry) => entry.ghsa)).toEqual(['G-overdue'])
-    expect(report.dueSoon.map((entry) => entry.ghsa)).toEqual(['G-today', 'G-soon-edge'])
-  })
-
-  it('全部带合法元数据且未到期时各清单为空', () => {
-    const report = reviewMetaReport([metaEntry('G-ok', '@alice', '2027-03-10')], '2026-12-14')
-    expect(report).toEqual({ missingOwner: [], missingReviewBy: [], overdue: [], dueSoon: [] })
   })
 })
 
@@ -582,19 +364,35 @@ describe('tomlString —— 基本字符串转义', () => {
 })
 
 describe('buildOsvConfig —— osv-scanner 投影', () => {
-  function ignore(ghsa: string, group = '测试分组'): IgnoreEntry {
-    return { ghsa, group, owner: '@tester', reviewBy: '2027-03-10' }
+  function exception(
+    ghsa: string,
+    groupTitle = '测试分组',
+    reviewBy = '2027-03-10',
+    criteria: ExceptionEntry['criteria'] = ['build-only'],
+  ): ExceptionEntry {
+    return {
+      ghsa,
+      groupId: 'test-group',
+      groupTitle,
+      criteria,
+      packages: [],
+      owner: '@tester',
+      reviewBy,
+      reason: '测试理由',
+    }
   }
 
-  it('42 条 audit.ignore + hbs = 43 条 IgnoredVulns，hbs 带残余指针', () => {
-    const ignores = Array.from({ length: 42 }, (_, index) =>
-      ignore(`GHSA-${String(index).padStart(4, '0')}-bbbb-cccc`),
+  it('42 条例外登记 + hbs = 43 条 IgnoredVulns；例外取 review-by、残余取生成日 + 90 天', () => {
+    const exceptions = Array.from({ length: 42 }, (_, index) =>
+      exception(`GHSA-${String(index).padStart(4, '0')}-bbbb-cccc`),
     )
     const baseline = [entry('GHSA-7f5c-rpf4-86p8', 'hbs')]
-    const config = buildOsvConfig(ignores, baseline, '2026-12-08')
+    const config = buildOsvConfig(exceptions, baseline, '2026-12-08')
 
     expect(config.generatedOn).toBe('2026-12-08')
-    expect(config.effectiveUntil).toBe('2027-03-08')
+    // 例外 review-by 与残余 / override 的生成日 + 90 天不一致 ⇒ 混合到期日
+    expect(config.effectiveUntil).toBeNull()
+    expect(config.text).toContain('effectiveUntil 逐条标注')
     expect(config.entries).toHaveLength(43)
     const ids = config.entries.map((item) => item.id)
     expect(ids).toEqual([...ids].sort((a, b) => a.localeCompare(b)))
@@ -609,8 +407,10 @@ describe('buildOsvConfig —— osv-scanner 投影', () => {
     expect(hbs?.reason).toContain('不属于接受登记')
 
     const sample = config.entries.find((item) => item.id === 'GHSA-0000-bbbb-cccc')
-    expect(sample?.reason).toContain('pnpm-workspace.yaml#audit.ignore')
-    expect(sample?.reason).toContain('分组：测试分组')
+    expect(sample?.effectiveUntil).toBe('2027-03-10')
+    expect(sample?.reason).toContain('dependency-exceptions.yaml 登记接受')
+    expect(sample?.reason).toContain('build-only')
+    expect(sample?.reason).toContain('测试分组')
     expect(sample?.reason).toContain('到期后扫描复红')
 
     // OSV 数据质量例外：不进 IgnoredVulns（数量仍是 43），单独一段 PackageOverrides
@@ -625,23 +425,44 @@ describe('buildOsvConfig —— osv-scanner 投影', () => {
     expect(config.text).toContain('vulnerability.ignore = true')
     expect(config.text).toContain('name = "vue-i18n"')
     expect(config.text).toContain('version = "11.4.24"')
-    // PackageOverrides 与 IgnoredVulns 同一天到期
-    expect(config.text.match(/effectiveUntil = 2027-03-08/g)).toHaveLength(44)
+    // PackageOverrides 用生成日 + 90 天
+    expect(config.text.match(/effectiveUntil = 2027-03-08/g)).toHaveLength(2)
+    expect(config.text.match(/effectiveUntil = 2027-03-10/g)).toHaveLength(42)
   })
 
-  it('hbs 若被误登进 audit.ignore：快照口径优先，总数回到 42、reason 仍是残余', () => {
-    const ignores = [
+  it('混合到期日时逐条写 effectiveUntil；全部相同则写单一值', () => {
+    const uniform = buildOsvConfig(
+      [exception('GHSA-aaaa-bbbb-cccc', '测试分组', '2027-03-08')],
+      [],
+      '2026-12-08',
+    )
+    expect(uniform.effectiveUntil).toBe('2027-03-08')
+    expect(uniform.text).toContain('effectiveUntil 2027-03-08。')
+    expect(uniform.text).not.toContain('逐条标注')
+
+    const mixed = buildOsvConfig(
+      [exception('GHSA-aaaa-bbbb-cccc', '测试分组', '2027-03-10')],
+      [],
+      '2026-12-08',
+    )
+    expect(mixed.effectiveUntil).toBeNull()
+    expect(mixed.entries[0]?.effectiveUntil).toBe('2027-03-10')
+    expect(mixed.text).toContain('effectiveUntil 逐条标注')
+  })
+
+  it('hbs 若被误登进例外登记：快照口径优先，总数回到 42、reason 仍是残余', () => {
+    const exceptions = [
       ...Array.from({ length: 41 }, (_, index) =>
-        ignore(`GHSA-${String(index).padStart(4, '0')}-bbbb-cccc`),
+        exception(`GHSA-${String(index).padStart(4, '0')}-bbbb-cccc`),
       ),
-      ignore('GHSA-7f5c-rpf4-86p8'),
+      exception('GHSA-7f5c-rpf4-86p8'),
     ]
-    const config = buildOsvConfig(ignores, [entry('GHSA-7f5c-rpf4-86p8', 'hbs')], '2026-12-08')
+    const config = buildOsvConfig(exceptions, [entry('GHSA-7f5c-rpf4-86p8', 'hbs')], '2026-12-08')
     expect(config.entries).toHaveLength(42)
     expect(config.entries.filter((item) => item.id === 'GHSA-7f5c-rpf4-86p8')).toHaveLength(1)
     const hbs = config.entries.find((item) => item.id === 'GHSA-7f5c-rpf4-86p8')
     expect(hbs?.reason).toContain('已知残余')
-    expect(hbs?.reason).not.toContain('已按 pnpm-workspace.yaml#audit.ignore 登记接受')
+    expect(hbs?.reason).not.toContain('已按 dependency-exceptions.yaml 登记接受')
   })
 
   it('同一快照 GHSA 的多个包合并进一条 reason', () => {
@@ -652,14 +473,15 @@ describe('buildOsvConfig —— osv-scanner 投影', () => {
     )
     expect(config.entries).toHaveLength(1)
     expect(config.entries[0]?.reason).toContain('pkg-a / pkg-b')
+    expect(config.entries[0]?.effectiveUntil).toBe('2027-03-08')
   })
 
   it('快照为空时没有残余段，条目数 = 登记数，文件头写明来源', () => {
-    const config = buildOsvConfig([ignore('GHSA-aaaa-bbbb-cccc')], [], '2026-12-08')
+    const config = buildOsvConfig([exception('GHSA-aaaa-bbbb-cccc')], [], '2026-12-08')
     expect(config.entries).toHaveLength(1)
-    expect(config.text).not.toContain('已知残余')
-    expect(config.text).toContain('audit.ignore（1 条接受登记）')
-    expect(config.text).toContain('effectiveUntil 2027-03-08')
+    expect(config.text).not.toContain('条已知残余')
+    expect(config.text).toContain('dependency-exceptions.yaml（1 条例外登记）')
+    expect(config.text).toContain('effectiveUntil 逐条标注')
     expect(config.text).toContain('不要手改本文件')
   })
 })

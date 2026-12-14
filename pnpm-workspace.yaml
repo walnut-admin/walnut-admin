@@ -120,93 +120,7 @@ publicHoistPattern:
 # strictDepBuilds: false —— 存在被忽略的构建脚本时只告警，不阻断安装。
 strictDepBuilds: false
 engineStrict: true
-# --- 审计接受项（`pnpm audit --prod` 的 ignore 清单，与 `overrides` 段配套）---
-# 判据（每条必须满足其一）：① 只存在于 docs 站（不随 admin/server 产物出包）；
-# ② 只在构建期工具链执行（不进 dist、不进运行时）；③ 服务端装了但运行期不加载的链。
-# **真实可达且确实处置不了的项不登记**（宁可让它留在 audit 可见面，也不许用 ignore 遮蔽）。
-# 复评触发：docs 站 vitepress 升级、mailer 启用 MJML adapter、对应上游发补丁、或季度复核。
-# `audit.ignorePrune: true` 只清 `pnpm audit --fix` 的僵尸条目，不替代人工 reconcile。
-# 登记元数据：audit.ignore 的分组注释须带 `owner: @handle` 与 `review-by: YYYY-MM-DD`
-# （与 osv-scanner.toml 投影的 `effectiveUntil` 季度复核节拍对齐）；缺失或到期由
-# `pnpm walnut security:reconcile` 告警。
-# 三档处置流程与判据见 apps/docs/src/zh-CN/content/monorepo/dependency-security.md。
-audit:
-  ignore:
-    # ── docs 站：vitepress 1.6.4 → vite 5.4.21（1 high + 6 moderate + 1 low，refresh 后）──
-    # owner: @Zhaocl1997
-    # review-by: 2027-03-10
-    # 只在 docs 站构建/预览时可达，不随发布产物出包；app 侧 vite 8.4.0 干净。
-    # 批 2 的锁内 refresh（5.4.19 → 5.4.21）已清 GHSA-g4jq-h2w9-997c / GHSA-jqfw-vq24-v9c3 /
-    # GHSA-93m4-6634-74q7 三条；剩余 8 条的修复都在 vite 6.4.x，vitepress 1.x 锁死 vite ^5
-    # 到不了，等 vitepress 2 stable（与 Vite 8 同一独立批次）。
-    - GHSA-4w7w-66w2-5vf9
-    - GHSA-587h-7wmj-h5pm
-    - GHSA-698v-4r3x-3vcv
-    - GHSA-9jrq-w75r-8gcw
-    - GHSA-fx2h-pf6j-xcff
-    - GHSA-r825-w8mm-5pxw
-    - GHSA-rq7h-c2jc-7f22
-    - GHSA-v6wh-96g9-6wx3
-    # ── 构建期：glob <=14.0.5（GHSA-c6wh-w8c3-cv3g，moderate，判据②）──
-    # owner: @Zhaocl1997
-    # review-by: 2027-03-10
-    # 当前命中 glob@7.2.3 的副本来自 electron-builder 链（@electron/asar / @electron/universal /
-    # app-builder-lib）、spectral 的 @rollup/plugin-commonjs 链与 server(dev) 的 del-cli；
-    # 全部在构建 / CLI 期，修复版 14.0.6 在父包声明范围之外，跨 major 强升会破坏其导入解析面。
-    # glob/brace-expansion 家族的历史条目已随批 6 overrides 收敛（见上方批 6 注）。
-    # 复评触发 = glob 父包升级批次。
-    - GHSA-c6wh-w8c3-cv3g
-    # ── 已闭环 ──
-    # owner: @Zhaocl1997
-    # review-by: 2027-03-10
-    # 升级闭环：mermaid 11.16.1、dompurify 3.5.1、axios 副本 1.21.1，两组 ignore 清空。
-    # overrides 收掉「可转升级」面：undici 7.30.3、svgo 4.1.0、brace-expansion
-    # 1.1.21 / 2.1.8；launch-editor 的 GHSA 与 docs vite 共用，继续留在 vitepress 段。
-    # KaTeX 0.16.47 只在 docs / eslint-config 的渲染期，不进发布产物。
-    - GHSA-238p-pmpm-9mq7
-    # ── 构建期工具链：esbuild 0.21.5（docs 的 vite 5.4.21 及 css-minimizer / terser 的 peer 上下文）──
-    # owner: @Zhaocl1997
-    # review-by: 2027-03-10
-    # 只影响 dev server 的文件读取面；本仓构建不跑长驻 dev server，产物里也没有 esbuild。
-    # 0.27.7 副本已由 的 dedupe 合并到 0.28.2（不在 range）⇒ GHSA-g7r4 不再命中，
-    # 登记条目按「复核先删已无命中」删除；0.28.2 本身无需处理。
-    - GHSA-67mh-4wv8-2f99
-    # ── 构建期工具链：sharp 0.34.5（tooling 的 vite-plugin-image-optimizer 直接依赖）──
-    # owner: @Zhaocl1997
-    # review-by: 2027-03-10
-    # 只在构建期压缩图片，运行时不加载；升级 sharp 0.35 会连带 libvips 原生包，
-    # 属于独立批次（D 类平台产物），本轮按「构建期不可达」接受。
-    - GHSA-f88m-g3jw-g9cj
-    - GHSA-rgj7-g3m4-5g8c
-    - GHSA-wq5f-xc86-pv6w
-    # ── 构建 / 不加载残余副本：minimatch 9.0.9·10.2.6（判据②③）──
-    # owner: @Zhaocl1997
-    # review-by: 2027-03-10
-    # minimatch 两条（GHSA-g3hv <11.0.1；GHSA-c859 <=11.0.7）同时命中 9.0.9（@electron/universal、
-    # @swc/cli）与 10.2.6（@nestjs/cli、app-builder-lib、editorconfig）残留副本；10.2.6 的
-    # **运行期副本**（mailer → glob 13）已随批 1 闭环，余下全是构建期 / CLI / 不加载链
-    # （判据②③），等上游升级副本来清。
-    - GHSA-g3hv-75wg-m249
-    - GHSA-c859-jr93-m5j4
-    # ── 构建 / 不加载链：undici@6.28.0（@vercel/blob / node-gyp 副本，判据②③）──
-    # owner: @Zhaocl1997
-    # review-by: 2027-03-10
-    # 8 条 GHSA 全部命中该副本（vite-config → javascript-obfuscator → @vercel/blob；
-    # root(dev) → node-modules-inspector → unstorage → @vercel/blob；desktop →
-    # electron-builder → @electron/rebuild → node-gyp）。复核时 range 已扩到 6.x
-    #（patched >=6.29.1），6.28.0 按判据③保留，升级等 6.x 统一解析。
-    # 注意：mailer 运行期的 glob 13 → minimatch 10 → brace-expansion 5.1.0 是干净副本。
-    - GHSA-2m5v-pch6-74hx
-    - GHSA-3wwx-pv8p-q78v
-    - GHSA-4qv8-2p9j-2685
-    - GHSA-9fm3-97px-rjf6
-    - GHSA-qrxm-fqhp-jwvm
-    - GHSA-r53p-7pc4-xj5r
-    - GHSA-rfgv-xxqx-mfg5
-    - GHSA-xjj6-f33q-929c
-  # 仅 `pnpm audit --fix` 读取：让 --fix 顺带清掉登记簿里已无命中的僵尸条目。
-  # 季度 reconcile 的人工复核仍是登记维护的唯一真源，不因这个开关而省略。
-  ignorePrune: true
+# 依赖安全例外登记已迁至根 dependency-exceptions.yaml（判据与门禁见文档站 dependency-security 页）。
 
 # --- 发版（pnpm 原生 release management，v11.13+）---
 # 本段是版本策略的**唯一真源**（取代原来的 `.changeset/config.json`）。
@@ -395,8 +309,8 @@ overrides:
   # audit 新增：minimatch GHSA-3924-r96c-gp9w（low，共享缓存 key 权重绕过，
   # 受影响 >=11.0.6 <=11.0.9，补丁 11.0.10）。范围限定 override 只钉命中 11.x 的链
   # （@eslint/config-array、rimraf/glob 组合等），3.x 老链（eslint 直连）不在受影响区间、
-  # 原样不动。glob 的 GHSA-c6wh 走 ignoreGhsas 判据②登记（补丁只在 14.0.6+ 跨 major，
-  # 见 auditConfig 段），不走 override。
+  # 原样不动。glob 的 GHSA-c6wh 走 dependency-exceptions.yaml 例外登记（判据②；补丁只在 14.0.6+ 跨 major，
+  # 跨 major），不走 override。
   # 验收：pnpm audit 可见面 0 条（后快照为空）+ audit:check 快照闸全绿。
   minimatch@>=11.0.0 <12: 11.0.10
   # moment：阿里云 SDK（@darabonba/typescript → moment / moment-timezone）与
@@ -473,16 +387,26 @@ overrides:
   # 验收：admin + miniapp + docs 各 build 一次（覆盖三类消费者）。
   terser: 5.51.4
   typescript: npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
+  # undici@6.28.0：@vercel/blob@2.6.1（vite-config → javascript-obfuscator → … / root(dev) →
+  # node-modules-inspector → unstorage → @vercel/blob）与 node-gyp@12.4.0（desktop →
+  # electron-builder → @electron/rebuild → node-gyp）的 6.x 副本。锁内 6.28.0 命中 8 条 GHSA
+  # （GHSA-2m5v-pch6-74hx / 3wwx-pv8p-q78v / 4qv8-2p9j-2685 / 9fm3-97px-rjf6 / qrxm-fqhp-jwvm /
+  # r53p-7pc4-xj5r / rfgv-xxqx-mfg5 / xjj6-f33q-929c），patched >=6.29.1。
+  # **必须 scoped**——7.30.3（cheerio / @electron/get）与 8.14.0（jsdom / mkcert）是另外两条
+  # 语义线，全局钉会跨 major 强抬。6.29.2 是 6.x 线最新补丁。
+  # 验收：pnpm why undici -r 中 6.28.0 消失（剩 6.29.2 + 7.30.3 + 8.14.0）+
+  # vite-config / server build 通过 + pnpm audit 该 8 条消失。
+  undici@6.28.0: 6.29.2
   # undici@7.29.0：desktop(dev) → electron → @electron/get（optionalDependencies ^7.24.4）、
   # server(dev) → @compodoc/compodoc → cheerio@1.1.2（^7.12.0）、tooling/vite-config →
   # vite-plugin-csp-guard → cheerio@1.2.0（^7.19.0）三条 dev/build 链。
   # 锁内 7.29.0 命中 18 条 GHSA（7.x range 最高 patched 7.30.1）；7.30.3 是 7.x 最新补丁。
   # **必须 scoped**——6.28.0（@vercel/blob / node-gyp）与
   # 8.14.0（jsdom / vite-plugin-mkcert）是另外两条语义线，全局钉会跨 major 强抬。
-  # 注（复核）：18 条里已有 8 条把 range 扩到 6.x（patched >=6.29.1），6.28.0 副本
-  # 仍命中，按判据③留在 auditConfig（本 override 只负责 7.x 面）。
+  # 注（复核）：18 条里已有 8 条把 range 扩到 6.x（patched >=6.29.1），由上方
+  # undici@6.28.0 override 统一抬到 6.29.2（本 override 只负责 7.x 面）。
   # 验收：desktop build + server build + compodoc gen:doc + docs build；锁内 7.29.0 消失，
-  # 6.28.0 / 8.14.0 保留。
+  # 8.14.0 保留（6.28.0 由 undici@6.28.0 override 抬到 6.29.2）。
   undici@7.29.0: 7.30.3
   # uuid：bull 4.16.5 的 uuid ^8.3.0 解析到 8.x，带 1 moderate（v3/v5/v6 传 buf 时缺缓冲区
   # 边界检查，patched >=11.1.1）。钉 11.1.1 而不是最新 14.x：uuid 12+ 只发 ESM，bull 是
@@ -837,7 +761,7 @@ catalog:
   # （vite 的可选 peer），catalog 取同版，避免双副本。
   sass: 1.108.2
   serve-favicon: 2.5.1
-  sharp: 0.35.5
+  sharp: 0.35.6
   signature_pad: 5.1.8
   socket.io: 4.8.4
   socket.io-client: 4.8.4
@@ -916,10 +840,10 @@ catalog:
   yaml: 2.9.0
   zod: 4.6.7
 
-# 残余（**不登记 ignore**，让它们继续出现在 audit 里）：
+# 残余（**不登记进 dependency-exceptions.yaml**，让它们继续出现在 audit 里）：
 # - glob@13.0.6 / GHSA-3g3m-2fjr-6pw4 与 minimatch@10.2.6 / GHSA-g3hv-75wg-m249：
 #   glob 14.0.7 已发布，经上方 selective override 落地（自带 minimatch 11.0.9），两条
-#   运行期残余已闭环；构建/不加载面的旧副本已按判据②③登记。
+#   运行期残余已闭环；构建/不加载面的旧副本已按判据②③登记在 dependency-exceptions.yaml。
 # - hbs@4.4.0 / GHSA-7f5c-rpf4-86p8：邮件实际走 HandlebarsAdapter，hbs 仅 OAuth 静态页
 #   使用；已改为静态 HTML 并移除视图引擎与依赖，audit / 快照 / OSV 三处清零。
 #   （当前无残余条目。）

@@ -1,12 +1,10 @@
 /**
  * 依赖审计快照门禁（G1）：`pnpm audit --json` 的 (GHSA, pkg) 集合与快照做**子集比较**。
  *
- * ## 为什么是快照，而不是 `--audit-level high`
- *
- * 清账完成前 audit 全量是红的（存量 high / critical 一大片）。直接按阈值设闸，存量会把每一次
- * push 都怼红，闸很快就会被「整段豁免」到看不见。快照比较让「**只减不增**」从第一天就能执行：
- * 存量记在快照里，新增 (GHSA, pkg) 才红；清掉一条就从快照删一条，进度天然可见。
- *
+ * `pnpm audit` 全量输出（pnpm-workspace.yaml 已无 ignore 块）；`dependency-exceptions.yaml`
+ * 覆盖的 GHSA 先由 {@link filterExceptedHits} 扣除，只把待处理命中与快照比较。
+ * 为什么用快照而不是阈值：清账前存量会把每次 push 怼红、闸很快会被整段豁免；快照让
+ * 「只减不增」从第一天可执行，新增 (GHSA, pkg) 才红，清掉一条就删一条。
  */
 
 import { Buffer } from 'node:buffer'
@@ -19,6 +17,7 @@ import { PreconditionError, ViolationError } from '../lib/errors.ts'
 import { err, line, lineErr, out } from '../lib/log.ts'
 import { getPnpmBin } from '../lib/pnpm-launcher.ts'
 import { REPO_ROOT } from '../lib/repo-root.ts'
+import { extractExceptionGhsas, readDependencyExceptions } from './dependency-exceptions.ts'
 
 /** 快照文件的仓库相对路径（与 `tooling/scripts/src/ci/` 同目录，随包一起 review） */
 export const AUDIT_BASELINE_FILE = 'tooling/scripts/src/ci/audit-baseline.json'
@@ -33,11 +32,33 @@ export interface AuditHit {
   paths: string[]
 }
 
-/** 快照条目：reason 必须是指针（audit.ignore 条目 / 残余注释 / 处置决定），不是「已接受」三个字 */
+/** 快照条目：reason 必须是指针（dependency-exceptions.yaml 例外登记 / 残余注释 / 处置决定） */
 export interface AuditBaselineEntry {
   ghsa: string
   pkg: string
   reason: string
+}
+
+export interface FilteredAuditHits {
+  /** 命中且被 `dependency-exceptions.yaml` 例外登记覆盖（不进入快照比较） */
+  excepted: AuditHit[]
+  /** 命中且未被例外登记覆盖（与快照比较的待处理集合） */
+  pending: AuditHit[]
+}
+
+/** 按 GHSA 把 audit 命中分为「例外登记覆盖」与「待处理」两组（保持原有排序） */
+export function filterExceptedHits(
+  hits: readonly AuditHit[],
+  exceptionGhsas: readonly string[],
+): FilteredAuditHits {
+  const exceptedSet = new Set(exceptionGhsas)
+  const excepted: AuditHit[] = []
+  const pending: AuditHit[] = []
+  for (const hit of hits) {
+    if (exceptedSet.has(hit.ghsa)) excepted.push(hit)
+    else pending.push(hit)
+  }
+  return { excepted, pending }
 }
 
 /** 集合键。分隔符用 NUL：GHSA 与包名都不可能出现它，拼串不会撞键 */
@@ -254,14 +275,14 @@ async function askReason(count: number): Promise<string> {
   if (!process.stdin.isTTY) {
     throw new PreconditionError(
       `快照有 ${count} 条新条目缺少 reason，而当前不是交互终端：` +
-        '用 `pnpm walnut audit:baseline --reason "<指向 auditConfig / 残余注释的指针>"` 重跑，' +
+        '用 `pnpm walnut audit:baseline --reason "<指向 dependency-exceptions.yaml / 残余注释的指针>"` 重跑，' +
         '生成后再手工校正逐条 reason。',
     )
   }
   const prompt = createInterface({ input: process.stdin, output: process.stdout })
   try {
     const answer = await prompt.question(
-      `为 ${count} 条新快照条目填写 reason（指向 auditConfig 条目 / 残余注释 / 处置决定；之后可逐条手改）：`,
+      `为 ${count} 条新快照条目填写 reason（指向 dependency-exceptions.yaml 例外登记 / 残余注释 / 处置决定；之后可逐条手改）：`,
     )
     const reason = answer.trim()
     if (reason === '') throw new PreconditionError('reason 不能为空：它必须说明为什么这条可以存留')
@@ -274,7 +295,9 @@ async function askReason(count: number): Promise<string> {
 /** `pnpm walnut audit:baseline [--reason "<指针>"]` */
 export async function mainBaseline(argv: readonly string[]): Promise<void> {
   const suppliedReason = parseReasonFlag(argv)
-  const hits = parseAuditReport(runAuditJson())
+  const rawHits = parseAuditReport(runAuditJson())
+  const exceptionGhsas = extractExceptionGhsas(readDependencyExceptions())
+  const { excepted, pending: hits } = filterExceptedHits(rawHits, exceptionGhsas)
   const previous = readBaselineIfExists()
   const previousEntries = previous ?? []
   const previousKeys = new Set(previousEntries.map((entry) => auditKey(entry.ghsa, entry.pkg)))
@@ -293,10 +316,14 @@ export async function mainBaseline(argv: readonly string[]): Promise<void> {
     (entry) => !hits.some((hit) => auditKey(hit.ghsa, hit.pkg) === auditKey(entry.ghsa, entry.pkg)),
   )
   out(
-    `审计快照已写入 ${AUDIT_BASELINE_FILE}：当前命中 ${hits.length} 条，` +
-      `新增 ${newHits.length} 条${dropped.length > 0 ? `，移除 ${dropped.length} 条已无命中的旧条目` : ''}。`,
+    `审计快照已写入 ${AUDIT_BASELINE_FILE}：当前待处理命中 ${hits.length} 条` +
+      `（例外登记覆盖 ${excepted.length} 条），新增 ${newHits.length} 条` +
+      `${dropped.length > 0 ? `，移除 ${dropped.length} 条已无命中的旧条目` : ''}。`,
   )
-  line('ok', '下一步：逐条把 reason 改成 auditConfig 条目 / 残余注释 / 处置决定的指针，再提交。')
+  line(
+    'ok',
+    '下一步：逐条把 reason 改成 dependency-exceptions.yaml 例外登记 / 残余注释 / 处置决定的指针，再提交。',
+  )
 }
 
 /** `pnpm walnut audit:check` */
@@ -308,9 +335,14 @@ export function mainCheck(): void {
         '快照是本门禁的真源；批 7 登记完成后生成的初值才是正式基线。',
     )
   }
-  const hits = parseAuditReport(runAuditJson())
+  const rawHits = parseAuditReport(runAuditJson())
+  const exceptionGhsas = extractExceptionGhsas(readDependencyExceptions())
+  const { excepted, pending: hits } = filterExceptedHits(rawHits, exceptionGhsas)
   const { added, missing } = compareAudit(hits, baseline)
-  out(`当前 audit 命中 ${hits.length} 条 (GHSA, pkg)；快照 ${baseline.length} 条。`)
+  out(
+    `当前 audit 命中 ${rawHits.length} 条（例外登记覆盖 ${excepted.length} 条，待处理 ${hits.length} 条）；` +
+      `快照 ${baseline.length} 条。`,
+  )
   if (missing.length > 0) {
     lineErr(
       'warning',
@@ -325,12 +357,13 @@ export function mainCheck(): void {
     }
     throw new ViolationError(
       `audit 出现 ${added.length} 条快照外的 (GHSA, pkg)：要么修掉，要么按治理页的三档处置` +
-        '（升级 → override 钉版 → 接受登记），再由 audit:baseline 更新快照并写明 reason。',
+        '（升级 → override 钉版 → 例外登记），再由 audit:baseline 更新快照并写明 reason。',
     )
   }
   line(
     'ok',
-    `没有快照外的新增漏洞（当前 ${hits.length} 条 ⊆ 快照 ${baseline.length} 条` +
+    `没有快照外的新增漏洞（待处理 ${hits.length} 条 ⊆ 快照 ${baseline.length} 条` +
+      `${excepted.length > 0 ? `；例外登记覆盖 ${excepted.length} 条` : ''}` +
       `${missing.length > 0 ? `；${missing.length} 条待从快照删除` : ''}）。`,
   )
 }

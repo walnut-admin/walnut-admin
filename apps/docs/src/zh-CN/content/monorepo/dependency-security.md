@@ -1,26 +1,29 @@
 # 依赖安全治理：三档处置、门禁与对账
 
 > **这一页回答什么**：拿到一条漏洞告警该走哪条路、门禁什么时候会红、红了怎么办、
-> GitHub 侧的告警看板怎么和 pnpm 侧的接受登记对账。
+> GitHub 侧的告警看板怎么和 pnpm 侧的例外登记对账。
 >
 > **口径**：本页不抄读数（告警数 / 包数 / 版本号都会腐烂）。现状以命令输出与
-> `pnpm-workspace.yaml` 为准；新增或修改处置规则时先改判据，再改这里的文字。
+> `dependency-exceptions.yaml` 为准；新增或修改处置规则时先改判据，再改这里的文字。
+>
+> 2026-12-14 例外登记迁出 pnpm-workspace.yaml。
 
 ## 0. 三本账，各管一段
 
-| 账本        | 位置                                                                                                                           | 记什么                                           | 谁在看                                              |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ | --------------------------------------------------- |
-| 接受登记    | `pnpm-workspace.yaml` 的 `audit.ignore`（登记簿历史称呼 `auditConfig`）                                                        | 已判**不可达**的 (GHSA, 包) 及判据               | `pnpm audit` 直接过滤，不进输出                     |
-| audit 快照  | `audit-baseline.json`（已生成，内容随清账进度维护，由 `pnpm walnut audit:baseline` 更新，与 `tooling/scripts/src/ci/` 同目录） | **真实可达但暂未修**的存量，每条带 reason 指针   | `pnpm walnut audit:check` 只允许「当前命中 ⊆ 快照」 |
-| GitHub 看板 | Dependabot alerts                                                                                                              | 上游 advisory 的全部 open 告警，不认 pnpm 的登记 | 人 + `pnpm walnut security:reconcile` 对账          |
+| 账本        | 位置                                                                                                                                        | 记什么                                                 | 谁在看                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------- |
+| 例外登记    | 根目录 `dependency-exceptions.yaml`（结构化单一真源：`groups` → `criteria` / `packages` / `owner` / `review-by` / `reason` / `advisories`） | 已判**不可达**的 GHSA 及判据                           | `audit:check` 扣除覆盖集合；`security:reconcile` 投影 OSV / auto-triage |
+| audit 快照  | `audit-baseline.json`（已生成，内容随清账进度维护，由 `pnpm walnut audit:baseline` 更新，与 `tooling/scripts/src/ci/` 同目录）              | **真实可达但暂未修**的存量，每条带 reason 指针         | `pnpm walnut audit:check` 只允许「待处理命中 ⊆ 快照」                   |
+| GitHub 看板 | Dependabot alerts                                                                                                                           | 上游 advisory 的全部 open 告警，不认 pnpm 侧的例外登记 | 人 + `pnpm walnut security:reconcile` 对账                              |
 
-YAML 键映射：接受登记的现键是 pnpm 12 的 `audit.ignore`；`auditConfig` 保留为这本登记簿的
-**历史称呼**（旧键 `auditConfig.ignoreGhsas` 是 pnpm 仍读取的弃用别名，本仓已迁移，工具只认
-`audit.ignore`）。`audit.ignorePrune: true` 只影响 `pnpm audit --fix` 的僵尸条目清理，不替代
-季度人工复核。
+`pnpm-workspace.yaml` 不再有审计 ignore / prune 块：`pnpm audit` 现在全量输出，例外登记
+由根 `dependency-exceptions.yaml` 单一承载（解析器 `tooling/scripts/src/ci/dependency-exceptions.ts`
+做严格校验：version / 分组 id 唯一 / criteria 取值 / owner / review-by / GHSA 正则与全局唯一）。
+**投影不是真源**：`osv-scanner.toml` 与 `dependabot-triage-rule.txt` 都由
+`pnpm walnut security:reconcile --emit-osv-config` / `--emit-triage-rule` 从它机械生成。
 
-三层**互补、不互相替代**：`audit.ignore` 让不可达项不进 audit；快照兜住真实可达的存量；
-Dependabot 看板是上游视角的全集。只改其中一层，另两层就会漂。
+三层**互补、不互相替代**：例外登记在 `audit:check` 里被扣除（让不可达项不进入快照比较）；
+快照兜住真实可达的存量；Dependabot 看板是上游视角的全集。只改其中一层，另两层就会漂。
 
 ## 1. 三档处置判据
 
@@ -53,19 +56,19 @@ overrides:
 - 钉版是**临时脚手架**：上游升级后要复核消费者声明范围，能解除就解除（`tar` 这类
   electron-builder 链上的 override 尤其如此）。
 
-### 档三 · 接受登记
+### 档三 · 例外登记
 
-只有满足下列判据之一才允许进 `audit.ignore` 的接受登记（登记簿历史称呼 `auditConfig`），
-**每条都要带注释说明是哪一档**：
+只有满足下列判据之一才允许进根 `dependency-exceptions.yaml` 的例外登记，**每个分组用
+`criteria` 字段写明是哪一档**（允许值 `docs-only` / `build-only` / `not-loaded`，可多选）：
 
 1. ① **仅 docs 站**：只在文档站构建 / 预览时可达，不随 admin / server 产物出包；
 2. ② **仅构建期工具链**：只在构建期执行，不进 dist、不进运行时；
 3. ③ **装了不加载**：服务端装了但运行期不加载（可选 peer 的未使用 adapter、bin-only 依赖等）。
 
 **真实可达且处置不了的项不许登记**。这类走 `pnpm-workspace.yaml` 文件尾的**残余注释**显式
-留痕（不下 ignore），让它们继续出现在 `pnpm audit` 输出里，直到有补丁或换掉消费链。
-登记 / 残余的复评触发照抄文件头：docs 站升级批次、对应上游发补丁、mailer 启用 MJML adapter、
-或下一次 audit 基线复核（**复核先删已无命中的登记条目，再重跑**）。
+留痕（不进例外登记），让它们继续出现在 `pnpm audit` 输出与快照里，直到有补丁或换掉消费链。
+例外登记分组的 `reason` 写清链路 / 判据 / 复评触发；`review-by` 与季度复核节拍对齐
+（**复核先删已无命中的登记条目，再重跑生成器**）。
 
 反例：嫌告警吵就 ignore、把整条工具链加进 ignore 只留结论、reason 写「accepted」而不写指针
 —— 这三种都会让下一轮的人无法判断它为什么可以留下。
@@ -94,8 +97,8 @@ overrides:
 
 范围说明：
 
-- **已登记接受项与快照残余不走 SLA 计时**：前者按分组注释的 `review-by`、后者按
-  `osv-scanner.toml` 的 `effectiveUntil` 与季度复核节律处理。
+- **已登记接受项与快照残余不走 SLA 计时**：前者按 `dependency-exceptions.yaml` 分组的
+  `review-by`、后者按 `osv-scanner.toml` 的 `effectiveUntil` 与季度复核节律处理。
 - **新告警先走决策树再套 SLA**：先判可达性与三档处置，SLA 是处置排序目标，不是绕过判据的捷径。
 
 ### 2.2 判定因子
@@ -114,18 +117,18 @@ overrides:
 GitHub 原生 **reachability analysis** 于 2026-10 公测，但需要 GitHub Enterprise Cloud：
 本仓个人账号 Free 不可用，2026-12-14 实测 alert 的 `reachability.verdict = disabled`。
 因此当前可达性仍靠人工判定（见 2.2）；未来仓库转入 Enterprise Cloud 后可启用该能力，
-但它只作排序信号，**不会自动关闭告警，也不能自动删除 `audit.ignore` 登记**。
+但它只作排序信号，**不会自动关闭告警，也不能自动删除 `dependency-exceptions.yaml` 例外登记**。
 
 ## 3. 门禁清单
 
-| 闸                                      | 触发面                                                                                                                                      | 何时红                                                                                        | 红了怎么办                                                                                                                                    |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| **G1** `pnpm walnut audit:check`        | 本地 `prepush`（`tooling/scripts/src/ci/prepush.ts` 的 `audit` 段）、CI 的 quality job、发版电池                                            | 当前 `pnpm audit` 出现快照外的 **(GHSA, 包)**；快照文件缺失时是「前置条件未满足」（退出码 2） | 先按决策树处置新增项；确认要存留就 `pnpm walnut audit:baseline --reason "<指针>"` 更新快照并 review。快照缺失就先跑 `audit:baseline` 生成初值 |
-| **G2** `dependency-review`              | PR（`.github/workflows/dependency-review.yml`）                                                                                             | 本 PR 新增依赖里有 critical / high（`fail-on-severity: high`）                                | 升级 / 钉版 / 换包；它只看增量，不接受「存量也有」作为理由                                                                                    |
-| **G3** `pnpm walnut security:reconcile` | 人工季度对账 + 大升级批次后                                                                                                                 | 不红：只读输出三张清单                                                                        | 按第 4 节 dismiss / 处置；新增欠账回到决策树                                                                                                  |
-| **G4** 依赖自动 PR（Renovate）          | **已引入，保守模式**（`.github/renovate.json`）：周批 `lockFileMaintenance` + 安全 PR 插队；`pnpm-workspace.overrides` 冻结、不开 automerge | —                                                                                             | 版本升级仍以 catalog + 人工批次为主；PR 走仓库 CI + prepush 闸，跑稳后再议 `automergePatch`                                                   |
-| **G5** `pnpm walnut osv:scan`           | CI weekly（`.github/workflows/osv-scanner.yml`，官方 action 钉 `v2.7.1`）+ 本地手动                                                         | 根锁命中 `osv-scanner.toml` 投影之外的漏洞；投影条目过了 `effectiveUntil` 也会复红            | 先按决策树处置；确认不可达才登记 `audit.ignore` 并重跑 `security:reconcile --emit-osv-config`；真实可达走残余 + 快照（见第 7 节）             |
-| **BP** 分支保护 required checks         | GitHub `main` 分支保护（2026-12-14 通过 API 设置）                                                                                          | 必需检查未通过 / 未在该 PR 报告；`strict: false` 不要求分支保持最新                           | 等检查通过；改 CI job 名时同步改分支保护配置                                                                                                  |
+| 闸                                      | 触发面                                                                                                                                                                                                                                  | 何时红                                                                                                                                                     | 红了怎么办                                                                                                                                      |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| **G1** `pnpm walnut audit:check`        | 本地 `prepush`（`tooling/scripts/src/ci/prepush.ts` 的 `audit` 段）、CI 的 quality job、发版电池                                                                                                                                        | `pnpm audit` 全量命中扣除 `dependency-exceptions.yaml` 例外登记覆盖后，待处理项出现快照外的 **(GHSA, 包)**；快照文件缺失时是「前置条件未满足」（退出码 2） | 先按决策树处置新增项；确认要存留就 `pnpm walnut audit:baseline --reason "<指针>"` 更新快照并 review。快照缺失就先跑 `audit:baseline` 生成初值   |
+| **G2** `dependency-review`              | PR（`.github/workflows/dependency-review.yml`）                                                                                                                                                                                         | 本 PR 新增依赖里有 critical / high（`fail-on-severity: high`）                                                                                             | 升级 / 钉版 / 换包；它只看增量，不接受「存量也有」作为理由                                                                                      |
+| **G3** `pnpm walnut security:reconcile` | 人工季度对账 + 大升级批次后                                                                                                                                                                                                             | 不红：只读输出三张清单                                                                                                                                     | 按第 4 节 dismiss / 处置；新增欠账回到决策树                                                                                                    |
+| **G4** 依赖自动 PR（Renovate）          | **已引入，保守模式**（`.github/renovate.json`）：周批 `lockFileMaintenance` + 安全 PR 插队；`pnpm-workspace.overrides` 冻结、typescript（TNB）冻结、gradle 关闭、docker node 与 postgres major 关闭、actions major 分组、不开 automerge | —                                                                                                                                                          | 版本升级仍以 catalog + 人工批次为主；PR 走仓库 CI + prepush 闸，跑稳后再议 `automergePatch`                                                     |
+| **G5** `pnpm walnut osv:scan`           | CI weekly（`.github/workflows/osv-scanner.yml`，官方 action 钉 `v2.7.1`）+ 本地手动                                                                                                                                                     | 根锁命中 `osv-scanner.toml` 投影之外的漏洞；投影条目过了 `effectiveUntil` 也会复红                                                                         | 先按决策树处置；确认不可达才登记 `dependency-exceptions.yaml` 并重跑 `security:reconcile --emit-osv-config`；真实可达走残余 + 快照（见第 7 节） |
+| **BP** 分支保护 required checks         | GitHub `main` 分支保护（2026-12-14 通过 API 设置）                                                                                                                                                                                      | 必需检查未通过 / 未在该 PR 报告；`strict: false` 不要求分支保持最新                                                                                        | 等检查通过；改 CI job 名时同步改分支保护配置                                                                                                    |
 
 **分支保护 required status checks**：`main` 已设为必需的检查包括 CI 的 5 个 job ——
 `Lint / Types / Test / Boundaries`、`Build (server + shared packages, admin if secrets available)`、
@@ -158,7 +161,7 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
 
 ### 4.2 三张清单怎么用
 
-- **可 dismiss**：GHSA 命中 `audit.ignore` —— 已按判据 ①②③ 接受，GitHub 侧可以关；
+- **可 dismiss**：GHSA 命中 `dependency-exceptions.yaml` 例外登记 —— 已按判据 ①②③ 接受，GitHub 侧可以关；
 - **应关注**：命中 audit 快照 —— 真实可达但暂未修，保持 open，按快照里的 reason 推进；
 - **新增欠账**：两边都不在 —— 回到决策树，处置完再更新登记或快照。
 
@@ -171,7 +174,7 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
 - 理由映射：
   - 判据 ③（装了不加载）→ `not_used`；
   - 判据 ①②（仅 docs 站 / 仅构建期）→ `tolerable_risk`；
-- `dismissed_comment` **必须写指针**：指向 `audit.ignore` 条目（登记簿历史称呼 `auditConfig`）、
+- `dismissed_comment` **必须写指针**：指向 `dependency-exceptions.yaml` 的分组 / 条目、
   残余注释或处置记录，不许只写「accepted」/「已接受」。
 - 权限：dismiss 需要 `security_events` 级权限。本地 PAT 的 GET 已验证可用；**批量 dismiss 前
   先用一条验证 PATCH 权限**，不行就换 `gh auth login` 后用 `gh api`。
@@ -180,11 +183,12 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
 ### 4.4 EPSS 与登记元数据
 
 - `pnpm walnut security:reconcile` 的每个桶行末尾展示 EPSS 百分比（`EPSS 12.34%`；字段缺失时为
-  `EPSS —`）。EPSS 只用于排序 / 优先级判断，不能作为接受登记的豁免依据。
-- `audit.ignore` 的分组注释须带 `owner: @handle` 与 `review-by: YYYY-MM-DD`（写在 `── … ──`
-  标题行之后）；同组后续条目没有新注释块时沿用上一组元数据。缺 owner / 缺 review-by / 已到期由
-  reconcile 以 warning 告警，30 天内到期用信息行提示。
-- `review-by` 与 osv-scanner 投影的 `effectiveUntil` 对齐（季度复核节拍）；复核时确认条目仍成立后再续期。
+  `EPSS —`）。EPSS 只用于排序 / 优先级判断，不能作为例外登记的豁免依据。
+- `dependency-exceptions.yaml` 的每个分组带 `owner`（`@handle`）与 `review-by`（真实
+  `YYYY-MM-DD`）；解析器严格校验（缺字段 / 非法日期 / 非法 GHSA 直接抛）。已到期由 reconcile 以
+  warning 告警，30 天内到期用信息行提示。
+- 例外条目在 `osv-scanner.toml` 投影中的 `effectiveUntil` 取所属分组的 `review-by`（季度
+  复核节拍）；复核时确认条目仍成立后再续期。
 
 ## 5. 本仓案例索引
 
@@ -202,9 +206,9 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
 | `sanitize-html`                                                               | 消费者钉 `~2.13.0`，但运行期 XSS 面必须 override 到 2.x 最新补丁                                            |
 | `mongoose` / `moment` / `ip-address` / `nodemailer` / `preview-email` / `zod` | 可选 peer、日志轮转、SDK 传递链的「统一副本 + 清通告」低风险收敛                                            |
 
-### 5.2 残余（不登记 ignore）
+### 5.2 残余（不进例外登记）
 
-只出现在 `pnpm-workspace.yaml` 文件尾的残余注释里，不登记 ignore。**当前无残余条目**：
+只出现在 `pnpm-workspace.yaml` 文件尾的残余注释里，不登记进 `dependency-exceptions.yaml`。**当前无残余条目**：
 
 - **glob / minimatch**：mailer 的 HandlebarsAdapter 运行期 `require('glob')`，真实可达。
   已随**批 1 的 selective override** 闭环（只钉 mailer 精确声明的 `glob@13.0.6` → 14.0.7，
@@ -230,17 +234,16 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
 - `minimumReleaseAge`（24h 冷却）的 `minimumReleaseAgeExclude` **加条目必须带理由**；
   现有 Babel 批次条目是范式，补丁自然成熟后整段删除。
 - `allowBuilds` 默认拒绝，白名单每条带理由；不要为了装某个包放开全局构建脚本。
-- `audit.ignore` 的复核：**先删已无命中的条目，再重跑 `pnpm audit`**；
-  新增登记必须落在判据 ①②③ 内，真实可达走残余注释。`audit.ignorePrune: true` 只让
-  `pnpm audit --fix` 顺带清僵尸条目，不替代这一次人工复核。
-- 登记元数据的复核：`audit.ignore` 每个分组注释带 `owner: @handle` 与 `review-by: YYYY-MM-DD`，
-  与 `osv-scanner.toml` 的 `effectiveUntil` 同节拍；`security:reconcile` 对缺失 / 已到期告警，
-  30 天内到期提示。续期前先按判据 ①②③ 复核条目仍成立，不许只为消警而改日期。
-- audit 快照的复核：与 `audit.ignore` 同期做；`audit:check` 提示「快照里已无命中」时，
-  删除对应条目并提交（那就是清账动作）。
-- osv-scanner 投影的复核：改 `audit.ignore` 或快照后重跑 `pnpm walnut security:reconcile
-  --emit-osv-config`（`osv-config.test.ts` 会拦「真源改了、toml 没重生成」）；`effectiveUntil`
-  到期复红是设计信号，续期前先按判据复核条目仍成立。
+- 例外登记的复核：`dependency-exceptions.yaml` 每个分组带 `owner` 与 `review-by`，
+  与 `osv-scanner.toml` 的 `effectiveUntil` 同节拍；`security:reconcile` 对已到期告警、
+  30 天内到期提示。**先删已无命中的条目，再重跑投影**；新增登记必须落在判据 ①②③ 内，
+  真实可达走残余注释。续期前先按判据复核条目仍成立，不许只为消警而改日期。
+- audit 快照的复核：与例外登记同期做；`audit:check` 提示「快照里已无命中」时，
+  删除对应条目并提交（那就是清账动作）。`audit:check` 运行 `pnpm audit` 全量后先扣除
+  例外登记覆盖的 GHSA，只与快照比较待处理集合（只减不增语义不变）。
+- 投影的复核：改 `dependency-exceptions.yaml` 或快照后重跑 `pnpm walnut security:reconcile
+  --emit-osv-config` 与 `--emit-triage-rule`（`osv-config.test.ts` / `triage-rule.test.ts`
+  会拦「真源改了、投影没重生成」）；`effectiveUntil` 到期复红是设计信号，续期前先按判据复核条目仍成立。
 - 新告警的入口：第 2 节决策树 → 第 3 节门禁 → 第 4 节 GitHub 对账。
 
 ## 7. 第二审计源：osv-scanner（D5）
@@ -251,18 +254,19 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
 - **不替代 `audit:check` 棘轮**：OSV 没有「只减不增」的快照语义。存量 / 新增的判定仍由
   audit 快照 + `audit:check` 守；OSV 只负责跨源复核与到期复红。
 - **投影不是真源**：根 `osv-scanner.toml` 由 `pnpm walnut security:reconcile
-  --emit-osv-config` 从 `audit.ignore` + audit 快照机械生成（`[[IgnoredVulns]]`：id +
-  reason + `effectiveUntil` = 生成日 + 90 天）。**不要手改 toml**；登记或快照变化后重跑
-  生成器（vitest 的 `osv-config.test.ts` 会拦漂移）。
+  --emit-osv-config` 从 `dependency-exceptions.yaml` + audit 快照机械生成（`[[IgnoredVulns]]`：
+  id + reason + `effectiveUntil`：例外条目取所属分组 `review-by`，已知残余取生成日 + 90 天）。
+  **不要手改 toml**；例外登记或快照变化后重跑生成器（vitest 的 `osv-config.test.ts` 会拦漂移）。
 - **到期复红**：`effectiveUntil` 到期后 OSV 不再忽略该条，weekly 扫描复红 → 触发季度复核。
   续期必须重新按判据 ①②③ 复核，不许只为消红而续。
 - **已知残余也要有条目**：进入 audit 快照的真实欠账（D7 前的 hbs 即此类，现已清零）也要投影
   一条带期限的忽略项，reason 指向 `pnpm-workspace.yaml` 文件尾的残余注释并写明「不属于接受登记」；
-  否则 weekly 会被已知欠账长期打红，闸门很快就会被无视。快照为空时投影只来自 `audit.ignore`。
+  否则 weekly 会被已知欠账长期打红，闸门很快就会被无视。快照为空时投影只来自
+  `dependency-exceptions.yaml` 例外登记。
 - **OSV 专属数据质量例外**：OSV 的 SEMVER 机器 range 可能与人读的
   `last_known_affected_version_range` 分叉 —— 典型是只有 `introduced`、没有 `fixed` 的段
   （如 GHSA-mp7h-j8pr-w35w 的 `<9.0.0` 段），扫描器会把已修复版本也报红。这类**不是接受
-  登记**，不进 `audit.ignore`（判据 ①②③ 不成立，且会被 `audit.ignorePrune` 当僵尸清掉），
+  登记**，不进 `dependency-exceptions.yaml`（判据 ①②③ 不成立），
   而是在生成器 `OSV_PACKAGE_OVERRIDES` 里登记、以 `[[PackageOverrides]]` 精确到包版本 +
   `effectiveUntil` 输出；版本变化或到期后自动重新评估，上游修正数据后删除。
 - **PR 不跑 OSV**：PR 增量依赖已由 G2（`dependency-review`）守；OSV 的 PR 模式是目标分支 vs
@@ -280,6 +284,6 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
 镜像同版本）。`go install` 需要 Go 1.26.2+；winget / scoop / brew 版本可能滞后，只作便捷通道；
 社区 npm 包装默认不用（非 Google 发布，多一层供应链面）。
 
-相关：`pnpm-workspace.yaml` 的 overrides / audit 段注释是判据的原始出处；
-pnpm 的 catalog 与供应链防护见 [pnpm Catalog](./pnpm-catalog.md) 与
+相关：判据的原始出处是根 `dependency-exceptions.yaml` 与 `pnpm-workspace.yaml` 的 overrides
+段注释；pnpm 的 catalog 与供应链防护见 [pnpm Catalog](./pnpm-catalog.md) 与
 [pnpm-workspace.yaml 详解](./pnpm-workspace-config.md)。

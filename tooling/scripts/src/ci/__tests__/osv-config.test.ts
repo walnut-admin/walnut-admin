@@ -1,12 +1,10 @@
 /**
- * 仓库里的 `osv-scanner.toml` 与真源锁步（的机械对账）。
+ * 仓库里的 `osv-scanner.toml` 与真源锁步的机械对账。
  *
- * 投影的价值在于「可从真源再生」：这里读出真实登记簿与 audit 快照，和提交在根目录的
- * `osv-scanner.toml` 逐 ID 比对。登记簿增减而忘了重跑 `--emit-osv-config` 时，本用例红 ——
- * 否则 CI 每周扫描会按一份漂移的旧投影运行（新登记项被 OSV 报红，或已撤销项继续被忽略）。
- *
- * 日期口径同样钉住：文件头的「生成日」+ 90 天必须等于每条 `effectiveUntil`；到期后 OSV
- * 扫描会复红，那是设计好的季度复核信号，不是本用例失败。
+ * 读出真实例外登记（`dependency-exceptions.yaml`）与 audit 快照，和根目录
+ * `osv-scanner.toml` 逐 ID 比对；真源改了没重跑 `--emit-osv-config` 时本用例红。
+ * 日期口径：例外条目 `effectiveUntil` = 分组 `review-by`；已知残余 / PackageOverrides
+ * 取「生成日 + 90 天」。到期复红是设计好的季度复核信号，不是用例失败。
  */
 
 import fs from 'node:fs'
@@ -14,9 +12,8 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { REPO_ROOT } from '../../lib/repo-root.ts'
 import { AUDIT_BASELINE_FILE, parseBaseline } from '../audit-gate.ts'
+import { isoDateAfterDays, readDependencyExceptions } from '../dependency-exceptions.ts'
 import {
-  extractIgnoreEntries,
-  isoDateAfterDays,
   OSV_CONFIG_FILE,
   OSV_CONFIG_TTL_DAYS,
   OSV_PACKAGE_OVERRIDES,
@@ -56,15 +53,15 @@ function parseOsvConfig(text: string): ParsedOsvEntry[] {
   return entries
 }
 
-const workspaceText = fs.readFileSync(path.join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8')
+const exceptionEntries = readDependencyExceptions()
 const baselineText = fs.readFileSync(path.join(REPO_ROOT, AUDIT_BASELINE_FILE), 'utf8')
 const osvText = fs.readFileSync(path.join(REPO_ROOT, OSV_CONFIG_FILE), 'utf8')
 
 describe('osv-scanner.toml ↔ 真源', () => {
-  it('id 集合与 audit.ignore ∪ audit 快照逐项相等（投影没有漂移）', () => {
+  it('id 集合与 dependency-exceptions.yaml ∪ audit 快照逐项相等（投影没有漂移）', () => {
     const expected = [
       ...new Set([
-        ...extractIgnoreEntries(workspaceText).map((entry) => entry.ghsa),
+        ...exceptionEntries.map((entry) => entry.ghsa),
         ...parseBaseline(baselineText).map((entry) => entry.ghsa),
       ]),
     ].sort((a, b) => a.localeCompare(b))
@@ -79,20 +76,29 @@ describe('osv-scanner.toml ↔ 真源', () => {
     for (const entry of entries) {
       expect(entry.reason.length).toBeGreaterThan(20)
       expect(
-        entry.reason.includes('pnpm-workspace.yaml#audit.ignore') ||
+        entry.reason.includes('已按 dependency-exceptions.yaml 登记接受') ||
           entry.reason.includes('文件尾「残余」注释'),
       ).toBe(true)
     }
   })
 
-  it('到期日 = 文件头生成日 + 90 天（季度复核节律）', () => {
+  it('到期日：例外条目取分组 review-by，残余 / override 取生成日 + 90 天', () => {
     const generatedOn = /^# 合计 .*；生成日 (\d{4}-\d{2}-\d{2})，/m.exec(osvText)?.[1]
-    const headerUntil = /effectiveUntil (\d{4}-\d{2}-\d{2})（生成日 \+ 90 天）/.exec(osvText)?.[1]
     expect(generatedOn).toBeDefined()
-    expect(headerUntil).toBeDefined()
-    expect(isoDateAfterDays(generatedOn!, OSV_CONFIG_TTL_DAYS)).toBe(headerUntil)
-    for (const entry of parseOsvConfig(osvText)) {
-      expect(entry.effectiveUntil).toBe(headerUntil)
+    const ttlUntil = isoDateAfterDays(generatedOn!, OSV_CONFIG_TTL_DAYS)
+    const expectedUntil = new Map(
+      exceptionEntries.map((entry) => [entry.ghsa, entry.reviewBy] as const),
+    )
+    const entries = parseOsvConfig(osvText)
+    for (const entry of entries) {
+      expect(entry.effectiveUntil).toBe(expectedUntil.get(entry.id) ?? ttlUntil)
+    }
+    // 文件头：全部条目共享同一致效日时写单一值；混合时写「逐条标注」
+    const distinct = new Set([...entries.map((entry) => entry.effectiveUntil), ttlUntil])
+    if (distinct.size === 1) {
+      expect(osvText).toContain(`effectiveUntil ${[...distinct][0]}。`)
+    } else {
+      expect(osvText).toContain('effectiveUntil 逐条标注')
     }
   })
 

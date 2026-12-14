@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 import {
   auditKey,
   compareAudit,
+  filterExceptedHits,
   mergeBaseline,
   parseAuditReport,
   parseBaseline,
@@ -156,9 +157,42 @@ describe('mergeBaseline —— 重跑不冲掉人手写的 reason', () => {
   })
 })
 
+describe('filterExceptedHits —— 扣除例外登记覆盖的命中', () => {
+  it('按 GHSA 分为已经被例外登记覆盖与待处理两组，保持原排序', () => {
+    const hits = [
+      hit('GHSA-aaaa-bbbb-cccc', 'pkg-a'),
+      hit('GHSA-bbbb-cccc-dddd', 'pkg-b'),
+      hit('GHSA-aaaa-bbbb-cccc', 'pkg-c'),
+    ]
+    const { excepted, pending } = filterExceptedHits(hits, ['GHSA-aaaa-bbbb-cccc'])
+    expect(excepted.map((item) => `${item.ghsa}/${item.pkg}`)).toEqual([
+      'GHSA-aaaa-bbbb-cccc/pkg-a',
+      'GHSA-aaaa-bbbb-cccc/pkg-c',
+    ])
+    expect(pending.map((item) => `${item.ghsa}/${item.pkg}`)).toEqual(['GHSA-bbbb-cccc-dddd/pkg-b'])
+  })
+
+  it('例外登记为空 / 命中为空时全部保留或全部待处理', () => {
+    expect(filterExceptedHits([hit('G', 'p')], [])).toEqual({
+      excepted: [],
+      pending: [hit('G', 'p')],
+    })
+    expect(filterExceptedHits([], ['G'])).toEqual({ excepted: [], pending: [] })
+  })
+
+  it('待处理命中再与快照比较：例外覆盖项不触发 added', () => {
+    const hits = [hit('GHSA-aaaa-bbbb-cccc', 'pkg-a'), hit('GHSA-bbbb-cccc-dddd', 'pkg-b')]
+    const { pending } = filterExceptedHits(hits, ['GHSA-aaaa-bbbb-cccc'])
+    const diff = compareAudit(pending, [entry('GHSA-bbbb-cccc-dddd', 'pkg-b')])
+    expect(diff).toEqual({ added: [], missing: [] })
+  })
+})
+
 describe('parseReasonFlag', () => {
   it('支持 --reason <文本> 与 --reason=<文本>', () => {
-    expect(parseReasonFlag(['--reason', 'auditConfig 段'])).toBe('auditConfig 段')
+    expect(parseReasonFlag(['--reason', 'dependency-exceptions.yaml 例外登记'])).toBe(
+      'dependency-exceptions.yaml 例外登记',
+    )
     expect(parseReasonFlag(['--reason=残余注释'])).toBe('残余注释')
     expect(parseReasonFlag([])).toBeNull()
   })
