@@ -183,6 +183,7 @@ describe('pREPUSH_GATES —— 表本身', () => {
       'doc-ts',
       'doc-budget',
       'emoji',
+      'no-npx',
       'seed',
       'openapi',
       'contract-lint',

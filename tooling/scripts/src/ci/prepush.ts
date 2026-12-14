@@ -217,6 +217,12 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     why: 'emoji 在非 UTF-8 代码页的终端里**必然**显示成乱码（中文有稳定双字节表示、emoji 没有：`⚠️` 是基础字符 + 变体选择符，`🚀` 之类更是代理对），也会污染 diff 与日志。ESLint 那条本地规则只覆盖 ESLint 能 lint 的文件，`.github/workflows/*.yml` / `.gitignore` / `cliff.toml` / `deploy/nginx/*.conf` / `lefthook.yml` 全在覆盖面之外（实测漏掉过 20 处），所以用一段跨文件类型的门禁兜住；常驻上下文文档走更严的一档（任意位置，不只注释）。',
   },
   {
+    id: 'no-npx',
+    label: '脚本里禁止 npx / npm（只许 pnpm exec / pnpm dlx / node）',
+    argv: ['lint:no-npx'],
+    why: 'npx 是 npm 的 CLI、pnpm 不接管它：npm 11 在 pnpm 的符号链接布局下会把路径解析错（pagefind 实测解析成 apps/pagefind/lib/runner/bin.cjs，而 pnpm install 是 up to date）。这类调用在本地可能碰巧能跑、在干净检出或 CI 上静默解析到别处，所以必须在推送前拦。',
+  },
+  {
     id: 'seed',
     label:
       '初始化数据形态（必需集合 / 禁入集合 / 体积 / 凭据形状 / 引用完整性 / 权限·字典 parity / 菜单↔视图）',

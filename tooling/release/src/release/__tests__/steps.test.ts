@@ -62,6 +62,7 @@ describe('releaseBatteryArgvs —— 会跑的那几行', () => {
       ['lint:doc-ts'],
       ['lint:doc-budget'],
       ['lint:emoji'],
+      ['lint:no-npx'],
       ['lint:seed'],
       ['openapi:check'],
       ['contract:lint'],

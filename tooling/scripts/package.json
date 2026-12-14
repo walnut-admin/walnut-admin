@@ -21,6 +21,7 @@
     "walnut-check-dynamic-imports": "./bin/check-dynamic-imports.ts",
     "walnut-check-git-hooks": "./bin/check-git-hooks.ts",
     "walnut-check-nginx-headers": "./bin/check-nginx-headers.ts",
+    "walnut-check-no-npx": "./bin/check-no-npx.ts",
     "walnut-check-package-exports": "./bin/check-package-exports.ts",
     "walnut-check-post-verify": "./bin/check-post-verify.ts",
     "walnut-check-pre-hooks": "./bin/check-pre-hooks.ts",

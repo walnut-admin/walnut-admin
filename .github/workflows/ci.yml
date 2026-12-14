@@ -184,6 +184,13 @@ jobs:
       - name: Emoji-in-comments check
         run: pnpm walnut lint:emoji
 
+      # npx 是 npm 的 CLI，pnpm 不会接管它；npm 11 在 pnpm 的符号链接布局下会把路径解析错
+      # （实测 pagefind 被解析成 apps/pagefind/lib/runner/bin.cjs，而 pnpm install 已 up to date）。
+      # 仓库自己的可执行面只许 `pnpm exec` / `pnpm dlx` / `node <abs path>`；判据覆盖
+      # package.json 的 scripts、workflow / lefthook / turbo / Dockerfile / shell / 源码（注释跳过）。
+      - name: No npx / npm in scripts
+        run: pnpm walnut lint:no-npx
+
       # 初始化数据（apps/server/db/seed）的形态。这份数据**随仓库发布、并被 `db:seed` 直接灌进库**，
       # 而它的失效方式全是静默的：真私钥/凭证被手工导进来、89MB 的行政区划进了 git 历史、
       # 未裁剪的账号被发布、引用坏了让侧边栏空掉且不报错。判据只看数据本身，不需要数据库。

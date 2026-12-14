@@ -663,6 +663,13 @@ export const COMMANDS: readonly Command[] = [
     argv: ['exec', 'walnut-lint-emoji'],
   },
   {
+    id: 'lint:no-npx',
+    group: '门禁',
+    label: '脚本里禁止 npx / npm（只许 pnpm exec / pnpm dlx / node）',
+    why: 'npx 是 npm 的 CLI，pnpm 不会接管它；npm 11 在 pnpm 的符号链接布局下会把路径解析错（pagefind 实测解析成 apps/pagefind/lib/runner/bin.cjs）。仓库自己的可执行面只许 pnpm exec / pnpm dlx / node <abs path>。',
+    argv: ['exec', 'walnut-check-no-npx'],
+  },
+  {
     id: 'lint:exports',
     group: '门禁',
     label: '包 exports 形态（目标存在 / types 在前 / 与 main 一致）',
