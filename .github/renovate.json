@@ -1,11 +1,11 @@
 {
-  // Renovate 配置（治理计划 D4）。GitHub App 安装是维护者网页操作，见
+  // Renovate 配置。GitHub App 安装是维护者网页操作，见
   // apps/docs/src/zh-CN/content/plans/dependency-security-longterm-plan.md §4。
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   // 与 vite（pnpm monorepo）同款基底：weekly + 非 major 全组，降低 PR 噪音；
   // major 升级不进组（各自单独 PR），仍走人工批次验收。
   "extends": ["config:recommended", "schedule:weekly", "group:allNonMajor"],
-  // 升级后自动 dedupe，与 D3 的 dedupe 门禁（pnpm dedupe --check + 重复预算）配套。
+  // 升级后自动 dedupe，与 dedupe 门禁（pnpm dedupe --check + 重复预算）配套。
   "postUpdateOptions": ["pnpmDedupe"],
   // 与 pnpm-workspace.yaml 的 minimumReleaseAge: 1440 同源，双层防线：
   // Renovate 侧不发「未满 24h」的升级 PR；pnpm 安装期策略仍会独立再拦一次。
@@ -27,13 +27,43 @@
   "rangeStrategy": "bump",
   "packageRules": [
     {
-      // 最高优先：冻结 pnpm-workspace.yaml 的 overrides。
-      // Renovate 把 overrides 当合法 depType（`pnpm-workspace.overrides`）提取并会升级版本；
-      // 这些是人工维护的安全钉版（链路 / GHSA / 钉版理由 / 验收四件套），被顶掉 = 安全下限失守。
-      // 覆盖全部 override 键，包括 `typescript: npm:typescript-native-bridge@…` 这条 TNB 别名。
-      // 解除某条钉版只能人工删改 overrides，别让 Renovate 代劳。
+      // 最高优先：冻结 pnpm-workspace.yaml 的 overrides（人工维护的安全钉版，被顶掉 =
+      // 安全下限失守；Renovate 把 overrides 当合法 depType 提取会升级版本）。覆盖全部
+      // override 键（含 typescript TNB 别名）；解除某条钉版只能人工删改 overrides。
       "matchDepTypes": ["pnpm-workspace.overrides"],
       "enabled": false
+    },
+    {
+      // 冻结 typescript（TNB 别名）：catalog 里写的是 `npm:typescript-native-bridge@…`，
+      // 必须人工升级并验证（外壳 / 引擎 / 平台包一起变）。交给 Renovate 自动提案会改错包名或跨线。
+      "matchPackageNames": ["typescript", "typescript-native-bridge"],
+      "enabled": false
+    },
+    {
+      // 关闭 gradle manager：Android native 的 gradle 文件不由 Renovate 管
+      // （顺带消掉 Maven Central rate-limit 噪音与 java-jdk v25 提案）。
+      "matchManagers": ["gradle"],
+      "enabled": false
+    },
+    {
+      // 关闭 dockerfile 的 node 更新：保持 Node 24 基线，升级走独立批次。
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["node"],
+      "enabled": false
+    },
+    {
+      // 关闭 postgres major 升级：DB 大版本走独立迁移，不允许 Renovate 自动提案。
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres", "docker.io/library/postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      // GitHub Actions 的 major 升级单独成组（PR 更易评审）；非 major 仍走 group:allNonMajor。
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "GitHub Actions (major)",
+      "groupSlug": "github-actions-major"
     }
   ]
 }
