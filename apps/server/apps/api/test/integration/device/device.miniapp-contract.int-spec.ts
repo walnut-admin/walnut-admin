@@ -15,7 +15,7 @@ import supertest from 'supertest'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, WalnutApiClient } from '../../api/helpers/api-client'
 import { overrideAppSettings } from '../../api/helpers/app-settings'
-import { registerRootUserFixture } from '../../api/helpers/auth-login'
+import { cleanupRootUserFixture, registerRootUserFixture } from '../../api/helpers/auth-login'
 import { createApiApp } from '../../api/helpers/create-api-app'
 import { WALNUT_TEST_USER_AGENT } from '../../api/helpers/sign-handshake'
 
@@ -88,7 +88,9 @@ describe('miniapp 客户端管道 × 后端契约（真实 HTTP/PG/Redis）', ()
       if (fixture !== null) {
         // sys_user CASCADE → sys_user_role / sys_user_device / auth_refresh_token
         await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-        await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+        // 只删 fixture 自建的 root 行：复用 seed root 时（rootRoleCreated=false）必须保留，
+        // integration 串行跑文件（fileParallelism:false），删掉会让后续 spec 看不到 seed root
+        await cleanupRootUserFixture(api.pgDataSource, fixture)
       }
 
       const cacheDeviceService = app.get(AppTechCacheDeviceService)
