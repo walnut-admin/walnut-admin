@@ -1430,7 +1430,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app / admin-mobile); 40101/40122/50302 */
+        /** Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app, admin or app realm); 40101/40122/50302 */
         post: operations["SecuritySignMiniAppController_issueKey"];
         delete?: never;
         options?: never;
@@ -2020,25 +2020,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/system/auth/policy/{clientType}": {
+    "/system/auth/policy/{realm}/{clientType}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** single client policy with effective values and per-field sources */
+        /** single (realm, client) policy with effective values and per-field sources */
         get: operations["AuthClientPolicyController_read"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** partially update a client policy (null = inherit; upsert when row absent) */
+        /** partially update a (realm, client) policy (null = inherit; upsert when absent) */
         patch: operations["AuthClientPolicyController_update"];
         trace?: never;
     };
-    "/system/auth/policy/{clientType}/status": {
+    "/system/auth/policy/{realm}/{clientType}/status": {
         parameters: {
             query?: never;
             header?: never;
@@ -2051,7 +2051,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** enable / disable a client policy */
+        /** enable / disable a (realm, client) policy */
         patch: operations["AuthClientPolicyController_updateStatus"];
         trace?: never;
     };
@@ -4928,7 +4928,7 @@ export interface components {
              * client type
              * @enum {string}
              */
-            clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+            clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
             sessionKey: string;
         };
         AppPasswordLoginDTO: {
@@ -4997,7 +4997,7 @@ export interface components {
              * client type
              * @enum {string}
              */
-            clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+            clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
         };
         AuthRefreshDTO: {
             /**
@@ -5009,7 +5009,7 @@ export interface components {
              * client type declaration
              * @enum {string}
              */
-            clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+            clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
         };
         AuthSessionItemDTO: {
             sid?: string | null;
@@ -5058,7 +5058,7 @@ export interface components {
              * client type (default admin-web)
              * @enum {string}
              */
-            clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+            clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
         };
         AuthGoogleLoginDTO: {
             /**
@@ -5070,7 +5070,7 @@ export interface components {
              * client type declaration
              * @enum {string}
              */
-            clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+            clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
         };
         AuthOpaqueStartSignInDTO: {
             /**
@@ -5262,7 +5262,7 @@ export interface components {
              * client type
              * @enum {string}
              */
-            clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+            clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
             /**
              * miniapp sign key
              * @description Per-session HMAC key for X-Sign. Server stores no plaintext key (derived from the session key hash).
@@ -7081,9 +7081,9 @@ export interface components {
              * client type
              * @enum {string}
              */
-            clientType: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+            clientType: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
             /**
-             * account realm (derived from clientType)
+             * account realm (policy dimension, not derived from clientType)
              * @enum {string}
              */
             realm: "admin" | "app";
@@ -11938,7 +11938,7 @@ export interface operations {
             query?: {
                 /** @description server-issued device id (d1_...) */
                 deviceId?: string;
-                clientType?: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+                clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
                 realm?: "admin" | "app";
             };
             header?: never;
@@ -13997,7 +13997,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app / admin-mobile); 40101/40122/50302 */
+            /** @description Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app, admin or app realm); 40101/40122/50302 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15365,13 +15365,15 @@ export interface operations {
             header?: never;
             path: {
                 /** @description client type (admin-web / admin-desktop / miniapp / mobile-app) */
-                clientType: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+                clientType: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
+                /** @description account realm (admin / app) */
+                realm: "admin" | "app";
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description single client policy with effective values and per-field sources */
+            /** @description single (realm, client) policy with effective values and per-field sources */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15401,7 +15403,9 @@ export interface operations {
             header?: never;
             path: {
                 /** @description client type (admin-web / admin-desktop / miniapp / mobile-app) */
-                clientType: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+                clientType: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
+                /** @description account realm (admin / app) */
+                realm: "admin" | "app";
             };
             cookie?: never;
         };
@@ -15411,7 +15415,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description partially update a client policy (null = inherit; upsert when row absent) */
+            /** @description partially update a (realm, client) policy (null = inherit; upsert when absent) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15441,7 +15445,9 @@ export interface operations {
             header?: never;
             path: {
                 /** @description client type (admin-web / admin-desktop / miniapp / mobile-app) */
-                clientType: "admin-web" | "admin-desktop" | "admin-mobile" | "miniapp" | "mobile-app";
+                clientType: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
+                /** @description account realm (admin / app) */
+                realm: "admin" | "app";
             };
             cookie?: never;
         };
@@ -15451,7 +15457,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description enable / disable a client policy */
+            /** @description enable / disable a (realm, client) policy */
             200: {
                 headers: {
                     [name: string]: unknown;

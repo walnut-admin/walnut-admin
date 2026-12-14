@@ -3935,7 +3935,6 @@
               "enum": [
                 "admin-web",
                 "admin-desktop",
-                "admin-mobile",
                 "miniapp",
                 "mobile-app"
               ],
@@ -12235,7 +12234,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app / admin-mobile); 40101/40122/50302",
+            "description": "Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app, admin or app realm); 40101/40122/50302",
             "content": {
               "application/json": {
                 "schema": {
@@ -12359,7 +12358,7 @@
             "bearer": []
           }
         ],
-        "summary": "Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app / admin-mobile); 40101/40122/50302",
+        "summary": "Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app, admin or app realm); 40101/40122/50302",
         "tags": [
           "security/sign"
         ],
@@ -18152,7 +18151,7 @@
         "x-walnut-permission": "system:auth:policy:list"
       }
     },
-    "/system/auth/policy/{clientType}": {
+    "/system/auth/policy/{realm}/{clientType}": {
       "get": {
         "operationId": "AuthClientPolicyController_read",
         "parameters": [
@@ -18165,9 +18164,21 @@
               "enum": [
                 "admin-web",
                 "admin-desktop",
-                "admin-mobile",
                 "miniapp",
                 "mobile-app"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "realm",
+            "required": true,
+            "in": "path",
+            "description": "account realm (admin / app)",
+            "schema": {
+              "enum": [
+                "admin",
+                "app"
               ],
               "type": "string"
             }
@@ -18175,7 +18186,7 @@
         ],
         "responses": {
           "200": {
-            "description": "single client policy with effective values and per-field sources",
+            "description": "single (realm, client) policy with effective values and per-field sources",
             "content": {
               "application/json": {
                 "schema": {
@@ -18299,7 +18310,7 @@
             "bearer": []
           }
         ],
-        "summary": "single client policy with effective values and per-field sources",
+        "summary": "single (realm, client) policy with effective values and per-field sources",
         "tags": [
           "system/auth-policy"
         ],
@@ -18325,9 +18336,21 @@
               "enum": [
                 "admin-web",
                 "admin-desktop",
-                "admin-mobile",
                 "miniapp",
                 "mobile-app"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "realm",
+            "required": true,
+            "in": "path",
+            "description": "account realm (admin / app)",
+            "schema": {
+              "enum": [
+                "admin",
+                "app"
               ],
               "type": "string"
             }
@@ -18345,7 +18368,7 @@
         },
         "responses": {
           "200": {
-            "description": "partially update a client policy (null = inherit; upsert when row absent)",
+            "description": "partially update a (realm, client) policy (null = inherit; upsert when absent)",
             "content": {
               "application/json": {
                 "schema": {
@@ -18469,7 +18492,7 @@
             "bearer": []
           }
         ],
-        "summary": "partially update a client policy (null = inherit; upsert when row absent)",
+        "summary": "partially update a (realm, client) policy (null = inherit; upsert when absent)",
         "tags": [
           "system/auth-policy"
         ],
@@ -18484,7 +18507,7 @@
         "x-walnut-permission": "system:auth:policy:update"
       }
     },
-    "/system/auth/policy/{clientType}/status": {
+    "/system/auth/policy/{realm}/{clientType}/status": {
       "patch": {
         "operationId": "AuthClientPolicyController_updateStatus",
         "parameters": [
@@ -18497,9 +18520,21 @@
               "enum": [
                 "admin-web",
                 "admin-desktop",
-                "admin-mobile",
                 "miniapp",
                 "mobile-app"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "realm",
+            "required": true,
+            "in": "path",
+            "description": "account realm (admin / app)",
+            "schema": {
+              "enum": [
+                "admin",
+                "app"
               ],
               "type": "string"
             }
@@ -18517,7 +18552,7 @@
         },
         "responses": {
           "200": {
-            "description": "enable / disable a client policy",
+            "description": "enable / disable a (realm, client) policy",
             "content": {
               "application/json": {
                 "schema": {
@@ -18641,7 +18676,7 @@
             "bearer": []
           }
         ],
-        "summary": "enable / disable a client policy",
+        "summary": "enable / disable a (realm, client) policy",
         "tags": [
           "system/auth-policy"
         ],
@@ -38921,7 +38956,6 @@
             "enum": [
               "admin-web",
               "admin-desktop",
-              "admin-mobile",
               "miniapp",
               "mobile-app"
             ],
@@ -39076,7 +39110,6 @@
             "enum": [
               "admin-web",
               "admin-desktop",
-              "admin-mobile",
               "miniapp",
               "mobile-app"
             ],
@@ -39100,7 +39133,6 @@
             "enum": [
               "admin-web",
               "admin-desktop",
-              "admin-mobile",
               "miniapp",
               "mobile-app"
             ],
@@ -39233,7 +39265,6 @@
             "enum": [
               "admin-web",
               "admin-desktop",
-              "admin-mobile",
               "miniapp",
               "mobile-app"
             ],
@@ -39259,7 +39290,6 @@
             "enum": [
               "admin-web",
               "admin-desktop",
-              "admin-mobile",
               "miniapp",
               "mobile-app"
             ],
@@ -39692,7 +39722,6 @@
             "enum": [
               "admin-web",
               "admin-desktop",
-              "admin-mobile",
               "miniapp",
               "mobile-app"
             ],
@@ -43341,7 +43370,6 @@
             "enum": [
               "admin-web",
               "admin-desktop",
-              "admin-mobile",
               "miniapp",
               "mobile-app"
             ],
@@ -43353,7 +43381,7 @@
               "admin",
               "app"
             ],
-            "title": "account realm (derived from clientType)"
+            "title": "account realm (policy dimension, not derived from clientType)"
           },
           "allowConcurrent": {
             "type": "boolean",
