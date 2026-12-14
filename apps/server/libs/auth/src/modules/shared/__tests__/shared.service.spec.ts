@@ -4,8 +4,10 @@ import { Logger } from '@nestjs/common'
 import {
   WalnutAdminExceptionAuthzVersionStale,
   WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionClientNotAllowed,
   WalnutAdminExceptionDuplicateSignIn,
 } from '@walnut-server/exceptions/business/auth'
+import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { digestLogIdentifier } from '../log-privacy'
@@ -43,6 +45,9 @@ function makeService(
     version?: number
     jti?: string
     boundDeviceId?: string
+    policyStatus?: boolean
+    policyRequireCap?: boolean
+    policyClientType?: string
   } = {},
 ) {
   const createAuthSession = vi.fn(async (..._args: unknown[]) => ({
@@ -62,10 +67,13 @@ function makeService(
   const getVersion = vi.fn(async () => options.version ?? 7)
   const setLiveSnapshot = vi.fn(async () => undefined)
   const applyNewLoginPolicy = vi.fn(async () => undefined)
+  // 与 contract 默认一致：admin-web 要求 CAP；native 默认不要求（用例可显式覆盖）
+  const policyClientType =
+    options.policyClientType ?? (options.absoluteTtlSeconds === undefined ? 'admin-web' : 'miniapp')
   const clientPolicyService = {
     resolve: vi.fn(async () => ({
       realm: 'admin',
-      clientType: options.absoluteTtlSeconds === undefined ? 'admin-web' : 'miniapp',
+      clientType: policyClientType,
       allowConcurrent: true,
       shareToken: false,
       maxSessions: 5,
@@ -74,9 +82,9 @@ function makeService(
       absoluteTtlSeconds: options.absoluteTtlSeconds ?? null,
       requireDevice: true,
       requireSign: true,
-      requireCap: true,
+      requireCap: options.policyRequireCap ?? policyClientType === 'admin-web',
       requireMfa: false,
-      status: true,
+      status: options.policyStatus ?? true,
     })),
     resolveAbsoluteTtlSeconds: vi.fn(async () => options.absoluteTtlSeconds ?? 7 * 24 * 60 * 60),
   }
@@ -245,6 +253,101 @@ describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
     // 120s 允许 ±5s 时钟抖动
     expect(ttlMs).toBeGreaterThan(115_000)
     expect(ttlMs).toBeLessThanOrEqual(120_000)
+  })
+})
+
+/**
+ * 登录签发必须拒绝「不可满足」的端策略：status=false 的端签出去的会话在
+ * access / refresh 都会被 40122 拦下，不能先建 session / RT；native 端
+ * require_cap=true 表示该端没有可用于满足 CAP 的通道，同样在签发前拒绝。
+ */
+describe('authSharedService.generateAuthTokens：端策略签发拒绝（40122）', () => {
+  it('policy.status=false → 40122，且不写策略 / 不建会话 / 不签 AT/RT', async () => {
+    const mocks = makeService({ policyStatus: false })
+
+    try {
+      await mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM)
+      throw new Error('expected throw')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+      expect((error as { getResponse: () => { errCode: number } }).getResponse().errCode).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+      )
+    }
+
+    expect(mocks.applyNewLoginPolicy).not.toHaveBeenCalled()
+    expect(mocks.createAuthSession).not.toHaveBeenCalled()
+    expect(mocks.generateJwtAccessToken).not.toHaveBeenCalled()
+    expect(mocks.generateRefreshToken).not.toHaveBeenCalled()
+  })
+
+  it('native 端 require_cap=true → 40122（签发前拒绝，不留半成品会话）', async () => {
+    const mocks = makeService({
+      policyClientType: 'miniapp',
+      policyRequireCap: true,
+      policyStatus: true,
+    })
+
+    await expect(
+      mocks.service.generateAuthTokens(
+        { ...PAYLOAD, realm: 'app' } as never,
+        DEVICE_ID,
+        EM,
+        undefined,
+        {
+          clientType: 'miniapp',
+          realm: 'app',
+          isBrowser: false,
+          declared: true,
+        } as never,
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+
+    expect(mocks.applyNewLoginPolicy).not.toHaveBeenCalled()
+    expect(mocks.createAuthSession).not.toHaveBeenCalled()
+    expect(mocks.generateJwtAccessToken).not.toHaveBeenCalled()
+    expect(mocks.generateRefreshToken).not.toHaveBeenCalled()
+  })
+
+  it('admin-web require_cap=true → 正常签发（浏览器有 CAP 通道）', async () => {
+    const mocks = makeService({
+      policyClientType: 'admin-web',
+      policyRequireCap: true,
+      policyStatus: true,
+    })
+
+    await expect(
+      mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM),
+    ).resolves.toMatchObject({ refreshTokenJti: 'jti-1' })
+
+    expect(mocks.applyNewLoginPolicy).toHaveBeenCalledOnce()
+    expect(mocks.createAuthSession).toHaveBeenCalledOnce()
+  })
+
+  it('admin native（miniapp）status=true + require_cap=false → 正常签发', async () => {
+    const mocks = makeService({
+      policyClientType: 'miniapp',
+      policyRequireCap: false,
+      policyStatus: true,
+    })
+
+    await expect(
+      mocks.service.generateAuthTokens(
+        { ...PAYLOAD, realm: 'admin' } as never,
+        DEVICE_ID,
+        EM,
+        undefined,
+        {
+          clientType: 'miniapp',
+          realm: 'admin',
+          isBrowser: false,
+          declared: true,
+        } as never,
+      ),
+    ).resolves.toMatchObject({ clientType: 'miniapp' })
+
+    expect(mocks.applyNewLoginPolicy).toHaveBeenCalledOnce()
+    expect(mocks.createAuthSession).toHaveBeenCalledOnce()
   })
 })
 

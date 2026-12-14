@@ -2,11 +2,14 @@ import type { EntityManager } from 'typeorm'
 import type { IWalnutAdminClientContext } from '../client/client-context'
 import { Injectable, Logger } from '@nestjs/common'
 import { AppTechCacheAuthzService } from '@walnut-server/cache'
-import { WalnutAdminExceptionAuthzVersionStale } from '@walnut-server/exceptions/business/auth'
+import {
+  WalnutAdminExceptionAuthzVersionStale,
+  WalnutAdminExceptionClientNotAllowed,
+} from '@walnut-server/exceptions/business/auth'
 import { SysUserDeviceSharedService, SysUserLockService } from '@walnut-server/identity'
 import { AppTokenService } from '@walnut-server/token'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
-import { DefaultClientType, DefaultRealm } from '@walnut/contract'
+import { DefaultClientType, DefaultRealm, isBrowserClientType } from '@walnut/contract'
 import { AuthPolicyService } from '../admission/auth-policy.service'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 import { AuthClientPolicyService } from '../client/client-policy.service'
@@ -69,6 +72,17 @@ export class AuthSharedService {
     // 策略按「用户实际 realm × 入口 clientType」读取：跨域登录在此前已被
     // 载体断言拒绝，仍按用户所属账号域取策略，避免 app 用户套用 admin 的绝对上限。
     const policy = await this.clientPolicyService.resolve(sessionRealm, context.clientType)
+
+    // 不可满足的端策略必须在建 session / RT 之前拒绝（40122）：
+    // - status=false 的端签出的会话在 access / refresh 都会被拦，登录只是骗客户端；
+    // - native 端 require_cap=true 表示该载体没有 CAP 通道，签发后无法满足义务。
+    if (!policy.status) {
+      throw new WalnutAdminExceptionClientNotAllowed()
+    }
+    if (!isBrowserClientType(policy.clientType) && policy.requireCap) {
+      throw new WalnutAdminExceptionClientNotAllowed()
+    }
+
     const absoluteTtlSeconds = await this.clientPolicyService.resolveAbsoluteTtlSeconds(policy)
     const absoluteExpiresAt = AppDayjs().add(absoluteTtlSeconds, 'seconds').toDate()
 

@@ -63,6 +63,7 @@ function makeService(
     graceSeconds?: number
     shareToken?: boolean
     policyStatus?: boolean
+    policyRequireCap?: boolean
     activeRows?: AuthRefreshTokenEntity[]
     metrics?: AuthMetricsService
   } = {},
@@ -103,7 +104,10 @@ function makeService(
   const clientPolicyService = {
     getReuseGraceSeconds: () => options.graceSeconds ?? 10,
     isShareTokenAllowed: async () => options.shareToken === true,
-    resolve: async () => ({ status: options.policyStatus ?? true }),
+    resolve: async () => ({
+      status: options.policyStatus ?? true,
+      requireCap: options.policyRequireCap ?? false,
+    }),
     resolveAbsoluteTtlSeconds: async () => 3600,
   }
   const tokenService = {
@@ -475,6 +479,41 @@ describe('authRefreshSharedService.getNewAccessToken：P1 端策略停用', () =
       expect(error).toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
       expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
     }
+  })
+
+  it('native 行 require_cap=true → 40122，且不轮换 / 不撤销旧 RT', async () => {
+    const { service, saves, creates, updates, revocations } = makeService({
+      record: row({ realm: 'admin', clientType: 'miniapp' }),
+      policyRequireCap: true,
+    })
+
+    try {
+      await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager)
+      throw new Error('expected throw')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
+    }
+
+    // 拒绝发生在轮换写腿之前：旧 RT 仍可继续用（配置修好后客户端能恢复）
+    expect(saves).toEqual([])
+    expect(creates).toEqual([])
+    expect(updates).toEqual([])
+    expect(revocations).toEqual([])
+  })
+
+  it('admin-web 行 require_cap=true → 继续轮换（浏览器有 CAP 通道）', async () => {
+    const { service, saves, creates } = makeService({
+      record: row({ realm: 'admin', clientType: 'admin-web' }),
+      policyRequireCap: true,
+    })
+
+    await expect(
+      service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager),
+    ).resolves.toEqual({ accessToken: 'new-at', jti: 'jti-new', clientType: 'admin-web' })
+
+    expect(saves).toHaveLength(1)
+    expect(creates).toHaveLength(1)
   })
 })
 

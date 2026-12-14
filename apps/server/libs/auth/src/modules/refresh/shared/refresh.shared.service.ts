@@ -979,6 +979,12 @@ export class AuthRefreshSharedService {
     if (!policy.status) {
       throw new WalnutAdminExceptionClientNotAllowed()
     }
+    // native 端 require_cap=true 是「不可满足」策略：该载体没有 CAP 通道，
+    // 轮换只会续出一个永远过不了 access guard 的会话。拒绝发生在任何轮换 /
+    // 撤销写腿之前 —— 配置修好后旧 RT 仍可继续。
+    if (!isBrowserClientType(rowClientType) && policy.requireCap) {
+      throw new WalnutAdminExceptionClientNotAllowed()
+    }
 
     // 绝对上限 —— 到点即拒绝（撤销由上面的非事务预检完成；事务内抛错会回滚，
     // 不在这里补写）。
