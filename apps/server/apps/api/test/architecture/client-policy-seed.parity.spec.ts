@@ -14,12 +14,14 @@ import { describe, expect, it } from 'vitest'
 
 /**
  * 端策略种子 parity：`// -- row:` 是 seed 可机读真源；最终形态 = 179350/179352 历史行
- * + 179355 realm 化 + 179356（K7c）删除 admin-mobile、启用 admin native。
+ * + 179349（微信批次）对 app×miniapp 的 replace 生效行 + 179355 realm 化
+ * + 179356（K7c）删除 admin-mobile、启用 admin native。
  * 默认值只在 contract 定义一份；本 spec 在内存里应用全链，任何一侧漂移即红。
  */
 
 const MIGRATIONS_DIR = join(process.cwd(), 'apps/api/migrations')
 const LEGACY_SEED_PREFIXES = ['1793500000000-', '1793520000000-'] as const
+const WECHAT_MINIAPP_PREFIX = '1793490000000-'
 const REALM_SEED_PREFIX = '1793550000000-'
 const K7C_SEED_PREFIX = '1793560000000-'
 
@@ -41,16 +43,18 @@ const CONFIG_FIELDS = [
   'requireMfa',
 ] as const
 
-function readRowsFromMigration(prefix: string): SeedPolicyRow[] {
-  const pattern = /^\s*(?:\/\/\s*)?-- row:(.*)$/
+function readMigrationText(prefix: string): string {
   const file = readdirSync(MIGRATIONS_DIR).find((name) => name.startsWith(prefix))
   if (file === undefined) {
     throw new Error(`缺少 ${prefix}* 迁移：端策略种子的可机读真源不存在（parity 无从校验）`)
   }
+  return readFileSync(join(MIGRATIONS_DIR, file), 'utf8')
+}
 
+function readRowsFromMigration(prefix: string): SeedPolicyRow[] {
+  const pattern = /^\s*(?:\/\/\s*)?-- row:(.*)$/
   const rows: SeedPolicyRow[] = []
-  const text = readFileSync(join(MIGRATIONS_DIR, file), 'utf8')
-  for (const line of text.split(/\r?\n/)) {
+  for (const line of readMigrationText(prefix).split(/\r?\n/)) {
     const match = pattern.exec(line)
     if (match === null) continue
     const row = JSON.parse(match[1] ?? '') as SeedPolicyRow
@@ -62,6 +66,29 @@ function readRowsFromMigration(prefix: string): SeedPolicyRow[] {
   }
 
   return rows
+}
+
+/**
+ * 179349 用 UPDATE 把当时唯一的 miniapp 行配成 on_new_login='replace'（D-MP-6）。
+ * 该迁移在 realm 列出现前执行，179355 的 legacy 回填把它归入 app；179350 又把
+ * replace_scope 归一为 NULL，但 'replace' 不是默认值，最终保留 —— 纳入 parity。
+ */
+function applyWechatMiniappEffect(byKey: Map<string, SeedPolicyRow>): void {
+  const sql = readMigrationText(WECHAT_MINIAPP_PREFIX)
+  const targetsMiniapp =
+    /UPDATE auth_client_policy[\s\S]*?SET on_new_login = 'replace'[\s\S]*?WHERE client_type = 'miniapp'/.test(
+      sql,
+    )
+  if (!targetsMiniapp) {
+    throw new Error(
+      "179349 的 miniapp 策略 UPDATE（on_new_login='replace'）不存在：parity 无法还原最终形态",
+    )
+  }
+
+  const key = 'app:miniapp'
+  const row = byKey.get(key)
+  if (row === undefined) throw new Error(`${key} 种子行不存在：179349 的生效行无从落位`)
+  byKey.set(key, { ...row, onNewLogin: 'replace' })
 }
 
 function readSeedRows(): SeedPolicyRow[] {
@@ -82,6 +109,9 @@ function readSeedRows(): SeedPolicyRow[] {
     byKey.set(`${row.realm}:${row.clientType}`, row)
   }
 
+  // 179349 的生效行在 179350 归一之后仍保留（on_new_login='replace'）；纳入最终矩阵
+  applyWechatMiniappEffect(byKey)
+
   return [...byKey.values()]
 }
 
@@ -89,7 +119,7 @@ function seedKey(row: SeedPolicyRow): string {
   return `${row.realm}:${row.clientType}`
 }
 
-describe('auth_client_policy 种子（179350 + 179352 + 179355 + 179356）↔ contract 默认策略', () => {
+describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356）↔ contract 默认策略', () => {
   it('六行矩阵：四端 × 允许域；admin-mobile 随 K7c 删除', () => {
     const rows = readSeedRows()
 
@@ -110,14 +140,32 @@ describe('auth_client_policy 种子（179350 + 179352 + 179355 + 179356）↔ co
     }
   })
 
-  it('k7c 后 admin native 已启用：配置列全部 NULL（继承 env / 默认），status=true', () => {
+  it('k7c 后 admin native 已启用：除 179349 的 app×miniapp replace 外配置列全 NULL，status=true', () => {
     for (const row of readSeedRows()) {
       for (const field of CONFIG_FIELDS) {
-        expect(row[field], `${row.realm}:${row.clientType}.${field} 必须是 NULL（继承）`).toBeNull()
+        const explicitWechatMiniapp =
+          row.realm === Realm.APP && row.clientType === ClientType.MINIAPP && field === 'onNewLogin'
+        expect(row[field], `${row.realm}:${row.clientType}.${field}`).toBe(
+          explicitWechatMiniapp ? 'replace' : null,
+        )
       }
 
       expect(row.status, `${row.realm}:${row.clientType}.status`).toBe(true)
     }
+  })
+
+  it('179349 生效行：app×miniapp onNewLogin=replace；replaceScope 已被 179350 归一为 NULL', () => {
+    const rows = readSeedRows()
+    const appMiniapp = rows.find(
+      (row) => row.realm === Realm.APP && row.clientType === ClientType.MINIAPP,
+    )
+    expect(appMiniapp).toMatchObject({ onNewLogin: 'replace', replaceScope: null })
+
+    // admin×miniapp 是 K7c 新启用行（179355 占位 + 179356 启用），不受 179349 影响
+    const adminMiniapp = rows.find(
+      (row) => row.realm === Realm.ADMIN && row.clientType === ClientType.MINIAPP,
+    )
+    expect(adminMiniapp).toMatchObject({ onNewLogin: null, replaceScope: null })
   })
 
   it('contract 默认按 realm 区分：admin native 有 MFA floor，app 保持基线', () => {
@@ -187,14 +235,8 @@ describe('auth_client_policy 种子（179350 + 179352 + 179355 + 179356）↔ co
 })
 
 describe('auth_client_policy 迁移 / entity drift（K7b/K7c）', () => {
-  function readMigration(prefix: string): string {
-    const file = readdirSync(MIGRATIONS_DIR).find((name) => name.startsWith(prefix))
-    if (file === undefined) throw new Error(`缺少 ${prefix}* 迁移`)
-    return readFileSync(join(MIGRATIONS_DIR, file), 'utf8')
-  }
-
   it('179355 backfill 映射仍覆盖历史 admin-mobile（迁移历史不可变）', () => {
-    const sql = readMigration(REALM_SEED_PREFIX)
+    const sql = readMigrationText(REALM_SEED_PREFIX)
 
     // 只做一次性回填的 CASE；不要求格式，但必须覆盖三类历史 admin 端 + 两类 app 端
     expect(sql).toMatch(/admin-web[\s\S]*admin-desktop[\s\S]*admin-mobile[\s\S]*'admin'/)
@@ -210,13 +252,13 @@ describe('auth_client_policy 迁移 / entity drift（K7b/K7c）', () => {
     expect(entity).toContain("@Index('uq_client_policy_realm_client_type', ['realm', 'clientType']")
     expect(entity).not.toContain("'uq_client_policy_client_type'")
 
-    const sql = readMigration(REALM_SEED_PREFIX)
+    const sql = readMigrationText(REALM_SEED_PREFIX)
     expect(sql).toContain('DROP INDEX IF EXISTS uq_client_policy_client_type')
     expect(sql).toContain('uq_client_policy_realm_client_type')
   })
 
   it('k7c 迁移：删除 admin-mobile 策略行 / RT 行，启用 admin native，收窄两处 CHECK', () => {
-    const sql = readMigration(K7C_SEED_PREFIX)
+    const sql = readMigrationText(K7C_SEED_PREFIX)
 
     expect(sql).toMatch(/DELETE FROM auth_client_policy[\s\S]*admin-mobile/)
     expect(sql).toMatch(/DELETE FROM auth_refresh_token[\s\S]*admin-mobile/)

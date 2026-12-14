@@ -121,6 +121,11 @@ describe('B7c auth login chain (on real PG)', () => {
   const createdUserIds: string[] = []
   /** 本轮落到真实 Redis 的键（risk / ip 黑名单 / failed-login），afterAll 统一清 */
   const redisKeysToClean: string[] = []
+  /**
+   * visitor 兜底行是否由本 fixture 真正插入（seed 已有 visitor 时 beforeAll 的
+   * ON CONFLICT DO NOTHING 不产生行，afterAll 必须 no-op —— 不能删共享的 seed 行）。
+   */
+  let createdVisitorFallback = false
 
   async function countPg(table: string, where: string, params: unknown[]) {
     const rows: Array<{ c: number }> = await pgDataSource.query(
@@ -293,13 +298,16 @@ describe('B7c auth login chain (on real PG)', () => {
     // opaque serverSetup 必须已配置（服务构造期读 jwt.opaque.secret）
     expect(configService.get<string>('jwt.opaque.secret')).toBeTruthy()
 
-    // defaultRole 兜底 fixture：集成库 settings 缓存为空 → createForAuthUser 走
-    // appSettings.cache 的 v5 兜底 uuid（visitor role）—— PG 侧必须有该行，junction /
-    // current_role_id 写入才不炸 FK（生产库由 ETL/seed 落地，B5 订正脚本同源）
-    await pgDataSource.query(
-      'INSERT INTO sys_role (id, role_name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
+    // defaultRole 兜底：settings 缓存为空 → createForAuthUser 走 v5 兜底 uuid（visitor role），
+    // PG 侧必须有该行（生产库由 ETL/seed 落地）。RETURNING 只在本 fixture 真正插入时返回行；
+    // seed visitor 已存在时 afterAll 必须 no-op（不删共享 seed 行）。
+    const insertedVisitor: Array<{ id: string }> = await pgDataSource.query(
+      `INSERT INTO sys_role (id, role_name) VALUES ($1, $2)
+       ON CONFLICT (id) DO NOTHING
+       RETURNING id`,
       ['d6e8ca57-1faf-56d7-b090-9ff0c0b78ce6', unique('b7c-visitor-role')],
     )
+    createdVisitorFallback = insertedVisitor.length > 0
   })
 
   afterAll(async () => {
@@ -319,9 +327,13 @@ describe('B7c auth login chain (on real PG)', () => {
     await pgDataSource.query('DELETE FROM sys_role WHERE role_name LIKE $1', [
       `${unique('b7c-role')}%`,
     ])
-    await pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [
-      'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6',
-    ])
+    // 只删本 fixture 自建的 visitor 兜底行；seed visitor 存在时 beforeAll 未插入，
+    // 这里必须 no-op（否则后续依赖 seed visitor 的 spec 会看不到它）。
+    if (createdVisitorFallback) {
+      await pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [
+        'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6',
+      ])
+    }
 
     // 3) 真实 Redis 键清理（risk 系列 + ip 临时黑名单 + failed-login）
     if (redisKeysToClean.length > 0) {

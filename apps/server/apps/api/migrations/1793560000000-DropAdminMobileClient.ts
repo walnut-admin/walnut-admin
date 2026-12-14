@@ -5,7 +5,9 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
 /**
  * K7c · 移除 admin-mobile 载体并启用 miniapp / mobile-app 的 admin 账号域。
  *
- * RT 行直接删（无兼容层）；策略行显式配置时失败、占位行启用；两处 CHECK 收窄。
+ * RT 行直接删（无兼容层）；admin-mobile 显式配置时失败；admin native 占位行启用
+ * （K7b 窗口内预配的显式字段原样保留，启用即生效；MFA/device/sign 由 runtime realm
+ * floor 兜底）；两处 CHECK 收窄。
  * `sys_log_auth` 不动：审计历史值不可变，CHECK 继续接受 admin-mobile，代码不再写。
  * UP 幂等；DOWN 恢复 CHECK / 策略种子行并把 admin native 退回 status=false，
  * **不恢复业务数据**。`// -- row:` 是 seed parity 可机读真源。
@@ -64,6 +66,9 @@ const UP_SQL = [
   `DELETE FROM auth_client_policy WHERE realm = 'admin' AND client_type = 'admin-mobile'`,
 
   // ── 3. 启用 K7b 占位行：status=true，其余配置列保持 NULL（realm floor / 默认）──
+  // K7b 窗口内预配的字段原样保留（有意：启用即生效、不丢配置；realm floor 兜底安全档位）。
+  // DOWN 因停用现役行会让配置失效而拒绝 —— 不对称是有意的。
+
   // -- row:{"realm":"admin","clientType":"miniapp","allowConcurrent":null,"shareToken":null,"maxSessions":null,"onNewLogin":null,"replaceScope":null,"absoluteTtlSeconds":null,"requireDevice":null,"requireSign":null,"requireCap":null,"requireMfa":null,"status":true}
 
   // -- row:{"realm":"admin","clientType":"mobile-app","allowConcurrent":null,"shareToken":null,"maxSessions":null,"onNewLogin":null,"replaceScope":null,"absoluteTtlSeconds":null,"requireDevice":null,"requireSign":null,"requireCap":null,"requireMfa":null,"status":true}
@@ -84,6 +89,8 @@ const UP_SQL = [
 
 const DOWN_SQL = [
   // ── 1. admin native 行退回 K7b 占位状态（有显式配置时失败）────────────────
+  // 与 UP 不对称是有意的：UP 启用时保留预配字段（生效、不丢配置）；
+  // DOWN 停用会让这些配置失效，故响亮失败要求先导出/还原（不静默降级）。
   ADMIN_NATIVE_CONFIGURED_GUARD,
   `UPDATE auth_client_policy
       SET status = false,

@@ -1,4 +1,5 @@
 import type { QueryRunner } from 'typeorm'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import process from 'node:process'
@@ -34,6 +35,9 @@ const database = process.env.DATABASE_PG_NAME ?? ''
 if (!database.startsWith('walnut_admin_it_')) {
   throw new Error(`[migrations-int-spec] 拒绝连接非本轮集成库：${database}`)
 }
+
+const CLIENT_TYPE_CHECK_FOUR = `client_type IN ('admin-web', 'admin-desktop', 'miniapp', 'mobile-app')`
+const CLIENT_TYPE_CHECK_WITH_ADMIN_MOBILE = `client_type IN ('admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app')`
 
 const dataSource = new DataSource({
   type: 'postgres',
@@ -100,15 +104,48 @@ async function normalizePolicyTable(): Promise<void> {
   await pg.query(
     `ALTER TABLE auth_client_policy
        ADD CONSTRAINT ck_client_policy_client_type
-       CHECK (client_type IN ('admin-web', 'admin-desktop', 'admin-mobile', 'miniapp', 'mobile-app'))`,
+       CHECK (${CLIENT_TYPE_CHECK_WITH_ADMIN_MOBILE})`,
   )
 }
 
-/** 本 spec 会把策略表退回 pre-K7b 形态；afterEach 必须恢复到 K7c 基线，避免污染共享库 */
+/**
+ * 本 spec 会把策略表退回 pre-K7b 形态；afterEach 恢复到 K7c 基线（共享库）。
+ * schema/行恢复不清配置列，因此还原子六行：配置列全 NULL + status=true，
+ * 仅 `(app, miniapp).on_new_login='replace'` 例外（replace_scope 已被 179350 归一）。
+ */
 async function restorePolicyRealmSchema(): Promise<void> {
   await normalizePolicyTable()
   await new AuthClientPolicyRealm1793550000000().up(pg)
   await new DropAdminMobileClient1793560000000().up(pg)
+
+  await pg.query(
+    `UPDATE auth_client_policy
+        SET allow_concurrent = NULL,
+            share_token = NULL,
+            max_sessions = NULL,
+            on_new_login = NULL,
+            replace_scope = NULL,
+            absolute_ttl_seconds = NULL,
+            require_device = NULL,
+            require_sign = NULL,
+            require_cap = NULL,
+            require_mfa = NULL,
+            status = true,
+            updated_at = now()
+      WHERE (realm, client_type) IN (
+        ('admin', 'admin-web'),
+        ('admin', 'admin-desktop'),
+        ('admin', 'miniapp'),
+        ('admin', 'mobile-app'),
+        ('app', 'miniapp'),
+        ('app', 'mobile-app')
+      )`,
+  )
+  await pg.query(
+    `UPDATE auth_client_policy
+        SET on_new_login = 'replace'
+      WHERE realm = 'app' AND client_type = 'miniapp'`,
+  )
 }
 
 beforeAll(async () => {
@@ -412,6 +449,64 @@ describe('179356 K7c 移除 admin-mobile', () => {
     return rows[0]?.def ?? null
   }
 
+  /**
+   * 构造一条 K7c 前的 admin-mobile RT 行（历史会话）。
+   * 当前 CHECK 已是四端，必须先临时放宽；返回 jti / deviceId 供用例清理。
+   * 依赖集成库的 sys_user seed（RT 的 user_id / device_id 都有 FK）。
+   */
+  async function seedAdminMobileRt(): Promise<{ jti: string; deviceId: string }> {
+    const users: Array<{ id: string }> = await pg.query(
+      'SELECT id FROM sys_user ORDER BY id LIMIT 1',
+    )
+    const userId = users[0]?.id
+    if (userId === undefined) {
+      throw new Error('集成库缺少 sys_user seed，无法构造 admin-mobile RT 夹具')
+    }
+
+    const label = `b7c-admin-mobile-rt-${Date.now()}`
+    const deviceId = `d1_${createHash('sha256').update(label).digest('hex').slice(0, 32)}`
+    const jti = label
+
+    await pg.query(
+      `INSERT INTO sys_device (device_name, device_id, device_info, ip_history)
+       VALUES ($1, $2, '{}'::jsonb, ARRAY[]::text[])`,
+      [`${label}-name`, deviceId],
+    )
+    try {
+      await pg.query('ALTER TABLE auth_refresh_token DROP CONSTRAINT IF EXISTS ck_rt_client_type')
+      await pg.query(
+        `ALTER TABLE auth_refresh_token
+           ADD CONSTRAINT ck_rt_client_type CHECK (${CLIENT_TYPE_CHECK_WITH_ADMIN_MOBILE})`,
+      )
+      await pg.query(
+        `INSERT INTO auth_refresh_token
+           (jti, user_id, device_id, encrypted_token, expired_at, client_type, realm)
+         VALUES ($1, $2, $3, $4, now() + interval '1 hour', 'admin-mobile', 'admin')`,
+        [jti, userId, deviceId, `enc-${jti}`],
+      )
+
+      return { jti, deviceId }
+    } catch (error) {
+      await restoreRtClientTypeCheck().catch(() => undefined)
+      await pg.query('DELETE FROM auth_refresh_token WHERE jti = $1', [jti]).catch(() => undefined)
+      await pg
+        .query('DELETE FROM sys_device WHERE device_id = $1', [deviceId])
+        .catch(() => undefined)
+      throw error
+    }
+  }
+
+  /** ck_rt_client_type 恢复为 K7c 四端；失败路径也要执行，别把放宽的 CHECK 留给后续 spec */
+  async function restoreRtClientTypeCheck(): Promise<void> {
+    const def = await constraintDef('ck_rt_client_type')
+    if (def !== null && !def.includes('admin-mobile')) return
+    await pg.query('ALTER TABLE auth_refresh_token DROP CONSTRAINT IF EXISTS ck_rt_client_type')
+    await pg.query(
+      `ALTER TABLE auth_refresh_token
+         ADD CONSTRAINT ck_rt_client_type CHECK (${CLIENT_TYPE_CHECK_FOUR})`,
+    )
+  }
+
   it('UP 幂等：重复执行不报错；admin-mobile 策略/RT 清零，admin native 启用，CHECK 收窄', async () => {
     // 上一组构造 pre-K7b 形态时临时放宽过 CHECK；afterEach 必须已恢复四端（不污染共享库）
     expect(
@@ -420,28 +515,41 @@ describe('179356 K7c 移除 admin-mobile', () => {
     ).not.toContain('admin-mobile')
 
     const migration = new DropAdminMobileClient1793560000000()
-    await expect(migration.up(pg)).resolves.toBeUndefined()
-    await expect(migration.up(pg)).resolves.toBeUndefined()
+    const rtFixture = await seedAdminMobileRt()
+    try {
+      await expect(migration.up(pg)).resolves.toBeUndefined()
+      await expect(migration.up(pg)).resolves.toBeUndefined()
 
-    const policy = await pg.query(
-      `SELECT realm, client_type, status FROM auth_client_policy
-        WHERE client_type = 'admin-mobile'`,
-    )
-    expect(policy).toEqual([])
-    expect(await constraintDef('ck_client_policy_client_type')).not.toContain('admin-mobile')
-    expect(await constraintDef('ck_rt_client_type')).not.toContain('admin-mobile')
-    // 审计历史值不可变：CHECK 继续接受 admin-mobile（代码不再写）
-    expect(await constraintDef('ck_log_auth_client_type')).toContain('admin-mobile')
+      // RT 清零：用真实 admin-mobile 行验证 DELETE 腿（不只是策略行）
+      expect(
+        await pg.query('SELECT jti FROM auth_refresh_token WHERE jti = $1', [rtFixture.jti]),
+      ).toEqual([])
 
-    const native = await pg.query(
-      `SELECT realm, client_type, status FROM auth_client_policy
-        WHERE realm = 'admin' AND client_type IN ('miniapp', 'mobile-app')
-        ORDER BY client_type`,
-    )
-    expect(native).toEqual([
-      { realm: 'admin', client_type: 'miniapp', status: true },
-      { realm: 'admin', client_type: 'mobile-app', status: true },
-    ])
+      const policy = await pg.query(
+        `SELECT realm, client_type, status FROM auth_client_policy
+          WHERE client_type = 'admin-mobile'`,
+      )
+      expect(policy).toEqual([])
+      expect(await constraintDef('ck_client_policy_client_type')).not.toContain('admin-mobile')
+      expect(await constraintDef('ck_rt_client_type')).not.toContain('admin-mobile')
+      // 审计历史值不可变：CHECK 继续接受 admin-mobile（代码不再写）
+      expect(await constraintDef('ck_log_auth_client_type')).toContain('admin-mobile')
+
+      const native = await pg.query(
+        `SELECT realm, client_type, status FROM auth_client_policy
+          WHERE realm = 'admin' AND client_type IN ('miniapp', 'mobile-app')
+          ORDER BY client_type`,
+      )
+      expect(native).toEqual([
+        { realm: 'admin', client_type: 'miniapp', status: true },
+        { realm: 'admin', client_type: 'mobile-app', status: true },
+      ])
+    } finally {
+      // UP 若中途失败，CHECK 可能停在放宽状态；恢复四端，别把共享库留给后续 spec
+      await restoreRtClientTypeCheck()
+      await pg.query('DELETE FROM auth_refresh_token WHERE jti = $1', [rtFixture.jti])
+      await pg.query('DELETE FROM sys_device WHERE device_id = $1', [rtFixture.deviceId])
+    }
   })
 
   it('DOWN：恢复 admin-mobile CHECK 与策略种子行、admin native 退回 status=false（事务内验证后回滚）', async () => {
@@ -513,6 +621,40 @@ describe('179356 K7c 移除 admin-mobile', () => {
       )
 
       await expect(new DropAdminMobileClient1793560000000().up(runner)).rejects.toThrow(/显式配置/)
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction()
+      await runner.release()
+    }
+  })
+
+  it('UP：K7b 占位行带显式配置时启用并保留配置（与 DOWN guard 不对称是有意的）', async () => {
+    const runner = dataSource.createQueryRunner()
+    await runner.connect()
+    try {
+      await runner.startTransaction()
+      // K7b 形态：占位行 status=false，但运维已通过管理 API 预配字段
+      //（停用端允许配置 —— 见 validateClientPolicyCandidate 的 status=false 豁免）。
+      await runner.query(
+        `UPDATE auth_client_policy
+            SET status = false, max_sessions = 7
+          WHERE realm = 'admin' AND client_type = 'miniapp'`,
+      )
+
+      await expect(new DropAdminMobileClient1793560000000().up(runner)).resolves.toBeUndefined()
+
+      const rows = await runner.query(
+        `SELECT status, max_sessions, require_mfa
+           FROM auth_client_policy
+          WHERE realm = 'admin' AND client_type = 'miniapp'`,
+      )
+      // UP 只翻 status；显式配置原样保留（realm floor 在运行时强制 MFA/device/sign）
+      expect(rows).toEqual([{ status: true, max_sessions: 7, require_mfa: null }])
+
+      // 同一行回滚 DOWN 会拒绝：停用现役行会让配置失效（不静默丢配置），
+      // 与 UP「启用即保留配置」构成有意的不对称。
+      await expect(new DropAdminMobileClient1793560000000().down(runner)).rejects.toThrow(
+        /已有显式配置/,
+      )
     } finally {
       if (runner.isTransactionActive) await runner.rollbackTransaction()
       await runner.release()
