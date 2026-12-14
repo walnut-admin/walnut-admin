@@ -1675,20 +1675,20 @@ pnpm walnut format:check
 
 ### 测试与门禁（本轮复跑）
 
-| 命令                                                | 结果                                                                                                     |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `pnpm -C apps/miniapp test`                         | 16 文件 / 189 passed + 1 skipped（OPAQUE 整组 skip 保留）                                                |
-| `pnpm -C apps/miniapp test:runtime`                 | 5 文件 / 9 passed（真实编译产物 + headless 登录页）                                                      |
-| `pnpm -C apps/miniapp types:check`                  | 0 error                                                                                                  |
-| `pnpm -C apps/miniapp lint`                         | 0 error                                                                                                  |
-| `pnpm -C apps/miniapp build` / `build:weapp` ×2     | 成功；主包 1521.6 KB **两次一致**（无 ±KB 漂移）                                                         |
-| `pnpm -C apps/miniapp check:size` / `check:analyze` | 1521.6 KB < 2048 KB；包体预算检查通过                                                                    |
-| `pnpm walnut boundaries`                            | 无问题（turbo boundaries 全量扫描）                                                                      |
-| `pnpm walnut lint:docs-refs` / `lint:doc-ts`        | 全绿                                                                                                     |
+| 命令                                                | 结果                                                                                                                                                                                   |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm -C apps/miniapp test`                         | 16 文件 / 189 passed + 1 skipped（OPAQUE 整组 skip 保留）                                                                                                                              |
+| `pnpm -C apps/miniapp test:runtime`                 | 5 文件 / 9 passed（真实编译产物 + headless 登录页）                                                                                                                                    |
+| `pnpm -C apps/miniapp types:check`                  | 0 error                                                                                                                                                                                |
+| `pnpm -C apps/miniapp lint`                         | 0 error                                                                                                                                                                                |
+| `pnpm -C apps/miniapp build` / `build:weapp` ×2     | 成功；主包 1521.6 KB **两次一致**（无 ±KB 漂移）                                                                                                                                       |
+| `pnpm -C apps/miniapp check:size` / `check:analyze` | 1521.6 KB < 2048 KB；包体预算检查通过                                                                                                                                                  |
+| `pnpm walnut boundaries`                            | 无问题（turbo boundaries 全量扫描）                                                                                                                                                    |
+| `pnpm walnut lint:docs-refs` / `lint:doc-ts`        | 全绿                                                                                                                                                                                   |
 | `pnpm walnut build:docs`                            | VitePress 渲染与死链阶段通过；pagefind 后处理本机失败（既有 R1-3C-4 环境问题，非本批文档；2026-12-14 已修：`indexingCommand` 直调 workspace 内 pagefind CLI，本地 exit 0 / 298 pages） |
-| `oxfmt --check`（本批 11 个文件）                   | 通过                                                                                                     |
-| `pnpm walnut format:check`（全仓）                  | **红**：5 个文件全在 `apps/server`（observability / metrics，R3 在途），**不在本批改动面**；本批文件均绿 |
-| 一次性探针（未落测试）                              | Node `createHmac` 交叉：64/65 字节 key、长消息、emoji/中文、两条业务向量、RFC 4231 六条——全部一致        |
+| `oxfmt --check`（本批 11 个文件）                   | 通过                                                                                                                                                                                   |
+| `pnpm walnut format:check`（全仓）                  | **红**：5 个文件全在 `apps/server`（observability / metrics，R3 在途），**不在本批改动面**；本批文件均绿                                                                               |
+| 一次性探针（未落测试）                              | Node `createHmac` 交叉：64/65 字节 key、长消息、emoji/中文、两条业务向量、RFC 4231 六条——全部一致                                                                                      |
 
 ### 遗留
 
