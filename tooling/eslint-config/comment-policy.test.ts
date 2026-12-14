@@ -43,6 +43,8 @@ describe('no-temporary-comment —— 注释里不许有临时信息', () => {
         { code: '/** Copyright © 2020-2024 Walnut Admin. All Rights Reserved. */' },
         { code: "const s = 'P0 AUTHZ-01 D24 第 5 批 2026-11-30'" },
         { code: '/* 稳定链接：apps/docs/src/zh-CN/content/adr/0012-toolchain-divergence.md */' },
+        { code: '// review-by: 2027-03-10' },
+        { code: '// review-by：2027-03-10' },
       ],
       invalid: [
         { code: '// P0 修复', errors: [{ messageId: 'temporary' }] },
@@ -61,6 +63,7 @@ describe('no-temporary-comment —— 注释里不许有临时信息', () => {
         { code: 'const a = 1 // P2', errors: [{ messageId: 'temporary' }] },
         { code: '/* D3、AUTHZ-09 与 2026-01-02 */', errors: [{ messageId: 'temporary' }] },
         { code: '// Copyright © 2020, fixed 2026-01-01', errors: [{ messageId: 'temporary' }] },
+        { code: '// review-by 2027-03-10', errors: [{ messageId: 'temporary' }] },
       ],
     })
   })

@@ -96,12 +96,15 @@ const noEmojiInComments: Rule.RuleModule = {
   },
 }
 
-/** 不算临时信息的区段：稳定链接与版权年份（先遮掉再匹配，索引保持不变） */
+/** 不算临时信息的区段：稳定链接、版权年份与登记元数据（先遮掉再匹配，索引保持不变） */
 const MASKED_PATTERNS: RegExp[] = [
   /https?:\/\/[^\s"'`）)，。；]+/g,
   /apps\/docs\/src\/zh-CN\/content\/[\w./#?=&%-]+/g,
   // 版权年份：© 2020、Copyright 2020、© 2020-2024、© 2020-present
   /(?:©|\(c\)|Copyright)\s*20\d{2}(?:\s*[-–—]\s*(?:20\d{2}|present))?/gi,
+  // audit.ignore 分组登记元数据（机器读取，security:reconcile 校验复核期限）：
+  // `review-by: YYYY-MM-DD` 是结构化字段，不是叙述性的实施日期
+  /\breview-by\s*[:：]\s*\d{4}-\d{2}-\d{2}\b/g,
 ]
 
 /** 把稳定链接与版权年份替换成等长空格：后续正则的索引保持不变 */
