@@ -473,16 +473,26 @@ overrides:
   # 验收：admin + miniapp + docs 各 build 一次（覆盖三类消费者）。
   terser: 5.51.4
   typescript: npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
+  # undici@6.28.0：@vercel/blob@2.6.1（vite-config → javascript-obfuscator → … / root(dev) →
+  # node-modules-inspector → unstorage → @vercel/blob）与 node-gyp@12.4.0（desktop →
+  # electron-builder → @electron/rebuild → node-gyp）的 6.x 副本。锁内 6.28.0 命中 8 条 GHSA
+  # （GHSA-2m5v-pch6-74hx / 3wwx-pv8p-q78v / 4qv8-2p9j-2685 / 9fm3-97px-rjf6 / qrxm-fqhp-jwvm /
+  # r53p-7pc4-xj5r / rfgv-xxqx-mfg5 / xjj6-f33q-929c），patched >=6.29.1。
+  # **必须 scoped**——7.30.3（cheerio / @electron/get）与 8.14.0（jsdom / mkcert）是另外两条
+  # 语义线，全局钉会跨 major 强抬。6.29.2 是 6.x 线最新补丁。
+  # 验收：pnpm why undici -r 中 6.28.0 消失（剩 6.29.2 + 7.30.3 + 8.14.0）+
+  # vite-config / server build 通过 + pnpm audit 该 8 条消失。
+  undici@6.28.0: 6.29.2
   # undici@7.29.0：desktop(dev) → electron → @electron/get（optionalDependencies ^7.24.4）、
   # server(dev) → @compodoc/compodoc → cheerio@1.1.2（^7.12.0）、tooling/vite-config →
   # vite-plugin-csp-guard → cheerio@1.2.0（^7.19.0）三条 dev/build 链。
   # 锁内 7.29.0 命中 18 条 GHSA（7.x range 最高 patched 7.30.1）；7.30.3 是 7.x 最新补丁。
   # **必须 scoped**——6.28.0（@vercel/blob / node-gyp）与
   # 8.14.0（jsdom / vite-plugin-mkcert）是另外两条语义线，全局钉会跨 major 强抬。
-  # 注（复核）：18 条里已有 8 条把 range 扩到 6.x（patched >=6.29.1），6.28.0 副本
-  # 仍命中，按判据③留在 auditConfig（本 override 只负责 7.x 面）。
+  # 注（复核）：18 条里已有 8 条把 range 扩到 6.x（patched >=6.29.1），由上方
+  # undici@6.28.0 override 统一抬到 6.29.2（本 override 只负责 7.x 面）。
   # 验收：desktop build + server build + compodoc gen:doc + docs build；锁内 7.29.0 消失，
-  # 6.28.0 / 8.14.0 保留。
+  # 8.14.0 保留（6.28.0 由 undici@6.28.0 override 抬到 6.29.2）。
   undici@7.29.0: 7.30.3
   # uuid：bull 4.16.5 的 uuid ^8.3.0 解析到 8.x，带 1 moderate（v3/v5/v6 传 buf 时缺缓冲区
   # 边界检查，patched >=11.1.1）。钉 11.1.1 而不是最新 14.x：uuid 12+ 只发 ESM，bull 是
@@ -837,7 +847,7 @@ catalog:
   # （vite 的可选 peer），catalog 取同版，避免双副本。
   sass: 1.108.2
   serve-favicon: 2.5.1
-  sharp: 0.35.5
+  sharp: 0.35.6
   signature_pad: 5.1.8
   socket.io: 4.8.4
   socket.io-client: 4.8.4
