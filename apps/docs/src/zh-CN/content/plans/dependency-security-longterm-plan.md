@@ -67,7 +67,7 @@ osv-scanner 都是投影或第二权威，不替代 G1 的「只减不增」。
 | D1   | 文档（本批）                    | 新增调研篇与计划篇；侧边栏登记两篇；互链到上一轮整改篇与治理页                                                                                                                                                                                                                                                                                                             | `pnpm walnut lint:docs-refs` / `lint:doc-ts` / `lint:doc-budget` / `format:check` 全绿；`pnpm walnut build:docs` 无死链                                                       | 已实施（调研篇、计划篇与治理页互链已落地）                                                                                                          |
 | D2   | `security:reconcile` 三向对账   | 在现有只读对账上增加 `state=auto_dismissed` 的拉取与比较：`open` + `auto_dismissed` vs `auditConfig` vs audit 快照；输出「登记未投影 / 投影超登记 / 新增欠账」三张差集。同时生成 auto-triage 规则内容：按 `ghsa_id` 聚合登记簿全部 GHSA（**快照残余排除**）、每条带 auditConfig 指针；规则本身只能网页 UI 建，工具只负责生成与**漂移检测**（注册表变更 → 期待规则集 diff） | 单测覆盖三向差集与规则文本生成；对当前看板跑一次，输出与人工核对一致；快照残余不在生成的规则内容里                                                                            | 已实施（`security:reconcile` 三向对账 + `--emit-triage-rule` 漂移检测；`dependabot-triage-rule.txt` 已进仓锁步）                                    |
 | D3   | dedupe 门禁 + audit 键名迁移    | `pnpm dedupe --check` 进 `prepush.ts` 门禁表与 CI（在 frozen install 之后）；加「重复预算」（resolved components / duplicated names / excess instances / multi-major names 统计，增长即红）。`auditConfig.ignoreGhsas` 迁到 pnpm 12 的 `audit.ignore`，同时开 `audit.ignorePrune: true`                                                                                    | 本地与 CI 各跑一次：注入一个可去重项 → 红；回退 → 绿；`pnpm audit` 的 ignore 条目与迁移前一致（迁移不改语义）                                                                 | 已实施（`dedupe:check` 进入 prepush 与 CI；`audit.ignore` 迁移 + `ignorePrune`）                                                                    |
-| D4   | Renovate 引入                   | `.github/renovate.json`：`vulnerabilityAlerts`（读 Dependabot alerts，插队式安全 PR）、`lockFileMaintenance`（周批）、`postUpdateOptions: ["pnpmDedupe"]`、`minimumReleaseAge` 与仓库 24h 龄期对齐、`schedule` 避开工作日高峰；`packageRules` 对 `pnpm-workspace.overrides` 设 `enabled: false`（安全钉冻结）。GitHub App 安装是维护者网页操作（§4）                       | 配置用 `renovate-config-validator` 校验通过；首轮 dry-run（`renovate --dry-run`）输出的 PR 计划里**没有** override 条目；lockfile maintenance PR 走通一次后合并               | 已实施（配置落地；App 安装待维护者）                                                                                                                |
+| D4   | Renovate 引入                   | `.github/renovate.json`：`vulnerabilityAlerts`（读 Dependabot alerts，插队式安全 PR）、`lockFileMaintenance`（周批）、`postUpdateOptions: ["pnpmDedupe"]`、`minimumReleaseAge` 与仓库 24h 龄期对齐、`schedule` 避开工作日高峰；`packageRules` 对 `pnpm-workspace.overrides` 设 `enabled: false`（安全钉冻结）。GitHub App 安装是维护者网页操作（§4）                       | 配置用 `renovate-config-validator` 校验通过；首轮 dry-run（`renovate --dry-run`）输出的 PR 计划里**没有** override 条目；lockfile maintenance PR 走通一次后合并               | 已实施（配置落地；2026-12-14 已完成 Mend Developer Portal 配置）                                                                                    |
 | D5   | osv-scanner 集成                | bin 接入（本地 binary 或 action，**实施时先调研安装通道**）；根 `osv-scanner.toml` 的 `[[IgnoredVulns]]` 与 `auditConfig` 一一镜像（id + reason + `effectiveUntil`，到期日与季度复核对齐）；`pnpm sbom --sbom-format cyclonedx --prod` 作为制品面（发版资产或 CI artifact）                                                                                                | 扫 `pnpm-lock.yaml` 的结果与 `pnpm audit` 的差集可解释（OSV 多出的 CVE 别名 / 少掉的非 npm 源）；过期条目自动重新报红；SBOM 能被 OSV 反向读取                                 | 已实施（`--emit-osv-config` 投影 + CI weekly + `osv:scan` + SBOM 脚本；钉 v2.7.1；含 1 条 OSV 数据质量例外）                                        |
 | D6   | automator 替换                  | `miniprogram-automator` → `@weapp-vite/miniprogram-automator`（杀 jimp@0.6.8 / minimist / phin 链）。注意 **ESM-only** 与仍在用本机微信开发者工具的前提；迁移现有 e2e 用例的 import 与启动参数                                                                                                                                                                             | `apps/miniapp/test/weapp.e2e.spec.ts` 全部用例回归；`pnpm -C apps/miniapp why jimp` 零命中；audit 不再出现该链的 (包, GHSA)                                                   | 已实施（1.5.8；jimp/phin/minimist 链已从锁文件消失；e2e 待本机开发者工具环境回归）                                                                  |
 | D7   | hbs 处置                        | 两条路评估后二选一：① `pnpm patch` 打 GHSA-7f5c 的最小补丁（保留快照行，补丁绑定精确版本）；② 移除 `main.ts` 的 `setViewEngine('hbs')`，邮件模板直用树内 `handlebars`（4.7.10，CVE 全补）。代码级改动，单独提交                                                                                                                                                            | 真实邮件渲染一封（模板发现 + 变量替换 + 发送）+ server 单测全绿；若打补丁则 `pnpm audit` 仍保留该条并在快照 reason 里改口径                                                   | 已实施（路线 A′：实查邮件本就不经 hbs，唯一使用点是 OAuth 静态结果页；改为静态 HTML 常量后整体移除视图引擎与依赖，audit/快照/OSV 三处清零）         |
@@ -111,13 +111,28 @@ pnpm-workspace.yaml#audit.ignore)`，`auditConfig` 是登记簿历史称呼）�
 自动排除任何快照 GHSA）；**每仓 10 条上限**，按 GHSA 聚合只需一条；
 **编辑规则不重评**，改清单要删了重建；建完用 `state=auto_dismissed` 核对命中数。
 
-### 4.2 安装 Renovate（GitHub App，D4 配置已落地，App 待安装）
+### 4.2 安装 Renovate（2026-12-14 已通过 Mend Developer Portal 完成配置）
 
-**术语澄清**：Renovate 不是手机 App，是 **GitHub App** —— GitHub 平台上的机器人集成。安装 =
-网页 repo Settings → GitHub Apps → Renovate → Install / Configure 授权本仓库；装完它在 PR 里以
-`renovate[bot]` 出现，配置真源仍是 `.github/renovate.json`。没有命令行安装步骤，也不需要本地常驻
-进程。授权只需 read 权限与 PR 写权限，确认它读到配置后先跑 dry-run；首轮 PR 里若出现任何
-override 条目，说明冻结规则没生效，先修配置再合并。
+**状态（2026-12-14）**：已配置，走 Mend Developer Portal（`developer.mend.io`，Renovate 托管版），
+免费 Community 计划；Renovate 版本 `45.34.3`、plan: Community (Free)。
+
+**引擎面（免费版）**：
+
+- **Dependency Updates (Renovate) = Interactive**（原为 Silent，已关闭）—— 免费版唯一可用引擎；
+- **Code Security (SAST) / Dependency Security (SCA) / Infrastructure as Code (IaC) = Unavailable**
+  —— 付费 Mend 产品，免费版不提供，因此不替代 OSV-Scanner（两者互补，见治理页 §3 G4 说明）。
+
+**Repo Settings → Dependencies 已保存**：Dependency Updates ON、Silent mode OFF、Automated PRs ON、
+Require config file ON、Create onboarding PRs OFF。`Require config file: ON` 读取仓库内
+`.github/renovate.json`（配置真源不变；`pnpm-workspace.overrides` 冻结规则仍生效）。
+
+**生效结果**：Renovate 已创建 **Dependency Dashboard issue** 与一个安全 PR（`chore(deps): update
+dependency sharp to v0.35.5 [security]`，catalog sharp 0.34.5→0.35.5）；其余非 major 合并组与
+major 更新按 `schedule:weekly` 处于 Awaiting Schedule（Dashboard 里可勾选提前创建）。
+
+**术语澄清**：Renovate 不是手机 App，是 **GitHub App** —— GitHub 平台上的机器人集成，在 PR 里以
+`renovate[bot]` 出现；没有命令行安装步骤，也不需要本地常驻进程。配置真源仍是
+`.github/renovate.json`，Dependency Dashboard 作为 GitHub 侧可见面。
 
 ### 4.3 Taro 退场清理清单（weapp-vite 迁移）
 

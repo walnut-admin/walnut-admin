@@ -463,6 +463,12 @@ null（无修复版）。因此「升级 / override」在本条上不成立，�
 3. **不用可达性结论自动删登记**：Snyk 官方都写明「No path found」不是不可达证明。
 4. **不把 patch 当清账手段**：它保留告警、绑定精确版本，只适合「最后一档」。
 
+### 5.4 Mend Developer Portal 免费版实测（2026-12-14）
+
+Mend 免费版可用面实测（2026-12-14）：仅 **Dependency Updates (Renovate)** 为 Interactive；
+**SCA / SAST / IaC 均 Unavailable**。与本仓工具组合的关系：**Dependabot（发现）+ OSV-Scanner
+（独立扫描）+ Renovate（修复自动化）三层互补，不重叠**。
+
 ## 6. 未核实 / 存疑
 
 1. **auto-triage 规则的键名与语义**来自 2026-08 的第三方实测，官方文档未发布正式语法；本仓

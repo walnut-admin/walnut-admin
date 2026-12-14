@@ -142,6 +142,10 @@ GitHub 原生 **reachability analysis** 于 2026-10 公测，但需要 GitHub En
 装完它在 PR 里以 `renovate[bot]` 出现，配置真源仍是 `.github/renovate.json`，没有命令行安装步骤，
 也不需要本地常驻进程。
 
+**Renovate 托管面（Mend Developer Portal）**：2026-12-14 已通过 Mend Developer Portal 配置托管版
+Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升级自动化）；其 SCA/SAST/IaC 引擎
+为付费不可用 → 不替代 OSV-Scanner，两者互补：Renovate 负责升级 / PR，OSV 负责独立漏洞扫描与到期复红。
+
 ## 4. GitHub 侧对账 SOP
 
 ### 4.1 拉取 open alerts
