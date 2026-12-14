@@ -1,21 +1,19 @@
 import type { ApiPropertyOptions } from '@nestjs/swagger'
 
+import { ClientType } from '@walnut/contract'
+import { instanceToPlain, plainToInstance } from 'class-transformer'
 import { validateSync } from 'class-validator'
 import { describe, expect, it } from 'vitest'
 
+import { WalnutAdminDecoratorFieldBoolean } from '../boolean.decorator'
+import { WalnutAdminDecoratorFieldEnum } from '../enum.decorator'
 import { WalnutAdminDecoratorFieldNumber } from '../number.decorator'
 import { WalnutAdminDecoratorFieldString } from '../string.decorator'
 
 /**
- * C6 契约派生门禁：field 装饰器必须把 `validateOptions` 的约束**同源**写进 OpenAPI
- * 元数据，且显式 `swaggerOptions` 永远胜出。
- *
- * 断言直接读 `@nestjs/swagger` 的元数据（`swagger/apiModelProperties`，写在类原型上），
- * 而不是走 schema 工厂（DTO 类 → schema）：工厂会混入类型推断与缺省值，读不出
- * 「派生到底有没有发生」。
- *
- * 另一组用例用真实 `validateSync` 钉 pattern 的运行期行为 —— 尤其 RegExp 的 flags
- * （`i`）必须在 `Matches` 侧保留：曾因只取 `pattern.source` 被静默丢弃（P3-1）。
+ * C6 契约派生门禁：field 装饰器必须把 `validateOptions` 的约束**同源**写进 OpenAPI 元数据，且显式 `swaggerOptions` 永远胜出。
+ * 断言直接读 `@nestjs/swagger` 的元数据（`swagger/apiModelProperties`，写在类原型上），而不是走 schema 工厂（DTO 类 → schema）：工厂会混入类型推断与缺省值，读不出「派生到底有没有发生」。
+ * 另一组用例用真实 `validateSync` 钉 pattern 的运行期行为 —— 尤其 RegExp 的 flags（`i`）必须在 `Matches` 侧保留：曾因只取 `pattern.source` 被静默丢弃。
  */
 
 const SWAGGER_MODEL_PROPERTIES_KEY = 'swagger/apiModelProperties'
@@ -145,6 +143,81 @@ describe('field 装饰器约束派生（C6）：swagger 元数据', () => {
 
     expect(meta.minimum).toBe(0)
     expect(meta.maximum).toBe(10)
+  })
+})
+
+// ---------------------------------------------------------------- optional（收口）
+// 请求 DTO 的可选性只有一个真源：`validateOptions.optional`（缺省跳过校验），
+// 同一开关同步 schema 的 required: false（ApiPropertyOptional）。
+
+class OptionalBooleanDTO {
+  @WalnutAdminDecoratorFieldBoolean({ validateOptions: { optional: true } })
+  value: boolean
+}
+
+class RequiredBooleanDTO {
+  @WalnutAdminDecoratorFieldBoolean({})
+  value: boolean
+}
+
+class OptionalEnumDTO {
+  @WalnutAdminDecoratorFieldEnum(() => ClientType, {
+    validateOptions: { optional: true },
+  })
+  value: string
+}
+
+class RequiredEnumDTO {
+  @WalnutAdminDecoratorFieldEnum(() => ClientType, {})
+  value: string
+}
+
+describe('field 装饰器 optional 语义（boolean / enum）', () => {
+  it('boolean optional：缺省放行、显式值仍按布尔校验', () => {
+    expect(validateSync(new OptionalBooleanDTO())).toHaveLength(0)
+    expect(validateValue(OptionalBooleanDTO, true)).toHaveLength(0)
+    expect(validateValue(OptionalBooleanDTO, 'true')).toHaveLength(1)
+  })
+
+  it('boolean 缺省 optional：缺省即拒绝（不可选字段不能被静默跳过）', () => {
+    expect(validateSync(new RequiredBooleanDTO())).toHaveLength(1)
+  })
+
+  it('enum optional：缺省放行、显式值仍按枚举校验', () => {
+    expect(validateSync(new OptionalEnumDTO())).toHaveLength(0)
+    expect(validateValue(OptionalEnumDTO, ClientType.MINIAPP)).toHaveLength(0)
+    expect(validateValue(OptionalEnumDTO, 'smart-fridge')).toHaveLength(1)
+  })
+
+  it('enum 缺省 optional：缺省即拒绝', () => {
+    expect(validateSync(new RequiredEnumDTO())).toHaveLength(1)
+  })
+
+  it('optional 同步 schema：required=false（与运行时「可以不传」同源）', () => {
+    expect(swaggerMeta(OptionalBooleanDTO.prototype, 'value').required).toBe(false)
+    expect(swaggerMeta(RequiredBooleanDTO.prototype, 'value').required).not.toBe(false)
+    expect(swaggerMeta(OptionalEnumDTO.prototype, 'value').required).toBe(false)
+    expect(swaggerMeta(RequiredEnumDTO.prototype, 'value').required).not.toBe(false)
+  })
+
+  /**
+   * PATCH 三态：请求方向缺省键必须保持 `undefined`（不能物化成 null），
+   * 否则服务端无法区分「没传」与「显式清空」；响应方向仍把 undefined 写成 null。
+   */
+  it('boolean 请求变换保留 undefined（PATCH 三态），响应变换仍归一为 null', () => {
+    const omitted = plainToInstance(OptionalBooleanDTO, {}, { exposeUnsetFields: false })
+    expect(omitted.value).toBeUndefined()
+
+    const explicitNull = plainToInstance(
+      OptionalBooleanDTO,
+      { value: null },
+      { exposeUnsetFields: false },
+    )
+    expect(explicitNull.value).toBeNull()
+
+    expect(plainToInstance(OptionalBooleanDTO, { value: 'false' }).value).toBe(false)
+
+    expect(instanceToPlain(new OptionalBooleanDTO()).value).toBeNull()
   })
 })
 

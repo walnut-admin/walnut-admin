@@ -12,15 +12,10 @@ import { shouldReportException, WalnutAdminFilterExceptionAll } from '../excepti
 
 /**
  * F-13：全局异常过滤器的入库判据。
- *
- * 改造前是「所有异常都入 Bull → DB」（只有 AppErrorService 内部一份 code 白名单 40000/40099/50000/50001
- * 兜着），等于把「用户输错密码」「令牌过期」「MFA 待验证」「被风控拦下」这类 4xx 也往错误表里堆，
- * 真故障（5xx）被噪声埋掉。现在判据上移到过滤器：只有 5xx / 未预期异常入库。
- *
+ * 改造前是「所有异常都入 Bull → DB」（只有 AppErrorService 内部一份 code 白名单 40000/40099/50000/50001 兜着），等于把「用户输错密码」「令牌过期」「MFA 待验证」「被风控拦下」这类 4xx 也往错误表里堆，真故障（5xx）被噪声埋掉。现在判据上移到过滤器：只有 5xx / 未预期异常入库。
  * 这组用例同时守两件事：
  * 1. shouldReportException 的纯判据（4xxxx false / 5xxxx true / 判不出来时保守 true）；
- * 2. 过滤器真的按它分流 —— 4xxxx 不回落到 reporter，50000 一定回落到 reporter；以及 blpath
- *    skip 名单（favicon、health、metrics，以及以 /state 与 /heartbeat 结尾的路径）仍然优先于入库。
+ * 2. 过滤器真的按它分流 —— 4xxxx 不回落到 reporter，50000 一定回落到 reporter；以及 blpath skip 名单（favicon、health、metrics，以及以 /state 与 /heartbeat 结尾的路径）仍然优先于入库。
  */
 
 const RequestPath = '/w/v1/app/demo/list'

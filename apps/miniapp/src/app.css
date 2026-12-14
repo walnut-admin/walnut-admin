@@ -1,8 +1,40 @@
-/* 小程序全局样式：保持极小，仅做布局基线。 */
+@import 'tailwindcss';
+
+/* Wot UI 主题变量（--wot-*）由 `@wot-ui/ui/styles/theme/index.scss` 定义在 page 上。
+ * 这里把 demo 实际用到的语义色映射成 Tailwind 设计 token（D5）：
+ * 组件库与原子类共享同一套 CSS 变量，而不是各写一套色值。
+ * 只映射用到的一项，别把整个 --wot-* 面板抄一遍。 */
+@theme {
+  --color-wot-text-secondary: var(--wot-text-secondary);
+}
+
+/* 小程序全局样式：保持极小，仅做布局基线与亮/暗页面变量。
+ * 页面/组件样式只消费 --app-*，不写死色值；系统深色模式由
+ * app.json 的 darkmode + 这里的 prefers-color-scheme 一起切换。 */
 page {
+  --app-bg: #f1f5f9;
+  --app-surface: #ffffff;
+  --app-border: #e2e8f0;
+  --app-text: #0f172a;
+  --app-text-secondary: #475569;
+  --app-text-muted: #64748b;
+  --app-danger: #dc2626;
+
   box-sizing: border-box;
   min-height: 100%;
-  background-color: #0f172a;
-  color: #e2e8f0;
+  background-color: var(--app-bg);
+  color: var(--app-text);
   font-size: 28rpx;
+}
+
+@media (prefers-color-scheme: dark) {
+  page {
+    --app-bg: #0f172a;
+    --app-surface: #1e293b;
+    --app-border: #334155;
+    --app-text: #e2e8f0;
+    --app-text-secondary: #cbd5e1;
+    --app-text-muted: #94a3b8;
+    --app-danger: #fca5a5;
+  }
 }

@@ -37,7 +37,6 @@ export function VITE_SENTRY_CONFIG() {
  *
  * 为什么是 `optional()`：这两个键是后加的，密文 env 模板里没有它们；而 `@julr/vite-plugin-validate-env`
  * 对「键不存在」是硬报错（不是跳过），不设成可选的话启动校验会让 dev server / 构建直接起不来。
- * 想启用时在对应 env 文件里加一行（或经环境变量传入），不必动模板里的其它键。
  */
 export function VITE_OPTIONAL_BUILD_PLUGIN_FLAGS() {
   return {

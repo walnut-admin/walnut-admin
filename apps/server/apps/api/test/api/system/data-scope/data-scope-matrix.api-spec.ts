@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import {
   attemptHttpOpaqueLogin,
+  cleanupRootUserFixture,
   performHttpOpaqueLogin,
   registerRootUserFixture,
 } from '../../helpers/auth-login'
@@ -21,31 +22,13 @@ import { createApiApp } from '../../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 
 /**
- * 数据权限二期批 2 —— **demo 表 M1-M10 端到端矩阵**（真实 HTTP 全链）。
- *
- * 真源：`apps/docs/src/zh-CN/content/plans/data-scope-phase2-3-plan.md` §0（终态用户/行分布）与 §1.2
- * （M1-M10 断言矩阵）。靶表 `app_demo`：二期批 2 给它加了 `dept_id`（方案 A 冗余列），
- * create 自动回填「创建者的 sys_employee.dept_id」（无职工行 → NULL）。
- *
+ * 数据权限二期 —— **demo 表 M1-M10 端到端矩阵**（真实 HTTP 全链）。
+ * 真源：`apps/docs/src/zh-CN/content/plans/data-scope-phase2-3-plan.md` §0（终态用户/行分布）与 §1.2（M1-M10 断言矩阵）。靶表 `app_demo`：二期给它加了 `dept_id`（方案 A 冗余列），create 自动回填「创建者的 sys_employee.dept_id」（无职工行 → NULL）。
  * fixture 结构（每用户独立设备 —— auth 链禁止同设备重复登录 40109）：
- * - 部门：deptA（根）/ deptA-child（deptA 子）/ deptB（根）
- * - 用户与档位：root(ALL) / deptA-all(ALL) / deptA-manager(DEPT, deptA) /
- *   deptA-staff(DEPT, deptA) / child-manager(DEPT_AND_CHILD, deptA) /
- *   child-staff(DEPT, deptA-child) / deptB-manager(DEPT, deptB) /
- *   custom(CUSTOM: deptA+deptB, deptA) / combo(DEPT deptB + SELF, COMBINE) /
- *   solo(SELF, 无职工行) / visitor(SWITCH, currentRole=visitor) / no-role(无任何角色)
- *
- * demo 行分布（10 行，demoString 共同前缀隔离）：
- *   root×1（dept NULL）/ deptA-manager×2 / deptA-staff×1（以上三行 deptA）/
- *   child-staff×1（deptA-child）/ deptB-manager×1（deptB）/
- *   solo×1（NULL）/ combo×1（创建后 SQL 移到 NULL —— 证明 DEPT+SELF 并集的本人腿）/
- *   visitor×1（root 创建后改 owner，NULL）/ 无主×1（owner 与 dept 都 NULL）
- *
- * M9 的一个事实边界：**无角色用户登录即被拒（40103）** —— `checkUserAndRoleStatus`
- * 对空 roles_list 抛「禁止登录」（40104），opaque 服务的 catch 把登录链内的失败统一
- * 翻译成 40103（Invalid Credentials，不泄露账号状态）。所以「无角色 → 空列表」在
- * HTTP 层不可能走到数据查询；这里断言登录被拒（比空列表更早的默认拒绝）。数据面
- * 「空清单 → 空」的默认拒绝由 M10 的 CUSTOM 空部门清单一步覆盖（同一 resolver deny 语义）。
+ * 部门：deptA（根）/ deptA-child（deptA 子）/ deptB（根）
+ * 用户与档位：root(ALL) / deptA-all(ALL) / deptA-manager(DEPT, deptA) / deptA-staff(DEPT, deptA) / child-manager(DEPT_AND_CHILD, deptA) / child-staff(DEPT, deptA-child) / deptB-manager(DEPT, deptB) / custom(CUSTOM: deptA+deptB, deptA) / combo(DEPT deptB + SELF, COMBINE) / solo(SELF, 无职工行) / visitor(SWITCH, currentRole=visitor) / no-role(无任何角色)
+ * demo 行分布（10 行，demoString 共同前缀隔离）：root×1（dept NULL）/ deptA-manager×2 / deptA-staff×1（以上三行 deptA）/ child-staff×1（deptA-child）/ deptB-manager×1（deptB）/ solo×1（NULL）/ combo×1（创建后 SQL 移到 NULL —— 证明 DEPT+SELF 并集的本人腿）/ visitor×1（root 创建后改 owner，NULL）/ 无主×1（owner 与 dept 都 NULL）
+ * M9 的一个事实边界：**无角色用户登录即被拒（40103）** —— `checkUserAndRoleStatus` 对空 roles_list 抛「禁止登录」（40104），opaque 服务的 catch 把登录链内的失败统一翻译成 40103（Invalid Credentials，不泄露账号状态）。所以「无角色 → 空列表」在 HTTP 层不可能走到数据查询；这里断言登录被拒（比空列表更早的默认拒绝）。数据面「空清单 → 空」的默认拒绝由 M10 的 CUSTOM 空部门清单一步覆盖（同一 resolver deny 语义）。
  */
 
 const DEMO_PERMISSIONS = [
@@ -515,9 +498,7 @@ describe('数据权限二期批 2：app_demo M1-M10 矩阵（六档 / 越权 404
           await rootApi.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [
             rootFixture.userId,
           ])
-          await rootApi.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [
-            rootFixture.roleId,
-          ])
+          await cleanupRootUserFixture(rootApi.pgDataSource, rootFixture)
           await rootApi.pgDataSource.query(
             'DELETE FROM sys_device WHERE device_id = ANY($1::text[])',
             [clients.map((client) => client.deviceId)],

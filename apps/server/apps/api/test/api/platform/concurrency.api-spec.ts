@@ -13,6 +13,7 @@ import supertest from 'supertest'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import {
+  cleanupRootUserFixture,
   performHttpOpaqueLogin,
   registerRootUserFixture,
   WALNUT_DEFAULT_VISITOR_ROLE_UUID,
@@ -21,23 +22,12 @@ import { createApiApp } from '../helpers/create-api-app'
 import { WALNUT_TEST_USER_AGENT } from '../helpers/sign-handshake'
 
 /**
- * G 段：真实并发/锁专项（此前 434 用例全部串行请求 —— 悲观锁、ON CONFLICT upsert、
- * 唯一约束竞态只有代码没有并行验证）。
- *
- * 并行口径：单测试内 `Promise.all` 多请求（vitest 未开并发 worker、集成库文件级串行，
- * 独占安全）；请求经真实 HTTP 栈入站，事务由 `WalnutTxInterceptor` 逐请求开提。
- *
+ * G 段：真实并发/锁专项（此前 434 用例全部串行请求 —— 悲观锁、ON CONFLICT upsert、唯一约束竞态只有代码没有并行验证）。
+ * 并行口径：单测试内 `Promise.all` 多请求（vitest 未开并发 worker、集成库文件级串行，独占安全）；请求经真实 HTTP 栈入站，事务由 `WalnutTxInterceptor` 逐请求开提。
  * 实测结论先记（各用例内有详细注释，条目收编于 DESIGN-ISSUES.md）：
- * - G1 RT 重放：悲观锁挡不住并发重放（P0-1：轮换是同 jti 原地换锁，等锁事务读到的
- *   永远是「新的一轮未撤销行」）—— **2026-10-27 二次重构为 revoke-and-insert**：轮换 =
- *   旧行置撤销（reason=rotate）+ INSERT 新行，旧行 jti 行级作废，恰 1 路 20000 由
- *   「入口快照比对」（2026-10-26 首修，只挡真正同时到达的请求、错峰实测出过 2×20000）
- *   升级为**确定性成立**（败者要么 guard 层读到撤销行、要么锁内读到撤销行）；
- * - G6 key rotate：P1-1 已修（2026-10-28）—— 读腿在事务内 FOR UPDATE，两路并发 rotate
- *   由行锁串行化，恰一条 ACTIVE、败者受控 40401（修复前读腿无锁产生两条同 version ACTIVE）。
- *
- * Throttle 预算：device/initial 是 4 次/60s（tracker=realIp，存储按 app 实例隔离）——
- * 本文件 bootstrap 1 次 + G3 竞态 3 次 = 恰好 4 次，压线不超。
+ * G1 RT 重放：悲观锁挡不住并发重放（轮换是同 jti 原地换锁，等锁事务读到的永远是「新的一轮未撤销行」）—— **二次重构为 revoke-and-insert**：轮换 =旧行置撤销（reason=rotate）+ INSERT 新行，旧行 jti 行级作废，恰 1 路 20000 由「入口快照比对」（首修，只挡真正同时到达的请求、错峰实测出过 2×20000） 升级为**确定性成立**（败者要么 guard 层读到撤销行、要么锁内读到撤销行）；
+ * G6 key rotate： 已修—— 读腿在事务内 FOR UPDATE，两路并发 rotate 由行锁串行化，恰一条 ACTIVE、败者受控 40401（修复前读腿无锁产生两条同 version ACTIVE）。
+ * Throttle 预算：device/initial 是 4 次/60s（tracker=realIp，存储按 app 实例隔离）——本文件 bootstrap 1 次 + G3 竞态 3 次 = 恰好 4 次，压线不超。
  */
 
 interface DemoRow {
@@ -91,7 +81,7 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
         await api.pgDataSource.getRepository(AppKeyEntity).delete(createdKeyIds)
       }
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       // 设备行（bootstrap + G3 竞态设备）与设备缓存键
       const deviceIds = [api.deviceId, ...(raceDeviceId !== '' ? [raceDeviceId] : [])]
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [
@@ -159,8 +149,7 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
 
     // 五路并发重放同一 RT cookie（refresh 全 Free + JwtRefreshGuard，unsigned 直发即可；
     // 共用同一客户端的 cookie jar 无碍 —— 只有胜者回种新 jti，败者 40102 不带 Set-Cookie）。
-    // 胜者把旧行置撤销后，败者无论走到哪道闸都被拦：guard 入口 getTokenByJti 读到撤销行，
-    // 或轮换事务锁内 findByJti 读到撤销行（锁只串行化「读校验+撤销+插入」）。
+    // 胜者把旧行置撤销后，败者无论走到哪道闸都被拦：guard 入口 getTokenByJti 读到撤销行，或轮换事务锁内 findByJti 读到撤销行（锁只串行化「读校验+撤销+插入」）。
     const N = 5
     const responses = await Promise.all(
       Array.from({ length: N }, async () => api.unsigned('POST', api.apiPath('/auth/refresh'))),
@@ -170,7 +159,7 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
     // 底线：无未受控错误（全 2xxxx/4xxxx）
     expect(codes.filter((code) => code >= 50000)).toEqual([])
 
-    // 【revoke-and-insert（2026-10-27）】恰 1 路胜出、其余受控 40102 —— 行级撤销后
+    // 【revoke-and-insert】恰 1 路胜出、其余受控 40102 —— 行级撤销后
     // 确定性成立（对照历史：原地换锁时代五路全 20000；快照比对时代 1×20000 但依赖
     // 「五路在胜者提交前读到同一密文」的时序假设，错峰到达实测出过 2×20000）。
     expect(codes.filter((code) => code === WalnutAdminConstAppResponseCode.SUCCESS)).toHaveLength(1)
@@ -209,10 +198,9 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
   })
 
   it('G2 同一用户两路并发补挂口令（service 级 finishRegister upsert）—— 两路皆成功、identity 恰一行', async () => {
-    // P1-14（2026-10-28）：register 语义定为「已登录用户补挂口令」—— 服务层按 userId
+    // register 语义定为「已登录用户补挂口令」—— 服务层按 userId
     // upsert password identity（不再按 userName 查重、不建用户）。新用户注册走 OTP 链，
-    // 本端点没有注册面。并发写腿由 uq_identity(user_id,type,purpose) + ON CONFLICT
-    // 原子收敛：两路都成功，库中恰一行（旧 UQ 竞态用例随语义变更退役）。
+    // 本端点没有注册面。并发写腿由 uq_identity(user_id,type,purpose) + ON CONFLICT 原子收敛：两路都成功，库中恰一行（旧 UQ 竞态用例随语义变更退役）。
     const configService = app.get(ConfigService)
     const opaqueCore = app.get(AuthOpaqueCoreService)
     const userShared = app.get(SysUserSharedService)
@@ -449,25 +437,16 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
   })
 
   it('G6 同 type 两路并发 rotate —— 恰一条 ACTIVE、败者受控 40401（P1-1：读腿事务内 FOR UPDATE）', async () => {
-    // 自插高 version 目标行（key.api-spec 同款自洽法）：rotate 命中 version 最大 ACTIVE 行。
-    // app_key 是 RLS 豁免表 → 用应用连接造种子（与应用事务同一角色/可见性；管理连接是
-    // 独立池，并发轮换用例里曾观察到种子行来不及被事务看到）。
-    // // LINK apps/server/apps/api/migrations/1793360000000-DataScopePhase3Rls.ts —— RLS_TABLES
-    // 只有七张注册表、app_key 不在其中：这一段的可见性问题与 RLS GUC 无关，别往那边查。
-    //
-    // 偶发（`expected 3 to be 1003`）的隔离判据 —— 种子的「语句写完」≠「已提交」：
-    // // LINK apps/server/libs/db/src/tx.interceptor.ts —— 两腿都由 START TRANSACTION 起事务、
-    // 无隔离级别覆写（READ COMMITTED），所以「同一张表两个连接看到不同行」只可能是**种子
-    // 还没提交**：一条带着未提交事务回池的连接被下个请求借走时，它的 INSERT 会落进那个
-    // 未提交事务里（TypeORM 的 QueryRunner.release 只把 client 还池、不回滚活跃事务；
-    // PG 又只把事务块内的 START TRANSACTION 当 WARNING + no-op，借到它的请求看不出自己
-    // 其实在别人未结束的事务里）。读数特征：成功腿的 version = seed 之前那条 ACTIVE 行的
-    // +1，而断言期望的是种子 version + 1。
-    // 下面三步把这件事钉成硬前提（任一不成立当场给出诊断，不再退化成版本号打哑谜）：
-    // ① 种子在**独立 QueryRunner 的显式事务**里 INSERT + commit（提交点可观测）；
-    // ② 提交后必须被池里**另一条**连接看到；③ 种子必须是 version 最大的 ACTIVE 行。
-    // 偶发真出现时，诊断会落在「commit 失败 / 跨连接不可见 / 命中行不是种子」三者之一，
-    // 不再退化成 `expected N to be M` 这种指不出根因的读数。
+    /*
+     * 自插高 version 目标行（key.api-spec 同款自洽法）：rotate 命中 version 最大 ACTIVE 行。
+     * app_key 是 RLS 豁免表 → 用应用连接造种子（与应用事务同一角色/可见性；管理连接是独立池，并发轮换用例里曾观察到种子行来不及被事务看到）。
+     * // LINK apps/server/apps/api/migrations/1793360000000-DataScopePhase3Rls.ts —— RLS_TABLES 只有七张注册表、app_key 不在其中：这一段的可见性问题与 RLS GUC 无关，别往那边查。
+     * 偶发（`expected 3 to be 1003`）的隔离判据 —— 种子的「语句写完」≠「已提交」：// LINK apps/server/libs/db/src/tx.interceptor.ts —— 两腿都由 START TRANSACTION 起事务、无隔离级别覆写（READ COMMITTED），所以「同一张表两个连接看到不同行」只可能是**种子还没提交**：一条带着未提交事务回池的连接被下个请求借走时，它的 INSERT 会落进那个未提交事务里（TypeORM 的 QueryRunner.release 只把 client 还池、不回滚活跃事务；
+     * PG 又只把事务块内的 START TRANSACTION 当 WARNING + no-op，借到它的请求看不出自己其实在别人未结束的事务里）。读数特征：成功腿的 version = seed 之前那条 ACTIVE 行的+1，而断言期望的是种子 version + 1。
+     * 下面三步把这件事钉成硬前提（任一不成立当场给出诊断，不再退化成版本号打哑谜）：① 种子在**独立 QueryRunner 的显式事务**里 INSERT + commit（提交点可观测）；
+     * ② 提交后必须被池里**另一条**连接看到；③ 种子必须是 version 最大的 ACTIVE 行。
+     * 偶发真出现时，诊断会落在「commit 失败 / 跨连接不可见 / 命中行不是种子」三者之一，不再退化成 `expected N to be M` 这种指不出根因的读数。
+     */
     const repo = api.appDataSource.getRepository(AppKeyEntity)
     const maxRows: Array<{ max_version: string }> = await api.appDataSource.query(
       `SELECT COALESCE(MAX(version), 0) AS max_version FROM app_key WHERE type = 'RSA_PAIR'`,
@@ -524,13 +503,11 @@ describe('G 段：并发/锁专项（真实 HTTP 并行 + service 级注册竞�
       'rotate 的命中行必须是种子行（该 type 下 version 最大的 ACTIVE 行）',
     ).toBe(seededKeyId)
 
-    // 两路并发 rotate（@WalnutTx 各自事务）：P1-1 修复后 getCurrentActiveKey 在事务内
-    // FOR UPDATE。两种合法时序：
-    // ① 真正重叠 —— 胜者锁行、置种子行 DEPRECATED、插 version+1 后提交；败者等锁恢复后
-    //    在 READ COMMITTED 下重判 WHERE（status 已非 ACTIVE）→ 40400（NotFound）；
-    // ② 事件循环把两路串行化 —— 第二路看到的是新 ACTIVE 行，会合法地再轮换一次（version+2）。
-    // 两者都不允许出现「同 version 双 ACTIVE」—— 这才是 P1-1 的回归判据（修复前两路
-    // 各插一条 version+1 ACTIVE）。
+    /*
+     * 两路并发 rotate（@WalnutTx 各自事务）： 修复后 getCurrentActiveKey 在事务内 FOR UPDATE。两种合法时序：① 真正重叠 —— 胜者锁行、置种子行 DEPRECATED、插 version+1 后提交；败者等锁恢复后在 READ COMMITTED 下重判 WHERE（status 已非 ACTIVE）→ 40400（NotFound）；
+     * ② 事件循环把两路串行化 —— 第二路看到的是新 ACTIVE 行，会合法地再轮换一次（version+2）。
+     * 两者都不允许出现「同 version 双 ACTIVE」—— 这才是回归判据（修复前两路各插一条 version+1 ACTIVE）。
+     */
     const [r1, r2] = await Promise.all([
       api.root('POST', api.apiPath('/app/key/rotate/RSA_PAIR')),
       api.root('POST', api.apiPath('/app/key/rotate/RSA_PAIR')),

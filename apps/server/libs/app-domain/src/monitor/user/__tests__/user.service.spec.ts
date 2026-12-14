@@ -1,26 +1,18 @@
 import type { EntityManager } from 'typeorm'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
+import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
 import { AppMonitorUserService } from '../user.service'
 
 /**
- * 心跳 upsert 的**行键归属**（批次 8 / B6）+ **visitorId 校验口径**（批次 11 / B5 收尾）。
- *
- * 行键：改造前是**请求体**的 visitorId，写进行里的 deviceId 来自 Cookie —— 于是「把别人的
- * visitorId 塞进 body」= 把别人那一行的 device_id 改成自己的设备（还能顺手覆盖 focus /
- * left / currentRouter / user_id）。现在行键是服务端解析的 deviceId（入参）。
- *
- * visitorId 校验：批次 8 用 `HMAC(visitorId) === deviceId`（可计算），但 B5 把 deviceId 改成
- * **服务端随机签发**后该等式对真实客户端**恒假** ⇒ 每次心跳被自己拒成 40099。现在照 wire
- * DTO 注释本来的口径改「与**本设备已存行**的 visitor_id 比」：
- * - 行不存在（首写）⇒ 放行，以请求里的 visitorId 落库；
- * - 行存在且不同 ⇒ 40099，且**不写库**。
- *
+ * 心跳 upsert 的**行键归属**+ **visitorId 校验口径**（收尾）。
+ * 行键：改造前是**请求体**的 visitorId，写进行里的 deviceId 来自 Cookie —— 于是「把别人的 visitorId 塞进 body」= 把别人那一行的 device_id 改成自己的设备（还能顺手覆盖 focus / left / currentRouter / user_id）。现在行键是服务端解析的 deviceId（入参）。
+ * visitorId 校验：用 `HMAC(visitorId) === deviceId`（可计算），但 B5 把 deviceId 改成**服务端随机签发**后该等式对真实客户端**恒假** ⇒ 每次心跳被自己拒成 40099。现在照 wire DTO 注释本来的口径改「与**本设备已存行**的 visitor_id 比」：
+ * 行不存在（首写）⇒ 放行，以请求里的 visitorId 落库；行存在且不同 ⇒ 40099，且**不写库**。
  * 负对照（改下面任一处，用例会红）：
- * - 把 filter 改回 `{ visitorId }`（第 1 例）；
- * - 删掉「已存行不同即拒」那段（第 2 例）；
- * - 把首写也一律拒绝（第 3 例）；
- * - 把 `delete updatePayload.deviceId` 那行删掉（第 4 例）。
+ * 把 filter 改回 `{ visitorId }`（第 1 例）；
+ * 删掉「已存行不同即拒」那段（第 2 例）；把首写也一律拒绝（第 3 例）；
+ * 把 `delete updatePayload.deviceId` 那行删掉（第 4 例）。
  */
 
 const DEVICE_ID = `d1_${'b'.repeat(32)}`
@@ -61,6 +53,7 @@ function createService(options: { rowExists?: boolean; boundVisitorId?: string }
     {} as never,
     { findOneAndUpdate, findFirstByDeviceId } as never,
     {} as never,
+    { assertUserInScope: vi.fn(async () => undefined) } as never,
   )
 
   return { service, calls, findOneAndUpdate, findFirstByDeviceId }
@@ -136,5 +129,88 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
     const { service } = createService({ rowExists: false })
 
     await expect(service.updateState(DEVICE_ID, { visitorId: VISITOR_ID }, EM)).resolves.toBe(false)
+  })
+})
+
+/**
+ * force-quit（admin kick）的**数据权限 + actorId**：
+ * 1. 目标行有 userId 时先按目标 userId 走 `assertUserInScope` —— 受限管理员踢部门外 /
+ *    高角色目标必须 40105，且不触达 doSignout；
+ * 2. 匿名设备行（userId=null）没有「按用户操作用户」的语义，不套数据权限，但操作者
+ *    仍必须由调用方显式传入（fail-closed，不能出现「忘传 actorId = 全局放行」）；
+ * 3. actorId 继续随 admin-kick 载荷进入认证审计。
+ */
+describe('appMonitorUserService.forceQuitByMonitorId：数据权限 + 操作者透传', () => {
+  function createForceQuitService(options: {
+    userId?: string | null
+    assertUserInScope?: ReturnType<typeof vi.fn>
+  }) {
+    const doSignout = vi.fn(async () => undefined)
+    const assertUserInScope = options.assertUserInScope ?? vi.fn(async () => undefined)
+    const service = new AppMonitorUserService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {
+        findByMonitorId: vi.fn(async () => ({
+          userId: options.userId === undefined ? 'target-user' : options.userId,
+          deviceId: DEVICE_ID,
+          visitorId: VISITOR_ID,
+          left: false,
+        })),
+      } as never,
+      { doSignout } as never,
+      { assertUserInScope } as never,
+    )
+
+    return { service, doSignout, assertUserInScope }
+  }
+
+  it('把操作者 userId 写进 admin-kick 载荷', async () => {
+    const { service, doSignout } = createForceQuitService({})
+
+    await expect(service.forceQuitByMonitorId('monitor-1', EM, 'actor-user')).resolves.toBe(true)
+
+    expect(doSignout).toHaveBeenCalledWith(
+      'target-user',
+      expect.objectContaining({
+        trigger: 'admin-kick',
+        actorId: 'actor-user',
+        deviceId: DEVICE_ID,
+      }),
+      EM,
+    )
+  })
+
+  it('按目标 userId 校验数据权限（actor / target / em 原样传给 assertUserInScope）', async () => {
+    const { service, assertUserInScope } = createForceQuitService({})
+
+    await service.forceQuitByMonitorId('monitor-1', EM, 'actor-user')
+
+    expect(assertUserInScope).toHaveBeenCalledWith('actor-user', 'target-user', EM)
+  })
+
+  it('受限管理员踢部门外 / root 目标 → 40105，且不触达 doSignout', async () => {
+    const assertUserInScope = vi.fn(async () => {
+      throw new WalnutAdminExceptionNoAccessPermission()
+    })
+    const { service, doSignout } = createForceQuitService({ assertUserInScope })
+
+    await expect(
+      service.forceQuitByMonitorId('monitor-1', EM, 'actor-user'),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionNoAccessPermission)
+
+    expect(doSignout).not.toHaveBeenCalled()
+  })
+
+  it('匿名设备行（userId=null）没有用户会话可撤：不校验、不 doSignout、返回 false', async () => {
+    const { service, assertUserInScope, doSignout } = createForceQuitService({ userId: null })
+
+    await expect(service.forceQuitByMonitorId('monitor-1', EM, 'actor-user')).resolves.toBe(false)
+
+    expect(assertUserInScope).not.toHaveBeenCalled()
+    expect(doSignout).not.toHaveBeenCalled()
   })
 })

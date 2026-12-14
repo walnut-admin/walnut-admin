@@ -1,68 +1,111 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { Cron, CronExpression } from '@nestjs/schedule'
-import { InjectRepository } from '@nestjs/typeorm'
-import { AppTechCacheCronLockService } from '@walnut-server/cache'
+import { InjectDataSource } from '@nestjs/typeorm'
+import {
+  AppTechCacheCleanupTaskRunnerService,
+  AppTechCacheCronLockService,
+} from '@walnut-server/cache'
+import {
+  resolveAuthCleanupConfig,
+  WalnutAdminConstAppCleanupJob,
+} from '@walnut-server/const/app/cleanup'
 import { WalnutAdminConstAppCronTaskNames } from '@walnut-server/const/app/task'
 
 import { WalnutPGConnectionName } from '@walnut-server/db'
-import { LessThan, Repository } from 'typeorm'
-import { AuthRefreshTokenEntity } from '../entity/refresh-token.entity'
+import { extractPgReturningRows } from '@walnut-server/utils/pg-query-result'
+import { DataSource } from 'typeorm'
+
+/** 单批删除量：避免长事务与一次 DELETE 锁太多行 */
+const PURGE_BATCH_SIZE = 5000
+/** 单次 tick 的最大批数（5k * 20 = 10 万行），剩下的交给下一 tick */
+const PURGE_MAX_BATCHES = 20
 
 /**
- * PG 版过期 refresh token 物理清理（phase2 第 6 节 Q10-b 定案的 Phase 3 交付物）。
+ * PG 版过期 refresh token 物理清理（R3-B2 保留窗口）。
  *
- * - 与 `revokeExpiredRefreshTokenForCronJob`（标记 revoked）并存且语义不同：
- *   本 job 对 PG 表做 **DELETE**，回收已过期行，走 `idx_rt_expired` 索引；
- * - 判据只用过期列 `expired_at < now()`：revoked 与否不代表可删（撤销行在过期前仍是
- *   审计证据），过期后统一物理回收；
- * - 频率取保守的每小时（清理是回收性质，晚跑一小时无业务影响）。
+ * 判据改为 `expired_at < now() - AUTH_RT_RETENTION_DAYS`，给「过期撤销 + 监控更新」
+ * 留出至少一个 2 小时周期；批处理 + `SKIP LOCKED`，判据只用 DB now()。
+ * 该任务不适用 dry-run（计划 §4.2：只改谓词）；指标仍写 `AUTH:CLEANUP:*`。
  */
 @Injectable()
 export class AuthRefreshTokenPgPurgeService {
   private readonly logger = new Logger(AuthRefreshTokenPgPurgeService.name)
 
   constructor(
-    // 数据权限：auth_refresh_token 在注册表豁免清单（登录会话系统表）；
-    // 本 job 是纯系统任务（cron，无请求用户），按过期列物理回收。
-    @InjectRepository(AuthRefreshTokenEntity, WalnutPGConnectionName)
-    private readonly repository: Repository<AuthRefreshTokenEntity>,
-    // W2-A：cron 单实例 try-lock（AppTechCacheModule @Global，见 cache.cron-lock.ts）
+    @InjectDataSource(WalnutPGConnectionName)
+    private readonly dataSource: DataSource,
+    // 既有外层锁（W2-A）：保留原锁键名 `purgeExpiredRefreshTokens`，滚动升级期间
+    // 新旧实例仍互斥
     private readonly cronLock: AppTechCacheCronLockService,
+    private readonly cleanupRunner: AppTechCacheCleanupTaskRunnerService,
   ) {}
 
   /**
-   * @description DELETE FROM auth_refresh_token WHERE expired_at < now()
-   *
-   * W2-A：多进程（api + worker / 多副本）时同一 tick 只允许一个实例执行；
-   * `waitForCompletion` 防同实例上一次未跑完时自重叠。任务体**整体**在 `runExclusive`
-   * 回调里 —— 拿不到锁时不会执行任何删除（也不再提供 `useLock` 布尔开关，避免误用）。
-   *
-   * @returns 删除行数；`null` = 本次 tick 未拿到锁（另一实例在执行），与「没有过期行
-   *   （返回 0）」区分。
+   * @description 删除 `expired_at < now() - retention` 的 RT 行（批处理）
+   * 任务体**整体**在 `runExclusive` 回调里 —— 拿不到锁时不会执行任何删除。
+   * @returns 删除行数；`null` = 本次 tick 未拿到锁 / 任务失败，与「没有过期行（返回 0）」区分。
    */
   @Cron(CronExpression.EVERY_HOUR, {
     name: WalnutAdminConstAppCronTaskNames.AUTH_DELETE_REFRESH_PG_PURGE,
     waitForCompletion: true,
   })
   async purgeExpiredRefreshTokens(): Promise<number | null> {
-    const purged = await this.cronLock.runExclusive('purgeExpiredRefreshTokens', 300, async () =>
-      this.doPurgeExpiredRefreshTokens(),
+    const result = await this.cronLock.runExclusive(
+      WalnutAdminConstAppCleanupJob.PURGE_EXPIRED_RT,
+      300,
+      async () =>
+        this.cleanupRunner.run({
+          job: WalnutAdminConstAppCleanupJob.PURGE_EXPIRED_RT,
+          dryRun: false,
+          useLock: false,
+          task: async () => this.doPurgeExpiredRefreshTokens(),
+        }),
     )
 
-    // runExclusive 的 undefined = 未拿到锁、本次 tick 被跳过（任务体未执行）；
-    // 用 null 表达「本次没跑」，不伪装成「删了 0 行」
-    return purged ?? null
+    // runExclusive 的 undefined = 未拿到锁；runner 的 failed = 任务体抛错（已记录）
+    if (result === undefined || result === null || result.failed) {
+      return null
+    }
+
+    return result.lastDeleted
   }
 
   /** 纯任务体（无锁）：只在 @Cron 入口的持锁回调里执行 */
   private async doPurgeExpiredRefreshTokens(): Promise<number> {
-    const result = await this.repository.delete({ expiredAt: LessThan(new Date()) })
+    const { rtRetentionDays } = resolveAuthCleanupConfig()
 
-    const affected = result.affected ?? 0
-    if (affected > 0) {
-      this.logger.log(`[PgPurgeTaskLog] purged expired refresh tokens: ${affected}`)
+    let total = 0
+
+    for (let batch = 0; batch < PURGE_MAX_BATCHES; batch += 1) {
+      // 批内 + 批间都用 DB now()：多副本应用时钟偏差不影响判据
+      const rawResult: unknown = await this.dataSource.query(
+        `DELETE FROM auth_refresh_token
+          WHERE id IN (
+            SELECT id
+              FROM auth_refresh_token
+             WHERE expired_at < now() - make_interval(days => $1::int)
+             ORDER BY expired_at
+             LIMIT $2::int
+             FOR UPDATE SKIP LOCKED
+          )
+          RETURNING id`,
+        [rtRetentionDays, PURGE_BATCH_SIZE],
+      )
+
+      const deleted = extractPgReturningRows<{ id: string }>(rawResult).length
+      total += deleted
+
+      if (deleted < PURGE_BATCH_SIZE) {
+        break
+      }
     }
 
-    return affected
+    if (total > 0) {
+      this.logger.log(
+        `[CleanupTaskLog] purged expired refresh tokens older than ${rtRetentionDays}d: ${total}`,
+      )
+    }
+
+    return total
   }
 }

@@ -25,6 +25,7 @@
   "dependencies": {
     "@vueuse/core": "catalog:",
     "@walnut/client": "workspace:*",
+    "@walnut/utils": "workspace:*",
     "animate.css": "catalog:",
     "easy-fns-ts": "catalog:",
     "lodash-es": "catalog:"
@@ -44,7 +45,7 @@
     "vue": "catalog:"
   },
   "engines": {
-    "node": ">=24.22.1",
+    "node": ">=24.24.0",
     "pnpm": ">=12.10.0"
   },
   "walnut": {

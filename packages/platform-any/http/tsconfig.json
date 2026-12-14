@@ -1,0 +1,12 @@
+{
+  // platform-any 走 ts.json（Node 原生可执行的纯逻辑预设，带 erasableSyntaxOnly），
+  // 不用 vue.json —— 本包零 Vue 依赖（ADR 0041）。
+  // `lib` 显式补 DOM 只为三处 Web 标准 API 的类型：`AbortController` / `URLSearchParams`
+  "extends": "@walnut/tsconfig/ts.json",
+  "compilerOptions": {
+    "lib": ["DOM", "ESNext", "DOM.Iterable"],
+    "types": []
+  },
+  "include": ["src/**/*.ts", "src/**/*.d.ts"],
+  "exclude": ["node_modules", "dist"]
+}

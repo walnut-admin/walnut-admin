@@ -1,26 +1,12 @@
 /**
- * Flaky 隔离名单（P2-1）：`quarantine.json` 的读取、校验与「从默认执行中排除」的 grep 构造。
+ * Flaky 隔离名单：`quarantine.json` 的读取、校验与「从默认执行中排除」的 grep 构造。
  *
  * 机制分成两层，缺一不可：
- * 1. **用例侧标签**：要隔离的用例挂 `{ tag: '@quarantine' }`（P1-5 已建的原生 tag），
+ * 1. **用例侧标签**：要隔离的用例挂 `{ tag: '@quarantine' }`（已建的原生 tag），
  *    这样人工复查可以 `--grep @quarantine` 只跑它们；
  * 2. **名单侧排除**：本文件的条目按 `testName`（用例标题，**不含** project 名）生成正则，
  *    由 `playwright.config.ts` 挂到各 project 的 `grepInvert` —— 默认全量不会执行它们。
  *
- * 为什么用配置级 `grepInvert` 而不是用例级 `test.skip()`：
- * - 名单是**运行前**的决策，`test.skip()` 要写进 spec、把「为什么跳过」的事实藏进代码；
- * - `run.ts` 追加 CLI `--grep-invert` 会**覆盖** config 里 risk project 的 `/@network/` 排除
- *   （CLI 优先于 config），等于把 @network 用例带进离线 run —— 这是不变量级的事故；
- *   配置级 `grepInvert` 可以和 `/@network/` 并存（数组形式），两条排除同时生效。
- *
- * `E2E_INCLUDE_QUARANTINE=1`（nightly 复核 / 人工排查）时本模块返回空名单，等于不排除。
- *
- * **本仓口径的取舍**：仓库当前只有 nightly、没有 PR 门禁，所以「nightly 跑但不作为门禁」
- * 没有第二道可挂。默认把名单条目从 nightly 全量里排除，等于「隔离 = 不跑」；entry 的
- * `owner` + `reviewAt` 是防止它被遗忘的唯一机制（到期会在 config 加载时告警）。要让 nightly
- * 真正跑到它们又不当门禁，需要独立的 continue-on-error job（另起一套库 / 产物），成本与
- * 误报噪音都不划算 —— 需要时用 `E2E_INCLUDE_QUARANTINE=1 pnpm walnut e2e -- --grep @quarantine`
- * 人工跑一遍并在名单里更新结论。
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'

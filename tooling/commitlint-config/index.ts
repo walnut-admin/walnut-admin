@@ -2,11 +2,11 @@
 const SCOPES = [
   // apps
   'admin',
-  // 桌面壳（apps/desktop：Electron + electron-vite，2026-12-03 P1）
+  // 桌面壳（apps/desktop：Electron + electron-vite）
   'desktop',
-  // 移动端（apps/mobile-app：Vue 3 + Vite web 内核 + Capacitor Android 壳，2026-12-04 M1）
+  // 移动端（apps/mobile-app：Vue 3 + Vite web 内核 + Capacitor Android 壳）
   'mobile-app',
-  // 微信小程序（apps/miniapp：Taro 4.3 + Webpack5 + Vue 3，2026-12-04 M2）
+  // 微信小程序（apps/miniapp：weapp-vite 7 + wevu + Vue 3）
   'miniapp',
   'server',
   'docs',
@@ -19,14 +19,14 @@ const SCOPES = [
   // platform-web
   'client',
   'http',
-  // 高阶组件包（2026-12-02 从 UI 包拆出、先于它落地；ui 是它的后续兄弟包）
+  // 高阶组件包（从 UI 包拆出、先于它落地；ui 是它的后续兄弟包）
   'hoc',
   'ui',
-  // UI 目录组的 composite 层（2026-12-02 P2a 从 @walnut/ui 平移出 5 个组件后落地）
+  // UI 目录组的 composite 层（从 @walnut/ui 平移出 5 个组件后落地）
   'ui-composite',
-  // UI 目录组的 motion 层（2026-12-02 P3：过渡 / 动效件，peer 只有 vue）
+  // UI 目录组的 motion 层（过渡 / 动效件，peer 只有 vue）
   'ui-motion',
-  // UI 目录组的 plugin 层（2026-12-02 P4：轻三方能力封装，三方库走 optional peer）
+  // UI 目录组的 plugin 层（轻三方能力封装，三方库走 optional peer）
   'ui-plugin',
   // generated（packages/generated/api-types：openapi 生成物，零手写）
   'api-types',
@@ -72,19 +72,9 @@ export default {
     // 发版脚本用 `chore(release): vX.Y.Z`：`scope-empty: never` 会拒绝无 scope 的
     // `chore: release …`，而 release 提交被拒会让 tag 指向一个不含版本号的提交（后果严重）。
     'scope-enum': [2, 'always', SCOPES],
-    // **刻意关掉 `subject-case`**（2026-09-23 裁决）。
-    //
-    // `@commitlint/config-conventional` 默认把它设成 `never` + `[sentence-case, start-case,
-    // pascal-case, upper-case]`，而 `sentence-case` 的实现是 `upperFirst(x) === x`
-    // —— 于是**任何以大写拉丁字母开头的 subject 一律被拒**：`fix(admin): F9 裁决…`、
-    // `feat(tooling): NODE_ENV …`、`docs(docs): R7 记一笔…` 全中。
-    // 实测代价：2026-09-23 一次会话里因此改了 **4 次**提交信息，每次只能改成中文开头。
-    //
-    // 关掉它**不削弱门禁**：type 的大小写由 `type-case` 管、类型白名单由 `type-enum` 管、
-    // scope 的大小写由 `scope-case` 管、scope 白名单由 `scope-enum` 管。
-    // 它唯一拦住的「英文 Sentence Case」在本仓没有意义 —— changelog 全中文，
-    // 而它误伤的「拉丁词/缩写开头」恰恰是正常写法。
-    // 同一条判断的另一面见仓库根 `AGENTS.md` 的关键纪律 11：一个开始误报的门禁等于没有门禁。
+    // 不启用 `subject-case`：它会把以大写拉丁字母开头的 subject 一律判错，而本仓 changelog
+    // 全中文、拉丁词/缩写开头恰是正常写法。type / scope 的大小写与白名单已由
+    // `type-case` / `type-enum` / `scope-case` / `scope-enum` 分别守住，门禁没有变松。
     'subject-case': [0],
   },
 }

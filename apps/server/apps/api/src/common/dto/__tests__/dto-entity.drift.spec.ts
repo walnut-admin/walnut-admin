@@ -38,7 +38,6 @@ import { WalnutModelName } from '@walnut-server/db'
 import {
   colorModeConst,
   CVDConst,
-  DeviceLinkConst,
   fontSizeConst,
   layoutModeConst,
   LockModeConst,
@@ -108,24 +107,11 @@ import { SysDeletedDTOBase } from '@/modules/system/deleted/dto/deleted.dto'
 
 /**
  * DTO ↔ Entity 漂移守卫（B5-5）—— 防「同一形状写两遍」的机械护栏，纯 reflection、零 DB。
- *
- * 背景事实：menu meta 的默认值曾同时写在 dto 装饰器 `default`、entity `@Column default`、
- * `SYS_MENU_META_FIELD_MAP` 第三元与 migration DDL 四处；DTO 派生链（Create/Update/List）
- * 的字段口径也曾在 RealPartialType 下静默漂移。本守卫按三个维度把「DTO 基座类 ↔ 实体」
- * 的结构对齐钉死，漂移即红：
- *
- * ① 字段集合：每个 DTOBase 的 @Expose 字段 ⊆ 对应 entity 的属性集 ∪ 显式白名单
- *    （白名单逐条注释派生理由，不许静默扩）；
+ * ① 字段集合：每个 DTOBase 的 @Expose 字段 ⊆ 对应 entity 的属性集 ∪ 显式白名单（白名单逐条注释派生理由，不许静默扩）；
  * ② `SYS_MENU_META_FIELD_MAP` 的 columnKey 全部是 SysMenuEntity 的真实列；
- * ③ 注册完备：全仓 glob 出的每个 `*DTOBase` 都必须在下方清单里登记（modelName → entity），
- *    且登记制恢复注册表（各域 registerXxxRecoverable 的运行期内容）的 modelName → entity
- *    与本清单一致（SYS_DELETED 除外 ——
- *    sys_deleted 是快照表本体，不进回收站）。
- *
+ * ③ 注册完备：全仓 glob 出的每个 `*DTOBase` 都必须在下方清单里登记（modelName → entity），且登记制恢复注册表（各域 registerXxxRecoverable 的运行期内容）的 modelName → entity 与本清单一致（SYS_DELETED 除外 ——sys_deleted 是快照表本体，不进回收站）。
  * 附：menu Create/Update 口径快照（B5-5 统一后的 wire 白名单与必填核，改口径先改这里）。
- *
- * 值语义（回填默认值的具体取值、422 wire 行为）不在此处钉 —— 那是 menu.api-spec /
- * menu.role.pg.int-spec 的职责；本文件只拦「结构漂移」。
+ * 值语义（回填默认值的具体取值、422 wire 行为）不在此处钉 —— 那是 menu.api-spec / menu.role.pg.int-spec 的职责；本文件只拦「结构漂移」。
  */
 
 interface IDtoEntityDriftCase {
@@ -378,12 +364,9 @@ function entityColumnDefault(entity: ClassConstructor<object>, propertyName: str
   return typeof def === 'function' ? (def as () => unknown)() : (def ?? null)
 }
 
-// ③ 的机械完备面：fs 扫全仓 dto 文件 + 动态 import，收集导出的 *DTOBase 类名。
-// 新增基座类不登记进 DTO_ENTITY_CASES → 本清单与扫描集合的差集即红。
-// （动态 import 而非 import.meta.glob：glob 是 Vite 专有扩展、不属于标准 import.meta；
-// server 已是 esnext/bundler + package type=module（import.meta 本身合法），这里仍只用标准
-// 语法，vitest 侧对绝对路径的动态 import 走同一 transform 管道。
-// 这里只比对类名字符串，双实例不参与身份比较。）
+// ③ 的机械完备面：fs 扫全仓 dto 文件 + 动态 import，收集导出的 *DTOBase 类名。新增基座类不登记进 DTO_ENTITY_CASES → 本清单与扫描集合的差集即红。
+// （动态 import 而非 import.meta.glob：glob 是 Vite 专有扩展、不属于标准 import.meta；server 已是 esnext/bundler + package type=module（import.meta 本身合法），这里仍只用标准
+// 语法，vitest 侧对绝对路径的动态 import 走同一 transform 管道。这里只比对类名字符串，双实例不参与身份比较。）
 
 function listDtoFiles(dir: string): string[] {
   const found: string[] = []
@@ -414,10 +397,7 @@ function scanRoots(): string[] {
 
 /**
  * 全仓 `.ts` 源码文件（跳过单测：spec 里可以造任意形状的临时类）。
- *
- * F-37：原先只认 `*.dto.ts`，于是「基座类住在别的文件名里」这件事对完备性扫描完全隐形
- * （扫不到 ⇒ 既不进 found 也不进 stale，永远绿）。这里按**文件扩展名无关**的面取文件，
- * 再在 ③b 里用显式约定收口。
+ * F-37：原先只认 `*.dto.ts`，于是「基座类住在别的文件名里」这件事对完备性扫描完全隐形（扫不到 ⇒ 既不进 found 也不进 stale，永远绿）。这里按**文件扩展名无关**的面取文件，再在 ③b 里用显式约定收口。
  */
 function listTsFiles(dir: string): string[] {
   const found: string[] = []
@@ -461,15 +441,12 @@ function globDeclaredBaseClasses(
 
 async function globFoundDtoBaseNames(): Promise<Set<string>> {
   const found = new Set<string>()
-  // 批 6：身份栈 DTO 随内核下沉 libs/identity；批 7：system 域 DTO 下沉 libs/system；
-  // 批 9：app / shared 域 DTO 下沉 libs/app-domain。扫描面按**全 lib**取（`libs/<lib>/src`，
-  // 未来新 lib 自动纳入），再加 app 侧 modules —— 漏扫 = 已登记的 DTOBase 被误报 stale，
-  // 而新增 lib 里的未登记基座则免检。
-  // 扫描面只认「.dto.ts + 类名以 DTOBase 结尾」是**安全的**：这两条不是隐含假设，而是由下面
-  // ③b 机械断言的约定（任何 *Base 类都必须住 .dto.ts 且叫 *DTOBase），违反时 ③b 先红。
-  // libs/auth 的 5 个 .dto.ts 只派生自 system 的 SysMenuMetaDTOBase / SysMenuDTOSafe
-  // （登录出参的投影面），不声明自己的 *DTOBase，故无需登记；若将来出现新的
-  // 字段基座，本扫描面会直接把它揪出来。
+  /*
+   * 身份栈 DTO 随内核下沉 libs/identity；：system 域 DTO 下沉 libs/system；
+   * app / shared 域 DTO 下沉 libs/app-domain。扫描面按**全 lib**取（`libs/<lib>/src`，未来新 lib 自动纳入），再加 app 侧 modules —— 漏扫 = 已登记的 DTOBase 被误报 stale，而新增 lib 里的未登记基座则免检。
+   * 扫描面只认「.dto.ts + 类名以 DTOBase 结尾」是**安全的**：这两条不是隐含假设，而是由下面③b 机械断言的约定（任何 *Base 类都必须住 .dto.ts 且叫 *DTOBase），违反时 ③b 先红。
+   * libs/auth 的 5 个 .dto.ts 只派生自 system 的 SysMenuMetaDTOBase / SysMenuDTOSafe（登录出参的投影面），不声明自己的 *DTOBase，故无需登记；若将来出现新的字段基座，本扫描面会直接把它揪出来。
+   */
   for (const dtoDir of scanRoots()) {
     for (const file of listDtoFiles(dtoDir)) {
       const namespace = (await import(pathToFileURL(file).href)) as Record<string, unknown>
@@ -562,7 +539,7 @@ describe('dto ↔ entity 漂移守卫（纯 reflection，防同一形状写两�
     // 同名 DTOBase 唯一（不存在一个基座登记两次）
     expect(DTO_ENTITY_CASES.length).toBe(mapped.size)
 
-    // 登记制对账（批 7）：在纯注册表实例上重放各域**运行期**的登记函数（system / identity /
+    // 登记制对账：在纯注册表实例上重放各域**运行期**的登记函数（system / identity /
     // app+auth+shared），再按 modelName 对账 —— 不是静态扫源码，与 Nest 装配走同一份
     // registerXxxRecoverable 逻辑。除快照表本体外，登记的 modelName 都可恢复且实体同源。
     const recoverRegistry = new WalnutAdminRecoverableRegistry()
@@ -583,8 +560,7 @@ describe('dto ↔ entity 漂移守卫（纯 reflection，防同一形状写两�
     }
 
     // AUTH_REFRESH_TOKEN 无 DTOBase（auth 域无 wire DTO 面），进不了上方清单，
-    // 单独钉登记 —— 漏登记 = refresh token 从回收站永久无法恢复（批 7 评审补）。
-    // 残余风险：本对账走各域聚合登记函数，module 漏挂 provider 时这里仍绿；
+    // 单独钉登记 —— 漏登记 = refresh token 从回收站永久无法恢复（评审补）。残余风险：本对账走各域聚合登记函数，module 漏挂 provider 时这里仍绿；
     // 该面由 openapi:export 全量启动的 26 条 registered 日志兜底（每批门禁必跑）。
     expect(
       recoverRegistry.getEntry(WalnutModelName.AUTH_REFRESH_TOKEN),
@@ -619,7 +595,7 @@ describe('dto ↔ entity 漂移守卫（纯 reflection，防同一形状写两�
 
 describe('menu Create/Update 口径快照（B5-5 统一后的 wire 白名单与必填核）', () => {
   const CREATE_REQUIRED = ['type']
-  const CREATE_OPTIONAL = ['pid', 'path', 'name', 'component', 'title', 'icon', 'meta']
+  const CREATE_OPTIONAL = ['pid', 'path', 'name', 'component', 'title', 'icon', 'realm', 'meta']
 
   it('create 白名单 = type 必填核 ∪ 可选余部（id/createdAt/updatedAt 不进写路径）', () => {
     const keys = dtoExposedKeys(SysMenuDTOCreateRequest).sort()
@@ -660,17 +636,12 @@ describe('menu Create/Update 口径快照（B5-5 统一后的 wire 白名单与�
   })
 })
 
-// ─── 枚举三方守卫：DTO IsEnum/IsIn ↔ 源常量 ↔ InitSchema CHECK ────────────────────
-//
-// 同一枚举值集写三遍：源常量（@walnut-server/const / @walnut/contract / 模块 *.const.ts /
-// 个别内联 dto 文件）、DTO 的 IsEnum/IsIn 元数据、migration 的 `CHECK (col IN (...))`。
-// phase2 期间已有过「25 字符 → 按 const 口径放宽 varchar(32)，CHECK 手工取全部 10 个
-// const 值」的沟通过成本 —— 三方漂移（DTO 加值 migration 没跟、CHECK 多值 const 没有、
-// DTO 手抄字面量不引常量）全靠这里机械拦。
-//
-// 手法（纯静态文本 + reflection，零 DB）：正则抽取 InitSchema.ts 的 `CHECK (col IN (...))`
-// 值集；源常量按下方 ENUM_SOURCE_CASES 显式登记；DTO 侧走 class-validator 元数据
-// （name === 'isEnum' | 'isIn'），按 entity 表名 + snake_case(属性) 对到 CHECK 列上。
+/*
+ * ─── 枚举三方守卫：DTO IsEnum/IsIn ↔ 源常量 ↔ InitSchema CHECK ────────────────────
+ * 同一枚举值集写三遍：源常量（@walnut-server/const / @walnut/contract / 模块 *.const.ts /个别内联 dto 文件）、DTO 的 IsEnum/IsIn 元数据、migration 的 `CHECK (col IN (...))`。
+ * phase2 期间已有过「25 字符 → 按 const 口径放宽 varchar(32)，CHECK 手工取全部 10 个 const 值」的沟通过成本 —— 三方漂移（DTO 加值 migration 没跟、CHECK 多值 const 没有、DTO 手抄字面量不引常量）全靠这里机械拦。
+ * 手法（纯静态文本 + reflection，零 DB）：正则抽取 InitSchema.ts 的 `CHECK (col IN (...))` 值集；源常量按下方 ENUM_SOURCE_CASES 显式登记；DTO 侧走 class-validator 元数据（name === 'isEnum' | 'isIn'），按 entity 表名 + snake_case(属性) 对到 CHECK 列上。
+ */
 
 interface IEnumSourceCase {
   /** migration 里 `CONSTRAINT ck_xxx` 的约束名（INIT_SCHEMA 里唯一） */
@@ -781,19 +752,12 @@ const ENUM_SOURCE_CASES: ReadonlyArray<IEnumSourceCase> = [
     source: SysDictDataTagTypeConst,
     expectDtoEnum: true,
   },
-  // C10-2 / D9：语言代号封闭到 contract Locale（DTO onlyIn / OpenAPI enum / DB CHECK 三处同集）
+  // C10-2：语言代号封闭到 contract Locale（DTO onlyIn / OpenAPI enum / DB CHECK 三处同集）
   {
     constraintName: 'ck_sys_lang_lang',
     table: 'sys_lang',
     column: 'lang',
     source: Locale,
-    expectDtoEnum: true,
-  },
-  {
-    constraintName: 'ck_user_device_link_type',
-    table: 'sys_user_device',
-    column: 'link_type',
-    source: DeviceLinkConst,
     expectDtoEnum: true,
   },
   {
@@ -1090,7 +1054,7 @@ describe('枚举三方守卫（DTO IsEnum/IsIn ↔ 源常量 ↔ InitSchema CHEC
       }
     }
 
-    // 存在性守卫（P2-1）：coveredConstraints 只收「DTO 真有 IsEnum/IsIn 元数据」的约束。
+    // 存在性守卫：coveredConstraints 只收「DTO 真有 IsEnum/IsIn 元数据」的约束。
     // 少了这段，DTO 侧 onlyIn/IsEnum 被整段删掉时值集比对会因无元数据而空转（假绿）。
     const missingDtoCoverage = ENUM_SOURCE_CASES.filter((c) => c.expectDtoEnum === true)
       .map((c) => c.constraintName)

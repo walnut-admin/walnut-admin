@@ -3,28 +3,13 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * L1（2026-11-27）：锁屏密码「计次 / 退避 / 最近变更」三列 + 一条操作日志取值。
+ * 锁屏密码的「计次 / 退避 / 最近变更」三列 + 一条操作日志取值。
  *
- * ## 为什么加列而不是只放 Redis
- * 本仓既有纪律是「DB 是真源、缓存丢失不得软化安全」（P1-20 的 fail-open 修复口径）。
- * 把爆破预算放 Redis 的话，清一次缓存就重置了计数 —— 等于没有退避。三列：
- *
- * | 列 | 作用 |
- * |---|---|
- * | `lock_pwd_fail_count` | 连续失败次数（成功解锁 / 管理员重置即清零） |
- * | `lock_pwd_locked_until` | 退避截止时间；退避期内一律拒绝（与密码对错无关，避免侧信道） |
- * | `lock_pwd_updated_at` | 最近设置/变更时间（审计 + UI 展示；不是 bcrypt cost 版本号） |
- *
- * 曲线（30s→1m→2m→5m→15m→30m 封顶，5 次失败起）的唯一真源是
- * `libs/identity/src/user_lock/lock-pwd-backoff.ts`；这里只落列，不复制曲线。
- *
- * ## 为什么本文件还改了一条 CHECK
- * 管理员重置锁屏要写审计（Q6），`sys_log_operate.operation` 是 CHECK IN 枚举列 ——
- * 新增取值 `user.lock.reset` 必须同时出现在 `InitSchema`（新库）与本迁移（存量库）里，
- * 否则写入时撞 23514（受控 40000 但操作已经生效，日志丢失）。两边同集由
- * `dto-entity.drift.spec.ts` 的枚举三方守卫机械钉住。
- *
- * 生产未上线 ⇒ 不需要数据回填：存量 `lock_pwd_hash` 为空的行按「未设置密码」处理。
+ * 计数放 DB 而不是 Redis：清缓存不得重置爆破预算；三列分别记失败次数、退避截止与
+ * 最近变更时间。退避曲线唯一真源是 `libs/identity/src/user_lock/lock-pwd-backoff.ts`，
+ * 这里只落列。管理员重置要写审计，`sys_log_operate.operation` 的 CHECK 同步加入
+ * `user.lock.reset`（新库 InitSchema 与存量库两边同集，drift spec 钉住）。
+ * 生产未上线，存量 `lock_pwd_hash` 为空的行按「未设置密码」处理，无需回填。
  */
 
 const FK_COLUMNS = [

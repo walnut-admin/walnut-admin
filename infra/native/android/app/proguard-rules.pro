@@ -19,3 +19,9 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Capacitor 通过反射调用 @PluginMethod 方法；插件类与 SecureStore 是 app-local，
+# 显式 keep 住，避免 release minify 后插件方法被裁掉。
+-keep class com.walnut.mobile.WalnutSecureStoragePlugin { *; }
+-keep class com.walnut.mobile.SecureStore { *; }
+-keep class com.walnut.mobile.SecureStoreException { *; }

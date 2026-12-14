@@ -7,11 +7,7 @@ import { createCapDetachedFromProcessHooks, WALNUT_ADMIN_CAP_PROCESS_EVENTS } fr
 
 /**
  * cap.js SIGTERM 竞争的**根因钉子**。
- *
- * cap.js 4.0.5 在构造期无条件注册 SIGTERM/SIGINT/SIGQUIT/beforeExit，并在 cleanup 后
- * `process.exit(0)`（node_modules/@cap.js/server/index.js:205-213）。它比 main.ts 的
- * `enableShutdownHooks()` 注册得早，于是部署时进程在 PG / Bull 排空之前就退出。
- *
+ * cap.js 4.0.5 在构造期无条件注册 SIGTERM/SIGINT/SIGQUIT/beforeExit，并在 cleanup 后 `process.exit(0)`（node_modules/@cap.js/server/index.js:205-213）。它比 main.ts 的 `enableShutdownHooks()` 注册得早，于是部署时进程在 PG / Bull 排空之前就退出。
  * 这里守住三件事：
  * 1. 摘下之后进程上不再留 cap 的监听器（根因消失）；
  * 2. 摘的**正是**会 `process.exit(0)` 的那个函数（负向对照：不摘就会退）；

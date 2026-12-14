@@ -21,7 +21,6 @@ export const AppRouter = createRouter({
  *
  * 守卫的接线（`createRouterGuard`）**不在本模块**：守卫要用 store，而 store 侧要 import 本模块的
  * `AppRouter` / `useAppRouterPush` —— 两者放在一起就是 `router → guard → store → router` 的模块级
- * 循环。接线交给启动序列（`bootstrap.ts` 的 `router` 步骤），守卫之间的注册顺序与原来逐字一致。
  */
 export function setupRouter(app: App) {
   app.use(AppRouter)

@@ -2,41 +2,51 @@ import { Module } from '@nestjs/common'
 
 import { SysMenuSharedModule } from '@walnut-server/system'
 import { AuthService } from './auth.service'
+import { AuthAdmissionModule } from './modules/admission/auth-policy.module'
+import { AppPasswordModule } from './modules/app-password/app-password.module'
+import { AppAuthModule } from './modules/app/app-auth.module'
+import { AuthAuditModule } from './modules/audit/audit.module'
+import { AuthClientModule } from './modules/client/client.module'
+import { AuthContextModule } from './modules/context/auth-context.module'
 import { AuthGoogleModule } from './modules/google/google.module'
 import { JwtAccessTokenStrategy } from './modules/jwt/jwt-access.strategy'
+import { AuthLoginIntentModule } from './modules/login-intent/login-intent.module'
+import { SessionMaintenanceModule } from './modules/maintenance/session-maintenance.module'
 import { AuthMfaModule } from './modules/mfa/mfa.module'
 import { OAuthGiteeModule } from './modules/oauth/gitee/gitee.module'
 import { OAuthGitHubModule } from './modules/oauth/github/github.module'
 import { AuthOpaqueModule } from './modules/opaque/opaque.module'
 import { OtpModule } from './modules/otp/otp.module'
 import { AuthRefreshModule } from './modules/refresh/refresh.module'
+import { AuthSessionManagementModule } from './modules/session/session-management.module'
 import { AuthSessionModule } from './modules/session/session.module'
 import { AuthSharedModule } from './modules/shared/shared.module'
 import { AuthSignoutModule } from './modules/signout/signout.module'
+import { AuthWechatModule } from './modules/wechat/wechat.module'
 
 /**
- * auth 域的聚合模块（libs 解耦批 8）。
- *
- * app 的 `modules/auth/auth.module.ts` 只 import 本聚合 + `AuthHttpModule`
- * （controller 与 passport mixin guard 的 HTTP 组合根）。子模块接入顺序与解耦前
- * `AuthModule` 完全一致（signout → menu shared → session → shared → refresh → otp →
- * google → opaque → mfa → gitee → github）—— Swagger 路径装配顺序不变。
- *
- * 说明：**controller 不在 lib 里**。auth 的 9 个 controller 依赖 wire DTO
- * （`SysUserDTOSafe`，swagger schema 注册顺序留 app）与 app 侧 guard 装配 ——
- * log.auth decorator 已在 V5 下沉 `@walnut-server/guards`；放进 lib 仍会形成
- * lib → app 反向依赖。它们由 app 的
- * `apps/api/src/modules/auth/auth-http.module.ts` 声明。
- *
- * `JwtAccessTokenStrategy` 与 `AuthService` 随域下沉；`JwtAccessGuard` 由 app
- * `APP_GUARD` 从 `@walnut-server/auth` 引用（类名与注册顺序不变）。
+ * auth 域的聚合模块：app 的 `modules/auth/auth.module.ts` 只 import 本聚合 +
+ * `AuthHttpModule`（controller 与 passport mixin guard 的组合根）。
+ * controller 不在 lib —— 依赖 `SysUserDTOSafe` wire DTO（swagger schema 注册顺序留
+ * app）与 app 侧 guard 装配；`JwtAccessTokenStrategy` / `AuthService` 随域下沉，
+ * `JwtAccessGuard` 由 app `APP_GUARD` 引用。子模块接入顺序保持解耦前顺序。
  */
 @Module({
   imports: [
+    AuthAuditModule,
     AuthSignoutModule,
 
+    // 请求级 AuthContext（K0：writer 纯函数 + 空聚合模块，零 provider）
+    AuthContextModule,
+
+    // 准入 PDP（K1 骨架）：RealmGuard 与刷新入口共享同一决策函数
+    AuthAdmissionModule,
+
+    AuthClientModule,
     SysMenuSharedModule,
     AuthSessionModule,
+    AuthSessionManagementModule,
+    SessionMaintenanceModule,
     AuthSharedModule,
 
     AuthRefreshModule,
@@ -44,6 +54,16 @@ import { AuthSignoutModule } from './modules/signout/signout.module'
     AuthGoogleModule,
     AuthOpaqueModule,
     AuthMfaModule,
+
+    // 小程序微信（app realm）：登录 / 手机号 quick-verify / 绑定 / signKey
+    AuthWechatModule,
+
+    // app realm 登录自助面（B2：能力探测；B4 账号密码）
+    AppAuthModule,
+    AppPasswordModule,
+
+    // 扫码登录 / 本机桌面端一键登录共享的 login intent 纯状态机（Q0）
+    AuthLoginIntentModule,
 
     // https://gitee.com/oauth/applications
     OAuthGiteeModule,
@@ -53,17 +73,26 @@ import { AuthSignoutModule } from './modules/signout/signout.module'
   providers: [AuthService, JwtAccessTokenStrategy],
   exports: [
     AuthService,
+    AuthAdmissionModule,
+    AuthContextModule,
+    AuthClientModule,
     AuthSignoutModule,
     SysMenuSharedModule,
     AuthSessionModule,
+    AuthSessionManagementModule,
+    SessionMaintenanceModule,
     AuthSharedModule,
     AuthRefreshModule,
     OtpModule,
     AuthGoogleModule,
     AuthOpaqueModule,
     AuthMfaModule,
+    AuthWechatModule,
+    AuthLoginIntentModule,
     OAuthGiteeModule,
     OAuthGitHubModule,
+    AppAuthModule,
+    AppPasswordModule,
   ],
 })
 export class SysAuthModule {}

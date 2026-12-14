@@ -3,14 +3,14 @@ import type { OpenAPIObject, ResponseObject, SchemaObject } from '@nestjs/swagge
 import { DiscoveryModule } from '@nestjs/core'
 import { DiskHealthIndicator, FetchHealthIndicator, MemoryHealthIndicator } from '@nestjs/terminus'
 import { Test } from '@nestjs/testing'
-import { AppTechCachePermissionsService } from '@walnut-server/cache'
+import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '@walnut-server/guards'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createSwaggerDocument } from '@/common/swagger/swagger.document'
 import { AppTechHealthController, getDiskHealthCheckPath } from '../health.controller'
 import { AppTechHealthProbeService } from '../health.probe.service'
 
-// P3-22：disk 健康检查路径此前硬编码 `C:/`，非 Windows 部署恒失败（DiskHealthIndicator
+// disk 健康检查路径此前硬编码 `C:/`，非 Windows 部署恒失败（DiskHealthIndicator
 // 抛错 → 全局兜底 50000）。单测钉住平台分支；HTTP 层的「受控二值」仍由 health.api-spec 覆盖。
 describe('app/health disk 根路径（P3-22 跨平台）', () => {
   it('win32 → 系统盘 C:/', () => {
@@ -25,15 +25,10 @@ describe('app/health disk 根路径（P3-22 跨平台）', () => {
 
 /**
  * F-09 / 裁决 Q5-a：health 五个端点的 swagger 声明覆盖 terminus 默认值。
- *
  * 两个失真点各自有用例：
- * 1. terminus `@HealthCheck()` 自带 `503`，而本仓实现失败时是 HTTP 200 + code 50000
- *    （全局异常过滤器兜底）—— 声明 503 会让编排方判活误判；
- * 2. terminus 声明的 `{status, info, details, error}` 外壳不是本仓的响应形状：真实响应是
- *    统一壳 `{code, msg, data}`，`data` 是 `{ <indicator>: { status, ... } }`。
- *
- * 断言落在 `createSwaggerDocument` 的产物上（关掉 terminus 默认声明的那半边也必须被证伪，
- * 只改装饰器不算修完）。
+ * 1. terminus `@HealthCheck()` 自带 `503`，而本仓实现失败时是 HTTP 200 + code 50000（全局异常过滤器兜底）—— 声明 503 会让编排方判活误判；
+ * 2. terminus 声明的 `{status, info, details, error}` 外壳不是本仓的响应形状：真实响应是统一壳 `{code, msg, data}`，`data` 是 `{ <indicator>: { status, ... } }`。
+ * 断言落在 `createSwaggerDocument` 的产物上（关掉 terminus 默认声明的那半边也必须被证伪，只改装饰器不算修完）。
  */
 const HEALTH_ENDPOINTS = [
   { path: '/app/health/network', indicator: 'baidu' },
@@ -71,7 +66,7 @@ describe('app/health swagger 声明（F-09：覆盖 terminus 默认、去 503）
         { provide: AppTechHealthProbeService, useValue: {} },
         // 方法级 @WalnutAdminDecoratorHasPermission 挂的是 controller 级 guard，
         // Nest 会解析它的依赖（权限点缓存服务）—— 文档形状用不到，给空实现即可
-        { provide: AppTechCachePermissionsService, useValue: {} },
+        { provide: WALNUT_ADMIN_AUTHORIZATION_PROVIDER, useValue: {} },
         { provide: FetchHealthIndicator, useValue: {} },
         { provide: MemoryHealthIndicator, useValue: {} },
         { provide: DiskHealthIndicator, useValue: {} },
@@ -116,11 +111,15 @@ describe('app/health swagger 声明（F-09：覆盖 terminus 默认、去 503）
     }
   })
 
-  it('壳里的 code 带着全量响应码枚举（F-09 的 code enum 在 health 上同样生效）', () => {
+  it('壳里的 code 带着全量响应码枚举与 x-extensible-enum（F-09 在 health 上同样生效）', () => {
+    const expected = Object.values(WalnutAdminConstAppResponseCode)
     for (const { path } of HEALTH_ENDPOINTS) {
       const properties = okShellProperties(document, path)
+      const code = properties.code as SchemaObject & { 'x-extensible-enum'?: number[] }
+      const branches = code?.allOf as SchemaObject[]
 
-      expect(properties.code?.enum, path).toEqual(Object.values(WalnutAdminConstAppResponseCode))
+      expect(branches?.[0]?.enum, path).toEqual(expected)
+      expect(code?.['x-extensible-enum'], path).toEqual(expected)
     }
   })
 })

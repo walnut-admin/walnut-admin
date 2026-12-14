@@ -5,27 +5,19 @@ import nestConfig, {
 } from '@walnut/eslint-config/nest'
 import { WORKSPACE_SPECIFIER_PATTERNS } from '@walnut/eslint-config/workspace-specifiers'
 
-// ── lib 分层门禁 ───────────────────────────────────────────────────────────────
-// 依赖方向（箭头指向被依赖方，只有上层 import 下层）：
-//   基建 < 技术设施 < 技术装配 < identity < system < auth < security < guards < app-domain
-// 判定式：rank(target) <= rank(source)；唯一例外 exceptions -> blpath。
-// no-restricted-imports 是 core 规则，不需要类型信息。
+// ── lib 分层门禁：依赖方向 基建 < 技术设施 < 技术装配 < identity < system < auth < security < guards < app-domain ──
+// 判定式 rank(target) <= rank(source)（唯一例外 exceptions -> blpath）；no-restricted-imports 是 core 规则，无需类型信息。
+// LINK: apps/docs/src/zh-CN/content/adr/0022-backend-lib-layering-and-composition-roots.md
 const INFRA_LIBS = ['config', 'const', 'db', 'decorators', 'pipes', 'types', 'utils'] as const
 
 // exceptions 是基建层里唯一有外向例外（-> blpath）的 lib：单独一条精确 layer，
 // 不并入 INFRA_LIBS —— 接线对账要求每个 lib 恰好登记进一个 layer 的 libs 数组。
 const EXCEPTION_LIBS = ['exceptions'] as const
 
-// 技术层拆两条（F-14 / Q8a）：tech-base 是「纯技术设施」（不感知域与数据面），
-// tech-assemble 是「跨域装配内核」（repository / list / crud / scope-resolver / token）。
-// 允许边只有 assemble → base **单向**：base 反过来引内核就是环的起点（ip 原引 crud 的
-// 端口 token 即此类，按 Decision 3 把 token 迁回 libs/ip 后方向变正），由 banned 按
-// rank 自动收紧拦住（不需要逐条边清单）。
-// oxfmt-ignore：**必须保持单行** —— `pnpm walnut scaffold:lib` 的 insertLayerList 按
-// `const X = [...]` 的单行字面量插行（跨行会让脚手架直接抛错）。格式化器写入的换行不是
-// 语义，但对这条文本通道是破坏。drift 守卫已改成容忍跨行，唯一的约束来自脚手架。
+// 技术层拆 tech-base（纯技术设施）/ tech-assemble（装配内核），允许边只有 assemble → base 单向（反向即环，banned 按 rank 拦）；数组**必须保持单行** —— scaffold:lib 按单行字面量插行，跨行会让脚手架抛错。
+// LINK: apps/docs/src/zh-CN/content/adr/0022-backend-lib-layering-and-composition-roots.md
 // oxfmt-ignore
-const TECH_BASE_LIBS = ['als', 'blpath', 'cookie', 'crypto', 'lock', 'queue', 'sse', 'cache', 'throttle', 'mailer', 'sms', 'rsa', 'ip'] as const
+const TECH_BASE_LIBS = ['als', 'blpath', 'cookie', 'crypto', 'lock', 'queue', 'sse', 'cache', 'throttle', 'mailer', 'sms', 'rsa', 'ip', 'observability'] as const
 
 const TECH_ASSEMBLE_LIBS = ['repository', 'list', 'crud', 'scope-resolver', 'token'] as const
 
@@ -112,15 +104,9 @@ const libsBoundaryConfig: Linter.Config = {
   },
 }
 
-// libs 专属的两条守卫（只对 libs/** 生效）：
-// 1. 相对路径跨 lib 逃逸（`import '../../system/src/...'` / `export ... from`）走本地规则；
-//    分层 no-restricted-imports 只匹配 `@walnut-server/*` 别名，相对路径是它的盲区。
-// 2. libs 内**零动态 import**：ImportExpression 的 source 可以是模板串 / 拼接 / 变量，静态分层
-//    门禁（no-restricted-imports 与上面的本地规则）对它们全部失效；今天 libs 下没有任何运行时
-//    动态 import，所以按零豁免口径全禁，确需按需加载时在评审中显式豁免。类型位的 `import('x')`
-//    （`typeof import('x')`）是 TSImportType 节点、不产生运行时依赖边，不在本 selector 内。
-// flat config 同一 rules key 后份覆盖前份：这里的 no-restricted-syntax 必须带上 nest 预设的
-// 数据权限 selector，否则 libs 里已有的显式 disable 会变成未使用指令、直连保护静默消失。
+// libs 两条守卫（只对 libs/** 生效）：相对路径跨 lib 逃逸（分层别名规则是盲区）与零动态 import（source 可为模板串/拼接/变量，静态门禁全失效）；确需按需加载时在评审中显式豁免。
+// flat config 同 rules key 后份覆盖前份：no-restricted-syntax 必须带上 nest 预设的数据权限 selector（否则既有 disable 变未使用指令、数据权限直连保护静默消失）。
+// LINK: apps/docs/src/zh-CN/content/adr/0022-backend-lib-layering-and-composition-roots.md
 const libsGuardConfig: Linter.Config = {
   name: 'walnut/server/libs-guard',
   files: ['libs/**/*.ts'],

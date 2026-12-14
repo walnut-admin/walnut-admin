@@ -17,22 +17,11 @@ import {
 
 /**
  * **连接池污染**的真实 PG 复现与回归（libs/db/src/tx.interceptor.ts 失败路径）。
- *
  * bug 形态：拦截器 `startTransaction()` 成功后，catch 里只 `release()` 不 `rollback()`。
- * TypeORM 1.1.2 的 `PostgresQueryRunner.releasePostgresConnection()` 只把 client 还给
- * pg-pool、把 runner 摘出 driver 活跃清单（PostgresQueryRunner.js:93-105）：不发 ROLLBACK、
- * 不清 `isTransactionActive`。于是「带着未提交事务回池」的连接被下一个借主拿走，而 PG 把
- * 事务块内的 `START TRANSACTION` 只当 WARNING + no-op —— 借主看不出自己在别人的未提交事务
- * 里，它的语句全落进那个事务：别人看不见、自己也不提交（seed / 业务写静默丢失）。
+ * TypeORM 1.1.2 的 `PostgresQueryRunner.releasePostgresConnection()` 只把 client 还给 pg-pool、把 runner 摘出 driver 活跃清单（PostgresQueryRunner.js:93-105）：不发 ROLLBACK、不清 `isTransactionActive`。于是「带着未提交事务回池」的连接被下一个借主拿走，而 PG 把事务块内的 `START TRANSACTION` 只当 WARNING + no-op —— 借主看不出自己在别人的未提交事务里，它的语句全落进那个事务：别人看不见、自己也不提交（seed / 业务写静默丢失）。
  * 实测症状：concurrency 集成用例的种子 INSERT 没提交 → `expected 3 to be 1003`。
- *
- * 本 spec 不靠 TypeORM 自述的 `isTransactionActive` 下结论，判据取自**服务端**：
- * `pg_stat_activity.state`（管理连接读，admin 角色对同库 backend 可见）——
- * 「修好后」必须是 `idle`，「bug 态」是 `idle in transaction`。第三条用例是同一判据的
- * **负对照**（把该 runner 的 rollback 钝化，模拟修复前的代码），它证明这条判据真能看见 bug。
- *
- * 同一条判据也套在 `libs/db` 的唯一事务帮手上（拦截器与自管事务现在共用同一份守卫）：
- * 帮手提交 → idle；帮手回调抛错 → idle 且事务号 `aborted`；帮手 setup 抛错 → idle。
+ * 本 spec 不靠 TypeORM 自述的 `isTransactionActive` 下结论，判据取自**服务端**：`pg_stat_activity.state`（管理连接读，admin 角色对同库 backend 可见）——「修好后」必须是 `idle`，「bug 态」是 `idle in transaction`。第三条用例是同一判据的**负对照**（把该 runner 的 rollback 钝化，模拟修复前的代码），它证明这条判据真能看见 bug。
+ * 同一条判据也套在 `libs/db` 的唯一事务帮手上（拦截器与自管事务现在共用同一份守卫）：帮手提交 → idle；帮手回调抛错 → idle 且事务号 `aborted`；帮手 setup 抛错 → idle。
  */
 
 describe('连接池污染：WalnutTxInterceptor 失败路径「先 rollback 再 release」（真实 PG）', () => {
@@ -229,8 +218,7 @@ describe('连接池污染：WalnutTxInterceptor 失败路径「先 rollback 再 
 
   // 顺序是判据的一部分：本用例把一条连接弄成 idle in transaction 后 `pg_terminate_backend`
   // 掐断它，pg-pool 要等 socket error 才会丢弃该 client —— 下一轮 borrowing 可能先摸到
-  // 这条已死的 client（表现是 `terminating connection due to administrator command`）。
-  // 所以负对照**放在最后**，不要往后追加用例。
+  // 这条已死的 client（表现是 `terminating connection due to administrator command`）。所以负对照**放在最后**，不要往后追加用例。
   it('负对照：把该 runner 的 rollback 钝化（= 修复前的「只 release」）⇒ 同一条判据读到 idle in transaction', async () => {
     const { runner, backendPid } = borrowRunner()
     // 只 release 不 rollback —— 正是修复前 catch 分支的错法

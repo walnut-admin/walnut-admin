@@ -1,36 +1,13 @@
 import type { Rule } from 'eslint'
 
 /**
- * 本地 ESLint 规则：**脚本入口的两条形态约定**（待办 P1-19，来自交叉对比的 C5）。
+ * 本地 ESLint 规则：脚本入口的两条形态约定。
  *
- * 为什么是本地规则而不是再写一个 bin：本仓已有成文约定却零判据的两条，都长在**每个文件内部**
- * —— 那是 ESLint 的天然作用域，写成门禁脚本反而要自己解析 AST 与文件发现。
- * 参考仓有 13 条本地规则 + 每条配 RuleTester 正反语料；本仓**只搬这两条**，
- * 因为它们在本仓是「真约定、零判据」，而不是「参考仓有所以我们也要有」。
- *
- * ## `script-header`：文件头要有注释
- *
- * **它只保证「有一段文件头」，不保证它写得好** —— 本仓 bin 里那段（「由 Node 原生执行 `.ts`…」）
- * 是逐字相同的模板，它**能过**这条规则。别把它读成文档质量门禁；它挡的是「新加一个 bin，
- * 一句注释都没有」（2026-09-23 实测：13 个 bin 里有 2 个连模板都没有）。
- *
- * ## `script-exit-code`：退出码只能是 0 / 1 / 2 / 3
- *
- * 本仓的**四态**退出码（0 通过 / 1 查出违规 / 2 前置未满足 / 3 未验证）写在多份文档里，
- * 此前**没有任何东西在查**。判据落在两个**真正的退出口**上：
- *   · `process.exit(<数字字面量>)`
- *   · **名为 `main` 的函数**里的 `return <数字字面量>`（本仓的惯例是 bin 里 `process.exit(main())`）
- *
- * 3（未验证 = 这一步压根没跑）是**合法结论**，所以它和 0/1/2 一样在允许集里。但规范的产生
- * 方式是抛 `SkippedError`（`@walnut/scripts` 的 `lib/errors.ts` 里 `SKIPPED_EXIT_CODE` 是唯一
- * 真源）：规则只管「码合不合法」，不管你怎么把它造出来。
- *
- * 刻意**不查**的两处（宁可漏报不可误报）：
- *   · `process.exit(变量)` —— 判不出取值；全仓的 bin 都是 `process.exit(main())` 这一形态。
- *   · `process.exitCode = N` —— 那是 `runCli` 的落点（3 就是从这儿出去的），也是合法的
- *     「信号码」出口（SIGINT 之类会写 130）；按四个码去卡它会误报。
- * 近邻函数判定用的是**最近的一层函数**：`main()` 里嵌套的箭头函数返回 `-1` 不算违规
- * （那不是退出码）。
+ * 为什么是本地规则：约定长在每个文件内部，写门禁脚本反而要自己解析 AST 与文件发现。
+ * `script-header` 只保证「有一段文件头」，不保证质量；挡的是「新加 bin 一句注释都没有」。
+ * `script-exit-code` 只认 `process.exit(<字面量>)` 与 `main()` 里的 `return <字面量>`，
+ * 允许集 0/1/2/3（3 = 未验证，规范由 `SkippedError` 产生）。
+ * 刻意不查 `process.exit(变量)` 与 `process.exitCode = N`（判不出取值 / 信号码出口）。
  */
 
 /** 本仓的四态退出码。写在规则里而不是散在调用方 —— 它是「退出码」这件事的全部语义。 */
@@ -41,11 +18,8 @@ interface ExitCodeOptions {
 }
 
 /**
- * 取数字字面量的值。
- *
- * **必须同时处理一元负号**：`process.exit(-1)` 在 AST 里是 `UnaryExpression(-, Literal(1))`，
- * 不是 `Literal(-1)` —— 只认 `Literal` 会让 `-1` 这种最典型的坏退出码**静默漏过**
- * （本规则的用例里就有这一条，第一版正是这么挂的）。
+ * 取数字字面量的值。必须同时处理一元负号：`process.exit(-1)` 是
+ * `UnaryExpression(-, Literal(1))`，只认 `Literal` 会让 `-1` 静默漏过。
  */
 function numericLiteral(node: unknown): number | null {
   const n = node as
@@ -88,10 +62,9 @@ const scriptHeader: Rule.RuleModule = {
         //   宁可漏报也不误报。）
         const head = first.range?.[0] ?? -1
         const header = sourceCode.getAllComments().some((comment) => {
-          // shebang（`#!/usr/bin/env node`）**不算文件头** —— 它每份都一样，说明不了任何事。
-          // 必须按运行期的 `type === 'Shebang'` 判：ESLint 的**类型定义里没有这一支**
-          // （`Comment` 只声明 `Line | Block`），所以这里要显式放宽成 string 再比 ——
-          // 直接写 `!== 'Shebang'` 会被 TS 判成「两个类型没有交集」的恒真比较。
+          // shebang 不算文件头（它每份都一样，说明不了任何事）。必须按运行期
+          // `type === 'Shebang'` 判：ESLint 类型定义里没有这一支，要显式放宽成 string
+          // 再比，否则会被 TS 判成恒真比较。
           if ((comment.type as string) === 'Shebang') return false
           return (comment.range?.[1] ?? Number.POSITIVE_INFINITY) <= head
         })

@@ -6,15 +6,6 @@ import { base64ToArrayBuffer } from '../transformer'
  *
  * 算法：sessionDerivedKey = HKDF-SHA256(sessionKeyHash, aesKey, info)
  *
- * 说明：
- * - sessionKeyHash: Session Key 的 SHA256 哈希值（服务端也存储这个 hash）
- * - aesKey: 握手时协商的 AES 密钥（作为 salt）
- * - info: 固定字符串 "walnut-admin-api-sign-v1"（用途标识）
- *
- * @param sessionKey 登录时返回的 Session Key（base64 编码）
- * @param aesKey 握手时协商的 AES Key
- * @param hkdfInfo 用途标识字符串
- * @returns 派生的签名密钥（ArrayBuffer）
  */
 export async function deriveApiSignKey(
   sessionKey: string,

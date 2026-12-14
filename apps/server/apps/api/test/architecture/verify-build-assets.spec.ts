@@ -20,14 +20,16 @@ import {
   REQUIRED_ENTRIES,
 } from '../../../../infra/scripts/verify-build-assets'
 
-// 构建后断言的逻辑单测（脚本本体在 infra/scripts/，cli 入口 main() 不在此测）。
-// 钉五组契约：
-//   1. 静态资产：全就位 → 空数组；缺一个 → 只报缺的那个；
-//   2. 入口与 lib 产物：清单里的文件缺了就报；
-//   3. lib 清单由根 tsconfig paths 推出（不另手抄一份）；
-//   4. 产物里残留 `require('@/…')` / `require('@walnut-server/…')` 必须被抓到；
-//   5. ESM 三判据（package type / 相对 specifier 扩展名 / 入口 ESM 语法）由
-//      checkBuildOutput 接线，构建末尾必跑。
+/*
+ * 构建后断言的逻辑单测（脚本本体在 infra/scripts/，cli 入口 main() 不在此测）。
+ * 钉五组契约：
+ * 1. 静态资产：全就位 → 空数组；缺一个 → 只报缺的那个；
+ * 2. 入口与 lib 产物：清单里的文件缺了就报；
+ * 3. lib 清单由根 tsconfig paths 推出（不另手抄一份）；
+ * 4. 产物里残留 `require('@/…')` / `require('@walnut-server/…')` 必须被抓到；
+ * 5. ESM 三判据（package type / 相对 specifier 扩展名 / 入口 ESM 语法）由
+ * checkBuildOutput 接线，构建末尾必跑。
+ */
 
 let root: string
 let tsconfigPath: string
@@ -46,7 +48,7 @@ beforeEach(() => {
     writeFileSync(join(root, asset), 'x')
   }
 
-  // P1 起默认构建是 ESM：入口写成 ESM 形态，CJS 形态由 checkEntryEsmSyntax 的用例单独构造。
+  // 此后默认构建是 ESM：入口写成 ESM 形态，CJS 形态由 checkEntryEsmSyntax 的用例单独构造。
   for (const entry of REQUIRED_ENTRIES) {
     mkdirSync(join(root, entry, '..'), { recursive: true })
     writeFileSync(join(root, entry), "import { x } from './dep.js'\nexport const main = x\n")
@@ -169,7 +171,7 @@ describe('verify-build-assets', () => {
   })
 })
 
-// ESM 产物门禁的纯逻辑与单测。P1 起由 checkBuildOutput 接线到 build 末尾
+// ESM 产物门禁的纯逻辑与单测。此后由 checkBuildOutput 接线到 build 末尾
 // （聚合用例见上面的 checkBuildOutput 两条）。
 describe('产物级 ESM 门禁（P1 已接线）', () => {
   const writeDist = (file: string, content: string): void => {

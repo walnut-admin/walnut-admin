@@ -7,18 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardIP } from '../ip.guard'
 
 /**
- * IP guard 只有三条腿：`@WalnutAdminGuardIpFree()` / 黑名单命中 → **40603** / 放行。
+ * IP guard 只有三条腿：`@WalnutAdminGuardIpFree` / 黑名单命中 → **40603** / 放行。
  * 判定全部委托给 `SharedIpService.isIpBlacklisted`（永久名单 = app_setting JSON 数组，
  * 临时名单 = Redis 键 `risk:ip_blacklist:<ip>`），所以本文件用**真实的 service** +
  * 一个遵循 TTL 的 Redis 假实现来跑 guard —— 只 mock service 的话，「临时名单 TTL 到期
- * 自动解除」这条腿无从观测（那正是 service 里 `redis.exists` 的语义）。
- *
- * 时间由一个手动时钟推进（不依赖真实等待）：`addToTemporaryBlacklist` 的 `expire` 落
+ * 自动解除」这条腿无从观测（那正是 service 里 `redis.exists` 的语义）。时间由一个手动时钟推进（不依赖真实等待）：`addToTemporaryBlacklist` 的 `expire` 落
  * 绝对到期时刻，假 Redis 的 `exists` 在该时刻之后自愈删除 —— 与 Redis 的键过期同语义。
- *
- * 反例（把分支钉死的几条）：
- * - 永久名单命中时**不再查**临时名单（exists 调用次数为 0，短路省一次 Redis）；
- * - 临时黑名单属于 A IP 时，B IP 照样放行（键按 IP 归一化隔离）；
+ * 反例（把分支钉死的几条）：- 永久名单命中时**不再查**临时名单（exists 调用次数为 0，短路省一次 Redis）；- 临时黑名单属于 A IP 时，B IP 照样放行（键按 IP 归一化隔离）；
  * - 永久名单 JSON 损坏 ⇒ 放行（service 的 catch 分支是 **fail-open**，不 500、也不误杀）。
  */
 
@@ -28,10 +23,9 @@ const PROBE_IP = '203.0.113.20'
 /** `ipTempBanTtl` 的现行口径（ip.service.ts:66） */
 const TEMP_BAN_TTL_SECONDS = 1800
 /**
- * 冻结的墙钟基准（2026-01-01T00:00:00Z）。
- *
- * 临时名单的 `bannedAt` / `expiresAt` 由 service 里的 `AppDayjs()` 生成，而 TTL 语义
- * 要求二者**恰好**相差 1800s。若让它们读真实时钟，两次 `Date.now()` 之间必然有毫秒级
+ * 冻结的墙钟基准（T00:00:00Z）。
+ * 临时名单的 `bannedAt` / `expiresAt` 由 service 里的 `AppDayjs` 生成，而 TTL 语义
+ * 要求二者**恰好**相差 1800s。若让它们读真实时钟，两次 `Date.now` 之间必然有毫秒级
  * 抖动（负载下实测出现过 1800001）—— 于是「TTL 口径」这条断言会随机红。
  * 只 Fake `Date`（`toFake: ['Date']`），promise / 微任务不受影响，时间推进用
  * `vi.setSystemTime`：TTL 判据由此变成确定性等式，不再依赖机器快慢。
@@ -243,7 +237,7 @@ describe('ip guard：临时名单（Redis，含 TTL）', () => {
     const banned = env.redis.log.hSet[0]
     expect(banned?.key).toBe(expectedKey)
     expect(banned?.value).toMatchObject({ ip: BANNED_IP_TEMP, reason: 'GUARD_SPEC', permanent: 0 })
-    // 假时钟下两次 AppDayjs() 读同一时刻 ⇒ 「TTL 恰好 1800s」是确定性等式（不是差值容差）
+    // 假时钟下两次 AppDayjs 读同一时刻 ⇒ 「TTL 恰好 1800s」是确定性等式（不是差值容差）
     expect(banned?.value.bannedAt).toBe(FROZEN_NOW)
     expect(banned?.value.expiresAt).toBe(FROZEN_NOW + TEMP_BAN_TTL_SECONDS * 1000)
 

@@ -66,7 +66,7 @@ interface AppTab {
 
 - `createTabByRoute` 根据 route 对象构建 tab 对象
 
-- `createTabs` 新建 tab，即往 tabs 数组中 push 或 unshift 新的选项卡。函数为了适应[menuActiveName](/guide/deep/menu#menuActiveName)配置项，内部多了两段处理相应逻辑的代码。函数最后会调用`setVisitedTabs`来设置访问过的 tabs
+- `createTabs` 新建 tab，即往 tabs 数组中 push 或 unshift 新的选项卡。函数为了适应[menuActiveName](/guide/deep/menu#ts-类型)配置项，内部多了两段处理相应逻辑的代码。函数最后会调用`setVisitedTabs`来设置访问过的 tabs
 
 - `deleteTabsByNameList` 根据 name 集合 filter 掉不想要的 tab
 

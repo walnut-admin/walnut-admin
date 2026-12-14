@@ -90,10 +90,11 @@ git grep -nE "from '@walnut/client'" -- ':!*.md' ':!pnpm-lock.yaml' | wc -l
 - `packages/platform-web/client/src/index.ts`（54 导出）删除，`package.json` 的
   `exports["."]` 一并删；子路径 `./*` 与 `./types/*` 保持不变 —— **admin 的 import 一行都不用改**
   （它本来就只走子路径）。
-- `packages/platform-web/http/src/index.ts`（15 导出）删除，同上。
+- `packages/platform-web/http/src/index.ts`（15 导出）删除，同上（2026-12-10 该包已随
+  [ADR 0041](./0041-http-uplift-to-platform-any.md) 上收到 `packages/platform-any/http`）。
 - 先决条件被机械核对过：删除前 `git grep -nE "from '@walnut/(client|http)'"` 在两个包上都是 0 站点。
 - 副产物：`knip.config.ts` 里这两个包不再声明 `entry: ['src/index.ts']`（指向已删文件是配置错误），
-  改为从 `exports` 的 `./*` 通配推导 —— 与 `packages/tooling/*` 同口径。
+  改为从 `exports` 的 `./*` 通配推导 —— 与 `tooling/*` 同口径。
 
 No app-level barrel files were created or modified.
 

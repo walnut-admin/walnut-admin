@@ -1,40 +1,29 @@
 import type { ExecutionContext } from '@nestjs/common'
+import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import {
   WalnutAdminExceptionMfaRequired,
   WalnutAdminExceptionMfaVerifyFailed,
 } from '@walnut-server/exceptions/business/auth'
-import { Role } from '@walnut/contract'
+import { ClientType, Role } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardMFA } from '../mfa.guard'
 
 /**
- * MFA guard 的短路顺序（`mfa.guard.ts` P1–P7）。判定顺序本身就是安全语义，
- * 所以每条用例除了断言出口，还断言**前序腿没跑**（缓存查询次数 / 抛出码）：
- *
- * | 输入 | 出口 | 依据 |
- * |------|------|------|
- * | `@WalnutAdminGuardMFAFree()`（类或方法） | 放行，不查设备缓存 | P1 |
- * | 无 `request.user`（JwtOptional 降级为匿名） | 放行 | P3 |
- * | `switchable` + `currentRoleName === visitor` | 放行 | P4 |
- * | `mfa_setup = false` | **40114**，即便 payload 说 mfaVerified | P5 先于 P6 |
- * | payload `mfaVerified = true` | 放行，**不查设备缓存** | P6 与缓存解耦 |
- * | 设备级 verified 缓存命中 | 放行 | P7 |
- * | 缓存 miss（含无 DEVICE_ID / 坏签名 false） | **40115** | P7 fail-closed |
- *
- * 反例（真正把分支钉住的那几条）：
- * - `combinable` 用户 roleNames 里有 visitor、但 currentRoleName=admin ⇒ **不**跳过（P4 的判据是
- *   「模式 + 当前角色」两个条件，不是「角色集合里出现过 visitor」）；
- * - mfa_setup=false + mfaVerified=true ⇒ 仍是 40114（P5 在 P6 之前，payload 信任位绕不过 setup 闸门）；
- * - 无 DEVICE_ID cookie ⇒ 缓存键退化成 `<userId>:undefined` 且必然 miss ⇒ 40115（缺设备不放行）。
+ * MFA guard 的短路顺序即安全语义；每条用例同时断言前序腿没跑。
+ * - `@WalnutAdminGuardMFAFree` / 无 `request.user` / `switchable`+visitor ⇒ 放行；
+ * - `mfa_setup=false` ⇒ 40114（先于 payload 的 mfaVerified，信任位绕不过 setup 闸门）；
+ * - payload `mfaVerified=true` 或设备级 verified 缓存命中 ⇒ 放行；
+ * - 缓存 miss（含无 DEVICE_ID / 坏签名 false）⇒ 40115 fail-closed；
+ * - visitor 只在 roleNames 里、currentRoleName=admin ⇒ 不跳过（判据是模式+当前角色）。
  */
 
 interface IMfaGuardMocks {
   getVerifiedCache: ReturnType<typeof vi.fn>
 }
 
-function createGuard(options: { mfaFree?: boolean } = {}): {
+function createGuard(options: { mfaFree?: boolean; provider?: unknown; policy?: unknown } = {}): {
   guard: WalnutAdminGuardMFA
   mocks: IMfaGuardMocks
 } {
@@ -50,12 +39,31 @@ function createGuard(options: { mfaFree?: boolean } = {}): {
   const guard = new WalnutAdminGuardMFA(
     reflector as never,
     { getVerifiedCache: mocks.getVerifiedCache } as never,
+    options.policy as never,
+    options.provider as never,
   )
 
   return { guard, mocks }
 }
 
-function createContext(options: { user?: unknown; deviceId?: unknown } = {}): ExecutionContext {
+/**
+ * 生产组合根一定有 AuthPolicyService；visitor 语义用例用它（端策略可读且
+ * require_mfa=false），fallback 用例保持 undefined 以验证未装配分支。
+ */
+function createDefaultPolicyService(): AuthPolicyService {
+  return new AuthPolicyService(undefined, {
+    resolveWithMeta: async () => ({
+      policy: { status: true, requireMfa: false },
+      readFailed: false,
+      source: 'default' as const,
+      version: 0,
+    }),
+  } as never)
+}
+
+function createContext(
+  options: { user?: unknown; deviceId?: unknown; headers?: Record<string, string> } = {},
+): ExecutionContext {
   const signedCookies: Record<string, unknown> = {}
 
   if ('deviceId' in options) {
@@ -64,6 +72,7 @@ function createContext(options: { user?: unknown; deviceId?: unknown } = {}): Ex
 
   const request = {
     signedCookies,
+    headers: options.headers ?? {},
     user: 'user' in options ? options.user : undefined,
   }
 
@@ -86,13 +95,14 @@ async function caught(promise: Promise<unknown>): Promise<unknown> {
 /** 已登录、开了 MFA、payload 未标记验证过（登录时 isTrusted=false 的真实形态） */
 const UNVERIFIED_USER = {
   userId: 'user-1',
+  sid: 'sid-1',
   roleMode: WalnutAdminConstRoleMode.COMBINE,
   currentRoleName: Role.ADMIN,
   mfaSetup: true,
   mfaVerified: false,
 }
 
-/** 已登录的 switchable visitor —— P4 跳过的唯一合法形态 */
+/** 已登录的 switchable visitor —— 跳过的唯一合法形态 */
 const VISITOR_USER = {
   userId: 'visitor-1',
   roleMode: WalnutAdminConstRoleMode.SWITCH,
@@ -102,6 +112,45 @@ const VISITOR_USER = {
 }
 
 describe('mfa guard：短路腿（MFAFree / 未登录 / visitor）', () => {
+  it('app realm 原生端（miniapp）且未配置 MFA：放行（无因子通道）', async () => {
+    const { guard } = createGuard()
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          user: { ...UNVERIFIED_USER, realm: 'app', ct: 'miniapp', mfaSetup: false },
+          deviceId: 'device-1',
+        }),
+      ),
+    ).resolves.toBe(true)
+  })
+
+  it('admin realm × miniapp 且未配置 MFA：fallback 用 user.realm → 仍 40114（K7b）', async () => {
+    const { guard } = createGuard()
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          user: { ...UNVERIFIED_USER, realm: 'admin', ct: 'miniapp', mfaSetup: false },
+          deviceId: 'device-1',
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionMfaRequired)
+  })
+
+  it('浏览器端未配置 MFA 仍 40114（不放宽 admin-web 基线）', async () => {
+    const { guard } = createGuard()
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          user: { ...UNVERIFIED_USER, ct: 'admin-web', mfaSetup: false },
+          deviceId: 'device-1',
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionMfaRequired)
+  })
+
   it('装饰器 MFAFree ⇒ 放行，且一次缓存都不查（P1 先于一切）', async () => {
     const { guard, mocks } = createGuard({ mfaFree: true })
 
@@ -121,12 +170,131 @@ describe('mfa guard：短路腿（MFAFree / 未登录 / visitor）', () => {
   })
 
   it('switchable + currentRoleName=visitor ⇒ 放行，且不查设备缓存（P4）', async () => {
-    const { guard, mocks } = createGuard()
+    const { guard, mocks } = createGuard({
+      policy: createDefaultPolicyService(),
+      provider: {
+        getRoles: async () => ({
+          roleIds: ['r-visitor'],
+          roleNames: [Role.VISITOR],
+          roleMode: WalnutAdminConstRoleMode.SWITCH,
+          effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+          currentRole: 'r-visitor',
+          currentRoleName: Role.VISITOR,
+          mfaSetup: true,
+          realm: 'admin',
+        }),
+        getPermissions: async () => [],
+        getDataScope: async () => ({ mode: 'ALL', deptIds: [] }),
+      },
+    })
 
     await expect(
       guard.canActivate(createContext({ user: VISITOR_USER, deviceId: 'device-1' })),
     ).resolves.toBe(true)
     expect(mocks.getVerifiedCache).not.toHaveBeenCalled()
+  })
+
+  it('p1：GLOBAL=COMBINE + 行值 SWITCH + [visitor,admin] + current=visitor ⇒ 不跳过（40115）', async () => {
+    // 旧实现看行值（SWITCH + visitor）会跳过 MFA；permission/role guard 已按
+    // effective COMBINE 合并全部角色（含 admin），形成 step-up 绕过。
+    const provider = {
+      getRoles: vi.fn(async () => ({
+        roleIds: ['role-visitor', 'role-admin'],
+        roleNames: [Role.VISITOR, Role.ADMIN],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.COMBINE,
+        currentRole: 'role-visitor',
+        currentRoleName: Role.VISITOR,
+        mfaSetup: true,
+        realm: 'admin',
+      })),
+      getPermissions: vi.fn(async () => []),
+      getDataScope: vi.fn(),
+    }
+    const { guard, mocks } = createGuard({ provider })
+
+    const error = await caught(
+      guard.canActivate(
+        createContext({
+          user: { ...VISITOR_USER, roleNames: [Role.VISITOR, Role.ADMIN] },
+          deviceId: 'device-1',
+        }),
+      ),
+    )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
+    expect(mocks.getVerifiedCache).toHaveBeenCalledTimes(1)
+    expect(provider.getRoles).toHaveBeenCalledWith('visitor-1', undefined, undefined)
+  })
+
+  it('p1：effective SWITCH + current=visitor ⇒ 仍跳过（合法 visitor 不受影响）', async () => {
+    const provider = {
+      getRoles: vi.fn(async () => ({
+        roleIds: ['role-visitor'],
+        roleNames: [Role.VISITOR],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+        currentRole: 'role-visitor',
+        currentRoleName: Role.VISITOR,
+        mfaSetup: true,
+        realm: 'admin',
+      })),
+      getPermissions: vi.fn(async () => []),
+      getDataScope: vi.fn(),
+    }
+    const { guard, mocks } = createGuard({
+      policy: createDefaultPolicyService(),
+      provider,
+    })
+
+    await expect(
+      guard.canActivate(createContext({ user: VISITOR_USER, deviceId: 'device-1' })),
+    ).resolves.toBe(true)
+    expect(mocks.getVerifiedCache).not.toHaveBeenCalled()
+  })
+
+  it('p1：effective COMBINE 但集合只有 visitor ⇒ 仍跳过（访客只读身份）', async () => {
+    const provider = {
+      getRoles: vi.fn(async () => ({
+        roleIds: ['role-visitor'],
+        roleNames: [Role.VISITOR],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.COMBINE,
+        currentRole: 'role-visitor',
+        currentRoleName: Role.VISITOR,
+        mfaSetup: true,
+        realm: 'admin',
+      })),
+      getPermissions: vi.fn(async () => []),
+      getDataScope: vi.fn(),
+    }
+    const { guard, mocks } = createGuard({
+      policy: createDefaultPolicyService(),
+      provider,
+    })
+
+    await expect(
+      guard.canActivate(createContext({ user: VISITOR_USER, deviceId: 'device-1' })),
+    ).resolves.toBe(true)
+    expect(mocks.getVerifiedCache).not.toHaveBeenCalled()
+  })
+
+  it('p1：授权端口异常 ⇒ fail-closed，不跳过 MFA（40115）', async () => {
+    const provider = {
+      getRoles: vi.fn(async () => {
+        throw new Error('authz unavailable')
+      }),
+      getPermissions: vi.fn(async () => []),
+      getDataScope: vi.fn(),
+    }
+    const { guard, mocks } = createGuard({ provider })
+
+    const error = await caught(
+      guard.canActivate(createContext({ user: VISITOR_USER, deviceId: 'device-1' })),
+    )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
+    expect(mocks.getVerifiedCache).toHaveBeenCalledTimes(1)
   })
 
   it('反例：combinable 用户 roleNames 含 visitor、currentRoleName=admin ⇒ 不跳过，缓存 miss 仍 40115', async () => {
@@ -163,6 +331,111 @@ describe('mfa guard：短路腿（MFAFree / 未登录 / visitor）', () => {
 
     expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
     expect(mocks.getVerifiedCache).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('mfa guard：AuthPolicyService 未装配时按 realm fail-closed', () => {
+  function visitorProvider() {
+    return {
+      getRoles: async () => ({
+        roleIds: ['role-visitor'],
+        roleNames: [Role.VISITOR],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+        currentRole: 'role-visitor',
+        currentRoleName: Role.VISITOR,
+        mfaSetup: true,
+        realm: 'admin',
+      }),
+      getPermissions: async () => [],
+      getDataScope: async () => ({ mode: 'ALL', deptIds: [] }),
+    }
+  }
+
+  /** 非 visitor 集合：app realm 用例必须走 `!requireMfa && !isBrowserClientType`，不能被 visitor 豁免短路 */
+  function nonVisitorProvider() {
+    return {
+      getRoles: async () => ({
+        roleIds: ['role-admin'],
+        roleNames: [Role.ADMIN],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+        currentRole: 'role-admin',
+        currentRoleName: Role.ADMIN,
+        mfaSetup: true,
+        realm: 'app',
+      }),
+      getPermissions: async () => [],
+      getDataScope: async () => ({ mode: 'ALL', deptIds: [] }),
+    }
+  }
+
+  it.each([
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  ])('admin realm %s：visitor-only 也不豁免，未配置 MFA → 40114', async (clientType) => {
+    const { guard } = createGuard({ provider: visitorProvider() })
+
+    const error = await caught(
+      guard.canActivate(
+        createContext({
+          user: { ...VISITOR_USER, ct: clientType, mfaSetup: false },
+          deviceId: 'device-1',
+        }),
+      ),
+    )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionMfaRequired)
+  })
+
+  it('mobile-app 已配置 MFA 但本次未验证：visitor-only 不豁免 → 40115', async () => {
+    const { guard } = createGuard({ provider: visitorProvider() })
+
+    const error = await caught(
+      guard.canActivate(
+        createContext({
+          user: { ...VISITOR_USER, ct: ClientType.MOBILE_APP },
+          deviceId: 'device-1',
+        }),
+      ),
+    )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
+  })
+
+  it('app realm 保持基线：miniapp visitor-only 仍豁免；mobile-app 未配置 MFA 仍跳过', async () => {
+    const visitor = createGuard({ provider: visitorProvider() })
+
+    await expect(
+      visitor.guard.canActivate(
+        createContext({
+          user: { ...VISITOR_USER, realm: 'app', ct: ClientType.MINIAPP },
+          deviceId: 'device-1',
+        }),
+      ),
+    ).resolves.toBe(true)
+    expect(visitor.mocks.getVerifiedCache).not.toHaveBeenCalled()
+
+    // 非 visitor：必须命中「app realm requireMfa=false + 非浏览器端」的 native 跳过腿，
+    // 不能靠 visitorExempt 提前返回（否则这条用例是假绿）。
+    const native = createGuard({ provider: nonVisitorProvider() })
+
+    await expect(
+      native.guard.canActivate(
+        createContext({
+          user: {
+            ...UNVERIFIED_USER,
+            realm: 'app',
+            ct: ClientType.MOBILE_APP,
+            mfaSetup: false,
+          },
+          deviceId: 'device-1',
+        }),
+      ),
+    ).resolves.toBe(true)
+    expect(native.mocks.getVerifiedCache).not.toHaveBeenCalled()
   })
 })
 
@@ -226,7 +499,7 @@ describe('mfa guard：已 setup 后的两腿（payload 信任位 / 设备级 ver
       guard.canActivate(createContext({ user: UNVERIFIED_USER, deviceId: 'device-A' })),
     ).resolves.toBe(true)
 
-    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', 'device-A')
+    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', 'device-A', 'sid-1')
     expect(mocks.getVerifiedCache).toHaveBeenCalledTimes(1)
   })
 
@@ -239,7 +512,7 @@ describe('mfa guard：已 setup 后的两腿（payload 信任位 / 设备级 ver
 
     expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
     expect(error).not.toBeInstanceOf(WalnutAdminExceptionMfaRequired)
-    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', 'device-A')
+    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', 'device-A', 'sid-1')
   })
 
   it('反例：另一台设备的可信值不算命中（键空间按 deviceId 隔离）', async () => {
@@ -258,8 +531,44 @@ describe('mfa guard：已 setup 后的两腿（payload 信任位 / 设备级 ver
     expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
 
     // 守卫逐请求按当前设备查键，不会复用上一次的结果
-    expect(mocks.getVerifiedCache).toHaveBeenNthCalledWith(1, 'user-1', 'device-A')
-    expect(mocks.getVerifiedCache).toHaveBeenNthCalledWith(2, 'user-1', 'device-B')
+    expect(mocks.getVerifiedCache).toHaveBeenNthCalledWith(1, 'user-1', 'device-A', 'sid-1')
+    expect(mocks.getVerifiedCache).toHaveBeenNthCalledWith(2, 'user-1', 'device-B', 'sid-1')
+  })
+
+  it('反例：同设备另一会话（不同 sid）的验证不算命中（键空间按 sid 隔离）', async () => {
+    const { guard, mocks } = createGuard()
+    // 同设备两个 clientType 会话：会话 A 完成 MFA 写了 sid-A 的键；会话 B（sid-B）必须 miss
+    mocks.getVerifiedCache.mockResolvedValueOnce(true)
+    mocks.getVerifiedCache.mockResolvedValueOnce(null)
+
+    await expect(
+      guard.canActivate(
+        createContext({ user: { ...UNVERIFIED_USER, sid: 'sid-a' }, deviceId: 'device-A' }),
+      ),
+    ).resolves.toBe(true)
+
+    const error = await caught(
+      guard.canActivate(
+        createContext({ user: { ...UNVERIFIED_USER, sid: 'sid-b' }, deviceId: 'device-A' }),
+      ),
+    )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
+    expect(mocks.getVerifiedCache).toHaveBeenNthCalledWith(1, 'user-1', 'device-A', 'sid-a')
+    expect(mocks.getVerifiedCache).toHaveBeenNthCalledWith(2, 'user-1', 'device-A', 'sid-b')
+  })
+
+  it('非浏览器端：无 DEVICE_ID cookie 时用 x-device-id header 取设备（统一 helper）', async () => {
+    const { guard, mocks } = createGuard()
+    mocks.getVerifiedCache.mockResolvedValue(true)
+
+    await expect(
+      guard.canActivate(
+        createContext({ user: UNVERIFIED_USER, headers: { 'x-device-id': 'device-header' } }),
+      ),
+    ).resolves.toBe(true)
+
+    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', 'device-header', 'sid-1')
   })
 })
 
@@ -270,7 +579,7 @@ describe('mfa guard：设备凭据异常的边界（fail-closed）', () => {
     const error = await caught(guard.canActivate(createContext({ user: UNVERIFIED_USER })))
 
     expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
-    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', undefined)
+    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', '', 'sid-1')
   })
 
   it('坏签名 cookie（cookie-parser 返回 false）⇒ 同样 miss ⇒ 40115，不会把 false 当成命中', async () => {
@@ -281,6 +590,6 @@ describe('mfa guard：设备凭据异常的边界（fail-closed）', () => {
     )
 
     expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
-    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', false)
+    expect(mocks.getVerifiedCache).toHaveBeenCalledWith('user-1', '', 'sid-1')
   })
 })

@@ -7,12 +7,6 @@
  * `ERR_MODULE_NOT_FOUND`。这与 `lib/protocol/sign-raw.ts` 是同一类问题，解法也相同：
  * 走 `createRequire` 消费该包的 `require` 条件（`dist/index.cjs`）。
  *
- * 前后端进程消费的也是这份 CJS 产物，E2E 因此与它们**逐字同源**（响应码 / 路由 / cookie 名
- * 不是抄一份）。前置条件：contract 的 dist 已构建 —— 缺产物时这里给可操作的报错，而不是让
- * Node 抛一句模块找不到。
- *
- * 纪律：只 re-export e2e 真正用到的名字。contract 里没有的常量**不要**为 e2e 顺手加进去
- * （那会触发契约快照 diff，且「测试需要什么就往契约里加」是本末倒置）。
  */
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -75,6 +69,13 @@ export const WalnutAdminConstAppSettingType = mod.WalnutAdminConstAppSettingType
 export const WalnutAdminSocketEvents = mod.WalnutAdminSocketEvents
 // 来源：packages/platform-any/contract/src/user-lock.ts —— 锁屏模式（default / idle / security）
 export const LockModeConst = mod.LockModeConst
+// 来源：packages/platform-any/contract/src/client.ts —— 客户端形态（admin-web / admin-desktop / ...）
+export const ClientType = mod.ClientType
+// 来源：packages/platform-any/contract/src/desktop.ts —— 桌面端设备密钥与摘要签名契约
+export const DESKTOP_APPROVE_SIGN_CONTEXT = mod.DESKTOP_APPROVE_SIGN_CONTEXT
+export const DESKTOP_DEVICE_KEY_ALG = mod.DESKTOP_DEVICE_KEY_ALG
+export const DESKTOP_SUMMARY_SIGN_CONTEXT = mod.DESKTOP_SUMMARY_SIGN_CONTEXT
+export const DESKTOP_SUMMARY_VERSION = mod.DESKTOP_SUMMARY_VERSION
 // 来源：packages/platform-any/contract/src/routes.ts —— 认证 / 安全 / 系统 / 应用路由
 export const AppRoutes = mod.AppRoutes
 export const AuthRoutes = mod.AuthRoutes

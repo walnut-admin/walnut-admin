@@ -7,51 +7,6 @@
  * `prepush` 里。两件事一起把它变成了维护负担：① 一行 300+ 字符，加一段得在中间找位置；
  * ② 同一份清单被**四处文档各抄一遍**（`AGENTS.md` / `README.md` / `package-scripts.md` /
  * ADR 0018）—— 正是本仓刚立的那条纪律「别在正文里写会腐烂的清单」的典型反例。
- *
- * 现在：**门禁表就是这个数组**，增删改都只看这一处；命令行只剩一个词 `pnpm prepush`
- * （= `walnut-prepush`）；文档只指向本文件。顺带拿到的两件事：
- *
- * - **并行**：表里绝大多数段是秒级的纯读盘检查，重活（`lint` / `types:check` / `test`）以前只能排在
- *   它们后面干等。现在按有界并发跑，重活与轻活重叠。
- * - **每段耗时**：以前哪一段慢完全看不出来（`&&` 串只给一个总时间）。
- *
- * ## 为什么不搬进 `lefthook.yml`
- *
- * 曾经认真考虑过「pre-push 下写十几个 job」。**没搬的两个理由**：
- * ① pre-push 钩子跑的就是这一条命令（`lefthook.yml` 里是 `pnpm --silent prepush`），发版工具链的
- *    环境策略也是围着它定的：发版时的 `git push` 会触发钩子，所以发版子进程的环境里必须先剥掉
- *    凭据（`release/src/release/env.ts` 的 `GITHUB_TOKEN` / `GH_TOKEN`），钩子里跑的脚本不许看到
- *    发版机的 token。把门禁搬进 `lefthook.yml`，这条关系就散到两个地方了。
- * ② ADR 0018 给「收敛成单条命令」的理由（「被截断只会退化成命令不存在」）**是冲着旧
- *    simple-git-hooks 说的** —— 那时命令链真的被 postinstall 写进 `.git/hooks/*`。迁到 lefthook
- *    之后，生成的钩子文件里**一条门禁命令都没有**（它只是 `lefthook run "pre-push"` 的启动器），
- *    链进了跟踪面 —— 而 `lefthook.yml` 同样是跟踪面。那条理由在这儿已经不作数了。
- *
- * ## 顺序即执行顺序？不是
- *
- * 并行之后**完成顺序不等于表里的顺序**。表里的顺序表达的是「读起来该按什么顺序理解」，
- * 不是依赖关系 —— 表里各段之间**没有任何依赖**（都是只读检查，不产生产物给对方用）。
- * 哪天出现真有依赖的两段，就该把它们合成一段，而不是靠顺序兜。
- * 唯一的例外是**资源**而不是依赖：经 turbo 扇出的三段进同一条重道互斥（见 {@link PrepushGate.lane}），
- * 那决定的是「谁和谁同时跑」。
- *
- * ## 三种结局，不是两种
- *
- * 一段门禁只有三种可能：**跑过且过了**、**跑过且没过**、**压根没跑**（本机没装 actionlint /
- * 没有 bash ⇒ 子进程按四态退出码报 3，见 `lib/errors.ts` 的 `SkippedError`）。
- *
- * 第三种以前被读成第一种（子进程 exit 0 + 本文件只在失败时回放输出 ⇒ 打的是对勾、汇总说「全部通过」），
- * 于是推送者以为验过了 —— 那是**机器在说谎**，不是文档没写清。现在：跳过行打 `-` 并注明
- * `[SKIP 未验证]`，**成功汇总里也单列**，段名逐段列出。默认**不**判红（没装工具的机器不该被
- * 挡在推送之外），要「未验证即失败」就 `PREPUSH_STRICT=1`。
- *
- * ## 原生崩溃重试不产生第四种结局
- *
- * Windows 上 Node 进程偶发以访问冲突（`0xC0000005`）退出：不留输出、不留 JS 栈，等价于「这一步
- * 没跑」。turbo 重道的三段（`lint` / `types` / `test`）只在**这个特征**上于同一次运行内重试一次，
- * 普通失败绝不重试；三态仍然只由重跑的结果决定。但「先崩后过」必须看得见（结果行标
- * `[崩溃后重试]`，成功汇总单列），因为那说明这台机器不稳。判据与上游证据见
- * {@link isNativeCrashFailure} 的注释。
  */
 
 import process from 'node:process'
@@ -94,24 +49,6 @@ export interface PrepushGate {
    * 加各自的子进程挤在同一台机器上，12 核被抢满 —— 而扇出去的子进程里有**写死的超时**，配置调不到：
    * vitest 等 forks 工作进程启动的 `START_TIMEOUT` 是常量 60s，不读任何配置。
    *
-   * 实测（2026-11-24，冷缓存 + 三段并行）：`@walnut/client` 的 6 个工作进程 60s 内一个都没启动完
-   * ⇒ 6 条 unhandled error ⇒ `test` 段假红；同一批用例单独跑 6 个文件全过。根因相同的另一次假红
-   * 在前一天：`@walnut/scripts` 里「读一个 tsconfig」的断言在 5s 处超时（见 `vitest.config.ts`）。
-   *
-   * 为什么不去调低 turbo 的 `--concurrency` 或 vitest 的 worker 数：那是改「门禁跑的命令」，
-   * 门禁应当与 `pnpm walnut lint` / `pnpm walnut test` 各自单跑时是**同一条命令**；而且无论调到
-   * 多低，换一台核数不同的机器就又不对了。互斥只改「谁和谁同时跑」，与核数无关。
-   *
-   * 代价与实测（2026-11-24，turbo 缓存目录指向空目录 = 全冷；本机 12 逻辑核）：
-   *   · 互斥之后三段依次跑：`lint` 169s、`types` 36s、`test` 96s，整表 301s，全表通过；
-   *   · 互斥之前三段并行：单段各自要 230s / 90～200s / 150～210s，整表 264～450s —— 而且那几次
-   *     全冷里有两次 `test` 段被抢红。并行并没有让谁更早结束，只是把同样的活拖长再叠在一起。
-   * 也就是全冷时整表多花不到一分钟，换来结论可复现。热缓存下三段都是缓存命中，互斥不产生
-   * 可感知的等待。
-   *
-   * 顺带量到的一件事（同一轮实测）：`lint` 一段自己就要十几 GB 提交内存 —— admin 的 eslint 开
-   * 4 个 worker、各带一份完整的 TS 程序；`types` / `test` / `dts` / `openapi` 各自只有 2～4GB。
-   * 内存紧的机器上第一个出问题的就是它，调 admin 的 lint 并发数之前先看这里。
    */
   lane?: string
   /** 为什么它在**推送前**必须跑 —— 这一列是给人看的，也是「凭什么」 */
@@ -136,12 +73,6 @@ export const TURBO_LANE = 'turbo'
  *
  * 取值口径（实测，不是经验值）—— batch-14 的 r3-review 逐段计时（冷缓存 + 四路并发抢 CPU）：
  * · `lint` 309.5s，而且这个数是**被 300s 预算截断的下界**（15 个包全部 cache miss，真实尾巴未知）；
- * · `test` 241.5s，同样是下界（它是被上一段的「杀全部」连带收掉的，不是自己跑完的）；
- * 同一次实测里其余段都在 160s 以内（最接近的是 `types` 的 154.7s），所以只有这两段需要放开。
- * 以最大下界 309.5s 为基线留 ≥2 倍余量 = 619s，取 15 分钟 —— 同时覆盖「被截断的尾巴比截断点
- * 还长」这个未知量。判据由用例钉住（≥2× 实测下界），别写死「900000 是经验值」。
- *
- * 要整台机器一起放宽 / 收紧仍用 {@link PREPUSH_BUDGET_ENV}：它的优先级**高于**本常量。
  */
 const SLOW_GATE_BUDGET_MS = 15 * 60_000
 
@@ -172,8 +103,7 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     label: '前端循环依赖（apps/admin + platform-web，运行时 value 静态边）',
     // 与上一条同族：后端由 madge 看 apps + libs，前端由 check-cycles 的 TS 图看
     // admin/src + platform-web/{client,http}。后者认 @/* ~/*、SFC script 块与 import.meta.glob
-    // ——这三样 madge 都不认（P4 实证）。type-only / lazy（非 eager glob）边只进输出、不判红；
-    // value 边与 eager glob 边参与判定（2026-11-29 起）。
+    // ——这三样 madge 都不认（实证）。type-only / lazy（非 eager glob）边只进输出、不判红；
     argv: ['lint:cycles'],
     why: '**前端这一面此前没有任何闸**：madge 不认无 baseUrl 的 paths（本仓 tsconfig 没有 baseUrl）、不认 `.vue` 的 script 块、不展开 `import.meta.glob` ⇒ 图会静默变空。而 store ↔ hook / store ↔ 工具模块的互引是 admin 里真实存在的架构债（P4 审计确认 2 个运行时 SCC / 6 对互引）：它们不报错、只让初始化顺序与 HMR 变脆。这道闸把既有债钉成基线，新增即红。',
   },
@@ -199,7 +129,7 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     id: 'lint:oxlint',
     label: 'oxlint 快速检查（correctness 兜底）',
     // 不经 turbo：oxlint 在根跑一次（命令表 `exec oxlint --quiet`），改 `.oxlintrc.json` 立刻生效。
-    // 实测（2026-11-28）2164 文件 / 111ms，整段含 pnpm 启动 0.3s —— 全表最便宜的一段。
+    // 实测2164 文件 / 111ms，整段含 pnpm 启动 0.3s —— 全表最便宜的一段。
     argv: ['lint:oxlint'],
     why: 'oxlint 双轨期的 correctness 兜底（约 0.1s）：Vue 模板、本地规则、类型感知分层仍归 ESLint，但「明显写错」的第一道快速通道不能只在 CI 里跑 —— 推送前 0.3s 就能拿到结论，没必要等 CI 的 `Lint (affected)`。',
   },
@@ -230,7 +160,7 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     // 冷缓存实测 241.5s 也是**下界**（那次是被 lint 段的「杀全部」连带收掉的）⇒ 同一档 15 分钟，实测表见 SLOW_GATE_BUDGET_MS
     budgetMs: SLOW_GATE_BUDGET_MS,
     lane: TURBO_LANE,
-    why: '**这一段的缺位被实测抓到过**（2026-11 · 批次 2 R3）：`@walnut/release` 的电池表加了 circular 行，而 fixture 与 release.md 电池表没同步 ⇒ 2 个用例红 —— 这类失败**只有 test 段看得见**，而 prepush 当时 25 段里没有它，于是红着照样推得出去（发版电池里一直有这一段，prepush 漏了）。走的也是 turbo，所以没改动的包命中缓存、冷跑才是全量。',
+    why: '**这一段的缺位被实测抓到过**（2026-11 · 批次 2 R3）：`@walnut/release` 的电池表加了 circular 行，而 fixture 与 release.md 电池表没同步 ⇒ 2 个用例红 —— 这类失败**只有 test 段看得见**，而 prepush 当时 25 段里没有它，于是红着照样推得出去（发版电池里一直有这一段，prepush 漏了）。走的也是 turbo，所以没改动的包命中缓存、冷跑才是全量。**它只跑包级单测**：`test:integration` / `test:security` / `test:server:e2e` 不在这张表里，prepush 绿不能当作 T2 或合并前的矩阵证据。',
   },
   {
     id: 'syncpack',
@@ -287,6 +217,12 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     why: 'emoji 在非 UTF-8 代码页的终端里**必然**显示成乱码（中文有稳定双字节表示、emoji 没有：`⚠️` 是基础字符 + 变体选择符，`🚀` 之类更是代理对），也会污染 diff 与日志。ESLint 那条本地规则只覆盖 ESLint 能 lint 的文件，`.github/workflows/*.yml` / `.gitignore` / `cliff.toml` / `deploy/nginx/*.conf` / `lefthook.yml` 全在覆盖面之外（实测漏掉过 20 处），所以用一段跨文件类型的门禁兜住；常驻上下文文档走更严的一档（任意位置，不只注释）。',
   },
   {
+    id: 'no-npx',
+    label: '脚本里禁止 npx / npm（只许 pnpm exec / pnpm dlx / node）',
+    argv: ['lint:no-npx'],
+    why: 'npx 是 npm 的 CLI、pnpm 不接管它：npm 11 在 pnpm 的符号链接布局下会把路径解析错（pagefind 实测解析成 apps/pagefind/lib/runner/bin.cjs，而 pnpm install 是 up to date）。这类调用在本地可能碰巧能跑、在干净检出或 CI 上静默解析到别处，所以必须在推送前拦。',
+  },
+  {
     id: 'seed',
     label:
       '初始化数据形态（必需集合 / 禁入集合 / 体积 / 凭据形状 / 引用完整性 / 权限·字典 parity / 菜单↔视图）',
@@ -299,15 +235,10 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     // 经根 package.json 的 `openapi:check` 转发到 apps/server 的同名脚本；那里是**两段**：
     //   段① `openapi:check:export` —— 引导 AppModule 重导 openapi.json（要 PG/Redis + env）
     //   段② `openapi:check:schema` —— openapi.json → @walnut/api-types 的 schema.d.ts（**不要 AppModule**）
-    // 两段各自 `git diff --exit-code`，所以失败时能一眼看出是「DTO 改了没重导」还是「重导了没重生成」。
     argv: ['openapi:check'],
     // F-53（DOC-18）边界①：`git diff --exit-code` 只比**工作区 vs 暂存区** —— 生成物一旦
     // 已经 `git add` 进暂存区，重导出后工作区与暂存区逐字节一致，这道闸直接绿；而真正会被
     // 推送出去的是 **index vs HEAD**（那个 commit 里躺着的是旧生成物）。所以补第二条命令：
-    // `git diff --cached --exit-code` 只比 index vs HEAD。推送前本来就该「改动全部已提交」，
-    // 它非零就说明生成物没进 commit（或暂存了不该提交的东西）—— 那就是必须红。
-    // 用 --stat 只为把失败输出压成一行改动统计：openapi.json 是全量重排，整份 diff 上万行，
-    // 灌进门禁失败回放里等于没人看得见结论。
     followups: [
       [
         'exec',
@@ -322,13 +253,8 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
       ],
     ],
     // 剩下的边界面（F-53）：
-    // 边界② **已修（2026-11 批次 4 · D9）**：原来 fork PR 拿不到 secret `ENV_KEYS` ⇒ CI 的
+    // 边界② **已修**：原来 fork PR 拿不到 secret `ENV_KEYS` ⇒ CI 的
     //   openapi job 整段跳过，最需要它的贡献者路径上恰好缺位。现在 check 拆成两段，
-    //   CI 在 `DOTENVX_KEYS == ''` 的分支里硬跑段②（`pnpm openapi:check:schema`）——
-    //   它只读 openapi.json、不需要引导 AppModule、不需要数据库，所以没有秘密也能硬失败。
-    // 边界③ `openapi:check` 会**改写工作区**（openapi:export 写 openapi.json，
-    //   openapi:generate 写 schema.d.ts）—— 它红的时候工作区已经被改过了：别当成「只是检查
-    //   没过」，先看 git diff 判断改动是真实的新生成物还是被旧环境写脏。
     why: '前端类型真源是 server 装饰器反射出的 openapi.json（`@walnut/api-types` 的 schema.d.ts 从它生成）。server DTO 改了而生成物没跟着重导出时，前端类型就在静默说谎，且没有任何编译错误——只有这里重跑「导出+生成+diff」能看见。注意：导出要引导 AppModule，本地需要 `pnpm setup-env` 解密出的 env-local 与 WSL 容器（PG 5432 / Redis 6379）在线，环境不在时这一段必然失败——修好环境再推，不许为此摘闸。',
   },
   {
@@ -345,7 +271,7 @@ export const PREPUSH_GATES: readonly PrepushGate[] = [
     // 本机没有 oasdiff 二进制、也没有 docker daemon 时子进程退 3（SkippedError），本段显示
     // 「跳过未验证」而不判红；CI 的 openapi job 装了 oasdiff，是权威闸门（workflow 见 ci.yml）。
     argv: ['contract:diff'],
-    why: '破坏性契约变更只有在合并进 main **之前**拦得住：合并之后 main 与自己的基线不再有 diff。本地这一段是提前量（按 oasdiff / docker 可用性降级），CI 的 openapi job 才是权威闸门。档位是 fail-on WARN（C12 起）：当前分支相对 main 的 39 条 ERR 与 80 条 WARN 逐条记在 contract/ 的两份一次性账本里，同端点新增的**不同** breaking（ERR 或 WARN）仍会红。',
+    why: '破坏性契约变更只有在合并进 main **之前**拦得住：合并之后 main 与自己的基线不再有 diff。本地这一段是提前量（按 oasdiff / docker 可用性降级），CI 的 openapi job 才是权威闸门。档位是 fail-on WARN（C12 起）：当前分支相对 main 的已批准 ERR / WARN 逐条记在 contract/ 的两份一次性账本里，同端点新增的**不同** breaking（ERR 或 WARN）仍会红。',
   },
   {
     id: 'contract-routes',
@@ -465,14 +391,6 @@ const DEFAULT_CONCURRENCY = 4
  * 冷缓存下 turbo 缓存全 miss、每个包都要重新解析一遍类型信息，再与另外三路抢 CPU，
  * 同一段的耗时从「分钟以内」涨到「五分钟以上」。
  *
- * 预算的用途是收掉**真卡住**的段，不是把慢段判死：误判一次的代价是整轮假红 + 人开始
- * 习惯性绕过门禁 —— 那才是门禁真正失效的方式。
- *
- * 取值口径（不是「经验值」）：冷缓存实测已经越过 300s ⇒ 以它为基线留 2 倍余量 = 600s；
- * 同时它仍小于「一个人愿意干等」的尺度，真卡死时人工 Ctrl-C 不会被拖到失控。
- * 它是**缺省值**：冷跑实测需要更多时间的段在表里用 `budgetMs` 覆盖它（现在只有 `lint` / `test`，
- * 见 `SLOW_GATE_BUDGET_MS` 的实测表）。机器更慢 / 想更紧的场景用 {@link PREPUSH_BUDGET_ENV}
- * 覆盖**全表**（优先级最高），不必改代码。
  */
 export const GATE_BUDGET_MS = 10 * 60_000
 
@@ -490,9 +408,6 @@ export const PREPUSH_BUDGET_ENV = 'PREPUSH_BUDGET_MS'
  *
  * 纯函数（只读入参、不读 `process.env`）：`PREPUSH_BUDGET_MS` 的覆盖发生在
  * `lib/child-run.ts` 的 `budgetMsOf`，且**高于**这里的返回值 —— 那是「整台机器都慢」的
- * 一处放宽，不按段走（口径见 {@link PREPUSH_BUDGET_ENV}）。
- * 抽出来是因为「段表 → 执行预算」这条接线写错方向（把 `budgetMs` 当兜底、或干脆不传）之后，
- * 症状是**整张表静默退回一刀切**，在耗时上几乎看不出来 —— 必须有用例钉住它。
  */
 export function gateBudgetMs(gate: PrepushGate): number {
   return gate.budgetMs ?? GATE_BUDGET_MS
@@ -546,11 +461,6 @@ export interface GateExecutorOptions {
  *
  * 为什么是工厂而不是常量函数：`getPnpmBin()` 要摸盘，一次 runGates 只该摸一次。
  * Windows 上也不能直接 `spawn('pnpm', …)`：PATH 上是 `pnpm.cmd`，而 `shell: false` 下 Node 24
- * 不再把 `.cmd` 当可执行文件解析 ⇒ ENOENT（实测）。走 lib/pnpm-launcher.ts 找那个真 exe，
- * 它同时保证 argv 不经 cmd.exe（`%VAR%` / `&` 不会被展开）。
- *
- * 隔离：本段超时只收**本段**的子进程树（`lib/child-tree.ts` 的 `killChildTree`）⇒ 兄弟段继续
- * 跑完并各自给出真实结论。早先走的是「杀全部」，四路并发下一次超时伪造出三条假红。
  */
 export function createPnpmGateExecutor(options: GateExecutorOptions = {}): GateExecutor {
   // 注入方多半用 node 跑假命令 —— 别让「本机没装 pnpm」把用例挡在门外，故只在缺省时摸盘
@@ -594,15 +504,6 @@ export interface RunGatesOptions {
  * 返回全部结果（仍然按表里的顺序排列，便于断言与汇总）。
  *
  * 并发的前提是**互不牵连**：一段超时只该收它自己的进程树（隔离落在 `runArgs` /
- * `lib/child-tree.ts`，见 {@link createPnpmGateExecutor}），兄弟段继续跑完并各自给出真实结论。
- * 否则「并行」会把一次超时放大成好几条假红 —— 那比不并行更糟（不并行至少只红一条）。
- *
- * 领段的规则：worker 按**表里的顺序**领下一段**可领的**段。重道被占着的段先跳过（不占位、
- * 不改它在表里的顺序），等重道腾出来再领；所有没跑的段都被重道挡着时，空闲的 worker 等在
- * 那里 —— 任意一段结束都会把它们全部叫醒，醒来各自重新领（白醒一次无害）。
- *
- * 原生崩溃的重试也落在这一层（见 {@link isNativeCrashFailure}）：turbo 重道的段以崩溃特征
- * 失败时**同一次运行内重跑一次**，三态只由重跑的结果决定，`GateResult.retried` 记下「先崩后过」。
  */
 export async function runGates(
   gates: readonly PrepushGate[],
@@ -704,9 +605,6 @@ export async function runGates(
  *
  * 三种标记**刻意用 ASCII 字形**（对勾 / 叉 / 短横）：表格靠 `padStart` 对齐，而 emoji 是**双宽**字符，
  * 混进去整列会歪（同一条理由见 `lib/log.ts` 的 `MARK` 注释）。
- * 跳过的行还要在尾巴上写明 `[SKIP 未验证]` —— 一个孤零零的 `-` 会被读成「无关紧要」，
- * 而这里要表达的恰恰相反：**它没验过**。原生崩溃后重试过的段标 `[崩溃后重试]`：门禁不判红，
- * 但「先崩后过」与「一次就过」不能同形 —— 前者的机器在告诉你它不稳。
  */
 export function formatLine(result: GateResult): string {
   const mark = result.status === 'ok' ? '✓' : result.status === 'failed' ? '✗' : '-'
@@ -772,8 +670,6 @@ export interface RunSummary {
  *
  * 为什么抽成纯函数：**跳过必须单列**这条口径只在成功汇总里看得见，而 main() 会真跑整张表
  * （分钟级、还依赖本机环境），用例碰不到。抽出来之后这条口径有真用例钉住，
- * 也让「跳过在成功汇总里也可见」不是靠人读代码确认。重试名单同理：它只出现在 main() 的
- * 成功路径上，不抽出来就没有真结论可断言。
  */
 export function summarizeRun(
   results: readonly GateResult[],
@@ -813,49 +709,8 @@ export function summarizeRun(
  *
  * 本机三次观察到 Node 原生崩溃退出码 `0xC0000005`（十进制 3221225477 / 有符号 -1073741819），
  * 共同特征是**与机器负载相关、重跑即过、输出里没有任何 JS 栈**：
- *   · 批次 4：lint-staged 1471 文件、约 30 分块并发跑 `eslint --fix`；
- *   · 批次 8：`VITE_BUILD_LEGACY=true` 构建（rolldown 的 transforming 阶段）；
- *   · 终极验证：prepush 第一轮 `turbo run lint`（`@walnut/admin:lint` exit -1073741819）。
- *
- * 上游同类报告（截止 2026-11-28）都能对上，但没有任何一条给出「改配置即可」的解：
- *   · nodejs/node#62991（2026-04-27）：v24.15.0 在 Windows 的 `npm ci` 解包阶段以 0xDEAD
- *     原生崩溃，v24.14.1 零复现；修复进 v24.16.0。
- *     https://github.com/nodejs/node/issues/62991
- *   · dotnet/aspnetcore#67402（2026-06-24）：**v24.15.0 之后的每一个 24.x** 在 Windows CI 上
- *     都偶发 `0xC0000005`（rollup 打包阶段）：7 天内 24.16.0 崩 2 次 / 24.17.0 崩 3 次 /
- *     24.18.0 崩 4 次，24.14.1 为 0。结论是「上游 Node/V8 的 Windows 回归，代码侧无解」——
- *     他们最终把 CI 钉回 24.14.1。
- *     https://github.com/dotnet/aspnetcore/pull/67402
- *   · nodejs/node#65756（2026-09-03，v24.19.0）：`node --test` 的子进程在**全部用例通过之后**
- *     以 0xC0000005 退出，同一提交在 Linux / macOS 全绿；约 1/8 的概率。
- *     https://github.com/nodejs/node/issues/65756
- *   · christopher-buss/flux#198（2026-07-20）：ESLint 9.39.5 + Node v24.16.0 + Windows 11，
- *     pre-commit 里 `eslint --fix .` 以 3221225477 退出，无规则输出、无栈，重跑不复现。
- *     https://github.com/christopher-buss/flux/issues/198
- *   · nodejs/node#67133（2026-10-30，open）：Windows 上 Worker 线程 + `process.report` 的
- *     最小复现，24.22.1 / 26.13.0 均崩（24.14.0 也崩 —— Windows 原生崩溃不止一个根因）。
- *     https://github.com/nodejs/node/issues/67133
- *   · colbymchenry/codegraph 的修复记录（2026）：Worker 在 V8 concurrent marker 标记堆期间结束
- *     （`terminate()` / `process.exit()` / 进程退出）会让 Windows 整进程以 3221225477 死掉、不留
- *     报错与转储；`--no-concurrent-marking` 能绕开，但索引慢约三分之一，所以他们没把它当长期解。
- *     https://github.com/colbymchenry/codegraph/commit/70fe0ec
- *
- * 本仓自己量过并**排除**的成因（apps/docs 的 tooling-restructure-plan.md 第 14 节）：提交内存
- * 水位（崩溃时远低于上限）、ESLint worker 数（关掉并发照崩）、堆上限（8GB 确实生效）、turbo
- * 包装（不经 turbo 照崩）。也就是说：没有能改的配置，**重跑是唯一确定有效的处置**。这里把
- * 人肉重跑变成门禁的一部分。
- *
- * ## 口径
- *
- * · **只认崩溃特征**：普通 lint / 测试失败带着可读结论，重试只会把红拖长；
- * · **只重试一次**：崩溃不是检查结论（没有输出、没有栈，等价于「没跑」），但无限重试会让坏机器
- *   把每段都跑两遍；一次是「调度事故」与「环境真坏了」之间的最小判据；
- * · **只在 Windows 上**：签名本身就是 Windows 的（POSIX 的崩溃是信号、退出码被截到 8 位），且这里
- *   显式按 `process.platform === 'win32'` 收口 —— Linux CI 的行为不靠「签名碰巧不出现」来保证；
- * · **只覆盖 turbo 重道**：`lint` / `types` / `test` 是唯一实测出该崩溃的扇出面，也是唯一值得付
- *   「整段重跑」代价的地方（其余段秒级、没有崩溃报告）；
- * · **预算按次算**：重试拿自己的完整预算（`runArgs` 按次计时），一段最坏墙钟是 2 × 段预算。
- *   崩溃发生在任务中途而不是预算尽头；turbo 只缓存成功的任务，所以重试通常只重跑崩溃的那个包。
+ * lint-staged 1471 文件、约 30 分块并发跑 `eslint --fix`；
+ * `VITE_BUILD_LEGACY=true` 构建（rolldown 的 transforming 阶段）；
  */
 
 /**
@@ -883,15 +738,6 @@ const FAILURE_SUMMARY = /\u2715|\bfailed\b|\bFAIL(?:ED)?\b/
  * 与 {@link nativeCrashNote} 共用，两处不能各判一套）。
  *
  * 为什么不能只看崩溃码正则：本仓的测试断言里**就含崩溃码字面量**（例如「崩溃码是 3221225477」
- * 这类用例）。普通失败回放时输出里既有那个数、也有失败十字（U+2715）/ `failed` 失败摘要 —— 只看正则会把一条
- * 真实的测试失败说成「原生崩溃，重跑就好」，甚至自动重试一次。
- *
- * 判据（宁可漏报不可误报）：
- *   · 崩溃转述出现在**输出最后 {@link NATIVE_CRASH_TAIL_LINES} 行内** ⇒ 认；
- *   · 或整段输出里**没有**失败摘要（失败十字 U+2715 / `failed` / `FAIL`） ⇒ 认（崩溃原生的形态本来就没有结论）；
- *   · 其余一律不认。
- * 已知残余：普通失败的输出尾部恰好含崩溃码串、且失败摘要在更早的行 —— 这种极端形态仍会误认。
- * 真出现时把窗口收窄或改成「最后一条失败摘要之后必须紧跟崩溃行」，不要退回只看正则。
  */
 export function hasNativeCrashSignature(output: string): boolean {
   if (!NATIVE_CRASH_EXIT.test(output)) return false
@@ -905,10 +751,6 @@ export function hasNativeCrashSignature(output: string): boolean {
  *
  * 判据的三条边（每条都有用例）：
  * ① 平台必须是 win32 —— Linux / macOS 上这条路径永远不生效；
- * ② 退出码 2 / 3 不算：2 是超时 / 没跑起来 / 被信号结束，3 是环境缺失、压根没跑。超时重试一次
- *    等于把 15 分钟预算翻倍，会把「卡住」伪装成「再等等」；跳过更不是崩溃；
- * ③ 崩溃码（直接子进程）或输出里**可信的**崩溃转述（经 turbo / pnpm；判据见
- *    {@link hasNativeCrashSignature}）任一命中即可。
  */
 export function isNativeCrashFailure(
   error: unknown,
@@ -935,12 +777,6 @@ function crashRetryNotice(error: unknown): string {
  *
  * 为什么需要：这样退出的子进程**不留任何报错** —— 没有 JS 栈、没有 stderr，只剩上游工具转述的退出码。
  * 把它当一条普通的门禁失败去读，读到的是一屏 turbo 日志，看不出「重跑一次」是有依据的下一步。
- *
- * **平台门与 {@link isNativeCrashFailure} 同口径**：非 win32 返回 `null`（Linux / macOS 的崩溃是信号、
- * 退出码被截到 8 位，这段签名只对 Windows 有意义）。
- *
- * `retried` 为真时（崩溃后已自动重试过一次仍失败）文案必须换掉「重跑一次通常就过」：那一句已经被
- * 机制执行过了，再让人重跑一次是把同一句话再说一遍 —— 反复出现时下一步是抓崩溃转储。
  */
 export function nativeCrashNote(
   output: string,

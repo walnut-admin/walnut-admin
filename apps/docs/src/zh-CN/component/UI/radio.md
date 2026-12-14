@@ -1,4 +1,3 @@
-````
 # 单选框（组）
 
 基于 naive-ui 的[radio](https://www.naiveui.com/zh-CN/os-theme/components/radio)二次封装。
@@ -8,6 +7,7 @@
 :::
 
 ## Usage
+
 ```vue
 <script lang="ts" setup>
 import { ref } from 'vue'
@@ -16,7 +16,7 @@ const radioValue = ref('1')
 const options = ref([
   { value: '1', label: '选项1' },
   { value: '2', label: '选项2', disabled: true },
-  { value: '3', label: '选项3' }
+  { value: '3', label: '选项3' },
 ])
 </script>
 
@@ -26,17 +26,13 @@ const options = ref([
   <!-- 按钮式单选框 -->
   <WCompUIRadio v-model="radioValue" :options="options" :button="true" />
 </template>
-````
-
-````
-
-## Usage
+```
 
 ```vue
 <template>
   <w-radio v-model:value="radioValue" :options="radioOptions" />
 </template>
-````
+```
 
 ## Props
 
@@ -46,7 +42,6 @@ const options = ref([
 | button                             | boolean      | false  | 是否显示为按钮式单选框               |
 | （继承自naive-ui RadioGroupProps） | -            | -      | 支持naive-ui原生单选组所有属性       |
 
-````
 ## Type
 
 ```ts
@@ -59,8 +54,4 @@ export interface ICompUIRadioProps extends RadioGroupProps {
   options?: RadioProps[]
   button?: boolean
 }
-````
-
-```
-
 ```

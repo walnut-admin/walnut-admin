@@ -28,7 +28,7 @@ export function createMainWindowOptions(preloadPath: string): BrowserWindowConst
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      // P2：站点（admin dist）跑在独立持久分区里，cookie 天然随关机/重启保留。
+      //站点（admin dist）跑在独立持久分区里，cookie 天然随关机/重启保留。
       partition: DESKTOP_SESSION_PARTITION,
     },
   }

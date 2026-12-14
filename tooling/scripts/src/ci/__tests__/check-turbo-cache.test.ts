@@ -19,8 +19,6 @@ import {
  * 那个值在**vitest 的转换管线**下与 Node 直跑时不一致（生产路径是 Node 直跑 bin，
  * 不受影响）。测试一律显式传 `cwd`，不依赖任何模块级常量。
  *
- * 锚点用「`pnpm-workspace.yaml` + `.git`」而不是 `walnut-admin/walnut-admin` 目录名：
- * linked worktree 的目录名任意，按名字判会在 worktree 里直接找不到根。
  */
 function findRoot(start: string): string {
   let dir = path.resolve(start)
@@ -42,13 +40,9 @@ const dry = loadTurboDry(ROOT)
  * 这道门禁有三条不变量读的是**解密后的 env**（`VITE_BUILD_OUT_DIR` → 产物目录；`env-local/**`
  * 是否在 inputs 里）；`env-local/` 被 gitignore，**干净检出里根本没有** ⇒ 门禁按"不适用"跳过。
  *
- * 2026-09-23 实测到代价：这些用例只在有 env-local 的机器上通过，**CI 上一条不变量都不跑**
+ * 实测到代价：这些用例只在有 env-local 的机器上通过，**CI 上一条不变量都不跑**
  * 于是三条断言全红（而它的发现是：这段测试此前从没在 CI 上跑过 —— `turbo run test --affected`
  * 只在改了 `tooling/scripts` 的推送里才选中它）。
- * 处理方式是**把前提写出来**：有 env-local 时查正面，没有时另有一条用例查"它确实安静地跳过了"——
- * 两种情形都有断言，而不是让它静默 skip。
- *
- * **判据放模块级**：它在两个 describe 里都要用（跨块引用会直接 `ReferenceError`，实测踩到）。
  */
 const hasEnvLocal = existsSync(path.join(ROOT, 'apps/admin/env-local'))
 
@@ -125,7 +119,7 @@ describe('collectFindings（对着真实仓库跑）', () => {
   it('解析到全部 workspace 包（下界断言，新包加入时不必回头改这里）', () => {
     // 这里曾写死 toHaveLength(15) —— api-types 包加入当场红。与 package-scripts 的
     // 先例同口径：要的是「扫描面非空且随仓库增长」，不是恰好某个数。
-    // 2026-11 删掉 @walnut/ui 后从 16 降到 15：本条只做下界护栏，包数真源是 pnpm-workspace.yaml。
+    // 删掉 @walnut/ui 后从 16 降到 15：本条只做下界护栏，包数真源是 pnpm-workspace.yaml。
     expect(packageDirs(dry, ROOT).length).toBeGreaterThanOrEqual(15)
   })
 
@@ -186,7 +180,7 @@ describe('//#lint:root —— 根级文件也要能被缓存', () => {
   })
 
   it('根 package.json 里真的有 lint:root 脚本 —— 否则 turbo 把任务标成 <NONEXISTENT>、跑 0 个任务仍退 0', () => {
-    // 2026-11-23 实测：根脚本瘦身时删掉 lint:root，`turbo run lint:root` 变成
+    // 实测：根脚本瘦身时删掉 lint:root，`turbo run lint:root` 变成
     // 「Tasks: 0 successful, 0 total」并退出 0 —— prepush 与发版电池的 lint-root 段静默空转。
     const scripts = (read('package.json') as { scripts: Record<string, string> }).scripts
     expect(scripts['lint:root'], '根 turbo 的 //#lint:root 任务要跑根上同名脚本').toBeTruthy()
@@ -252,7 +246,7 @@ describe('边界本身（哈希层的不变量回归）', () => {
 })
 
 /**
- * tags 的五条不变量（P1-17 + 2026-12-02 三轴）：形态 / 平台一致 / 轴覆盖 / 轴取值 / 反向断言。
+ * tags 的五条不变量（+ 三轴）：形态 / 平台一致 / 轴覆盖 / 轴取值 / 反向断言。
  *
  * 这一段**没法靠改 `dry` 注入**：tags 是 `collectFindings` 从**盘上的 turbo.json** 读的，
  * 不在 dry 里。所以这里搭一个**临时夹具仓库**（`cwd` 指向 tmp），把 `dry` 里的 `directory`
@@ -435,7 +429,7 @@ describe('跨平台：这一段门禁必须能在 CI 的 Linux runner 上跑', (
     readFileSync(path.join(ROOT, 'tooling/scripts/src/ci/check-turbo-cache.ts'), 'utf8'),
   )
 
-  // 2026-09-23 读出来的真 bug：loadTurboDry 原本是 `execFileSync('cmd', ['/c', '… 2>nul'])`，
+  // 读出来的真 bug：loadTurboDry 原本是 `execFileSync('cmd', ['/c', '… 2>nul'])`，
   // 那是**只在 Windows 上成立**的写法 —— CI 的 runner 是 ubuntu-latest，那里没有 `cmd`，
   // 会直接 ENOENT ⇒ 整段门禁在 CI 上从来没成立过（当时这些提交还没推过，所以没红过）。
   it('剥掉注释后的代码里不许再出现 cmd.exe / 2>nul', () => {
@@ -455,7 +449,7 @@ describe('跨平台：这一段门禁必须能在 CI 的 Linux runner 上跑', (
 })
 
 /**
- * 不变量 ⑨：**CI 那份跨 run 的缓存里只许有元数据条目**（2026-09-24 实测踩到后补的）。
+ * 不变量 ⑨：**CI 那份跨 run 的缓存里只许有元数据条目**（实测踩到后补的）。
  *
  * 用**合成 YAML** 覆盖各个方向，不依赖真 workflow —— 真文件只能证明"现在是干净的"，
  * 而这里要守的是"以后改坏了会红"。

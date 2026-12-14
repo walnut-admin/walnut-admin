@@ -3,24 +3,10 @@
  *
  * ## 为什么需要它（V13 的教训）
  *
- * CI 里 admin 那步只有 `pnpm build`：**构建成功不等于跑得起来**。2026-09-29 实测过一次
+ * CI 里 admin 那步只有 `pnpm build`：**构建成功不等于跑得起来**。实测过一次
  * 「构建绿、打开死」——`resolve.conditions` 少了默认条件 ⇒ 依赖解析到 UMD 入口 ⇒ 产物一执行就抛
  * `Cannot destructure property '__extends' of 'e(...).default'`，页面停在 splash。这类错误
  * **只有运行期看得见**：`tsc` 绿、lint 绿、build 绿、dist 密钥扫描也绿。
- *
- * ## 判据（刻意少而硬）
- *
- * 1. `#app` 里**不再有** `index.html` 那屏 splash（`.app-loading`）⇒ 说明 `mount` 真的执行了；
- * 2. 期间**没有未捕获异常**（`Runtime.exceptionThrown`）。
- *
- * 刻意**不**断言"页面内容正确"：产物在没有后端的环境里一定是降级状态（语言包缺失会显示 i18n key，
- * 这正是 V4 设计的可降级行为）。把那种状态判成失败，只会让这道闸被绕开。
- *
- * ## 找不到浏览器 = SKIP，不是失败
- *
- * 本仓不是所有机器都有 Chrome（本机有、CI 的 ubuntu runner 也有，但别的环境未必）。
- * 缺浏览器时**明确打一行 skipped**（含怎么装 / 怎么指定），并按通过返回 —— 假装绿比不跑更糟，
- * 所以那行字必须显眼。
  */
 import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
@@ -61,9 +47,6 @@ const MIME: Record<string, string> = {
  *
  * 顺序：`CHROME_PATH` 环境变量 → 各平台常见位置。返回 `null` = 这台机器没有 ⇒ 调用方打 SKIP。
  *
- * `exists` 可注入：用例要能确定性地测"有 / 没有"两条分支，而**宿主机器本身装没装浏览器**是环境事实
- * —— CI 的 ubuntu runner 自带 `/usr/bin/google-chrome`，本机是 Windows 路径，写死断言必然一边红
- * （实测：本地全绿、CI 三个用例红）。
  */
 export function findChrome(
   env: NodeJS.ProcessEnv = process.env,
@@ -111,7 +94,7 @@ export interface StaticServerOptions {
   /**
    * 模拟后端故障：所有 `/api/**` 都按**后端真实错误信封**应答（HTTP 500 + `{ code: 50000 }`）。
    *
-   * 用途：确定性地复现 2026-10-08 的事故链——空库 ⇒ `/security/sign/aes-key` 拿不到密钥 ⇒
+   * 用途：确定性地复现 的事故链——空库 ⇒ `/security/sign/aes-key` 拿不到密钥 ⇒
    * 启动序列的 `sign` 步失败 ⇒（它是 blocking）⇒ 应当出现**错误屏**而不是白屏。
    * 没有这个开关，产物冒烟就永远只能证明「能挂载」，证明不了「挂不上时会怎样」。
    */
@@ -123,7 +106,6 @@ export interface StaticServerOptions {
  *
  * **带扩展名的路径不许回退 index.html**：那样会把一个缺失的 `.js` 变成一坨 HTML，
  * 浏览器报 `SyntaxError: Unexpected token '<'` —— 那是**这个服务器制造的假异常**，
- * 会把冒烟结论搅浑（实测踩过）。资源缺失就老实回 404，并记进 `missing` 供诊断。
  */
 export async function createStaticServer(
   root: string,
@@ -137,7 +119,6 @@ export async function createStaticServer(
     // 负对照：把接口统统打成后端故障。形状照抄后端真实返回（`code: 50000` + 那句 msg），
     // 这样前端走的是**与线上同一条**错误路径，而不是我编的另一种失败。
     // 开关两处认：函数参数（给用例用）或环境变量 `SMOKE_FAIL_API=1`（给 CLI 用，
-    // 这样不必改动 `smoke()` 的签名，调用方也就不会被牵连）。
     if (
       (options.failApi === true || process.env.SMOKE_FAIL_API === '1') &&
       raw.startsWith('/api/')
@@ -233,7 +214,7 @@ export async function smoke(
       chrome,
       [
         // **别用 `--headless=old`**：Chrome 132 起把 old headless 删了，而 CI runner 上是最新版 ——
-        // 浏览器会直接起不来，表现为"连不上 CDP"（2026-09-30 CI 实测：本机 Windows 的旧 Chrome
+        // 浏览器会直接起不来，表现为"连不上 CDP"（CI 实测：本机 Windows 的旧 Chrome
         // 还能吃 old，所以本地一直绿）。`--headless=new` 在 112+ 都可用，是跨版本的安全选择。
         '--headless=new',
         '--disable-gpu',
@@ -267,8 +248,7 @@ export async function smoke(
     if (target?.webSocketDebuggerUrl === undefined) {
       // **环境事实，不是产物问题** ⇒ 与"机器上没装浏览器"同等对待：调用方打一行 SKIP 并正常退出。
       // 原件是 `throw new PreconditionError`（exit 2），而 CI 上 Chrome 因参数/沙箱起不来时会把它
-      // 变成一道**假红**门禁（2026-09-30 实测：`--headless=old` 在新版 Chrome 上已被删除 ⇒ 浏览器
-      // 起不来 ⇒ 整条 CI 被拦红）。真正的违规只有一种：浏览器**连上了**但应用没 mount（exit 1）。
+      // 变成一道**假红**门禁（实测：`--headless=old` 在新版 Chrome 上已被删除 ⇒ 浏览器
       return null
     }
 
@@ -423,10 +403,7 @@ export async function main(): Promise<void> {
 
   // ---- 负对照模式（`SMOKE_FAIL_API=1`）：期望的恰恰是「没挂载」+「错误屏在」 ----
   //
-  // 这是 2026-10-08 事故链的**确定性复现**：`/api/**` 全部按后端故障应答（500 + code 50000）
-  // ⇒ 启动序列的 `sign` 步拿不到密钥 ⇒ 它是 blocking ⇒ 必须出现**错误屏**，
-  // 而不是白屏、也不是「一直卡在 splash」。没有这一段，这道闸就只能证明「能挂载」，
-  // 证明不了「挂不上时会怎样」——而后者才是用户会骂的那一半。
+  // 这是 事故链的**确定性复现**：`/api/**` 全部按后端故障应答（500 + code 50000）
   if (process.env.SMOKE_FAIL_API === '1') {
     if (!result.mounted && result.errorScreenStep !== null) {
       line(
@@ -446,14 +423,7 @@ export async function main(): Promise<void> {
 
   // ---- 正对照：**启动必须有结论** ----
   //
-  // 判据在 2026-10-08 从「必须挂载」改成「splash 必须消失」：
-  // 启动序列里的 `sign` 已是 blocking（拿不到签名密钥 ⇒ 每个请求都废 ⇒ 应用没有可用状态），
-  // 而产物冒烟的环境**没有后端** ⇒ sign 必然失败 ⇒ 应用**按设计拒绝挂载**并显示错误屏。
-  // 若继续要求"必须挂载"，这道闸等于在要求应用**带着坏掉的签名链路进页面**——那不是我们要的。
-  //
-  // 换来的是更贴近用户的那条不变式：**不能白屏、不能卡在 splash**。
-  // V13 的防护力不丢：那次事故正是"卡在 splash"，splash 仍在 ⇒ 依然判红。
-  // 负对照（`SMOKE_FAIL_API=1`）另行断言"必须是错误屏"，两者互补。
+  // 判据在 从「必须挂载」改成「splash 必须消失」：
   const conclusion = result.mounted
     ? `已挂载（${(result.waitedMs / 1000).toFixed(1)}s）`
     : result.errorScreenStep !== null

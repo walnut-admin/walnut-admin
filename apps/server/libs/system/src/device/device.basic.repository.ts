@@ -27,14 +27,8 @@ export class SysDeviceBasicRepository extends WalnutAdminCommonPgBaseRepository<
 
   /**
    * @description 按业务键 device_id upsert 一行设备（B6 initial 的写入腿）
-   *
-   * 「查到即整体覆盖（$set + returnDocument: 'after'）、否则插入」的 PG 形态：查无则
-   * create + save（deviceData 自带 deviceId，与调用方传进来的业务键是同一个值），查到则
-   * Object.assign 覆盖后 save。撞 uq_device_id / uq_device_name 的 23505 由调用方 catch
-   * 处理（与迁移前的分层一致：冲突语义是业务错误，不是仓库职责）。
-   *
-   * `em` 为事务句柄透传（`@WalnutTxSession()` 的 WalnutTxContext.em）：调用方传入即同一
-   * 事务，缺省落连接级 manager —— 与迁移前 `em.getRepository(...)` 的取法逐字一致。
+   * 「查到即整体覆盖（$set + returnDocument: 'after'）、否则插入」的 PG 形态：查无则 create + save（deviceData 自带 deviceId，与调用方传进来的业务键是同一个值），查到则 Object.assign 覆盖后 save。撞 uq_device_id / uq_device_name 的 23505 由调用方 catch 处理（与迁移前的分层一致：冲突语义是业务错误，不是仓库职责）。
+   * `em` 为事务句柄透传（`@WalnutTxSession()` 的 WalnutTxContext.em）：调用方传入即同一事务，缺省落连接级 manager —— 与迁移前 `em.getRepository(...)` 的取法逐字一致。
    */
   async upsertByDeviceId(
     deviceId: string,

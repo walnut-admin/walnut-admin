@@ -5,7 +5,7 @@ import { SysDeviceRepositoryModule } from '../repo/device.repo.module'
 import { SysDeviceSharedService } from './device.shared.service'
 
 /**
- * 批 6：WALNUT_ADMIN_IDENTITY_DEVICE_SERVICE 由 IdentityDeviceBridge 实现并绑定
+ * WALNUT_ADMIN_IDENTITY_DEVICE_SERVICE 由 IdentityDeviceBridge 实现并绑定
  * （user_device 的 device 读腿只认端口）；@Global 让 libs/identity 免 import app。
  */
 @Global()

@@ -19,16 +19,17 @@
 TextScroll 的 `src/*.vue` 就是这两种形态）。与它在 admin 的 `components/Extra/` 里的原位置逐字一致
 （迁移是整目录平移，不是文件重组）：
 
-| 组件       | 形态                                                                 | 实际依赖                                                              |
-| ---------- | -------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Transition | animate.css 类名拼装 + Vue 内建 `<Transition>` / `<TransitionGroup>` | `lodash-es` · `animate.css`（样式） · 包内 `const/transition`（类型） |
-| Flipper    | 3D 翻牌（click / hover 触发）                                        | vue                                                                   |
-| FlipClock  | 翻页时钟，`useNow` + `formatTime` 驱动 6 位数字                      | `@vueuse/core` · `easy-fns-ts`                                        |
-| TextScroll | 横向 / 纵向滚动文本，支持默认 slot                                   | `@vueuse/core` · `@walnut/client`                                     |
+| 组件       | 形态                                                                 | 实际依赖                                                                       |
+| ---------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Transition | animate.css 类名拼装 + Vue 内建 `<Transition>` / `<TransitionGroup>` | `lodash-es` · `animate.css`（样式） · `@walnut/utils/transition-names`（类型） |
+| Flipper    | 3D 翻牌（click / hover 触发）                                        | vue                                                                            |
+| FlipClock  | 翻页时钟，`useNow` + `formatTime` 驱动 6 位数字                      | `@vueuse/core` · `easy-fns-ts`                                                 |
+| TextScroll | 横向 / 纵向滚动文本，支持默认 slot                                   | `@vueuse/core` · `@walnut/client`                                              |
 
-`src/const/transition.ts` 是**过渡名的唯一真源**（2026-12-02 P3 从 admin 的 `@/const/transition`
-上收）：导出 `transitionNames` 与联合类型 `ValueOfAppConstTransitionName`。Transition 的类型、
-composite 的 TransitionSelect、admin 的 setting store / Form 都从这里取。
+`src/const/transition.ts` 现在只是**兼容 re-export**：唯一真源是
+`@walnut/utils/transition-names`（2026-12-10 从本包上收到 platform-any，web 与小程序共用）；
+导出名 `transitionNames` / `ValueOfAppConstTransitionName` 与 import 路径保持不变。Transition
+的类型、composite 的 TransitionSelect、admin 的 setting store / Form 都从本包继续取。
 
 ## 准入判据（组级 §3.2 的落点）
 

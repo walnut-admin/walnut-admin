@@ -8,6 +8,7 @@ import {
   IsNotEmpty,
   isNumber,
   IsNumberString,
+  IsOptional,
   IsPhoneNumber,
   IsString,
   IsUppercase,
@@ -42,6 +43,7 @@ export function WalnutAdminDecoratorValidatorString(
   let decorators = [IsString({ each: isArray }), IsNotEmpty({ each: isArray })]
 
   const {
+    optional,
     booleanString,
     numberString,
     upper,
@@ -56,6 +58,11 @@ export function WalnutAdminDecoratorValidatorString(
     onlyIn,
     nullable,
   } = Object.assign(defaultOptions(), options)
+
+  // optional：缺省即放行（IsOptional 短路本字段其余校验），与 enum/boolean/number 同口径
+  if (optional) {
+    decorators = [IsOptional(), ...decorators]
+  }
 
   if (isArray) {
     decorators = WalnutAdminDecoratorValidatorArray(decorators, arrayOptions)
@@ -135,11 +142,9 @@ export function WalnutAdminDecoratorValidatorString(
     )
   }
 
-  // pattern 与 minLen / maxLen 同源：运行时走 Matches，OpenAPI 侧由
-  // field/string.decorator.ts 自动翻成 schema 的 pattern（C6 结构修复）。
+  // pattern 与 minLen / maxLen 同源：运行时走 Matches，OpenAPI 侧由 field/string.decorator.ts 自动翻成 schema 的 pattern（C6 结构修复）。
   // RegExp **原样**交给 Matches：class-validator 原生支持 RegExp（内部走
-  // validator/lib/matches 的 pattern.test），`i` / `m` 等 flags 因此保留；
-  // 只有 string 形态才走第二参 modifiers（取 source 会把 flags 静默丢掉，P3-1）。
+  // validator/lib/matches 的 pattern.test），`i` / `m` 等 flags 因此保留；只有 string 形态才走第二参 modifiers（取 source 会把 flags 静默丢掉）。
   if (pattern !== undefined) {
     decorators.push(
       pattern instanceof RegExp

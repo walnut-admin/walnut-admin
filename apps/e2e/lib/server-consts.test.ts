@@ -7,21 +7,6 @@
  * 或更糟：读到空集合后断言静默通过。本文件把镜像与 server 真源做机械对账。
  *
  * 落点为什么在 e2e 自测而不是 `tooling/scripts`：
- * - 判定对象就是本包的 `lib/server-consts.ts`（import 它本身，而不是再解析一份源码）；
- * - 成本 = 既有的 `vitest`（`turbo run test` / prepush 的 test 段已经覆盖），不需要新命令、
- *   bin、prepush 段或 CI 步骤（tooling 侧的 `contract:*` 命令族是跨端契约的闸，这里是
- *   e2e 私有镜像与 server 实现的锁步——放一起会让 `contract:*` 多背一项「e2e 实现细节」）。
- *
- * 判据：
- * - `ServerCacheKey` / `ServerSettingKey` / `RISK_FACTOR`：镜像的每个键**都存在**于 server
- *   真源且值**逐字相等**（键名与值都钉）；
- * - `ServerRiskKey`：e2e 的键名与 server 的 `redis` 表键名不同（`DEVICE` ↔ `deviceInfo`），
- *   因此按**值集合**对账；`IP_BLACKLIST` 来自 `ip.service.ts` 的私有字段；
- * - `PREFIX` / `APP_AUTH_PREFIX` 是派生前缀（server 没有同名单值常量）：分别钉
- *   `getWalnutAdminCacheKey` 的前缀字面量与「至少是某个设置键的前缀」；
- * - `SENSITIVE_OP_KEY_PREFIX` 钉 `sensitive.service.ts` 的模板串字面量。
- *
- * server 侧全部**源码解析**（不 import server 运行时：那会把整个 Nest 依赖图拖进 e2e 的单测）。
  */
 
 import { readFileSync } from 'node:fs'
@@ -202,6 +187,16 @@ describe('server-consts ↔ server 真源（源码解析，不 import 运行时�
 
   it('serverCacheKey.PREFIX 与 getWalnutAdminCacheKey 的前缀字面量一致', () => {
     expect(cachePrefix).toBe(ServerCacheKey.PREFIX)
+  })
+
+  // 键形判据（计划 §2.4）：idHash 票本体按 `AUTH:INTENT:{idHash}:*` 派生，
+  // WEB（设备索引）与 RATE（限流计数）是固定段 —— 两者必须以基名 + `:` 开头，
+  // 否则 e2e 的精确删（先读 WEB 索引拿 idHash）会拼出另一族键。
+  it('login intent 键族：WEB / RATE 段都以基名 + `:` 开头', () => {
+    expect(ServerCacheKey.AUTH_INTENT).toBe('AUTH:INTENT')
+    for (const segment of [ServerCacheKey.AUTH_INTENT_WEB, ServerCacheKey.AUTH_INTENT_RATE]) {
+      expect(segment.startsWith(`${ServerCacheKey.AUTH_INTENT}:`)).toBe(true)
+    }
   })
 
   it('serverSettingKey：镜像的每个键都在 WalnutAdminConstAppSettingKeys 里且值逐字相等', () => {

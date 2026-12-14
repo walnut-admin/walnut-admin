@@ -33,7 +33,6 @@ const useAppStoreTabInside = defineStore(StoreKeys.APP_TAB, {
      *
      * `undefined`（而不是 `-1`）表示「当前路由没有对应的标签页」（启动首帧、`tabBlackListName`
      * 里的重定向/404 页）。哨兵值 `-1` 一旦被当成下标用（`tabs[-1]`）就是 `undefined.name`
-     * 的运行时错误，所以这里在类型上就把「无索引」表达出来。
      */
     getCurrentIndex(state): number | undefined {
       const index = state.tabs.findIndex((i) => AppRouter.currentRoute.value.name === i.name)
@@ -317,7 +316,6 @@ const useAppStoreTabInside = defineStore(StoreKeys.APP_TAB, {
       // else {
       //   // if found, update tab
       //   this.tabs[index] = payload
-      // }
 
       this.setVisitedTabs()
     },

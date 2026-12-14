@@ -7,7 +7,8 @@ import isNil from 'lodash/isNil.js'
 // Note: IWalnutAdminThrottleConfigProvider interface has been moved to @walnut-server/types/walnut-admin/guard.d.ts
 // as IWalnutAdminThrottleConfigProvider
 
-const THROTTLE_SERVICE_KEY = Symbol('THROTTLE_SERVICE')
+/** 端级动态限流的目标 service 元数据键（导出供架构/单测断言装饰器接线） */
+export const THROTTLE_SERVICE_KEY = Symbol('THROTTLE_SERVICE')
 
 export function WalnutAdminDecoratorThrottle(service: Type<IWalnutAdminThrottleConfigProvider>) {
   return SetMetadata(THROTTLE_SERVICE_KEY, service)
@@ -34,7 +35,7 @@ export class WalnutAdminGuardThrottler extends ThrottlerGuard {
   override async handleRequest(requestProps: ThrottlerRequest) {
     const { context } = requestProps
 
-    // P1-10 修复（2026-10-28）：Throttler 6.x 的 blockDuration 在 canActivate 里默认取
+    // Throttler 6.x 的 blockDuration 在 canActivate 里默认取
     // throttler.ttl（全局 10s）。动态覆盖只改 ttl 时封禁窗口仍是全局值 —— 连发攻击者
     // block 过后每 10s 又能再打 4 发。这里把 blockDuration 与动态 ttl 同步覆盖。
     let { limit, ttl, blockDuration } = requestProps

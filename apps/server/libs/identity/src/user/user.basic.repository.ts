@@ -41,12 +41,11 @@ export interface ISysUserListRow extends SysUserEntity {
 }
 
 /**
- * B7a 迁移模板（repo 层）：类名与文件名保持不变（DI token 不动），基类换成 PG 版。
- *
+ * 迁移模板（repo 层）：类名与文件名保持不变（DI token 不动），基类换成 PG 版。
  * Mongo 版的差异只在 roles 数组字段：PG 侧拆为 sys_user_role 关联表（phase2 4.1）——
  * - create：用户行落库后按 dto.roles 写 junction 行（缺省 = 空数组，对齐 Mongo 数组默认值）；
  * - update：dto.roles 未给 时 junction 原样不动（对齐 Mongo 版逐字段赋值语义）；给了则
- *   整组替换（delete + insert，同 em 即同一事务，对齐 Mongo $set 整组覆盖）。
+ * 整组替换（delete + insert，同 em 即同一事务，对齐 Mongo $set 整组覆盖）。
  * 响应行的 roles 以 uuid 数组并回（字段名与 Mongo 版一致，元素从 ObjectId hex 变 uuid）。
  * roles_list / roles_count 的组装在 SysUserRepositoryService
  * （跨模块读腿同走一个入口，见 repo/user.repo.service.ts）。
@@ -82,10 +81,9 @@ export class SysUserBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
     const { roles, ...userData } = dto
 
     if (roles !== undefined) {
-      // P1-18（2026-10-28）：junction 整组替换后 current_role_id 必须仍在新集合内。
+      // junction 整组替换后 current_role_id 必须仍在新集合内。
       // 旧现状只替换 junction，被移出的角色仍留在 current_role_id（SWITCH 用户登录后
-      // 继续按已移出的角色取权限）。这里与 AT payload 的组装口径对齐：current 失效 →
-      // 新集合首角色；空集合 → null（列可空 = 无当前角色）。
+      // 继续按已移出的角色取权限）。这里与 AT payload 的组装口径对齐：current 失效 →新集合首角色；空集合 → null（列可空 = 无当前角色）。
       const current = await this.readById(id, em)
       if (current.currentRole === null || !roles.includes(current.currentRole)) {
         ;(userData as Partial<SysUserEntity>).currentRole = roles[0] ?? null
@@ -169,15 +167,10 @@ export class SysUserBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
   }
 
   /**
-   * P2-18 / P2-22（2026-10-28 / 2026-10-29）：删除用户时先给**外围行**各落一份回收站快照。
-   *
-   * 为什么必须在这里做：外围表（identity / oauth / preference / user_device / mfa / lock）的
+   * 删除用户时先给**外围行**各落一份回收站快照。为什么必须在这里做：外围表（identity / oauth / preference / user_device / mfa / lock）的
    * FK 全部 `ON DELETE CASCADE`，主行一删就被静默带走，而软删快照此前只存主行 ——
-   * 恢复用户后没有口令 identity（无法登录）、没有偏好（前端布局丢失）。快照与主行
-   * 删除同一 em（controller 有 @WalnutTx），回滚时快照一并回滚。
-   *
-   * 注意 identity / mfa 的密文列是 `select: false`，必须显式 addSelect，否则快照缺列，
-   * 恢复时 NOT NULL 违约、或密文丢失导致凭据不可用。
+   * 恢复用户后没有口令 identity（无法登录）、没有偏好（前端布局丢失）。快照与主行删除同一 em（controller 有 @WalnutTx），回滚时快照一并回滚。
+   * 注意 identity / mfa 的密文列是 `select: false`，必须显式 addSelect，否则快照缺列，恢复时 NOT NULL 违约、或密文丢失导致凭据不可用。
    */
   private async snapshotPeripheralRows(userId: string, deletedBy: string, em?: EntityManager) {
     const manager = this.getManager(em)
@@ -233,7 +226,7 @@ export class SysUserBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
 
     const locks = await manager.getRepository(SysUserLockEntity).find({ where: { userId } })
 
-    // P2-22（2026-10-29）：oauth 绑定列无 select:false 密文，默认列集即完整快照
+    // oauth 绑定列无 select:false 密文，默认列集即完整快照
     const oauths = await manager.getRepository(SysUserOauthEntity).find({ where: { userId } })
 
     await snapshotRows(WalnutModelName.SYS_USER_IDENTITY, SysUserIdentityEntity, identities)
@@ -247,11 +240,8 @@ export class SysUserBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
   /**
    * @description 软删用户：外围行快照（identity/oauth/preference/device/mfa/lock）→ 主行
    * 快照 + 硬删（FK CASCADE 带走外围行）。恢复侧由自定义 user recoverer 重放快照
-   * （P2-18 / P2-22）。
-   *
-   * 数据权限复审（P2）：先做一次 **scoped** `readById` —— 越权删除必须在写任何
-   * 外围快照之前失败，不能把安全性隐式寄托在 `@WalnutTx` 的回滚上（缺事务调用的
-   * 场景会留下不属于当前用户的外围快照）。
+   * 数据权限复审：先做一次 **scoped** `readById` —— 越权删除必须在写任何
+   * 外围快照之前失败，不能把安全性隐式寄托在 `@WalnutTx` 的回滚上（缺事务调用的场景会留下不属于当前用户的外围快照）。
    */
   public override async deleteSoftById(
     id: string,

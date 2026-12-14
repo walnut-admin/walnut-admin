@@ -12,21 +12,16 @@ import { UUID_PATTERN } from '@walnut/contract/id'
 import { In } from 'typeorm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgDataSource } from '../helpers/create-integration-app'
-import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
+import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B4 shared_area 树查询（phase2 5.1 递归 CTE + CYCLE 环保护 / phase3-plan §1 B4）。
- *
- * 集成库的 shared_area 每轮 drop 后为空表，这里插一套小数据集（代码位数字形对齐真实
- * 数据的 2/4/6/9 位），验证 ——
- * - findByCode / findChildrenByPcode：单层查询（日常路径，缓存策略不变）；
- * - findSubtreeByCode + assembleSubtree：多层级子树组装，children 数组形态与 Mongo 版
- *   virtual populate 一致（消费方 admin 区域选择器）；
- * - 限深参数（按需向下 N 层，不做全表加载）；
- * - CYCLE 兜底：集成库直接插入带环数据（77 → 7701 → 77），CTE 借 CYCLE 子句终止，
- *   查询不悬挂，环上重复行标记 is_cycle（数据质量第一道防线是 ETL 环检测，SQL 兜底
- *   是第二道 —— phase2 5.1/7.3）。
- * - service 层换数据源后行为不变：children 缓存链路 + feedback 回显树组装。
+ * 集成库的 shared_area 每轮 drop 后为空表，这里插一套小数据集（代码位数字形对齐真实数据的 2/4/6/9 位），验证 ——
+ * findByCode / findChildrenByPcode：单层查询（日常路径，缓存策略不变）；
+ * findSubtreeByCode + assembleSubtree：多层级子树组装，children 数组形态与 Mongo 版 virtual populate 一致（消费方 admin 区域选择器）；
+ * 限深参数（按需向下 N 层，不做全表加载）；
+ * CYCLE 兜底：集成库直接插入带环数据（77 → 7701 → 77），CTE 借 CYCLE 子句终止，查询不悬挂，环上重复行标记 is_cycle（数据质量第一道防线是 ETL 环检测，SQL 兜底是第二道 —— phase2 5.1/7.3）。
+ * service 层换数据源后行为不变：children 缓存链路 + feedback 回显树组装。
  */
 describe('B4 shared_area tree (recursive CTE + CYCLE, on real PG)', () => {
   let app: INestApplication
@@ -80,7 +75,7 @@ describe('B4 shared_area tree (recursive CTE + CYCLE, on real PG)', () => {
   beforeAll(async () => {
     app = await createIntegrationApp()
     pgDataSource = getWalnutPgDataSource(app)
-    expect(pgDataSource.options.database).toBe(INTEGRATION_DATABASE_NAME)
+    expect(pgDataSource.options.database).toBe(integrationDatabaseName())
 
     areaRepo = app.get(SharedAreaBasicRepository)
     areaService = app.get(SharedAreaService)
@@ -203,8 +198,7 @@ describe('B4 shared_area tree (recursive CTE + CYCLE, on real PG)', () => {
     expect(children.map((i) => i.code)).toEqual(['9101', '9102'])
     // 行形态 = Mongo `.lean()` 投影（仅 name/code/pcode，不带主键）—— B 段 API 回归
     // 勘误：原 TypeORM find 实体实例会被全局 ClassSerializer（excludeExtraneousValues）
-    // 在 HTTP 出站剥成 `{}`（冷路径整层丢字段，见 api/area.api-spec），repo 已改为
-    // 投影普通对象，此处同步钉住三字段形态
+    // 在 HTTP 出站剥成 `{}`（冷路径整层丢字段，见 api/area.api-spec），repo 已改为投影普通对象，此处同步钉住三字段形态
     expect(Object.keys(children[0] ?? {}).sort()).toEqual(['code', 'name', 'pcode'])
 
     // 同参数二次调用走缓存，出参一致

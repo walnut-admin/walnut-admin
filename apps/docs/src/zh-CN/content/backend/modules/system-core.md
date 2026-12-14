@@ -93,26 +93,23 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
    `meta.order` 排序；`keepAliveNames` 取 `type=menu` 且非 external 且 `meta.cache=true`
    的 `name`；`affixedTabs` 取 `type=menu` 且 `meta.affix=true`；`internalIframeList`
    取 `meta.ternal=internal` 且 `meta.url` 非空的行。
-6. **写权限缓存**。`getPermissions` 在返回前调用
-   `AppTechCachePermissionsService.setPermissions`，键
-   `AUTH:PERMISSIONS:<userId>:<deviceId>`（deviceId 来自签名 `DEVICE_ID` cookie）。
-   `currentRoleName === 'visitor'` 时**跳过写入**。TTL 现状是
-   `getAccessTokenExpireSeconds() * 1000`（P1-15：缓存服务收的是秒，实际放大约 1000 倍）。
-7. **权限守卫读缓存**。方法级 `WalnutAdminGuardPermission`
-   （`apps/server/libs/guards/src/guards/permission.guard.ts`）：
-   - 无权限元数据 → 告警放行；无 `req.user` → 40105；
-   - root 短路：`roleMode=combinable && roleNames[0]='root'`，或
-     `roleMode=switchable && currentRoleName='root'`；
-   - visitor 特例：仅 `switchable + currentRoleName='visitor'` 生效，只允许
-     `app:shared:ali:sts` 与以 `:list` / `:read` 结尾的权限串（数组按 `every`）；
-   - 其余用户读 `AUTH:PERMISSIONS:<userId>:<deviceId>`：**键缺失直接 40105，没有懒重建**；
-     单串用 `includes` 等值匹配；数组默认 `and`（`every`）或显式 `or`（`some`）。
-8. **缓存的唯一写入口是 `GET /auth/permissions`**；`POST /auth/signout` 的
-   `clearDeviceCache` 删除该键。其余变更路径的失效覆盖面见 §2.4。
+6. **权限快照与派生缓存**：`GET /auth/permissions` 只返回计算出的菜单树 / 路由树 / 权限串，
+   **不再写设备维度 `AUTH:PERMISSIONS:<userId>:<deviceId>` 缓存**（P2-3 已删除读写路径）。
+   用户级授权快照只有 `AUTH:USER:AUTHZ:<userId>:<av>`：角色面由登录 / 刷新写入，权限面由
+   `RbacAuthorizationProvider` 首次派生后回写；另有 `AUTH:ROLE:PERMISSIONS:<roleId>` 与
+   `AUTH:REALM:PERMISSIONS:<realm>` 两份派生缓存（TTL 与 AT 同寿命）。
+7. **权限守卫不再读缓存服务**：`WalnutAdminGuardAuthorization` 在 Throttler 之后统一执行
+   `@HasPermission` / `@HasRole`，子守卫只依赖 `AuthorizationProvider` 端口（memo 读实时
+   membership 派生的有效角色集与权限串）；无元数据 / 无 `req.user` / memo 失败一律 fail-closed
+   40105。root 短路按 **effectiveRoleMode**（COMBINE 看 `roleNames` 是否含 root，SWITCH 看
+   `currentRoleName`）；visitor 只读后缀白名单与授予侧前缀通配见
+   [授权](../permissions/authorization.md)。
+8. **失效通道**：授权变更走授权版本号（`AUTH:USER:VERSION:<userId>`）+ 派生缓存失效 +
+   `app.functional.role` 配置通道；完整清单与流程图见
+   [授权 §失效通道](../permissions/authorization.md#cache-invalidation) 与 §2.4。
 
-守卫判定是**精确全串匹配**：菜单里的 `meta.permission` 写什么，缓存里就存什么，
-`*:*:*` 只是一个普通字符串，没有通配语义。授予 `system:user:*` 不会放行
-`system:user:list`。
+守卫判定支持精确匹配 + 授予侧前缀通配：菜单里的 `meta.permission` 写什么，权限串就存什么；
+`system:user:*` 匹配 `system:user:create`，反向不匹配；`*:*:*` 不是通配串，`*` 仅 root 可用。
 
 ### 2.2 effective roleMode：GLOBAL / LOCAL 与零配置默认
 
@@ -130,10 +127,9 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 把 setting 改成 `scope: local` 后，用户自身 `role_mode` 才生效（`permission-chain.api-spec.ts`
 的 SWITCH/COMBINE 对照用例即按这个手法切换）。
 
-> 注意 effective roleMode 与 AT payload 的 `roleMode` 是**两层判据**：payload 里的是
-> `sys_user.role_mode` 列（登录时快照），权限守卫的 root/visitor 短路与
-> `me/role/switch` 的准入都读行值；菜单与权限串的合并读的是 effective 值。两层在默认
-> 部署下可以不一致（P2-19 已修 switchRole 一侧：它不再被 effective 值卡死）。
+> 注意 effective roleMode 与用户行 `role_mode` 是**两层判据**：权限守卫（root / visitor 短路、
+> MFA 豁免、数据权限合并）与菜单 / 权限串计算读 effective 值；`me/role/switch` 的准入写的是
+> 用户行值（P2-19 已修：它不再被 effective 值卡死）。两层在默认部署下可以不一致。
 
 ### 2.3 SWITCH 与 COMBINE
 
@@ -152,26 +148,24 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 
 ### 2.4 缓存失效的覆盖面
 
-| 事件                                          | `AUTH:PERMISSIONS` 是否变化                                                      | 依据                                    |
-| --------------------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------- |
-| `GET /auth/permissions`                       | 覆盖写入（唯一写入口）                                                           | `menu.shared.service.ts getPermissions` |
-| `POST /auth/signout`（user-logout）           | 删除本设备键                                                                     | `signout.service.ts clearDeviceCache`   |
-| `user-kick-other` / `admin-kick`              | 删除目标设备三键（会话 / 权限 / MFA）                                            | P2-12 已修复                            |
-| 角色 `update`（menus 整组替换 / status 翻转） | **删除该角色全部用户的键**（`sys_user_role` 反查 → `AUTH:PERMISSIONS:<user>:*`） | P2-16 已修复                            |
-| 菜单 create                                   | **不清**（新菜单未挂角色，既有权限串不变）                                       | F3 收窄                                 |
-| 菜单 update                                   | **仅 permission / status 真变化时全量清**                                        | F3 收窄                                 |
-| 菜单 delete                                   | **全量删除 `AUTH:PERMISSIONS:*`**                                                | P2-16 已修复                            |
-| 用户 `update`（roles 整组替换）               | **删除该用户全部设备的键**                                                       | P1-18 已修复                            |
-| `me/role/switch`、`me/roleMode/switch`        | **不清**（AT payload 固化角色集，客户端需重新登录 + 重拉权限）                   | P2-16 维持登记                          |
-| 自然过期                                      | TTL = AT 有效期秒数                                                              | P1-15 已修复                            |
+> P2-3 / K5 后权限缓存只有「用户级快照 + 角色/realm 派生缓存」三层；完整按键清单、世代语义与
+> 流程图以 [授权 §失效通道](../permissions/authorization.md#cache-invalidation) 为准。这里只列
+> **与 system 写路径相关的触发点**：
 
-写在前面：P2-16 / P1-18 修复后，「撤销一个权限」有了服务端主动通道 —— 角色授权、角色
-状态、菜单、用户角色集变更都会在事务提交后删对应缓存；客户端下一次受保护请求会因缓存
-缺失得到 40105（guard 无懒重建），重拉 `GET /auth/permissions` 即按新授权重建。
-菜单维度的失效是**全量清**（影响面覆盖所有用户，按菜单反查不现实，权限缓存可重拉 ——
-明确取舍），且只在 delete 或 update 命中 permission/status 时触发（F3：create 与改标题/
-图标/排序不清）。用户切换角色/角色模式仍维持「切换后需重新登录」的既有契约（AT payload
-的 currentRole 在登录时固化），不在本轮失效范围内。
+| 事件                                                  | 授权缓存动作                                                                                                                   | 依据 / 说明                                    |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| 角色 `update`（menus / status / 改名 / dataScope）    | after-commit：受影响成员 `bumpVersion` + 清成员 `AUTH:USER:AUTHZ:<user>:*` + 清角色 / realm 派生缓存；数据权限变更另失效描述符 | `authorization.md` §6；P1-3 / P2-16 演进后口径 |
+| 菜单 create                                           | **不清**（新菜单未挂角色，既有权限串不变）                                                                                     | F3 收窄                                        |
+| 菜单 update                                           | **仅 permission / status 真变化时** `delAllPermissions()`：bump 世代 + 清角色 / realm / 用户快照                               | F3 收窄                                        |
+| 菜单 delete                                           | 同菜单 update 的全量清（bump 世代 + 清三类派生键）                                                                             | 影响面覆盖所有用户，明确取舍                   |
+| 用户 `update`（roles / status / roleMode / userName） | after-commit：`bumpVersion` + 清本人快照；目标保护判据见授权页                                                                 | P1-18 / P1-3                                   |
+| 用户 `me/role/switch`、`me/roleMode/switch`           | `bumpVersion`；客户端按 40120 刷新重建 AT 与快照（切换后需重新拉权限）                                                         | 授权页 §6                                      |
+| `app.functional.role` 配置变更                        | `invalidateAllAuthzSnapshots()`（bump 世代 + SCAN/UNLINK 用户快照）+ 数据权限 `bumpEpoch()`；**不 INCR 版本**                  | AUTHZ-02                                       |
+| `POST /auth/signout`                                  | 清当前 sid 会话键 + 本设备 MFA verified + 风险结果；授权快照按 TTL 回收（角色未变）                                            | signout 语义                                   |
+| 自然过期                                              | 用户快照 TTL = AT 有效期；旧 `av` 键版本变化后不可达，交 TTL 回收                                                              | —                                              |
+
+写在前面：撤销一个权限/角色不再依赖「guard 读不到缓存就 40105」；授权版本 `av` 与世代号共同
+保证旧 AT / 旧派生值不可用，下一请求由 Provider 回源 DB 重建快照（缓存缺失**不是**拒绝理由）。
 
 ## 3. 用户生命周期
 
@@ -219,10 +213,10 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 - `roles` **未给** → junction 原样不动；**给了**（含 `[]`）→ `delete + insert` 整组替换。
   端点挂 `@WalnutTx`（P1-19 已修复）：用户行 save、junction 替换、current_role 校正同一
   事务，任何一腿失败整体回滚。P1-18 修法：替换后若 `current_role_id` 不在新集合，重置为
-  新集合首角色（空集合 → null），并 after-commit 失效该用户全部设备的
-  `AUTH:PERMISSIONS:*` 缓存。
+  新集合首角色（空集合 → null），并 after-commit `bumpVersion` + 清该用户授权快照
+  （`AUTH:USER:AUTHZ:<userId>:*`；旧设备维度 `AUTH:PERMISSIONS` 已无读写方）。
 - `status=false` 只改行；登录准入由 `checkUserAndRoleStatus` 拒绝（40104 族）。
-  AT 已签发的会话不会因此立即失效。
+  授权版本在 after-commit INCR，已签发 AT 下一请求按 **40120** 强制刷新（刷新/重登时再被准入拒绝）。
 - `role_mode` 与 `current_role_id` 不作为管理端 update 字段，只能走 `me` 的两个 switch 端点。
 
 ### 3.4 删除
@@ -240,13 +234,13 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 
 ### 3.5 自助资料与角色切换
 
-| 端点                                              | 行为                                                                                                           |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `GET /system/user/me/profile`                     | 当前用户行 + `roles_list`                                                                                      |
-| `PUT /system/user/me/profile`                     | 白名单 `userName` / `nickName` 必填，`avatar` / `description` / `gender` 可选；持久化到用户行                  |
-| `GET /system/user/me/security-tab2`               | TOTP / WebAuthn 两通道的 `{ status, verified }` 形状（端点自带 `TODO should remove`）                          |
-| `PATCH /system/user/me/role/switch/:roleId`       | 行值 `role_mode` 必须为 switchable，否则 40000（P2-19）；`roleId` 必须在用户 junction 中；写 `current_role_id` |
-| `PATCH /system/user/me/roleMode/switch/:roleMode` | 枚举管道只收 `switchable` / `combinable`；写 `sys_user.role_mode`                                              |
+| 端点                                              | 行为                                                                                                                  |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `GET /system/user/me/profile`                     | 当前用户行 + `roles_list`                                                                                             |
+| `PUT /system/user/me/profile`                     | 白名单 `userName` / `nickName` 必填，`avatar` / `description` / `gender` 可选；持久化到用户行                         |
+| `GET /system/user/me/mfa-status`                  | 当前用户 TOTP / WebAuthn 两通道的 `{ status, verified }` 形状（原 `security-tab2` 已收敛，drift spec 禁止旧命名回归） |
+| `PATCH /system/user/me/role/switch/:roleId`       | 行值 `role_mode` 必须为 switchable，否则 40000（P2-19）；`roleId` 必须在用户 junction 中；写 `current_role_id`        |
+| `PATCH /system/user/me/roleMode/switch/:roleMode` | 枚举管道只收 `switchable` / `combinable`；写 `sys_user.role_mode`                                                     |
 
 两个 switch 端点都只改库，不回发新 AT；前端需按响应注释重新获取访问令牌并重拉权限。
 
@@ -487,8 +481,8 @@ P2-23 起 dictData 的恢复器按 `label` 重放被级联软删的 locale 快�
 | POST `/system/user/list`                          | 全链                 | `system:user:list`          | list DTO → 裁剪行 + `roles_count`                                    |
 | GET `/system/user/me/profile`                     | 全链                 | 无                          | — → 当前用户行 + `roles_list`                                        |
 | PUT `/system/user/me/profile`                     | 全链                 | `system:user:updateProfile` | `{ userName, nickName, avatar?, description?, gender? }` → 用户行    |
-| GET `/system/user/me/security-tab2`               | 全链 + `@WalnutTx()` | 无                          | — → `{ totp: { status, verified }, webauthn: { status, verified } }` |
-| PATCH `/system/user/me/role/switch/:roleId`       | 全链                 | 无                          | — → `true`（effective 非 switchable → 40000）                        |
+| GET `/system/user/me/mfa-status`                  | 全链 + `@WalnutTx()` | 无                          | — → `{ totp: { status, verified }, webauthn: { status, verified } }` |
+| PATCH `/system/user/me/role/switch/:roleId`       | 全链                 | 无                          | — → `true`（用户行 `role_mode` 非 switchable → 40000）               |
 | PATCH `/system/user/me/roleMode/switch/:roleMode` | 全链                 | 无                          | 枚举 `switchable/combinable` → `true`                                |
 
 ### 8.2 role
@@ -569,7 +563,7 @@ P2-23 起 dictData 的恢复器按 `label` 重放被级联软删的 locale 快�
   children」；单根无子级时为空数组，前端菜单装配按此形状消费。
 - **P3-7（裁决接受）**：「角色不删」是明确设计约束，停用走 update status、解绑走 junction。
 - **P1-12（已修复）**：dictData 的 deleteMany 装饰器已接线。
-- **P1-15（已修复）**：`AUTH:PERMISSIONS` 的 TTL 与 AT 有效期同秒数（修复前误乘 1000）。
+- **P1-15（已修复 / 历史口径）**：`AUTH:PERMISSIONS` 的 TTL 修复后被 P2-3 的缓存收口取代——该设备维度键已无读写方，现役是 `AUTH:USER:AUTHZ:<userId>:<av>`（见 [授权](../permissions/authorization.md)）。
 - **P1-18（已修复，2026-10-28）**：根修 —— `getCoreMenus` 先按 AT userId 从
   `sys_user_role` 现查实际绑定，把 payload 的 roleIds/currentRole 过滤到 membership 内
   （COMBINE 交集；SWITCH current 失效回退绑定集首角色，空则空）—— 旧 AT 重拉不复活被移除
@@ -579,10 +573,11 @@ P2-23 起 dictData 的恢复器按 `label` 重放被级联软删的 locale 快�
 - **P1-19（已修复，2026-10-28）**：user create / update 挂 `@WalnutTx`，主行 + junction +
   current_role 校正同事务；junction 腿失败整体回滚（api-rollback spec 双用例：
   roles=[有效, 不存在]）。
-- **P2-16（已修复，2026-10-28）**：角色 update（menus / status）按 `sys_user_role` 反查
-  用户并清其全部设备权限缓存；菜单失效按 F3 收窄 —— delete 全量清，update 仅
-  permission/status 真变化时清，create 不清。`me/role/switch`、`me/roleMode/switch`
-  仍维持「切换后需重新登录」的契约（P2-16 剩余面）。
+- **P2-16（已修复 / 后续演进）**：角色 update（menus / status）按 `sys_user_role` 反查用户，
+  after-commit `bumpVersion` + 清成员授权快照 + 角色 / realm 派生缓存；菜单失效按 F3 收窄 ——
+  delete 全量清，update 仅 permission/status 真变化时清，create 不清（现落点为
+  `delAllPermissions()`：bump 世代 + 清角色 / realm / 用户快照）。`me/role/switch`、
+  `me/roleMode/switch` 让版本号前进、客户端刷新重建会话与权限。
 - **P2-17（B 段新登记）**：lang 与 locale 的缓存刷新不对称。`SYS_LANG_ID_LIST` 只在
   locale 变更触发的全量刷新里写入：新建 lang 后立即给它写翻译，会因白名单缓存里没有新
   langId 而 40099，直到某次 locale 变更/删除触发刷新；lang update 改语言代号也不重算

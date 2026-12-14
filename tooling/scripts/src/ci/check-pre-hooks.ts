@@ -1,6 +1,6 @@
 // 「脚本前置钩子」门禁：**谁读生成物，谁负责先生成**。
 //
-// **为什么需要它**（2026-09-24 真实事故）：admin 那两个 unplugin 的 dts 是**生成物**（gitignored），
+// **为什么需要它**（真实事故）：admin 那两个 unplugin 的 dts 是**生成物**（gitignored），
 // 而 `vite` / `vue-tsc` 都要读它们。把生成物移出跟踪面那次，我只给 `dev` 与 `types:check` 接了生成
 // 步骤，**漏了 `build`** —— 打包时 vite-plugin-checker 在插件写盘**之前**就建好了 TS program，
 // 于是 CI 的 `Build admin` 报了一串 `Cannot find name 'useAppStore…'` 直接失败。
@@ -8,14 +8,6 @@
 //
 // **判据**（机械、零猜测）：
 //   ① 一个包**有没有生成物**，由它有没有 `build/generate/` 目录决定 —— 没有这个目录的包
-//      （例如 `@walnut/contract`，它也跑 `vite build`）**完全不管**：判据必须来自包自己，
-//      否则这条门禁第一天就会在别的包上误报，而误报的门禁等于没有门禁；
-//   ② 有生成物的包，凡是命令里跑「消费者」的脚本都必须有 `pre<script>` 钩子；
-//      **消费者名单是数据、不是代码**：见同目录 ./pre-hook-consumers.ts（唯一真源），
-//      新增消费者只改那份数据（连同 `why` 与例外子命令），门禁逻辑不动；
-//   ③ 消费者的例外子命令（如 `vite preview`）除外 —— 它伺服的是**已构建**的产物，不读生成物；
-//   ④ 钩子里若写了 `node <文件>`，那个文件必须真实存在（防「改名之后钩子指向空气」，
-//      那会让这一步静默失效 —— 与本仓 `prepush.test.ts` 守的是同一类失败）。
 import type { PreHookConsumer } from './pre-hook-consumers.ts'
 import { existsSync } from 'node:fs'
 import path from 'node:path'

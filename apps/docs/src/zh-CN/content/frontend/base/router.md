@@ -10,13 +10,13 @@
 
 - **创建路由实例**：通过 `createRouter` 函数初始化路由实例，配置关键参数：
   - `history: createWebHistory()`：采用 HTML5 History 模式（无哈希值 `#`）；
-  - `routes`：导入合并后的完整路由列表；
+  - `routes: builtinRoutes`：内置路由（`router/routes/builtin.ts`）；登录后的业务路由由 `buildRoutes(permissionRouteTree)` 在运行时 `addRoute` 注入；
   - `strict: true`：严格匹配路由路径（避免 `/path` 与 `/path/` 被视为同一路由）；
   - `stringifyQuery` 和 `parseQuery`：自定义查询参数的序列化与解析方法（关联 `router/utils/query.ts`）。
 
-- **路由初始化**：提供 `setupRouter` 函数，完成两项关键操作：
-  - 将路由实例挂载到 Vue 应用（`app.use(AppRouter)`）；
-  - 调用 `createRouterGuard(AppRouter)` 注册所有路由守卫（关联 `router/guard/index.ts`）。
+- **路由初始化**：`setupRouter` 只做 `app.use(AppRouter)`。守卫的接线（`createRouterGuard`）**不在本模块**——
+  守卫要用 store，而 store 侧要 import `AppRouter` / `useAppRouterPush`，放在一起会形成
+  `router → guard → store → router` 的模块求值环；接线点在 `App/src/bootstrap.ts`（`setupRouter` 之后调 `createRouterGuard`）。
 
 - **工具函数导出**：封装并导出路由访问工具，简化组件中路由使用：
   - `useAppRoute`：获取当前路由信息（替代 `useRoute`）；
@@ -25,36 +25,27 @@
 
 ## 2. 路由定义与合并模块
 
-该模块负责管理路由的“骨架”，定义各类路由规则并合并为完整路由列表，支持内置路由与业务路由的分离管理。
+该模块负责管理路由的“骨架”，定义各类路由规则并支持内置路由与业务路由的分离管理。
+**没有** `router/routes/index.ts` 这个汇总文件；`builtinRoutes` 在 `router/routes/builtin.ts` 里直接组装。
 
-### 2.1 路由合并文件：`router/routes/index.ts`
+### 2.1 内置路由：`router/routes/builtin.ts`
 
-- **功能**：汇总所有分散的路由记录，生成最终供路由实例使用的完整路由列表。
-- **实现逻辑**：通过数组展开运算符合并两类路由：
+- **功能**：定义应用启动时就要注册的路由，`createRouter({ routes: builtinRoutes })` 直接消费。
+- **包含路由**：
+  - `AppRootRoute`：默认布局根（`/`），子路由在权限加载后注入；
+  - `mainoutRootRoute`：内置页面布局根（来自 `router/routes/mainout.ts`）；
+  - `AppRedirectRoute`：`/redirect/:path(.*)`；
+  - `qrConfirmRoute`：扫码确认页（显式挂 `_auth: true`，走 beforeEach 的登录判定）；
+  - `App404Route` / `App500Route`：兜底页。
+- **公共路由**：`auth` / 隐私政策 / 服务协议等页面在 `mainoutRoutes` 里，通过 `meta: { _auth: false }` 标记为无需登录即可访问。
 
-```typescript
-import { builtinRoutes } from './builtin'
-import { mainoutRoutes } from './mainout'
+### 2.2 内置页面与演示路由：`router/routes/mainout.ts`
 
-export const routes = [...builtinRoutes, ...mainoutRoutes]
-```
-
-### 2.2 内置路由定义：`router/routes/builtin.ts`
-
-- **功能**：定义项目基础必备路由（无需业务扩展的核心页面）。
+- **功能**：定义 `mainout` 布局下的内置页面与演示页，以及统一的路由常量 `mainoutConst`。
 - **包含路由示例**：
-  - `AppAuthRoute`：认证页面（登录/注册），路径 `\auth`；
-  - `AppAuthPrivacyPolicyRoute`：隐私政策页面，路径 `\auth\privacy-policy`；
-  - `AppNotAllowedRoute`：无权限提示页面，路径 `\not-allowed`。
-- **共性特征**：通过 `meta: { _auth: false }` 标记为无需登录即可访问的公共路由。
-
-### 2.3 业务扩展路由定义：`router/routes/mainout.ts`
-
-- **功能**：定义项目特定业务路由（随业务需求扩展的页面）。
-- **包含路由示例**：
-  - `testMainoutRoute`：测试页面，路径 `\test-mainout`；
-  - `externalLinkRoute`：外部链接跳转页，路径 `\external-link`；
-  - `splashCursorRoute`：光标动效演示页，路径 `\splash-cursor`。
+  - `AppAuthRoute`：认证页面（登录/注册），路径 `/auth`；
+  - `mainoutLockRoute` / `mainoutMfaRequiredRoute` / `mainoutMfaVerifiedRoute`：锁屏与 MFA 静态页；
+  - `testMainoutRoute`：测试页面；`splashCursorRoute`：光标动效演示页。
 - **性能优化**：所有路由组件通过懒加载引入（`component: () => import('../../views/xxx.vue')`），减少首屏加载资源体积。
 
 ## 3. 路由守卫机制模块
@@ -68,12 +59,14 @@ export const routes = [...builtinRoutes, ...mainoutRoutes]
 
 ```typescript
 export function createRouterGuard(router: Router) {
+  createRestoreAuthGuard(router) // 3A：内存 AT 恢复（必须先于其它 beforeEach）
   createLoadingbarGuard(router) // 加载进度条守卫
   createLeaveTipGuard(router) // 页面离开提示守卫
   createLockGuard(router) // 应用锁定守卫
-  createRouteParamsEnhancedGuard(router) // 参数增强守卫
   createBeforeEachGuard(router) // 全局前置守卫
   createAfterEachGuard(router) // 全局后置守卫
+  createRouteParamEncryptGuard(router) // 路径参数加解密守卫
+  createRouteQueryEncryptGuard(router) // 查询参数加解密守卫
 }
 ```
 
@@ -81,10 +74,10 @@ export function createRouterGuard(router: Router) {
 
 - **触发时机**：路由跳转前（页面尚未开始切换）。
 - **核心逻辑**：
-  - 白名单校验：检查目标路由是否在 `routeWhiteListPath`（关联 `router/constant.ts`），白名单路由直接放行；
-  - 登录状态校验：非白名单路由需验证用户登录状态，未登录则强制跳转至 `\auth`（认证页）；
+  - 白名单校验：`useAppStoreRoute().isPathInWhiteList(to.path)`（白名单由 `mainoutRoutes` 的路径组成），白名单路由直接放行；
+  - 登录状态校验：非白名单路由需验证用户登录状态，未登录则强制跳转至 `/auth`（认证页）；
   - 用户信息补全：已登录状态下验证用户信息完整性，缺失时自动调用接口获取用户数据；
-  - 权限校验：根据用户角色判断是否有权访问目标路由，无权限则跳转至 `\not-allowed`。
+  - 权限加载：已登录但菜单为空时调 `AppCoreFn1()` 拉权限并注入动态路由；无权限则跳 `missing-permissions` 页。
 
 ### 3.3 全局后置守卫：`router/guard/afterEach.ts`
 
@@ -110,12 +103,14 @@ export function createRouterGuard(router: Router) {
   - 检测应用锁定状态（通过 `useAppStoreLock()` 获取）；
   - 若处于锁定状态且目标路由不是解锁页，则强制跳转至锁定页面（如密码验证页）。
 
-#### 3.4.3 参数增强守卫：`router/guard/modules/paramsEnhanced.ts`
+#### 3.4.3 参数增强守卫：`router/guard/modules/encrypt/`
 
-- **功能**：对路由参数进行加密/编码处理，提升参数传输安全性。
+- **功能**：对路径参数与查询参数做加密处理，提升参数在地址栏 / 历史记录里的暴露面。
+- **文件**：`params.ts`（路径参数）与 `querys.ts`（查询参数）各注册一个守卫。
 - **关键逻辑**：
-  - 路由跳转前（`beforeEach`）：若启用增强模式（`appSetting.routeParamsEnhanced`），对参数进行 Base64 编码或加密；
-  - 路由解析前（`beforeResolve`）：自动解密/解码参数，确保页面能正常读取参数值。
+  - 路由跳转前（`beforeEach`）：跳过白名单条件与 `/redirect`（否则刷新页会重复加密），对尚未加密的路径参数 / 非白名单查询参数加密后 `replace`；
+  - 路由解析前（`beforeResolve`）：解密并写进 `to.meta._resolvedParams` / `to.meta._resolvedQuerys`，页面从 meta 读明文；
+  - 加密值带 `__ep__<version>__` / `__eq__<version>__` 前缀，版本变化后旧链接不会被误当明文。
 
 #### 3.4.4 加载进度条守卫：`router/guard/modules/loadingbar.ts`
 
@@ -134,11 +129,11 @@ export function createRouterGuard(router: Router) {
 - **核心功能**：封装查询参数的序列化（对象转字符串）和解析（字符串转对象），支持普通模式和增强模式。
 - **序列化函数（`stringifyQuery`）**：
   - 普通模式：直接通过 `qs.stringify` 转换（如 `{ id: 1, name: 'test' } → id=1&name=test`）；
-  - 增强模式：先转换为字符串，再进行 Base64 编码或加密（如 `id=1 → 加密后字符串`）。
+  - 增强模式：由 `router/guard/modules/encrypt/querys.ts` 处理——非白名单查询参数整体加密成 `_e=<密文>`，白名单键（如 `url`）保持明文。
 - **解析函数（`parseQuery`）**：
   - 普通模式：通过 `qs.parse` 解析字符串为对象；
-  - 增强模式：先解密/解码字符串，再转换为对象；
-  - 白名单处理：白名单路径（`routeWhiteListPath`）的参数不进行增强处理，直接解析。
+  - 增强模式：先解密 `_e`，结果写进 `to.meta._resolvedQuerys`，页面从 meta 读；
+  - 白名单处理：白名单页面（`appSettingScope.getRouterEnhanceWhiteListCondition`）与 `url` 等键不加密。
 
 ### 4.2 路由树构建：`router/utils/route.ts`
 
@@ -151,8 +146,8 @@ export function createRouterGuard(router: Router) {
 
 ## 5. 路由常量管理模块
 
-- **核心文件**：`router/constant.ts`
+- **核心文件**：`router/routes/mainout.ts` 的 `mainoutConst`（**不存在** `router/constant.ts`）
 - **功能**：该模块是路由系统的“字典”，集中管理所有路由相关的常量，避免硬编码，提升代码可维护性。
 - **包含内容**：
-  - 路由路径常量：如 `AppAuthPath = '/auth'`、`AppNotAllowedPath = '/not-allowed'`；
-  - 路由名称常量：如 `AppAuthName = 'Auth'`、`AppNotAllowedName = 'NotAllowed'`；
+  - 内置页面的 `path` / `name`（如 `auth` / `lock` / `mfaRequired` / `mfaVerified` / `notAllowed` / `missingPermissions` 等）；
+  - 业务路由的路径来自 `GET /auth/permissions` 的 `permissionRouteTree`，不在前端常量里另行登记。

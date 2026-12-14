@@ -26,7 +26,12 @@ const bindHost = devHost === '10.0.2.2' ? '127.0.0.1' : '0.0.0.0'
 const vite = spawn(
   process.execPath,
   [viteBin, '--host', bindHost, '--port', String(port), '--strictPort'],
-  { cwd: appRoot, stdio: 'inherit' },
+  {
+    cwd: appRoot,
+    stdio: 'inherit',
+    // 单载体：live reload 与 APK 都固定 clientType=mobile-app；realm 由登录账号决定。
+    env: process.env,
+  },
 )
 
 function shutdown(code: number) {

@@ -1,22 +1,12 @@
 # Git 钩子的**唯一真源**（内容进仓库，改本文件不需要重装钩子）。
 #
-# 为什么从 simple-git-hooks 迁过来：钩子内容被搬进跟踪面后，pre-push 的聚合命令就是
-# 「真配置里跑的那一条」，而不是 postinstall 非原子写出的、不可见的 `.git/hooks` 文件 ——
-# 后者被截断时曾是「语法合法但少跑几项」的静默弱化形态。
-#
-# 钩子怎么装：lefthook 自己的 postinstall 就是 `lefthook install`，因此
-# `pnpm-workspace.yaml` 的 `allowBuilds` 必须放行 `lefthook: true`；不放行时本仓
-# `strictDepBuilds: false` 只会**告警**、不阻断安装 ⇒ 门禁静默消失。
-# 装没装上用 `pnpm hooks:check` 机械核对 —— **它现在是发版电池的第 0 步**。
-# 为什么只有那里检查得到：`prepush` 本身就是钩子调的，钩子没装时它根本不会跑
-# ⇒ 它保护不了自己；`pnpm release` 是**不经钩子**的入口，是唯一能观察到
-# 「本机门禁已静默失效」的位置。（2026-09-23 之前这句注释是**空头承诺**：
-# 当时 `hooks:check` 全仓零自动调用点，只有这句注释在说它会被调。）
-#
-# Windows：`run` 值里**禁止双引号**。lefthook 在 Windows 上用
-# `cmdLine = "\"" + sh + "\" -c \"" + cmdstr + "\""` 拼命令行，内层引号未转义 ⇒
-# 带引号的命令会**静默丢参、还照样报**（上游 PR #1464 未合并，已实测复现）。
-# `tooling/scripts/src/ci/__tests__/lefthook-config.test.ts` 机械拦这条。
+# 为什么用 lefthook：钩子内容进跟踪面后，pre-push 跑的就是真配置；旧的 postinstall
+# 非原子写 `.git/hooks` 在被截断时会「语法合法但少跑几项」，是静默弱化。
+# 安装：lefthook 的 postinstall 即 `lefthook install`，`allowBuilds` 必须放行它；
+# 装没装上用 `pnpm hooks:check` 核对（发版电池第 0 步 —— prepush 由钩子调用，保护不了自己）。
+# Windows：`run` 值里禁止双引号（lefthook 拼 cmdLine 时不转义，会静默丢参），
+# `lefthook-config.test.ts` 机械拦。
+# 细节见 apps/docs/src/zh-CN/content/adr/0018-git-hooks-lefthook.md。
 min_version: 2.1.14
 # 找不到 lefthook 时生成的 shim 默认只 echo 一行再 exit 0（= 全部门禁静默消失）；
 # 这一行把它变成响亮失败。
@@ -30,7 +20,7 @@ pre-commit:
       # `parseInt(values['max-arg-length'], 10)` —— 没传时是 **NaN**；而 `index.js` 里那个
       # 合理的默认值（`getMaxArgLength() / 2`，win32 = 4095）是**解构默认值**，只在「值为
       # undefined」时生效 ⇒ NaN 让它失效 ⇒ 分块被静默关掉 ⇒ 所有暂存路径塞进一条命令，
-      # Windows 上以 `命令行太长` 失败（2026-09-29 实测：369 个暂存文件必挂，
+      # Windows 上以 `命令行太长` 失败（实测：369 个暂存文件必挂，
       # 而逐个文件跑 `eslint --fix` 全是 exit 0）。
       # 4000 贴着 win32 那个默认值（8191 / 2），跨平台也安全。
       run: pnpm exec lint-staged --max-arg-length=4000

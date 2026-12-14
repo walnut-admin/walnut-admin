@@ -1,9 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { PassportStrategy } from '@nestjs/passport'
-import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
-import { getWalnutAdminCookie } from '@walnut-server/cookie'
+import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
 import { Strategy } from 'passport-local'
+import { resolveClientTransportFacts } from '../../client/client-context'
+import { digestLogIdentifier } from '../../shared/log-privacy'
 import { AuthOpaqueUserService } from './opaque.user.service'
 
 @Injectable()
@@ -22,12 +23,26 @@ export class AuthOpaqueUserStrategy extends PassportStrategy(
   }
 
   async validate(request: IWalnutAdminExpressRequest, userName: string, finish: string) {
-    this.logger.log(`validate: ${userName}, ${finish}`)
+    // userName / finish 都是敏感标识（finish 是 OPAQUE 协议产物），
+    // 日志只留摘要/长度，不打原文。
+    this.logger.log(
+      `validate: userName(${digestLogIdentifier(userName)}), finishLen=${finish.length}`,
+    )
 
     request.identifier = userName
 
-    const deviceId = getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.DEVICE_ID)
+    const deviceId = getWalnutAdminDeviceId(request) ?? ''
 
-    return this.authOpaqueUserService.validateOpaqueUser(userName, finish, deviceId)
+    // 端只作为传输事实；入口白名单（admin realm 浏览器/桌面壳）由 RealmGuard
+    // 在启动 OPAQUE 校验 / 读 identity 之前执行。
+    const clientContext = resolveClientTransportFacts(request)
+
+    return this.authOpaqueUserService.validateOpaqueUser(
+      userName,
+      finish,
+      deviceId,
+      clientContext.clientType,
+      request.realIp,
+    )
   }
 }

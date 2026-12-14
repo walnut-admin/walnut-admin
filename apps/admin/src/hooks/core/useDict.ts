@@ -1,5 +1,4 @@
 import type { SystemDictTypeWithDictData } from '@walnut/api-types'
-import type { BaseDataType } from 'easy-fns-ts'
 import type { ComputedRef, Ref } from 'vue'
 import { computed, ref } from 'vue'
 
@@ -21,10 +20,6 @@ export function getDictNameFromMap(type: string) {
 
 export function getDictDataFromMap(type: string) {
   return getDictFromMap(type)?.dictData
-}
-
-export function getDictTarget(type: string, value: BaseDataType) {
-  return getDictDataFromMap(type)?.find((i) => i.value === value)
 }
 
 // init dict, no return value, just set dict data into dict map

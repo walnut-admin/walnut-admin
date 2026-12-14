@@ -263,6 +263,50 @@ describe('seed 目录', () => {
     expect(names).not.toContain('README.md')
     expect([...names].sort()).toEqual(names)
   })
+
+  it('匿名 OTP / OAuth 注册默认关闭（newUserSignup=0），authEnable 保持开启，且是 number', () => {
+    // newUserSignup=1 会让任何能收邮件的人拿到 admin visitor 账号；类型口径是 number
+    //（接口 IWalnutAdminConstAppSettingAuth*Keys），seed 里的字符串 "1"/"0" 会让消费方拿到 string。
+    const seedDir = join(REPO_ROOT, 'apps/server/db/seed')
+    const rows = JSON.parse(readFileSync(join(seedDir, 'app_setting.json'), 'utf8')) as Array<{
+      setting_key: string
+      setting_value: string
+    }>
+    const authKeys = [
+      'app.auth.email',
+      'app.auth.phone',
+      'app.auth.github',
+      'app.auth.gitee',
+      'app.auth.google',
+    ]
+
+    for (const key of authKeys) {
+      const row = rows.find((item) => item.setting_key === key)
+      if (row === undefined) throw new Error(`${key} 必须存在于 seed`)
+      const config = JSON.parse(row.setting_value) as Record<string, unknown>
+      expect(config.newUserSignup, `${key}.newUserSignup 默认必须为 0`).toBe(0)
+      expect(config.authEnable, `${key}.authEnable 默认仍为 1`).toBe(1)
+      for (const [field, value] of Object.entries(config)) {
+        expect(typeof value, `${key}.${field} 必须是 number（接口契约）`).toBe('number')
+      }
+    }
+  })
+
+  it('app.functional.role.globalValue 与代码默认（COMBINE）一致', () => {
+    // 零配置默认在 appSettings.cache 的 defaultFunctionalRole 里是 combinable；
+    // seed 若仍写 switchable，部署后「用户行 role_mode=combinable」会被 GLOBAL 值覆盖，
+    // 与零配置库的表现相反。产品决策：以代码默认 COMBINE 为准。
+    const seedDir = join(REPO_ROOT, 'apps/server/db/seed')
+    const rows = JSON.parse(readFileSync(join(seedDir, 'app_setting.json'), 'utf8')) as Array<{
+      setting_key: string
+      setting_value: string
+    }>
+    const row = rows.find((item) => item.setting_key === 'app.functional.role')
+    if (row === undefined) throw new Error('app.functional.role 必须存在于 seed')
+
+    const config = JSON.parse(row.setting_value) as { globalValue?: unknown }
+    expect(config.globalValue).toBe('combinable')
+  })
 })
 
 /** 读仓内 sys_role.json（文件缺失本身就该红） */

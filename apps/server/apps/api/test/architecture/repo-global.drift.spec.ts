@@ -4,39 +4,13 @@ import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
 /**
- * D10：Repository / Shared Service 的 `@Global` 判据 —— 机械版。
- *
- * 「三种 Repository 模式」收敛成两种形态（Repository + Shared Service）后，前两种的差别
- * 只剩「文件落哪」与「要不要 @Global」。@Global 的唯一判据是**消费方模块数 ≥ 2**
- * （口径见 apps/server/AGENTS.md 的「Repository 与 Shared Service」）：
- *
- * - 判据 ①（禁止滥用）：类 provider 的 `*.repo.module.ts` / `*.shared.module.ts`，消费方模块
- *   ≤ 1 时**不许** @Global —— @Global 唯一的作用是「省掉 N 个模块的 import」；只有一个消费方时
- *   它只做一件事：把真实依赖从 imports 图上抹掉。
- * - 判据 ①b（登记理由）：消费方模块 ≥ 2 的 @Global 模块，必须在模块注释里写下 @Global 的
- *   理由（AGENTS.md：≥ 2 才允许，并登记理由）。它是**文字门禁**：拦的是「@Global 悄悄留着、
- *   没人知道为什么」，理由本身对不对仍要人看。
- * - 判据 ②（防假绿）：非 @Global 模块，每个**实际注入了**它 provider 的模块都必须能通过
- *   imports 看见它（直连，或经上层的 `exports: [SomeModule]` 转出口 —— SysDeptModule /
- *   AuthSharedModule 就是后者）。否则这条注入靠的是别的路径（模块被别处间接引入、或又被偷偷
- *   改回 @Global），**只有 Nest 启动期才会炸**，类型检查与单测都看不见。
- *
- * 例外（ADR 0022 Decision 3 / D12）：模块同时**绑定 `WALNUT_ADMIN_*` 端口**
- * （providers 里有 `{ provide: TOKEN, ... }`）时，@Global 是端口可见性要求的，不适用判据 ①。
- *
- * 批 12（A1/A2/A3/A5）—— 本文件过去的四个盲区，全部已补：
- *
- * - **A1**：扫描面过去只认 `*.repo.module.ts`，`*.shared.module.ts` 结构性逃逸
- *   （`SysLogAuthSharedModule` 的 @Global 违规就是这么逃掉的）。
- * - **A2**：消费方计数过去只从 `providers[]` 建「类 → 宿主模块」映射、且只认构造器注入 ——
- *   `controllers[]` 里的宿主被算成 0，mixin 里的**属性级** `@Inject` 完全看不见；
- *   `{ provide: APP_GUARD, useClass: X }` 这种增强器登记形态同样没被算进来（现在就都算了）。
- * - **A3**：判据 ② 随 A1 一起覆盖 shared 形态；同时修好「按 provider 逐个判可见性」——
- *   过去是把模块**所有** provider 拿去比对，多 provider 模块（如
- *   `[SysLogAuthSharedService, Reflector]`）会拿没被注入的 `Reflector` 假红。
- * - **A5**：`SKIP_DIRS` 里的裸名 `'logs'` 把 `libs/system/src/logs/**` 整棵源码子树剪掉了
- *   （`apps/server/logs/` 是运行期日志目录，本意只跳它）。
- *
+ * Repository / Shared Service 的 `@Global` 判据 —— 机械版。
+ * 「三种 Repository 模式」收敛成两种形态（Repository + Shared Service）后，前两种的差别只剩「文件落哪」与「要不要 @Global」。@Global 的唯一判据是**消费方模块数 ≥ 2**（口径见 apps/server/AGENTS.md 的「Repository 与 Shared Service」）：
+ * 判据 ①（禁止滥用）：类 provider 的 `*.repo.module.ts` / `*.shared.module.ts`，消费方模块≤ 1 时**不许** @Global —— @Global 唯一的作用是「省掉 N 个模块的 import」；只有一个消费方时它只做一件事：把真实依赖从 imports 图上抹掉。判据 ①b（登记理由）：消费方模块 ≥ 2 的 @Global 模块，必须在模块注释里写下 @Global 的理由（AGENTS.md：≥ 2 才允许，并登记理由）。它是**文字门禁**：拦的是「@Global 悄悄留着、没人知道为什么」，理由本身对不对仍要人看。
+ * 判据 ②（防假绿）：非 @Global 模块，每个**实际注入了**它 provider 的模块都必须能通过 imports 看见它（直连，或经上层的 `exports: [SomeModule]` 转出口 —— SysDeptModule / AuthSharedModule 就是后者）。否则这条注入靠的是别的路径（模块被别处间接引入、或又被偷偷改回 @Global），**只有 Nest 启动期才会炸**，类型检查与单测都看不见。
+ * 例外（ADR 0022 Decision 3）：模块同时**绑定 `WALNUT_ADMIN_*` 端口**（providers 里有 `{ provide: TOKEN, ... }`）时，@Global 是端口可见性要求的，不适用判据 ①。
+ * （A1/A2/A3/A5）—— 本文件过去的四个盲区，全部已补：
+ * **A1**：扫描面过去只认 `*.repo.module.ts`，`*.shared.module.ts` 结构性逃逸（`SysLogAuthSharedModule` 的 @Global 违规就是这么逃掉的）。**A2**：消费方计数过去只从 `providers[]` 建「类 → 宿主模块」映射、且只认构造器注入 ——`controllers[]` 里的宿主被算成 0，mixin 里的**属性级** `@Inject` 完全看不见；`{ provide: APP_GUARD, useClass: X }` 这种增强器登记形态同样没被算进来（现在就都算了）。**A3**：判据 ② 随 A1 一起覆盖 shared 形态；同时修好「按 provider 逐个判可见性」——过去是把模块**所有** provider 拿去比对，多 provider 模块（如 `[SysLogAuthSharedService, Reflector]`）会拿没被注入的 `Reflector` 假红。
  * 手段：只读源码 + TypeScript 解析器（不 import 应用代码、不需要 DB / Redis）。
  */
 

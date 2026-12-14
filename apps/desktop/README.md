@@ -1,12 +1,15 @@
 # `@walnut/desktop` — 桌面端壳
 
-Electron + electron-vite 的薄壳：主进程在 `127.0.0.1` 随机端口起 loopback 服务承载
+Electron + electron-vite 的薄壳：主进程在 `127.0.0.1` 按 `@walnut/contract` 的固定端口列表
+（`47821 / 47822 / 47823`，占用或命中 Windows 排除段则顺延）起 loopback 服务承载
 `apps/admin/dist`，并把 `/api`、`/socket` 反代到后端；窗口加载该本地站点，admin 产物零改动。
-架构与批次计划见 [`apps/docs` 的桌面计划](../../apps/docs/src/zh-CN/content/plans/desktop-app-plan.md)。
+固定端口同时暴露 `/v1/desktop/**` 本地发现面（ADR 0042）；整组端口不可用时只回退随机端口
+承载页面并关闭发现面，深链不受影响。架构与批次计划见
+[`apps/docs` 的桌面计划](../../apps/docs/src/zh-CN/content/plans/desktop-app-plan.md)。
 
 ## 本机环境准备
 
-- Node >= 24.22.1、pnpm >= 12.10.0；仓库根执行过 `pnpm install`（Electron 二进制随依赖下载）。
+- Node >= 24.24.0、pnpm >= 12.10.0；仓库根执行过 `pnpm install`（Electron 二进制随依赖下载）。
 - Windows x64（第一版只分发 Windows）；无需单独装 Electron / NSIS，打包资源由 electron-builder 首次下载。
 - 静态根 `apps/admin/dist` 必须存在：`pnpm --filter @walnut/admin build`。缺它时壳仍能启动，
   但窗口会显示 loopback 的 503 兜底页（`dev:smoke` 会提前判红）。
@@ -23,10 +26,11 @@ pnpm --filter @walnut/desktop build      # 三段构建 → dist/{main,preload,r
 ```
 
 **渲染层实际加载哪一份产物**：只要 `apps/admin/dist/index.html` 存在，主进程就优先启动
-loopback 服务并加载 `http://127.0.0.1:<随机端口>`（承载 admin 产物，含 `/api`、`/socket` 反代）。
-electron-vite 的 renderer dev server 不参与页面加载；`ELECTRON_RENDERER_URL` 只在 loopback
-**启动失败**时作为未打包态的回退（见 `src/main/index.ts` 的 `bootstrap`）。因此改 admin 源码后
-要重新 `pnpm --filter @walnut/admin build`，本批没有 admin HMR 方案。
+loopback 服务并加载 `http://127.0.0.1:47821`（第一个可用固定端口；承载 admin 产物，含
+`/api`、`/socket` 反代与 `/v1/desktop/**` 发现面）。electron-vite 的 renderer dev server 不参与
+页面加载；`ELECTRON_RENDERER_URL` 只在 loopback **启动失败**时作为未打包态的回退（见
+`src/main/index.ts` 的 `bootstrap`）。因此改 admin 源码后要重新
+`pnpm --filter @walnut/admin build`，本批没有 admin HMR 方案。
 
 后端默认指向生产演示站；本机联调时显式覆盖：
 
@@ -38,6 +42,26 @@ pnpm --filter @walnut/desktop dev
 
 `DESKTOP_ADMIN_DIST` 可覆盖静态根（开发 / 冒烟用）；打包态由 `process.resourcesPath` 指向
 `resources/admin/dist`，不依赖仓库路径。
+
+本地发现面的运行时开关（只影响 `/v1/desktop/**`，不改 admin 既有协议）：
+
+- `DESKTOP_LOCAL_PORTS` —— 逗号分隔、最多三个固定端口（默认取 contract 的 `[47821, 47822, 47823]`）；
+  配置了非法项时回退默认列表，**不会**在运行时随机挑发现端口。
+- `DESKTOP_LOCAL_API=0` —— 完全关闭发现面（`/v1/desktop/**` 一律 404），页面改用随机端口，
+  深链登录不受影响。
+- `DESKTOP_ADMIN_ORIGINS` —— 发现面 Origin 白名单（逗号分隔，默认生产站点 +
+  `http://localhost:3100` / `http://127.0.0.1:3100`）。
+
+设备一键登录（主进程确认链路）的验签与注册开关：
+
+- `DESKTOP_SUMMARY_PUBLIC_KEY` —— 服务端摘要签名私钥对应的 **Ed25519 公钥**（base64url
+  原始 32 字节；逗号分隔支持轮换）。缺省 / 非法时摘要按不可用处理，确认框只显示
+  `intentId` 与「拒绝」，不展示任何未验签字段。
+- `DESKTOP_SUMMARY_ENDPOINT` —— 摘要端点完整 URL 覆盖（默认按 `DESKTOP_BACKEND_ORIGIN`
+  拼接：上游无路径时补 `/api`，本机直连 `.../w/v1` 时直接拼接）。
+- `DESKTOP_DEVICE_KEY_SYNC_TOKEN` —— **仅技术 harness / e2e**：显式注入 admin-desktop AT，
+  启动时做一次注册对账（40066 → list → rotate / revoke → register）。生产不把 Web 会话
+  token 交给主进程；壳内 renderer 用 `getDeviceKeyInfo()` 拿公钥后自己调注册端点。
 
 ### Bootstrap 冒烟（`dev:smoke`）
 

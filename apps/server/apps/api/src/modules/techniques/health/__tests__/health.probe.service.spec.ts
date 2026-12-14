@@ -4,11 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { AppTechHealthProbeService } from '../health.probe.service'
 
 /**
- * F-36（裁决 Q6=b）下沉后的 PG 探针单测：钉住「探针真的打一条 `SELECT 1`」与
- * 「结果壳仍是 terminus 的 `{ postgres: { status, ... } }`」。
- *
- * mock 的是 DataSource（只用到 `query`）—— 不连库；`HealthIndicatorService` 用 terminus
- * 真实现，这样 status / responseTime / 失败 message 的收口都由被测代码走真实路径。
+ * F-36（裁决 Q6=b）下沉后的 PG 探针单测：钉住「探针真的打一条 `SELECT 1`」与「结果壳仍是 terminus 的 `{ postgres: { status, ... } }`」。
+ * mock 的是 DataSource（只用到 `query`）—— 不连库；`HealthIndicatorService` 用 terminus 真实现，这样 status / responseTime / 失败 message 的收口都由被测代码走真实路径。
  */
 function makeProbe(queryImpl: (sql: string) => Promise<unknown>) {
   const query = vi.fn(queryImpl)

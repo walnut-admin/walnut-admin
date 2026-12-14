@@ -4,6 +4,10 @@ import { ConfigService } from '@nestjs/config'
 import { DiscoveryModule } from '@nestjs/core'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { Test } from '@nestjs/testing'
+import {
+  getOptionsToken as getThrottlerOptionsToken,
+  getStorageToken as getThrottlerStorageToken,
+} from '@nestjs/throttler'
 import { getDataSourceToken } from '@nestjs/typeorm'
 import { ALSRequestService } from '@walnut-server/als'
 import {
@@ -17,19 +21,25 @@ import {
   AppSettingService,
 } from '@walnut-server/app-domain'
 import {
+  AuthClientPolicyService,
   AuthCookieService,
   AuthOpaqueCoreService,
+  AuthPasswordService,
+  AuthPolicyService,
+  AuthSessionService,
   AuthSharedService,
   AuthSignoutService,
   OAuthStateService,
+  OtpSettingService,
 } from '@walnut-server/auth'
 import {
   AppTechCacheAppSettingsService,
-  AppTechCachePermissionsService,
+  AppTechCacheAuthzService,
   AppTechCacheService,
 } from '@walnut-server/cache'
 import { WALNUT_ADMIN_OPERATE_LOG_WRITER } from '@walnut-server/crud'
 import { WalnutPGConnectionName } from '@walnut-server/db'
+import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '@walnut-server/guards'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { WALNUT_ADMIN_IP_LOCATION_RESOLVER } from '@walnut-server/ip'
 import { SecurityRsaService } from '@walnut-server/rsa'
@@ -53,16 +63,10 @@ import { SysDeletedController } from '@/modules/system/deleted/deleted.controlle
 
 /**
  * f-18（DOC-07）：200 响应无 schema 的端点逐个补齐后的**回归钉**。
- *
  * 这些端点分两类，断言形态也不同：
- * - 走 ApiWalnutOkResponse 的（key / setting / cache / monitor / deleted / oauth url / 根路径）：
- *   data 必须是项目壳里的具体形状（$ref 或 primitive）；
- * - 手搓裸 schema 的（cap 两个 FreeResponse 端点、sign initial 的二态返回、oauth callback 的
- *   text/html 渲染页、app/error 的「恒抛」语义）：断言落在那份裸 schema 上。
- *
- * 为什么逐个列端点而不是回扫 openapi.json：check-in 的 openapi.json 由离线导出维护（lead 在
- * 批次结束后统一重导出），单测若依赖它会把「产物过期」变成红色的测试。这里用与导出同一条
- * createSwaggerDocument 装配路径，断言的是**当前源码**的声明。
+ * 走 ApiWalnutOkResponse 的（key / setting / cache / monitor / deleted / oauth url / 根路径）：data 必须是项目壳里的具体形状（$ref 或 primitive）；
+ * 手搓裸 schema 的（cap 两个 FreeResponse 端点、sign initial 的二态返回、oauth callback 的 text/html 渲染页、app/error 的「恒抛」语义）：断言落在那份裸 schema 上。
+ * 为什么逐个列端点而不是回扫 openapi.json：check-in 的 openapi.json 由离线导出维护（lead 在批次结束后统一重导出），单测若依赖它会把「产物过期」变成红色的测试。这里用与导出同一条 createSwaggerDocument 装配路径，断言的是**当前源码**的声明。
  */
 type CrudMethod = 'get' | 'post' | 'put' | 'delete'
 
@@ -111,8 +115,18 @@ describe('补齐的 200 schema 端点（f-18 / DOC-07）', () => {
         { provide: OAuthStateService, useValue: {} },
         // 4B 的 F-47：monitor user controller 注入了 AppTokenService（可选验签 AT）
         { provide: AppTokenService, useValue: { verifyAccessToken: async () => null } },
+        // 心跳的完整 AT 校验依赖（文档形状用不到实现，只需能解析依赖）
+        { provide: AuthSessionService, useValue: {} },
+        { provide: AppTechCacheAuthzService, useValue: {} },
+        { provide: AuthClientPolicyService, useValue: {} },
+        { provide: AuthPolicyService, useValue: {} },
         // Guard / Interceptor 依赖：HasPermission、FunctionalGuard、operate-log、auth-log 各自要
-        { provide: AppTechCachePermissionsService, useValue: {} },
+        { provide: WALNUT_ADMIN_AUTHORIZATION_PROVIDER, useValue: {} },
+        // OTP 端点的动态限流 guard（文档形状用不到实现，只需要能解析依赖）
+        { provide: getThrottlerOptionsToken(), useValue: [] },
+        { provide: getThrottlerStorageToken(), useValue: {} },
+        { provide: OtpSettingService, useValue: {} },
+        { provide: AuthPasswordService, useValue: {} },
         { provide: AppTechCacheAppSettingsService, useValue: {} },
         { provide: SysLogAuthSharedService, useValue: {} },
         { provide: WALNUT_ADMIN_OPERATE_LOG_WRITER, useValue: {} },

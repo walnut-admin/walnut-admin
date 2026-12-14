@@ -4,12 +4,17 @@
 # 匹配是「方法 + 路径 + 说明」的精确组合 —— 同一端点新增一条**不同**的 ERR 级 breaking
 # 不会被放过去（WARN 级当前放行、不判红）。以 # 开头的行不是变更行，oasdiff 会忽略。
 #
-# 本表的 39 条全部来自已评审、已执行的契约批次（相对 main 的累计差异）：
+# 本表中的条目全部来自已评审、已执行的契约批次（相对 main 的累计差异）：
 #   · C6（5464d608 / d27904e5 / 1761f012）—— 校验常量 + field 装饰器把 min/max/minLength/
 #     maxLength 同步进 OpenAPI：分页与 SortDTO 的 minimum、dept/post/employee 编码长度、
 #     锁屏口令 6..64、TOTP 6..20 等；
-#   · C10-2（18323514）—— SysLangDTOBase.lang 收紧为 ['zh_CN','en_US']（request-property-became-enum）。
-# 合并入 main 后本表清空（文件缺失或为空都合法）—— 39 条历史见 git 历史与计划 C11 回填；
+#   · C10-2（18323514）—— SysLangDTOBase.lang 收紧为 ['zh_CN','en_US']（request-property-became-enum）；
+#   · R1 / K7 生产加固与 auth cleanup —— OAuth 登录请求体必填（POST /auth/google）、
+#     reauthToken 再认证（opaque 注册/改密 start/finish）、高角色 step-up + reason 审计
+#     （PUT /system/user/lock/reset/{userId}）、TOTP generate 再认证
+#     （POST /system/user/mfa/totp/generate），以及 security-tab2 收敛为正式
+#     me/mfa-status 后移除（GET /system/user/me/security-tab2，见 auth-cleanup.drift.spec.ts）。
+# 合并入 main 后本表清空（文件缺失或为空都合法）—— 历史见 git 历史与计划 C11 回填；
 # 这是一次性的「已批准破坏」账本，不是长期豁免清单。
 #
 # 维护口径：新增一条 ERR 级 breaking 时，先确认它确实被评审接受，再把 oasdiff 报出的
@@ -54,3 +59,13 @@ POST /system/user/mfa/totp/bind the `code` request property's maxLength was set 
 POST /system/user/mfa/totp/bind the `code` request property's minLength was set to `6`
 POST /system/user/mfa/totp/verify the `code` request property's maxLength was set to `20`
 POST /system/user/mfa/totp/verify the `code` request property's minLength was set to `6`
+
+# ─── R1 / K7（生产加固 + auth cleanup，2026-12 批次）───
+POST /auth/google added required request body
+POST /auth/opaque/user/change-password/finish added the new required request property `reauthToken`
+POST /auth/opaque/user/change-password/start added the new required request property `reauthToken`
+POST /auth/opaque/user/register/finish added the new required request property `reauthToken`
+POST /auth/opaque/user/register/start added the new required request property `reauthToken`
+POST /system/user/mfa/totp/generate added required request body
+PUT /system/user/lock/reset/{userId} added the new required `query` request parameter `reason`
+GET /system/user/me/security-tab2 API path removed without deprecation

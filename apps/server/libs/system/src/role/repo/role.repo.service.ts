@@ -20,7 +20,7 @@ export interface ISysRolePopulatedRow extends SysRoleEntity {
 
 /**
  * role 行 + junction 读出的 menus + sys_user_role 计数（Mongo 版 read 的 populate 形态）。
- * 二期批 2：read 同时带回 CUSTOM 档位的 `sys_role_dept` 部门清单（deptIds）。
+ * 二期：read 同时带回 CUSTOM 档位的 `sys_role_dept` 部门清单（deptIds）。
  */
 export interface ISysRoleWithUsersCount extends ISysRolePopulatedRow {
   usersCount: number
@@ -58,13 +58,18 @@ export class SysRoleRepoService {
 
   /**
    * @description find roles by ids（$in → In(uuid[])）
+   * **按入参 ids 的顺序**返回，而不是数据库返回顺序。
+   * `getCoreMenus` / AT payload 的 `roleNames[0]` 依赖这个顺序；旧实现无 ORDER BY，同一组角色在不同查询计划/不同库上可能得到不同首位（的攻击链前提之一）。
    */
   async findByIds(ids: string[], em?: EntityManager) {
     if (ids.length === 0) {
       return []
     }
 
-    return this.getRoleRepository(em).find({ where: { id: In(ids) } })
+    const roles = await this.getRoleRepository(em).find({ where: { id: In(ids) } })
+    const order = new Map(ids.map((id, index) => [id, index]))
+
+    return roles.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
   }
 
   /**
@@ -76,7 +81,7 @@ export class SysRoleRepoService {
   }
 
   /**
-   * @description 某角色当前绑定的全部 userId（P2-16 权限缓存失效的反查腿：
+   * @description 某角色当前绑定的全部 userId（权限缓存失效的反查腿：
    * sys_user_role 按 role_id 点查，角色用户量级小，逐用户 pattern 清即可）
    */
   async findUserIdsByRoleId(roleId: string, em?: EntityManager): Promise<string[]> {
@@ -90,7 +95,7 @@ export class SysRoleRepoService {
   }
 
   /**
-   * @description 某用户当前实际绑定的 roleId 列表（P1-18 根修：权限计算以
+   * @description 某用户当前实际绑定的 roleId 列表（根修：权限计算以
    * `sys_user_role` 的实时 membership 为准，不信任 AT payload 自报的 roleIds /
    * currentRole；按 role_id 排序保证「首角色」回退确定）。
    */
@@ -107,7 +112,7 @@ export class SysRoleRepoService {
 
   /**
    * @description 某角色 CUSTOM 档位的部门清单（sys_role_dept → dept_id 数组；
-   * 数据权限二期批 1，解析器的 CUSTOM 分支）
+   * 数据权限二期，解析器的 CUSTOM 分支）
    */
   async findDeptIdsByRoleId(roleId: string, em?: EntityManager): Promise<string[]> {
     const rows = await this.getRoleDeptRepository(em).find({
@@ -125,7 +130,7 @@ export class SysRoleRepoService {
     const qb = this.getManager(em)
       .createQueryBuilder(SysRoleEntity, 'role')
       .addSelect((sub) => {
-        // sys_user_role 关联表计数（B7a：junction 实体已随 user 迁移注册，P3-3 ——
+        // sys_user_role 关联表计数（B7a：junction 实体已随 user 迁移注册， ——
         // 裸表名换成实体引用，表名同源不变）
         return sub
           .select('count(*)::int')
@@ -145,7 +150,7 @@ export class SysRoleRepoService {
 
     return Object.assign(role, {
       menus: await this.findMenuIdsByRoleId(id, em),
-      // 二期批 2：CUSTOM 档位的部门清单（角色编辑表单回显；非 CUSTOM 角色通常为空）
+      // 二期：CUSTOM 档位的部门清单（角色编辑表单回显；非 CUSTOM 角色通常为空）
       deptIds: await this.findDeptIdsByRoleId(id, em),
       usersCount: Number(row.users_count ?? 0),
     })
@@ -153,10 +158,7 @@ export class SysRoleRepoService {
 
   /**
    * @description find roles by ids with populated menus
-   *
-   * 对齐 Mongo 版语义：先按 ids 批查、过滤 status=true 的角色，再逐 role populate
-   * menusList（match meta.status=true → menu.status = true）。菜单行组装回
-   * meta 对象（ISysMenuAssembled），供 menu.shared 的路由/权限链路直接消费。
+   * 对齐 Mongo 版语义：先按 ids 批查、过滤 status=true 的角色，再逐 role populate menusList（match meta.status=true → menu.status = true）。菜单行组装回 meta 对象（ISysMenuAssembled），供 menu.shared 的路由/权限链路直接消费。
    */
   async findRolesWithPopulatedMenus(
     roleIds: string[],

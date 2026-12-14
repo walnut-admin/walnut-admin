@@ -38,26 +38,18 @@ import {
 
 /**
  * F-38（Q6=b）回归：DTO 硬规矩清理 —— 字段声明不带 `?` / `!`，可选性只由字段装饰器表达。
- *
- * 两件事分开钉：
- * ① 机械面：本次清理过的 DTO 文件里不许再出现「字段?:」/「字段!:」，防回潮；
- * ② 行为面（wire 兼容）：去掉类型标记后，**校验结果与默认值必须与清理前一致** ——
- *    list 请求的空查询仍然零错误、bind 的 setAsSecurity 缺省仍落到 false。
- *
- * 唯一有意收紧的一条：`SysDeletedDTORecoverRequest.id`（基座不再挂 IsOptional，
- * PickType 也不再继承「可选」）—— 它与该 DTO 早已发布的 swagger（`required: true`）
- * 和类注释口径一致，缺 id 的恢复请求本来也走不到成功路径。见本文件最后一条用例。
+ * 两件事分开钉：① 机械面：本次清理过的 DTO 文件里不许再出现「字段?:」/「字段!:」，防回潮；
+ * ② 行为面（wire 兼容）：去掉类型标记后，**校验结果与默认值必须与清理前一致** ——list 请求的空查询仍然零错误、bind 的 setAsSecurity 缺省仍落到 false。
+ * 唯一有意收紧的一条：`SysDeletedDTORecoverRequest.id`（基座不再挂 IsOptional，PickType 也不再继承「可选」）—— 它与该 DTO 早已发布的 swagger（`required: true`） 和类注释口径一致，缺 id 的恢复请求本来也走不到成功路径。见本文件最后一条用例。
  */
 
-// 本次清理过的 DTO 文件（16 个 id 模板 + user_device / user_identity / key / log.*）。
-// 豁免：libs/identity/src/user_mfa/webauthn/webauthn.dto.ts 的 `?` 是对
-// @simplewebauthn/server 选项形状的镜像（该文件里有 F-38 豁免说明，且不挂任何校验装饰器），
-// 不在清理面内。
-//
-// 批 6-A（5B 的同类残留收尾）追加 6 个文件：DTO 公共基座
-// （libs/identity/src/shared/base.model.ts 的 createdAt/updatedAt）、wire / lib 两侧的
-// monitor user、logger、security sensitive、list 的 device-geo —— 它们此后同样受
-// 「字段不写 ?/!」这条机械断言保护。
+/*
+ * 本次清理过的 DTO 文件（16 个 id 模板 + user_device / user_identity / key / log.*）。
+ * 豁免：libs/identity/src/user_mfa/webauthn/webauthn.dto.ts 的 `?` 是对
+ * @simplewebauthn/server 选项形状的镜像（该文件里有 F-38 豁免说明，且不挂任何校验装饰器），
+ * 不在清理面内。
+ * （5B 的同类残留收尾）追加 6 个文件：DTO 公共基座（libs/identity/src/shared/base.model.ts 的 createdAt/updatedAt）、wire / lib 两侧的 monitor user、logger、security sensitive、list 的 device-geo —— 它们此后同样受「字段不写 ?/!」这条机械断言保护。
+ */
 const CLEANED_DTO_FILES = [
   'apps/api/src/modules/system/user/dto/user.dto.ts',
   'apps/api/src/modules/system/deleted/dto/deleted.dto.ts',
@@ -77,7 +69,7 @@ const CLEANED_DTO_FILES = [
   'libs/system/src/menu/dto/menu.dto.ts',
   'libs/system/src/post/dto/post.dto.ts',
   'libs/system/src/role/dto/role.dto.ts',
-  // —— 批 6-A ——
+  // —— ——
   'libs/identity/src/shared/base.model.ts',
   'libs/app-domain/src/monitor/user/dto/user.dto.ts',
   'libs/app-domain/src/logger/dto/logger.dto.ts',
@@ -116,7 +108,7 @@ describe('dto 字段形状（F-38：`?` / `!` 禁止，可选性归装饰器）'
       SysLogOperateDTOListRequest,
       SystemDeletedDTOListRequest,
       AppSettingDTOListRequest,
-      // 批 6-A 清理的两个 list 请求（id / ip / 5 个 logger 键去掉 IsOptional 后
+      // 清理的两个 list 请求（id / ip / 5 个 logger 键去掉 IsOptional 后
       // 入参校验必须仍然放行空查询）
       AppMonitorUserDTOListRequest,
       AppLoggerDTOListRequest,

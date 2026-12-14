@@ -66,7 +66,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -104,7 +104,7 @@ jobs:
   images:
     name: Build & push images
     runs-on: ubuntu-latest
-    # 90 分钟（原 45）：bake 那一步的耗时**波动很大** —— 2026-09-30 实测两次同 tag 重跑，
+    # 90 分钟（原 45）：bake 那一步的耗时**波动很大** —— 实测两次同 tag 重跑，
     # v0.1.5 整轮 34 分钟（bake 跑完），v0.1.6 的 bake 跑了 45 分钟仍没结束 ⇒ 45 分钟的上限
     # 把它**取消**掉了（现象是"挂起"，实际是作业超时）。慢但能跑完的构建不该被砍掉。
     #
@@ -121,7 +121,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -204,7 +204,7 @@ jobs:
       # backend 与 frontend 在同一个 bake 里并行构建，各自使用独立的 GHA 缓存 scope
       # （历史 bug：三次 build 共用默认 scope=buildkit → 互相覆盖缓存 → backend 永远冷构建）
       #
-      # `source: .` 是**必需**的（2026-09-30 连挂两次发版才定位到）：bake-action v6 起默认用
+      # `source: .` 是**必需**的（连挂两次发版才定位到）：bake-action v6 起默认用
       # Git context（`https://github.com/<owner>/<repo>.git#<ref>`），官方 README 明说
       # "any file mutation in the steps that precede the build step will be ignored" ——
       # 于是上面 staging 出来的 `build/image/**`（还带 gitignore）在 context 里根本不存在，
@@ -237,8 +237,8 @@ jobs:
       # 本步（`if: always()`，取消/失败也会跑）算出差值。想知道 transfer / build / cache-export
       # 的**内部分段**，看本 run 的 artifact `docker-build-*`（docker 的 build record，含每步耗时）。
       #
-      # 为什么只测这一处：bake 是唯一"分钟级且方差大"的步骤（2026-09-30 实测 22 分钟 ~ 45 分钟未完），
-      # P2 的取舍全靠这个数；其余步骤在 run 页面各自有耗时，重复度量只会加噪声。
+      # 为什么只测这一处：bake 是唯一"分钟级且方差大"的步骤（实测 22 分钟 ~ 45 分钟未完），
+      # 超时上限的取舍全靠这个数；其余步骤在 run 页面各自有耗时，重复度量只会加噪声。
       - name: Image digests
         if: always()
         run: |
@@ -340,7 +340,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Pack seed asset
@@ -375,7 +375,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # ---------- 3.5 桌面端安装器（Windows，未签名交付 D5）----------
+  # ---------- 3.5 桌面端安装器（Windows，未签名交付）----------
   # 为什么挂在同一个 workflow、且 needs release：
   #   · 仓库已有 tag → GitHub Release 的唯一创建点（release job，正文来自 changelog-latest.md）。
   #     另起一个 tag workflow 会与它抢同一个 Release（两个进程同时 create 必有一个失败）；
@@ -402,7 +402,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: pnpm
 
       - name: Install dependencies
@@ -435,7 +435,7 @@ jobs:
       - name: Build admin (desktop static root)
         run: pnpm exec turbo run build --filter=@walnut/admin
 
-      # NSIS + Fuses（afterPack 钩子）+ latest.yml。无任何签名步骤（D5）；本地/CI 都是
+      # NSIS + Fuses（afterPack 钩子）+ latest.yml。无任何签名步骤；本地/CI 都是
       # --publish never，上传只由下一步的 gh 完成。
       - name: Package desktop (NSIS, unsigned)
         run: pnpm --filter @walnut/desktop dist:pack
@@ -479,7 +479,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ---------- 3.6 Android debug APK（与桌面 job 并列，都 needs release）----------
-  # 资产口径（2026-12-04 拍板）：**debug APK**。Gradle 在 runner 的 ~/.android 自动生成
+  # 资产口径：**debug APK**。Gradle 在 runner 的 ~/.android 自动生成
   # debug keystore 并自签，不需要任何仓库 / 组织密钥；产物可直接侧载。iOS / Mac 不做；
   # miniapp 不挂资产（发布走用户手动上传微信后台）。
   # 与 desktop 互不阻塞：两个 job 都只 needs release，任一失败不影响另一个。
@@ -497,7 +497,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: pnpm
 
       # Capacitor 9 的 Android 模板按 source/target 21 编译，JDK 17 直接失败
@@ -536,7 +536,7 @@ jobs:
 
       # 用 sync 而不是 copy：copy 只同步 dist + capacitor.config.json，**不会**生成
       # assets/capacitor.plugins.json —— 那是 gitignore 的生成物，fresh checkout 里没有；
-      # 缺失时 Capacitor 启动会报 "Error loading plugins"（零插件时还能跑，P4 加原生能力就会踩）。
+      # 缺失时 Capacitor 启动会报 "Error loading plugins"（零插件时还能跑，加原生能力就会踩）。
       # sync = copy + update，update 负责生成插件清单；本机实测 0.13s、不调 gradle。
       - name: Sync web assets into Android project
         working-directory: apps/mobile-app

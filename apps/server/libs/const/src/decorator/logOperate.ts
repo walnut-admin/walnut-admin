@@ -26,6 +26,7 @@ export const WalnutAdminConstDecoratorLogOperateTitle = {
   LOG_OPERATE: '操作日志',
   LOG_AUTH: '登录/注册日志',
   DEVICE: '设备',
+  AUTH_CLIENT_POLICY: '认证端策略',
 
   APP_SETTING: '应用设置',
   APP_CACHE: '应用缓存',

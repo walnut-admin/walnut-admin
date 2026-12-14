@@ -10,7 +10,7 @@ import type { MenuItemConstructorOptions } from 'electron'
 export interface TrayMenuHandlers {
   showMainWindow: () => void
   quit: () => void
-  /** 「检查更新」入口（P4）；未打包态由 updater 自己降级为只记日志 */
+  /** 「检查更新」入口；未打包态由 updater 自己降级为只记日志 */
   checkForUpdates?: () => void
 }
 

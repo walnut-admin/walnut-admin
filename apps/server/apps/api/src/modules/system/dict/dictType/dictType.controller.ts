@@ -10,7 +10,11 @@ import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { WalnutAdminDecoratorQueryArray } from '@walnut-server/decorators/query'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 
-import { WalnutAdminDecoratorHasPermission, WalnutAdminDecoratorUser } from '@walnut-server/guards'
+import {
+  RequireRealm,
+  WalnutAdminDecoratorHasPermission,
+  WalnutAdminDecoratorUser,
+} from '@walnut-server/guards'
 
 import {
   SysDictTypeDTOCreateRequest,
@@ -25,7 +29,7 @@ import {
   SysDictTypeDTOWithDictDataResponse,
   SysDictTypeService,
 } from '@walnut-server/system'
-import { SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 const {
@@ -36,10 +40,10 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.DICT_TYPE,
-  // C2 / D5：create/read/update/delete 的响应面 id 恒有 —— 用响应版 DTO 声明
+  // C2：create/read/update/delete 的响应面 id 恒有 —— 用响应版 DTO 声明
   // （Safe 继续只做请求派生基座，list 过滤面不受影响）
   DTO: SysDictTypeDTOResponse,
-  // list 行是 RealPartialType(SysDictTypeDTOSafe)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
+  // list 行是 RealPartialType(SysDictTypeDTOSafe)：字段集一致、全部可选 + 主键 id 必填（收尾）。
   listResponseDTO: SysDictTypeDTOListResponse,
 })
 
@@ -50,6 +54,7 @@ const {
  */
 @Controller(SystemRoutes.DICT_TYPE)
 @ApiTags('system/dict/type')
+@RequireRealm(Realm.ADMIN)
 export class SysDictTypeController {
   constructor(private readonly dictTypeService: SysDictTypeService) {}
 

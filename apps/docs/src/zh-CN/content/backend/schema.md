@@ -21,7 +21,7 @@ MongoDB 侧的 24 个集合 1:1 映射为表，数组字段 `sys_user.roles` / `
 **表数 / 列数 / jsonb / FK 不以本篇为准，判据是 migration**：
 `pnpm exec typeorm migration:show -d ./apps/cli/src/data-source.cli.ts`（从 `apps/server/` 执行）
 列出全部已应用的 migration，`apps/api/migrations/1792922206018-InitSchema.ts` 与后续 migration
-的 DDL 是结构真源（当前快照 **30 张业务表**；数字随 migration 演进，改表时不要拿本篇当列清单）。
+的 DDL 是结构真源（表数随 migration 演进，以 migration 为准；改表时不要拿本篇当列清单）。
 
 ### 1.2 uuid 三通道
 
@@ -84,13 +84,13 @@ MongoDB 侧的 24 个集合 1:1 映射为表，数组字段 `sys_user.roles` / `
 
 ### 2.1 身份与权限
 
-| 表              | 用途                                     | 关键列                                                                                                                                                               | 关键索引与约束                                                                                                                                                                                         |
-| --------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sys_user`      | 用户档案                                 | `id` PK；`user_name`（可空、部分唯一）；`current_role_id` FK → role（SET NULL）；`role_mode` CHECK（`switchable` / `combinable`，默认 `switchable`）；`mfa_setup`    | `pk_sys_user`；`fk_user_current_role`；`ck_user_age` / `ck_user_gender` / `ck_user_role_mode`；`uq_user_name`（`WHERE user_name IS NOT NULL`）；`idx_user_created_at`（DESC）；`idx_user_current_role` |
-| `sys_role`      | 角色                                     | `role_name` 唯一；`sort_order`                                                                                                                                       | `pk_sys_role`；`uq_role_name`；`idx_role_created_at`。**不提供 delete 端点**（P3-7）                                                                                                                   |
-| `sys_menu`      | 菜单 / 路由 / 元素权限；meta 19 字段拍平 | `pid` 自引用 FK（RESTRICT，根为 NULL）；`type` CHECK（`catalog` / `menu` / `element`）；`name` 部分唯一；`permission`；`watermark` jsonb；`cache_key_strategy` CHECK | `pk_sys_menu`；`fk_menu_pid`；`ck_menu_type` / `ck_menu_ternal` / `ck_menu_cache_key_strategy`；`uq_menu_name`（partial）；`idx_menu_pid`（partial）；`idx_menu_status_sort_order`                     |
-| `sys_user_role` | 用户-角色 junction                       | PK `(user_id, role_id)`；双 FK CASCADE                                                                                                                               | `pk_sys_user_role`；`fk_user_role_user` / `fk_user_role_role`；`idx_role_id`（角色反查用户数）                                                                                                         |
-| `sys_role_menu` | 角色-菜单 junction                       | PK `(role_id, menu_id)`；双 FK CASCADE                                                                                                                               | `pk_sys_role_menu`；`fk_role_menu_role` / `fk_role_menu_menu`；`idx_menu_id`                                                                                                                           |
+| 表              | 用途                                     | 关键列                                                                                                                                                                        | 关键索引与约束                                                                                                                                                                                         |
+| --------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sys_user`      | 用户档案                                 | `id` PK；`user_name`（可空、部分唯一）；`current_role_id` FK → role（SET NULL）；`role_mode` CHECK（`switchable` / `combinable`，默认 `switchable`）；`mfa_setup`             | `pk_sys_user`；`fk_user_current_role`；`ck_user_age` / `ck_user_gender` / `ck_user_role_mode`；`uq_user_name`（`WHERE user_name IS NOT NULL`）；`idx_user_created_at`（DESC）；`idx_user_current_role` |
+| `sys_role`      | 角色                                     | `role_name` 唯一；`sort_order`                                                                                                                                                | `pk_sys_role`；`uq_role_name`；`idx_role_created_at`。**不提供 delete 端点**（P3-7）                                                                                                                   |
+| `sys_menu`      | 菜单 / 路由 / 元素权限；meta 19 字段拍平 | `pid` 自引用 FK（RESTRICT，根为 NULL）；`type` CHECK（`catalog` / `menu` / `element`）；`(realm, name)` 部分唯一；`permission`；`watermark` jsonb；`cache_key_strategy` CHECK | `pk_sys_menu`；`fk_menu_pid`；`ck_menu_type` / `ck_menu_ternal` / `ck_menu_cache_key_strategy`；`uq_menu_realm_name`（partial，179347 起）；`idx_menu_pid`（partial）；`idx_menu_status_sort_order`    |
+| `sys_user_role` | 用户-角色 junction                       | PK `(user_id, role_id)`；双 FK CASCADE                                                                                                                                        | `pk_sys_user_role`；`fk_user_role_user` / `fk_user_role_role`；`idx_role_id`（角色反查用户数）                                                                                                         |
+| `sys_role_menu` | 角色-菜单 junction                       | PK `(role_id, menu_id)`；双 FK CASCADE                                                                                                                                        | `pk_sys_role_menu`；`fk_role_menu_role` / `fk_role_menu_menu`；`idx_menu_id`                                                                                                                           |
 
 junction 表没有软删快照：主行硬删时由 FK CASCADE 清空，恢复主行不恢复授权（P2-18）。
 
@@ -188,7 +188,7 @@ ETL 装载后的孤儿/环检测兜底；递归 CTE 再以 `CYCLE` 子句做 SQL
 
 ### 3.6 jsonb 与 text[] 的边界（§5.5）
 
-17 个 jsonb 列的共同判据是「整体读写、无字段级查询，或一列多型」：设备画像四列、身份 metadata、
+jsonb 列的共同判据是「整体读写、无字段级查询，或一列多型」：设备画像四列、身份 metadata、
 锁屏 lock_route、偏好 layout、操作日志的请求/响应与前后快照、`sys_deleted.content`、
 `app_demo.demo_object`、`app_error.headers` / `payload`、`app_key.meta`、`sys_menu.watermark`。
 同质字符串数组用 `text[]`（可建 GIN、元素类型明确），不用 jsonb 数组；`sys_menu.meta` 主体
@@ -231,15 +231,15 @@ ETL 装载后的孤儿/环检测兜底；递归 CTE 再以 `CYCLE` 子句做 SQL
 
 抽样四张表逐项核对（列数 / 约束名 / 索引名），并核对总览计数：
 
-| 表                |    phase2 列数 | migration 列数 | entity 列数 | 约束名 / 索引名                                                                                                                                                                                                                         |
-| ----------------- | -------------: | -------------: | ----------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sys_user`        |             13 |             13 |          13 | `pk_sys_user`、`fk_user_current_role`（SET NULL）、`ck_user_age` / `ck_user_gender` / `ck_user_role_mode`、`uq_user_name`（partial）、`idx_user_created_at`（DESC）、`idx_user_current_role` 全部一致                                   |
-| `sys_menu`        |             29 |             29 |          29 | `pk_sys_menu`、`fk_menu_pid`（RESTRICT）、`ck_menu_type` / `ck_menu_ternal` / `ck_menu_cache_key_strategy`、`uq_menu_name`（partial）、`idx_menu_pid`（partial）、`idx_menu_status_sort_order` 全部一致；**CHECK 取值域有漂移**（见下） |
-| `sys_log_operate` | 25（总览口径） |             25 |          25 | `pk_sys_log_operate`、`ck_log_operate_action_type` / `ck_log_operate_operation` / `ck_log_operate_method`、`idx_log_operate_at` / user / device 一致；**operation 的 NULL 性与长度有漂移**（见下）                                      |
-| `app_key`         |             11 |             11 |          11 | `pk_app_key`、`ck_app_key_type` / `ck_app_key_status`、`uq_key`、`idx_app_key_status` 一致；无 `(type, version)` 唯一 / ACTIVE 部分唯一，与 P1-1 的「锁方案」一致                                                                       |
+| 表                |    phase2 列数 | migration 列数 | entity 列数 | 约束名 / 索引名                                                                                                                                                                                                                                          |
+| ----------------- | -------------: | -------------: | ----------: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sys_user`        |             13 |             13 |          13 | `pk_sys_user`、`fk_user_current_role`（SET NULL）、`ck_user_age` / `ck_user_gender` / `ck_user_role_mode`、`uq_user_name`（partial）、`idx_user_created_at`（DESC）、`idx_user_current_role` 全部一致                                                    |
+| `sys_menu`        |             29 |             29 |          29 | `pk_sys_menu`、`fk_menu_pid`（RESTRICT）、`ck_menu_type` / `ck_menu_ternal` / `ck_menu_cache_key_strategy`、`uq_menu_realm_name`（partial，179347 起）、`idx_menu_pid`（partial）、`idx_menu_status_sort_order` 全部一致；**CHECK 取值域有漂移**（见下） |
+| `sys_log_operate` | 25（总览口径） |             25 |          25 | `pk_sys_log_operate`、`ck_log_operate_action_type` / `ck_log_operate_operation` / `ck_log_operate_method`、`idx_log_operate_at` / user / device 一致；**operation 的 NULL 性与长度有漂移**（见下）                                                       |
+| `app_key`         |             11 |             11 |          11 | `pk_app_key`、`ck_app_key_type` / `ck_app_key_status`、`uq_key`、`idx_app_key_status` 一致；无 `(type, version)` 唯一 / ACTIVE 部分唯一，与 P1-1 的「锁方案」一致                                                                                        |
 
 **结论：结构层面无漂移。** 表数 / 列数 / FK 数以 migration 与实体对账为准（本节抽样四张表；
-总览计数口径见 §1.1 的判据，当前快照 30 张业务表）；抽样四张表的
+总览计数口径见 §1.1 的判据）；抽样四张表的
 约束名与索引名全部对得上。发现的是**注释/文档层面的滞后**：
 
 1. **`sys_menu.cache_key_strategy` 的 CHECK 取值域**：phase2 §4.3 写 `('name','path')`，实体

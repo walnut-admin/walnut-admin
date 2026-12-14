@@ -1,12 +1,6 @@
 /**
  * 设备身份的**唯一形态判据**（B5：device_id 由服务端随机签发，不再由指纹派生）。
- *
- * 为什么落在这里而不是 `libs/system`：判据有三个消费者 —— cookie / param 管道
- * （`libs/pipes`）、`device/initial` 的签发腿（`libs/system`）、migration 的 CHECK
- * （SQL 里必然复制一份正则）。若判据留在 system，`decorators → pipes → system → decorators`
- * 会成环（system 的 DTO 用 decorators 的字段装饰器）；`libs/const` 是最底层、
- * 零依赖的中立常量层，pipes 从这里取判据是单向箭头。
- *
+ * 为什么落在这里而不是 `libs/system`：判据有三个消费者 —— cookie / param 管道（`libs/pipes`）、`device/initial` 的签发腿（`libs/system`）、migration 的 CHECK（SQL 里必然复制一份正则）。若判据留在 system，`decorators → pipes → system → decorators` 会成环（system 的 DTO 用 decorators 的字段装饰器）；`libs/const` 是最底层、零依赖的中立常量层，pipes 从这里取判据是单向箭头。
  * 形态：`d1_` + 32 位小写 hex（16 字节随机数）。
  * 前缀是**必须**的：旧形态恰好是 64 位 hex，按长度 / 字符集判别必然混淆；
  * 只有显式前缀能让「旧值」与「伪造值」在**一处**被同一个判据拒掉。

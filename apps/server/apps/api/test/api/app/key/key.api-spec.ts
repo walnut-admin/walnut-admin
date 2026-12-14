@@ -6,25 +6,20 @@ import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * B 段：`app/key` 三端点（current/init/rotate）—— service 层已有 int-spec 覆盖
- * （app.key.int-spec.ts），这里补 API 级 HTTP 全链（JWT 守卫 + HasRole(root) + 路由
- * 参数枚举 pipe + rotate 的 @WalnutTx 事务拦截器）。
- *
+ * B 段：`app/key` 三端点（current/init/rotate）—— service 层已有 int-spec 覆盖（app.key.int-spec.ts），这里补 API 级 HTTP 全链（JWT 守卫 + HasRole(root) + 路由参数枚举 pipe + rotate 的 @WalnutTx 事务拦截器）。
  * 数据自洽口径（与 int-spec 双向隔离）：文件执行顺序不保证，因此 ——
- * - rotate 目标不赌现网行：beforeAll 自插一行高 version 的 ACTIVE RSA_PAIR（getCurrentActiveKey
- *   取 version 最大者，rotate 必命中它），afterAll 删掉本轮两行（种子行 + rotate 新行），
- *   既有行（int-spec 留下的 v1/v2）不动；
- * - init 选 AES_KEY_URL 走「清空该类型 → init 落首条 → 二钻 40001」闭环，afterAll 清空
- *   AES 行（int-spec 的 initFirst(AES) 同样要求空表，两个方向都安全）。
- * - init JWT_AT（P2-6 修复后）：DTO 层拒绝（40099）—— JWT_AT 由系统启动自举，不走
- *   init；旧行为「恒 20000 且不落行」已翻转。
- * - P0-6（2026-10-28）：current/RSA_PAIR 挂 `app:key:read`（非 root 未授予 → 40105，
- *   见 permission-chain spec），响应永不含 privateKeyPem；AES_KEY_URL 保持登录可读
- *   （admin 前端 URL 掩码的客户端分发密钥）。
+ * rotate 目标不赌现网行：beforeAll 自插一行高 version 的 ACTIVE RSA_PAIR（getCurrentActiveKey 取 version 最大者，rotate 必命中它），afterAll 删掉本轮两行（种子行 + rotate 新行），既有行（int-spec 留下的 v1/v2）不动；
+ * init 选 AES_KEY_URL 走「清空该类型 → init 落首条 → 二钻 40001」闭环，afterAll 清空 AES 行（int-spec 的 initFirst(AES) 同样要求空表，两个方向都安全）。
+ * init JWT_AT（修复后）：DTO 层拒绝（40099）—— JWT_AT 由系统启动自举，不走 init；旧行为「恒 20000 且不落行」已翻转。
+ * -：current/RSA_PAIR 挂 `app:key:read`（非 root 未授予 → 40105，见 permission-chain spec），响应永不含 privateKeyPem；AES_KEY_URL 保持登录可读（admin 前端 URL 掩码的客户端分发密钥）。
  */
 
 interface KeyMeta {
@@ -110,7 +105,7 @@ describe('B 段：app/key current/init/rotate（真实 HTTP 全链 + rotate 事�
       await api.pgDataSource.getRepository(AppKeyEntity).delete({ type: 'AES_KEY_URL' })
 
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
     }
@@ -149,7 +144,7 @@ describe('B 段：app/key current/init/rotate（真实 HTTP 全链 + rotate 事�
     expect(created.status).toBe('ACTIVE')
     expect(created.meta?.publicKeyPem).toBeTruthy()
     expect(created.meta?.publicKeyPem).not.toBe(seededPublicKeyPem)
-    // P0-6：init/rotate 响应同样剔除私钥（实体通道仍落库，见下方 DB 读腿）
+    // init/rotate 响应同样剔除私钥（实体通道仍落库，见下方 DB 读腿）
     expect(created.meta).not.toHaveProperty('privateKeyPem')
     createdIds.push(created.id)
 

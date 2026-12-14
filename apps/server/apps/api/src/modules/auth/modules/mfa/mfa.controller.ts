@@ -1,11 +1,13 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req } from '@nestjs/common'
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import {
   AuthCookieService,
   AuthMfaService,
   AuthMfaStatusDTO,
   AuthMfaVerifyDTO,
-  AuthSuccessDTO,
+  AuthRefreshEntryGuard,
+  AuthTokenRotationDTO,
+  shouldExposeRefreshTokenInBody,
 } from '@walnut-server/auth'
 
 import type { WalnutTxContext } from '@walnut-server/db'
@@ -13,16 +15,27 @@ import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import { WalnutAdminExceptionAccessTokenExpired } from '@walnut-server/exceptions/business/auth'
 import {
+  RequireClientType,
+  RequireRealm,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorJti,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardLockFree,
   WalnutAdminGuardMFAFree,
 } from '@walnut-server/guards'
-import { AuthRoutes } from '@walnut/contract'
+import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
 
 @Controller(AuthRoutes.MFA)
 @ApiTags('auth/mfa')
+@RequireRealm(Realm.ADMIN)
+// K7c：管理员在 miniapp / mobile-app 登录后必须能确认第二因子（TOTP / WebAuthn 通道），
+// 否则开启 MFA 的管理员在原生端无法完成登录。只列能承载 admin realm 会话的四端。
+@RequireClientType(
+  ClientType.ADMIN_WEB,
+  ClientType.ADMIN_DESKTOP,
+  ClientType.MINIAPP,
+  ClientType.MOBILE_APP,
+)
 @WalnutAdminGuardMFAFree()
 @WalnutAdminGuardLockFree()
 export class AuthMfaController {
@@ -53,8 +66,9 @@ export class AuthMfaController {
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'verify mfa status and return new accessToken when setup mfa',
-    DTO: AuthSuccessDTO,
+    DTO: AuthTokenRotationDTO,
   })
+  @UseGuards(AuthRefreshEntryGuard)
   async verify(
     @WalnutAdminDecoratorJti() jti: string,
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
@@ -63,20 +77,22 @@ export class AuthMfaController {
     @Req() req: IWalnutAdminExpressRequest,
     @Body() dto: AuthMfaVerifyDTO,
   ) {
-    // F-28：`sid` 是共享契约里的可选字段（IWalnutAdminAccessTokenPayload.sid?），但本端点
-    // 必须换发 RT —— revoke-and-insert 轮换要把新行绑到同一个会话（sessionId 进 RT 载荷）。
-    // 缺失 sid 说明手里的 AT 不是登录链签出的（或契约被改坏），不能把 undefined 传下去：
-    // 受控 40100 让客户端走 refresh 拿一个带 sid 的新 AT，再回来验证 MFA。
+    // 端上下文由 RealmGuard 判定；是否回 jti 只看 RT 行 client_type。
+    // 新签发 AT 必带 sid；缺失 → 40101 让客户端走 refresh，不能传 undefined。
     const sessionId = user.sid
 
     if (sessionId === undefined || sessionId === '') {
       throw new WalnutAdminExceptionAccessTokenExpired()
     }
 
-    // B7b 归一：mfa 状态读腿 / user.mfaSetup 写腿 / post verification 全为 PG —— 单 em
-    // revoke-and-insert（2026-10-27）：verify 链轮换 RT —— 新 jti 必须回种 cookie
+    // mfa 状态读腿 / user.mfaSetup 写腿 / post verification 全为 PG —— 单 em
+    // revoke-and-insert：verify 链轮换 RT —— 新 jti 必须回种 cookie
     // （原地换锁时代旧 jti 恒有效所以本端点从不需要设 cookie，该侥幸随行级撤销终止）
-    const { accessToken, jti: newJti } = await this.authMfaService.verifyMfaStatus(
+    const {
+      accessToken,
+      jti: newJti,
+      clientType: rowClientType,
+    } = await this.authMfaService.verifyMfaStatus(
       jti,
       dto,
       user.userId,
@@ -85,6 +101,12 @@ export class AuthMfaController {
       ctx.em,
     )
     this.authCookieService.setRTJtiCookie(req, newJti)
-    return new AuthSuccessDTO({ accessToken })
+
+    // 是否回 body 只看 RT 行的 client_type（浏览器一律不回，即使自报原生端）。
+    return new AuthTokenRotationDTO({
+      accessToken,
+      clientType: rowClientType,
+      ...(shouldExposeRefreshTokenInBody(rowClientType) ? { refreshToken: newJti } : {}),
+    })
   }
 }

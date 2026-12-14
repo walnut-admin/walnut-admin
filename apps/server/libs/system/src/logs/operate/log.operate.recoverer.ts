@@ -7,7 +7,7 @@ import {
 import { SysLogOperateEntity } from './entity/log-operate.entity'
 
 /**
- * sys_log_operate 的回收站恢复器登记（libs 解耦批 7）—— 通用恢复器：快照行原样插回。
+ * sys_log_operate 的回收站恢复器登记（libs 解耦）—— 通用恢复器：快照行原样插回。
  */
 export function registerSysLogOperateRecoverable(registry: WalnutAdminRecoverableRegistry): void {
   registry.register({

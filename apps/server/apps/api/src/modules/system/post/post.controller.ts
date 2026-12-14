@@ -7,7 +7,11 @@ import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 
-import { WalnutAdminDecoratorHasPermission, WalnutAdminDecoratorUser } from '@walnut-server/guards'
+import {
+  RequireRealm,
+  WalnutAdminDecoratorHasPermission,
+  WalnutAdminDecoratorUser,
+} from '@walnut-server/guards'
 import {
   SysPostDTOCreateRequest,
   SysPostDTOCreateResponse,
@@ -20,7 +24,7 @@ import {
   SysPostDTOUpdateResponse,
   SysPostService,
 } from '@walnut-server/system'
-import { SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 const {
@@ -32,13 +36,14 @@ const {
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.POST,
   DTO: SysPostDTOSafe,
-  // list 行是 RealPartialType(SysPostDTOSafe)：字段集一致、全部可选（P2-6 收尾）。
+  // list 行是 RealPartialType(SysPostDTOSafe)：字段集一致、全部可选（收尾）。
   listResponseDTO: SysPostDTOListResponse,
 })
 
 /** 岗位 controller —— 平表标准 CRUD（无树端点） */
 @Controller(SystemRoutes.POST)
 @ApiTags('system/post')
+@RequireRealm(Realm.ADMIN)
 export class SysPostController {
   constructor(private readonly postService: SysPostService) {}
 

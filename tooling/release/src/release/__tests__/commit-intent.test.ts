@@ -34,7 +34,7 @@ describe('bUMP_MAP —— 与 commitlint 的 type-enum 同口径', () => {
       perf: 'patch',
       refactor: 'patch',
       revert: 'patch',
-      // `ci` / `build` 是 patch（2026-09-30 放宽）：它们改的是 CI workflow / 镜像构建 / 部署脚本，
+      // `ci` / `build` 是 patch：它们改的是 CI workflow / 镜像构建 / 部署脚本，
       // 而线上跑的镜像正是这些文件产出的 ⇒ 属于交付物。放宽前实测：连着 5 条 `ci(...)` 全被 skip，
       // 一条意图都不产生 ⇒ 走不到版本升级 ⇒ 这些改动根本发不出去。
       ci: 'patch',

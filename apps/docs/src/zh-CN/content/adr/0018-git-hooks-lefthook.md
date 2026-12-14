@@ -27,7 +27,7 @@
 
 ## Decision
 
-**用 lefthook 取代 simple-git-hooks，钩子内容的唯一真源是根 [`lefthook.yml`](/lefthook.yml)。**
+**用 lefthook 取代 simple-git-hooks，钩子内容的唯一真源是根 [`lefthook.yml`](https://github.com/walnut-admin/walnut-admin/blob/main/lefthook.yml)。**
 
 ```yaml
 min_version: 2.1.14
@@ -41,11 +41,11 @@ pre-push: # 单条：pnpm --silent prepush
 四条配套约束：
 
 1. **pre-push 只调一条命令**。钩子文件里唯一的一行是 `lefthook run "pre-push"`，而它调的
-   `pnpm --silent prepush` 跑**一张门禁表**（`packages/tooling/scripts/src/ci/prepush.ts`，
+   `pnpm --silent prepush` 跑**一张门禁表**（`tooling/scripts/src/ci/prepush.ts`，
    并行跑、每段报耗时）。
    （表里的条目随缺口被发现而增长 —— 根级配置文件此前既不被 prepush / CI 覆盖、也没有任何脚本
    对它做类型检查，而文档正文里的包名与仓库路径引用、以及 ADR 的形态更是完全没人管。
-   当前有哪几段只看表本身：`packages/tooling/scripts/src/ci/prepush.ts`。）
+   当前有哪几段只看表本身：`tooling/scripts/src/ci/prepush.ts`。）
 
    > ⚠️ **2026-09-23 修正本段原先的理由**。原文写的是「收敛成单条命令后，**被截断只会退化成
    > 「命令不存在」，响亮报错**」。迁到 lefthook 之后这句话**已经不成立**，而且方向是反的：
@@ -101,8 +101,8 @@ pre-push: # 单条：pnpm --silent prepush
 
 ## References
 
-- [`lefthook.yml`](/lefthook.yml) — 钩子唯一真源
-- `packages/tooling/scripts/src/ci/check-git-hooks.ts` — 安装结果的可观测判据（`@walnut/scripts`）
-- `packages/tooling/scripts/src/ci/__tests__/lefthook-config.test.ts` — Windows 引号坑的机械判据
+- [`lefthook.yml`](https://github.com/walnut-admin/walnut-admin/blob/main/lefthook.yml) — 钩子唯一真源
+- `tooling/scripts/src/ci/check-git-hooks.ts` — 安装结果的可观测判据（`@walnut/scripts`）
+- `tooling/scripts/src/ci/__tests__/lefthook-config.test.ts` — Windows 引号坑的机械判据
 - [ADR 0019](/content/adr/0019-tsconfig-presets-and-no-mjs) — 工具链拆包（`@walnut/tooling` → `@walnut/scripts` + `@walnut/release`）与 `prepush` 增段
 - [lefthook 上游 PR #1464](https://github.com/evilmartians/lefthook/pull/1464)

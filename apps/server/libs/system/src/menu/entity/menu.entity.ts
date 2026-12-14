@@ -1,3 +1,4 @@
+import type { IWalnutAdminRealm } from '@walnut/contract'
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColumn } from 'typeorm'
 
 /**
@@ -11,8 +12,12 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColum
  * - idx_menu_pid 是 partial index（WHERE pid IS NOT NULL），实体与 migration 两侧同形。
  */
 // partial unique（WHERE name IS NOT NULL）—— TypeORM 1.x 的 Index(name, options)
-// 类级形态不带列会踩运行时坑（options 被当列函数），列显式给出
-@Index('uq_menu_name', ['name'], { unique: true, where: '"name" IS NOT NULL' })
+// 类级形态不带列会踩运行时坑（options 被当列函数），列显式给出。
+// 179347：唯一键从全局 name 改为 (realm, name) —— app realm 可与 admin 同名菜单并存。
+@Index('uq_menu_realm_name', ['realm', 'name'], {
+  unique: true,
+  where: '"name" IS NOT NULL',
+})
 @Index('idx_menu_pid', ['pid'], { where: '"pid" IS NOT NULL' })
 // 属性名是 order（列名 sort_order，ORDER 是保留字改名）—— Index 数组用属性名
 @Index('idx_menu_status_sort_order', ['status', 'order'])
@@ -67,6 +72,15 @@ export class SysMenuEntity {
   @Column({ type: 'boolean', name: 'status', default: true })
   status: boolean
 
+  /**
+   * 账号域：admin / app。菜单/权限码按 realm 隔离 —— app realm 用户
+   * 的权限计算只取 app 菜单，root 的全量短路同样按 realm 过滤。
+   * `idx_sys_menu_realm` 保留（菜单树按 realm 过滤是真实查询）；CHECK `ck_sys_menu_realm` 在 migration。
+   */
+  @Index('idx_sys_menu_realm')
+  @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
+  realm: IWalnutAdminRealm
+
   @Column({ type: 'boolean', name: 'affix', default: false })
   affix: boolean
 
@@ -106,7 +120,7 @@ export class SysMenuEntity {
   transition: string
 
   // CHECK (IN ('name','path','custom')) 在 migration；可空 = 未配置
-  // （P3-25：custom 于 2026-10-27 由枚举三方守卫补齐，注释此前漏列）
+  // （custom 于由枚举三方守卫补齐，注释此前漏列）
   @Column({ type: 'varchar', length: 8, name: 'cache_key_strategy', nullable: true })
   cacheKeyStrategy: string | null
 

@@ -4,29 +4,12 @@ import { describe, expect, it } from 'vitest'
 
 /**
  * lib 注册一致性 drift 守卫 —— 防「目录在、注册漏」。
- *
- * 背景：`apps/server` 是 Nest CLI 内部 monorepo（ADR 0007），每个内部 lib 要在**配置里
- * 各登记一次**，且这些注册点互不联动 —— 漏 paths 不会让 `tsc` 报错，只会在**运行期**炸
- * （`@walnut-server/*` 解析不到）；漏 ESLint 分层名单则让 lint 的 fail-closed 规则拦它的出边，
- * 但「有人把 lib 建在磁盘上却没进任何一层」这种反向遗漏只有本守卫能查。
- *
- * **2026-11-29 收缩（ADR 0032）**：原先的 5 个注册面（paths / nest filenames+projects /
- * swcrc paths / 三份 app include / 每 lib 的 tsconfig.lib.json）现在只剩 **2 个按 lib 登记的
- * 面**：① tsconfig paths、④ ESLint 分层名单。其余是**折叠后的结构**，不再逐 lib 枚举：
- * ② nest `filenames` 固定为 4 条（`libs` 通配）、`projects` 只剩三个组合入口；
- * ③ 三份 app tsconfig 的 include 用 `../../libs/<name>/src` 的通配形态。它们仍在本文件里做**结构
- * 断言**（通配丢了 = 该入口的 TS 程序静默缩水 / 产物少 lib），只是没有「磁盘集合 == 配置集合」
- * 那种逐项对账了。产物级的最终契约由 `infra/scripts/verify-build-assets.ts` 断言。
- *
- * 磁盘真源：`libs/<name>`（必须含 `src/index.ts`）。
- *
- * **不设守卫的面（写明理由，别再有人来「补」）**：`libs/<name>/src/index.ts`（barrel）的**内容**。
- * 理由：它没有唯一真源 —— 每个 lib 导什么由它的实现决定，而且两种形态都合法（新脚手架的占位
- * `export {}`；`libs/const` 与 `libs/types` 的 barrel 正文就是 `export {}` 加 `/// <reference types>`）。
- * 它不会静默腐烂：barrel 里每条 `export { X } from './x'` 都由 `tsc` 全量检查（三份
- * `tsconfig.app.json` 的 include 覆盖全部 libs），导错 / 导漏在编译期就红；而「注册齐全但
- * 零导出的空壳 lib」没有运行期代价，不该由注册面对账来管（死代码是 knip 的职责）。
- *
+ * 背景：`apps/server` 是 Nest CLI 内部 monorepo（ADR 0007），每个内部 lib 要在**配置里各登记一次**，且这些注册点互不联动 —— 漏 paths 不会让 `tsc` 报错，只会在**运行期**炸（`@walnut-server/*` 解析不到）；漏 ESLint 分层名单则让 lint 的 fail-closed 规则拦它的出边，但「有人把 lib 建在磁盘上却没进任何一层」这种反向遗漏只有本守卫能查。
+ * **收缩（ADR 0032）**：原先的 5 个注册面（paths / nest filenames+projects / swcrc paths / 三份 app include / 每 lib 的 tsconfig.lib.json）现在只剩 **2 个按 lib 登记的面**：① tsconfig paths、④ ESLint 分层名单。其余是**折叠后的结构**，不再逐 lib 枚举：② nest `filenames` 固定为 4 条（`libs` 通配）、`projects` 只剩三个组合入口；
+ * ③ 三份 app tsconfig 的 include 用 `../../libs/<name>/src` 的通配形态。它们仍在本文件里做**结构断言**（通配丢了 = 该入口的 TS 程序静默缩水 / 产物少 lib），只是没有「磁盘集合 == 配置集合」那种逐项对账了。产物级的最终契约由 `infra/scripts/verify-build-assets.ts` 断言。
+ * 磁盘真源：`libs/<name>`（必须含 `src/index.ts`）。**不设守卫的面（写明理由，别再有人来「补」）**：`libs/<name>/src/index.ts`（barrel）的**内容**。
+ * 理由：它没有唯一真源 —— 每个 lib 导什么由它的实现决定，而且两种形态都合法（新脚手架的占位 `export {}`；`libs/const` 与 `libs/types` 的 barrel 正文就是 `export {}` 加 `/// <reference types>`）。
+ * 它不会静默腐烂：barrel 里每条 `export { X } from './x'` 都由 `tsc` 全量检查（三份 `tsconfig.app.json` 的 include 覆盖全部 libs），导错 / 导漏在编译期就红；而「注册齐全但零导出的空壳 lib」没有运行期代价，不该由注册面对账来管（死代码是 knip 的职责）。
  * 纯 fs + 静态文本，零依赖装载。新增 lib 的动作就是「建目录 + 逐个注册面登记」，漏任何一处本文件红。
  */
 
@@ -442,7 +425,7 @@ function findLayerCall(
   layerName: string,
 ): { bodyStart: number; endIndex: number; args: string[] } | null {
   const text = stripComments(configText)
-  // `\s*` 覆盖格式化器把 `layer(\n  'name', …)` 拆行的情况：参数间的空白与换行不是语义
+  // `\s*` 覆盖格式化器把 `layer(\n 'name', …)` 拆行的情况：参数间的空白与换行不是语义
   const match = new RegExp(`layer\\(\\s*'${layerName}'`).exec(text)
   if (!match) return null
 
@@ -548,12 +531,10 @@ function rewriteLayerBanned(
  */
 const LAYER_MATRIX = [
   { name: 'infra', libs: ['config', 'const', 'db', 'decorators', 'pipes', 'types', 'utils'] },
-  // F-14 / Q8a：技术层拆「设施 / 装配内核」两条 —— rank 上 base 低于 assemble，
-  // 允许边只有 assemble → base 单向（ip 不得引 crud/list 等内核 lib）。
-  // oxfmt-ignore：**必须保持单行** —— scaffold 的 insertMatrixRow 按
-  // `{ name: 'x', libs: [` … `] }` 的文本形态插行，换行会让 `pnpm walnut scaffold:lib` 失效。
+  // F-14 / Q8a：技术层拆「设施 / 装配内核」两条 —— rank 上 base 低于 assemble，允许边只有 assemble → base 单向（ip 不得引 crud/list 等内核 lib）。
+  // oxfmt-ignore：**必须保持单行** —— scaffold 的 insertMatrixRow 按 `{ name: 'x', libs: [` … `] }` 的文本形态插行，换行会让 `pnpm walnut scaffold:lib` 失效。
   // oxfmt-ignore
-  { name: 'tech-base', libs: ['als', 'blpath', 'cookie', 'crypto', 'lock', 'queue', 'sse', 'cache', 'throttle', 'mailer', 'sms', 'rsa', 'ip'] },
+  { name: 'tech-base', libs: ['als', 'blpath', 'cookie', 'crypto', 'lock', 'queue', 'sse', 'cache', 'throttle', 'mailer', 'sms', 'rsa', 'ip', 'observability'] },
   { name: 'tech-assemble', libs: ['repository', 'list', 'crud', 'scope-resolver', 'token'] },
   { name: 'identity', libs: ['identity'] },
   { name: 'system', libs: ['system'] },

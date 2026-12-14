@@ -1,0 +1,201 @@
+/* PageShell 的样式放在同名 wxss 旁路文件：weapp-vite 会把组件同级的 wxss 作为
+ * 组件入口的 style 依赖一起发射；组件逻辑入口不会输出 SFC 的样式块。 */
+.page-shell {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 48rpx 32rpx;
+  /* 手动亮/暗时 class 挂在本根节点上：页面级 `page { background/color }` 的变量已被
+   * 解析成系统主题值，必须在这里用同一组变量铺满可视区，否则会出现「暗色卡片 +
+   * 亮色页面底 + 暗色标题字」的混色。变量来自 page（系统主题）或 .wot-theme-*（手动）。 */
+  background-color: var(--app-bg);
+  color: var(--app-text);
+}
+
+/* custom-tab-bar 是 fixed 在底部的：tab 页给它预留高度（含 iPhone 安全区），
+ * 否则最后一张卡片会被底栏盖住。原生 tabBar（降级模式）本身占布局空间，
+ * 页面不会加这个 class（见 app-page-registry.ts 的 TAB_PAGE_SHELL_CLASS）。 */
+.page-shell--with-tabbar {
+  padding-bottom: calc(160rpx + env(safe-area-inset-bottom));
+}
+
+/* 页面进入动画（内容级）：微信不暴露页面 / tab 转场钩子，tabBar 切换与 navigateTo
+ * 都是硬切，能自定义的只有页面内容本身。PageShell 是四个页面的公共外壳，动画放在
+ * 这里即对所有页面统一生效（含登录页 → 首页的 reLaunch）。
+ *
+ * 过渡名不是写死的：PageShell 的 `usePageTransition()` 从
+ * `src/transitions/page-transition.ts` 的**可注入配置**解析（默认 fade），类名
+ * `.page-shell--{fade|slide-left|slide-right}` 由配置决定；命名复用
+ * `@walnut/utils/transition-names`（web 端同一份清单）。
+ *
+ * 实现约束：
+ *   · 只动 header / body，不动根节点：根节点承载 --app-bg 铺底，对它做 opacity 会
+ *     让页面底色跟着闪一下；
+ *   · 240ms，body 延迟 40ms 形成轻微层次；slide 变体用 48rpx 横向位移、不做 100%
+ *     整屏平移（小程序 tab 切换本身没有转场，内容级动画要克制）；
+ *   · `both` 让延迟期间保持 from 态，动画被跳过时基态仍是完全可见（不会白屏）；
+ *   · tabBar 页二次切回复用已创建的页面实例、组件不会重新挂载，因此只播首次进入
+ *     （小程序没有可用的 onShow→重播钩子，除非每页加状态，不做）。
+ * 微信对 `prefers-reduced-motion` 的支持不稳定：未知媒体特性会被当作不匹配，声明
+ * 保留即可；支持的系统（含 iOS 辅助功能「减弱动态效果」）会命中并彻底关掉动画。
+ * 注意降级规则必须重复变体选择器（同特异性 + 后者胜出），只写 `.page-shell__header`
+ * 会被上面两条类选择器压住。 */
+@keyframes page-shell-enter-fade {
+  from {
+    opacity: 0;
+    transform: translateY(16rpx);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes page-shell-enter-slide-left {
+  from {
+    opacity: 0;
+    transform: translateX(-48rpx);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes page-shell-enter-slide-right {
+  from {
+    opacity: 0;
+    transform: translateX(48rpx);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.page-shell__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24rpx;
+  margin-bottom: 40rpx;
+}
+
+.page-shell__heading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* 扫码入口：只在 admin 会话（K7c 后）显示；图标用四个角框 + 扫描线画，避免引入
+ * 额外图片资源（主包 2MB 门禁）与组件样式副作用。 */
+.page-shell__scan {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 6rpx;
+  padding: 8rpx 16rpx;
+  border: 1rpx solid var(--app-border);
+  border-radius: 14rpx;
+}
+
+.page-shell__scan-icon {
+  position: relative;
+  width: 40rpx;
+  height: 40rpx;
+}
+
+.page-shell__scan-icon::before,
+.page-shell__scan-icon::after {
+  position: absolute;
+  width: 16rpx;
+  height: 16rpx;
+  border-color: var(--app-text-secondary);
+  border-style: solid;
+  content: '';
+}
+
+.page-shell__scan-icon::before {
+  top: 0;
+  left: 0;
+  border-width: 4rpx 0 0 4rpx;
+}
+
+.page-shell__scan-icon::after {
+  right: 0;
+  bottom: 0;
+  border-width: 0 4rpx 4rpx 0;
+}
+
+.page-shell__scan-line {
+  position: absolute;
+  top: 50%;
+  left: 6rpx;
+  width: 28rpx;
+  height: 2rpx;
+  margin-top: -1rpx;
+  background-color: var(--app-primary, #4f6ef7);
+}
+
+.page-shell__scan-label {
+  color: var(--app-text-muted);
+  font-size: 20rpx;
+  line-height: 1;
+}
+
+.page-shell--fade .page-shell__header {
+  animation: page-shell-enter-fade 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.page-shell--fade .page-shell__body {
+  animation: page-shell-enter-fade 240ms cubic-bezier(0.2, 0.8, 0.2, 1) 40ms both;
+}
+
+.page-shell--slide-left .page-shell__header {
+  animation: page-shell-enter-slide-left 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.page-shell--slide-left .page-shell__body {
+  animation: page-shell-enter-slide-left 240ms cubic-bezier(0.2, 0.8, 0.2, 1) 40ms both;
+}
+
+.page-shell--slide-right .page-shell__header {
+  animation: page-shell-enter-slide-right 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.page-shell--slide-right .page-shell__body {
+  animation: page-shell-enter-slide-right 240ms cubic-bezier(0.2, 0.8, 0.2, 1) 40ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-shell--fade .page-shell__header,
+  .page-shell--fade .page-shell__body,
+  .page-shell--slide-left .page-shell__header,
+  .page-shell--slide-left .page-shell__body,
+  .page-shell--slide-right .page-shell__header,
+  .page-shell--slide-right .page-shell__body {
+    animation: none;
+  }
+}
+
+.page-shell__title {
+  display: block;
+  color: var(--app-text);
+  font-size: 44rpx;
+  font-weight: 700;
+}
+
+.page-shell__subtitle {
+  display: block;
+  margin-top: 12rpx;
+  color: var(--app-text-muted);
+  font-size: 26rpx;
+}
+
+.page-shell__body {
+  display: block;
+}

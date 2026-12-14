@@ -3,7 +3,7 @@ import * as crypto from 'node:crypto'
 import { Injectable } from '@nestjs/common'
 
 /**
- * 备用码哈希的固定域（P3-23，2026-10-29）：确定性哈希才能与用户输入比对 ——
+ * 备用码哈希的固定域：确定性哈希才能与用户输入比对 ——
  * 域串 + userId 一起参与摘要，防跨用户彩虹表；域串版本化，未来换算法时可识别存量。
  */
 const BACKUP_CODE_HASH_DOMAIN = 'walnut-admin/mfa/backup-code/v1'
@@ -68,8 +68,7 @@ export class SysUserMfaHelperService {
   }
 
   /**
-   * 备用码确定性哈希（P3-23，2026-10-29）。
-   *
+   * 备用码确定性哈希。
    * 旧实现 `cryptoService.hash(code)` 每次生成随机盐 —— 校验时用新盐重算，必然 miss，
    * 备用码从来不可用。这里改为固定域 + userId 的 SHA-256（确定性），绑定用户维度，
    * 跨用户的相同备用码不会得到相同摘要。存储侧仍由调用方对哈希再加密。

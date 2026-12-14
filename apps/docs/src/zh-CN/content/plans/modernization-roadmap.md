@@ -20,7 +20,7 @@
   `skipMissingProperties:false`（undefined 必填即 40099）；`@IsOptional` 对 null/undefined 双跳过。
 - class-transformer 上游五年未发版（0.5.1，2021-11），是长期事实但 NestJS 生态仍全面依赖，
   无行动必要。class-validator 2026-02 仍在发版，健康。
-- 未来 bump 时的验证清单：`types:check` 先红装饰器签名 → 全量 431 测试 →
+- 未来 bump 时的验证清单：`types:check` 先红装饰器签名 → 全量测试（用例数以当时门禁输出为准） →
   定点回归四处（40099 白名单报错形状 / undefined 材料化 / IsOptional 双跳过 / RealPickType 派生）。
 - zod 重审触发条件：① 升 NestJS 12 后 @nestjs/swagger 出一等 zod→OpenAPI 支持；
   ② admin 决定引入前端运行时校验并要求前后端 schema 同源。
@@ -149,7 +149,7 @@ db:etl/db:verify-etl 通道早在 5a 已删。
 **2026-11 批次 5-B 再进一步**（D5=B）：seed 真源换成 **PG 行形态**，`seed-map.ts`（938 行）
 因此整文件退役 —— 现状是 `seed-reshape`（导出键 → 列名，唯一映射表）/ `seed-pg`（行数组直接
 落库，列与 FK 判据从 PG 元数据读）/ `export-pg`（历史导出）/ `ejson`（只读历史导出的兼容器）
-/ `uuid5`（运行时已不再派生，id 直接写在 seed 里）。验收靠 `pnpm db:seed:verify` 的双库对拍。
+/ `uuid5`（运行时已不再派生，id 直接写在 seed 里）。验收靠 `pnpm walnut db:seed:verify` 的双库对拍。
 
 ### 4.2 明确不动（含理由）
 

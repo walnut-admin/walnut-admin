@@ -199,7 +199,7 @@ describe('sort · 未知字段不得清空默认排序', () => {
     const fake = makeQb()
     applyTo(fake, { sort: [{ field: 'notAColumn', order: 'ascend', priority: 1 }] } as never)
 
-    // 默认排序 + D15 主键兜底
+    // 默认排序 + 主键兜底
     expect(fake.orderBys).toEqual({ 'entity.createdAt': 'DESC', 'entity.id': 'DESC' })
   })
 
@@ -250,7 +250,7 @@ describe('sort · 未知字段不得清空默认排序', () => {
         { field: 'createdAt', order: 'descend', priority: 9 },
       ],
     } as never)
-    // 主键兜底恒在最后（D15）
+    // 主键兜底恒在最后
     expect(Object.keys(options.sort)).toEqual(['createdAt', 'deviceName', 'id'])
   })
 
@@ -354,7 +354,7 @@ describe('applyPgListQuery · 权威裁决（外部塞进来的 match 也要过�
 })
 
 // ---------------------------------------------------------------------------
-// 批次 4-A · 显式 filters wire（D2 段②）
+// 显式 filters wire（段②）
 // ---------------------------------------------------------------------------
 
 describe('filters · 显式 op × 列类型', () => {
@@ -392,7 +392,7 @@ describe('filters · 显式 op × 列类型', () => {
     expect(options.match.active?.value).toBe(true)
   })
 
-  // 批次 9 · C6：字典布尔值（`sys_shared_status` 的 "true"/"false"）走的是表头的 like 形态，
+  // 字典布尔值（`sys_shared_status` 的 "true"/"false"）走的是表头的 like 形态，
   // 布尔列上裁决成等值 —— 这是「字典值 → 真布尔」的唯一转换点（见 pg-column-op 的同名注释）。
   it.each([
     ['true', true],

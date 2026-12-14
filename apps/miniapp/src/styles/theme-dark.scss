@@ -1,0 +1,12 @@
+/* 系统深色模式（WeChat DarkMode 适配指南）：
+ * app.json 打开 `darkmode: true` 后，WXSS 的 `prefers-color-scheme` 媒体查询生效。
+ * Wot UI 的主题入口在 `page` 上输出 light 语义变量；这里在同一选择器上按系统主题
+ * 覆盖成 dark 语义变量，Wot UI 组件与本页 CSS 变量一起切换。
+ * 放在 theme/index.scss 之后的 import 顺序，保证同特异性规则后者胜出。 */
+@use '@wot-ui/ui/styles/theme/dark' as dark;
+
+@media (prefers-color-scheme: dark) {
+  page {
+    @include dark.dark-theme-vars;
+  }
+}

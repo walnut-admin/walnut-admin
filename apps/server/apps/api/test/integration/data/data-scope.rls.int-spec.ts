@@ -12,24 +12,13 @@ import {
 
 /**
  * 数据权限三期专项 —— **绕过应用层的直连 SQL 也必须被 RLS 拦住**。
- *
- * 这是 RLS 相对应用层 scope 的独有价值：应用层 scope 只覆盖基类仓库的查询
- * （list / readById / updateByField / delete*），漏一个 WHERE 或走一条直连 em 的
- * 查询就绕过了。RLS 在数据库层按事务设置（`app.data_scope.*`）再过一遍天花板，
- * 就算应用层写错，部门/本人之外的行也读不到、写不进。
- *
+ * 这是 RLS 相对应用层 scope 的独有价值：应用层 scope 只覆盖基类仓库的查询（list / readById / updateByField / delete*），漏一个 WHERE 或走一条直连 em 的查询就绕过了。RLS 在数据库层按事务设置（`app.data_scope.*`）再过一遍天花板，就算应用层写错，部门/本人之外的行也读不到、写不进。
  * 用例形态：
- * - 运行时连接必须是 `walnut_app`（NOSUPERUSER NOBYPASSRLS、非表 owner），否则
- *   「全过」是假阳性（超级用户/owner 天然绕过 RLS）；
- * - 七张注册表都有 ENABLE + FORCE RLS + 一 PERMISSIVE + 一 RESTRICTIVE 策略；
- * - 事务内 set_config 后直接 `SELECT * FROM app_demo`（不经基类、不带任何 WHERE）
- *   → 只返回天花板内的行；
- * - 天花板外的 INSERT/UPDATE 撞策略报错（WITH CHECK）；
- * - anonymous 模式 0 行（fail-closed）；all/system 放行（root 与可信系统通道）。
- *
- * 行归属用**管理连接**（`DATABASE_PG_USER`，与迁移/导出同通道）直接造，不经 HTTP
- * 管理员登录；应用连接（walnut_app）只用于 RLS 探测 —— 池级无事务设置时缺省
- * `anonymous`，正好用来验证 fail-closed。
+ * 运行时连接必须是 `walnut_app`（NOSUPERUSER NOBYPASSRLS、非表 owner），否则「全过」是假阳性（超级用户/owner 天然绕过 RLS）；
+ * 七张注册表都有 ENABLE + FORCE RLS + 一 PERMISSIVE + 一 RESTRICTIVE 策略；
+ * 事务内 set_config 后直接 `SELECT * FROM app_demo`（不经基类、不带任何 WHERE） → 只返回天花板内的行；
+ * 天花板外的 INSERT/UPDATE 撞策略报错（WITH CHECK）；anonymous 模式 0 行（fail-closed）；all/system 放行（root 与可信系统通道）。
+ * 行归属用**管理连接**（`DATABASE_PG_USER`，与迁移/导出同通道）直接造，不经 HTTP 管理员登录；应用连接（walnut_app）只用于 RLS 探测 —— 池级无事务设置时缺省 `anonymous`，正好用来验证 fail-closed。
  */
 describe('DataScope RLS (PostgreSQL row level security)', () => {
   let app: INestApplication
@@ -363,7 +352,7 @@ describe('DataScope RLS (PostgreSQL row level security)', () => {
   })
 
   it('未设置（应用连接池级 manager）：缺省 anonymous，fail-closed 0 行；管理连接完整', async () => {
-    // P1-1：运行时角色的池级直连不再有任何“忘设置也放行”的兜底
+    // 运行时角色的池级直连不再有任何“忘设置也放行”的兜底
     const appRows: Array<{ count: number }> = await pgDataSource.query(
       'SELECT count(*)::int AS count FROM app_demo WHERE demo_string LIKE $1',
       [`${prefix}%`],
@@ -376,5 +365,92 @@ describe('DataScope RLS (PostgreSQL row level security)', () => {
       [`${prefix}%`],
     )
     expect(adminRows[0]?.count).toBe(4)
+  })
+
+  it('事务边界：同连接 COMMIT 后 GUC 失效，回到 anonymous（不随连接池泄漏）', async () => {
+    const qr = pgDataSource.createQueryRunner()
+    await qr.connect()
+
+    try {
+      await qr.startTransaction()
+      await applyWalnutDataScopeRlsSettings(qr.manager, scoped([deptA]))
+
+      // 事务内：部门天花板生效（dept-a + own-null-dept）
+      const inside: Array<{ demo_string: string }> = await qr.manager.query(
+        'SELECT demo_string FROM app_demo WHERE demo_string LIKE $1 ORDER BY demo_string',
+        [`${prefix}%`],
+      )
+      expect(inside.map((row) => row.demo_string)).toEqual([
+        `${prefix}-dept-a`,
+        `${prefix}-own-null-dept`,
+      ])
+
+      await qr.commitTransaction()
+
+      // 同一条连接（未 release）事务已提交：local 设置被 PG 清空 → 缺省 anonymous
+      const after: Array<{ demo_string: string }> = await qr.manager.query(
+        'SELECT demo_string FROM app_demo WHERE demo_string LIKE $1',
+        [`${prefix}%`],
+      )
+      expect(after).toHaveLength(0)
+    } finally {
+      await qr.rollbackTransaction().catch(() => undefined)
+      await qr.release()
+    }
+  })
+
+  it('auth_client_policy 豁免：walnut_app 无任何 GUC 也能读（登录链不受 RLS 影响）', async () => {
+    // 策略表是登录链的运行时配置（ALS 之外读取），加 RLS 会直接断登录
+    const policyRows: Array<{ count: number }> = await pgDataSource.query(
+      'SELECT count(*)::int AS count FROM auth_client_policy',
+    )
+    expect(policyRows[0]?.count).toBeGreaterThan(0)
+
+    // 不在注册表里：没有 ENABLE/FORCE 策略
+    const policies: Array<{ policyname: string }> = await pgDataSource.query(
+      'SELECT policyname FROM pg_policies WHERE tablename = $1',
+      ['auth_client_policy'],
+    )
+    expect(policies).toEqual([])
+  })
+
+  it('sys_deleted scope 运行时：非 ALL actor 只能读 deleted_by 自己的行', async () => {
+    const snapshotA = randomUUID()
+    const snapshotB = randomUUID()
+    const deletedIdA = randomUUID()
+    const deletedIdB = randomUUID()
+
+    await adminPgDataSource.query(
+      `INSERT INTO sys_deleted (id, content, model_name, collection_name, deleted_id, deleted_by, deleted_at)
+       VALUES ($1, '{}'::jsonb, 'AppDemo', 'app_demo', $2, $3, now()),
+              ($4, '{}'::jsonb, 'AppDemo', 'app_demo', $5, $6, now())`,
+      [snapshotA, deletedIdA, userA, snapshotB, deletedIdB, userB],
+    )
+
+    try {
+      const scopedRows: Array<{ id: string }> = await withRlsTx(
+        scoped([deptA], userA),
+        async (qr) =>
+          qr.manager.query<Array<{ id: string }>>(
+            'SELECT id FROM sys_deleted WHERE id = ANY($1::uuid[]) ORDER BY id',
+            [[snapshotA, snapshotB]],
+          ),
+      )
+      expect(scopedRows.map((row) => row.id)).toEqual([snapshotA])
+
+      const allRows: Array<{ id: string }> = await withRlsTx(
+        { mode: WALNUT_DATA_SCOPE_RLS_MODE.ALL, userId: userA, deptIds: [] },
+        async (qr) =>
+          qr.manager.query<Array<{ id: string }>>(
+            'SELECT id FROM sys_deleted WHERE id = ANY($1::uuid[]) ORDER BY id',
+            [[snapshotA, snapshotB]],
+          ),
+      )
+      expect(allRows).toHaveLength(2)
+    } finally {
+      await adminPgDataSource.query('DELETE FROM sys_deleted WHERE id = ANY($1::uuid[])', [
+        [snapshotA, snapshotB],
+      ])
+    }
   })
 })

@@ -1,4 +1,5 @@
 import type { AuthOtpVerifyRequest } from '@walnut/api-types'
+import type { IOtpType } from '@walnut/contract/identity'
 import type { Ref } from 'vue'
 import type { IRequestPayload, LoginFormModel } from '@/api/request'
 import type { IStoreUser } from '@/store/types'
@@ -16,8 +17,11 @@ import {
   opaqueLoginClientErrorAPI,
   opaqueLoginFinishAPI,
   opaqueLoginStartAPI,
+  opaqueReauthFinishAPI,
+  opaqueReauthStartAPI,
 } from '@/api/auth/opaque'
 import { verifyWithOTPAPI } from '@/api/auth/otp'
+import { passwordForgetFinishAPI, passwordForgetStartAPI } from '@/api/auth/password'
 import { updatePasswordFinishAPI, updatePasswordStartAPI } from '@/api/system/user'
 import { AppConstPersistKey } from '@/const/persistent'
 import { AppCoreFn1 } from '@/core'
@@ -35,9 +39,12 @@ import { useAppStoreSecurity } from '@/store/modules/app/app-security'
 import { useAppStoreTab } from '@/store/modules/app/app-tab'
 import { useStoreCompCapJS } from '@/store/modules/component/comp-capjs'
 import { getAccessTokenRef, hydrateAccessTokenStorage } from '@/store/modules/user/access-token'
+import { publishSessionKey, publishSignout } from '@/store/modules/user/session-key-sync'
+import { clearSessionMarker, setSessionMarker } from '@/store/modules/user/session-marker'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
+import { notifyDesktopDeviceLoginAuthReady } from '@/utils/desktop/device-login'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
 
@@ -53,15 +60,6 @@ let opaqueModulePromise: Promise<OpaqueModule> | null = null
  *
  * 为什么惰性：`@serenity-kit/opaque` 是单模块（内含内联 WASM），只有登录 / 改密 / 锁屏兜底
  * 这些认证动作会用到；静态 import 会让它随入口闭包进首屏（所有页面替登录付这份钱）。
- *
- * 为什么必须 `await module.ready`：模块求值时会**异步**实例化内联 WASM（模块顶层
- * `ready = __wbg_init(...)`），而 `client.startLogin/finishLogin/...` 是同步函数、直接读
- * wasm 导出。静态 import 时代「应用启动 → 用户点登录」的几秒时间差掩盖了这个竞态；
- * 惰性化后 `await import()` 返回时 WASM 往往还没就绪，不显式等 `ready` 就会以
- * 「wasm 未定义」的 TypeError 失败。
- *
- * 缓存 Promise 而不是模块对象：并发调用（登录与锁屏兜底同时触发）共享同一次加载。
- * 失败时清空缓存，下次认证动作允许重试（chunk 加载失败通常是瞬时的）。
  */
 function loadOpaque(): Promise<OpaqueModule> {
   opaqueModulePromise ??= import('@serenity-kit/opaque')
@@ -98,7 +96,6 @@ let storageHydration: Promise<void> | null = null
  *
  * **语义与改造前的两处模块顶层 await 完全等价**：同样的 key、初始值、加密 localStorage，
  * 读到的值也一样；变的是「谁在等」—— 由 `bootstrap.ts` 的 `store-hydration` 步骤 await，
- * 因此第一次被读取之前依旧保证已就绪。启动顺序的破坏会被 `state()` 的断言立刻暴露。
  */
 export function hydrateUserAuthStorage() {
   storageHydration ??= (async () => {
@@ -128,7 +125,6 @@ export function hydrateUserAuthStorage() {
  *
  * 为什么响亮地失败：`state` 在第一次 `useAppStoreUserAuth()` 时执行，若那时还是占位 ref，
  * token 会**静默**变成空串（表现为「刷新后变未登录」），排查成本极高。抛错直接把接线错误
- * 摆在冒烟/控制台里。
  */
 function requireStorageHydrated() {
   if (!storageHydrated) {
@@ -174,6 +170,8 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
 
     clearTokens() {
       this.setAccessToken('')
+      // HAS_SESSION 只是恢复线索：AT 已清，不能再让下一个标签页/刷新尝试恢复。
+      clearSessionMarker()
     },
 
     /**
@@ -187,6 +185,10 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       // when refresh AT, also refresh session key sliding storage
       const appStoreSecurity = useAppStoreSecurity()
       appStoreSecurity.touchSessionKey()
+
+      // 刷新成功 = RT 仍现役：标记可恢复，并把（可能刚刚滑动过 TTL 的）sessionKey 广播给其它标签页。
+      setSessionMarker(true)
+      publishSessionKey(appStoreSecurity.getSessionKey)
 
       return accessToken
     },
@@ -218,19 +220,23 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       // set session key
       if (sessionKey) {
         appStoreSecurity.setSessionKey(sessionKey)
+        // 同源其它标签页要立刻拿到同一个 sessionKey（新标签页恢复 / 多标签签名一致）
+        publishSessionKey(sessionKey)
       }
+
+      // 登录成功 = 存在可恢复会话；即使本次响应没带 sessionKey，也要留下线索让新标签页
+      // 走「向其它标签页请求 → 拿不到就回登录页」，而不是直接以为未登录。
+      setSessionMarker(true)
 
       // set tokens
       this.setAccessToken(at)
 
+      // 桌面壳：登录完成 = 可以带着 admin-desktop AT 处理冷启动排队的设备 intent。
+      notifyDesktopDeviceLoginAuthReady()
+
       // get user profile
       //
-      // D3 续（L2 实测）：锁定态下 `getProfile` 会被服务端 Lock guard 拦成 40118，
-      // 响应拦截器把路由切到 `/lock` 后 reject `Error('User Locked')`。此前的调用点
-      // （MFA 验证页 / 登录漏斗）没有接住它 ⇒ `[runtime-fatal] unhandledrejection`
-      // 把整个应用打进「页面遇到无法恢复的错误」遮罩，锁屏 watchdog 反而被自己挡住。
-      // 锁定不是异常终止：读一次 LockFree 的锁状态（`onInitLockState` 会 push `/lock`）
-      // 后返回即可；解锁成功后 `logicAfterUnlock` 会重新走完整的 profile + core init。
+      // 锁定态下 `getProfile` 被 Lock guard 拦成 40118；接住后读锁状态并返回即可。
       try {
         await userStoreProfile.getProfile()
       } catch (error) {
@@ -241,8 +247,6 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
         // MFA 强制流程（40114）：拦截器已把路由切到 `/mfa-required` 并 reject
         // `Error('MFA Required')`。这里不能往上抛 —— 刷新落在 `/mfa-required` 时本函数
         // 会被启动/守卫序列再次调用，再抛就是 `[runtime-fatal] unhandledrejection`
-        // 全屏遮罩挡住绑定表单（2026-11-27 手动回归实测）。绑定/验证成功后流程会重新
-        // 走到此处补全 profile + core init。
         if (error instanceof Error && error.message === 'MFA Required') {
           return
         }
@@ -419,19 +423,109 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
     },
 
     /**
+     *敏感口令操作前的再认证（OPAQUE 旧口令交换 → 一次性 ticket）。
+     *
+     * 服务端 `reauth/finish` 只发放 ticket、**不签发 token、不建会话**；ticket 与
+     * 当前 userId + deviceId 绑定，TTL 300s，finish 腿原子消费。
+     */
+    async reauthWithOpaque(userName: string, currentPassword: string): Promise<string> {
+      const opaque = await loadOpaque()
+
+      const { clientLoginState, startLoginRequest } = opaque.client.startLogin({
+        password: currentPassword,
+      })
+
+      const loginResponse = await opaqueReauthStartAPI({ start: startLoginRequest })
+
+      const loginResult = opaque.client.finishLogin({
+        clientLoginState,
+        loginResponse,
+        password: currentPassword,
+        identifiers: {
+          client: userName,
+          server: opaqueServerIdentifier,
+        },
+      })
+
+      if (!loginResult) {
+        throw new Error(AppI18n().global.t('app.base.failure'))
+      }
+
+      const { finishLoginRequest, serverStaticPublicKey } = loginResult
+
+      if (serverStaticPublicKey !== import.meta.env.VITE_SERVER_STATIC_PUBLIC_KEY) {
+        throw new Error(AppI18n().global.t('app.base.failure'))
+      }
+
+      const { reauthToken } = await opaqueReauthFinishAPI({ finish: finishLoginRequest })
+
+      return reauthToken
+    },
+
+    /**
+     *忘记口令（匿名 OTP → OPAQUE 重置）。
+     *
+     * 服务端在 `start` 验码后返回 userName —— OPAQUE 客户端 `finishRegistration` 的
+     * `identifiers.client` 必须与服务端 `createRegistrationResponse(userIdentifier)` 同源。
+     */
+    async ForgetPasswordWithOtp(payload: {
+      type: IOtpType
+      identifier: string
+      verifyCode: string
+      newPassword: string
+    }) {
+      const opaque = await loadOpaque()
+
+      const { clientRegistrationState, registrationRequest } = opaque.client.startRegistration({
+        password: payload.newPassword,
+      })
+
+      const startRes = await passwordForgetStartAPI({
+        type: payload.type,
+        identifier: payload.identifier,
+        verifyCode: payload.verifyCode,
+        start: registrationRequest,
+      })
+
+      const { registrationRecord, serverStaticPublicKey } = opaque.client.finishRegistration({
+        clientRegistrationState,
+        registrationResponse: startRes.start,
+        password: payload.newPassword,
+        identifiers: {
+          client: startRes.userName,
+          server: opaqueServerIdentifier,
+        },
+      })
+
+      if (serverStaticPublicKey !== import.meta.env.VITE_SERVER_STATIC_PUBLIC_KEY) {
+        throw new Error(AppI18n().global.t('app.base.failure'))
+      }
+
+      await passwordForgetFinishAPI({
+        resetToken: startRes.resetToken,
+        finish: registrationRecord,
+      })
+    },
+
+    /**
      * @description opaque way to change password for user
      */
-    async changePasswordWithOpaque(newPassword: string) {
+    async changePasswordWithOpaque(currentPassword: string, newPassword: string) {
       const userStoreProfile = useAppStoreUserProfile()
 
       const userName = userStoreProfile.profile.userName!
+
+      //先证明持有当前口令（或由调用方走 OTP 再认证），再进入 OPAQUE 改密流。
+      const reauthToken = await this.reauthWithOpaque(userName, currentPassword)
 
       // password change also means re-register in opaque auth system
       await this.opaqueRegisterCore(
         userName,
         newPassword,
-        ({ registrationRequest }) => opaqueChangePasswordStartAPI({ start: registrationRequest }),
-        ({ registrationRecord }) => opaqueChangePasswordFinishAPI({ finish: registrationRecord }),
+        ({ registrationRequest }) =>
+          opaqueChangePasswordStartAPI({ start: registrationRequest, reauthToken }),
+        ({ registrationRecord }) =>
+          opaqueChangePasswordFinishAPI({ finish: registrationRecord, reauthToken }),
       )
     },
 
@@ -461,7 +555,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
     /**
      * @description signout, need to clean lots of state
      */
-    async Signout(callApi = true) {
+    async Signout(callApi = true, broadcast = true) {
       const userStoreProfile = useAppStoreUserProfile()
       const userStorePermission = useAppStoreUserPermission()
       const appStoreMenu = useAppStoreMenu()
@@ -472,52 +566,72 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       const userStorePreference = useAppStoreUserPreference()
       const appStoreSecurity = useAppStoreSecurity()
 
-      // call signout to remove refresh_token
-      if (callApi) {
-        await signoutAPI()
+      // 同源其它标签页同步登出（只广播意图；本地清理在 finally 里照常执行）。
+      // `SignoutFromPeer` 传 broadcast=false，避免「收到广播 → 再广播」的环。
+      if (broadcast) publishSignout()
+
+      try {
+        // call signout to remove refresh_token
+        if (callApi) {
+          // 已是登出链，signout 自身返回 40109 时不得再触发 40109 自愈（防重复撤会话）
+          await signoutAPI({ _duplicateAuthRetried: true })
+        }
+      } catch {
+        // 网络失败（离线 / 后端不可达 / 5xx）不能阻断本地登出：服务端 RT 可能仍现役，
+        // 下次登录按 40109 处理即可；本地态必须清干净，否则界面停留在“已登录”假象。
+      } finally {
+        // clear tokens
+        this.clearTokens()
+
+        // clear session key
+        appStoreSecurity.clearSessionKey()
+
+        // clear capjs token
+        compStoreCapJS.$reset()
+
+        // clear user profile
+        userStoreProfile.$reset()
+
+        // clear menus
+        appStoreMenu.$reset()
+
+        // clear permissions
+        userStorePermission.$reset()
+
+        // clear tab
+        appStoreTab.$reset()
+
+        // clear cached views
+        appStoreCachedViews.$reset()
+
+        // clear preference
+        userStorePreference.$reset()
+
+        // clear lock
+        appStoreLock.$reset()
+
+        // disconnect socket
+        destroySocket()
+
+        // send beacon
+        sendUserMonitorBeacon({ userId: null, auth: false })
+
+        const id = setTimeout(async () => {
+          // push to signin page
+          await useAppRouterPush({ name: mainoutConst.auth.name, replace: true, force: true })
+          clearTimeout(id)
+        }, 200)
       }
+    },
 
-      // clear tokens
-      this.clearTokens()
-
-      // clear session key
-      appStoreSecurity.clearSessionKey()
-
-      // clear capjs token
-      compStoreCapJS.$reset()
-
-      // clear user profile
-      userStoreProfile.$reset()
-
-      // clear menus
-      appStoreMenu.$reset()
-
-      // clear permissions
-      userStorePermission.$reset()
-
-      // clear tab
-      appStoreTab.$reset()
-
-      // clear cached views
-      appStoreCachedViews.$reset()
-
-      // clear preference
-      userStorePreference.$reset()
-
-      // clear lock
-      appStoreLock.$reset()
-
-      // disconnect socket
-      destroySocket()
-
-      // send beacon
-      sendUserMonitorBeacon({ userId: null, auth: false })
-
-      const id = setTimeout(async () => {
-        // push to signin page
-        await useAppRouterPush({ name: mainoutConst.auth.name, replace: true, force: true })
-        clearTimeout(id)
-      }, 200)
+    /**
+     * 收到其它同源标签页的登出广播：只清本地态，不再广播回去。
+     *
+     * 不调 signout API：发起登出的标签页已经撤了本设备（client_type 维度）的 RT；
+     * 本标签页拿同一个 RT cookie 再打一次 signout 只会得到一个 40102。
+     */
+    async SignoutFromPeer() {
+      await this.Signout(false, false)
     },
   },
 })

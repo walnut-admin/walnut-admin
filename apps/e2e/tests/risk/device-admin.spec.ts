@@ -7,7 +7,6 @@
  * 断言点不是 UI 文案，而是 **DB 行**（`sys_device.locked`）与响应码 20000 同时成立。
  *
  * 前置用协议客户端造设备（一次 device/initial，秒级）；只有页面交互走 UI。
- * 设备（admin 登录设备 + victim）都由 fixtures 的 auto fixture 按 deviceId 清理。
  */
 import { loginDevice, trackDevice, uniqueLocalIp } from '../../lib/device-fixtures.ts'
 import { findDeviceRow, withPg } from '../../lib/pg.ts'

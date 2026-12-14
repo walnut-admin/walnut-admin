@@ -7,7 +7,7 @@ import {
   WalnutAdminConstDataScope,
   WalnutAdminConstDataScopeMode,
 } from '@walnut-server/const/app/dataScope'
-import { getMetadataArgsStorage, In, IsNull } from 'typeorm'
+import { And, Equal, getMetadataArgsStorage, In, IsNull } from 'typeorm'
 import { beforeAll, describe, expect, it } from 'vitest'
 import {
   buildWalnutDataScopeFindWhere,
@@ -47,7 +47,7 @@ function listEntityFiles(dir: string): string[] {
 let loadedEntityFiles = 0
 
 beforeAll(async () => {
-  // 批 7：实体随 system 域下沉 libs（system / identity / repository 的 sys_deleted），
+  // 实体随 system 域下沉 libs（system / identity / repository 的 sys_deleted），
   // 动态加载面跟着扩到 libs —— 注册完整性的 glob 必须看见全部实体表。
   const entityDirs = [
     resolve(process.cwd(), 'apps/api/src/modules'),
@@ -183,10 +183,10 @@ describe('数据权限注册表（注册 = 强制过滤；未注册 = 显式豁�
     )
 
     expect(demoConfig?.scopeColumn).toBe('createdBy')
-    // 二期批 2：行级部门归属列入注册 + create 双回填开启
+    // 二期：行级部门归属列入注册 + create 双回填开启
     expect(demoConfig?.deptColumn).toBe('deptId')
     expect(demoConfig?.fillDeptOnCreate).toBe(true)
-    // 批 4 / L1：行级归属由 create 派生 → update 一律 strip
+    // / L1：行级归属由 create 派生 → update 一律 strip
     expect(demoConfig?.deptUpdatePolicy).toBe('strip')
     // 其余含 deptColumn 的注册实体走缺省 validate（未显式登记）
     const employeeConfig = WALNUT_DATA_SCOPE_ENTITIES.find(
@@ -221,11 +221,11 @@ describe('数据权限注册表（注册 = 强制过滤；未注册 = 显式豁�
 })
 
 describe('数据权限谓词（决策层 → 执行层单点）', () => {
-  // app_demo：owner + dept 列（二期批 2 起两个维度都在）
+  // app_demo：owner + dept 列（二期起两个维度都在）
   const config = WALNUT_DATA_SCOPE_ENTITIES.find(
     (item) => entityTableName(item.entity) === 'app_demo',
   )!
-  // sys_employee：owner + dept 列（批 1 的部门端到端靶表）
+  // sys_employee：owner + dept 列（的部门端到端靶表）
   const deptConfig = WALNUT_DATA_SCOPE_ENTITIES.find(
     (item) => entityTableName(item.entity) === 'sys_employee',
   )!
@@ -449,6 +449,42 @@ describe('数据权限谓词（决策层 → 执行层单点）', () => {
 
   it('merge：deny 原样上抛（调用方按查无此行处理）', () => {
     expect(mergeWalnutDataScopeFindWhere({}, 'deny')).toBe('deny')
+  })
+
+  it('merge：同列业务条件与 scope 条件冲突 → AND 合取（不允许 scope 覆盖业务条件）', () => {
+    // readById 的形态：base={ id: 目标行 }，SELF scope={ id: 当前用户 }。
+    // 旧实现对象展开后者覆盖前者 → 任意 id 都命中当前用户自己的行。
+    const scope = buildWalnutDataScopeFindWhere(
+      { scopeColumn: 'id' } as IWalnutAdminDataScopeEntityConfig,
+      { mode: WalnutAdminConstDataScopeMode.SELF },
+      userId,
+    )
+
+    expect(mergeWalnutDataScopeFindWhere({ id: 'target-user-id' }, scope)).toEqual([
+      { id: And(Equal('target-user-id'), Equal(userId)) },
+    ])
+  })
+
+  it('merge：同列值相同也合取（语义等价，保持唯一形态）', () => {
+    const scope = buildWalnutDataScopeFindWhere(
+      { scopeColumn: 'id' } as IWalnutAdminDataScopeEntityConfig,
+      { mode: WalnutAdminConstDataScopeMode.SELF },
+      userId,
+    )
+
+    expect(mergeWalnutDataScopeFindWhere({ id: userId }, scope)).toEqual([
+      { id: And(Equal(userId), Equal(userId)) },
+    ])
+  })
+
+  it('merge：业务条件未给（undefined）时 scope 独占该列（不产生 Equal(undefined)）', () => {
+    const scope = buildWalnutDataScopeFindWhere(
+      { scopeColumn: 'id' } as IWalnutAdminDataScopeEntityConfig,
+      { mode: WalnutAdminConstDataScopeMode.SELF },
+      userId,
+    )
+
+    expect(mergeWalnutDataScopeFindWhere({ id: undefined }, scope)).toEqual([{ id: userId }])
   })
 
   it('toWalnutDataScopeMode：1..6 映射，非法值 null', () => {

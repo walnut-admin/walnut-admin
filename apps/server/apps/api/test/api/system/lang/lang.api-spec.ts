@@ -6,31 +6,20 @@ import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * A 段试点：`system/lang` —— CRUD 四件（无 delete 端点）+ `GET /system/lang/list/public`
- * 全 Free 公开端点（@WalnutAdminDecoratorCache 响应缓存路径，键
- * `WALNUT_CACHE_SYSTEM:LANGUAGE:PUBLIC_LIST`）。
- *
- * 缓存语义（P2-5 修复后，2026-10-28）：public 端点首次回源后 1h TTL，lang
- * create/update 挂 after-commit 失效（runAfterCommit 通道，对齐 locale 的全量刷新
- * 形态）—— CRUD 返回后下一次 public 请求立见新值。
- *
- * P2-17（2026-10-29）：lang create/update 除 public 缓存外还重算 `SYS_LANG_ID_LIST`
- * （locale 入参白名单）与全部 `SYS_LOCALE_MESSAGES` —— 新建语言后可立即写翻译，
- * 改代号时旧代号的 messages 键被清除。
- *
- * C10-2 / D9（2026-12-01）：`lang` 是 contract `Locale` 的**封闭值集**
- * （zh_CN / en_US），DTO `onlyIn` + DB `ck_sys_lang_lang` 双层拒绝。
- * 这直接改变了本 spec 的 fixture 口径：seed 层已含这两个语言行（各挂 947 条
- * seed 语言包，uq_lang + FK CASCADE），**不能**再像旧版那样 create 任意代号
- * （`z<seed8>` / `y<seed8>`）—— 一是 DTO 会 40099，二是只可能有两个语言行。
- * 因此本 spec 改为：在 seed 的 zh_CN / en_US 上做 update / list / public / 缓存
- * 断言，非法值走 40099；create 成功路径改由「重复 create 合法值 → DB 23505 →
- * 40000」证明合法值确实穿过 DTO 到达 repository（创建全新语言的能力按 D9
- * 有意消失）。afterEach 把两行的 description / status / order 还原。
+ * A 段试点：`system/lang` —— CRUD 四件（无 delete 端点）+ `GET /system/lang/list/public` 全 Free 公开端点（@WalnutAdminDecoratorCache 响应缓存路径，键 `WALNUT_CACHE_SYSTEM:LANGUAGE:PUBLIC_LIST`）。
+ * 缓存语义（修复后）：public 端点首次回源后 1h TTL，lang create/update 挂 after-commit 失效（runAfterCommit 通道，对齐 locale 的全量刷新形态）—— CRUD 返回后下一次 public 请求立见新值。
+ * lang create/update 除 public 缓存外还重算 `SYS_LANG_ID_LIST`（locale 入参白名单）与全部 `SYS_LOCALE_MESSAGES` —— 新建语言后可立即写翻译，改代号时旧代号的 messages 键被清除。
+ * C10-2：`lang` 是 contract `Locale` 的**封闭值集**（zh_CN / en_US），DTO `onlyIn` + DB `ck_sys_lang_lang` 双层拒绝。
+ * 这直接改变了本 spec 的 fixture 口径：seed 层已含这两个语言行（各挂 947 条 seed 语言包，uq_lang + FK CASCADE），**不能**再像旧版那样 create 任意代号（`z<seed8>` / `y<seed8>`）—— 一是 DTO 会 40099，二是只可能有两个语言行。
+ * 因此本 spec 改为：在 seed 的 zh_CN / en_US 上做 update / list / public / 缓存断言，非法值走 40099；create 成功路径改由「重复 create 合法值 → DB 23505 → 40000」证明合法值确实穿过 DTO 到达 repository（创建全新语言的能力按有意消失）。afterEach 把两行的 description / status / order 还原。
  */
 
 interface LangRow {
@@ -148,7 +137,7 @@ describe('A 段试点：system/lang CRUD + public 响应缓存（真实 HTTP 全
   afterAll(async () => {
     if (api !== undefined && fixture !== null) {
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupFixedCacheKeys(publicCacheKey, WalnutAdminConstAppCacheKeys.SYS_LANG_ID_LIST)
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, userId)
@@ -207,7 +196,7 @@ describe('A 段试点：system/lang CRUD + public 响应缓存（真实 HTTP 全
     expect(list.total).toBe(1)
     expect(list.data[0]?.lang).toBe(LANG_ZH)
     expect(list.data[0]?.id).toBe(langZhId)
-    // 行附 locale 计数（P3-10 的 PG list 覆写）：seed 语言包保证 total > 0，finished ⊆ total
+    // 行附 locale 计数（PG list 覆写）：seed 语言包保证 total > 0，finished ⊆ total
     expect(list.data[0]?.localesTotalCount).toBeGreaterThan(0)
     expect(list.data[0]?.localesFinishedCount).toBeGreaterThanOrEqual(0)
     expect(list.data[0]?.localesFinishedCount).toBeLessThanOrEqual(

@@ -15,13 +15,6 @@ import process from 'node:process'
  *   · 本脚本只验「开发态能启动、不报错」，不连后端、不点页面；
  *   · `test:smoke`（Playwright `_electron`）验真实后端链路，更重、更慢。
  *
- * 用法：`pnpm --filter @walnut/desktop dev:smoke`
- *
- * 判定：
- *   · 收到 renderer dev server 就绪行 **且** 主窗口创建 / renderer 加载完成日志；
- *   · 之后继续观察 `SETTLE_MS`，进程仍存活；
- *   · 全程没有命中文末的 error 模式（Electron 在部分 Windows 机器上的 GPU 噪声不在模式内）。
- * 失败（超时 / 提前退出 / 命中 error）时收掉整个进程树并非零退出。
  */
 const appRoot = resolve(import.meta.dirname, '..')
 const electronViteBin = resolve(appRoot, 'node_modules/electron-vite/bin/electron-vite.js')

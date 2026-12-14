@@ -6,15 +6,7 @@
  * - `preflight.ts` 要在**动库之前**确认容器可读（失败信息给两种 compose 的启动命令），
  *   又不想为此把 prepare-db / pg / redis 整条依赖链拖进来（本文件只依赖 env + failure）。
  *
- * 平台感知（P1-1）：
- * - **win32**：本机数据栈在 WSL 的 Docker 里，命令经 `wsl -e bash -c "docker exec …"` 执行 ——
- *   `wsl.exe` 天然无窗口（本机禁止弹可见终端）；
- * - **其它平台（原生 Linux / macOS）**：直接 `docker exec …`（argv 直传，不经 shell）。
- *
- * 容器名：默认 `e2e-wsl-postgres`（本机 WSL 栈），用 `E2E_PG_CONTAINER` 覆盖 ——
- * 通用 compose（`apps/e2e/docker-compose.yml`）的容器名是 `e2e-postgres`。
- * Windows + Docker Desktop 这类「平台是 win32、但 docker CLI 在 Windows 侧」的机器，用
- * `E2E_PG_EXEC_MODE=docker` 显式改走原生 docker（默认 `auto` 仍按平台判断）。
+ * 平台感知：
  */
 import type { Buffer } from 'node:buffer'
 import { spawnSync } from 'node:child_process'

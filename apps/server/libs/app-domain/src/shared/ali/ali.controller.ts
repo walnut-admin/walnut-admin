@@ -4,16 +4,18 @@ import { ApiTags } from '@nestjs/swagger'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 
 import {
+  RequireRealm,
   WalnutAdminDecoratorEncryptResponse,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
 } from '@walnut-server/guards'
-import { AppPermissions, SharedRoutes } from '@walnut/contract'
+import { AppPermissions, Realm, SharedRoutes } from '@walnut/contract'
 import { SharedAliOSSDTO } from './ali.dto'
 import { SharedAliService } from './ali.service'
 
 @Controller(SharedRoutes.ALI)
 @ApiTags('shared/ali')
+@RequireRealm(Realm.ADMIN)
 export class SharedAliController {
   constructor(private readonly sharedAliService: SharedAliService) {}
 

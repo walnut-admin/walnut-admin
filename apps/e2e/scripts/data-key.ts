@@ -1,23 +1,12 @@
 /**
  * **数据树哈希（dataKey）**：基线漂移判据的唯一真源。
  *
- * 为什么不再比整个 HEAD：2026-11-25 的调查里，任何提交（包括只改文档 / 前端）都会让本地基线
+ * 为什么不再比整个 HEAD：的调查里，任何提交（包括只改文档 / 前端）都会让本地基线
  * 失效，下次 run 退出码 2 —— 与数据无关的提交也被当成「测试数据可能变了」。反过来，未提交的
  * seed / 迁移改动又判不出来。dataKey 把判据收紧到**只对「决定测试库内容」的路径**：
  *
  * - 目录按 **git 树哈希**（`git rev-parse HEAD:<path>`）参与 —— 内容、文件名、子目录一起变；
  * - 组合方式是「按路径排序后逐行 `<path>\t<treeHash>` 再 sha256」：与数据路径清单的
- *   书写顺序无关，但**增删路径**或**任何一棵树变化**都会改变结果；
- * - 工作区**未提交**的改动由 {@link currentDataSnapshot} 的 `dirtyPaths` 单独判定（`git status
- *   --porcelain -- <paths>`）：脏 ⇒ 本轮拒绝 restore（退出码 2），提示 `--rebuild-baseline`。
- *   这比「只比 HEAD」更严：用旧数据跑新 schema 比多跑一次 prepare 危险得多。
- *
- * 判据是显式的：dataKey 只反映**已提交**的数据源；未提交改动永远走「脏 ⇒ 退出 2」那条路，
- * 不会出现「封板时脏、之后干净，于是把脏数据当 HEAD 数据」的静默组合。
- *
- * 维护：数据路径清单的唯一真源是 `scripts/e2e-data-paths.ts` 的 `E2E_DATA_PATHS`（含路径类型；
- * `scripts/affected-plan.ts` 消费同一份）。新增 / 重命名数据真源时改那里 —— dataKey 随之变化，
- * 旧基线自然失效（预期行为）。
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -67,8 +56,6 @@ export function combineDataKey(entries: readonly DataTreeEntry[]): string {
  *
  * 为什么带清单格式版本：CI 的基线三件套跨 run 缓存，键只认 dataKey 时，一次
  * `MANIFEST_VERSION` 升级（旧格式清单 restore 会拒收）会让缓存**每晚都命中同一份旧格式基线**、
- * 每晚红。把格式版本并进键里，升级即自然失效（miss ⇒ 全量 prepare + seal ⇒ 新格式入缓存）。
- * `dataKey` 仍然是「数据是否一致」的判据：格式版本相同而数据路径变了，键同样变。
  */
 export function baselineCacheKey(dataKey: string, manifestVersion = MANIFEST_VERSION): string {
   return `v${manifestVersion}-${dataKey}`
@@ -139,10 +126,6 @@ export function currentDataSnapshot(repoRoot = REPO_ROOT): DataSnapshot {
  *
  * - 默认：stdout **只打印** 64 位 dataKey —— CI 的 `actions/cache` 直接拿它当键的一部分，
  *   任何日志前缀都会让键不可复现；
- * - `--cache-key`：打印 `v<MANIFEST_VERSION>-<dataKey>`（基线缓存键的完整形态，见
- *   {@link baselineCacheKey}）；
- * - 数据路径有未提交改动时只往 **stderr** 警告，stdout 仍是纯 key、退出码不变：
- *   「算键」与「这份基线能不能用」是两件事，后者由 `baseline.ts` 的 `baselineUsable` 判。
  */
 function main(): void {
   const argv = process.argv.slice(2)

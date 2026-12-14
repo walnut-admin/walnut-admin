@@ -51,6 +51,7 @@ describe('parseDeviceKey', () => {
       `WALNUT_CACHE_AUTH:MFA:WEBAUTN:${USER}:${did(1)}:registration`,
       'cache:auth:mfa:webauthn',
     ],
+    ['登录 intent Web 索引', `WALNUT_CACHE_AUTH:INTENT:WEB:${did(1)}`, 'cache:auth:intent-web'],
     [
       'OPAQUE 状态',
       `WALNUT_CACHE_AUTH:OPAQUE_STATE:admin:${did(1)}:SERVER_STATE`,

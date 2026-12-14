@@ -7,17 +7,9 @@ import { RealPickType } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
 
 /**
- * F-03（批次1-B，2026-10-30）：`POST system/user/identity/list` 的专用 wire 响应面。
- *
- * 旧行为：controller 直返 service 的 `{ data: 实体数组, total }`，行实体
- * （SysUserIdentityEntity）无任何 @Expose，被全局 ClassSerializerInterceptor
- * （excludeExtraneousValues: true）在出站剥成 `[{}]`，与 swagger 声明的
- * `SysUserIdentityDTO isArray` 双重不符。
- *
- * 修法（AppMonitorUserController.list 同款手法）：controller 补
- * `plainToInstance(SysUserIdentityListResponseDTO, …)`；行 DTO 用仓库包装
- * RealPickType 从 SysUserIdentityDTO 挑**安全字段子集** —— `value`（AES-256-GCM
- * 密文）与 `valueHash`（HMAC 查找键）两个密文面字段被剔除，永不出 wire。
+ * F-03：`POST system/user/identity/list` 的专用 wire 响应面。
+ * 旧行为：controller 直返 service 的 `{ data: 实体数组, total }`，行实体（SysUserIdentityEntity）无任何 @Expose，被全局 ClassSerializerInterceptor（excludeExtraneousValues: true）在出站剥成 `[{}]`，与 swagger 声明的 `SysUserIdentityDTO isArray` 双重不符。
+ * 修法（AppMonitorUserController.list 同款手法）：controller 补 `plainToInstance(SysUserIdentityListResponseDTO, …)`；行 DTO 用仓库包装 RealPickType 从 SysUserIdentityDTO 挑**安全字段子集** —— `value`（AES-256-GCM 密文）与 `valueHash`（HMAC 查找键）两个密文面字段被剔除，永不出 wire。
  */
 export class SysUserIdentityListItemDTO extends RealPickType(SysUserIdentityDTO, [
   'userId',

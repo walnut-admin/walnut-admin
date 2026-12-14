@@ -40,7 +40,7 @@ export class SysEmployeeDTOBase extends WalnutAdminCommonBasicModel {
 
   // FK → sys_dept(id) RESTRICT：有职工的部门不许删
   @WalnutAdminDecoratorFieldString({
-    // 数据权限批 4 / B1：关掉入参 booleanString Transform —— 否则未提交/显式 null
+    // 数据权限 / B1：关掉入参 booleanString Transform —— 否则未提交/显式 null
     // 都会被物化成自有属性，无法区分「未给」与「显式清空」（见 user.dto 同字段注释）
     transformOptions: { req: { booleanString: false } },
     swaggerOptions: {
@@ -119,8 +119,7 @@ export class SysEmployeeDTOListResponse extends CreateWalnutAdminResponseListDTO
 
 // create：工号 / 姓名 / 部门 / 入职时间 / 状态必填；岗位可暂缺（先录入再定岗）。
 // `userId` **不进出参白名单** —— 账号绑定只走 bind-user / unbind-user 两个动作端点，
-// 避免「编辑人事档案时把绑定关系顺手清掉」的隐式副作用（缺省即 null 的整体替换语义
-// 在这里不适用）。
+// 避免「编辑人事档案时把绑定关系顺手清掉」的隐式副作用（缺省即 null 的整体替换语义在这里不适用）。
 export class SysEmployeeDTOCreateRequest extends IntersectionType(
   RealPickType(SysEmployeeDTOSafe, [
     'employeeNo',

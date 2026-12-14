@@ -18,6 +18,36 @@ PostgreSQL 与 Redis 7+。**单节点 PG 即完整 ACID**，事务不再对部�
 pnpm migration:run     # 结构演进只经显式命令；回滚对应 migration:revert
 ```
 
+### 回滚（`migration:revert`）不会清 Redis 会话键 —— 必须手工收口
+
+PG 与 Redis 没有跨存储事务，**迁移 DOWN 只动 PG**。典型面：`1793450000000-MultiClientRtUnique`
+的 DOWN 会把同设备多端现役 RT 行收敛成一行（其余置 `revoked=true`、reason=`versionUpgrade`）
+并重建 `(user_id, device_id)` 两列唯一索引；但 `AUTH:SESSIONS:<userId>:<deviceId>:<sid>` 会话键
+仍在 Redis 里，直到各自的 RT TTL 到期。
+
+后果与处置：
+
+- 被 DOWN 撤销的 RT 行：下次 refresh 立即 40102（行级撤销），**刷新链不会复活**；
+- 同一批用户的旧 AT：`JwtAccessTokenStrategy` 只查会话键是否存在 —— **键还在就继续有效**，
+  最长到会话 TTL。这就是回滚后必须补的那一刀。
+- 补刀方式（任选，**不要 `FLUSHDB` / `FLUSHALL`**）：对受影响用户在管理端执行「全端登出」/
+  按会话踢下线（走 `revokeSession`，同时删键并发 `AUTH_SESSION_REVOKED` 断开 socket）；
+  或按 `AUTH:SESSIONS:<userId>:*` 前缀 `SCAN` + `UNLINK`（与集成测试清理同口径）。
+- 回滚窗口内避免并发登录：DOWN 的收敛 UPDATE 会与「登录 INSERT 新现役行」在行上竞争；即使撞上，
+  落库层仍有 `(user_id, device_id) WHERE revoked=false` 唯一索引兜底（23505 → 受控 40109），
+  不会出现两列维度的双现役行。
+
+`1793460000000-AuthSchemaDedup` 的 DOWN 只动结构，不改会话数据：恢复 `auth_client_policy.realm`
+（按 `client_type` 回填：`admin-web` / `admin-desktop` → `admin`，其余 → `app`）与
+`idx_sys_user_realm` / `idx_sys_role_realm` / `idx_rt_session` 三个索引，并删除 7 个
+`realm` / `client_type` CHECK。**RT JWT 的 `realm` / `ct` 收敛是纯代码变更**，不在迁移里：
+DOWN 后新签发的 RT 会重新带多 claim，而校验方（`refresh.strategy`）始终只取 `sid` / `jti`，
+旧 RT 与新 RT 双向可验签，无需清 Redis 会话键、也无需重新登录。
+
+回滚这一条前先确认没有脏值依赖：`179346` 的 UP 会把五张表里不在值域内的 `realm` /
+`client_type` 归一为 `admin` / `admin-web`（当前设计应无脏值）。归一后的值不会被 DOWN 还原 ——
+回滚只恢复结构，不恢复被清理的脏字符串。
+
 ## 初始化数据（seed）
 
 装好库、跑完 migration、再播一条命令，应用就能起来：界面有字、权限树完整、请求签名可用的密钥也就位了。
@@ -51,6 +81,11 @@ pnpm walnut db:credential-check                         # 只读探针：库存�
 `db:credential-check` 是凭证绑定面（OPAQUE identifiers / ① 的 AES 信封 / `USER_ID_*` 密钥）
 变更后的第一道排查：逐行列出 `ok` / `stale-format` / `missing-identity` 与修复命令，任一行
 不可用即退出码 1，可直接进自动化；它只读，不触发登录失败计数与风控。
+
+`db:audit:junctions` 是 safe role 的遗留面审计：列出 `sys_user_role` 里绑定到
+`root` / `developer` 角色、但用户不是内置 safe user（root / developer 账号本身）的行。
+它同样只读 —— 不生成 `DELETE`、不写库；有可疑行时退出码 1，人工复核后按权限 runbook
+决定是否撤销绑定。判据是「角色名 + 非内置 user id」，不是「名字像 root 的任意角色」。
 
 **再生成真源是两步、不手写任何一行**：
 

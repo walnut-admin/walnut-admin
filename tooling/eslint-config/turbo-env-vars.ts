@@ -1,15 +1,10 @@
 /**
- * Turbo 环境变量声明检查（`turbo/no-undeclared-env-vars`）—— 三个预设共用的那一段。
+ * Turbo 环境变量声明检查（`turbo/no-undeclared-env-vars`）—— 三个预设共用。
  *
- * **为什么需要它**：Turbo 的**严格 env 模式**会把「没在 `env` / `globalEnv` / `passThroughEnv` /
- * `globalPassThroughEnv` 里声明过」的环境变量从任务进程里**剥掉**。被剥掉时**没有任何报错** ——
- * 只是那个变量在构建期变成 `undefined`，产物静默地少一块。参考仓上线这条规则时一次抓出 5 个真实缺口。
- *
- * 判据的唯一真源是根 `turbo.json`（插件自己按被 lint 文件的目录向上找），所以它同时守着
- * 「新增外部环境变量必须同步 turbo.json」这条纪律。
- *
- * 为什么单独成文件：`base` / `vue` / `nest` 三个预设各自直接调 `antfu(...)`（nest 不经过 base），
- * 所以共用的一段必须显式共享 —— 放在某一个预设里，另外两个就**静默没有这道检查**。
+ * Turbo 严格 env 模式会把未在 `env` / `globalEnv` / `passThroughEnv` / `globalPassThroughEnv`
+ * 声明的变量从任务进程剥掉，且没有任何报错，产物静默少一块。判据真源是根 `turbo.json`
+ *（插件按被 lint 文件向上找），同时守着「新增外部变量必须同步 turbo.json」。单独成文件是
+ * 因为 vue / nest 不经过 base，放某个预设里另外两个就静默没有这道检查。
  */
 import turbo from 'eslint-plugin-turbo'
 
@@ -30,15 +25,10 @@ const RUNTIME_INJECTED = [
 ]
 
 /**
- * **测试夹具**：用例自己 `process.env.X = …` 造出来的变量，用来验证「env 的克隆 / 净化」这类行为
- * （如 `WALNUT_TEST_MARKER`）。它们不是任何代码的依赖 —— 用例先设再断言，缺了也照样跑。
- * 所以只在测试文件里豁免，**不进 turbo.json**（把它写进全局清单会让那份清单失去「都是真依赖」的含义）。
- *
- * `DATABASE_NAME` —— server 集成测试（`apps/server/apps/api/test/integration/`）的
- * setup-env 把它写成集成库名 `walnut-admin-integration`，是夹具而不是外部依赖：
- * 正常运行时它由 `env-encrypted/.env.*` 提供（那一运行期配置面在 `nest.ts` 里对
- * `libs/config/src/modules` 整段豁免），声明进全局清单反而会让 shell 里偶发的同名
- * 变量压过 env 文件。`DATABASE_PG_NAME` 同理（PG 集成库，Phase 3 PG 迁移起同款用法）。
+ * **测试夹具**：用例自己 `process.env.X = …` 造出来的变量，用来验证 env 的克隆 / 净化。
+ * 它们不是任何代码的依赖，所以只在测试文件里豁免，**不进 turbo.json**（否则那份清单就
+ * 不再全是真依赖）。`DATABASE_NAME` / `DATABASE_PG_NAME` 是集成测试的库名夹具，正常运行
+ * 时由 env 文件提供，声明进全局清单反而会让 shell 里的同名变量压过 env 文件。
  */
 const TEST_FIXTURES = [
   // worker standalone 的分支测试（schedule.composition.spec）：spec 自己 set env 验证让位/静默两分支

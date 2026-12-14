@@ -1,21 +1,20 @@
 import { Logger } from '@nestjs/common'
+import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
+import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-server/observability'
+import { SysLogAuthSharedService } from '@walnut-server/system'
+import { I18nContext } from 'nestjs-i18n'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OAuthGithubController } from '../github.controller'
 
 /**
- * F-04 / F-05 / F-06（2026-11-01）+ 批次6-B 单测：OAuth GitHub 登录的 SSE 投递通道。
- *
+ * OAuth GitHub 登录的 SSE 投递通道。
  * - 订阅侧频道键 = 签名 device cookie 的 deviceId，**URL 段 fp 不参与**（旧实现里 fp 来自
- *   客户端指纹头，任何人可自选 ⇒ 抢注频道截胡 accessToken + sessionKey）；
+ * 客户端指纹头，任何人可自选 ⇒ 抢注频道截胡 accessToken + sessionKey）；
  * - 回调侧频道键 = guard 消费 state 后挂到 `req.oauthState` 的 deviceId ——
- *   本文件的 request 桩**没有 device cookie**，所以这些用例能过本身就证明频道键
- *   不是从 cookie 回读的（批次6-B 前这里读的是 cookie）；
- * - state 缺失（guard 链被改坏）时 fail-closed：不生成令牌、不投递任何频道；
- * - 关闭事件释放的是**连接实例**（多标签页不会互相误删）；
- * - 失败分支的风控采集是 fire-and-forget，但必须自带 catch（F-05），日志里只留投递结果（F-06）。
- *
- * 为什么走单测：这四条都是「投递到哪个频道 / 异步异常有没有兜住」的决策，HTTP 层只能
- * 观察「有没有收到 token」，钉不住频道键的来源。
+ * 本文件的 request 桩**没有 device cookie**，所以这些用例能过本身就证明频道键
+ * 不是从 cookie 回读的（此前这里读的是 cookie）；- state 缺失（guard 链被改坏）时 fail-closed：不生成令牌、不投递任何频道；
+ * - 关闭事件释放的是**连接实例**（多标签页不会互相误删）；- 失败分支的风控采集是 fire-and-forget，但必须自带 catch，日志里只留投递结果。
+ * 为什么走单测：这四条都是「投递到哪个频道 / 异步异常有没有兜住」的决策，HTTP 层只能观察「有没有收到 token」，钉不住频道键的来源。
  */
 
 const DEVICE_ID = 'device-0123456789abcdef'
@@ -31,12 +30,38 @@ interface SseStub {
 interface Harness {
   controller: OAuthGithubController
   sse: SseStub
+  tokens: { generateAuthTokens: ReturnType<typeof vi.fn> }
   close: ReturnType<typeof vi.fn>
   observable: { subscribe: ReturnType<typeof vi.fn> }
   risk: { collect: ReturnType<typeof vi.fn> }
+  authLogStub: { markAuthLogFailure: ReturnType<typeof vi.fn> }
 }
 
-function createHarness(rejectTokens = false): Harness {
+/** 真实 AuthLog 服务 + 独立 Registry：用来观察 interceptor 落下的登录指标 */
+function createAuthLogHarness() {
+  const metricsService = new MetricsService()
+  const service = new SysLogAuthSharedService(
+    {} as never,
+    { create: vi.fn(async (dto: Record<string, unknown>) => dto) } as never,
+    { getLocationFromBaidu: async () => 'loc' } as never,
+    { collect: vi.fn(async () => undefined) },
+    new AuthMetricsService(metricsService),
+  )
+  return { service, metricsService }
+}
+
+async function readLoginMetrics(metricsService: MetricsService) {
+  const metric = metricsService.getRegistry().getSingleMetric(AUTH_METRIC_NAMES.loginAttempts)
+  const data = (await metric?.get()) as {
+    values: Array<{ labels: Record<string, string>; value: number }>
+  }
+  return data.values
+}
+
+function createHarness(
+  rejectTokens = false,
+  logAuthSharedService?: SysLogAuthSharedService,
+): Harness {
   const close = vi.fn()
   const observable = { subscribe: vi.fn() }
 
@@ -59,6 +84,7 @@ function createHarness(rejectTokens = false): Harness {
   }
 
   const risk = { collect: vi.fn(async () => 1) }
+  const authLogStub = { markAuthLogFailure: vi.fn() }
 
   const controller = new OAuthGithubController(
     {} as never,
@@ -68,13 +94,14 @@ function createHarness(rejectTokens = false): Harness {
     risk as never,
     { verifyIdentity: vi.fn(async () => undefined) } as never,
     {} as never,
+    (logAuthSharedService ?? authLogStub) as never,
   )
 
-  return { controller, sse, close, observable, risk }
+  return { controller, sse, tokens, close, observable, risk, authLogStub }
 }
 
 /**
- * 回调请求桩：**故意不带 device cookie** —— 批次6-B 起回调侧的设备只来自
+ * 回调请求桩：**故意不带 device cookie** —— 现在回调侧的设备只来自
  * `req.oauthState.deviceId`（guard 消费 state 的产物），cookie 不参与。
  */
 const request = {
@@ -123,6 +150,30 @@ describe('oAuth github sse channel (F-04)', () => {
     await expect(controller.sse('', { on: vi.fn() } as never, CLIENT_FP)).rejects.toThrow()
 
     expect(sse.createClient).not.toHaveBeenCalled()
+  })
+
+  it('callback 用 state 绑定的 clientType 签发令牌（请求不带 header 仍保持 admin-desktop）', async () => {
+    const { controller, tokens } = createHarness()
+    const requestWithBoundDesktop = {
+      identifier: 'someone@example.com',
+      realIp: '203.0.113.7',
+      oauthState: { lang: 'en-US', deviceId: DEVICE_ID, clientType: 'admin-desktop' },
+    } as never
+
+    await controller.callback(user, txContext, requestWithBoundDesktop, i18n)
+
+    // 端以 state 的绑定值为准，而不是回调请求的默认端（admin-web）——
+    // 否则 admin-desktop 发起的授权会签出 admin-web 的 AT/RT ct。
+    expect(tokens.generateAuthTokens).toHaveBeenCalledWith(
+      user,
+      DEVICE_ID,
+      (txContext as { em: unknown }).em,
+      undefined,
+      expect.objectContaining({
+        clientType: 'admin-desktop',
+        isBrowser: true,
+      }),
+    )
   })
 
   it('回调投递到 state 绑定的设备频道（request 桩没有 device cookie）', async () => {
@@ -179,5 +230,41 @@ describe('oAuth github sse channel (F-04)', () => {
     await vi.waitFor(() => {
       expect(JSON.stringify(warn.mock.calls)).toContain('redis down')
     })
+  })
+
+  it('业务失败（handler 内 catch）→ 登录指标 result=failure，不是 success（R3-B0）', async () => {
+    vi.spyOn(I18nContext, 'current').mockReturnValue({ t: (key: string) => key } as never)
+    const authLog = createAuthLogHarness()
+    const { controller } = createHarness(true, authLog.service)
+    // 每次用新请求对象：登录指标去重/失败标记都是 request 级 WeakSet / WeakMap
+    const failedRequest = {
+      identifier: 'someone@example.com',
+      realIp: '203.0.113.7',
+      oauthState: { lang: 'en-US', deviceId: DEVICE_ID },
+    } as never
+
+    await controller.callback(user, txContext, failedRequest, i18n)
+
+    // @WalnutAdminDecoratorAuthLog 的 tap.next：handler 正常返回（200 静态页）就会
+    // 按 success=true 记一次；handler catch 里的失败标记必须把这条压成 failure。
+    await authLog.service.recordAuth({
+      request: failedRequest,
+      authType: WalnutAdminConstDecoratorLogAuthType.OAUTH_GITHUB,
+      identifier: 'someone@example.com',
+      deviceId: DEVICE_ID,
+      success: true,
+    })
+
+    expect(await readLoginMetrics(authLog.metricsService)).toEqual([
+      {
+        labels: {
+          method: 'github',
+          realm: 'admin',
+          client_type: 'admin-web',
+          result: 'failure',
+        },
+        value: 1,
+      },
+    ])
   })
 })

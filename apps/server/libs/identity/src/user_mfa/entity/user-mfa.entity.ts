@@ -2,14 +2,13 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColum
 
 /**
  * sys_user_mfa —— MongoDB `sys_user_mfa` 集合的 PostgreSQL 实体（phase2 4.12）。
- *
- * - device_id 是对 sys_device.device_id 的**松引用**（Q5 定案：MFA 凭据不应随设备行删除
- *   而级联消失），不建 FK，仅保留 text 列。
- * - webauthn_credential_id 按 Q2 定案补 partial unique（凭据 id 全局唯一，可空列 → WHERE NOT NULL）。
+ * - device_id 是对 sys_device.device_id 的**松引用**（MFA 凭据不应随设备行删除
+ * 而级联消失），不建 FK，仅保留 text 列。
+ * - webauthn_credential_id 按约定补 partial unique（凭据 id 全局唯一，可空列 → WHERE NOT NULL）。
  * - webauthn_counter 用 bigint（签名计数器语义上无上限）；pg 驱动对 int8 默认返回 string，
- *   这里挂 number transformer（webauthn 校验库的 counter 形参是 number）。
- * - 四个密文列对齐 schema 的 select: false（B7b 接线时补上，同 identity 的处理口径）：
- *   默认查询不出，取值走仓库的显式 addSelect 通道。
+ * 这里挂 number transformer（webauthn 校验库的 counter 形参是 number）。
+ * - 四个密文列对齐 schema 的 select: false（接线时补上，同 identity 的处理口径）：
+ * 默认查询不出，取值走仓库的显式 addSelect 通道。
  */
 @Index('idx_user_mfa_user', ['userId'])
 @Entity({ name: 'sys_user_mfa' })
@@ -24,7 +23,7 @@ export class SysUserMfaEntity {
   @Column({ type: 'varchar', length: 8, name: 'type' })
   type: string
 
-  // 松引用 sys_device.device_id（不建 FK，Q5）
+  // 松引用 sys_device.device_id（不建 FK）
   @Column({ type: 'text', name: 'device_id' })
   deviceId: string
 
@@ -59,12 +58,12 @@ export class SysUserMfaEntity {
   @Column({ type: 'text', name: 'webauthn_transports', array: true, default: () => "'{}'" })
   webauthnTransports: string[]
 
-  // SMS 专用密文（schema select: false → 实体同款）；SMS MFA 未实现 —— 预留列，无写入路径（P3-23）
+  // SMS 专用密文（schema select: false → 实体同款）；SMS MFA 未实现 —— 预留列，无写入路径
   @Column({ type: 'text', name: 'phone_number_ciphertext', nullable: true, select: false })
   phoneNumberCiphertext: string | null
 
   // 备用码密文（schema select: false → 实体同款）。
-  // P3-23（2026-10-29）：每项 = AES-GCM(SHA-256(固定域:userId:code)) —— 确定性哈希才能
+  // 每项 = AES-GCM(SHA-256(固定域:userId:code)) —— 确定性哈希才能
   // 与用户输入比对（旧随机盐 HMAC 的存量项不可解密，需 unbind 后重新 bind）。
   @Column({
     type: 'text',

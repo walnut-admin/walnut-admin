@@ -20,7 +20,7 @@ import {
 } from 'class-validator'
 import { AppKeyStatusConst, AppKeyTypeConst } from '../key.const'
 
-// 批 4 结构重构：schema/ 并入 dto/（原 schema/key.schema.ts 的 AppKeyModel 改名
+// 结构重构：schema/ 并入 dto/（原 schema/key.schema.ts 的 AppKeyModel 改名
 // AppKeyDTOBase，AppKeyMetaTypeRaw / AppKeyMetaType 随基座类一并搬入），
 // 装饰器与字段本体零改动
 
@@ -35,7 +35,7 @@ class AppKeyMetaTypeRaw {
   })
   publicKeyPem: string
 
-  // P0-6（2026-10-28）：私钥永不出 HTTP —— 实体 meta 仍保留 privateKeyPem（服务端
+  // 私钥永不出 HTTP —— 实体 meta 仍保留 privateKeyPem（服务端
   // 请求解密走实体通道），但 DTO 层不再声明该字段，init/rotate/current 响应统一剔除。
 
   @WalnutAdminDecoratorFieldString({
@@ -178,7 +178,7 @@ export class AppKeyDTOSafe extends AppKeyDTO {
 
 /**
  * `GET /app/key/current/:type` 响应 —— key 的公开面（wire 按 type 二选一）：
- * - `RSA_PAIR` → `{ publicKeyPem }`（私钥永不下发，P0-6）
+ * - `RSA_PAIR` → `{ publicKeyPem }`（私钥永不下发）
  * - `AES_KEY_URL` → `{ keyB64 }`（前端 URL 掩码的客户端分发密钥）
  *
  * 两个字段都是 optional：swagger 无法按路由参数分叉 schema，这里以并集形态文档化。
@@ -206,7 +206,7 @@ export class AppKeyCurrentResponseDTO {
 }
 
 /**
- * P2-6：JWT_AT 由系统启动自举（token 服务持有），不走 HTTP init ——
+ * JWT_AT 由系统启动自举（token 服务持有），不走 HTTP init ——
  * `generateNewKeyByType` 无该分支，旧行为是「恒 20000 且不落行」（假成功）。这里在
  * DTO 校验层直接拒绝（40000 族受控错误 40099），避免客户端把 20000 当成功。
  */

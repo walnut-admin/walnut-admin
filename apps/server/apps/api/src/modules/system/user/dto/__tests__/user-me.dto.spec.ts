@@ -4,13 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { SysUserMeDTOUpdateProfileRequest } from '../user.me.dto'
 
 /**
- * 个人页改性别（admin `views/me/tabs/basic.vue` + `Business:Dict`）提交的是**字符串**：
- * 字典 `gbt_sex` 的值列是字符串（`sys_dict_data.value` text），组件把选项 value 原样写回
- * `formData.gender`；而 DTO 的 gender 是数值枚举（`SysUserGenderConst` 0/1/2/9）。
- *
- * 修法（C13 收口）：DTO 侧宽进 —— `@Transform` 把数字字符串转成数值，`IsEnum` 仍按数值
- * 校验（`'3'` 依旧 40099）。本 spec 用与全局 ValidationPipe 相同的口径
- * （`transform: true` + `exposeUnsetFields: false`）钉住入参形态。
+ * 个人页改性别（admin `views/me/tabs/basic.vue` + `Business:Dict`）提交的是**字符串**：字典 `gbt_sex` 的值列是字符串（`sys_dict_data.value` text），组件把选项 value 原样写回 `formData.gender`；而 DTO 的 gender 是数值枚举（`SysUserGenderConst` 0/1/2/9）。
+ * 修法（C13 收口）：DTO 侧宽进 —— `@Transform` 把数字字符串转成数值，`IsEnum` 仍按数值校验（`'3'` 依旧 40099）。本 spec 用与全局 ValidationPipe 相同的口径（`transform: true` + `exposeUnsetFields: false`）钉住入参形态。
  */
 function parse(body: Record<string, unknown>) {
   return plainToInstance(SysUserMeDTOUpdateProfileRequest, body, {

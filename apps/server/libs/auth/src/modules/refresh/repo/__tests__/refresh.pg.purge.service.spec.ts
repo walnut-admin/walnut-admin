@@ -1,0 +1,97 @@
+import process from 'node:process'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AuthRefreshTokenPgPurgeService } from '../refresh.pg.purge.service'
+
+/**
+ * R3-B2 RT 保留窗口：只删 `expired_at < now() - AUTH_RT_RETENTION_DAYS`，批处理循环；
+ * 判据参数来自 env（这里直接验证传到 SQL 的保留天数与批量大小）。
+ */
+function createHarness() {
+  const rowsQueue: Array<Array<{ id: string }>> = []
+  const queries: Array<{ sql: string; params: unknown[] }> = []
+
+  const dataSource = {
+    query: vi.fn(async (sql: string, params: unknown[]) => {
+      queries.push({ sql, params })
+      return rowsQueue.shift() ?? []
+    }),
+  }
+
+  const cronLock = {
+    runExclusive: vi.fn(async (_name: string, _ttl: number, fn: () => Promise<unknown>) => fn()),
+  }
+
+  const runner = {
+    run: vi.fn(async (options: { task: () => Promise<number> }) => ({
+      job: 'purgeExpiredRefreshTokens',
+      lastRunAt: Date.now(),
+      lastSuccessAt: Date.now(),
+      lastDeleted: await options.task(),
+      lastDurationMs: 1,
+      consecutiveFailures: 0,
+      dryRun: false,
+      failed: false,
+    })),
+  }
+
+  const service = new AuthRefreshTokenPgPurgeService(
+    dataSource as never,
+    cronLock as never,
+    runner as never,
+  )
+
+  return { service, dataSource, cronLock, runner, rowsQueue, queries }
+}
+
+afterEach(() => {
+  delete process.env.AUTH_RT_RETENTION_DAYS
+})
+
+describe('authRefreshTokenPgPurgeService（保留窗口）', () => {
+  it('按 AUTH_RT_RETENTION_DAYS 批处理删除；不足一批即停止', async () => {
+    process.env.AUTH_RT_RETENTION_DAYS = '10'
+    const h = createHarness()
+    h.rowsQueue.push([{ id: '1' }, { id: '2' }])
+
+    const deleted = await h.service.purgeExpiredRefreshTokens()
+
+    expect(deleted).toBe(2)
+    expect(h.queries).toHaveLength(1)
+    expect(h.queries[0]?.sql).toContain('make_interval(days => $1::int)')
+    expect(h.queries[0]?.sql).toContain('SKIP LOCKED')
+    expect(h.queries[0]?.params).toEqual([10, 5000])
+  })
+
+  it('重复执行幂等：第二次 0 行（SQL 谓词只认过期窗口）', async () => {
+    const h = createHarness()
+    h.rowsQueue.push([{ id: '1' }])
+
+    await expect(h.service.purgeExpiredRefreshTokens()).resolves.toBe(1)
+    await expect(h.service.purgeExpiredRefreshTokens()).resolves.toBe(0)
+    expect(h.queries).toHaveLength(2)
+  })
+
+  it('未拿到锁：任务体不执行，返回 null', async () => {
+    const h = createHarness()
+    h.cronLock.runExclusive.mockResolvedValueOnce(undefined)
+
+    await expect(h.service.purgeExpiredRefreshTokens()).resolves.toBeNull()
+    expect(h.dataSource.query).not.toHaveBeenCalled()
+  })
+
+  it('任务失败：runner 记 failed，cron 入口返回 null（不伪装成 0 行）', async () => {
+    const h = createHarness()
+    h.runner.run.mockResolvedValueOnce({
+      job: 'purgeExpiredRefreshTokens',
+      lastRunAt: Date.now(),
+      lastSuccessAt: null,
+      lastDeleted: 0,
+      lastDurationMs: 1,
+      consecutiveFailures: 1,
+      dryRun: false,
+      failed: true,
+    } as never)
+
+    await expect(h.service.purgeExpiredRefreshTokens()).resolves.toBeNull()
+  })
+})

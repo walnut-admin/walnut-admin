@@ -11,7 +11,9 @@ import {
   IWalnutAdminConstAppSettingAuthOAuthGitHubKeys,
   IWalnutAdminConstAppSettingAuthOAuthGoogleKeys,
   IWalnutAdminConstAppSettingAuthOpaqueKeys,
+  IWalnutAdminConstAppSettingAuthPasswordKeys,
   IWalnutAdminConstAppSettingAuthSmsKeys,
+  IWalnutAdminConstAppSettingAuthWechatKeys,
   IWalnutAdminConstAppSettingCapJSKeys,
   IWalnutAdminConstAppSettingCryptoHKDFKeys,
   IWalnutAdminConstAppSettingForceQuit,
@@ -33,26 +35,12 @@ export class AppTechCacheAppSettingsService {
 
   constructor(private readonly cacheService: AppTechCacheService) {}
 
-  // ── L3 进程内 memo ────────────────────────────────────────────────────────
-  // APP:SETTING 是「写极稀疏、读极高频」的配置小表缓存：functional.guard 每请求
-  // getAppSettings、各 get*Config 每次调用都走 Redis GET + JSON.parse。这里加两层
-  // 进程内 memo：
-  // - appSettingsMemo：整表 { settingKey → settingValue } 原始映射（getAppSettings 出参），
-  //   省掉每请求的 Redis GET；
-  // - settingMemo：getSetting 解析后的每 key 值，省掉重复 JSON.parse。
-  //
-  // 一致性边界（重要）：
-  // 1. 失效点是 setAppSettings —— 全部写路径（setting create/update →
-  //    extractAppSettingIntoCache、cache/refresh 端点、updateAppSettingByKey 的
-  //    runAfterCommit 刷新、启动期 task.service 预热）都收口到它，写后即清 memo，
-  //    同进程后续读立即见新值；monitor 端点的按 key 删除亦接了失效（见
-  //    AppMonitorCacheController.deleteCache）。
-  // 2. 单实例部署下语义安全；**多实例下其他实例的写不会失效本进程 memo**（无
-  //    Redis keyspace 通知，LISTEN/NOTIFY 为 roadmap 记录的可选后续），其他实例
-  //    写完 setting 后本进程最长要等到本进程下一次 setAppSettings 才回正。当前
-  //    部署形态是单实例，此边界可接受，扩多实例前必须先补跨实例失效。
-  // 3. Redis 侧被外部直接删 key（监控台手工删 APP:SETTING 等）同样进不了失效 ——
-  //    memo 只信自己的写通道。null 结果不入 memo（Redis 清空/未预热可自愈）。
+  /*
+   * ── L3 进程内 memo ────────────────────────────────────────────────────────
+   * APP:SETTING 是「写极稀疏、读极高频」的配置小表缓存：functional.guard 每请求 getAppSettings、各 get*Config 每次调用都走 Redis GET + JSON.parse。这里加两层进程内 memo：appSettingsMemo：整表 { settingKey → settingValue } 原始映射（getAppSettings 出参），；省掉每请求的 Redis GET；settingMemo：getSetting 解析后的每 key 值，省掉重复 JSON.parse。一致性边界（重要）：1. 失效点是 setAppSettings —— 全部写路径（setting create/update →
+   * extractAppSettingIntoCache、cache/refresh 端点、updateAppSettingByKey 的 runAfterCommit 刷新、启动期 task.service 预热）都收口到它，写后即清 memo，同进程后续读立即见新值；monitor 端点的按 key 删除亦接了失效（见 AppMonitorCacheController.deleteCache）。
+   * 2. 单实例部署下语义安全；**多实例下其他实例的写不会失效本进程 memo**（无；Redis keyspace 通知，LISTEN/NOTIFY 为 roadmap 记录的可选后续），其他实例写完 setting 后本进程最长要等到本进程下一次 setAppSettings 才回正。当前部署形态是单实例，此边界可接受，扩多实例前必须先补跨实例失效。3. Redis 侧被外部直接删 key（监控台手工删 APP:SETTING 等）同样进不了失效 ——；memo 只信自己的写通道。null 结果不入 memo（Redis 清空/未预热可自愈）。
+   */
   private appSettingsMemo: typeof WalnutAdminConstAppSettingKeys | null = null
   private readonly settingMemo = new Map<IWalnutAdminConstAppSettingKeys, unknown>()
 
@@ -149,6 +137,8 @@ export class AppTechCacheAppSettingsService {
     'Firefox',
     'Samsung Browser',
     'UCBrowser',
+    // 微信内置浏览器 / 小程序（UAParser 的 browser.name = WeChat）
+    'WeChat',
   ]
   async getBrowserWhiteList(): Promise<string[]> {
     return this.getSetting(
@@ -213,6 +203,7 @@ export class AppTechCacheAppSettingsService {
     sendLimit: 5,
     sendTtl: 600,
     newUserSignup: 0,
+    dailyLimit: 0,
   }
 
   async getAuthEmailConfig(): Promise<IWalnutAdminConstAppSettingAuthEmailKeys> {
@@ -227,6 +218,7 @@ export class AppTechCacheAppSettingsService {
     sendLimit: 5,
     sendTtl: 600,
     newUserSignup: 0,
+    dailyLimit: 0,
   }
 
   async getAuthSmsConfig(): Promise<IWalnutAdminConstAppSettingAuthSmsKeys> {
@@ -251,6 +243,37 @@ export class AppTechCacheAppSettingsService {
 
   async getAuthOpaqueConfig(): Promise<IWalnutAdminConstAppSettingAuthOpaqueKeys> {
     return this.getSetting(WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE, this.defaultOpaqueConfig)
+  }
+
+  /**
+   * app realm 账号密码（B4）：默认关闭（`authEnable=0`）。
+   * 与 seed / 迁移的 `app.auth.password` 行逐字段同源。
+   */
+  private readonly defaultPasswordConfig: IWalnutAdminConstAppSettingAuthPasswordKeys = {
+    authEnable: 0,
+  }
+
+  async getAuthPasswordConfig(): Promise<IWalnutAdminConstAppSettingAuthPasswordKeys> {
+    return this.getSetting(
+      WalnutAdminConstAppSettingKeys.APP_AUTH_PASSWORD,
+      this.defaultPasswordConfig,
+    )
+  }
+
+  /**
+   * 小程序微信通道设置。默认 `authEnable=0`（通道关闭）、`newUserSignup=1`
+   * （只对 app realm 生效，手机号必须由微信验证）、每分钟 20 次登录限流。
+   * 与迁移 / seed 的 `app.auth.wechat` 行逐字段同源。
+   */
+  private readonly defaultWechatConfig: IWalnutAdminConstAppSettingAuthWechatKeys = {
+    authEnable: 0,
+    newUserSignup: 1,
+    loginLimit: 20,
+    loginTtl: 60,
+  }
+
+  async getAuthWechatConfig(): Promise<IWalnutAdminConstAppSettingAuthWechatKeys> {
+    return this.getSetting(WalnutAdminConstAppSettingKeys.APP_AUTH_WECHAT, this.defaultWechatConfig)
   }
 
   private readonly defaultOAuthGitHubConfig: IWalnutAdminConstAppSettingAuthOAuthGitHubKeys = {
@@ -280,16 +303,14 @@ export class AppTechCacheAppSettingsService {
   private readonly defaultFunctionalRole: IWalnutAdminConstAppSettingFunctionalRoleKeys<IWalnutAdminConstRoleMode> =
     {
       scope: WalnutAdminConstAppSettingScopeType.GLOBAL,
-      // P2-9（2026-10-28）：零配置默认从 switchable 改为 combinable —— GLOBAL scope 下
+      // 零配置默认从 switchable 改为 combinable —— GLOBAL scope 下
       // scopeResolver 恒取 globalValue，旧默认让用户行上的 role_mode='combinable' 被完全
-      // 无视（COMBINE 用户的非 current 角色权限静默不可用）。改为 combinable 后，默认部署
-      // 即合并用户全部角色；scope 语义不变（LOCAL 分支仍读用户自身 roleMode）。
+      // 无视（COMBINE 用户的非 current 角色权限静默不可用）。改为 combinable 后，默认部署即合并用户全部角色；scope 语义不变（LOCAL 分支仍读用户自身 roleMode）。
       globalValue: WalnutAdminConstRoleMode.COMBINE,
       localKey: 'roleMode',
       // B7a：visitor role 的 v5 uuid（ETL namespace 派生自原 hex 5fb27aee3a30b717d8078eb5，
       // 派生规则见 tooling/scripts/src/db/uuid5.ts；B5 订正脚本把 setting 值统一成
-      // uuid 后，缺省兜底也必须是 uuid —— PG 侧 current_role_id / sys_user_role.role_id
-      // 是 uuid 列，hex 兜底会让默认链路插入直接炸）
+      // uuid 后，缺省兜底也必须是 uuid —— PG 侧 current_role_id / sys_user_role.role_id 是 uuid 列，hex 兜底会让默认链路插入直接炸）
       defaultRole: 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6',
     }
 

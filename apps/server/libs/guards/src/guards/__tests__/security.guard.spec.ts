@@ -22,32 +22,14 @@ import {
 } from '../security.guard'
 
 /**
- * Security guard 的七条腿（`security.guard.ts` 50–120）与它们的**顺序**：
- *
- * | 输入 | 出口 |
- * |------|------|
- * | `isPostman`（研发噪声，非安全边界） | 放行，白名单都不读 |
- * | 无 `userAgent` | 40604 |
- * | `stripApiPrefix(path)` 命中永久黑名单 | 40610 + **把 realIp 写进永久黑名单**（副作用） |
- * | `isBot` | 40608 |
- * | 第一方桌面 UA token（`@walnut/desktop/<semver>`） | 放行（OS / 浏览器白名单都不读） |
- * | `isSuspicious` | 40609 |
- * | OS 不在白名单（含缺失） | 40601 |
- * | 浏览器不在白名单（含缺失） | 40602 |
- *
- * 白名单这一对腿用**真实的** `AppTechCacheAppSettingsService` + 内存假缓存来跑：
- * 它带进程内 memo（`appSettingsMemo` / `settingMemo`），而 guard **每个请求都重新读**
- * 白名单 —— 「白名单轮换后立刻生效」正是 memo 被写路径失效（`setAppSettings` →
- * `invalidateAppSettingsMemo`）这条真实行为的可观测面。若 guard 自己缓存了白名单，
- * 轮换用例会红。
- *
- * 反例（钉顺序 / 钉判据的那几条）：
- * - `isBot && isSuspicious` ⇒ 40608（bot 先判），黑名单路径 + bot ⇒ **40610**（路径最前）；
- * - `whiteList: []` ⇒ 40601（空名单不是「全放行」）；
- * - 白名单条目大小写/空白归一后做**子串**匹配（`'  mac os  '` 命中 `Mac OS X`）；
- * - 桌面 token 在 bot 之后、suspicious 之前：纯 token UA 解析不出 os/browser 会被判
- *   suspicious，但第一方桌面客户端已由所有者纳入信任模型；**裸 `Electron/<version>`
- *   不带 token 继续落浏览器白名单 40602**（第三方 Electron 应用不开）。
+ * Security guard 的七条腿与它们的顺序（顺序即安全语义）：
+ * - `isPostman`（研发噪声，非安全边界）放行；无 userAgent → 40604；
+ * - 永久黑名单命中 → 40610 + 把 realIp 写进黑名单（副作用，路径最先判）；
+ * - `isBot` → 40608；第一方桌面 UA token → 放行；
+ * - `isSuspicious` → 40609；OS 不在白名单 → 40601；浏览器不在白名单 → 40602。
+ * 白名单用真实缓存服务 + 内存假缓存：guard 每请求重读，memo 被写路径失效 ⇒ 轮换立即生效。
+ * 反例钉顺序：bot+suspicious ⇒ 40608；黑名单+bot ⇒ 40610；空名单不是全放行；
+ * 白名单按大小写/空白归一后子串匹配；裸 Electron 无 token 落浏览器白名单 40602。
  */
 
 const API_PREFIX = 'w'

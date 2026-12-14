@@ -19,8 +19,8 @@ interface IExpiredRefreshTokenLike {
 
 @Injectable()
 /**
- * 批 6：implements IIdentityUserNotifier 是身份内核端口绑定的编译期守护（user_lock 只认端口）。
- * 批 8：implements IAuthMonitorService 是 auth 登出链踢人端口的编译期守护。
+ * implements IIdentityUserNotifier 是身份内核端口绑定的编译期守护（user_lock 只认端口）。
+ * implements IAuthMonitorService 是 auth 登出链踢人端口的编译期守护。
  */
 export class AppMonitorUserSharedService implements IIdentityUserNotifier, IAuthMonitorService {
   constructor(
@@ -45,7 +45,7 @@ export class AppMonitorUserSharedService implements IIdentityUserNotifier, IAuth
   }
 
   /**
-   * @description 批 6：身份内核的单设备 socket 通知端口实现（user_lock 的 lock/unlock）。
+   * @description：身份内核的单设备 socket 通知端口实现（user_lock 的 lock/unlock）。
    * 与 sendSocketEventToUserAllMonitors 共用同一 SocketService，行为不变。
    */
   sendSocketEventToUserDevice(
@@ -67,7 +67,7 @@ export class AppMonitorUserSharedService implements IIdentityUserNotifier, IAuth
     const forceQuitConfig = await this.cacheAppSettingsService.getForceQuitConfig()
 
     this.socketService.sendToUserRoom(userId, visitorId, WalnutAdminSocketEvents.FORCE_QUIT, {
-      // 'rotate' 是 RT 轮换行标记（revoke-and-insert，2026-10-27），不是 force-quit 触发因，
+      // 'rotate' 是 RT 轮换行标记（revoke-and-insert），不是 force-quit 触发因，
       // 不会从踢人链路传入 —— 索引面收窄回 12 个触发因
       strategy:
         forceQuitConfig[

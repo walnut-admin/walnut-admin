@@ -12,7 +12,7 @@ import { AppMonitorUserService } from './user.service'
 /**
  * B6 迁移：Mongo forFeature 摘除，换 PG forFeature（B1 确立的接线形态，不另建 pg.module）。
  *
- * 批 9：数据面（service / basic repository / repo service / entity / recoverable）
+ * 数据面（service / basic repository / repo service / entity / recoverable）
  * 下沉 libs/app-domain，controller 与 wire DTO 留 app —— `AppMonitorUserDTO` 的
  * virtual user 引 app 的 `SysUserDTOSafe`（swagger schema 注册顺序留 app），
  * 由 app 的 `monitor/user/user-http.module.ts` 声明 controller。

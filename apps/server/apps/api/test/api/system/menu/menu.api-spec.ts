@@ -11,25 +11,18 @@ import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * C 段：`system/menu` —— GET tree + CRUD（pid 自引用、meta 拍平出入参往返、
- * delete `?_cascade=` 的两种行为）。
- *
- * - meta：入参经 flattenSysMenuMeta 拆 19 个拍平列（部分给出 → 缺省键回填 schema 默认
- *   值，对齐 Mongo 子文档整体替换）；出参经 assembleSysMenu 组装回 meta 对象（缺键回填
- *   默认值）。read/list/tree 断言往返后逐字段一致。
- * - `?_cascade=`（WalnutAdminDecoratorQueryDeleteCascade，query 名 `_cascade`，默认 0）：
- *   两种行为都是「软删 menu 本行（sys_deleted 快照 + 原行硬删）」，cascade=1 **额外**按
- *   title 级联软删 locale 行（menu.service.delete → localeSharedService.deleteByKey）；
- *   不是删子菜单（pid 自引用 FK 是 ON DELETE RESTRICT，防误删扩面在 DB 层兜底）。
- * - menu.tree 形态（P3-18）：`fullTree` 是 **全部根节点 children 的拼接**（单根部署与旧
- *   「首根 children」wire 完全一致；多根部署不再截断）。集成库无 seed 菜单，本 spec 自建
- *   根后树里只含子节点；`treeWithoutTypeElement` 走完整根数组，根节点在内。P1-8 修复后空表
- *   GET tree 回受控空树（fullTree=[]），不再 `fullTree[0].children` TypeError → 50000
- *   （空表形态由 menu.shared.service.spec 单测覆盖，集成层用例顺序仍先建菜单）。
+ * C 段：`system/menu` —— GET tree + CRUD（pid 自引用、meta 拍平出入参往返、delete `?_cascade=` 的两种行为）。
+ * meta：入参经 flattenSysMenuMeta 拆 19 个拍平列（部分给出 → 缺省键回填 schema 默认值，对齐 Mongo 子文档整体替换）；出参经 assembleSysMenu 组装回 meta 对象（缺键回填默认值）。read/list/tree 断言往返后逐字段一致。
+ * `?_cascade=`（WalnutAdminDecoratorQueryDeleteCascade，query 名 `_cascade`，默认 0）：两种行为都是「软删 menu 本行（sys_deleted 快照 + 原行硬删）」，cascade=1 **额外**按 title 级联软删 locale 行（menu.service.delete → localeSharedService.deleteByKey）；不是删子菜单（pid 自引用 FK 是 ON DELETE RESTRICT，防误删扩面在 DB 层兜底）。
+ * menu.tree 形态：`fullTree` 是 **全部根节点 children 的拼接**（单根部署与旧「首根 children」wire 完全一致；多根部署不再截断）。集成库无 seed 菜单，本 spec 自建根后树里只含子节点；`treeWithoutTypeElement` 走完整根数组，根节点在内。 修复后空表 GET tree 回受控空树（fullTree=[]），不再 `fullTree[0].children` TypeError → 50000（空表形态由 menu.shared.service.spec 单测覆盖，集成层用例顺序仍先建菜单）。
  */
 
 interface MenuMeta {
@@ -83,8 +76,8 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
   /**
    * 本轮经 createMenu 建过的行 id：按 id 兜底删除，不依赖字段还带着前缀。
    *
-   * 2026-11 F1 之前 update 腿只传 meta 时顶层 name/title 会被 null 覆盖，按 LIKE 的清理
-   * 会漏掉（残留根节点 → 后续 spec 的取根结果多一根，P3-18 的顺序敏感面）；真 PATCH 之后
+   * F1 之前 update 腿只传 meta 时顶层 name/title 会被 null 覆盖，按 LIKE 的清理
+   * 会漏掉（残留根节点 → 后续 spec 的取根结果多一根，顺序敏感面）；真 PATCH 之后
    * 不会再有字段被意外清空，但按 id 清理仍是更稳的兜底。
    */
   const createdMenuIds: string[] = []
@@ -223,7 +216,7 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
         await api.pgDataSource.query('DELETE FROM sys_lang WHERE id = $1', [localeLangId])
       }
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupFixedCacheKeys(
         zhMessageCacheKey,
@@ -321,10 +314,11 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
   it('update 真 PATCH（未给顶层列不写 NULL）；meta 给了整体替换、不给原样不动；F3：仅权限相关列变化才清权限缓存', async () => {
     const created = await createMenu('U1', { meta: { order: 5, show: false, cache: true } })
 
-    // F3（2026-10-28）：菜单写路径不再无条件全清 AUTH:PERMISSIONS:* —— create 不清，
-    // update 仅在 permission / status 真变化时清。预置哨兵键验证三种 update 形态。
+    // F3：菜单写路径不再无条件全清 —— create 不清，update 仅在
+    // permission / status 真变化时清。 收口：设备维度权限缓存已删除，
+    // 全清范围是角色 / realm / 用户授权快照三个派生前缀；用 realm 维度哨兵验证三态。
     const cacheService = app.get(AppTechCacheService)
-    const sentinelKey = `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:sentinel-${seed8}:device-sentinel`
+    const sentinelKey = `${WalnutAdminConstAppCacheKeys.AUTH_REALM_PERMISSIONS}:sentinel-${seed8}`
     await cacheService.set(sentinelKey, ['system:menu:list'], {
       t: WalnutAdminConstAppCacheType.AUTH,
       ttl: 600,
@@ -501,7 +495,7 @@ describe('C 段：system/menu tree + CRUD（meta 往返 / _cascade 两态）（�
     const backMenuRes = await api.root('GET', api.apiPath(`/system/menu/${created.id}`))
     expectOk(backMenuRes, 'menu recovered')
 
-    // P2-23：级联软删的 locale 行随菜单恢复一起回来（旧实现只插回主行，翻译留在回收站）
+    // 级联软删的 locale 行随菜单恢复一起回来（旧实现只插回主行，翻译留在回收站）
     const localeRows: Array<{ value: string }> = await api.pgDataSource.query(
       'SELECT value FROM sys_locale WHERE key = $1',
       [key],

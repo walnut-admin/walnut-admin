@@ -191,7 +191,7 @@ remote:       —— Tencent Cloud Secret ID ——
 ## 前端循环依赖（`pnpm walnut lint:cycles`）
 
 后端由 `madge:check` 看 `apps/server` 的 apps + libs；前端这一面由 `lint:cycles` 看 `apps/admin/src` 与
-`packages/platform-web/{client,http}/src`。madge 不认本仓的 paths（`apps/admin/tsconfig.json` 没有
+`packages/platform-web/client/src`、`packages/platform-any/http/src`。madge 不认本仓的 paths（`apps/admin/tsconfig.json` 没有
 baseUrl）、不认 `.vue` 的 `<script>` 块、也不展开 `import.meta.glob`，所以这道闸用 TypeScript 的解析器
 自己建图，并用 SCC 找出运行时环。
 
@@ -300,8 +300,9 @@ OAS 3.0 结构正确性（内置 `oas3-schema`）。Spectral 6.17.1 没有 basel
 - 2 条 `oas3-schema`：两个空返回端点的 `data` 是 `{ type: 'null' }`（OpenAPI 3.1 语法，生成物声明
   3.0.0），逐条放行并留作后续结构修复项。
 
-196 个存量端点只有 summary（Nest 的 `@ApiOperation({ summary })` 即承载端点语义），规则因此收敛为
-「summary ∨ description 至少其一」，不要求补 description；原先那 196 条 description allowlist 键已清空。
+存量端点只有 summary（Nest 的 `@ApiOperation({ summary })` 即承载端点语义），规则因此收敛为
+「summary ∨ description 至少其一」，不要求补 description；原先的 description allowlist 键已清空。
+端点数量以 `apps/server/openapi.json` 为准。
 不在 allowlist 的 finding ⇒ 退出码 1；allowlist 里没命中的键只提示。
 `.ts` 规则集**不可行**（Spectral 加载器不吃 TypeScript、YAML 里也不支持内联 JS），所以规则集是
 YAML + 内置函数，没有新建任何 `.js`。
@@ -311,8 +312,9 @@ YAML + 内置函数，没有新建任何 `.js`。
 基线 = `git show origin/main:apps/server/openapi.json`（`origin/main` 优先，其次本地 `main`），
 与当前生成物各落临时文件，跑 `oasdiff breaking --fail-on WARN`。**档位是 WARN**（C12 起）：
 未入账的 **ERR 与 WARN** 都非零退出，INFO 只打计数。C11 起步档是 `--fail-on ERR`（WARN 放行），
-那会让新增的 WARN 级 breaking 静默通过；C12 为存量 80 条 WARN 建了同类 `--warn-ignore` 账本后
-把档位收紧到 WARN。80 条的构成与来源批次（C6 57 / C2 20 / C0 3）逐条记在账本文件头。
+那会让新增的 WARN 级 breaking 静默通过；C12 为存量 WARN 建了同类 `--warn-ignore` 账本后
+把档位收紧到 WARN。存量条目的构成与来源批次逐条记在账本文件头（数量以
+`contract/oasdiff-warn-ignore.txt` 为准）。
 
 oasdiff 获取按环境分派：本机 PATH 上的二进制 → 本机 docker daemon（`tufin/oasdiff` 镜像）→
 都没有时**本地** `SkippedError`（退出码 3，prepush 显示「跳过未验证」）、**CI**
@@ -320,17 +322,22 @@ oasdiff 获取按环境分派：本机 PATH 上的二进制 → 本机 docker da
 先 `git fetch` 一次 `origin/main`，再装钉版 oasdiff（v1.41.0 + 官方 sha256），最后跑同一条
 `pnpm walnut contract:diff`。
 
+本机装 oasdiff v1.41.0（与 CI 钉版同版，2026-12-14 已装入本机 PATH）后 `contract-diff` 可真跑；
+契约差异用响应码 `x-extensible-enum`（顶层 `type + x-extensible-enum`，全量 `enum` 放
+`allOf` 单元素分支）与 ERR / WARN 两份账本处理。同日本地 `prepush` 40 段全部真跑，
+`contract-diff` 25.5s、0 error / 0 warning / 0 info；`a01fb9e6` 登记 8 条 ERR / 13 条 WARN
+（R1 / K7 已批准变更）。
+
 docker 回退**只服务本地**，定位是 best-effort：默认镜像 `tufin/oasdiff:latest`，可用
 `OASDIFF_DOCKER_IMAGE` 覆盖（钉版本 / 换镜像源）。镜像有没有装、拉不拉得动都不进入 CI 判据
 —— CI 始终用钉版二进制，别把 docker 通道当第二个权威通道。
 
 放行分两份账本，都是一次性账本：
 
-- **ERR 级**：`contract/oasdiff-approved-breakings.txt`（`--err-ignore`）。当前 39 条来自 C6 的
-  min/max/minLength/maxLength 收紧与 C10-2 的 lang enum。
-- **WARN 级**：`contract/oasdiff-warn-ignore.txt`（`--warn-ignore`）。当前 80 条来自 C6 的分页
-  min/max（57）、C2 的 locale 响应形状与 log/operate 快照列（20）、C0 的 BasicMode `scope`
-  enum（3）。
+- **ERR 级**：`contract/oasdiff-approved-breakings.txt`（`--err-ignore`），条目数与该文件一致；
+  来源是 min/max/minLength/maxLength 收紧与 lang enum 等已批准变更。
+- **WARN 级**：`contract/oasdiff-warn-ignore.txt`（`--warn-ignore`），条目数与该文件一致；
+  来源是分页 min/max、locale 响应形状与 log/operate 快照列、BasicMode `scope` enum 等已批准变更。
 
 两表都按 `METHOD /path <说明>` 精确匹配：同一端点新增一条**不同**的 breaking 仍会红。合并进
 main 后整表失效，届时整表清空（文件缺失或为空都合法）—— 行为等于「无已批准项，直接按

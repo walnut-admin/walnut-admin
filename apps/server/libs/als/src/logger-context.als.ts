@@ -13,16 +13,9 @@ export interface ILoggerContextStore {
 
 /**
  * logger 上下文的 `AsyncLocalStorage` 实例。
- *
- * **为什么与 `ALSRequestService` 是两个实例、而不是一个实例两个 key**（D13②：`libs/context`
- * 并入 `libs/als`，合的是模块与安装面，不是 store）：两者都用 `run()` 做**整段 store 替换**。
- * 共用实例时，后跑的 `ALSRequestInterceptor.run()` 会把中间件种下的 store 顶掉 —— handler
- * 里 winston formatter 就读不到 `requestId`，日志链路静默断掉。两个实例下 `run()` 的嵌套语义
- * 与合并前逐字一致（中间件 → 拦截器 → handler 全程两份 store 同时可见）。
- *
- * 直接读本实例的只有 **DI 容器外**的场景：winston 的文件 formatter
- * （`apps/api/src/modules/techniques/logger/index.ts`）。DI 场景用 `LoggerContextService`。
- *
- * // LINK apps/docs/src/zh-CN/content/monorepo/architecture-todo.md —— D13②（context 的 ALS 并入 als）
+ * **为什么与 `ALSRequestService` 是两个实例、而不是一个实例两个 key**（`libs/context` 并入 `libs/als`，合的是模块与安装面，不是 store）：两者都用 `run()` 做**整段 store 替换**。
+ * 共用实例时，后跑的 `ALSRequestInterceptor.run()` 会把中间件种下的 store 顶掉 —— handler 里 winston formatter 就读不到 `requestId`，日志链路静默断掉。两个实例下 `run()` 的嵌套语义与合并前逐字一致（中间件 → 拦截器 → handler 全程两份 store 同时可见）。
+ * 直接读本实例的只有 **DI 容器外**的场景：winston 的文件 formatter（`apps/api/src/modules/techniques/logger/index.ts`）。DI 场景用 `LoggerContextService`。
+ * // LINK apps/docs/src/zh-CN/content/monorepo/architecture-todo.md —— （context 的 ALS 并入 als）
  */
 export const loggerContextALS = new AsyncLocalStorage<ILoggerContextStore>()

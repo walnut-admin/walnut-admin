@@ -2,46 +2,11 @@
  * `pnpm walnut contract:permissions` —— 权限码 parity 门禁（controller 权限点 ↔ `@walnut/contract`
  * 权限码），C12 从 server 的 `apps/api/test/architecture/permissions-parity.drift.spec.ts` 迁入。
  *
- * 迁入判据（D11）：扫描面只读源码文本（fs + 正则、零装载）；唯一原来的运行时依赖是
+ * 迁入判据：扫描面只读源码文本（fs + 正则、零装载）；唯一原来的运行时依赖是
  * `import { SystemPermissions … } from '@walnut/contract'` —— 迁到 tooling 后改为**源码解析**
  * （与 check-seed 的 `parseContractConstValues` 同一口径：读 `permissions.ts` 的
  * `export const X = { … } as const` 对象字面量，不 import 构建产物 / dist）。
  *
- * 判据（与原 spec 一一对应）：
- * ① 扫描面（纯 fs + 正则，零装载）：
- *    - `apps/server/apps/api/src/**` 与 `apps/server/libs/<lib>/src/**` 下的全部 `*.ts`
- *      （排除 `*.spec.ts` / `__tests__` / `*.d.ts`；新增 lib 自动纳入，不维护清单）；
- *    - `@WalnutAdminDecoratorHasPermission(...)`：支持单字面量、`A.B` / `A.B.C` 常量引用、
- *      数组（AND 组合），第二参 mode 忽略；
- *    - `@SetMetadata(WalnutAdminConstDecoratorPermissionMetadataKey.PERMISSION, X)`：与
- *      HasPermission 同源的权限元数据（`app:key:read` 走这一形态）。
- *
- *    常量引用按**同一文件**里的 `const X = { ... }` 对象字面量解析（`opaque.admin` /
- *    demo / error 这类仍用本地 const 的地方）；contract 分组名（`SystemPermissions` /
- *    `AppPermissions` / `MePermissions`）按**源码解析出的对象树**解析。无法解析的引用、
- *    非权限形态的字面量、模板串、变量：一律 fail（`PermissionScanError`），不静默跳过。
- *
- * ② 对账（双向锚定 + 唯一）：
- *    a) 每个装饰器实参都被 contract 覆盖（**排除** `app:demo:*` / `app:error:*`：仅服务端
- *       演练端点，无跨端消费；排除项只允许出现在 demo / error 两个 controller 里）；
- *    b) 反孤儿：每个 contract 值都被真实装饰器（或权限 SetMetadata）锚定；
- *    c) contract 值全仓唯一、形态合法、不含排除前缀。
- *
- * ③ 已知边界（如实记录，不是静默豁免）：
- *    - **复合路由装饰器不携带权限**：`WalnutCrudDecorators(...)` 只负责 HTTP 谓词 / swagger /
- *      操作日志，**不接收也不生成权限**；controller 里 CRUD 装饰器旁都显式挂着
- *      `@WalnutAdminDecoratorHasPermission(...)`，因此权限扫描面没有「库内生成的隐藏权限实参」。
- *      若将来把权限塞进工厂 options，本守卫扫不到 —— 届时必须扩展扫描器。
- *    - controller 之外的权限字符串（api-spec / e2e / seed）不在本守卫面内：seed 侧由
- *      `tooling/scripts/src/ci/check-seed.ts` 做单侧包含（`sys_menu.permission ⊆ 全集`）。
- *    - **import 别名盲区（C4 记录）**：`import { WalnutAdminDecoratorHasPermission as HP }`
- *      之后再 `@HP(...)` 的执行点当前**扫不到**（扫描器按装饰器原名匹配，不解析 import
- *      别名表）。全仓目前 0 处此形态，因此风险低；一旦出现，要么改回原名，要么在扫描前
- *      解析 import 别名表 —— 那时本守卫的覆盖面才算完整。
- *    - `permission.guard.ts` 的 visitor 白名单已直接引用 contract（`AppPermissions.SHARED.ALI.STS`），
- *      不再是裸串；它不属于装饰器实参，不参与锚定。
- *
- * 解析前先剥注释（字符串里的 `//` / `/*` 原样保留）—— 注释掉的旧权限串不能参与对账。
  */
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'

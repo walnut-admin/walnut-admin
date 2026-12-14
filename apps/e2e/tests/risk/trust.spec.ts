@@ -7,18 +7,6 @@
  *   `trusted=false` ⇒ USER_DEVICE_UNTRUSTED（critical）；`trusted=true` 且过期 ⇒
  *   USER_DEVICE_TRUST_EXPIRED（critical）；
  * - CAP guard 在 post-auth 腿命中 critical 因子且 CAP 凭据**有效**时，会把因子写进
- *   `risk:challenge:user-device:<userId>:<deviceId>:<FACTOR>`（服务端 api-spec 已确证：
- *   这个键只有 post-auth 腿写得出来）。
- *
- * 守卫链的一个事实（用例表「未 trusted 的设备会弹」在当前实现里不可达，按代码写不按文案写）：
- * CAP guard 的 **pre-auth 腿**也会硬校验凭据。凭据缺失/无效时：
- * - pre-auth 有 critical 因子（如 DEVICE_NEW）⇒ 40116（弹 cap-widget）；
- * - pre-auth 无因子 ⇒ **40117**（前端静默刷新），请求根本到不了 post-auth 腿。
- * 所以「只有 USER_DEVICE_* 因子、单靠它在当前请求弹窗」不存在；trusted / untrusted 的
- * **wire 可观测差异**是：untrusted 的请求会让 post-auth 腿写出 USER_DEVICE_UNTRUSTED 的
- * handled 标记（trusted 不会），且风险缓存里带该因子。两条用例都断言这个差异 + DB 行。
- *
- * 全部走协议客户端（秒级）；不 sleep 等 CAP token 的 20 分钟窗口。
  */
 import { trackDevice, uniqueLocalIp } from '../../lib/device-fixtures.ts'
 import {
@@ -104,7 +92,7 @@ test.describe('MFA trusted 与 trust 过期', { tag: '@risk' }, () => {
     // trusted 列在 `bindDeviceForUser` 的 upsert 里不会被重置（只更新 device_name）。
     await withPg((pg) => clearRefreshTokensForDevice(pg, trusted.deviceId))
     await withRedis((redis) => deleteAuthSessionsForDevice(redis, trusted.deviceId))
-    // 首轮 verify 的 post-auth 风险看到的是「先 false 后 true」的旧快照，清掉让第二轮重新评估
+    // 首轮 verify 的 post-auth 风险看到的是「先 false 后 true」的旧快照，清掉让重新评估
     await withRedis((redis) => deleteUserDeviceRiskState(redis, trusted.userId, trusted.deviceId))
     // 客户端侧也要清 auth：login/start 是 JWT-free（单因子签名），带旧 AT 会 40112
     trusted.client.clearAuth()

@@ -24,6 +24,8 @@ export class CacheConfigService implements CacheOptionsFactory {
         port,
       },
       password: this.configService.get('app.redis.pass'),
+      // 可选逻辑库（默认 0）：与 AppTechRedisService / Bull 同一份 app.redis.db
+      database: this.configService.get<number>('app.redis.db') ?? 0,
       ttl: this.configService.get('app.cache.ttl'),
     })
 

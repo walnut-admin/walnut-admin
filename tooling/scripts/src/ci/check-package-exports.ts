@@ -11,38 +11,6 @@ import { PreconditionError, ViolationError } from '../lib/errors.ts'
  * 一个字符的后果**不是报错，是解析到别的东西或者解析不到** —— 而症状往往出现在很远的地方
  * （某个下游包的 `types:check` 报一个看不懂的错，或者运行时才发现拿到的是 CJS 产物）。
  * 这一面此前**零判据**：15 个包的 `exports` 全靠人工对齐。
- *
- * ## 四条不变量（每条都在真仓上量过，当前全绿）
- *
- * | # | 判据 | 不守会怎样 |
- * |---|---|---|
- * | 1 | `exports-target-exists`：**字面量**目标必须真实存在 | 写错路径 = 静默解析失败 |
- * | 2 | `exports-glob-matches`：**通配**目标至少要命中一个文件（`*` 跨 `/`，与 Node 一致） | `./src/*.ts` 写成 `./sr/*.ts` 一样是解析失败，而 `existsSync` 看不出来 |
- * | 3 | `types-condition-order`：条件对象里 `types` 必须排在 `import` / `require` / `default` 之前 | 顺序反了 ⇒ 解析器先命中 JS，**类型静默丢失**（TS 官方明确要求 `types` 在前） |
- * | 4 | `root-conditions-match-top-level`：`exports["."]` 与顶层 `main` / `types` 不许互相矛盾 | 两种解析器看到**不同入口** —— 上一轮实测过：后端其实是靠 node10 的 `main` / `types` 顶层字段解析 contract 的，不是靠 `exports` 条件 |
- *
- * ## 关键取舍（都来自实测，别改回去）
- *
- * - **产物（gitignore 的路径）不查存在性**：`./dist/*.cjs` 这类目标只有构建后才在。
- *   若按"文件在不在盘上"判，这条门禁会**本机绿、干净检出（CI）红** ——
- *   2026-09-23 在 `check-doc-refs` 上刚踩过同一个坑（`env-local/`）。判据只能是
- *   「**仓库里该有的文件在不在**」，产物不属于仓库。
- * - **`types` 只跟 `import` / `require` / `default` 比先后，不要求排第一**：本仓的
- *   `source` 条件写在 `types` 前面（那是给"源码直消费"用的自定义条件），要求 `types` 置顶
- *   会当场误报 5 个包 —— 而真正会吃掉类型的只有后三个解析条件。
- * - **通配目标只要求"至少命中一个"**，不要求逐个展开核对（`./*` 本来就该覆盖未来新增的文件）。
- * - **通配的 `*` 语义单独实现（`exportsPatternMatches`），不复用 `globMatchesSomething`**：
- *   后者是「文件 glob」语义（`*` = 单段 `[^/]*`，对 turbo 的 inputs/outputs 是对的），
- *   而 Node 的 exports **子路径模式**里 `*` 可以跨 `/`。共用一套语义的后果是**假红**：
- *   `@walnut/client` 的 `./*` → `./src/*.ts` 要解析 `client/browser/cookie`，删掉
- *   `src/` 根下的那几个文件后门禁会在「解析完全正常」的情况下报 `exports-glob-matches`
- *   （2026-11 · 批次 4 实测过一次，当时是删桶后 `src/index.ts` 没了、靠 `queue.ts`/`regex.ts`
- *   留在根下才碰巧变绿）。
- *
- * ## 不做什么
- *
- * 不审计 `files` / `publishConfig` / 版本号（那是发版的事），也不判断"这个包该不该有 `exports`"
- * （工具链包有没有 `exports` 是本仓有意的差异，不是漂移）。
  */
 import { ignoredPaths } from '../lib/git.ts'
 import { err, line, lineErr, out } from '../lib/log.ts'
@@ -72,7 +40,6 @@ interface ExportTarget {
  *
  * `label` 要能一眼定位，所以顶层键（子路径）与更深的键（条件）**分两种写法**：
  * `exports["./base"]` 与 `exports["."].require`。第一版把两者混在一条字符串里，
- * 报出来是 `exports[""../broken]` 这种读不懂的东西（实测）。
  */
 export function flattenExportTargets(pkgName: string, exportsField: unknown): ExportTarget[] {
   const out: ExportTarget[] = []
@@ -99,9 +66,6 @@ export function flattenExportTargets(pkgName: string, exportsField: unknown): Ex
  * 模式里的 `*` **可以跨 `/`**（Node 把目标里的 `*` 换成子路径匹配到的那一段，那一段
  * 本身允许含斜杠：`@walnut/client/browser/cookie` 就是 `./*` → `./src/*.ts`）。
  *
- * 实现：把第一个 `*` 之前、最后一个 `/` 之前的**静态前缀**当根，递归列出该根下的全部文件，
- * 用「其余部分转成的正则」逐个试。`*` → `.*`（含 `/`），其余字符按字面量转义。
- * 只要求「命中 ≥1 个**文件**」（目录不算命中：exports 目标是文件）。
  */
 export function exportsPatternMatches(pattern: string, cwd = REPO_ROOT): boolean {
   const star = pattern.indexOf('*')

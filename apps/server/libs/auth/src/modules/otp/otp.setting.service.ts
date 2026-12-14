@@ -2,6 +2,7 @@ import type { IOtpType } from './const/otp.const'
 // Note: IWalnutAdminOtpThrottleConfigProvider has been moved to global IWalnutAdminOtpThrottleConfigProvider
 import { Injectable, Logger } from '@nestjs/common'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
+import { toSettingBoolean } from '@walnut-server/const/app/setting'
 
 @Injectable()
 export class OtpSettingService {
@@ -54,7 +55,7 @@ export class OtpSettingService {
    */
   async getNewUserSignup(type: IOtpType): Promise<boolean> {
     const config = await this.getConfig(type)
-    const value = !!config.newUserSignup
+    const value = toSettingBoolean(config.newUserSignup)
     this.logger.log(`${type} new user signup: ${value}`)
     return value
   }
@@ -64,7 +65,7 @@ export class OtpSettingService {
    */
   async getAuthEnabled(type: IOtpType): Promise<boolean> {
     const config = await this.getConfig(type)
-    const value = !!config.authEnable
+    const value = toSettingBoolean(config.authEnable)
     this.logger.log(`${type} auth enabled: ${value}`)
     return value
   }
@@ -74,9 +75,20 @@ export class OtpSettingService {
    */
   async getSendEnabled(type: IOtpType): Promise<boolean> {
     const config = await this.getConfig(type)
-    const value = !!config.sendEnable
+    const value = toSettingBoolean(config.sendEnable)
     this.logger.log(`${type} send enabled: ${value}`)
     return value
+  }
+
+  /**
+   * 通道日预算（`app.auth.*.dailyLimit`，0 = 不限）。**不能依赖默认对象兜底**：
+   * `getSetting` 只 `JSON.parse` 缓存里的整段 JSON，旧行没有该字段时 `config.dailyLimit`
+   * 是 `undefined`（`+undefined` 是 `NaN`）—— 必须显式 `Number.isFinite` + `> 0`。
+   */
+  async getDailyLimit(type: IOtpType): Promise<number> {
+    const config = await this.getConfig(type)
+    const value = +config.dailyLimit
+    return Number.isFinite(value) && value > 0 ? value : 0
   }
 
   /**

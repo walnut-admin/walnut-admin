@@ -6,14 +6,11 @@ import { SysEmployeeService } from '../employee.service'
 
 /**
  * 职工服务的编排契约（mock 仓储，风格对照 `setting.service.spec.ts`）：
- *
- * - **前置校验顺序**：工号唯一 → 部门存在 → 岗位存在；任一失败即短路，不落库；
- * - **PUT 显式列映射**：postId 缺省即 null；userId 永不进 update payload；
- * - **一号一职工**：绑定校验账号存在 + 未被其他职工占用（自身重复绑定幂等）；
- * - **解绑幂等**：未绑定直接返回原行，不做写操作。
- *
- * 数据库级唯一索引（uq_employee_no / uq_employee_user partial）与 HTTP 全链由
- * `employee.api-spec.ts` 覆盖；这里只钉 service 的分支与参数。
+ * **前置校验顺序**：工号唯一 → 部门存在 → 岗位存在；任一失败即短路，不落库；
+ * **PUT 显式列映射**：postId 缺省即 null；userId 永不进 update payload；
+ * **一号一职工**：绑定校验账号存在 + 未被其他职工占用（自身重复绑定幂等）；
+ * **解绑幂等**：未绑定直接返回原行，不做写操作。
+ * 数据库级唯一索引（uq_employee_no / uq_employee_user partial）与 HTTP 全链由 `employee.api-spec.ts` 覆盖；这里只钉 service 的分支与参数。
  */
 
 interface EmployeeRow {

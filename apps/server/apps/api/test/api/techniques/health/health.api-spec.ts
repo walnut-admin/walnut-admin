@@ -5,25 +5,19 @@ import { randomUUID } from 'node:crypto'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
  * B 段：`app/health` 五端点 + 根 controller（`/`、`/auth`、`/deps`）冒烟。
- *
- * - **postgres 端点是 PG 迁移回归的直接验证**（terminus pingCheck 打真实命名连接），
- *   断言 up；memory-heap/rss/disk 依赖宿主资源水位（阈值 200MB/75%），断言「受控二值」：
- *   达标 20000（出参 `{ <endpoint>: { status: 'up' } }`）或超阈 50000（terminus 503 被
- *   异常过滤器兜底映射 50000，非 50300 —— 钉现状）。出参形状按本仓库 terminus 版本实测：
- *   只有 indicator 键，无 `{ status, info, details }` 外壳。
- * - P3-22：disk 检查路径按 `process.platform` 取根（Windows `C:/`、类 Unix `/`），
- *   spec 在 Windows 开发机与 Linux CI 上跑的都是存在路径，不再有「非 Windows 恒 50000」
- *   的失败面；平台分支由 `health.controller.spec.ts` 单测钉死。
- * - network 端点外连 baidu.com，外部依赖不进回归（ENDPOINTS.md §6 登记）。
- * - 根 controller：`/`（DeviceFree+JwtFree，Sign 仍生效）匿名可达；`/auth`（仅
- *   DeviceFree）与 `/deps` 登录态才可达。注意 `anon()` 在 `setAuth()` 之后签的是双因子
- *   （无 Authorization 头）—— 对 JwtFree+Sign 生效的 `/` 会 40112，因此本 spec 的匿名
- *   断言先 `setAuth(null)` 回到单因子再发。
+ * **postgres 端点是 PG 迁移回归的直接验证**（terminus pingCheck 打真实命名连接），断言 up；memory-heap/rss/disk 依赖宿主资源水位（阈值 200MB/75%），断言「受控二值」：达标 20000（出参 `{ <endpoint>: { status: 'up' } }`）或超阈 50000（terminus 503 被异常过滤器兜底映射 50000，非 50300 —— 钉现状）。出参形状按本仓库 terminus 版本实测：只有 indicator 键，无 `{ status, info, details }` 外壳。
+ * -：disk 检查路径按 `process.platform` 取根（Windows `C:/`、类 Unix `/`），spec 在 Windows 开发机与 Linux CI 上跑的都是存在路径，不再有「非 Windows 恒 50000」的失败面；平台分支由 `health.controller.spec.ts` 单测钉死。
+ * network 端点外连 baidu.com，外部依赖不进回归（ENDPOINTS.md §6 登记）。
+ * 根 controller：`/`（DeviceFree+JwtFree，Sign 仍生效）匿名可达；`/auth`（仅 DeviceFree）与 `/deps` 登录态才可达。注意 `anon()` 在 `setAuth()` 之后签的是双因子（无 Authorization 头）—— 对 JwtFree+Sign 生效的 `/` 会 40112，因此本 spec 的匿名断言先 `setAuth(null)` 回到单因子再发。
  */
 
 interface TerminusData {
@@ -52,7 +46,7 @@ describe('B 段：app/health 五端点 + 根 controller（真实 HTTP 全链）'
   afterAll(async () => {
     if (api !== undefined && fixture !== null) {
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
     }

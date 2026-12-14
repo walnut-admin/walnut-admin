@@ -157,6 +157,7 @@ export namespace IStoreApp {
       email: boolean
       phone: boolean
       qrcode: boolean
+      deviceLogin: boolean
       gitee: boolean
       github: boolean
       google: boolean

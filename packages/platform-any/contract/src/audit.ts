@@ -7,10 +7,6 @@
  * 三组日志值都是**落库 / 展示协议**：
  * - 登录认证类型写进 `sys_log_auth.type`（CHECK `ck_sys_log_auth_type`）；
  * - 操作动作 / 操作类型写进 `sys_log_operate.action_type` / `operation`，并按
- *   `sys_action_type` / `sys_operate_type` 字典展示（字典 seed 对齐归 C7）；
- * - 应用日志类型是 `GET /app/logger` 的路径参数与筛选值（`application` / `error`）。
- *
- * 形态纪律同 permissions.ts：`as const` 嵌套对象 + `ValueOf` 派生联合，无 enum 无函数。
  */
 
 import type { ValueOf } from 'easy-fns-ts'
@@ -18,20 +14,30 @@ import type { ValueOf } from 'easy-fns-ts'
 /**
  * 登录 / 注册日志的认证类型（`@WalnutAdminDecoratorLogAuth(...)` 的实参）。
  *
- * 8 值 = OPAQUE / 扫码 / OTP（含 email·phone 两个身份子类型）/ 三种 OAuth。
+ * 值 = OPAQUE / 扫码 / 本机桌面端一键登录 / OTP（含 email·phone 两个身份子类型）/
+ * 三种 OAuth / 微信小程序（app realm）。落库前必须与 `sys_auth_type` 字典同步。
  */
 export const WalnutAdminConstDecoratorLogAuthType = {
   OPAQUE: 'opaque',
 
   QR: 'qrcode',
 
+  /** 本机桌面端一键登录（device intent） */
+  DEVICE: 'device',
+
   OTP: 'otp',
   OTP_EMAIL: 'emailAddress',
   OTP_PHONE: 'phoneNumber',
 
+  /** app realm 账号密码登录（B4，无 WASM；落库值同步 `ck_log_auth_type`） */
+  APP_PASSWORD: 'password',
+
   OAUTH_GITHUB: 'github',
   OAUTH_GITEE: 'gitee',
   OAUTH_GOOGLE_FED_CM: 'googleFedCM',
+
+  /** 微信小程序（app realm）登录 / 绑定 */
+  WECHAT: 'wechat',
 } as const
 
 export type IWalnutAdminConstDecoratorLogAuthType = ValueOf<

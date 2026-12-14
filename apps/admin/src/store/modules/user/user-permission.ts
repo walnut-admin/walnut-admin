@@ -1,4 +1,5 @@
 import type { IStoreUser } from '@/store/types'
+import { matchesWalnutAdminPermission } from '@walnut/contract'
 import { defineStore } from 'pinia'
 import { getCurrentInstance } from 'vue'
 import { StoreKeys } from '../../constant'
@@ -30,10 +31,15 @@ const useAppStoreUserPermissionInside = defineStore(StoreKeys.USER_PERMISSION, {
       else this.permissions.push(payload)
     },
 
+    /**
+     * 与服务端同一份 matcher（@walnut/contract/permission-match）：精确 + 授予侧通配 +
+     * AND/OR；`*` 只在 root 时生效。空 payload → false；不从 `permissions.includes('*')`
+     * 推断 root（root 判定只来自服务端权威快照）。精确增删不影响安全判定。
+     */
     hasPermission(payload: string) {
       if (!payload) return false
 
-      return this.permissions.includes(payload)
+      return matchesWalnutAdminPermission(this.permissions, payload)
     },
   },
 })

@@ -1,46 +1,12 @@
 /**
  * 手写 `.d.ts` 的类型检查：**关掉 `skipLibCheck`，只报我们自己的文件**。
  *
- * ## 为什么需要这条门禁（2026-09-29 实测）
+ * ## 为什么需要这条门禁（实测）
  *
  * `skipLibCheck: true` 跳过的是**全部** `.d.ts` —— 不只是 `node_modules`，**也包括我们自己写的那十几份**。
  * 于是手写 `.d.ts` 里任何解析不了的写法都**静默退化成 `any`**，错误只在**消费方**漏出来，而且长得
  * 完全不像根因。
  *
- * 这次移除 `unplugin-auto-import` 就是被它咬的：`src/store/types.d.ts` 用了 `Ref<…>` 却从没 import 过
- * （借的是插件那份 dts 的全局类型再导出）。插件一走，这里**一个错误都不报**，报出来的是
- * `src/store/modules/user/user-scroll.ts(24,51): error TS7006: Parameter 'i' implicitly has an 'any' type.`
- * —— 排查它花的力气，比加这条门禁多得多。
- *
- * ## 首跑抓到的 16 处诊断 / 6 个文件（全部已修）
- *
- * 两处 PWA 残留（`/// <reference types="vite-plugin-pwa/client|vue" />` 与一个
- * `declare module 'virtual:pwa-register/vue'`，PWA 2026-08-08 就移除了）、`web-vitals` 改名后的
- * `FIDMetric`、`declare global` 里多余的 `declare`（TS1038）、把命名空间当类型用的 `echarts: ECharts`、
- * `interface IStorageAsync extends Exclude<Storage, …>`（`Exclude` 只作用于联合类型，接口上等于没写，
- * 应当是 `Omit`）、`interface HTMLAttributes extends HTMLAttributes`（自己继承自己，TS2310）、
- * `Recordable` 没 import 就用（4 处）、一个指向**从未在仓里存在过**的模型
- * （`IModels.SystemLogOperateDevice`）的类型引用，以及两处只有这条门禁能看见的
- * `@types/gtag.js` 误用（把全局类型包当成模块 import；`Gtag.DataLayer` 这个成员在包里根本不存在，
- * 而仓里也零处用它）。
- *
- * 这 16 处没有一个曾是「红的」—— 它们全被 `skipLibCheck` 藏住了。
- *
- * 顺带实测到一件**不属于本门禁**的事：关掉 `skipLibCheck` 后
- * `src/components/Vendor/ECharts/on-demand.ts` 会报 echarts 的双身份错误（`echarts` 的 UMD 全局与
- * `echarts/core` 模块各有一套 `_setting` 私有属性 ⇒ 互不兼容）。删掉我们自己的 `Window.echarts`
- * 声明它**依然存在** ⇒ 是上游形状问题，不是我们该修的。**这也是「不能全局关掉 `skipLibCheck`」的
- * 具体原因**；本门禁只收 `.d.ts`（见 `isOwnFile`），把它留在范围外。
- *
- * ## 判据：只报仓库内、且不在 `node_modules` 里的诊断
- *
- * 关掉 `skipLibCheck` 会连依赖的 `.d.ts` 一起查，实测**15 条错误全部来自依赖**
- * （`@vueuse/core` / `naive-ui` / `vue-i18n` / `@vue/compiler-core` / `unplugin-info` …）。
- * 那不是我们的代码，修不了 —— 一个开始报「你改不了的错」的门禁等于没有门禁。所以按**路径**过滤：
- * 仓库内、且路径段里没有 `node_modules` 的诊断才算违规（`isOwnFile`）。
- *
- * 工程配置在同目录的 `apps/admin/tsconfig.dts.json`（只收 `.d.ts` + 关 `skipLibCheck` 的理由写在
- * 那份 JSONC 的注释里）。
  */
 
 import fs from 'node:fs'
@@ -72,13 +38,6 @@ export interface DtsFinding {
  *
  * 判据三条：
  *   ① 以 `.d.ts` 结尾 —— 门禁只管手写声明文件。`.d.ts` 里的 `import` 会把普通 `.ts` 一起拉进
- *      program，那些文件上可能报出**只有关掉 `skipLibCheck` 才成立**的库身份问题（实测
- *      `echarts` 的 `_setting` 私有属性双身份），那不是这条门禁要管的事；
- *   ② 在仓库内（`path.relative` 不以 `..` 开头）； *   ③ 路径段里没有 `node_modules` —— 不能省：pnpm 的 workspace symlink 会让依赖的真实路径落在
- *      `node_modules/.pnpm/**`，而 `.d.ts` 里的 `import` 解析结果正是那条路径。
- *
- * `relative` 可注入：路径语义是**平台相关**的（`C:\repo` 在 Linux 上不是绝对路径），用例要能拿
- * `path.win32.relative` 确定性地测 Windows 形态 —— 否则同一条断言在 Windows 绿、在 CI 的 Linux 红。
  */
 export function isOwnFile(
   fileName: string | undefined,

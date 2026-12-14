@@ -9,7 +9,7 @@ import {
 import { SecuritySensitiveVerifyRequestDTO } from '../sensitive.dto'
 
 /**
- * P3-4（C10-1 微修复）：`credential` 的 mfa 条件长度校验（6..20）。
+ * （C10-1 微修复）：`credential` 的 mfa 条件长度校验（6..20）。
  *
  * 服务端校验核心本身 fail-closed（错码 / 超长一律 40000），这里钉的是**管道层**的
  * 防御纵深：method=mfa 时 credential 必须是 6..20 字符（TOTP 6 位 / 备用码最长 20，

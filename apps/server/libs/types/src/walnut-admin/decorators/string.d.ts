@@ -1,6 +1,11 @@
 declare global {
   // validate
   interface IWalnutAdminDecoratorValidatorStringOptions {
+    /**
+     * 缺省即放行（`@IsOptional` 短路本字段其余校验）。与 enum / boolean / number
+     * 的 `optional` 同一口径，是 DTO 可选性的唯一真源。
+     */
+    optional?: boolean
     booleanString?: boolean
     numberString?: boolean
     upper?: boolean

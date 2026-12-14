@@ -19,22 +19,13 @@ import {
 } from '../risk.sensitivity'
 
 /**
- * 风控降级分级的三条机械闸（批次 8 / B2）。
- *
- * ## 为什么要有「扫描对账」这一条
- *
- * 清单的唯一价值是「新增敏感端点必须**显式**归类」。如果只靠人读，新增一条
- * `/auth/xxx/login` 会被默认 fail-open 静默吞掉 —— 那正是本批要修的 bug 的形态。
- * 这里用纯 fs + 正则（零装载，与 `tooling/scripts/src/ci/contract-routes.ts` 同款手法（C12 起））
- * 扫出 `/auth/**` 与 `/security/**` 的**全部**路由，与清单逐条对账：
- *
- * a) 扫到的每条路由都必须在清单里（缺失即 red，报错直接给出 `METHOD path`）；
- * b) 清单里每条 fail-close 都必须是真实路由（防「清单里躺着一个已删端点」）；
- * c) fail-close 集合被逐条钉死（改分级必须同时改本文件 —— 刻意的双重确认）。
- *
- * 扫描器的已知边界：复合装饰器（`WalnutCrudDecorators` 生成的 list/read/...）看不见 ——
- * 但它们在 `/auth`、`/security` 家族里**不存在**，且 (d) 断言「家族内的 controller 不得使用
- * 复合路由装饰器」，将来有人这么写会立刻 red 而不是静默漏。
+ * 风控降级分级的三条机械闸：清单的唯一价值是「新增敏感端点必须显式归类」，
+ * 只靠人读时新增 `/auth/xxx/login` 会被默认 fail-open 静默吞掉。
+ * 用纯 fs + 正则扫出 `/auth/**` 与 `/security/**` 的全部路由，与清单逐条对账：
+ * a) 扫到的每条路由都必须在清单里（缺失即 red，报错给出 `METHOD path`）；
+ * b) 清单里每条 fail-close 都必须是真实路由（防已删端点）；
+ * c) fail-close 集合被逐条钉死（改分级必须同时改本文件）；
+ * 扫描器看不见复合装饰器生成的路由，但它们在两个家族里不存在，(d) 断言守住边界。
  */
 
 // ─── 契约分组解析（`Group.KEY` → 值）──────────────────────────────────────────
@@ -332,12 +323,22 @@ describe('敏感度解析', () => {
       ['POST', '/auth/opaque/admin/password/update/finish'],
       ['POST', '/auth/opaque/admin/password/clear'],
       ['POST', '/auth/otp/verify'],
+      ['POST', '/auth/app/password/login'],
+      ['POST', '/auth/app/password/set'],
+      ['POST', '/auth/app/password/change'],
+      ['POST', '/auth/app/password/reauth/otp/verify'],
       ['POST', '/auth/mfa/verify'],
       ['POST', '/auth/google'],
+      ['POST', '/auth/wechat/login'],
+      ['POST', '/auth/wechat/phone'],
+      ['POST', '/auth/wechat/bind'],
+      ['POST', '/auth/wechat/unbind'],
+      ['POST', '/auth/wechat/phone/change'],
       ['GET', '/auth/oauth/github/callback'],
       ['GET', '/auth/oauth/gitee/callback'],
       ['POST', '/security/sign/initial'],
       ['POST', '/security/sign/aes-key'],
+      ['POST', '/security/sign/miniapp/key'],
     ] as const
 
     for (const [method, path] of failClose) {
@@ -354,6 +355,8 @@ describe('敏感度解析', () => {
       ['POST', '/auth/signout'],
       ['GET', '/auth/permissions'],
       ['POST', '/auth/otp/send'],
+      ['POST', '/auth/app/password/reauth/otp/send'],
+      ['GET', '/auth/wechat/status'],
       ['POST', '/security/cap/challenge'],
       ['GET', '/security/rsa/public-key'],
       ['GET', '/system/locale/message/zh_CN'],
@@ -435,6 +438,17 @@ describe('敏感端点清单 ↔ 真实路由对账（新增端点必须显式�
     expect(failClose).toEqual([
       'GET /auth/oauth/gitee/callback',
       'GET /auth/oauth/github/callback',
+      'POST /auth/app/password/change',
+      'POST /auth/app/password/login',
+      'POST /auth/app/password/reauth/otp/verify',
+      'POST /auth/app/password/set',
+      'POST /auth/device/intent',
+      'POST /auth/device/intent/approve',
+      'POST /auth/device/intent/attach',
+      'POST /auth/device/intent/claim',
+      'POST /auth/device/intent/deny',
+      'POST /auth/device/key',
+      'POST /auth/device/key/rotate',
       'POST /auth/google',
       'POST /auth/mfa/verify',
       'POST /auth/opaque/admin/password/clear',
@@ -444,12 +458,27 @@ describe('敏感端点清单 ↔ 真实路由对账（新增端点必须显式�
       'POST /auth/opaque/user/change-password/start',
       'POST /auth/opaque/user/login/finish',
       'POST /auth/opaque/user/login/start',
+      'POST /auth/opaque/user/password/forget/finish',
+      'POST /auth/opaque/user/password/forget/start',
+      'POST /auth/opaque/user/reauth/finish',
+      'POST /auth/opaque/user/reauth/otp/verify',
+      'POST /auth/opaque/user/reauth/start',
       'POST /auth/opaque/user/register/finish',
       'POST /auth/opaque/user/register/start',
       'POST /auth/otp/verify',
+      'POST /auth/qr/confirm',
+      'POST /auth/qr/exchange',
+      'POST /auth/qr/scan',
+      'POST /auth/qr/ticket',
       'POST /auth/refresh',
+      'POST /auth/wechat/bind',
+      'POST /auth/wechat/login',
+      'POST /auth/wechat/phone',
+      'POST /auth/wechat/phone/change',
+      'POST /auth/wechat/unbind',
       'POST /security/sign/aes-key',
       'POST /security/sign/initial',
+      'POST /security/sign/miniapp/key',
     ])
   })
 

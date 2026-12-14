@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { MurLockAdapter } from '../murlock.adapter'
 
 /**
- * D11：适配器只做**委托**。
+ * 适配器只做**委托**。
  *
  * 为什么值得单独测：端口化的收益是「换实现只改一个文件」，代价是把 vendor 行为藏到
  * 适配器后面 —— 适配器一旦自己加了重试/超时/吞错，10 个消费方的语义会集体变。

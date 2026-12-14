@@ -3,31 +3,13 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * 组织基础表 —— `sys_dept`（部门树）/ `sys_post`（岗位）/ `sys_employee`（职工）。
+ * 组织基础表：`sys_dept`（部门树）/ `sys_post`（岗位）/ `sys_employee`（职工）。
  *
- * 结构真源：`apps/docs/src/zh-CN/content/plans/data-scope-design.md` §4（二期部门维度）与
- * `apps/docs/src/zh-CN/content/plans/postgres-migration-phase2.md` §2（通用约定 / FK 政策 / 索引策略）。
- * 三张表都是**新增表**，既有 `InitSchema` 是历史基线，一字不动（schema.md §4 纪律）。
- *
- * 设计口径（落地时逐条推导，与数据结构一一对应）：
- * - 部门树是**邻接表 + 递归 CTE**（同 area 批定案）：`ancestors` 逗号路径串不做 —— 移动部门
- *   无级联写放大，子树查询走 `WITH RECURSIVE ... CYCLE`（PG 14+ 环保护），索引服务
- *   `parent_id` 按层展开。`parent_id` 自引用 FK **ON DELETE RESTRICT**（对齐 sys_menu.pid
- *   的 Q6 定案：防误删静默扩面，子树处理在应用层）。
- * - 岗位是平表，无树、无自引用。
- * - 职工与登录账号（sys_user）**分离**：职工可以暂无账号。`user_id` 是**唯一可空松引用**
- *   —— partial unique（`WHERE user_id IS NOT NULL`）保证「一号一职工」，**不建 FK**
- *   （账号彻底删除不应级联销毁人事记录，对齐 phase2 2.4-3 的审计/松引用口径）。
- * - `dept_id` / `post_id` 都是 RESTRICT：有职工的部门/岗位不许删，删除前由应用层给受控错误
- *   （FK 是最后防线）。职工未定岗时 `post_id` 为 NULL。
- * - 岗位挂职工上（单岗直挂），不建 `sys_employee_post` junction —— 见模块服务注释与交付报告
- *   的选型说明：本批先落「一职工一岗」的简单形态，确有多岗诉求再拆 junction。
- * - 字符串枚举一律 `varchar + CHECK`（phase2 2.2：原生 ENUM 的取值变更要走 ALTER TYPE）。
- * - 时间列由 TypeORM CreateDate/UpdateDateColumn 维护，列级 `DEFAULT now()` 兜底；
- *   不部署触发器（phase2 5.4）。
- *
- * 约束命名规约：`pk_<table>` / `fk_<table>_<col>` / `ck_<table>_<col>` / 唯一与普通索引用
- * 登记名（`uq_*` / `idx_*`）。up/down 对称可逆（global-setup 会做 undo 全量回滚验证）。
+ * 结构真源：`data-scope-design.md` §4 与 `postgres-migration-phase2.md` §2。
+ * 部门树用邻接表 + 递归 CTE，`parent_id` 自引用 RESTRICT；职工与 `sys_user` 分离，
+ * `user_id` 唯一可空、不建 FK（删账号不销毁人事记录）；`dept_id` / `post_id` RESTRICT，
+ * 未定岗为 NULL，岗位单岗直挂。字符串枚举一律 varchar + CHECK。
+ * 约束命名 `pk_/fk_/ck_/uq_/idx_`；up/down 对称，global-setup 做全量回滚验证。
  */
 
 /** up 的 DDL 语句（单数组按序执行；down 反序 DROP） */

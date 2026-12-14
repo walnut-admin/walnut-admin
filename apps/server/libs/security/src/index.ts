@@ -1,13 +1,8 @@
 /**
- * security 域 barrel（libs 解耦批 8）。
- *
- * cap / risk / sensitive / sign 四个子目录的 module / service / config / DTO 全量导出
- * （rsa 已于批 5 独立为 `@walnut-server/rsa`，由 `SysSecurityModule` 聚合进来）。
- * controller 不在 lib：它们依赖 app 的 guard / param decorator / log decorator 与
- * `@walnut-server/auth` 的 OTP guard，放进 lib 会形成反向依赖或 lib 环。
- *
- * 依赖方向：本 lib → `@walnut-server/auth`（sensitive 的 OTP 校验）。auth 对 risk 的
- * 登出后清理走 `auth.ports.ts` 的端口 token，由 risk.module 绑定实现 —— 不成环。
+ * security 域 barrel（libs 解耦）。
+ * cap / risk / sensitive / sign 四个子目录的 module / service / config / DTO 全量导出（rsa 已于独立为 `@walnut-server/rsa`，由 `SysSecurityModule` 聚合进来）。
+ * controller 不在 lib：它们依赖 app 的 guard / param decorator / log decorator 与 `@walnut-server/auth` 的 OTP guard，放进 lib 会形成反向依赖或 lib 环。
+ * 依赖方向：本 lib → `@walnut-server/auth`（sensitive 的 OTP 校验）。auth 对 risk 的登出后清理走 `auth.ports.ts` 的端口 token，由 risk.module 绑定实现 —— 不成环。
  */
 export * from './cap/cap.dto'
 export * from './cap/cap.module'

@@ -6,7 +6,7 @@ import { useAppStoreMenu } from '@/store/modules/app/app-menu'
 /**
  * 锁屏期间必须放行的**非锁屏页**：MFA 两条路由。
  *
- * D3（2026-11-27）：锁定态的浏览器在 fallback（登录口令）链路上可能吃到 40115
+ *锁定态的浏览器在 fallback（登录口令）链路上可能吃到 40115
  * （本设备未完成 MFA 验证）。响应拦截器会 `AppRouter.replace(/mfa-verified)`，
  * 而本守卫若把目标一律打回 `/lock`，40115 的验证页永远打不开 —— 用户被卡死在锁屏页
  * 且无法完成兜底。MFA 页本身是「证明身份」的入口，不构成锁定绕过：

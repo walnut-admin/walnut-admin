@@ -21,7 +21,7 @@ export class AppMonitorCacheDTO {
   }
 
   /**
-   * 稳定派生 id（契约收口 C2 / D6）：**Redis 全量 key**（带 `WALNUT_CACHE_` 前缀，
+   * 稳定派生 id（契约收口 C2）：**Redis 全量 key**（带 `WALNUT_CACHE_` 前缀，
    * 与 `cache.service.list` 内部扫到的键同值），全列表唯一 —— 缓存行是从 Redis
    * 扫描结果内存组装出来的，没有数据库主键，全量 key 就是它的真实标识。
    *
@@ -74,8 +74,7 @@ export class AppMonitorCacheDTO {
   expireTime: Dayjs | null
 }
 
-// list
-// L2 sort 白名单：Redis 缓存监控是内存列表（cache.service.list 的 lodash orderBy），
+// list L2 sort 白名单：Redis 缓存监控是内存列表（cache.service.list 的 lodash orderBy），
 // 无 filesort 之虞，白名单对齐 admin 实际可排的五列（views/app/monitor/cache）；
 // type 无 sorter 不收
 export class AppMonitorCacheDTOListRequest extends CreateWalnutAdminRequestListDTO(
@@ -89,7 +88,7 @@ export class AppMonitorCacheDTOListResponse extends CreateWalnutAdminResponseLis
 ) {}
 
 /**
- * `GET /app/monitor/cache/{key}` 响应（P3-14）—— cache.controller.read 手工组装的
+ * `GET /app/monitor/cache/{key}` 响应—— cache.controller.read 手工组装的
  * `{ value }`，与 list 行（AppMonitorCacheDTO）不同形。value 是 Redis 里 JSON.parse
  * 出来的原值（string / number / boolean / object / array 皆可），缺失键为 null；
  * swagger 只能声明「有一个任意 JSON 的 value 键」，生成侧为 unknown。

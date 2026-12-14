@@ -1,7 +1,7 @@
 import { objectToPaths } from '@walnut/utils/object-paths'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { objectToPaths as objectToPathsFromGeneral, omitUndefined } from '../general'
+import { objectToPaths as objectToPathsFromGeneral, omitUndefined, retryAsync } from '../general'
 
 /**
  * 上收回归：`@walnut-server/utils/general` 的旧导入面必须仍指向同一实现，
@@ -28,6 +28,43 @@ describe('objectToPaths re-export（general.ts）', () => {
       e: null,
       f: false,
     })
+  })
+})
+
+describe('retryAsync（幂等缓存失效 / 版本 INCR 的重试）', () => {
+  it('前两次失败、第三次成功：返回结果且 onError 记录两次', async () => {
+    const onError = vi.fn()
+    const action = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error('first'))
+      .mockRejectedValueOnce(new Error('second'))
+      .mockResolvedValueOnce('ok')
+
+    await expect(retryAsync(action, { delayMs: 0, onError })).resolves.toBe('ok')
+    expect(action).toHaveBeenCalledTimes(3)
+    expect(onError).toHaveBeenCalledTimes(2)
+  })
+
+  it('重试耗尽：抛出最后一次错误（调用方必须记录/降级，不得静默吞掉）', async () => {
+    const onError = vi.fn()
+    const action = vi.fn(async () => {
+      throw new Error('redis down')
+    })
+
+    await expect(retryAsync(action, { attempts: 2, delayMs: 0, onError })).rejects.toThrow(
+      'redis down',
+    )
+    expect(action).toHaveBeenCalledTimes(2)
+    expect(onError).toHaveBeenCalledTimes(2)
+  })
+
+  it('默认 attempts=3：持续失败时最多尝试三次', async () => {
+    const action = vi.fn(async () => {
+      throw new Error('boom')
+    })
+
+    await expect(retryAsync(action, { delayMs: 0 })).rejects.toThrow('boom')
+    expect(action).toHaveBeenCalledTimes(3)
   })
 })
 

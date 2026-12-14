@@ -11,7 +11,7 @@ import {
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 
-// 瑕疵修复（2026-10-27）配套单测：裸 param/query 的格式约束管道族 + ParamEnum 的
+// 瑕疵修复配套单测：裸 param/query 的格式约束管道族 + ParamEnum 的
 // optional 形态。管道正则的出处与理由见 libs/pipes/src/base/format.pipe.ts 各类注释。
 
 const PARAM_META: ArgumentMetadata = { type: 'param', metatype: String, data: 'value' }
@@ -77,7 +77,7 @@ describe('pipes：WalnutAdminPipeDeviceId（sys_device.device_id = 服务端签�
   })
 
   it('旧形态（64 位 hex）/ 长度 / 字符集 / 路径 payload 一律 40099', () => {
-    // 这条是批次 11 的 P0 根因：管道仍按 64 位 hex 校验，而 device_id 早已是 d1_ 值 ⇒
+    // 这条是根因：管道仍按 64 位 hex 校验，而 device_id 早已是 d1_ 值 ⇒
     // /system/user/device 的四个 :deviceId 路由（改名 / 锁 / 解锁 / 强制下线）对真实设备恒 40099
     expect(errCodeOf(() => pipe.transform('a'.repeat(64), PARAM_META))).toBe(
       WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,

@@ -3,6 +3,11 @@
 
 // ADR-0017 additions — shared constants previously duplicated across frontend/backend
 
+export type {
+  IWalnutAdminAppAuthCapabilities,
+  IWalnutAdminAppAuthChannelCapability,
+} from './app-auth'
+
 export {
   AppLoggerLogType,
   type AppLoggerLogTypeType,
@@ -16,7 +21,53 @@ export {
 
 export { type IWalnutAdminConstAppCacheType, WalnutAdminConstAppCacheType } from './cache'
 
-export { WalnutAdminConstCookieKeys } from './cookie'
+export {
+  assertCarrierAllowsRealm,
+  assertChannelAllowsRealm,
+  CLIENT_PROFILES,
+  ClientPolicyOnNewLogin,
+  ClientPolicyReplaceScope,
+  ClientPolicySource,
+  ClientType,
+  ClientTypeBodyField,
+  ClientTypeHeader,
+  ClientTypeList,
+  createDefaultClientPolicy,
+  DefaultAbsoluteTtlSeconds,
+  DefaultClientType,
+  DefaultRealm,
+  getClientProfile,
+  getRealmByClientType,
+  getRegistrationRealm,
+  isBrowserClientType,
+  isWalnutAdminClientType,
+  isWalnutAdminRealm,
+  type IWalnutAdminClientPolicy,
+  type IWalnutAdminClientPolicyAdminView,
+  type IWalnutAdminClientPolicyFieldSources,
+  type IWalnutAdminClientPolicyOnNewLogin,
+  type IWalnutAdminClientPolicyReplaceScope,
+  type IWalnutAdminClientPolicySource,
+  type IWalnutAdminClientProfile,
+  type IWalnutAdminClientType,
+  type IWalnutAdminLoginChannel,
+  type IWalnutAdminRealm,
+  type IWalnutAdminRealmGate,
+  type IWalnutAdminRealmSecurityFloor,
+  type IWalnutAdminRefreshTokenTransport,
+  LOGIN_CHANNEL_ALLOWED_REALMS,
+  LoginChannel,
+  Realm,
+  REALM_SECURITY_FLOOR,
+  RealmList,
+  WalnutAdminRealmNotAllowedError,
+} from './client'
+
+export {
+  WalnutAdminConstAuthHeaderKeys,
+  WalnutAdminConstCookieKeys,
+  WalnutAdminConstRefreshTokenBodyField,
+} from './cookie'
 
 export {
   AES_GCM_WIRE,
@@ -29,6 +80,29 @@ export {
 export { DataScope, type DataScopeKey, type DataScopeType } from './data-scope'
 
 export {
+  DESKTOP_APPROVE_SIGN_CONTEXT,
+  DESKTOP_DEVICE_KEY_ALG,
+  DESKTOP_DEVICE_KEY_STORAGE,
+  DESKTOP_LOCAL_PORTS,
+  DESKTOP_LOCAL_PROTOCOL,
+  DESKTOP_SUMMARY_SIGN_ALG,
+  DESKTOP_SUMMARY_SIGN_CONTEXT,
+  DESKTOP_SUMMARY_VERSION,
+  type IWalnutAdminDesktopApprovePayload,
+  type IWalnutAdminDesktopHello,
+  type IWalnutAdminDesktopIntentAccepted,
+  type IWalnutAdminDesktopIntentDecision,
+  type IWalnutAdminDesktopIntentRequest,
+  type IWalnutAdminDesktopLocalPath,
+  type IWalnutAdminDesktopLocalPort,
+  type IWalnutAdminDesktopSummary,
+  type IWalnutAdminDesktopSummaryPayload,
+  WalnutAdminDesktopIntentDecision,
+  WalnutAdminDesktopLocalClient,
+  WalnutAdminDesktopLocalPaths,
+} from './desktop'
+
+export {
   DictBooleanValueConst,
   type DictBooleanValueConstType,
   DictTypeNameConst,
@@ -38,9 +112,7 @@ export {
 export {
   AppKeyStatusConst,
   type AppKeyStatusConstType,
-  DeviceLinkConst,
   DeviceTypeConst,
-  type IDeviceLinkConst,
   type IDeviceTypeConst,
   type ISysDeptStatus,
   type ISysEmployeeStatus,
@@ -102,6 +174,16 @@ export {
   SortOrderValues,
   type SortParam,
 } from './pagination'
+
+export {
+  isWalnutAdminRootActor,
+  type IWalnutAdminPermissionGrant,
+  type IWalnutAdminPermissionMatchMode,
+  type IWalnutAdminPermissionRequirement,
+  matchesWalnutAdminPermission,
+  matchesWalnutAdminPermissionList,
+  matchesWalnutAdminPermissionRequirement,
+} from './permission-match'
 
 export {
   type AppPermission,
@@ -178,6 +260,7 @@ export {
 } from './sse'
 export {
   type IWalnutAdminAccessTokenPayload,
+  type IWalnutAdminIssuedAccessTokenPayload,
   type IWalnutAdminRefreshTokenPayload,
   type IWalnutAdminTokenUser,
 } from './token'
@@ -188,6 +271,12 @@ export { type ILockModeConst, LockModeConst } from './user-lock'
 export {
   AREA_DEPTH_VALUES,
   BACKUP_CODE_MAX_LENGTH,
+  CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS,
+  CLIENT_POLICY_MAX_SESSIONS_MAX,
+  CLIENT_POLICY_MAX_SESSIONS_MIN,
+  CLIENT_POLICY_MIN_ABSOLUTE_TTL_SECONDS,
+  CLIENT_POLICY_REASON_MAX_LENGTH,
+  CLIENT_POLICY_REASON_MIN_LENGTH,
   DEFAULT_PAGE,
   DEFAULT_PAGE_SIZE,
   DEVICE_IP_HISTORY_MAX_SIZE,

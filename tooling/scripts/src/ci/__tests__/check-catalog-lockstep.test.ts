@@ -11,7 +11,9 @@ import {
   parseDeclaredOverrides,
   parseLockedCatalog,
   parseLockedOverrides,
+  parseOverrideSelector,
   readHeadBlob,
+  satisfiesRange,
   topLevelSection,
 } from '../check-catalog-lockstep.ts'
 
@@ -174,7 +176,7 @@ describe('compareCatalogs（纯函数）', () => {
   })
 
   it('catalog 条目被同名 override 覆盖（pnpm 不写 catalogs: 段）⇒ 视为已锁定，绿', () => {
-    // 2026-11-28 的 typescript（TNB 转正）就是这个形态：catalog 里有，锁文件
+    // 的 typescript（TNB 转正）就是这个形态：catalog 里有，锁文件
     // catalogs: 段没有、overrides: 段有同名同值条目。旧判据在这里误报「锁文件里没有」。
     const ws2 =
       'overrides:\n  typescript: npm:typescript-native-bridge@6.0.3\ncatalog:\n  a: 1.0.0\n  typescript: npm:typescript-native-bridge@6.0.3\n'
@@ -325,6 +327,122 @@ describe('compareCatalogs（纯函数）', () => {
   })
 })
 
+describe('parseOverrideSelector', () => {
+  it('拆出 name@range；裸名 / parent>child 不算 selector', () => {
+    expect(parseOverrideSelector('@babel/core@^7')).toEqual({ name: '@babel/core', range: '^7' })
+    expect(parseOverrideSelector('brace-expansion@^1')).toEqual({
+      name: 'brace-expansion',
+      range: '^1',
+    })
+    expect(parseOverrideSelector('glob@10.2.6')).toEqual({ name: 'glob', range: '10.2.6' })
+    expect(parseOverrideSelector('@babel/core')).toBeNull()
+    expect(parseOverrideSelector('axios')).toBeNull()
+    expect(parseOverrideSelector('follow-redirects>debug')).toBeNull()
+  })
+})
+
+describe('satisfiesRange（selector 实际用到的语法子集）', () => {
+  it('caret / 并列比较 / 精确版本 / 不认识的写法', () => {
+    expect(satisfiesRange('7.29.17', '^7')).toBe(true)
+    expect(satisfiesRange('8.1.5', '^7')).toBe(false)
+    expect(satisfiesRange('11.0.10', '>=11.0.0 <12')).toBe(true)
+    expect(satisfiesRange('12.0.0', '>=11.0.0 <12')).toBe(false)
+    expect(satisfiesRange('10.5.0', '10.5.0')).toBe(true)
+    expect(satisfiesRange('10.5.0', '10.2.6')).toBe(false)
+    expect(satisfiesRange('7.29.17', '^7 || ^8')).toBe(true)
+    // semver 的范围默认不匹配 prerelease（范围自身没带 prerelease 时）
+    expect(satisfiesRange('7.29.17-beta.1', '^7')).toBe(false)
+    // 不支持 `1.x` 这类前缀写法：返回 null（调用方按「无法证明被覆盖」保守处理）
+    expect(satisfiesRange('7.29.17', '1.x')).toBeNull()
+  })
+})
+
+describe('compareCatalogs：scoped override（`pkg@range` selector）', () => {
+  const wsScoped =
+    "overrides:\n  '@babel/core@^7': 7.29.17\ncatalog:\n  a: 1.0.0\n  '@babel/core': 7.29.17\n"
+
+  /**
+   * 合成锁文件：`catalogs:` 里只有 a（`@babel/core` 被 scoped override 挤掉），
+   * `packages:` 里按给定版本造出解析记录。
+   */
+  function lockWithBabel(versions: string[]): string {
+    return [
+      'catalogs:',
+      '  default:',
+      '    a:',
+      '      specifier: 1.0.0',
+      '      version: 1.0.0',
+      'overrides:',
+      "  '@babel/core@^7': 7.29.17",
+      'packages:',
+      ...versions.flatMap((v) => [
+        `  '@babel/core@${v}':`,
+        '    resolution: {integrity: sha512-x}',
+      ]),
+      '',
+    ].join('\n')
+  }
+
+  it('scoped override + catalog 共存：直接声明者 7.29.17、^8 声明者 8.1.5 ⇒ 绿', () => {
+    // 的 weapp-vite 接入就是这个形态：catalog 里 `@babel/core: 7.29.17`，
+    // override 用 `@babel/core@^7` 只钉 Babel 7 链，weapp-vite 的 ^8 解析出 8.1.5 不受影响。
+    // 旧判据按同名匹配 ⇒ 误报「catalog 声明了 @babel/core 但锁文件里没有」。
+    expect(compareCatalogs(wsScoped, lockWithBabel(['7.29.17', '8.1.5']))).toEqual([])
+  })
+
+  it('scoped override 与裸 override 并存：裸名照旧比对，不重复报', () => {
+    const ws2 = "overrides:\n  foo: 2.0.0\n  'foo@^1': 1.5.0\ncatalog:\n  a: 1.0.0\n  foo: 2.0.0\n"
+    const lock = [
+      'catalogs:',
+      '  default:',
+      '    a:',
+      '      specifier: 1.0.0',
+      '      version: 1.0.0',
+      'overrides:',
+      '  foo: 2.0.0',
+      "  'foo@^1': 1.5.0",
+      'packages:',
+      '  foo@2.0.0:',
+      '    resolution: {integrity: sha512-x}',
+      '  foo@1.5.0:',
+      '    resolution: {integrity: sha512-y}',
+      '',
+    ].join('\n')
+    expect(compareCatalogs(ws2, lock)).toEqual([])
+  })
+
+  it('scoped range 覆盖 catalog 声明值但 override 值不同 ⇒ 红（直接声明者会被降级）', () => {
+    const ws2 =
+      "overrides:\n  '@babel/core@^7': 7.28.6\ncatalog:\n  a: 1.0.0\n  '@babel/core': 7.29.17\n"
+    const lock = [
+      'catalogs:',
+      '  default:',
+      '    a:',
+      '      specifier: 1.0.0',
+      '      version: 1.0.0',
+      'overrides:',
+      "  '@babel/core@^7': 7.28.6",
+      'packages:',
+      "  '@babel/core@7.28.6':",
+      '    resolution: {integrity: sha512-x}',
+      "  '@babel/core@8.1.5':",
+      '    resolution: {integrity: sha512-y}',
+      '',
+    ].join('\n')
+    const f = compareCatalogs(ws2, lock)
+    expect(f.map((x) => x.rule)).toEqual(['catalog-lockstep'])
+    expect(f[0]!.detail).toContain('`@babel/core`')
+    expect(f[0]!.detail).toContain('直接声明者钉到 7.28.6')
+  })
+
+  it('解析版本落在 scoped range 内却不等于 override 值 ⇒ 红（override 未生效）', () => {
+    const f = compareCatalogs(wsScoped, lockWithBabel(['7.28.6', '8.1.5']))
+    expect(f.map((x) => x.rule)).toEqual(['catalog-lockstep'])
+    expect(f[0]!.detail).toContain('7.28.6')
+    expect(f[0]!.detail).toContain('override 未生效')
+  })
+})
+
 describe('collectFindings（比对 HEAD 里那一对）', () => {
   it('hEAD 里的 catalog 与锁文件锁步', () => {
     expect(collectFindings(ROOT).map((f) => `${f.rule} :: ${f.detail}`)).toEqual([])
@@ -336,9 +454,12 @@ describe('collectFindings（比对 HEAD 里那一对）', () => {
     const locked = parseLockedCatalog(lock)
     const overrides = parseLockedOverrides(lock)
     expect(declared.size).toBeGreaterThan(100)
-    // 被同名 override 覆盖的条目按 pnpm 的锁文件形态**不在** catalogs: 段，
-    // 所以不变量是「每个声明都能在 catalogs: 或 overrides: 里找到」，不是 size 严格相等
-    expect([...declared.keys()].filter((k) => !locked.has(k) && !overrides.has(k))).toEqual([])
+    // 被 override 覆盖的条目按 pnpm 的锁文件形态**不在** catalogs: 段，
+    // 所以不变量是「每个声明都能在 catalogs:、overrides:（裸名或 `name@range` selector）里找到」
+    const overridden = new Set(
+      [...overrides.keys()].map((k) => parseOverrideSelector(k)?.name ?? k),
+    )
+    expect([...declared.keys()].filter((k) => !locked.has(k) && !overridden.has(k))).toEqual([])
     expect(locked.size).toBeGreaterThan(100)
   })
 

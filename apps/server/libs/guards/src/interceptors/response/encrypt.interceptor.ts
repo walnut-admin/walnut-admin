@@ -25,7 +25,7 @@ export class WalnutAdminInterceptorResponseEncrypt implements NestInterceptor {
     data: T extends Recordable ? T : any,
     fields: keyof T | (keyof T)[],
   ) {
-    // F-44：噪声过滤，**不是安全边界** —— isPostman 已被 isDev 门住（生产恒 false），权威说明见 apps/api/src/middleware/src/user-agent.middleware.ts 的 isPostmanRuntimeRequest。
+    // 噪声过滤，**不是安全边界** —— isPostman 已被 isDev 门住（生产恒 false），权威说明见 apps/api/src/middleware/src/user-agent.middleware.ts 的 isPostmanRuntimeRequest。
     if (request.isPostman) {
       this.logger.debug(`Skipping encryption for Postman request`)
       return data
@@ -84,7 +84,8 @@ export class WalnutAdminInterceptorResponseEncrypt implements NestInterceptor {
     )
 
     this.logger.debug(
-      `Response encryption interceptor triggered for ${request.method} ${request.url}`,
+      // 只打 path（不含 query）：URL 的 query 可能带一次性凭据 / 验证码原文。
+      `Response encryption interceptor triggered for ${request.method} ${request.path}`,
     )
 
     return next.handle().pipe(

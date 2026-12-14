@@ -5,7 +5,8 @@ import {
   WalnutAdminConstDataScopeMode,
 } from '@walnut-server/const/app/dataScope'
 import { WalnutAdminConstAppSettingScopeType } from '@walnut-server/const/app/setting'
-import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
+import { WalnutAdminConstRoleMode, WalnutAdminConstSafeUserId } from '@walnut-server/const/role'
+import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { DataScopeService } from '../data-scope.service'
@@ -22,6 +23,7 @@ interface FakeRole {
   roleName: string
   status: boolean
   dataScope: number
+  realm?: string
 }
 
 interface FakeUser {
@@ -29,6 +31,8 @@ interface FakeUser {
   roleMode: string
   currentRole: string | null
   deptId: string | null
+  realm?: string
+  status?: boolean
 }
 
 class FakeCache {
@@ -613,5 +617,375 @@ describe('data-scope service 解析与缓存', () => {
       `AUTH:DATA_SCOPE:0:${USER_B}`,
       `AUTH:DATA_SCOPE:dept:${USER_B}`,
     ])
+  })
+})
+
+/**
+ * 管理端「按 id 操作用户」的部门天花板校验。
+ *
+ * 背景：清密 / 重置锁屏操作的是 RLS 豁免表，行级策略拦不住；本用例钉住应用层收口
+ * —— 受限管理员不能越出部门天花板，root / ALL 不受限。
+ */
+describe('data-scope service：assertUserInScope（P2-4）', () => {
+  let ctx: ReturnType<typeof createService>
+
+  function addTarget(userId: string, deptId: string | null) {
+    ctx.userRepo.users.set(userId, {
+      id: userId,
+      roleMode: WalnutAdminConstRoleMode.SWITCH,
+      currentRole: 'role-self',
+      deptId,
+    })
+  }
+
+  beforeEach(() => {
+    ctx = createService()
+  })
+
+  it('aLL（root）→ 放行任意目标', async () => {
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-root'])
+    ctx.roleRepo.roles.set('role-root', {
+      id: 'role-root',
+      roleName: 'root',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    addTarget(USER_B, DEPT_B)
+
+    await expect(ctx.service.assertUserInScope(USER, USER_B)).resolves.toBeUndefined()
+  })
+
+  it('p1-2：非 root 的 ALL 管理员操作 root 目标 → 40105（数据权限不能替代目标保护）', async () => {
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-all'])
+    ctx.roleRepo.roles.set('role-all', {
+      id: 'role-all',
+      roleName: 'admin',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    // 目标绑定 root 角色（非 safe user id 也不影响保护）
+    ctx.roleRepo.orderedRoleIds.set(USER_B, ['role-target-root'])
+    ctx.roleRepo.roles.set('role-target-root', {
+      id: 'role-target-root',
+      roleName: 'root',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    addTarget(USER_B, DEPT_B)
+
+    await expect(ctx.service.assertUserInScope(USER, USER_B)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+  })
+
+  it('p1-2：目标绑定 developer → 非 root 40105；root 操作者放行', async () => {
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-all'])
+    ctx.roleRepo.roles.set('role-all', {
+      id: 'role-all',
+      roleName: 'admin',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    ctx.roleRepo.orderedRoleIds.set(USER_B, ['role-target-dev'])
+    ctx.roleRepo.roles.set('role-target-dev', {
+      id: 'role-target-dev',
+      roleName: 'developer',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    addTarget(USER_B, DEPT_A)
+
+    await expect(ctx.service.assertTargetUserProtected(USER, USER_B)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+
+    ctx.roleRepo.orderedRoleIds.set(USER_C, ['role-root'])
+    ctx.roleRepo.roles.set('role-root', {
+      id: 'role-root',
+      roleName: 'root',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    addTarget(USER_C, DEPT_A)
+
+    await expect(ctx.service.assertTargetUserProtected(USER_C, USER_B)).resolves.toBeUndefined()
+  })
+
+  it('p1-2：目标 id 命中 safe user id（无角色行）→ 非 root 40105', async () => {
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-all'])
+    ctx.roleRepo.roles.set('role-all', {
+      id: 'role-all',
+      roleName: 'admin',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    const safeUserId = WalnutAdminConstSafeUserId[0]
+    if (safeUserId === undefined) throw new Error('WalnutAdminConstSafeUserId 不应为空')
+    addTarget(safeUserId, DEPT_A)
+
+    await expect(ctx.service.assertTargetUserProtected(USER, safeUserId)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+  })
+
+  it('p1-2：actor === target 的自操作不受目标保护限制（本人可改自己资料/口令）', async () => {
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-root'])
+    ctx.roleRepo.roles.set('role-root', {
+      id: 'role-root',
+      roleName: 'root',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+
+    await expect(ctx.service.assertTargetUserProtected(USER, USER)).resolves.toBeUndefined()
+    await expect(ctx.service.assertUserInScope(USER, USER)).resolves.toBeUndefined()
+  })
+
+  it('p1-2：普通目标不受影响（非 root ALL 管理员仍可操作）', async () => {
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-all'])
+    ctx.roleRepo.roles.set('role-all', {
+      id: 'role-all',
+      roleName: 'admin',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    ctx.roleRepo.orderedRoleIds.set(USER_B, ['role-normal'])
+    ctx.roleRepo.roles.set('role-normal', {
+      id: 'role-normal',
+      roleName: 'business',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.SELF,
+    })
+    addTarget(USER_B, DEPT_B)
+
+    await expect(ctx.service.assertUserInScope(USER, USER_B)).resolves.toBeUndefined()
+  })
+
+  it('sELF → 只允许本人，他人 40105', async () => {
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-self'])
+    ctx.roleRepo.roles.set('role-self', {
+      id: 'role-self',
+      roleName: 'a',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.SELF,
+    })
+    addTarget(USER_B, DEPT_A)
+
+    await expect(ctx.service.assertUserInScope(USER, USER)).resolves.toBeUndefined()
+    await expect(ctx.service.assertUserInScope(USER, USER_B)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+  })
+
+  it('dEPT → 目标在本部门放行，跨部门 40105', async () => {
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-dept'])
+    ctx.roleRepo.roles.set('role-dept', {
+      id: 'role-dept',
+      roleName: 'a',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.DEPT,
+    })
+    addTarget(USER_B, DEPT_A)
+    addTarget(USER_C, DEPT_B)
+
+    await expect(ctx.service.assertUserInScope(USER, USER_B)).resolves.toBeUndefined()
+    await expect(ctx.service.assertUserInScope(USER, USER_C)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+  })
+
+  it('cUSTOM → 只看 sys_role_dept 清单（本部门不在清单里就拒绝）', async () => {
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-custom'])
+    ctx.roleRepo.roles.set('role-custom', {
+      id: 'role-custom',
+      roleName: 'a',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.CUSTOM,
+    })
+    ctx.roleRepo.deptsByRole.set('role-custom', [DEPT_B])
+    addTarget(USER_B, DEPT_B)
+    addTarget(USER_C, DEPT_A)
+
+    await expect(ctx.service.assertUserInScope(USER, USER_B)).resolves.toBeUndefined()
+    await expect(ctx.service.assertUserInScope(USER, USER_C)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+  })
+
+  it('目标不存在 / 无部门 → 40105（不泄露存在性）', async () => {
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-dept'])
+    ctx.roleRepo.roles.set('role-dept', {
+      id: 'role-dept',
+      roleName: 'a',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.DEPT,
+    })
+    addTarget(USER_B, null)
+
+    await expect(ctx.service.assertUserInScope(USER, 'missing-user')).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+    await expect(ctx.service.assertUserInScope(USER, USER_B)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+  })
+})
+
+/**
+ * R2 批次 B3：realm-aware 数据权限 + 设备反查用的非抛出判定 + SYS_USER 恢复的高角色门。
+ */
+describe('data-scope service：realm 过滤 / isUserInScope / isRootOrDeveloperActor', () => {
+  it('isUserInScope：SELF 仅本人，ALL 任意目标', async () => {
+    const ctx = createService()
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-self'])
+    ctx.roleRepo.roles.set('role-self', {
+      id: 'role-self',
+      roleName: 'a',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.SELF,
+    })
+    ctx.userRepo.users.set(USER_B, {
+      id: USER_B,
+      roleMode: WalnutAdminConstRoleMode.SWITCH,
+      currentRole: 'role-self',
+      deptId: DEPT_B,
+    })
+
+    await expect(ctx.service.isUserInScope(USER, USER)).resolves.toBe(true)
+    await expect(ctx.service.isUserInScope(USER, USER_B)).resolves.toBe(false)
+
+    // 角色变更后清缓存（真实链路由 invalidateForRole / bumpEpoch 负责）
+    ctx.cache.store.clear()
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-root'])
+    ctx.roleRepo.roles.set('role-root', {
+      id: 'role-root',
+      roleName: 'root',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+    })
+    await expect(ctx.service.isUserInScope(USER, USER_B)).resolves.toBe(true)
+  })
+
+  it('isUserInScope：DEPT 按目标 deptId；目标无部门 → false', async () => {
+    const ctx = createService()
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-dept'])
+    ctx.roleRepo.roles.set('role-dept', {
+      id: 'role-dept',
+      roleName: 'a',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.DEPT,
+    })
+    ctx.userRepo.users.set(USER_B, {
+      id: USER_B,
+      roleMode: WalnutAdminConstRoleMode.SWITCH,
+      currentRole: 'role-self',
+      deptId: DEPT_A,
+    })
+    ctx.userRepo.users.set(USER_C, {
+      id: USER_C,
+      roleMode: WalnutAdminConstRoleMode.SWITCH,
+      currentRole: 'role-self',
+      deptId: DEPT_B,
+    })
+
+    await expect(ctx.service.isUserInScope(USER, USER_B)).resolves.toBe(true)
+    await expect(ctx.service.isUserInScope(USER, USER_C)).resolves.toBe(false)
+    await expect(ctx.service.isUserInScope(USER, 'missing-user')).resolves.toBe(false)
+  })
+
+  it('isRootOrDeveloperActor：同 realm 启用的 developer 放行；跨 realm / 停用 / 普通角色拒绝', async () => {
+    const ctx = createService()
+    ctx.userRepo.users.set(USER, {
+      id: USER,
+      roleMode: WalnutAdminConstRoleMode.COMBINE,
+      currentRole: 'role-dev',
+      deptId: DEPT_A,
+      realm: 'admin',
+      status: true,
+    })
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-dev'])
+    ctx.roleRepo.roles.set('role-dev', {
+      id: 'role-dev',
+      roleName: 'developer',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+      realm: 'admin',
+    })
+
+    await expect(ctx.service.isRootOrDeveloperActor(USER)).resolves.toBe(true)
+
+    // 停用 → 拒绝
+    ctx.roleRepo.roles.set('role-dev', {
+      id: 'role-dev',
+      roleName: 'developer',
+      status: false,
+      dataScope: WalnutAdminConstDataScope.ALL,
+      realm: 'admin',
+    })
+    await expect(ctx.service.isRootOrDeveloperActor(USER)).resolves.toBe(false)
+
+    // app realm 的 developer 不能给 admin 操作者提权
+    ctx.roleRepo.roles.set('role-dev', {
+      id: 'role-dev',
+      roleName: 'developer',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+      realm: 'app',
+    })
+    await expect(ctx.service.isRootOrDeveloperActor(USER)).resolves.toBe(false)
+  })
+
+  it('computeForUser：app realm 用户 + admin 角色 junction → 无有效角色 → CUSTOM 空集', async () => {
+    const ctx = createService()
+    ctx.userRepo.users.set(USER, {
+      id: USER,
+      roleMode: WalnutAdminConstRoleMode.COMBINE,
+      currentRole: 'role-admin-root',
+      deptId: DEPT_A,
+      realm: 'app',
+    })
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-admin-root'])
+    ctx.roleRepo.roles.set('role-admin-root', {
+      id: 'role-admin-root',
+      roleName: 'root',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+      realm: 'admin',
+    })
+
+    await expect(ctx.service.computeForUser(USER)).resolves.toEqual({
+      mode: WalnutAdminConstDataScopeMode.CUSTOM,
+      deptIds: [],
+    })
+  })
+
+  it('computeForUser：admin 用户 + app 角色 junction → 只认 admin 角色（不获得 app 角色语义）', async () => {
+    const ctx = createService()
+    ctx.userRepo.users.set(USER, {
+      id: USER,
+      roleMode: WalnutAdminConstRoleMode.COMBINE,
+      currentRole: 'role-app-root',
+      deptId: DEPT_A,
+      realm: 'admin',
+    })
+    ctx.roleRepo.orderedRoleIds.set(USER, ['role-app-root', 'role-admin-self'])
+    ctx.roleRepo.roles.set('role-app-root', {
+      id: 'role-app-root',
+      roleName: 'root',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.ALL,
+      realm: 'app',
+    })
+    ctx.roleRepo.roles.set('role-admin-self', {
+      id: 'role-admin-self',
+      roleName: 'admin',
+      status: true,
+      dataScope: WalnutAdminConstDataScope.SELF,
+      realm: 'admin',
+    })
+
+    await expect(ctx.service.computeForUser(USER)).resolves.toEqual({
+      mode: WalnutAdminConstDataScopeMode.SELF,
+    })
   })
 })

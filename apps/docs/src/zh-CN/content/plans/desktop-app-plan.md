@@ -26,6 +26,10 @@
 - electron-builder = 26.x 稳定线起步；27 线（Ed25519 清单签名等新行为）在 P4 前评估（见 §5）。
 - Linux 维持不做（红线，D5）。
 
+> **2026-12-12 后续**：[ADR 0042](../adr/0042-desktop-quick-login-fixed-port-device-key.md) 已把 D7 的
+> 「随机端口」改为固定端口 `47821 / 47822 / 47823` 顺序绑定；随机端口只在整组固定端口不可用时
+> 回退承载页面并关闭发现面。D7 的其余 loopback / 反代结论不变。
+
 D1–D6 覆盖「做不做、用什么壳、怎么装、装到哪些平台」；§5 只保留仍真实开放的触发项（macOS 开启时机、electron-builder 27 线评估、签名触发路径）。
 
 ## 1. 目标与原则
@@ -328,7 +332,7 @@ electron 的 postinstall 会下载 Electron 二进制，pnpm 默认拒绝执行�
 - [mobile-app / miniapp 实施计划](./mobile-miniapp-plan.md) —— D11 与批次顺序互认；桌面批次完成后再启动
 - [Package 抽离实施计划](./package-extraction-plan.md) —— 新端批次接口与共享包治理口径
 - [ADR 0039 多端客户端选型](../adr/0039-multi-end-client-selection.md) —— Electron / Capacitor /
-  Taro 的选型定案与发版资产口径
+  小程序（原 Taro，2026-12-09 起 weapp-vite）的选型定案与发版资产口径
 - [ADR 0040 桌面壳 loopback 集成](../adr/0040-desktop-shell-loopback-integration.md) —— D7 方案 A
   的决策记录与安全加固基线
 - [架构地图](../monorepo/architecture.md) —— 现状判据与「我要加 X，该放哪」

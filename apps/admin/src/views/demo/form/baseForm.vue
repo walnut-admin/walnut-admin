@@ -492,18 +492,10 @@ const schemas: WForm.Schema.Item<typeof formData.value>[] = [
   // {
   //   type: 'Extend:RoleSelect',
   //   formProp: {
-  //     label: 'Role Select',
-  //     path: 'formRoleSelect',
-  //   },
-  // },
 
   // {
   //   type: 'Vendor:Tinymce',
   //   formProp: {
-  //     label: 'Tinymce',
-  //     path: 'formTinymce',
-  //   },
-  // },
 ]
 </script>
 

@@ -4,7 +4,7 @@ import { LoggerContextService } from '../logger-context.service'
 import { ALSRequestService } from '../request.service'
 
 /**
- * D13② 的共存判据（`libs/context` 并入 `libs/als`：**模块合一、ALS 实例不合并**）。
+ * 的共存判据（`libs/context` 并入 `libs/als`：**模块合一、ALS 实例不合并**）。
  *
  * 两套 store 都靠 `run()` 做整段替换，共用实例时后跑的 `run()` 会把先前那份顶掉 ——
  * `ALSRequestInterceptor` 一进请求上下文，handler 里 winston formatter 就读不到 requestId。

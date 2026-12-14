@@ -3,25 +3,13 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * 初始 schema —— 26 表全量 DDL（24 主表 + sys_user_role / sys_role_menu 两张关联表）。
+ * 初始 schema：26 表全量 DDL（24 主表 + 2 关联表），down 完整可逆。
  *
- * 结构真源：`apps/docs/src/zh-CN/content/plans/postgres-migration-phase2.md`（2026-10-25 全部拍板定稿）。
- * 本文件是该设计的可执行形态，逐列 / 逐索引 / 逐约束对齐；列数 298、jsonb 17、
- * 索引 82（含 PK 与唯一索引）、FK 17，口径见文档第 1 节总览。
- *
- * 手写而非 `migration:generate` 产出的原因（phase2 第 6 节）：partial unique index（WHERE 子句）、
- * CHECK 约束、pg_trgm GIN、FK 的 on delete 行为、关联表的复合 PK —— 这几类 generate 不可靠。
- * 约束命名规约：`pk_<table>` / `fk_<table>_<col>` / `ck_<table>_<col>` / 唯一与普通索引用文档
- * 登记名（`uq_*` / `idx_*`）。
- *
- * 顺序尊重 FK 依赖：无依赖表（含被引用的 sys_role / sys_device）→ sys_user → sys_menu（自引用）
- * → 关联表 → 从属表 → 日志 / 审计 / 会话表。down 完整可逆（反序 DROP TABLE + DROP EXTENSION）。
- *
- * 与文档字面不一致、按 const 为准落地的两处（详见 B0a 交付报告与 review 修订）：
- * - sys_log_operate.operation：文档写 varchar(16)，但注明「以 const 为准生成」，const 最长值
- *   25 字符 → 按 const 口径放宽 varchar(32)，CHECK 取全部 10 个 const 值；
- * - sys_log_operate.action_type：CHECK 取全部 10 个 const 值（含文档漏掉的 REFRESH / AUTH
- *   —— 少这两个会让 B8 迁移操作日志时写 REFRESH/AUTH 日志直接违反约束）。
+ * 结构真源：`apps/docs/src/zh-CN/content/plans/postgres-migration-phase2.md`。
+ * 手写而非 `migration:generate`：partial unique / CHECK / pg_trgm GIN / FK on delete /
+ * 复合 PK 这几类 generate 不可靠；命名规约 `pk_/fk_/ck_/uq_/idx_`，顺序尊重 FK 依赖。
+ * 与文档字面不一致处按 const 放宽：sys_log_operate.operation varchar(32)，
+ * action_type CHECK 取全部 10 个 const 值（含 REFRESH / AUTH）。
  */
 /**
  * up 的 DDL 段落。每段是一个数组，flat 后按顺序执行：
@@ -65,8 +53,7 @@ const UP_SECTIONS: string[][] = [
   ],
   [
     // phase2 4.4 sys_lang（7 列 / 2 索引；lang 按 Q2 定案补 UNIQUE）
-    // C10-2 / D9：lang 封闭到 contract Locale 值集（新库在 InitSchema 就带约束；
-    // 存量库由 1793420000000-SysLangLocaleCheck 清理后补同一约束）
+    // lang 封闭到 contract Locale 值集；存量库由后续迁移清理后补同一约束
     `CREATE TABLE sys_lang (
       id uuid NOT NULL DEFAULT gen_random_uuid(),
       lang varchar(16) NOT NULL,
@@ -380,15 +367,15 @@ const UP_SECTIONS: string[][] = [
     'CREATE INDEX idx_dict_data_type_order ON sys_dict_data (type_id, sort_order)',
   ],
   [
-    // phase2 4.9 sys_user_device（12 列 / 4 索引 / 2 FK；(user_id, device_id) UNIQUE —— Q2 定案；
-    // device_id 按业务键 FK —— Q5 定案）
+    // phase2 4.9 sys_user_device（11 列 / 4 索引 / 2 FK；(user_id, device_id) UNIQUE —— Q2 定案；
+    // device_id 按业务键 FK —— Q5 定案）。link_type 无写入/消费方，已由
+    // 1793480000000-UserDeviceDropLinkType 从存量库删除，基线不再建该列。
     `CREATE TABLE sys_user_device (
       id uuid NOT NULL DEFAULT gen_random_uuid(),
       device_name text NULL,
       user_id uuid NOT NULL,
       device_id text NOT NULL,
       link boolean NOT NULL DEFAULT false,
-      link_type varchar(8) NOT NULL DEFAULT 'system',
       locked boolean NOT NULL DEFAULT false,
       last_active_at timestamptz NULL,
       trusted boolean NOT NULL DEFAULT false,
@@ -397,8 +384,7 @@ const UP_SECTIONS: string[][] = [
       updated_at timestamptz NOT NULL DEFAULT now(),
       CONSTRAINT pk_sys_user_device PRIMARY KEY (id),
       CONSTRAINT fk_user_device_user FOREIGN KEY (user_id) REFERENCES sys_user (id) ON DELETE CASCADE,
-      CONSTRAINT fk_user_device_device FOREIGN KEY (device_id) REFERENCES sys_device (device_id) ON DELETE CASCADE,
-      CONSTRAINT ck_user_device_link_type CHECK (link_type IN ('user', 'admin', 'system'))
+      CONSTRAINT fk_user_device_device FOREIGN KEY (device_id) REFERENCES sys_device (device_id) ON DELETE CASCADE
     )`,
     'CREATE UNIQUE INDEX uq_user_device ON sys_user_device (user_id, device_id)',
     'CREATE INDEX idx_user_device_device ON sys_user_device (device_id)',
@@ -540,7 +526,7 @@ const UP_SECTIONS: string[][] = [
       device_id text NULL,
       authenticated_at timestamptz NOT NULL DEFAULT now(),
       CONSTRAINT pk_sys_log_auth PRIMARY KEY (id),
-      CONSTRAINT ck_log_auth_type CHECK (type IN ('opaque', 'qrcode', 'otp', 'emailAddress', 'phoneNumber', 'github', 'gitee', 'googleFedCM'))
+      CONSTRAINT ck_log_auth_type CHECK (type IN ('opaque', 'qrcode', 'otp', 'emailAddress', 'phoneNumber', 'github', 'gitee', 'googleFedCM', 'wechat', 'device', 'password'))
     )`,
     'CREATE INDEX idx_log_auth_at ON sys_log_auth (authenticated_at DESC)',
     'CREATE INDEX idx_log_auth_user ON sys_log_auth (user_id)',

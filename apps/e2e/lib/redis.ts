@@ -7,6 +7,7 @@
  * 机器，清理必须按 deviceId 精确命中；顺手清库会把同机其它会话的数据一起带走。
  */
 import type { RedisClientType } from 'redis'
+import { createHash } from 'node:crypto'
 import { createClient } from 'redis'
 import {
   assertE2eRedisPort,
@@ -56,7 +57,7 @@ export async function readLockCache(
   }
 }
 
-/** 设备级 MFA 已验证缓存键（`mfa.cache`；D3 的 40115 回归要把它删掉） */
+/** 设备级 MFA 已验证缓存键（`mfa.cache`； 的 40115 回归要把它删掉） */
 export function mfaVerifiedKey(userId: string, deviceId: string): string {
   return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_VERIFIED}:${userId}:${deviceId}`
 }
@@ -173,7 +174,6 @@ export function riskFailedLoginKey(identifier: string, deviceId: string): string
  *
  * **入参是归一化后的 IP**：服务端 `normalizeIp` 把所有 localhost（127/8、::1）统一成
  * `127.0.0.1`，所以 E2E 的每个 127/8 客户端在临时名单上共享同一个键 —— 这正是 U12
- * 必须「用完立刻精确删」的原因（workers=1 时窗口内没有并发用例）。
  */
 export function ipTempBlacklistKey(normalizedIp: string): string {
   return `${ServerRiskKey.IP_BLACKLIST}:${normalizedIp}`
@@ -194,7 +194,6 @@ export async function deleteCapTokenCache(
  *
  * 与 {@link deleteRiskDeviceState} 的区别见 {@link riskChallengeUserDeviceKey}：U13–U15
  * 要证明的是 post-auth CAP（USER_DEVICE_UNTRUSTED / TRUST_EXPIRED），不能被 pre-auth 的
- * DEVICE_NEW 重新武装干扰；设备级标记与 `risk:device` 缓存保持登录链路里的原状。
  */
 export async function deleteUserDeviceRiskState(
   client: E2eRedisClient,
@@ -212,14 +211,6 @@ export async function deleteUserDeviceRiskState(
  * 里 `risk:*` 那几条，以及各服务的键拼法）：
  *
  * - `risk:device:<deviceId>`（device.service，TTL 10min）
- * - `risk:user_device:<userId>:<deviceId>`（user_device.service，TTL 10min）
- * - `risk:failed_login:<identifier>:<deviceId>`（failedLogin.service，末段 = deviceId）
- * - `risk:rate:device:<deviceId>:<minuteKey>`（rate.service 的 `buildKey('device', …)`）
- * - `risk:challenge:device:<deviceId>:<FACTOR>`（challenge.service，DEVICE_ 前缀因子）
- * - `risk:challenge:user-device:<userId>:<deviceId>:<FACTOR>`（challenge.service，USER_DEVICE_ 前缀因子）
- *
- * 后两族（`rate:device` / `challenge:user-device`）是 P2-B 实测的跨轮残留来源：旧清理只认
- * `risk:device` 与 `risk:challenge:device`，它们每轮都会按新 deviceId 重新长出来。
  */
 export function riskDeviceStatePatterns(deviceId: string): string[] {
   return [
@@ -237,9 +228,6 @@ export function riskDeviceStatePatterns(deviceId: string): string[] {
  * 以及所有已处理的 critical factor 标记（device 与 user-device 两个 scope）。
  *
  * 为什么必须清：DEVICE_NEW / DEVICE_RECENT 的挑战标记一旦写入（CAP 解完就写），下一次
- * 请求即使风险因子仍在也会被判「已处理」；回填 created_at 后不清标记，cap-widget 不会出现。
- * rate 计数与 user-device 评估缓存同理：它们是「按 deviceId 生长、TTL 5–10 分钟」的键，
- * 留着就会跨轮占内存，也让「这个设备到底清干净没有」无从判断。
  */
 export async function deleteRiskDeviceState(
   client: E2eRedisClient,
@@ -280,7 +268,6 @@ export function authSessionKeyPattern(deviceId: string): string {
  *
  * 角色授权/停用、用户角色整组替换都会经 `delPermissionsForUser` 按这个前缀清；菜单的
  * permission/status 变更与删除走全量前缀清。用例用它做「缓存失效」的直接判据 ——
- * 该键由 `/auth/permissions` 调用时服务端写入，不需要 fixture 伪造。
  */
 export function permissionsCachePattern(userId: string): string {
   return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_PERMISSIONS}:${userId}:*`
@@ -291,7 +278,6 @@ export function permissionsCachePattern(userId: string): string {
  *
  * 角色切换旅程的判据：切换后应用会重拉 `/auth/permissions`，服务端按新 currentRole 重算并
  * **覆盖**该设备的缓存 —— 旧角色的权限串必须消失（permission.guard 只认这份缓存，留着旧值
- * 就等于授权没变）。
  */
 export async function readPermissionsCache(
   client: E2eRedisClient,
@@ -317,31 +303,31 @@ export async function readPermissionsCache(
   }
 }
 
+/** 登录 intent 的 Web 设备活跃票索引（`AUTH:INTENT:WEB:<deviceId>`；设备级精确删） */
+export function authIntentWebKey(deviceId: string): string {
+  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_INTENT_WEB}:${deviceId}`
+}
+
+/** 与 `LoginIntentRateService.rateKey` 同口径：`sha256(value)` 前 32 hex */
+function loginIntentRateDigest(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex').slice(0, 32)
+}
+
 /**
- * 该设备的**应用缓存**键模式（全族，逐条对齐 `scripts/redis-gc.ts` 的 `DEVICE_KEY_FAMILIES`
- * 里 `cache:*` / `murlock:*` 那几条，以及服务端的 `WalnutAdminConstAppCacheKeys` 拼法）：
- *
- * - `SYSTEM:DEVICE:<deviceId>` / `SYSTEM:DEVICE:COOKIE_RENEW:<deviceId>`（device.cache）
- * - `AUTH:SESSIONS:<userId>:<deviceId>:<sid>`（session.service）
- * - `AUTH:PERMISSIONS:<userId>:<deviceId>`（permissions.cache）
- * - `AUTH:MFA:VERIFIED:<userId>:<deviceId>` / `AUTH:MFA:TOTP:<userId>:<deviceId>`
- *   / `AUTH:MFA:WEBAUTN:<userId>:<deviceId>:<type>`（mfa.cache）
- * - `AUTH:OPAQUE_STATE:<userName>:<deviceId>:SERVER_STATE|SESSION_KEY`（opaque.cache）
- * - `SECURITY:SIGN:TICKET:<deviceId>` / `SECURITY:SIGN:AES_KEY:<deviceId>`（sign.cache）
- * - `SECURITY:CAP_TOKEN:<deviceId>:<tokenFingerprint>`（cap.cache）
- * - `SECURITY:RSA:PUB_KEY:<deviceId>`（cache.rsa）
- * - `sensitive_op:<userId>:<deviceId>:<level>`（SecuritySensitiveService 的敏感操作授权键；
- *   裸 Redis 键，无 `WALNUT_CACHE_` 前缀，TTL 15 分钟）
- * - `SECURITY:LOCK:<userId>:<deviceId>`（lock cache）
- * - `APP:MURLOCK:CAP:<deviceId>` / `APP:MURLOCK:SIGN:<deviceId>` /
- *   `APP:MURLOCK:DEVICE:IP_CHANGE:<deviceId>` / `APP:MURLOCK:LOCK_GUARD:<userId>:<deviceId>` /
- *   `APP:MURLOCK:RISK:FAILED_LOGIN:<deviceId>:<identifier>` /
- *   `APP:MURLOCK:RISK:DEVICE:<deviceId>` / `APP:MURLOCK:RISK:USER_DEVICE:<userId>:<deviceId>`
- *   （各 guard 与 risk 评估的分布式锁；请求级、正常即释，崩溃才残留）
- *
- * 存在的意义：断言失败时用例末尾的手写清理会被跳过，这些键会跨轮存活（例如 TOTP 的 30s 窗口
- * 键、CAP token 的指纹键），下一轮同 deviceId 不会复现（deviceId 随机），但它们会一直占着栈的
- * 内存与「这个设备到底清干净没有」的判断面。fixture 统一调这里兜底。
+ * 设备维度的 `AUTH:INTENT:RATE` 精确键（服务端键里只有摘要，不能按设备 id 模式扫）。
+ * 覆盖 create / status / scan / confirm / exchange 五个 device scope 维度。
+ */
+export function authIntentRateDeviceKeys(deviceId: string): string[] {
+  const digest = loginIntentRateDigest(deviceId)
+  return ['create:device', 'status:device', 'scan:device', 'confirm:device', 'exchange:device'].map(
+    (dimension) => `${CACHE_PREFIX}_${ServerCacheKey.AUTH_INTENT_RATE}:${dimension}:${digest}`,
+  )
+}
+
+/**
+ * 该设备的应用缓存键模式（全族对齐 redis-gc.ts 的 DEVICE_KEY_FAMILIES 与 server 键拼法）：
+ * 设备缓存 / 会话 / 权限 / MFA / OPAQUE / 登录 intent WEB 索引（票本体按 idHash 精确删）/
+ * 签名 / CAP / RSA / 锁与敏感操作授权。LINK: apps/e2e/lib/server-consts.ts
  */
 export function deviceScopedKeyPatterns(deviceId: string): string[] {
   return [
@@ -353,6 +339,7 @@ export function deviceScopedKeyPatterns(deviceId: string): string[] {
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_TOTP}:*:${deviceId}`,
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_WEBAUTN}:*:${deviceId}:*`,
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_OPAQUE_STATE}:*:${deviceId}:*`,
+    authIntentWebKey(deviceId),
     `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_SIGN_TICKET}:${deviceId}`,
     `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_SIGN_AES_KEY}:${deviceId}`,
     `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_CAP_TOKEN}:${deviceId}:*`,
@@ -371,16 +358,38 @@ export function deviceScopedKeyPatterns(deviceId: string): string[] {
 }
 
 /**
- * 删掉该设备上的**全部** Redis 键（用例收尾的自清理用）。**不 FLUSHDB**。
- *
- * 键形见 {@link deviceScopedKeyPatterns}；风控状态见 {@link riskDeviceStatePatterns}
- * （fixture 两处都调，见 `lib/device-fixtures.ts` 的 `cleanupDevices`）。
+ * 删掉该设备上的全部 Redis 键（用例收尾自清理；不 FLUSHDB）。模式见
+ * {@link deviceScopedKeyPatterns}，风控见 {@link riskDeviceStatePatterns}。
+ * 登录 intent 票本体只含 sha256(intentId)：先读 WEB 索引拿 idHash 再精确删。
  */
 export async function deleteDeviceScopedKeys(
   client: E2eRedisClient,
   deviceId: string,
 ): Promise<number> {
-  return deleteByPatterns(client, deviceScopedKeyPatterns(deviceId))
+  const extraKeys: string[] = [...authIntentRateDeviceKeys(deviceId)]
+
+  const webIndexRaw = await client.get(authIntentWebKey(deviceId))
+  if (webIndexRaw !== null) {
+    try {
+      const index = JSON.parse(webIndexRaw) as { idHash?: unknown }
+      if (typeof index.idHash === 'string' && /^[0-9a-f]{64}$/.test(index.idHash)) {
+        extraKeys.push(
+          ...(await scanKeys(
+            client,
+            `${CACHE_PREFIX}_${ServerCacheKey.AUTH_INTENT}:${index.idHash}:*`,
+          )),
+        )
+      }
+    } catch {
+      // 索引损坏时仍删索引本身；票本体按 TTL 过期
+    }
+  }
+
+  const deleted = await deleteByPatterns(client, deviceScopedKeyPatterns(deviceId))
+  if (extraKeys.length === 0) {
+    return deleted
+  }
+  return deleted + (await client.del(extraKeys))
 }
 
 /** 按一组精确键 / 模式扫键并删掉命中项（SCAN 不阻塞，命中为 0 时不发 DEL） */

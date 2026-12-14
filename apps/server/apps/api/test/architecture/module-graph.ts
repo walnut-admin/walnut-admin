@@ -4,16 +4,8 @@ import process from 'node:process'
 
 /**
  * 组合根静态图工具（**只给 drift spec 用**，不参与运行期装配）。
- *
- * 为什么是「静态解析」而不是 import 一侧的 AppModule：跑本套 spec 的位置就是**求值期**，
- * import '@/app/app.module' 会把整张 api 图拉起来 —— @walnut-server/security/cap/cap.service
- * 的 new Cap() 会在 .data/ 建文件并抢注册 SIGTERM（R1 §2.4 实测），
- * 而本批 spec 的**断言对象**恰恰是「这些副作用不该发生」。用一个会触发副作用的动作去
- * 断言副作用不存在，是自欺。所以这里只做「读源码 + 解析 import 图」，零装载、零副作用
- * （与 lib-registration.drift.spec.ts / repo-global.drift.spec.ts 同款形态）。
- *
- * cwd 口径：vitest 的 test.root 是 './'（apps/api/vitest.config.ts:17），
- * 从 apps/server/ 起，与既有 drift spec 一致。
+ * 为什么是「静态解析」而不是 import 一侧的 AppModule：跑本套 spec 的位置就是**求值期**，import '@/app/app.module' 会把整张 api 图拉起来 —— @walnut-server/security/cap/cap.service 的 new Cap() 会在 .data/ 建文件并抢注册 SIGTERM（R1 §2.4 实测），而本批 spec 的**断言对象**恰恰是「这些副作用不该发生」。用一个会触发副作用的动作去断言副作用不存在，是自欺。所以这里只做「读源码 + 解析 import 图」，零装载、零副作用（与 lib-registration.drift.spec.ts / repo-global.drift.spec.ts 同款形态）。
+ * cwd 口径：vitest 的 test.root 是 './'（apps/api/vitest.config.ts:17），从 apps/server/ 起，与既有 drift spec 一致。
  */
 
 export const SERVER_ROOT = process.cwd()
@@ -265,11 +257,8 @@ export interface IModuleNode extends IModuleDeclaration {
 }
 
 /**
- * 从入口文件做**前序 DFS**，返回模块被扫描的顺序（= container.getModules() 的插入序，
- * 也就是 enhancer 的装配序；见 R1 §4.1 C1 引的 scanner.js:262-291 / :44-95）。
- *
- * 语义对齐 Nest：同一模块（同一个 export class）只会被扫一次 —— import 两次不会双装配，
- * 所以这里按 file#className 去重。
+ * 从入口文件做**前序 DFS**，返回模块被扫描的顺序（= container.getModules() 的插入序，也就是 enhancer 的装配序；见 R1 §4.1 C1 引的 scanner.js:262-291 / :44-95）。
+ * 语义对齐 Nest：同一模块（同一个 export class）只会被扫一次 —— import 两次不会双装配，所以这里按 file#className 去重。
  */
 export function walkModuleGraph(entryFile: string): IModuleNode[] {
   const nodes: IModuleNode[] = []
@@ -307,11 +296,8 @@ export function walkModuleGraph(entryFile: string): IModuleNode[] {
 }
 
 // ─── 文件级 import 闭包（G1 / G3 共用）─────────────────────────────────────────
-//
-// 为什么还必须有这一层：上面 walkModuleGraph 只在「imports 里的标识符能解析到同文件里的
-// @Module 类」时才往下走，遇到指向 barrel（index.ts、没有 @Module 声明）的别名边就**断**了。
-// 做「模块扫描序」够用（enhancer 只注册在两个文件里），做「深度隔离」不够 ——
-// 文件级闭包没有这个问题：它只关心谁 require 谁，与导出名无关。
+// 为什么还必须有这一层：上面 walkModuleGraph 只在「imports 里的标识符能解析到同文件里的@Module 类」时才往下走，遇到指向 barrel（index.ts、没有 @Module 声明）的别名边就**断**了。
+// 做「模块扫描序」够用（enhancer 只注册在两个文件里），做「深度隔离」不够 ——文件级闭包没有这个问题：它只关心谁 require 谁，与导出名无关。
 
 /** 一条 import 面（含 export-from 与 require）—— 收全比收漏安全：过度收只会**放大**闭包 */
 const CLOSURE_SPECIFIER_PATTERNS = [

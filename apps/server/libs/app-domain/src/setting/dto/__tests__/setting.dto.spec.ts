@@ -4,7 +4,7 @@ import { validateSync } from 'class-validator'
 import { describe, expect, it } from 'vitest'
 import { AppSettingDTOUpdateRequest } from '../setting.dto'
 
-/** ④（2026-11 F2）：真 PATCH 语义（口径同 F1 的 menu.dto.spec，说明见 dictType 的同名 spec） */
+/** ④（F2）：真 PATCH 语义（口径同 F1 的 menu.dto.spec，说明见 dictType 的同名 spec） */
 function parse(dto: ClassConstructor<object>, body: Record<string, unknown>) {
   return plainToInstance(dto, body, { exposeUnsetFields: false }) as Record<string, unknown>
 }

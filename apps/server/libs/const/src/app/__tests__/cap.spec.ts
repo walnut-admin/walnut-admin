@@ -11,15 +11,11 @@ import {
 
 /**
  * CAP `ttl` 单位统一（review CAP-1 / CAP-2）的钉子。
- *
  * 修复前是**一个配置、三种解释**（没有任何取值能让三处同时正确）：
- * - `cap.service.ts:27` `expiresMs: config.ttl` → 把 ttl 当**毫秒**
- * - `cap.service.ts:36` `maxAge: config.ttl * 1000` → 把 ttl 当**秒**
- * - `cap.cache.ts:39` `Math.ceil(config.ttl / 1000)` → 把 ttl 当**毫秒**再转成秒
- *
- * 现在三处都从 {@link normalizeCapTtlSeconds} 派生；下面每组断言都写成
- * 「等于正确值」**且**「不等于修复前那行代码算出来的值」—— 把任一消费方改回旧写法，
- * 对应断言立刻红（消费侧还有 cap.service.spec.ts / cap.cache.spec.ts 两道同级钉子）。
+ * `cap.service.ts:27` `expiresMs: config.ttl` → 把 ttl 当**毫秒**
+ * `cap.service.ts:36` `maxAge: config.ttl * 1000` → 把 ttl 当**秒**
+ * `cap.cache.ts:39` `Math.ceil(config.ttl / 1000)` → 把 ttl 当**毫秒**再转成秒
+ * 现在三处都从 {@link normalizeCapTtlSeconds} 派生；下面每组断言都写成「等于正确值」**且**「不等于修复前那行代码算出来的值」—— 把任一消费方改回旧写法，对应断言立刻红（消费侧还有 cap.service.spec.ts / cap.cache.spec.ts 两道同级钉子）。
  */
 
 const MINUTE = 60
@@ -40,7 +36,7 @@ describe('cap ttl：秒进、按各消费方单位出（种子值 3600 手算）
     expect(cacheTtlSeconds).toBe(20 * MINUTE) // Redis set 的 ttl 是秒，且窗口被 cap.js 的 20 分钟封顶
 
     // 2) 三处确实同源：两个毫秒口径必须逐字相等（任何一处漏乘 1000 都会破这条），
-    //    缓存窗口必须等于 min(配置 ttl, token 本体寿命)
+    // 缓存窗口必须等于 min(配置 ttl, token 本体寿命)
     expect(challengeExpiresMs).toBe(cookieMaxAgeMs)
     expect(cacheTtlSeconds).toBe(
       Math.min(SEED_TTL_SECONDS, WalnutAdminConstCapTokenLifetimeSeconds),

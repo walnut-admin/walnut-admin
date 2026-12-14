@@ -7,8 +7,6 @@
  * 二期全模块替换）：逐名平移，`X` 即 server Safe/响应 DTO 的 wire 真源。
  * 请求面别名见文件末尾的 `AuthXxxRequest` / `SystemXxxRequest` 段（C1 契约收口）。
  *
- * 一致性：prepush 的「openapi 一致性」段跑 导出 → 生成 → `git diff --exit-code`，
- * server DTO 漂移会在这里变红。
  */
 import type { components, paths } from './schema'
 
@@ -16,11 +14,11 @@ export type { components, paths } from './schema'
 
 /**
  * 响应别名直接指向 server 的**响应面 DTO**（`*DTOResponse`），不再手写 `& { id: string }`
- * 垫层（契约收口 C2 / D5）：server 侧对每个「Safe DTO 兼任请求派生基座」的模块派生了
+ * 垫层（契约收口 C2 /）：server 侧对每个「Safe DTO 兼任请求派生基座」的模块派生了
  * 响应子类，把主键 `id` 在 swagger 面标成必填 —— 响应恒有 id 这件事现在只有一处真源，
  * `BaseAPI<T extends { id: string }>` 的泛型约束照旧成立。
  *
- * 无数据库主键的组装行（AppLogger / AppMonitorCache，D6）由 server 补真实稳定 id，
+ * 无数据库主键的组装行（AppLogger / AppMonitorCache）由 server 补真实稳定 id，
  * 别名同样直连生成 schema。生成类型的 `createdAt`/`updatedAt` 是 string（ISO），与
  * 旧手写镜像的 Date 形态不同 —— 替换后以生成为准。
  */
@@ -84,7 +82,6 @@ export type SystemUserReadResponse = SystemUser
  * - `type` 用 `Extract<生成物, 'phoneNumber' | 'emailAddress'>`：server 增删 wire 值集
  *   时这里立即跟着变（值被删 → 联合变窄 / 变 never，编译可见），admin 的 UI 面值
  *   （两条路径）由本别名自己声明，不是第二份 wire 真源；
- * - `purpose` 全集就是 2 值，直接从生成物派生，不再手写联合。
  */
 export type SystemUserIdentityType = Extract<
   components['schemas']['SysUserIdentityListItemDTO']['type'],
@@ -108,7 +105,7 @@ export type SystemUserDeviceListResponse = components['schemas']['SysUserDeviceL
 
 /**
  * `GET /system/user/lock/read` 响应（SysUserLockPreferenceDTO：lock 偏好 + device.locked 交集）。
- * server 该端点装饰曾谎报 `primitive: 'boolean'`（真实返回是本对象），2026-10-28 已按
+ * server 该端点装饰曾谎报 `primitive: 'boolean'`（真实返回是本对象），已按
  * codegen 二期例外流程改为 `DTO: SysUserLockPreferenceDTO` 并重新 export/generate。
  */
 export type SystemUserLockStatus = components['schemas']['SysUserLockPreferenceDTO']
@@ -119,7 +116,7 @@ export type SystemDevice = components['schemas']['SysDeviceDTOResponse']
 
 /**
  * `GET /system/device/{id}/history-users` 行形态（userName/nickName/id/lastActiveAt 摘要）。
- * P3-11 已补 `isArray: true`：端点响应 data 在生成 schema 里就是本类型的数组。
+ * 已补 `isArray: true`：端点响应 data 在生成 schema 里就是本类型的数组。
  */
 export type SystemDeviceHistoryUser = components['schemas']['SysDeviceDTOHistoryUsersResponse']
 
@@ -131,15 +128,13 @@ export type SystemDeviceHistoryUser = components['schemas']['SysDeviceDTOHistory
 export type SystemDeviceInitialResponse = components['schemas']['SysDeviceDTOInitialResponse']
 
 // ---------------------------------------------------------------- system lang / locale
-// list 行的 process 已由 server 文档化（P3-10：声明在 SysLangDTO / SysLocaleDTO 基类，
+// list 行的 process 已由 server 文档化（声明在 SysLangDTO / SysLocaleDTO 基类，
 // required: false）—— 生成 schema 自带该键，不再手工补声明。lang 的 process 可空
-// （零 locale 时 finished / total 在 JS 侧为 NaN，JSON 序列化为 null）；locale 的
-// process 是 0..1 小数（admin 列表 × 100 展示）。
 
 export type SystemLang = components['schemas']['SysLangDTOResponse']
 
 /**
- * locale **list 行**（按 key 分组的聚合行）：`groupKey` 是分组键（= key），不是主键 id（D16②）；
+ * locale **list 行**（按 key 分组的聚合行）：`groupKey` 是分组键（= key），不是主键 id（②）；
  * 行上**没有 id**（repo 聚合映射 + 单测钉死）。单行响应（create/update/delete 的实体行，
  * `SysLocaleDTOResponse`）与 read 的语言映射（`{ [langId]: value, key }`）是另外两种 wire
  * 形态，不能共用这一个别名 —— 详见 server 的 locale.dto.ts / locale.controller.ts。
@@ -192,7 +187,7 @@ export type AppLogger = components['schemas']['AppLoggerDTO']
 /**
  * app monitor cache 行。`id` 是 server 下发的**稳定派生标识**（= Redis 全量 key，见
  * `AppMonitorCacheDTO` 注释）；`key` 仍是展示键（admin 的 rowKey 用法不变）。
- * 别名直连生成 schema，约束性虚构已随 D6 消掉。
+ * 别名直连生成 schema，约束性虚构已随 消掉。
  */
 export type AppMonitorCache = components['schemas']['AppMonitorCacheDTO']
 
@@ -237,8 +232,14 @@ export type SharedAliStsToken = components['schemas']['SharedAliOSSDTO']
 
 // ---------------------------------------------------------------- auth / me
 
-/** 登录/刷新/MFA 验证后的 token 载荷（server AuthSuccessDTO）。 */
+/** 登录成功响应（OPAQUE / OTP / Google；server `AuthSuccessDTO`，含一次性 `sessionKey`）。 */
 export type AuthTokenPayload = components['schemas']['AuthSuccessDTO']
+
+/**
+ * 令牌轮换响应（refresh / MFA / TOTP / WebAuthn；server `AuthTokenRotationDTO`）。
+ * 与登录响应不同：**没有 `sessionKey`**，非浏览器端才带 `refreshToken` / `clientType`。
+ */
+export type AuthTokenRotation = components['schemas']['AuthTokenRotationDTO']
 
 /** `GET /auth/mfa/status` 响应（可用 MFA 方式列表）。 */
 export type AuthMfaAvailableMethod = components['schemas']['AuthMfaStatusDTO']
@@ -256,10 +257,10 @@ export type AuthMfaTotpBind = components['schemas']['SysUserMfaBindTotpResponseD
 export type MeSecurityTab1Status = components['schemas']['SysUserIdentityStatusResponseDTO']
 
 /**
- * `GET /system/user/me/security-tab2` 响应（totp / webauthn 两种 MFA 的总状态）。
- * P3-12 已补 server DTO（`SysUserMeSecurityTab2ResponseDTO`），不再走手写兜底形状。
+ * `GET /system/user/me/mfa-status` 响应（totp / webauthn 两种 MFA 因子的总状态）。
+ * 对应 server DTO `SysUserMeMfaStatusResponseDTO`。
  */
-export type MeSecurityTab2Status = components['schemas']['SysUserMeSecurityTab2ResponseDTO']
+export type MeMfaStatus = components['schemas']['SysUserMeMfaStatusResponseDTO']
 
 /** `GET /auth/keys` 响应（`B` 是百度 AK 的 RSA 信封字符串）。 */
 export type AuthSecretKeys = components['schemas']['AuthSecretKeysResponseDTO']
@@ -288,12 +289,6 @@ export type AuthMfaWebauthnAuthenticateOptions =
 // ---------------------------------------------------------------- request DTOs
 //
 // 请求面语义别名（C1 契约收口）：命名 `AuthXxxRequest` / `SystemXxxRequest`，与上面的
-// 出参别名对称；`XxxRequest` 即 server 请求 DTO 的 wire 真源。
-//
-// 与出参别名的一个关键差异：这里**不加** `& { id: string }` 之类的补丁 —— 请求面就是
-// 生成物本身（判据见 `apps/admin/src/api/request.d.ts` 的 `System.Deivce.Initial` 先例）。
-// admin 的 API 函数直接消费这些别名，`request.d.ts` 只保留需要理由的手写残留
-// （登录表单模型 / Google / WebAuthn 三方交集 / Device.Initial）。
 
 export type AuthOtpSendRequest = components['schemas']['OtpSendDTO']
 
@@ -360,12 +355,7 @@ export type SystemUserLockUnLockRequest = components['schemas']['SysUserLockUnLo
 
 // ---------------------------------------------------------------- paths 推导工具
 //
-// C9 / D10：admin API 函数的 url / query 直接由生成物的 `paths` 推导（e2e
-// `lib/protocol/api-types.ts` 已验证同一形态，本包是它的 admin 侧同源别名层）。
-// 仍是**纯类型、零运行时** —— 不引入 client 生成器，也不改变 `schema.d.ts` 的产出方式。
-//
-// 判据：手写字面量路径必须存在于 `paths`（类型实参 / `satisfies` 处当场报错），
-// 需要动态拼接时走显式的 `DynamicEndpointData` / `ApiPathPrefix`，没有 `string` 兜底。
+// admin API 函数的 url / query 直接由生成物的 `paths` 推导（e2e
 
 /** 协议方法名（大写，与 axios / fetch 的 method 同形） */
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'

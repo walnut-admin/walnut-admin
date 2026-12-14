@@ -5,7 +5,7 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColum
  *
  * - (provider, provider_id) 复合唯一（schema.index 声明）：同一外部账号只能绑定一个用户。
  * - schema.index 里的 { userId: 1, enabled: 1 } 引用了不存在的 enabled 字段（实际是 status），
- *   是 Mongo 侧死索引，**不迁移**（phase2 4.13 勘误；旧库摘除属 Phase 4 顺手项）。
+ * 是 Mongo 侧死索引，**不迁移**（phase2 4.13 勘误；旧库摘除属 Phase 4 顺手项）。
  * - FK user_id → sys_user ON DELETE CASCADE，DDL 在 migration。
  */
 @Index('uq_oauth', ['provider', 'providerId'], { unique: true })

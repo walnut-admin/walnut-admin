@@ -4,7 +4,7 @@
  * 本套用例的重点是**不变量**而不是穷举：本仓是单一 fixed 组，「归属到哪个包」不影响版本号，
  * 真正决定的是「这条提交要不要产生意图」。所以最贵的错误是**表里出现不存在的包** ——
  * 它会让一条提交为一个幽灵包写出版本意图。`SCOPE_TO_PACKAGE` 与 `workspacePackages()`
- * 的逐名比对就是拦这个的（2026-09-23 靠它查出 `'tooling': '@walnut/tooling'` 这条陈尸）。
+ * 的逐名比对就是拦这个的（靠它查出过 `'tooling': '@walnut/tooling'` 这条陈尸）。
  */
 
 import type { ParsedCommit } from '../commit-intent.ts'

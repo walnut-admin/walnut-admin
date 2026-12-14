@@ -5,7 +5,9 @@ import { generateRsaOaepKeyPair } from '@walnut/client/browser/crypto/asymmetric
 import { deriveApiSignKey } from '@walnut/client/browser/crypto/derive/api-sign-key'
 import { hmacSha256 } from '@walnut/client/browser/crypto/mac/hmac-sha256'
 import { enhancedAesGcmLocalStorage } from '@walnut/client/persistent/enhance/index'
+import { getStorageKey } from '@walnut/client/persistent/shared'
 import { useAppStorageAsync } from '@walnut/client/persistent/storage/async'
+import { asyncSessionStorage } from '@walnut/client/persistent/storage/sessionStorage'
 import { SingletonPromise } from '@walnut/client/queue'
 import { generateNonce } from '@walnut/utils/nonce'
 import { buildSignRaw, splitPathAndQuery } from '@walnut/utils/sign-raw'
@@ -16,6 +18,8 @@ import { rsaPublicKeyAPI } from '@/api/security/rsa'
 import { signAesKeyAPI, signInitialAPI } from '@/api/security/sign'
 import { AppConstRequestHeaders } from '@/const/app'
 import { AppConstPersistKey } from '@/const/persistent'
+import { migrateLegacySessionKeyStorage } from '@/store/modules/app/session-key-storage'
+import { setSessionMarker } from '@/store/modules/user/session-marker'
 import { AxiosQsParamsSerializer } from '@/utils/http/params'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
@@ -42,11 +46,21 @@ let storageHydration: Promise<void> | null = null
  *
  * **语义与改造前的三处模块顶层 await 完全等价**：同样的 key / 初始值 / 过期策略 / 加密存储。
  * 关键在**时机**：`setupSign()`（bootstrap 的 blocking 步骤）会先读 `getClientPrivKey` /
- * `getClientRsaPubKey` —— 若此时还没 hydrate，它会误判「本机没有密钥对」并**重新生成**，
- * 把已登记的密钥对换掉。所以 bootstrap 必须在 `sign` 之前 await 本函数。
  */
 export function hydrateAppSecurityStorage() {
   storageHydration ??= (async () => {
+    /**
+     * 3A 一次性迁移：旧版本把 sessionKey 存在 localStorage（与 AT 同一层）。这里把它搬进
+     * sessionStorage 并删掉磁盘上的旧值；sessionStorage 不可用时只删旧值（宁可要求重登，
+     * 也不把签名材料继续留在 localStorage）。
+     */
+    migrateLegacySessionKeyStorage({
+      local: localStorage,
+      session: sessionStorage,
+      key: getStorageKey(AppConstPersistKey.AUTH_SESSION_KEY),
+      onMigrated: () => setSessionMarker(true),
+    })
+
     ;[clientRsaPubKeyStorage, clientRsaPrivKeyStorage, sessionKeyStorage] = await Promise.all([
       useAppStorageAsync(AppConstPersistKey.RSA_PUBLIC_KEY, '', {
         expire: 30 * 24 * 60 * 60 * 1000,
@@ -56,9 +70,12 @@ export function hydrateAppSecurityStorage() {
         expire: 30 * 24 * 60 * 60 * 1000,
         storage: enhancedAesGcmLocalStorage(true),
       }),
+      // 3A：sessionKey 只存 sessionStorage（同标签页刷新可恢复，关标签页即消失），
+      // TTL 仍是 24h 滑动。**不要**换回 localStorage。
       useAppStorageAsync(AppConstPersistKey.AUTH_SESSION_KEY, '', {
         expire: 24 * 60 * 60 * 1000,
         ttlMode: 'sliding',
+        storage: asyncSessionStorage,
       }),
     ])
 

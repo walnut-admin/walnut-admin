@@ -7,18 +7,6 @@
  * 全量 prepare。所以这里用白名单反过来做：只保留已知的四个「活文件」，其余全部列出 /
  * 清理；默认只打印计划，让人先看一眼。
  *
- * **profile 目录（P1-6）**：命名 profile 的活文件在 `.e2e/<profile>/` 里。清理会**递归**进
- * `smoke` / `risk` / `network` 三个目录，同样保留它们的基线三件套与 stack.json —— 一次
- * `e2e:clean` 不会毁掉别的 profile 的封板成果。
- *
- * 保留项（缺一不可，见 README「测试库封板」与「排障」）：
- * - `baseline.dump` / `baseline.manifest.json` / `baseline.credentials.json` —— 封板三件套；
- * - `stack.json` —— 上一轮 run 的栈信息（排障先看的那一份）。
- *
- * 不做的事：不碰 `.auth/`（`credentials.json` 是登录凭据、`gate-report.json` 是 auth.setup
- * 的产物）、不碰 `test-results/` / `playwright-report/`（Playwright 自己的产物目录，按
- * `playwright-report --ui` 的节奏管理），也不抢 run 级锁 —— 但**跑用例期间别清**：
- * 正在写的日志会被删。
  */
 import { existsSync, lstatSync, readdirSync, rmSync } from 'node:fs'
 import path from 'node:path'

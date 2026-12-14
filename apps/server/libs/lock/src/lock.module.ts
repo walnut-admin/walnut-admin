@@ -5,7 +5,7 @@ import { WALNUT_ADMIN_LOCK } from './lock.port'
 import { MurLockAdapter } from './murlock.adapter'
 
 /**
- * 分布式锁装配（D11 端口化的**唯一** vendor 落点）。
+ * 分布式锁装配（端口化的**唯一** vendor 落点）。
  *
  * - `MurLockModule.forRootAsync`：连接参数走同一份 Redis 配置；
  * - `WALNUT_ADMIN_LOCK` → `MurLockAdapter`：消费方只注入 token（10 处），换实现只改这里；
@@ -22,6 +22,8 @@ import { MurLockAdapter } from './murlock.adapter'
         redisOptions: {
           url: `redis://${configService.get('app.redis.host')}:${configService.get('app.redis.port')}`,
           password: configService.get('app.redis.pass'),
+          // 可选逻辑库（默认 0）：集成测试租 1~15，锁键不落 dev 缓存
+          db: configService.get<number>('app.redis.db') ?? 0,
         },
         wait: 100,
         maxAttempts: 50,

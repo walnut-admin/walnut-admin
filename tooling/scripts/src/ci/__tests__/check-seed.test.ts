@@ -172,7 +172,7 @@ function validCollections(): Record<string, unknown> {
         setting_value: ROLE_ID,
         setting_type: 'functional',
       }),
-      // P2-15：永久黑名单的写回锚点，必须显式存在（check-seed 机械核对）
+      //永久黑名单的写回锚点，必须显式存在（check-seed 机械核对）
       row('22222222-2222-5222-8222-222222222222', {
         setting_name: '黑名单',
         setting_key: 'app.global.ipBlackList',
@@ -393,6 +393,52 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     expect(details(makeRepo(collections))).toContain('pid 指向不存在的菜单')
   })
 
+  it('realm：sys_user / sys_role / sys_menu 的值只能是 admin / app', () => {
+    const collections = validCollections()
+    collections.sys_role = [
+      row(ROLE_ID, {
+        role_name: 'visitor',
+        sort_order: 2,
+        status: true,
+        data_scope: 1,
+        realm: 'evil',
+      }),
+    ]
+    expect(details(makeRepo(collections))).toContain('realm 只能是 admin / app')
+  })
+
+  it('realm：sys_user_role 跨 realm 授权 → 报红（app 用户挂 admin 角色）', () => {
+    const collections = validCollections()
+    collections.sys_user = [
+      row(USER_ID, {
+        user_name: 'visitor',
+        avatar: null,
+        status: true,
+        role_mode: 'switchable',
+        current_role_id: ROLE_ID,
+        realm: 'app',
+      }),
+    ]
+    expect(details(makeRepo(collections))).toContain('跨 realm 授权')
+  })
+
+  it('realm：sys_role_menu 跨 realm 授权 → 报红（app 角色挂 admin 菜单）', () => {
+    const collections = validCollections()
+    collections.sys_menu = [
+      row(MENU_ID, { pid: null, type: 'catalog', title: '首页', realm: 'admin' }),
+    ]
+    collections.sys_role = [
+      row(ROLE_ID, {
+        role_name: 'visitor',
+        sort_order: 2,
+        status: true,
+        data_scope: 1,
+        realm: 'app',
+      }),
+    ]
+    expect(details(makeRepo(collections))).toContain('跨 realm 授权')
+  })
+
   it('菜单权限 parity：seed 里出现没有 controller 执行点的死权限 → 报红', () => {
     const withDead = validCollections()
     withDead.sys_menu = [
@@ -607,9 +653,15 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     expect([...values.keys()].sort()).toEqual(
       DICT_CONTRACT_PARITY.map((entry) => entry.dictType).sort(),
     )
-    expect(values.get('sys_auth_type')?.size).toBe(8)
+    // 数量是「解析器拿到了完整值集」的哨兵：contract 新增认证方式时同步改这里。
+    // 不改成从 seed 派生 —— 那会把 contract ↔ seed 的 parity 变成自证。
+    expect(values.get('sys_auth_type')?.size).toBe(11)
     expect(values.get('sys_auth_type')?.has('otp')).toBe(true)
     expect(values.get('sys_auth_type')?.has('googleFedCM')).toBe(true)
+    expect(values.get('sys_auth_type')?.has('wechat')).toBe(true)
+    expect(values.get('sys_auth_type')?.has('device')).toBe(true)
+    // B4：app realm 账号密码登录（WalnutAdminConstDecoratorLogAuthType.APP_PASSWORD）
+    expect(values.get('sys_auth_type')?.has('password')).toBe(true)
     expect(values.get('sys_auth_type')?.has('qq')).toBe(false)
     expect(values.get('sys_action_type')?.has('AUTH')).toBe(true)
     expect(values.get('sys_operate_type')?.has('auth.opaque.changePassword')).toBe(true)
@@ -679,7 +731,7 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
 /**
  * 菜单 ↔ admin 视图对账（C4 / G4）。
  *
- * 实测背景（2026-12-01）：`resolveViewModules` 在 glob 集合里匹配不到 component 时返回
+ * 实测背景：`resolveViewModules` 在 glob 集合里匹配不到 component 时返回
  * `undefined`，`buildRoutes` 仍然把记录注册进 vue-router —— 菜单访问是空白页，构建与
  * 类型检查都不报错。name 侧：keep-alive 的 include 用菜单 name、组件缓存按
  * `defineOptions({ name })` 匹配，不一致时缓存静默失效。
@@ -723,7 +775,7 @@ describe('菜单 ↔ admin 视图对账（C4 / G4）', () => {
 
   it('glob 锚点：route.ts 的 import.meta.glob 字面量与 ADMIN_VIEWS_DIR 的 fs 枚举口径一致', () => {
     // 门禁按 ADMIN_VIEWS_DIR 递归枚举视图；route.ts 的 glob 一旦改窄（如只收 views/system），
-    // 两边判定口径分叉且没有任何报错 —— 这行源码锚点就是分叉的报警器（C4 review P3-7）。
+    // 两边判定口径分叉且没有任何报错 —— 这行源码锚点就是分叉的报警器（C4 review）。
     const source = readFileSync(join(REPO_ROOT, ADMIN_ROUTE_FILE), 'utf8')
     expect(
       source,

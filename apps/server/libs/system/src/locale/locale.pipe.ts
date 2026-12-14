@@ -18,7 +18,7 @@ export class LocalePayloadTransformPipe implements PipeTransform<any, any> {
         oldKey: value.oldKey as string,
       }))
 
-    // P3-20：body 里没有任何 langId 键（`{}` / 只有 key）时旧实现产出 `[]`，
+    // body 里没有任何 langId 键（`{}` / 只有 key）时旧实现产出 `[]`，
     // 二段式管道的 ParseArrayPipe 对空数组不校验任何 item，service 在 payload[0]
     // 上解引用 → TypeError → 全局兜底 50000。校验层语义：一次提交至少一个翻译键。
     if (payload.length === 0) {

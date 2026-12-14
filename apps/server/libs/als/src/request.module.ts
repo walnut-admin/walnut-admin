@@ -3,7 +3,7 @@ import { LoggerContextService } from './logger-context.service'
 import { ALSRequestService } from './request.service'
 
 /**
- * libs/als 唯一对外的 `@Global` 模块（D13②：`libs/context` 并进来后两套 ALS 共用它）。
+ * libs/als 唯一对外的 `@Global` 模块（`libs/context` 并进来后两套 ALS 共用它）。
  *
  * 为什么同一模块里放两个 service：两者是**同一类基础设施**（`node:async_hooks` 的
  * `AsyncLocalStorage`），消费面也都是横切 —— 分开装会让每个组合根都要记两条接线。

@@ -7,15 +7,6 @@
  * 意图）、README 的结构块**整块虚构**、以及引用一个**根本不存在**的目录。
  *
  * 判据（**宁可漏报，不可误报**）：一个门禁一旦有噪声，人就会开始无视它，等于没做。
- * 因此本模块刻意收窄：
- *   ① 包名只认 `@walnut/<段>` 形态；`@walnut-server/*` 是后端内部 lib 命名空间（不是包），不查。
- *   ② 路径只在 **markdown** 里查（代码里的 import 由 tsc / boundaries 管），且必须**以顶层目录开头**
- *      （`apps/` `packages/` `deploy/` `.github/` …），否则不认 —— 半截相对片段太容易误判。
- *   ③ 路径允许**语境解析**：先按仓库根解析，再按文档自身所在目录、以及 `apps/server/` 解析
- *      （`env-encrypted/` 这类写法就是相对 server 的）。任一命中即算存在。
- *   ④ 冻结语料（`content/archive/`、`content/industry-research/`）**不扫** —— 它们有意保留当时的路径。
- *   ⑤ 明确「尚未存在 / 有意删除」的少数引用走 `ALLOWED_*` 清单，**每一条都写了理由**；清单变长
- *      本身就是信号（说明有人开始往门禁里塞豁免而不是修引用）。
  */
 
 import fs from 'node:fs'
@@ -43,10 +34,6 @@ const FROZEN = /(?:^|\/)content\/(?:archive|industry-research)\//
  * 代价很小：ADR 里的**markdown 链接**仍被 VitePress 内置死链校验覆盖（那是另一条闸）。
  *
  * 为什么把待办文档排掉：`architecture-todo.md` 的职责恰恰是**记录失效的引用本身**
- * （「裸 `scripts/…` → 补全为 …」「`migration-guide/` 目录根本不存在」），它必然包含死路径。
- *
- * 只收这两类：**某一时刻的记录**都住 `content/archive/` 与 `content/industry-research/`（见上面的
- * `FROZEN`，那是全免），所以这里不需要再为"历史文档"开新口子 —— 豁免面能短就短。
  */
 const PATH_CHECK_EXCLUDED = /(?:^|\/)content\/adr\/|architecture-todo\.md$/
 
@@ -82,6 +69,21 @@ export const ALLOWED_MISSING_PATHS: Record<string, string> = {
   // 规划中（数据权限批 5 落地，见 apps/docs/src/zh-CN/content/plans/data-scope-remediation-plan.md §3.1；建出来后应从本清单删掉）
   'packages/platform-any/contract/src/data-scope.ts':
     '规划中（数据权限整改批 5：六档常量进 contract）',
+  // 规划中（App realm 登录计划 B2/B3/B4，见 apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §11；建出来后应从本清单删掉）
+  'apps/server/apps/api/src/modules/auth/modules/app/app-capabilities.controller.ts':
+    '规划中（App realm 登录 B2：能力探测端点）',
+  'apps/miniapp/src/api/otp.ts': '规划中（App realm 登录 B3：小程序 OTP API）',
+  'apps/miniapp/src/api/app-capabilities.ts': '规划中（App realm 登录 B3：能力探测消费）',
+  'apps/miniapp/src/api/app-password.ts': '规划中（App realm 登录 B4：小程序密码 API）',
+  // （已从本清单删除：`packages/platform-any/http` 已落地 —— @walnut/http 上收
+  // platform-any，见 ADR 0041；原先的「规划中」豁免随实现到期。）
+  // 小程序迁移 已删除的 Taro 壳（MIGRATION-PLAN / dependency-security 计划里
+  'apps/miniapp/config/': '已删除（Batch 1：配置迁到 weapp-vite.config.ts）',
+  'apps/miniapp/config/index.ts': '已删除（Batch 1：配置迁到 weapp-vite.config.ts）',
+  'apps/miniapp/babel.config.json': '已删除（Batch 1：weapp-vite 不走 Taro 的 Babel 预设）',
+  'apps/miniapp/spike/': '已删除（Batch 0 spike 工程完成使命，Batch 1 清理）',
+  'apps/miniapp/src/app.ts': '已删除（Batch 1：入口改为 src/app.vue）',
+  'apps/miniapp/src/http/taro-client.ts': '已删除（Batch 1；Batch 2 由 axios-client.ts 取代）',
   '.changeset/ledger.yaml': '首次发版时才生成（pnpm 的消费台账）',
   '.changeset/.release-state.json': '发版中间状态，gitignored，只在跑发版时短暂存在',
   '.changeset/config.json':
@@ -135,8 +137,6 @@ export const ALLOWED_MISSING_PACKAGES: Record<string, string> = {
  *
  * **还要按落盘存在性过滤**：`git ls-files` 读的是**索引** —— 批量改造进行中（文件已从工作区删除、
  * 但还没 `git rm` / commit）时，索引里仍有那些路径，`readFileSync` 会 ENOENT 把门禁打成
- * 「脚本自己出错了」。同一个坑 `check-emoji.ts` 的 `listCandidateFiles` 早就踩过并写下了理由；
- * 2026-11 删 `@walnut/ui` 包时就撞在这里（整目录已删、索引未更新）。
  */
 export function liveDocs(): string[] {
   return lsFilesWithUntracked('*.md')
@@ -188,18 +188,6 @@ export interface Finding {
  *
  * 为什么只查这几类：`@/` 的基址随 app 而变（后端 `apps/api/src`、前端 `apps/admin/src`），
  * 普通文档里**无从判断**该按哪个解析 ⇒ 一律不管（宁可漏报不可误报）。下面这些地方的基址是唯一的：
- *
- * | 文件 | 基址 | 判据 |
- * |------|------|------|
- * | `.claude/skills/` 下 `be-` 前缀的目录 | 后端 | 目录名前缀就是约定（`be-` = backend） |
- * | `.claude/skills/` 下 `fe-` 前缀的目录 | 前端 | 同上（`fe-` = frontend） |
- * | `apps/server/libs/` 下的 markdown | 后端 | 后端内部 lib 的文档只服务后端 |
- *
- * 为什么值得为它们破例：**这批文件是 agent 照着做的东西**。2026-09-23 实测 —— 13 个 skill 文件里
- * **12 处**别名指向不存在的路径（`@/decorators/field`、`@/const/permissions`、
- * `@/hooks/core/useProps`、`@walnut/utils/dto`），而 `libs/db/README.md` 里还写着
- * 一个全仓 0 命中的 `WalnutAdminConstDBModelName`。**两条门禁都看不见它们**：
- * 别名不以顶层目录开头（判据 ② 跳过），也不是 `@walnut/*` 包名。
  */
 function aliasBaseOf(file: string): 'server' | 'admin' | null {
   if (/^\.claude\/skills\//.test(file)) {
@@ -269,11 +257,6 @@ export function aliasResolves(
  *
  * 为什么单独要看链接：反引号里的路径只是「提及」，而链接是**承诺能点开**。两者的失效形态不同，
  * 覆盖也不同 —— 文档站的链接由 VitePress 内置死链校验管，但**仓库里其它 markdown**
- * （各 app 的 `README.md`、`apps/server/AGENTS.md`、`.claude/` 下的技能文件）没人管。
- * 2026-09-23 实测：`apps/server/AGENTS.md` 那份 14 行索引**每一条都指向不存在的文件**
- * （`.agents/docs/` 目录从未进仓库），而当时的门禁只看反引号，完全没看见。
- *
- * 只认 `./` `../` 开头：站点绝对路径（`/content/...`）是 VitePress 的语义，由它自己校验。
  */
 export function extractLinkTargets(text: string): string[] {
   const found = new Set<string>()
@@ -345,20 +328,8 @@ export function pathResolves(
 /**
  * 这个引用算不算「指向一个真实存在的仓库路径」。
  *
- * **「被 gitignore 的路径」也算** —— 这条是 2026-09-23 补的，起因是一次**本地全绿、CI 全红**：
+ * **「被 gitignore 的路径」也算** —— 这条是 补的，起因是一次**本地全绿、CI 全红**：
  *
- * `env-local/`、`apps/admin/dist` 这类路径**只在有人的机器上存在**（一个要解密、一个是构建产物），
- * 干净检出里根本没有。于是同一份文档在本机通过、在 CI 上报「引用不存在的路径」——
- * 判据里混进了一个**与环境相关**的事实（"我这台机器上有没有那个目录"），
- * 而它想说的其实是"这个引用指不指向一个**仓库文件**"。
- *
- * 现在：路径不存在但被 gitignore ⇒ 它是**产物 / 运行时文件**，不当作死引用。
- * git 问不到（不在检出内 / 没装 git）时**按"没被忽略"处理**（宁可报出来，不静默放过）。
- *
- * **必须一次性批量问**（`git check-ignore --stdin`），不能每条路径起一个进程：
- * 第一版就是逐条 spawn，而 `pathResolves` 每条引用要探**三种**形态（原样 / 文档相对 / `apps/server/` 相对），
- * 后两种通常都不存在 ⇒ 一次全仓扫描变成几百次进程启动，实测 **15 秒**（vitest 默认 5s 超时当场红）。
- * 现在整轮只问一次 git。
  */
 function ignoredProbes(probes: Iterable<string>): Set<string> {
   // 实现搬进 `lib/git.ts` 了（`exports` 门禁要用同一件事）—— 那里写着为什么必须「一次问一批」、
@@ -379,11 +350,6 @@ export interface CheckOptions {
  *
  * **两遍扫描，只为了一次 git 调用**（第一版逐条 spawn 让全仓扫描变成 15 秒）：
  *   1. 第一遍用**纯 `existsSync`** 跑，把「问过但不存在」的路径记进 `misses`；
- *   2. 拿 `misses` 一次性问 git（`check-ignore --stdin`），得到被 gitignore 的集合；
- *   3. 若有命中，用「存在 **或** 被 gitignore」再跑一遍。
- *
- * 这样做的额外好处：**路径引用、markdown 链接、`@/` 别名三种探针自动同权** ——
- * 不必为每种探针各写一套"要探哪些形态"的清单（那种清单一定会漏，而漏掉的那种就失去 gitignore 语义）。
  */
 export function collectFindings(options: CheckOptions = {}): Finding[] {
   if (options.fsExists !== undefined) return runCollect(options, options.fsExists)
@@ -439,12 +405,9 @@ function runCollect(options: CheckOptions, fsExists: (repoRelative: string) => b
     }
     for (const ref of extractLinkTargets(text)) {
       if (PATH_CHECK_EXCLUDED.test(file)) continue
-      // 分工（2026-09-23 实测后定的边界，**两边零重叠**）：
+      // 分工（实测后定的边界，**两边零重叠**）：
       //   · 文档站里的 `.md` 链接 → 交给 VitePress 内置死链校验（它有自己的白名单：冻结语料 +
       //     尚未编写的组件页）。实测它会在这个 case 上 exit 1。
-      //   · 文档站里的**非 `.md`** 链接 → VitePress **不查**（实测：指向不存在的 `.yaml` 也照样 exit 0），
-      //     所以留在这里查。`release.md` 那两条层级写错的 `../../../../../pnpm-workspace.yaml` 就是这么抓到的。
-      //   · 文档站**之外**的 markdown 链接 → 没有任何工具管，全部在这里查。
       const isDocsTree = file.startsWith('apps/docs/src/')
       if (isDocsTree && ref.endsWith('.md')) continue
       if (linkResolves(ref, file, fsExists)) continue

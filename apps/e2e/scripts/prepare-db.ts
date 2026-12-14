@@ -7,31 +7,6 @@
  * 超时。所以建库 / 迁移 / seed 只能放在 `e2e` 脚本的第一段。
  *
  * 两套入口，同一段逻辑（{@link prepareDatabase}）：
- * - `pnpm --filter @walnut/e2e e2e` 走 `scripts/run.ts`：它**先抢锁并整轮持有**，再把这件
- *   事原样传进来（`lockHeld: true`）—— 锁要罩住 playwright test，否则两个 worktree 并发时
- *   后一个准备进程会把前一个正在用的库删掉；
- * - 单独 `node scripts/prepare-db.ts`：自己抢锁、自己在结束时放（只罩住重建那一段）。
- *
- * 顺序与判据：
- * 1. 写迁移通道 env（`apps/server/env-local/.env.e2e`）与 seed env（`.e2e/e2e.env`，= .env.stage
- *    副本 + 独立库覆盖）；两者都是前置条件产物，缺 .env.stage 直接按「环境没准备好」退出；
- * 2. `DROP DATABASE IF EXISTS walnut_e2e WITH (FORCE)` + `CREATE DATABASE`（全新状态）；
- * 3. `migration:run`：typeorm CLI 只认 `apps/server/env-local/.env.${NODE_ENV}`，所以让子进程
- *    NODE_ENV=e2e；
- * 4. `db:seed:pg --admin admin --password <随机>`：`--env-file` 指向 `.e2e/e2e.env`。
- *    **OPAQUE 口令必须用后端实际使用的 AUTH_OPAQUE_SECRET 生成**，所以不能只给
- *    DATABASE_PG_*，必须整份拷贝；seed 成功（或失败）之后立刻删掉这份含密钥的副本；
- * 5. 提升 root：删其它角色 junction、插 root junction、role_mode='combinable'、
- *    current_role_id=root、补齐 sys_role_menu（角色真源在 seed 的 sys_role.json；
- *    root 走 permission guard 短路，但菜单/侧边栏仍按 junction 算，补齐才不留空壳）；
- * 6. 写 `.auth/credentials.json`（口令；TOTP secret 由 stack.setup 绑定后补上）。
- *
- * 不提交、不推送：所有产物都落在 gitignored 的 .e2e/ 与 .auth/（以及 apps/server/env-local）。
- *
- * **profile（P1-6 Phase A）**：库名 / 端口 / 凭据 / 基线目录都来自 `scripts/stack-profiles.ts`
- * （`E2E_STACK_PROFILE` 选择）。`apps/server/env-local/.env.e2e` 是 typeorm CLI 的**固定路径**，
- * 所以同一个 checkout 上不能并发两个 profile 的 prepare —— 本地由全局锁串行保证，CI 每个 job
- * 独立 checkout。别为了「并行」去猜 CLI 的其它路径。
  */
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -84,9 +59,6 @@ function log(message: string): void {
  * 写到 apps/server/env-local/.env.e2e 是**唯一可行**的通道 —— CLI 用 `process.cwd()/env-local`
  * 定位文件，没有 `--env-file` 参数。
  *
- * 这个文件**含数据库口令**：0600 权限（POSIX 上生效；Windows 的 Node 会忽略 mode，见 README），
- * 文件头写「勿提交」，且迁移一结束就删（{@link prepareDatabase} 的 finally）——
- * 不让它比必要的生命周期多留在盘上。
  */
 function writeServerMigrationEnv(): void {
   const lines = [
@@ -109,10 +81,6 @@ function writeServerMigrationEnv(): void {
  *
  * 为什么整份拷贝而不是只写 DATABASE_PG_*：`db:seed:pg --admin` 还要从同一个文件读
  * AUTH_OPAQUE_SECRET —— 口令身份必须用后端实际使用的 OPAQUE 密钥生成，否则登录握手
- * 在客户端就返回 undefined（「口令错」的假象）。
- *
- * 这份文件含密钥，所以：0600 权限（只有本用户可读）、且只在 prepare 期间存在
- * （见 {@link prepareDatabase} 里 seed 之后的删除）。
  */
 function writeSeedEnv(): void {
   assertE2eDatabase(E2E_PG_DB)
@@ -177,9 +145,6 @@ function writeSeedEnv(): void {
  * registerRootUserFixture 同一套判据，只是对象换成 seed 出来的 admin）：
  * - `role_mode='combinable'` + `current_role_id=<root>` ⇒ AT payload 的 roleNames[0]='root'，
  *   permission guard 短路（不需要逐条权限）；
- * - 删掉其它 junction（尤其 seed 给 admin 的 `admin` 角色）—— COMBINE 模式按 junction
- *   实时算 roleNames，残留会在 root 前面出现；
- * - `sys_role_menu` 补齐：菜单树 / 侧边栏按 junction 算（root 只短路**权限字符串**）。
  */
 async function promoteAdminToRoot(
   client: Client,
@@ -230,19 +195,6 @@ async function promoteAdminToRoot(
  *
  * 两项，都有独立的、可复核的理由（不变量 9「放宽只改库」）：
  *
- * 1. **节流频率**：cap.js 的 challenge/redeem 也挂着
- *    `@WalnutAdminDecoratorThrottle(SecurityCapSettingService)`，seed 的
- *    `app.global.capjs.config` 是 `throttleLimit: 4`（4 次/60s per realIp）。一次 solve 就是
- *    challenge + redeem 两个请求，而设备用例通常要 **两次** solve（bootstrap 一次、登录触发
- *    一次）—— 余量为零，实测会把 cap-widget 打进错误态（"你是人类吗？"）并卡住 60s。
- * 2. **PoW 难度 4 → 2**（R-C O2，经所有者批准）：`difficulty: 4` 的期望工作量是 16^4 次哈希，
- *    Node 侧单次 solve 实测 ~1.4s，一轮 default 面 ~54 次 solve 合计 ~60s。难度是**配置**，
- *    不是 CAP 协议语义：这一层要验的是「challenge → PoW → redeem → 40116 → 交互 → 重放」，
- *    不是 16^4 的工作量。`difficulty: 2` 时期望 256 次哈希（毫秒级），整轮省 ~60s。
- *    E2E 仍然**完整走 CAP 协议**（真 challenge、真 WASM 求解、真 token、真重放），
- *    只是工作量降档；难度相关的性能 / 超时问题属于服务端负载测试的面，不是 E2E 的面。
- *
- * 只改这两个键（count / size / ttl 原样）—— 别把测试专用的其它值写进源码。
  */
 async function relaxCapForTests(client: Client): Promise<void> {
   const key = ServerSettingKey.APP_GLOBAL_CAPJS_CONFIG
@@ -270,8 +222,6 @@ async function relaxCapForTests(client: Client): Promise<void> {
  * （`lockHeld: true`），独立入口在文件末尾。
  *
  * 它产出的库是**封板快照的内容真源**（scripts/baseline.ts 的 seal 紧接着把它导出成基线）：
- * 迁移、seed、admin 提升为 root、CAP 放宽都在这里完成；每轮仍需重做的运行时状态
- * （`walnut_app` 口令 / Redis 设置缓存）走 scripts/runtime-reset.ts，restore 路径也调它。
  */
 export async function prepareDatabase(options: { lockHeld?: boolean } = {}): Promise<void> {
   assertE2eDatabase(E2E_PG_DB)

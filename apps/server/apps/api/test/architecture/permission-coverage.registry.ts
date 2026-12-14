@@ -1,0 +1,638 @@
+/**
+ * 授权 / 准入覆盖登记表（单一表，不另建第二份）。
+ * permission-exemption：无权限点但属自助/登录链前置（permission-coverage 判据）；
+ * authenticated-only：明确两端共用的自助端点；metadata-exception：OAuth callback 等 state 绑定例外；
+ * dynamic-authorization：K5 动态权限豁免（源码必须有 @DynamicAuthorization + 显式动态 guard）。
+ * 每条 owner/reason/expiresAt 必填；悬空/重复/过期/冗余即红。
+ * 纪律：管理面端点一律挂权限点 + realm，不许用本表绕开门禁。
+ * 判据见 permission-coverage.drift.spec.ts / auth-metadata-coverage.drift.spec.ts。
+ */
+export type IAuthCoverageKind =
+  | 'permission-exemption'
+  | 'authenticated-only'
+  | 'metadata-exception'
+  | 'dynamic-authorization'
+
+export interface IAuthCoverageRegistryItem {
+  /** `<ControllerClassName>.<handlerName>` */
+  handler: string
+  /** 条目类型；同一 handler 可同时有 permission-exemption 与 authenticated-only 两条 */
+  kind: IAuthCoverageKind
+  /** 资源所有者（模块 / 责任方） */
+  owner: string
+  /** 为什么无法挂权限点 / 为什么需要这个准入例外（必须写清作用域约束） */
+  reason: string
+  /** 到期日（ISO date）；过期后本 spec 直接红 */
+  expiresAt: string
+}
+
+/** @deprecated K3.5 起用 `IAuthCoverageRegistryItem`；保留别名让旧 import 不破坏 */
+export type IRouteCoverageExemption = IAuthCoverageRegistryItem
+
+export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
+  {
+    kind: 'permission-exemption',
+    handler: 'AppController.getHelloWithAuth',
+    owner: 'app',
+    reason: 'authenticated hello/demo endpoint; returns an i18n string only, no state or secrets',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AppController.getPkgDeps',
+    owner: 'app',
+    reason:
+      'about page dependency inventory for any authenticated user (admin UI); no credentials or runtime state',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthOpaqueUserController.startRegister',
+    owner: 'auth/opaque',
+    reason:
+      'self-scoped OPAQUE password setup step 1 (logged-in user, no atomically grantable permission)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthOpaqueUserController.finishRegister',
+    owner: 'auth/opaque',
+    reason: 'self-scoped OPAQUE password setup step 2; P0-2 bumps authzVersion on success',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthOpaqueUserController.reauthStart',
+    owner: 'auth/opaque',
+    reason:
+      'self-scoped re-auth step 1 (OPAQUE current password); proves the caller before any password mutation, no permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthOpaqueUserController.reauthFinish',
+    owner: 'auth/opaque',
+    reason:
+      'self-scoped re-auth step 2; issues a one-time ticket bound to the authenticated user + device',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthOpaqueUserController.reauthOtpSend',
+    owner: 'auth/opaque',
+    reason:
+      'self-scoped re-auth OTP send; target identifier is read from the caller own verified identity row',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthOpaqueUserController.reauthOtpVerify',
+    owner: 'auth/opaque',
+    reason:
+      'self-scoped re-auth OTP verification; purpose-bound code in the caller own userId scope',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AppPasswordController.setPassword',
+    owner: 'auth/app-password',
+    reason:
+      'self-scoped app-realm first-time password set: a one-time reauth ticket bound to the authenticated user + device proves the caller, and only the caller own user.userId credential row is written; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AppPasswordController.changePassword',
+    owner: 'auth/app-password',
+    reason:
+      'self-scoped app-realm password change: proves the current password and binds user.userId + device + sid, mutating only the caller own credential; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AppPasswordController.reauthOtpSend',
+    owner: 'auth/app-password',
+    reason:
+      'self-scoped app-realm reauth OTP send: the target identifier is read from the caller own verified identity row, and purpose-bound throttling applies; no cross-user read or admin permission point',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AppPasswordController.reauthOtpVerify',
+    owner: 'auth/app-password',
+    reason:
+      'self-scoped app-realm reauth OTP verify: purpose-bound code in the caller own userId scope, issues a one-time ticket for the caller own password set; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'QrController.scan',
+    owner: 'auth/qr',
+    reason:
+      'QR confirm-side scan step: binds only the caller own admin session to a pending ticket and returns the confirmation context (no token, no cross-user read)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'QrController.confirm',
+    owner: 'auth/qr',
+    reason:
+      'QR confirm-side approve/deny step: requires the same userId/deviceId/sid as scan and issues no token; the QR ticket itself is the authorization object',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'DeviceController.detail',
+    owner: 'auth/device',
+    reason:
+      'confirmer-side read of a pending login intent by the logged-in admin-desktop: the ticket + caller own userId/device/sid are the authorization objects, the response carries display facts and the caller own masked account only (no token); no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'DeviceController.attach',
+    owner: 'auth/device',
+    reason:
+      'confirmer-side attach step: binds the caller own admin-desktop session (userId/device/sid) to the intent only after the per-intent challenge is proven, and issues no token; the intent ticket is the authorization object, no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'DeviceController.approve',
+    owner: 'auth/device',
+    reason:
+      'confirmer-side approve decision for the caller own attached intent: requires the same userId/device/sid as attach plus an active device-key signature (keyId/signature/issuedAt) and challenge, and issues no token; the device key is the authorization proof, no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'DeviceController.deny',
+    owner: 'auth/device',
+    reason:
+      'confirmer-side deny decision for the caller own attached intent: requires the same userId/device/sid as attach plus a device-key signature and challenge, and issues no token; the device key is the authorization proof, no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'DeviceKeyController.register',
+    owner: 'auth/device-key',
+    reason:
+      'self-scoped device key registration: the deviceId is taken from the validated AT session (never the body), one active key per device, and the response only echoes that device own key metadata; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'DeviceKeyController.rotate',
+    owner: 'auth/device-key',
+    reason:
+      'self-scoped device key rotation: old key must belong to the validated AT session device and be active, the old->rotated + new->active transition is one transaction, and no other device or user data is touched; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'DeviceKeyController.revoke',
+    owner: 'auth/device-key',
+    reason:
+      'self-scoped device key revocation: keyId must belong to the validated AT session device, revocation is idempotent and never resurrects a revoked key; no cross-user / cross-device write and no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'DeviceKeyController.list',
+    owner: 'auth/device-key',
+    reason:
+      'self-scoped read: lists only the validated AT session device own keys (including rotated / revoked), never filters or returns another user / device key; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SecuritySensitiveController.checkVerificationStatus',
+    owner: 'security/sensitive',
+    reason: 'self-scoped step-up status query for the current user+device',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SecuritySensitiveController.verify',
+    owner: 'security/sensitive',
+    reason: 'self-scoped step-up verification (grants the sensitive permission itself)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysDictTypeController.getDictByType',
+    owner: 'system/dict',
+    reason:
+      'public reference data for logged-in UI forms (enabled rows only); explicit design exemption, permission point would break non-root consumers',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysMenuController.getTree',
+    owner: 'system/menu',
+    reason:
+      'menu tree is the authorization-view data source; explicitly visitor-denied, and the user-facing navigation route is /auth/permissions',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserIdentityController.updateStatus',
+    owner: 'identity/user_identity',
+    reason: 'self-scoped identity enable/disable; account_critical sensitive guard applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserLockController.get',
+    owner: 'identity/user_lock',
+    reason: 'self-scoped lock screen status',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserLockController.updatePreference',
+    owner: 'identity/user_lock',
+    reason: 'self-scoped lock screen preference (deliberately not LockFree)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserLockController.lock',
+    owner: 'identity/user_lock',
+    reason: 'self-scoped lock action',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserLockController.unlock',
+    owner: 'identity/user_lock',
+    reason: 'self-scoped unlock action (password/backoff enforced in service)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserLockController.verifyStart',
+    owner: 'identity/user_lock',
+    reason: 'self-scoped OPAQUE unlock step 1; backoff enforced in service',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserLockController.verifyFinish',
+    owner: 'identity/user_lock',
+    reason: 'self-scoped OPAQUE unlock step 2; backoff/fail-count enforced in service',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AppSettingController.getPrivateSettings',
+    owner: 'app/setting',
+    reason:
+      'authenticated functional switches consumed by the admin shell (maskUrl/hijackRefresh/watermark/transition); no secrets or state',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthController.getPermission',
+    owner: 'auth',
+    reason:
+      'self-scoped: returns the current user permission menu tree; the per-user authz snapshot is keyed AUTH:USER:AUTHZ:<userId>:<av>',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthSessionController.list',
+    owner: 'auth/sessions',
+    reason:
+      'self-scoped session list; the service always filters by the authenticated user id (no cross-user read)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthSessionController.revoke',
+    owner: 'auth/sessions',
+    reason:
+      'self-scoped session kick by sid; ownership is enforced against the authenticated user id',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthSessionController.revokeAll',
+    owner: 'auth/sessions',
+    reason:
+      'self-scoped all-session signout; ownership is enforced against the authenticated user id',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthMfaController.getAvailableMethods',
+    owner: 'auth/mfa',
+    reason: 'self-scoped MFA status for current user+device; MFAFree by design',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'AuthMfaController.verify',
+    owner: 'auth/mfa',
+    reason:
+      'self-scoped second-factor proof endpoint; P0-1 ticket gate enforces the factor, no permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMeController.getMfaStatus',
+    owner: 'identity/user.me',
+    reason: 'self-scoped MFA factor status read; no permission point applies to own factors',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMeController.getProfile',
+    owner: 'identity/user.me',
+    reason: 'self-scoped profile read',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMeController.switchRole',
+    owner: 'identity/user.me',
+    reason:
+      'self-scoped role switch constrained to the caller junction; version bump enforces freshness',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMeController.switchRoleMode',
+    owner: 'identity/user.me',
+    reason: 'self-scoped role mode switch; version bump enforces freshness',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserIdentityController.list',
+    owner: 'identity/user_identity',
+    reason: 'self-scoped identity list (only current user rows)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserIdentityController.getStatus',
+    owner: 'identity/user_identity',
+    reason: 'self-scoped identity status',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserIdentityController.check',
+    owner: 'identity/user_identity',
+    reason: 'self-scoped identity pre-bind; sends OTP to the target identifier only',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserIdentityController.bind',
+    owner: 'identity/user_identity',
+    reason: 'self-scoped identity bind; OTP purpose binding enforces the proof',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserIdentityController.unbind',
+    owner: 'identity/user_identity',
+    reason: 'self-scoped identity unbind; account_critical sensitive guard applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserIdentityController.update',
+    owner: 'identity/user_identity',
+    reason: 'self-scoped identity update; account_critical sensitive guard applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserIdentityController.sendCode',
+    owner: 'identity/user_identity',
+    reason: 'self-scoped identity verification code send',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserIdentityController.verify',
+    owner: 'identity/user_identity',
+    reason: 'self-scoped identity verify (OTP purpose-bound)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMfaTotpController.generateTotp',
+    owner: 'identity/mfa/totp',
+    reason: 'self-scoped MFA setup step 1',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMfaTotpController.bindTotp',
+    owner: 'identity/mfa/totp',
+    reason: 'self-scoped MFA setup step 2; proves the factor and issues the P0-1 ticket',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMfaTotpController.unbindDevice',
+    owner: 'identity/mfa/totp',
+    reason: 'self-scoped MFA unbind (semantics pending P2-7)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMfaTotpController.verifyTotp',
+    owner: 'identity/mfa/totp',
+    reason: 'self-scoped second-factor verify; issues new AT after proving the factor',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMfaWebauthnController.generateRegistrationOptions',
+    owner: 'identity/mfa/webauthn',
+    reason: 'self-scoped WebAuthn setup step 1',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMfaWebauthnController.verifyAndSaveRegistration',
+    owner: 'identity/mfa/webauthn',
+    reason: 'self-scoped WebAuthn setup step 2; proves the factor and issues the P0-1 ticket',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMfaWebauthnController.generateAuthenticationOptions',
+    owner: 'identity/mfa/webauthn',
+    reason: 'self-scoped WebAuthn authentication challenge',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMfaWebauthnController.verifyAuthentication',
+    owner: 'identity/mfa/webauthn',
+    reason: 'self-scoped WebAuthn authentication verify',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'WechatController.bind',
+    owner: 'auth/wechat',
+    reason:
+      'self-scoped: binds a WeChat openid to the current app user after phone step-up; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'WechatController.unbind',
+    owner: 'auth/wechat',
+    reason:
+      'self-scoped: removes the current user own WeChat bindings after phone step-up; revokes own sessions',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'WechatController.changePhone',
+    owner: 'auth/wechat',
+    reason:
+      'self-scoped: changes the current user own phone after quick-verify step-up; revokes own sessions',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'WechatController.status',
+    owner: 'auth/wechat',
+    reason: 'self-scoped: returns the current user own WeChat binding status (masked)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SecuritySignMiniAppController.issueKey',
+    owner: 'security/sign',
+    reason:
+      'self-scoped: issues a per-session HMAC key for the current miniapp AT (bound to user/device/session)',
+    expiresAt: '2027-06-30',
+  },
+
+  // ── @AuthenticatedOnly 账本（明确两端共用的自助端点；逐条 owner/reason/expiresAt） ──
+  {
+    kind: 'authenticated-only',
+    handler: 'AuthSessionController.list',
+    owner: 'auth/sessions',
+    reason:
+      'cross-realm self-service: lists only the authenticated user own refresh-token rows (realm filter is a query, not an authorization gate)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'AuthSessionController.revoke',
+    owner: 'auth/sessions',
+    reason:
+      'cross-realm self-service: revokes only own sessions by sid; ownership is enforced against the authenticated user id',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'AuthSessionController.revokeAll',
+    owner: 'auth/sessions',
+    reason:
+      'cross-realm self-service: signs out all own sessions (keepCurrent keeps the current one); ownership enforced by user id',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'AuthController.getPermission',
+    owner: 'auth/kernel',
+    reason:
+      'app realm (miniapp / mobile-app) self-service read: returns only the current user permission menu tree; service reads user.userId, no admin-only state',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'SysUserMeController.updateProfile',
+    owner: 'system/user-me',
+    reason:
+      'app realm self-service: updates only the current user own profile (service keyed by user.userId)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'SysUserMeController.getMfaStatus',
+    owner: 'system/user-me',
+    reason:
+      'app realm self-service read: MFA factor status of the current user only (service keyed by user.userId)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'SysUserMeController.getProfile',
+    owner: 'system/user-me',
+    reason:
+      'app realm self-service read: current user profile only (service keyed by user.userId), required after miniapp / mobile-app login',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'SysUserMeController.switchRole',
+    owner: 'system/user-me',
+    reason:
+      'app realm self-service: switches the current user own active role (constrained to own junction by user.userId)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'SysUserMeController.switchRoleMode',
+    owner: 'system/user-me',
+    reason:
+      'app realm self-service: switches the current user own role mode (service keyed by user.userId)',
+    expiresAt: '2027-06-30',
+  },
+
+  // ── 准入元数据显式例外（不能靠默认 clientType 收窄的入口） ──
+  {
+    kind: 'metadata-exception',
+    handler: 'OAuthGiteeController.callback',
+    owner: 'auth/oauth/gitee',
+    reason:
+      'OAuth callback is a browser top-level redirect without headers; realm/client are bound in the signed state, so @RequireClientType would wrongly reject it',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'metadata-exception',
+    handler: 'OAuthGithubController.callback',
+    owner: 'auth/oauth/github',
+    reason:
+      'OAuth callback is a browser top-level redirect without headers; realm/client are bound in the signed state, so @RequireClientType would wrongly reject it',
+    expiresAt: '2027-06-30',
+  },
+
+  // ── 动态授权（K5 全局 Authorization 的豁免；静态权限留给 AppKeyCurrentGuard） ──
+  {
+    kind: 'dynamic-authorization',
+    handler: 'AppKeyController.getCurrent',
+    owner: 'app-domain/key',
+    reason:
+      'GET /app/key/current/:type is decided by AppKeyCurrentGuard from the :type path param: RSA_PAIR requires static app:key:read, AES_KEY_URL stays login-only; the global Authorization (K5) must not apply the static PERMISSION metadata to AES_KEY_URL',
+    expiresAt: '2027-06-30',
+  },
+]
+
+/** permission-coverage 判据的兼容视图：只看没有权限点的豁免条目 */
+export const ROUTE_COVERAGE_EXEMPTIONS: IRouteCoverageExemption[] = AUTH_COVERAGE_REGISTRY.filter(
+  (item) => item.kind === 'permission-exemption',
+)
+
+/** `@AuthenticatedOnly` 账本视图（每条都必须在源码里真实存在） */
+export const AUTHENTICATED_ONLY_LEDGER: IAuthCoverageRegistryItem[] = AUTH_COVERAGE_REGISTRY.filter(
+  (item) => item.kind === 'authenticated-only',
+)
+
+/** 准入元数据例外视图（OAuth callback 等） */
+export const AUTH_METADATA_EXCEPTIONS: IAuthCoverageRegistryItem[] = AUTH_COVERAGE_REGISTRY.filter(
+  (item) => item.kind === 'metadata-exception',
+)

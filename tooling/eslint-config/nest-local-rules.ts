@@ -4,16 +4,11 @@ import { dirname, relative, resolve } from 'node:path'
 /**
  * 本地 ESLint 规则集（nest 预设专用）：
  * - `sort-nestjs-decorators`：强制 NestJS 装饰器与参数的书写顺序；
- * - `no-cross-lib-relative-import`：禁止 `libs/<name>/` 内用相对路径（import 或 re-export）逃逸到
- *   另一个 lib（分层 no-restricted-imports 只匹配 `@walnut-server/*` 别名，相对路径是它的盲区）。
+ * - `no-cross-lib-relative-import`：禁止 libs 内相对路径跨 lib 逃逸（分层
+ *   no-restricted-imports 只认 `@walnut-server/*`，相对路径是盲区）。
  *
- * 为什么自带类型而不是沿用无类型 JS：本文件是 `nest.ts` 预设的一部分，预设与它都在
- * `@walnut/eslint-config` 里，而该包现在要过 `tsc --noEmit`（此前它的 types:check 是 `echo` 空跑）。
- *
- * 类型策略：ESLint 官方的 `Rule.RuleListener` 用的是 ESTree 节点，而**装饰器**是
- * `@typescript-eslint` 的 AST 扩展（ESTree 里没有 `decorators`）。为这一处引入
- * `@typescript-eslint/utils` 只为一个规则不值得，所以在边界处用本文件自带的窄接口 + `as` 收口 ——
- * 形状不对时是运行期读不到属性（与本规则此前的行为一致），而不是静默给出错误判定。
+ * 装饰器是 @typescript-eslint 的 AST 扩展，为一条规则引入其 utils 不值；边界处用窄接口 +
+ * `as` 收口，形状不对时运行期读不到属性，而不是静默误判。
  */
 
 /** 装饰器节点（只声明本规则真正读到的字段） */
@@ -64,12 +59,9 @@ function toPosixPath(value: string): string {
 
 /**
  * 文件所属内部 lib 根的绝对 posix 路径；不在 `<cwd>/libs/<name>/` 下时返回 null。
- *
- * 必须锚定 `resolve(cwd, 'libs')` 前缀，而不是在整条路径里找**第一个** `libs/<name>/`：
- * 检出目录自身的祖先目录若含 `libs/<name>`（如 `D:/libs/checkout/apps/server/...`），
- * 后者会把祖先误认成 lib 根，此后所有跨 lib 相对路径都落在「假 lib 根」之内而 fail-open。
- *
- * 导出仅供单测覆盖祖先目录场景（RuleTester 无法指定 `context.cwd`）。
+ * 必须锚定 `resolve(cwd, 'libs')` 前缀（而非路径里第一个 `libs/<name>/`），否则祖先目录
+ * 含同名段时会把假 lib 根当成真的，跨 lib 检查全部 fail-open。
+ * 导出仅供单测覆盖祖先目录场景。
  */
 export function resolveLibRoot(cwd: string, filename: string): string | null {
   const libsRoot = toPosixPath(resolve(cwd, 'libs'))
@@ -114,11 +106,9 @@ const DEFAULT_METHOD_ORDER = [
   'ApiBody',
   'ApiWalnutOkResponse',
   'ApiOkResponse',
-  // 4A（13 个缺 summary 的 op）：ApiOperation / ApiResponse / ApiExcludeEndpoint 原先**不在表里**
-  // ⇒ 落进「未知」档（优先级 = 表长，排 @UseGuards 之后），于是补 summary 的 @ApiOperation 被
-  // lint:fix 顶到最末 —— 看起来像「文档装饰器该排最后」，实为顺序表漏收。三者按 OpenAPI 的
-  // 书写习惯落在 ApiOkResponse 之后、WalnutAdminDecoratorFreeResponse 之前。
-  // 仍不在表里的装饰器（@Sse / @HealthCheck 等）继续落最末一档，与其他自定义装饰器同档。
+  // `@ApiOperation` / `@ApiResponse` / `@ApiExcludeEndpoint` 原先不在顺序表里，落进
+  // 「未知」档会被 lint:fix 顶到最末，看起来像「文档装饰器该排最后」。现在按 OpenAPI
+  // 书写习惯落在 ApiOkResponse 之后；仍不在表里的装饰器继续落最末一档。
   'ApiOperation',
   'ApiResponse',
   'ApiExcludeEndpoint',
@@ -335,17 +325,10 @@ const plugin: { rules: Record<string, Rule.RuleModule> } = {
     },
 
     /**
-     * lib 内相对路径禁止跨 lib 逃逸（`import` 与 re-export 两类依赖边）。
-     *
-     * 判据：文件名落在 `<cwd>/libs/<name>/` 下时，`./` / `../` 开头的 import / export source
-     * 解析出的绝对路径必须仍在该 lib 根内；`libs/` 之外（apps/**）不适用（create 直接返回空监听）。
-     *
-     * 为什么需要：分层门禁的 `no-restricted-imports` 只认识 `@walnut-server/*` 别名，
-     * `import '../../system/src/system.module'` 与 `export * from '../../identity/src/index'`
-     * 都能绕过整张方向表而不报错。
-     *
-     * ESLint 10 已移除 `context.getFilename()`，这里用 `context.filename`（相对 `context.cwd`
-     * 解析，CLI 传绝对路径时 resolve 是恒等变换）。
+     * lib 内相对路径禁止跨 lib 逃逸（import 与 re-export 两类依赖边）。
+     * 分层门禁的 no-restricted-imports 只认识 `@walnut-server/*` 别名，相对路径能绕过整张
+     * 方向表；这里要求解析后的绝对路径仍在 `<cwd>/libs/<name>/` 内，libs 之外不适用。
+     * ESLint 10 已移除 `context.getFilename()`，用 `context.filename`。
      */
     'no-cross-lib-relative-import': {
       meta: {

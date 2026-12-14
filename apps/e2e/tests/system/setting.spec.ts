@@ -7,13 +7,6 @@
  * - `AppSettingService.create/update` 在提交后 `extractAppSettingIntoCache()`（`appSettings.cache`
  *   的进程内 memo 同步清掉）—— 所以改一条**已知 key** 后，`GET /app/setting/private` 立即读到新值，
  *   不需要再调 `POST /app/setting/cache/refresh`；
- * - R2 的 U11 已经覆盖「裸 SQL 改库 + 手动 cache/refresh」这条通道；本用例**不重复它**，
- *   聚焦设置自身的语义：CRUD、列表过滤、写路径自动刷新、显式 refresh 端点仍可用。
- *
- * 选 `app.functional.front.transition` 做自动刷新判据的原因：它由
- * `getFunctionalFrontTransition()` 解析成 `{ status, scope, globalValue, localKey }`，
- * `globalValue` 会原样出现在 `/app/setting/private` 的 `transition.value` 里 —— 可读、无副作用
- * （只是一个过渡动画名），且用例结束会恢复原值。
  */
 import type { AppSettings } from '@walnut/api-types'
 import type { AppSettingListPage } from '../../lib/protocol/api-types.ts'

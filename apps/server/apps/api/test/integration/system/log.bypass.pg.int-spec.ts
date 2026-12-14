@@ -37,25 +37,16 @@ import {
   WalnutAdminInterceptorRequestOperateLog,
 } from '@/decorators/walnut/log.operate.decorator'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
-import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
+import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B8 —— 日志旁路（fire-and-forget）PG 化的对账基准：
- *
- * - 操作日志 tap 异步写最终落库（轮询等待，不 sleep 硬等），字段逐项对齐
- *   phase2 4.16（jsonb 直写对象 + operation NULL 勘误 + userId uuid 直传）；
- * - request/response 序列化失败 → jsonb 列置空、原文落 raw_* 旁路列（Q7 定案）；
- * - 认证日志 guard 失败触发链路（真实 WalnutAdminGuardAuth.handleRequest →
- *   SysLogAuthSharedService.recordAuth → PG 落库 + failedLogin risk 收集）与
- *   decorator 成功链路（userId uuid 直传 —— :109 ObjectId 点的 B8 裁定）；
- * - logOperateId 回填链路（B9 收口后解锁改写）：真实 EventEmitter2 事件 →
- *   AppTechEventService 监听 → SysDeletedPgRepoService 按 deletedId uuid 直等
- *   更新 sys_deleted（未命中行不抛错、只记日志 —— 旁路吞错语义）。
- *
- * 驱动方式与 pg.transaction.int-spec 同口径：直接实例化真实拦截器/guard
- * （依赖取自全量 AppModule），假 ExecutionContext 驱动 —— 验证本体而非复刻。
- * 故意只用 CREATE/UPDATE action 的拦截器用例（DELETE 事件的回填链路在文末
- * 独立用例以真实事件驱动）。
+ * 操作日志 tap 异步写最终落库（轮询等待，不 sleep 硬等），字段逐项对齐 phase2 4.16（jsonb 直写对象 + operation NULL 勘误 + userId uuid 直传）；
+ * request/response 序列化失败 → jsonb 列置空、原文落 raw_* 旁路列（Q7 定案）；
+ * 认证日志 guard 失败触发链路（真实 WalnutAdminGuardAuth.handleRequest → SysLogAuthSharedService.recordAuth → PG 落库 + failedLogin risk 收集）与 decorator 成功链路（userId uuid 直传 —— :109 ObjectId 点的 B8 裁定）；
+ * logOperateId 回填链路（B9 收口后解锁改写）：真实 EventEmitter2 事件 → AppTechEventService 监听 → SysDeletedPgRepoService 按 deletedId uuid 直等更新 sys_deleted（未命中行不抛错、只记日志 —— 旁路吞错语义）。
+ * 驱动方式与 pg.transaction.int-spec 同口径：直接实例化真实拦截器/guard（依赖取自全量 AppModule），假 ExecutionContext 驱动 —— 验证本体而非复刻。
+ * 故意只用 CREATE/UPDATE action 的拦截器用例（DELETE 事件的回填链路在文末独立用例以真实事件驱动）。
  */
 describe('log bypass (fire-and-forget) on real PG', () => {
   let app: INestApplication
@@ -100,6 +91,10 @@ describe('log bypass (fire-and-forget) on real PG', () => {
   function makeFakeRequest(overrides: Record<string, unknown> = {}) {
     const deviceId = `spec-device-${randomUUID()}`
     const identifier = `spec-${randomUUID()}@walnut-admin.com`
+    // operate log 只记 request.path（query 可能带敏感参数）；
+    // 这里同时给 path 与带敏感 query 的 url，顺带验证脱敏（url 不被落库）
+    const path = `/spec/${randomUUID()}`
+    const url = `${path}?token=should-not-be-logged&identifier=${encodeURIComponent('secret@example.com')}`
 
     return {
       deviceId,
@@ -108,7 +103,8 @@ describe('log bypass (fire-and-forget) on real PG', () => {
         id: randomUUID(),
         realIp: '127.0.0.1',
         method: 'POST',
-        url: `/spec/${randomUUID()}`,
+        path,
+        url,
         httpVersion: '1.1',
         os: 'spec-os',
         browser: 'spec-browser',
@@ -144,7 +140,7 @@ describe('log bypass (fire-and-forget) on real PG', () => {
     pgDataSource = getWalnutPgAdminDataSource(app)
 
     // 守卫自检：PG 指向集成库
-    expect(pgDataSource.options.database).toBe(INTEGRATION_DATABASE_NAME)
+    expect(pgDataSource.options.database).toBe(integrationDatabaseName())
 
     i18nService = app.get(I18nService)
 
@@ -215,8 +211,13 @@ describe('log bypass (fire-and-forget) on real PG', () => {
       )
       await lastValueFrom(result$)
 
-      const row = await waitForLogRow(SysLogOperateEntity, { url: request.url as string })
+      // 落库的是 request.path（entity 列 url），不是带 query 的 request.url
+      const row = await waitForLogRow(SysLogOperateEntity, { url: request.path as string })
 
+      // URL 脱敏：落库的 url 只含 path，带敏感参数的 query 不进日志
+      expect(row.url).toBe(request.path)
+      expect(row.url).not.toContain('token=')
+      expect(row.url).not.toContain('identifier=')
       expect(row.id).toMatch(/^[0-9a-f-]{36}$/)
       expect(row.title).toBe(WalnutAdminConstDecoratorLogOperateTitle.APP_DEMO)
       expect(row.actionType).toBe(WalnutAdminConstDecoratorLogOperateAction.CREATE)
@@ -258,11 +259,14 @@ describe('log bypass (fire-and-forget) on real PG', () => {
 
   it('operate log: request 序列化失败 → request_data 置空、原文落 raw_request_data 旁路列', async () => {
     await runSpec(async () => {
-      // 循环引用：JSON.stringify 抛 TypeError → 走 raw_* 旁路（零丢失语义）
-      const circular: Record<string, unknown> = { specKey: randomUUID() }
-      circular.self = circular
+      // 写前脱敏会 cloneDeep + 防环（循环引用被折成 '[Circular]'），单靠循环引用
+      // 已不会触发 JSON.stringify 抛错 —— 改用同样不可 JSON 序列化的 BigInt 继续钉 raw_* 旁路。
+      const unserializable: Record<string, unknown> = {
+        specKey: randomUUID(),
+        big: 1n,
+      }
 
-      const { request } = makeFakeRequest({ body: circular })
+      const { request } = makeFakeRequest({ body: unserializable })
 
       const result$ = operateInterceptor.intercept(
         makeOperateContext(request, specOperateHandler),
@@ -270,10 +274,11 @@ describe('log bypass (fire-and-forget) on real PG', () => {
       )
       await lastValueFrom(result$)
 
-      const row = await waitForLogRow(SysLogOperateEntity, { url: request.url as string })
+      // 落库的是 request.path（entity 列 url），不是带 query 的 request.url
+      const row = await waitForLogRow(SysLogOperateEntity, { url: request.path as string })
 
       expect(row.requestData).toBeNull()
-      // 原文尽力文本化：循环引用对象只能 String() 化 → 恒为 '[object Object]'
+      // 原文尽力文本化：对象只能 String() 化 → 恒为 '[object Object]'
       // （@walnut-server/utils 的 pg-jsonb.ts 的如实降级；这里直接钉住降级产物）
       expect(row.rawRequestData).toBe('[object Object]')
       // response 侧未受牵连：jsonb 正常、raw 为空
@@ -295,7 +300,8 @@ describe('log bypass (fire-and-forget) on real PG', () => {
 
       await expect(lastValueFrom(result$)).rejects.toThrow('spec operate boom')
 
-      const row = await waitForLogRow(SysLogOperateEntity, { url: request.url as string })
+      // 落库的是 request.path（entity 列 url），不是带 query 的 request.url
+      const row = await waitForLogRow(SysLogOperateEntity, { url: request.path as string })
 
       expect(row.success).toBe(false)
       // 异常响应体（WalnutAdminExceptionHandler 产物）整体进 response_data jsonb
@@ -407,7 +413,7 @@ describe('log bypass (fire-and-forget) on real PG', () => {
         await lastValueFrom(result$)
 
         // 日志行异步落库（fire-and-forget）—— 等它出现，同时等 runAfterCommit 把事件压入钩子队列
-        const logRow = await waitForLogRow(SysLogOperateEntity, { url: request.url as string })
+        const logRow = await waitForLogRow(SysLogOperateEntity, { url: request.path as string })
         expectedLogOperateId = logRow.id
 
         await vi.waitFor(

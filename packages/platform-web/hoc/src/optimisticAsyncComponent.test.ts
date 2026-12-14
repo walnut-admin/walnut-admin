@@ -80,7 +80,7 @@ describe('createOptimisticAsyncComponent', () => {
     const wrapper = mount(AsyncComp)
     const shell = wrapper.find('[data-walnut-hoc-shell]')
     expect(shell.exists()).toBe(true)
-    // P1：即时模式壳不依赖定位祖先（旧实现会在内容挂载后 absolute 到视口中心）
+    //即时模式壳不依赖定位祖先（旧实现会在内容挂载后 absolute 到视口中心）
     expect(shell.attributes('style')).not.toMatch(/position:\s*absolute/)
 
     pending.resolve(Content)

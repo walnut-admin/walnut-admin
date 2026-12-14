@@ -1,6 +1,7 @@
 import type { EntityManager } from 'typeorm'
 import { randomUUID } from 'node:crypto'
 import { Injectable } from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { WalnutPGConnectionName, withWalnutSystemManager } from '@walnut-server/db'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
@@ -14,13 +15,22 @@ export interface IUserDevicePopulatedUser {
   nickName: string | null
 }
 
+/** 设备信任期默认值：旧实现的硬编码 30 天，配置缺失/脏值时保持同一语义 */
+export const DEFAULT_TRUSTED_EXPIRED_DAYS = 30
+
+/** 信任期天数归一：只接受正数，其余（含 0 / 负数 / NaN）一律回落默认 30 天 */
+export function resolveTrustedExpiredDays(value: unknown): number {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_TRUSTED_EXPIRED_DAYS
+}
+
 /**
- * B6 迁移：Mongo model → PG 命名连接 DataSource。
+ * 迁移：Mongo model → PG 命名连接 DataSource。
  *
- * - **deviceId 是业务键**（Q5 定案）：本表 device_id 存的是 sys_device.device_id
- *   （字符串业务键，FK → sys_device(device_id)），全部引用与校验按业务键走，不是行 id；
- * - user_id 是 PG uuid（FK → sys_user(id)）：B7 user 迁移 + ETL 前为空数据窗口
- *   （phase3-plan §5），user 一律查 PG 侧 sys_user 同源表；
+ * - **deviceId 是业务键**：本表 device_id 存的是 sys_device.device_id
+ * （字符串业务键，FK → sys_device(device_id)），全部引用与校验按业务键走，不是行 id；
+ * - user_id 是 PG uuid（FK → sys_user(id)）：user 迁移 + ETL 前为空数据窗口
+ * （phase3-plan §5），user 一律查 PG 侧 sys_user 同源表；
  * - 事务句柄 `dbSession?: ClientSession` → `em?: EntityManager`（缺省连接级 manager）。
  */
 @Injectable()
@@ -28,6 +38,7 @@ export class SysUserDeviceRepositoryService {
   constructor(
     @InjectDataSource(WalnutPGConnectionName)
     private readonly dataSource: DataSource,
+    private readonly configService: ConfigService,
   ) {}
 
   private getManager(em?: EntityManager) {
@@ -38,11 +49,12 @@ export class SysUserDeviceRepositoryService {
     return this.getManager(em).getRepository(SysUserDeviceEntity)
   }
 
-  // TODO 30 extract to config
-  private readonly trustedExpiredDays = 30
+  private get trustedExpiredDays() {
+    return resolveTrustedExpiredDays(this.configService.get('auth.device.trustDays'))
+  }
 
   /**
-   * @description calculate trusted expired date (30 days from now)
+   * @description calculate trusted expired date (configured days, default 30, from now)
    */
   getTrustedExpiredAt(expiredAt?: Date): Date {
     const start = expiredAt || AppDayjs().toDate()
@@ -128,7 +140,7 @@ export class SysUserDeviceRepositoryService {
   /**
    * @description find all devices by device id with populated user
    * （Mongo 版 populate(USER, select userName nickName) → PG 侧按 user_id 批查 sys_user
-   * 同源表并回 user；B7 注册 SysUserEntity 后可换实体 JOIN）
+   * 同源表并回 user；注册 SysUserEntity 后可换实体 JOIN）
    */
   async findAllUserInCurrentDevice(deviceId: string, em?: EntityManager) {
     // 数据权限三期：设备视角的用户补全（sys_user 已注册 RLS）；无 em 时走 system 事务，
@@ -166,11 +178,9 @@ export class SysUserDeviceRepositoryService {
 
   /**
    * @description update last active at for device
-   *
    * Mongo 版原样镜像（含 isNil 分支的原始语义，勿"修正"）：userId 为 nil 时走
    * `{ userId, deviceId }` 分支 —— Mongo 里 `new Types.ObjectId(undefined)` 生成一个
-   * 全新 id 恒匹配空集；PG 侧等价用一次性随机 uuid。userId 非 nil 时只按 deviceId
-   * 更新命中到的第一行（findOneAndUpdate 单行语义）。
+   * 全新 id 恒匹配空集；PG 侧等价用一次性随机 uuid。userId 非 nil 时只按 deviceId 更新命中到的第一行（findOneAndUpdate 单行语义）。
    */
   async updateUserDeviceLastActiveAt(deviceId: string, userId?: string, em?: EntityManager) {
     const repository = this.getRepository(em)
@@ -187,9 +197,7 @@ export class SysUserDeviceRepositoryService {
   }
 
   /**
-   * @description upsert device for user
-   *
-   * B7a review 挂单：check-then-insert 有并发首绑竞态（两请求同时 miss 后双插，
+   * @description upsert device for user：check-then-insert 有并发首绑竞态（两请求同时 miss 后双插，
    * 一条撞 uq_user_device 拒绝）—— 改 `ON CONFLICT (user_id, device_id) DO UPDATE`
    * 幂等化：冲突即回写 device_name 并 RETURNING 既有行（TypeORM orUpdate + returning，
    * 不拼原生 SQL）。返回行恒为落库后的唯一一行。

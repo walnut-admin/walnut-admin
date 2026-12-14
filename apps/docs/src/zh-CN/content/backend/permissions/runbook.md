@@ -1,0 +1,234 @@
+# 认证运维 Runbook
+
+> **定位**：Auth R1 生产化的四个可执行流程 —— 准入开关上线、存量会话清理、AT 轮换、RT 轮换。
+> **读者**：发布 / 值班 / 后端 on-call。命令按「前置检查 → 命令 → 判据 → 回滚 → 不可逆面」组织。
+> **权威边界**：开关契约与实现细节见 [Auth R1 生产化收口计划](../../plans/auth-r1-production-hardening-plan.md) 与
+> [Auth 内核重构计划](../../plans/auth-kernel-refactor-plan.md)；本页只写**怎么做**与**怎么判断做成了**。
+> **红线**：任何一步都不要打印 / 复制 `JWT_*_SECRET`、`RT_ENCRYPTION_KEY`、`AUTH_OPAQUE_SECRET` 或 token 原文；目标库断言不通过就停手。
+
+## 0. 通用前置 {#preflight}
+
+所有命令都在 `apps/server/`（本地）或 backend 容器（生产）里执行；生产镜像只有 Node，不跑 pnpm / nest。
+
+```bash
+# 0.1 确认当前生效的开关与 key ring（启动日志，不含 secret）
+docker compose logs backend | grep -E '\[AuthConfig\]|\[AuthKeys\]'
+
+# 0.2 确认目标库（host / port / database / role，不含密码）
+docker compose exec backend node dist/apps/cli/src/auth-session-maintenance.js --stats
+```
+
+判据：
+
+- `[AuthConfig]` 必须出现，且 `admissionMode=` 的 `source=` 能区分「显式 env」与「默认 observe」；生产未显式设置会在启动阶段失败（`AUTH_ALLOW_OBSERVE_IN_PROD=1` 是唯一豁免）。
+- K6 后启动日志不再有 `realmEnforce` / `clientEnforce` / `obligations`；若部署 env 仍设置旧开关，只出现 `已废弃` warn，值被忽略。
+- `[AuthKeys]` 的 `access.currentKid` / `refresh.currentKid` 与变更单一致；`previousKids=-` 表示没有旧 key。
+- 清理 CLI 的 `target` 行与预期库一致；`--stats` 只读。
+
+## 1. Runbook A：准入开关上线（observe → entry → all → default-deny） {#enforce}
+
+### 1.1 前置检查
+
+- 已部署包含 `AUTH_ADMISSION_MODE` 解析与启动摘要的版本（K2+）。
+- 观察窗口内 `auth_admission_would_deny_total`（按 code / stage）已收敛；桌面壳 / 历史会话已核对。
+- 身份一致性（40121）自 K6 起始终 enforce；不应再依赖旧 `AUTH_*_ENFORCE` 观察窗口。
+- 变更单记录：目标环境、目标 mode、覆盖清单路径（`all` / `default-deny`）、回滚负责人、观察窗口起止。
+
+### 1.2 命令（生产）
+
+生产值写在服务器挂载的 `deploy/env/.env.production`（`deploy/docker-compose.yml` bind mount），**不改仓库 `env-encrypted/`**。
+
+```bash
+# 第一步：只收紧登录/刷新入口
+# deploy/env/.env.production
+AUTH_ADMISSION_MODE=entry
+
+# 滚动重启（单容器即一次重启）
+docker compose up -d backend
+
+# 第二步：全量准入（缺元数据只记录）
+AUTH_ADMISSION_MODE=all
+docker compose up -d backend
+
+# 第三步：default-deny（缺元数据 40122）；必须先有零缺失清单
+AUTH_ADMISSION_MODE=default-deny
+# 清单随镜像在 /app；也可挂载重新生成的那份
+AUTH_ADMISSION_COVERAGE_MANIFEST=/app/auth-admission-coverage.json
+docker compose up -d backend
+```
+
+覆盖清单由 `pnpm walnut auth:manifest` 生成（源码扫描 + `sourceDigest`），提交在
+`apps/server/auth-admission-coverage.json`；**任何 `apps/api/src` / `libs` /
+`packages/platform-any/contract/src` 下的 `.ts` 源码改动都会改变 `sourceDigest`，必须重新生成**。
+`@walnut/contract` 的 `ClientType` / `Realm` / `getRealmByClientType` /
+`createDefaultClientPolicy` 直接决定准入语义，已与 server 源码同属扫描面 —— 只改 contract
+也必须重生成清单（找不到 repo root 的 dist-only 镜像仍只靠构建 artifact）。
+启动闸要求 `handlers` / `controllers` > 0、`totals` 的
+`missingRealm + missingCategory + missingPublicReason + classPublicUnscoped + socketUncovered`
+全为 0、`allZero` 与实算一致、`sourceDigest` 等于当前代码。源码树存在时以源码现算为准；
+只有镜像里没有源码树时才读 `pnpm build` 写出的 `dist/auth-admission-source-digest.json`。
+两者同时存在且不一致时按「digest 不可用」拒绝启动（不信任陈旧 / 伪造 artifact）。
+只临时比对不上时才用 `AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1`，**并且必须同时设置**
+`AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL=YYYY-MM-DD`（到期日，UTC 日终）：缺有效期或已过期
+都会启动失败；启动 warn 会带到期日，到期后必须重新生成清单，不是长期方案。
+
+生成命令是幂等的（同源码同 digest 沿用旧 `generatedAt`），CI / 本地可这样校验清单是否过期：
+
+```bash
+pnpm walnut auth:manifest
+git diff --exit-code -- apps/server/auth-admission-coverage.json
+```
+
+CI 的 quality job 也执行同一条命令：源码改动后没有重新生成清单，这一步会直接红。
+
+### 1.3 判据
+
+```bash
+docker compose logs backend --since 10m | grep -E '\[AuthConfig\]|\[AuthAdmission|\[AuthMetrics\] (40121|40122)'
+```
+
+- `[AuthConfig] admissionMode=entry|all|default-deny(source=env)` 与变更单一致。
+- `auth_admission_would_deny_total` 在切 enforce 后不再增长；`[AuthAdmissionDeny]` 只出现预期端点。
+- 40121 没有持续增长；若出现一批，先确认是否为「客户端声明错端」的真实流量，而不是误杀。
+- `GET /auth/sessions` 仍可用；登录、刷新、登出三条主链人工各走一次。
+
+### 1.4 回滚
+
+```bash
+# 全局缩回观察模式（一个发布周期内保留；K6 后唯一准入回滚手段）
+AUTH_ADMISSION_MODE=observe
+docker compose up -d backend
+```
+
+### 1.5 不可逆面
+
+- mode 本身可逆；**已被 40121 / 40122 拒绝的旧 AT / RT 不会被恢复**，受影响用户需要按提示换正确端重新登录或重登。
+- 旧 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 不再生效；回滚它们不会改变行为，必须从部署 env 删除。
+- 不要把 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 当长期方案；它只用于观察窗口内的清理 CLI / 临时豁免。
+
+## 2. Runbook B：存量会话清理 {#cleanup}
+
+### 2.1 前置检查
+
+- 已部署包含维护 CLI 的版本（批次 1）。
+- 明确清理范围：`--user <uuid>` / `--device d1_...` 定向优先；全量清理只用于跨域 / 脏 `client_type` 收敛。
+- 记录目标库 `host` / `port` / `database` / `role`；准备 `--expect-db` / `--expect-host`。
+
+### 2.2 命令
+
+```bash
+# 只读 dry-run（默认；--json 便于存档 / diff）
+docker compose exec -e AUTH_ALLOW_OBSERVE_IN_PROD=1 backend \
+  node dist/apps/cli/src/auth-session-maintenance.js --dry-run --json
+
+# 定向核对
+docker compose exec backend \
+  node dist/apps/cli/src/auth-session-maintenance.js --user <uuid> --device d1_...
+
+# 执行（必须 --yes + 目标断言）
+docker compose exec backend \
+  node dist/apps/cli/src/auth-session-maintenance.js \
+  --apply --yes --expect-db <db-name> --expect-host <host> --json
+```
+
+### 2.3 判据
+
+- dry-run 的 `total` / `byClientType` / `byRealm` / `byReason` 与人工核对一致；逐行摘要只含 id / user / device / clientType / realm / sessionId。
+- `--apply --yes` 输出 `revoked` 数；重复执行读到空候选集（`revoked=0`）即幂等。
+- `[AuthAudit] security_policy` 每受影响用户一条；Redis 删除失败只 warn，不回滚 PG。
+- `--stats` 的活跃会话数下降，且没有现役合法会话被误删。
+
+### 2.4 回滚
+
+**没有运行时回滚**：撤销不可逆（与 `signout` 语义一致）。误操作的唯一恢复路径是数据库备份。
+
+### 2.5 不可逆面
+
+- `auth_refresh_token.revoked = true` 且 `revoke_reason = forceQuitOnline`；原值不保留（表无 `revoked_at` 历史列）。
+- Redis `AUTH:SESSIONS:*` 删除后无法重建；用户需重新登录。
+- 因此默认 dry-run、`--yes` + `--expect-db` / `--expect-host` 是仅有的防误伤手段。
+
+## 3. Runbook C：AT key ring 轮换 {#at-rotation}
+
+> 关键前提：**无 kid 的旧 token 只回落 current**，`PREVIOUS_KEYS` 保护不到它。
+> 切换 current 之前必须先让存量 AT 都变成「带阶段一 kid」的 token。
+
+### 3.1 阶段一：只部署 ring 代码，不换 secret
+
+```bash
+# 显式设置并写进变更单（不要留空：留空时实际生效是 default）
+JWT_ACCESS_TOKEN_KID=k1
+JWT_REFRESH_TOKEN_KID=r1
+docker compose up -d backend
+```
+
+判据：`[AuthKeys] access.currentKid=k1 refresh.currentKid=r1`，`previousKids=-`；观察 `[AuthMetrics] jwt_kid_missing{"kind":"access"}`。
+
+### 3.2 切换前闸
+
+- 阶段一部署后至少等满一个 AT TTL（`JWT_ACCESS_TOKEN_EXPIRE`）。
+- `jwt_kid_missing{kind=access}` 归零，或明确选择维护窗口强制所有客户端重登。
+- 未归零就切 = 未带 kid 的旧 AT 全部 40101。
+
+### 3.3 切换
+
+```bash
+# 生成新 secret（>= 32 字符随机）与新 kid（如 k2）
+JWT_ACCESS_TOKEN_KID=k2
+JWT_ACCESS_TOKEN_SECRET=<new-secret>
+JWT_ACCESS_TOKEN_PREVIOUS_KEYS=k1:<old-secret>
+docker compose up -d backend
+```
+
+判据：`[AuthKeys] access.currentKid=k2 access.previousKids=k1`；`[AuthMetrics] jwt_old_kid_used{kind=access}` 在 AT TTL 内出现并逐步归零。
+
+### 3.4 收尾与回滚
+
+- `jwt_old_kid_used{kind=access}` 归零（≥ AT TTL + 时钟余量）后删除 `k1` 并滚动重启；此时旧 kid 的 AT → 40101。
+- **回滚**：把 `KID` / `SECRET` 指回旧 key，新 key 放进 `PREVIOUS_KEYS`，全量滚动重启；不要从 `PREVIOUS_KEYS` 删任何可能仍在被验证的 key。
+- **不可逆面**：删除 previous 后无法用该 key 验签；旧 AT 会 40101（客户端刷新即可，除非 RT 也被删）。
+
+## 4. Runbook D：RT key ring 轮换 {#rt-rotation}
+
+> 关键前提：历史 RT 行只有在该用户刷新过一次后才变成「带阶段一 kid」的新 RT。
+> RT 的切换前观察闸是 **一个 `JWT_REFRESH_TOKEN_EXPIRE`**，不是 AT TTL。
+
+### 4.1 切换前闸
+
+- 阶段一部署后至少等满一个 `JWT_REFRESH_TOKEN_EXPIRE`。
+- `jwt_kid_missing{kind=refresh}` 归零；否则自阶段一以来未刷新过的 RT 行会在切 current 后 `missing → current(新 key)` 验签失败 → 40102，表现为一批用户被强制重登。
+- 不能等满 TTL 时，明确选择维护窗口并在窗口内强制重登（清 RT 行 / 全端登出）。
+
+### 4.2 切换
+
+```bash
+JWT_REFRESH_TOKEN_KID=r2
+JWT_REFRESH_TOKEN_SECRET=<new-secret>
+JWT_REFRESH_TOKEN_PREVIOUS_KEYS=r1:<old-secret>
+docker compose up -d backend
+```
+
+判据：`[AuthKeys] refresh.currentKid=r2 refresh.previousKids=r1`；登录 / 刷新 / MFA verify 各走一次；`jwt_old_kid_used{kind=refresh}` 在 RT 过期窗口内归零。
+
+### 4.3 收尾与回滚
+
+- `jwt_old_kid_used{kind=refresh}` 归零（≥ `JWT_REFRESH_TOKEN_EXPIRE`）后删除 `r1`。
+- **回滚**：同 AT —— 指回旧 key，新 key 放 `PREVIOUS_KEYS`，全量滚动重启。
+- **多实例**：先把新 key 放进所有实例的 `PREVIOUS_KEYS`（current 不动）→ 全量重启 → 再切 current；不要只重启一部分就切。
+- **不可逆面**：删除 previous 后，仍持有旧 kid RT 的客户端刷新会 40102（需重登）；RT 行本身不会被删除。
+
+## 5. 统一回滚矩阵 {#rollback-matrix}
+
+| 变更                              | 回滚动作                                            | 不可逆面                                                  |
+| --------------------------------- | --------------------------------------------------- | --------------------------------------------------------- |
+| 准入开关（`AUTH_ADMISSION_MODE`） | 改回 `observe` 并滚动重启                           | 已被 40121 / 40122 拒绝的旧会话不恢复；用户换端重登或重登 |
+| 存量会话清理 `--apply`            | 无运行时回滚；恢复只能靠数据库备份                  | RT 行撤销 + Redis 会话键删除，用户需重登                  |
+| AT key ring 切 current            | 指回旧 key，新 key 放 `PREVIOUS_KEYS`，全量滚动重启 | 删除 previous 后旧 AT 40101                               |
+| RT key ring 切 current            | 同上（RT 独立 ring）                                | 删除 previous 后旧 RT 40102，用户需重登                   |
+| admin AT 内存化（3A）             | 回退 admin 构建产物；`HAS_SESSION` 多写一个布尔无害 | 无服务端依赖；回退后旧版会重新从 localStorage 读遗留 AT   |
+
+## 6. 演练与留痕 {#drill}
+
+- 每次演练记录：日期、环境、命令、`[AuthConfig]` / `[AuthKeys]` 摘要、`[AuthMetrics]` 前后计数、回滚是否验证。
+- dev 环境至少完整走一遍 AT / RT 轮换（含 previous 命中与删除后拒绝）；生产只做演练过的步骤。
+- 演练发现与偏差写进 [夜间任务留痕](../../plans/overnight-worklog.md) 的当日节，不新建文件。

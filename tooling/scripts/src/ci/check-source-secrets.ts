@@ -3,45 +3,10 @@
  *
  * ## 它为什么必须存在（这是被真实事故逼出来的）
  *
- * 2026-09-23，`check-dist-secrets`（产物侧）已经把「产物里有没有机密」看住了，
+ *`check-dist-secrets`（产物侧）已经把「产物里有没有机密」看住了，
  * 但**没有任何东西扫源码与夹具**。于是我在一个测试夹具里写了腾讯云文档上那个样本 SecretId
  * （`AKID` + 32 位），当时 14 段 prepush 门禁 + 300 多个用例**全绿**，直到 `git push` 被
  * **GitHub 服务端的 push protection** 拦下 —— 整条 push 被拒：
- *
- * ```text
- * remote:  Push cannot contain secrets
- * remote:    - commit: …  path: tooling/scripts/src/ci/__tests__/check-dist-secrets.test.ts
- * remote:       —— Tencent Cloud Secret ID ——
- * ```
- *
- * 三点教训，直接决定了这道门禁的形态：
- *   1. **服务端那道闸在 CI 之前**：本地门禁全绿也照样推不上去 ⇒ 必须在 **prepush** 里拦，
- *      只在 CI 里拦等于没有（那时 push 已经被拒了）。
- *   2. **它只认形状，分不出样本与真货**：所以本仓的规矩是「**假样本也不许长成真凭据的形状**」
- *      —— 夹具请**运行时拼装**（见 `check-dist-secrets.test.ts` 顶部的写法），
- *      **不要**往门禁里加白名单。
- *   3. **规则表必须是同一份**：源码侧另立一套必然与产物侧漂移。这里直接复用
- *      `check-dist-secrets` 的 `scanText`，于是「两边同源」不再是一句口号。
- *
- * ## 与产物侧的两个差别
- *
- * | | 产物侧（`lint:dist`） | 源码侧（这里） |
- * |---|---|---|
- * | 扫描面 | `apps/admin/dist` 里的文本产物 | `git ls-files` **∪ 未跟踪且未被忽略** 的文本文件 |
- * | 什么时候跑 | 构建之后（CI 的 build job） | **推送前**（`pnpm prepush`）+ CI |
- * | 为什么 | 产物是**公开文件** | 仓库（尤其**公开仓**）与服务端扫描 |
- *
- * 用 `lsFilesWithUntracked` 而不是只看跟踪面：**新写的夹具文件还没 `git add` 就该被扫到** ——
- * 这道门禁的价值全在"在 push 之前"，漏掉未跟踪文件等于漏掉刚写下的那一份。
- *
- * ## 判据刻意宽松的地方（宁可漏报不可误报）
- *
- * - 与产物侧共用同一份收窄过的规则表（例：连接串的口令必须"像真口令"——长度 ≥ 8 且含非数字；
- *   实测这一条把文档里的格式说明与本地容器默认口令那 4 处误报全挡掉了）。
- * - 只扫**文本后缀**；二进制（图片、字体、`.br`/`.gz`）不读。
- * - 超过 `MAX_FILE_BYTES` 的文件跳过并**在输出里报出条数** —— 静默跳过是最容易变成假绿的地方。
- * - 不扫 `.gitignore` 覆盖的东西（`env-local/` 正是靠这个被排除的：它本来就是明文 env，
- *   但**不入库**，所以不该按"仓库里的凭据"报）。
  */
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'

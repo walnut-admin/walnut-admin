@@ -1,3 +1,16 @@
 export { AppTechCookieModule } from './cookie.module'
 export { AppTechCookieService, defaultCookieOptions } from './cookie.service'
-export { getWalnutAdminCookie, getWalnutAdminCookieString } from './helpers'
+export {
+  getWalnutAdminCookie,
+  getWalnutAdminCookieString,
+  getWalnutAdminDeclaredClientType,
+  getWalnutAdminDeviceId,
+  getWalnutAdminDeviceIdWithSource,
+  getWalnutAdminHeaderDeviceId,
+  getWalnutAdminRefreshTokenJti,
+  getWalnutAdminRefreshTokenJtiWithSource,
+  type IWalnutAdminDeviceIdResolution,
+  type IWalnutAdminDeviceIdSource,
+  type IWalnutAdminRefreshTokenJtiResolution,
+  type IWalnutAdminRefreshTokenJtiSource,
+} from './helpers'

@@ -7,8 +7,6 @@
  * 这组值是 **40119 跨端协议**：server 守卫把挑战描述符写进 `meta`（level /
  * operationType / availableMethods），admin 的拦截器与 VerifyAuth 弹窗按同一组词表
  * 解析并回传 `POST /security/sensitive/verify`。词表漂移 = 二次验证链路静默失效。
- *
- * 形态纪律同 permissions.ts：`as const` 嵌套对象 + `ValueOf` 派生联合，无 enum 无函数。
  */
 
 import type { ValueOf } from 'easy-fns-ts'
@@ -38,6 +36,12 @@ export const WalnutAdminConstSecuritySensitiveType = {
   PHONE_BIND: 'phone_bind',
   PHONE_STATUS_TOGGLE: 'phone_status_toggle',
   IDENTITY_MANAGE: 'identity_manage',
+  /**
+   * 2B：管理端对高角色目标（root / developer / safe user）的敏感管理操作
+   * （改密 / 清密 / 锁屏重置 / 禁用 / 删除）。root 操作者必须先完成同 level 的
+   * step-up；非 root 操作者仍由数据权限硬闸 40105 拒绝（step-up 不豁免）。
+   */
+  USER_ADMIN_MANAGE: 'user_admin_manage',
 } as const
 
 export type IWalnutAdminConstSecuritySensitiveType = ValueOf<

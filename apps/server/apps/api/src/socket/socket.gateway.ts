@@ -13,6 +13,8 @@ import { instrument } from '@socket.io/admin-ui'
 import { AppMonitorUserService } from '@walnut-server/app-domain'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
 import { WalnutAdminConstAppEnv } from '@walnut-server/const/app/env'
+import { RequireRealm } from '@walnut-server/guards'
+import { Realm } from '@walnut/contract'
 import { Namespace } from 'socket.io'
 import {
   ISocket,
@@ -32,6 +34,9 @@ import { SocketService } from './socket.service'
 @WebSocketGateway({
   namespace: WalnutAdminSocketNamespace,
 })
+// K3.5：实时通道只服务 admin realm（握手由 SocketAuthMiddleware 复用 HTTP AT 校验内核）；
+// 当前没有 @SubscribeMessage 消息 handler，生命周期钩子不进入 HTTP/WS 入口覆盖清单。
+@RequireRealm(Realm.ADMIN)
 export class SocketGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(SocketGateway.name)
 
@@ -54,8 +59,7 @@ export class SocketGateway implements OnGatewayInit, OnGatewayConnection, OnGate
     // auth middleware to hang the necessary data to socket.data
     namespace.use((socket, next) => void this.socketAuthMiddleware.middleware(socket, next))
 
-    // F-01（P0，2026-11-02）：admin UI 仅在用户名与密码**同时**配置时挂载
-    // （fail-closed：不配置 = 不挂载 + warn）。此前 auth:false + NODE_ENV 裸 as 断言是
+    // F-01：admin UI 仅在用户名与密码**同时**配置时挂载（fail-closed：不配置 = 不挂载 + warn）。此前 auth:false + NODE_ENV 裸 as 断言是
     // 无鉴权裸奔（review F-01）。env 口径见 libs/config validation.ts（可选；
     // password 必须是 bcrypt hash —— bcryptjs.hash(强口令, 10)，强口令 >= 8 位）。
     const adminUiUser = this.configService.get<string>('SOCKET_ADMIN_UI_USER')
@@ -69,11 +73,9 @@ export class SocketGateway implements OnGatewayInit, OnGatewayConnection, OnGate
       adminUiPassword !== ''
 
     if (hasAdminUiCredentials) {
-      // mode 经 ConfigService 读 NODE_ENV 判定，不用裸 as：production 之外
-      // （development / stage / 测试）一律 development 模式。
+      // mode 经 ConfigService 读 NODE_ENV 判定，不用裸 as：production 之外（development / stage / 测试）一律 development 模式。
       // 与 libs/const 的 WalnutAdminEnv 同源（后者就是模块求值时读一次 process.env），
-      // 但从 ConfigService 取让单测能直接注入 NODE_ENV —— 模块求值常量在
-      // vitest `isolate: false` 的共享模块图里无法用 vi.mock 替换。
+      // 但从 ConfigService 取让单测能直接注入 NODE_ENV —— 模块求值常量在 vitest `isolate: false` 的共享模块图里无法用 vi.mock 替换。
       const nodeEnv = this.configService.get<string>('NODE_ENV')
       const mode: 'development' | 'production' =
         nodeEnv === WalnutAdminConstAppEnv.PROD ? 'production' : 'development'

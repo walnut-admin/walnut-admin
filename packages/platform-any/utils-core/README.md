@@ -3,8 +3,10 @@
 > **平台无关的纯函数**都在这里（D5，2026-12-01 拍板）：
 > ① **双端同源** —— **`sign-raw`**（请求签名原文构造）与 **`object-paths`**（嵌套对象 ↔ 扁平 path），
 > 判据是「两端是否对同一批字节 / 同一棵树负责」，各算各的必然漂移；
-> ② **平台无关纯函数** —— **`error-boundary`**（事件处理器错误边界）、**`list-filters`**
-> （query 表单值 → 显式 filters）、**`nonce`**（签名 nonce）：零平台专有 API，当前可能只有一端消费。
+> ② **平台无关纯函数** —— **`error-boundary`**（事件处理器错误边界）、**`http-envelope`**
+> （后端响应信封判据）、**`i18n-messages`**（语言包查表 / 形状判定）、**`list-filters`**
+> （query 表单值 → 显式 filters）、**`nonce`**（签名 nonce）、**`transition-names`**
+> （web 动效层与小程序共用的过渡名清单）：零平台专有 API，当前可能只有一端消费。
 > 依赖浏览器 API 的工具（regex、单例 Promise、crypto 常量与 base64 变换、存储加解密装饰器）
 > 2026-11 批次 4 起下沉到 `@walnut/client`（决策 D7）。
 
@@ -19,18 +21,24 @@
 ## 消费面（一句话）
 
 **双端同源**（`sign-raw` / `object-paths`）由前后端消费同一份实现；**平台无关纯函数**
-（`error-boundary` / `list-filters` / `nonce`）当前只有前端消费，但准入判据是纯度而不是
-「有没有第二个消费方」—— 它们零平台专有 API，所以进 `platform-any`，不进 `@walnut/client`。
+（`error-boundary` / `http-envelope` / `i18n-messages` / `list-filters` / `nonce`）当前可能只有
+一端消费，但准入判据是纯度而不是「有没有第二个消费方」—— 它们零平台专有 API，所以进
+`platform-any`，不进 `@walnut/client`。
 
-| 消费方                                                             | 入口                           | 用途                               |
-| ------------------------------------------------------------------ | ------------------------------ | ---------------------------------- |
-| `apps/server/libs/guards`（`sign.guard.ts` / `security.guard.ts`） | `@walnut/utils/sign-raw`       | 校验请求签名（与前端算同一段原文） |
-| `apps/server/libs/utils`（`general.ts` re-export）                 | `@walnut/utils/object-paths`   | 审计日志的扁平化 diff              |
-| `apps/admin`（`store/modules/app/app-security.ts`）                | `@walnut/utils/sign-raw`       | 构造待签名原文（与后端逐字节同源） |
-| `apps/admin`（`store/modules/app/app-security.ts`）                | `@walnut/utils/nonce`          | 生成请求签名 nonce                 |
-| `apps/admin`（组件 / 视图的事件处理器）                            | `@walnut/utils/error-boundary` | 接住 naive-ui 回调返回的 rejection |
-| `apps/admin`（Table / ApiSelect / 设备列表）                       | `@walnut/utils/list-filters`   | 界面态 → 显式 filters 的 wire 构造 |
-| `@walnut/client`（`browser/shared.ts` re-export）                  | `@walnut/utils/object-paths`   | 前端同名的扁平化工具               |
+| 消费方                                                             | 入口                             | 用途                               |
+| ------------------------------------------------------------------ | -------------------------------- | ---------------------------------- |
+| `apps/server/libs/guards`（`sign.guard.ts` / `security.guard.ts`） | `@walnut/utils/sign-raw`         | 校验请求签名（与前端算同一段原文） |
+| `apps/server/libs/utils`（`general.ts` re-export）                 | `@walnut/utils/object-paths`     | 审计日志的扁平化 diff              |
+| `apps/admin`（`store/modules/app/app-security.ts`）                | `@walnut/utils/sign-raw`         | 构造待签名原文（与后端逐字节同源） |
+| `apps/admin`（`store/modules/app/app-security.ts`）                | `@walnut/utils/nonce`            | 生成请求签名 nonce                 |
+| `apps/admin`（组件 / 视图的事件处理器）                            | `@walnut/utils/error-boundary`   | 接住 naive-ui 回调返回的 rejection |
+| `apps/admin`（Table / ApiSelect / 设备列表）                       | `@walnut/utils/list-filters`     | 界面态 → 显式 filters 的 wire 构造 |
+| `apps/miniapp`（`http/http-client.ts`）                            | `@walnut/utils/http-envelope`    | 信封判据（错误类留本端）           |
+| `apps/miniapp`（`i18n/messages.ts`）                               | `@walnut/utils/i18n-messages`    | 语言包查表（加载 / 缓存留本端）    |
+| `apps/mobile-app`（`http/fetch-client.ts`）                        | `@walnut/utils/http-envelope`    | 信封判据（错误类留本端）           |
+| `@walnut/ui-motion`（`const/transition.ts` re-export）             | `@walnut/utils/transition-names` | web 过渡组件 / 选择器的过渡名清单  |
+| `apps/miniapp`（`transitions/page-transition.ts`）                 | `@walnut/utils/transition-names` | 页面进场动画的三名字子集           |
+| `@walnut/client`（`browser/shared.ts` re-export）                  | `@walnut/utils/object-paths`     | 前端同名的扁平化工具               |
 
 ## 它是什么
 
@@ -50,14 +58,17 @@
 
 `exports` 的 `"."` 与 `"./*"` 与 `@walnut/contract` 同形（`source` / `types` → `src/*.ts`，`import` → `dist/*.js`，`require` / `default` → `dist/*.cjs`）。子路径入口与 tsdown 构建条目**一一对应**：
 
-| 入口               | 内容                                                                          |
-| ------------------ | ----------------------------------------------------------------------------- |
-| `.`                | 下列全部导出（`src/index.ts`，选择性 barrel，ADR 0013）                       |
-| `./error-boundary` | `withErrorBoundary`                                                           |
-| `./list-filters`   | `buildWalnutListFilter` / `buildWalnutListFilters` / `toWalnutListParams`     |
-| `./nonce`          | `generateNonce`                                                               |
-| `./object-paths`   | `objectToPaths` / `pathsToObject`，类型 `ObjectToPathsOptions` / `PathRecord` |
-| `./sign-raw`       | `buildSignRaw` / `splitPathAndQuery` / `stripApiPrefix`，类型 `SignRawParts`  |
+| 入口                 | 内容                                                                                   |
+| -------------------- | -------------------------------------------------------------------------------------- |
+| `.`                  | 下列全部导出（`src/index.ts`，选择性 barrel，ADR 0013）                                |
+| `./error-boundary`   | `withErrorBoundary`                                                                    |
+| `./http-envelope`    | `parseResponseEnvelope`，类型 `ResponseEnvelopeResult`                                 |
+| `./i18n-messages`    | `resolveMessage` / `isLocaleMessages`，类型 `LocaleMessages`                           |
+| `./list-filters`     | `buildWalnutListFilter` / `buildWalnutListFilters` / `toWalnutListParams`              |
+| `./nonce`            | `generateNonce`                                                                        |
+| `./object-paths`     | `objectToPaths` / `pathsToObject`，类型 `ObjectToPathsOptions` / `PathRecord`          |
+| `./sign-raw`         | `buildSignRaw` / `splitPathAndQuery` / `stripApiPrefix`，类型 `SignRawParts`           |
+| `./transition-names` | `transitionNames`（38 个，web animate.css 命名），类型 `ValueOfAppConstTransitionName` |
 
 > 加文件前先问一句：它**零平台专有 API** 吗？是双端同源，还是纯到能脱离浏览器 / Node 运行？
 > `tsdown.config.ts` 的 entries 表就是这条判据的物理形态（混进平台专有实现 = 判据被绕过了）。
@@ -86,9 +97,9 @@ export function flattenedKeys(payload: Record<string, unknown>): string[] {
 ## 依赖与边界
 
 - **依赖**：`dependencies` 只有 `@walnut/contract`（`workspace:*`；`list-filters` 的 `isUuid` 与类型）。devDependencies：`@walnut/tsconfig`（`ts.json` 预设）、`@walnut/vitest-config`、`@walnut/eslint-config`、`typescript`、`tsdown`、`vitest`、`rimraf`、`@types/node`。测试链：`vitest` + `@walnut/vitest-config`（`vitest.config.ts` 一行 `defineWalnutVitestConfig()`）；`tsconfig.json` 继承 `@walnut/tsconfig/ts.json` 并自持 `types: ["node"]`。
-- **消费者**：`apps/server`（两个 guard + `libs/utils`）与前端两侧 —— `@walnut/admin` 消费 `sign-raw` / `error-boundary` / `list-filters` / `nonce`，`@walnut/client` re-export `object-paths`。crypto / regex / queue / enhance 的消费方**已随实现搬到 `@walnut/client`**。
+- **消费者**：`apps/server`（两个 guard + `libs/utils`）与前端两侧 —— `@walnut/admin` 消费 `sign-raw` / `error-boundary` / `list-filters` / `nonce`，`@walnut/client` re-export `object-paths`，`apps/miniapp` 消费 `http-envelope` / `i18n-messages` / `sign-raw`，`apps/mobile-app` 消费 `http-envelope`。crypto / regex / queue / enhance 的消费方**已随实现搬到 `@walnut/client`**。
 - **边界由 turbo tags 强制**：workspace 级 `turbo.json` 声明 `shared` / `pure` / `platform-any`，根 `turbo.json` 的 `boundaries.tags` 禁止 `shared` 依赖 app、禁止 `platform-any` 依赖 `platform-web` / `platform-node`（`pure` 是描述性标签，无对应规则）。由 `pnpm walnut boundaries` 拦。
-- **测试**：`src/__tests__/` 下按模块分文件（`sign-raw` / `object-paths` 的迁移对拍，`error-boundary` / `list-filters` / `nonce` 的行为用例）；`__tests__/` 另有两个结构门禁（entries / barrel / exports 三方一致、dist 双格式产物形状）。原来的 regex / queue / transformer / enhance 用例随实现一起搬进了 `@walnut/client`（`pnpm --filter @walnut/client test` 跑）。
+- **测试**：`src/__tests__/` 下按模块分文件（`sign-raw` / `object-paths` 的迁移对拍，`error-boundary` / `http-envelope` / `i18n-messages` / `list-filters` / `nonce` 的行为用例）；`__tests__/` 另有两个结构门禁（entries / barrel / exports 三方一致、dist 双格式产物形状）。原来的 regex / queue / transformer / enhance 用例随实现一起搬进了 `@walnut/client`（`pnpm --filter @walnut/client test` 跑）。
 
 ## 已知限制与延后工作
 

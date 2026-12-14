@@ -1,5 +1,7 @@
+import type { IWalnutAdminRealm, RoleModeType } from '@walnut/contract'
+
 /**
- * JWT access token payload 构造的窄输入（libs 解耦批 4）。
+ * JWT access token payload 构造的窄输入（libs 解耦）。
  *
  * 原签名 `SysUserEntity & Partial<ISysUserPopulated>` 把 app 的 PG 实体与 user repo
  * 的 junction 读出形态拖进 lib；`getJwtAccessTokenPayload` 实际只读下面这几个字段，
@@ -10,13 +12,18 @@
 export interface IWalnutAdminAccessTokenPayloadInputRole {
   id: string
   roleName: string
+  /** 停用角色不进 AT 快照（否则 @HasRole 仍会命中停用的 developer/root） */
+  status?: boolean
 }
 
 export interface IWalnutAdminAccessTokenPayloadInput {
   id: string
   userName: string | null
   currentRole: string | null
-  roleMode: string
+  /** `sys_user.role_mode`（DB CHECK `ck_user_role_mode`：switchable / combinable） */
+  roleMode: RoleModeType
   mfaSetup: boolean
+  /** 账号域（admin / app）；旧实体 / 测试 fixture 可缺省，按 admin 处理 */
+  realm?: IWalnutAdminRealm | null
   roles_list?: IWalnutAdminAccessTokenPayloadInputRole[]
 }

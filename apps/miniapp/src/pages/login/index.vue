@@ -1,0 +1,792 @@
+<script setup lang="ts">
+import type { IOtpType } from '@walnut/contract'
+import type { AppAuthCapabilities } from '@/api/app-capabilities'
+import type { MiniAppPasswordError } from '@/api/app-password'
+import { OtpType } from '@walnut/contract'
+import { definePageJson } from 'weapp-vite/json'
+import { computed, onLoad, onUnload, ref } from 'wevu'
+import { loadAppAuthCapabilities, shouldShowWechatLogin } from '@/api/app-capabilities'
+import { loginWithPassword } from '@/api/app-password'
+import { decodeAccessTokenPayload, getAccessToken } from '@/api/auth-token'
+import {
+  isLoginIdentifierValid,
+  loginWithOtp,
+  OTP_RESEND_SECONDS,
+  sendOtpCode,
+  toMiniAppOtpError,
+} from '@/api/otp'
+import { loginWithWechat, toMiniAppWechatError } from '@/api/wechat'
+import PageShell from '@/components/PageShell/index.vue'
+import { t } from '@/i18n'
+import { usePageTitle } from '@/i18n/app-chrome'
+import { useTheme } from '@/i18n/theme'
+import { HOME_ROUTE, shouldLeaveLogin } from './guard'
+import { describeOtpError } from './otp-error'
+import {
+  canSendOtpCode,
+  canSubmitOtpCode,
+  LOGIN_AGREEMENT_URLS,
+  nextOtpChannel,
+  resolveInitialOtpChannel,
+  resolveOtpChannels,
+  tickCountdown,
+} from './otp-login'
+import { describePasswordError } from './password-error'
+import { MFA_SETUP_REQUIRED_NOTICE, needsMfaSetupNotice, resolvePostLoginRoute } from './post-login'
+import { describeWechatError } from './wechat-error'
+
+definePageJson({
+  // 静态标题只是冷启动占位；运行期由 usePageTitle 按当前语言覆盖。
+  navigationBarTitleText: '登录',
+  usingComponents: {
+    'page-shell': '/components/PageShell/index',
+  },
+})
+
+interface WdInputEvent {
+  detail?: { value?: string }
+}
+
+const { themeClass } = useTheme()
+
+// 导航栏标题：登录页不是 tab 页，标题与 PageShell 的「验证码登录」分开（更短的页面名）。
+usePageTitle('miniapp.login.title', '登录')
+
+const capabilities = ref<AppAuthCapabilities | null>(null)
+/** `loading`：探测中（fail-open）；`unknown`：探测失败（fail-open）；`ready`：按开关渲染。 */
+const capabilitiesState = ref<'loading' | 'unknown' | 'ready'>('loading')
+const loginMode = ref<'otp' | 'password'>('otp')
+const channel = ref<IOtpType>(OtpType.SMS)
+const identifier = ref('')
+const verifyCode = ref('')
+const passwordValue = ref('')
+const agreed = ref(false)
+const sending = ref(false)
+const loading = ref(false)
+const passwordLoading = ref(false)
+const countdown = ref(0)
+const otpMessage = ref('')
+const otpError = ref('')
+const passwordError = ref('')
+
+// 基础 openid 登录：仅在 capabilities 开启 + 本地开关允许时渲染（默认不显示）。
+const wechatLoading = ref(false)
+const wechatMessage = ref('')
+
+let countdownTimer: ReturnType<typeof setInterval> | null = null
+
+const channels = computed(() => resolveOtpChannels(capabilities.value))
+const activeChannel = computed(() => channels.value.find((item) => item.type === channel.value))
+const hasSelectableChannel = computed(() => channels.value.some((item) => item.selectable))
+const channelUnavailable = computed(
+  () => capabilitiesState.value === 'ready' && !hasSelectableChannel.value,
+)
+const showWechat = computed(() => shouldShowWechatLogin(capabilities.value))
+const showPasswordMode = computed(() => capabilities.value?.password.enabled === true)
+
+const identifierValid = computed(() => isLoginIdentifierValid(channel.value, identifier.value))
+const codeValid = computed(() => verifyCode.value.trim().length > 0)
+const passwordValid = computed(() => passwordValue.value.length > 0)
+
+const canSend = computed(() =>
+  canSendOtpCode({
+    agreed: agreed.value,
+    identifierValid: identifierValid.value,
+    channelSelectable: activeChannel.value?.selectable === true,
+    sending: sending.value,
+    countdown: countdown.value,
+  }),
+)
+const canSubmit = computed(() =>
+  canSubmitOtpCode({
+    agreed: agreed.value,
+    identifierValid: identifierValid.value,
+    codeValid: codeValid.value,
+    channelSelectable: activeChannel.value?.selectable === true,
+    loading: loading.value,
+  }),
+)
+
+const pageTitle = computed(() => t('miniapp.login.title', '验证码登录'))
+const pageSubtitle = computed(() => t('miniapp.auth.otp.subtitle', '使用手机号或邮箱验证码登录'))
+const otpTitle = computed(() => t('miniapp.auth.otp.title', '验证码登录'))
+const passwordTitle = computed(() => t('miniapp.auth.password.title', '密码登录'))
+const otpModeLabel = computed(() => t('miniapp.auth.otp.modeTab', '验证码登录'))
+const passwordModeLabel = computed(() => t('miniapp.auth.password.modeTab', '密码登录'))
+const passwordPlaceholder = computed(() => t('miniapp.auth.password.placeholder', '请输入密码'))
+const passwordLabel = computed(() => t('miniapp.auth.password.label', '密码'))
+const passwordSubmitLabel = computed(() =>
+  passwordLoading.value
+    ? t('comp.base.loading', '登录中…')
+    : t('miniapp.auth.password.login', '登 录'),
+)
+const smsTabLabel = computed(() => t('miniapp.auth.otp.tabSms', '手机验证码'))
+const emailTabLabel = computed(() => t('miniapp.auth.otp.tabEmail', '邮箱验证码'))
+const identifierPlaceholder = computed(() =>
+  channel.value === OtpType.EMAIL
+    ? t('miniapp.auth.otp.emailPlaceholder', '请输入邮箱')
+    : t('miniapp.auth.otp.phonePlaceholder', '请输入手机号'),
+)
+const identifierLabel = computed(() =>
+  channel.value === OtpType.EMAIL
+    ? t('miniapp.auth.otp.emailLabel', '邮箱')
+    : t('miniapp.auth.otp.phoneLabel', '手机号'),
+)
+const codePlaceholder = computed(() => t('miniapp.auth.otp.codePlaceholder', '请输入验证码'))
+const codeLabel = computed(() => t('miniapp.auth.otp.codeLabel', '验证码'))
+const sendLabel = computed(() => {
+  if (sending.value) return t('comp.base.loading', '发送中…')
+  if (countdown.value > 0) {
+    return `${t('miniapp.auth.otp.resend', '重新获取')} ${countdown.value}s`
+  }
+  return t('miniapp.auth.otp.send', '获取验证码')
+})
+const submitLabel = computed(() =>
+  loading.value ? t('comp.base.loading', '登录中…') : t('miniapp.auth.otp.login', '登 录'),
+)
+const channelDisabledNotice = computed(() =>
+  t('miniapp.auth.otp.channelDisabled', '登录通道未开通，请联系管理员。'),
+)
+const channelNotConfiguredNotice = computed(() =>
+  t('miniapp.auth.otp.channelNotConfigured', '该登录通道暂未配置发送服务，可能无法收到验证码。'),
+)
+const capabilitiesUnknownNotice = computed(() =>
+  t('miniapp.auth.otp.capabilitiesUnknown', '服务状态未知，提交时以服务端校验为准。'),
+)
+const agreementText = computed(() =>
+  t('miniapp.auth.otp.agreement', '我已阅读并同意《用户协议》与《隐私政策》'),
+)
+const wechatSectionTitle = computed(() => t('miniapp.auth.wechatTitle', '微信登录'))
+const wechatLoginLabel = computed(() =>
+  wechatLoading.value
+    ? t('app.base.loading', '处理中…')
+    : t('miniapp.auth.wechatLogin', '微信一键登录'),
+)
+
+const hasAgreementLink = computed(
+  () => Boolean(LOGIN_AGREEMENT_URLS.userAgreement) || Boolean(LOGIN_AGREEMENT_URLS.privacyPolicy),
+)
+const userAgreementLabel = computed(() => t('miniapp.auth.otp.userAgreement', '《用户协议》'))
+const privacyPolicyLabel = computed(() => t('miniapp.auth.otp.privacyPolicy', '《隐私政策》'))
+
+onLoad(() => {
+  // 已登录用户不应停在登录页（例如从 profile 退出失败后回退）。
+  if (shouldLeaveLogin({ accessToken: getAccessToken(), route: '/pages/login/index' })) {
+    wx.reLaunch({ url: HOME_ROUTE })
+    return
+  }
+
+  void refreshCapabilities()
+})
+
+onUnload(() => {
+  stopCountdown()
+})
+
+async function refreshCapabilities() {
+  const value = await loadAppAuthCapabilities()
+  capabilities.value = value
+  capabilitiesState.value = value ? 'ready' : 'unknown'
+
+  const initial = resolveInitialOtpChannel(value)
+  if (initial) channel.value = initial
+
+  // OTP 全部通道关闭、密码可用时，默认落到密码登录（避免用户面对不可用表单）
+  if (value?.password.enabled === true && initial === null) {
+    loginMode.value = 'password'
+  }
+}
+
+function stopCountdown() {
+  if (countdownTimer !== null) {
+    clearInterval(countdownTimer)
+    countdownTimer = null
+  }
+}
+
+/**
+ * 登录成功后的统一出口：管理员账号（K7c 后）若尚未完成第二因子，先去 MFA 页；
+ * 尚未绑定 MFA 的管理员先引导去 admin-web 首绑（小程序没有 TOTP 首绑 UI）；
+ * app realm 账号 payload 的 mfaSetup/mfaVerified 不参与，仍然直接回首页。
+ */
+function finishLogin(accessToken: string) {
+  const payload = decodeAccessTokenPayload(accessToken)
+
+  if (needsMfaSetupNotice(payload)) {
+    wx.showModal({
+      title: t('miniapp.auth.mfaSetup.title', '需要先绑定 MFA'),
+      content: t('miniapp.auth.mfaSetup.notice', MFA_SETUP_REQUIRED_NOTICE),
+      showCancel: false,
+      success: () => {
+        wx.reLaunch({ url: HOME_ROUTE })
+      },
+    })
+    return
+  }
+
+  wx.reLaunch({ url: resolvePostLoginRoute(payload) })
+}
+
+function startCountdown() {
+  stopCountdown()
+  countdown.value = OTP_RESEND_SECONDS
+  countdownTimer = setInterval(() => {
+    countdown.value = tickCountdown(countdown.value)
+    if (countdown.value === 0) stopCountdown()
+  }, 1000)
+}
+
+function selectChannel(type: IOtpType) {
+  // 密码登录不受 OTP 通道开关影响：通道只决定标识类型（sms | email）
+  if (loginMode.value === 'password') {
+    if (channel.value === type) return
+    channel.value = type
+    identifier.value = ''
+    passwordValue.value = ''
+    passwordError.value = ''
+    return
+  }
+
+  const next = nextOtpChannel(channel.value, type, capabilities.value)
+  if (next === channel.value) return
+
+  channel.value = next
+  identifier.value = ''
+  verifyCode.value = ''
+  passwordValue.value = ''
+  otpMessage.value = ''
+  otpError.value = ''
+  passwordError.value = ''
+}
+
+function switchLoginMode(mode: 'otp' | 'password') {
+  if (loginMode.value === mode) return
+  if (mode === 'password' && !showPasswordMode.value) return
+
+  loginMode.value = mode
+  otpMessage.value = ''
+  otpError.value = ''
+  passwordError.value = ''
+}
+
+function handleIdentifierInput(event: WdInputEvent) {
+  identifier.value = event?.detail?.value ?? ''
+}
+
+function handleCodeInput(event: WdInputEvent) {
+  verifyCode.value = event?.detail?.value ?? ''
+}
+
+function handlePasswordInput(event: WdInputEvent) {
+  passwordValue.value = event?.detail?.value ?? ''
+}
+
+function toggleAgreement() {
+  agreed.value = !agreed.value
+}
+
+function openAgreement(kind: 'userAgreement' | 'privacyPolicy') {
+  const url = LOGIN_AGREEMENT_URLS[kind]
+  if (!url) return
+
+  // 小程序不能直接打开任意外链（需业务域名 + web-view 页面）；先复制链接让用户自行打开。
+  // TODO(B3): 业务域名与协议页就绪后改为 `wx.navigateTo` 到 web-view 页。
+  wx.setClipboardData({
+    data: url,
+    success: () => {
+      wx.showToast({ title: t('miniapp.auth.otp.linkCopied', '链接已复制'), icon: 'none' })
+    },
+  })
+}
+
+function requireAgreement(): boolean {
+  if (agreed.value) return true
+
+  const message = t(
+    'miniapp.auth.otp.agreementRequired',
+    '请先勾选同意《用户协议》与《隐私政策》。',
+  )
+
+  if (loginMode.value === 'password') {
+    passwordError.value = message
+  } else {
+    otpError.value = message
+  }
+
+  return false
+}
+
+async function handleSendCode() {
+  if (sending.value || countdown.value > 0) return
+
+  otpMessage.value = ''
+  otpError.value = ''
+
+  if (!requireAgreement()) return
+
+  if (!identifierValid.value) {
+    otpError.value = t('miniapp.auth.otp.identifierRequired', '请输入正确的手机号或邮箱。')
+    return
+  }
+
+  if (activeChannel.value?.selectable !== true) {
+    otpError.value = channelDisabledNotice.value
+    return
+  }
+
+  sending.value = true
+  try {
+    await sendOtpCode({ type: channel.value, identifier: identifier.value })
+    otpMessage.value = t('miniapp.auth.otp.sent', '验证码已发送，请查收。')
+    startCountdown()
+  } catch (error) {
+    otpError.value = describeOtpError(toMiniAppOtpError(error), t).message
+  } finally {
+    sending.value = false
+  }
+}
+
+async function handleOtpLogin() {
+  if (loading.value) return
+
+  otpMessage.value = ''
+  otpError.value = ''
+
+  if (!requireAgreement()) return
+
+  if (!identifierValid.value) {
+    otpError.value = t('miniapp.auth.otp.identifierRequired', '请输入正确的手机号或邮箱。')
+    return
+  }
+
+  if (!codeValid.value) {
+    otpError.value = t('miniapp.auth.otp.codeRequired', '请输入验证码。')
+    return
+  }
+
+  if (activeChannel.value?.selectable !== true) {
+    otpError.value = channelDisabledNotice.value
+    return
+  }
+
+  loading.value = true
+  try {
+    const session = await loginWithOtp({
+      type: channel.value,
+      identifier: identifier.value,
+      verifyCode: verifyCode.value,
+    })
+    finishLogin(session.accessToken)
+  } catch (error) {
+    otpError.value = describeOtpError(toMiniAppOtpError(error), t).message
+  } finally {
+    loading.value = false
+  }
+}
+
+async function handlePasswordLogin() {
+  if (passwordLoading.value) return
+
+  passwordError.value = ''
+
+  if (!requireAgreement()) return
+
+  if (!identifierValid.value) {
+    passwordError.value = t('miniapp.auth.otp.identifierRequired', '请输入正确的手机号或邮箱。')
+    return
+  }
+
+  if (!passwordValid.value) {
+    passwordError.value = t('miniapp.auth.password.required', '请输入密码。')
+    return
+  }
+
+  passwordLoading.value = true
+  try {
+    const session = await loginWithPassword({
+      type: channel.value,
+      identifier: identifier.value,
+      password: passwordValue.value,
+    })
+    finishLogin(session.accessToken)
+  } catch (error) {
+    passwordError.value = describePasswordError(error as MiniAppPasswordError, t).message
+  } finally {
+    passwordLoading.value = false
+  }
+}
+
+async function handleWechatLogin() {
+  if (wechatLoading.value) return
+
+  wechatMessage.value = ''
+  wechatLoading.value = true
+  try {
+    const outcome = await loginWithWechat()
+    if (outcome.status === 'bound') {
+      finishLogin(outcome.session.accessToken)
+      return
+    }
+
+    // 未绑定 openid 的微信不能再用手机号组件完成绑定（高级生态已下线）。
+    wechatMessage.value = t(
+      'miniapp.auth.otp.wechatUnbound',
+      '该微信尚未绑定账号，请使用手机号或邮箱验证码登录。',
+    )
+  } catch (error) {
+    wechatMessage.value = describeWechatError(toMiniAppWechatError(error), t).message
+  } finally {
+    wechatLoading.value = false
+  }
+}
+</script>
+
+<template>
+  <PageShell :class="themeClass" :title="pageTitle" :subtitle="pageSubtitle" :show-scan="false">
+    <view class="login">
+      <view class="login__card">
+        <text class="login__label">
+          {{ loginMode === 'otp' ? otpTitle : passwordTitle }}
+        </text>
+
+        <view v-if="showPasswordMode" class="login__mode-tabs">
+          <view
+            class="login__mode-tab"
+            :class="{ 'login__mode-tab--active': loginMode === 'otp' }"
+            @tap="switchLoginMode('otp')"
+          >
+            {{ otpModeLabel }}
+          </view>
+          <view
+            class="login__mode-tab"
+            :class="{ 'login__mode-tab--active': loginMode === 'password' }"
+            @tap="switchLoginMode('password')"
+          >
+            {{ passwordModeLabel }}
+          </view>
+        </view>
+
+        <view class="login__tabs">
+          <view
+            v-for="item in channels"
+            :key="item.type"
+            class="login__tab"
+            :class="{
+              'login__tab--active': item.type === channel,
+              'login__tab--disabled': loginMode === 'otp' && !item.selectable,
+            }"
+            @tap="selectChannel(item.type)"
+          >
+            {{ item.type === 'email' ? emailTabLabel : smsTabLabel }}
+          </view>
+        </view>
+
+        <template v-if="loginMode === 'otp'">
+          <template v-if="!channelUnavailable">
+            <view class="login__field">
+              <text class="login__label">{{ identifierLabel }}</text>
+              <wd-input
+                :model-value="identifier"
+                :placeholder="identifierPlaceholder"
+                clearable
+                @input="handleIdentifierInput"
+              />
+            </view>
+
+            <view class="login__field">
+              <text class="login__label">{{ codeLabel }}</text>
+              <view class="login__code-row">
+                <view class="login__code-input">
+                  <wd-input
+                    :model-value="verifyCode"
+                    :placeholder="codePlaceholder"
+                    clearable
+                    @input="handleCodeInput"
+                  />
+                </view>
+                <view
+                  class="login__send"
+                  :class="{ 'login__send--disabled': !canSend }"
+                  @tap="handleSendCode"
+                >
+                  {{ sendLabel }}
+                </view>
+              </view>
+            </view>
+
+            <view class="login__actions">
+              <wd-button
+                type="primary"
+                block
+                :disabled="loading || !canSubmit"
+                @click="handleOtpLogin"
+              >
+                {{ submitLabel }}
+              </wd-button>
+            </view>
+
+            <text v-if="activeChannel && !activeChannel.configured" class="login__notice">
+              {{ channelNotConfiguredNotice }}
+            </text>
+            <text v-if="otpMessage" class="login__notice">{{ otpMessage }}</text>
+            <text v-if="otpError" class="login__error">{{ otpError }}</text>
+          </template>
+
+          <text v-else class="login__notice">{{ channelDisabledNotice }}</text>
+        </template>
+
+        <template v-else>
+          <view class="login__field">
+            <text class="login__label">{{ identifierLabel }}</text>
+            <wd-input
+              :model-value="identifier"
+              :placeholder="identifierPlaceholder"
+              clearable
+              @input="handleIdentifierInput"
+            />
+          </view>
+
+          <view class="login__field">
+            <text class="login__label">{{ passwordLabel }}</text>
+            <wd-input
+              :model-value="passwordValue"
+              :placeholder="passwordPlaceholder"
+              password
+              clearable
+              @input="handlePasswordInput"
+            />
+          </view>
+
+          <view class="login__actions">
+            <wd-button
+              type="primary"
+              block
+              :disabled="passwordLoading || !identifierValid || !passwordValid || !agreed"
+              @click="handlePasswordLogin"
+            >
+              {{ passwordSubmitLabel }}
+            </wd-button>
+          </view>
+
+          <text v-if="passwordError" class="login__error">{{ passwordError }}</text>
+        </template>
+      </view>
+
+      <view v-if="showWechat" class="login__card login__card--wechat">
+        <text class="login__label">{{ wechatSectionTitle }}</text>
+        <view class="login__actions login__actions--first">
+          <wd-button type="primary" block :disabled="wechatLoading" @click="handleWechatLogin">
+            {{ wechatLoginLabel }}
+          </wd-button>
+        </view>
+        <text v-if="wechatMessage" class="login__error">{{ wechatMessage }}</text>
+      </view>
+
+      <view class="login__agreement">
+        <view class="login__agreement-row" @tap="toggleAgreement">
+          <view class="login__checkbox" :class="{ 'login__checkbox--checked': agreed }">
+            <text v-if="agreed" class="login__check">✓</text>
+          </view>
+          <text class="login__agreement-text">{{ agreementText }}</text>
+        </view>
+        <view v-if="hasAgreementLink" class="login__agreement-links">
+          <text
+            v-if="LOGIN_AGREEMENT_URLS.userAgreement"
+            class="login__link"
+            @tap="openAgreement('userAgreement')"
+          >
+            {{ userAgreementLabel }}
+          </text>
+          <text
+            v-if="LOGIN_AGREEMENT_URLS.privacyPolicy"
+            class="login__link"
+            @tap="openAgreement('privacyPolicy')"
+          >
+            {{ privacyPolicyLabel }}
+          </text>
+        </view>
+      </view>
+
+      <text v-if="capabilitiesState === 'unknown'" class="login__notice">
+        {{ capabilitiesUnknownNotice }}
+      </text>
+    </view>
+  </PageShell>
+</template>
+
+<style>
+.login {
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+}
+
+.login__card {
+  padding: 32rpx;
+  border: 1rpx solid var(--app-border);
+  border-radius: 24rpx;
+  background-color: var(--app-surface);
+}
+
+.login__field {
+  margin-bottom: 28rpx;
+}
+
+.login__label {
+  display: block;
+  margin-bottom: 12rpx;
+  color: var(--app-text-secondary);
+  font-size: 26rpx;
+}
+
+.login__tabs {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 20rpx;
+  margin-bottom: 28rpx;
+}
+
+.login__mode-tabs {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 20rpx;
+}
+
+.login__mode-tab {
+  flex: 1;
+  padding: 18rpx 0;
+  border-bottom: 2rpx solid var(--app-border);
+  color: var(--app-text-secondary);
+  font-size: 28rpx;
+  text-align: center;
+}
+
+.login__mode-tab--active {
+  border-bottom-color: var(--app-primary, #4f6ef7);
+  color: var(--app-primary, #4f6ef7);
+  font-weight: 600;
+}
+
+.login__tab {
+  flex: 1;
+  padding: 16rpx 0;
+  border: 1rpx solid var(--app-border);
+  border-radius: 16rpx;
+  color: var(--app-text-secondary);
+  font-size: 28rpx;
+  text-align: center;
+}
+
+.login__tab--active {
+  border-color: var(--app-primary, #4f6ef7);
+  color: var(--app-primary, #4f6ef7);
+  font-weight: 600;
+}
+
+.login__tab--disabled {
+  opacity: 0.45;
+}
+
+.login__code-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.login__code-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.login__send {
+  flex: none;
+  padding: 18rpx 24rpx;
+  border: 1rpx solid var(--app-border);
+  border-radius: 12rpx;
+  color: var(--app-text);
+  font-size: 26rpx;
+  white-space: nowrap;
+}
+
+.login__send--disabled {
+  opacity: 0.45;
+}
+
+.login__actions {
+  margin-top: 40rpx;
+}
+
+.login__actions--first {
+  margin-top: 24rpx;
+}
+
+.login__agreement {
+  padding: 0 8rpx;
+}
+
+.login__agreement-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+}
+
+.login__checkbox {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32rpx;
+  height: 32rpx;
+  margin-top: 4rpx;
+  border: 1rpx solid var(--app-border);
+  border-radius: 6rpx;
+}
+
+.login__checkbox--checked {
+  border-color: var(--app-primary, #4f6ef7);
+}
+
+.login__check {
+  color: var(--app-primary, #4f6ef7);
+  font-size: 24rpx;
+  line-height: 1;
+}
+
+.login__agreement-text {
+  color: var(--app-text-secondary);
+  font-size: 24rpx;
+  line-height: 1.6;
+}
+
+.login__agreement-links {
+  display: flex;
+  gap: 16rpx;
+  margin-top: 8rpx;
+  padding-left: 44rpx;
+}
+
+.login__link {
+  color: var(--app-primary, #4f6ef7);
+  font-size: 24rpx;
+}
+
+.login__error {
+  display: block;
+  margin-top: 24rpx;
+  color: var(--app-danger);
+  font-size: 26rpx;
+  line-height: 1.6;
+  word-break: break-all;
+}
+
+.login__notice {
+  display: block;
+  margin-top: 20rpx;
+  padding: 20rpx 24rpx;
+  border: 1rpx dashed var(--app-border);
+  border-radius: 16rpx;
+  color: var(--app-text-muted);
+  font-size: 24rpx;
+  line-height: 1.6;
+}
+</style>

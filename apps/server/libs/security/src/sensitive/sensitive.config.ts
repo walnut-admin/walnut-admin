@@ -58,7 +58,7 @@ export const SECURITY_LEVEL_STRATEGIES: Record<
       [WalnutAdminConstSecuritySensitiveType.EMAIL_BIND]: {
         supportedMethods: [WalnutAdminConstVerifyMethod.PASSWORD],
       },
-      // C10-1（D8）：mfa 校验落地后，两个身份管理操作的覆盖补回 MFA —— 原覆盖省略
+      // C10-1：mfa 校验落地后，两个身份管理操作的覆盖补回 MFA —— 原覆盖省略
       // mfa 只因当时 `verifyMfaCode` 未实现（B7c「mfa 未实现，恒不列」钉的是旧现状）。
       // sms/email 保持原逻辑并存；TOTP 绑定用户因此可用强因子完成验证。
       [WalnutAdminConstSecuritySensitiveType.EMAIL_STATUS_TOGGLE]: {
@@ -70,7 +70,7 @@ export const SECURITY_LEVEL_STRATEGIES: Record<
       [WalnutAdminConstSecuritySensitiveType.PASSWORD_CHANGE]: {
         supportedMethods: [WalnutAdminConstVerifyMethod.SMS, WalnutAdminConstVerifyMethod.MFA],
       },
-      // P2-25：identity update/unbind 可作用于邮箱或手机号 —— 任一安全身份已绑定即可验证
+      // identity update/unbind 可作用于邮箱或手机号 —— 任一安全身份已绑定即可验证
       [WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE]: {
         supportedMethods: [
           WalnutAdminConstVerifyMethod.EMAIL,
@@ -93,6 +93,19 @@ export const SECURITY_LEVEL_STRATEGIES: Record<
       WalnutAdminConstVerifyMethod.MFA,
     ],
     minStrength: WalnutAdminConstVerifyStrength.MEDIUM,
+
+    // 2B：高角色目标的管理端敏感操作。password 通道在 `getUserAvailableMethods`
+    // 里恒被摘除（OPAQUE record 无法明文比对），所以显式覆盖补上 email —— 只绑定了
+    // 安全邮箱的 root 也能完成 step-up。顺序沿用 sms → email → mfa 的既有语义。
+    operations: {
+      [WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE]: {
+        supportedMethods: [
+          WalnutAdminConstVerifyMethod.SMS,
+          WalnutAdminConstVerifyMethod.EMAIL,
+          WalnutAdminConstVerifyMethod.MFA,
+        ],
+      },
+    },
   },
 }
 

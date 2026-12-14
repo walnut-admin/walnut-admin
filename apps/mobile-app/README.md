@@ -1,9 +1,19 @@
-# `@walnut/mobile-app` — 移动端 App 骨架
+# `@walnut/mobile-app` — 移动端 App（单 APK）
 
-Vue 3 + Vite 的 web 内核 + Capacitor Android 壳。本批（M1）**零业务内容**：首页只证明三件事——
-web 内核能跑、共享层（`@walnut/contract` / `@walnut/utils` / `@walnut/client` 的结构接口）能消费、
-真实后端能打通。批次计划见
-[`apps/docs` 的 mobile / miniapp 计划](../../apps/docs/src/zh-CN/content/plans/mobile-miniapp-plan.md)。
+Vue 3 + Vite 的 web 内核 + Capacitor Android 壳。客户端只有一个载体：
+`x-client-type=mobile-app`，不再按构建期 target 产出 admin-mobile / app 两个包。
+完成设备登记、OTP 登录、native per-session 签名、body RT 与会话持久化；登录成功后由
+AT 的 realm 决定能力：admin realm 可走 MFA / 扫码确认，app realm 只有普通自助能力。
+密码 tab 仍只占位（B4）。AT/RT/sessionKey 与 signKey 在 Android Keystore 安全存储
+（AES-256-GCM，见「安全存储与备份」）。
+
+**服务端现状（K7c 已完成）**：服务端 `admin-mobile` 载体、策略行、签名通道与 e2e suite 已全部删除
+（无兼容层）；`miniapp` / `mobile-app` 的 `allowedRealms` 同时包含 `app` / `admin`，管理员账号
+OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫码确认允许集也已放开。真实设备 /
+模拟器的人工证据（登录、MFA、扫码、Keystore）仍待补，本文不把自动化通过写成真机已验收。
+批次计划见
+[`auth-realm-from-account-plan.md`](../../apps/docs/src/zh-CN/content/plans/auth-realm-from-account-plan.md)
+与 [`self-built-qr-device-login-plan.md`](../../apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md)。
 
 ## 目录与 D6
 
@@ -11,6 +21,83 @@ web 内核能跑、共享层（`@walnut/contract` / `@walnut/utils` / `@walnut/c
 - Android 原生工程：`infra/native/android`（Capacitor 9 的 `android.path` 支持 app 外目录，**未回退**）。
   它不是 workspace 包，不参与 pnpm / turbo 的包图；构建只经 Capacitor CLI 或 Gradle wrapper。
 - iOS：本批不做（`cap add ios` 明确不执行）。
+
+## 单载体与登录链
+
+### 固定 clientType=mobile-app
+
+- 只有一个构建 / 一个包：`pnpm dev` / `pnpm build` / `pnpm build:android` 都产出
+  `mobile-app`；没有 `VITE_MOBILE_APP_TARGET`、`dev:admin-mobile`、`build:app`。
+- `src/http/clientType.ts` 固定 `MOBILE_APP_CLIENT_TYPE = mobile-app`，签名通道固定
+  `MINIAPP_SIGN_UA`（服务端 SignGuard 把 mobile-app 与 miniapp 并入同一 native 通道）。
+- realm 不是构建期常量：登录 / 刷新响应只校验 clientType；realm 从 AT 解出
+  （`getSessionRealm`），同一安装包可承载 admin / app 账号。
+- HTTP 客户端不接受逐请求的 clientType 覆盖；端点准入只按当前会话 realm：
+  admin realm 才能调 `/auth/qr/**`、`/auth/mfa/**`、`/system/user/mfa/**`、
+  `/auth/opaque/admin/**`；app realm / 登录前拒绝这些管理员能力端点；admin realm
+  反过来拒绝 `/auth/app/**`、`/auth/opaque/user/**` 等 app 自助端点；小程序入口恒拒绝。
+  绝对 URL 与非 `/` 路径同样直接拒绝。
+- 登录页不区分「管理员 App / 用户 App」：OTP 成功后若 AT realm 是 admin，读取 MFA
+  状态并在需要时进入 TOTP / 备用码；app realm 直接进首页。扫码入口与 `/scan` 路由只对 admin
+  realm 会话显示 / 放行。服务端 K7c 已放开 admin realm 与 QR 允许集；真机证据待补。
+- 密码 tab 仍按服务端 app-password 能力只做禁用占位；当前管理员走 OTP + MFA，不伪造密码登录。
+
+### 请求 / 签名 / 会话
+
+- `src/http/fetch-client.ts`：真实 fetch 客户端，`credentials: 'omit'`（无 cookie jar）。
+  每笔请求固定 `x-client-type` + `x-device-id` + `x-fingerprint` + `Accept-Language`；
+  登录后带 `Authorization: Bearer <AT>`。
+- 业务请求（非 SignFree 路由）先按需取 `POST /security/sign/miniapp/key` 的 per-session
+  signKey，再构造 `X-Sign-Mode: native` / `X-Sign-Key-Id` / `X-Sign` / `X-Nonce` /
+  `X-Timestamp`。原文复用 `@walnut/utils/sign-raw` 的 `buildSignRaw`，HMAC 优先 WebCrypto，
+  非安全上下文（live reload 的 http LAN 地址）回落纯 JS 实现。
+- CAP / Sign 预认证：服务端按「声明 native + device verified」走原生策略；本端**不实现
+  cap.js 求解**，也不伪造 DEVICE_ID cookie。设备登记走匿名
+  `POST /system/device/initial`，`d1_...` 落本地后跨会话复用。
+- RT 只在 `/auth/refresh` / `/auth/signout` 的 **body** 回传（`{ refreshToken }`），
+  不进 URL / 日志。401 分流：40101/40120 刷新一次；40112/40113 重签一次；
+  40109/40121/40123/40124/40102 清本地会话（40109/40121 先 best-effort 撤服务端 RT）；
+  **40122 是载体 / 能力拒绝（例如 app 会话访问 admin 端点，或端策略 `status=false`），保留
+  会话与 signKey**；40114/40115 留给登录页的 MFA 步骤。
+- 启动恢复 / 刷新 / signKey / 401 分流都不依赖构建 target：只校验 AT 的 clientType
+  与过期状态，realm 从 AT 读。
+- 会话持久化：AT/RT/sessionKey/userName 一个 JSON 包（`WALNUT_MOBILE_APP_SESSION`），
+  signKey 单键（`WALNUT_MOBILE_APP_SIGN_KEY`），两者在原生端进入 Android Keystore 安全存储；
+  deviceId 与 fingerprint 是设备级伪匿名标识，留在普通存储。登出清会话与 signKey、保留设备身份。
+- 启动恢复：`createSessionApi().restore()` 在 AT 仍可用时直接复用；过期则 body RT 刷新一次；
+  网络错误保留会话（等 40101 再刷新），服务端终态清态回登录。
+
+### 安全存储与备份
+
+- 原生端只有 **AT/RT/sessionKey/userName** 与 **signKey/signKeyId/expiresAt** 进入安全存储；
+  `deviceId` / `fingerprint` 是设备级伪匿名标识，留在普通存储（不随备份迁移也无保密诉求）。
+  它们仍是 origin 级 localStorage：debug 的 http scheme 与 release https 不共享，会重新登记设备。
+- 实现是 Capacitor app-local 插件 `WalnutSecureStorage`（`infra/native/android/app/src/main/java/com/walnut/mobile/`），不是 npm 依赖：Android Keystore AES-256-GCM、256 位 key、
+  12 字节随机 IV、128 bit tag，AAD 绑定 key 名，密文格式 `v1:` + Base64(iv || cipher || tag)。
+  没有 `setUserAuthenticationRequired` / `setUnlockedDeviceRequired` / StrongBox 绑定。
+- web 侧 `src/session/secure-storage.ts` 负责 hydrate / 迁移 / 写队列：
+  - mount 前先 `await sessionStorageReady`（`main.ts` 最多等 2s），之后同步读内存缓存；
+  - 首次升级把旧 localStorage 的会话 / signKey 导入安全存储并删除明文，写迁移标记
+    `WALNUT_MOBILE_APP_SECURE_MIGRATED`，旧值不会复活；
+  - 写入排队 + per-key generation：登出 / 清态后迟到的写直接丢弃；
+  - fail-closed：Keystore 不可用、解密失败、写失败 → 清缓存 / 删旧密文 / `degraded` 提示，
+    **绝不回退 localStorage 明文**；生产 web 只保留内存态；
+  - 仅「DEV + 非原生」的浏览器调试态允许 localStorage 明文（登录页会显示降级提示）。
+- 备份：Manifest `allowBackup=false` + `fullBackupContent=false` + Android 12+
+  `res/xml/data_extraction_rules.xml` 排除 `root` / `sharedpref`。Keystore alias 不随备份迁移，
+  复制密文到新设备也无法解密。
+- 刷新 / 登出 / 清态的调用方都会 `await store.flush()`：新 RT / 删除动作落盘后才返回，
+  登录 / 恢复 / 失败路径同样先写后走。
+
+### 已知边界
+
+- **服务端 K7c 已完成（工作区；主会话验证中）**：`mobile-app` 同时承载 admin / app 账号域，
+  管理员 OTP 后必须完成 MFA（否则业务端点 40115），扫码确认已放开。真实设备 /
+  模拟器证据仍待补，不宣称真机全链已验收。
+- 管理员 OPAQUE 登录未接（先验证原生 WebView 的 WASM 可用性）；当前只做 OTP + MFA。
+- B4：密码 tab 只禁用占位，不渲染必败表单。
+- mobile-app 的 native 签名通道与 miniapp 共用；若服务端返回 40122，
+  客户端保留会话并提示「签名通道未就绪」，不清态。
 
 ## 本机环境准备（Windows，2026-12-04 实测）
 
@@ -83,8 +170,9 @@ pnpm --filter @walnut/mobile-app dev      # http://127.0.0.1:5173
 ```
 
 `/api/*` 由 Vite dev server 按 `.env` 的 `VITE_PROXY` 代理到 `http://127.0.0.1:3000/w/v1`，
-与 `apps/admin` 的 `useAppEnvProxy` 同语义（前缀去掉、尾部保留）。首页显示后端返回的
-`zh_CN` 语言包条数即共享层 + 真实后端打通。
+与 `apps/admin` 的 `useAppEnvProxy` 同语义（前缀去掉、尾部保留）。dev / build 都只有
+`mobile-app` 一个客户端；首屏会自动登记设备，随后可发 OTP / 登录。管理员账号 OTP 后按
+账号 realm 进入 MFA（K7c 已放开 admin realm）；app 账号直接进首页。
 
 ### Bootstrap 冒烟（`dev:smoke`）
 
@@ -92,14 +180,14 @@ pnpm --filter @walnut/mobile-app dev      # http://127.0.0.1:5173
 pnpm --filter @walnut/mobile-app dev:smoke
 ```
 
-只验「dev server 能起来 + 首页可访问」：脚本先要一个空闲端口（本机 5173 常被占用），
+只验「dev server 能起来 + 首屏可访问」：脚本先要一个空闲端口（本机 5173 常被占用），
 spawn `vite dev --strictPort`，轮询 `http://127.0.0.1:<port>/` 直到 200 且 HTML 含 `#app`
 挂载点，再观察 1s；启动级 error（Vite 启动失败 / `Error:` 栈）或进程提前退出即非零退出。
 结束时按进程树收掉（Windows `taskkill /T /F`），不留 dev server。
 
 后端没启动**不算失败**：本脚本不发 `/api` 请求，代理失败属于运行期数据问题，不是 bootstrap
 问题。它**不进 turbo 的 `test` / CI**：要真起 dev server 并走 HTTP，属于本机开发环境检查；
-纯逻辑（URL 映射 / 代理表）仍由 `test` 覆盖。
+纯逻辑与本地 runtime 链路由 `test` 覆盖。
 
 ### 模拟器（AVD `walnut-pixel`）
 
@@ -121,6 +209,7 @@ pnpm --filter @walnut/mobile-app dev:android
 
 脚本先起 Vite，再以 `MOBILE_APP_SERVER_URL=http://<MOBILE_APP_DEV_HOST>:5173` 调
 `cap run android`。**`server.url` 只在命令环境里存在**，不写进 `capacitor.config.ts`。
+live reload 与 APK 一样固定 `clientType=mobile-app`，不再有构建 target 环境变量。
 模拟器默认 `MOBILE_APP_DEV_HOST=10.0.2.2`（AVD 访问宿主回环）；真机必须换成 LAN IP，
 此时 Vite 会自动监听 `0.0.0.0`。
 
@@ -144,8 +233,23 @@ pnpm --filter @walnut/mobile-app dev:smoke       # 开发态启动冒烟
 pnpm --filter @walnut/mobile-app test:e2e:android # Maestro（需模拟器 + 已安装 APK）
 ```
 
-`test` 覆盖 URL 拼接（`src/http/url.ts`）、fetch adapter 的信封解包 / 错误码（`src/http/fetch-client.ts`）、
-代理表解析（`build/proxy.ts`）与 Android 版本号派生（`build/android-version.ts`）。
+`test` 覆盖单载体常量与会话 realm 端点约束（`src/http/clientType.ts` / `build/single-target.test.ts`）、native 签名原文 / HMAC
+（`src/http/sign.ts`，Node `createHmac` 交叉验证）、fetch 客户端（固定头 / 签名 / body RT /
+401 分流 / flush）、设备登记、OTP / MFA API、会话存储与启动恢复、安全存储
+（`src/session/secure-storage.test.ts`：迁移、协议 / 可用性、解密 / 写失败、迟到写、
+坏 JSON、登录 / 刷新 mode）；`src/http/runtime.test.ts` 起一个本地 `node:http` 服务走真实
+fetch，验证「设备登记 → OTP → 签名业务请求 → 刷新 → 登出」全链，不依赖真实后端。
+另有 URL 拼接、代理表与 Android 版本号派生的既有单测。
+
+原生实现另有一组 instrumented 测试
+（`infra/native/android/app/src/androidTest/java/com/walnut/mobile/SecureStoreTest.kt`：
+往返、缺 key、AAD 绑定、密文篡改、自检），需要模拟器 / 真机：
+
+```bash
+cd infra/native/android && ./gradlew connectedDebugAndroidTest
+```
+
+`android:assemble` / `:app:assembleDebugAndroidTest` 只验证编译，不需要设备。
 
 ### Maestro
 
@@ -158,7 +262,8 @@ maestro test apps/mobile-app/test/maestro/home.yaml
 
 Capacitor 的 WebView 内容不在原生 accessibility 树里，flow 必须在**元数据段**（文件开头
 `---` 之前）声明 `androidWebViewHierarchy: devtools`；写进 `launchApp` 的选项里不会生效。
-`test/maestro/home.yaml` 已是这个形态。
+`test/maestro/home.yaml` 已是这个形态；M1 断言的是登录首屏（`login-screen` / 管理员 App /
+手机验证码 / `login-submit`），`clearState` 会同时清掉 deviceId 与会话。
 
 ## 发版：tag 自动挂 debug APK（M3）
 
@@ -223,7 +328,7 @@ adb install -r infra/native/android/app/build/outputs/apk/debug/app-debug.apk
 
 有意排除 / 不适用：
 
-- `infra/native/android` 的 Java / Gradle / Manifest：原生工程不是 workspace 包，不进 TS 类型程序、
+- `infra/native/android` 的 Kotlin / Java / Gradle / Manifest / XML：原生工程不是 workspace 包，不进 TS 类型程序、
   ESLint 与 oxlint；由 Capacitor / Gradle 自己的构建与 AndroidManifest 校验负责。
 - `dist/`（Vite 构建产物）与 `node_modules/`：全仓 ignore 面。
 - `index.html`：只有 `<div id="app">` 与模块入口，无内联脚本；HTML 本身不进 lint / 类型检查。
@@ -244,7 +349,11 @@ adb install -r infra/native/android/app/build/outputs/apk/debug/app-debug.apk
 
 ## 本批没做的
 
-- 业务页面、路由、登录态、i18n 接入（P2 起）。
-- 相机 / Preferences 等原生能力（P4）。
-- iOS 工程与 CI（P4 / P5）；Android **debug** APK 已随 release tag 挂资产（M3），但 gradle 不进 PR CI。
+- **B4**：app 账号密码登录 / 设置 / 修改；当前密码 tab 只禁用占位。
+- **管理员 OPAQUE**：待验证原生 WebView 的 WASM 可用性后再接；当前管理员走 OTP + MFA。
+- **真机证据**：登录 / MFA / 扫码 / Keystore 的模拟器与真机验收仍待补（服务端 K7c 已完成）。
+- iOS 工程与 CI；Android **debug** APK 已随 release tag 挂资产（M3），但 gradle 不进 PR CI。
 - `server.url` / API 地址的发布形态（P4 定 HTTPS 域名与 CORS 白名单）。
+- 正式签名 / 应用商店分发；当前 release 资产仍是 debug APK。
+- 生物识别 / 用户认证绑定的 Keystore（本批明确不用 `setUserAuthenticationRequired`）；
+  换机后安全存储数据不迁移，用户需重新登录。

@@ -49,6 +49,10 @@ export const mainoutConst = {
     path: '/mfa-verified',
     name: 'MfaVerified',
   },
+  qrConfirm: {
+    path: '/qr/confirm',
+    name: 'QrConfirm',
+  },
   missingPermissions: {
     path: '/missing-permissions',
     name: 'AppErrorMissingPermissions',
@@ -158,6 +162,22 @@ export const mainoutMfaVerifiedRoute: RouteRecordSingleView = {
   component: () => import('../../views/error/MfaVerified/index.vue'),
   meta: {
     title: 'sys.menu.mfaVerified',
+    _auth: true,
+  },
+}
+
+/**
+ * 扫码确认页（Q2）：admin 已登录才能确认；ticket 从 URL fragment `#t=` 读取。
+ *
+ * 挂在 `builtinRoutes` 而不是 `mainoutRoutes`：后者整体进 `app-route` 白名单，
+ * 会绕过 `router/guard/beforeEach` 的 `_auth` 判定；本页必须真正受 auth guard 保护。
+ */
+export const qrConfirmRoute: RouteRecordSingleView = {
+  name: mainoutConst.qrConfirm.name,
+  path: mainoutConst.qrConfirm.path,
+  component: () => import('../../views/qr/Confirm.vue'),
+  meta: {
+    title: 'qr.confirm.title',
     _auth: true,
   },
 }

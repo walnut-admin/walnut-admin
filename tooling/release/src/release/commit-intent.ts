@@ -15,15 +15,9 @@ export const BUMP_MAP: Record<string, string> = {
   perf: 'patch',
   refactor: 'patch',
   revert: 'patch',
-  // `ci` / `build` 算 patch（2026-09-30 改）。
-  //
-  // 为什么放宽：这两个类型**会随发版交付出去** —— 改的是 CI workflow、镜像构建、部署脚本，
-  // 而线上跑的镜像就是这些文件产出的。实测代价：本会话连着 5 条 `ci(...)`（nginx 配置、注入
-  // 步骤、超时、digest 核对、发版观测）全部被 skip ⇒ **一条意图都不产生 ⇒ 走不到版本升级**
-  // ⇒ 这些改动**根本发不出去**。它们不是"仓库维护噪音"，而是交付物的一部分。
-  //
-  // 仍不产生意图的：`docs` / `chore` / `style` / `test`（纯文档、记账、格式、用例 —— 不影响
-  // 交付物），以及没有改任何文件的空提交。
+  // `ci` / `build` 算 patch：它们会随发版交付出去（CI workflow、镜像构建、部署脚本），
+  // 线上镜像就是它们产出的；若 skip 则一条意图都不产生，改动根本发不出去。
+  // 仍不产生意图的：docs / chore / style / test（不影响交付物）与空提交。
   ci: 'patch',
   build: 'patch',
   docs: 'skip',
@@ -104,12 +98,9 @@ export function getBump(parsed: ParsedCommit): string {
 }
 
 /**
- * 意图正文（`pnpm change --summary` 的内容）。
- *
- * 形状 `<hash> ::: <type|other> ::: <scope: 主题>` 有两个用途：
- * ① 第一段的 hash 是**幂等键**（重跑不会把同一 commit 再算一遍，见 hashFromIntentBody）；
- * ② 事后一眼看得出这条意图对应哪次提交 —— changelog 本身由 git-cliff 从 commit 渲染，
- *    所以这里不需要为了 changelog 去搬运任何链接。
+ * 意图正文（`pnpm change --summary` 的内容）。形状 `<hash> ::: <type|other> ::: <scope: 主题>`：
+ * ① 第一段 hash 是幂等键（重跑不会重复计算）；② 事后一眼看出对应哪次提交。
+ * changelog 本身由 git-cliff 从 commit 渲染，不需要在这里搬运链接。
  */
 export function buildIntentSummary(parsed: ParsedCommit): string {
   const type = parsed.type ?? 'other'

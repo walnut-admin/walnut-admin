@@ -19,20 +19,12 @@ import { signCookieValue } from '../../api/helpers/signed-cookie'
 
 /**
  * 90 天留存清理的**缓存半边**（on real PG + real HTTP）。
- *
- * 为什么单开一个文件：`device.purge.pg.int-spec.ts` 只钉「行删没删」（service 层），
- * 而留存策略真正失效的那一步在**缓存**上 ——
- *
- * 1. purge 在事务里删 `sys_device` + `app_monitor_user`，但**不失效**
- *    `SYSTEM:DEVICE:<deviceId>`（改前全仓只有测试调用 `delSysDeviceCache`）；
+ * 为什么单开一个文件：`device.purge.pg.int-spec.ts` 只钉「行删没删」（service 层），而留存策略真正失效的那一步在**缓存**上 ——
+ * 1. purge 在事务里删 `sys_device` + `app_monitor_user`，但**不失效**`SYSTEM:DEVICE:<deviceId>`（改前全仓只有测试调用 `delSysDeviceCache`）；
  * 2. `setSysDeviceCache` 写缓存不带 TTL（`cache.service.ts` 的 `No Expiration` 分支）；
- * 3. `device.guard.ts` 只在**缓存 miss** 时才回源库，「库里没有行 ⇒ 40605」要等
- *    Redis 淘汰/重启才走得到。
- *
- * ⇒ 被 purge 掉的设备只要缓存还在就继续放行。本文件的判据是**行为**：
- * **purge 之后不手工清缓存，同一枚 cookie 的请求也必须变 40605**。
- * 全文没有一处 `delSysDeviceCache` 用来「帮用例过关」（只在 afterAll 清理本文件自己的键、
- * 以及第二条用例里模拟失效失败）。
+ * 3. `device.guard.ts` 只在**缓存 miss** 时才回源库，「库里没有行 ⇒ 40605」要等 Redis 淘汰/重启才走得到。
+ * ⇒ 被 purge 掉的设备只要缓存还在就继续放行。本文件的判据是**行为**：**purge 之后不手工清缓存，同一枚 cookie 的请求也必须变 40605**。
+ * 全文没有一处 `delSysDeviceCache` 用来「帮用例过关」（只在 afterAll 清理本文件自己的键、以及第二条用例里模拟失效失败）。
  */
 const CRON_LOCK_KEY = 'CRON_LOCK:purgeInactiveDevices'
 
@@ -80,10 +72,7 @@ describe('SysDevicePgPurgeService：90 天留存清理必须连带失效设备�
 
   /**
    * 带**真签名** DEVICE_ID cookie 的真实 HTTP 请求。
-   *
-   * 刻意不带 CAP / X-Sign / Authorization：device guard 排在 Risk / CAP / JWT 之前
-   * （app.module.ts 的 APP_GUARD 序），本文件要看的正是「device guard 这一层把不把得住」——
-   * 后面几层返回什么码都行，**唯独 40605 只能来自 device guard**。
+   * 刻意不带 CAP / X-Sign / Authorization：device guard 排在 Risk / CAP / JWT 之前（app.module.ts 的 APP_GUARD 序），本文件要看的正是「device guard 这一层把不把得住」——后面几层返回什么码都行，**唯独 40605 只能来自 device guard**。
    * cookie 签名用 `app.cookie.secret` 手算（与 cookie-parser 的 sign 逐字节一致）。
    */
   function requestWithDevice(deviceId: string) {

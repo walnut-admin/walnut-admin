@@ -15,7 +15,6 @@ import {
   ValidationPipe,
 } from '@nestjs/common'
 import { ApiBody, ApiOkResponse, ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger'
-import { WalnutAdminGuardJwtFree } from '@walnut-server/auth'
 import { WalnutAdminConstDecoratorLogOperateTitle } from '@walnut-server/const/decorator/logOperate'
 import { WalnutCrudDecorators } from '@walnut-server/crud'
 
@@ -26,6 +25,9 @@ import { WalnutAdminSwaggerResponseSuccessSchemeData } from '@walnut-server/deco
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 
 import {
+  Public,
+  RequireClientType,
+  RequireRealm,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardCapFree,
@@ -48,7 +50,7 @@ import {
   SysLocaleService,
 } from '@walnut-server/system'
 import { getAllConstraints } from '@walnut-server/utils/response'
-import { Locale, SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { ClientType, Locale, Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import { ValidationError } from 'class-validator'
 
@@ -60,15 +62,15 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.LOCALE,
-  // C2 / D5：create/update/delete 的响应面是**单行实体**，id 恒有 —— 用单行响应 DTO 声明。
-  // P2-1 订正：groupKey 不是单行字段（wire 上 run-time 物化为 null），不再要求必填；
+  // C2：create/update/delete 的响应面是**单行实体**，id 恒有 —— 用单行响应 DTO 声明。
+  // 订正：groupKey 不是单行字段（wire 上 run-time 物化为 null），不再要求必填；
   // read 端点返回语言映射 `{ [langId]: value, key }`，单独用 LOCALE_READ_DATA_SCHEMA 文档化。
   DTO: SysLocaleDTOResponse,
   // list 行不是完整 SysLocaleDTO：controller 返回的 SysLocaleDTOListResponse 只含
   // RealPartialType(RealPickType(SysLocaleDTOSafe, [groupKey, key, process, createdAt, updatedAt]))
-  // —— 分组聚合行，没有 value / langId（P2-6 收尾）。
+  // —— 分组聚合行，没有 value / langId（收尾）。
   listResponseDTO: SysLocaleDTOListResponse,
-  // P2-1：locale 的写入 body 是「翻译映射」，service 按 langId 拆成实体行批量落库，
+  // locale 的写入 body 是「翻译映射」，service 按 langId 拆成实体行批量落库，
   // controller 返回的是**实体数组**（create/update/delete/deleteMany 都是）——
   // 此前文档标成单对象，与 wire 不符。
   responseIsArray: true,
@@ -79,17 +81,10 @@ const RawBody = createParamDecorator((_data: unknown, ctx: ExecutionContext): an
   return request.body
 })
 
-// https://gist.github.com/josephdpurcell/9af97c36148673de596ecaa7e5eb6a0a
-//
-// 【有意设计，已登记 DESIGN-ISSUES.md P2-10】这里的 ValidationPipe **必须**局部放宽
-// 全局不变式（whitelist:false + skipMissingProperties:true），原因在本端点的 wire 形状：
-// create/update 的 body 是「翻译映射」而非 DTO 形状 —— `{ key, oldKey?, <langId-uuid>: 翻译值 }`，
-// 键名是运行时 lang uuid，永远不可能出现在静态 DTO 属性集里。全局 pipe 的
-// whitelist + forbidNonWhitelisted 会把这些 uuid 键剥掉/拒掉，批量翻译一个都到不了 service。
-// 校验并没有消失，而是**二段式后移**：① 本 pipe 只做 transform（保留 uuid 键、不按 DTO
-// 必填校验原始映射）；② LocalePayloadTransformPipe 把 uuid 键映射成
-// `[{ langId, key, value, oldKey }]` 数组；③ ParseArrayPipe 才对每个元素按
-// SysLocaleDTOCreateRequest 严格校验。放宽只覆盖第一段，wire 契约仍由第三段钉死。
+/*
+ * https://gist.github.com/josephdpurcell/9af97c36148673de596ecaa7e5eb6a0a【有意设计，已登记 DESIGN-ISSUES.md 】这里的 ValidationPipe **必须**局部放宽全局不变式（whitelist:false + skipMissingProperties:true），原因在本端点的 wire 形状：create/update 的 body 是「翻译映射」而非 DTO 形状 —— `{ key, oldKey?, <langId-uuid>: 翻译值 }`，键名是运行时 lang uuid，永远不可能出现在静态 DTO 属性集里。全局 pipe 的 whitelist + forbidNonWhitelisted 会把这些 uuid 键剥掉/拒掉，批量翻译一个都到不了 service。
+ * 校验并没有消失，而是**二段式后移**：① 本 pipe 只做 transform（保留 uuid 键、不按 DTO 必填校验原始映射）；② LocalePayloadTransformPipe 把 uuid 键映射成 `[{ langId, key, value, oldKey }]` 数组；③ ParseArrayPipe 才对每个元素按 SysLocaleDTOCreateRequest 严格校验。放宽只覆盖第一段，wire 契约仍由第三段钉死。
+ */
 function TransformedLocaleBody() {
   return RawBody(
     // override global pipe
@@ -117,14 +112,8 @@ function TransformedLocaleBody() {
 
 /**
  * F-19（DOC-11）：create / update 的 wire body 是「翻译映射」，不是 DTO 数组 ——
- *
- *   { key: string, oldKey?: string, [langId(uuid)]: 翻译值 }
- *
- * 自定义参数装饰器 TransformedLocaleBody() 反射不出类型，所以此前两个写端点在 openapi 里
- * 连 requestBody 都没有。这里按映射形状显式声明：固定键 key / oldKey 走 properties，其余
- * 「语言 id -> 译文」走 additionalProperties（JSON Schema 里 additionalProperties 只作用于
- * properties 未声明的键，正好是这批 uuid 键）。服务端会把它转换成 SysLocaleDTOCreateRequest[]
- * 再逐条严格校验 —— 见本文件 TransformedLocaleBody 的三段管道注释（DESIGN-ISSUES P2-10）。
+ * { key: string, oldKey?: string, [langId(uuid)]: 翻译值 }
+ * 自定义参数装饰器 TransformedLocaleBody() 反射不出类型，所以此前两个写端点在 openapi 里连 requestBody 都没有。这里按映射形状显式声明：固定键 key / oldKey 走 properties，其余「语言 id -> 译文」走 additionalProperties（JSON Schema 里 additionalProperties 只作用于 properties 未声明的键，正好是这批 uuid 键）。服务端会把它转换成 SysLocaleDTOCreateRequest[]再逐条严格校验 —— 见本文件 TransformedLocaleBody 的三段管道注释（DESIGN-ISSUES）。
  */
 const LOCALE_MAPPING_BODY_SCHEMA: SchemaObject = {
   type: 'object',
@@ -151,15 +140,9 @@ const LOCALE_MESSAGE_DATA_SCHEMA: SchemaObject = {
 }
 
 /**
- * P2-1（2026-11-30）：`GET /system/locale/{key}` 的 data 是**语言映射**，不是单行实体 ——
- *
- *   { [langId(uuid)]: 译文 | null, key }
- *
- * 服务端 `locale.service.read` 把 `findByKey` 的实体行聚成 map（`langId -> value`）再拼上
- * `key`；wire 上没有 id / groupKey / createdAt 等实体字段。此前的 CRUD read 工厂复用
- * `DTO: SysLocaleDTOResponse`（单行实体），把响应说成了不存在的形态。映射型响应无法用
- * 类 DTO 表达动态 langId 键，按同文件 message 端点的手法用内联 schema 文档化
- * （Logger / Cache 的 read 是固定字段对象，所以那边用专用响应类）。
+ * `GET /system/locale/{key}` 的 data 是**语言映射**，不是单行实体 ——
+ * { [langId(uuid)]: 译文 | null, key }
+ * 服务端 `locale.service.read` 把 `findByKey` 的实体行聚成 map（`langId -> value`）再拼上 `key`；wire 上没有 id / groupKey / createdAt 等实体字段。此前的 CRUD read 工厂复用 `DTO: SysLocaleDTOResponse`（单行实体），把响应说成了不存在的形态。映射型响应无法用类 DTO 表达动态 langId 键，按同文件 message 端点的手法用内联 schema 文档化（Logger / Cache 的 read 是固定字段对象，所以那边用专用响应类）。
  * `key` 与语言 uuid 不会撞名；additionalProperties 只作用于 properties 未声明的键。
  */
 const LOCALE_READ_DATA_SCHEMA: SchemaObject = {
@@ -184,17 +167,8 @@ export class SysLocaleController {
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardLockFree()
   @WalnutAdminGuardSignFree()
-  @WalnutAdminGuardJwtFree()
   @WalnutAdminGuardCapFree()
   @WalnutAdminGuardDeviceFree()
-  // 批次 8 / B3（2026-11）：撤掉 @WalnutAdminGuardIpFree() —— 判据见报告：匿名语言包
-  // **不需要**在 IP 黑名单之外。① 内容全是公开静态文案（仓库里就有），拒绝不损失任何
-  // 机密性；② 同族的匿名引导端点 `lang/list/public` / `setting/public` 都是 IP 强制、
-  // 上线至今正常；③ IP 黑名单**没有中间件兜底**，每个 IpFree 都是真实缺口。唯一代价：
-  // 被拉黑 IP 的错误页失去译文（仍能拿到 40603 业务码），属既有「拉黑即全站拒绝」语义。
-  // F-20（DOC-05 / DOC-14）：locale 是 union 字面量（emitDecoratorMetadata 反射成 Object），
-  // swagger 只自动文档化反射型为 String/Number/Boolean 的参数 —— 路径参数因此在 openapi 里
-  // 整个缺失；cache 带 DefaultValuePipe(1)，Nest 仍一律标 required: true。两处都按实现显式声明。
   @ApiParam({
     name: 'locale',
     required: true,
@@ -212,10 +186,16 @@ export class SysLocaleController {
     description: 'locale message map of the language: message key -> translated value',
     schema: WalnutAdminSwaggerResponseSuccessSchemeData(LOCALE_MESSAGE_DATA_SCHEMA),
   })
-  // 4A：13 个缺 summary 的 op 之一。
   @ApiOperation({
     summary: 'Get the message map of a language',
   })
+  @Public({ reason: 'public locale message map: static translations needed before login' })
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async getLocaleMessage(
     // NOTICE do not use WalnutAdminPipeParamEnum
     @Param('locale') locale: LocaleType,
@@ -232,6 +212,7 @@ export class SysLocaleController {
       'locale translation mapping: fixed key (+ optional oldKey) plus one property per language id (uuid) holding the translated value. The server converts it to SysLocaleDTOCreateRequest[] and validates every entry with that DTO.',
     schema: LOCALE_MAPPING_BODY_SCHEMA,
   })
+  @RequireRealm(Realm.ADMIN)
   async create(
     @WalnutTxSession() ctx: WalnutTxContext,
     @TransformedLocaleBody() payload: SysLocaleDTOCreateRequest[],
@@ -240,7 +221,7 @@ export class SysLocaleController {
     return res.map((i) => plainToInstance(SysLocaleDTOCreateResponse, i))
   }
 
-  // P2-1：read 的 wire 是语言映射（见 LOCALE_READ_DATA_SCHEMA），不是单行实体 ——
+  // read 的 wire 是语言映射（见 LOCALE_READ_DATA_SCHEMA），不是单行实体 ——
   // CRUD 工厂的 read 只能复用行 DTO，这里改为显式 Get + 专用映射 schema（同 cache / logger
   // read「专用响应声明」的手法），路由 / 参数 / description 与工厂产物保持逐字一致。
   @Get(':key')
@@ -259,6 +240,7 @@ export class SysLocaleController {
   @ApiOperation({
     summary: '根据 key 查询 国际化',
   })
+  @RequireRealm(Realm.ADMIN)
   async read(@Param('key') key: string) {
     return this.localeService.read(key)
   }
@@ -271,6 +253,7 @@ export class SysLocaleController {
       'locale translation mapping (same wire shape as create; key = the current key, oldKey = the key before renaming). The server converts it to SysLocaleDTOCreateRequest[] and validates every entry with that DTO.',
     schema: LOCALE_MAPPING_BODY_SCHEMA,
   })
+  @RequireRealm(Realm.ADMIN)
   async update(
     @WalnutTxSession() ctx: WalnutTxContext,
     @TransformedLocaleBody() payload: SysLocaleDTOUpdateRequest[],
@@ -282,6 +265,7 @@ export class SysLocaleController {
   @WalnutAdminDecoratorHasPermission(SystemPermissions.LOCALE.DELETE)
   @WalnutAdminDecoratorDelete('key')
   @WalnutTx()
+  @RequireRealm(Realm.ADMIN)
   async delete(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -294,6 +278,7 @@ export class SysLocaleController {
   @WalnutAdminDecoratorHasPermission(SystemPermissions.LOCALE.DELETE_MANY)
   @WalnutAdminDecoratorDeleteMany('keys')
   @WalnutTx()
+  @RequireRealm(Realm.ADMIN)
   async deleteMany(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -305,6 +290,7 @@ export class SysLocaleController {
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.LOCALE.LIST)
   @WalnutAdminDecoratorList()
+  @RequireRealm(Realm.ADMIN)
   async list(@Body() params: SysLocaleDTOListRequest) {
     return plainToInstance(SysLocaleDTOListResponse, await this.localeService.list(params))
   }

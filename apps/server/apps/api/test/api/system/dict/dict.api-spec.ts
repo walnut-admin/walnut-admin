@@ -6,22 +6,17 @@ import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * C 段：`system/dict/type` + `system/dict/data` —— 标准 CRUD（P1-12 修复后 dictData
- * 的 deleteMany 路由已接线：逐行软删 + locale 级联，与单删同语义）
- * + `GET /system/dict/type/s?types=a,b`（按业务键 type 批量取启用 dictData）。
- *
- * FK 语义（P2-8 修复后，2026-10-28）：sys_dict_data.type_id → sys_dict_type ON DELETE
- * CASCADE 仍在（migration DDL），但 dictType 的 HTTP delete 改为**同事务级联软删**：
- * 先逐行把关联 dictData 做成 sys_deleted 快照（modelName=SYS_DICT_DATA）并删原行，
- * 再快照 + 硬删 type 行 —— data 行不再被 DB CASCADE 静默清掉，回收站可恢复。
- *
- * dictData 自己的 HTTP delete 除了软删本行，还会按 label 级联软删 locale 行
- * （dictData.service.delete → localeSharedService.deleteByKey）—— 本轮 label 用唯一
- * seed 前缀，不命中任何 locale 行，级联腿空转。
+ * C 段：`system/dict/type` + `system/dict/data` —— 标准 CRUD（修复后 dictData 的 deleteMany 路由已接线：逐行软删 + locale 级联，与单删同语义）+ `GET /system/dict/type/s?types=a,b`（按业务键 type 批量取启用 dictData）。
+ * FK 语义（修复后）：sys_dict_data.type_id → sys_dict_type ON DELETE CASCADE 仍在（migration DDL），但 dictType 的 HTTP delete 改为**同事务级联软删**：先逐行把关联 dictData 做成 sys_deleted 快照（modelName=SYS_DICT_DATA）并删原行，再快照 + 硬删 type 行 —— data 行不再被 DB CASCADE 静默清掉，回收站可恢复。
+ * dictData 自己的 HTTP delete 除了软删本行，还会按 label 级联软删 locale 行（dictData.service.delete → localeSharedService.deleteByKey）—— 本轮 label 用唯一 seed 前缀，不命中任何 locale 行，级联腿空转。
  */
 
 interface DictTypeRow {
@@ -63,10 +58,10 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
   const seed8 = randomUUID().slice(0, 8)
   /** dict type 业务键（uq_dict_type 唯一索引）：本轮行统一前缀，afterEach 按 LIKE 清 */
   const typePrefix = `api-spec-${seed8}`
-  /** P2-23 级联恢复用例的 locale 载体（lang 直插 + locale 行直插） */
+  /** 级联恢复用例的 locale 载体（lang 直插 + locale 行直插） */
   const localePrefix = `dict-label-${seed8}`
   let localeLangId = ''
-  /** C10-2 / D9：语言表封闭值集 —— seed 已有 zh_CN 时复用，afterAll 不能删它（FK CASCADE 会带走 947 条语言包） */
+  /** C10-2：语言表封闭值集 —— seed 已有 zh_CN 时复用，afterAll 不能删它（FK CASCADE 会带走 947 条语言包） */
   let localeLangCreated = false
   let fixture: WalnutRootUserFixture | null = null
 
@@ -129,7 +124,7 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
 
-    // P2-23 级联恢复用例的 locale 载体：C10-2 / D9 后 lang 是封闭值集（zh_CN / en_US，
+    // 级联恢复用例的 locale 载体：C10-2 后 lang 是封闭值集（zh_CN / en_US，
     // 且 seed 层已含两行），不能再直插 `d<seed8>`；复用 seed 的 zh_CN，载体只需一个 id。
     const langRows: Array<{ id: string }> = await api.pgDataSource.query(
       'INSERT INTO sys_lang (lang, description, "sort_order", status) VALUES ($1, $2, 1, true) ON CONFLICT (lang) DO NOTHING RETURNING id',
@@ -163,7 +158,7 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
         touchedIds,
       ])
     }
-    // P2-23：级联软删/恢复过的 locale 行与快照（按 key 前缀清）
+    // 级联软删/恢复过的 locale 行与快照（按 key 前缀清）
     await api.pgDataSource.query('DELETE FROM sys_locale WHERE key LIKE $1', [`${localePrefix}%`])
     await api.pgDataSource.query("DELETE FROM sys_deleted WHERE content ->> 'key' LIKE $1", [
       `${localePrefix}%`,
@@ -186,7 +181,7 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
         await api.pgDataSource.query('DELETE FROM sys_lang WHERE id = $1', [localeLangId])
       }
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
     }
@@ -417,7 +412,7 @@ describe('C 段：system/dict type+data CRUD 与 FK 级联（真实 HTTP 全链�
       snapshots.filter((row) => row.model_name === WalnutModelName.SYS_DICT_DATA),
     ).toHaveLength(2)
 
-    // P2-23（2026-10-29）：恢复 type 即联动重放 dictData（P2-8 快照）—— 旧语义是
+    // 恢复 type 即联动重放 dictData（快照）—— 旧语义是
     // 「先恢复 type，再逐条手动恢复 data」；现在 type 恢复器是组合恢复器。
     const typeSnapshot = snapshots.find((row) => row.model_name === WalnutModelName.SYS_DICT_TYPE)!
     const dataSnapshot = snapshots.find((row) => row.deleted_id === a.id)!

@@ -6,21 +6,18 @@ import { AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
  * D 段：`system/log/auth`（真实 HTTP 全链）—— 日志行由真实登录链自然产生：
- *
- * - 成功行：beforeAll 的 opaque HTTP 登录（login/finish 挂 @WalnutAdminDecoratorAuthLog，
- *   identifier 由 opaque strategy 写 request）；
- * - 失败行：login/start 用未知 userName（startLogin InvalidCredential → catch 落
- *   success=false 的 OPAQUE 日志 → 40103）；
- *
- * 覆盖：list（deviceId 过滤轮询 + type 数组过滤 + 分页）/ 行字段面（成功行 userId
- * 非空、失败行 userId 为 null）/ delete + deleteMany（软删 → sys_deleted 快照，
- * 清场一并收）/ 不存在 id → 40401。
- *
+ * 成功行：beforeAll 的 opaque HTTP 登录（login/finish 挂 @WalnutAdminDecoratorAuthLog，identifier 由 opaque strategy 写 request）；
+ * 失败行：login/start 用未知 userName（startLogin InvalidCredential → catch 落 success=false 的 OPAQUE 日志 → 40103）；
+ * 覆盖：list（deviceId 过滤轮询 + type 数组过滤 + 分页）/ 行字段面（成功行 userId 非空、失败行 userId 为 null）/ delete + deleteMany（软删 → sys_deleted 快照，清场一并收）/ 不存在 id → 40401。
  * 拦截器/异常路径落库均为 `void recordAuth(...)` fire-and-forget —— 断言带轮询。
  */
 
@@ -60,6 +57,9 @@ describe('D 段：system/log/auth list/delete/deleteMany（真实登录链自然
 
     // 成功行生产者：真实 opaque HTTP 登录
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
+    // verified 缓存按 (userId, deviceId, sid) 分键：必须先注入 AT 再 seed，
+    // 否则 helper 拿不到本会话 sid（会抛错，而不是种一条 guard 永远查不到的键）。
+    api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
 
     // 失败行生产者：未知 userName 的 login/start（受控 40103）—— login/start 是
@@ -101,7 +101,7 @@ describe('D 段：system/log/auth list/delete/deleteMany（真实登录链自然
         await redis.del(riskKeys)
       }
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId, unknownUserName)
     }

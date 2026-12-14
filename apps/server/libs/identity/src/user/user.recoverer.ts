@@ -1,4 +1,4 @@
-/* eslint-disable no-restricted-syntax -- 恢复器是系统通道：按快照重放原行（含原 uuid），不面向请求用户做行级过滤；恢复后由 deleted.service 失效该用户的数据权限缓存。 */
+/* eslint-disable no-restricted-syntax -- 恢复器是系统通道：按快照重放原行（含原 uuid），不面向请求用户做行级过滤；恢复后由 deleted.service 失效该用户的数据权限缓存。*/
 import type { IWalnutAdminRecoverableRecoverer } from '@walnut-server/repository'
 import type { EntityManager, EntityTarget, ObjectLiteral } from 'typeorm'
 import { Logger } from '@nestjs/common'
@@ -13,8 +13,7 @@ import { SysUserPreferenceEntity } from '../user_preference/entity/user-preferen
 import { SysUserEntity } from './entity/user.entity'
 
 /**
- * 用户恢复时的外围行重放清单（P2-18，2026-10-28；P2-22 补 oauth，2026-10-29）。
- *
+ * 用户恢复时的外围行重放清单（补 oauth）。
  * 删除侧（`SysUserBasicRepository.deleteSoftById`）在主行删除前给这些表逐行落快照；
  * 恢复侧按同一顺序插回（identity/preference 先于 device/mfa/lock，均以 user 主行为 FK 锚）。
  * `optional` 的语义：FK/唯一约束依赖的外部行可能已被独立清理或重新绑定 —— 插入失败只
@@ -45,10 +44,8 @@ export const WALNUT_USER_PERIPHERAL_RECOVERABLES: ReadonlyArray<{
 /**
  * `sys_user` 的组合恢复器：先插回主行，再按 `content->>'userId'` 找回该用户的外围
  * 快照逐行重放并删除对应 sys_deleted 行。
- *
  * 为什么不能继续用通用工厂：外围表 FK 全部 CASCADE，主行删除时被静默带走且不在
- * 快照里；只恢复主行 = 用户无法登录（没有口令 identity）、前端偏好丢失。
- * 快照缺失时行为与旧版一致（只恢复主行），逐行可重入。
+ * 快照里；只恢复主行 = 用户无法登录（没有口令 identity）、前端偏好丢失。快照缺失时行为与旧版一致（只恢复主行），逐行可重入。
  */
 export function createWalnutUserSnapshotRecoverer(): IWalnutAdminRecoverableRecoverer {
   const logger = new Logger('WalnutUserSnapshotRecoverer')

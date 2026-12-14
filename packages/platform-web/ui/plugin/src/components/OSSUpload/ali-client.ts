@@ -12,7 +12,6 @@ import { omit } from 'lodash-es'
  * - STS 凭证由宿主在消费点通过 `setStsProvider(provider)` 注入（admin 的 OSSUpload demo 与
  *   AvatarUpload 都传 `getAliSTSTokenAPI`）；**包入口不做任何网络请求**。
  * - 错误提示不再由本类弹 toast：`upload` / `multiUpload` 收一个可选的 `onError` 回调，
- *   由组件把 `useUiMessage()` 座位的 `error` 传进来。
  */
 export class AliOSSClient {
   private static _instance: AliOSSClient
@@ -84,14 +83,6 @@ export class AliOSSClient {
       // 指定该Object被下载时的内容编码格式。
       // 'Content-Encoding': 'UTF-8',
       // 指定过期时间。
-      //   Expires: new Date(new Date().getTime() + 1000).toUTCString(),
-      // 指定Object的存储类型。
-      // 'x-oss-storage-class': 'Standard',
-      // 指定Object的访问权限。
-      // 'x-oss-object-acl': 'private',
-      // 设置Object的标签，可同时设置多个标签。
-      // 'x-oss-tagging': 'Tag1=1&Tag2=2',
-      // 指定CopyObject操作时是否覆盖同名目标Object。此处设置为true，表示禁止覆盖同名Object。
       'x-oss-forbid-overwrite': false,
     }
 
@@ -129,14 +120,6 @@ export class AliOSSClient {
       // 指定该Object被下载时的内容编码格式。
       // 'Content-Encoding': 'UTF-8',
       // 指定过期时间。
-      //   Expires: new Date(new Date().getTime() + 1000).toUTCString(),
-      // 指定Object的存储类型。
-      // 'x-oss-storage-class': 'Standard',
-      // 指定Object的访问权限。
-      // 'x-oss-object-acl': 'private',
-      // 设置Object的标签，可同时设置多个标签。
-      // 'x-oss-tagging': 'Tag1=1&Tag2=2',
-      // 指定CopyObject操作时是否覆盖同名目标Object。此处设置为true，表示禁止覆盖同名Object。
       'x-oss-forbid-overwrite': false,
     }
 
@@ -160,7 +143,7 @@ export class AliOSSClient {
         partSize: 1024 * 1024,
         // headers,
         // 自定义元数据，通过HeadObject接口可以获取Object的元数据。
-        // meta: { year: 2020, people: 'test' },
+        // meta: { year: , people: 'test' },
         mime: data.type!,
       })
 

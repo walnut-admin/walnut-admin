@@ -8,10 +8,6 @@ import { useConversationStore } from '../../store/useConversationStore'
  *
  * Use case: ChatPanel calls this once at setup. When the AI outputs an action-type
  * business JSON, the watcher fires → looks up ACTION_HANDLER_MAP → executes →
- * clears businessContent so the message returns to normal text display.
- *
- * No per-type composable needed — just add entries to ActionPayloadMap and
- * ACTION_HANDLER_MAP.
  */
 export function useActionWatcher() {
   const { messages, patchLastAssistantMessage } = useConversationStore()
@@ -43,7 +39,6 @@ export function useActionWatcher() {
  *
  * Use case: Card components (BusinessCard + registered card components) call
  * these to confirm or dismiss a rendered business card. Extend with real
- * implementations as needed.
  */
 export function useCardActions() {
   function confirmCard(_messageId: string) {

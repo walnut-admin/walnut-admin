@@ -1,0 +1,624 @@
+import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-server/observability'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AuthClientPolicyService } from '../client-policy.service'
+
+/**
+ * auth_client_policy 读取与逐字段优先级（179350）。
+ *
+ * 判据：行值 > env > 内置默认；`NULL` = 继承；行值 / env 非法时回落并标 `invalid`。
+ * 表缺失或查询异常**不阻断登录**（回落默认并记 error）。缓存只影响生效延迟，不影响语义。
+ * env 走原始 `process.env`（`resolveClientPolicyEnv`），因此用例用 `vi.stubEnv` 注入。
+ */
+
+interface IConfigValues {
+  [key: string]: unknown
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
+
+function makeService(
+  options: {
+    config?: IConfigValues
+    row?: Record<string, unknown> | null
+    rows?: Array<Record<string, unknown>>
+    throwOnRead?: boolean
+    throwOnRealmRead?: boolean
+  } = {},
+) {
+  const config: IConfigValues = {
+    'auth.client.reuseGraceSeconds': 10,
+    ...options.config,
+  }
+  const configService = {
+    get: (key: string) => config[key],
+  }
+  const allRows = options.rows ?? (options.row ? [options.row] : [])
+  const repo = {
+    findByRealmAndClientType: async (realm: string, clientType: string) => {
+      if (options.throwOnRead === true) {
+        throw new Error('relation "auth_client_policy" does not exist')
+      }
+      return allRows.find((row) => row.realm === realm && row.clientType === clientType) ?? null
+    },
+    findByRealm: async (realm: string) => {
+      if (options.throwOnRead === true || options.throwOnRealmRead === true) {
+        throw new Error('relation "auth_client_policy" does not exist')
+      }
+      return allRows.filter((row) => row.realm === realm)
+    },
+    findAllRows: async () => allRows,
+  }
+
+  return new AuthClientPolicyService(configService as never, repo as never)
+}
+
+/** 策略行工厂：只填需要区分的字段；version / updatedAt 管理面读腿需要 */
+function policyRow(patch: Record<string, unknown>) {
+  return {
+    realm: 'admin',
+    clientType: 'admin-web',
+    allowConcurrent: null,
+    shareToken: null,
+    maxSessions: null,
+    onNewLogin: null,
+    replaceScope: null,
+    absoluteTtlSeconds: null,
+    requireDevice: null,
+    requireSign: null,
+    requireCap: null,
+    requireMfa: null,
+    status: true,
+    version: 1,
+    updatedAt: new Date('2026-12-12T00:00:00.000Z'),
+    ...patch,
+  }
+}
+
+describe('authClientPolicyService：逐字段优先级（row > env > default）', () => {
+  it('无 DB 行、无 env → 内置默认，sources 全 default', async () => {
+    const service = makeService()
+    const resolved = await service.resolveWithSources('admin', 'admin-web')
+
+    expect(resolved.policy).toMatchObject({
+      realm: 'admin',
+      clientType: 'admin-web',
+      allowConcurrent: true,
+      shareToken: false,
+      maxSessions: 5,
+      onNewLogin: 'reject',
+      replaceScope: 'same_client',
+      absoluteTtlSeconds: null,
+      requireDevice: true,
+      requireSign: true,
+      requireCap: true,
+      requireMfa: false,
+      status: true,
+    })
+    expect(resolved.sources).toEqual({
+      allowConcurrent: 'default',
+      shareToken: 'default',
+      maxSessions: 'default',
+      onNewLogin: 'default',
+      replaceScope: 'default',
+      absoluteTtlSeconds: 'default',
+      requireDevice: 'default',
+      requireSign: 'default',
+      requireCap: 'default',
+      requireMfa: 'default',
+      status: 'default',
+    })
+    expect(resolved).toMatchObject({ version: 0, updatedAt: null, raw: null })
+  })
+
+  it('行内显式值优先于 env / 默认，sources 全 row', async () => {
+    vi.stubEnv('AUTH_CLIENT_MAX_SESSIONS', '9')
+    vi.stubEnv('AUTH_CLIENT_ON_NEW_LOGIN', 'allow')
+
+    const service = makeService({
+      row: policyRow({
+        allowConcurrent: false,
+        shareToken: true,
+        maxSessions: 2,
+        onNewLogin: 'replace',
+        replaceScope: 'all_clients',
+        absoluteTtlSeconds: 3600,
+        requireDevice: true,
+        requireSign: false,
+        requireCap: false,
+        requireMfa: true,
+      }),
+    })
+
+    const resolved = await service.resolveWithSources('admin', 'admin-web')
+
+    expect(resolved.policy).toMatchObject({
+      allowConcurrent: false,
+      shareToken: true,
+      maxSessions: 2,
+      onNewLogin: 'replace',
+      replaceScope: 'all_clients',
+      absoluteTtlSeconds: 3600,
+      requireSign: false,
+      requireCap: false,
+      requireMfa: true,
+    })
+    expect(resolved.sources).toMatchObject({
+      allowConcurrent: 'row',
+      shareToken: 'row',
+      maxSessions: 'row',
+      onNewLogin: 'row',
+      replaceScope: 'row',
+      absoluteTtlSeconds: 'row',
+      requireDevice: 'row',
+      requireSign: 'row',
+      requireCap: 'row',
+      requireMfa: 'row',
+      status: 'row',
+    })
+    expect(resolved).toMatchObject({ version: 1 })
+  })
+
+  it('行存在但字段 NULL → env 生效，source=env', async () => {
+    vi.stubEnv('AUTH_CLIENT_MAX_SESSIONS', '9')
+    vi.stubEnv('AUTH_CLIENT_ON_NEW_LOGIN', 'replace')
+    vi.stubEnv('AUTH_CLIENT_REPLACE_SCOPE', 'all_clients')
+    vi.stubEnv('AUTH_CLIENT_REQUIRE_MFA', 'true')
+
+    const service = makeService({
+      row: policyRow({ maxSessions: null, onNewLogin: null, requireMfa: null }),
+    })
+
+    const resolved = await service.resolveWithSources('admin', 'admin-web')
+
+    expect(resolved.policy).toMatchObject({
+      maxSessions: 9,
+      onNewLogin: 'replace',
+      replaceScope: 'all_clients',
+      requireMfa: true,
+    })
+    expect(resolved.sources).toMatchObject({
+      maxSessions: 'env',
+      onNewLogin: 'env',
+      replaceScope: 'env',
+      requireMfa: 'env',
+    })
+  })
+
+  it('缺行 + env → env 生效（不要求有种子行才能改策略）', async () => {
+    vi.stubEnv('AUTH_CLIENT_MAX_SESSIONS', '12')
+    vi.stubEnv('AUTH_CLIENT_ON_NEW_LOGIN', 'replace')
+    vi.stubEnv('AUTH_CLIENT_ALLOW_CONCURRENT', '0')
+    vi.stubEnv('AUTH_CLIENT_REQUIRE_CAP', 'false')
+
+    const service = makeService()
+    const resolved = await service.resolveWithSources('app', 'miniapp')
+
+    expect(resolved.policy).toMatchObject({
+      realm: 'app',
+      maxSessions: 12,
+      onNewLogin: 'replace',
+      allowConcurrent: false,
+      requireCap: false,
+    })
+    expect(resolved.sources).toMatchObject({
+      maxSessions: 'env',
+      onNewLogin: 'env',
+      allowConcurrent: 'env',
+      requireCap: 'env',
+    })
+  })
+
+  it('maxSessions 超上限（101）→ 非法回落，source=invalid（行 / env 同规则）', async () => {
+    const rowInvalid = await makeService({
+      row: policyRow({ maxSessions: 101 }),
+    }).resolveWithSources('admin', 'admin-web')
+
+    expect(rowInvalid.policy.maxSessions).toBe(5)
+    expect(rowInvalid.sources.maxSessions).toBe('invalid')
+
+    vi.stubEnv('AUTH_CLIENT_MAX_SESSIONS', '101')
+
+    const envInvalid = await makeService().resolveWithSources('admin', 'admin-web')
+    expect(envInvalid.policy.maxSessions).toBe(5)
+    expect(envInvalid.sources.maxSessions).toBe('invalid')
+  })
+
+  it('maxSessions 上限 100 仍是合法行值（与 contract / DTO 同一边界）', async () => {
+    const resolved = await makeService({
+      row: policyRow({ maxSessions: 100 }),
+    }).resolveWithSources('admin', 'admin-web')
+
+    expect(resolved.policy.maxSessions).toBe(100)
+    expect(resolved.sources.maxSessions).toBe('row')
+  })
+
+  it('行内非法枚举 → 回落默认，source=invalid', async () => {
+    const service = makeService({
+      row: policyRow({ onNewLogin: 'destroy-everything', replaceScope: 'galaxy' }),
+    })
+
+    const resolved = await service.resolveWithSources('admin', 'admin-web')
+
+    expect(resolved.policy.onNewLogin).toBe('reject')
+    expect(resolved.policy.replaceScope).toBe('same_client')
+    expect(resolved.sources.onNewLogin).toBe('invalid')
+    expect(resolved.sources.replaceScope).toBe('invalid')
+  })
+
+  it('行内非法值存在时 env 可用 → 用 env 值但 source 仍记 invalid（提醒修 DB）', async () => {
+    vi.stubEnv('AUTH_CLIENT_MAX_SESSIONS', '7')
+
+    const service = makeService({ row: policyRow({ maxSessions: 0 }) })
+    const resolved = await service.resolveWithSources('admin', 'admin-web')
+
+    expect(resolved.policy.maxSessions).toBe(7)
+    expect(resolved.sources.maxSessions).toBe('invalid')
+  })
+
+  it('env 脏值 → 回落默认，source=invalid', async () => {
+    vi.stubEnv('AUTH_CLIENT_MAX_SESSIONS', 'abc')
+    vi.stubEnv('AUTH_CLIENT_ON_NEW_LOGIN', 'sometimes')
+
+    const service = makeService()
+    const resolved = await service.resolveWithSources('admin', 'admin-web')
+
+    expect(resolved.policy.maxSessions).toBe(5)
+    expect(resolved.policy.onNewLogin).toBe('reject')
+    expect(resolved.sources.maxSessions).toBe('invalid')
+    expect(resolved.sources.onNewLogin).toBe('invalid')
+  })
+
+  it('布尔 env 只认 1/true/0/false（大小写不敏感），其余 invalid', async () => {
+    vi.stubEnv('AUTH_CLIENT_ALLOW_CONCURRENT', 'FALSE')
+    vi.stubEnv('AUTH_CLIENT_SHARE_TOKEN', 'yes')
+
+    const service = makeService()
+    const resolved = await service.resolveWithSources('admin', 'admin-web')
+
+    expect(resolved.policy.allowConcurrent).toBe(false)
+    expect(resolved.sources.allowConcurrent).toBe('env')
+    expect(resolved.policy.shareToken).toBe(false)
+    expect(resolved.sources.shareToken).toBe('invalid')
+  })
+
+  it('表缺失 / 查询异常 → 回落默认，不抛错', async () => {
+    const service = makeService({ throwOnRead: true })
+    await expect(service.resolve('admin', 'admin-web')).resolves.toMatchObject({
+      onNewLogin: 'reject',
+      maxSessions: 5,
+    })
+  })
+
+  it('status 不继承：无行 = 启用 default；行内 false = row', async () => {
+    const noRow = await makeService().resolveWithSources('admin', 'admin-web')
+    expect(noRow.policy.status).toBe(true)
+    expect(noRow.sources.status).toBe('default')
+
+    const disabled = await makeService({
+      row: policyRow({ status: false }),
+    }).resolveWithSources('admin', 'admin-web')
+    expect(disabled.policy.status).toBe(false)
+    expect(disabled.sources.status).toBe('row')
+  })
+
+  it('requireCap 默认按端：admin-web=true，其余 false', async () => {
+    const service = makeService()
+    expect((await service.resolve('admin', 'admin-web')).requireCap).toBe(true)
+    expect((await service.resolve('admin', 'admin-desktop')).requireCap).toBe(false)
+    expect((await service.resolve('app', 'miniapp')).requireCap).toBe(false)
+    expect((await service.resolve('app', 'mobile-app')).requireCap).toBe(false)
+  })
+})
+
+describe('authClientPolicyService：策略键是 (realm, clientType)（K7b）', () => {
+  it('同一 clientType 在两个 realm 下解析出各自的行', async () => {
+    const service = makeService({
+      rows: [
+        policyRow({ realm: 'admin', clientType: 'miniapp', maxSessions: 2, status: false }),
+        policyRow({ realm: 'app', clientType: 'miniapp', maxSessions: 9 }),
+      ],
+    })
+
+    expect(await service.resolve('admin', 'miniapp')).toMatchObject({
+      realm: 'admin',
+      clientType: 'miniapp',
+      maxSessions: 2,
+      status: false,
+    })
+    expect(await service.resolve('app', 'miniapp')).toMatchObject({
+      realm: 'app',
+      clientType: 'miniapp',
+      maxSessions: 9,
+      status: true,
+    })
+  })
+
+  it('入参 realm 真正参与查表：不存在「按 clientType 推导覆盖入参」', async () => {
+    const service = makeService({
+      row: policyRow({ realm: 'app', clientType: 'miniapp', maxSessions: 8 }),
+    })
+
+    // (admin, miniapp) 没有行 → admin native 默认（MFA floor），不会读到 app 行
+    const admin = await service.resolve('admin', 'miniapp')
+    expect(admin).toMatchObject({
+      realm: 'admin',
+      clientType: 'miniapp',
+      maxSessions: 5,
+      requireMfa: true,
+    })
+    expect(admin.status).toBe(true)
+
+    const app = await service.resolve('app', 'miniapp')
+    expect(app).toMatchObject({ realm: 'app', clientType: 'miniapp', maxSessions: 8 })
+  })
+
+  it('admin native 无行时 floor 生效：MFA / device / sign 恒真，TTL 按 admin', async () => {
+    const service = makeService()
+    const policy = await service.resolve('admin', 'miniapp')
+
+    expect(policy).toMatchObject({
+      realm: 'admin',
+      requireDevice: true,
+      requireSign: true,
+      requireMfa: true,
+      requireCap: false,
+    })
+    await expect(service.resolveAbsoluteTtlSeconds(policy)).resolves.toBe(7 * 24 * 60 * 60)
+  })
+
+  it('admin native 行显式 require_mfa=false 也不能跌破 floor', async () => {
+    const service = makeService({
+      row: policyRow({
+        realm: 'admin',
+        clientType: 'miniapp',
+        requireMfa: false,
+        requireDevice: false,
+        requireSign: false,
+      }),
+    })
+
+    expect(await service.resolve('admin', 'miniapp')).toMatchObject({
+      requireMfa: true,
+      requireDevice: true,
+      requireSign: true,
+    })
+  })
+
+  it('缓存键按 realm 隔离：同 clientType 的 admin / app 互不覆盖', async () => {
+    const rowState = {
+      current: [
+        policyRow({ realm: 'admin', clientType: 'miniapp', maxSessions: 2 }),
+        policyRow({ realm: 'app', clientType: 'miniapp', maxSessions: 9 }),
+      ] as Array<Record<string, unknown>>,
+    }
+    const repo = {
+      findByRealmAndClientType: async (realm: string, clientType: string) =>
+        rowState.current.find((row) => row.realm === realm && row.clientType === clientType) ??
+        null,
+      findByRealm: async (realm: string) => rowState.current.filter((row) => row.realm === realm),
+      findAllRows: async () => rowState.current,
+    }
+    const service = new AuthClientPolicyService({ get: () => undefined } as never, repo as never)
+
+    expect((await service.resolve('admin', 'miniapp')).maxSessions).toBe(2)
+    expect((await service.resolve('app', 'miniapp')).maxSessions).toBe(9)
+
+    // 只改 app 行并失效 (app,miniapp)：admin 缓存不能被一起清掉 / 串读
+    rowState.current = [
+      policyRow({ realm: 'admin', clientType: 'miniapp', maxSessions: 3 }),
+      policyRow({ realm: 'app', clientType: 'miniapp', maxSessions: 7 }),
+    ]
+    service.invalidate('app', 'miniapp')
+
+    expect((await service.resolve('admin', 'miniapp')).maxSessions).toBe(2)
+    expect((await service.resolve('app', 'miniapp')).maxSessions).toBe(7)
+  })
+})
+
+describe('authClientPolicyService：绝对上限（D5）与开关', () => {
+  it('行内显式 absoluteTtlSeconds 优先', async () => {
+    const service = makeService()
+    const policy = { ...(await service.resolve('admin', 'admin-web')), absoluteTtlSeconds: 99 }
+    await expect(service.resolveAbsoluteTtlSeconds(policy)).resolves.toBe(99)
+  })
+
+  it('行内 NULL → env（按 realm 分别配置）', async () => {
+    vi.stubEnv('AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN', '111')
+    vi.stubEnv('AUTH_DEFAULT_ABSOLUTE_TTL_APP', '222')
+
+    const service = makeService()
+    await expect(
+      service.resolveAbsoluteTtlSeconds(await service.resolve('admin', 'admin-web')),
+    ).resolves.toBe(111)
+    await expect(
+      service.resolveAbsoluteTtlSeconds(await service.resolve('app', 'miniapp')),
+    ).resolves.toBe(222)
+  })
+
+  it('env 也未配置 → D5 默认：admin 7 天、app 30 天', async () => {
+    const service = makeService()
+    await expect(
+      service.resolveAbsoluteTtlSeconds(await service.resolve('admin', 'admin-web')),
+    ).resolves.toBe(7 * 24 * 60 * 60)
+    await expect(
+      service.resolveAbsoluteTtlSeconds(await service.resolve('app', 'miniapp')),
+    ).resolves.toBe(30 * 24 * 60 * 60)
+  })
+
+  it('reuse 宽限期默认 10 秒，配置后生效', () => {
+    expect(makeService().getReuseGraceSeconds()).toBe(10)
+
+    const custom = makeService({ config: { 'auth.client.reuseGraceSeconds': 30 } })
+    expect(custom.getReuseGraceSeconds()).toBe(30)
+  })
+
+  it('share_token：默认 false；行内 true 时允许跨端共享（仅该端）', async () => {
+    const off = makeService()
+    await expect(off.isShareTokenAllowed('admin', 'admin-web')).resolves.toBe(false)
+
+    const on = makeService({ row: policyRow({ shareToken: true }) })
+    await expect(on.isShareTokenAllowed('admin', 'admin-web')).resolves.toBe(true)
+    await expect(on.isShareTokenAllowed('app', 'miniapp')).resolves.toBe(false)
+  })
+})
+
+describe('authClientPolicyService：同 realm 地板（未配置端不能更宽松）', () => {
+  it('未配置端被拉到同 realm 最严值；NULL 字段先解析再参与 floor', async () => {
+    vi.stubEnv('AUTH_CLIENT_MAX_SESSIONS', '99')
+    vi.stubEnv('AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN', '5000')
+    vi.stubEnv('AUTH_CLIENT_ON_NEW_LOGIN', 'allow')
+    vi.stubEnv('AUTH_CLIENT_REQUIRE_CAP', 'false')
+
+    const service = makeService({
+      rows: [
+        policyRow({
+          clientType: 'admin-web',
+          maxSessions: 2,
+          onNewLogin: 'replace',
+          absoluteTtlSeconds: 100,
+          requireCap: true,
+        }),
+      ],
+    })
+
+    const desktop = await service.resolveWithSources('admin', 'admin-desktop')
+    expect(desktop.policy.maxSessions).toBe(2)
+    expect(desktop.policy.onNewLogin).toBe('replace')
+    expect(desktop.policy.absoluteTtlSeconds).toBe(100)
+    expect(desktop.policy.requireCap).toBe(true)
+    expect(desktop.sources.maxSessions).toBe('row')
+    expect(desktop.sources.absoluteTtlSeconds).toBe('row')
+    expect(desktop.sources.requireCap).toBe('row')
+
+    // 已配置端保留自身档位
+    const web = await service.resolve('admin', 'admin-web')
+    expect(web.maxSessions).toBe(2)
+    expect(web.absoluteTtlSeconds).toBe(100)
+  })
+
+  it('已配置端保留自身档位：desktop require_cap=false / 自有 maxSessions / absolute=null', async () => {
+    const service = makeService({
+      rows: [
+        policyRow({ clientType: 'admin-web', maxSessions: 2, absoluteTtlSeconds: 100 }),
+        policyRow({
+          clientType: 'admin-desktop',
+          maxSessions: 9,
+          onNewLogin: 'allow',
+          absoluteTtlSeconds: null,
+          requireCap: false,
+        }),
+      ],
+    })
+
+    const desktop = await service.resolveWithSources('admin', 'admin-desktop')
+    expect(desktop.policy.requireCap).toBe(false)
+    expect(desktop.policy.maxSessions).toBe(9)
+    expect(desktop.policy.onNewLogin).toBe('allow')
+    expect(desktop.policy.absoluteTtlSeconds).toBeNull()
+
+    const web = await service.resolveWithSources('admin', 'admin-web')
+    expect(web.policy.maxSessions).toBe(2)
+    expect(web.policy.onNewLogin).toBe('reject')
+    expect(web.policy.absoluteTtlSeconds).toBe(100)
+  })
+})
+
+describe('authClientPolicyService：缓存与失效', () => {
+  it('invalidate 清缓存：改配置后下一次读取生效（key = realm:clientType）', async () => {
+    const rowState: { current: Record<string, unknown> | null } = { current: null }
+    const configService = { get: () => undefined }
+    const repo = {
+      findByRealmAndClientType: async () => rowState.current,
+      findByRealm: async () => [],
+      findAllRows: async () => [],
+    }
+    const service = new AuthClientPolicyService(configService as never, repo as never)
+
+    expect((await service.resolve('admin', 'admin-web')).maxSessions).toBe(5)
+
+    rowState.current = policyRow({ maxSessions: 1 })
+    // 缓存尚未过期 → 仍是 5
+    expect((await service.resolve('admin', 'admin-web')).maxSessions).toBe(5)
+
+    service.invalidate('admin', 'admin-web')
+    expect((await service.resolve('admin', 'admin-web')).maxSessions).toBe(1)
+  })
+
+  it('resolveWithSources 不走 60s 缓存（管理面看到最新 version）', async () => {
+    const rowState: { current: Record<string, unknown> | null } = {
+      current: policyRow({ maxSessions: 1 }),
+    }
+    const service = new AuthClientPolicyService(
+      { get: () => undefined } as never,
+      {
+        findByRealmAndClientType: async () => rowState.current,
+        findByRealm: async () => [],
+        findAllRows: async () => [],
+      } as never,
+    )
+
+    expect((await service.resolve('admin', 'admin-web')).maxSessions).toBe(1)
+    rowState.current = policyRow({ maxSessions: 2, version: 2 })
+
+    expect((await service.resolveWithSources('admin', 'admin-web')).policy.maxSessions).toBe(2)
+    expect((await service.resolveWithSources('admin', 'admin-web')).version).toBe(2)
+  })
+})
+
+describe('authClientPolicyService.resolve：R3-B0 缓存指标', () => {
+  function makeMetricService(options: { throwOnRead?: boolean } = {}) {
+    const metricsService = new MetricsService()
+    const authMetrics = new AuthMetricsService(metricsService)
+    const configService = {
+      get: (key: string) =>
+        ({
+          'auth.client.reuseGraceSeconds': 10,
+        })[key],
+    }
+    const repo = {
+      findByRealmAndClientType: async () => {
+        if (options.throwOnRead === true) throw new Error('relation missing')
+        return null
+      },
+      findByRealm: async () => {
+        if (options.throwOnRead === true) throw new Error('relation missing')
+        return []
+      },
+    }
+    const service = new AuthClientPolicyService(configService as never, repo as never, authMetrics)
+    return { service, metricsService }
+  }
+
+  async function readPolicy(metricsService: MetricsService) {
+    const values = (await metricsService
+      .getRegistry()
+      .getSingleMetric(AUTH_METRIC_NAMES.policyCache)
+      ?.get()) as { values: Array<{ labels: Record<string, string>; value: number }> }
+    return values.values
+  }
+
+  it('首次读 miss、第二次命中 hit', async () => {
+    const { service, metricsService } = makeMetricService()
+
+    await service.resolve('admin', 'admin-web')
+    await service.resolve('admin', 'admin-web')
+
+    expect(await readPolicy(metricsService)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ labels: { result: 'miss' }, value: 1 }),
+        expect.objectContaining({ labels: { result: 'hit' }, value: 1 }),
+      ]),
+    )
+  })
+
+  it('表读取异常：该次 lookup 恰好一条 error 样本，不同时计 miss', async () => {
+    vi.stubEnv('AUTH_CLIENT_MAX_SESSIONS', '')
+    const { service, metricsService } = makeMetricService({ throwOnRead: true })
+
+    await expect(service.resolve('admin', 'admin-web')).resolves.toBeDefined()
+
+    expect(await readPolicy(metricsService)).toEqual([{ labels: { result: 'error' }, value: 1 }])
+  })
+})

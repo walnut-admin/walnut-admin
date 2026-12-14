@@ -3,7 +3,7 @@ import type {
   RouteRecordSingleView,
   RouteRecordSingleViewWithChildren,
 } from 'vue-router'
-import { mainoutRootRoute } from './mainout'
+import { mainoutRootRoute, qrConfirmRoute } from './mainout'
 
 export const layoutConst = {
   root: {
@@ -55,6 +55,8 @@ export const builtinRoutes: RouteRecordRaw[] = [
   AppRootRoute,
   mainoutRootRoute,
   AppRedirectRoute,
+  // Q2 扫码确认页：不经 mainout 白名单，真正走 beforeEach 的 _auth 判定
+  qrConfirmRoute,
   // fix router warning
   App404Route,
   App500Route,

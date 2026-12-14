@@ -27,23 +27,14 @@ import { SystemDeletedDTOListRequest } from '@/modules/system/deleted/dto/delete
 import { SysUserDTOListRequest } from '@/modules/system/user/dto/user.dto'
 
 /**
- * list 三槽位开启 `nestedWhenPresent` 之后的**回归守卫**（批次 1 · P0）。
- *
- * 背景：`libs/list/src/list.dto.ts` 的 query / sort / page 三个槽位在 2026-11 之前只挂
- * `Allow()`（`required: false`），内层约束（`sort[].field` 的 onlyIn 白名单、
- * `page.pageSize` 的 max、query 各字段的类型）**全部只进 swagger**。打开之后，
- * 任何"现存合法请求"都必须继续通过 —— 本 spec 用 R1 从 20 个 api-spec 里抄出来的
- * **真实请求体**逐条跑一遍 ValidationPipe 等价校验（`whitelist + forbidNonWhitelisted`）。
- *
+ * list 三槽位开启 `nestedWhenPresent` 之后的**回归守卫**。
+ * 背景：`libs/list/src/list.dto.ts` 的 query / sort / page 三个槽位此前只挂 `Allow()`（`required: false`），内层约束（`sort[].field` 的 onlyIn 白名单、`page.pageSize` 的 max、query 各字段的类型）**全部只进 swagger**。打开之后，任何"现存合法请求"都必须继续通过 —— 本 spec 用 R1 从 20 个 api-spec 里抄出来的**真实请求体**逐条跑一遍 ValidationPipe 等价校验（`whitelist + forbidNonWhitelisted`）。
  * 如果这里红了，说明打开嵌套校验把某个现存调用方 400 掉了 —— 要么修 DTO，要么回退缩小范围。
- *
- * ## 批次 4-A 起：入参是 `filters: [{ field, op, value }]`，不再是 `query: {...}`
- *
- * 上面的请求体已按**显式算子**重写（旧 `query` 的 ILIKE 语义 = `op: 'like'`、
- * 等值语义 = `op: 'eq'`、数组语义 = `op: 'in'`）。下面新增的一组用例钉住新契约的边界：
- * - `query` 槽位已不存在 ⇒ 顶层白名单直接拒（40099 的入口）；
- * - `filters[]` 的 op 必须在枚举内、未声明键要被拒；
- * - `filters: []` / 缺省都合法（与 sort 槽位同口径）。
+ * ## 此后：入参是 `filters: [{ field, op, value }]`，不再是 `query: {...}`
+ * 上面的请求体已按**显式算子**重写（旧 `query` 的 ILIKE 语义 = `op: 'like'`、等值语义 = `op: 'eq'`、数组语义 = `op: 'in'`）。下面新增的一组用例钉住新契约的边界：
+ * `query` 槽位已不存在 ⇒ 顶层白名单直接拒（40099 的入口）；
+ * `filters[]` 的 op 必须在枚举内、未声明键要被拒；
+ * `filters: []` / 缺省都合法（与 sort 槽位同口径）。
  */
 
 interface ICase {

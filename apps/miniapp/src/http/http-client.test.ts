@@ -1,84 +1,66 @@
-import type { HttpRequestFn, TaroHttpError } from './http-client'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
-import { describe, expect, it, vi } from 'vitest'
-import { createTaroHttpClient } from './http-client'
+import { describe, expect, it } from 'vitest'
+import { MiniAppHttpError, unwrapEnvelope } from './http-client'
 
-function okRequest(data: unknown, statusCode = 200): HttpRequestFn {
-  return vi.fn(async () => ({ statusCode, data, header: {} }))
+function errorOf(fn: () => unknown): MiniAppHttpError {
+  try {
+    fn()
+  } catch (error) {
+    return error as MiniAppHttpError
+  }
+  throw new Error('expected unwrapEnvelope to throw')
 }
 
-describe('createTaroHttpClient', () => {
-  it('拼出 baseURL + path，并把请求交给注入的 request（GET 不传 data）', async () => {
-    const request = okRequest({
-      code: WalnutAdminConstAppResponseCode.SUCCESS,
-      msg: 'ok',
-      data: { 'menu.title': '标题' },
-    })
-    const client = createTaroHttpClient({
-      baseURL: 'http://127.0.0.1:3300/w/v1',
-      request,
-    })
-
-    await expect(client.get({ url: '/system/locale/message/zh_CN' })).resolves.toEqual({
-      'menu.title': '标题',
-    })
-    expect(request).toHaveBeenCalledWith({
-      url: 'http://127.0.0.1:3300/w/v1/system/locale/message/zh_CN',
-      method: 'GET',
-    })
+describe('unwrapEnvelope', () => {
+  it('成功业务码返回信封里的 data', () => {
+    expect(
+      unwrapEnvelope(200, {
+        code: WalnutAdminConstAppResponseCode.SUCCESS,
+        msg: 'ok',
+        data: { 'menu.title': '标题' },
+      }),
+    ).toEqual({ 'menu.title': '标题' })
   })
 
-  it('带 data 的 POST 请求原样透传', async () => {
-    const request = okRequest({
-      code: WalnutAdminConstAppResponseCode.SUCCESS,
-      msg: 'ok',
-      data: null,
-    })
-    const client = createTaroHttpClient({ baseURL: '', request })
-
-    await client.post({ url: '/x', data: { a: 1 } })
-
-    expect(request).toHaveBeenCalledWith({ url: '/x', method: 'POST', data: { a: 1 } })
-  })
-
-  it('非成功业务码抛 TaroHttpError 并带 code / msg', async () => {
-    const client = createTaroHttpClient({
-      baseURL: '',
-      request: okRequest({
+  it('非成功业务码抛 MiniAppHttpError 并带 code / msg', () => {
+    const error = errorOf(() =>
+      unwrapEnvelope(200, {
         code: WalnutAdminConstAppResponseCode.BAD_REQUEST,
         msg: 'bad',
         data: null,
       }),
-    })
+    )
 
-    await expect(client.get({ url: '/x' })).rejects.toMatchObject({
-      name: 'TaroHttpError',
+    expect(error).toBeInstanceOf(MiniAppHttpError)
+    expect(error).toMatchObject({
+      name: 'MiniAppHttpError',
       code: WalnutAdminConstAppResponseCode.BAD_REQUEST,
       message: 'bad',
-    } satisfies Partial<TaroHttpError>)
+    } satisfies Partial<MiniAppHttpError>)
   })
 
-  it('非 2xx 且信封缺失时用状态码兜底', async () => {
-    const client = createTaroHttpClient({
-      baseURL: '',
-      request: okRequest('<html>oops</html>', 502),
-    })
-
-    await expect(client.get({ url: '/x' })).rejects.toMatchObject({
-      name: 'TaroHttpError',
+  it('非 2xx 且信封缺失时用状态码兜底', () => {
+    expect(errorOf(() => unwrapEnvelope(502, '<html>oops</html>'))).toMatchObject({
+      name: 'MiniAppHttpError',
       code: 502,
       message: 'HTTP 502',
     })
   })
 
-  it('字符串响应体也会按统一信封解包（非 JSON content-type 的兜底）', async () => {
-    const client = createTaroHttpClient({
-      baseURL: '',
-      request: okRequest(
+  it('字符串响应体也会按统一信封解包（非 JSON content-type 的兜底）', () => {
+    expect(
+      unwrapEnvelope(
+        200,
         JSON.stringify({ code: WalnutAdminConstAppResponseCode.SUCCESS, msg: 'ok', data: 42 }),
       ),
-    })
+    ).toBe(42)
+  })
 
-    await expect(client.get({ url: '/x' })).resolves.toBe(42)
+  it('2xx 但信封缺失同样判错，不静默返回 undefined', () => {
+    expect(errorOf(() => unwrapEnvelope(200, null))).toMatchObject({
+      name: 'MiniAppHttpError',
+      code: 200,
+      message: 'HTTP 200',
+    })
   })
 })

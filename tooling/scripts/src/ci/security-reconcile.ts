@@ -1,55 +1,12 @@
 /**
  * GitHub Dependabot 告警**三向对账**（G3 升级版，**只读**）：`open` + `auto_dismissed` ↔
- * `audit.ignore`（登记簿历史称呼 `auditConfig`）↔ audit 快照，外加 auto-triage 规则内容生成（计划 D2）。
+ * `audit.ignore`（登记簿历史称呼 `auditConfig`）↔ audit 快照，外加 auto-triage 规则内容生成（计划）。
  *
  * ## 它回答的问题
  *
  * pnpm 侧的「接受登记」与 GitHub 侧的告警看板是两本账：登记过的条目在 Dependabot 上仍然开着，
  * 真欠账被淹没；auto-triage 规则上线后又有反向风险 —— 规则压着登记簿里已经删掉的 GHSA。
  * 本工具把两个状态的告警分四桶，供人工 dismiss / reopen：
- *
- * - **可 dismiss**：`open` 且 GHSA 命中 `audit.ignore`（已按判据①②③登记接受）；
- * - **应关注**：`open` 且命中 audit 快照（真实可达但暂未修，快照里有 reason 指针）；
- * - **新增欠账**：`open` 且两边都不在 —— 需要按治理页三档处置；
- * - **规则漂移**：`auto_dismissed` 但 GHSA 已不在 `audit.ignore` —— 规则活过了
- *   登记簿（登记删了、GitHub 侧还压着），需要 reopen 并把规则删掉重建。
- *
- * 另给出两向不变量：`open ∪ auto_dismissed ∪ 快照` 与 `audit.ignore ∪ 快照` 的集合差。看板多出的
- * （= 新增欠账 + 规则漂移）非空即列出；账面多出的（登记了但看板无告警，可能已修复）只作清理候选。
- *
- * ## auto-triage 规则内容
- *
- * `--emit-triage-rule` 从 `audit.ignore` 生成可粘贴进 GitHub 网页的规则内容
- * （重复的 `ghsa_id:` 键 = OR 语义），写到生成器旁的 tracked 文件
- * `tooling/scripts/src/ci/dependabot-triage-rule.txt`（与 `audit-baseline.json` 同目录）。
- * 规则**没有 API / IaC**，只能在 repo Settings → Code security → Dependabot alert rules 网页创建；
- * 本工具只负责生成与漂移检测（漂移桶就是信号）。**快照里的真实欠账绝不进规则清单** ——
- * 它们必须保持 `open`（历史案例：hbs / GHSA-7f5c，D7 已代码级清零）。
- *
- * ## osv-scanner 配置投影
- *
- * `--emit-osv-config` 从 `audit.ignore` **和** audit 快照生成根目录的 `osv-scanner.toml`
- * （`[[IgnoredVulns]]`，id + reason + `effectiveUntil` = 生成日 + 90 天）。它是**投影**：
- * 真源仍是登记簿与快照，改真源后重跑本命令再生。为什么快照内的已知残余也要有条目：
- * 这类条目没有上游补丁、只能留在残余注释里，若不给 OSV 一个带期限的忽略项，每周扫描会被
- * 已知欠账长期打红，闸门很快就会被无视。reason 明确写「不属于接受登记」，到期后扫描复红、
- * 触发季度复核。OSV 没有「只减不增」的快照语义，这层投影不替代 `audit:check` 的棘轮。
- *
- * ## 它**不**做什么
- *
- * 不执行 dismiss。PATCH `/dependabot/alerts/{number}` 是不可逆错觉的开始（dismiss ≠ 修复），
- * 处置动作要人看着清单做、理由写在告警上（`not_used` / `tolerable_risk` + `audit.ignore` 指针）。
- *
- * ## API 要点（2026-12-04 实测）
- *
- * - `GET /repos/{owner}/{repo}/dependabot/alerts?state=open&per_page=100`；`state=auto_dismissed`
- *   是同一个端点换参数；
- * - 该端点**不支持 `page` 参数**（400），必须读响应 `Link` 头的 `rel="next"` 游标翻页；
- * - 认证：本地 `git credential fill` 的 PAT（alerts 端点要求 `security_events` / repo admin）；
- *   环境里已有 `GITHUB_TOKEN` / `GH_TOKEN` 时优先用环境变量。
- *
- * 纯函数（Link 解析 / 响应解析 / 四桶划分 / 不变量 / 规则文本 / osv-scanner 配置投影）与 IO
- * 分开；IO 只做只读 GET 与两个 `--emit-*` 形态的本地文件写入。
  */
 
 import type { AuditBaselineEntry } from './audit-gate.ts'
@@ -110,8 +67,6 @@ export interface OsvIgnoredEntry {
  *   可能与机器 range 不一致 —— 这是 OSV 已知的数据建模 artifact（google/osv.dev#3787）。
  * - 这类条目不是「不可达」（判据①②③ 都不成立），进 `audit.ignore` 会被
  *   `audit.ignorePrune` 当僵尸条目清掉；它只对 OSV 扫描器成立。
- *
- * 作用域**精确到包版本**：版本一升，override 自然失效、扫描重新评估；到期后同样复评。
  */
 export interface OsvPackageOverride {
   name: string
@@ -123,7 +78,7 @@ export interface OsvPackageOverride {
 /**
  * 当前登记的 OSV 专属例外（每条都必须能解释成「数据建模 artifact，不是真实漏洞」）。
  *
- * `vue-i18n@11.4.24` / GHSA-mp7h-j8pr-w35w（CVE-2026-144409）：
+ * `vue-i18n@11.4.24` / GHSA-mp7h-j8pr-w35w（CVE-4409）：
  * - advisory 的 `<9.0.0` 段在 OSV 里只有 `introduced: 7.0.0`、**没有 fixed**，
  *   osv-scanner 会把它读成「所有 >=7 的版本都受影响」；
  * - GitHub 源的 `last_known_affected_version_range` 是 `< 9.0.0`，9.x 线已在 **11.4.14**
@@ -264,13 +219,8 @@ function compareAlerts(a: DependabotAlert, b: DependabotAlert): number {
 /**
  * 从 `pnpm-workspace.yaml` 提取接受登记（顺序与去重口径同文件里的列表）。
  *
- * 键名是 pnpm 12 现行的 `audit.ignore`（D3 迁移后本仓已不再使用旧键）。
+ * 键名是 pnpm 12 现行的 `audit.ignore`（迁移后本仓已不再使用旧键）。
  * **只认现行键**，不把 `auditConfig.ignoreGhsas` 当兜底：旧键虽仍被 pnpm 读取，但两本账
- * 同时存在时，一个已被撤回的条目只要留在旧键里就会被继续当成有效登记 —— 对账口径必须
- * 跟着迁移走，不能静默读别名。
- *
- * `group` 是给人看的定位锚点：取条目上方注释块里的 `# ── … ──` 头（没有就用首行注释）。
- * 它只进入 osv-scanner 配置的 reason，不参与对账判定。
  */
 export function extractIgnoreEntries(text: string): IgnoreEntry[] {
   const doc = parseYaml(text) as unknown
@@ -365,14 +315,6 @@ export function tomlString(value: string): string {
  *
  * 条目来源两条，按 GHSA 去重、升序输出：
  * - `audit.ignore`（接受登记）：reason 指向登记簿分组判据；
- * - audit 快照（已知残余）：reason 指向 `pnpm-workspace.yaml` 文件尾的残余注释与快照文件。
- *   **它也要有 ignore 条目** —— 否则每周扫描会被这条已知残余长期打红，闸门很快就会被
- *   无视；reason 写清「不属于接受登记」，避免把它读成已接受。
- *
- * 两本账理论上不相交；真出现同一 GHSA 时**快照口径优先**（真实欠账的标签不能被接受登记覆盖）。
- *
- * 第三段是 `[[PackageOverrides]]`（{@link OSV_PACKAGE_OVERRIDES}）：OSV 专属的数据质量例外，
- * 作用域精确到包版本，**不进入** `IgnoredVulns` / `audit.ignore`（理由见该常量的注释）。
  */
 export function buildOsvConfig(
   ignoreEntries: readonly IgnoreEntry[],
@@ -454,9 +396,6 @@ export function buildOsvConfig(
  * 仍逐条列出（alert 数是另一口径）。
  *
  * - `open` 的告警按「ignore 优先于快照」进可 dismiss / 应关注 / 新增欠账；
- * - `auto_dismissed` 的告警按「登记簿还在不在」进 suppressed / 规则漂移。
- *
- * `autoDismissed` 做成可选参数（缺省空集）是为了让只关心 open 的调用方与既有用例少传一个空数组。
  */
 export function reconcileBuckets(
   open: readonly DependabotAlert[],
@@ -495,13 +434,6 @@ export function reconcileBuckets(
  *
  * ```
  * board    = open ∪ auto_dismissed ∪ 快照
- * registry = audit.ignore ∪ 快照
- * board − registry 应为空；非空 = 新增欠账 / 规则漂移（需要处理）。
- * ```
- *
- * 「快照」在两侧都出现、恒等抵消 —— 把它写进两侧是为了让定义与计划文档的措辞逐字对应
- * （快照条目属于「真实欠账也必须留在看板」的那一类）。反向差 `registry − board`
- * 只作清理候选：登记过的 GHSA 看板已无告警（多半是修掉了），不是违规。
  */
 export function reconcileInvariant(
   open: readonly DependabotAlert[],
@@ -523,7 +455,7 @@ export function reconcileInvariant(
 
 /**
  * 生成 auto-triage 规则内容。**快照内的真实欠账按 GHSA 排除，绝不进清单** —— 规则压住它
- * 就等于把真实可达的欠账藏起来，这正是治理页明令禁止的（历史案例：hbs / GHSA-7f5c，D7 已清零）。
+ * 就等于把真实可达的欠账藏起来，这正是治理页明令禁止的（历史案例：hbs / GHSA-7f5c， 已清零）。
  *
  * 去重 + 升序：规则内容是给人复制、给 diff 审的，顺序必须稳定（同一登记簿永远生成同一份文本）。
  */

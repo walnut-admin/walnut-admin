@@ -1,13 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
+    <!--
+        安全存储：Keystore alias 不随备份迁移（迁移到新设备后也无法解密）。
+        - allowBackup=false：Android 11 及以下禁用整机备份；
+        - fullBackupContent=false：旧版 Auto Backup 兜底；
+        - dataExtractionRules：Android 12+ 的 cloud-backup / device-transfer 排除。
+    -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/AppTheme">
+        android:theme="@style/AppTheme"
+        tools:targetApi="31">
 
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
@@ -38,4 +49,18 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+        M2 扫码确认（@capacitor/camera）：
+        - CAMERA：拍照扫码；用户拒绝时页面提供相册兜底。
+        - READ_MEDIA_IMAGES：Android 13+ 从相册选择二维码截图。
+        - READ_EXTERNAL_STORAGE：Android 12 及以下的相册读取兼容（maxSdkVersion=32）。
+        相机不是硬性硬件要求（无摄像头设备仍可从相册选择）。
+    -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>

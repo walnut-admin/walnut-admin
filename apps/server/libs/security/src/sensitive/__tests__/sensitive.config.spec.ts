@@ -8,7 +8,7 @@ import {
 } from '../sensitive.const'
 
 /**
- * C10-1（D8）+ P2-1 微修复：`EMAIL_STATUS_TOGGLE` 的策略覆盖必须含 mfa。
+ * C10-1+ 微修复：`EMAIL_STATUS_TOGGLE` 的策略覆盖必须含 mfa。
  *
  * 背景：`sensitive.config.ts` 曾把该 operation 覆盖成 `[email]`（mfa 校验未实现时期的
  * 旧现状）；C10-1 落地 `verifyMfaCode` 后扩成 `[email, mfa]`。这里钉住策略事实 ——

@@ -38,11 +38,9 @@ export function bumpPriority(bump: Bump): number {
 }
 
 /**
- * semver 下一个版本号（**判别式**：不认识的输入返回 null，绝不猜）。
- *
- * 为什么不用一个 semver 依赖：本仓只需要 major/minor/patch 三个整数位的加法，而引一个包要改
- * catalog + 锁文件。带 prerelease / build 元数据的版本在这里返回 null —— 本仓不发布、不用 lane，
- * 出现那种版本号说明有人手工改了 manifest，应当响亮报错而不是按 patch 算出一个更错的号。
+ * semver 下一个版本号（判别式：不认识的输入返回 null，绝不猜）。
+ * 只需要三个整数位的加法，不值得引 semver 依赖。带 prerelease / build 元数据的版本
+ * 返回 null —— 出现那种版本号说明有人手工改了 manifest，应响亮报错而不是按 patch 算。
  */
 export function nextVersion(version: string, bump: Bump): string | null {
   if (bump === 'none') return version
@@ -59,17 +57,10 @@ export function nextVersion(version: string, bump: Bump): string | null {
 }
 
 /**
- * 解析意图文件正文。
- *
- * 判据：必须能切出 `---\n<frontmatter>\n---`，且 frontmatter 里至少有一行带 bump。
- * 容忍：LF / CRLF；包名带或不带双引号；`./packages/xxx` 形式的目录引用（pnpm 在包名有歧义时
- * 会这么写，见 https://pnpm.io/cli/change 「Referencing packages by directory」）；
- * **没有正文**（手写的、只有 frontmatter 的意图）。
- *
- * 「没有正文」这一条是修出来的：早先的正则要求 `---` 之后**要么**是「空行 + 正文」**要么**直接是
- * 行尾，于是 `---\n<fm>\n---\n`（既有换行、又没有正文）两条都不满足 ⇒ 整个意图返回 null，
- * 而 `readIntents()` 对解析失败的文件是**静默跳过**的 —— 一个手写的无正文意图会无声地不参与
- * 自动档位汇总（用户以为写了，实际没生效）。静默丢信息正是本仓最想避免的形态。
+ * 解析意图文件正文。必须能切出 `---\n<frontmatter>\n---`，且至少有一行带 bump。
+ * 容忍 LF / CRLF、包名带不带引号、`./packages/xxx` 目录引用、以及**没有正文**的手写
+ * 意图。最后一条是修出来的：早先的正则把「有换行、没有正文」判成 null，而读取端对解析
+ * 失败是静默跳过 —— 意图会无声地不参与档位汇总。
  */
 export function parseIntent(file: string, content: string): Intent | null {
   const normalized = content.replace(/\r\n/g, '\n')
@@ -103,17 +94,10 @@ export function allNone(intents: Intent[]): boolean {
 }
 
 /**
- * 把一行 frontmatter 拆成「名字 + 档位 + 包围空白」。
- *
- * 刻意**不用**一条大正则：`(\s*)([^"':]+)\s*:\s*(\w+)(\s*)` 里的 `\s*` 与 `[^"':]+` 可以互相
- * 交换字符，是可被构造出多项式回退的形态（`regexp/no-super-linear-backtracking` 会报）。
- * 按第一个冒号切开，两侧各做无歧义的判定，既好读也好测。
- *
- * 名字侧：剥掉一层成对引号后不得为空、不得再含引号或冒号（`"./packages/x"` 这种目录引用合法）。
- * 档位侧：`\w+` 后面只许有空白。
- *
- * 放在本模块（而不是 bump.ts）的原因：解析与改写同属「意图 frontmatter」这件事，
- * 而 bump.ts 已经 import 本模块 —— 反过来放会形成循环 import。
+ * 把一行 frontmatter 拆成「名字 + 档位 + 包围空白」。刻意不用一条大正则：那种
+ * `\s*` 与 `[^"':]+` 可互换的形态会触发 no-super-linear-backtracking；按第一个冒号
+ * 切开，两侧各做无歧义判定。名字剥一层成对引号后不得为空、不得再含引号或冒号；
+ * 档位后只许有空白。放在本模块是因为 bump.ts 反向 import 会形成循环。
  */
 export function parseFrontmatterLine(
   line: string,

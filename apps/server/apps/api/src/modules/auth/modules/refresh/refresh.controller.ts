@@ -1,16 +1,22 @@
 import { Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common'
-import { ApiTags } from '@nestjs/swagger'
+import { ApiBody, ApiHeader, ApiTags } from '@nestjs/swagger'
 import {
   AuthCookieService,
+  AuthRefreshDTO,
   AuthRefreshSharedService,
-  AuthSuccessDTO,
-  WalnutAdminGuardJwtFree,
+  AuthTokenRotationDTO,
+  resolveClientTransportFacts,
+  shouldExposeRefreshTokenInBody,
 } from '@walnut-server/auth'
 
 import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  AuthFlow,
+  Public,
+  RequireClientType,
+  RequireRealm,
   WalnutAdminDecoratorDataScopeSystemChannel,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorJti,
@@ -18,7 +24,8 @@ import {
   WalnutAdminGuardMFAFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
-import { AuthRoutes } from '@walnut/contract'
+import { AuthRoutes, ClientType } from '@walnut/contract'
+import { AuthRequestOriginGuard } from '../../auth-request-origin.guard'
 import { JwtRefreshGuard } from './refresh.guard'
 
 @Controller(AuthRoutes.REFRESH)
@@ -36,37 +43,70 @@ export class AuthRefreshController {
   @WalnutAdminGuardLockFree()
   @WalnutAdminGuardSignFree()
   @WalnutAdminGuardMFAFree()
-  @WalnutAdminGuardJwtFree()
-  // 拍板-4：**不再 DeviceFree** —— 已封禁/锁定的设备不得续 AT（DeviceGuard 的 40606/40607
-  // 在这里生效；顺带也让「cookie 滑动续期」在 refresh 上照样生效）。刷新链本来就必须
-  // 带 DEVICE_ID cookie（RT 行按 deviceId 校验），拆掉 DeviceFree 不会影响可用性。
   @WalnutTx()
+  @ApiBody({ type: AuthRefreshDTO, required: false })
   @ApiWalnutOkResponse({
     description: 'Use jti to get new accessToken & refresh token',
-    DTO: AuthSuccessDTO,
+    DTO: AuthTokenRotationDTO,
   })
-  @UseGuards(JwtRefreshGuard)
+  // Origin 校验先于 RT 轮换：跨站页面即使能让浏览器带上 cookie，也在轮换前 40000。
+  @UseGuards(AuthRequestOriginGuard, JwtRefreshGuard)
+  @ApiHeader({
+    name: 'x-refresh-token',
+    required: false,
+    description: 'Refresh token jti for non-browser clients (alternative to RT_JTI cookie)',
+  })
+  @ApiHeader({
+    name: 'x-device-id',
+    required: false,
+    description:
+      'Server-issued device id for non-browser clients (alternative to DEVICE_ID cookie)',
+  })
+  @ApiHeader({
+    name: 'x-client-type',
+    required: false,
+    description: 'Client type declaration (admin-web / admin-desktop / miniapp / mobile-app)',
+  })
+  // K2：刷新入口只声明 `@AuthFlow('refresh')` 元数据；消费者是
+  // AuthRefreshEntryGuard / AuthPolicyService.evaluateRefresh（K3+），RealmGuard entry
+  // **不**据此 enforce。允许集是全端（RT 行是权威绑定，不按请求声明收窄）。
+  @Public({ reason: 'Token refresh: anonymous RT rotation entry (RT row is authoritative)' })
+  @AuthFlow('refresh')
+  @RequireRealm('admin', 'app')
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async refreshAccessTokenByRefreshToken(
     @WalnutAdminDecoratorJti() jti: string,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Req() req: IWalnutAdminExpressRequest,
   ) {
-    // B7b 归一：refresh 表写腿迁 PG —— 双句柄收成单 em（轮换事务全 PG）
-    // revoke-and-insert（2026-10-27）：旧 jti 行已撤销、INSERT 新行 —— jti 必须用
-    // 返回的新 jti 回种 cookie，客户端下次 refresh 才拿得到现役行
-    const { accessToken, jti: newJti } = await this.authRefreshSharedService.getNewAccessToken(
-      jti,
-      deviceId,
-      req.RT.sid,
-      ctx.em,
-    )
+    // 刷新一致性由 AuthPolicyService.evaluateRefresh + RT 行权威判定；
+    // 只有**显式声明**的 clientType 才参与比较（未声明 = 以 RT 行为准，不回落
+    // admin-web 误伤 admin-desktop / native 刷新）。不再在 controller 手写比较。
+    const clientContext = resolveClientTransportFacts(req)
+
+    // 响应体是否回 jti 只看 **RT 行的 client_type**（服务端权威值）—— 浏览器即使
+    // 自报 `x-client-type: miniapp` 也只拿 HttpOnly cookie，body 里不出现 jti。
+    const {
+      accessToken,
+      jti: newJti,
+      clientType: rowClientType,
+    } = await this.authRefreshSharedService.getNewAccessToken(jti, deviceId, req.RT.sid, ctx.em, {
+      clientType: clientContext.declared ? clientContext.clientType : undefined,
+    })
 
     // set refresh token jti to cookie
     this.authCookieService.setRTJtiCookie(req, newJti)
 
-    return new AuthSuccessDTO({
+    return new AuthTokenRotationDTO({
       accessToken,
+      clientType: rowClientType,
+      ...(shouldExposeRefreshTokenInBody(rowClientType) ? { refreshToken: newJti } : {}),
     })
   }
 }

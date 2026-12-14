@@ -15,14 +15,10 @@ import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/cre
 
 /**
  * B7b user_lock 用例（phase2 4.11 / phase3-plan §1 B7b，on real PG）：
- * - 唯一写入路径 insertOrUpdateUserLockPre：ON CONFLICT (user_id) upsert ——
- *   首插缺省列落 DB 默认值（lock_cross_device=true / lock_mode='default'）、
- *   二写更新不新建（uq_user_lock_user 一用户一锁配置，Q2）；
- * - **密码 hash 写入路径**（原 schema pre('save') 钩子迁 repo）：带 lockPwdHash 的写入
- *   落库前 bcrypt 加盐 hash（compare 验证），不带的写入不动既有 hash；首插/更新两条
- *   路径全覆盖；
- * - service 读腿：无记录返默认偏好、有记录按 crossDevice 分支查 user_device 锁状态；
- * - shared lock：联动 user_device 置 locked（全 PG 单 em）；unlock 密码错误拒绝。
+ * 唯一写入路径 insertOrUpdateUserLockPre：ON CONFLICT (user_id) upsert ——首插缺省列落 DB 默认值（lock_cross_device=true / lock_mode='default'）、二写更新不新建（uq_user_lock_user 一用户一锁配置，Q2）；
+ * **密码 hash 写入路径**（原 schema pre('save') 钩子迁 repo）：带 lockPwdHash 的写入落库前 bcrypt 加盐 hash（compare 验证），不带的写入不动既有 hash；首插/更新两条路径全覆盖；
+ * service 读腿：无记录返默认偏好、有记录按 crossDevice 分支查 user_device 锁状态；
+ * shared lock：联动 user_device 置 locked（全 PG 单 em）；unlock 密码错误拒绝。
  */
 
 /** 复刻 tx.interceptor 的 ALS 钩子通道：lock 主逻辑走 registerAfterCommitHook（strict 版） */
@@ -36,11 +32,8 @@ async function runInHookStore<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /**
- * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的
- * ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
- *
- * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍
- * 字面量。
+ * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的 ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
+ * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍字面量。
  */
 function devId(label: string) {
   const digest = createHash('sha256').update(label).digest('hex').slice(0, 32)
@@ -234,7 +227,7 @@ describe('B7b user_lock (on real PG)', () => {
   })
 
   /**
-   * L1（2026-11-27）：计次 / 退避 / 空串语义的 repo 级回归。
+   * L1：计次 / 退避 / 空串语义的 repo 级回归。
    *
    * 计次必须**独立提交**（调用方随后抛 40000、请求事务回滚）：这里直接调
    * `recordUnlockFailure`（自己开事务），再读回行验证落库 —— 与 api-spec 的

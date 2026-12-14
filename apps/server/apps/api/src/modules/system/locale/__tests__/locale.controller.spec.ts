@@ -11,9 +11,9 @@ import { EventEmitter2 } from '@nestjs/event-emitter'
 import { Test } from '@nestjs/testing'
 import { getDataSourceToken } from '@nestjs/typeorm'
 import { ALSRequestService } from '@walnut-server/als'
-import { AppTechCachePermissionsService } from '@walnut-server/cache'
 import { WALNUT_ADMIN_OPERATE_LOG_WRITER } from '@walnut-server/crud'
 import { WalnutPGConnectionName } from '@walnut-server/db'
+import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '@walnut-server/guards'
 import { WALNUT_ADMIN_IP_LOCATION_RESOLVER } from '@walnut-server/ip'
 import { SysLocaleService } from '@walnut-server/system'
 import { Locale } from '@walnut/contract'
@@ -23,15 +23,10 @@ import { SysLocaleController } from '../locale.controller'
 
 /**
  * F-19（DOC-11）+ F-20（DOC-05 / DOC-14）：locale 三个端点的 wire 契约。
- *
  * 这三处都不是「漏写装饰器」那么简单：
- * - create / update 的 body 是**翻译映射**（自定义参数装饰器 TransformedLocaleBody 反射不出
- *   类型），此前 requestBody 整个缺席；
- * - message 的 locale 是 union 字面量（emitDecoratorMetadata 反射成 Object），cache 带
- *   DefaultValuePipe(1) 却被标成 required —— 两者都只能显式声明。
- *
- * 断言落在 createSwaggerDocument 的产物上：parameter 的最终形态（含 explorer 对自动推断
- * 参数与手写参数的合并）只有产物能证明。
+ * create / update 的 body 是**翻译映射**（自定义参数装饰器 TransformedLocaleBody 反射不出类型），此前 requestBody 整个缺席；
+ * message 的 locale 是 union 字面量（emitDecoratorMetadata 反射成 Object），cache 带 DefaultValuePipe(1) 却被标成 required —— 两者都只能显式声明。
+ * 断言落在 createSwaggerDocument 的产物上：parameter 的最终形态（含 explorer 对自动推断参数与手写参数的合并）只有产物能证明。
  */
 describe('system/locale swagger 声明（F-19 / F-20）', () => {
   let app: INestApplication | undefined
@@ -44,8 +39,8 @@ describe('system/locale swagger 声明（F-19 / F-20）', () => {
       providers: [
         { provide: SysLocaleService, useValue: {} },
         // 方法级 @WalnutAdminDecoratorHasPermission 挂的是 controller 级 guard，
-        // Nest 会解析它的依赖（权限点缓存服务）—— 文档形状用不到，给空实现即可
-        { provide: AppTechCachePermissionsService, useValue: {} },
+        // Nest 会解析它的依赖（授权端口）—— 文档形状用不到，给空实现即可
+        { provide: WALNUT_ADMIN_AUTHORIZATION_PROVIDER, useValue: {} },
         // create / update 挂 @WalnutTx()（WalnutTxInterceptor 依赖 PG 连接）
         { provide: getDataSourceToken(WalnutPGConnectionName), useValue: {} },
         // CRUD 工厂的 operate-log 装饰器挂 @UseInterceptors(WalnutAdminInterceptorRequestOperateLog)，

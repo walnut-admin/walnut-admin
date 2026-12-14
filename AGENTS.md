@@ -14,15 +14,16 @@
 | `apps/server/` | `@walnut/server` | NestJS 12 + SWC + TypeORM + PostgreSQL + Redis（**自有内部 Nest monorepo**） |
 | `apps/docs/` | `@walnut/docs` | VitePress 文档站（端口 8886） |
 | `apps/desktop/` | `@walnut/desktop` | Electron 45 + electron-vite（桌面壳：loopback 承载 admin dist + 反代后端） |
+| `apps/miniapp/` | `@walnut/miniapp` | weapp-vite 7 + wevu + Vue 3 SFC + Wot UI 2.3.2 + Tailwind 4（微信小程序，产物手动上传微信后台） |
 
-Node >= 24.22.1 ｜ pnpm >= 12.10.0 ｜ TypeScript TNB（6.0.3 外壳 + tsgo 7.0.2 引擎）｜ Turbo 2.11.2
+Node >= 24.24.0 ｜ pnpm >= 12.10.0 ｜ TypeScript TNB（6.0.3 外壳 + tsgo 7.0.2 引擎）｜ Turbo 2.11.2
 
 ## 仓库结构
 
 ```
-# apps/{admin,server,docs} 的包名与技术栈见上面「技术栈与版本」表，这里不重复
-packages/platform-any/   contract · types · utils-core     ← 平台无关（CJS + ESM 双模构建 / 纯类型 / 纯工具 @walnut/utils）
-packages/platform-web/   client · http · hoc · ui         ← 浏览器/Vue（源码直消费，不构建）
+# 各 app 的包名与技术栈见上面「技术栈与版本」表，这里不重复
+packages/platform-any/   contract · types · utils-core · http  ← 平台无关（双模构建 / 纯类型 / 纯工具 / axios 机制层源码直消费 @walnut/http）
+packages/platform-web/   client · hoc · ui                    ← 浏览器/Vue（源码直消费，不构建）
 packages/generated/      api-types                        ← 生成物（openapi-typescript 从 server 的 openapi.json 产出，零手写）
 tooling/                 ← 工具链（判据「给仓库自己用、不随业务发布」，见 pnpm-workspace.yaml）
                            tsconfig（纯 JSON 预设 base/ts/vue）· eslint-config · commitlint-config ·
@@ -55,6 +56,7 @@ tooling/                 ← 工具链（判据「给仓库自己用、不随业
 | `apps/admin/` | [`apps/admin/AGENTS.md`](./apps/admin/AGENTS.md) | `@/*` 别名、**禁止隐式全局**、组件与 store 的约定 |
 | `apps/docs/` | [`apps/docs/AGENTS.md`](./apps/docs/AGENTS.md) | VitePress 结构、**死链校验与 `${{ }}` 两个坑**、新增页面要改侧边栏 |
 | `apps/e2e/` | [`apps/e2e/AGENTS.md`](./apps/e2e/AGENTS.md) | 全链路 E2E 的编排顺序（锁 → preflight → 重建库 → playwright）、端口与安全闸、**必须保持的不变量**（UA 只一份、XFF 只加 `/api/`、不 FLUSH Redis、一台机器一个全量 run）与排障 |
+| `apps/miniapp/` | [`apps/miniapp/AGENTS.md`](./apps/miniapp/AGENTS.md) | weapp-vite 配置判据（`weapp.*` vs Vite 顶层）、wevu 实测约束（组件样式 / barrel slot）、Wot UI 钉版与降级、请求层接缝与 `platform-mini` 边界 |
 
 `packages/**` 目前没有包级指引 —— 有非显然规则时再加，**不要为凑数而写**。各 app 的具体规则只在
 对应那份文件里，本文件**不重复**。

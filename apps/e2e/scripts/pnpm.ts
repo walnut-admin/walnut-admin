@@ -7,8 +7,6 @@
  * 直接非零退出），所以按扩展名分三路：js 用 node、exe 直接执行、其余（.cmd/.bat/无扩展名）
  * 交给 shell。手工 `node scripts/*.ts` 时没有 npm_execpath，走最后的 shell 路。
  *
- * 所有 spawn 都带 `windowsHide: true`：本机**禁止弹可见窗口**（WSL 侧天然无窗口，
- * Windows 侧任何子进程都必须隐藏）。
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import process from 'node:process'

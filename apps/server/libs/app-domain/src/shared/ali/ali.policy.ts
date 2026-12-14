@@ -2,30 +2,13 @@ import { Role } from '@walnut/contract'
 
 /**
  * 阿里云 OSS STS 最小权限 policy 构造（F-12 纯函数，单测见 ali.policy.spec.ts）
- *
- * 为什么必须始终带 policy：STS AssumeRole 不带 policy 时，临时凭证**继承 roleArn 的全部权限**
- * （本项目的 roleArn 是默认 OSS FullAccess 角色，见 review 的 R3 核实结论）。改造前只有
- * visitor 带 policy（且 Resource 是 *），非 visitor 一律 undefined —— 任何登录用户拿到的
- * STS 都能读写/删除整个 bucket。
- *
+ * 为什么必须始终带 policy：STS AssumeRole 不带 policy 时，临时凭证**继承 roleArn 的全部权限**（本项目的 roleArn 是默认 OSS FullAccess 角色，见 review 的 R3 核实结论）。改造前只有 visitor 带 policy（且 Resource 是 *），非 visitor 一律 undefined —— 任何登录用户拿到的 STS 都能读写/删除整个 bucket。
  * 现在三态：
- * 1. visitor：只读（oss:GetObject + oss:ListObjects，后者是桶级动作，单独一条 statement），
- *    与改造前语义一致但资源收窄到本 bucket；
- * 2. 非 visitor：只读 + 上传动作（oss:PutObject / oss:AbortMultipartUpload / oss:ListParts，
- *    后两个是 ali-oss 分片上传的续传与中止腿 —— apps/admin 的 OSSUpload 客户端会调
- *    multipartUpload（带 checkpoint 续传，内部 ListParts）与 abortMultipartUpload）；
- * 3. 显式给出 objectKeyPrefix：对象资源进一步收窄到该前缀，并给 ListObjects 加
- *    oss:Prefix 条件，避免「列整个 bucket」。
- *
- * **为什么当前调用方传的是 null（不给前缀）**：apps/admin 的对象键是
- * `${folder}/${fileName}`（OSSUpload 组件的 folder prop，默认 'example'），**没有任何
- * userId 前缀** —— 硬收窄到某个用户前缀会直接把上传打坏。所以退化为「bucket 级 Action
- * 白名单 + 对象资源限定在本 bucket」；等前端把用户前缀写进对象键（或后端改成服务端拼键）
- * 后，把前缀传进来即可自动收窄，本函数无需再改。
- *
- * 故意**不给** oss:DeleteObject：admin 侧 OSSUpload 客户端只有 put / multipartUpload /
- * abortMultipartUpload / getFullUrl，没有任何删除调用。真需要删除时显式加进 UploadActions，
- * 不要整段放开。
+ * 1. visitor：只读（oss:GetObject + oss:ListObjects，后者是桶级动作，单独一条 statement），与改造前语义一致但资源收窄到本 bucket；
+ * 2. 非 visitor：只读 + 上传动作（oss:PutObject / oss:AbortMultipartUpload / oss:ListParts，后两个是 ali-oss 分片上传的续传与中止腿 —— apps/admin 的 OSSUpload 客户端会调 multipartUpload（带 checkpoint 续传，内部 ListParts）与 abortMultipartUpload）；
+ * 3. 显式给出 objectKeyPrefix：对象资源进一步收窄到该前缀，并给 ListObjects 加 oss:Prefix 条件，避免「列整个 bucket」。
+ * **为什么当前调用方传的是 null（不给前缀）**：apps/admin 的对象键是 `${folder}/${fileName}`（OSSUpload 组件的 folder prop，默认 'example'），**没有任何 userId 前缀** —— 硬收窄到某个用户前缀会直接把上传打坏。所以退化为「bucket 级 Action 白名单 + 对象资源限定在本 bucket」；等前端把用户前缀写进对象键（或后端改成服务端拼键） 后，把前缀传进来即可自动收窄，本函数无需再改。
+ * 故意**不给** oss:DeleteObject：admin 侧 OSSUpload 客户端只有 put / multipartUpload / abortMultipartUpload / getFullUrl，没有任何删除调用。真需要删除时显式加进 UploadActions，不要整段放开。
  */
 
 /** 对象级只读动作：visitor 的上限，也是所有用户的下限（ListObjects 是桶级动作，单列一条） */

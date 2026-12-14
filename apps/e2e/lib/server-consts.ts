@@ -28,6 +28,12 @@ export const ServerCacheKey = {
   AUTH_MFA_TOTP: 'AUTH:MFA:TOTP',
   AUTH_MFA_WEBAUTN: 'AUTH:MFA:WEBAUTN',
   AUTH_VERIFY_CODE: 'AUTH:VERIFY_CODE',
+  // 扫码登录 / 本机桌面端一键登录的 login intent 键族（QR / device 共用）。
+  // `AUTH_INTENT` 是基名，`WEB` 是单 Web 设备活跃票索引、`RATE` 是跨实例限流计数；
+  // 票本体按 `AUTH:INTENT:{idHash}:*` 派生（idHash = sha256(ticket | intentId)）。
+  AUTH_INTENT: 'AUTH:INTENT',
+  AUTH_INTENT_WEB: 'AUTH:INTENT:WEB',
+  AUTH_INTENT_RATE: 'AUTH:INTENT:RATE',
 
   SECURITY_LOCK: 'SECURITY:LOCK',
   SECURITY_RSA_PUB_KEY: 'SECURITY:RSA:PUB_KEY',
@@ -59,6 +65,8 @@ export const ServerSettingKey = {
   APP_GLOBAL_FORCE_QUIT_CONFIG: 'app.global.forceQuit.config',
   APP_FUNCTIONAL_FRONT_TRANSITION: 'app.functional.front.transition',
   APP_AUTH_MFA: 'app.auth.mfa',
+  /** 本机桌面端一键登录开关（默认 0；未开启时入口隐藏、/auth/device/* 50301） */
+  APP_AUTH_DEVICE_LOGIN: 'app.auth.deviceLogin',
 
   /** `app.auth.*` 设置族前缀（列表过滤用；server 没有单值常量，但键族由 seed 保证） */
   APP_AUTH_PREFIX: 'app.auth.',

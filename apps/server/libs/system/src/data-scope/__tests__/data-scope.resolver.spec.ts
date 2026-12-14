@@ -1,3 +1,4 @@
+import type { RoleModeType } from '@walnut/contract'
 import type {
   IWalnutAdminDataScopeResolveInput,
   IWalnutAdminDataScopeRoleSnapshot,
@@ -438,7 +439,9 @@ describe('resolveWalnutDataScopeDescriptor（多角色语义）', () => {
   it('未知 roleMode 走保守 SWITCH 分支（只取 currentRole）', () => {
     const descriptor = resolveWalnutDataScopeDescriptor(
       input({
-        roleMode: 'unexpected',
+        // `app.functional.role` 是 app_setting 的 JSON 值（没有 DB CHECK），运行时仍可能
+        // 读到任意 string；这里刻意注入非法值，锁住「非 COMBINE 一律按 SWITCH」的保守分支。
+        roleMode: 'unexpected' as RoleModeType,
         roles: [
           role('r1', 'a', WalnutAdminConstDataScope.SELF),
           role('r2', 'b', WalnutAdminConstDataScope.ALL),

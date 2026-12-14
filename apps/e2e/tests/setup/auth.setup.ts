@@ -6,13 +6,7 @@
  * - stage 形态的无前缀 `DEVICE_ID` + Secure cookie 能落在 `http://127.0.0.1` 上；
  * - 库里的设备行是 active / 未封禁 / 未锁定。
  *
- * 原 `tests/smoke/login.spec.ts` 已并入这里（P0-3 登录瘦身）：两份断言高度重叠，
- * 合并后 smoke 只做一次「全新设备」的完整 UI 登录，不再为登录路径重复登录一次。
- *
- * 它**不产出可复用的登录态**：`storageState({indexedDB:true})` 恢复不了 IndexedDB 里的 AES
- * `CryptoKey`，Phase 0 的 gate 2 已判死（P2-14）—— 探针与写盘都删了，结论以固定的
- * `not-reusable` 记在报告里，不再每轮实测。smoke 的只读用例复用 worker 内存里的登录 context
- * （`tests/fixtures.ts` 的 `authedPage`），仍然不落盘、不跨进程。
+ * 原 `tests/smoke/login.spec.ts` 已并入这里（登录瘦身）：两份断言高度重叠，
  */
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'

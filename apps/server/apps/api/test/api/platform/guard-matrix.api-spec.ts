@@ -23,9 +23,14 @@ import { SecurityRiskConfigService, WalnutAdminConstRiskLevel } from '@walnut-se
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import supertest from 'supertest'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
+import { bodyOf, expectOk, WalnutApiClient, walnutCacheKey } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../helpers/auth-login'
+import { decodeJwtPayload } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
 import {
   buildSignRaw,
@@ -36,20 +41,12 @@ import {
 } from '../helpers/sign-handshake'
 
 /**
- * F 段：guard/安全策略拒绝矩阵 —— 系统性覆盖每个 guard 的**拒绝路径**与安全策略的
- * 真实行为（既有 31 份 spec 大多只测「放行态」）。拒绝条件的真源是 guard 源码，
- * 每条断言 `body.code` 精确值 + 关键副作用；测出与预期不符的行为按「钉现状/登记发现」处理。
- *
+ * F 段：guard/安全策略拒绝矩阵 —— 系统性覆盖每个 guard 的**拒绝路径**与安全策略的真实行为（既有 31 份 spec 大多只测「放行态」）。拒绝条件的真源是 guard 源码，每条断言 `body.code` 精确值 + 关键副作用；测出与预期不符的行为按「钉现状/登记发现」处理。
  * 执行顺序有依赖（vitest 按 describe 声明序执行）：
- * 1. CAP case-A（新设备 DEVICE_NEW 未处理 + guard 验证缓存为空）必须先于一切 CAP-active
- *    成功请求 —— api-client 引导期的 cap redeem 不写 guard 缓存（`SECURITY_CAP_TOKEN` 只由
- *    CAP guard 验证成功后写入），因此 describe 第一个跑；
+ * 1. CAP case-A（新设备 DEVICE_NEW 未处理 + guard 验证缓存为空）必须先于一切 CAP-active 成功请求 —— api-client 引导期的 cap redeem 不写 guard 缓存（`SECURITY_CAP_TOKEN` 只由 CAP guard 验证成功后写入），因此 describe 第一个跑；
  * 2. Sign 安全语义（未登录单因子）在登录前跑；
  * 3. 其余（JWT/CAP case-B/Device/MFA/Lock/IP/functional）在 describe 级 beforeAll 登录后跑。
- *
- * 全局副作用自建自还原：settings 缓存（overrideAppSettings）、临时 IP 黑名单（显式 remove）、
- * 会话键（删除后重新登录换新会话）、锁定状态（unlock + 行清理）；device/initial 全文件只调
- * 2 次（主客户端 + 第二设备客户端），远低于 Throttle 4/60s 配额（专项连发在 throttle.api-spec.ts）。
+ * 全局副作用自建自还原：settings 缓存（overrideAppSettings）、临时 IP 黑名单（显式 remove）、会话键（删除后重新登录换新会话）、锁定状态（unlock + 行清理）；device/initial 全文件只调 2 次（主客户端 + 第二设备客户端），远低于 Throttle 4/60s 配额（专项连发在 throttle.api-spec.ts）。
  */
 
 /** TEST-NET-3（RFC 5737 文档专用段）——伪造 X-Forwarded-For 不会路由到任何真实主机 */
@@ -95,13 +92,10 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
       `^/${configService.get<string>('app.api.prefix')}/v${configService.get<string>('app.api.version')}`,
     )
 
-    // P3-38（测试确定性）：TEST-NET-3 是 RFC 5737 文档保留段，risk guard 的 location
-    // 评估会外连 `api.ip.sb/geoip`；该服务对保留 IP 段返回 HTTP 400 → 50302，与本文件
-    // 断言的「IP guard 放行伪造 IP」无关，曾使「非黑名单伪造 IP 直通」用例确定性失败。
-    // 修法：把 location 结果预写进它的**真实缓存通道**——SecurityRiskLocationService 读
-    // AppTechRedisService 的 `risk:location:<normalizedIp>`（不是 CACHE_MANAGER，内存
-    // cache 替换对这条链路无效），命中缓存即不再外连。覆盖会走到 location 评估的两个
-    // 探针 IP：.77（临时黑名单移除后的放行腿 / G14 已拉黑 IP 的 40603 探针）与 .79（直通用例）。
+    /*
+     * （测试确定性）：TEST-NET-3 是 RFC 5737 文档保留段，risk guard 的 location 评估会外连 `api.ip.sb/geoip`；该服务对保留 IP 段返回 HTTP 400 → 50302，与本文件断言的「IP guard 放行伪造 IP」无关，曾使「非黑名单伪造 IP 直通」用例确定性失败。
+     * 修法：把 location 结果预写进它的**真实缓存通道**——SecurityRiskLocationService 读 AppTechRedisService 的 `risk:location:<normalizedIp>`（不是 CACHE_MANAGER，内存 cache 替换对这条链路无效），命中缓存即不再外连。覆盖会走到 location 评估的两个探针 IP：.77（临时黑名单移除后的放行腿 / G14 已拉黑 IP 的 40603 探针）与 .79（直通用例）。
+     */
     await seedLocationRiskCache(BANNED_IP_TEMP)
     await seedLocationRiskCache(ALLOWED_PROBE_IP)
   })
@@ -118,7 +112,7 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
           fixture.userId,
         ])
         await pg.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-        await pg.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+        await cleanupRootUserFixture(pg, fixture)
         await api.cleanupWalnutCacheKeys(fixture.userId)
       }
       const deviceIds = [api.deviceId, apiB?.deviceId].filter((id) => id !== '') as string[]
@@ -209,7 +203,7 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
    * CAP 状态复原：challenge → 本地 PoW 求解 → redeem 换全新 CAPJS_TOKEN（jar 自动捕获）。
    * 必须走这条路的原因：cap.js 的 token 是**一次性**的（validateToken 校验成功即从 store 删除），
    * 引导期 redeem 的那个 token 在第一次 CAP guard 校验时已被消费 —— guard 验证缓存一旦被清
-   * （如本文件 D3），旧 cookie 永远无法再通过真验，只能重新 redeem。
+   * （如本文件），旧 cookie 永远无法再通过真验，只能重新 redeem。
    */
   async function redeemFreshCapToken(): Promise<void> {
     const challengeRes: SuperTestResponse = await api.unsigned(
@@ -230,12 +224,15 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
   }
 
   /**
-   * 扫 Redis 里某 (user, device) 的会话键（`WALNUT_CACHE_AUTH:SESSIONS:<user>:<device>:*`）。
+   * 扫 Redis 里某 (user, device) 的会话键（`<当前前缀>_AUTH:SESSIONS:<user>:<device>:*`）。
    * 「封禁清会话」要断言的是**整组键消失** —— 按已知 sid 逐个断言只能覆盖那一个会话。
+   * 前缀不能写死：集成测试每轮是 `WALNUT_CACHE_IT_<runId>`。
    */
   async function scanSessionKeys(userId: string, deviceId: string): Promise<string[]> {
     const redis = app.get(AppTechRedisService).getClient()
-    const pattern = `WALNUT_CACHE_${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:${userId}:${deviceId}:*`
+    const pattern = walnutCacheKey(
+      `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:${userId}:${deviceId}:*`,
+    )
     const keys: string[] = []
     for await (const batch of redis.scanIterator({ MATCH: pattern, COUNT: 200 })) {
       // node-redis v5 的 scanIterator 按批产出 string[]（与 cache.service.delByPattern 同口径摊平）
@@ -256,12 +253,9 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
     return row.c
   }
 
-  // ============================================================
   // CAP 强制态 · case A：risk 评估存在（新设备 DEVICE_NEW critical 因子未处理）
   // 且 guard 验证缓存（SECURITY_CAP_TOKEN:<deviceId>）为空 —— CAP 硬校验的拒绝面。
-  // 必须最先执行：任何一次 CAP-active 成功请求都会 markChallengeHandled(DEVICE_NEW)
-  // 并把验证缓存写满，case A 的前提即消失。
-  // ============================================================
+  // 必须最先执行：任何一次 CAP-active 成功请求都会 markChallengeHandled(DEVICE_NEW) 并把验证缓存写满，case A 的前提即消失。
   describe('CAP 强制态 · case A：新设备 DEVICE_NEW 未处理 + 验证缓存为空', () => {
     it('缺 CAPJS_TOKEN cookie → 40116 CapInteractionRequired（shouldChallenge=true 硬拒）', async () => {
       const saved = api.getCookie(WalnutAdminConstCookieKeys.CAPJS_TOKEN)!
@@ -389,11 +383,9 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
     })
   })
 
-  // ============================================================
   // G1：Security guard 拒绝面（UA 存在性 / bot / suspicious / OS·浏览器白名单）
   // 用裸 supertest 精确控制 User-Agent（api-client 恒带真实浏览器 UA）；目标端点
   // security/rsa/public-key 无 Free 标记，Security guard 是第一个会拒绝的关卡。
-  // ============================================================
   describe('Security guard：UA 缺失 / bot / suspicious / OS·浏览器白名单（G1）', () => {
     const probePath = '/security/rsa/public-key'
 
@@ -585,8 +577,7 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
     it('G2 跨设备 AT 重放：B 的 DEVICE_ID cookie + A 的 AT → 40101（会话键 user+deviceB 查无；JWT 先于 Sign）', async () => {
       // A/B 是同一 user 的两台设备、各自会话。把 A 的 AT 放进 B 的 cookie jar：
       // JWT validate 用「B 的 deviceId + A 的 sid」查 AUTH:SESSIONS → 查无 → 40101。
-      // 校验序：JWT（全局 #6）先于 Sign（#10）—— 即便 B 的 aesKey 与 A 的 AT 组合出
-      // 合法双因子签名也到不了 Sign；若会话键存在而签名密钥失配，第二道闸才是 40112。
+      // 校验序：JWT（全局 #6）先于 Sign（#10）—— 即便 B 的 aesKey 与 A 的 AT 组合出合法双因子签名也到不了 Sign；若会话键存在而签名密钥失配，第二道闸才是 40112。
       apiB!.setAuth(tokens1)
       try {
         const res = await apiB!.root('GET', apiB!.apiPath('/system/user/lock/read'))
@@ -604,7 +595,7 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
       await api.cleanupWalnutCacheKeys(sid)
 
       const res = await api.root('GET', api.apiPath('/system/user/lock/read'))
-      // P0-4 修复后：JWT validate 查会话键先于 sign guard → 40101（修复前由 sign guard 40112）
+      // 修复后：JWT validate 查会话键先于 sign guard → 40101（修复前由 sign guard 40112）
       expect(bodyOf(res).code).toBe(
         WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
       )
@@ -637,10 +628,9 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
     })
 
     it('跨设备移植另一台设备的签名 token cookie → 40117 拒绝（P0-3：缓存键掺 token 指纹，本设备缓存不命中；真验时该 token 已被 cap.js 消费）', async () => {
-      // P0-3 修复后：guard 的缓存键 = SECURITY_CAP_TOKEN:<deviceId>:sha256(token)[:16]，
+      // 修复后：guard 的缓存键 = SECURITY_CAP_TOKEN:<deviceId>:sha256(token)[:16]，
       // 拿 apiB 的 token 到本设备（A）查询不命中 → 走 cap.js 真验 —— B 的 token 在 B 登录
-      // 链上已被消费（validateToken 成功即从 store 删除）→ 验签失败 → shouldChallenge=false
-      // 的策略降级面 40117。（修复前只按 deviceId 查 boolean，移植即 20000 放行。）
+      // 链上已被消费（validateToken 成功即从 store 删除）→ 验签失败 → shouldChallenge=false 的策略降级面 40117。（修复前只按 deviceId 查 boolean，移植即 20000 放行。）
       const stolen = apiB!.getCookie(WalnutAdminConstCookieKeys.CAPJS_TOKEN)!
       const saved = api.getCookie(WalnutAdminConstCookieKeys.CAPJS_TOKEN)!
       api.setCookie(WalnutAdminConstCookieKeys.CAPJS_TOKEN, stolen)
@@ -749,7 +739,9 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
         expect((await scanSessionKeys(fixture1!.userId, deviceId)).length).toBeGreaterThan(0)
         expect(
           await api.hasWalnutCacheKey(
-            `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture1!.userId}:${deviceId}`,
+            `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture1!.userId}:${deviceId}:${String(
+              decodeJwtPayload(tokens1!.accessToken).sid,
+            )}`,
           ),
         ).toBe(true)
         expect(await countActiveRt(fixture1!.userId, deviceId)).toBe(1)
@@ -760,7 +752,7 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
         )
         expectOk(banRes, 'ban device A')
 
-        // ban 落库 + 缓存双写（P2-2 起就落库；「只写 SYS_DEVICE 缓存」是更早的旧行为）
+        // ban 落库 + 缓存双写（此后就落库；「只写 SYS_DEVICE 缓存」是更早的旧行为）
         const bannedRows: Array<{ banned: boolean }> = await api.pgDataSource.query(
           'SELECT banned FROM sys_device WHERE device_id = $1',
           [deviceId],
@@ -783,11 +775,13 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
         expect(bannedRtRows[0]?.c).toBeGreaterThan(0)
 
         // ② 会话键清空（AUTH:SESSIONS:<user>:<device>:*）+ MFA verified 键清空。
-        //    这两步在 after-commit 钩子里，而事务拦截器在**返回响应前** await 它们，故无需轮询。
+        // 这两步在 after-commit 钩子里，而事务拦截器在**返回响应前** await 它们，故无需轮询。
         expect(await scanSessionKeys(fixture1!.userId, deviceId)).toEqual([])
         expect(
           await api.hasWalnutCacheKey(
-            `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture1!.userId}:${deviceId}`,
+            `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture1!.userId}:${deviceId}:${String(
+              decodeJwtPayload(tokens1!.accessToken).sid,
+            )}`,
           ),
         ).toBe(false)
 
@@ -800,12 +794,9 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
         await unbanDevice()
         expect((await cacheDevice.getSysDeviceCache(deviceId))?.banned).toBe(false)
 
-        // ③ 解封**不恢复会话**（封禁 = 踢下线）：旧 AT 立刻 40101。
-        //    「处理器前拒绝」的两条判别证据：
-        //    a) 同一枚旧 AT 打「处理器内会回 40401」的不存在行 uuid → 仍是 40101
-        //       ⇒ 请求根本没进处理器（死在 JWT 守卫 #6）；
-        //    b) 回的是 40101 而不是 40115：踢下线已清 MFA verified 缓存，若 JWT 放行则由
-        //       MFA guard（#9）先拒 —— 实测 40101 说明拒绝发生在 MFA 之前（守卫链内）。
+        // ③ 解封**不恢复会话**（封禁 = 踢下线）：旧 AT 立刻 40101。「处理器前拒绝」的两条判别证据：
+        // a) 同一枚旧 AT 打「处理器内会回 40401」的不存在行 uuid → 仍是 40101 ⇒ 请求根本没进处理器（死在 JWT 守卫 #6）；
+        // b) 回的是 40101 而不是 40115：踢下线已清 MFA verified 缓存，若 JWT 放行则由 MFA guard（#9）先拒 —— 实测 40101 说明拒绝发生在 MFA 之前（守卫链内）。
         const ghostRowId = randomUUID()
         const staleAt = await api.root('GET', api.apiPath('/system/user/lock/read'))
         expect(bodyOf(staleAt).code).toBe(
@@ -922,7 +913,7 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
     it('G12 payload mfaVerified=true 短路：服务端签发带该字段的 AT + 无设备缓存 → 20000', async () => {
       // 登录时 isTrusted=false → 正常 AT 的 mfaVerified=false；这里用服务端密钥重签
       // 同一会话的 payload（sid 不变 → JWT 会话键仍命中），只翻 mfaVerified 位，
-      // 证明 mfa.guard 的 P6 短路只信 AT payload，与设备级 verified 缓存解耦。
+      // 证明 mfa.guard 的短路只信 AT payload，与设备级 verified 缓存解耦。
       const jwtService = app.get(JwtService)
       const accessSecret = app.get(ConfigService).get<string>('jwt.access.secret')!
 
@@ -1078,7 +1069,7 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
     })
 
     it('【安全矩阵发现】非黑名单伪造 IP 直通 → 20000（IP 维度风控/限流的 tracker 可被请求头改写）', async () => {
-      // location 风控缓存已由 describe 级 beforeAll 预写（P3-38），不会外连 api.ip.sb
+      // location 风控缓存已由 describe 级 beforeAll 预写，不会外连 api.ip.sb
       const res = await api.unsigned('GET', api.apiPath('/'), undefined, {
         'x-forwarded-for': ALLOWED_PROBE_IP,
         ...singleFactorHeaders({ method: 'GET', url: api.apiPath('/') }),
@@ -1087,15 +1078,10 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
     })
 
     it('G14 无 IpFree 旁路：曾豁免 IP 的 4 个端点对已拉黑 IP 一律 40603（批次 8 / B3）', async () => {
-      // 批次 8 / B3（2026-11）撤掉了全部 4 处 @WalnutAdminGuardIpFree()：
-      //   security/sign/initial · security/sign/aes-key · system/locale/message/:locale
-      //   · system/user/preference/read
-      // 判据：IP 黑名单**没有中间件兜底**（guard 是唯一执行点），每个 IpFree 都是端点上
-      // 显式放弃 IP 维度风控的缺口，而同族的匿名引导端点（device/initial · lang/list/public
-      // · setting/public）一直没跳 IP 且工作正常 ⇒ 这 4 处没有存在理由。
-      //
-      // 负对照：把任意一处 @WalnutAdminGuardIpFree() 加回去，对应那条会变 20000/其它码而非
-      // 40603 ⇒ 本用例红（改造前 /security/sign/initial 与 aes-key 就是 20000）。
+      /*
+       * 撤掉了全部 4 处 @WalnutAdminGuardIpFree()：security/sign/initial · security/sign/aes-key · system/locale/message/:locale· system/user/preference/read 判据：IP 黑名单**没有中间件兜底**（guard 是唯一执行点），每个 IpFree 都是端点上显式放弃 IP 维度风控的缺口，而同族的匿名引导端点（device/initial · lang/list/public· setting/public）一直没跳 IP 且工作正常 ⇒ 这 4 处没有存在理由。
+       * 负对照：把任意一处 @WalnutAdminGuardIpFree() 加回去，对应那条会变 20000/其它码而非 40603 ⇒ 本用例红（改造前 /security/sign/initial 与 aes-key 就是 20000）。
+       */
       const ipService = app.get(SharedIpService)
       await ipService.addToTemporaryBlacklist(BANNED_IP_TEMP, 'GUARD_MATRIX_G14')
       try {
@@ -1169,20 +1155,34 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
       }
     })
 
-    it('G7 defaultClosed + detailKey 缺失：google settings={} → 50301（区别于零配置缓存缺失）', async () => {
-      // P1-17 的 defaultClosed 有两层缺失语义：① 整表/主键缺失（D 段已测）；② 主键存在但
-      // detailKey（authEnable）缺失 —— 本用例补 ②：JSON 空对象经 getAppSettings 命中后
-      // parsedMainData.authEnable === undefined → defaultClosed 分支 50301。
-      const restore = await overrideAppSettings(app, {
+    it('G7 P1-10：google settings={} 不再 defaultClosed（放行到策略层 40107）；authEnable=0 仍 50301', async () => {
+      // Google 补全后移除 defaultClosed —— 主键存在但 authEnable
+      // 缺失时按「未显式关闭」放行；garbage credential 由本地校验拒绝（40107，不发外网）。
+      const restoreEmpty = await overrideAppSettings(app, {
         [WalnutAdminConstAppSettingKeys.APP_AUTH_GOOGLE]: JSON.stringify({}),
       })
       try {
-        const res = await api.unsigned('POST', api.apiPath('/auth/google'))
+        const res = await api.unsigned('POST', api.apiPath('/auth/google'), {
+          credential: 'garbage',
+        })
+        expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_OAUTH_FAILED)
+      } finally {
+        await restoreEmpty()
+      }
+
+      // 显式 authEnable=0 仍按子开关关闭（50301，guard 先于策略层）
+      const restoreOff = await overrideAppSettings(app, {
+        [WalnutAdminConstAppSettingKeys.APP_AUTH_GOOGLE]: JSON.stringify({ authEnable: 0 }),
+      })
+      try {
+        const res = await api.unsigned('POST', api.apiPath('/auth/google'), {
+          credential: 'garbage',
+        })
         expect(bodyOf(res).code).toBe(
           WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN,
         )
       } finally {
-        await restore()
+        await restoreOff()
       }
     })
 
@@ -1226,15 +1226,11 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
   })
 
   /**
-   * 批次 8 / B2：风控降级分级的**真实 HTTP 链**钉子。
-   *
-   * 确定性手法：把 `DEVICE_ID` cookie 拿掉 —— Risk guard 的「无 deviceId 可评估」是**唯一**
-   * 不需要让风控服务真的挂掉就能复现的降级入口（未知异常那条腿由 risk.guard.spec 的单测钉）。
+   * 风控降级分级的**真实 HTTP 链**钉子。
+   * 确定性手法：把 `DEVICE_ID` cookie 拿掉 —— Risk guard 的「无 deviceId 可评估」是**唯一**不需要让风控服务真的挂掉就能复现的降级入口（未知异常那条腿由 risk.guard.spec 的单测钉）。
    * 端点选两组：
-   * - 敏感端点 `POST /security/sign/initial`（DeviceFree + SignFree，正好能在无 cookie 下打到）
-   *   ⇒ 必须 40667（改造前是 20000：握手照做、机器人防护缺席）；
-   * - 非敏感端点 `GET /system/locale/message/zh_CN`（全 Free）⇒ 20000 + 响应壳 `meta.riskDegraded`。
-   *
+   * 敏感端点 `POST /security/sign/initial`（DeviceFree + SignFree，正好能在无 cookie 下打到） ⇒ 必须 40667（改造前是 20000：握手照做、机器人防护缺席）；
+   * 非敏感端点 `GET /system/locale/message/zh_CN`（全 Free）⇒ 20000 + 响应壳 `meta.riskDegraded`。
    * 负对照：把 risk.guard 的 `degradeOrReject` 换回 `return true`，第一条变 20000 ⇒ 红；
    * 把成功拦截器的 meta 腿删掉，第二条的 `meta.riskDegraded` 变 undefined ⇒ 红。
    */

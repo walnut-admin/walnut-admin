@@ -851,7 +851,7 @@ grep -rln '"paths"' --include="tsconfig*.json" . --exclude-dir=node_modules --ex
 | 7   | `packages/platform-any/types/tsconfig.json`      | 否            | 删 `baseUrl`                      |
 | 8   | `packages/platform-any/utils-core/tsconfig.json` | 否            | 删 `baseUrl`                      |
 | 9   | `packages/platform-web/client/tsconfig.json`     | 否            | 删 `baseUrl`                      |
-| 10  | `packages/platform-web/http/tsconfig.json`       | 否            | 删 `baseUrl`                      |
+| 10  | `packages/platform-any/http/tsconfig.json`       | 否            | 删 `baseUrl`                      |
 | 11  | `tooling/commitlint-config/tsconfig.json`        | 否            | 删 `baseUrl`                      |
 | 12  | `tooling/eslint-config/tsconfig.json`            | 否            | 删 `baseUrl`                      |
 | 13  | `tooling/release/tsconfig.json`                  | 否            | 删 `baseUrl`                      |

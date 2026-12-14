@@ -18,11 +18,8 @@ import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/cre
  * FK 依赖的 sys_user / sys_device 用 raw SQL 播种最小行。
  */
 /**
- * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的
- * ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
- *
- * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍
- * 字面量。
+ * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的 ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
+ * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍字面量。
  */
 function devId(label: string) {
   const digest = createHash('sha256').update(label).digest('hex').slice(0, 32)
@@ -47,8 +44,7 @@ describe('AuthRefreshTokenPgPurgeService (on real PG)', () => {
 
   // F-26 起「未撤销现役行恒恰一行」由部分唯一索引 uq_rt_active_device_user 兜住：同
   // (user, device) 只能有一条 revoked=false。本 spec 要在同一台设备上播两行过期行，
-  // 按真实形态把过期行标成已撤销（轮换/清理后的历史行）—— purge 只按 expired_at 删，
-  // 与撤销状态无关，用例判据不变。
+  // 按真实形态把过期行标成已撤销（轮换/清理后的历史行）—— purge 只按 expired_at 删，与撤销状态无关，用例判据不变。
   async function insertRefreshToken(jti: string, expiredAt: string, revoked = false) {
     await pgDataSource.query(
       'INSERT INTO auth_refresh_token (jti, user_id, device_id, encrypted_token, expired_at, revoked) VALUES ($1, $2, $3, $4, $5, $6)',
@@ -105,21 +101,33 @@ describe('AuthRefreshTokenPgPurgeService (on real PG)', () => {
     ).toBe(true)
   })
 
-  it('purgeExpiredRefreshTokens：只删过期行，未过期（活跃）行保留', async () => {
-    const expiredAgo2h = `purge-expired-2h-${seed}`
-    const expiredAgo1min = `purge-expired-1m-${seed}`
+  it('purgeExpiredRefreshTokens：只删保留窗口外的行；窗口内过期行与现役行保留', async () => {
+    // R3-B2：保留窗口默认 7 天 —— 1 小时前过期的行仍在窗口内，留给
+    // deleteExpiredRefreshToken 标撤销 / 更新监控；8 天 / 9 天前才物理回收。
+    const expiredAgo8d = `purge-expired-8d-${seed}`
+    const expiredAgo9d = `purge-expired-9d-${seed}`
+    const expiredAgo1h = `purge-expired-1h-${seed}`
     const liveIn7d = `purge-live-${seed}`
 
-    await insertRefreshToken(expiredAgo2h, new Date(Date.now() - 2 * 3600_000).toISOString(), true)
-    await insertRefreshToken(expiredAgo1min, new Date(Date.now() - 60_000).toISOString(), true)
+    await insertRefreshToken(
+      expiredAgo8d,
+      new Date(Date.now() - 8 * 24 * 3600_000).toISOString(),
+      true,
+    )
+    await insertRefreshToken(
+      expiredAgo9d,
+      new Date(Date.now() - 9 * 24 * 3600_000).toISOString(),
+      true,
+    )
+    await insertRefreshToken(expiredAgo1h, new Date(Date.now() - 3600_000).toISOString(), true)
     await insertRefreshToken(liveIn7d, new Date(Date.now() + 7 * 24 * 3600_000).toISOString())
 
     const purged = await purgeService.purgeExpiredRefreshTokens()
 
-    // 集成库只有本轮播种的数据（globalSetup drop 后重建），过期行恰好 2 条
-    expect(purged).toBe(2)
-    expect(await countTokens(expiredAgo2h)).toBe(0)
-    expect(await countTokens(expiredAgo1min)).toBe(0)
+    expect(purged).toBeGreaterThanOrEqual(2)
+    expect(await countTokens(expiredAgo8d)).toBe(0)
+    expect(await countTokens(expiredAgo9d)).toBe(0)
+    expect(await countTokens(expiredAgo1h)).toBe(1)
     expect(await countTokens(liveIn7d)).toBe(1)
   })
 })

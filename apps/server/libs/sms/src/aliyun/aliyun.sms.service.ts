@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config'
 
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { cjsDefault } from '@walnut-server/utils/cjs-interop'
+import { digestLogIdentifier } from '@walnut-server/utils/mask'
 
 /**
  * 阿里云 SDK 是 tsc 编译的 CJS（`exports.default = Client`）。Node ESM 的 default 导入拿到的是
@@ -120,6 +121,8 @@ export class AliyunSmsService {
     expireTime?: number
   }> {
     const { phoneNumber, templateCode } = dto
+    // 日志只留 digest：手机号是可联系到人的 PII，info/error 日志会被采集与轮转
+    const phoneDigest = digestLogIdentifier(phoneNumber)
 
     const templateCodeValue = AliyunSmsTemplateCode[templateCode]
     const signName = dto.signName ?? this.ALIYUN_SMS_SIGN_NAME
@@ -128,7 +131,7 @@ export class AliyunSmsService {
     const codeType = dto.codeType ?? 1
     const outId = dto.bizId ?? this.generateBizId()
 
-    this.logger.log(`Preparing to send SMS verification code to: ${phoneNumber}`)
+    this.logger.log(`Preparing to send SMS verification code to: ${phoneDigest}`)
     this.logger.debug(
       `SMS params - templateCode: ${templateCodeValue}, signName: ${signName}, validTime: ${validTime}min, codeLength: ${codeLength}, codeType: ${codeType}, OutId: ${outId}`,
     )
@@ -150,7 +153,7 @@ export class AliyunSmsService {
     })
 
     try {
-      this.logger.log(`Sending SMS request to Aliyun API for phone: ${phoneNumber}`)
+      this.logger.log(`Sending SMS request to Aliyun API for phone: ${phoneDigest}`)
       const runtime = new $Util.RuntimeOptions({})
       const response = await this.client.sendSmsVerifyCodeWithOptions(sendReq, runtime)
 
@@ -172,7 +175,7 @@ export class AliyunSmsService {
       const outId = body.model?.outId
 
       this.logger.log(
-        `SMS sent successfully to ${phoneNumber}, BizId: ${resultBizId}, OutId: ${outId}`,
+        `SMS sent successfully to ${phoneDigest}, BizId: ${resultBizId}, OutId: ${outId}`,
       )
 
       return {
@@ -181,7 +184,7 @@ export class AliyunSmsService {
       }
     } catch (error: unknown) {
       const err = error instanceof Error ? error : new Error(String(error))
-      this.logger.error(`Failed to send SMS to ${phoneNumber}: ${err.message}`, err.stack)
+      this.logger.error(`Failed to send SMS to ${phoneDigest}: ${err.message}`, err.stack)
       throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.sendVerifyCodeError' })
     }
   }
@@ -197,11 +200,11 @@ export class AliyunSmsService {
     VerifyResult?: string
   }> {
     const { phoneNumber, code, bizId } = dto
+    const phoneDigest = digestLogIdentifier(phoneNumber)
 
-    this.logger.log(`Preparing to verify SMS code for phone: ${phoneNumber}`)
-    this.logger.debug(
-      `Verify params - phoneNumber: ${phoneNumber}, code: ${code.substring(0, 1)}****, OutId: ${bizId ?? 'N/A'}`,
-    )
+    this.logger.log(`Preparing to verify SMS code for phone: ${phoneDigest}`)
+    // 验证码（哪怕首字符）不进任何日志级别；只记 OutId 便于与供应商对账
+    this.logger.debug(`Verify params - phoneNumber: ${phoneDigest}, OutId: ${bizId ?? 'N/A'}`)
 
     const verifyReq = new $Dypnsapi20170525.CheckSmsVerifyCodeRequest({
       phoneNumber,
@@ -210,7 +213,7 @@ export class AliyunSmsService {
     })
 
     try {
-      this.logger.log(`Sending verify request to Aliyun API for phone: ${phoneNumber}`)
+      this.logger.log(`Sending verify request to Aliyun API for phone: ${phoneDigest}`)
       const runtime = new $Util.RuntimeOptions({})
       const response = await this.client.checkSmsVerifyCodeWithOptions(verifyReq, runtime)
 
@@ -232,17 +235,17 @@ export class AliyunSmsService {
 
       // VerifyResult: PASS / FAIL / EXPIRED
       if (resultVerifyResult === 'PASS') {
-        this.logger.log(`SMS code verification PASSED for phone: ${phoneNumber}`)
+        this.logger.log(`SMS code verification PASSED for phone: ${phoneDigest}`)
         return { success: true, VerifyResult: resultVerifyResult }
       } else {
         this.logger.warn(
-          `SMS code verification FAILED for phone: ${phoneNumber}, VerifyResult: ${resultVerifyResult}`,
+          `SMS code verification FAILED for phone: ${phoneDigest}, VerifyResult: ${resultVerifyResult}`,
         )
         return { success: false, VerifyResult: resultVerifyResult }
       }
     } catch (error: unknown) {
       const err = error instanceof Error ? error : new Error(String(error))
-      this.logger.error(`Failed to verify SMS code for ${phoneNumber}: ${err.message}`, err.stack)
+      this.logger.error(`Failed to verify SMS code for ${phoneDigest}: ${err.message}`, err.stack)
       return { success: false, VerifyResult: 'FAIL' }
     }
   }

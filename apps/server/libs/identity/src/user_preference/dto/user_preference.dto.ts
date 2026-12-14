@@ -22,13 +22,13 @@ import {
   layoutModeConst,
 } from '../preference.const'
 
-// 批 4 结构重构：schema/ 并入 dto/（原 schema/user_preference.schema.ts 的
+// schema/ 并入 dto/（原 schema/user_preference.schema.ts 的
 // SysUserPreferenceModel 改名 SysUserPreferenceDTOBase），装饰器与字段本体零改动
 export class SysUserPreferenceDTOBase extends WalnutAdminCommonBasicModel {
   @Expose()
   userId: string
 
-  // P3-13：enum 源用值数组（fontSizeValues），数字键对象直传会产出空 enum
+  // enum 源用值数组（fontSizeValues），数字键对象直传会产出空 enum
   // → openapi-typescript 生成 `fontSize: never`
   @WalnutAdminDecoratorFieldEnum(() => fontSizeValues, {
     default: fontSizeConst[14],

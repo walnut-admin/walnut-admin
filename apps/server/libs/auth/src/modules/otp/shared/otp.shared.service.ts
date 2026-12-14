@@ -9,10 +9,20 @@ import { AliyunSmsService, AppSmsService } from '@walnut-server/sms'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
 import { generateVerifyCode } from '@walnut-server/utils/general'
 import isNil from 'lodash/isNil.js'
+import { digestLogIdentifier } from '../../shared/log-privacy'
 import { OtpSettingService } from '../otp.setting.service'
 
+/**
+ * 验证码默认用途。登录链（`OTP /send` + `/verify`）不传 purpose = `login`；
+ * 身份绑定/敏感操作由调用方传 `identity:<purpose>`（见 user_identity / sensitive）。
+ */
+export const OTP_DEFAULT_PURPOSE = 'login'
+
+/** 单枚验证码允许的最大失败次数（达到即删码 + 锁定） */
+export const OTP_MAX_VERIFY_ATTEMPTS = 5
+
 @Injectable()
-/** 批 6：implements 是端口绑定的编译期守护（libs/identity 只认端口）。 */
+/** implements 是端口绑定的编译期守护（libs/identity 只认端口）。*/
 export class OtpSharedService implements IIdentityOtpService {
   private readonly logger = new Logger(OtpSharedService.name)
 
@@ -26,20 +36,26 @@ export class OtpSharedService implements IIdentityOtpService {
 
   /**
    * Send OTP verification code via email or SMS
+   * 验证码**永不进日志**（只打通道/标识/用途）；缓存键带 purpose；
+   * 短信通道的码由阿里云生成（本地不落码），邮件通道本地落码并走原子消费。
    */
   async sendVerifyCode(
     type: IOtpType,
     identifier: string,
     language: LocaleType,
     userId?: string,
+    purpose: string = OTP_DEFAULT_PURPOSE,
   ): Promise<boolean> {
-    this.logger.log(`Sending ${type} verify code to: ${identifier}`)
+    // identifier 是邮箱/手机号，日志只留摘要（不可还原原文）
+    this.logger.log(
+      `Sending ${type} verify code to identifier(${digestLogIdentifier(identifier)}), purpose: ${purpose}`,
+    )
 
     // Get settings
     const codeFigure = await this.settingService.getVerifyFigure(type)
     const codeTTL = await this.settingService.getVerifyTtl(type)
 
-    // Generate verify code
+    // Generate verify code（仅邮件通道使用；短信通道由阿里云生成并校验）
     const code = generateVerifyCode(codeFigure)
 
     // Send based on type
@@ -50,25 +66,42 @@ export class OtpSharedService implements IIdentityOtpService {
         this.logger,
         'send verify code email',
       )
+
+      if (!isNil(userId)) {
+        await this.cacheVerifyCodeService.setVerifyCodeForAuthUserCache(
+          userId,
+          identifier,
+          code,
+          codeTTL,
+          purpose,
+        )
+      } else {
+        await this.cacheVerifyCodeService.setVerifyCodeForVisitorCache(
+          identifier,
+          code,
+          codeTTL,
+          purpose,
+        )
+      }
+
+      // 发新码 = 新一次挑战：上一枚码的失败计数必须清零，否则 `attempts>=max`
+      // 会让新码一出生就被锁（旧实现只在成功校验时清）。
+      await this.cacheVerifyCodeService.clearVerifyCodeFailures(userId, identifier, purpose)
     } else {
+      // 短信：码由阿里云模板生成；把 userId/purpose 随 job 传给 processor，bizId 按同一
+      // 作用域落缓存，验证时才能命中。
       // WARNING: DO NOT USE AWAIT HERE, IT WILL BLOCK THE RESPONSE
       fireAndForget(
-        this.smsService.sendVerifyCodeTextMessage(identifier, code, codeTTL, language),
+        this.smsService.sendVerifyCodeTextMessage(identifier, code, codeTTL, language, {
+          userId,
+          purpose,
+        }),
         this.logger,
         'send verify code sms',
       )
-    }
 
-    // Cache the verify code
-    if (!isNil(userId)) {
-      await this.cacheVerifyCodeService.setVerifyCodeForAuthUserCache(
-        userId,
-        identifier,
-        code,
-        codeTTL,
-      )
-    } else {
-      await this.cacheVerifyCodeService.setVerifyCodeForVisitorCache(identifier, code, codeTTL)
+      // 同邮件通道：新码下发即重置上一枚码的失败计数（bizId 由 processor 异步写入）
+      await this.cacheVerifyCodeService.clearVerifyCodeFailures(userId, identifier, purpose)
     }
 
     return true
@@ -76,60 +109,119 @@ export class OtpSharedService implements IIdentityOtpService {
 
   /**
    * Verify OTP code
-   * If using Aliyun SMS, will call Aliyun API to verify
-   * Otherwise use local cache verification
+   * - 邮件/本地缓存：原子「比对 + 失败计数 + 命中即删」（同一码只能成功一次，
+   * 失败达到 OTP_MAX_VERIFY_ATTEMPTS 即删码锁定）；
+   * - 短信/阿里云：bizId 按作用域读取（一次性），失败走同一套计数并在上限时删 bizId。
    */
   async verifyCode(
     type: IOtpType,
     identifier: string,
     code: string,
     userId?: string,
+    purpose: string = OTP_DEFAULT_PURPOSE,
   ): Promise<boolean> {
-    this.logger.log(`Verifying ${type} code for: ${identifier}`)
+    this.logger.log(
+      `Verifying ${type} code for identifier(${digestLogIdentifier(identifier)}), purpose: ${purpose}`,
+    )
+
+    const codeTTL = await this.settingService.getVerifyTtl(type)
 
     if (type === 'sms') {
-      this.logger.log('Using Aliyun SMS verification')
+      const failures = await this.cacheVerifyCodeService.getVerifyCodeFailures(
+        userId,
+        identifier,
+        purpose,
+      )
 
-      // Get bizId from cache for precise verification
-      const bizId = await this.cacheVerifyCodeService.getAliyunSmsBizIdForVisitorCache(identifier)
-      this.logger.debug(`Retrieved bizId from cache for ${identifier}: ${bizId ?? 'N/A'}`)
+      if (failures >= OTP_MAX_VERIFY_ATTEMPTS) {
+        if (isNil(userId)) {
+          await this.cacheVerifyCodeService.delAliyunSmsBizIdForVisitorCache(identifier, purpose)
+        } else {
+          await this.cacheVerifyCodeService.delAliyunSmsBizIdForAuthUserCache(
+            userId,
+            identifier,
+            purpose,
+          )
+        }
+        this.logger.warn(
+          `SMS verify locked (attempts=${failures}): identifier(${digestLogIdentifier(identifier)}), purpose=${purpose}`,
+        )
+        return false
+      }
 
-      // Use Aliyun API to verify SMS code
+      // Get bizId from cache for precise verification（按 userId/purpose 同作用域）
+      const bizId = isNil(userId)
+        ? await this.cacheVerifyCodeService.getAliyunSmsBizIdForVisitorCache(identifier, purpose)
+        : await this.cacheVerifyCodeService.getAliyunSmsBizIdForAuthUserCache(
+            userId,
+            identifier,
+            purpose,
+          )
+
+      if (isNil(bizId)) {
+        this.logger.warn(
+          `SMS verify rejected: bizId missing, identifier(${digestLogIdentifier(identifier)}), purpose=${purpose}`,
+        )
+        return false
+      }
+
       const result = await this.aliyunSmsService.verifyCode({
         phoneNumber: identifier,
         code,
-        bizId: bizId ?? undefined,
+        bizId,
       })
 
-      // Clean up bizId cache after verification attempt
-      await this.cacheVerifyCodeService.delAliyunSmsBizIdForVisitorCache(identifier)
+      // bizId 只在**成功**或**达到重试上限**时消费。错一次码就删掉 bizId 会让
+      // 「一枚错码」作废整次登录（攻击者可用任意错误码制造 DoS）；保留到上限
+      // 才能让同一枚短信码在 `OTP_MAX_VERIFY_ATTEMPTS` 内继续可验。
+      const consumeBizId = async () => {
+        if (isNil(userId)) {
+          await this.cacheVerifyCodeService.delAliyunSmsBizIdForVisitorCache(identifier, purpose)
+        } else {
+          await this.cacheVerifyCodeService.delAliyunSmsBizIdForAuthUserCache(
+            userId,
+            identifier,
+            purpose,
+          )
+        }
+      }
 
-      return result.success && result.VerifyResult === 'PASS'
-    }
+      if (result.success && result.VerifyResult === 'PASS') {
+        await consumeBizId()
+        await this.cacheVerifyCodeService.clearVerifyCodeFailures(userId, identifier, purpose)
+        return true
+      }
 
-    // Use local cache verification (email or SMS without Aliyun API verify)
-    let codeFromCache: string | null
-
-    if (!isNil(userId)) {
-      codeFromCache = await this.cacheVerifyCodeService.getVerifyCodeForAuthUserCache(
+      const failureStatus = await this.cacheVerifyCodeService.recordVerifyCodeFailure(
         userId,
         identifier,
+        codeTTL,
+        purpose,
+        OTP_MAX_VERIFY_ATTEMPTS,
       )
-    } else {
-      codeFromCache = await this.cacheVerifyCodeService.getVerifyCodeForVisitorCache(identifier)
-    }
 
-    if (isNil(codeFromCache)) {
+      if (failureStatus === 'locked') {
+        await consumeBizId()
+      }
+
       return false
     }
 
-    return +codeFromCache === +code
+    // 邮件 / 本地缓存：原子消费
+    return this.cacheVerifyCodeService.consumeVerifyCode(
+      userId,
+      identifier,
+      code,
+      codeTTL,
+      purpose,
+      OTP_MAX_VERIFY_ATTEMPTS,
+    )
   }
 
   /**
-   * Remove cached verify code
+   * Remove cached verify code（覆盖 visitor 与 user 两种作用域、全部 purpose）
    */
-  async removeVerifyCode(identifier: string): Promise<void> {
-    await this.cacheVerifyCodeService.delVerifyCodeForVisitorCache(identifier)
+  async removeVerifyCode(identifier: string, userId?: string): Promise<void> {
+    await this.cacheVerifyCodeService.clearVerifyCodesForIdentifier(identifier, userId)
   }
 }

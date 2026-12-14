@@ -4,7 +4,6 @@ import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
 
-import { RoleType } from '@walnut/contract'
 import uniqBy from 'lodash/uniqBy.js'
 import { SysRoleRepoService } from '../repo/role.repo.service'
 
@@ -31,14 +30,9 @@ export class SysRoleSharedService {
 
   /**
    * @description get core menus for user (involves cache and scope resolver)
-   *
-   * P1-18 根修（2026-10-28）：AT payload 里的 `roleIds` / `currentRole` 是**登录时快照**，
-   * 管理端移除角色、恢复用户（junction 未恢复）后它仍指向旧角色。权限计算必须先查
-   * `sys_user_role` 的实际绑定，把 payload 过滤到 membership 内：
-   * - COMBINE：取 payload.roleIds ∩ 实际绑定（保序）；
-   * - SWITCH：currentRole 仍在绑定集才用它，否则回退绑定集首角色；绑定为空 → 空。
-   * 这样旧 AT 重拉 `/auth/permissions` 不会复活被移除的角色，恢复用户的权限为空/受控。
-   * root/visitor 的 guard 短路读 payload，不受这里影响。
+   * 根修：AT payload 里的 `roleIds` / `currentRole` 是**登录时快照**，管理端移除角色、恢复用户（junction 未恢复）后它仍指向旧角色。权限计算必须先查 `sys_user_role` 的实际绑定，把 payload 过滤到 membership 内：
+   * COMBINE：取 payload.roleIds ∩ 实际绑定（保序）；SWITCH：currentRole 仍在绑定集才用它，否则回退绑定集首角色；绑定为空 → 空。
+   * 这样旧 AT 重拉 `/auth/permissions` 不会复活被移除的角色，恢复用户的权限为空/受控。root/visitor 的 guard 短路读 payload，不受这里影响。
    */
   async getCoreMenus(user: IWalnutAdminAccessTokenPayload, em?: EntityManager) {
     const functionalRole = await this.cacheAppSettingsService.getFunctionalRole()
@@ -65,7 +59,8 @@ export class SysRoleSharedService {
     const uniMenus = uniqBy(allMenus, 'id')
 
     return {
-      roleNames: roles.map((i) => i.roleName) as RoleType[],
+      // `sys_role.role_name` 允许自定义角色：内置角色用 `Role` 常量比较，其余是任意 string
+      roleNames: roles.map((i) => i.roleName),
       menus: uniMenus,
     }
   }

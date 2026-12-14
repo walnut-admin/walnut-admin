@@ -6,9 +6,9 @@ import {
 } from '../role.audit'
 
 /**
- * 批 7 / L7：role:update 审计快照组装的纯函数回归 —— 有变更 / 无变更 / 部分字段
+ * / L7：role:update 审计快照组装的纯函数回归 —— 有变更 / 无变更 / 部分字段
  * （dto 只给一半数组）三种形态，以及 junction 读出顺序不稳定时的排序归一。
- * 档位值消费契约常量（批 5 收口），不写字面量。
+ * 档位值消费契约常量（收口），不写字面量。
  */
 const roleRow = { dataScope: WalnutAdminConstDataScope.ALL, status: true }
 

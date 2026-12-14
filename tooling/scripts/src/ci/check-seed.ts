@@ -7,48 +7,6 @@
  *
  * | 失效 | 症状 |
  * |------|------|
- * | 有人把 `app_key` / `sys_user_identity` 手工导进来 | **私钥与凭证进了公开仓**（本仓的 `lint:secrets` 未必认得出 JSON 里的 `key_b64`） |
- * | 有人塞了 `shared_area` | 89MB 进 git 历史，克隆与每次 diff 都陪葬 |
- * | 有人直接 dump 了未裁剪的 `sys_user` | 开发者本人账号被发布出去（原始导出里就有） |
- * | 引用被改坏（角色指向不存在的菜单、用户指向不存在的角色） | 登录后侧边栏/权限**空掉**，而没有任何报错 |
- * | 菜单登记了没有 controller 执行点的权限串 | 授了也不生效（死权限），管理员误以为按钮能用 |
- * | 菜单的 component 在 admin 视图里不存在 | `resolveViewModules` 返回 undefined，路由照样注册 —— **空白页**，构建不报错 |
- * | 菜单 name 与视图 `defineOptions({ name })` 不一致 | keep-alive 按名字匹配，该页缓存**静默失效** |
- * | 字典 seed 值与 contract 枚举漂移（新增/删除枚举值没同步字典） | 日志 / 缓存页的类型列显示裸值（`otp` / `AUTH` 而不是中文标签） |
- * | 字典 label 缺 zh_CN / en_US 翻译，或同值重复行 | 页面显示裸 key；下拉出现两个同值选项且排序不确定 |
- * | 有人把 Extended JSON（`$oid` / `$date`）塞回来 | 真源退回「Mongo 形态 + 运行时映射」，中间层又会长出来 |
- *
- * 判据落在**数据本身 + contract 源码**（不需要数据库），所以它能进 prepush 与 CI。
- * 菜单权限 parity（C3）的唯一外部输入是 `packages/platform-any/contract/src/permissions.ts`
- * 的字面量文本（`CONTRACT_PERMISSIONS_FILE`），按源码解析而不是 import 构建产物
- * （**先剥注释**：注释里的旧权限串不算数）。
- * 字典 parity（C7 / C4 / D13）同理：按 `DICT_CONTRACT_PARITY` 的「字典类型名 → contract
- * 文件 + 常量名」解析 `KEY: '值'` / `KEY: 数值` 叶子，要求 seed 的 dict data 值集与
- * contract **全等**（缺一多一都红，重复值单独报，受管 label 必须在 zh_CN / en_US 的
- * `sys_locale` 存在）。dict 值列是字符串、contract 是数值的字典（`gbt_sex`）必须在
- * 条目上显式声明 `valueMapping`，比对处不做隐式转换。
- * 菜单 ↔ 视图对账（C4）读 admin 构建面的同一 glob 集合（`ADMIN_VIEWS_DIR` 递归枚举）+
- * 每个 .vue 的 `defineOptions({ name })`（见 `collectMenuViewFindings`）；对账**之前**先
- * 校验全部 `sys_menu` 行的 `type` / `ternal` ∈ contract `MenuType` / `MenuTernal`
- * （见 `menuEnumFindings`）—— 未知值会让该行从对账里静默消失。
- *
- * ## 本门禁**查不到**的那一面（别把它当成已被某道闸覆盖）
- *
- * 「与 `db:export:pg` 往返一致」需要真实库，而**仓里没有任何自动门禁在跑它**：
- * `pnpm db:seed:verify`（两库对拍）是**手动命令**，不进 prepush / CI / 发版电池 ——
- * 它要真实 PG，且会 DROP `walnut_seed_a` / `walnut_seed_b` 两个**固定库名**
- * （两个 worktree 或两条并行线会互删，理由见 `src/db/seed-verify.ts` 的文件头）。
- * 所以那句「由它兜」是错觉：**兜这一面的是人，不是门禁**。
- *
- * **什么时候必须手动跑**：改动触到 seed 的**输入面** —— `apps/server/db/seed/**`、
- * `src/db/seed-reshape.ts`、`src/db/policy.ts`、`src/db/seed-pg.ts` 任一有 diff 时。
- * 这条判据由本文件在成功分支上打一行提示（best effort，见 `seedInputsTouched`）——
- * **提示不是门禁**：它只提醒，永远不判红、永远不抛（一个开始误报的门禁等于没有门禁）。
- *
- * ## 数据形态（2026-11 批次 5-B 起）
- *
- * 每个文件是一个 **PG 行数组**：`{ id: <uuid>, <snake_case 列>: … }`；junction 表
- * （`sys_user_role` / `sys_role_menu`）各有独立文件、没有 `id` 列。时间列是 ISO 字符串。
  */
 import type { SeedPolicy } from '../db/policy.ts'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -93,7 +51,6 @@ export function seedInputsTouched(changedPaths: readonly string[]): string[] {
  *
  * 两个已知必然失败的场景，都不该是错误：CI 是 shallow clone（`HEAD~1` 可能不存在）、
  * 分支没有 upstream（`@{upstream}` 解析不了）。本条判据的失败模式**必须**是「少一条提示」，
- * 不能是「本地 / CI 假红」。
  */
 function changedPathsBestEffort(root: string): string[] | null {
   const attempts: string[][] = [
@@ -142,7 +99,7 @@ export const FORBIDDEN_COLLECTIONS = [
 ]
 
 /**
- * `app_setting` 里必须存在的显式默认行（P2-15，2026-10-28）。
+ * `app_setting` 里必须存在的显式默认行。
  *
  * 为什么进机械门禁：`app.global.ipBlackList` 是永久 IP 黑名单的**唯一写回锚点** ——
  * `addToPermanentBlackList` 先 findAppSettingByKey 再 updateAppSettingByKey，后者对
@@ -150,9 +107,6 @@ export const FORBIDDEN_COLLECTIONS = [
  * 黑名单永远不会真正积累，扫描器每次只拿到 40610、IP 不被记住，读取腿还会把缺失键兜底成
  * `[]` —— 问题完全静默。seed 是唯一能补上这一行的通道，所以「这一行在 seed 里」本身必须是
  * 可机械核对的判据，不能靠人记得。
- *
- * 值形态对照 cache.appSettings 的读取口径：`setting_value` 是 JSON 字符串，读腿
- * `JSON.parse` 后当 string[] 用 —— 因此这里也要求可解析为字符串数组。
  */
 export const REQUIRED_APP_SETTING_KEYS: ReadonlyArray<{
   key: string
@@ -211,8 +165,6 @@ export const PERMISSION_VALUE_PATTERN = /^(?:system|app|me):[\w-]+(?::[\w-]+)*$/
  * 只认单引号字面量叶子；值形态受 `PERMISSION_VALUE_PATTERN` 约束。
  *
  * C4（C3 review 挂账）：**先剥注释再取串**。旧实现直接对原文 `/…/g`，注释里被
- * 注释掉的旧权限串（`// 'system:role:delete'`）会被算进全集 —— 于是 seed 里残留
- * 死权限行也能通过 parity（「contract 有它」），而代码侧根本没有执行点。
  */
 export function parseContractPermissions(text: string): Set<string> {
   const code = stripComments(text)
@@ -236,7 +188,7 @@ export function loadContractPermissions(repoRoot = REPO_ROOT): ReadonlySet<strin
 }
 
 /**
- * 菜单枚举契约的源码路径（C4 review P2-3）。
+ * 菜单枚举契约的源码路径（C4 review）。
  *
  * `sys_menu.type` / `sys_menu.ternal` 的值集真源是 contract 的 `MenuType` / `MenuTernal`
  * （`export const NAME = { KEY: '字面量' } as const`，与字典 parity 同一解析手法）。
@@ -279,19 +231,14 @@ export interface DictParitySource {
 }
 
 /**
- * 字典 parity 表（C7 / C4 / D13）—— 语义枚举型 4 张 + 字典布尔值协议 1 组 +
+ * 字典 parity 表（C7 / C4 /）—— 语义枚举型 4 张 + 字典布尔值协议 1 组 +
  * 性别数值映射 1 组。
  *
  * 值集真源是 contract 的领域模块（C5 上收），字典数据只是它们的**展示副本**：
  * server 写日志 / 缓存时落下的是 contract 值，admin 的 `dictType` 列按值查字典行取标签。
  * seed 少一个值 = 该值显示裸串；多一个值 = 死行（永远匹配不到新数据）。
  * 纯展示型字典（`gbt_nation` / `gbt_edu` 等）不纳管 —— 它们的值集是国标文本，
- * 不是交叉 wire 枚举。`gbt_sex` 例外（D13）：它是 `sys_user.gender` 的字典副本，
- * 值集与 contract `SysUserGenderConst` 一一对应，只是 dict 列存字符串、DTO 存数值。
- *
- * `sys_shared_status` 不是语义枚举，但它的 `'true'` / `'false'` 是
- * `@walnut/hoc/valueCodec` 与表格布尔列的**值协议**（C7 上收为 `DictBooleanValueConst`），
- * 所以一并全等核对。
+ * 不是交叉 wire 枚举。`gbt_sex` 例外：它是 `sys_user.gender` 的字典副本，
  */
 export const DICT_CONTRACT_PARITY: ReadonlyArray<DictParitySource> = [
   {
@@ -332,7 +279,7 @@ export const DICT_CONTRACT_PARITY: ReadonlyArray<DictParitySource> = [
     contractFile: 'packages/platform-any/contract/src/domain.ts',
     contractConst: 'SysDictDataTagTypeConst',
   },
-  // D13：`gbt_sex` 的 dict value 是字符串 `'0'`/`'1'`/`'2'`/`'9'`，contract
+  //`gbt_sex` 的 dict value 是字符串 `'0'`/`'1'`/`'2'`/`'9'`，contract
   // `SysUserGenderConst` 是数值 0/1/2/9（GB 标准；wire / DTO 面保持数值，历史语义如此）。
   // 映射规则在条目上显式声明，parity 按 `String(v)` 对齐后全等比对。
   {
@@ -389,7 +336,7 @@ export function parseContractConstValues(
 }
 
 /**
- * 从 contract 源码提取某个 `as const` 常量对象的**数值**值集（D13）。
+ * 从 contract 源码提取某个 `as const` 常量对象的**数值**值集。
  *
  * 只认 `export const NAME = { KEY: 数字 … } as const` 形态。供 `stringifiedNumber`
  * 映射使用；块里一个数值都没解析到同样直接抛（防止映射静默退化成空集）。
@@ -419,10 +366,9 @@ export function parseContractConstNumberValues(
  * `Record<DictValueMapping, …>` 强制穷举：新增规则必须在这里落实现，parity 比对处
  * 永远拿不到「未映射的数值」—— 隐式转换没有入口。
  *
- * `stringifiedNumber` 的原因（D13）：`sys_dict_data.value` 是字符列，`gbt_sex` 历史
+ * `stringifiedNumber` 的原因：`sys_dict_data.value` 是字符列，`gbt_sex` 历史
  * 落库值就是 `'0'`/`'1'`/`'2'`/`'9'`；而 contract `SysUserGenderConst` 是 DTO / wire
  * 面的数值 0/1/2/9（GB 标准 + `sys_user.gender` smallint + CHECK 约束）。两侧都不能
- * 改型，所以只在此处按 `String(v)` 对齐，语义上仍是同一组枚举值。
  */
 const DICT_VALUE_MAPPING_IMPLS: Record<
   DictValueMapping,
@@ -437,7 +383,6 @@ const DICT_VALUE_MAPPING_IMPLS: Record<
  *
  * 与权限 parity 同一口径：读**源码文本**，不 import 构建产物；文件缺失 / 常量形态变化
  * 一律抛（fail loudly），不静默退化成空集。条目声明了 `valueMapping` 的，按映射表
- * 转成 dict 值列的字符串形态后再返回。
  */
 export function loadContractDictValues(
   repoRoot = REPO_ROOT,
@@ -476,10 +421,6 @@ interface Row extends Record<string, unknown> {}
  *
  * `contractPermissions` / `contractDictValues` / `contractMenuEnums` 缺省用真实仓库的
  * contract 值集：夹具根目录是临时目录、不含 `packages/`，判据的来源必须是「仓库当前
- * 真正的契约」。
- *
- * `adminViewModules` 缺省从 `repoRoot` 的 admin 源码读（夹具根目录没有 admin 源码时返回
- * `null`，菜单↔视图对账跳过 —— 真实门禁路径由 `main` 断言目录存在，不会静默跳过）。
  */
 export function collectFindings(
   repoRoot: string,
@@ -614,18 +555,6 @@ export function collectFindings(
  * 值集**全等**，且每组值集显式按**排序数组**比较。
  *
  * 为什么是两个方向都要查：
- * - seed 少值 → server 落库的新值在字典里查不到标签，日志 / 缓存页显示裸串（静默、只影响展示）；
- * - seed 多值 → 死行永远匹配不到新数据，还会在筛选下拉里出现（让人误以为该值仍在用）。
- *
- * C4 增强（C7 review 挂账）：
- * - **显式报重复值**：旧实现把 seed 值塞进 `Set`，同类型同值两行会静默去重 —— 下拉里出现
- *   两个同值选项 / 排序不确定，而 parity 照样绿。现在先按数组统计重复再比较排序后的值集。
- * - **label 必须已翻译**：受管字典行是展示副本，`label` 是 i18n key，必须在 zh_CN 与
- *   en_US 的 `sys_locale` 里都存在 —— 缺一个语言就是裸 key 显示在页面上（C7 新增的
- *   8 个 label 键当时就是靠人工补的，没有机械判据）。
- *
- * 受管字典的类型行必须存在：只删字典类型会让整张表从核对里消失（空集 vs 空集恒通过），
- * 所以缺类型行本身也判红。缺失集合文件不在这里重复报（`REQUIRED_COLLECTIONS` 已覆盖）。
  */
 function dictParityFindings(
   typeRows: Row[] | undefined,
@@ -759,7 +688,7 @@ function dictParityFindings(
 export const ADMIN_VIEWS_DIR = 'apps/admin/src/views'
 
 /**
- * glob 锚点（C4 review P3-7）：`ADMIN_VIEWS_DIR` 的 fs 枚举镜像的是 route.ts 里那行
+ * glob 锚点（C4 review）：`ADMIN_VIEWS_DIR` 的 fs 枚举镜像的是 route.ts 里那行
  * `import.meta.glob`（`../../views` 递归匹配全部 `.vue`）。route.ts 把 glob 改窄（例如只收
  * `views/system`）时，门禁仍按全量视图对账 —— 判定口径分叉且无人发现。用例直接断言
  * route.ts 源码含该字面量（真实仓库用例），改窄 / 换形态立刻红。
@@ -816,14 +745,6 @@ export function readAdminViewModules(repoRoot = REPO_ROOT): IAdminViewModule[] |
  *
  * `resolveViewModules(node.component)` 在 glob 集合里匹配不到时返回 `undefined`，
  * `buildRoutes` 仍然把这条记录注册进 vue-router（组件缺失 / 子路由缺失）—— 访问该菜单
- * 是**空白页**，构建与类型检查都不报错。名字侧同理：keep-alive 的 `include` 用的是
- * 菜单 name，而组件缓存按 `defineOptions({ name })` 匹配，两者不一致时缓存静默失效
- * （tab 切回来重新渲染，没有任何报错）。
- *
- * 判据（只查 `type = 'menu'` 且 `ternal = 'none'` 的行：catalog 由父级组件兜底，
- * external / internal 由 `resolveIFrameComponent` 兜底，都不需要视图文件）：
- * 1. `component` 必须命中 glob 集合；
- * 2. 目标组件必须有 `defineOptions({ name })`，且与菜单 `name` 相同。
  */
 export function collectMenuViewFindings(
   menuRows: Row[] | undefined,
@@ -898,15 +819,10 @@ export function collectMenuViewFindings(
 }
 
 /**
- * `sys_menu.type` / `sys_menu.ternal` 枚举校验（C4 review P2-3）。
+ * `sys_menu.type` / `sys_menu.ternal` 枚举校验（C4 review）。
  *
  * 为什么必须做在 component/name 对账**之前**：对账只查 `type = 'menu'` 且
  * `ternal = 'none'` 的行。把 `type` 拼成 `Menu` / `elementt` 之类的未知值，整行就会从
- * 对账里静默消失（门禁变安慰剂）；`ternal` 同理（未知值被当成非 none 跳过）。
- *
- * 值集来自 contract 源码（`MenuType` / `MenuTernal`，`loadContractMenuEnums`）。`ternal`
- * 缺省（null / undefined）按列默认值 `none` 处理 —— 与 `collectMenuViewFindings` 的过滤
- * 口径 `String(row.ternal ?? 'none')` 一致；`type` 是必填列，null / 未知值都判红。
  */
 export function menuEnumFindings(
   rows: Row[] | undefined,
@@ -950,9 +866,6 @@ export function menuEnumFindings(
  *
  * 为什么单向往：菜单登记是**产品侧**决策（哪些权限点进菜单、授给哪个角色），
  * 「每个权限都必须有菜单行」不是机械事实；但反过来「菜单里出现没有 controller 执行点的
- * 权限串」一定是死权限 —— 授了也不会生效，还会让管理员误以为按钮能用。
- *
- * 只查 `permission` 列（element 行的权限点）；catalog / menu 行该列为 null，不参与。
  */
 function menuPermissionFindings(
   rows: Row[] | undefined,
@@ -1113,6 +1026,52 @@ function referentialFindings(
   const userIds = ids('sys_user')
   const langIds = ids('sys_lang')
   const dictTypeIds = ids('sys_dict_type')
+
+  // ── realm 值域与跨域授权（账号域隔离的 seed 侧判据） ───────────────────────
+  // 缺省按 admin 处理（与 PG 列 DEFAULT / 实体默认一致）；显式值只允许 admin / app。
+  const SEED_REALMS = new Set(['admin', 'app'])
+  const realmOf = (row: Row): string =>
+    row.realm === undefined || row.realm === null ? 'admin' : String(row.realm)
+  const realmById = (name: string): Map<string, string> =>
+    new Map((loaded.get(name) ?? []).map((row) => [String(row.id), realmOf(row)]))
+
+  for (const collection of ['sys_user', 'sys_role', 'sys_menu'] as const) {
+    for (const row of loaded.get(collection) ?? []) {
+      if (row.realm !== undefined && !SEED_REALMS.has(String(row.realm)))
+        findings.push({
+          file: `${seedDir}/${collection}.json`,
+          detail: `realm 只能是 admin / app（${String(row.id)} 收到 ${String(row.realm)}）`,
+        })
+    }
+  }
+
+  const userRealmById = realmById('sys_user')
+  const roleRealmById = realmById('sys_role')
+  const menuRealmById = realmById('sys_menu')
+
+  for (const row of loaded.get('sys_user_role') ?? []) {
+    const userRealm = userRealmById.get(String(row.user_id))
+    const roleRealm = roleRealmById.get(String(row.role_id))
+    if (userRealm !== undefined && roleRealm !== undefined && userRealm !== roleRealm)
+      findings.push({
+        file: `${seedDir}/sys_user_role.json`,
+        detail: `跨 realm 授权：用户 ${String(row.user_id)}（${userRealm}）挂角色 ${String(
+          row.role_id,
+        )}（${roleRealm}）`,
+      })
+  }
+
+  for (const row of loaded.get('sys_role_menu') ?? []) {
+    const roleRealm = roleRealmById.get(String(row.role_id))
+    const menuRealm = menuRealmById.get(String(row.menu_id))
+    if (roleRealm !== undefined && menuRealm !== undefined && roleRealm !== menuRealm)
+      findings.push({
+        file: `${seedDir}/sys_role_menu.json`,
+        detail: `跨 realm 授权：角色 ${String(row.role_id)}（${roleRealm}）挂菜单 ${String(
+          row.menu_id,
+        )}（${menuRealm}）`,
+      })
+  }
 
   for (const row of loaded.get('sys_user_role') ?? []) {
     if (!userIds.has(String(row.user_id)))

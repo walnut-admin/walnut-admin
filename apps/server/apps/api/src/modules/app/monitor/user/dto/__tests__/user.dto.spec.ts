@@ -8,16 +8,9 @@ import {
 } from '../user.dto'
 
 /**
- * P0-2（设备追踪 P0 批）的机械闸门：**原始浏览器指纹绝不出现在响应面**。
- *
- * 背景：`deviceId = HMAC(指纹, 服务端 key)`（review 实测 MATCH），crypto 之前 monitor 的
- * list / read 出参里带着原始指纹 ⇒ 「读到别人指纹 → 匿名 POST /system/device/initial
- * 铸出该设备的合法 cookie → 订阅对方 OAuth 结果流」是一条可复现的账号接管链。
- *
- * 这里按全局 ClassSerializerInterceptor 的同一口径（`excludeExtraneousValues: true`，
- * 见 app/src/main.ts:157）把 DTO 实例化 + 序列化，断言指纹字段消失；同时守住
- * 「请求面还留着它」（心跳 body 仍以 visitorId 作行键，P1-3 另批处理）—— 两侧一起钉，
- * 免得下一次为了修 P1-3 又把它加回基座。
+ * （设备追踪批）的机械闸门：**原始浏览器指纹绝不出现在响应面**。
+ * 背景：`deviceId = HMAC(指纹, 服务端 key)`（review 实测 MATCH），crypto 之前 monitor 的 list / read 出参里带着原始指纹 ⇒ 「读到别人指纹 → 匿名 POST /system/device/initial 铸出该设备的合法 cookie → 订阅对方 OAuth 结果流」是一条可复现的账号接管链。
+ * 这里按全局 ClassSerializerInterceptor 的同一口径（`excludeExtraneousValues: true`，见 app/src/main.ts:157）把 DTO 实例化 + 序列化，断言指纹字段消失；同时守住「请求面还留着它」（心跳 body 仍以 visitorId 作行键， 另批处理）—— 两侧一起钉，免得下一次为了修又把它加回基座。
  */
 
 const rawVisitorId = '020ce1fb9ab27da269915faff17a6814'

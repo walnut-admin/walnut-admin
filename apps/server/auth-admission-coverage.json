@@ -1,0 +1,14 @@
+{
+  "generatedAt": "2026-12-14T12:11:57.113Z",
+  "sourceDigest": "sha256:786e1d32827d8ac2d31523cb9f767dfa433b92f38d4a2e290d2ff577782386d1",
+  "totals": {
+    "handlers": 243,
+    "controllers": 55,
+    "missingRealm": 0,
+    "missingCategory": 0,
+    "missingPublicReason": 0,
+    "classPublicUnscoped": 0,
+    "socketUncovered": 0
+  },
+  "allZero": true
+}

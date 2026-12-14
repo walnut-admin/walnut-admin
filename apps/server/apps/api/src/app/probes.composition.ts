@@ -5,39 +5,13 @@ import type { DataSource } from 'typeorm'
 
 /**
  * 探针组合（W2-B）：`/health/live` 与 `/health/ready` 的**挂载时机契约**。
- *
  * ## 必须在 `NestFactory.create()` 之后、`app.listen()` 之前挂载
- *
- * 这里注册的是**裸 Express 路由**（`app.getHttpAdapter().getInstance().get(...)`），
- * 它只进 Express 自己的路由表。Nest 的 router（controllers）、全局中间件、整条
- * `APP_GUARD` 链、全局响应包装拦截器、全局异常过滤器与兜底 404 handler 全部在
- * `listen()` 触发的 `app.init()` 里才注册 —— 于是请求先被本文件的路由接住，
- * 探针因此逃逸整套 Nest 增强链。
- *
- * **为什么必须逃逸**：
- * - 全局异常过滤器把一切错误兜成 **HTTP 200**（`body.code = 50000`），readiness
- *   永远 200 就失去意义，编排层看不出依赖已挂；
- * - 11 个 `APP_GUARD` 要求设备指纹 / JWT / 签名等握手，容器 healthcheck 与部署自检
- *   不可能完成；
- * - 全局成功拦截器会把响应包成 `{ code, data, message }`，探针契约应保持最小 JSON。
- *
- * 同理，本文件的 raw 路由**不会进入 openapi.json**（没有 Nest 装饰器，RouterExplorer
- * 不扫描）—— `pnpm openapi:export` 应保持零 diff。
- *
+ * 这里注册的是**裸 Express 路由**（`app.getHttpAdapter().getInstance().get(...)`），它只进 Express 自己的路由表。Nest 的 router（controllers）、全局中间件、整条 `APP_GUARD` 链、全局响应包装拦截器、全局异常过滤器与兜底 404 handler 全部在 `listen()` 触发的 `app.init()` 里才注册 —— 于是请求先被本文件的路由接住，探针因此逃逸整套 Nest 增强链。**为什么必须逃逸**：
+ * 全局异常过滤器把一切错误兜成 **HTTP 200**（`body.code = 50000`），readiness 永远 200 就失去意义，编排层看不出依赖已挂；11 个 `APP_GUARD` 要求设备指纹 / JWT / 签名等握手，容器 healthcheck 与部署自检不可能完成；全局成功拦截器会把响应包成 `{ code, data, message }`，探针契约应保持最小 JSON。
+ * 同理，本文件的 raw 路由**不会进入 openapi.json**（没有 Nest 装饰器，RouterExplorer 不扫描）—— `pnpm openapi:export` 应保持零 diff。
  * ## 安全边界
- *
- * 响应体只有 `status` 与 `checks.{pg,redis}` 的二值，**不暴露**版本号、主机名、
- * IP / 连接串、耗时与错误栈；`Cache-Control: no-store` 防中间缓存。公网不可达：
- * `deploy/nginx/conf.d/api.conf` 对 `/health/` 直接 404，探针只挂在编排网络
- * （docker compose healthcheck / 部署自检）内部。
- *
+ * 响应体只有 `status` 与 `checks.{pg,redis}` 的二值，**不暴露**版本号、主机名、IP / 连接串、耗时与错误栈；`Cache-Control: no-store` 防中间缓存。公网不可达：`deploy/nginx/conf.d/api.conf` 对 `/health/` 直接 404，探针只挂在编排网络（docker compose healthcheck / 部署自检）内部。
  * ## liveness / readiness 语义
- *
- * - `/health/live`：进程存活即刻 200，**不探依赖** —— 依赖故障不该让编排层重启一个
- *   健康的进程。
- * - `/health/ready`：并发探 PG（`SELECT 1`）与 Redis（`PING`），各自 1.5s 超时；
- *   全过 200，任一失败/超时 503。收到 SIGTERM / SIGINT 后进入 draining，直接 503
- *   `{ status: 'draining' }`（main.ts 置位，与 `enableShutdownHooks` 的优雅关闭并行）。
  */
 
 export const PROBE_LIVE_PATH = '/health/live'

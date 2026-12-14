@@ -1,22 +1,11 @@
 /**
  * 逐包写 `CHANGELOG.md`（git-cliff 渲染）—— 发版链紧接「消费意图」之后的写盘步骤。
  *
- * 两条硬规则（都有真实回退案例背书，改这里之前先读）：
- * ① 段落标题**永远带版本**：`--unreleased --tag vX.Y.Z` ⇒ `## X.Y.Z`，不产生 `## [Unreleased]`
- *    那种可以被叠加的段；
- * ② 写入**幂等**：目标文件里已有**我们写的**该版本段就跳过 —— 断点续跑（中断在「版本已 bump、
- *    还没提交」那一档）会重跑本步骤，不幂等就会写第二段。
- *    例外是 pnpm 直写的段（changesets 英文小标题）：那是残渣，必须**替换**而不是跳过，
- *    判据见 `isPnpmWrittenSection()`。
+ * 两条硬规则：① 段落标题永远带版本（`--unreleased --tag vX.Y.Z`），不产生可叠加的
+ * `## [Unreleased]`；② 写入幂等 —— 已有我们写的该版本段就跳过（断点续跑会重跑本步骤），
+ * 但 pnpm 直写的段是残渣，必须替换。渲染只到 stdout，落盘由本模块做（每包一级标题不同）。
  *
- * 渲染与落盘的分工：git-cliff 只渲到 stdout（`--config cliff.toml`），**落盘由本模块做**
- * （拼一级标题 + 前缀新段）。这样每包不同的一级标题（`# @walnut/<包名>`）不需要逐包覆盖
- * git-cliff 的 header 配置，两边也不用猜对方的空白处理。
- *
- * 失败口径：单个包渲染失败 ⇒ 收集起来、最后 `die(1)` **中止整个发版**（此刻 tag 还没打，
- * 停下只是一次重跑；放过去就是「tag 已发、这一版的 changelog 永远补不回来」）。
- * 「本次没有该包的条目」是**正常跳过**，与渲染失败必须分开报。
- *
+ * 单个包渲染失败 ⇒ 收集后中止整个发版（此刻 tag 还没打）；「本次没有条目」是正常跳过。
  * 不做什么：不算版本号、不决定 bump、不提交、不打标、不读 `.changeset/**`。
  */
 
@@ -55,16 +44,9 @@ function changelogPackages(): ChangelogPackage[] {
 
 /**
  * 「不属于任何包」的路径模式（仓库根相对、给 git-cliff 的 `--include-path`）。
- *
- * 为什么需要：按路径归属时，根级文件（`turbo.json`、`pnpm-lock.yaml`、`deploy/**`、`.github/**`…）
- * 不属于任何包 ⇒ 谁都不会记它们；而本仓的既有口径是「这类改动归主应用」（否则会出现
- * 「发了一版但主页 changelog 是空的」）。这里从 `git ls-files` 现算，不维护手写清单。
- *
- * 两种粒度，别退化成「一律 `<顶层段>/**`」：
- *   - 顶层段里**没有**包目录（`deploy` / `.github` / `cliff.toml` …）⇒ 整段纳入 `<顶层段>/**`；
- *   - 顶层段里**住着**包目录（`apps` → `apps/admin`、`tooling` → `tooling/scripts`）
- *     ⇒ 只能精确到**文件本身**（如 `apps/README.md`）。写成 `apps/**` 会把 `apps/server/**`
- *     也扫进来，于是 server 的提交同时出现在 admin 的 changelog 里（跨包重复）。
+ * 根级文件不属于任何包，但既有口径是「这类改动归主应用」，否则会出现「发了一版但主页
+ * changelog 是空的」。从 `git ls-files` 现算：顶层段没有包目录就整段纳入；住着包目录的
+ *（如 apps）只能精确到文件本身，否则会把子包的提交也扫进父包（跨包重复）。
  */
 export function outsidePackagePatterns(packageDirs: string[], trackedFiles: string[]): string[] {
   const dirs = packageDirs.filter(Boolean)
@@ -87,12 +69,9 @@ export function includePathsFor(dir: string, outsidePatterns: string[], mainDir:
 }
 
 /**
- * 该包要**排除**的路径：住得更深的嵌套包。
- *
- * 为什么必须排：`--include-path` 之间是**或**关系，而 `**` 跨目录段 ⇒ 父包的 `<dir>/**`
- * 会把 `<dir>/<子包>/**` 一起匹配进来，于是子包的提交同时出现在父包与它自己的
- * changelog 里 —— 与意图归属（最长前缀）不一致，是**跨包重复**。
- * `exclude-path` 优先于 `include-path`（git-cliff 文档明写），故这一对参数就是精确的「只认自己」。
+ * 该包要**排除**的路径：住得更深的嵌套包。`--include-path` 之间是或关系，父包的
+ * `<dir>/**` 会把子包一起匹配进来，造成跨包重复。`exclude-path` 优先于 include，
+ * 这一对参数就是精确的「只认自己」。
  */
 export function excludePathsFor(dir: string, allDirs: string[]): string[] {
   return allDirs
@@ -140,13 +119,8 @@ export function normalizeRendered(rendered: string): string {
 }
 
 /**
- * 拼出 `一级标题 + 新段 + 旧内容`。
- *
- * 旧内容里的标题要**恰好处理一次**，否则文件会出现两个 H1（git 平台与面板都按第一个 H1 认包名）：
- *   - 与期望 header 逐字相同 ⇒ 剥掉它，由我们重新写出；
- *   - 是**别的一级标题**（包改名 / 历史格式差异）⇒ 用期望标题替换它（不能留两份）；
- *   - 没有一级标题 ⇒ 原样接在后面。
- * 新包首次发版（文件不存在）只写 `标题 + 新段`。
+ * 拼出 `一级标题 + 新段 + 旧内容`。旧内容里的标题恰好处理一次：与期望相同就剥掉重写，
+ * 是别的一级标题就替换（不能留两份），没有就原样接上。新包首次发版只写标题 + 新段。
  */
 export function composeChangelog(input: {
   existing: string
@@ -172,15 +146,10 @@ export function hasVersionSection(markdown: string, version: string): boolean {
 }
 
 /**
- * 这个段是不是 **pnpm（changesets 格式）自己写的**。
- *
- * 判据：changesets 的小标题是固定英文 `### Patch Changes` / `### Minor Changes` /
- * `### Major Changes`；本仓 git-cliff 的分类标题是中文（`### 修复` 等），两者不会撞。
- *
- * 为什么需要它：`versioning.changelog.storage: registry` 的契约是「pnpm 不往仓库落 changelog」，
- * 但 **pnpm 12.26.0 起会直接写各包 `CHANGELOG.md`**（实测：一次 `version -r` 写满 25 份，
- * 不再落到 `.changeset/changelogs/` 寄存区）。若不识别，本模块的幂等判据会把 pnpm 的段当成
- * 「我们自己写过了」而全部跳过 ⇒ release commit 里留下 pnpm 的英文裸段，git-cliff 的产物永远写不进去。
+ * 这个段是不是 pnpm（changesets 格式）自己写的：小标题是固定英文
+ * `### Patch/Minor/Major Changes`，与 git-cliff 的中文标题不撞。
+ * pnpm 12.26.0 起会直接写各包 CHANGELOG，若不识别，幂等判据会把残渣当成「已写过」而
+ * 全部跳过，git-cliff 的产物永远写不进去。
  */
 export function isPnpmWrittenSection(section: string): boolean {
   return /^### (Patch|Minor|Major) Changes\s*$/m.test(section)
@@ -207,11 +176,8 @@ export function hasEntries(section: string): boolean {
 }
 
 /**
- * cliff.toml 里写死的那份仓库地址，必须与 `git remote get-url origin` 一致。
- *
- * 为什么必须断言：模板里的 commit / PR 链接是**字面量**（`commit.remote` 只在 API 返回过该
- * commit 时才存在，不是 URL 的来源）。仓库改名 / 换 remote 之后不报错的话，写进仓库与 Release
- * 的链接会**全部 404**，而且是静默的。
+ * cliff.toml 里写死的仓库地址必须与 `git remote get-url origin` 一致。模板里的
+ * commit / PR 链接是字面量，仓库改名 / 换 remote 后不报错的话会静默全部 404。
  */
 export function assertCliffRemoteMatches(): void {
   const remote = gitRemoteUrl()

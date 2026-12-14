@@ -7,15 +7,6 @@
  * admin 的 `@/hooks/app/useAppDark` —— 那是宿主能力，包边界（`hoist: false`）解析不到，
  * 第二个消费方也无处接线。现在改成 inject 座位：宿主在 bootstrap 里
  * `app.provide(UI_THEME_SEAT, { isDark: () => … })`，包层用 `useUiDarkMode()` 取值。
- *
- * ## 为什么 fallback 是「亮色」
- *
- * 座位没 provide 时（第二个消费方、单元测试、storybook）没有宿主主题可用，亮色是浏览器里
- * 唯一无歧义的安全默认：组件照常渲染，只是不跟进暗色。暗色是宿主的展示偏好，
- * 不是组件自身的业务状态 —— 组件不该替宿主猜。
- *
- * 契约与 `accessibility.ts` 同形：座位住在 base（最低层，上层都能 import），
- * `isDark` 收 `MaybeRefOrGetter<boolean>`，宿主传 getter 即可保持响应式。
  */
 
 import type { ComputedRef, InjectionKey, MaybeRefOrGetter } from 'vue'

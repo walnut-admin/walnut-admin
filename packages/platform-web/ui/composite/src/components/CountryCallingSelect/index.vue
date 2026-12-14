@@ -82,7 +82,6 @@ const getSortOptions = computed<SelectMixedOption[]>(() => {
 // auto detect user country code
 // online: use the host-provided `defaultCountry` (admin injects geo store result)
 // offline: use `navigator.language` and `Intl.Locale` to get the `region` as country code,
-// and keep reacting when the browser language changes
 watch(
   () => [autoDefaultCountry, defaultCountry, isOnline.value, language.value],
   async () => {

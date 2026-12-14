@@ -1,0 +1,33 @@
+import type { SecureStorageMode, SecureStorageStatus } from '@/session/secure-storage'
+import { createSecureSessionStorage } from '@/session/secure-storage'
+import { createSessionStore } from '@/session/session'
+import { createFetchHttpClient } from './fetch-client'
+
+/**
+ * app 级 HTTP / 会话单例。
+ *
+ * 所有 API 模块与页面共享同一个 store：登录页写入的 AT/RT/signKey 必须被后续请求
+ * 立即看到；登录页只导入 device / OTP API，不直接持有 token。
+ *
+ * 存储：原生端 AES-256-GCM（Android Keystore），web 开发态显式降级 localStorage，
+ * 生产 web 只保留内存态。`main.ts` 必须在 mount 前 await `sessionStorageReady`。
+ */
+export const secureSessionStorage = createSecureSessionStorage()
+
+export const sessionStorageReady = secureSessionStorage.ready
+
+export const getSessionStorageStatus = (): SecureStorageStatus => secureSessionStorage.status()
+
+export const getSessionStorageMode = (): SecureStorageMode => secureSessionStorage.mode()
+
+export const subscribeSessionStorageStatus = (listener: () => void): (() => void) =>
+  secureSessionStorage.subscribe(listener)
+
+export const flushSessionStorage = (): Promise<void> => secureSessionStorage.flush()
+
+export const sessionStore = createSessionStore(secureSessionStorage)
+
+export const http = createFetchHttpClient({
+  baseURL: import.meta.env.VITE_API_BASE_URL,
+  sessionStore,
+})

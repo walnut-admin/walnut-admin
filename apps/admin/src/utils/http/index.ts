@@ -18,7 +18,6 @@ bindAppAxios(AppAxios)
  *
  * 为什么需要一个步骤而不是靠 import 副作用：改造后 `api/**` 只依赖 `./instance` 的 getter，
  * 应用图里再没有别处**必须**求值本模块 —— 没有这一步，`new Axios(...)`（即拦截器表的求值时机）
- * 就悬在「谁先 import 谁负责」上。构造本身不依赖 pinia / router，放在启动最早执行即可。
  */
 export function setupAppAxios() {
   return AppAxios

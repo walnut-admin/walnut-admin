@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { WalnutAdminGuardFunctional } from '../functional.guard'
 
 /**
- * F-24（CQ-008）：functional guard 对设置值 `JSON.parse` 无兜底 —— 管理端可写的设置串
+ * （CQ-008）：functional guard 对设置值 `JSON.parse` 无兜底 —— 管理端可写的设置串
  * 一旦是坏 JSON，挂本 guard 的**整域**端点从「开关关闭」退化成 50000（SyntaxError 冒到
  * 全局过滤器）。修复后解析失败按「设置缺失」语义收口：defaultClosed 端点 50301，
  * 其余放行，两者都留 warn 现场。
@@ -30,7 +30,7 @@ function createContext(): ExecutionContext {
 }
 
 interface IGuardOptions {
-  /** getAppSettings() 的返回值（显式 null = 缓存整体缺失） */
+  /** getAppSettings 的返回值（显式 null = 缓存整体缺失） */
   settings?: Record<string, unknown> | null
   /** 是否声明 defaultClosed（Google 登录那种「缺省即关闭」的端点） */
   defaultClosed?: boolean

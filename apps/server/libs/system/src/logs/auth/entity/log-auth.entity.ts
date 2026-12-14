@@ -1,3 +1,4 @@
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn } from 'typeorm'
 
 /**
@@ -55,6 +56,17 @@ export class SysLogAuthEntity {
   @Index('idx_log_auth_device')
   @Column({ type: 'text', name: 'device_id', nullable: true })
   deviceId: string | null
+
+  /**
+   * 登录尝试的端维度（事故复盘区分网页 / 桌面壳 / 小程序 / App）。
+   * 旧行迁移回填 admin-web / admin。审计快照列，保留；
+   * CHECK `ck_log_auth_client_type` / `ck_log_auth_realm` 在 migration。
+   */
+  @Column({ type: 'varchar', length: 24, name: 'client_type', default: 'admin-web' })
+  clientType: IWalnutAdminClientType
+
+  @Column({ type: 'varchar', length: 16, name: 'realm', default: 'admin' })
+  realm: IWalnutAdminRealm
 
   // 原 createdAt 改名；CreateDateColumn 应用端赋值 + DDL DEFAULT now() 兜底 raw SQL（phase2 5.4）
   @CreateDateColumn({ type: 'timestamptz', name: 'authenticated_at' })

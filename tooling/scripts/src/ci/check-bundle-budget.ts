@@ -6,50 +6,7 @@
  *
  * 「首屏体积」在本仓是一个没有主人的数字：构建照样成功、lint / 类型 / 测试全绿，而某个 import
  * 一旦从懒加载变成静态（或者某个依赖被顺手提到首屏），用户看到的第一个字节就要多等几百 KB。
- * 2026-11 P4 审计里这条结论是「should become a gate」——因为这类回归**没有任何现有闸看得见**。
- *
- * 2026-11 的 C13 审计又补了两条：**登录页闭包**与**重依赖黑名单**。原因是实测发现
- * 「dev server 看不出来」：`vendor` 是一个共享大 chunk，任何懒加载包只要被 `vendor` 静态引用
- * 一次（或者干脆没被分出去），整包就会跟着 `modulepreload` 进首屏 —— 登录页拿到的
- * 和入口闭包几乎一样大。黑名单把「这些包必须有自己的 chunk、且不许出现在首屏」变成契约。
- *
- * ## 口径（与 P4 / C13 审计脚本一致）
- *
- * - 入口闭包 = `dist/index.html` 里的入口 `<script type="module">` + 全部 `<link rel="modulepreload">`，
- *   再沿 chunk 的**静态** `import` / `export … from` 做 BFS。动态 `import()` 是懒加载，不计入首屏
- *   （Vite 的 `__vitePreload(() => import(...))` 同样不算）。
- * - 登录页闭包 = 入口闭包 ∪ **登录视图 chunk** 出发的静态闭包。登录 chunk 按内容标记定位
- *   （见 {@link LOGIN_CHUNK_MARKERS}）：dist 里没有路由表，只有这个办法不依赖构建期仪表。
- * - 体积是 **gzip level 9**（`zlib.constants.Z_BEST_COMPRESSION`）逐个 chunk 复算后求和，与压缩插件
- *   的口径一致；不看磁盘上已有的 `.gz`（小 chunk 可能因为阈值没有预压缩文件）。
- * - sourcemap **必须零残留**：`vite.config` 开了 sourcemap，配置约定是 Sentry 上传后由
- *   `filesToDeleteAfterUpload` 删光。产物里还躺着 `.map` 说明删除没生效（或上传被跳过）——
- *   那会把源码（含注释与未压缩逻辑）随公开产物一起发布。
- *
- * ## 重依赖黑名单的判据
- *
- * 黑名单是「包名 → 该包的专属 chunk 名」的常量表（{@link HEAVY_LAZY_PACKAGES}），与
- * `apps/admin/vite.config.ts` 的 `LAZY_VENDOR_GROUPS` 一一对应。每个包在产物里必须**有**自己的
- * `vendor-<组名>-<hash>.js`；只要这个 chunk 落在入口闭包或登录闭包里就红。
- * 「专属 chunk 不见了」也红 —— 那意味着组被删了（包已回流 `vendor`）或包已不再使用，
- * 两种情况都必须**显式**处理：要么恢复组，要么从这个表里删掉。
- *
- * **新增依赖若真需要进首屏，必须在此处显式讨论** —— 不要把它从黑名单里悄悄删掉。
- * 反过来，新依赖若只是懒加载用到，请先在 vite.config 加组、再在这里登记。
- *
- * ## 预算
- *
- * {@link INITIAL_JS_GZIP_BUDGET_BYTES} / {@link LOGIN_JS_GZIP_BUDGET_BYTES} 的取值口径写在各自的
- * 注释里：当前实测 + 约 16%~21% 余量。超出即红 —— 先看输出里的 top 5 最大 chunk 与报告模式
- * （`--report`）的明细，查清楚「是谁进了首屏」，再决定是拆依赖还是复核预算口径。
- * **不要**为了让门禁变绿直接抬预算：那个数字是给人看的信号，不是配置项。
- *
- * ## 为什么不在 prepush 里
- *
- * prepush **一条构建命令都不跑**（见 prepush.ts 顶部）。没有 `dist` 时这道门禁只能报「前置条件
- * 未满足」，放进推送前只会制造噪声。它接在发版 workflow 的产物构建之后（`release.yml` 的
- * images job），也可以本地对着已有的 `dist` 手工跑：`pnpm walnut check:bundle-budget`，
- * 明细表用 `pnpm walnut check:bundle-budget --report`。
+ * 审计里这条结论是「should become a gate」——因为这类回归**没有任何现有闸看得见**。
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -67,7 +24,7 @@ export const DEFAULT_DIST_DIR = 'apps/admin/dist'
 /**
  * 入口闭包 JS 的 gzip 总量预算（字节）。
  *
- * 2026-11-29 C13 修源后实测 **815,704 B**（19 个 `LAZY_VENDOR_GROUPS` 把 lazy-only 包全部搬出
+ * C13 修源后实测 **815,704 B**（19 个 `LAZY_VENDOR_GROUPS` 把 lazy-only 包全部搬出
  * vendor；同一份产物在修前是 1,361,676 B —— 差 546 KB 全是从 vendor 里拆出去的懒加载包）。
  * 预算取整到 **983,040 B（960 KiB）**，约 **+20.5% 余量**：余量要盖住依赖补丁版本的体积漂移，
  * 但不能大到让一个新的大件（几百 KB）白混进来。
@@ -95,10 +52,6 @@ export const LOGIN_JS_GZIP_BUDGET_BYTES = 1_048_576
  * - `untyper1`：打字动画标题的 DOM id。
  *
  * 两个都改掉时门禁会报「找不到登录 chunk」（退出码 2）而不是静默通过 —— 那是刻意设计：
- * 改登录页模板的人需要回来同步这张标记表。
- *
- * 另注：产物若开了 `VITE_BUILD_OBFUSCATOR`（会编码字符串字面量），标记也会失效 ——
- * 那时的症状同样是退出码 2，先确认 obfuscator 没被打开，再考虑换成不会被编码的标记。
  */
 export const LOGIN_CHUNK_MARKERS = ['beian.miit.gov.cn', 'untyper1'] as const
 
@@ -120,7 +73,7 @@ export interface HeavyLazyPackage {
 /**
  * 重依赖黑名单：**只被懒加载页面用到**、绝不许出现在入口闭包里的包。
  *
- * 全部来自 2026-11-29 C13 审计（模块级静态可达判定：从入口沿静态 `importedIds` 做 BFS，
+ * 全部来自 C13 审计（模块级静态可达判定：从入口沿静态 `importedIds` 做 BFS，
  * 这些包在入口静态集里 0 个模块）。检出即说明有人把懒加载改成了静态 import，
  * 或者把它们的组从 vite.config 删了 —— 两种都要回到「显式讨论」这一步。
  *
@@ -280,7 +233,6 @@ function attrOf(tag: string, name: string): string | null {
  *
  * 只取顶层 `import` / `export … from`：动态 `import()` 是懒加载，不属首屏闭包。
  * 用 TypeScript 的解析器而不是正则 —— 压缩后的产物里字符串字面量很多，正则容易把
- * `"...import(...)... "` 之类的内容误当成模块边。
  */
 export function staticImportsOf(code: string, fileName = 'chunk.js'): string[] {
   const source = ts.createSourceFile(
@@ -390,7 +342,6 @@ export function initialClosure(distDir: string, urls: BundleUrlSets): string[] {
  *
  * 候选 = `dist/** /*.js` 里**同时**含 {@link LOGIN_CHUNK_MARKERS} 全部标记的文件。正常情况下
  * 恰好 1 个；多于 1 个时优先取归一化名是 `auth.js` 的那个（路由视图的 chunk 名来自目录名）。
- * 一个都没有 ⇒ `PreconditionError`：说明登录页模板换掉了标记字面量，需要回来同步这张表。
  */
 export function findLoginChunk(distDir: string, files: readonly string[]): string {
   const candidates = files.filter((rel) => {

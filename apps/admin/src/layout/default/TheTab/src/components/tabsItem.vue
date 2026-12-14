@@ -32,8 +32,6 @@ const { onTabRemove } = getTabsContext()
 // only show when not mobile
 // and
 // only show when tab affixed
-// and
-// pnly show when affix mode is pin
 const getShowAffixedPinIcon = computed(
   () =>
     !appStoreAdapter.isMobile &&
@@ -53,10 +51,6 @@ const getShowIcon = computed(
 // only show when not mobile
 // and
 // only show when tab not affixed
-// and
-// only show when showIcon is true
-// and
-// current tab
 const getShowDot = computed(
   () =>
     !appStoreAdapter.isMobile &&

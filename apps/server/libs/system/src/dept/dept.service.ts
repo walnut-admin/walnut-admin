@@ -18,14 +18,10 @@ type DeptTreeNode<T> = T & { children: DeptTreeNode<T>[] }
 
 /**
  * 部门服务 —— CRUD + 树查询。
- *
- * 删除策略：**软删**（`deleteSoftById`，快照进 sys_deleted + 原行硬删），删除前做两道
- * 业务前置校验并回受控错误：
+ * 删除策略：**软删**（`deleteSoftById`，快照进 sys_deleted + 原行硬删），删除前做两道业务前置校验并回受控错误：
  * 1. 有子部门 → 不许删（子树处理在应用层，不做级联；FK `fk_dept_parent` RESTRICT 兜底）；
  * 2. 有职工 → 不许删（FK `fk_employee_dept` RESTRICT 兜底）。
- *
- * 更新时防环：父节点不得是自身或自身后代（递归 CTE 取子树后判交）。数据层另有查询侧
- * 的 `CYCLE` 环保护兜底 —— 前置校验负责「不制造环」，CYCLE 负责「历史脏数据查询不悬挂」。
+ * 更新时防环：父节点不得是自身或自身后代（递归 CTE 取子树后判交）。数据层另有查询侧的 `CYCLE` 环保护兜底 —— 前置校验负责「不制造环」，CYCLE 负责「历史脏数据查询不悬挂」。
  */
 @Injectable()
 export class SysDeptService {
@@ -36,13 +32,8 @@ export class SysDeptService {
 
   /**
    * @description create dept (controller: create)
-   *
-   * F-25：与 delete 对齐事务口径 —— `deptCode` 查重是 check-then-write，事务外并发两笔
-   * 同码创建会双双通过查重（uq_dept_code 是最后防线，但它只保证「不重」，落库侧会给
-   * 出受控 40001 而不是业务语义的「先查后建」）。
-   *
-   * 这里**不锁**父行：新行在 INSERT 之前不存在，任何并发移动都不可能把新行卷进环里，
-   * 加锁只会把同一父节点下的并发创建串行化（无收益）。
+   * F-25：与 delete 对齐事务口径 —— `deptCode` 查重是 check-then-write，事务外并发两笔同码创建会双双通过查重（uq_dept_code 是最后防线，但它只保证「不重」，落库侧会给出受控 40001 而不是业务语义的「先查后建」）。
+   * 这里**不锁**父行：新行在 INSERT 之前不存在，任何并发移动都不可能把新行卷进环里，加锁只会把同一父节点下的并发创建串行化（无收益）。
    */
   async create(dto: SysDeptDTOCreateRequest, em?: EntityManager) {
     await this.ensureCodeAvailable(dto.deptCode, em)
@@ -79,12 +70,9 @@ export class SysDeptService {
         throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.system.dept.parentCycle' })
       }
 
-      // F-25 防环竞态：check-then-write 的读腿（存在性 + 子树判交）与写腿（update
-      // parent_id）必须在同一把锁下 —— 否则两笔反向移动（A→B、B→A）各自读到「对方
-      // 还不是我的子节点」后双双通过校验，把环写进库（查询侧 CYCLE 只能兜住读，兜不住
-      // 落库的环数据）。事务内按 id 升序锁「被移动行 + 目标父行」，两笔反向移动因此
-      // 串行：等锁者醒来读到的子树已包含胜者写下的新邻接关系 → 受控 40000。
-      // 无活跃事务（如单测直调 service）时该方法退化为普通读，行为与修复前一致。
+      // F-25 防环竞态：check-then-write 的读腿（存在性 + 子树判交）与写腿（update parent_id）必须在同一把锁下 —— 否则两笔反向移动（A→B、B→A）各自读到「对方
+      // 还不是我的子节点」后双双通过校验，把环写进库（查询侧 CYCLE 只能兜住读，兜不住落库的环数据）。事务内按 id 升序锁「被移动行 + 目标父行」，两笔反向移动因此
+      // 串行：等锁者醒来读到的子树已包含胜者写下的新邻接关系 → 受控 40000。无活跃事务（如单测直调 service）时该方法退化为普通读，行为与修复前一致。
       await this.deptBasicRepo.lockByIdsForUpdate([id, parentId], em)
 
       await this.ensureParentExists(parentId, em)
@@ -111,7 +99,7 @@ export class SysDeptService {
       payload.sortOrder = dto.sortOrder
     }
 
-    // 数据权限二期批 1：部门移动（parent_id 变更）改变旧/新祖先链的子树 ——
+    // 数据权限二期：部门移动（parent_id 变更）改变旧/新祖先链的子树 ——
     // 旧祖先链必须在 update 前取（update 之后 parent_id 已指向新父）。
     // 旧父节点本身也必须进集合（findAncestorDeptIds 不含自身，而旧父的子树已丢节点）。
     const oldAncestorIds =
@@ -147,7 +135,7 @@ export class SysDeptService {
       throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.system.dept.hasEmployees' })
     }
 
-    // 数据权限二期批 1：删除后 CTE 已查不到该子树，必须在删除前取 id 集合
+    // 数据权限二期：删除后 CTE 已查不到该子树，必须在删除前取 id 集合
     const subtreeIds = await this.deptBasicRepo.findDeptIdsInSubtree(id, em)
 
     const deleted = await this.deptBasicRepo.deleteSoftById(id, userId, em)

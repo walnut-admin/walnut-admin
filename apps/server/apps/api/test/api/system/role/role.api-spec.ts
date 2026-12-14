@@ -8,7 +8,11 @@ import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
@@ -54,7 +58,7 @@ describe('C 段：system/role CRUD 四件 + menus junction + root 守卫（真�
   /** role_name 全库唯一：本轮行统一前缀 */
   const rolePrefix = `api-spec-role-${seed8}`
   const menuPrefix = `apispec${seed8}`
-  /** 批 7 / L6：部门清单上限用例的部门行前缀（dept_code 全库唯一） */
+  /** / L6：部门清单上限用例的部门行前缀（dept_code 全库唯一） */
   const deptPrefix = `apispec-dept-${seed8}`
   let fixture: WalnutRootUserFixture | null = null
 
@@ -98,7 +102,7 @@ describe('C 段：system/role CRUD 四件 + menus junction + root 守卫（真�
     return row
   }
 
-  /** 批 7 / L6：直插部门行（200 条走 HTTP 太慢；FK 只要求 dept 存在） */
+  /** / L6：直插部门行（200 条走 HTTP 太慢；FK 只要求 dept 存在） */
   async function insertBulkDepts(count: number): Promise<string[]> {
     const rows: Array<{ id: string }> = await api.pgDataSource.query(
       `INSERT INTO sys_dept (dept_code, dept_name)
@@ -121,7 +125,7 @@ describe('C 段：system/role CRUD 四件 + menus junction + root 守卫（真�
   }
 
   /**
-   * 批 7 / L7：role:update 的操作日志由拦截器 fire-and-forget 落库 —— 轮询
+   * / L7：role:update 的操作日志由拦截器 fire-and-forget 落库 —— 轮询
    * sys_log_operate 的最新行，断言 before/after 快照（比 HTTP list 更直接；
    * 快照列本就不出现在 list/read 出参里，只能走 snapshot 端点或 DB）。
    */
@@ -174,7 +178,7 @@ describe('C 段：system/role CRUD 四件 + menus junction + root 守卫（真�
     ])
     await api.pgDataSource.query('DELETE FROM sys_role WHERE role_name LIKE $1', [`${rolePrefix}%`])
     await api.pgDataSource.query('DELETE FROM sys_menu WHERE name LIKE $1', [`${menuPrefix}%`])
-    // 批 7 / L6：部门行在角色（junction）删除后清，FK 不挡
+    // / L6：部门行在角色（junction）删除后清，FK 不挡
     await api.pgDataSource.query('DELETE FROM sys_dept WHERE dept_code LIKE $1', [`${deptPrefix}%`])
     collect.roleIds = []
     collect.menuIds = []
@@ -184,7 +188,7 @@ describe('C 段：system/role CRUD 四件 + menus junction + root 守卫（真�
   afterAll(async () => {
     if (api !== undefined && fixture !== null) {
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_role WHERE role_name LIKE $1', [
         `${rolePrefix}%`,
       ])

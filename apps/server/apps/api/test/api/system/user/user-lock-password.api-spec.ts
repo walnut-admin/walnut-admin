@@ -13,23 +13,22 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { compare } from 'bcryptjs'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 
 /**
- * L1（2026-11-27）：锁屏密码全套 server 侧回归 —— Q10 信封 / 计次退避 / fallback verify /
- * 登录即解锁 / 管理员重置 / D1 D2 缺陷。
- *
- * 与既有 `user-lock.api-spec.ts`（read + lock/unlock baseline）互补：本文件只覆盖 L1 新增与
- * 修复面，全部走真实 HTTP 全链（device → CAP → sign → JWT → MFA → Lock → Tx）。
- *
+ * L1：锁屏密码全套 server 侧回归 —— Q10 信封 / 计次退避 / fallback verify /登录即解锁 / 管理员重置缺陷。
+ * 与既有 `user-lock.api-spec.ts`（read + lock/unlock baseline）互补：本文件只覆盖 L1 新增与修复面，全部走真实 HTTP 全链（device → CAP → sign → JWT → MFA → Lock → Tx）。
  * 关键口径：
- * - **计次落在独立事务**：解锁失败会回滚请求事务，但 `lock_pwd_fail_count` 必须留下；
- * - **退避曲线**真源在 `lock-pwd-backoff.ts`（阈值 5、30s→1m→…→30m 封顶），这里读 DB 断言；
- * - **fallback 不签 token**：verify/finish 只解锁，不新建会话（规避 DuplicateSignIn）；
- * - **方案②**：完整登录成功 ⇒ 按 lockCrossDevice 解锁（跨设备=全解，单设备=只解本台）。
- *
+ * **计次落在独立事务**：解锁失败会回滚请求事务，但 `lock_pwd_fail_count` 必须留下；
+ * **退避曲线**真源在 `lock-pwd-backoff.ts`（阈值 5、30s→1m→…→30m 封顶），这里读 DB 断言；
+ * **fallback 不签 token**：verify/finish 只解锁，不新建会话（规避 DuplicateSignIn）；
+ * **方案②**：完整登录成功 ⇒ 按 lockCrossDevice 解锁（跨设备=全解，单设备=只解本台）。
  * 测试不得出现真实密钥字面量：RSA 公钥从运行中的 app key 读，AES key 每次随机。
  */
 
@@ -250,7 +249,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     }
 
     await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture!.userId])
-    await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture!.roleId])
+    await cleanupRootUserFixture(api.pgDataSource, fixture)
     await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
     await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture!.userId)
     await app.close()
@@ -277,7 +276,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     const data = bodyOf<LockStatus>(readRes).data
     expect(data.lockMode).toBe('security')
     expect(data.lockPwdSet).toBe(true)
-    // R1/D9：hash 永不出响应
+    // R1：hash 永不出响应
     expect(Object.hasOwn(data, 'lockPwdHash')).toBe(false)
   })
 
@@ -587,14 +586,15 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
   // ---------------------------------------------------------------- Q6 管理员重置
 
   it('Q6：管理员重置只解锁 + 清计次，不读不碰 hash；写审计日志', async () => {
-    // 目标 = 另一个用户：重置端点刻意**非 LockFree**（管理员自己被锁时不能用它给自己开后门），
-    // 所以调用方（root）不能同时是被锁的人。
+    // 目标 = 另一个**普通用户**：重置端点刻意**非 LockFree**（管理员被锁时不能给自己开后门），
+    // 且不用 registerRootUserFixture —— root↔root 属于受保护目标、会进 step-up 分支（本 spec
+    // 的 root actor 没绑验证方式 → 40000）；这里钉的是「root 操作普通目标」的重置语义。
     const targetApi = await WalnutApiClient.create(app)
-    const targetFixture = await registerRootUserFixture(
-      app,
-      targetApi.pgDataSource,
-      `ulkp-target-${seed8}`,
-    )
+    const targetFixture = await seedPermissionChainUser(app, targetApi.pgDataSource, {
+      userNamePrefix: `ulkp-target-${seed8}`,
+      grantedPermissions: [],
+      deniedPermissions: [],
+    })
     const targetTokens = await performHttpOpaqueLogin(targetApi, app, targetFixture)
     targetApi.setAuth(targetTokens)
     await targetApi.seedMfaVerifiedCache(targetFixture.userId)
@@ -670,12 +670,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
       }
       expect(found).toBeGreaterThan(0)
     } finally {
-      await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [targetFixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [targetFixture.roleId])
-      await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [
-        targetApi.deviceId,
-      ])
-      await api.cleanupWalnutCacheKeys(targetApi.deviceId, targetFixture.userId)
+      await cleanupPermissionChainSeed(api, [targetFixture], [targetApi.deviceId])
     }
   })
 
@@ -686,7 +681,10 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
       grantedPermissions: [],
       deniedPermissions: [],
     })
-    permissionClient = await WalnutApiClient.create(app)
+    // 复用 root 客户端的设备（不再新建 device/initial）：本用例是文件最后一个，
+    // 同设备换用户登录合法（RT 按 user+device 唯一），也避开 4/min 的 initial 限流。
+    permissionClient = api
+    permissionClient.setAuth(null)
     const tokens = await performHttpOpaqueLogin(permissionClient, app, permissionFixture)
     permissionClient.setAuth(tokens)
     await permissionClient.seedMfaVerifiedCache(permissionFixture.userId)

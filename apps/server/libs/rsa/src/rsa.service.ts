@@ -21,7 +21,7 @@ import isNil from 'lodash/isNil.js'
 import { WALNUT_ADMIN_KEY_STORE } from './rsa.ports'
 
 /**
- * RSA 请求解密 / 响应加密（libs 解耦批 5 从 `modules/security/rsa/` 下沉）。
+ * RSA 请求解密 / 响应加密（libs 解耦从 `modules/security/rsa/` 下沉）。
  *
  * 密钥材料来自 `libs/app-domain` 的 `AppKeyService`，经 `WALNUT_ADMIN_KEY_STORE` 端口注入
  * （实现绑定在 @Global 的 AppKeyModule；`implements` 作编译期守护）。
@@ -40,7 +40,7 @@ export class SecurityRsaService {
   }
 
   async getCurrentRsaPrivateKey() {
-    // P0-6（2026-10-28）：getCurrent 的 HTTP 视图已剔除私钥 —— 内部解密走实体通道
+    // getCurrent 的 HTTP 视图已剔除私钥 —— 内部解密走实体通道
     const target = await this.keyStore.getCurrentActiveKey(AppKeyTypeConst.RSA_PAIR)
     return target?.meta?.privateKeyPem
   }
@@ -52,7 +52,7 @@ export class SecurityRsaService {
     // 1. Get current client RSA public key from redis/db
     const clientRsaPubKey = await this.cacheRsaService.getRsaPubKeyCache(deviceId)
 
-    // P0（2026-11）：显式判空 —— publicEncrypt 拿到 null 会抛 TypeError，被全局过滤器兜底成
+    // 显式判空 —— publicEncrypt 拿到 null 会抛 TypeError，被全局过滤器兜底成
     // 50000，客户端于是无法识别「该重新登记公钥」。这里先给出受控 40012（与 cache 层同码）。
     // 注：本方法（rsa.service.ts:57）是**全仓唯一的 publicEncrypt 调用点**（git grep 复核）。
     if (isNil(clientRsaPubKey) || clientRsaPubKey.trim() === '') {
@@ -89,13 +89,8 @@ export class SecurityRsaService {
 
   /**
    * @description decrypt request value through RSA private key in app key
-   *
-   * Q10（L1，2026-11-27）：wire 契约 = admin `encryptRequestValue` 的逆：
-   * `base64(JSON{ enc:'AES_256_GCM', key, iv, ct, tag })`，`key = RSA-OAEP-SHA256(aesKey)`。
-   *
-   * **所有**失败（非 base64 / 非 JSON / 字段缺失 / 长度不对 / RSA 私钥缺失 / GCM tag 不符）
-   * 统一收敛为 40011 `WalnutAdminExceptionRsaDecryptFailed` —— 旧实现只包住 RSA+AES 两段，
-   * JSON.parse / Buffer 解码的异常会冒成 50000，客户端拿不到「清公钥重试」的自愈信号。
+   * Q10（L1）：wire 契约 = admin `encryptRequestValue` 的逆：`base64(JSON{ enc:'AES_256_GCM', key, iv, ct, tag })`，`key = RSA-OAEP-SHA256(aesKey)`。
+   * **所有**失败（非 base64 / 非 JSON / 字段缺失 / 长度不对 / RSA 私钥缺失 / GCM tag 不符） 统一收敛为 40011 `WalnutAdminExceptionRsaDecryptFailed` —— 旧实现只包住 RSA+AES 两段，JSON.parse / Buffer 解码的异常会冒成 50000，客户端拿不到「清公钥重试」的自愈信号。
    */
   async decryptRequestValueWIthServerRsaPrivKey(value: string) {
     try {

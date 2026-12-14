@@ -1,4 +1,5 @@
 import type { WalnutLockService } from '@walnut-server/lock'
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import {
@@ -7,18 +8,23 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   SetMetadata,
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { Reflector } from '@nestjs/core'
 import { AuthSessionService } from '@walnut-server/auth'
+import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
+import { MiniAppSignService } from '@walnut-server/auth/modules/sign/miniapp-sign.service'
 import { AppTechCacheRsaService, AppTechCacheSignService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
+import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
 import {
   AppTechCookieService,
   getWalnutAdminCookie,
   getWalnutAdminCookieString,
+  getWalnutAdminDeviceId,
 } from '@walnut-server/cookie'
 import {
   WalnutAdminExceptionExpiredSignature,
@@ -26,35 +32,31 @@ import {
 } from '@walnut-server/exceptions/business/auth'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AppTokenService } from '@walnut-server/token'
+import { ClientType, isBrowserClientType, Realm } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
-import { buildSignRaw, splitPathAndQuery, stripApiPrefix } from '@walnut/utils/sign-raw'
+import {
+  buildSignRaw,
+  MINIAPP_SIGN_UA,
+  splitPathAndQuery,
+  stripApiPrefix,
+} from '@walnut/utils/sign-raw'
 import isNil from 'lodash/isNil.js'
+import { resolveGuardRequestClientType } from './client-profile'
 
-const WalnutAdminConstDecoratorSignFreeKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_SIGN_FREE')
+export const WalnutAdminConstDecoratorSignFreeKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_SIGN_FREE')
 
 export function WalnutAdminGuardSignFree() {
   return SetMetadata(WalnutAdminConstDecoratorSignFreeKey, true)
 }
 
 /**
- * 签名验证守卫（支持单因子/双因子 HMAC）
- *
- * 签名模式：
- * 1. 【未登录】单因子模式：HMAC-SHA256(raw, aesKey)
- *    - 用于注册、握手等公开接口
- *    - 仅使用设备握手时协商的 AES Key
- *
- * 2. 【已登录】双因子模式：HMAC-SHA256(raw, sessionDerivedKey)
- *    - 用于需要身份认证的接口
- *    - sessionDerivedKey = HKDF(sessionKeyHash, aesKey, info)
- *    - 结合用户会话和设备密钥，安全性更高
- *
- * 安全特性：
- * 1. RSA 证书握手（防止中间人攻击）
- * 2. 时间戳验证（防止重放攻击，5 分钟窗口）
- * 3. Nonce 去重（防止重放攻击）
- * 4. Sign Ticket 验证（额外的会话绑定）
- * 5. 多因子 HMAC 签名（METHOD + PATH + BODY + timestamp + nonce + ua）
+ * 签名验证守卫（支持单因子/双因子 HMAC）。
+ * 1. 未登录：单因子 HMAC-SHA256(raw, aesKey)，用于注册、握手等公开接口；
+ * 2. 已登录：双因子 HMAC-SHA256(raw, sessionDerivedKey)，
+ * sessionDerivedKey = HKDF(sessionKeyHash, aesKey, info)。
+ * 安全特性：RSA 证书握手防中间人；timestamp 5 分钟窗口 + nonce 去重防重放；
+ * Sign Ticket 做会话绑定；多因子 HMAC 覆盖 METHOD + PATH + BODY + timestamp +
+ * nonce + ua。
  */
 @Injectable()
 export class WalnutAdminGuardSign implements CanActivate {
@@ -75,29 +77,64 @@ export class WalnutAdminGuardSign implements CanActivate {
     private readonly configService: ConfigService,
     @Inject(WALNUT_ADMIN_LOCK) private readonly lockService: WalnutLockService,
     private readonly tokenService: AppTokenService,
+    /** 准入 PDP（K3）：Sign 的「要不要做」与 native 登录入口免签都由 policy 决策 */
+    @Optional()
+    private readonly authPolicyService?: AuthPolicyService,
+    /** native per-session signKey（缺失时 native 请求 fail-closed 40112） */
+    @Optional()
+    private readonly miniAppSignService?: MiniAppSignService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     // return true
-    // 1. 检查是否标记为签名豁免
     const signFree = this.reflector.getAllAndOverride<boolean>(
       WalnutAdminConstDecoratorSignFreeKey,
       [context.getHandler(), context.getClass()],
     )
 
-    if (signFree) {
-      this.logger.debug('Sign guard: endpoint is sign-free')
+    const req = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
+
+    const nativePreAuth = this.reflector.getAllAndOverride<boolean>(
+      WalnutAdminConstDecoratorAuthMetadataKey.NATIVE_PREAUTH,
+      [context.getHandler(), context.getClass()],
+    )
+
+    // Sign 义务由 AuthPolicyService 决策（原 @SignFree / Postman 跳过 +
+    // `@NativePreAuth` 登录入口免签；读失败不跳过）。guard 不再自己解析端策略。
+    const clientType = resolveGuardRequestClientType(req)
+    const hasUser = req.user !== undefined && req.user !== null
+
+    const decision =
+      this.authPolicyService === undefined
+        ? {
+            requireSign: signFree !== true && req.isPostman !== true,
+            mode: isBrowserClientType(clientType) ? ('anonymous' as const) : ('session' as const),
+            source: 'policy-failure' as const,
+            reason: 'policy_read_failed' as const,
+          }
+        : await this.authPolicyService.evaluateSign({
+            stage: hasUser ? 'post-auth' : 'pre-auth',
+            subject: hasUser
+              ? {
+                  realm: req.user?.realm === Realm.APP ? Realm.APP : Realm.ADMIN,
+                  clientType,
+                }
+              : null,
+            declaration: req.auth?.declaration ?? null,
+            endpoint: { signFree: signFree === true, nativePreAuth: nativePreAuth === true },
+            isPostman: req.isPostman === true,
+          })
+
+    if (!decision.requireSign) {
+      this.logger.debug(`Sign guard: skipped (${decision.source}: ${decision.reason})`)
       return true
     }
 
-    const req = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
-
-    // 2. Postman 调试豁免（生产环境应移除）
-    // F-44：这是噪声过滤，**不是安全边界** —— isPostman 已被 isDev 门住（生产恒 false），
-    // 权威说明见 apps/api/src/middleware/src/user-agent.middleware.ts 的 isPostmanRuntimeRequest。
-    if (req.isPostman) {
-      this.logger.warn('Sign guard: bypassed for Postman request')
-      return true
+    // 2.6：native 通道（per-session signKey + HMAC-SHA256）由 decision.mode 决定。
+    // **不回落浏览器分支**（cookie + RSA/AES）：原生端没有 cookie jar，回落必然假红，
+    // 更危险的是把「没有 signKey」误判成「可以走别的通道」。策略缺失时同样 fail-closed。
+    if (decision.mode === 'session') {
+      return this.canActivateNative(req, clientType)
     }
 
     // 3. 提取并验证必需的 Request 头（Cookie）
@@ -135,7 +172,9 @@ export class WalnutAdminGuardSign implements CanActivate {
       ua,
     })
 
-    this.logger.debug(`Sign guard: raw => ${raw}`)
+    // 原文（含 body 中的 ticket / 口令 / PII）不入日志：只打长度 + 摘要，
+    // 与下面 signature mismatch 的摘要口径一致，排障可对账且不可重放。
+    this.logger.debug(`Sign guard: raw length=${raw.length}, raw digest=${this.secretDigest(raw)}`)
 
     // 11. 根据是否登录选择签名模式
     let serverSign: string
@@ -163,7 +202,7 @@ export class WalnutAdminGuardSign implements CanActivate {
 
     // 12. 安全比对签名（防止时序攻击）
     if (!this.timingSafeCompare(sign, serverSign)) {
-      // F-06：原文（server 签名 + 完整 raw body）不入日志 —— raw 里是请求体（登录密码、
+      // 原文（server 签名 + 完整 raw body）不入日志 —— raw 里是请求体（登录密码、
       // 验证码、PII），签名本身泄漏则 attacker 可直接重放。改打摘要：同一 raw 在两侧算出的
       // 摘要一致即可判定「原文一致但密钥不同」，排障信息不丢。
       this.logger.error(
@@ -181,6 +220,152 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
+   * 3'. 非浏览器端签名校验（miniapp / mobile-app，admin 与 app 会话共用）。
+   * `X-Sign-Mode: native`（`miniapp` 为兼容别名）+ keyId/sign/nonce/timestamp + device；
+   * raw 用 `buildSignRaw` + native 通道固定 UA。失败一律 40112，时间戳越窗 40113；
+   * **不回落浏览器分支**（不允许无签名继续）。
+   */
+  private async canActivateNative(
+    req: IWalnutAdminExpressRequest,
+    clientType: IWalnutAdminClientType,
+  ): Promise<boolean> {
+    const signMode = this.readHeader(req, 'x-sign-mode')
+    const signKeyId = this.readHeader(req, 'x-sign-key-id')
+    const sign = this.readHeader(req, 'x-sign')
+    const nonce = this.readHeader(req, 'x-nonce')
+    const timestamp = this.readHeader(req, 'x-timestamp')
+    const deviceId = getWalnutAdminDeviceId(req)
+    const user = req.user
+
+    if (
+      (signMode !== 'native' && signMode !== 'miniapp') ||
+      signKeyId === undefined ||
+      sign === undefined ||
+      nonce === undefined ||
+      timestamp === undefined ||
+      deviceId === undefined ||
+      user === null ||
+      user === undefined ||
+      typeof user.userId !== 'string' ||
+      typeof user.sid !== 'string' ||
+      user.sid === ''
+    ) {
+      this.logger.error(
+        `Sign guard (native): missing metadata (client=${clientType}, ` +
+          `signMode=${String(signMode)}, hasKeyId=${signKeyId !== undefined}, ` +
+          `hasSign=${sign !== undefined}, hasNonce=${nonce !== undefined}, ` +
+          `hasTimestamp=${timestamp !== undefined}, hasDevice=${deviceId !== undefined}, ` +
+          `hasUser=${user !== null && user !== undefined})`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // 通道由 **AT ct**（服务端签发值）决定；声明头不能把别的端指到 native 通道。
+    const channel = this.resolveNativeSignChannel(clientType)
+
+    if (channel === null) {
+      this.logger.error(
+        `Sign guard (native): no signKey channel for client=${clientType}, rejecting`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // 时间戳：格式错 = 40112；越窗 = 40113（与浏览器分支的窄口径区分）
+    const ts = Number(timestamp)
+    if (!Number.isFinite(ts)) {
+      this.logger.error('Sign guard (native): invalid timestamp format')
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+    const diff = Math.abs(Date.now() - ts)
+    if (diff > this.TIMESTAMP_TOLERANCE_MS) {
+      this.logger.error(`Sign guard (native): timestamp expired, diff=${diff}ms`)
+      throw new WalnutAdminExceptionExpiredSignature()
+    }
+
+    if (!this.NONCE_REGEX.test(nonce)) {
+      this.logger.error('Sign guard (native): invalid nonce format')
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    if (channel.service === undefined) {
+      this.logger.error(`Sign guard (native): ${channel.name} sign service unavailable, rejecting`)
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // 签名原文：与服务端浏览器分支同一纯函数，唯一差异是通道固定 UA 段
+    const APIPrefix = this.configService.get<string>('app.api.prefix')!
+    const APIVersion = this.configService.get<string>('app.api.version')!
+    const { path, query } = splitPathAndQuery(stripApiPrefix(req.url, APIPrefix, APIVersion))
+    const raw = buildSignRaw({
+      method: req.method,
+      path,
+      query,
+      body: req.body,
+      timestamp: ts,
+      nonce,
+      ua: channel.ua,
+    })
+
+    // signKey 归属 + HMAC 一起在服务内校验（Redis 不存明文 key；signKey 由会话 hash 派生）
+    const keyValid = await channel.service.verify({
+      signKeyId,
+      signature: sign,
+      raw,
+      userId: user.userId,
+      deviceId,
+      sessionId: user.sid,
+    })
+
+    if (!keyValid) {
+      this.logger.error(
+        `Sign guard (native): signature invalid or signKey not bound to this session ` +
+          `(client=${clientType}, user=${user.userId}, device=${deviceId})`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // nonce 一次性：签名有效后才写入，避免无效请求消耗 nonce 空间
+    const recorded = await this.cacheSignService.setNonceCache(nonce)
+    if (!recorded) {
+      this.logger.error('Sign guard (native): duplicate nonce detected')
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    this.logger.debug(`Sign guard (native): verified (client=${clientType}, user=${user.userId})`)
+    return true
+  }
+
+  /**
+   * 选 native 签名通道：只认 AT `ct`。miniapp 与 mobile-app 共用同一 UA / signKey 通道
+   * （admin 与 app 会话都走这里，signKey 已绑定 user/device/sid）；
+   * 其余端 `service: undefined` 由调用方 fail-closed。
+   */
+  private resolveNativeSignChannel(clientType: IWalnutAdminClientType): {
+    name: string
+    ua: string
+    service: MiniAppSignService | undefined
+  } {
+    if (clientType === ClientType.MINIAPP || clientType === ClientType.MOBILE_APP) {
+      return { name: clientType, ua: MINIAPP_SIGN_UA, service: this.miniAppSignService }
+    }
+
+    return { name: clientType, ua: MINIAPP_SIGN_UA, service: undefined }
+  }
+
+  /** 只读取字符串 header（数组取首项；空串视同缺失） */
+  private readHeader(req: IWalnutAdminExpressRequest, name: string): string | undefined {
+    const value = req.headers?.[name]
+    if (typeof value === 'string' && value !== '') {
+      return value
+    }
+    if (Array.isArray(value)) {
+      const first = value[0]
+      return typeof first === 'string' && first !== '' ? first : undefined
+    }
+    return undefined
+  }
+
+  /**
    * 提取 Request 元数据
    */
   private extractRequestMetadata(req: IWalnutAdminExpressRequest) {
@@ -189,14 +374,9 @@ export class WalnutAdminGuardSign implements CanActivate {
     const nonce = req.headers[RequestHeaders.NONCE.toLowerCase()] as string
     const timestamp = req.headers[RequestHeaders.TIMESTAMP.toLowerCase()] as string
     const deviceId = getWalnutAdminCookie(req, WalnutAdminConstCookieKeys.DEVICE_ID)
-    // SIGN_TICKET 用 String 版本（与 device.guard.ts 的 DEVICE_ID 同口径）：cookie-parser 对
-    // 「带 s: 前缀但签名不对」—— 即 APP_COOKIE_SECRET 轮换后的旧 cookie —— 返回 `false` 而不是
-    // undefined，`isNil(false)` 是 false ⇒ 裸取值会让它进「与缓存不符」分支：本意抛 40112，
-    // 实测连那一步都到不了 —— 该分支的日志摘要先炸（`secretDigest(false)` 的 `update(false)`
-    // 触发 ERR_INVALID_ARG_TYPE ⇒ 50000，与 CAP guard 当年同形）。两种都**没有自愈路径**：缓存里
-    // 那枚 ticket 还在 ⇒ 重签腿永远走不到 ⇒ 只能人工清 cookie。
-    // 归一成「缺失」之后走重签：服务端用缓存值重发一枚能验签的 cookie。
-    // 签名**合法**但与缓存不符仍是 40112 —— 那条语义不变（同块的正对照守着它）。
+    // SIGN_TICKET 用 String 版本（同 DEVICE_ID）：cookie-parser 对签名错误的旧 cookie
+    // 返回 false 而非 undefined，裸取值会进「与缓存不符」分支且日志摘要先崩（update(false)）。
+    // 归一成缺失后走重签；签名合法但与缓存不符仍是 40112。
     const signTicket = getWalnutAdminCookieString(req, WalnutAdminConstCookieKeys.SIGN_TICKET)
 
     if (!sign || !ua || !nonce || !timestamp || !deviceId) {
@@ -239,7 +419,7 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * 验证并记录 Nonce（P2-11，2026-10-29：SET NX EX 原子判重）
+   * 验证并记录 Nonce（：SET NX EX 原子判重）
    */
   private async validateAndRecordNonce(nonce: string) {
     // 验证格式
@@ -270,7 +450,7 @@ export class WalnutAdminGuardSign implements CanActivate {
     // 缓存存在 - 快速路径(无锁)
     if (!isNil(cachedSignTicket)) {
       if (!isNil(signTicket) && signTicket !== cachedSignTicket) {
-        // F-06：signTicket 是会话绑定的凭据（Cookie 值，可被直接回放），error 级日志会落盘
+        // signTicket 是会话绑定的凭据（Cookie 值，可被直接回放），error 级日志会落盘
         // —— 同样只打摘要。
         this.logger.error(
           `Sign guard: sign ticket mismatch\n` +
@@ -341,17 +521,14 @@ export class WalnutAdminGuardSign implements CanActivate {
       throw new WalnutAdminExceptionExpiredSignature()
     }
 
-    // F-06：aesKey 是握手协商的会话密钥（HMAC 的 key），任何长度前缀都不该入日志；
+    // aesKey 是握手协商的会话密钥（HMAC 的 key），任何长度前缀都不该入日志；
     // 打长度即可区分「拿到了空值 / 拿到了完整密钥」。
     this.logger.debug(`Sign guard: aesKey length => ${aesKey.length}`)
     return aesKey
   }
 
   /**
-   * 计算单因子签名（未登录模式）
-   *
-   * 公式：HMAC-SHA256(raw, aesKey)
-   *
+   * 计算单因子签名（未登录模式）公式：HMAC-SHA256(raw, aesKey)
    * @param raw 签名原文
    * @param aesKey 设备握手时协商的 AES 密钥
    * @returns 签名（hex 编码）
@@ -361,22 +538,8 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * 计算双因子签名（已登录模式）
-   *
-   * 公式：HMAC-SHA256(raw, sessionDerivedKey)
-   * 其中：sessionDerivedKey = HKDF(sessionKeyHash, aesKey, info)
-   *
-   * 双因子优势：
-   * 1. 结合用户会话（session key）和设备密钥（aes key）
-   * 2. 即使 AES Key 泄露，攻击者也无法伪造其他用户的签名
-   * 3. 支持按用户粒度吊销签名能力
-   *
-   * @param raw 签名原文
-   * @param userId User ID
-   * @param deviceId Device ID
-   * @param sessionId 会话 ID
-   * @param aesKey 设备握手时协商的 AES 密钥
-   * @returns 签名（hex 编码）
+   * 计算双因子签名（已登录）：HMAC-SHA256(raw, HKDF(sessionKeyHash, aesKey, info))。
+   * 结合用户会话与设备密钥：AES key 泄露也无法伪造其他用户签名，且支持按用户吊销。
    */
   private async computeDualFactorSignature(
     raw: string,
@@ -394,7 +557,7 @@ export class WalnutAdminGuardSign implements CanActivate {
     )
 
     if (!derivedSignKey) {
-      // P0-2 修复（2026-10-28）：req.user 存在时双因子派生失败**直接拒绝**，不再降级单因子。
+      // req.user 存在时双因子派生失败**直接拒绝**，不再降级单因子。
       // 降级曾让「正确签名的伪造 AT + 设备 aesKey + 显式单因子签名」绕过会话绑定
       // （会话吊销对自选签名模式的客户端不设防）；未登录请求仍走单因子（登录/握手端点）。
       this.logger.error(
@@ -412,8 +575,7 @@ export class WalnutAdminGuardSign implements CanActivate {
 
   /**
    * 日志用摘要（sha256 前 8 个十六进制字符）
-   *
-   * F-06：签名 / 签名原文（含请求体）不得入日志。摘要足以支撑排障判断
+   * 签名 / 签名原文（含请求体）不得入日志。摘要足以支撑排障判断
    * （「两侧算的是不是同一份原文」「客户端送来的签名有没有变」），但无法反推原文或密钥。
    */
   private secretDigest(value: string) {

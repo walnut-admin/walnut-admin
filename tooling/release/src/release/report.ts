@@ -162,11 +162,8 @@ export interface DryRunGenerateInput {
 }
 
 /**
- * `--dry-run` 的演练横幅。
- *
- * 口径必须写死：不写盘 ⇒ 待消费意图恒为 0 ⇒ **只演练到第 1 步**。
- * 早先的实现会在这行之后补一句「没有可生成的变更记录，无需发版」，两句并列会让一次演练
- * 被读成「没有可发布的东西」。
+ * `--dry-run` 的演练横幅。口径写死：不写盘 ⇒ 待消费意图恒为 0 ⇒ 只演练到第 1 步。
+ * 不能在这行后补「无需发版」之类的话，否则一次演练会被读成「没有可发布的东西」。
  */
 export function dryRunGenerateLines(input: DryRunGenerateInput): string[] {
   return [

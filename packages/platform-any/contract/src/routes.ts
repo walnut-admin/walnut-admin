@@ -10,6 +10,9 @@ export const AuthRoutes = {
   REFRESH: '/auth/refresh',
   PERMISSIONS: '/auth/permissions',
   KEYS: '/auth/keys',
+  // 会话管理：当前用户自己的会话列表 / 按 sid 踢 / 全端登出
+  SESSIONS: '/auth/sessions',
+  SESSIONS_REVOKE_ALL: '/auth/sessions/revoke-all',
   MFA_STATUS: '/auth/mfa/status',
   MFA_VERIFY: '/auth/mfa/verify',
   OTP_SEND: '/auth/otp/send',
@@ -38,8 +41,66 @@ export const AuthRoutes = {
   OPAQUE_USER_LOGIN_START: '/auth/opaque/user/login/start',
   OPAQUE_USER_LOGIN_FINISH: '/auth/opaque/user/login/finish',
   OPAQUE_USER_LOGIN_CLIENT_ERROR: '/auth/opaque/user/login/client-error',
+  //register 是「已登录用户补挂口令」，再认证后才有资格调用（旧实现的常量缺口）
+  OPAQUE_USER_REGISTER_START: '/auth/opaque/user/register/start',
+  OPAQUE_USER_REGISTER_FINISH: '/auth/opaque/user/register/finish',
   OPAQUE_USER_CHANGE_PASSWORD_START: '/auth/opaque/user/change-password/start',
   OPAQUE_USER_CHANGE_PASSWORD_FINISH: '/auth/opaque/user/change-password/finish',
+  //敏感口令操作前的再认证（OPAQUE 旧口令 / 已验证身份的 OTP），成功后发放
+  // 一次性 reauth ticket；register / change-password 四个端点都要求同一枚 ticket。
+  OPAQUE_USER_REAUTH_START: '/auth/opaque/user/reauth/start',
+  OPAQUE_USER_REAUTH_FINISH: '/auth/opaque/user/reauth/finish',
+  OPAQUE_USER_REAUTH_OTP_SEND: '/auth/opaque/user/reauth/otp/send',
+  OPAQUE_USER_REAUTH_OTP_VERIFY: '/auth/opaque/user/reauth/otp/verify',
+  //忘记口令（匿名）—— 发送前校验账号存在/状态；验证码通过后进入 OPAQUE 重置流。
+  OPAQUE_USER_PASSWORD_FORGET_SEND: '/auth/opaque/user/password/forget/send',
+  OPAQUE_USER_PASSWORD_FORGET_START: '/auth/opaque/user/password/forget/start',
+  OPAQUE_USER_PASSWORD_FORGET_FINISH: '/auth/opaque/user/password/forget/finish',
+  // 小程序微信登录 / 绑定（app realm）。`/login` 未绑定 openid 时只回 phone_required
+  // + bindTicket；`/phone` 用手机号 quick-verify code 完成查/绑/建。其余端点需 AT。
+  WECHAT: '/auth/wechat',
+  WECHAT_LOGIN: '/auth/wechat/login',
+  WECHAT_PHONE: '/auth/wechat/phone',
+  WECHAT_BIND: '/auth/wechat/bind',
+  WECHAT_UNBIND: '/auth/wechat/unbind',
+  WECHAT_PHONE_CHANGE: '/auth/wechat/phone/change',
+  WECHAT_STATUS: '/auth/wechat/status',
+  // 自建扫码登录 / 本机桌面端一键登录（共享 login intent 状态机）。QR 与 device
+  // 两类票只在「载体、确认端、兑换凭据」三处分叉；`QR_EVENTS` 为后续 SSE 通道。
+  // `QR` 是 controller 前缀常量（contract-routes 门禁只认前缀级常量）。
+  QR: '/auth/qr',
+  QR_TICKET: '/auth/qr/ticket',
+  QR_STATUS: '/auth/qr/status',
+  QR_SCAN: '/auth/qr/scan',
+  QR_CONFIRM: '/auth/qr/confirm',
+  QR_CANCEL: '/auth/qr/cancel',
+  QR_EXCHANGE: '/auth/qr/exchange',
+  QR_EVENTS: '/auth/qr/events',
+  DEVICE_INTENT: '/auth/device/intent',
+  DEVICE_INTENT_STATUS: '/auth/device/intent/status',
+  DEVICE_INTENT_SUMMARY: '/auth/device/intent/summary',
+  DEVICE_INTENT_DETAIL: '/auth/device/intent/detail',
+  DEVICE_INTENT_ATTACH: '/auth/device/intent/attach',
+  DEVICE_INTENT_APPROVE: '/auth/device/intent/approve',
+  DEVICE_INTENT_DENY: '/auth/device/intent/deny',
+  DEVICE_INTENT_CLAIM: '/auth/device/intent/claim',
+  DEVICE_KEY: '/auth/device/key',
+  DEVICE_KEY_ROTATE: '/auth/device/key/rotate',
+  DEVICE_KEY_REVOKE: '/auth/device/key/revoke',
+  DEVICE_KEY_LIST: '/auth/device/key/list',
+  // app realm（miniapp / mobile-app）自助入口。B2 只落能力探测（B3 登录页消费）；
+  // 账号密码端点（B4）复用同一前缀，未落地前不登记，避免 contract 出现无执行点的路由。
+  APP: '/auth/app',
+  APP_CAPABILITIES: '/auth/app/capabilities',
+  // B4：app realm 账号密码（无 WASM）。login 是匿名登录入口（native pre-auth 免签）；
+  // set/change + reauth OTP 是已登录自助端点（JWT + Device + miniapp signKey）。
+  // `APP_PASSWORD` 是 controller 前缀（与 `APP` 下的 capabilities 分开，避免同前缀二义）。
+  APP_PASSWORD: '/auth/app/password',
+  APP_PASSWORD_LOGIN: '/auth/app/password/login',
+  APP_PASSWORD_SET: '/auth/app/password/set',
+  APP_PASSWORD_CHANGE: '/auth/app/password/change',
+  APP_PASSWORD_REAUTH_OTP_SEND: '/auth/app/password/reauth/otp/send',
+  APP_PASSWORD_REAUTH_OTP_VERIFY: '/auth/app/password/reauth/otp/verify',
 } as const
 
 // ============ System CRUD module prefixes ============
@@ -63,16 +124,18 @@ export const SystemRoutes = {
   USER_ME: '/system/user/me',
   USER_DEVICE: '/system/user/device',
   USER_IDENTITY: '/system/user/identity',
-  USER_OAUTH: '/system/user/oauth',
   USER_MFA_TOTP: '/system/user/mfa/totp',
   USER_MFA_WEBAUTHN: '/system/user/mfa/webauthn',
+  // 端级认证策略管理面（列表 / 详情 / PATCH upsert / 启停）
+  AUTH_POLICY: '/system/auth/policy',
 } as const
 
 // ============ System named endpoints ============
 export const SystemEndpointRoutes = {
   USER_ME_PROFILE: '/system/user/me/profile',
   USER_ME_SWITCH_ROLE: '/system/user/me/role/switch',
-  USER_ME_SECURITY_TAB2: '/system/user/me/security-tab2',
+  // 当前用户的 MFA 因子总状态（totp / webauthn 两种因子的启用与绑定状态）
+  USER_ME_MFA_STATUS: '/system/user/me/mfa-status',
   USER_LOCK: '/system/user/lock',
   USER_LOCK_UNLOCK: '/system/user/lock/unlock',
   // 偏好写入通道（controller 里曾是相对字面量 'preference'，前端只能硬编码）
@@ -112,9 +175,7 @@ export const SystemEndpointRoutes = {
   DEVICE_INITIAL: '/system/device/initial',
   // device 动作端点：`id` 是**中间路径参数**（server `@Get(':id/current-active-user')`），
   // 常量只能保留占位段（静态段不是完整路由的前缀）。占位语法与 OpenAPI paths 同源
-  // （`{id}`，C9 / D10）：常量值因此可以**直接做 `ApiPath` 实参**，消费面用
-  // `fillRoute(常量, { id })` 填值；route parity 的「带参路由 pattern」断言负责锚定
-  // （Nest 源是 `:id`，比对时两种语法归一为同一占位名）。
+  // （`{id}`，C9 /）：常量值因此可以**直接做 `ApiPath` 实参**，消费面用
   DEVICE_CURRENT_ACTIVE_USER: '/system/device/{id}/current-active-user',
   DEVICE_HISTORY_USERS: '/system/device/{id}/history-users',
   DEVICE_LOCK: '/system/device/{id}/lock',
@@ -178,6 +239,9 @@ export const SecurityRoutes = {
   // 敏感操作二次验证（40119 的放行入口）
   SENSITIVE_VERIFY: '/security/sensitive/verify',
   SIGN: '/security/sign',
+  // 小程序 per-session 签名密钥重发：前缀 + 方法级端点（JWT + Device，SignFree）
+  SIGN_MINIAPP: '/security/sign/miniapp',
+  SIGN_MINIAPP_KEY: '/security/sign/miniapp/key',
 } as const
 
 // ============ Shared ============

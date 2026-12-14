@@ -15,7 +15,7 @@ import { RealOmitType, RealPickType } from '@walnut-server/utils/dto'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { Expose } from 'class-transformer'
 
-// 批 4 结构重构：schema 文件（原 error.schema.ts，与 dto 同级）并入 dto/，
+// 结构重构：schema 文件（原 error.schema.ts，与 dto 同级）并入 dto/，
 // AppErrorModel 改名 AppErrorDTOBase，AppErrorPayload 随基座类一并搬入，
 // 装饰器与字段本体零改动
 

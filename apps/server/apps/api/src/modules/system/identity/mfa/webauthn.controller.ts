@@ -1,11 +1,18 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, Req } from '@nestjs/common'
+import { Body, Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
-import { AuthCookieService, AuthSuccessDTO } from '@walnut-server/auth'
+import {
+  AuthCookieService,
+  AuthRefreshEntryGuard,
+  AuthTokenRotationDTO,
+  shouldExposeRefreshTokenInBody,
+} from '@walnut-server/auth'
 
 import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  RequireClientType,
+  RequireRealm,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorJti,
   WalnutAdminDecoratorUser,
@@ -20,10 +27,19 @@ import {
   SysUserMfaWebauthnRegisterVerifyDTO,
   SysUserMfaWebauthnService,
 } from '@walnut-server/identity'
-import { SystemRoutes } from '@walnut/contract'
+import { ClientType, Realm, SystemRoutes } from '@walnut/contract'
 
 @Controller(SystemRoutes.USER_MFA_WEBAUTHN)
 @ApiTags('system/user/mfa/webauthn')
+@RequireRealm(Realm.ADMIN)
+// K7c：miniapp / mobile-app 的 admin 会话可走 WebAuthn 第二因子通道（设备支持时）；
+// 不支持时客户端提示改用 TOTP / 备用码 / Web。端点允许集与 TOTP 同源。
+@RequireClientType(
+  ClientType.ADMIN_WEB,
+  ClientType.ADMIN_DESKTOP,
+  ClientType.MINIAPP,
+  ClientType.MOBILE_APP,
+)
 @WalnutAdminGuardMFAFree()
 @WalnutAdminGuardLockFree()
 export class SysUserMfaWebauthnController {
@@ -48,6 +64,8 @@ export class SysUserMfaWebauthnController {
       deviceId,
       user.userName,
       dto.name,
+      // 首绑/换绑必须携带 MFA_ENROLL 再认证 ticket（缺失/无效 ⇒ 40103）
+      { reauthToken: dto?.reauthToken ?? '', sessionId: user.sid ?? '' },
     )
     return new SysUserMfaWebauthnRegisterResponseDTO(res)
   }
@@ -68,6 +86,8 @@ export class SysUserMfaWebauthnController {
       deviceId,
       dto.name,
       dto.response,
+      // finish 腿原子消费 MFA_ENROLL 票
+      { reauthToken: dto?.reauthToken ?? '', sessionId: user.sid ?? '' },
     )
   }
 
@@ -93,8 +113,9 @@ export class SysUserMfaWebauthnController {
   @WalnutTx()
   @ApiWalnutOkResponse({
     description: 'verify WebAuthn authentication',
-    DTO: AuthSuccessDTO,
+    DTO: AuthTokenRotationDTO,
   })
+  @UseGuards(AuthRefreshEntryGuard)
   async verifyAuthentication(
     @WalnutAdminDecoratorJti() jti: string,
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
@@ -103,17 +124,22 @@ export class SysUserMfaWebauthnController {
     @Req() req: IWalnutAdminExpressRequest,
     @Body() dto: SysUserMfaWebauthnAuthenticateVerifyDTO,
   ) {
+    // 端上下文由 RealmGuard 判定；是否回 jti 只看 RT 行 client_type。
+
     // B7b 归一：mfa 表写腿迁 PG —— 双句柄收成单 em
-    // revoke-and-insert（2026-10-27）：verify 轮换 RT —— 新 jti 回种 cookie，
+    // revoke-and-insert：verify 轮换 RT —— 新 jti 回种 cookie，
     // 否则客户端旧 jti 已撤销、下次 refresh 必 40102
-    const { accessToken, jti: newJti } = await this.userMfaWebauthnService.verifyAuthentication(
-      jti,
-      deviceId,
-      user,
-      dto,
-      ctx.em,
-    )
+    const {
+      accessToken,
+      jti: newJti,
+      clientType: rowClientType,
+    } = await this.userMfaWebauthnService.verifyAuthentication(jti, deviceId, user, dto, ctx.em)
     this.authCookieService.setRTJtiCookie(req, newJti)
-    return new AuthSuccessDTO({ accessToken })
+
+    return new AuthTokenRotationDTO({
+      accessToken,
+      clientType: rowClientType,
+      ...(shouldExposeRefreshTokenInBody(rowClientType) ? { refreshToken: newJti } : {}),
+    })
   }
 }

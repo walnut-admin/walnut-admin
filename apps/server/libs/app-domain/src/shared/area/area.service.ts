@@ -143,9 +143,7 @@ export class SharedAreaService {
 
   /**
    * Build area response tree (for feedback/echo scenarios)
-   *
-   * Critical Fix: In feedback scenarios, `isLeaf` should be determined by "the deepest level in returned data".
-   *               Nodes at the same level will have consistent `isLeaf` values (only the deepest level is `true`).
+   * Critical Fix: In feedback scenarios, `isLeaf` should be determined by "the deepest level in returned data".Nodes at the same level will have consistent `isLeaf` values (only the deepest level is `true`).
    * @param data Flat array of area models to build into a tree
    * @returns Formatted area tree with `depth` and `isLeaf` properties
    */

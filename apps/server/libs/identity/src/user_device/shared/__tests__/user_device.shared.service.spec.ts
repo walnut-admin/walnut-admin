@@ -2,15 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { SysUserDeviceSharedService } from '../user_device.shared.service'
 
 /**
- * 设备活性 cron（`updateDeviceActiveStatusForCronJob`）的批量读写装配。
- *
- * 判据（2026-11-29 cron N+1 批）：
- * 1) 查询次数与设备数无关 —— 旧实现逐设备 `findActiveByDeviceId`（每条自带一层
- *    system 事务）+ 逐设备写，N 台设备 = 3N 条左右；现在固定为「1 批量读 + 至多
- *    1 批量停用 + 1 批量 stale + 1 批量删 monitor 行」；
+ * 设备活性 cron（`updateDeviceActiveStatusForCronJob`）的批量读写装配。判据（cron N+1 批）：1) 查询次数与设备数无关 —— 旧实现逐设备 `findActiveByDeviceId`（每条自带一层
+ * system 事务）+ 逐设备写，N 台设备 = 3N 条左右；现在固定为「1 批量读 + 至多 1 批量停用 + 1 批量 stale + 1 批量删 monitor 行」；
  * 2) 分组判定不变：有活跃 monitor 行且 lastActiveAt 早于阈值 ⇒ 停用；无行或
- *    lastActiveAt 为空 ⇒ 标 stale + 清 monitor 行；其余不动；
- * 3) 空集/单元素/重复 deviceId 的边界与原实现一致。
+ * lastActiveAt 为空 ⇒ 标 stale + 清 monitor 行；其余不动；3) 空集/单元素/重复 deviceId 的边界与原实现一致。
  */
 function minutesAgo(minutes: number) {
   return new Date(Date.now() - minutes * 60 * 1000)

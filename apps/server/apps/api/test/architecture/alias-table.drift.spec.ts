@@ -5,25 +5,12 @@ import { SERVER_ROOT } from './module-graph'
 
 /**
  * 路径别名表的漂移守卫：`apps/server/tsconfig.json` 的 `compilerOptions.paths` 是**唯一真源**。
- *
- * 2026-11-29（ADR 0032）之前，三份 `infra/swc/{dev,stage,prod}.swcrc` 的 `jsc.paths` 是同一张表的
- * 三份手抄副本，本文件逐键对账四张表。Nest CLI 12 的 SWC builder 已把 tsconfig 的 `paths` +
- * `pathsBasePath` 自动注入 `swcOptions`（`swc-defaults.js`），手抄副本没有消费者；更糟的是
- * `deepMerge(swcOptions, swcrc)` 让两份表**互相掩盖错误**（实测：只改坏一份，产物仍然全绿）。
- * 副本删除后本文件改成守三件事：
- *
- * ① **tsconfig paths ↔ 磁盘**：`@/*` 指向 `apps/api/src`；每个 `@walnut-server/<name>` 指向
- *    `libs/<name>/src`，且键集合 ≡ 磁盘上含 `src/index.ts` 的 lib 目录集合；
+ * （ADR 0032）之前，三份 `infra/swc/{dev,stage,prod}.swcrc` 的 `jsc.paths` 是同一张表的三份手抄副本，本文件逐键对账四张表。Nest CLI 12 的 SWC builder 已把 tsconfig 的 `paths` +`pathsBasePath` 自动注入 `swcOptions`（`swc-defaults.js`），手抄副本没有消费者；更糟的是 `deepMerge(swcOptions, swcrc)` 让两份表**互相掩盖错误**（实测：只改坏一份，产物仍然全绿）。
+ * 副本删除后本文件改成守三件事：① **tsconfig paths ↔ 磁盘**：`@/*` 指向 `apps/api/src`；每个 `@walnut-server/<name>` 指向 `libs/<name>/src`，且键集合 ≡ 磁盘上含 `src/index.ts` 的 lib 目录集合；
  * ② **不许把镜像加回来**：三份 swcrc 出现 `jsc.paths` 或 `jsc.baseUrl` 即红（含篡改自测）；
- * ③ **不许写顶层 `module`**：产物格式的真源是 `package.json#type` + tsconfig（ESM），
- *    `.swcrc` 的 `module` 会被 Nest CLI deepMerge 覆盖掉它自动给的
- *    `module: { type: 'es6', resolveFully: true }` —— `type: module` 包里产出 CJS 即
- *    启动报 `exports is not defined`（P1 翻转时最易漏的一步）。
- *
+ * ③ **不许写顶层 `module`**：产物格式的真源是 `package.json#type` + tsconfig（ESM），`.swcrc` 的 `module` 会被 Nest CLI deepMerge 覆盖掉它自动给的 `module: { type: 'es6', resolveFully: true }` —— `type: module` 包里产出 CJS 即启动报 `exports is not defined`（翻转时最易漏的一步）。
  * 与 `lib-registration.drift.spec.ts` ① 的分工：那边守「注册面齐全」（新增 lib 必须登记）；
- * 本文件守「这张表本身没抄错」（值指到别的 lib / 指向不存在的目录 / 外来别名混入），以及
- * 「别名只有一份真源」这条架构约束。两边都红是 lib 注册问题；只这边红是 alias 表被抄错。
- *
+ * 本文件守「这张表本身没抄错」（值指到别的 lib / 指向不存在的目录 / 外来别名混入），以及「别名只有一份真源」这条架构约束。两边都红是 lib 注册问题；只这边红是 alias 表被抄错。
  * 不守 `outDir`：产物目录归 `pnpm walnut lint:turbo-cache`（它顺 `tsConfigPath` 解析 outDir）。
  */
 

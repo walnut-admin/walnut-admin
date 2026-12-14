@@ -7,8 +7,6 @@
  * 「库已 seed + admin 已提升 root」，那正是 prepare-db 做完的事，于是顺序自然落在这里。
  *
  * 幂等：重跑 `playwright test`（不重建库）时，先清掉 admin 的 sys_user_mfa 行并把
- * mfa_setup 置 false，再走 generate → bind → verify(trusted=true)；不会撞 40001
- * （DataExists）。
  */
 import type { SystemUserListPage } from '../../lib/protocol/api-types.ts'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -60,7 +58,7 @@ test('stack：后端就绪 + admin 真实绑定 TOTP + root 权限可用', async
   const totpSecret = await client.bindTotp()
   expect(totpSecret.length).toBeGreaterThanOrEqual(16)
 
-  // 关键端点字段断言（P1-4）：TOTP 验证后才有完整权限，取 permissions 校验**生成类型的真实形状**。
+  // 关键端点字段断言：TOTP 验证后才有完整权限，取 permissions 校验**生成类型的真实形状**。
   // 字段改名 / 容器形态变化时，这里先红；菜单树与路由树是 admin 侧导航的真源。
   const permissions = await client.root('GET', AuthRoutes.PERMISSIONS)
   expect(
@@ -91,8 +89,7 @@ test('stack：后端就绪 + admin 真实绑定 TOTP + root 权限可用', async
 
   // root 可用性：`${SystemRoutes.USER}/list` 是 permission.guard 的短路通路（roleNames[0]==='root'）
   // `/list` 后缀不在 contract 的命名端点里（e2e 侧组合，别为它改契约）。
-  // P2-6 修复后生成物的路径级响应就是真实 wire（data 是单个分页壳对象），SystemUserListPage
-  // 直接从路径推导（见 lib/protocol/api-types.ts）；下面的断言仍对着真实形状。
+  // 修复后生成物的路径级响应就是真实 wire（data 是单个分页壳对象），SystemUserListPage
   const list = await client.root<SystemUserListPage>('POST', `${SystemRoutes.USER}/list`, {
     page: { page: 1, pageSize: 10 },
   })
@@ -106,7 +103,7 @@ test('stack：后端就绪 + admin 真实绑定 TOTP + root 权限可用', async
   expect(typeof firstUser.id).toBe('string')
   expect(typeof firstUser.userName).toBe('string')
   // nickName 是 nullable 列（新建用户不传即 null）：只断言「字段存在 + string | null」，
-  // 避免将来 list 首行恰是 null-nickName 用户时假红（P2-6 偏差 3 的断言小项）。
+  // 避免将来 list 首行恰是 null-nickName 用户时假红（偏差 3 的断言小项）。
   expect(firstUser.nickName, 'user/list 行缺 nickName 字段').not.toBeUndefined()
   expect(
     firstUser.nickName === null || typeof firstUser.nickName === 'string',

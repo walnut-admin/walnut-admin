@@ -2,33 +2,26 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { AppTechCacheService } from '@walnut-server/cache'
-import {
-  WalnutAdminConstAppCacheKeys,
-  WalnutAdminConstAppCacheType,
-} from '@walnut-server/const/app/cache'
+import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
+import { decodeJwtPayload } from '../../helpers/client-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
  * C 段：`system/user/device` —— list / update-name / lock / unlock / force-quit。
- *
- * 数据前置：登录链路本身已绑 sys_user_device（bindDeviceForUser，登录事务内）并落了
- * RT 行；lock/unlock/force-quit 都要先有 app_monitor_user 行（findByUserIdAndDeviceId
- * 查无即 40401）—— 用例自插自清。
- *
+ * 数据前置：登录链路本身已绑 sys_user_device（bindDeviceForUser，登录事务内）并落了 RT 行；lock/unlock/force-quit 都要先有 app_monitor_user 行（findByUserIdAndDeviceId 查无即 40401）—— 用例自插自清。
  * 关键现状：
- * - update-name 命中即改（未命中返回 null 不抛，controller 恒 true）；
- * - lock 落 sys_user_device.locked + 建 sys_user_lock 偏好行（空 lockRoute jsonb 默认）；
- *   unlock 无偏好行 → 40401；unlock 不带 lockPwdHash 时跳过密码比对；
- * - force-quit（user-kick-other 语义）撤 RT：revoke 落 revoked + revoke_reason
- *   （WalnutAdminConstRevokeRTType.userKickOther）；updateRevokedAndReason 全量撤销
- *   （P1-9 已修：update ... where userId+deviceId，同维度多行 RT 撤干净）。
- * - P2-12（2026-10-28）：踢人不再只撤 RT —— 事务提交后按设备清 `AUTH:SESSIONS` /
- *   `AUTH:PERMISSIONS` / `AUTH:MFA:VERIFIED`（P0-4 的 JWT 会话校验让被踢设备的 AT
- *   立即 40101，而不只是 RT 不可换发）。
+ * update-name 命中即改（未命中返回 null 不抛，controller 恒 true）；
+ * lock 落 sys_user_device.locked + 建 sys_user_lock 偏好行（空 lockRoute jsonb 默认）；unlock 无偏好行 → 40401；unlock 不带 lockPwdHash 时跳过密码比对；
+ * force-quit（user-kick-other 语义）撤 RT：revoke 落 revoked + revoke_reason（WalnutAdminConstRevokeRTType.userKickOther）；updateRevokedAndReason 全量撤销（已修：update ... where userId+deviceId，同维度多行 RT 撤干净）。
+ * -：踢人不再只撤 RT —— 事务提交后按设备清 `AUTH:SESSIONS` /`AUTH:PERMISSIONS` / `AUTH:MFA:VERIFIED`（JWT 会话校验让被踢设备的 AT 立即 40101，而不只是 RT 不可换发）。
  */
 
 interface UserDeviceListItem {
@@ -71,7 +64,7 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
         fixture.userId,
       ])
       // SECURITY_LOCK 缓存（lock 默认 cross-device → 全局键）不随库清，显式清防 40118 残留
-      // （P1-2 已修 delByPattern；这里按已知键逐个删仍是更直接的清场方式）
+      // （已修 delByPattern；这里按已知键逐个删仍是更直接的清场方式）
       const cacheService = app.get(AppTechCacheService)
       const lockKeys = WalnutAdminConstAppCacheKeys.SECURITY_LOCK
       await cacheService.del(`${lockKeys}:${fixture.userId}:global`)
@@ -115,7 +108,7 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
     if (api !== undefined && fixture !== null) {
       await cleanSideRows()
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
     }
@@ -133,7 +126,7 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
     expect(item?.current).toBe(true)
     expect(item?.locked).toBe(false)
     // B5 起 deviceName 由**服务端生成**：`<设备类型>_<8 位小写 hex>`（不是客户端载荷里的
-    // `api-spec-xxxxxxxx`）。批次 11 修掉了这条陈旧断言（它断言客户端命名仍然生效）。
+    // `api-spec-xxxxxxxx`）。修掉了这条陈旧断言（它断言客户端命名仍然生效）。
     expect(item?.deviceName).toMatch(/^desktop_[0-9a-f]{8}$/)
     // Windows Chrome UA → DESKTOP
     expect(item?.deviceType?.toUpperCase()).toBe('DESKTOP')
@@ -213,7 +206,7 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCOUNT_LOCKED,
     )
 
-    // 复位锁定现场（等价「另一通道」已把 DB 与缓存都解锁）：P1-20 修复后删缓存不再
+    // 复位锁定现场（等价「另一通道」已把 DB 与缓存都解锁）： 修复后删缓存不再
     // 等于解锁 —— 锁守卫 miss 会回源 sys_user_device.locked，仍 40118。因此这里同时把
     // DB 行置回未锁，再走真实 HTTP unlock 端点（端点对未锁状态幂等）。
     await api.pgDataSource.query(
@@ -257,7 +250,7 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
       [fixture!.userId, victim.deviceId],
     )
     // F-26：同维度最多一条现役行（uq_rt_active_device_user 部分唯一索引），这里造
-    // 「1 条现役 + 1 条已撤销历史」两行 —— 多行维度下「全量撤销」的 P1-9 断言仍成立
+    // 「1 条现役 + 1 条已撤销历史」两行 —— 多行维度下「全量撤销」的断言仍成立
     for (let i = 0; i < 2; i++) {
       await api.pgDataSource.query(
         `INSERT INTO auth_refresh_token (jti, user_id, device_id, encrypted_token, expired_at, revoked)
@@ -266,16 +259,12 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
       )
     }
 
-    // 预置被踢设备的权限 / MFA 缓存（清扫前必须存在，否则断言是空转）
-    const cacheService = app.get(AppTechCacheService)
-    const permissionKey = `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:${fixture!.userId}:${victim.deviceId}`
-    const mfaKey = `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture!.userId}:${victim.deviceId}`
-    await cacheService.set(permissionKey, ['system:user:device:list'], {
-      t: WalnutAdminConstAppCacheType.AUTH,
-      ttl: 600,
-    })
+    // 预置被踢设备的 MFA verified 缓存（清扫前必须存在，否则断言是空转）。
+    // 收口：设备维度权限缓存已无读写路径，踢人后的权限面由授权版本/会话键兜底。
+    // MFA verified 键按 (userId, deviceId, sid) 分会话 —— sid 从本会话 AT 解出。
+    const victimSid = String(decodeJwtPayload(victim.getAuth()!.accessToken).sid ?? '')
+    const mfaKey = `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${fixture!.userId}:${victim.deviceId}:${victimSid}`
     await victim.seedMfaVerifiedCache(fixture!.userId)
-    expect(await api.hasWalnutCacheKey(permissionKey)).toBe(true)
     expect(await api.hasWalnutCacheKey(mfaKey)).toBe(true)
 
     const res = await api.root(
@@ -287,27 +276,30 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
 
     const rtRows: Array<{ revoked: boolean; revoke_reason: string | null }> =
       await api.pgDataSource.query(
-        'SELECT revoked, revoke_reason FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2',
+        `SELECT revoked, revoke_reason FROM auth_refresh_token
+          WHERE user_id = $1 AND device_id = $2
+          ORDER BY created_at DESC`,
         [fixture!.userId, victim.deviceId],
       )
     expect(rtRows.length).toBe(2)
-    // P1-9 已修（revoke-and-insert 配套，2026-10-27）：updateRevokedAndReason 改
-    // update ... where userId+deviceId 全量撤销 —— 同维度多行 RT 踢完必须全部 revoked
+    // 已修（revoke-and-insert 配套）：updateRevokedAndReason 改
+    // 多行全量撤销 —— 同维度多行 RT 踢完必须全部 revoked
     // （旧钉现状：findOne 只撤「查到的第一行」，其余行仍可换发）
     const revokedRows = rtRows.filter((r) => r.revoked)
     expect(revokedRows).toHaveLength(2)
-    // WalnutAdminConstRevokeRTType.userKickOther
-    expect(revokedRows.every((r) => r.revoke_reason === 'userKickOther')).toBe(true)
+    // （复审）：updateRevokedAndReason 只更新**未撤销现役行** ——
+    // 只有本次现役行被打上 userKickOther；历史行保留自己的原因，不被覆盖。
+    const kickedRows = revokedRows.filter((r) => r.revoke_reason === 'userKickOther')
+    expect(kickedRows).toHaveLength(1)
 
-    // P2-12 翻转：此前只断言 RT revoked —— 会话键仍在，AT 到期前继续可用。
-    // 现在 JWT validate（P0-4）查会话键，被踢设备的旧 AT 必须立即 40101。
+    // 翻转：此前只断言 RT revoked —— 会话键仍在，AT 到期前继续可用。
+    // 现在 JWT validate查会话键，被踢设备的旧 AT 必须立即 40101。
     const victimAfterKick = await victim.root('GET', victim.apiPath('/system/user/device/list'))
     expect(bodyOf(victimAfterKick).code).toBe(
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
     )
 
-    // 权限 / MFA verified 缓存同事务后清扫
-    expect(await api.hasWalnutCacheKey(permissionKey)).toBe(false)
+    // MFA verified 缓存同事务后清扫（权限缓存已无设备维度键）
     expect(await api.hasWalnutCacheKey(mfaKey)).toBe(false)
   })
 

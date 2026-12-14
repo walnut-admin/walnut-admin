@@ -100,8 +100,6 @@ export type IWalnutOptimisticComponent<T extends Component = Component> =
  * 作键会让它们共享同一缓存槽，于是第二个字段起全部渲染成第一个注册的组件（生产已复现，
  * 属全站 schema 表单主路径）。
  *
- * 函数身份没有这个问题：同一个闭包跨多次调用命中同一 id（热路径 / `preload()` 语义不变），
- * 不同闭包即使文本相同也各占一槽。WeakMap：loader 被回收时条目随之释放，不引入泄漏。
  */
 const loaderIds = new WeakMap<OptimisticLoader<Component>, number>()
 let nextLoaderId = 0
@@ -144,7 +142,7 @@ export function resetLoaderCaches(): void {
  * 放弃在途 promise 的记账（超时路径用）。
  *
  * 超时后原 promise 可能永远不 settle；不删表会让自定义 `onError` 的 `retry()` 复用同一个
- * 挂起 promise —— loader 永远不会重新执行，等于重试也只会再超时一次（P2-3①）。
+ * 挂起 promise —— loader 永远不会重新执行，等于重试也只会再超时一次（①）。
  */
 function forgetPendingLoader(key: number): void {
   loaderPromises.delete(key)
@@ -250,12 +248,6 @@ function normalizeError(error: unknown): Error {
  *
  * - 即时模式（不传 `triggerProp`）：挂载即加载，壳立即上屏；loader resolve 后补足最短
  *   展示 + 双 rAF，随后撤壳、内容以 `fadeTransition` 淡入。零 options 调用等价于旧
- *   `createAsyncComponent`（只是更快的首帧反馈与自绘视觉）。
- * - 延迟模式（传 `triggerProp`）：组件渲染后不 import，首次 trigger 为真才加载；壳当拍
- *   上屏，守到内容 emit `readyEvent`、探测到 `probeSelector`、或 `maxHoldMs` 硬上限后撤壳；
- *   trigger 转假时壳立即消失（不淡出），按 `destroyAfter` 延迟销毁实例。
- *
- * 热路径（`resolvedLoaderCache` 命中）同步挂载真实组件，壳根本不进入渲染。
  */
 export function createOptimisticAsyncComponent<T extends Component = Component>(
   loader: OptimisticLoader<T>,
@@ -290,7 +282,7 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
       const comp = shallowRef<Component>()
       // 即时模式：setup 就采纳缓存（挂载即热路径，壳不进入渲染）。
       // 延迟模式：不能在 setup 采纳 —— 那会让 trigger 为假时也直接渲染内容，绕过触发语义；
-      // 缓存在 watch 的首次 visible === true 分支里采纳（P2-1）。
+      // 缓存在 watch 的首次 visible === true 分支里采纳。
       if (!delayed) {
         const cachedAtSetup = resolvedLoaderCache.get(loaderKey)
         if (cachedAtSetup) comp.value = cachedAtSetup
@@ -364,8 +356,6 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
        * 第一帧让内容这次 patch 真正画出来；第二帧再撤壳，避免「壳先消失、内容差一帧」。
        *
        * 即时模式的壳是流内元素，**不能**走淡出：`<Transition>` 离场期间元素仍占布局，
-       * 会与同拍挂载的内容形成双份占位、把宿主撑高。即时模式直接移除壳，平滑由内容自身
-       * 的 `appear` 淡入承担；延迟模式的壳绝对定位在 stage 上，离场不占布局，才走淡出。
        */
       function revealWhenPainted(): void {
         if (!shellHolding.value || revealTimer !== undefined) return
@@ -387,7 +377,6 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
        *
        * 延迟模式的探测链 / 硬上限必须在这里布防（而不是只在 watch 首次触发分支里）：
        * `maxHoldMs` 撤壳后 loader 才 reject、自定义 `onError` 重试重新上屏壳时，如果不重新
-       * 布防，壳会永久停留（P2-3②）。
        */
       function showShell(): void {
         openedAt = Date.now()
@@ -445,7 +434,7 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
 
       /**
        * 延迟模式内容 props：宿主可能通过 `onContentReady` 传了自己的监听，直接覆盖会让
-       * 宿主收不到事件（P2-2）。包一层：先转发宿主监听，再走本 HOC 的撤壳时序。
+       * 宿主收不到事件。包一层：先转发宿主监听，再走本 HOC 的撤壳时序。
        */
       function withReadyListener(source: Record<string, unknown>): Record<string, unknown> {
         const props = { ...source }
@@ -512,7 +501,7 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
             if (id !== requestId) return
             requestId += 1
             // 放弃在途 promise：否则 retry() 复用同一个可能永不 settle 的 promise，
-            // loader 永远不会重新执行（P2-3①）。
+            // loader 永远不会重新执行（①）。
             forgetPendingLoader(loaderKey)
             handleLoadFailure(
               new Error(`Walnut hoc: async component timed out after ${timeoutMs}ms.`),
@@ -625,7 +614,7 @@ export function createOptimisticAsyncComponent<T extends Component = Component>(
                       style: [
                         // 延迟模式：内容已挂载 → 壳绝对定位盖在 stage 上（stage 是定位祖先）。
                         // 即时模式：壳是流内占位，绝不 absolute —— 没有 stage 时包含块会变成
-                        // 视口 / 祖先，spinner 会跳到页面中心（P1）。
+                        // 视口 / 祖先，spinner 会跳到页面中心。
                         delayed && content
                           ? 'position:absolute;inset:0;'
                           : 'width:100%;height:100%;',

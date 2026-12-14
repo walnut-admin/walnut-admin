@@ -14,38 +14,13 @@ import { WALNUT_DEFAULT_VISITOR_ROLE_UUID } from './auth-login'
 
 /**
  * 种子参考数据层（真实权限链路 API 测试的 fixture）。
- *
  * 权限串的推导依据（读实现钉形，非猜测）：
- * - `menu.shared.service.ts getStrings` —— 权限串 = 菜单行 `permission` 列（meta 拍平列，
- *   `*:*:*` 形态），**一行一串**，过滤判据仅 `Boolean(meta.permission)`（element 行不进菜单树
- *   但进权限串）；因此「两个权限点」= 两根 element 菜单行，而不是一行的两个字段。
- * - `role.shared.service.ts getCoreMenus` —— 非 root 用户可用菜单 = 角色的
- *   `menusList`（sys_role_menu junction，`menu.status=true` 过滤）；effective
- *   roleMode 由 `app.functional.role` 设置经 scopeResolver 决定 —— 集成库 app_setting 空表时
- *   走默认值（scope GLOBAL / globalValue switchable）→ **恒取 `[currentRole]` 单角色**；
- *   scope LOCAL 时才回落用户自身 roleMode（SWITCH/COMBINE 对照用例据此改写 APP:SETTING 缓存）。
- * - `permission.guard.ts` —— 非 root 判定只认缓存 `AUTH:PERMISSIONS:<userId>:<deviceId>`
- *   （`GET /auth/permissions` 写入；缓存缺失直接 40105，无懒重建），命中后
- *   `allPermissions.includes(权限点)` 精确全串匹配。
- *
+ * `menu.shared.service.ts getStrings` —— 权限串 = 菜单行 `permission` 列（meta 拍平列，`*:*:*` 形态），**一行一串**，过滤判据仅 `Boolean(meta.permission)`（element 行不进菜单树但进权限串）；因此「两个权限点」= 两根 element 菜单行，而不是一行的两个字段。
+ * `role.shared.service.ts getCoreMenus` —— 非 root 用户可用菜单 = 角色的 `menusList`（sys_role_menu junction，`menu.status=true` 过滤）；effective roleMode 由 `app.functional.role` 设置经 scopeResolver 决定 —— 集成库 app_setting 空表时走默认值（scope GLOBAL / globalValue switchable）→ **恒取 `[currentRole]` 单角色**；scope LOCAL 时才回落用户自身 roleMode（SWITCH/COMBINE 对照用例据此改写 APP:SETTING 缓存）。`permission.guard.ts` —— 非 root 判定只认缓存 `AUTH:PERMISSIONS:<userId>:<deviceId>`（`GET /auth/permissions` 写入；缓存缺失直接 40105，无懒重建），命中后 `allPermissions.includes(权限点)` 精确全串匹配。
  * 种子形态（全部行带 seed 片段标记，`mark` = uuid 前 8 位）：
- * - 菜单：一根 pid=NULL 的 CATALOG 根（`getCorePermissions(ALL)` 在 sys_menu 无根行时
- *   `permissionMenuTree[0].children` TypeError → 50000，见 ENDPOINTS.md D 段补记 —— 根行必须种）
- *   + 每个权限点一根 element 子行（permission 列即权限串，不进菜单树只进权限串）；
- *   根行**不挂 junction** —— 非 root 链路里它由 `findAllRootMenus()` 兜底进入 menuArr，
- *   挂了反而和 findAllRootMenus 的返回值重复。
- * - 角色：role_status 默认 true 的普通角色（COMBINE 值读 `WalnutAdminConstRoleMode.COMBINE`，
- *   junction 三态与 role.api-spec C 段同款直插 sys_role_menu）；可选第二角色承载
- *   `secondRolePermissions`（SWITCH 对照用：junction 挂用户但不挂 current_role_id）。
- * - 用户：opaque **真实注册链**（@serenity-kit/opaque 客户端流 → 服务真实 crypto 栈
- *   `AuthOpaqueCoreService.finishRegister` 落 user + password identity 两腿，
- *   `registerRootUserFixture` 同款手法，仅角色不同）+ junction 挂种子角色
- *   （visitor 兜底 junction 删除，与 root fixture 同理对齐 AT payload）+
- *   `mfa_setup = true` / `role_mode` / `current_role_id` 直写（AT payload 登录时固化）。
- *
- * 设计原则：**不进 globalSetup** —— 集成库级重建已由 global-setup 承担，业务数据零预置是
- * 既有 34 份 spec 的自清假设；本种子由新 spec 的 beforeAll 调用、afterAll 按 mark 清理，
- * 「每次初始化」= 库级重建 + 本 spec 种子自洽。
+ * 菜单：一根 pid=NULL 的 CATALOG 根（`getCorePermissions(ALL)` 在 sys_menu 无根行时 `permissionMenuTree[0].children` TypeError → 50000，见 ENDPOINTS.md D 段补记 —— 根行必须种）+ 每个权限点一根 element 子行（permission 列即权限串，不进菜单树只进权限串）；根行**不挂 junction** —— 非 root 链路里它由 `findAllRootMenus()` 兜底进入 menuArr，挂了反而和 findAllRootMenus 的返回值重复。角色：role_status 默认 true 的普通角色（COMBINE 值读 `WalnutAdminConstRoleMode.COMBINE`，junction 三态与 role.api-spec C 段同款直插 sys_role_menu）；可选第二角色承载 `secondRolePermissions`（SWITCH 对照用：junction 挂用户但不挂 current_role_id）。
+ * 用户：opaque **真实注册链**（@serenity-kit/opaque 客户端流 → 服务真实 crypto 栈 `AuthOpaqueCoreService.finishRegister` 落 user + password identity 两腿，`registerRootUserFixture` 同款手法，仅角色不同）+ junction 挂种子角色（visitor 兜底 junction 删除，与 root fixture 同理对齐 AT payload）+`mfa_setup = true` / `role_mode` / `current_role_id` 直写（AT payload 登录时固化）。
+ * 设计原则：**不进 globalSetup** —— 集成库级重建已由 global-setup 承担，业务数据零预置是既有 34 份 spec 的自清假设；本种子由新 spec 的 beforeAll 调用、afterAll 按 mark 清理，「每次初始化」= 库级重建 + 本 spec 种子自洽。
  */
 
 export interface SeedPermissionChainOptions {
@@ -65,7 +40,7 @@ export interface SeedPermissionChainOptions {
    * 缺省 1：既有用例都是「非 root 管理员能看全部业务数据」的语义，不能被数据权限改变。
    */
   dataScope?: number
-  /** 用户所属部门（`sys_user.dept_id`；数据权限二期批 1 的 DEPT 系档位输入） */
+  /** 用户所属部门（`sys_user.dept_id`；数据权限二期的 DEPT 系档位输入） */
   deptId?: string | null
 }
 
@@ -105,8 +80,8 @@ export async function seedPermissionChainUser(
   const roleMode = options.roleMode ?? WalnutAdminConstRoleMode.COMBINE
 
   // —— opaque 真实注册链（registerRootUserFixture 同款：identifiers 双端一致，
-  //    serverSetup/app.name 与服务同源配置；createForAuthUser 落 user，finishRegister
-  //    按 P1-14 语义补挂 password identity）——
+  // serverSetup/app.name 与服务同源配置；createForAuthUser 落 user，finishRegister
+  // 按语义补挂 password identity）——
   const appName = configService.get<string>('app.name')!
   const { clientRegistrationState, registrationRequest } = opaque.client.startRegistration({
     password,
@@ -130,7 +105,7 @@ export async function seedPermissionChainUser(
   const userId = newUser.id
 
   // —— 最小菜单树：CATALOG 根（pid=NULL，不挂 junction，非 root 链路由 findAllRootMenus 兜底）
-  //    + 每个权限点一根 element 子行（permission 列 = 权限串，一行一串）——
+  // + 每个权限点一根 element 子行（permission 列 = 权限串，一行一串）——
   const rootMenuRows: Array<{ id: string }> = await pgDataSource.query(
     `INSERT INTO sys_menu (pid, type, path, name, title, sort_order)
      VALUES (NULL, 'catalog', NULL, $1, $2, 0) RETURNING id`,
@@ -202,7 +177,7 @@ export async function seedPermissionChainUser(
   }
 
   // —— 用户 ↔ 角色 junction（visitor 兜底 junction 删除，AT payload 的 roleNames 才干净）+
-  //    mfa_setup / role_mode / current_role_id 直写（登录时固化进 AT payload）——
+  // mfa_setup / role_mode / current_role_id 直写（登录时固化进 AT payload）——
   await pgDataSource.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
     userId,
     mainRoleId,

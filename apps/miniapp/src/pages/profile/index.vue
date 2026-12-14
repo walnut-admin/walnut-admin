@@ -1,0 +1,274 @@
+<script setup lang="ts">
+import type { LocaleType } from '@walnut/contract'
+import { Locale, SystemEndpointRoutes, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { definePageJson } from 'weapp-vite/json'
+import { computed, onShow } from 'wevu'
+import { signout } from '@/api/auth'
+import { clearAuthSession, decodeAccessTokenPayload, getAuthSession } from '@/api/auth-token'
+import { TAB_PAGE_SHELL_CLASS } from '@/app-page-registry'
+import PageShell from '@/components/PageShell/index.vue'
+import { keepAliveKey } from '@/composables/keep-alive'
+import { useKeepAliveValue } from '@/composables/useKeepAlive'
+import { t, useI18n } from '@/i18n'
+import { applyTabBarTexts, usePageTitle } from '@/i18n/app-chrome'
+import { useTheme } from '@/i18n/theme'
+import { syncCustomTabBar } from '@/navigation/navigation'
+import { guardProtectedPageOnShow, reLaunchToLogin } from '@/pages/login/guard'
+
+definePageJson({
+  // 静态标题只是冷启动占位；运行期由 usePageTitle 按当前语言覆盖。
+  navigationBarTitleText: '我的',
+  usingComponents: {
+    'page-shell': '/components/PageShell/index',
+  },
+})
+
+interface WdSwitchEvent {
+  detail?: { value?: boolean }
+}
+
+// 构建信息全部来自构建期注入：contract 常量在编译期被内联，env 来自 .env / 环境变量。
+const apiBaseURL = import.meta.env.VITE_MINIAPP_API_BASE_URL
+const buildMode = import.meta.env.MODE
+const isProd = import.meta.env.PROD
+const localeMessageRoute = SystemEndpointRoutes.LOCALE_MESSAGE
+const locales = `${Locale.zh_CN} / ${Locale.en_US}`
+const successCode = WalnutAdminConstAppResponseCode.SUCCESS
+
+const { locale, setLocale } = useI18n()
+const { themeClass, isDark, setTheme } = useTheme()
+const shellClass = computed(() =>
+  [themeClass.value, TAB_PAGE_SHELL_CLASS].filter(Boolean).join(' '),
+)
+
+// 导航栏标题（tabBar 同 key）跟着语言包走；返回值本页不展示，只做导航栏同步。
+usePageTitle('miniapp.tab.profile', '我的')
+
+// 页面级登录守卫：tab 切换不触发 App.onShow，本页每次显示都要复检 token（见 guard.ts）。
+onShow(() => {
+  guardProtectedPageOnShow()
+  // custom-tab-bar 每个 tab 页各一个实例：用当前路由同步选中态（方案 C）。
+  syncCustomTabBar()
+})
+
+// 会话快照也进 keep-alive：本页没有网络数据，缓存的是身份来源（token → userName），
+// 页面重建时少读一次 storage；退出登录走 `clearKeepAlive()` 统一清。
+const session = useKeepAliveValue(keepAliveKey('profile', 'auth-session'), getAuthSession).value
+const tokenPayload = session ? decodeAccessTokenPayload(session.accessToken) : null
+const displayName = computed(
+  () => tokenPayload?.userName || session?.userName || t('app.base.none', '暂无'),
+)
+const isZh = computed(() => locale.value === Locale.zh_CN)
+const themeLabel = computed(() => t('app.base.dark', '暗黑模式'))
+const languageLabel = computed(() => t('app.base.language', '语言'))
+const signoutLabel = computed(() => t('app.user.signout', '退出登录'))
+
+async function switchLocale(next: LocaleType) {
+  if (next === locale.value) return
+  await setLocale(next)
+  // tabBar 是全局 chrome：切换语言后立即覆盖（页面内容由 t() 响应式更新）。
+  applyTabBarTexts()
+}
+
+function handleThemeChange(event: WdSwitchEvent) {
+  const next = event?.detail?.value
+  if (typeof next === 'boolean') setTheme(next ? 'dark' : 'light')
+  else setTheme(isDark.value ? 'light' : 'dark')
+  // 主题切换不会触发 onShow：custom-tab-bar 的根类 / 选中色要单独推一次。
+  syncCustomTabBar()
+}
+
+function performSignout() {
+  // 本地清态与回登录页必须是同步的：若先 `await signout()` 等网络往返，请求挂起
+  // 期间 token 仍在，登录页 onLoad 的 shouldLeaveLogin 会把人又折返首页；请求失败
+  // 时更会停留在「已退出但首页可进」的状态。服务端撤 RT 是 best-effort（RT 是
+  clearAuthSession()
+  reLaunchToLogin()
+  void signout()
+}
+
+function handleSignout() {
+  wx.showModal({
+    title: signoutLabel.value,
+    content: t('app.user.signout.warning', '确认要退出登录吗？'),
+    success: (res) => {
+      if (res.confirm) void performSignout()
+    },
+  })
+}
+
+function openPasswordPage() {
+  wx.navigateTo({ url: '/pages/password/index' })
+}
+</script>
+
+<template>
+  <PageShell
+    :class="shellClass"
+    :title="t('sys.menu.account', '个人中心')"
+    :subtitle="t('miniapp.profile.subtitle', '偏好设置与构建信息')"
+  >
+    <view class="flex flex-col gap-6">
+      <view>
+        <text class="section__title">{{ t('app.user.center.account', '账号') }}</text>
+        <wd-cell-group border>
+          <wd-cell :title="t('app.base.userName', '用户名')" :value="displayName" />
+          <wd-cell
+            :title="t('miniapp.password.title', '账号密码')"
+            :value="t('miniapp.password.entry', '设置 / 修改')"
+            is-link
+            @click="openPasswordPage"
+          />
+        </wd-cell-group>
+      </view>
+
+      <view>
+        <text class="section__title">{{ t('app.user.center.preference', '偏好设置') }}</text>
+        <view class="pref-card">
+          <view class="pref-row">
+            <text class="pref-row__label">{{ themeLabel }}</text>
+            <wd-switch :model-value="isDark" @change="handleThemeChange" />
+          </view>
+
+          <view class="pref-row">
+            <text class="pref-row__label">{{ languageLabel }}</text>
+            <view class="pref-row__actions">
+              <wd-button
+                size="small"
+                :type="isZh ? 'primary' : 'info'"
+                :variant="isZh ? 'base' : 'plain'"
+                @click="switchLocale(Locale.zh_CN)"
+              >
+                中文
+              </wd-button>
+              <wd-button
+                size="small"
+                :type="isZh ? 'info' : 'primary'"
+                :variant="isZh ? 'plain' : 'base'"
+                @click="switchLocale(Locale.en_US)"
+              >
+                English
+              </wd-button>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <view>
+        <text class="section__title">
+          {{ t('miniapp.profile.contract', '共享契约') }}（@walnut/contract）
+        </text>
+        <wd-cell-group border>
+          <wd-cell
+            :title="t('miniapp.profile.localeRoute', '语言包路由')"
+            :value="localeMessageRoute"
+          />
+          <wd-cell :title="languageLabel" :value="locales" />
+          <wd-cell
+            :title="t('miniapp.profile.successCode', '成功响应码')"
+            :value="`${successCode}`"
+          />
+        </wd-cell-group>
+      </view>
+
+      <view>
+        <text class="section__title">{{ t('miniapp.profile.build', '构建环境') }}</text>
+        <wd-cell-group border>
+          <wd-cell :title="t('miniapp.profile.buildMode', '构建模式')" :value="buildMode" />
+          <wd-cell
+            :title="t('miniapp.profile.prodBuild', '生产包')"
+            :value="isProd ? t('miniapp.profile.yes', '是') : t('miniapp.profile.no', '否')"
+          />
+          <wd-cell title="API base" layout="vertical" value-align="left">
+            <text class="text-sm text-wot-text-secondary">{{ apiBaseURL }}</text>
+          </wd-cell>
+        </wd-cell-group>
+      </view>
+
+      <view class="note-card">
+        <text class="note-card__title">{{ t('miniapp.profile.migration', '迁移说明') }}</text>
+        <text class="note-card__line">
+          已完成 weapp-vite 迁移（Batch 0-6）：Wot UI 2.5.1（实验兼容层）与 Tailwind 4
+          已接入，旧框架依赖与构建链已退场。
+        </text>
+        <text class="note-card__line">
+          主题偏好与语言偏好保存在本机（wx storage），启动时恢复；退出登录会清本地 token。
+        </text>
+        <view class="mt-4">
+          <wd-tag type="success" variant="light">
+            {{ t('miniapp.profile.migrated', '迁移完成') }}
+          </wd-tag>
+        </view>
+      </view>
+
+      <view class="signout">
+        <wd-button type="danger" variant="plain" block @click="handleSignout">
+          {{ signoutLabel }}
+        </wd-button>
+      </view>
+    </view>
+  </PageShell>
+</template>
+
+<style>
+.section__title {
+  display: block;
+  margin-bottom: 16rpx;
+  color: var(--app-text-muted);
+  font-size: 26rpx;
+}
+
+.pref-card {
+  padding: 8rpx 24rpx;
+  border: 1rpx solid var(--app-border);
+  border-radius: 16rpx;
+  background-color: var(--app-surface);
+}
+
+.pref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 96rpx;
+}
+
+.pref-row + .pref-row {
+  border-top: 1rpx solid var(--app-border);
+}
+
+.pref-row__label {
+  color: var(--app-text);
+  font-size: 28rpx;
+}
+
+.pref-row__actions {
+  display: flex;
+  gap: 12rpx;
+}
+
+.note-card {
+  padding: 24rpx;
+  border: 1rpx dashed var(--app-border);
+  border-radius: 16rpx;
+}
+
+.note-card__title {
+  display: block;
+  margin-bottom: 12rpx;
+  color: var(--app-text);
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.note-card__line {
+  display: block;
+  margin-top: 8rpx;
+  color: var(--app-text-muted);
+  font-size: 26rpx;
+  line-height: 1.6;
+}
+
+.signout {
+  padding-top: 8rpx;
+}
+</style>

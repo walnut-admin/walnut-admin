@@ -1,19 +1,19 @@
 import { Buffer } from 'node:buffer'
 import { createHmac } from 'node:crypto'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
+import { WalnutAdminExceptionClientNotAllowed } from '@walnut-server/exceptions/business/auth'
+import { ClientType } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { OAuthStateService } from '../oauth-state.service'
 
 /**
- * P2-13 state 通道 + 批次6-B 的收口单测（libs/auth，无 DB / 无 Redis 依赖）。
- *
- * 钉住四条不变量：
- * 1. **state 明文段只有 `{ lang, nonce }`** —— 客户端指纹（fp）与 deviceId 都不外发
- *    （deviceId 只落 Redis，避免把它交给第三方 IdP 与沿途日志）；
- * 2. `consumeState` 返回的 deviceId **就是签发时绑定的那台设备**（不是回读请求 cookie），
- *    回调侧据此推导投递频道；
+ * state 通道的收口单测（libs/auth，无 DB / 无 Redis 依赖）。钉住四条不变量：
+ * 1. **state 明文段只有 `{ lang, nonce }`** —— fp / deviceId / clientType 都不外发
+ * （后两者只落 Redis，避免交给第三方 IdP 与沿途日志）；
+ * 2. `consumeState` 返回签发时绑定的 deviceId + clientType；显式声明端不一致 → 40122
+ * （且不烧 nonce），未声明时以绑定值为准；
  * 3. 跨设备 / 重放 / 篡改签名一律 null，且**验签与设备绑定失败都不烧掉 nonce**
- *    （正牌设备仍能完成授权）；
+ * （正牌设备仍能完成授权）；
  * 4. 部署窗口兼容：旧格式 state（明文段里还带 fp）在 10 分钟 TTL 内仍可消费。
  */
 
@@ -85,7 +85,74 @@ describe('oauth state service (P2-13 + 批次6-B)', () => {
     const state = await service.issueState('zh_CN', DEVICE_A)
     const consumed = await service.consumeState(state, DEVICE_A)
 
-    expect(consumed).toEqual({ lang: 'zh_CN', deviceId: DEVICE_A })
+    // 未显式声明端时按 admin-web 兜底，consume 结果把绑定的 clientType 带回给回调链
+    expect(consumed).toEqual({
+      lang: 'zh_CN',
+      deviceId: DEVICE_A,
+      clientType: ClientType.ADMIN_WEB,
+    })
+  })
+
+  it('state 绑定签发时的 clientType：admin-desktop 签发 → 消费带回 admin-desktop', async () => {
+    const { service } = createHarness()
+
+    const state = await service.issueState('zh_CN', DEVICE_A, ClientType.ADMIN_DESKTOP)
+    const consumed = await service.consumeState(state, DEVICE_A, ClientType.ADMIN_DESKTOP)
+
+    expect(consumed).toEqual({
+      lang: 'zh_CN',
+      deviceId: DEVICE_A,
+      clientType: ClientType.ADMIN_DESKTOP,
+    })
+  })
+
+  it('回调声明与 state 绑定的 clientType 不一致 → 40122，且不烧 nonce（正牌声明仍可消费）', async () => {
+    const { service } = createHarness()
+
+    // 发起方是 admin-desktop（/url 时声明），回调丢了 header（默认 admin-web）也不能
+    // 把令牌降级成 admin-web 的 RT 行。
+    const state = await service.issueState('zh_CN', DEVICE_A, ClientType.ADMIN_DESKTOP)
+
+    await expect(
+      service.consumeState(state, DEVICE_A, ClientType.ADMIN_WEB),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+
+    // 端不一致的拒绝发生在 DEL 之前 —— 同一 state 用正确声明仍能完成授权
+    const consumed = await service.consumeState(state, DEVICE_A, ClientType.ADMIN_DESKTOP)
+    expect(consumed?.clientType).toBe(ClientType.ADMIN_DESKTOP)
+  })
+
+  it('部署窗口兼容：旧绑定只有 deviceId（无 clientType）按 admin-web 解释', async () => {
+    const { service, cache } = createHarness()
+
+    const nonce = 'b'.repeat(32)
+    await cache.set(nonceCacheKey(nonce), { deviceId: DEVICE_A }, {})
+
+    const encoded = Buffer.from(JSON.stringify({ lang: 'zh_CN', nonce }), 'utf8').toString(
+      'base64url',
+    )
+    const signature = createHmac('sha256', SECRET).update(encoded, 'utf8').digest('base64url')
+
+    const consumed = await service.consumeState(`${encoded}.${signature}`, DEVICE_A)
+    expect(consumed?.clientType).toBe(ClientType.ADMIN_WEB)
+
+    // 旧绑定不能被解释成非默认端（避免升级窗口里把 admin-web 的 state 当成 desktop）
+    const encodedDesktop = Buffer.from(
+      JSON.stringify({ lang: 'zh_CN', nonce: 'c'.repeat(32) }),
+      'utf8',
+    ).toString('base64url')
+    await cache.set(nonceCacheKey('c'.repeat(32)), { deviceId: DEVICE_A }, {})
+    const desktopSignature = createHmac('sha256', SECRET)
+      .update(encodedDesktop, 'utf8')
+      .digest('base64url')
+
+    await expect(
+      service.consumeState(
+        `${encodedDesktop}.${desktopSignature}`,
+        DEVICE_A,
+        ClientType.ADMIN_DESKTOP,
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
   })
 
   it('跨设备消费一律 null，且不烧掉 nonce（正牌设备随后仍能完成授权）', async () => {
@@ -162,6 +229,10 @@ describe('oauth state service (P2-13 + 批次6-B)', () => {
 
     const consumed = await service.consumeState(`${encoded}.${signature}`, DEVICE_A)
 
-    expect(consumed).toEqual({ lang: 'zh_CN', deviceId: DEVICE_A })
+    expect(consumed).toEqual({
+      lang: 'zh_CN',
+      deviceId: DEVICE_A,
+      clientType: ClientType.ADMIN_WEB,
+    })
   })
 })

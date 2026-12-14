@@ -6,7 +6,7 @@ import { WalnutAdminConstDecoratorLogOperateTitle } from '@walnut-server/const/d
 import { WalnutCrudDecorators } from '@walnut-server/crud'
 import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
-import { WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
+import { RequireRealm, WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
 import {
   assembleSysDevice,
   SysDeviceDTOReadResponse,
@@ -17,14 +17,14 @@ import {
   SysLogOperateDTOSnapshotResponse,
   SysLogOperateService,
 } from '@walnut-server/system'
-import { SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 const { WalnutAdminDecoratorRead, WalnutAdminDecoratorList } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.LOG_OPERATE,
-  // C2 / D5：read 的响应面 id 恒有 —— 用响应版 DTO 声明（SysLogOperateDTO 继续只做派生基座）
+  // C2：read 的响应面 id 恒有 —— 用响应版 DTO 声明（SysLogOperateDTO 继续只做派生基座）
   DTO: SysLogOperateDTOResponse,
-  // list 行是 RealPartialType(SysLogOperateDTOSafe)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
+  // list 行是 RealPartialType(SysLogOperateDTOSafe)：字段集一致、全部可选 + 主键 id 必填（收尾）。
   listResponseDTO: SysLogOperateDTOListResponse,
   extra: {
     needOperateLog: false,
@@ -40,6 +40,7 @@ const { WalnutAdminDecoratorRead, WalnutAdminDecoratorList } = WalnutCrudDecorat
 @Controller(SystemRoutes.LOG_OPERATE)
 @ApiTags('system/log/operate')
 @UseGuards(JwtAccessGuard)
+@RequireRealm(Realm.ADMIN)
 export class SysLogOperateController {
   constructor(private readonly logOperateService: SysLogOperateService) {}
 

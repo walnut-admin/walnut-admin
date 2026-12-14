@@ -53,10 +53,10 @@ syncpack 填补了这些 gap。它和 pnpm catalog 是**互补关系**：
 
 ### CLI 过滤
 
-`pnpm-workspace.yaml` 的 `overrides` 条目由 pnpm 管理，不应纳入 syncpack 检查。脚本中通过 `--dependency-types dev,prod` 过滤：
+`pnpm-workspace.yaml` 的 `overrides` 条目由 pnpm 管理，不应纳入 syncpack 检查。命令表里通过 `--dependency-types dev,prod` 过滤：
 
 ```jsonc
-// package.json
+// tooling/scripts/src/lib/commands.ts（命令表 argv 的语义）
 "syncpack:lint": "syncpack lint --dependency-types dev,prod",
 "syncpack:fix": "syncpack fix",
 "syncpack:update": "syncpack update --dependency-types pnpmCatalog --interactive"

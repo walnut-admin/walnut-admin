@@ -12,7 +12,7 @@
 #   pnpm exec turbo run build --filter=@walnut/server...
 #   pnpm deploy --legacy --filter=@walnut/server --prod build/image/server
 #   REGISTRY=... NS=... TAG=local pnpm images:build
-FROM node:24-bookworm-slim
+FROM node:24.24.0-bookworm-slim
 
 ENV NODE_ENV=production
 WORKDIR /app

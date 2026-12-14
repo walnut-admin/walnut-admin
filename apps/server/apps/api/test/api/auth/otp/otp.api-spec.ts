@@ -4,31 +4,22 @@ import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { AppTechCacheVerifyCodeService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
+import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
-import { registerRootUserFixture } from '../../helpers/auth-login'
+import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
  * D 段：`auth/otp`（email 通道，真实 HTTP 全链）：
- *
- * - 默认现场（app_setting 空表 → OtpSettingService 走缺省配置 authEnable=0/sendEnable=0）：
- *   send → OtpSendFunctionalGuard 50300 EndPointUnavailable，verify → OtpFunctionalGuard
- *   同码 —— 「sendEnable=0 不真发邮件」的受控返回；
- * - 种 APP:SETTING 缓存开 email 功能（用例自管缓存，afterAll 还原）后：
- *   send → 20000 true，验证码落 `AUTH:VERIFY_CODE:visitor:<identifier>`（邮件任务进
- *   Bull 队列，测试环境无 worker 不真发 —— C 段 user-identity 同口径），从真实缓存
- *   通道读回真码；
- * - verify 走 OtpGuard（passport-local → OtpStrategy）：错码 40000 verifyCodeError；
- *   对码换发令牌（20000 + accessToken/sessionKey + RT_JTI cookie）+ identity 标记
- *   verified + 验证码缓存删除（authWithOtp finally）。
- *
+ * 默认现场（app_setting 空表 → OtpSettingService 走缺省配置 authEnable=0/sendEnable=0）：send → OtpSendFunctionalGuard 50300 EndPointUnavailable，verify → OtpFunctionalGuard 同码 —— 「sendEnable=0 不真发邮件」的受控返回；
+ * 种 APP:SETTING 缓存开 email 功能（用例自管缓存，afterAll 还原）后：send → 20000 true，验证码落 `AUTH:VERIFY_CODE:visitor:<identifier>`（邮件任务进 Bull 队列，测试环境无 worker 不真发 —— C 段 user-identity 同口径），从真实缓存通道读回真码；
+ * verify 走 OtpGuard（passport-local → OtpStrategy）：错码 40000 verifyCodeError；对码换发令牌（20000 + accessToken/sessionKey + RT_JTI cookie）+ identity 标记 verified + 验证码缓存删除（authWithOtp finally）。
  * verify 换发的 RT 走新建行分支（专用客户端全程未登录，无同设备旧行）。
- * controller 是 JwtFree+Sign 生效：登录态客户端 anon() 签双因子会被 40112 拦 ——
- * 闭环请求一律发在本轮未登录的独立客户端上。
+ * controller 是 JwtFree+Sign 生效：登录态客户端 anon() 签双因子会被 40112 拦 ——闭环请求一律发在本轮未登录的独立客户端上。
  */
 
 const OTP_EMAIL_SETTING_KEY = 'app.auth.email'
@@ -71,7 +62,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
         fixture.userId,
       ])
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [
         [api.deviceId, anonClient.deviceId],
       ])
@@ -174,6 +165,94 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
   })
 
+  it('默认关闭注册（newUserSignup=0）：未知 identifier verify → 40108，不建号/不签发', async () => {
+    const blockedIdentifier = `otp-blocked-${seed8}@example.com`
+    await restoreSettings!()
+    restoreSettings = await overrideAppSettings(app, {
+      [OTP_EMAIL_SETTING_KEY]: JSON.stringify({
+        authEnable: 1,
+        sendEnable: 1,
+        verifyFigure: 6,
+        verifyTtl: 300,
+        sendLimit: 5,
+        sendTtl: 600,
+        // 与 seed 默认值同口径：认证入口开着，但新用户自助注册关闭
+        newUserSignup: 0,
+      }),
+    })
+    await verifyCodeService.setVerifyCodeForVisitorCache(blockedIdentifier, 246810, 300, 'login')
+
+    const usersBefore: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user',
+    )
+    const res = await anonClient.anon('POST', anonClient.apiPath('/auth/otp/verify'), {
+      type: 'email',
+      identifier: blockedIdentifier,
+      verifyCode: '246810',
+    })
+
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_SIGNUP_BANNED)
+    const identityHash = app.get(SysUserIdentitySharedService).generateValueHash(blockedIdentifier)
+    const identities: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
+      [identityHash],
+    )
+    expect(identities[0]?.c).toBe(0)
+    const usersAfter: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user',
+    )
+    expect(usersAfter).toEqual(usersBefore)
+    await verifyCodeService.delVerifyCodeForVisitorCache(blockedIdentifier)
+  })
+
+  it('脏 defaultRole=root：OTP 自动注册在建号前拒绝（40000），不产出 root junction', async () => {
+    const safeRoleId = WalnutAdminConstSafeRoleId[0]
+    if (safeRoleId === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
+    const dirtyIdentifier = `otp-dirty-role-${seed8}@example.com`
+    await restoreSettings!()
+    restoreSettings = await overrideAppSettings(app, {
+      [OTP_EMAIL_SETTING_KEY]: JSON.stringify({
+        authEnable: 1,
+        sendEnable: 1,
+        verifyFigure: 6,
+        verifyTtl: 300,
+        sendLimit: 5,
+        sendTtl: 600,
+        newUserSignup: 1,
+      }),
+      // 绕过设置写通道直接种缓存：模拟「修复前已落库的脏 defaultRole」
+      'app.functional.role': JSON.stringify({
+        scope: 'global',
+        globalValue: 'combinable',
+        localKey: 'roleMode',
+        defaultRole: safeRoleId,
+      }),
+    })
+    await verifyCodeService.setVerifyCodeForVisitorCache(dirtyIdentifier, 135790, 300, 'login')
+
+    const usersBefore: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user',
+    )
+    const res = await anonClient.anon('POST', anonClient.apiPath('/auth/otp/verify'), {
+      type: 'email',
+      identifier: dirtyIdentifier,
+      verifyCode: '135790',
+    })
+
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
+    const identityHash = app.get(SysUserIdentitySharedService).generateValueHash(dirtyIdentifier)
+    const identities: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
+      [identityHash],
+    )
+    expect(identities[0]?.c).toBe(0)
+    const usersAfter: Array<{ c: number }> = await api.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user',
+    )
+    expect(usersAfter).toEqual(usersBefore)
+    await verifyCodeService.delVerifyCodeForVisitorCache(dirtyIdentifier)
+  })
+
   it('verify 对码 → 20000 换发令牌 + RT_JTI cookie + identity 标记 verified + 码缓存删除', async () => {
     // anonClient 全程未登录 → 无 RT 行，verify 的 generateRefreshToken 走新建行分支
     const code = String(await verifyCodeService.getVerifyCodeForVisitorCache(identifier))
@@ -222,7 +301,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
       sessionKey: data.sessionKey,
     })
     await anonClient.seedMfaVerifiedCache(fixture!.userId)
-    const probe = await anonClient.root('GET', anonClient.apiPath('/system/user/me/security-tab2'))
-    expectOk(probe, 'security-tab2 with otp-issued session')
+    const probe = await anonClient.root('GET', anonClient.apiPath('/system/user/me/mfa-status'))
+    expectOk(probe, 'mfa-status with otp-issued session')
   })
 })

@@ -1,0 +1,780 @@
+import type { IWalnutAdminAuthClientPolicyChangedEvent } from '@walnut-server/const/app/event'
+import type {
+  IWalnutAdminClientPolicy,
+  IWalnutAdminClientPolicyFieldSources,
+  IWalnutAdminClientPolicyOnNewLogin,
+  IWalnutAdminClientPolicyReplaceScope,
+  IWalnutAdminClientPolicySource,
+  IWalnutAdminClientType,
+  IWalnutAdminRealm,
+} from '@walnut/contract'
+import type { EntityManager } from 'typeorm'
+import type { IClientPolicyEnvResolution, IClientPolicyEnvValue } from './client-policy.env'
+import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
+import { OnEvent } from '@nestjs/event-emitter'
+import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
+import { AuthEventBusService, AuthMetricsService } from '@walnut-server/observability'
+import {
+  CLIENT_POLICY_MAX_SESSIONS_MAX,
+  CLIENT_POLICY_MAX_SESSIONS_MIN,
+  ClientPolicyOnNewLogin,
+  ClientPolicyReplaceScope,
+  ClientPolicySource,
+  ClientType,
+  createDefaultClientPolicy,
+  DefaultAbsoluteTtlSeconds,
+  getRealmByClientType,
+  isBrowserClientType,
+  isWalnutAdminClientType,
+  isWalnutAdminRealm,
+  Realm,
+  REALM_SECURITY_FLOOR,
+  RealmList,
+} from '@walnut/contract'
+import { formatClientPolicyDiagnostics } from './client-policy.diagnostics'
+import { resolveClientPolicyEnv } from './client-policy.env'
+import { AuthClientPolicyEntity } from './entity/client-policy.entity'
+import { AuthClientPolicyRepositoryService } from './repo/client-policy.repo.service'
+
+/** 进程内缓存时长：策略改一行最多 60s 生效（登录/刷新各一次索引查询，缓存避免放大） */
+const POLICY_CACHE_TTL_MS = 60_000
+
+/** 单字段解析结果：生效值 + 来源 */
+interface IClientPolicyFieldResolution<T> {
+  value: T
+  source: IWalnutAdminClientPolicySource
+}
+
+/**
+ * 策略读取元数据（K3）：与生效策略同一次读取返回，**只给决策层消费**。
+ * `readFailed` 表示行读取失败（已回落内置默认）；`source` 是整条策略的来源；
+ * `version` 是行版本（无行为 0）。
+ */
+export interface IWalnutAdminClientPolicyMeta {
+  policy: IWalnutAdminClientPolicy
+  readFailed: boolean
+  source: IWalnutAdminClientPolicySource
+  version: number
+}
+
+interface IClientPolicyCacheEntry {
+  meta: IWalnutAdminClientPolicyMeta
+  expiresAt: number
+}
+
+/** 同 realm 地板的累加器（显式类型避免 reduce 把 onNewLogin 窄成 'allow'） */
+interface IClientPolicyRealmFloor {
+  allowConcurrent: boolean
+  maxSessions: number
+  onNewLogin: IWalnutAdminClientPolicyOnNewLogin
+  absoluteTtlSeconds: number
+  requireDevice: boolean
+  requireSign: boolean
+  requireCap: boolean
+  requireMfa: boolean
+}
+
+/**
+ * 端级策略读取：逐字段优先级 行值 > env > 默认（NULL = 继承），来源记入 sources。
+ * 进程内缓存 60s → 行 → env → 内置默认；表/查询失败回落默认并记 error，不阻断登录。
+ * K7b 起策略键是 `(realm, clientType)`：realm 是账号域，由调用方显式传入；
+ * `resolveByClientType` 只保留给诊断 / 管理兼容。
+ * LINK: apps/docs/src/zh-CN/content/plans/auth-r2-policy-management-plan.md
+ */
+@Injectable()
+export class AuthClientPolicyService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(AuthClientPolicyService.name)
+  private readonly cache = new Map<string, IClientPolicyCacheEntry>()
+  /** 同一 (clientType, 字段, 来源) 的非法值只记一次，避免每请求刷日志 */
+  private readonly loggedInvalid = new Set<string>()
+
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly repo: AuthClientPolicyRepositoryService,
+    // R3-B0：policy 缓存命中 / 未命中 / 读失败（表缺失等）计数。
+    // @Optional：纯单测只构造前两个参数，不装观测模块时静默跳过。
+    @Optional() private readonly authMetrics?: AuthMetricsService,
+    // R3-B1：跨实例失效（after-commit 写路径 emit；订阅端清本进程 Map）。
+    @Optional() private readonly eventBus?: AuthEventBusService,
+  ) {}
+
+  /** 启动时打印每端生效值 + 来源（表/查询失败不阻断启动） */
+  async onApplicationBootstrap(): Promise<void> {
+    try {
+      const entries = await this.listEffectivePolicies()
+      this.logger.log(
+        `[AuthClientPolicy] ${formatClientPolicyDiagnostics(
+          entries.map((entry) =>
+            Object.assign({}, entry, {
+              effectiveAbsoluteTtlSeconds: this.resolveEffectiveAbsoluteTtl(entry.policy),
+            }),
+          ),
+        )}`,
+      )
+    } catch (error) {
+      this.logger.error(
+        `Failed to print auth_client_policy diagnostics at bootstrap: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+    }
+  }
+
+  /** 旧 jti 重放的宽限期（秒）：窗口内按并发竞争处理（40102），窗口外才判 reuse */
+  getReuseGraceSeconds(): number {
+    const value = this.configService.get<number>('auth.client.reuseGraceSeconds')
+    return typeof value === 'number' && value >= 0 ? value : 10
+  }
+
+  /** 按 `(realm, clientType)` 读策略（K7b；缓存命中不查库，key 含 realm） */
+  async resolve(
+    realm: IWalnutAdminRealm,
+    clientType: IWalnutAdminClientType,
+  ): Promise<IWalnutAdminClientPolicy> {
+    return (await this.resolveWithMetaInternal(realm, clientType)).policy
+  }
+
+  /**
+   * 仅诊断 / 管理面使用的历史兼容读腿：realm 由 clientType 的 legacy 映射给出。
+   * **决策链不得调用**（登录 / 守卫 / 义务必须显式传账号 realm）。
+   */
+  async resolveByClientType(clientType: IWalnutAdminClientType) {
+    return this.resolve(getRealmByClientType(clientType), clientType)
+  }
+
+  /**
+   * 带读取元数据的策略解析（K3）：`readFailed` / `source` / `version` 与生效策略
+   * **同一次读取**返回，供 `AuthPolicyService` 判定「策略读取成功」这一条件。
+   * 缓存命中同样返回元数据（不额外查库）；读表失败与 `resolve` 共用同一套兜底
+   * （回落内置默认），但调用方必须看 `readFailed` 决定是否信任策略开关。
+   */
+  async resolveWithMeta(
+    realm: IWalnutAdminRealm,
+    clientType: IWalnutAdminClientType,
+  ): Promise<IWalnutAdminClientPolicyMeta> {
+    return this.resolveWithMetaInternal(realm, clientType)
+  }
+
+  private async resolveWithMetaInternal(
+    realm: IWalnutAdminRealm,
+    clientType: IWalnutAdminClientType,
+  ): Promise<IWalnutAdminClientPolicyMeta> {
+    const key = `${realm}:${clientType}`
+    const now = Date.now()
+    const cached = this.cache.get(key)
+
+    if (cached && cached.expiresAt > now) {
+      this.authMetrics?.recordPolicyCache('hit')
+      return cached.meta
+    }
+
+    const { resolved, readFailed } = await this.resolveWithSourcesInternal(realm, clientType)
+    // 一次 lookup 只产生一条样本：读表异常已在 loadRows 记过 error，不能再叠一个 miss。
+    if (!readFailed) {
+      this.authMetrics?.recordPolicyCache('miss')
+    }
+
+    const meta: IWalnutAdminClientPolicyMeta = {
+      policy: resolved.policy,
+      readFailed,
+      source: resolved.raw === null ? ClientPolicySource.DEFAULT : ClientPolicySource.ROW,
+      version: resolved.version,
+    }
+
+    this.cache.set(key, {
+      meta,
+      expiresAt: now + POLICY_CACHE_TTL_MS,
+    })
+
+    return meta
+  }
+
+  /**
+   * 管理面 / 诊断读腿：不查进程内缓存（需要最新 version / updatedAt / sources），
+   * 但返回的 policy 与 `resolve` 同一套解析逻辑。
+   */
+  async resolveWithSources(
+    realm: IWalnutAdminRealm,
+    clientType: IWalnutAdminClientType,
+    em?: EntityManager,
+  ): Promise<IWalnutAdminClientPolicyResolved> {
+    return (await this.resolveWithSourcesInternal(realm, clientType, em)).resolved
+  }
+
+  /**
+   * 解析主逻辑 + `readFailed` 内部信号：`resolve` 用它避免「读表异常」再叠一条
+   * `policy_cache{result="miss"}`（一次 lookup 恰好一条样本）；公开读腿不外露该信号。
+   */
+  private async resolveWithSourcesInternal(
+    realm: IWalnutAdminRealm,
+    clientType: IWalnutAdminClientType,
+    em?: EntityManager,
+  ): Promise<{ resolved: IWalnutAdminClientPolicyResolved; readFailed: boolean }> {
+    const env = resolveClientPolicyEnv()
+    const { row, realmRows, readFailed } = await this.loadRows(realm, clientType, em)
+    const base = this.resolveFromRow(row, realm, clientType, env)
+
+    let policy = base.policy
+    let sources = base.sources
+
+    // clientType 是客户端自报的 —— 声明一个**没有配置行**的端会落到内置默认（可能更宽松）。
+    // 地板只作用于这种未配置端：已配置端必须保留自己的档位（含 NULL → env 兜底）。
+    if (row === null) {
+      const floored = this.applyRealmFloor(base.policy, base.sources, realmRows, env)
+      policy = floored.policy
+      sources = floored.sources
+    }
+
+    // realm 安全下限是最后一道：admin 原生端的 MFA / device / sign 不允许被
+    // 行值或 env 降档（floor 只能收紧，不能放宽）。
+    const secured = this.applySecurityFloor(policy, sources)
+    policy = secured.policy
+    sources = secured.sources
+
+    return {
+      resolved: {
+        policy,
+        sources,
+        raw: row,
+        version: row?.version ?? 0,
+        updatedAt: row?.updatedAt ?? null,
+      },
+      readFailed,
+    }
+  }
+
+  /**
+   * 不带 DB 行的「继承视图」：用于 PATCH `null` 时把字段解析成 env / 默认的生效值
+   * （跨字段校验必须看到真实值，而不是把 NULL 当 false / 0）。
+   */
+  resolveInheritedPolicy(
+    realm: IWalnutAdminRealm,
+    clientType: IWalnutAdminClientType,
+  ): IWalnutAdminClientPolicy {
+    const inherited = this.resolveFromRow(null, realm, clientType, resolveClientPolicyEnv())
+    return this.applySecurityFloor(inherited.policy, inherited.sources).policy
+  }
+
+  /**
+   * 按 `(realm, clientType)` 矩阵返回全部生效视图（管理列表 / 启动诊断）：
+   * 同一 clientType 在 admin / app 两个域下分别可见（K7b 的 realm 维度）。
+   */
+  async listEffectivePolicies(): Promise<IWalnutAdminClientPolicyResolved[]> {
+    const result: IWalnutAdminClientPolicyResolved[] = []
+
+    for (const realm of RealmList) {
+      for (const clientType of Object.values(ClientType)) {
+        result.push(await this.resolveWithSources(realm, clientType))
+      }
+    }
+
+    return result
+  }
+
+  /**
+   * 该端策略是否允许 token 跨端共享（`share_token=true` 且策略启用）。
+   * 默认 false —— 跨端混用一律拒绝；开启后只放宽「token 的 ct 与会话记录不一致」，
+   * 不改 realm 绑定（跨账号域仍然拒绝）。
+   */
+  async isShareTokenAllowed(realm: IWalnutAdminRealm, clientType: IWalnutAdminClientType) {
+    const policy = await this.resolve(realm, clientType)
+    return policy.status && policy.shareToken
+  }
+
+  /**
+   * 绝对上限（秒）：行内显式值优先，否则 env，最后内置默认。
+   * 同步版本供管理视图 / 地板计算复用；异步版本保留既有调用面。
+   */
+  resolveEffectiveAbsoluteTtl(policy: IWalnutAdminClientPolicy): number {
+    if (
+      typeof policy.absoluteTtlSeconds === 'number' &&
+      Number.isInteger(policy.absoluteTtlSeconds) &&
+      policy.absoluteTtlSeconds > 0
+    ) {
+      return policy.absoluteTtlSeconds
+    }
+
+    const env = resolveClientPolicyEnv()
+    const envValue =
+      policy.realm === 'admin' ? env.absoluteTtlAdmin.value : env.absoluteTtlApp.value
+
+    if (typeof envValue === 'number' && Number.isInteger(envValue) && envValue > 0) {
+      return envValue
+    }
+
+    return DefaultAbsoluteTtlSeconds[policy.realm]
+  }
+
+  async resolveAbsoluteTtlSeconds(policy: IWalnutAdminClientPolicy): Promise<number> {
+    return this.resolveEffectiveAbsoluteTtl(policy)
+  }
+
+  /**
+   * 登录入口的 clientType 允许集由端点 metadata + `RealmGuard` 判定；本服务只负责
+   * DB/env 策略解析。
+   */
+
+  /** 清缓存（配置写入 after-commit / 测试；key = `realm:clientType`，与 resolve 同源） */
+  invalidate(realm?: IWalnutAdminRealm, clientType?: IWalnutAdminClientType) {
+    if (
+      realm !== undefined &&
+      isWalnutAdminRealm(realm) &&
+      clientType !== undefined &&
+      isWalnutAdminClientType(clientType)
+    ) {
+      this.cache.delete(`${realm}:${clientType}`)
+      return
+    }
+
+    if (realm !== undefined && isWalnutAdminRealm(realm)) {
+      const prefix = `${realm}:`
+      for (const key of this.cache.keys()) {
+        if (key.startsWith(prefix)) {
+          this.cache.delete(key)
+        }
+      }
+      return
+    }
+
+    this.cache.clear()
+  }
+
+  /**
+   * 清本进程缓存并广播到其他实例（R2 写路径 after-commit 的唯一出口）。
+   * 本进程立即生效；远端订阅 `event.auth.client_policy.changed` 后同样清 Map，
+   * 下一次 resolve 回源 DB —— 没有总线时远端最多等 60s TTL。
+   */
+  invalidateAndPublish(realm?: IWalnutAdminRealm, clientType?: IWalnutAdminClientType): void {
+    this.invalidate(realm, clientType)
+
+    this.eventBus?.emit(
+      'auth.client_policy.changed',
+      clientType === undefined ? {} : { realm, clientType },
+    )
+  }
+
+  /**
+   * 跨实例策略失效：缺省 / 非法 clientType 都按「整表失效」保守处理（宁可多清一次，
+   * 不可漏清导致远端继续用旧策略 60s）。
+   */
+  @OnEvent(WalnutAdminConstAppEvent.AUTH_CLIENT_POLICY_CHANGED)
+  handleClientPolicyChanged(payload: IWalnutAdminAuthClientPolicyChangedEvent): void {
+    const { realm, clientType } = payload
+
+    if (clientType !== undefined && isWalnutAdminClientType(clientType)) {
+      if (realm !== undefined && isWalnutAdminRealm(realm)) {
+        this.invalidate(realm, clientType)
+        return
+      }
+
+      // 旧版事件只有 clientType：保守地按整表失效（宁可多清一次）。
+      this.invalidate()
+      return
+    }
+
+    if (realm !== undefined && isWalnutAdminRealm(realm)) {
+      this.invalidate(realm)
+      return
+    }
+
+    this.invalidate()
+  }
+
+  /** 读库：`(realm, clientType)` 行 + 同 realm 行；失败按「无行」处理（不阻断登录） */
+  private async loadRows(
+    realm: IWalnutAdminRealm,
+    clientType: IWalnutAdminClientType,
+    em?: EntityManager,
+  ): Promise<{
+    row: AuthClientPolicyEntity | null
+    realmRows: AuthClientPolicyEntity[]
+    readFailed: boolean
+  }> {
+    try {
+      const row = await this.repo.findByRealmAndClientType(realm, clientType, em)
+      const realmRows = await this.repo.findByRealm(realm, em)
+      return { row, realmRows, readFailed: false }
+    } catch (error) {
+      this.authMetrics?.recordPolicyCache('error')
+      this.logger.error(
+        `Failed to read auth_client_policy (${realm}:${clientType}), falling back to built-in defaults: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+      return { row: null, realmRows: [] as AuthClientPolicyEntity[], readFailed: true }
+    }
+  }
+
+  /** 行（或缺失）→ 逐字段生效值 + sources（realm 是显式维度，不再由 ct 推导） */
+  private resolveFromRow(
+    row: AuthClientPolicyEntity | null,
+    realm: IWalnutAdminRealm,
+    clientType: IWalnutAdminClientType,
+    env: IClientPolicyEnvResolution,
+  ): { policy: IWalnutAdminClientPolicy; sources: IWalnutAdminClientPolicyFieldSources } {
+    const defaults = createDefaultClientPolicy(realm, clientType)
+    const rowPresent = row !== null
+    const bool = (value: boolean) => typeof value === 'boolean'
+
+    const allowConcurrent = this.resolveField<boolean>({
+      clientType,
+      field: 'allowConcurrent',
+      rowPresent,
+      rowValue: row?.allowConcurrent ?? null,
+      env: env.allowConcurrent,
+      isValid: bool,
+      fallback: defaults.allowConcurrent,
+    })
+    const shareToken = this.resolveField<boolean>({
+      clientType,
+      field: 'shareToken',
+      rowPresent,
+      rowValue: row?.shareToken ?? null,
+      env: env.shareToken,
+      isValid: bool,
+      fallback: defaults.shareToken,
+    })
+    const maxSessions = this.resolveField<number>({
+      clientType,
+      field: 'maxSessions',
+      rowPresent,
+      rowValue: row?.maxSessions ?? null,
+      env: env.maxSessions,
+      // 行值 0 / 负数 / 非整数 / 超上限 = 非法；env 同规则（与 DTO / contract 常量同一区间）
+      isValid: (value) =>
+        Number.isInteger(value) &&
+        value >= CLIENT_POLICY_MAX_SESSIONS_MIN &&
+        value <= CLIENT_POLICY_MAX_SESSIONS_MAX,
+      fallback: defaults.maxSessions,
+    })
+    const onNewLogin = this.resolveField<IWalnutAdminClientPolicyOnNewLogin>({
+      clientType,
+      field: 'onNewLogin',
+      rowPresent,
+      rowValue: row?.onNewLogin ?? null,
+      env: env.onNewLogin,
+      isValid: (value) => Object.values(ClientPolicyOnNewLogin).includes(value),
+      fallback: defaults.onNewLogin,
+    })
+    const replaceScope = this.resolveField<IWalnutAdminClientPolicyReplaceScope>({
+      clientType,
+      field: 'replaceScope',
+      rowPresent,
+      rowValue: row?.replaceScope ?? null,
+      env: env.replaceScope,
+      isValid: (value) => Object.values(ClientPolicyReplaceScope).includes(value),
+      fallback: defaults.replaceScope,
+    })
+    const requireDevice = this.resolveField<boolean>({
+      clientType,
+      field: 'requireDevice',
+      rowPresent,
+      rowValue: row?.requireDevice ?? null,
+      env: env.requireDevice,
+      isValid: bool,
+      fallback: defaults.requireDevice,
+    })
+    const requireSign = this.resolveField<boolean>({
+      clientType,
+      field: 'requireSign',
+      rowPresent,
+      rowValue: row?.requireSign ?? null,
+      env: env.requireSign,
+      isValid: bool,
+      fallback: defaults.requireSign,
+    })
+    const requireCap = this.resolveField<boolean>({
+      clientType,
+      field: 'requireCap',
+      rowPresent,
+      rowValue: row?.requireCap ?? null,
+      env: env.requireCap,
+      isValid: bool,
+      fallback: defaults.requireCap,
+    })
+    const requireMfa = this.resolveField<boolean>({
+      clientType,
+      field: 'requireMfa',
+      rowPresent,
+      rowValue: row?.requireMfa ?? null,
+      env: env.requireMfa,
+      isValid: bool,
+      fallback: defaults.requireMfa,
+    })
+    const absoluteTtl = this.resolveField<number>({
+      clientType,
+      field: 'absoluteTtlSeconds',
+      rowPresent,
+      rowValue: row?.absoluteTtlSeconds ?? null,
+      env: realm === 'admin' ? env.absoluteTtlAdmin : env.absoluteTtlApp,
+      // 行值 NULL 是「继承」而不是非法；0 / 负数 / 非整数 = 非法
+      isValid: (value) => Number.isInteger(value) && value > 0,
+      fallback: DefaultAbsoluteTtlSeconds[realm],
+    })
+
+    const sources: IWalnutAdminClientPolicyFieldSources = {
+      allowConcurrent: allowConcurrent.source,
+      shareToken: shareToken.source,
+      maxSessions: maxSessions.source,
+      onNewLogin: onNewLogin.source,
+      replaceScope: replaceScope.source,
+      absoluteTtlSeconds: absoluteTtl.source,
+      requireDevice: requireDevice.source,
+      requireSign: requireSign.source,
+      requireCap: requireCap.source,
+      requireMfa: requireMfa.source,
+      status: rowPresent ? ClientPolicySource.ROW : ClientPolicySource.DEFAULT,
+    }
+
+    return {
+      policy: {
+        realm,
+        clientType,
+        allowConcurrent: allowConcurrent.value,
+        shareToken: shareToken.value,
+        maxSessions: maxSessions.value,
+        onNewLogin: onNewLogin.value,
+        replaceScope: replaceScope.value,
+        // 运行时轻量类型保持「行值或 null」；生效 TTL 由 resolveEffectiveAbsoluteTtl 另算
+        absoluteTtlSeconds:
+          absoluteTtl.source === ClientPolicySource.ROW ? absoluteTtl.value : null,
+        requireDevice: requireDevice.value,
+        requireSign: requireSign.value,
+        requireCap: requireCap.value,
+        requireMfa: requireMfa.value,
+        status: rowPresent ? row.status : defaults.status,
+      },
+      sources,
+    }
+  }
+
+  /**
+   * 单字段解析：行值 > env > 默认。行值非法时落到后续层，但 source 记为 `invalid`
+   * （可观测性：运维需要知道 DB 里有脏值）。
+   */
+  private resolveField<T>(params: {
+    clientType: IWalnutAdminClientType
+    field: string
+    rowPresent: boolean
+    rowValue: T | null
+    env: IClientPolicyEnvValue<T>
+    isValid: (value: T) => boolean
+    fallback: T
+  }): IClientPolicyFieldResolution<T> {
+    const { clientType, field, rowPresent, rowValue, env, isValid, fallback } = params
+
+    if (rowPresent && rowValue !== null) {
+      if (isValid(rowValue)) {
+        return { value: rowValue, source: ClientPolicySource.ROW }
+      }
+
+      this.logInvalid(clientType, field, 'row', rowValue)
+      return this.resolveAfterInvalidRow(clientType, field, env, isValid, fallback)
+    }
+
+    return this.resolveEnvOrDefault(clientType, field, env, isValid, fallback)
+  }
+
+  private resolveAfterInvalidRow<T>(
+    clientType: IWalnutAdminClientType,
+    field: string,
+    env: IClientPolicyEnvValue<T>,
+    isValid: (value: T) => boolean,
+    fallback: T,
+  ): IClientPolicyFieldResolution<T> {
+    // 行值非法：即使 env 可用，source 仍记 invalid（提醒修 DB）
+    if (env.value !== undefined) {
+      if (isValid(env.value)) {
+        return { value: env.value, source: ClientPolicySource.INVALID }
+      }
+      this.logInvalid(clientType, field, 'env')
+    } else if (env.invalid) {
+      this.logInvalid(clientType, field, 'env')
+    }
+
+    return { value: fallback, source: ClientPolicySource.INVALID }
+  }
+
+  private resolveEnvOrDefault<T>(
+    clientType: IWalnutAdminClientType,
+    field: string,
+    env: IClientPolicyEnvValue<T>,
+    isValid: (value: T) => boolean,
+    fallback: T,
+  ): IClientPolicyFieldResolution<T> {
+    if (env.value !== undefined) {
+      if (isValid(env.value)) {
+        return { value: env.value, source: ClientPolicySource.ENV }
+      }
+      this.logInvalid(clientType, field, 'env')
+      return { value: fallback, source: ClientPolicySource.INVALID }
+    }
+
+    if (env.invalid) {
+      this.logInvalid(clientType, field, 'env')
+      return { value: fallback, source: ClientPolicySource.INVALID }
+    }
+
+    return { value: fallback, source: ClientPolicySource.DEFAULT }
+  }
+
+  private logInvalid(
+    clientType: IWalnutAdminClientType,
+    field: string,
+    kind: 'row' | 'env',
+    value?: unknown,
+  ) {
+    const key = `${clientType}:${field}:${kind}:${String(value ?? '')}`
+    if (this.loggedInvalid.has(key)) return
+    this.loggedInvalid.add(key)
+
+    // 不打印值本身（配置值虽是安全配置，但避免把运维误填的敏感串带进日志）
+    this.logger.error(
+      `[AuthClientPolicy] invalid ${kind} value for ${clientType}.${field}; falling back`,
+    )
+  }
+
+  /**
+   * realm 安全下限（K7b）的最后一道：admin 原生载体的 MFA / device / sign 一旦被
+   * 行值或 env 置 false，这里强制拉回 true（floor 只能收紧，不能放宽）。
+   * 浏览器 admin-web / admin-desktop 保持既有档位（对二者零变化）。
+   */
+  private applySecurityFloor(
+    policy: IWalnutAdminClientPolicy,
+    sources: IWalnutAdminClientPolicyFieldSources,
+  ): {
+    policy: IWalnutAdminClientPolicy
+    sources: IWalnutAdminClientPolicyFieldSources
+  } {
+    if (policy.realm !== Realm.ADMIN || isBrowserClientType(policy.clientType)) {
+      return { policy, sources }
+    }
+
+    const floor = REALM_SECURITY_FLOOR[Realm.ADMIN]
+    const secured = { ...policy }
+    const nextSources = { ...sources }
+    let changed = false
+
+    for (const field of ['requireDevice', 'requireSign', 'requireMfa'] as const) {
+      if (floor[field] && !secured[field]) {
+        secured[field] = true
+        // 生效值来自 contract floor，不是行值：source 记 default 提醒运维「行里的 false 没生效」
+        nextSources[field] = ClientPolicySource.DEFAULT
+        changed = true
+      }
+    }
+
+    if (!changed) {
+      return { policy, sources }
+    }
+
+    this.logger.warn(
+      `[AuthClientPolicy] realm=admin native ${policy.clientType} below security floor; ` +
+        `requireDevice/requireSign/requireMfa forced true`,
+    )
+
+    return { policy: secured, sources: nextSources }
+  }
+
+  /**
+   * 「不弱于同 realm 最严配置」地板。
+   * 只作用于**没有该端行**的端；已配置端必须保留自身档位（含 NULL → env 兜底）。
+   * floor 计算前先把 NULL 字段解析成非空值（NULL 不能当 false / 0），
+   * 再做 min / max / OR 合并。
+   */
+  private applyRealmFloor(
+    base: IWalnutAdminClientPolicy,
+    baseSources: IWalnutAdminClientPolicyFieldSources,
+    realmRows: AuthClientPolicyEntity[],
+    env: IClientPolicyEnvResolution,
+  ): {
+    policy: IWalnutAdminClientPolicy
+    sources: IWalnutAdminClientPolicyFieldSources
+  } {
+    const rows = realmRows.filter(
+      (row) => row.status && row.realm === base.realm && isWalnutAdminClientType(row.clientType),
+    )
+
+    if (rows.length === 0) {
+      return { policy: base, sources: baseSources }
+    }
+
+    const strictestLogin = (
+      left: IWalnutAdminClientPolicyOnNewLogin,
+      right: IWalnutAdminClientPolicyOnNewLogin,
+    ) => {
+      const rank = { allow: 0, replace: 1, reject: 2 } as const
+      return rank[right] > rank[left] ? right : left
+    }
+
+    const floor = rows
+      .map((row) => this.resolveFromRow(row, row.realm, row.clientType, env).policy)
+      .reduce<IClientPolicyRealmFloor>(
+        (acc, policy) => ({
+          allowConcurrent: acc.allowConcurrent && policy.allowConcurrent,
+          maxSessions: Math.min(acc.maxSessions, policy.maxSessions),
+          onNewLogin: strictestLogin(acc.onNewLogin, policy.onNewLogin),
+          absoluteTtlSeconds: Math.min(
+            acc.absoluteTtlSeconds,
+            this.resolveEffectiveAbsoluteTtl(policy),
+          ),
+          requireDevice: acc.requireDevice || policy.requireDevice,
+          requireSign: acc.requireSign || policy.requireSign,
+          requireCap: acc.requireCap || policy.requireCap,
+          requireMfa: acc.requireMfa || policy.requireMfa,
+        }),
+        {
+          allowConcurrent: true,
+          maxSessions: Number.POSITIVE_INFINITY,
+          onNewLogin: ClientPolicyOnNewLogin.ALLOW,
+          absoluteTtlSeconds: Number.POSITIVE_INFINITY,
+          requireDevice: false,
+          requireSign: false,
+          requireCap: false,
+          requireMfa: false,
+        },
+      )
+
+    const baseTtl = this.resolveEffectiveAbsoluteTtl(base)
+
+    const policy: IWalnutAdminClientPolicy = {
+      ...base,
+      allowConcurrent: base.allowConcurrent && floor.allowConcurrent,
+      maxSessions: Math.min(base.maxSessions, floor.maxSessions),
+      onNewLogin: strictestLogin(base.onNewLogin, floor.onNewLogin),
+      // replace_scope 不作为地板维度（scope 是操作范围，不是强弱档位）
+      replaceScope: base.replaceScope,
+      absoluteTtlSeconds:
+        floor.absoluteTtlSeconds < baseTtl ? floor.absoluteTtlSeconds : base.absoluteTtlSeconds,
+      requireDevice: base.requireDevice || floor.requireDevice,
+      requireSign: base.requireSign || floor.requireSign,
+      requireCap: base.requireCap || floor.requireCap,
+      requireMfa: base.requireMfa || floor.requireMfa,
+    }
+
+    // 地板把哪个字段收紧了，就把它的 source 标成 row（来自同 realm 的配置行）
+    const sources: IWalnutAdminClientPolicyFieldSources = { ...baseSources }
+    if (policy.allowConcurrent !== base.allowConcurrent)
+      sources.allowConcurrent = ClientPolicySource.ROW
+    if (policy.maxSessions !== base.maxSessions) sources.maxSessions = ClientPolicySource.ROW
+    if (policy.onNewLogin !== base.onNewLogin) sources.onNewLogin = ClientPolicySource.ROW
+    if (policy.absoluteTtlSeconds !== base.absoluteTtlSeconds)
+      sources.absoluteTtlSeconds = ClientPolicySource.ROW
+    if (policy.requireDevice !== base.requireDevice) sources.requireDevice = ClientPolicySource.ROW
+    if (policy.requireSign !== base.requireSign) sources.requireSign = ClientPolicySource.ROW
+    if (policy.requireCap !== base.requireCap) sources.requireCap = ClientPolicySource.ROW
+    if (policy.requireMfa !== base.requireMfa) sources.requireMfa = ClientPolicySource.ROW
+
+    return { policy, sources }
+  }
+}
+
+/** `resolveWithSources` 的返回形态（管理面 + 诊断共用） */
+export interface IWalnutAdminClientPolicyResolved {
+  policy: IWalnutAdminClientPolicy
+  sources: IWalnutAdminClientPolicyFieldSources
+  raw: AuthClientPolicyEntity | null
+  version: number
+  updatedAt: Date | null
+}

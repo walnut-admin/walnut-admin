@@ -4,21 +4,12 @@ import { describe, expect, it } from 'vitest'
 
 /**
  * F-23（CQ-007）i18n 词条 drift 守卫 —— 「代码里抛出的 errMsg key 必须有词条」。
- *
- * 背景：异常只带 key，最终文案由 i18n 在**响应期**才解析。key 拼错或词条漏建不会让
- * tsc / lint / 单测变红，接口照样 200 + 业务码，用户却在界面上看到原始 key
- * `business.auth.emailAlreadyBound`（本次修复的现实例证：oauth 的 github/gitee 两处
- * 抛出点，zh_CN / en_US 都缺这条）。
- *
- * 扫描面 = 代码真源（`libs/**` + `apps/api/src/**` 的静态字符串字面量）↔
- * 词条真源（`apps/api/src/i18n/<locale>/business.json` 拍平成点路径 ——
- * nestjs-i18n 的 I18nJsonLoader 就是按文件名做命名空间、嵌套对象拍平成点路径）。
- *
+ * 背景：异常只带 key，最终文案由 i18n 在**响应期**才解析。key 拼错或词条漏建不会让 tsc / lint / 单测变红，接口照样 200 + 业务码，用户却在界面上看到原始 key `business.auth.emailAlreadyBound`（本次修复的现实例证：oauth 的 github/gitee 两处抛出点，zh_CN / en_US 都缺这条）。
+ * 扫描面 = 代码真源（`libs/**` + `apps/api/src/**` 的静态字符串字面量）↔ 词条真源（`apps/api/src/i18n/<locale>/business.json` 拍平成点路径 ——nestjs-i18n 的 I18nJsonLoader 就是按文件名做命名空间、嵌套对象拍平成点路径）。
  * 有意的设计约束：
- * - 只认**整串**字面量（`'business.a.b'`）：动态拼接（模板串里插变量的 key）不参与对账，
- *   这类 key 需要调用方自己保证，本守卫不猜；
- * - 两个语种**键集合必须相等**：只补一个语言等于让另一个语言的用户看原始 key；
- * - 扫描到 0 个 key 直接红（正则写坏 / 目录迁移时守卫必须失效报警，而不是静默通过）。
+ * 只认**整串**字面量（`'business.a.b'`）：动态拼接（模板串里插变量的 key）不参与对账，这类 key 需要调用方自己保证，本守卫不猜；
+ * 两个语种**键集合必须相等**：只补一个语言等于让另一个语言的用户看原始 key；
+ * 扫描到 0 个 key 直接红（正则写坏 / 目录迁移时守卫必须失效报警，而不是静默通过）。
  */
 
 const SCAN_ROOTS = ['libs', 'apps/api/src'] as const

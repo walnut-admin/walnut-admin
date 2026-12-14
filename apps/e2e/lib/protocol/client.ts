@@ -7,10 +7,6 @@
  * - stack.setup：把 admin 的 TOTP **真实绑定**（generate → bind → verify(trusted=true)）；
  * - 设备用例：root 经 **admin API** 封禁 / 锁定设备（PATCH /system/device/:id/ban|lock）；
  * - user-crud 冒烟：root 造/改/查/删用户（断言业务码与列表）。
- *
- * 为什么不用浏览器 `page.evaluate` 调 fetch：业务请求要签名头，签名由 axios 拦截器在浏览器
- * 里现算；页面上下文里拿不到 AppAxios 实例，而重放在页面里签又会绕过「协议客户端」这层
- * 可断言的真源。Node 侧走同一份 sign-raw 纯函数（@walnut/utils/sign-raw）才有意义。
  */
 import type { DynamicEndpointData, HttpMethod } from './api-types.ts'
 import { randomUUID } from 'node:crypto'
@@ -121,6 +117,8 @@ export class WalnutProtocolClient {
   private hkdfInfo = ''
   private auth: WalnutAuthTokens | null = null
   private _deviceId = ''
+  /** 登录口令：MFA 首绑等敏感操作需要再用旧口令换一次性再认证 ticket */
+  private credential: { userName: string; password: string } | null = null
 
   private readonly apiBase: string
   /**
@@ -132,9 +130,6 @@ export class WalnutProtocolClient {
    * local IP，既保持「本地定位、零外网」，又各自独立计数。
    *
    * 可变：`bootstrap()` 命中 42900 时会换下一个地址重试（见该方法注释）—— R4 实测
-   * Playwright 每个 spec 文件是独立 worker 进程，`uniqueLocalIp` 的模块级序号会在文件
-   * 之间重置；只靠序号会从同一地址起步、多文件叠加后撞桶。`device-fixtures.ts` 用
-   * pid 偏移起步，这里再做一次「换地址重放」兜底。
    */
   private realIp: string | null
 
@@ -174,8 +169,6 @@ export class WalnutProtocolClient {
    *
    * 为什么需要：签名模式由 `this.auth` 决定 —— 有 auth 时发**双因子**签名；而 `login/start`
    * 是 JWT-free 端点，服务端按**单因子**校验。旧 AT 留着再登录会 40112（Invalid Signature）。
-   * 服务端的 RT / 会话残留由调用方用 `clearRefreshTokensForDevice` +
-   * `deleteAuthSessionsForDevice` 清（与 `seedLoggedInDevice` 的「登出」口径一致）。
    */
   clearAuth(): void {
     this.auth = null
@@ -207,8 +200,6 @@ export class WalnutProtocolClient {
    *
    * 泛型默认值来自 `@walnut/api-types` 的生成物（`paths[路径][方法]` 的 200 响应 `data`）：
    * 路径是契约里的字面量常量时，响应字段改名 / 改嵌套会让 `types:check` 直接指出调用点。
-   * 调用点仍可显式覆盖（`request<string>` / `request<{ ... }>`）—— 动态拼接的路径（含运行时 id）
-   * 在类型层对不上生成物，本来就只能靠调用方声明。
    */
   request<P extends string, M extends HttpMethod>(
     method: M,
@@ -379,8 +370,6 @@ export class WalnutProtocolClient {
     // 1. 设备登记（sign-free / cap-free / device-free）：服务端签发 DEVICE_ID cookie
     //
     // 42900 = device/initial 的 4 次 / 60 秒 per realIp 桶命中。正常路径每个客户端一个
-    // 独立地址（pid 偏移起步），这里是**兜底**：撞桶时换下一个地址立即重放，不做 sleep。
-    // 其他错误（40099 / 50000 / 网络）不重试 —— 换地址也救不了。
     for (let attempt = 0; ; attempt++) {
       try {
         const device = await this.request('POST', SystemEndpointRoutes.DEVICE_INITIAL, {
@@ -394,7 +383,7 @@ export class WalnutProtocolClient {
             private: false,
           },
         })
-        // 字段级判据（P1-4）：生成类型已把这里的 `deviceId` 钉成 string；运行时再确认一次，
+        // 字段级判据：生成类型已把这里的 `deviceId` 钉成 string；运行时再确认一次，
         // 缺字段 / 改名时错误消息直接说明是响应形态漂移，而不是后面某个用例拿到 undefined 才炸。
         if (typeof device.data.deviceId !== 'string' || device.data.deviceId === '') {
           throw new Error(
@@ -434,7 +423,6 @@ export class WalnutProtocolClient {
    *
    * 从 {@link bootstrap} 拆出来的原因：U13 的 40111 分支要证明「伪造凭据被拒之后，
    * 换一枚真凭据重放同一请求能成功」—— 那一步需要单独刷新 CAP 而不重走设备登记 / 握手。
-   * 服务端在 redeem 里用 Set-Cookie 种新的 `CAPJS_TOKEN`（signed），本方法靠 cookie jar 自动接住。
    */
   async refreshCapToken(): Promise<void> {
     const challenge = await this.requestFree<{
@@ -460,12 +448,22 @@ export class WalnutProtocolClient {
    * login/start（单因子签名）→ 客户端 finishLogin → login/finish（仍单因子：sign guard 在
    * jwt guard 之后、passport 之前，此时 req.user 还未挂）。
    */
-  async login(userName: string, password: string): Promise<WalnutAuthTokens> {
+  async login(
+    userName: string,
+    password: string,
+    options: { clientType?: string } = {},
+  ): Promise<WalnutAuthTokens> {
     await ensureOpaqueReady()
+
+    // 端声明只在登录入口生效（服务端据此签发对应 client_type 的 RT/AT）；
+    // 登录后的请求以 AT 里的 `ct` 为权威，不再需要这个头。
+    const headers =
+      options.clientType === undefined ? undefined : { 'x-client-type': options.clientType }
 
     const { clientLoginState, startLoginRequest } = opaque.client.startLogin({ password })
     const start = await this.request<string>('POST', AuthRoutes.OPAQUE_USER_LOGIN_START, {
       body: { userName, start: startLoginRequest },
+      ...(headers === undefined ? {} : { headers }),
     })
 
     const loginResult = opaque.client.finishLogin({
@@ -484,10 +482,67 @@ export class WalnutProtocolClient {
     const finish = await this.request<{ accessToken: string; sessionKey: string }>(
       'POST',
       AuthRoutes.OPAQUE_USER_LOGIN_FINISH,
-      { body: { userName, finish: loginResult.finishLoginRequest } },
+      {
+        body: { userName, finish: loginResult.finishLoginRequest },
+        ...(headers === undefined ? {} : { headers }),
+      },
     )
 
     this.auth = { accessToken: finish.data.accessToken, sessionKey: finish.data.sessionKey }
+    this.credential = { userName, password }
+    return this.auth
+  }
+
+  /**
+   * 走真实 HTTP 取一枚一次性再认证 ticket（OPAQUE 旧口令，scope=reauth）。
+   * MFA 首绑/换绑要求 `MFA_ENROLL` 票；start 只验、finish 原子消费，票据绑定
+   * 当前 AT 的 userId + deviceId + sid。
+   */
+  private async obtainReauthTicket(): Promise<string> {
+    if (this.credential === null) {
+      throw new Error('[e2e/protocol] obtainReauthTicket 需要先 login()')
+    }
+
+    await ensureOpaqueReady()
+
+    const { userName, password } = this.credential
+    const { clientLoginState, startLoginRequest } = opaque.client.startLogin({ password })
+    // reauth 是已登录端点的自助动作：必须带 Authorization + 双因子签名（`request` 不带 AT）
+    const start = await this.root<string>('POST', AuthRoutes.OPAQUE_USER_REAUTH_START, {
+      start: startLoginRequest,
+    })
+
+    const loginResult = opaque.client.finishLogin({
+      clientLoginState,
+      loginResponse: start,
+      password,
+      identifiers: { client: userName, server: opaqueServerIdentifier() },
+    })
+
+    if (!loginResult) {
+      throw new Error('[e2e/protocol] reauth client finishLogin 返回 undefined')
+    }
+
+    const finish = await this.root<{ reauthToken: string; expiresIn: number }>(
+      'POST',
+      AuthRoutes.OPAQUE_USER_REAUTH_FINISH,
+      { finish: loginResult.finishLoginRequest },
+    )
+
+    return finish.reauthToken
+  }
+
+  /**
+   * 用 RT cookie 换新 AT（角色/状态变更后旧 AT 会 40120，必须先 refresh 再继续）。
+   * `AuthRoutes.REFRESH` 是 JwtFree + SignFree；Set-Cookie 回写由统一请求层负责。
+   */
+  async refresh(): Promise<WalnutAuthTokens> {
+    if (this.auth === null) {
+      throw new Error('[e2e/protocol] refresh() 需要先 login()')
+    }
+
+    const refreshed = await this.request<{ accessToken: string }>('POST', AuthRoutes.REFRESH)
+    this.auth = { ...this.auth, accessToken: refreshed.data.accessToken }
     return this.auth
   }
 
@@ -496,8 +551,6 @@ export class WalnutProtocolClient {
    *
    * 端点特性：`/system/user/mfa/totp/*` 与 `/auth/mfa/verify` 都是 MFA-free（否则未验证的
    * 用户永远绑不上）；但都需要已登录 + 双因子签名。
-   *
-   * 幂等：库里已有该用户的 totp 行时 generate 会 40001（DataExists）——stack.setup 会先清行。
    */
   async bindTotp(): Promise<string> {
     const { secret } = await this.bindTotpWithBackupCodes()
@@ -511,9 +564,13 @@ export class WalnutProtocolClient {
    * 需要一次性验证的用例必须在这里接住，不能事后再取。
    */
   async bindTotpWithBackupCodes(): Promise<{ secret: string; backupCodes: string[] }> {
+    // 首绑要求 MFA_ENROLL 再认证 ticket；generate 只验、bind 写因子前才消费同一枚票
+    const reauthToken = await this.obtainReauthTicket()
+
     const generated = await this.root<{ totpId: string; secret: string }>(
       'POST',
       SystemEndpointRoutes.USER_MFA_TOTP_GENERATE,
+      { reauthToken },
     )
     const code = generateSync({ secret: generated.secret })
 
@@ -524,6 +581,7 @@ export class WalnutProtocolClient {
         name: 'e2e-totp',
         code,
         tempTotpId: generated.totpId,
+        reauthToken,
       },
     )
 
@@ -549,11 +607,6 @@ export class WalnutProtocolClient {
    * 设备级 verified 缓存，后续请求不再被 mfa.guard 拦）。
    *
    * `options.trusted` 默认 true（既有调用方口径不变）；U14 的「未 trusted 设备」对照
-   * 显式传 false —— 那正是 `sys_user_device.trusted=false` 的产生路径（admin 的 MFA 页面
-   * 复选框默认也是未勾选）。
-   *
-   * 与 {@link bindTotp} 的 `/auth/mfa/verify` 不是同一条：那是「刚绑完、确认状态」；
-   * 这条是日常登录链上的 `/system/user/mfa/totp/verify`（revoke-and-insert 轮换 RT）。
    */
   async verifyTotpForDevice(
     totpSecret: string,
@@ -564,10 +617,9 @@ export class WalnutProtocolClient {
 
   /**
    * 用**任意** MFA 码完成设备级验证：TOTP 六位码或备用码（恢复码）都走同一端点
-   * （服务端先 TOTP、失败回落备用码，见 P3-23）。
+   * （服务端先 TOTP、失败回落备用码，见）。
    *
    * 与 {@link verifyTotpForDevice} 分开的原因：备用码不是由 secret 现算的，只能从 bind
-   * 响应里拿到（一次性，见 {@link bindTotpWithBackupCodes}）。
    */
   async verifyMfaCode(code: string, options: { trusted?: boolean } = {}): Promise<void> {
     const verified = await this.root<{ accessToken: string }>(

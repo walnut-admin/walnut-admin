@@ -33,10 +33,10 @@ interface OAuthGiteeEmailItem {
   scope: ('primary' | 'commmited' | 'secure' | 'notified')[]
 }
 
-/** 交给 passport 的 profile：Gitee 原始用户对象 + 归一化的 provider / email。 */
+/** 交给 passport 的 profile：Gitee 原始用户对象 + 归一化的 provider / email。*/
 type OAuthGiteeProfile = OAuthGiteeUserResponse & { provider: 'gitee' }
 
-/** `userProfile` 的完成回调；err 形状对齐 `passport-oauth2` 基类的 done 签名。 */
+/** `userProfile` 的完成回调；err 形状对齐 `passport-oauth2` 基类的 done 签名。*/
 type OAuthGiteeProfileCallback = (err?: Error | null, profile?: OAuthGiteeProfile) => void
 
 /**

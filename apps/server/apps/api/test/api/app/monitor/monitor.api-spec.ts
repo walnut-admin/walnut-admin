@@ -6,22 +6,19 @@ import { WalnutAdminConstAppCacheType } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
+import { decodeJwtPayload } from '../../helpers/client-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * B 段：`app/monitor/cache`（read/list/delete/clear，@HasRole([root,developer]) OR）+
- * `app/monitor/server` 八个只读端点冒烟。
- *
- * 缓存用例：经 AppTechCacheService.set 造真实 Redis 键（`WALNUT_CACHE_<key>`，shared
- * 类型）→ read/list 命中 → delete 后键消失。单条 delete 与 clear 共用保护集
- * （built-in/auth/system）：受保护类型的键 → 40099 且键原样保留，shared/controller 照常删。
- * `clear` 只清非保护类型 —— 放在最后一个用例：断言本轮 shared 键被清、AUTH 类型的
- * MFA verified 键幸存；全局副作用兜底为本 spec 结束后即关闭 app（集成轮内串行，无并行
- * spec 受影响）。
- *
- * server 用例：cpu/mem/os/sys/disk/battery/time/network 断言形状非空（battery 在无电池
- * 主机上字段可为 null，只断言对象形状）。
+ * B 段：`app/monitor/cache`（read/list/delete/clear，@HasRole([root,developer]) OR）+`app/monitor/server` 八个只读端点冒烟。
+ * 缓存用例：经 AppTechCacheService.set 造真实 Redis 键（`WALNUT_CACHE_<key>`，shared 类型）→ read/list 命中 → delete 后键消失。单条 delete 与 clear 共用保护集（built-in/auth/system）：受保护类型的键 → 40099 且键原样保留，shared/controller 照常删。
+ * `clear` 只清非保护类型 —— 放在最后一个用例：断言本轮 shared 键被清、AUTH 类型的 MFA verified 键幸存；全局副作用兜底为本 spec 结束后即关闭 app（集成轮内串行，无并行 spec 受影响）。
+ * server 用例：cpu/mem/os/sys/disk/battery/time/network 断言形状非空（battery 在无电池主机上字段可为 null，只断言对象形状）。
  */
 
 const seed8 = randomUUID().slice(0, 8)
@@ -67,8 +64,10 @@ describe('B 段：app/monitor/cache + monitor/server（真实 HTTP 全链 + 真�
 
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
-    // 借登录后的 MFA 种子键当「clear 豁免」的活体样本
-    mfaCacheKey = `AUTH:MFA:VERIFIED:${fixture.userId}:${api.deviceId}`
+    // 借登录后的 MFA 种子键当「clear 豁免」的活体样本。
+    // MFA verified 键按 (userId, deviceId, sid) 分会话 —— sid 从登录 AT 解出。
+    const sid = String(decodeJwtPayload(tokens.accessToken).sid ?? '')
+    mfaCacheKey = `AUTH:MFA:VERIFIED:${fixture.userId}:${api.deviceId}:${sid}`
     await api.seedMfaVerifiedCache(fixture.userId)
   })
 
@@ -76,7 +75,7 @@ describe('B 段：app/monitor/cache + monitor/server（真实 HTTP 全链 + 真�
     if (api !== undefined && fixture !== null) {
       await api.cleanupWalnutCacheKeys(`MONITOR:APISPEC:${seed8}`, api.deviceId, fixture.userId)
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
     }
     await app.close()

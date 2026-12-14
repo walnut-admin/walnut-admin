@@ -6,9 +6,7 @@
  * storageState 会把「新设备」变成「复用别人设备」，U1 那类断言就失去意义
  * （storageState 能否复用也已实测判死，见 playwright.config.ts 的注释）。
  *
- * 清理分两步（P1-2）：这里的 {@link trackDevice} 只**登记**，真正的清理由
- * `tests/fixtures.ts` 的 auto fixture 在用例结束时统一做 —— 断言失败时用例末尾的手写清理
- * 会被跳过，而 fixture 的 teardown 照样执行。
+ * 清理分两步：这里的 {@link trackDevice} 只**登记**，真正的清理由
  */
 import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
@@ -44,10 +42,6 @@ export interface DeviceSession {
  * （前端跳 /not-allowed?type=tooManyRequests，后续用例全挂）。
  * 127/8 既是 local（`is-localhost-ip` 判 true ⇒ getLocalLocation、零外网），又各自独立计数。
  *
- * **profile 偏移（P1-6）**：第三段按 profile 的 `ipSlot` 偏移（default 1–2、smoke 11–12、
- * risk 21–22、network 31–32、pages 41–42、journey 51–52），公式在 `scripts/stack-profiles.ts`
- * 的 `localIpFor`。它保证**同一台机器上多个 profile 的 device/initial 桶**不共用地址；
- * **不隔离风控 rate 桶**（`normalizeIp` 把 loopback 归一到 127.0.0.1，见 stack-profiles 头注释）。
  */
 /**
  * 每进程从 **pid 偏移**开始分配，而不是固定从 0 开始。
@@ -68,10 +62,6 @@ export function uniqueLocalIp(): string {
  * 那个选项对**所有**请求生效，包括第三方跨域资源（例如 CDN 上的 WASM）—— 自定义头会触发
  * CORS 预检，对方通常不放行 `x-forwarded-for`，资源加载失败 ⇒ 依赖它的组件直接进错误态
  * （CAP 场景的截图是「你是人类吗？」）并把用例卡住。静态资源与第三方请求不需要这个头。
- *
- * `origin` 默认 {@link WEB_ORIGIN}；WebAuthn 用例用 `localhost` 变体（见 env.ts 的
- * WEBAUTHN_WEB_ORIGIN —— Chrome 拒绝 IP 作 RP ID），判据必须跟着 context 的 origin 走，
- * 否则该用例的 /api 请求不带 XFF（共用 127.0.0.1 的 device/initial 计数桶）。
  */
 export async function installRealIpRoute(
   context: BrowserContext,
@@ -118,21 +108,12 @@ export async function newBrowserContext(
  *
  * 为什么必须唯一：产品用 FingerprintJS 现算指纹（真机上是「浏览器安装级」的稳定值），
  * 而 `app_monitor_user.visitor_id` 有 **UNIQUE** 约束、行键却是服务端签发的 deviceId ——
- * E2E 每个 context 都是新设备但同机同浏览器，真实指纹**完全相同**，第二个 context 的心跳
- * upsert（按 deviceId 找不到行 → INSERT）必然撞唯一约束（表现为心跳 40000、monitor 行缺失
- * ⇒ 在线监控 / socket 强踢 / 锁屏广播都送不到那台设备）。实测：单独跑 J5（本 context 第一个
- * 写指纹）能过，整批跑（前面的 context 已写过同一指纹）必挂。
- *
- * 预置成随机 32 hex 与 FingerprintJS 的输出同形；`setupFingerprint` 见值非空即短路，
- * 不会覆写。`addInitScript` 在页面脚本之前跑，但 about:blank 下 localStorage 不可访问 ——
- * 包 try/catch 只影响空白页。
  */
 async function seedFingerprint(context: BrowserContext): Promise<void> {
   const fingerprint = randomBytes(16).toString('hex')
   // 落盘形态 = `superjson.stringify({ v, e: null, _v })`：superjson 2.x 会包一层
   // `{"json":{...}}`（**不是**裸对象）。写裸对象时 `superjson.parse` 返回 undefined，
   // `useAppStorageSync.read()` 把它当坏值 remove 掉并现算真机指纹（实测）。
-  // `enhancedBase64LocalStorage()` 未开 forceEncrypt ⇒ 无 base64 外壳，直接写这段 JSON。
   const encoded = JSON.stringify({ json: { v: fingerprint, e: null, _v: 'e2e' } })
 
   await context.addInitScript(
@@ -191,9 +172,6 @@ export async function openDevice(
  *
  * 拆出来给两个消费方：{@link openDevice}（自建 context）与 mobile 布局用例（用 project 的
  * `page` 以便继承设备描述符，不能走 `newBrowserContext` 的 1600×900 覆盖）。
- *
- * 判据是「localStorage 里已经是服务端签发的 d1_ id」，不是「键存在」：store 初始化会先写
- * 一份 `{v:null}` 占位，只等键会让后面读 id 的断言撞 null。
  */
 export async function waitForRegisteredDevice(page: Page): Promise<string> {
   await page.waitForFunction(
@@ -245,7 +223,6 @@ const workerTrackedDeviceIds = new Set<string>()
  *
  * 工厂函数（{@link openDevice} / {@link loginDevice}）已经自动登记；这里给两类手写场景：
  * 直接打 `POST /system/device/initial` 拿到 id 的用例（U1 / Phase0-4），以及自愈后换了身份的
- * 用例（U8 / U9 的 `resolveDeviceId` 结果）。
  */
 export function trackDevice(deviceId: string | null | undefined): void {
   if (typeof deviceId === 'string' && deviceId !== '') {

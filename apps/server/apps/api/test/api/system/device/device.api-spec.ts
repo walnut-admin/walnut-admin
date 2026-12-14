@@ -1,5 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
+import type { SeedPermissionChainFixture } from '../../helpers/seed-permissions'
 import { randomUUID } from 'node:crypto'
 import { AppTechCacheDeviceService } from '@walnut-server/cache'
 import { WalnutAdminExceptionDeviceNotAcceptable } from '@walnut-server/exceptions/base/406'
@@ -9,31 +10,23 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import supertest from 'supertest'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 import { WALNUT_TEST_USER_AGENT } from '../../helpers/sign-handshake'
 
 /**
- * C 段：`system/device` —— POST initial（Sign/Jwt/Cap/Device 全 Free + Throttle 4/60s）
- * + read/list + `GET :id/current-active-user`、`GET :id/history-users` + PATCH
- * lock/unlock/ban/unban 四件。
- *
- * 关键现状（P2-2 / P2-3 / P3-2 修复后，2026-10-28）：
- * - initial **服务端签发**（B5）：cookie 里有合法 deviceId 就复用（这就是幂等性），否则新签
- *   一枚；指纹只作请求头存在，不再派生业务键。同一浏览器重放回同一 deviceId 是**因为 cookie** ——
- *   换一个没有 cookie 的客户端（哪怕指纹相同）会拿到新设备；重名 device_name 撞
- *   `uq_device_name`（23505）在 catch-all 之前单列受控 40000，其余异常仍走 40605；
- * - lock/unlock/ban/unban **落库 + 缓存双写**（sys_device.locked / banned，同事务更新，
- *   after-commit 写 SYS_DEVICE 缓存）；Device guard 缓存 miss 时回源库 —— 清缓存后
- *   锁/封状态仍生效（40606/40607）。锁/封期间同设备请求被 guard 拦死（连 unlock/unban
- *   都到不了），端点间仍以缓存复位通道衔接；
- * - **ban 还有「踢下线」副作用**（97012f3b / 拍板-4）：同事务按**设备**撤掉全部 RT，提交后
- *   清会话 / 权限 / MFA verified 键 —— 解封**不复活**旧会话，旧 AT 立即 40101，唯一恢复路径是
- *   重新登录（本文件 unban 用例即「复位缓存态 → 重新登录 → unban」；AT/RT 面的正向断言在
- *   guard-matrix.api-spec 的封禁闭环绕里）；
- * - history-users 返回 sys_user_device 的绑定用户（绑定即 upsert、无解绑删除通道，
- *   表内行即绑定历史），按 lastActiveAt 降序；
- * - Throttle 是 4 次/60s（tracker=realIp），本文件 initial 总调用数压在限额内。
+ * C 段：`system/device` —— POST initial（Sign/Jwt/Cap/Device 全 Free + Throttle 4/60s）+ read/list + `GET :id/current-active-user`、`GET :id/history-users` + PATCH lock/unlock/ban/unban 四件。
+ * 关键现状（/ / 修复后）：
+ * initial **服务端签发**（B5）：cookie 里有合法 deviceId 就复用（这就是幂等性），否则新签一枚；指纹只作请求头存在，不再派生业务键。同一浏览器重放回同一 deviceId 是**因为 cookie** ——换一个没有 cookie 的客户端（哪怕指纹相同）会拿到新设备；重名 device_name 撞 `uq_device_name`（23505）在 catch-all 之前单列受控 40000，其余异常仍走 40605；
+ * lock/unlock/ban/unban **落库 + 缓存双写**（sys_device.locked / banned，同事务更新，after-commit 写 SYS_DEVICE 缓存）；Device guard 缓存 miss 时回源库 —— 清缓存后锁/封状态仍生效（40606/40607）。锁/封期间同设备请求被 guard 拦死（连 unlock/unban 都到不了），端点间仍以缓存复位通道衔接；
+ * **ban 还有「踢下线」副作用**（97012f3b / 拍板-4）：同事务按**设备**撤掉全部 RT，提交后清会话 / 权限 / MFA verified 键 —— 解封**不复活**旧会话，旧 AT 立即 40101，唯一恢复路径是重新登录（本文件 unban 用例即「复位缓存态 → 重新登录 → unban」；AT/RT 面的正向断言在 guard-matrix.api-spec 的封禁闭环绕里）；
+ * history-users 返回 sys_user_device 的绑定用户（绑定即 upsert、无解绑删除通道，表内行即绑定历史），按 lastActiveAt 降序；
+ * Throttle 是 4 次/60s（tracker=realIp），本文件 initial 总调用数压在限额内。
  */
 
 interface DeviceRow {
@@ -63,6 +56,10 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
   let extraHistoryUserId = ''
   /** bootstrap 设备的行主键（read/current-active-user/history-users/lock 系的 :id 都是行 uuid） */
   let bootstrapDeviceRowId = ''
+  /** 设备授权边界用例：自定义角色用户（非 root/developer/admin） */
+  const customFixtures: SeedPermissionChainFixture[] = []
+  /** 授权边界用例直插的空闲设备行（无 monitor 行） */
+  const customDeviceIds: string[] = []
 
   beforeAll(async () => {
     app = await createApiApp()
@@ -101,11 +98,21 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
         api.deviceId,
       ])
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
+      if (customDeviceIds.length > 0) {
+        await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [
+          customDeviceIds,
+        ])
+      }
       // 设备缓存键（SYSTEM:DEVICE:<id>，无 seed 片段）显式清
       await app.get(AppTechCacheDeviceService).delSysDeviceCache(api.deviceId)
-      await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
+      for (const customDeviceId of customDeviceIds) {
+        await app.get(AppTechCacheDeviceService).delSysDeviceCache(customDeviceId)
+      }
+      await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId, ...customDeviceIds)
+      // 自定义角色 seed（user / role / menu 行 + 缓存键）
+      await cleanupPermissionChainSeed(api, customFixtures, [])
     }
     await app.close()
   })
@@ -150,7 +157,7 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
     extraDeviceRowId = rows[0]?.id ?? ''
     expect(extraDeviceRowId).toMatch(UUID_PATTERN)
 
-    // bootstrap 建的第一台设备：read（:id 是行 uuid，不是业务键）回嵌套 sr/vp
+    // bootstrap 建的第一台设备：read（id 是行 uuid，不是业务键）回嵌套 sr/vp
     const readRes = await api.root('GET', api.apiPath(`/system/device/${bootstrapDeviceRowId}`))
     expectOk(readRes, 'device read')
     const row = bodyOf<DeviceRow>(readRes).data
@@ -239,11 +246,9 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
   })
 
   it('服务端生成 deviceName（B5）：落库名字与载荷无关；P4 起载荷连这个字段都不能带', async () => {
-    // 改造前这里断言「重名 device_name 撞 uq_device_name → 受控 40000」。
-    // B5 之后 deviceName 由服务端生成 ⇒ 这条前提消失：名字的唯一性由签发方保证，
-    // 同一载荷重放不会再撞 23505。P4 起 DTO 里的 deviceName 也被摘除（带了即 40099，
-    // 由 libs/system/src/device/dto/device.dto.spec.ts 用同口径校验钉住 —— 这里不再
-    // 多打一次 initial，本文件的调用数压在 4 次/60s 的限流上限）。
+    // 改造前这里断言「重名 device_name 撞 uq_device_name → 受控 40000」。B5 之后 deviceName 由服务端生成 ⇒ 这条前提消失：名字的唯一性由签发方保证，
+    // 同一载荷重放不会再撞 23505。此后 DTO 里的 deviceName 也被摘除（带了即 40099，
+    // 由 libs/system/src/device/dto/device.dto.spec.ts 用同口径校验钉住 —— 这里不再多打一次 initial，本文件的调用数压在 4 次/60s 的限流上限）。
     const mk = () =>
       supertest(app.getHttpServer())
         .post(api.apiPath('/system/device/initial'))
@@ -297,7 +302,7 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
     expect(bodyOf<boolean>(lockRes).data).toBe(true)
     expect((await cacheDeviceService.getSysDeviceCache(api.deviceId))?.locked).toBe(true)
 
-    // P2-2：锁状态落库（不再是只写缓存的临时态）
+    // 锁状态落库（不再是只写缓存的临时态）
     const dbRows: Array<{ locked: boolean }> = await api.pgDataSource.query(
       'SELECT locked FROM sys_device WHERE device_id = $1',
       [api.deviceId],
@@ -423,5 +428,80 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
       api.apiPath('/system/device/not-a-uuid/current-active-user'),
     )
     expect(bodyOf(badUuid).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_INVALID_ID)
+  })
+
+  /**
+   * 运行时越权边界：设备 PII（IP / 定位 / 硬件）不再只由 `system:device:read`
+   * 决定 —— 与 list 同口径要求 effective 角色 ∈ {root, developer, admin}。
+   * 自定义角色即使拿到 read 权限也必须 40106（角色门），不是 20000。
+   */
+  it('自定义角色（有 system:device:read、非 root/developer/admin）读设备 → 40106', async () => {
+    const fixture = await seedPermissionChainUser(app, api.pgDataSource, {
+      userNamePrefix: `dev-custom-read-${seed8}`,
+      grantedPermissions: ['system:device:read'],
+    })
+    customFixtures.push(fixture)
+
+    await api.root('POST', api.apiPath('/auth/signout'))
+    api.setAuth(null)
+    const tokens = await performHttpOpaqueLogin(api, app, fixture)
+    api.setAuth(tokens)
+    await api.seedMfaVerifiedCache(fixture.userId)
+
+    const res = await api.root('GET', api.apiPath(`/system/device/${bootstrapDeviceRowId}`))
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_ROLE_PERMISSION)
+  })
+
+  /**
+   * 破坏性 by-id 写（lock/unlock/ban/unban）同样收口到 root/developer/admin：
+   * 自定义 DEPT 角色拿到全部 device 权限也不能动「空闲设备」（无在线用户时旧实现
+   * 会直接放行）。控制器角色门返回 40106；service 层另有空设备保守判定（单测覆盖）。
+   */
+  it('自定义 DEPT 角色（有 lock/ban 权限）对空闲设备 lock/unlock/ban/unban → 40106', async () => {
+    const fixture = await seedPermissionChainUser(app, api.pgDataSource, {
+      userNamePrefix: `dev-custom-write-${seed8}`,
+      grantedPermissions: [
+        'system:device:read',
+        'system:device:lock',
+        'system:device:unlock',
+        'system:device:ban',
+        'system:device:unban',
+      ],
+      dataScope: 3,
+    })
+    customFixtures.push(fixture)
+
+    await api.root('POST', api.apiPath('/auth/signout'))
+    api.setAuth(null)
+    const tokens = await performHttpOpaqueLogin(api, app, fixture)
+    api.setAuth(tokens)
+    await api.seedMfaVerifiedCache(fixture.userId)
+
+    const idleDeviceId = `d1_${randomUUID().replaceAll('-', '')}`
+    customDeviceIds.push(idleDeviceId)
+    const inserted: Array<{ id: string }> = await api.pgDataSource.query(
+      `INSERT INTO sys_device (device_id, device_name, device_info, ip_history)
+       VALUES ($1, $2, '{}'::jsonb, ARRAY[]::text[])
+       RETURNING id`,
+      [idleDeviceId, `custom_idle_${seed8}`],
+    )
+    const idleDeviceRowId = inserted[0]?.id
+    if (idleDeviceRowId === undefined) throw new Error('idle device row missing')
+
+    for (const action of ['lock', 'unlock', 'ban', 'unban']) {
+      const res = await api.root(
+        'PATCH',
+        api.apiPath(`/system/device/${idleDeviceRowId}/${action}`),
+      )
+      expect(bodyOf(res).code, action).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_ROLE_PERMISSION,
+      )
+    }
+
+    const rows: Array<{ locked: boolean; banned: boolean }> = await api.pgDataSource.query(
+      'SELECT locked, banned FROM sys_device WHERE id = $1',
+      [idleDeviceRowId],
+    )
+    expect(rows[0]).toEqual({ locked: false, banned: false })
   })
 })

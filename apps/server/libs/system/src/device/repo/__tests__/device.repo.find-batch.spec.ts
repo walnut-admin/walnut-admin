@@ -4,13 +4,10 @@ import { SysDeviceRepositoryService } from '../device.repo.service'
 
 /**
  * `findDeviceByDeviceIds` 的语句装配（用户设备列表的批量读腿）。
- *
- * 判据：
- * 1) 空集不发查询、返回空 Map（`IN ()` 在 PG 是语法错误）；
+ * 判据：1) 空集不发查询、返回空 Map（`IN ()` 在 PG 是语法错误）；
  * 2) 4 个 id 固定 1 条 `IN` 查询，按 deviceId 建 Map，缺行不进 Map；
  * 3) 重复 id 收敛为一条（与逐条版「每项都拿到同一行」等价）；
  * 4) 传 `em` 时走事务句柄的 repository（不碰连接级 manager）。
- *
  * 不连库：DataSource 只被当作 `manager.getRepository` 的入口，假 repository 记录装配。
  */
 describe('findDeviceByDeviceIds：一条 IN 读 + Map 索引', () => {

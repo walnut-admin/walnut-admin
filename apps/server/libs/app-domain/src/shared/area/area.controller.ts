@@ -3,14 +3,15 @@ import { ApiQuery, ApiTags } from '@nestjs/swagger'
 
 import { WalnutAdminDecoratorQueryArray } from '@walnut-server/decorators/query'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
-import { WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
+import { RequireRealm, WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
 import { WalnutAdminPipeAreaPcode } from '@walnut-server/pipes'
-import { AppPermissions, SharedRoutes } from '@walnut/contract'
+import { AppPermissions, Realm, SharedRoutes } from '@walnut/contract'
 import { SharedAreaService } from './area.service'
 import { SharedAreaDTO } from './dto/area.dto'
 
 @Controller(SharedRoutes.AREA)
 @ApiTags('shared/area')
+@RequireRealm(Realm.ADMIN)
 export class SharedAreaController {
   constructor(private readonly areaService: SharedAreaService) {}
 

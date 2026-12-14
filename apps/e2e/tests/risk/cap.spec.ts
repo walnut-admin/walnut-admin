@@ -7,16 +7,6 @@
  *   抛出（cap.guard 的 `performCapVerification`）。用户端改 cookie 只会得到未签名值 ⇒ 被当成
  *   缺失（40116）；伪造签名需要 cookie secret，本仓只有服务端持有。前端把 40111 映射到
  *   `/not-allowed?type=capjsTokenInvalid`（不是 CAP 对话框）。
- * - **CAP 对话框 + 重放成功** 属于 40116（`UNAUTHORIZED_CAPTCHA_INTERACTION_REQUIRED`）。
- *   但守卫链决定了对话框只能由 **pre-auth 腿**的 critical 因子触发：pre-auth CAP guard 在
- *   shouldChallenge=false 且凭据缺失时回 40117（静默刷新），而 token 有效时 post-auth 腿
- *   命中同一份缓存直接放行 —— 当前代码里不存在「只有 post-auth 因子、单靠它就弹出对话框」
- *   的可达路径（U13 的实现按真实链路验证：pre-auth 因子触发对话框，重放请求的 post-auth
- *   腿写出 USER_DEVICE_UNTRUSTED 标记；这条标记只有 post-auth 腿写得出来）。
- *
- * 所以拆成两条用例：U13 走 UI 验「对话框 + 重放成功 + post-auth 因子标记」，U13b 用
- * 「持有 secret 的一方才造得出的畸形签名 cookie」验 40111 本体及其恢复路径。完整分歧记在
- * 汇报里，不悄悄改计划页口径。
  */
 import { loginDevice, trackDevice, uniqueLocalIp } from '../../lib/device-fixtures.ts'
 import { findUserDeviceRow, findUserIdByUserName, withPg } from '../../lib/pg.ts'
@@ -66,9 +56,6 @@ test.describe('post-auth CAP 重武装', { tag: '@risk' }, () => {
       // 登录链路已经解过一次 CAP：DEVICE_NEW / USER_DEVICE_UNTRUSTED 都有 handled 标记。
       // 全部清掉 = 重新武装（真实等价于「凭据过期 + 标记过期」），并同时删 CAP 校验缓存、
       // 清掉 CAPJS_TOKEN cookie：
-      // - 不删缓存 / 不清 cookie：请求会命中缓存静默通过，看不到任何交互；
-      // - 只删缓存不清 cookie：实测 pre-auth 腿先用「已消费 token」判 40117（静默刷新），
-      //   因为 pre-auth 的 critical 因子仍算 handled —— 这一步必须让 pre-auth 也重新挑战。
       await withRedis(async (redis) => {
         await deleteRiskDeviceState(redis, deviceId)
         await deleteCapTokenCache(redis, deviceId)
@@ -152,7 +139,7 @@ test.describe('post-auth CAP 重武装', { tag: '@risk' }, () => {
     const authHeader = { [RequestHeaders.AUTHORIZATION]: `Bearer ${tokens.accessToken}` }
 
     // 签名合法（持有 APP_COOKIE_SECRET）+ 值不是 `<hex>:<hex>` ⇒ 40111 的唯一入口。
-    // ⑤（2026-11）：secret 已换成不含 `#` 的十六进制串，E2E 直读与 dotenv 解析同值
+    // ⑤：secret 已换成不含 `#` 的十六进制串，E2E 直读与 dotenv 解析同值
     // （此前的「按 # 截断」分支在 readServerCookieSecret 里，已随换值删掉）。
     const cookieSecret = readServerCookieSecret()
     const forged = signCookieValue('not-a-cap-token', cookieSecret)

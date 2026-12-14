@@ -2,8 +2,15 @@ import type { ValueOf } from 'easy-fns-ts'
 import { WALNUT_UI_COUNTDOWN_STORAGE_KEY } from '@walnut/ui-composite/const/persistent'
 
 export const AppConstPersistKey = {
+  /**
+   * **legacy 待清理键**：AT 已改为内存态，不再写入任何持久化存储。只保留给启动时的
+   * `removeStorageItemsContaining(localStorage, …)` 清理旧值，以及 arch drift spec 的判据。
+   */
   ACCESS_TOKEN: 'ACCESS_TOKEN',
   REMEMBER: 'REMEMBER',
+
+  /** 是否存在可恢复的登录会话（布尔标记，非凭据；详见 `store/modules/user/session-marker.ts`） */
+  HAS_SESSION: 'HAS_SESSION',
 
   DARK_MODE: 'DARK_MODE',
 

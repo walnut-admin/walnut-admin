@@ -7,16 +7,6 @@
  * 验证码，红色错误要立即消失）。naive-ui 的 `useFormItem` 能拿到 `nTriggerFormInput`，但它
  * 在 setup 里会 `provide(formItemInjectionKey, null)` **截断继承** —— disabled / status / size
  * 的上下文也随之丢失，组件只能手动转发这些值。换成这个座位后，继承自然恢复，只补「触发校验」
- * 这一项能力。
- *
- * ## 边界
- *
- * - **per-field 能力**：由宿主的 FormItem 包装层逐项 `provide`（admin 的 `WFormItem`），
- *   不是全局 bootstrap 座位；没被 FormItem 包住时 `useUiFormItem()` 返回 `null`；
- * - 座位住在 base 包（最低层，上层都能 import），与 `i18n.ts` / `message.ts` 同形；
- * - 调用方一律可选链：`formItem?.triggerValidate('input')`，单测 / storybook / 第二个消费方
- *   照常工作，只是不主动触发校验；
- * - 包内组件不 import naive 的 `es/lib` 私有路径（`lint:ui-layers` 会拦）。
  */
 
 import type { InjectionKey } from 'vue'

@@ -1,17 +1,13 @@
 import { randomUUID } from 'node:crypto'
 
 /**
- * API 级测试的共享 fixture 工厂（渐进迁移的第一批：employee / monitor-user / deleted）。
- *
+ * API 级测试的共享 fixture 工厂（渐进迁移的：employee / monitor-user / deleted）。
  * 收敛的是**重复最重的两样东西**：本轮唯一片段（seed8）与请求 payload 的骨架。
- * 这些 payload 的字段面由 DTO 的 whitelist/校验器钉住（employee 的工号/部门/岗位，
- * app_demo 的 IsUppercase/数组列，monitor state 的匿名上报形态），分散在各 spec 头部
- * 时改一个字段要改一排文件；集中后新增用例只给 tag/overrides。
- *
+ * 这些 payload 的字段面由 DTO 的 whitelist/校验器钉住（employee 的工号/部门/岗位，app_demo 的 IsUppercase/数组列，monitor state 的匿名上报形态），分散在各 spec 头部时改一个字段要改一排文件；集中后新增用例只给 tag/overrides。
  * 设计边界：
- * - 只放**纯数据构造**，不碰 app/client/DB —— spec 的钩子与清理逻辑仍留在原文件；
- * - 返回普通对象（不是 DTO 实例）：HTTP 请求体本来就该是 plain JSON；
- * - 分页/排序等请求壳不在工厂范围（各 spec 的查询意图不同）。
+ * 只放**纯数据构造**，不碰 app/client/DB —— spec 的钩子与清理逻辑仍留在原文件；
+ * 返回普通对象（不是 DTO 实例）：HTTP 请求体本来就该是 plain JSON；
+ * 分页/排序等请求壳不在工厂范围（各 spec 的查询意图不同）。
  */
 
 /** 本轮唯一片段（8 位 uuid 十六进制，可直接进 LIKE 清理判据） */

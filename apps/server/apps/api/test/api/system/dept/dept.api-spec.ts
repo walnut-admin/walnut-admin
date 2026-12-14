@@ -6,21 +6,23 @@ import { WalnutModelName } from '@walnut-server/db'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 
 /**
  * `system/dept` —— 组织基础表的部门模块（真实 HTTP 全链）。
- *
  * 覆盖：
- * - CRUD 闭环（create/read/update/list/delete 软删）+ 业务键唯一（uq_dept_code → 40001）；
- * - 树能力三层：`GET tree`（全量嵌套）/ `GET children?parentId=`（按父查一层）/
- *   `GET :id/subtree`（递归 CTE + CYCLE，出参含 children）；
- * - 防环：把父部门挂到自己的后代下 → 40000；
- * - RESTRICT：有子部门 / 有职工时删除 → 40000（FK 兜底，业务前置给受控错误）；
- * - 软删进回收站：sys_deleted 落 SYS_DEPT 快照；
- * - 权限：非 root 无权限点 → 40105，root 短路放行（真实缓存链路，I 段种子助手）。
+ * CRUD 闭环（create/read/update/list/delete 软删）+ 业务键唯一（uq_dept_code → 40001）；
+ * 树能力三层：`GET tree`（全量嵌套）/ `GET children?parentId=`（按父查一层）/`GET :id/subtree`（递归 CTE + CYCLE，出参含 children）；
+ * 防环：把父部门挂到自己的后代下 → 40000；
+ * RESTRICT：有子部门 / 有职工时删除 → 40000（FK 兜底，业务前置给受控错误）；
+ * 软删进回收站：sys_deleted 落 SYS_DEPT 快照；
+ * 权限：非 root 无权限点 → 40105，root 短路放行（真实缓存链路，I 段种子助手）。
  */
 
 interface DeptRow {
@@ -160,7 +162,7 @@ describe('组织基础表：system/dept CRUD + 树 + RESTRICT + 权限（真实 
         `${deptPrefix}%`,
       ])
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
 
       if (deniedUser !== null && deniedFixture !== null) {

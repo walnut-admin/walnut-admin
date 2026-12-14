@@ -3,31 +3,14 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * 数据权限二期批 1 —— 部门维度地基：`sys_user.dept_id` + `sys_role_dept` +
- * `sys_role.data_scope` 六档扩展。
+ * 数据权限二期批 1：`sys_user.dept_id` + `sys_role_dept` + 六档扩展。
  *
- * 结构真源：`apps/docs/src/zh-CN/content/plans/data-scope-phase2-3-plan.md` §1.1 与
- * `apps/docs/src/zh-CN/content/plans/data-scope-design.md` §4（二期部门维度）。InitSchema 是历史基线，一字不动。
- *
- * ## 六档语义与存量行的重映射（本迁移最容易做错的一步）
- *
- * 一期：1 = ALL / 2 = SELF / 3 = CUSTOM（角色成员 userIds）。
- * 二期：1 ALL / 2 CUSTOM(部门清单) / 3 DEPT / 4 DEPT_AND_CHILD / 5 SELF / 6 DEPT_OR_SELF。
- *
- * 数值 2/3 的语义在一期→二期之间发生了「换位」，因此 up 在放宽 CHECK 前先重映射存量：
- * - 旧 2（SELF）→ 新 5（SELF）；
- * - 旧 3（CUSTOM 角色成员）→ 新 2（CUSTOM 部门清单）—— 清单为空，默认拒绝；
- *   一期的「角色成员可见」语义按计划正式废除（admin 需在批 2 重新勾选部门）。
- * 顺序不能反：先 2→5 再 3→2，否则刚迁过去的 SELF 会被第二次 UPDATE 误伤。
- *
- * down 对称反演：新 4/6（二期新增档位，一期无对应语义）回落 1（ALL），新 2→旧 3、
- * 新 5→旧 2，最后收窄 CHECK。up/down 都保持「值集中间态也合法」的顺序，避免 CHECK 拦更新。
- *
- * ## 其他结构
- * - `sys_user.dept_id`：可空（用户可不属于任何部门）+ FK RESTRICT（有用户的部门不许删，
- *   与 `sys_employee.dept_id` 同口径）。partial index 服务「按部门取用户」的失效反查腿。
- * - `sys_role_dept`：CUSTOM 档位的部门清单，复合 PK 去重；双 FK CASCADE 随主行生灭
- *   （与 sys_user_role / sys_role_menu 的 junction 形态一致）。
+ * 结构真源：`data-scope-phase2-3-plan.md` §1.1 与 `data-scope-design.md` §4。
+ * 一期 1 ALL / 2 SELF / 3 CUSTOM；二期 1 ALL / 2 CUSTOM / 3 DEPT / 4 DEPT_AND_CHILD /
+ * 5 SELF / 6 DEPT_OR_SELF。up 先放宽 CHECK 再按 2→5、3→2 重映射（顺序不能反；
+ * 旧 3 的清单为空、默认拒绝）；down 对称反演，4/6 回落 1。
+ * `dept_id` 可空 + FK RESTRICT；`sys_role_dept` 复合 PK + 双 FK CASCADE。
+ * up/down 都保持「值集中间态也合法」，避免 CHECK 拦更新。
  */
 export const DATA_SCOPE_PHASE2_DEPT_UP: string[] = [
   // ============================================================

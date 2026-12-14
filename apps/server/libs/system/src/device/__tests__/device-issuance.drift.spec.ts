@@ -4,27 +4,12 @@ import { describe, expect, it } from 'vitest'
 
 /**
  * 设备身份签发的结构性回归守卫（14-D 的删除面 + 14-A 注释里那两条事实的机械钉子）。
- *
- * 背景：14-A 把「设备身份是怎么来的」这段叙述从「对指纹做 HMAC」改成了「服务端随机签发」，
- * 并把签发点的说法从「两处」改成了「只有一处」。**注释里的数字与函数名都会腐烂**
- * （本仓纪律 11：不写会腐烂的计数，要写判据），所以把这两条事实从散文搬到门禁上 ——
- * 注释说「1 处」，这里数给它看。
- *
+ * 背景：14-A 把「设备身份是怎么来的」这段叙述从「对指纹做 HMAC」改成了「服务端随机签发」，并把签发点的说法从「两处」改成了「只有一处」。**注释里的数字与函数名都会腐烂**（本仓纪律 11：不写会腐烂的计数，要写判据），所以把这两条事实从散文搬到门禁上 ——注释说「1 处」，这里数给它看。
  * 三条断言（任一被破坏则红）：
- * 1. 生产源码里 `generateDeviceId(...)` 的**调用点恰好 1 处**，且在 device.service.ts。
- *    多一处签发腿 = 「谁能决定一个设备身份」多一条面要单独审计（B5 之前这条面在客户端）；
- * 2. 指纹派生的两个函数名（`getDeviceIdByFingerprint` / `hashDeviceFingerprint`）在
- *    生产源码里**连提都不许提** —— 它们已在 14-D 整段删除；「恢复」它们等于把
- *    「身份 = f(客户端自报值)」这条已废弃的等式请回来（连注释都不留，免得下一个读的人
- *    以为它还在）；
- * 3. `DEVICE_ID_ENCRYPTION_KEY` 已于 2026-11-04 **退役**（env / 密文 / 必填校验 / 类型声明 /
- *    命名空间注册同一批删干净），所以它的**代码读者集合必须为空**。它的历史用途只是单向
- *    HMAC 盐（从没加密过任何数据），B5 起 device_id 由服务端随机签发 ⇒ 0 个消费者；
- *    改造前后的来龙去脉留在 device-id.ts 的注释里，不留在配置骨架里。谁再把这个 env
- *    读回来（哪怕是「兼容」），这里红。
- *
- * 扫描口径同 `libs/lock/src/murlock-isolation.drift.spec.ts` / `lib-registration.drift.spec.ts`：
- * `pnpm --filter @walnut/server test` 的 cwd 是 `apps/server`，所以以 process.cwd() 为根。
+ * 1. 生产源码里 `generateDeviceId(...)` 的**调用点恰好 1 处**，且在 device.service.ts。多一处签发腿 = 「谁能决定一个设备身份」多一条面要单独审计（B5 之前这条面在客户端）；
+ * 2. 指纹派生的两个函数名（`getDeviceIdByFingerprint` / `hashDeviceFingerprint`）在生产源码里**连提都不许提** —— 它们已在 14-D 整段删除；「恢复」它们等于把「身份 = f(客户端自报值)」这条已废弃的等式请回来（连注释都不留，免得下一个读的人以为它还在）；
+ * 3. `DEVICE_ID_ENCRYPTION_KEY` 已于 **退役**（env / 密文 / 必填校验 / 类型声明 /命名空间注册同一批删干净），所以它的**代码读者集合必须为空**。它的历史用途只是单向 HMAC 盐（从没加密过任何数据），B5 起 device_id 由服务端随机签发 ⇒ 0 个消费者；改造前后的来龙去脉留在 device-id.ts 的注释里，不留在配置骨架里。谁再把这个 env 读回来（哪怕是「兼容」），这里红。
+ * 扫描口径同 `libs/lock/src/murlock-isolation.drift.spec.ts` / `lib-registration.drift.spec.ts`：`pnpm --filter @walnut/server test` 的 cwd 是 `apps/server`，所以以 process.cwd() 为根。
  */
 
 const SERVER_ROOT = process.cwd()
@@ -72,13 +57,8 @@ function walkTsFiles(dir: string, out: string[] = []): string[] {
 }
 
 /**
- * 把注释**内容**抹成空格（长度不变，行号仍对得上；字符串字面量跳过，免得
- * `'https://…'` 里的 `//` 被当成注释起点）。
- *
- * 为什么必须抹：改造之后 device-id.ts 自己的 JSDoc 里就写着
- * `isValidDeviceId(cookieDeviceId) ? cookieDeviceId : generateDeviceId()` ——
- * 按字样 grep 会把这段散文算成一个调用点（假红）。抹掉之后剩下的是代码骨架，
- * 于是正则可以只锚「调用形态」而不是锚名字。
+ * 把注释**内容**抹成空格（长度不变，行号仍对得上；字符串字面量跳过，免得 `'https://…'` 里的 `//` 被当成注释起点）。
+ * 为什么必须抹：改造之后 device-id.ts 自己的 JSDoc 里就写着 `isValidDeviceId(cookieDeviceId) ? cookieDeviceId : generateDeviceId()` ——按字样 grep 会把这段散文算成一个调用点（假红）。抹掉之后剩下的是代码骨架，于是正则可以只锚「调用形态」而不是锚名字。
  */
 function withoutComments(text: string): string {
   const chars = text.split('')

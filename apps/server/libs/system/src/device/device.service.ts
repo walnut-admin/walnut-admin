@@ -8,10 +8,15 @@ import { Inject, Injectable, Logger } from '@nestjs/common'
 import { AppTechCacheDeviceService } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
-import { getWalnutAdminCookieString } from '@walnut-server/cookie'
+import {
+  getWalnutAdminCookieString,
+  getWalnutAdminDeclaredClientType,
+  getWalnutAdminHeaderDeviceId,
+} from '@walnut-server/cookie'
 import { registerAfterCommitHook, runAfterCommit } from '@walnut-server/db'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
+import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 
 import { WalnutAdminExceptionDeviceNotAcceptable } from '@walnut-server/exceptions/base/406'
 import { SysUserDeviceSharedService } from '@walnut-server/identity'
@@ -19,12 +24,14 @@ import { SharedIpService } from '@walnut-server/ip'
 import { DeviceTypeConst, getFilterValue, IDeviceTypeConst, omitFilters } from '@walnut-server/list'
 import { escapeLikePattern } from '@walnut-server/repository'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
+import { DefaultClientType, isBrowserClientType } from '@walnut/contract'
 import { Brackets, QueryFailedError } from 'typeorm'
+import { DataScopeService } from '../data-scope/data-scope.service'
 import {
   WALNUT_ADMIN_SYSTEM_DEVICE_KICKER,
   WALNUT_ADMIN_SYSTEM_MONITOR_ACTIVE_USER_READER,
 } from '../system.ports'
-import { generateDeviceId, isValidDeviceId } from './device-id'
+import { generateDeviceId, isValidDeviceId, resolveDeviceInitialIdentity } from './device-id'
 import { SysDeviceBasicRepository } from './device.basic.repository'
 import { SysDeviceDTOInitialRequest, SysDeviceDTOListRequest } from './dto/device.dto'
 import { SysDeviceEntity } from './entity/device.entity'
@@ -36,14 +43,8 @@ const mobilePattern = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera 
 
 /**
  * B6 迁移：Mongo model → PG。`dbSession` → `em`（纯透传）；
- * initial 的 findOneAndUpdate(upsert) 改「按业务键 device_id 查到即整体覆盖、否则插入」，
- * 冲突路径（并发重复插入）由 uq_device_id 拒绝并进 catch，对齐 Mongo E11000 路径。
- *
- * F-31 重构（裁决 Q6=b）：**数据访问已下沉 repo** —— initial 原先自己
- * `em.getRepository(SysDeviceEntity)` 做 upsert（「服务即数据面」的第 4 形态），现在走
- * `SysDeviceBasicRepository.upsertByDeviceId`（同模块 Basic Repository），本服务只编排
- * （拼 deviceData、after-commit 双写缓存、冲突语义转业务错误）。SQL 语义、em 透传、
- * 返回形状均不变。
+ * initial 的 findOneAndUpdate(upsert) 改「按业务键 device_id 查到即整体覆盖、否则插入」，冲突路径（并发重复插入）由 uq_device_id 拒绝并进 catch，对齐 Mongo E11000 路径。
+ * F-31 重构（裁决 Q6=b）：**数据访问已下沉 repo** —— initial 原先自己 `em.getRepository(SysDeviceEntity)` 做 upsert（「服务即数据面」的第 4 形态），现在走 `SysDeviceBasicRepository.upsertByDeviceId`（同模块 Basic Repository），本服务只编排（拼 deviceData、after-commit 双写缓存、冲突语义转业务错误）。SQL 语义、em 透传、返回形状均不变。
  */
 @Injectable()
 export class SysDeviceService {
@@ -61,6 +62,7 @@ export class SysDeviceService {
     private readonly userDeviceSharedService: SysUserDeviceSharedService,
     private readonly deviceRepoService: SysDeviceRepositoryService,
     private readonly sharedIpService: SharedIpService,
+    private readonly dataScopeService: DataScopeService,
   ) {}
 
   /**
@@ -90,10 +92,7 @@ export class SysDeviceService {
 
   /**
    * @description 服务端生成设备名：`<设备类型>_<8 位随机 hex>`
-   *
-   * 为什么不让客户端给：`uq_device_name` 是全局唯一，而客户端的名字来自「设备类型 + 指纹前 6 位」——
-   * deviceId 随机化之后，同一浏览器第二次 initial 会带着**同一个** deviceName 撞唯一约束
-   * （23505 ⇒ 40000），那个设备就再也注册不上。名字的唯一性必须由签发方（服务端）保证。
+   * 为什么不让客户端给：`uq_device_name` 是全局唯一，而客户端的名字来自「设备类型 + 指纹前 6 位」——deviceId 随机化之后，同一浏览器第二次 initial 会带着**同一个** deviceName 撞唯一约束（23505 ⇒ 40000），那个设备就再也注册不上。名字的唯一性必须由签发方（服务端）保证。
    * 4 字节随机后缀的碰撞概率对「设备数量」这个量级可以忽略；真撞了仍走既有的 23505 分支。
    */
   private buildServerDeviceName(deviceType: IDeviceTypeConst) {
@@ -109,14 +108,37 @@ export class SysDeviceService {
     em: EntityManager,
   ) {
     try {
-      // B5：设备身份由**服务端签发**，指纹不再参与身份派生。
-      // 幂等键从「指纹」换成「cookie」：cookie 里已经是一个合法签发的 id ⇒ 复用它（这就是
-      // initial 的幂等性）；否则签一个新的。旧形态（64 位 hex）与伪造值都会走到「签发新 id」，
-      // 配合 DeviceGuard 的形态校验形成硬切 —— 不需要 legacy 列，也不需要双读窗口。
+      // B5：设备身份由服务端签发，指纹不参与派生。幂等键 = 签名 cookie 或
+      // 「header + 库内既有行」（判据见 resolveDeviceInitialIdentity），其余签新 id；
+      // 旧形态 / 伪造值一律不复用（DeviceGuard 同形态校验）。
+      const declaredClientType = getWalnutAdminDeclaredClientType(req)
       const cookieDeviceId = getWalnutAdminCookieString(req, WalnutAdminConstCookieKeys.DEVICE_ID)
-      const deviceId = isValidDeviceId(cookieDeviceId) ? cookieDeviceId : generateDeviceId()
+      const headerDeviceId = getWalnutAdminHeaderDeviceId(req)
+
+      // header 通道只对非浏览器端候选；「库内存在」是受控复用的前置条件 ——
+      // 未知 / 非法 header 一律不复用（另行签发，避免把请求体写进别人的设备行）。
+      const headerDeviceExists =
+        isValidDeviceId(headerDeviceId) &&
+        !isBrowserClientType(declaredClientType ?? DefaultClientType)
+          ? (await this.deviceRepoService.findDeviceByDeviceId(headerDeviceId, em)) !== null
+          : false
+
+      const identity = resolveDeviceInitialIdentity({
+        declaredClientType,
+        cookieDeviceId,
+        headerDeviceId,
+        headerDeviceExists,
+      })
+      const deviceId = identity.reuseDeviceId ?? generateDeviceId()
 
       const locationInfo = await this.sharedIpService.getLocationInfoFromFreeAPI(req.realIp)
+
+      // 非浏览器 header 复用：只回显服务端已签发的设备 id（+ 本次 IP 定位），不写行。
+      // header 没有持有证明，不能借 initial 覆盖该设备的 IP / 定位 / 硬件信息；
+      // 也不签发任何会话/令牌（设备 id 本身不是凭据）。
+      if (identity.reuseExistingRow) {
+        return { deviceId, locationInfo }
+      }
 
       // 设备类型在这里先算出来：既进 deviceInfo，也用于服务端生成 deviceName
       const deviceType = this.getDeviceTypeByUA(req.userAgent?.ua as string, payload.sr.height)
@@ -173,7 +195,7 @@ export class SysDeviceService {
 
       registerAfterCommitHook(async () => {
         await this.cacheDeviceService.setSysDeviceCache(result)
-        // P0-1：initial 刚签了 cookie，顺手把滑动续期的窗口开启 —— 否则紧接着的第一个
+        // initial 刚签了 cookie，顺手把滑动续期的窗口开启 —— 否则紧接着的第一个
         // 受保护请求会立刻再重发一次（一个无意义的 Set-Cookie）
         await this.cacheDeviceService.markDeviceCookieRenewed(deviceId)
       })
@@ -185,7 +207,7 @@ export class SysDeviceService {
     } catch (err) {
       this.logger.error(err)
 
-      // P3-2：重名 device_name 撞 uq_device_name（23505）在 catch-all 之前单列 ——
+      // 重名 device_name 撞 uq_device_name（23505）在 catch-all 之前单列 ——
       // 客户端配置里设备名可复用时，这是「数据冲突」而非「设备不受支持」，受控 40000
       if (
         err instanceof QueryFailedError &&
@@ -214,7 +236,7 @@ export class SysDeviceService {
    * PG 侧 jsonb 提取 + ILIKE，字面量转义同 pg-list.builder）
    */
   async list(params: SysDeviceDTOListRequest) {
-    // 批次 4-A：location 是 jsonb 三字段（country/region/city）的 OR 模糊，不是实体列；
+    // location 是 jsonb 三字段（country/region/city）的 OR 模糊，不是实体列；
     // 从 filters 里摘出后由下面改造过的 SQL 表达，其余过滤照常走 builder。
     const locationValue = getFilterValue(params.filters, 'location')
     // 与 pg-column-op 的 text 列口径一致：ILIKE 模式只收原始值 —— 对象/数组（嵌套
@@ -253,34 +275,85 @@ export class SysDeviceService {
   }
 
   /**
-   * @description get current active user by device id
+   * 设备 by-id 写的数据权限边界（D-9）：有在线用户时逐个判定、任一越界 → 40105；
+   * 空闲设备要求 root/developer/admin（controller 角色门之外的第二道保守判据）。
+   * 不用历史绑定用户判定（sys_user_device 无解绑、设备会复用）。
    */
-  async getCurrentActiveUser(id: string) {
+  private async assertActiveUserInScope(
+    deviceId: string,
+    actorUserId: string,
+    em?: EntityManager,
+  ): Promise<void> {
+    const activeUsers = await this.monitorActiveUserReader.findActiveUsersByDeviceId(deviceId)
+
+    if (activeUsers.length === 0) {
+      const isManager = await this.dataScopeService.isRootOrDeveloperOrAdminActor(actorUserId, em)
+      if (!isManager) {
+        throw new WalnutAdminExceptionNoAccessPermission()
+      }
+      return
+    }
+
+    const inScopeChecks = await Promise.all(
+      activeUsers.map(async (activeUser) =>
+        this.dataScopeService.isUserInScope(actorUserId, activeUser.id, em),
+      ),
+    )
+    if (inScopeChecks.some((inScope) => inScope !== true)) {
+      throw new WalnutAdminExceptionNoAccessPermission()
+    }
+  }
+
+  /**
+   * @description get current active user by device id
+   * 反查是「按行过滤」不是「整台设备判死」：在线用户越界 → 40105；不在线 → 保持空。
+   */
+  async getCurrentActiveUser(id: string, actorUserId: string) {
     const target = await this.deviceBasicRepo.readById(id)
-    return this.monitorActiveUserReader.findActiveUserByDeviceId(target.deviceId)
+    const activeUser = await this.monitorActiveUserReader.findActiveUserByDeviceId(target.deviceId)
+
+    if (activeUser === null || activeUser === undefined) {
+      return activeUser
+    }
+
+    const inScope = await this.dataScopeService.isUserInScope(actorUserId, activeUser.id)
+    if (!inScope) {
+      throw new WalnutAdminExceptionNoAccessPermission()
+    }
+
+    return activeUser
   }
 
   /**
    * @description get history users by device id
+   * 历史列表只返回 scope 内用户；全部越界 → 空数组（不泄露行存在性）。
    */
-  async getHistoryUsersByDeviceId(id: string) {
+  async getHistoryUsersByDeviceId(id: string, actorUserId: string) {
     const target = await this.deviceBasicRepo.readById(id)
-    return this.userDeviceSharedService.getAllUsersByDeviceId(target.deviceId)
+    const users = await this.userDeviceSharedService.getAllUsersByDeviceId(target.deviceId)
+
+    const scopeChecks = await Promise.all(
+      users.map(async (user) => this.dataScopeService.isUserInScope(actorUserId, user.id)),
+    )
+
+    return users.filter((_user, index) => scopeChecks[index] === true)
   }
 
   /**
    * @description 更新设备锁/封标志（DB 为真源，事务提交后再双写 SYS_DEVICE 缓存）
-   *
-   * P2-2 修复（2026-10-28）：Mongo 版只置内存标志 + 写缓存、不落库 —— Redis 清空/
-   * 过期即失效。sys_device 本就有 locked / banned 列（phase2 4.8），改为同事务更新
-   * DB + after-commit 缓存双写；Device guard 缓存 miss 时回源库（见 device.guard）。
+   * 修复：Mongo 版只置内存标志 + 写缓存、不落库 —— Redis 清空/过期即失效。sys_device 本就有 locked / banned 列（phase2 4.8），改为同事务更新 DB + after-commit 缓存双写；Device guard 缓存 miss 时回源库（见 device.guard）。
    */
   private async updateLockOrBanStatus(
     id: string,
     patch: Pick<Partial<SysDeviceEntity>, 'locked' | 'banned'>,
+    actorUserId: string,
     em?: EntityManager,
   ) {
     const target = await this.deviceBasicRepo.readById(id, em)
+
+    // by-id 写按「当前在线用户」判定（D-9）：有在线用户时逐个判定、任一越界
+    // → 40105；空闲设备要求高角色 actor（root/developer/admin），不再无条件放行。
+    await this.assertActiveUserInScope(target.deviceId, actorUserId, em)
 
     const updated = await this.deviceRepoService.findDeviceByDeviceIdAndUpdate(
       target.deviceId,
@@ -313,28 +386,28 @@ export class SysDeviceService {
   /**
    * @description lock device by id
    */
-  async lock(id: string, em?: EntityManager) {
-    return this.updateLockOrBanStatus(id, { locked: true }, em)
+  async lock(id: string, actorUserId: string, em?: EntityManager) {
+    return this.updateLockOrBanStatus(id, { locked: true }, actorUserId, em)
   }
 
   /**
    * @description unlock device by id
    */
-  async unlock(id: string, em?: EntityManager) {
-    return this.updateLockOrBanStatus(id, { locked: false }, em)
+  async unlock(id: string, actorUserId: string, em?: EntityManager) {
+    return this.updateLockOrBanStatus(id, { locked: false }, actorUserId, em)
   }
 
   /**
    * @description ban device by id
    */
-  async ban(id: string, em?: EntityManager) {
-    return this.updateLockOrBanStatus(id, { banned: true }, em)
+  async ban(id: string, actorUserId: string, em?: EntityManager) {
+    return this.updateLockOrBanStatus(id, { banned: true }, actorUserId, em)
   }
 
   /**
    * @description unban device by id
    */
-  async unban(id: string, em?: EntityManager) {
-    return this.updateLockOrBanStatus(id, { banned: false }, em)
+  async unban(id: string, actorUserId: string, em?: EntityManager) {
+    return this.updateLockOrBanStatus(id, { banned: false }, actorUserId, em)
   }
 }

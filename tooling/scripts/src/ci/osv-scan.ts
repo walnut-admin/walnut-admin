@@ -1,5 +1,5 @@
 /**
- * `pnpm walnut osv:scan` —— 第二审计源 osv-scanner 的本地入口（计划 D5）。
+ * `pnpm walnut osv:scan` —— 第二审计源 osv-scanner 的本地入口（计划）。
  *
  * ## 定位
  *
@@ -7,26 +7,6 @@
  * （带 CVE / GHSA 别名与跨生态数据）。两者是**独立数据源**，互相校验；它不是 `audit:check`
  * 的替代品 —— OSV 没有「只减不增」的快照棘轮，接受项靠根目录 `osv-scanner.toml` 的
  * `[[IgnoredVulns]]`（由 `security:reconcile --emit-osv-config` 从登记簿 + 快照投影生成）。
- *
- * ## 安装通道（2026-12-08 调研结论）
- *
- * - **本地**：官方 GitHub release 二进制，钉 `v2.7.1`（Windows `osv-scanner_windows_amd64.exe`、
- *   Linux `osv-scanner_linux_amd64`；同页 `osv-scanner_SHA256SUMS` 校验）。包管理器
- *   （winget / scoop / brew）版本可能滞后，只作便捷通道；`go install` 需要 Go 1.26.2+。
- *   社区 npm 包装**不用**（非 Google 发布，供应链面多一层）。
- * - **CI**：官方 `google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@v2.7.1`
- *   （内部 action 与 Docker 镜像都钉 v2.7.1），权威闸门在 `.github/workflows/osv-scanner.yml`。
- *
- * ## 缺失工具时
- *
- * 照 `contract:diff` 的先例：本机 PATH 上没有 osv-scanner ⇒ `SkippedError`（退出码 3，
- * 显示「跳过未验证」、不判红）并打印安装指引；CI（`GITHUB_ACTIONS=true`）缺失则是
- * `PreconditionError`（红）—— 那说明 workflow 的接线坏了，不能把「没装上」读成「没有漏洞」。
- *
- * ## 只扫根锁
- *
- * 当前只扫根 `pnpm-lock.yaml`。D8 把 Taro 工具链拆成独立锁根后，per-root 扫描要把每个锁根
- * 都接进来；在那之前不要用 `-r ./` 递归（会把 node_modules / 生成物里的锁文件也扫进来）。
  */
 
 import { spawnSync } from 'node:child_process'
@@ -40,7 +20,7 @@ import { REPO_ROOT } from '../lib/repo-root.ts'
 /** 配置投影文件（根目录；由 `security:reconcile --emit-osv-config` 生成） */
 export const OSV_CONFIG_FILE = 'osv-scanner.toml'
 
-/** 被扫描的锁文件（根目录；D8 之前只有这一本锁） */
+/** 被扫描的锁文件（根目录； 之前只有这一本锁） */
 export const OSV_LOCKFILE = 'pnpm-lock.yaml'
 
 /**

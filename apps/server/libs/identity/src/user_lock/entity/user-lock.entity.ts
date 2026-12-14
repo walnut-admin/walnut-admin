@@ -9,10 +9,9 @@ export interface IUserLockRoute {
 
 /**
  * sys_user_lock —— MongoDB `sys_user_lock` 集合的 PostgreSQL 实体（phase2 4.11）。
- *
- * - user_id 按 Q2 定案补 UNIQUE（一用户一锁配置），uq_user_lock_user 同时服务 FK 查找。
+ * - user_id 按约定补 UNIQUE（一用户一锁配置），uq_user_lock_user 同时服务 FK 查找。
  * - FK user_id → sys_user ON DELETE CASCADE，DDL 在 migration。
- * - lockPwdHash 的 bcrypt pre-save 逻辑迁到 service 层（phase2 4.11 备注，后续批次）。
+ * - lockPwdHash 的 bcrypt pre-save 逻辑迁到 service 层（phase2 4.11 备注，后续）。
  */
 @Entity({ name: 'sys_user_lock' })
 export class SysUserLockEntity {
@@ -43,12 +42,12 @@ export class SysUserLockEntity {
   @Column({ type: 'boolean', name: 'lock_cross_device', default: true })
   lockCrossDevice: boolean
 
-  // L1（2026-11-27）：锁屏密码计次 / 退避 / 最近变更（DDL 在 1793400000000-UserLockPwdAttempts）
+  // L1：锁屏密码计次 / 退避 / 最近变更（DDL 在 1793400000000-UserLockPwdAttempts）
   // 连续失败次数：security 密码解锁与 fallback OPAQUE 验证共用一套计数，成功即清零
   @Column({ type: 'integer', name: 'lock_pwd_fail_count', default: 0 })
   lockPwdFailCount: number
 
-  // 退避截止时间：非空且晚于 now() ⇒ 一律拒绝（与密码对错无关，避免计时侧信道）
+  // 退避截止时间：非空且晚于 now ⇒ 一律拒绝（与密码对错无关，避免计时侧信道）
   @Column({ type: 'timestamptz', name: 'lock_pwd_locked_until', nullable: true })
   lockPwdLockedUntil: Date | null
 

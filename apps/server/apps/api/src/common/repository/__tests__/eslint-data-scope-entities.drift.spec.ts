@@ -5,24 +5,18 @@ import { describe, expect, it } from 'vitest'
 import { WALNUT_DATA_SCOPE_ENTITIES } from '../data-scope'
 
 /**
- * ESLint 实体清单对账守卫（apps/docs/src/zh-CN/content/plans/data-scope-remediation-plan.md §3.2 / 批 5 L3b）。
- *
+ * ESLint 实体清单对账守卫（apps/docs/src/zh-CN/content/plans/data-scope-remediation-plan.md §3.2 / L3b）。
  * 两份清单的分工：
- * - `WALNUT_DATA_SCOPE_ENTITIES`（common/repository/data-scope.ts）= 运行时注册表，**真源**；
- * - `tooling/eslint-config/nest.ts` 的 `walnut/data-scope/direct-repository` 规则
- *   = 静态拦截面（`getRepository(已注册实体)` 必须经基类），实体名正则是注册表的**文本拷贝**。
- *
+ * `WALNUT_DATA_SCOPE_ENTITIES`（common/repository/data-scope.ts）= 运行时注册表，**真源**；
+ * `tooling/eslint-config/nest.ts` 的 `walnut/data-scope/direct-repository` 规则= 静态拦截面（`getRepository(已注册实体)` 必须经基类），实体名正则是注册表的**文本拷贝**。
  * 本 spec 读 nest.ts 文本、解析正则里的实体名集合，断言它与注册表的实体类名集合恒等。
- * 单向对账（文本级，不跨包 import）的理由：nest.ts 在另一个包且由 jiti 加载，跨包 import
- * 会打破 apps/server 自包含 tsconfig 的边界（ADR 0012）；注册表加实体忘同步正则时，
- * 本 spec 变红即可把「静默绕过 scope」挡在 review 前。
+ * 单向对账（文本级，不跨包 import）的理由：nest.ts 在另一个包且由 jiti 加载，跨包 import 会打破 apps/server 自包含 tsconfig 的边界（ADR 0012）；注册表加实体忘同步正则时，本 spec 变红即可把「静默绕过 scope」挡在 review 前。
  */
 
 const RULE_NAME = 'walnut/data-scope/direct-repository'
 
 /**
  * 从 nest.ts 文本里提取 direct-repository 规则的实体名清单。
- *
  * 只认规则块内的 `arguments.0.name=/^(A|B|C)$/` 形态（注册表 → 正则的拷贝点）。
  * 找不到规则名或正则 → 返回空数组（守卫按「清单为空 = 失败」处理，绝不静默通过）。
  * 抽成纯函数是为了自测：注入篡改后的文本，验证对账本身会红（不改真 nest.ts）。
@@ -75,10 +69,7 @@ function diffEntityLists(parsed: string[], registered: string[]): IEntityListDif
 
 /**
  * 仓库根：从本 spec 所在目录向上找 `pnpm-workspace.yaml`。
- *
- * `import.meta.dirname` 由 Vitest 的 SSR transform 提供（server 已是 ESM，
- * `package.json#type=module`），且从它向上找根与 cwd 无关 —— 比 `process.cwd()`
- * 更能扛住「在别的目录跑测试」。
+ * `import.meta.dirname` 由 Vitest 的 SSR transform 提供（server 已是 ESM，`package.json#type=module`），且从它向上找根与 cwd 无关 —— 比 `process.cwd()` 更能扛住「在别的目录跑测试」。
  */
 function findRepoRoot(start: string): string {
   let dir = start

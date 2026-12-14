@@ -4,14 +4,9 @@ import { assertWalnutPgAppBootstrapPassword } from '../utils/pg-app-password'
 
 /**
  * PG 连接配置（数据权限三期拆双角色）。
- *
- * - `DATABASE_PG_USER/PASS`：**管理通道**（迁移 / globalSetup 建库 / dev 手工 DDL /
- *   `db:export:pg` / seed）。superuser 或 BYPASSRLS，天然绕 RLS；
- * - `DATABASE_PG_APP_USER/PASS`：**运行时通道**（TypeORM DataSource）。该角色是
- *   NOSUPERUSER NOBYPASSRLS 非表 owner，RLS 真正生效。
- *
- * **不允许回退管理角色**（P1-2）：回退会让 RLS 静默失效——启动时报错，而不是
- * 带着一个看起来正常、实际没有天花板的连接跑起来。
+ * `DATABASE_PG_USER/PASS`：**管理通道**（迁移 / globalSetup 建库 / dev 手工 DDL /`db:export:pg` / seed）。superuser 或 BYPASSRLS，天然绕 RLS；
+ * `DATABASE_PG_APP_USER/PASS`：**运行时通道**（TypeORM DataSource）。该角色是 NOSUPERUSER NOBYPASSRLS 非表 owner，RLS 真正生效。
+ * **不允许回退管理角色**：回退会让 RLS 静默失效——启动时报错，而不是带着一个看起来正常、实际没有天花板的连接跑起来。
  */
 export default registerAs('pg', () => {
   const appUser = process.env.DATABASE_PG_APP_USER

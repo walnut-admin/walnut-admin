@@ -33,7 +33,7 @@ export function useTableAPI<T>(
   const { getProps: props, setProps } = propsCtx
 
   // apiListParams = 界面态（query 表单 / 排序 / 分页）；apiListFilters = 它的 wire 形态
-  // （批次 4-A：query → filters 的转换在 useTableAPIListParams 里唯一发生）
+  // （-A：query → filters 的转换在 useTableAPIListParams 里唯一发生）
   const { apiListParams, apiListFilters, resetParams, commitParams } = listParams
 
   const checkedRowKeys = ref<StringOrNumber[]>([])
@@ -151,7 +151,6 @@ export function useTableAPI<T>(
   // set default query form data
   // this will merge the newQueryFormData to current query form data
   // and commit this change as a default version
-  // merge 语义，允许只传部分字段
   const onSetDefaultQueryFormData = (newQueryFormData: Partial<NullableRecord<T>>) => {
     // set default value to query
     apiListParams.value.query = Object.assign(apiListParams.value.query!, newQueryFormData)

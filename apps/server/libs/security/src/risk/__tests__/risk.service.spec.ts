@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SecurityRiskService } from '../risk.service'
 
 /**
- * P1-13（2026-10-28，产品口径「风险只触发 CAP 升级，不做阻塞」）：
+ * （产品口径「风险只触发 CAP 升级，不做阻塞」）：
  * `generateRecommendation` 的 shouldBlock 恒 false 字段已从类型与返回面摘除 ——
  * 高风险/中风险的唯一出口是 shouldChallenge（由 CAP guard 消费），不再存在阻塞腿。
  */

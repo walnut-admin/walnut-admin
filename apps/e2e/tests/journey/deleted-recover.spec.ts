@@ -35,36 +35,6 @@ import { expect, test } from '../fixtures.ts'
  * - 回收站 list 的 `content` 过滤是 jsonb `::text` 的 ILIKE（`SysDeletedBasicRepository`），
  *   所以能按**被删行的字段值**（这里用唯一 userName）检索 —— 这正是「服务端生成的快照」用途；
  * - 恢复 `POST /system/deleted/recover` 按 `id + deletedId` 双键定位（管理端 root/admin），
- *   原行插回 + 删快照行（同一事务）；真删 `DELETE /system/deleted/deleteMany/:ids` 只删快照，
- *   原表不回来 —— 之后的 recover 必须 40401。
- *
- * 为什么用用户行：它是真实业务实体、软删可逆、且唯一名天然可检索（E1 已给回收站表格与
- * 恢复按钮加 testid：`deleted-list-table` / `deleted-recover-btn`）。UI 只做「搜 + 恢复」，
- * 真删走真实端点（批量删除按钮的交互是表格选择态，不是本旅程的判据）。
- *
- * ── C14 负载敏感加固（2026-11-29）──────────────────────────────────────────────
- *
- * B05 的失败不是代码回归，是**等待判据**的问题：default 全量 run 里本用例两次红在
- * `locator.fill: Target page, context or browser has been closed`（229 次轮询），失败窗口
- * 都伴随服务端限流（`current=137, threshold=120`）。机制是：
- *
- * 1. `locator.fill` / `locator.click` 的默认 action timeout 是 **0**（= 跟随用例超时），
- *    元素一直不可见 / 不可编辑时它们会静默轮询到全局 120s，然后被 teardown 关页 ——
- *    报错只剩「Target page … closed」，URL / 请求 / 行数一并丢失；
- * 2. 限流（42900 `TOO_MANY_REQUESTS` / 40603 `NOT_ACCEPTABLE_IP_BLOCKED`）时前端**不留原地**：
- *    response 拦截器按 `notAllowedErrorCodeMap` 统一 `router.replace('/not-allowed?type=…')`
- *    （apps/admin/src/utils/axios/interceptors/response/interceptor.ts），控件从 DOM 消失 ——
- *    再怎么等也不会回来。
- *
- * 因此本文件的等待改成三层，全部显式：
- * - **每一步 web-first 断言**（`expect(locator).toBeVisible/toBeEditable/toHaveCount`，
- *   Playwright 自动重试）先于动作，替代裸 `fill` / `click` 的隐式无限等待；
- * - **UI 段总预算**（{@link UI_SEGMENT_BUDGET_MS}）+ 每步上限（{@link budgetStep} 取
- *   `min(步骤上限, 剩余预算)`），预算耗尽时点名「即将开始的步骤」失败；
- * - **失败即带现场**（{@link describeRecycleBin}：当前 URL / 是否被踢到 `/not-allowed` /
- *   表格行数 / 最近 12 条业务响应）—— 不再等 teardown。
- *
- * 不许用 `test.retry` 掩盖：重跑次数仍是 0（playwright.config.ts），这里改的是「怎么等」。
  */
 
 /**
@@ -116,7 +86,6 @@ function kickedReason(page: Page): string | null {
  * 它自带 5s 采集预算）＋ 是否被踢到 `/not-allowed?type=…` ＋ 表格行数 ＋ 最近 12 条业务响应。
  *
  * 「被踢」单列一行：这是 42900/40603 的统一跳转，不是业务断言失败 —— 看到它就不用再去猜
- * 「元素为什么等不到」。
  */
 async function describeRecycleBin(page: Page, entries: CapturedEnvelope[]): Promise<string> {
   const lines = [await describeFailureContext(page, entries)]
@@ -157,9 +126,6 @@ async function withDiagnostics<T>(
  *
  * `content` 的模糊检索是服务端 jsonb `::text` 的 ILIKE（不在列表行回显）——「搜到」的证据是
  * `total === 1` 且该行 `deletedId` 等于被删主键，而不是行里出现 userName。
- *
- * C14：`fill` / `click` 前一律先 web-first 断言（可见 / 可编辑），并给每个动作显式上限 ——
- * 裸 `fill` 的默认 timeout=0 是本用例两次超时拆页的直接原因。
  */
 async function searchRecycleBin(
   page: Page,

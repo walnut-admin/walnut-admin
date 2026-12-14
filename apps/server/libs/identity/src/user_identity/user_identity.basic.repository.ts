@@ -8,8 +8,8 @@ import { WalnutAdminCommonPgBaseRepository } from '@walnut-server/repository'
 import { SysUserIdentityEntity } from './entity/user-identity.entity'
 
 /**
- * B7a 迁移模板（repo 层）：类名与文件名保持不变（DI token 不动），基类从 Mongo 版
- * `WalnutAdminCommonBasicRepository` 换成 PG 版（B1 确立）。本模块无特殊查询 ——
+ * 迁移模板（repo 层）：类名与文件名保持不变（DI token 不动），基类从 Mongo 版
+ * `WalnutAdminCommonBasicRepository` 换成 PG 版（确立）。本模块无特殊查询 ——
  * 带 key 的读写走 SysUserIdentityRepositoryService，base CRUD 走本类。
  */
 @Injectable()

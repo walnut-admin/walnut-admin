@@ -1,6 +1,5 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
-import { WalnutAdminGuardJwtFree } from '@walnut-server/auth'
 
 import {
   WalnutAdminConstDecoratorLogOperateAction,
@@ -13,13 +12,16 @@ import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 
 import {
+  Public,
+  RequireClientType,
+  RequireRealm,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
   WalnutAdminGuardLockFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
-import { AppPermissions, AppRoutes } from '@walnut/contract'
+import { AppPermissions, AppRoutes, ClientType, Realm } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 import {
   AppSettingDTOCreateRequest,
@@ -43,10 +45,10 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.APP_SETTING,
-  // C2 / D5：create/read/update 的响应面 id 恒有 —— 用响应版 DTO 声明
+  // C2：create/read/update 的响应面 id 恒有 —— 用响应版 DTO 声明
   // （Safe 继续只做请求派生基座，list 过滤面不受影响）
   DTO: AppSettingDTOResponse,
-  // list 行是 RealPartialType(AppSettingDTOSafe)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
+  // list 行是 RealPartialType(AppSettingDTOSafe)：字段集一致、全部可选 + 主键 id 必填（收尾）。
   listResponseDTO: AppSettingDTOListResponse,
 })
 
@@ -62,13 +64,19 @@ export class AppSettingController {
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardLockFree()
   @WalnutAdminGuardSignFree()
-  @WalnutAdminGuardJwtFree()
   @WalnutAdminGuardCapFree()
   @WalnutAdminGuardDeviceFree()
   @ApiWalnutOkResponse({
     description: 'Get public app settings',
     DTO: AppSettingDTOPublicResponse,
   })
+  @Public({ reason: 'public app settings: auth switches and frontend flags, no secrets' })
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async getPublicSettings() {
     const authSettings = await this.settingService.getAuthSettings()
     const frontendSettings = await this.settingService.getFrontendSettings()
@@ -82,31 +90,33 @@ export class AppSettingController {
   @Get('private')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardLockFree()
-  // F-18（DOC-07）：登录态功能开关此前 200 无 schema（DOC-19 记录为「保留 admin store 形态」，
-  // 这里只补文档形状，handler 仍返回 service 的普通对象，wire 零变化）。
   @ApiWalnutOkResponse({
     description:
       'Get private (authenticated) functional switches: maskUrl / hijackRefresh / watermark / transition',
     DTO: AppSettingDTOPrivateResponse,
   })
+  @RequireRealm(Realm.ADMIN)
   async getPrivateSettings() {
     return this.settingService.getPrivateSettings()
   }
 
   @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.CREATE)
   @WalnutAdminDecoratorCreate()
+  @RequireRealm(Realm.ADMIN)
   async create(@Body() payload: AppSettingDTOCreateRequest) {
     return plainToInstance(AppSettingDTOCreateResponse, await this.settingService.create(payload))
   }
 
   @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.READ)
   @WalnutAdminDecoratorRead()
+  @RequireRealm(Realm.ADMIN)
   async read(@WalnutAdminDecoratorParamUuid() id: string) {
     return plainToInstance(AppSettingDTOReadResponse, await this.settingService.read(id))
   }
 
   @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.UPDATE)
   @WalnutAdminDecoratorUpdate()
+  @RequireRealm(Realm.ADMIN)
   async update(
     @Body() payload: AppSettingDTOUpdateRequest,
     @WalnutAdminDecoratorParamUuid() id: string,
@@ -119,6 +129,7 @@ export class AppSettingController {
 
   @WalnutAdminDecoratorHasPermission(AppPermissions.SETTING.LIST)
   @WalnutAdminDecoratorList()
+  @RequireRealm(Realm.ADMIN)
   async list(@Body() payload: AppSettingDTOListRequest) {
     return plainToInstance(AppSettingDTOListResponse, await this.settingService.list(payload))
   }
@@ -135,6 +146,7 @@ export class AppSettingController {
     action: WalnutAdminConstDecoratorLogOperateAction.REFRESH,
     operateType: WalnutAdminConstDecoratorLogOperateType.APP_SETTING_REFRESH_CACHE,
   })
+  @RequireRealm(Realm.ADMIN)
   async refreshCache() {
     await this.settingRepo.extractAppSettingIntoCache()
     return true

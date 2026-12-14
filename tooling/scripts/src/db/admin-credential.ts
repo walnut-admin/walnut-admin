@@ -7,26 +7,6 @@
  * `opaque.core.service.ts` 里 `this.serverSetup = configService.get('jwt.opaque.secret')`），
  * 而客户端产出的注册记录（registration record）是用 OPRF 输出派生的密钥加密的 ⇒ **换一个 secret
  * 就必然登不进去**。发布它等于发布一份在别人机器上无效的凭证；要让它能用就得连 secret 一起发
- * （它属于 `apps/server/AGENTS.md` 的「环境变量」一节里那组「部署后不许改」的根密钥 ——
- * 判据是「改一次，用旧 key 加密的历史数据就再也解不开」，不是某个固定的条数 ——
- * 共用它就等于所有安装共用同一把根密钥）。
- *
- * 所以 seed 只发**无凭证**的账号档案，口令由这条命令在**目标环境**里现生成 —— 走的是与线上
- * 注册完全相同的协议（同一份 `@serenity-kit/opaque`，同一个 `serverSetup`），不是伪造 hash。
- *
- * ## 存储形状与服务端逐字对齐
- *
- * `opaque.core.service.ts` 的 `finishRegister()` 往 `sys_user_identity` 里写的是：
- * `type: 'password'` / `purpose: 'login'` / `value` = **AES-GCM 密文**（AAD
- * `sys_user_identity`）/ `valueHash` = **盐化 HMAC**（`USER_ID_HASH_SALT`）/
- * `maskedValue: '********'` / `verified: true`（①，2026-11 起；之前是记录本身裸存）。
- * 这里照抄同一套加密与哈希 —— 写明文的话登录链在 `startLogin` 解密阶段就会 40103。
- *
- * ## 自带一道验证
- *
- * 写完立刻用同一个 `serverSetup` 跑一遍**完整的登录握手**（server.startLogin → client.finishLogin
- * → server.finishLogin）。跑通了才说明「这份凭证在本环境真能用」—— 这正是"播种后能登录"的判据，
- * 也是这条命令与"随便插一条记录"的区别。验证用**明文** registration record（解密后的形态）。
  */
 import { Buffer } from 'node:buffer'
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto'
@@ -65,9 +45,6 @@ const AES_GCM_TAG_LENGTH = 16
  * 还原口令身份的明文 registration record（iv || ciphertext || authTag，base64；
  * AAD `sys_user_identity`；key = `USER_ID_ENCRYPTION_KEY`）。
  *
- * 真源同 `encryptIdentityValue`：`libs/identity/.../user_identity.shared.service.ts` +
- * `libs/crypto`。`db:credential-check` 用它判断库存行是「当前信封」还是「旧明文 / 换过密钥」。
- * 解密失败一律抛错（调用方负责分类），不返回空串 —— 空串会被误判成合法记录。
  */
 export function decryptIdentityValue(encrypted: string, keyBase64: string): string {
   const key = Buffer.from(keyBase64, 'base64')
@@ -110,7 +87,6 @@ export const OPAQUE_SERVER_IDENTIFIER = 'walnut-admin'
  *
  * `@serenity-kit/opaque` 的契约：只要在 `client.finishRegistration` 里提供了 identifiers，
  * 登录侧（`server.startLogin` / `client.finishLogin`）就必须提供**完全相同**的一份，
- * 否则 `client.finishLogin` 直接返回 undefined（口令是对的也登不进去）。
  */
 export function buildOpaqueIdentifiers(userName: string): { client: string; server: string } {
   return { client: userName, server: OPAQUE_SERVER_IDENTIFIER }
@@ -142,7 +118,6 @@ export interface PasswordIdentity {
  *
  * `serverSetup` 必须是**本环境**的 `AUTH_OPAQUE_SECRET`（不是随便一个字符串）——
  * 传错了这条记录在本环境登不进去（而下面的验证会当场发现）。
- * `encryptionKey` / `hashSalt` 必须与后端 `USER_ID_ENCRYPTION_KEY` / `USER_ID_HASH_SALT` 同源。
  */
 export function buildPasswordIdentity(
   userId: string,
@@ -160,9 +135,8 @@ export function buildPasswordIdentity(
     registrationRequest,
   })
   // identifiers 必须与 UI 登录（`user-auth.ts` 的 AuthWithOpaque）逐字一致，否则 --admin 造出的
-  // 口令登不进 UI（2026-11-24 复核发现：注册时不带 identifiers、登录时带，client.finishLogin
+  // 口令登不进 UI（复核发现：注册时不带 identifiers、登录时带，client.finishLogin
   // 会直接返回 undefined）。注意这只修**新生成**的凭证：已经存在的旧凭证行仍绑着旧口径，
-  // 要让旧演示账号可用，需要在目标环境重跑一次 --admin。
   const { registrationRecord } = client.finishRegistration({
     clientRegistrationState,
     registrationResponse,
@@ -173,7 +147,7 @@ export function buildPasswordIdentity(
   return {
     userId,
     ...PASSWORD_IDENTITY,
-    // ①（2026-11）：与 AuthOpaqueCoreService.finishRegister 同口径 —— 密文 + 盐化哈希
+    // ①：与 AuthOpaqueCoreService.finishRegister 同口径 —— 密文 + 盐化哈希
     value: encryptIdentityValue(registrationRecord, encryptionKey),
     valueHash: hashIdentityValue(registrationRecord, hashSalt),
     maskedValue: '********',

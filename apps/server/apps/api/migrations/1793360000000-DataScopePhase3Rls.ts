@@ -3,76 +3,14 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * 数据权限三期 —— PostgreSQL RLS RESTRICTIVE 硬上限（部门 + 本人天花板）。
- *
- * 结构真源：`apps/docs/src/zh-CN/content/plans/data-scope-phase2-3-plan.md` §2。三件事：
- *
- * ## 1. 专用角色 `walnut_app`
- * `NOSUPERUSER NOBYPASSRLS` 非表 owner —— RLS 只对「非 owner 且无 BYPASSRLS」的角色
- * 生效，运行时连接必须切到本角色（`DATABASE_PG_APP_USER/PASS`），迁移/管理通道保持
- * `DATABASE_PG_USER`（见 data-source.cli.ts 头注释与 pg.config.ts）。
- *
- * 密码只用于本地/集成库引导：`CREATE ROLE` 带一个开发默认密码；生产环境应在跑迁移
- * 前**预建**该角色（强密码）或迁移后立即 `ALTER ROLE ... PASSWORD` —— 已存在则本迁移
- * 的 DO 块跳过创建，不会覆盖生产密码。
- *
- * 权限按「DML 精确集合」授予（SELECT/INSERT/UPDATE/DELETE + 序列 USAGE/SELECT），
- * 不给 DDL（CREATE/ALTER/DROP）与 TRUNCATE；`ALTER DEFAULT PRIVILEGES` 让后续迁移
- * 新建的表自动继承同一组权限（前提：后续迁移仍由同一角色执行）。
- *
- * ## 2. `app` schema 的 STABLE 读取函数
- * 策略谓词不能每行调 `current_setting()`（每行一次函数调用，且优化器无法当常量），
- * 统一包成 STABLE SQL 函数 —— STABLE 在一条语句内只求值一次，`dept_id = ANY(...)`
- * 仍可走 `idx_demo_dept` 等索引。
- *
- * `app.data_scope_mode()` 的缺省值是 **`anonymous`（fail-closed）**：任何没有在事务里
- * 显式 `set_config` 的查询一律 0 行 / 写入拒绝。放行只有两条显式通道：
- * - 请求内：`all`（ALL/root）/ `scoped`（其余档位）/ `system`（登录链、在线监控心跳等
- *   无描述符但必须读写注册表的处理器，由 `@WalnutAdminDecoratorDataScopeSystemChannel()`
- *   标记）；
- * - 非请求通道：迁移 / `db:export:pg` / seed / 测试清理使用**管理角色**
- *   `DATABASE_PG_USER`（superuser 或 BYPASSRLS）—— RLS 对该角色天然不生效；
- *   运行时 `walnut_app` 的池级直连不再有任何“忘设置也放行”的兜底。
- *
- * 应用侧的系统读腿（repo service 的池级 manager，如登录按用户名查 sys_user、日志旁写、
- * 心跳记账）统一经 `withWalnutSystemManager` 开一个 **system 事务**（`libs/db` 的
- * `runInWalnutSystemTransaction`），把设置落在与查询同连接同事务上。
- *
- * ## 3. 七张注册表 ENABLE + FORCE ROW LEVEL SECURITY
- * 注册表 = `apps/api/src/common/repository/data-scope.ts` 的
- * `WALNUT_DATA_SCOPE_ENTITIES`：sys_user / sys_log_operate / sys_log_auth /
- * app_monitor_user / sys_deleted / app_demo / sys_employee。豁免清单（系统表、
- * 全局配置表、junction）**不启用** RLS。
- *
- * 策略形状（每表两条：一条 PERMISSIVE 基线 + 一条 RESTRICTIVE 天花板，TO walnut_app，FOR ALL）：
- * ```
- * allow_all() OR <owner 列> = user_id() [ OR <dept 列> = ANY(dept_ids()) ] [ OR owner IS NULL ]
- * ```
- * - owner 腿 = 应用层 SELF 语义；dept 腿 = DEPT / DEPT_AND_CHILD / CUSTOM 语义；
- *   两腿 OR = DEPT_OR_SELF / 多角色并集 —— **天花板不小于应用层明细**；
- * - 无 dept 列的注册表（日志 / 回收站）只有 owner 腿：部门系档位在应用层本来就是
- *   恒假，RLS 多放行 owner 行不改变最终可见集（应用层再收窄）；
- * - app_monitor_user 的 `user_id IS NULL` = 应用层 `allowAnonymous`（匿名访客行共享）；
- * - 无职工行的 NULL dept 行对非 ALL 用户不可见（`= ANY` 对 NULL 为 NULL → 假），
- *   与二期方案 A 的语义一致；
- * - **sys_user / sys_employee 的 WITH CHECK 与 USING 不同**（P2-2）：本人行只有在
- *   `dept_id` 未改变（等于 `app.data_scope_user_dept_id()`，即账号当前部门）时才允许
- *   写入 —— 部门腿仍放行部门管理员的正常改派，但 SELF/DEPT 用户不能把自家 dept_id
- *   改到天花板外，借下一次 DEPT 解析横向扩权。
- *
- * 为什么是 RESTRICTIVE：permissive 策略之间是 OR，任何一条宽策略都会放宽天花板；
- * RESTRICTIVE 之间是 AND，未来给某表加「宽松」策略也不会突破本天花板。
- * 但 PG 的 RESTRICTIVE **只做 AND、不能单独授予访问**（只有 RESTRICTIVE 时默认拒绝），
- * 所以每表另建一条 PERMISSIVE `USING (true) / WITH CHECK (true)` 基线，真正的天花板
- * 由 RESTRICTIVE 收窄 —— 这也是本次实测抓出的一个坑（首版只有 RESTRICTIVE 时
- * INSERT 全撞策略、SELECT 0 行）。
- *
- * 与应用层 scope 的关系：**冗余天花板**。应用层继续算「可见明细」（越权行 404 /
- * list 不出现），RLS 只保证「即使应用层查询构造有 bug（漏 WHERE、直连 em），
- * 也拿不到部门/本人之外的行」。
- *
- * 审计/导出通道：`pnpm db:export:pg` 应使用超级用户/BYPASSRLS 角色（或显式
- * `SET row_security = off`，PG 会对 owner 之外的角色报错而不是静默少行）。
+ * 数据权限三期：RLS RESTRICTIVE 硬上限（部门 + 本人天花板）；结构真源
+ * `data-scope-phase2-3-plan.md` §2。
+ * - 运行时用 `walnut_app`（NOBYPASSRLS）；谓词包成 STABLE 函数，`data_scope_mode()`
+ *   缺省 anonymous（fail-closed），仅显式 all/scoped/system 或管理角色放行。
+ * - 七张注册表 ENABLE + FORCE RLS；每表 PERMISSIVE 基线 + RESTRICTIVE 天花板
+ *   （RESTRICTIVE 只做 AND、不能单独授予访问）。
+ * - sys_user / sys_employee 的 WITH CHECK 要求 dept_id 未改变，防横向扩权。
+ * 与应用层 scope 是冗余天花板：应用层算明细，RLS 保证漏 WHERE 也越不出部门/本人。
  */
 const ROLE = 'walnut_app'
 
@@ -96,7 +34,7 @@ const RLS_TABLES = [
  * 每张表的策略谓词（owner 列 + 可选 dept 列 + allowAnonymous）。
  *
  * `using` 管「能看到哪些行」，`withCheck` 管「写出来的新行长什么样」——绝大多数表两者
- * 相同；sys_user / sys_employee 的 WITH CHECK 额外收窄（P2-2）：
+ * 相同；sys_user / sys_employee 的 WITH CHECK 额外收窄：
  * 本人行只有在 **dept_id 未改变**（等于账号当前部门）时才允许写，防止 SELF/DEPT 用户
  * 把自家 dept_id 改成天花板外的部门，借下一次 DEPT 解析横向扩权。部门腿仍保留，
  * 让部门管理员能改本部门内的职工/账号。
@@ -163,6 +101,7 @@ const UP_SQL: string[] = [
   // ============================================================
   // 1. STABLE 读取函数（策略谓词的唯一 DB 侧入口）
   // ============================================================
+
   // 缺省 **anonymous（fail-closed）**：未显式 set_config 的连接一律 0 行 / 写入拒绝。
   // 系统读腿（登录链 / guard / 日志旁写 / 心跳 / 测试清理）必须显式进入 system 事务；
   // 迁移/导出/seed 走管理角色（DATABASE_PG_USER，superuser/BYPASSRLS）天然绕 RLS。
@@ -221,10 +160,9 @@ const UP_SQL: string[] = [
   ...RLS_TABLES.map((table) => `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`),
   ...RLS_TABLES.map((table) => `ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`),
   ...RLS_TABLES.flatMap((table) => [
-    // 基线 PERMISSIVE：PG 的规则是「RESTRICTIVE 只做 AND、不能单独授予访问」——
-    // 只有 RESTRICTIVE 策略时默认拒绝（0 行 / INSERT 全撞策略）。这一条显式授予
-    // 全表访问，真正的天花板由下面的 RESTRICTIVE 收窄。未来新增的宽策略（PERMISSIVE）
-    // 也只能在「与天花板同时满足」时生效，不会把范围放大。
+    // 基线 PERMISSIVE：PG 的 RESTRICTIVE 只做 AND、不能单独授予访问 —— 只有 RESTRICTIVE
+    // 时默认拒绝（0 行 / INSERT 全撞策略）。这一条显式授予全表访问，天花板由下面的
+    // RESTRICTIVE 收窄；未来新增的宽策略也只能与天花板同时满足，不会放大范围。
     `DROP POLICY IF EXISTS p_data_scope_access ON ${table}`,
     `CREATE POLICY p_data_scope_access ON ${table}
       AS PERMISSIVE

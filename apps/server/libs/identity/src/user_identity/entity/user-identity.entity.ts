@@ -5,7 +5,7 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColum
  *
  * - (user_id, type, purpose) 复合唯一（schema.index 声明）；(type, value_hash) 服务登录查找路径。
  * - value 是 AES-256-GCM 密文：`select: false` 对齐 schema 语义 —— 默认查询不出该列，
- *   取值走 repo 的显式 addSelect 通道（B7a）。
+ * 取值走 repo 的显式 addSelect 通道。
  * - FK user_id → sys_user ON DELETE CASCADE，DDL 在 migration。
  */
 @Index('uq_identity', ['userId', 'type', 'purpose'], { unique: true })

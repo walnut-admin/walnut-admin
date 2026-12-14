@@ -7,14 +7,6 @@
  *   全量树；treeWithoutTypeElement 递归过滤 `type === element`；
  * - create/read/update/delete 都由 controller 调 `assembleSysMenu` 把 19 个拍平列组装回 `meta`
  *   （`menu.dto.ts`），所以 wire 上断言的是 `meta.permission` 而不是拍平列；
- * - create 的必填集只有 `type`（`SysMenuDTOCreateRequest`），其余字段与 meta 均可选；
- * - `/auth/permissions` 对 root 走 `findAllMenus()`（所有菜单的 permission 列派生
- *   `permissionStrings`）—— 新造 element 的权限串会在下一次调用里出现，改 permission 后旧串消失；
- * - 权限相关列变化才清 `AUTH:PERMISSIONS:*`（F3 收窄）：改 title 不清，改 permission 全清
- *   （`menu.service.ts` 的 `isPermissionAffectingUpdate`）。**这是本用例的负对照对**。
- *
- * 为什么优先复用 seed 行做只读断言：seed 有 172 行菜单（106 element），树形 / 权限串的形态
- * 比新造两行更有代表性；写路径再用唯一前缀新造 catalog + element，避免污染 seed 行。
  */
 import type {
   SystemMenu,
@@ -66,7 +58,7 @@ function findNode(nodes: SystemMenuTree[], id: string): SystemMenuTree | null {
 }
 
 /**
- * treeWithoutTypeElement 的 wire 语义（2026-11 F1 起）：**递归**过滤 `type === element` ——
+ * treeWithoutTypeElement 的 wire 语义（F1 起）：**递归**过滤 `type === element` ——
  * 命中的 catalog/menu 不豁免其后代，element 在任何层级都不出现。服务端实现是
  * `@walnut-server/utils` 的递归 `filterTree`（未命中但有命中后代的节点保留为祖先路径）。
  */
@@ -91,9 +83,8 @@ async function permissionStrings(
 /**
  * update 载荷（admin 表单口径：读回整行后整行回传）。
  *
- * 服务端 update 自 2026-11 F1 起是真 PATCH：未提供的顶层列不写 NULL；显式 null 才是清空。
+ * 服务端 update 自 F1 起是真 PATCH：未提供的顶层列不写 NULL；显式 null 才是清空。
  * 这里的整行载荷仍代表真实客户端（admin 的编辑表单总是回传整行），
- * partial 语义由下面两条独立用例钉住。
  */
 function menuUpdatePayload(
   menu: SystemMenu,

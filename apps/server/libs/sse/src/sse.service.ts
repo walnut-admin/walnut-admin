@@ -1,4 +1,5 @@
 import type { Observable } from 'rxjs'
+import { createHash } from 'node:crypto'
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { Subject } from 'rxjs'
 
@@ -6,16 +7,21 @@ import { Subject } from 'rxjs'
 // this lib's types.d.ts
 
 /**
- * 一条 SSE 订阅连接的句柄（F-04 / F-40，2026-11-01）。
- *
- * 旧 API 把「频道键」当连接用：`createClient(key)` 直接覆盖同名 Subject，
- * `disconnectClient(key)` 按 key 删除。后果有两层：
- * - 同 key 的第二条连接顶掉第一条（第一条的流被静默丢弃，第一条的 Subject 泄漏）；
- * - 第一条关闭时按 key 删除，删掉的却是第二条的 Subject（多标签页自伤）；
- * - 键可由调用方自选时（OAuth SSE 曾用客户端指纹头），攻击者还能连续抢注把投递黑洞掉。
- *
- * 现在连接是显式句柄：同 key 的连接**复用**同一个 Subject（同频道的订阅者都能收到），
- * `close()` 只释放**自己那一份**引用，最后一个连接关闭时才 complete 并移除频道。
+ * 投递频道键 → 总线可携带的不可逆短 hash（R3-B1 OAuth SSE 跨实例投递）。
+ * 取 sha256 前 32 hex：与 `AUTH:OAUTH:SSE:<hash>` Redis 键、总线 `channelHash` 同一口径；
+ * 反向不可恢复，避免 deviceId 出现在 pub/sub 消息里。
+ */
+export function hashSseClientId(clientId: string): string {
+  return createHash('sha256').update(clientId).digest('hex').slice(0, 32)
+}
+
+/**
+ * 一条 SSE 订阅连接的句柄（F-04 / F-40）。
+ * 旧 API 把「频道键」当连接用：`createClient(key)` 直接覆盖同名 Subject，`disconnectClient(key)` 按 key 删除。后果有两层：
+ * 同 key 的第二条连接顶掉第一条（第一条的流被静默丢弃，第一条的 Subject 泄漏）；
+ * 第一条关闭时按 key 删除，删掉的却是第二条的 Subject（多标签页自伤）；
+ * 键可由调用方自选时（OAuth SSE 曾用客户端指纹头），攻击者还能连续抢注把投递黑洞掉。
+ * 现在连接是显式句柄：同 key 的连接**复用**同一个 Subject（同频道的订阅者都能收到），`close()` 只释放**自己那一份**引用，最后一个连接关闭时才 complete 并移除频道。
  */
 export interface IWalnutAdminSseClientConnection {
   /**
@@ -79,6 +85,39 @@ export class AppTechSseService {
     entry.subject.next(data)
 
     return true
+  }
+
+  /**
+   * @description whether this process holds a local channel for the hash
+   * (cross-instance delivery must check before GETDEL: a non-holder consuming
+   * the one-shot result key starves the instance that actually has the SSE client)
+   */
+  hasClientByHash(channelHash: string): boolean {
+    for (const clientId of this.clients.keys()) {
+      if (hashSseClientId(clientId) === channelHash) {
+        return true
+      }
+    }
+
+    return false
+  }
+
+  /**
+   * @description send message to a local channel identified by its hash
+   * (cross-instance delivery: the bus only carries `hashSseClientId(clientId)`)
+   * @returns whether anyone is listening on that channel in this process
+   */
+  sendToClientByHash(channelHash: string, data: IWalnutAdminSseClientData): boolean {
+    for (const [clientId, entry] of this.clients) {
+      if (hashSseClientId(clientId) !== channelHash) {
+        continue
+      }
+
+      entry.subject.next(data)
+      return true
+    }
+
+    return false
   }
 
   /**

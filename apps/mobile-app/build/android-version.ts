@@ -7,7 +7,6 @@
  * versionCode 口径：`major * 1_000_000 + minor * 1_000 + patch`
  *   · 单调递增：semver 主 / 次 / 修订位各留 3 位；
  *   · 人眼可读：0.1.24 → 1024；
- *   · Play 上限 2_100_000_000，本口径在 major < 2100 时成立。
  */
 export interface AndroidVersion {
   versionName: string

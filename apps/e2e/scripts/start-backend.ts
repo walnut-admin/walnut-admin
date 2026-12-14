@@ -7,20 +7,6 @@
  * 1. spawn `pnpm run start:stage`（cwd = `apps/server`，后端必须从那里跑 —— ConfigModule 用
  *    `process.cwd()` 定位 env）；
  * 2. 把 stdout / stderr **同时** tee 到控制台（即本进程的同名流，Playwright 再转给 reporter）
- *    与 `test-results/backend.log`；
- * 3. **写入之前脱敏**（`lib/redact.ts`）：Authorization / Cookie / x-sign / CAPJS_TOKEN /
- *    DEVICE_ID 等的实际值换成 `<redacted>`。控制台那一份也脱敏 —— CI 的 job 日志同样是
- *    「会被人复制出去」的位置。
- *
- * 为什么必须按**整行**处理：脱敏规则的值不跨换行，半个 token 落在两次 chunk 里就匹配不到。
- * 所以这里做行缓冲，只把「以换行结尾的完整行」送进脱敏函数。
- *
- * 为什么必须包一层而不是直接用 shell 重定向：`tee` 在 Windows runner 上不可用（Git Bash 之外
- * 没有 tee），而仓库对 `.ts` 的约定正是「Node 24 原生类型剥离执行」—— 一个跨平台的 Node 包装
- * 比平台分支的 shell 命令更可控。
- *
- * 生命周期：Playwright 结束时按进程树杀（Windows `taskkill /T /F`、POSIX 杀进程组），
- * 本进程与后端一起结束；子进程自己退出时把最后一个不完整的行 flush 掉，不吞日志。
  */
 import { spawn } from 'node:child_process'
 import { appendFileSync, mkdirSync } from 'node:fs'

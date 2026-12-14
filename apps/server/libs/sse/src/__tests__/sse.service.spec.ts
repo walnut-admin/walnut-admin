@@ -1,9 +1,9 @@
 import { NotFoundException } from '@nestjs/common'
 import { describe, expect, it } from 'vitest'
-import { AppTechSseService } from '../sse.service'
+import { AppTechSseService, hashSseClientId } from '../sse.service'
 
 /**
- * F-04 / F-40（2026-11-01）单测：
+ * F-04 / F-40单测：
  * - `createClient` 对同一频道键幂等复用：同频道的多条连接共享一个 Subject，一次投递全部送达；
  * - 多连接互不误删：关掉其中一条不终结、也不移除同频道的另一条（多标签页场景）；
  * - 空回退不再是「永不发射的冷 Observable」：未注册频道取流直接抛 NotFoundException；
@@ -126,5 +126,31 @@ describe('appTechSseService (F-04 / F-40)', () => {
     right.close()
     leftSubscription.unsubscribe()
     rightSubscription.unsubscribe()
+  })
+
+  it('hashSseClientId 稳定、32 hex；hasClientByHash / sendToClientByHash 按 hash 匹配本地频道', () => {
+    const service = new AppTechSseService()
+    const clientId = 'oauth/github/device/d1'
+    const hash = hashSseClientId(clientId)
+
+    expect(hash).toMatch(/^[0-9a-f]{32}$/)
+    expect(hashSseClientId(clientId)).toBe(hash)
+
+    expect(service.hasClientByHash(hash)).toBe(false)
+    expect(service.sendToClientByHash(hash, createPayload('nobody'))).toBe(false)
+
+    const connection = service.createClient(clientId)
+    const received: string[] = []
+    const subscription = service.getClientObservable(clientId).subscribe((data) => {
+      received.push(data.message)
+    })
+
+    expect(service.hasClientByHash(hash)).toBe(true)
+    expect(service.sendToClientByHash(hash, createPayload('by-hash'))).toBe(true)
+    expect(received).toEqual(['by-hash'])
+
+    connection.close()
+    subscription.unsubscribe()
+    expect(service.hasClientByHash(hash)).toBe(false)
   })
 })

@@ -29,7 +29,7 @@ pnpm walnut knip:apps
 pnpm walnut knip:fix
 ```
 
-> 实际命令为 `cross-env NODE_OPTIONS=--max-old-space-size=8192 knip ...`（防 OOM + Windows 兼容）。`knip:packages` 使用 `--workspace ./packages/*/*`——此前写的 `packages/*` 匹配不到 `platform-any/*` 这类**两层**目录，knip 静默空操作，当时声称的"零发现"是假象；2026-08-08 修复为两层通配后才是真实结果。
+> 实际命令为 `cross-env NODE_OPTIONS=--max-old-space-size=8192 knip ...`（防 OOM + Windows 兼容）。`knip:packages` 同时给 `--workspace ./packages/*/*`（`platform-any/*` 这类两层目录）、`--workspace ./packages/*/*/*`（UI 目录组的子包）与 `--workspace ./tooling/*`——只写 `packages/*` 会匹配不到两层目录，knip 静默空操作；完整 argv 以命令表为准。
 
 ---
 
@@ -85,7 +85,7 @@ knip 的核心原理是**从入口文件出发，沿 import 链追踪**。因此
 | `project` + `includeEntryExports`                         | **139**        | **49**                | +89 / +25，新增**全部**落在 `packages/**`                                                                           |
 
 新增 89 条按文件的分布（`pnpm walnut knip` 全表逐条解析）：`packages/platform-web/client/` 的 barrel 53 条、
-`packages/platform-any/utils-core/` 的 barrel 22 条、`packages/platform-web/http/` 的 barrel
+`packages/platform-any/utils-core/` 的 barrel 22 条、`packages/platform-any/http/` 的 barrel
 7 条（**这三处都是 barrel 本身**，即各包的 `src/index.ts`；其中 client / http 两处已于
 2026-11 批次 4 按决策 D8 删除），其余 7 条散在 `client` 的深层文件（`browser/cookie.ts`、
 `browser/shared.ts`、`browser/crypto/shared.ts`、`file/download.ts`、`hooks/vueuse/useDraggableElement.ts`、
@@ -101,7 +101,7 @@ knip 的核心原理是**从入口文件出发，沿 import 链追踪**。因此
 
 ### 删桶之后的复测：噪音**确实随删桶塌掉**（批次 9 · C3）
 
-批次 4 按 D7 / D8 处理掉三个 barrel（`packages/platform-web/client` 与 `packages/platform-web/http` 的
+批次 4 按 D7 / D8 处理掉三个 barrel（`packages/platform-web/client` 与 http 包当时所在目录的
 入口 `src/index.ts` **删除**；`packages/platform-any/utils-core` 的入口**收缩**成只剩「双端同源」的两个
 模块）之后，重跑一次 `pnpm walnut knip`，结论只有一句话：**噪音塌了，而且塌掉的正是「一桶 N 行」那一类**。
 
@@ -298,8 +298,8 @@ Configuration hints     ← 冗余配置建议；不是 issues，不影响退出
 当成「需要定期复审的白名单」，而不是当成永不失败的配置。
 
 若将来接门禁，建议先只接 `knip:packages`（分析面最稳定），全仓命令继续做信息性检查。
-若直接调 knip，`--workspace ./packages/*/*` 的两层通配写法仍然成立——`packages/*` 匹配不到
-`platform-any/*` 这类两层目录，会静默空操作。
+若直接调 knip，要同时给 `./packages/*/*`、`./packages/*/*/*` 与 `./tooling/*` 三段 `--workspace`
+（与命令表一致）——只写 `packages/*` 会匹配不到 `platform-any/*` 这类两层目录，静默空操作。
 
 ```yaml
 # .github/workflows/ci.yml 示例片段

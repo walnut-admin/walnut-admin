@@ -96,7 +96,7 @@ describe('collectFindings —— 夹具包（负对照）', () => {
     expect(found.map((f) => f.rule)).toEqual(['exports-glob-matches'])
   })
 
-  // B7-C2（批次 7）：Node 的 exports **子路径模式**里 `*` 可以跨 `/` —— 与「文件 glob」不是同一套语义。
+  // B7-C2：Node 的 exports **子路径模式**里 `*` 可以跨 `/` —— 与「文件 glob」不是同一套语义。
   // 真仓实例：`@walnut/client` 的 `./*` → `./src/*.ts` 要解析出 `client/browser/cookie`（= src/browser/cookie.ts）。
   // 改动前这条必红（实现复用 globMatchesSomething，把 `*` 当 `[^/]*`）—— 留着它就是为了钉住那次修复。
   it('通配符跨段命中（`*` 可以匹配 `/`，与 Node 的 exports 子路径模式一致）', () => {
@@ -172,7 +172,7 @@ describe('collectFindings —— 夹具包（负对照）', () => {
 
 describe('collectFindings —— 对着真实仓库跑', () => {
   // 对真实仓库做全量遍历（每个 workspace 包的 manifest + 逐个 `exports` 目标 stat）：单跑 ~2.3s，
-  // 并行负载下会摸到默认 5s 天花板（批次 14 R2 实测本包同类的 source-secrets 用例在 5734ms 超时）。
+  // 并行负载下会摸到默认 5s 天花板（R2 实测本包同类的 source-secrets 用例在 5734ms 超时）。
   // 集成型用例显式放宽；放宽的是等待，不是断言。
   it('本仓当前全绿（上了就是绿的）', () => {
     expect(collectFindings().map((f) => `${f.rule} :: ${f.detail}`)).toEqual([])

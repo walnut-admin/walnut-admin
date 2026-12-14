@@ -7,26 +7,6 @@
  *    所有用例都假设「这个库此刻只属于我」；锁只罩准备阶段时，两个并发 run 的后一个会把前一个
  *    正在用的库删掉（见 scripts/pg-lock.ts 头注释）；
  * 2. preflight（环境没准备好 ⇒ 退出码 2，此时库还没被碰过）；
- * 3. **基线决策**（scripts/baseline.ts 的 `ensureTestDatabase`）：
- *    清单有效、dataKey 一致且数据路径干净 ⇒ 从基线 restore；没有基线 ⇒ 全量 prepare 后自动封板；
- *    dataKey 漂移 / 数据路径脏 / 基线文件对不上 ⇒ 退出码 2 并提示重新封板；
- *    `--rebuild-baseline`（或 `E2E_REBUILD_BASELINE=1`）⇒ 强制全量 prepare + seal；
- *    `E2E_SKIP_BASELINE=1` ⇒ 忽略基线、全量 prepare（不封板）。整段在锁内；
- * 4. **Redis 设备键对账**（P2-2，`scripts/redis-gc.ts`）：库刚重建完，「不在 `sys_device`
- *    里的 deviceId」就是确定的孤儿 —— 按精确键名删掉它们（绝不 FLUSH）。
- *    默认开（`E2E_REDIS_GC=0` 关）；失败只报警，cleanup 不该把一轮测试拦下来；
- * 5. stack-info（本轮栈信息 + 产物真实 mtime）；
- * 6. `pnpm exec playwright test <剩余参数>` —— 参数原样透传（`e2e:smoke` 就是
- *    `--project=smoke`），退出码也原样返回（Playwright 的契约不在这一层改写）。
- *
- * 并发行为：第二个 run 在**第一步**就等锁；120s 内抢不到就报「谁在持锁」并以退出码 2 收场
- * （一轮全量远超 2 分钟，所以实际表现是「第二个 run 报错退出」而不是排队跑完）。
- *
- * **profile（P1-6 Phase A）**：`E2E_STACK_PROFILE=smoke|risk|network` 时库 / 端口 / 基线目录
- * 都来自 `scripts/stack-profiles.ts`；锁是**两把** —— 先全局（`2026112401`，一台机器一个 run），
- * 再 profile（key + 序号，日志归属与同 profile 重入保护）。本地多 profile 仍串行：第二个
- * profile 会在全局锁上等待。命名 profile 只能跑同名 project（`resolveProfileTestArgs`），
- * 没给 `--project` 时补上 —— 别让一个 profile 的用例跑在另一个 profile 的库上。
  */
 import process from 'node:process'
 import { ensureTestDatabase } from './baseline.ts'
@@ -97,7 +77,7 @@ async function main(): Promise<void> {
         skipBaseline: process.env.E2E_SKIP_BASELINE === '1',
       })
 
-      // P2-2：库刚重建完（restore 或全量 prepare），`sys_device` 里没有的 deviceId 的键就是
+      //库刚重建完（restore 或全量 prepare），`sys_device` 里没有的 deviceId 的键就是
       // 上一轮 / 崩溃 run 的残留。默认开：不跑它，RSA 公钥（30 天）与 challenge 标记（24h）
       // 会跨轮堆积；`E2E_REDIS_GC=0` 可关。失败只警告 —— 这是 cleanup，不是前置条件。
       if (process.env.E2E_REDIS_GC !== '0') {

@@ -19,11 +19,15 @@ export class AppTechRedisService implements OnModuleInit, OnModuleDestroy {
         port: this.configService.get('app.redis.port'),
       },
       password: this.configService.get('app.redis.pass'),
+      // 可选逻辑库（默认 0）：集成测试用 15 与 dev 缓存隔离；生产不配置即 0
+      database: this.configService.get<number>('app.redis.db') ?? 0,
     })
 
     await this.client.connect()
 
-    this.logger.log('Redis client connected.')
+    this.logger.log(
+      `Redis client connected (db=${this.configService.get<number>('app.redis.db') ?? 0}).`,
+    )
   }
 
   async onModuleDestroy() {

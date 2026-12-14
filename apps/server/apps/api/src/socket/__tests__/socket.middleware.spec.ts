@@ -1,8 +1,9 @@
 import { Buffer } from 'node:buffer'
 import { JwtService } from '@nestjs/jwt'
+import { AuthPolicyService } from '@walnut-server/auth'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { AppTokenService } from '@walnut-server/token'
-import { Role } from '@walnut/contract'
+import { AppTokenService, JwtKeyRingService } from '@walnut-server/token'
+import { Role, RoleMode } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
 import { describe, expect, it, vi } from 'vitest'
 import { SocketAuthMiddleware } from '../socket.middleware'
@@ -27,7 +28,7 @@ function makePayload() {
     roleIds: [],
     roleNames: [Role.ADMIN],
     currentRole: 'role-1',
-    roleMode: 'normal',
+    roleMode: RoleMode.SWITCH,
     currentRoleName: Role.ADMIN,
     mfaSetup: false,
     mfaVerified: false,
@@ -36,16 +37,30 @@ function makePayload() {
 }
 
 function createTokenService() {
-  return new AppTokenService(new JwtService({ secret: ACCESS_SECRET }), {
-    get: (key: string) =>
-      key === 'jwt.access.secret' ? ACCESS_SECRET : key === 'jwt.access.expire' ? 3600 : undefined,
-  } as never)
+  const values: Record<string, unknown> = {
+    'jwt.access.secret': ACCESS_SECRET,
+    'jwt.access.expire': 3600,
+    'jwt.access.kid': 'socket-spec-a1',
+    'jwt.refresh.secret': ACCESS_SECRET,
+    'jwt.refresh.expire': 3600,
+    'jwt.refresh.kid': 'socket-spec-r1',
+  }
+  const configService = { get: (key: string) => values[key] }
+  const jwtService = new JwtService({ secret: ACCESS_SECRET })
+
+  return new AppTokenService(
+    jwtService,
+    configService as never,
+    new JwtKeyRingService(jwtService, configService as never),
+  )
 }
 
 interface SocketOptions {
   token?: string
   /** false = 请求不带设备 cookie（无法构造会话键） */
   deviceCookie?: boolean
+  /** 非浏览器端 `x-device-id` header */
+  deviceHeader?: string
 }
 
 function createSocket(options: SocketOptions = {}) {
@@ -56,7 +71,10 @@ function createSocket(options: SocketOptions = {}) {
 
   return {
     request: {
-      headers: { [FINGERPRINT_HEADER]: 'spec-fingerprint' },
+      headers: {
+        [FINGERPRINT_HEADER]: 'spec-fingerprint',
+        ...(options.deviceHeader !== undefined ? { 'x-device-id': options.deviceHeader } : {}),
+      },
       cookies: {},
       signedCookies,
     },
@@ -74,8 +92,20 @@ function createSocket(options: SocketOptions = {}) {
 function createMiddleware(
   sessionKeyHash: Buffer | null = Buffer.alloc(32, 3),
   deviceState: { banned: boolean; locked: boolean } | null = { banned: false, locked: false },
+  versionCurrent = true,
+  sessionPatch: Record<string, unknown> = {},
 ) {
-  const getSession = vi.fn(async () => sessionKeyHash)
+  // WS 与 HTTP 共用 validateAccessPayload —— 会话读取换成 getAuthSessionRecord
+  const getSession = vi.fn(async () =>
+    sessionKeyHash === null
+      ? null
+      : {
+          authSessionKeyHash: sessionKeyHash,
+          realm: 'admin',
+          clientType: 'admin-web',
+          ...sessionPatch,
+        },
+  )
   const getDeviceCache = vi.fn(async () => deviceState)
   const deviceRepo = { findDeviceByDeviceId: vi.fn(async () => null) }
   const middleware = new SocketAuthMiddleware(
@@ -83,9 +113,18 @@ function createMiddleware(
       get: (key: string) => (key === 'app.cookie.secret' ? 'spec-cookie-secret' : undefined),
     } as never,
     createTokenService(),
-    { getAuthSessionKeyHash: getSession } as never,
+    { getAuthSessionRecord: getSession, revokeSession: vi.fn() } as never,
     { getSysDeviceCache: getDeviceCache, setSysDeviceCache: vi.fn() } as never,
     deviceRepo as never,
+    {
+      isVersionCurrent: vi.fn(async () => versionCurrent),
+      getLiveSnapshot: vi.fn(async () => null),
+    } as never,
+    {
+      isShareTokenAllowed: async () => false,
+      resolve: async () => ({ status: true }),
+    } as never,
+    new AuthPolicyService(),
   )
 
   return { middleware, getSession, getDeviceCache }
@@ -135,7 +174,7 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
     expect(socket.data).toBeUndefined()
   })
 
-  it('有效 token + 会话在场 → next() 无参通过，socket.data 挂上三元组', async () => {
+  it('有效 token + 会话在场 → next() 无参通过，socket.data 挂四元组（含 sid）', async () => {
     const { middleware, getSession } = createMiddleware()
     const token = await createTokenService().generateJwtAccessToken(makePayload())
     const socket = createSocket({ token })
@@ -149,6 +188,12 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
       userId: 'spec-user',
       deviceId: 'spec-device-id',
       fingerprint: 'spec-fingerprint',
+      // 收口：sid 供「按会话撤销」精确断开；缺失时为空串（旧 AT）
+      sid: 'spec-sid',
+      // R3-B1：reconcile 用的授权版本 / realm / clientType（旧 AT 缺省值在此落盘）
+      av: 0,
+      realm: 'admin',
+      ct: 'admin-web',
     })
     expect(getSession).toHaveBeenCalledWith('spec-user', 'spec-device-id', 'spec-sid')
   })
@@ -216,6 +261,102 @@ describe('socketAuthMiddleware：F-02 握手验签（伪造/过期/会话缺失�
     await middleware.middleware(socket as never, next)
 
     expect(next).toHaveBeenCalledTimes(1)
+    expect(next.mock.calls[0]?.[0]).toBeInstanceOf(Error)
+    expect(socket.data).toBeUndefined()
+  })
+
+  it('授权版本落后（P0-2）→ next(Error)，不挂 socket.data、不建连', async () => {
+    const { middleware } = createMiddleware(undefined, undefined, false)
+    const token = await createTokenService().generateJwtAccessToken(makePayload())
+    const socket = createSocket({ token })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next).toHaveBeenCalledTimes(1)
+    expect((next.mock.calls[0]?.[0] as Error).message).toBe('Invalid access token')
+    expect(socket.data).toBeUndefined()
+  })
+
+  it('会话绝对上限（P1-6）→ next(Error)，不挂 socket.data', async () => {
+    const { middleware } = createMiddleware(undefined, undefined, true, {
+      absoluteExpiresAt: Date.now() - 1_000,
+    })
+    const token = await createTokenService().generateJwtAccessToken(makePayload())
+    const socket = createSocket({ token })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next).toHaveBeenCalledTimes(1)
+    expect((next.mock.calls[0]?.[0] as Error).message).toBe('Invalid access token')
+    expect(socket.data).toBeUndefined()
+  })
+
+  it('app realm（miniapp）→ next(Error)（K4：实时通道只服务 admin realm）', async () => {
+    const { middleware } = createMiddleware(undefined, undefined, true, {
+      realm: 'app',
+      clientType: 'miniapp',
+    })
+    const token = await createTokenService().generateJwtAccessToken({
+      ...makePayload(),
+      realm: 'app',
+      ct: 'miniapp',
+    })
+    const socket = createSocket({ token, deviceCookie: false, deviceHeader: 'spec-device-id' })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(next.mock.calls[0]?.[0]).toBeInstanceOf(Error)
+    expect((next.mock.calls[0]?.[0] as Error).message).toBe('Realm not allowed')
+    expect(socket.data).toBeUndefined()
+  })
+
+  it('旧 admin-mobile AT（会话 ct 同为 admin-mobile）→ next(Error)，不挂 socket.data', async () => {
+    // K7c 起 admin-mobile 已不是合法 clientType：WS 握手与 HTTP 共用 validateAccessPayload，
+    // 显式未知 ct 在一致性比较前就 40121（不再回落 admin-web 画像判合法）。
+    const { middleware } = createMiddleware(undefined, undefined, true, {
+      realm: 'admin',
+      clientType: 'admin-mobile',
+    })
+    const token = await createTokenService().generateJwtAccessToken({
+      ...makePayload(),
+      realm: 'admin',
+      ct: 'admin-mobile' as never,
+    })
+    const socket = createSocket({ token })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(next.mock.calls[0]?.[0]).toBeInstanceOf(Error)
+    expect((next.mock.calls[0]?.[0] as Error).message).toBe('Invalid access token')
+    expect(socket.data).toBeUndefined()
+  })
+
+  it('浏览器端（admin-web）x-device-id header（无 cookie）→ 拒绝（P1-7）', async () => {
+    const { middleware } = createMiddleware()
+    const token = await createTokenService().generateJwtAccessToken(makePayload())
+    const socket = createSocket({ token, deviceCookie: false, deviceHeader: 'spec-device-id' })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
+    expect(next.mock.calls[0]?.[0]).toBeInstanceOf(Error)
+    expect(socket.data).toBeUndefined()
+  })
+
+  it('cookie 与 x-device-id 都缺失 → next(Error)', async () => {
+    const { middleware } = createMiddleware()
+    const token = await createTokenService().generateJwtAccessToken(makePayload())
+    const socket = createSocket({ token, deviceCookie: false })
+    const next = vi.fn()
+
+    await middleware.middleware(socket as never, next)
+
     expect(next.mock.calls[0]?.[0]).toBeInstanceOf(Error)
     expect(socket.data).toBeUndefined()
   })

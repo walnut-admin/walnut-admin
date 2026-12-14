@@ -1,7 +1,9 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { Response as SuperTestResponse, Test } from 'supertest'
 import type { DataSource } from 'typeorm'
+import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
+import * as process from 'node:process'
 import { ConfigService } from '@nestjs/config'
 import { getDataSourceToken } from '@nestjs/typeorm'
 import { AppTechCacheMfaService, AppTechRedisService } from '@walnut-server/cache'
@@ -22,15 +24,10 @@ import {
 } from './sign-handshake'
 
 /**
- * API 级测试的 supertest 客户端封装：`create()` 自动完成「设备登记 → CAP → 签名握手」
- * 真实三步引导，此后每个请求按 sign.guard 规则现算 HMAC（未登录单因子 / 已登录双因子），
- * 并用手工 cookie jar 在请求间回传服务端签发的签名 cookie（DEVICE_ID / SIGN_TICKET /
- * CAPJS_TOKEN / RT_JTI —— 服务端 cookie 全部 signed，值里已带签名，原样回传即可）。
- *
+ * API 级测试的 supertest 客户端封装：`create()` 自动完成「设备登记 → CAP → 签名握手」真实三步引导，此后每个请求按 sign.guard 规则现算 HMAC（未登录单因子 / 已登录双因子），并用手工 cookie jar 在请求间回传服务端签发的签名 cookie（DEVICE_ID / SIGN_TICKET / CAPJS_TOKEN / RT_JTI —— 服务端 cookie 全部 signed，值里已带签名，原样回传即可）。
  * 双形态：
- * - `anon(...)`：无 Authorization，单因子签名（opaque 登录、公开冒烟）；
- * - `root(...)`：带 `setAuth()` 注入的 AT（Authorization: Bearer）+ 双因子签名。
- *
+ * `anon(...)`：无 Authorization，单因子签名（opaque 登录、公开冒烟）；
+ * `root(...)`：带 `setAuth()` 注入的 AT（Authorization: Bearer）+ 双因子签名。
  * `unsigned(...)` 保留一条不发签名头的通路（sign-free 引导端点与缺头负路径）。
  */
 export interface WalnutAuthTokens {
@@ -41,6 +38,21 @@ export interface WalnutAuthTokens {
 }
 
 type WalnutHttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'
+
+/**
+ * 当前进程的缓存键前缀：生产默认 `WALNUT_CACHE`，集成测试由 globalSetup 设为
+ * `WALNUT_CACHE_IT_<runId>`。helper 里的键匹配/断言都必须走这里，不能写死前缀。
+ */
+export function walnutCachePrefix(): string {
+  const prefix = process.env.APP_CACHE_PREFIX?.trim()
+  return prefix === undefined || prefix === '' ? 'WALNUT_CACHE' : prefix
+}
+
+/** 逻辑缓存键 → Redis 全量键（与 AppTechCacheService 的拼法一致） */
+export function walnutCacheKey(key: string): string {
+  const prefix = walnutCachePrefix()
+  return key.startsWith(prefix) ? key : `${prefix}_${key}`
+}
 
 interface ExecuteOptions {
   method: WalnutHttpMethod
@@ -104,10 +116,8 @@ export class WalnutApiClient {
   /**
    * 创建客户端并完成真实三步引导：
    * 1. `POST /system/device/initial`（sign-free）→ DEVICE_ID cookie + 设备缓存；
-   * 2. CAP challenge → 本地 PoW 求解 → redeem → CAPJS_TOKEN cookie（后续非 free 端点的
-   *    CAP guard 硬校验依赖它 —— risk 有评估结果时缺 token 一律 40116/40117）；
-   * 3. `POST /security/sign/initial` 提交客户端 RSA 公钥 → `POST /security/sign/aes-key`
-   *    拿被该公钥加密的 aesKey → 客户端私钥解密。此后签名可用。
+   * 2. CAP challenge → 本地 PoW 求解 → redeem → CAPJS_TOKEN cookie（后续非 free 端点的 CAP guard 硬校验依赖它 —— risk 有评估结果时缺 token 一律 40116/40117）；
+   * 3. `POST /security/sign/initial` 提交客户端 RSA 公钥 → `POST /security/sign/aes-key` 拿被该公钥加密的 aesKey → 客户端私钥解密。此后签名可用。
    */
   static async create(app: NestExpressApplication): Promise<WalnutApiClient> {
     const configService = app.get(ConfigService)
@@ -121,7 +131,7 @@ export class WalnutApiClient {
       method: 'POST',
       url: client.apiPath('/system/device/initial'),
       body: {
-        // 批次 11 / P4：`deviceName` 已从 wire 契约摘除（服务端生成），再发会被
+        // `deviceName` 已从 wire 契约摘除（服务端生成），再发会被
         // whitelist + forbidNonWhitelisted 判成 40099。
         deviceInfo: {},
         hardwareInfo: {},
@@ -235,6 +245,19 @@ export class WalnutApiClient {
     return this.execute({ method, url, body, sign: true })
   }
 
+  /**
+   * 匿名请求 + 自定义头（单因子签名）。
+   * 多端用例需要给登录链带 `x-client-type` / `x-refresh-token` 等声明头，而 `anon()` 不接受额外头（`root()` 又要求先有登录态）。签名原文只覆盖 method/path/body，额外头不参与 HMAC，因此与 `anon()` 的签名结果同源。
+   */
+  async anonWithHeaders(
+    method: WalnutHttpMethod,
+    url: string,
+    body?: unknown,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<SuperTestResponse> {
+    return this.execute({ method, url, body, sign: true, headers: extraHeaders })
+  }
+
   /** 原始请求：不签名（sign-free 引导端点与缺头负路径） */
   async unsigned(
     method: WalnutHttpMethod,
@@ -245,18 +268,46 @@ export class WalnutApiClient {
     return this.execute({ method, url, body, sign: false, headers })
   }
 
-  /** 登录后给 MFA guard 用的设备级 verified 缓存（服务真实缓存通道，fixture 手法同 B7c） */
-  async seedMfaVerifiedCache(userId: string): Promise<void> {
-    await this.app.get(AppTechCacheMfaService).setVerifiedCache(userId, this.deviceId)
+  /**
+   * 给 MFA guard 种 **本会话** verified 缓存（服务真实缓存通道，fixture 手法同 B7c）。
+   * 键按 `(userId, deviceId, sid)` 分键 —— sid 必须来自当前已注入的 AT（或显式传入的
+   * accessToken）。没有 AT 时**直接抛错**：旧实现静默写空 sid 的键，guard 永远查不到，
+   * 表现为难定位的 40115（跨 spec 回归的根因）。
+   */
+  async seedMfaVerifiedCache(userId: string, accessToken?: string): Promise<void> {
+    const token = accessToken ?? this.auth?.accessToken
+
+    if (token === undefined || token === '') {
+      throw new Error(
+        'seedMfaVerifiedCache requires a logged-in AT: call setAuth(tokens) before seeding ' +
+          '(verified cache is keyed by userId + deviceId + sid)',
+      )
+    }
+
+    const sid = String(
+      (
+        JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')) as {
+          sid?: string
+        }
+      ).sid ?? '',
+    )
+
+    if (sid === '') {
+      throw new Error(
+        'seedMfaVerifiedCache requires an AT with sid (legacy sid-less AT cannot address the guard cache)',
+      )
+    }
+
+    await this.app.get(AppTechCacheMfaService).setVerifiedCache(userId, this.deviceId, sid)
   }
 
-  /** SCAN 清理本轮落到真实 Redis 的 WALNUT_CACHE_* 键（按 seed 片段匹配，B7c 同款手法） */
+  /** SCAN 清理本轮落到真实 Redis 的缓存键（按 seed 片段匹配，B7c 同款手法） */
   async cleanupWalnutCacheKeys(...fragments: string[]): Promise<void> {
     const redis = this.app.get(AppTechRedisService).getClient()
     for (const fragment of fragments) {
       const keys: string[] = []
       for await (const key of redis.scanIterator({
-        MATCH: `WALNUT_CACHE_*${fragment}*`,
+        MATCH: `${walnutCachePrefix()}_*${fragment}*`,
         COUNT: 200,
       })) {
         keys.push(...key)
@@ -269,31 +320,27 @@ export class WalnutApiClient {
 
   /**
    * 清掉无 seed 片段的固定缓存键（响应缓存装饰器跨轮共享，lang/locale/area spec 用）。
-   * 入参是逻辑键（与 hasWalnutCacheKey 同口径）；AppTechCacheService 落 Redis 时统一加
-   * `WALNUT_CACHE_` 前缀，这里删除前必须补上，否则 DEL 是静默 no-op（B 段 area spec 抓出：
-   * 层级缓存跨轮残留会让相邻 suite 的 feedback 拿到串台数据）。
+   * 入参是逻辑键（与 hasWalnutCacheKey 同口径）；AppTechCacheService 落 Redis 时统一加当前前缀（生产 `WALNUT_CACHE_`，测试 `WALNUT_CACHE_IT_<runId>_`），这里按同一前缀补，否则 DEL 是静默 no-op（B 段 area spec 抓出：层级缓存跨轮残留会让相邻 suite 的 feedback 拿到串台数据）。
    */
   async cleanupFixedCacheKeys(...keys: string[]): Promise<void> {
     if (keys.length === 0) {
       return
     }
     const redis = this.app.get(AppTechRedisService).getClient()
-    await redis.del(
-      keys.map((key) => (key.startsWith('WALNUT_CACHE') ? key : `WALNUT_CACHE_${key}`)),
-    )
+    await redis.del(keys.map((key) => walnutCacheKey(key)))
   }
 
-  /** 断言用：WALNUT_CACHE_<key> 是否存在（响应缓存路径验证） */
+  /** 断言用：当前前缀下的缓存键是否存在（响应缓存路径验证） */
   async hasWalnutCacheKey(key: string): Promise<boolean> {
     const redis = this.app.get(AppTechRedisService).getClient()
-    const value = await redis.get(`WALNUT_CACHE_${key}`)
+    const value = await redis.get(walnutCacheKey(key))
     return value !== null
   }
 
-  /** 断言用：WALNUT_CACHE_<key> 剩余 TTL（秒；-1 永不过期 / -2 键不存在） */
+  /** 断言用：当前前缀下的缓存键剩余 TTL（秒；-1 永不过期 / -2 键不存在） */
   async getWalnutCacheTtl(key: string): Promise<number> {
     const redis = this.app.get(AppTechRedisService).getClient()
-    return redis.ttl(key.startsWith('WALNUT_CACHE') ? key : `WALNUT_CACHE_${key}`)
+    return redis.ttl(walnutCacheKey(key))
   }
 
   /**
@@ -408,7 +455,7 @@ export interface WalnutAdminResponseBody<T = Record<string, unknown>> {
   msg?: string
   requestId?: string
   /**
-   * 批次 8 / B2：成功响应也开始可能带 `meta`（`{ riskDegraded }` —— 风控不可用但端点不敏感时
+   * 成功响应也开始可能带 `meta`（`{ riskDegraded }` —— 风控不可用但端点不敏感时
    * 的降级留痕）。字段来自 `libs/utils/src/response.ts` 的响应壳，缺省不出现。
    */
   meta?: Record<string, unknown>

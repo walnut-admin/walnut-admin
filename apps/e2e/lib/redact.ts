@@ -7,14 +7,6 @@
  * 两处各写一套规则的结局是「同一类值在一处被杀、另一处漏出去」，而漏出去的那份要上传。
  *
  * 口径是**宁可多杀不可漏**：按「字段名 → 值」匹配（不靠猜值的形态），再用形态兜底
- * （JWT / `d1_` 设备 id / `s:` 签名 cookie）。多杀一个数字只影响可读性，漏一个 token
- * 就是 artifact 泄漏。因此这里**不做白名单**，只做黑名单；新增敏感名时优先加一条，而不是改规则。
- *
- * 为什么不是「只保留安全字符」那种清洗：脱敏后的日志仍要能读（业务码、URL 路径、错误消息），
- * 否则排障还是会回到「登录 runner 复现」。
- *
- * 注意：规则是**行内**的（值不跨换行）—— 调用方先把流切成整行再调用，半个 token 跨行拼接
- * 会让正则匹配不到，这也是 `start-backend.ts` 做行缓冲的原因。
  */
 
 /** 占位符（测试与调用方共用；别在别处另写一份字面量） */
@@ -56,6 +48,9 @@ const SENSITIVE_FIELD_NAMES = [
   'credential',
   // 身份 / MFA 验证码（`verifyCode`）：邮箱 / 手机号绑定与验证的一次性码。
   'verifycode',
+  // D4a 桌面一键登录：Web 持有的 verifier 是换取会话的秘密（服务端只存 hash），
+  // 后端日志中间件会打印 claim 请求体，必须在落盘 / 附件前杀掉。
+  'verifier',
   'access_token',
   'refresh_token',
   'id_token',
@@ -150,7 +145,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * 占位符，其余类型原样保留。
  *
  * 为什么 attach 用这个而不是「先 JSON.stringify 再 redactText」：后者会把
- * `"x-sign": "abc"` 变成 `"x-sign": <redacted>` —— 不再是合法 JSON，下载附件的人打不开。
  */
 export function redactDeep(value: unknown): unknown {
   if (typeof value === 'string') {

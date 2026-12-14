@@ -35,8 +35,7 @@ NestJS 12.x + TypeScript 6.0.3 + PostgreSQL（TypeORM）+ Redis + Bull 队列的
   lib index 缺失 / 入口缺失 / package type / ESM specifier / 入口 ESM 语法」。
 
 **主要能力**：多认证（JWT / OAuth / WebAuthn / OPAQUE）、RBAC、MFA、实时通信、i18n、完整安全体系
-（IP / 设备 Guard、CAPTCHA、风险评估、XSS）。**源码不在** `src/walnut/admin/com/app/`（三仓合并前的
-废弃路径）。
+（IP / 设备 Guard、CAPTCHA、风险评估、XSS）。
 
 ## 命令（注意 cwd）
 
@@ -85,8 +84,9 @@ Repository 也算）—— 所有数据访问必须穿过 Repository。
 1. **DTO 包装只用项目的**：`@walnut-server/utils/dto` 的 `RealPickType` / `RealPartialType`，
    **绝不用** NestJS 原生 `PickType` / `PartialType` —— 全局 `ClassSerializerInterceptor` 开了
    `excludeExtraneousValues: true`，原生版本不补 `@Expose()` ⇒ 字段被**静默**过滤掉（200 但字段消失）。
-2. **DTO 字段不写 `?` 与 `!`**：必填性只有一个真源 —— 字段装饰器的 `default`（可选字段写 `default: null`）；
-   类型标记会造出第二个真源，两者必然漂移。
+2. **DTO 字段不写 `?` 与 `!`**：可选性只有一个真源 —— 字段装饰器的
+   `validateOptions.optional`（运行时缺省跳过校验 + schema 可选）；`default` 只表达「缺省时落什么值」，
+   不要拿它声明可选性。类型标记会造出第二个真源，两者必然漂移。
 
 CRUD 装饰器由 `WalnutCrudDecorators({ title, DTO })` 工厂生成（`@walnut-server/crud`）；DTO 字段用
 `@walnut-server/decorators/field` 的装饰器，**不要裸写 class-validator**。全部示例、以及**会被 ESLint
@@ -97,16 +97,21 @@ CRUD 装饰器由 `WalnutCrudDecorators({ title, DTO })` 工厂生成（`@walnut
 在 `app.module.ts` 的 `APP_GUARD` 数组里**从上到下**装配，即执行顺序（动 controller 前必读）：
 
 **IP**（IP 黑名单）→ **Security**（UserAgent、黑名单路径、bot）→ **Device**（Cookie 取设备）→
-**Risk 认证前** → **CAP 认证前** → **JWT**（认证）→ **Risk 认证后** → **CAP 认证后** → **MFA** →
+**Risk 认证前** → **CAP 认证前** → **JWT**（认证）→ **Realm**（准入；`AUTH_ADMISSION_MODE`
+决定 observe / entry / all / default-deny）→ **Risk 认证后** → **CAP 认证后** → **MFA** →
 **Sign**（请求签名，必须在 JWT 之后：登录前后规则不同）→ **Lock**（用户锁定，必须在 JWT 之后）→
-**Throttler**（限流，注册在 `techniques/tech.module.ts` 的 `APP_GUARD`，排 Lock 之后）。
+**Throttler**（限流）→ **Authorization**（Permission / Role / 动态豁免，严格在 Throttler 之后）。
 
-定义在 `apps/server/apps/api/src/app/app.module.ts`（第 12 位在 `tech.module.ts`）。注意该文件自己的
-注释：**controller 装饰器上的顺序是反的**（自下而上）。
+K6 后共 **14 条**，全部注册在 `apps/server/apps/api/src/app/app.module.ts`（`tech.module.ts`
+不再注册；controller 装饰器顺序相反）。身份一致性（40121）始终 enforce；CAP / Sign / MFA /
+Device / Risk 只走 `AuthPolicyService`，旧开关已删除。
 
-**改这个顺序必须同步 `apps/server/apps/api/test/architecture/guard-order.drift.spec.ts`**：
-它按「模块扫描序 × providers 数组序」把 APP_GUARD 摊平后与那份 12 元黄金序列逐位比对，
-只改装配不改它必红，只改它不改装配则是自欺（顺序的真源是装配，不是 spec）。
+**改顺序必须同步 `guard-order.drift.spec.ts`**（按模块扫描序 × providers 数组序比对 14 元黄金
+序列；阶段登记见 `auth-pipeline.registry.ts`）。
+
+## 准入覆盖清单
+
+改 `apps/api/src` / `libs` / `@walnut/contract` 源码后跑 `pnpm walnut auth:manifest` 并提交；生产启动闸核对 digest。
 
 ## 环境变量：部署后不许改的 4 个
 
@@ -119,11 +124,15 @@ dotenvx 密文、`setup-env` / `encrypt-env`、加载哪几个 env 文件、CI �
 
 ## 测试
 
-Vitest，配置在 `apps/server/apps/api/vitest.config.ts`（E2E 用 `vitest.config.e2e.ts`，集成用
-`vitest.config.integration.ts`）。新增纯函数与工具必须补测试。**目录**：单测放同目录 `__tests__/`；架构 drift spec 放 `test/architecture/`（被测对象是**整个 server 的结构**，不是某个模块的行为）；接口测试 `test/api/<模块>/`、集成 `test/integration/<领域>/`、e2e `test/e2e/` —— 判据见 `apps/docs/src/zh-CN/content/monorepo/architecture-todo.md` 的「测试目录约定」。
+Vitest，命令与三份配置以 `apps/server/package.json` 为准；新增纯函数 / 工具必须补测试。目录判据是
+**被测对象**：单测同目录 `__tests__/`、架构 drift spec 在 `test/architecture/`、接口
+`test/api/<模块>/`、集成 `test/integration/<领域>/`、e2e `test/e2e/`（完整约定见
+`apps/docs/src/zh-CN/content/backend/testing.md`）。
 
-**同一 worktree 同时只允许一个 `test:integration`**（`test:e2e` 同理）：集成库
-`walnut-admin-integration` 是共享单实例，globalSetup 一进来就 drop 重建 —— 并发跑会互删库、
-读数全不可信（2026-11 实测过一次，整轮 639 条读数作废）。这条已由 globalSetup 的 PG
-advisory lock 机械保证：抢不到就等（最长 2 分钟），超时报错退出并打印持锁者 ——
-别靠「我记得没人在跑」。
+集成 / e2e **每轮隔离**：独立 PG 库 + 租用 Redis 逻辑库/前缀，清理只用 `SCAN`/`UNLINK`，
+**禁止 `FLUSHDB`**，不要引入共享测试库或全程排他锁。run 身份、夹具矩阵与排障见同一篇
+`backend/testing.md`。
+
+**真实 server e2e**（dist 子进程 + 真实 HTTP）：`pnpm exec turbo run build --filter=@walnut/server...`
+后跑 `pnpm --filter @walnut/server test:server:e2e`；spec 在 `test/server-e2e/**`，**不许 import
+AppModule / supertest**。隔离与禁止事项见 `backend/testing.md` 的「真实 server e2e」。

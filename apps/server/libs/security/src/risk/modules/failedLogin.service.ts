@@ -1,3 +1,4 @@
+import type { IWalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
 import type { WalnutLockService } from '@walnut-server/lock'
 import type {
   ISystemFailedLoginRiskPayload,
@@ -6,9 +7,11 @@ import type {
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import { AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
-import { IWalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
+import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
+import { WalnutAdminExceptionTooManyRequestsRateLimited } from '@walnut-server/exceptions/base.exception'
 import { SharedIpService } from '@walnut-server/ip'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
+import { digestLogIdentifier } from '@walnut-server/utils'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import isNil from 'lodash/isNil.js'
 import {
@@ -43,12 +46,30 @@ export class SecurityRiskFailedLoginService implements IWalnutAdminSystemFailedL
   }
 
   /**
+   * identifier 维度的失败计数键（**跨设备**）。
+   * 键里只放标识摘要，不落邮箱/手机号原文 —— Redis key 也会被备份/监控面板展示。
+   */
+  private getIdentifierInfoKey(identifier: string) {
+    return `${this.configService.redis.failedLoginInfo}:identifier:${digestLogIdentifier(identifier)}`
+  }
+
+  /** identifier + 来源 IP 的硬拒绝计数键（availability：一个 IP 的攻击不锁全账号） */
+  private getIdentifierIpInfoKey(identifier: string, ip: string) {
+    return `${this.getIdentifierInfoKey(identifier)}:ip:${ip}`
+  }
+
+  /** 某 identifier 已出现过的 IP 索引（成功登录/管理员重置时按需清全部 IP 锁） */
+  private getIdentifierIpsKey(identifier: string) {
+    return `${this.getIdentifierInfoKey(identifier)}:ips`
+  }
+
+  /**
    * Collect a failed login attempt and trigger IP blacklisting if threshold exceeded.
    * Uses the distributed lock port (WALNUT_ADMIN_LOCK) to prevent race conditions when
    * multiple failed logins occur simultaneously.
    */
   async collect(payload: ISystemFailedLoginRiskPayload): Promise<number> {
-    const { identifier, loginType, deviceId, ip, reason } = payload
+    const { identifier, loginType, deviceId, ip, reason, countTowardsIdentifierLock } = payload
 
     const lockKey = `${WalnutAdminConstAppCacheKeys.APP_MURLOCK}:RISK:FAILED_LOGIN:${deviceId}:${identifier ?? 'unknown'}`
 
@@ -67,10 +88,23 @@ export class SecurityRiskFailedLoginService implements IWalnutAdminSystemFailedL
       })
       await this.redis.expire(infoKey, this.configService.ttl.failedLogin)
 
+      // identifier 是登录标识（邮箱/手机号/userName），日志只留摘要；IP/设备保留供排障
       this.logger.warn(
         `Failed login attempt [${count}/${this.configService.thresholds.failedLogin.threshold}] - ` +
-          `${loginType}: ${identifier}, Device: ${deviceId}, IP: ${ip}, Reason: ${reason}`,
+          `${loginType}: ${digestLogIdentifier(identifier ?? '')}, Device: ${deviceId}, IP: ${ip}, Reason: ${reason}`,
       )
+
+      // OPAQUE 口令猜测按 identifier 锁定，deviceId 只是附加维度。**只有显式标记的
+      // 凭据校验失败**才计入：匿名 login/start（handshake）、client-error 上报、
+      // 参数/协议错误、限流本身都不应把受害者账号锁 15 分钟。
+      if (
+        countTowardsIdentifierLock === true &&
+        loginType === WalnutAdminConstDecoratorLogAuthType.OPAQUE &&
+        !isNil(identifier) &&
+        identifier !== ''
+      ) {
+        await this.recordIdentifierFailure(identifier, ip)
+      }
 
       if (count >= this.configService.thresholds.failedLogin.threshold) {
         await this.sharedIpService.addToTemporaryBlacklist(
@@ -149,7 +183,90 @@ export class SecurityRiskFailedLoginService implements IWalnutAdminSystemFailedL
     await this.redis.del(infoKey)
 
     this.logger.log(
-      `Cleared failed login attempts for identifier: ${identifier}, device: ${deviceId}`,
+      `Cleared failed login attempts for identifier: ${digestLogIdentifier(identifier ?? '')}, device: ${deviceId}`,
+    )
+  }
+
+  // ─── identifier 维度（跨设备） ────────────────────────────────────────────────
+
+  private async recordIdentifierFailure(identifier: string, ip: string): Promise<number> {
+    const ttl = this.configService.ttl.failedLogin
+    const infoKey = this.getIdentifierInfoKey(identifier)
+
+    // 全局 count 只用于告警 / CAP 观察；硬拒绝读 `identifier:ip` 键
+    const count = await this.redis.hIncrBy(infoKey, 'count', 1)
+    await this.redis.hSet(infoKey, {
+      lastIp: ip,
+      lastFailedAt: AppDayjs().valueOf(),
+    })
+    await this.redis.expire(infoKey, ttl)
+
+    if (ip !== '') {
+      const ipKey = this.getIdentifierIpInfoKey(identifier, ip)
+      await this.redis.hIncrBy(ipKey, 'count', 1)
+      await this.redis.hSet(ipKey, { lastFailedAt: AppDayjs().valueOf() })
+      await this.redis.expire(ipKey, ttl)
+
+      const ipsKey = this.getIdentifierIpsKey(identifier)
+      await this.redis.sAdd(ipsKey, ip)
+      await this.redis.expire(ipsKey, ttl)
+    }
+
+    return count
+  }
+
+  /**
+   * OPAQUE login/finish 前置闸：**identifier + 来源 IP** 的失败次数达到阈值才 42901。
+   * 全局 identifier count 只用于告警/CAP，不直接硬拒 —— 否则任意 IP 都能把账号锁 15 分钟。
+   * 调用方在成功登录后必须 `clearIdentifierFailures(identifier, ip)`。
+   */
+  async assertIdentifierNotLocked(identifier: string, ip?: string): Promise<void> {
+    if (identifier === '' || ip === undefined || ip === '') {
+      return
+    }
+
+    const ipKey = this.getIdentifierIpInfoKey(identifier, ip)
+    const count = Number.parseInt((await this.redis.hGet(ipKey, 'count')) ?? '', 10) || 0
+    const threshold = this.configService.thresholds.failedLogin.threshold
+
+    if (count >= threshold) {
+      this.logger.warn(
+        `OPAQUE login locked by identifier+IP (${count}/${threshold}): ${digestLogIdentifier(identifier)}, IP: ${ip}`,
+      )
+      throw new WalnutAdminExceptionTooManyRequestsRateLimited({
+        meta: { retryAfterSec: this.configService.ttl.failedLogin },
+      })
+    }
+  }
+
+  /**
+   * 成功登录/口令重置后清计数。
+   * 传 `ip`：只清该 IP 的硬拒绝计数 + 全局观察计数（其他 IP 的攻击锁不影响到本 IP）；
+   * 不传 `ip`：清全局 + 该 identifier 出现过的全部 IP 锁（管理员改密/清密/重置场景）。
+   */
+  async clearIdentifierFailures(identifier: string, ip?: string): Promise<void> {
+    if (identifier === '') {
+      return
+    }
+
+    await this.redis.del(this.getIdentifierInfoKey(identifier))
+
+    if (ip !== undefined && ip !== '') {
+      await this.redis.del(this.getIdentifierIpInfoKey(identifier, ip))
+      await this.redis.sRem(this.getIdentifierIpsKey(identifier), ip)
+    } else {
+      const ipsKey = this.getIdentifierIpsKey(identifier)
+      const ips = await this.redis.sMembers(ipsKey)
+      if (ips.length > 0) {
+        await this.redis.del(ips.map((item) => this.getIdentifierIpInfoKey(identifier, item)))
+      }
+      await this.redis.del(ipsKey)
+    }
+
+    this.logger.log(
+      `Cleared identifier failed login attempts: ${digestLogIdentifier(identifier)}${
+        ip === undefined || ip === '' ? '' : `, IP: ${ip}`
+      }`,
     )
   }
 }

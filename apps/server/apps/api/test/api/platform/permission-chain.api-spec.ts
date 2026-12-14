@@ -5,6 +5,7 @@ import type { SeedPermissionChainFixture } from '../helpers/seed-permissions'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
+import { AppTechCacheService } from '@walnut-server/cache'
 import {
   WalnutAdminConstAppCacheKeys,
   WalnutAdminConstAppSettingKeys,
@@ -19,6 +20,7 @@ import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
 import {
   attemptHttpOpaqueLogin,
+  cleanupRootUserFixture,
   performHttpOpaqueLogin,
   registerRootUserFixture,
   WALNUT_DEFAULT_VISITOR_ROLE_UUID,
@@ -27,20 +29,11 @@ import { createApiApp } from '../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../helpers/seed-permissions'
 
 /**
- * I 段：真实权限链路（菜单 → 角色 → 用户 → AUTH:PERMISSIONS 缓存 → permission.guard
- * 拒绝/放行）—— 既有 34 份 spec 的登录态用户全部走 root 短路（`roleNames[0]==='root'`），
- * 非 root 用户的「权限缓存写 → 读 → 精确匹配 → 40105」链路在 API 层首次被验证。
- *
- * 权限点选真实端点（app/demo 的 `app:demo:list` / `app:demo:read` / `app:demo:delete`，
- * demo.controller Permissions 常量）：授予串挂 element 菜单 junction 到种子角色，
- * 未授予串不建任何行 —— 断言「缓存里有/没有」与「端点放行/40105」双向对齐。
- *
- * 链路依据（读实现钉形）：`getCorePermissions` 从角色 menusList 的 permission
- * 列推导权限串并写入 `AUTH:PERMISSIONS:<userId>:<deviceId>`（GET /auth/permissions 时）；
+ * I 段：真实权限链路（菜单 → 角色 → 用户 → AUTH:PERMISSIONS 缓存 → permission.guard 拒绝/放行）—— 既有 34 份 spec 的登录态用户全部走 root 短路（`roleNames[0]==='root'`），非 root 用户的「权限缓存写 → 读 → 精确匹配 → 40105」链路在 API 层首次被验证。
+ * 权限点选真实端点（app/demo 的 `app:demo:list` / `app:demo:read` / `app:demo:delete`，demo.controller Permissions 常量）：授予串挂 element 菜单 junction 到种子角色，未授予串不建任何行 —— 断言「缓存里有/没有」与「端点放行/40105」双向对齐。
+ * 链路依据（读实现钉形）：`getCorePermissions` 从角色 menusList 的 permission 列推导权限串并写入 `AUTH:PERMISSIONS:<userId>:<deviceId>`（GET /auth/permissions 时）；
  * permission.guard 对非 root 用户**只读缓存**（缺失即 40105，无懒重建），命中后全串精确匹配。
- * P2-9（2026-10-28）：零配置默认（app_setting 空表 → scope GLOBAL）的 globalValue 已从
- * switchable 改为 **combinable** —— COMBINE 用户默认即合并全部角色；SWITCH/COMBINE 对照
- * 用例仍经 `app.functional.role` 改 LOCAL scope，验证「LOCAL 下看用户自身 role_mode」不变。
+ * 零配置默认（app_setting 空表 → scope GLOBAL）的 globalValue 已从 switchable 改为 **combinable** —— COMBINE 用户默认即合并全部角色；SWITCH/COMBINE 对照用例仍经 `app.functional.role` 改 LOCAL scope，验证「LOCAL 下看用户自身 role_mode」不变。
  */
 
 interface PermissionsData {
@@ -69,14 +62,14 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
   /**
    * root 那枚 signed `RT_JTI` cookie 的快照。
    *
-   * B7（批次 7）起 `POST /auth/signout` 是**凭 RT 认人**（JwtFree；userId/deviceId 取自 RT 行），
+   * B7起 `POST /auth/signout` 是**凭 RT 认人**（JwtFree；userId/deviceId 取自 RT 行），
    * AT 不再参与。而本 spec 的 beforeAll 为了省 device/initial 的 throttle 配额，让 visitor 复用
    * admin 的**同一台设备**登录 —— jar 里的 `RT_JTI` 因此变成 visitor 的。要给 root 登出就必须
    * 先把 root 那枚种回去，否则 signout 撤的是 visitor 的 RT、root 的现役 RT 还在 → 重登受控
    * 拒绝 40109（DuplicateSignIn）。
    */
   let rootRtCookie = ''
-  /** P2-20 visitor 的登录令牌 */
+  /** visitor 的登录令牌 */
   let visitorTokens: WalnutAuthTokens | null = null
 
   const seed8 = randomUUID().slice(0, 8)
@@ -111,11 +104,19 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     }
   }
 
+  /**
+   * 收口：用户级授权快照键 `AUTH:USER:AUTHZ:<userId>:<av>`。
+   * 旧 `AUTH:PERMISSIONS:<userId>:<deviceId>` 已删除读写路径，仅作为历史常量保留。
+   */
   function permissionCacheKey(
     fixture: SeedPermissionChainFixture,
     client: WalnutApiClient,
   ): string {
-    return `${WalnutAdminConstAppCacheKeys.AUTH_PERMISSIONS}:${fixture.userId}:${client.deviceId}`
+    const payload = JSON.parse(
+      Buffer.from(client.getAuth()!.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
+    ) as { av?: number }
+
+    return `${WalnutAdminConstAppCacheKeys.AUTH_USER_AUTHZ}:${fixture.userId}:${payload.av ?? 0}`
   }
 
   beforeAll(async () => {
@@ -165,7 +166,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     user3.setAuth(user3Tokens)
     await user3.seedMfaVerifiedCache(seed3Fixture.userId)
 
-    // P2-20 visitor 用户：switchable + current_role 指向 role_name=visitor 的角色。
+    // visitor 用户：switchable + current_role 指向 role_name=visitor 的角色。
     // role_name 全局唯一：已有该行则复用，没有则现建（afterAll 只删本 spec 建的那行）。
     seedVisitorFixture = await seedPermissionChainUser(app, admin.pgDataSource, {
       userNamePrefix: `permchain-visitor-${seed8}`,
@@ -173,13 +174,13 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       grantedPermissions: [],
     })
     const existingVisitorRows: Array<{ id: string }> = await admin.pgDataSource.query(
-      'SELECT id FROM sys_role WHERE role_name = $1',
-      [Role.VISITOR],
+      'SELECT id FROM sys_role WHERE role_name = $1 AND realm = $2',
+      [Role.VISITOR, 'admin'],
     )
     let visitorRoleId: string | null = existingVisitorRows[0]?.id ?? null
     if (visitorRoleId === null) {
       const insertedVisitorRows: Array<{ id: string }> = await admin.pgDataSource.query(
-        'INSERT INTO sys_role (role_name) VALUES ($1) ON CONFLICT (role_name) DO NOTHING RETURNING id',
+        "INSERT INTO sys_role (role_name, realm) VALUES ($1, 'admin') ON CONFLICT (realm, role_name) DO NOTHING RETURNING id",
         [Role.VISITOR],
       )
       if (insertedVisitorRows.length > 0) {
@@ -198,13 +199,19 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       'INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
       [seedVisitorFixture.userId, visitorRoleId],
     )
+    // visitor 产品语义：只有 effective 集合**恰好只有 visitor** 才按访客
+    // 只读处理。这里删掉 seed 主角色，避免默认 GLOBAL COMBINE 下 roleNames=[main,visitor]
+    // 让用户变成「visitor + 业务角色」（那样 menu/tree 应放行，拒绝语义不成立）。
+    await admin.pgDataSource.query(
+      'DELETE FROM sys_user_role WHERE user_id = $1 AND role_id <> $2',
+      [seedVisitorFixture.userId, visitorRoleId],
+    )
     await admin.pgDataSource.query('UPDATE sys_user SET current_role_id = $2 WHERE id = $1', [
       seedVisitorFixture.userId,
       visitorRoleId,
     ])
     // 复用 admin 的已握手设备做 visitor 登录（独立 WalnutApiClient 会再打一次
-    // device/initial —— 该端点 throttle 限 4 次/分钟，本 spec 已有 4 个客户端；
-    // 登录令牌单独保存，P2-20 用例期间临时切换 admin.setAuth）。
+    // device/initial —— 该端点 throttle 限 4 次/分钟，本 spec 已有 4 个客户端；登录令牌单独保存， 用例期间临时切换 admin.setAuth）。
     // 登录端点是 JwtFree：必须清掉 auth，否则 anon() 仍按双因子签名（服务端按单因子算）→ 40112。
     admin.setAuth(null)
     visitorTokens = await performHttpOpaqueLogin(admin, app, seedVisitorFixture)
@@ -230,7 +237,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
         await admin.pgDataSource.query('DELETE FROM sys_deleted WHERE deleted_id = $1', [demoId])
       }
       await admin.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [rootFixture.userId])
-      await admin.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [rootFixture.roleId])
+      await cleanupRootUserFixture(admin.pgDataSource, rootFixture)
       await cleanupPermissionChainSeed(
         admin,
         [seedFixture, seed2Fixture, seed3Fixture, seedVisitorFixture].filter(
@@ -295,10 +302,10 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     expect(data.permissionMenuTree).toEqual([])
     expect(data.indexMenuName).toBe('')
 
-    // 权限缓存键写入（guard 消费的就是这条通道）
+    // 收口：登录时写入的用户级授权快照（JWT strategy / AuthorizationProvider 共读）
     expect(await user.hasWalnutCacheKey(permissionCacheKey(fixture, user))).toBe(true)
 
-    // P1-15（2026-10-28）：缓存 TTL 与 AT 有效期同量级（修复前 atTtl*1000，30 分钟 AT
+    // 缓存 TTL 与 AT 有效期同量级（修复前 atTtl*1000，30 分钟 AT
     // 会变成 ~20.8 天）。Redis TTL 为整秒，读回最多比写入值小几秒。
     const atTtl = app.get(ConfigService).get<number>('jwt.access.expire')!
     const cacheTtl = await user.getWalnutCacheTtl(permissionCacheKey(fixture, user))
@@ -375,30 +382,23 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     expectOk(readRes, 'demo read (admin, row survives)')
   })
 
-  it('缓存读序：清 AUTH:PERMISSIONS 键后放行端点转 40105（guard 只读缓存、无懒重建），重拉恢复', async () => {
+  it('P2-3 缓存只是派生：删用户快照 / 角色 / realm 维度后，Provider 回源 DB 重建并放行', async () => {
     const fixture = seedFixture!
+    const cacheService = app.get(AppTechCacheService)
     const cacheKey = permissionCacheKey(fixture, user)
+
     await user.cleanupFixedCacheKeys(cacheKey)
+    await cacheService.delByPattern(`${WalnutAdminConstAppCacheKeys.AUTH_ROLE_PERMISSIONS}:*`)
+    await cacheService.delByPattern(`${WalnutAdminConstAppCacheKeys.AUTH_REALM_PERMISSIONS}:*`)
     expect(await user.hasWalnutCacheKey(cacheKey)).toBe(false)
 
-    const deniedRes = await user.root('POST', user.apiPath('/app/demo/list'), {
-      filters: [{ field: 'demoString', op: 'like', value: demoGroup }],
-      sort: [{ field: 'createdAt', order: 'ascend', priority: 1 }],
-      page: { page: 1, pageSize: 10 },
-    })
-    expect(bodyOf(deniedRes).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
-
-    // 重拉权限 → 缓存写回 → 放行恢复（写路径可重入，链路闭环）
-    const rePullRes = await user.root('GET', user.apiPath('/auth/permissions'))
-    expectOk(rePullRes, 'auth permissions re-pull')
-    expect(await user.hasWalnutCacheKey(cacheKey)).toBe(true)
-
+    // Provider 读实时 membership + 角色菜单重建；缓存缺失不再是 40105（旧实现只读缓存）
     const allowedRes = await user.root('POST', user.apiPath('/app/demo/list'), {
       filters: [{ field: 'demoString', op: 'like', value: demoGroup }],
       sort: [{ field: 'createdAt', order: 'ascend', priority: 1 }],
       page: { page: 1, pageSize: 10 },
     })
-    expectOk(allowedRes, 'demo list after cache restore')
+    expectOk(allowedRes, 'demo list after cache eviction (provider recomputes)')
   })
 
   it('默认 GLOBAL/combinable：零配置下 COMBINE 用户合并双角色（P2-9）', async () => {
@@ -470,7 +470,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     expect(bodyOf(aesRes).data).not.toHaveProperty('privateKeyPem')
   })
 
-  it('P2-16：admin 改角色 menus → 该角色用户的 AUTH:PERMISSIONS 立即失效（守卫拒绝直到重拉）', async () => {
+  it('P2-16：admin 改角色 menus → 旧快照不可达（av 失效）并 40120，重登后按新授权计算', async () => {
     const fixture = seedFixture!
     // 前置：缓存已写（GET /auth/permissions 是唯一写入口）
     const pull = await user.root('GET', user.apiPath('/auth/permissions'))
@@ -498,8 +498,8 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     })
     expectOk(updateRes, 'role menus replaced')
 
-    // P2-16 翻转：此前缓存不清 —— 守卫继续沿旧权限串放行。现在 after-commit 反查
-    // sys_user_role 并清该用户全部设备键，下一次受保护请求立即 40105。
+    // 角色变更的 after-commit 会显式清成员快照（`AUTH:USER:AUTHZ:<user>:*`），
+    // 同时 av bump 令任何并发回写的旧快照不可达 —— 这里是「清理 + 版本」双保险。
     expect(await user.hasWalnutCacheKey(permissionCacheKey(fixture, user))).toBe(false)
 
     const deniedRes = await user.root('POST', user.apiPath('/app/demo/list'), {
@@ -507,9 +507,17 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       sort: [{ field: 'createdAt', order: 'ascend', priority: 1 }],
       page: { page: 1, pageSize: 10 },
     })
-    expect(bodyOf(deniedRes).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
+    expect(bodyOf(deniedRes).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE,
+    )
 
-    // 重拉即反映新授权（空菜单 → 空权限串）
+    // 重新登录拿新 AT（版本 + 实时快照重建）；重拉即反映新授权（空菜单 → 空权限串）
+    await user.root('POST', user.apiPath('/auth/signout'))
+    user.setAuth(null)
+    const relogin = await performHttpOpaqueLogin(user, app, seedFixture!)
+    user.setAuth(relogin)
+    await user.seedMfaVerifiedCache(seedFixture!.userId)
+
     const rePull = await user.root('GET', user.apiPath('/auth/permissions'))
     expectOk(rePull, 'auth permissions after role menu change')
     expect(bodyOf<PermissionsData>(rePull).data.permissionStrings).toEqual([])
@@ -531,7 +539,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     })
     expectOk(updateRes, 'user roles replaced by admin')
 
-    // P1-18：current_role_id 同步校正为新集合首角色
+    // current_role_id 同步校正为新集合首角色
     const updated = bodyOf<{ currentRole: string | null }>(updateRes).data
     expect(updated.currentRole).toBe(fixture.secondRoleId)
     const userRows: Array<{ current_role_id: string | null }> = await admin.pgDataSource.query(
@@ -540,14 +548,16 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     )
     expect(userRows[0]?.current_role_id).toBe(fixture.secondRoleId)
 
-    // 权限缓存立即失效（不再沿旧角色集放行 list）
+    // 权限缓存立即失效（不再沿旧角色集放行 list）；此后旧 AT 同时因版本落后 40120
     expect(await user2.hasWalnutCacheKey(permissionCacheKey(fixture, user2))).toBe(false)
     const deniedRes = await user2.root('POST', user2.apiPath('/app/demo/list'), {
       filters: [{ field: 'demoString', op: 'like', value: demoGroup }],
       sort: [{ field: 'createdAt', order: 'ascend', priority: 1 }],
       page: { page: 1, pageSize: 10 },
     })
-    expect(bodyOf(deniedRes).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
+    expect(bodyOf(deniedRes).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE,
+    )
 
     // AT payload 的角色集在登录时固化 —— 重登后按新 junction 组装，权限串只剩 second
     await user2.root('POST', user2.apiPath('/auth/signout'))
@@ -592,11 +602,12 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     })
     expectOk(updateRes, 'user roles cleared (user3)')
 
-    // F1 根修：getCoreMenus 先查 sys_user_role 实时 membership，payload 被过滤为空 ——
-    // 旧 AT 重拉不得复活 main 角色的权限（修复前会继续返回 list/read）
+    // F1 根修 +：getCoreMenus 按 sys_user_role 实时 membership 计算；同时角色
+    // 整组替换 INCR 授权版本 —— 旧 AT 不再有机会「重拉」，下一次请求直接 40120。
     const rePull = await user3.root('GET', user3.apiPath('/auth/permissions'))
-    expectOk(rePull, 'auth permissions after role removal (user3, old AT)')
-    expect(bodyOf<PermissionsData>(rePull).data.permissionStrings).toEqual([])
+    expect(bodyOf(rePull).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE,
+    )
   })
 
   it('F1：恢复用户（junction 未恢复）—— 旧 AT 权限为空、重新登录 40103 受控拒绝', async () => {
@@ -609,6 +620,14 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       roles: [fixture.mainRoleId],
     })
     expectOk(restoreRoles, 'user roles restored (user3)')
+
+    // 整组替换会 INCR 授权版本 —— 旧 AT 已失效，必须先重新登录再验证权限
+    await user3.root('POST', user3.apiPath('/auth/signout'))
+    user3.setAuth(null)
+    const relogin = await performHttpOpaqueLogin(user3, app, fixture)
+    user3.setAuth(relogin)
+    await user3.seedMfaVerifiedCache(fixture.userId)
+
     const prePull = await user3.root('GET', user3.apiPath('/auth/permissions'))
     expectOk(prePull, 'auth permissions before delete (user3)')
     expect(bodyOf<PermissionsData>(prePull).data.permissionStrings).toContain('app:demo:list')
@@ -623,7 +642,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     )
     expect(snapshotRows).toHaveLength(1)
 
-    // 恢复用户：P2-18 联动恢复 identity，但 junction 不恢复（P2-18 维持登记的部分）
+    // 恢复用户： 联动恢复 identity，但 junction 不恢复（维持登记的部分）
     const recoverRes = await admin.root('POST', admin.apiPath('/system/deleted/recover'), {
       id: snapshotRows[0]?.id,
       deletedId: fixture.userId,
@@ -636,17 +655,19 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
     )
     expect(junctionRows[0]?.c).toBe(0)
 
-    // F1：旧 AT 重拉 —— 权限计算以空 membership 为准，不得沿用旧角色
+    // 软删同样 INCR 授权版本 —— 旧 AT 重拉直接 40120（不会再以空权限 20000 放行）。
     const rePull = await user3.root('GET', user3.apiPath('/auth/permissions'))
-    expectOk(rePull, 'auth permissions after recover (user3, old AT)')
-    expect(bodyOf<PermissionsData>(rePull).data.permissionStrings).toEqual([])
+    expect(bodyOf(rePull).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE,
+    )
 
     // 重新登录：roles_list 为空 → checkUserAndRoleStatus 拒绝；opaque 的 finish 链
     // （validateOpaqueUser 的 try/catch）把状态校验失败统一收敛为 40103（受控，不是 20000）。
     // 登录请求必须回单因子签名（登录态 anon() 无 Authorization 头会 40112）
+    await user3.root('POST', user3.apiPath('/auth/signout'))
     user3.setAuth(null)
 
-    // 前置自检：P2-18 的 identity 联动恢复在场（否则 40103 会掩盖「roles 为空」的判据）
+    // 前置自检： identity 联动恢复在场（否则 40103 会掩盖「roles 为空」的判据）
     const identityRows: Array<{ c: number }> = await admin.pgDataSource.query(
       "SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = 'password' AND purpose = 'login'",
       [fixture.userId],
@@ -679,7 +700,7 @@ describe('I 段：真实权限链路（种子数据 + 非 root 用户拒绝/放�
       WalnutAdminConstRoleMode.SWITCH,
     ])
 
-    // B7（批次 7）：signout 凭 **RT cookie 的行**认人（AT 不参与）。visitor 在 beforeAll 里用过同一个
+    // B7：signout 凭 **RT cookie 的行**认人（AT 不参与）。visitor 在 beforeAll 里用过同一个
     // admin 客户端，jar 里的 RT_JTI 是 visitor 那枚 —— 不种回 root 的就会撤错人（root 的现役 RT 仍在
     // → 下面重登 40109 DuplicateSignIn）。种回后再显式断言「root 已无现役 RT」，让失败点落在原因上。
     admin.setCookie(WalnutAdminConstCookieKeys.RT_JTI, rootRtCookie)

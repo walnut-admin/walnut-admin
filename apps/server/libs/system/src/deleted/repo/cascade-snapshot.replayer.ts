@@ -6,20 +6,12 @@ import { SysDeletedEntity } from '@walnut-server/repository'
 import { SysLocaleEntity } from '../../locale/entity/locale.entity'
 
 /**
- * 级联软删快照的通用重放腿（P2-23，2026-10-29；批 7 从 locale-cascade.recoverer 拆出）。
- *
- * 正向删除（menu `_cascade=1`、dictData 单删/批量删、dictType 删除）都会把 locale 行
- * （以及 dictType 下的 dictData 行）做成 `sys_deleted` 快照并硬删原行。通用恢复器只
- * 插回主行 —— 翻译留在回收站，前端按 key 取不到文案。各域的组合恢复器（menu /
- * dictData / dictType）用本文件的重放腿按「主行 → 关联快照」逐层重放。
- *
+ * 级联软删快照的通用重放腿（从 locale-cascade.recoverer 拆出）。
+ * 正向删除（menu `_cascade=1`、dictData 单删/批量删、dictType 删除）都会把 locale 行（以及 dictType 下的 dictData 行）做成 `sys_deleted` 快照并硬删原行。通用恢复器只插回主行 —— 翻译留在回收站，前端按 key 取不到文案。各域的组合恢复器（menu / dictData / dictType）用本文件的重放腿按「主行 → 关联快照」逐层重放。
  * 关联键（按实际数据形态）：
- * - locale 行没有 menuId/typeId 列，级联删除本身按 `key` 匹配 —— menu 用 `title`、
- *   dictData 用 `label` 作为 locale 的 `key` 反查；
- * - dictData 用 `typeId` 反查（content jsonb 里的外键列）。
- *
- * 失败语义：所有关联重放都是 best-effort（savepoint 隔离，失败留存快照并告警）——
- * 主行恢复不能因为「翻译行所属语言已删」「外部账号已重新绑定」这类外部依赖整体回滚。
+ * locale 行没有 menuId/typeId 列，级联删除本身按 `key` 匹配 —— menu 用 `title`、dictData 用 `label` 作为 locale 的 `key` 反查；
+ * dictData 用 `typeId` 反查（content jsonb 里的外键列）。
+ * 失败语义：所有关联重放都是 best-effort（savepoint 隔离，失败留存快照并告警）——主行恢复不能因为「翻译行所属语言已删」「外部账号已重新绑定」这类外部依赖整体回滚。
  * 同一被删行有多份历史快照时只重放最新一份（与 user recoverer 同口径），其余留档。
  */
 const logger = new Logger('WalnutCascadeSnapshotRecoverer')

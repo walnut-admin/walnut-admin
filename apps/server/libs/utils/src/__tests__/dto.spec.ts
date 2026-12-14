@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { RealPartialType, ResponseRowPartialType } from '../dto'
 
 /**
- * `ResponseRowPartialType`（契约收口 C2 / D5 的 `requiredKeys`；C6 rider 独立命名）：
+ * `ResponseRowPartialType`（契约收口 C2 的 `requiredKeys`；C6 rider 独立命名）：
  * list 响应行的主键必须回到 swagger 的 `required`，而**请求面**（过滤 / 写路径）
  * 的可选性必须保持 —— 两件事分别由 swagger 元数据与 class-validator 元数据承载，
  * 这里两侧一起钉。

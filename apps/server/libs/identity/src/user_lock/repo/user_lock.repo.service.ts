@@ -9,15 +9,14 @@ import { SysUserLockEntity } from '../entity/user-lock.entity'
 import { getLockPwdBackoffSeconds } from '../lock-pwd-backoff'
 
 /**
- * B7b 迁移：Mongo model → PG 命名连接 DataSource（B2/B6/B7a 同款形态）。
- *
+ * 迁移：Mongo model → PG 命名连接 DataSource（同款形态）。
  * - 事务句柄 `dbSession?: ClientSession` → `em?: EntityManager`（缺省连接级 manager）；
- * - `new Types.ObjectId(userId)` 包装摘除（phase3-plan §4 B7 项），uuid 直传；
+ * - `new Types.ObjectId(userId)` 包装摘除（phase3-plan §4 项），uuid 直传；
  * - **schema pre('save') 的 bcrypt hash 迁到本仓库的写入路径**（insertOrUpdateUserLockPre，
- *   phase2 4.11 备注）：原钩子在 save 前对改动的 lockPwdHash 加盐 hash —— 本仓库唯一的
- *   写入路径承接同样语义，写入路径全覆盖；读路径不 hash；
+ * phase2 4.11 备注）：原钩子在 save 前对改动的 lockPwdHash 加盐 hash —— 本仓库唯一的
+ * 写入路径承接同样语义，写入路径全覆盖；读路径不 hash；
  * - findOneAndUpdate(upsert, returnDocument 'after') 语义 → ON CONFLICT (user_id)
- *   DO UPDATE + 复查承接（B6 upsertDevice 同款手法：点查拿受管实体）。
+ * DO UPDATE + 复查承接（upsertDevice 同款手法：点查拿受管实体）。
  */
 @Injectable()
 export class SysUserLockRepositoryService {
@@ -50,7 +49,6 @@ export class SysUserLockRepositoryService {
 
   /**
    * @description insert or update user lock preference
-   *
    * 写入路径显式 hash：payload 带 lockPwdHash 时先加盐 bcrypt（对齐原 pre('save')
    * 钩子「改动即 hash」的切入点），再 ON CONFLICT (user_id) upsert。
    */
@@ -59,8 +57,8 @@ export class SysUserLockRepositoryService {
     userLockPre: Partial<SysUserLockEntity>,
     em?: EntityManager,
   ) {
-    // `undefined` 键**必须摘掉**（2026-11-27 实测）：DTO 经 class-transformer 之后可能带
-    // `lockCrossDevice: undefined` 这类自有属性，spread 进 `.values()` 会生成显式 NULL
+    // `undefined` 键**必须摘掉**（实测）：DTO 经 class-transformer 之后可能带
+    // `lockCrossDevice: undefined` 这类自有属性，spread 进 `.values` 会生成显式 NULL
     // —— `lock_cross_device` 是 NOT NULL，插入直接 50000。只保留「真的有值」的键。
     const payload: Partial<SysUserLockEntity> = {}
     for (const [key, value] of Object.entries(userLockPre)) {
@@ -69,10 +67,9 @@ export class SysUserLockRepositoryService {
       }
     }
 
-    // L1 / D2 修复（2026-11-27）：空串**不是**「把哈希清空」的合法语义 —— 旧实现把 '' 原样
+    // L1 / 修复：空串**不是**「把哈希清空」的合法语义 —— 旧实现把 '' 原样
     // 塞进 overwriteColumns（不 hash），一次 `{lockMode:'security', lockPwdHash:''}` 就把行
-    // 写成「security 模式 + 空哈希」= 该用户永久解不开锁。这里在写入路径上直接摘除该键
-    // （视为「不修改」），service 层的显式校验负责给出受控 40000。
+    // 写成「security 模式 + 空哈希」= 该用户永久解不开锁。这里在写入路径上直接摘除该键（视为「不修改」），service 层的显式校验负责给出受控 40000。
     if (payload.lockPwdHash === '') {
       delete payload.lockPwdHash
     }
@@ -118,15 +115,10 @@ export class SysUserLockRepositoryService {
   }
 
   /**
-   * 记一次解锁失败（L1 / Q7）。
-   *
-   * **刻意不走请求事务的 em**：调用点在 `@WalnutTx()` 端点里「比对失败 → 抛 40000」，
+   * 记一次解锁失败（L1）。**刻意不走请求事务的 em**：调用点在 `@WalnutTx` 端点里「比对失败 → 抛 40000」，
    * 请求事务会随异常回滚 —— 若计数写在同一事务里，失败次数永远落不了库（退避形同虚设）。
-   * 这里用 `dataSource.transaction` 开一条**独立的**自动提交事务：请求事务只做了
-   * 无锁 SELECT（未持有行锁），独立事务的 `FOR UPDATE` 不会与它互等。
-   *
-   * 计数 + 截止时间在一把行锁内算完：并发失败不会互相覆盖（曲线真源在
-   * `lock-pwd-backoff.ts`，SQL 不复制一份）。
+   * 这里用 `dataSource.transaction` 开一条**独立的**自动提交事务：请求事务只做了无锁 SELECT（未持有行锁），独立事务的 `FOR UPDATE` 不会与它互等。
+   * 计数 + 截止时间在一把行锁内算完：并发失败不会互相覆盖（曲线真源在 `lock-pwd-backoff.ts`，SQL 不复制一份）。
    */
   async recordUnlockFailure(
     userId: string,

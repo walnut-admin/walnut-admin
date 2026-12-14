@@ -3,6 +3,12 @@
 **Date:** 2026-12-03
 **Status:** Accepted
 
+> **部分取代（2026-12-12）**：Decision 1 的「内核分配的随机端口（port 0）」与 Alternatives 里对
+> 「固定端口」的否决，已由 [ADR-0042](./0042-desktop-quick-login-fixed-port-device-key.md)
+> **取代**——loopback 改为按 `47821 / 47822 / 47823` 顺序绑定，并为快捷登录增加只读握手与
+> 唤醒端点。ADR 0040 的其余结论（本地 dist、`/api` / `/socket` 反代、Host / cookie / 转发头适配、
+> 安全基线、生命周期与壳内回退）**继续有效**。
+
 ## Context
 
 桌面端主形态定为**打包本地 dist**（[ADR-0039](./0039-multi-end-client-selection.md) Decision 1）。
@@ -21,6 +27,11 @@
 loopback 端口。
 
 ## Decision 1: 采用方案 A —— 壳内 loopback 静态服务
+
+> **2026-12-12 修订**：本决策的「随机端口（port 0）」已由
+> [ADR-0042](./0042-desktop-quick-login-fixed-port-device-key.md) 取代为固定端口列表
+> `47821 / 47822 / 47823`（按顺序探测，占用则下一个）。本节的静态根、SPA fallback、MIME 白名单与
+> 「窗口加载 loopback origin」继续有效，只需把 `<port>` 理解为「顺序绑定成功的那一个」。
 
 主进程在 **`127.0.0.1` + 内核分配的随机端口**（port 0）起 HTTP 服务：
 
@@ -86,7 +97,9 @@ loopback 端口。
   并为桌面 origin 开 CORS / credentials / SameSite 特判；与「admin 零改动」直接冲突，且把
   跨源复杂度从壳移到了后端。
 - **固定端口（如 3000）而不是随机端口**：可预测、易冲突，还可能被同机其它服务占用；随机端口
-  让攻击面至少不固定，端口仍由 Host 白名单参与校验。
+  让攻击面至少不固定，端口仍由 Host 白名单参与校验。（2026-12-12：[ADR-0042](./0042-desktop-quick-login-fixed-port-device-key.md)
+  以「Web 需要发现本机桌面端」为由改为固定端口列表 `47821 / 47822 / 47823`；本条的否决理由
+  仍然成立，故用**三个端口顺序回退 + Host 白名单 + 只读发现面**来吸收，而不是退回单一固定端口。）
 - **`/socket` 复用 API 上游、不设独立 origin**：本机后端 socket.io 是独立端口，单一 origin 下
   `/socket` 会打到 API 端口而 404；因此保留 `DESKTOP_SOCKET_ORIGIN`。
 - **主形态改为 loadURL 远程站**：免去本地静态服务，但离线不可用、壳与站点发版强耦合，且远程

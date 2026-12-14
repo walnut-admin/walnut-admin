@@ -11,7 +11,6 @@ import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
  * Used in two places
  * 1. sign in operation
  * 2. route guard protection
- * 3. called after refresh token
  */
 export async function AppCoreFn1() {
   const appStoreMenu = useAppStoreMenu()

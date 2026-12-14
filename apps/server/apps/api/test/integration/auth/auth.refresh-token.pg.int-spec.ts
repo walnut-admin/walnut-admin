@@ -11,31 +11,17 @@ import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/cre
 
 /**
  * B7b auth_refresh_token 用例（phase2 4.24 / phase3-plan §1 B7b，on real PG）：
- * - 索引对齐：uq_jti / idx_rt_user / idx_rt_device / idx_rt_expired（purge 判据列）；
- * - refresh 轮换**事务原子性**（B7b 全 PG 单 em）：getNewAccessToken 的过期兜底腿
- *   （revoke）与轮换腿（rotate）在同一 PG 事务里 —— 过期行路径整体回滚后行原样、
- *   提交路径两腿同落；
- * - **revoke-and-insert 轮换**（2026-10-27，取代 P0-1 的入口密文快照比对）：轮换 =
- *   旧行置 `revoked=true (reason=rotate)` + INSERT 新行（新 jti / 新密文 / 新过期时间）
- *   —— 旧行 jti 一切后续 getNewAccessToken（顺序重放）受控 40102；行级撤销让「恰
- *   1 路成功」在并发下确定性成立（并发面由 concurrency.api-spec G1 五路并发钉）；
- * - generateRefreshToken：新设备插入（PK 走 DB 端 uuidv7()）、同设备未撤销再签 →
- *   DuplicateSignIn；
- * - **F-26 部分唯一索引** uq_rt_active_device_user：`(user_id, device_id) WHERE revoked = false`
- *   把「未撤销现役行恒恰一行」下沉到 DB —— 第二条现役行 23505，撤销后可再插（历轮
- *   多行历史不受影响）；应用侧把该 23505 翻译成受控 40109（单测在
- *   libs/auth/.../refresh.shared.service.spec.ts）；
- * - device_id 业务键 FK → sys_device(device_id) CASCADE（Q5 定案：设备删则令牌清）。
- *
- * 注意：本 spec 不调用全局 purge（pg.purge.int-spec 对集成库做过期行计数断言），
- * 过期行在本文件 afterAll 随 user CASCADE 清场。
+ * 索引对齐：uq_jti / idx_rt_user / idx_rt_device / idx_rt_expired（purge 判据列）；
+ * refresh 轮换**事务原子性**（B7b 全 PG 单 em）：getNewAccessToken 的过期兜底腿（revoke）与轮换腿（rotate）在同一 PG 事务里 —— 过期行路径整体回滚后行原样、提交路径两腿同落；
+ * **revoke-and-insert 轮换**（取代入口密文快照比对）：轮换 =旧行置 `revoked=true (reason=rotate)` + INSERT 新行（新 jti / 新密文 / 新过期时间）—— 旧行 jti 一切后续 getNewAccessToken（顺序重放）受控 40102；行级撤销让「恰 1 路成功」在并发下确定性成立（并发面由 concurrency.api-spec G1 五路并发钉）；
+ * generateRefreshToken：新设备插入（PK 走 DB 端 uuidv7()）、同设备未撤销再签 → DuplicateSignIn；
+ * **F-26 部分唯一索引** uq_rt_active_device_user：`(user_id, device_id, client_type) WHERE revoked = false`（多端会话，migration 1793450000000 由两列扩为三列） 把「未撤销现役行恒恰一行」下沉到 DB —— 第二条同维度现役行 23505，撤销后可再插（历轮多行历史不受影响）；应用侧把该 23505 翻译成受控 40109（单测在 libs/auth/.../refresh.shared.service.spec.ts）；
+ * device_id 业务键 FK → sys_device(device_id) CASCADE（Q5 定案：设备删则令牌清）。
+ * 注意：本 spec 不调用全局 purge（pg.purge.int-spec 对集成库做过期行计数断言），过期行在本文件 afterAll 随 user CASCADE 清场。
  */
 /**
- * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的
- * ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
- *
- * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍
- * 字面量。
+ * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的 ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
+ * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍字面量。
  */
 function devId(label: string) {
   const digest = createHash('sha256').update(label).digest('hex').slice(0, 32)
@@ -103,8 +89,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
 
     // refresh.device_id 是业务键 FK → sys_device(device_id)；每台设备一行 ——
     // revoke 腿按 (user_id, device_id) findOne，同设备多行会互相污染断言
-    // F-26 起同一 (user, device) 只允许一条未撤销行（uq_rt_active_device_user）——
-    // 每个用例各自占一台设备，避免跨用例的现役行互相撞索引
+    // F-26 起同一 (user, device) 只允许一条未撤销行（uq_rt_active_device_user）——每个用例各自占一台设备，避免跨用例的现役行互相撞索引
     for (const key of [
       'device-key',
       'device-live',
@@ -168,7 +153,12 @@ describe('B7b auth_refresh_token (on real PG)', () => {
     // 生产路径在 @WalnutTx 内轮换——这里也用真实事务，
     // 让轮换读腿的悲观写锁（串行化「读校验+撤销+插入」）真正被走到
     const { accessToken: newAT, jti: newJti } = await pgDataSource.transaction(async (em) =>
-      refreshShared.getNewAccessToken(jti, devId('b7-rt-device-live'), 'session-1', em),
+      refreshShared.getNewAccessToken(
+        jti,
+        devId('b7-rt-device-live'),
+        '11111111-1111-4111-8111-111111111111',
+        em,
+      ),
     )
 
     // 新 jti 与旧行不同（行级撤销后 cookie 必须换新）
@@ -177,7 +167,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
 
     // AT 可解码且带同一 sid / userId
     const payload = await tokenService.decodeAccessToken(newAT)
-    expect(payload?.sid).toBe('session-1')
+    expect(payload?.sid).toBe('11111111-1111-4111-8111-111111111111')
     expect(payload?.userId).toBe(userId)
 
     // 旧行：已撤销（reason=rotate），密文/过期时间原样（revoke-and-insert 不改旧行其余列）
@@ -216,7 +206,12 @@ describe('B7b auth_refresh_token (on real PG)', () => {
 
     // 第一次轮换：旧行撤销 + 新行插入
     const { jti: newJti } = await pgDataSource.transaction(async (em) =>
-      refreshShared.getNewAccessToken(jti, devId('b7-rt-device-replay'), 'session-replay', em),
+      refreshShared.getNewAccessToken(
+        jti,
+        devId('b7-rt-device-replay'),
+        '22222222-2222-4222-8222-222222222222',
+        em,
+      ),
     )
     expect(newJti).not.toBe(jti)
 
@@ -226,7 +221,12 @@ describe('B7b auth_refresh_token (on real PG)', () => {
     // 旧行 jti 再轮换（顺序重放）→ 锁内读到撤销行 → 受控 40102
     await expect(
       pgDataSource.transaction(async (em) =>
-        refreshShared.getNewAccessToken(jti, devId('b7-rt-device-replay'), 'session-replay', em),
+        refreshShared.getNewAccessToken(
+          jti,
+          devId('b7-rt-device-replay'),
+          '22222222-2222-4222-8222-222222222222',
+          em,
+        ),
       ),
     ).rejects.toThrow(WalnutAdminExceptionRefreshTokenExpired)
 
@@ -239,7 +239,12 @@ describe('B7b auth_refresh_token (on real PG)', () => {
 
     // 现役行（新 jti）合法续期不受影响：再轮换一次成功、产生第三个 jti
     const second = await pgDataSource.transaction(async (em) =>
-      refreshShared.getNewAccessToken(newJti, devId('b7-rt-device-replay'), 'session-replay', em),
+      refreshShared.getNewAccessToken(
+        newJti,
+        devId('b7-rt-device-replay'),
+        '22222222-2222-4222-8222-222222222222',
+        em,
+      ),
     )
     expect(second.jti).not.toBe(newJti)
   })
@@ -258,7 +263,12 @@ describe('B7b auth_refresh_token (on real PG)', () => {
         await refreshShared.revokeRTForUserDevice(userId, devId('b7-rt-device-rb2'), em)
 
         await expect(
-          refreshShared.getNewAccessToken(jti, devId('b7-rt-device-rb'), 'session-2', em),
+          refreshShared.getNewAccessToken(
+            jti,
+            devId('b7-rt-device-rb'),
+            '33333333-3333-4333-8333-333333333333',
+            em,
+          ),
         ).rejects.toThrow(WalnutAdminExceptionRefreshTokenExpired)
 
         // 到这里说明两腿都执行过 —— 主动抛出触发整体回滚
@@ -289,7 +299,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
       refreshShared.getNewAccessToken(
         jti,
         devId('b7-rt-device-commit'),
-        'session-3',
+        '44444444-4444-4444-8444-444444444444',
         pgDataSource.manager,
       ),
     ).rejects.toThrow(WalnutAdminExceptionRefreshTokenExpired)
@@ -300,7 +310,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
 
   it('generateRefreshToken：新设备插入（PK uuidv7 由 DB 生成）；同设备未撤销再签 → DuplicateSignIn', async () => {
     const deviceId = devId('b7-rt-device-key')
-    const sessionId = 'session-gen'
+    const sessionId = '55555555-5555-4555-8555-555555555555'
 
     const jti = await refreshShared.generateRefreshToken(
       userId,

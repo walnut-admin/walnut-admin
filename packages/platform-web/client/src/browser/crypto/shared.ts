@@ -7,7 +7,6 @@ import { arrayBufferToBase64 } from './transformer'
  * @description Exports a CryptoKey object to a PEM formatted string
  * @param key - The CryptoKey to export
  * @param type - Specifies whether the key is 'public' or 'private'
- * @returns Promise resolving to a PEM formatted string
  */
 export async function exportKeyToPEM(key: CryptoKey, type: PEMKeyType): Promise<string> {
   const exported = await crypto.subtle.exportKey(type === 'public' ? 'spki' : 'pkcs8', key)
@@ -22,11 +21,6 @@ export async function exportKeyToPEM(key: CryptoKey, type: PEMKeyType): Promise<
  * @description Mirror of `exportKeyToPEM`: reads a PEM-formatted public or
  *              private key and imports it into a CryptoKey object.
  * @param pem         - PEM string (-----BEGIN …-----)
- * @param type        - 'public' | 'private'  (which PEM block to expect)
- * @param algorithm   - Algorithm identifier / parameters for WebCrypto.importKey
- * @param extractable - Whether the resulting CryptoKey is extractable
- * @param keyUsages   - Array of usages for this key
- * @returns Promise resolving to the imported CryptoKey
  */
 export async function importKeyFromPEM(
   pem: string,
@@ -153,7 +147,6 @@ export async function importAesKeyFromRaw(rawKey: ArrayBuffer): Promise<CryptoKe
  * @param key AES-GCM secret key
  * @param plaintext Plaintext data (ArrayBuffer)
  * @param iv 12-byte random initialization vector
- * @returns Encrypted ciphertext + tag (ArrayBuffer)
  */
 export async function aesGcmEncryptCore(
   key: CryptoKey,
@@ -171,7 +164,6 @@ export async function aesGcmEncryptCore(
  * @param key AES-GCM secret key
  * @param cipherWithTag Ciphertext + tag (ArrayBuffer)
  * @param iv 12-byte vector used during encryption
- * @returns Decrypted plaintext (ArrayBuffer)
  */
 export async function aesGcmDecryptCore(
   key: CryptoKey,

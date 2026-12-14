@@ -1,23 +1,12 @@
 /**
  * 权限码契约（C3：权限码上收）。
  *
- * 这里的每个值都是**服务端真实执行**的权限串 —— 来源是 32 个带权限执行点的 controller
- * （按计划排除 demo / error 演练端点后 30 个）里的 `@WalnutAdminDecoratorHasPermission(...)`，
- * 加上 `app:key:read`（`AppKeyCurrentGuard` 走 `SetMetadata` 的同源权限元数据）。
- * 实扫口径：128 个唯一串 → 排除 demo / error 6 个与死常量 6 个后收 116 个。
+ * 这里的每个值都是**服务端真实执行**的权限串 —— 来源是带权限执行点的 controller
+ * 里的 `@WalnutAdminDecoratorHasPermission(...)`，加上 `app:key:read`
+ * （`AppKeyCurrentGuard` 走 `SetMetadata` 的同源权限元数据）。
+ * 实扫口径与死常量判定以 `pnpm walnut contract:permissions` 的输出为准（不在此写死数量）。
  *
  * 三条纪律：
- *
- * 1. **值零变更**：本模块只换真源，不改任何既有权限串的拼写；改名属于破坏性变更
- *    （菜单 seed / 角色授权 / 运行期缓存都会失配），要单独走快照 + 双 parity 评审。
- * 2. **只收真实执行点**：没有 controller 端点的权限串（死权限）不进本模块 ——
- *    `tooling/scripts` 的 `contract:permissions` 门禁（C12 从 server spec 迁入）会反向断言
- *    「每个 contract 值都被真实装饰器锚定」，死权限会在那里报红。seed 只做单侧包含
- *    （`sys_menu.permission ⊆ 全集`）。
- * 3. **不进本模块**：`app:demo:*` / `app:error:test`（仅服务端演练端点，无跨端消费）。
- *
- * 分组按路由域（`system:*` / `app:*` / `me:*`），次级按模块、再按动作；`Leaves<T>`
- * 把嵌套分组拍平成可枚举的联合类型，供前后端做 `satisfies` / 穷尽断言。
  */
 
 /** 深度拍平嵌套常量的叶子联合（值都是字符串字面量） */
@@ -164,6 +153,19 @@ export const SystemPermissions = {
     DELETE_MANY: 'system:deleted:deleteMany',
     RECOVER: 'system:deleted:recover',
     RECOVER_MINE: 'system:deleted:recover:mine',
+  },
+
+  /**
+   * 端级认证策略（`auth_client_policy`）管理面。
+   * 不复用 `app:setting:update`：策略是系统级安全配置，能改站点设置不等于能关
+   * 设备 / 签名 / 停用整端。
+   */
+  AUTH: {
+    POLICY: {
+      LIST: 'system:auth:policy:list',
+      READ: 'system:auth:policy:read',
+      UPDATE: 'system:auth:policy:update',
+    },
   },
 } as const
 

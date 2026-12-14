@@ -2,19 +2,13 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryColumn } from 'typeorm'
 
 /**
  * sys_log_operate —— MongoDB `sys_log_operate` 集合的 PostgreSQL 实体（phase2 4.16）。
- *
- * - 追加型大表：PK 默认 **uuidv7()**（phase2 3.3 定案）；无 updated_at，时间列即 operated_at。
- * - title 按 Q10-a 定案随迁移收紧 NOT NULL（旧库空值由 ETL 预检拦截，phase2 7.3）。
- * - request_data / response_data 按 Q7 定案收 jsonb，同表配 raw_request_data / raw_response_data
- *   text 旁路列（ETL parse 失败时原文旁路，零丢失）；应用新增直接写 jsonb。
- * - user_id / device_id 松引用（Q3），不建 FK。
- * - 两处与 phase2 文档字面不一致、按其自述口径落地的点（详见交付报告）：
- *   1. operation 列文档写 varchar(16)，但同时注明「取值 = WalnutAdminConstDecoratorLogOperateType，
- *      migration 时以 const 为准生成」—— const 最长值 'auth.opaque.changePassword'（25 字符）
- *      超出 16，故按 const 口径放宽为 varchar(32)；
- *   2. action_type 的 CHECK 文档列了 8 个值，const 实际有 10 个（含 REFRESH / AUTH）——
- *      D 段复核（2026-10-28）确认 migration 的 CHECK 已按 const 全量 10 值落地，本条注释
- *      原先「暂按 8 值、待定夺」的记述已过时（见 P3-24 / P3-25）。
+ * 追加型大表：PK 默认 **uuidv7()**（phase2 3.3 定案）；无 updated_at，时间列即 operated_at。
+ * title 按 Q10-a 定案随迁移收紧 NOT NULL（旧库空值由 ETL 预检拦截，phase2 7.3）。
+ * request_data / response_data 按 Q7 定案收 jsonb，同表配 raw_request_data / raw_response_data text 旁路列（ETL parse 失败时原文旁路，零丢失）；应用新增直接写 jsonb。
+ * user_id / device_id 松引用（Q3），不建 FK。
+ * 两处与 phase2 文档字面不一致、按其自述口径落地的点（详见交付报告）：
+ * 1. operation 列文档写 varchar(16)，但同时注明「取值 = WalnutAdminConstDecoratorLogOperateType，migration 时以 const 为准生成」—— const 最长值 'auth.opaque.changePassword'（25 字符） 超出 16，故按 const 口径放宽为 varchar(32)；
+ * 2. action_type 的 CHECK 文档列了 8 个值，const 实际有 10 个（含 REFRESH / AUTH）——D 段复核确认 migration 的 CHECK 已按 const 全量 10 值落地，本条注释原先「暂按 8 值、待定夺」的记述已过时（见）。
  */
 @Index('idx_log_operate_at', ['operatedAt'])
 @Entity({ name: 'sys_log_operate' })
@@ -27,7 +21,7 @@ export class SysLogOperateEntity {
   title: string
 
   // CHECK (IN ('OTHER','CREATE','UPDATE','DELETE','DELETE_MANY','IMPORT','EXPORT','CLEAR','REFRESH','AUTH')) 在 migration
-  // （D 段复核 2026-10-28：migration 的 ck_log_operate_action_type 已是 10 值，与 const 一致）
+  // （D 段复核 migration 的 ck_log_operate_action_type 已是 10 值，与 const 一致）
   @Column({ type: 'varchar', length: 16, name: 'action_type' })
   actionType: string
 
@@ -76,8 +70,7 @@ export class SysLogOperateEntity {
 
   // L1 de-Mongo 命名：属性名与列名解耦 —— 列名 corresponding_ms 保留（@Column name
   // 映射，零迁移），属性名改 `durationMs`（语义即耗时毫秒，写入点 log.operate.decorator
-  // 同步）；DTO 链以 schema 属性名为元数据基座、前端按 `durationMs` 读取，
-  // plainToInstance 按源属性名拷贝，实体属性名错位会让出参丢字段
+  // 同步）；DTO 链以 schema 属性名为元数据基座、前端按 `durationMs` 读取，plainToInstance 按源属性名拷贝，实体属性名错位会让出参丢字段
   @Column({ type: 'integer', name: 'corresponding_ms', nullable: true })
   durationMs: number | null
 

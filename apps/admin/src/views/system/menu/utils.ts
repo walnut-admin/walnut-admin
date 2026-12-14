@@ -21,10 +21,6 @@ export function deepKeys(t: Recordable, pre: any[] = []): string[] {
  * see more https://vitejs.dev/guide/features.html#glob-import
  *
  * 用**非 eager** 的 glob：eager 形态会在本模块求值时把全部视图静态拉进来，而
- * `views/system/menu/index.vue` 自己也在 `views/**` 里 —— 「菜单配置页 → 全部视图 →
- * 本模块」构成一条真实的模块求值环（`pnpm walnut lint:cycles` 的 glob 边已纳入判定）。
- * 改成懒加载后，加载器数组本身不进运行时图；选项在首次被消费（菜单表单 setup）时
- * 异步补齐，菜单项点击仍按路由的懒加载节奏取视图。
  */
 export function getViewsOptions() {
   const viewModules = import.meta.glob<{ defaultView?: boolean; name?: string }>(

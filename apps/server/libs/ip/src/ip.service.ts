@@ -15,16 +15,8 @@ import { WALNUT_ADMIN_BLACKLIST_REPOSITORY } from './ip.ports'
 
 /**
  * 归属地三字段（country / region / city）的**结构化契约**，本 lib 对外导出。
- *
- * 为什么在这里、而不是 `@walnut-server/list` 的 wire DTO `SharedLocationDTO`：
- * list 属 tech-assemble、本 lib 属 tech-base，base → assemble 是 F-14 禁止的反向边
- * （eslint 会红），所以同型声明只能下沉到两侧都能引的层 —— 而 `libs/types` 按契约只有
- * 全局 `.d.ts` 声明（无运行时、无装饰器），放不下带装饰器的 DTO 类。
- *
- * 因此分工是：「字段名 / 类型」以本接口为准（wire DTO 侧用编译期断言钉住，
- * 见 `libs/list/src/shared-location.contract.ts`），「装饰器 + swagger 元数据」
- * 以 `SharedLocationDTO` 为准。任一侧改名或改类型，`types:check` 立刻红 —— 不再靠
- * 注释里的「记得同步」。
+ * 为什么在这里、而不是 `@walnut-server/list` 的 wire DTO `SharedLocationDTO`：list 属 tech-assemble、本 lib 属 tech-base，base → assemble 是 F-14 禁止的反向边（eslint 会红），所以同型声明只能下沉到两侧都能引的层 —— 而 `libs/types` 按契约只有全局 `.d.ts` 声明（无运行时、无装饰器），放不下带装饰器的 DTO 类。
+ * 因此分工是：「字段名 / 类型」以本接口为准（wire DTO 侧用编译期断言钉住，见 `libs/list/src/shared-location.contract.ts`），「装饰器 + swagger 元数据」以 `SharedLocationDTO` 为准。任一侧改名或改类型，`types:check` 立刻红 —— 不再靠注释里的「记得同步」。
  */
 export interface ISharedIpLocationCore {
   country: string
@@ -45,10 +37,9 @@ interface ISharedIpLocation extends ISharedIpLocationCore {
   timezone?: string
 }
 
-// implements 是端口绑定的编译期守护：操作日志拦截器（libs/crud）只依赖本 lib 的
-// IWalnutAdminIpLocationResolver 端口（F-14 起 token + 接口随实现落在 libs/ip，crud → ip
+// implements 是端口绑定的编译期守护：操作日志拦截器（libs/crud）只依赖本 lib 的 IWalnutAdminIpLocationResolver 端口（F-14 起 token + 接口随实现落在 libs/ip，crud → ip
 // 是 assemble → base 的合法方向）；永久黑名单存储经 WALNUT_ADMIN_BLACKLIST_REPOSITORY 由
-// libs/app-domain 的 AppSettingRepositoryService 提供（批 5）—— 任一方法改名/改签名，这里立刻红
+// libs/app-domain 的 AppSettingRepositoryService 提供—— 任一方法改名/改签名，这里立刻红
 @Injectable()
 export class SharedIpService implements IWalnutAdminIpLocationResolver {
   private readonly logger = new Logger(SharedIpService.name)
@@ -83,10 +74,9 @@ export class SharedIpService implements IWalnutAdminIpLocationResolver {
 
   /**
    * 标准化 IP address
-   *
    * 将 IP address 中的冒号替换为下划线，方便作为 Redis key 使用
-   * - 本地 IP 统一返回 '127.0.0.1'
-   * - 其他 IP 直接将冒号替换为下划线
+   * 本地 IP 统一返回 '127.0.0.1'
+   * 其他 IP 直接将冒号替换为下划线
    */
   async normalizeIp(rawIp?: string | null) {
     if (isNil(rawIp)) {

@@ -1,5 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
+import type { SeedPermissionChainFixture } from '../../helpers/seed-permissions'
 import { randomUUID } from 'node:crypto'
 import { WalnutModelName } from '@walnut-server/db'
 import { UUID_PATTERN } from '@walnut/contract/id'
@@ -7,23 +8,20 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import {
+  cleanupRootUserFixture,
   performHttpOpaqueLogin,
   registerRootUserFixture,
   WALNUT_DEFAULT_VISITOR_ROLE_UUID,
 } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 
 /**
  * C 段：`system/user` CRUD + 状态管理 + `me/role*` 切换语义 + opaque admin clearPassword。
- *
- * - create 的 roles 必填（DTO IsUUID+IsNotEmpty 无 IsOptional）；P1-18 起显式 `roles: []`
- *   得 junction 空 + currentRole=null（与 update 口径对齐；roles 未给才走 defaultRole 兜底）。
- * - safe role id 守卫：create roles 里出现 root/developer 的 v5 uuid → 40000。
- * - 状态管理按 controller 实际端点：CRUD update 的 status 翻转（启停）；
- *   `PATCH /system/user/me/role/switch/:roleId`（COMBINE 模式拒 → 40000）与
- *   `PATCH /system/user/me/roleMode/switch/:roleMode`（switchable ↔ combinable 落库）。
- * - clearPassword 走 opaque admin 通道（`POST /auth/opaque/admin/password/clear`，
- *   权限 system:user:pass:clear）：删 password identity 行，恒 true。
+ * create 的 roles 必填（DTO IsUUID+IsNotEmpty 无 IsOptional）；此后显式 `roles: []` 得 junction 空 + currentRole=null（与 update 口径对齐；roles 未给才走 defaultRole 兜底）。
+ * safe role id 守卫：create roles 里出现 root/developer 的 v5 uuid → 40000。
+ * 状态管理按 controller 实际端点：CRUD update 的 status 翻转（启停）；`PATCH /system/user/me/role/switch/:roleId`（COMBINE 模式拒 → 40000）与 `PATCH /system/user/me/roleMode/switch/:roleMode`（switchable ↔ combinable 落库）。
+ * clearPassword 走 opaque admin 通道（`POST /auth/opaque/admin/password/clear`，权限 system:user:pass:clear）：删 password identity 行，恒 true。
  */
 
 interface UserRow {
@@ -45,6 +43,9 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
   /** user_name partial unique；本轮行统一前缀 */
   const userPrefix = `api-spec-user-${seed8}`
   let fixture: WalnutRootUserFixture | null = null
+  /** clearPassword 的目标用户（不能清自己：security-policy 会撤掉自己的 RT）。
+   *  用普通用户：R1 2B 后 root 操作受保护目标要求 step-up；本 spec 钉的是清密本体。 */
+  let clearTargetFixture: SeedPermissionChainFixture | null = null
   /** 本轮自建的业务角色（给 create/update 的 roles 用） */
   let bizRoleId = ''
 
@@ -68,11 +69,27 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
     return row
   }
 
+  /**
+   * switchRole / switchRoleMode / clearPassword（security-policy）成功后授权版本 INCR，
+   * 旧 AT 下一次请求即 40120。用例要继续用同一设备，就走 refresh（RT 仍有效）换新 AT。
+   */
+  async function refreshAuth(): Promise<void> {
+    const res = await api.root('POST', api.apiPath('/auth/refresh'))
+    expectOk(res, 'refresh auth after authorization change')
+    const accessToken = bodyOf<{ accessToken: string }>(res).data.accessToken
+    api.setAuth({ ...api.getAuth()!, accessToken })
+  }
+
   beforeAll(async () => {
     app = await createApiApp()
     api = await WalnutApiClient.create(app)
 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `user-${seed8}`)
+    clearTargetFixture = await seedPermissionChainUser(app, api.pgDataSource, {
+      userNamePrefix: `user-clear-${seed8}`,
+      grantedPermissions: [],
+      deniedPermissions: [],
+    })
 
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
@@ -103,10 +120,13 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
         `${userPrefix}%`,
       ])
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
+      if (clearTargetFixture !== null) {
+        await cleanupPermissionChainSeed(api, [clearTargetFixture], [])
+      }
       await api.pgDataSource.query('DELETE FROM sys_role WHERE role_name LIKE $1', [
         `${userPrefix}%`,
       ])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
     }
@@ -123,7 +143,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
     expectOk(readRes, 'user read')
     const row = bodyOf<UserRow>(readRes).data
     expect(row.userName).toBe(`${userPrefix}-R1`)
-    // ③（2026-11）：read 出参补 roles（uuid 数组，admin 编辑表单 path 直绑）—— 与 roles_list 同源
+    // ③：read 出参补 roles（uuid 数组，admin 编辑表单 path 直绑）—— 与 roles_list 同源
     expect(row.roles).toEqual([bizRoleId])
     expect(row.roles_count).toBe(1)
     expect(row.roles_list?.[0]?.id).toBe(bizRoleId)
@@ -160,7 +180,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
     expectOk(updateRes, 'user update disable')
     const updated = bodyOf<UserRow>(updateRes).data
     expect(updated.status).toBe(false)
-    // P1-18（2026-10-28）：roles 整组替换后 current_role_id 不在新集合 → 归空
+    // roles 整组替换后 current_role_id 不在新集合 → 归空
     // （旧现状：junction 已空但 currentRole 仍指向已移出的角色）
     expect(updated.currentRole).toBeNull()
 
@@ -250,6 +270,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       api.apiPath('/system/user/me/roleMode/switch/switchable'),
     )
     expectOk(toSwitchable, 'roleMode switch to switchable')
+    await refreshAuth()
 
     const badRoleSwitch = await api.root(
       'PATCH',
@@ -263,7 +284,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
     )
     expect(roleModeRows[0]?.role_mode).toBe('switchable')
 
-    // P2-19（2026-10-29）：零配置部署（effective=GLOBAL/combinable）下行值 switchable +
+    // 零配置部署（effective=GLOBAL/combinable）下行值 switchable +
     // 目标角色在 junction 内必须可切 —— 旧实现按 effective 判，恒 40000。
     await api.pgDataSource.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
       fixture!.userId,
@@ -275,6 +296,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       api.apiPath(`/system/user/me/role/switch/${bizRoleId}`),
     )
     expectOk(switchRes, 'switchRole to second junction role (zero-config)')
+    await refreshAuth()
 
     const switchedRows: Array<{ current_role_id: string }> = await api.pgDataSource.query(
       'SELECT current_role_id FROM sys_user WHERE id = $1',
@@ -288,6 +310,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       api.apiPath(`/system/user/me/role/switch/${fixture!.roleId}`),
     )
     expectOk(backRes, 'switchRole back to root role')
+    await refreshAuth()
 
     await api.pgDataSource.query('DELETE FROM sys_user_role WHERE user_id = $1 AND role_id = $2', [
       fixture!.userId,
@@ -301,6 +324,7 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
       api.apiPath('/system/user/me/roleMode/switch/combinable'),
     )
     expectOk(backToCombine, 'roleMode switch back to combinable')
+    await refreshAuth()
     expect(bodyOf<boolean>(backToCombine).data).toBe(true)
 
     const rows: Array<{ role_mode: string }> = await api.pgDataSource.query(
@@ -355,28 +379,30 @@ describe('C 段：system/user CRUD + me/role 切换 + opaque admin clearPassword
   })
 
   it('opaque admin clearPassword → true，password identity 行删除；再清恒 true', async () => {
-    // fixture 经真实 opaque 注册落了 password identity（purpose=login）
+    // 目标用独立 fixture：clearPassword 会触发目标用户的 security-policy 全端下线，
+    // 清自己会连带撤掉本用例客户端的 RT（此后无法用 refresh 恢复）。
+    const targetId = clearTargetFixture!.userId
     const before: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2',
-      [fixture!.userId, 'password'],
+      [targetId, 'password'],
     )
     expect(before[0]?.c).toBe(1)
 
     const clearRes = await api.root('POST', api.apiPath('/auth/opaque/admin/password/clear'), {
-      id: fixture!.userId,
+      id: targetId,
     })
     expectOk(clearRes, 'opaque admin clearPassword')
     expect(bodyOf<boolean>(clearRes).data).toBe(true)
 
     const after: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2',
-      [fixture!.userId, 'password'],
+      [targetId, 'password'],
     )
     expect(after[0]?.c).toBe(0)
 
     // 无行也恒 true（identity 存在性检查后才删，幂等）
     const clearAgain = await api.root('POST', api.apiPath('/auth/opaque/admin/password/clear'), {
-      id: fixture!.userId,
+      id: targetId,
     })
     expectOk(clearAgain, 'opaque admin clearPassword again')
   })

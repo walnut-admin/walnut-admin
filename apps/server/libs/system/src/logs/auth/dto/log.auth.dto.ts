@@ -1,4 +1,5 @@
 import type { IWalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import { ApiProperty } from '@nestjs/swagger'
 import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
 import {
@@ -16,7 +17,7 @@ import {
 import { RealOmitType, RealPartialType, ResponseRowPartialType } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
 
-// 批 4 结构重构：schema/ 并入 dto/（原 schema/log.auth.schema.ts 的 SysLogAuthModel
+// 结构重构：schema/ 并入 dto/（原 schema/log.auth.schema.ts 的 SysLogAuthModel
 // 改名 SysLogAuthDTOBase），装饰器与字段本体零改动
 export class SysLogAuthDTOBase extends WalnutAdminCommonBasicModel {
   @WalnutAdminDecoratorFieldString({
@@ -106,6 +107,19 @@ export class SysLogAuthDTOBase extends WalnutAdminCommonBasicModel {
   })
   deviceId: string
 
+  /** 登录尝试的客户端形态 / 账号域（审计按端筛选；DB CHECK 封闭值域） */
+  @WalnutAdminDecoratorFieldString({
+    default: 'admin-web',
+    swaggerOptions: { title: 'client type when auth' },
+  })
+  clientType: IWalnutAdminClientType
+
+  @WalnutAdminDecoratorFieldString({
+    default: 'admin',
+    swaggerOptions: { title: 'realm when auth' },
+  })
+  realm: IWalnutAdminRealm
+
   @WalnutAdminDecoratorFieldDate({
     swaggerOptions: {
       title: 'authenticatedAt, also known as createdAt',
@@ -121,8 +135,7 @@ export class SysLogAuthDTO extends SysLogAuthDTOBase {
     Object.assign(this, partial)
   }
 
-  // B1 模板：PG 主键 id（uuid，phase2 4.15）—— @Expose 供响应序列化
-  // （ClassSerializerInterceptor excludeExtraneousValues 只放行 Expose 字段）与
+  // B1 模板：PG 主键 id（uuid，phase2 4.15）—— @Expose 供响应序列化（ClassSerializerInterceptor excludeExtraneousValues 只放行 Expose 字段）与
   // RealPickType/RealPartialType 的键枚举；入参不从这里进（主键只走路由参数的
   // uuid pipe），可选性由 required: false + default: null + uuid nullable 表达，字段不写 ?（F-38）
   @Expose()
@@ -151,7 +164,7 @@ export class SysLogAuthDTOSafe extends SysLogAuthDTO {
 }
 
 /**
- * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ * 响应面 DTO（契约收口 C2）：Safe 的字段面 + 主键 `id` 恒有。
  *
  * Safe 同时是请求派生基座（list 过滤），那里 id 必须可选 —— 响应子类只在
  * **响应声明处**（CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；`id` 的
@@ -192,11 +205,9 @@ class SysLogAuthDTOSafeRequest extends RealPartialType(
   override authenticatedAt: Date
 }
 
-// list
-// L2 sort 白名单：admin 登录日志排 userName/success/type/authenticatedAt
+// list L2 sort 白名单：admin 登录日志排 userName/success/type/authenticatedAt
 // （views/system/log/auth 四列 sorter，authenticatedAt 为 defaultSortOrder descend，
-// 有 idx_log_auth_at DESC）；userName/success/type 无索引但 admin 在用 → 保留，
-// 见报告建议补索引。实体只有 authenticated_at 一个时间列，无 createdAt/updatedAt
+// 有 idx_log_auth_at DESC）；userName/success/type 无索引但 admin 在用 → 保留，见报告建议补索引。实体只有 authenticated_at 一个时间列，无 createdAt/updatedAt
 export class SysLogAuthDTOListRequest extends CreateWalnutAdminRequestListDTO(
   SysLogAuthDTOSafeRequest,
   {

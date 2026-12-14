@@ -37,8 +37,6 @@ import VerifyCode from './components/VerifyCode.vue'
  * Architecture:
  * - This component: Flow control and state management only
  * - MethodSelect: Step 1 - Select authentication method
- * - IdentityInput: Step 2 - Input phone/email (bind mode only)
- * - VerifyCode: Step 3 - Input verification code
  */
 
 defineOptions({
@@ -142,8 +140,6 @@ async function onVerifyCode(code: string) {
       // 40119：把码交给敏感验证端点（授权写 Redis，原请求由拦截器重放）。
       // 注意服务端的 method 词表是 password/sms/mfa/email —— 组件的 totp 对应 mfa。
       //
-      // `level` / `operationType` 已是 contract 值集类型（拦截器的守卫在解析 40119
-      // meta 时按同一组值校验过），这里直接透传，不再断言。
       await verifySensitiveAPI({
         level: sensitive.level,
         operationType: sensitive.operationType,
@@ -220,8 +216,6 @@ async function onVerifyCode(code: string) {
  * 组件词表（sms / email / totp / webauthn）与 server 词表（password / sms / mfa / email）
  * 刻意不同：totp / webauthn 在服务端同属 `mfa`，`password` 不在组件面。
  *
- * `default` 分支是**穷尽断言**：`VerifyAuthMethodType` 新增值而这里没归类时编译红
- * （仓内惯用式：把剩余值赋给 `never`）。
  */
 function toServerVerifyMethod(type: VerifyAuthMethodType): IWalnutAdminConstVerifyMethod {
   switch (type) {

@@ -3,20 +3,11 @@ import type { PgExecMode } from './pg-container.ts'
  * 数据栈（独立 PG + Redis）的生命周期入口：`pnpm walnut e2e:stack:up|down|status`。
  *
  * 它**只管数据栈**：不抢 run 级锁、不碰库、不启后端 / 静态代理 / Playwright ——
- * 那些是 `scripts/run.ts` 的编排（见该文件头的硬顺序）。存在意义是 P2-5 的「一条命令看
+ * 那些是 `scripts/run.ts` 的编排（见该文件头的硬顺序）。存在意义是 的「一条命令看
  * 数据栈状态」：先确认 5433 / 6380 与两个容器就绪，再决定要不要跑 e2e；down / up 也不必
  * 每次手抄两条 compose 命令（WSL 形态的路径还要换成 `/mnt/<盘符>/…`）。
  * status 默认只读报告（退出码恒 0）；`--strict` 是给自动化的门禁判据 —— 容器 / PG·Redis
  * 任一 FAIL ⇒ 退出码 1（端口占用与基线状态是信息项，不参与判定）。
- *
- * 形态选择（与 `scripts/pg-container.ts` 同一口径，不另立判断）：
- * - `E2E_PG_EXEC_MODE=wsl`（win32 缺省）⇒ WSL 常驻栈 `docker-compose.wsl.yml`；
- * - `E2E_PG_EXEC_MODE=docker`（缺省按平台：原生 Linux / macOS 走这条）⇒ 通用栈 `docker-compose.yml`；
- * - `E2E_PG_CONTAINER` 显式给了通用 compose 的容器名（`e2e-postgres`）时，按通用栈处理 ——
- *   否则 `down` 会去停一份根本没在跑的 WSL 项目。
- *
- * 容器名与 compose 文件逐字对齐两份 compose；改其中一份必须同时改这里与 `scripts/env.ts`。
- * 所有子进程都 `windowsHide: true`（本机禁止弹可见窗口；WSL 投递天然无窗口）。
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -75,8 +66,6 @@ const PROJECT_NAMES: Record<StackShape, string> = {
  *
  * 优先级：
  * 1. `E2E_PG_CONTAINER` 恰好是通用 compose 的容器名 ⇒ 通用栈（见文件头）；
- * 2. `E2E_PG_CONTAINER` 恰好是 WSL compose 的容器名 ⇒ WSL 栈；
- * 3. 其余按 `E2E_PG_EXEC_MODE` / 平台（`resolvePgExecMode`，非法值照旧抛前置错误）。
  */
 export function resolveStackShape(
   platform: NodeJS.Platform,
@@ -192,7 +181,6 @@ function describeTarget(target: StackTarget): void {
  * FAIL ⇒ 1。
  *
  * 用 1 而不是 2：2 的语义是「环境没准备好、重跑没意义」（见 failure.ts 的退出码三档），而
- * `--strict` 是**门禁判据不成立** —— 与「跑起来了但结果不对」同一档，调用方按 FAIL 明细排障。
  */
 export function statusExitCode(strict: boolean, failures: readonly string[]): number {
   return strict && failures.length > 0 ? 1 : 0

@@ -11,9 +11,6 @@ interface Options {
  *
  * 用于解决 `defineAsyncComponent` 懒加载的 Modal 组件进入动画丢失的问题。
  * 核心思路：把「组件挂载（Mount）」和「Modal 显示（Show）」拆成两个时序。
- *
- * 打开时：store.show = true → mounted = true（触发懒加载）→ nextTick → visible = true
- * 关闭时：store.show = false → visible = false（播放离开动画）→ 延迟 unmountDelay → mounted = false（卸载）
  */
 export function useGlobalAsyncComponent(show: Ref<boolean>, options: Options = {}) {
   const mounted = ref(false)

@@ -7,48 +7,6 @@
  * 但它**一条构建都不跑**：server / admin 的产物、产物冒烟、产物去密、文档死链、迁移、worker 冒烟、
  * actionlint —— 这些散在 `ci.yml` 的 build job 与 openapi job 里，本地**没有任何入口**。
  * 于是「构建类的错」只有推上去才发现。真实的代价记在 `.github/workflows/ci.yml` 的
- * 「Build admin」一步的注释里：v0.1.4 的发版死在 `Build admin`，而**同一个提交的 CI 是绿的**
- * —— 因为 CI 命中了 turbo 缓存、压根没真构建。
- *
- * ## 与 CI 的关系（2026-11-24 起）
- *
- * 构建类步骤的**逻辑只在这里写一份**。CI 的 openapi job 里 worker 冒烟那一步，调用的就是本表的实现
- * （`pnpm walnut ci:local --only=worker-smoke`）；其余步骤在 `ci.yml` 里是同一条命令的镜像，
- * 由 `__tests__/ci-workflow.test.ts` 逐条核对 —— 两处**有意不同**的写法也断言在那儿
- * （docs 构建多一个 `--cache-dir`；迁移那一步在 `apps/server` 目录下直接跑包脚本）。
- * 所以改某一步的行为只需改这里；只改 `ci.yml` 里的命令行会让那条用例红。
- *
- * ## 顺序即依赖（与 prepush 的并行表相反）
- *
- * prepush 的各段互不牵连，所以并行；这里**必须顺序**：后一步读的是前一步的产物
- * （冒烟读 admin 的 dist、去密扫描读同一份 dist、worker 冒烟读 server 的
- * `dist/apps/worker/src/main.js`）。因此**第一个失败就中止** —— 后面的结论不可信，
- * 继续跑只会把一次失败放大成好几条假红（prepush 头部记过同类的账）。
- *
- * ## 四态不折叠
- *
- * 与 prepush 同一套口径（`lib/errors.ts`）：
- *
- * | 情形 | 抛什么 | 退出码 |
- * |---|---|---|
- * | 每一步都真跑过且通过 | 什么都不抛 | 0 |
- * | 跑过且没过（构建失败 / 断言失败） | `ViolationError` | 1 |
- * | 前置条件不成立（产物不存在、`.data` 被占用） | `PreconditionError` | 2 |
- * | 这一步**压根没跑**（本机没装 actionlint） | `SkippedError` | 3 |
- *
- * 第 3 态是这条命令最容易说谎的地方：本仓没有 actionlint 时，「全绿」实际上只意味着
- * 「除了 workflow 校验，其余都真跑过了」。汇总复用 `ci/prepush.ts` 的 `summarizeRun`，
- * 跳过的那几步**单列**在「未验证的段」一行里 —— 不许读成通过。
- *
- * ## 参数
- *
- * `--only=<id,...>` / `--skip=<id,...>`（调试单步用；未知 id 直接报错，
- * 不静默忽略 —— 拼错一个 id 却「跑完了」，是本仓最忌讳的失败形态）。
- *
- * ## 不做什么
- *
- * 不替代 `pnpm prepush`（静态门禁照样每次 push 都要跑）、不替用户装工具（没装就是没装）、
- * 不写死任何计数（步数以 {@link LOCAL_CI_STEPS} 为准，运行时用 `plan.length` 报数）。
  */
 
 import type { Buffer } from 'node:buffer'
@@ -141,10 +99,9 @@ export const LOCAL_CI_STEPS: readonly LocalCiStep[] = [
     id: 'build-admin',
     label: '构建 admin（turbo build --filter=@walnut/admin --force，不吃缓存）',
     argv: ['exec', 'turbo', 'run', 'build', '--filter=@walnut/admin', '--force'],
-    // 本地路径刻意关 Sentry 上传（2026-11-24 实测会传 ~720 个文件）；CI 路径不受影响。
+    // 本地路径刻意关 Sentry 上传（实测会传 ~720 个文件）；CI 路径不受影响。
     // 链条：build.sourcemap = env.build.sentry.enabled ⇒ 关掉它就不生成 sourcemap，
     // Sentry 插件（同样读 enabled）也不会挂上，上传自然消失。Vite 的 loadEnv 里进程 env
-    // 优先于 env 文件，所以这一个变量就够了。
     env: { VITE_BUILD_SENTRY: 'false' },
     budgetMs: 20 * MINUTE,
     why:
@@ -241,7 +198,7 @@ const CAP_TOKEN_FILE = 'tokensList.json'
  */
 const CAP_TOKEN_SEED = '{"deadbeef:0123456789abcdef":1}'
 
-/** mtime 钉到 2020：任何一次 touch / 写回都看得见 */
+/** mtime 钉到：任何一次 touch / 写回都看得见 */
 const CAP_TOKEN_MTIME = new Date('2020-01-01T00:00:00Z')
 
 /**
@@ -253,9 +210,6 @@ const CAP_TOKEN_MTIME = new Date('2020-01-01T00:00:00Z')
  *
  * 取 63.3s 这个**下界**为基线、按本仓「以实测下界为基线留 >=2 倍余量」的口径
  * （同 ci/prepush.ts 的 SLOW_GATE_BUDGET_MS），180s ≈ **2.8x**。别把它拉回 90s：
- * 1.4x 的余量在一台更慢 / 冷缓存的机器上就是随机红，而假红是门禁失效最常见的起点。
- *
- * 按这台机器调就设 {@link WORKER_POLL_TIMEOUT_ENV}（毫秒），不必改代码。
  */
 export const WORKER_POLL_TIMEOUT_MS = 180_000
 
@@ -267,7 +221,6 @@ export const WORKER_POLL_TIMEOUT_ENV = 'CI_LOCAL_WORKER_SMOKE_TIMEOUT_MS'
  * {@link WORKER_POLL_TIMEOUT_MS}。
  *
  * 与 runArgs 的预算**刻意不同**：这里不接受「不设上限」（`<= 0` / 非数字一律当没给）。
- * worker 沉默时没有上限就意味着永久挂着 —— 那不是宽容，那是再加一个没法归因的卡死。
  */
 export function workerPollTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
   const fromEnv = Number(env[WORKER_POLL_TIMEOUT_ENV])
@@ -285,7 +238,6 @@ const WORKER_STOP_TIMEOUT_MS = 15_000
  *
  * 真源是 apps/server/apps/worker/src/main.ts 里那行 logger.log(... cron jobs: N ...) ——
  * 本函数**不去 import 它**（worker 是后端内部的 app，工具链不消费它的源码），只认这一个形态。
- * 取**最后一次**出现：真出现两次时以最后一条为准（比如将来加了一行「收尾时还剩 N 个」）。
  */
 export function matchCronJobs(log: string): number | null {
   let jobs: number | null = null
@@ -326,7 +278,6 @@ export function formatSnapshot(s: FileSnapshot): string {
  * （prepush 的 runGates 里有同一份判断，两处口径必须一致）。
  *
  * 两种跳过来源：自定义步骤直接抛 SkippedError；pnpm 步骤的子进程按四态码报 3
- * （lib/cli.ts 的映射）。其余一律算失败 —— 宁可多报一条红，也不许把没验过说成验过了。
  */
 export function stepStatusOf(error: unknown): GateStatus {
   if (error instanceof SkippedError) return 'skipped'
@@ -410,7 +361,6 @@ export function selectSteps(steps: readonly LocalCiStep[], argv: readonly string
  *
  * 为什么必须合并而不是直接传 `step.env`：`runArgs` 的 `env` 是**完整**环境，替换掉就丢了
  * `PATH` / `PATHEXT`，连 pnpm 都启动不了（Windows 上尤其明显）。没有额外变量时原样返回
- * `process.env`，与改动前的行为逐字相同。
  */
 export function stepEnv(
   extra: Record<string, string> | undefined,
@@ -424,9 +374,6 @@ export function stepEnv(
  *
  * - **cwd 恒为仓库根**：从子目录跑时 pnpm <脚本> 会解析到**最近那个包**的脚本
  *   （于是「根 test」静默缩成单包 test）—— 与 prepush 的同一条理由。
- * - **不缓冲输出**：这里是顺序执行，8~12 分钟的命令必须能看见它在动（prepush 并行才需要缓冲）。
- * - 表里的 argv 写在**可执行的名字**上，先经命令表解析成真正要跑的 argv（与 prepush 同一个函数）。
- * - 预算按步给（budgetMs），整台机器都慢时用 {@link LOCAL_CI_BUDGET_ENV} 一处放宽。
  */
 async function runPnpmStep(
   step: PnpmStep,
@@ -453,8 +400,6 @@ function sleep(ms: number): Promise<void> {
  *
  * 先 rename（同一卷内是原子的，且 mtime / 权限一并保住）；跨卷时 Node 抛 EXDEV，
  * 退回复制 + 删除（Windows 上仓库在 D:、临时目录在 C:，这条分支**每天都会走**）。
- * 其余失败（EBUSY / EPERM）几乎只有一个原因：本地的 api / worker 进程还占着 .data
- * —— 那是**前置条件**（先停进程），不是脚本自己的 bug。
  */
 function moveDir(from: string, to: string): void {
   try {
@@ -476,18 +421,6 @@ function moveDir(from: string, to: string): void {
  *
  * 三条判据（顺序就是 CI 里的顺序）：
  * 1. 日志里出现 cron jobs: N 且 **N >= 1** —— cron jobs: 0 必须判红：
- *    「进程起来了但一个 cron 都没挂」正是这一步要抓的形态；
- * 2. .data/tokensList.json 的 **sha256 + size + mtime 三个值全未变** ——
- *    变了说明 CAP 求值链回到了 worker 闭包里（@cap.js/server 的 cleanup() 会删过期项并写回）；
- * 3. 前置条件：dist/apps/worker/src/main.js 必须在（第 1 步的产物），否则归 2 而不是 1。
- *
- * NODE_ENV=development 不是随手写的：production 下「开发引导密码」守卫会**直接拒绝启动**
- * （libs/config 的 pg-app-password 守卫，与 openapi:export 同口径）。
- * WALNUT_ADMIN_BOOTSTRAP_TASKS=off 只隔离 bootstrap（否则启动即跑若干含 rotateAppKey 的副作用任务），
- * **不影响 cron 注册** —— 所以计数断言依旧有效（ADR 0025）。
- *
- * 收尾：本机 .data 可能有**真实内容**，所以整目录先挪走、跑完原样挪回；
- * 中途抛异常也照样恢复（finally）。
  */
 async function workerSmoke(): Promise<void> {
   const serverDir = join(REPO_ROOT, 'apps/server')
@@ -683,8 +616,6 @@ function gateOf(step: LocalCiStep): PrepushGate {
  *
  * 三个都要保住：PreconditionError（2：先修环境）、ViolationError（1：改代码）、
  * SkippedError（3：没验过）。子进程的 ChildRunError 要**翻译**：它的 exitCode 是子进程的退出码，
- * 其中 2 恰好也是「前置条件未满足」（如 smoke:dist 没有产物时退出 2）⇒ 归 2；
- * 其余按违规处理，否则「修环境」会被说成「改代码」。
  */
 export function failureToError(failure: unknown): Error {
   if (
@@ -705,7 +636,6 @@ export function failureToError(failure: unknown): Error {
  *
  * 为什么必须多这一行：退出码 3 加上「未验证的段」很容易被读成「我自己跑挂了」。真正的原因往往只有
  * 一个（工具没装），修法也就一条命令 —— 但没人愿意为一个本机环境问题去翻源码。这里**指向文档**
- * 而不是在 CLI 里抄三种装法：抄一份就多一份会腐烂的命令（装法本身会变，文档改一处就够）。
  */
 export function skippedHint(skippedLine: string): string {
   const hint =

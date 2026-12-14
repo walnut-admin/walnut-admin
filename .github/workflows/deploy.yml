@@ -58,7 +58,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: pnpm
 
       # pnpm install 只为 pnpm setup-env（@walnut/scripts 的 dotenvx bin）服务，约 30s（store 有缓存）
@@ -465,7 +465,7 @@ jobs:
       # 这一步持续观察 2 分钟，证明服务真的在工作：镜像 tag 正确、后端出现启动标记、
       # 后端日志无致命错误、前端/入口 nginx 无 5xx、公网域名端到端 200、探针路由
       # /health/* 经 nginx 必须 404（挡板生效，见 W2-B）。详见 deploy/post-verify.sh
-      # 按 Release 记录的 digest **核对**线上实际产物（P3-lite 的后半）。
+      # 按 Release 记录的 digest **核对**线上实际产物。
       #
       # 为什么"核对"而不是"改成按 digest 拉取"：digest 在镜像构建完成后才产生，仓库内 compose
       # 只能写 tag；要按 digest 拉取得在部署时动态改写 compose，多一层改写/校验就多一个静默
@@ -544,7 +544,7 @@ jobs:
       # ---- 参考数据注入（PG seed 通道）----
       #
       # **每次部署都跑**，不再挂在输入开关上：tag 推送触发的发版走 `workflow_call`，根本没法设置
-      # 这个输入 —— 挂在开关上时"打 tag 自动部署"这条路永远不注入数据（2026-09-30 实测：
+      # 这个输入 —— 挂在开关上时"打 tag 自动部署"这条路永远不注入数据（实测：
       # v0.1.2 / v0.1.3 两次发版的注入步骤全是 skipped，线上库一直是空的）。
       #
       # 语义（`pnpm db:seed:pg` = walnut-db-seed-pg，与开发侧同一条命令）：按 id upsert，幂等可重放，
@@ -639,7 +639,7 @@ jobs:
       #
       # 为什么把它单独放在最后：后端启动期会读 app_setting（`AppTechTasksService.onModuleInit` →
       # `AppTechCacheAppSettingsService.getSetting`），空库时 `JSON.parse('undefined')` 直接抛异常、
-      # 容器起不来（2026-09-30 首次部署实测）。所以"等健康"必须排在注入之后，否则首次部署到空库
+      # 容器起不来（首次部署实测）。所以"等健康"必须排在注入之后，否则首次部署到空库
       # 一定超时失败（`up -d --wait` 会在数据注入之前就放弃）。
       #
       # 没有可跳的情形 —— 它对**每一轮部署**都有意义：它是"部署完真的健康"的判据
@@ -668,11 +668,11 @@ jobs:
 
       # 部署后验证放在**最后**：它要观察 2 分钟（镜像 tag / 后端启动标记 / 无致命错误 / 无 5xx /
       # 公网 200），而首次部署到空库时后端会在注入参考数据之前先崩一轮 —— 排在注入之前必然假红
-      # （2026-09-30 实测）。顺序：up -d（不等）→ 注入数据 → 等健康 → 再跑这条持续观察。
+      # （实测）。顺序：up -d（不等）→ 注入数据 → 等健康 → 再跑这条持续观察。
       # 诊断：在 **runner 侧**直接探测源站（`--resolve` 指到服务器 IP，绕开 CDN），把 post-verify
       # 判的四项值打出来。
       #
-      # 为什么需要它（2026-09-30 连吃三次"假设驱动修复"的教训）：post-verify 跑在服务器上，
+      # 为什么需要它（连吃三次"假设驱动修复"的教训）：post-verify 跑在服务器上，
       # 它的输出我**读不到** —— 步骤日志要鉴权，而 ssh-action 远端的 `::error::` **不会**变成注解
       # （实测过）。但 runner 侧**失败步骤的输出尾部会自动成为注解**（bake 的报错、TS1434 都是
       # 这样读到的）⇒ 这里刻意在任一项不满足时 exit 1 并打全四项值，失败原因就自己浮出来了。
@@ -739,7 +739,7 @@ jobs:
 
       # 把服务器上 post-verify 的**判定原文**取回 runner 并变成注解。
       #
-      # 为什么必须这么做（2026-09-30 反复踩过）：post-verify 跑在服务器上，它的输出我读不到 ——
+      # 为什么必须这么做（此前反复踩过）：post-verify 跑在服务器上，它的输出我读不到 ——
       # ssh-action 远端的 `::error::` **不会**被 runner 解析成注解（实测），而步骤日志要鉴权。
       # 只有 **runner 侧 `run:` 步骤的 stdout** 会进注解。所以这里在 runner 上装 sshpass、
       # 直接把 /tmp/post-verify.log 的判定行抓回来（失败时两条判据行都在：每轮的 `#N …` 快照

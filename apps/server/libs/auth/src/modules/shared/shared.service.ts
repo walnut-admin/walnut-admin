@@ -1,12 +1,24 @@
 import type { EntityManager } from 'typeorm'
+import type { IWalnutAdminClientContext } from '../client/client-context'
 import { Injectable, Logger } from '@nestjs/common'
+import { AppTechCacheAuthzService } from '@walnut-server/cache'
+import {
+  WalnutAdminExceptionAuthzVersionStale,
+  WalnutAdminExceptionClientNotAllowed,
+} from '@walnut-server/exceptions/business/auth'
 import { SysUserDeviceSharedService, SysUserLockService } from '@walnut-server/identity'
 import { AppTokenService } from '@walnut-server/token'
+import { AppDayjs } from '@walnut-server/utils/dayjs'
+import { DefaultClientType, DefaultRealm, isBrowserClientType } from '@walnut/contract'
+import { AuthPolicyService } from '../admission/auth-policy.service'
+import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
+import { AuthClientPolicyService } from '../client/client-policy.service'
 import { AuthRefreshSharedService } from '../refresh/shared/refresh.shared.service'
 import { AuthSessionService } from '../session/session.service'
+import { digestLogIdentifier } from './log-privacy'
 
 /**
- * B7b 归一：refresh 写腿（generateRefreshToken）迁 PG —— 事务句柄
+ * refresh 写腿（generateRefreshToken）迁 PG —— 事务句柄
  * `dbSession: ClientSession` → `em?: EntityManager`（controller 传 ctx.em）。
  */
 @Injectable()
@@ -19,62 +31,195 @@ export class AuthSharedService {
     private readonly userDeviceSharedService: SysUserDeviceSharedService,
     private readonly authSessionService: AuthSessionService,
     private readonly userLockService: SysUserLockService,
+    private readonly cacheAuthzService: AppTechCacheAuthzService,
+    // 端级策略 + 登录入口 realm 绑定
+    private readonly clientPolicyService: AuthClientPolicyService,
+    // 认证领域事件（结构化日志 + 指标，不新增基础设施）
+    private readonly authAuditService: AuthAuditService,
+    // 登录身份一致性（realm 比较统一在 admission policy；K6 起无条件 enforce）
+    private readonly authPolicyService: AuthPolicyService,
   ) {}
 
   /**
    * @description generate auth tokens, return accessToken and refreshToken
+   * `clientContext` 由登录入口解析（header / body / 默认 admin-web）。本方法负责：
+   * 1. realm 绑定校验（K6 起无条件 enforce）；2. 读端级策略、应用「拒绝 / 替换 / 共享」与 max_sessions；
+   * 3. 会话记录写入 realm/clientType/绝对上限，AT/RT claims 同步；RT 行写 client_type。不传 `clientContext` 的旧调用方保持 admin / admin-web 行为（零回归）。
    */
   async generateAuthTokens(
     payload: IWalnutAdminAccessTokenPayload,
     deviceId: string,
     em?: EntityManager,
     sessionKey?: string,
+    clientContext?: IWalnutAdminClientContext,
   ) {
-    // 1. create auth session
+    const context: IWalnutAdminClientContext = clientContext ?? {
+      clientType: DefaultClientType,
+      isBrowser: true,
+      declared: false,
+    }
+
+    // K7a：会话 realm 只取 payload（账号 `user.realm` 的签发快照），不再从
+    // clientType 推导，也没有 context.realm 默认值。载体是否允许该域仍是纵深断言
+    // （40121）：登录入口的主判定在 `assertLoginEntryRealm`（40137）。
+    const sessionRealm = payload.realm ?? DefaultRealm
+    this.authPolicyService.assertCarrierRealm({
+      userRealm: sessionRealm,
+      userId: payload.userId,
+      clientType: context.clientType,
+    })
+
+    // 策略按「用户实际 realm × 入口 clientType」读取：跨域登录在此前已被
+    // 载体断言拒绝，仍按用户所属账号域取策略，避免 app 用户套用 admin 的绝对上限。
+    const policy = await this.clientPolicyService.resolve(sessionRealm, context.clientType)
+
+    // 不可满足的端策略必须在建 session / RT 之前拒绝（40122）：
+    // - status=false 的端签出的会话在 access / refresh 都会被拦，登录只是骗客户端；
+    // - native 端 require_cap=true 表示该载体没有 CAP 通道，签发后无法满足义务。
+    if (!policy.status) {
+      throw new WalnutAdminExceptionClientNotAllowed()
+    }
+    if (!isBrowserClientType(policy.clientType) && policy.requireCap) {
+      throw new WalnutAdminExceptionClientNotAllowed()
+    }
+
+    const absoluteTtlSeconds = await this.clientPolicyService.resolveAbsoluteTtlSeconds(policy)
+    const absoluteExpiresAt = AppDayjs().add(absoluteTtlSeconds, 'seconds').toDate()
+
+    // 先按策略处理既有会话（拒绝由 generateRefreshToken 的现役行判定兜底）
+    await this.authRefreshSharedService.applyNewLoginPolicy(payload.userId, deviceId, policy, em)
+
+    // 1. create auth session（realm / clientType / 绝对上限随会话写入）
     const { sessionId, authSessionKey } = await this.authSessionService.createAuthSession(
       payload.userId,
       deviceId,
       sessionKey,
+      {
+        realm: sessionRealm,
+        clientType: context.clientType,
+        absoluteExpiresAt: absoluteExpiresAt.getTime(),
+      },
     )
 
-    // F-06：sessionKey 是会话签名派生根密钥（Redis 只存哈希、原文只回传给客户端一次）；
+    // sessionKey 是会话签名派生根密钥（Redis 只存哈希、原文只回传给客户端一次）；
     // 打 sessionId 足以定位会话，打 key 等于把会话根密钥写进轮转日志。
-    this.logger.log(`Auth Session created, sessionId: ${sessionId}`)
+    this.logger.log(
+      `Auth Session created, sessionId: ${sessionId}, clientType: ${context.clientType}`,
+    )
 
-    // 2. generate access token with sid
+    // 2. generate access token with sid + av（授权版本号进 AT，JWT 层逐请求比对）
+    // payload 的 av 是**角色组装之前**读取的（identity 登录 payload
+    // 组装点负责）。签 AT 前复读版本：若组装期间发生角色变更 INCR，旧角色不能配新 av，直接 40120 并删除刚建会话，让客户端重登。签完再复读一次兜住封装/签名窗口。
+    const av = await this.cacheAuthzService.getVersion(payload.userId)
+    if (payload.av !== undefined && payload.av !== av) {
+      await this.authSessionService.revokeSession(payload.userId, deviceId, sessionId)
+      throw new WalnutAdminExceptionAuthzVersionStale()
+    }
     const accessToken = await this.tokenService.generateJwtAccessToken({
       ...payload,
+      realm: sessionRealm,
+      ct: context.clientType,
       sid: sessionId,
+      av,
     })
+    if ((await this.cacheAuthzService.getVersion(payload.userId)) !== av) {
+      await this.authSessionService.revokeSession(payload.userId, deviceId, sessionId)
+      throw new WalnutAdminExceptionAuthzVersionStale()
+    }
     this.logger.log(`Access Token created`)
 
     // 3. generate refresh token jti with sid
-    const refreshTokenJti = await this.authRefreshSharedService.generateRefreshToken(
-      payload.userId,
-      deviceId,
-      sessionId,
-      em,
+    // 同设备已有现役 RT → 40109；旧实现只回滚 PG，刚建的 Redis 会话成为孤儿
+    // （无任何 AT 引用、TTL 与 RT 同长）。这里补偿删除本次新建的会话再抛。
+    let refreshTokenJti: string
+    try {
+      refreshTokenJti = await this.authRefreshSharedService.generateRefreshToken(
+        payload.userId,
+        deviceId,
+        sessionId,
+        em,
+        {
+          clientType: context.clientType,
+          realm: sessionRealm,
+          absoluteExpiresAt,
+        },
+      )
+    } catch (error) {
+      // 补偿删除失败不得掩盖原始 40109 语义（否则客户端拿到 50000 而不是 DuplicateSignIn）
+      try {
+        await this.authSessionService.revokeSession(payload.userId, deviceId, sessionId)
+      } catch (cleanupError) {
+        this.logger.warn(
+          `Failed to clean orphan session after sign-in failure: ${
+            cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+          }`,
+        )
+      }
+      throw error
+    }
+    // jti 就是刷新凭据、deviceId 是会话设备键：info 日志只留摘要（确定性可关联，
+    // 无法从日志还原原文）。日志留存 14 天，原文等于把会话交给任何能读日志的人。
+    this.logger.log(
+      `Refresh Token JTI created, refreshTokenJti: ${digestLogIdentifier(refreshTokenJti)}`,
     )
-    this.logger.log(`Refresh Token JTI created, refreshTokenJti: ${refreshTokenJti}`)
 
     // 4. bind current device to user
-    // （B7c 归一：user_device 写腿收进同一 PG 事务 —— refresh（步骤 3）与设备绑定
-    // 联动原子提交/回滚，B7 核心验收「登录 refresh + device 同事务」的最后一腿）
+    // user_device 写腿收进同一 PG 事务 —— refresh（步骤 3）与设备绑定
+    // 联动原子提交/回滚，核心验收「登录 refresh + device 同事务」的最后一腿）
     const bindedDevice = await this.userDeviceSharedService.bindDeviceForUser(
       payload.userId,
       deviceId,
       em,
     )
-    this.logger.log(`User Device bound, deviceId: ${bindedDevice.deviceId}`)
+    this.logger.log(`User Device bound, deviceId: ${digestLogIdentifier(bindedDevice.deviceId)}`)
 
-    // 5. I3 方案②（L1，2026-11-27）：完整登录 = 身份重新证明 ⇒ 按 lockCrossDevice 自动解锁。
-    //    放在设备绑定之后（单设备分支要更新本设备行）；所有登录通道（OPAQUE / OTP /
-    //    Google / GitHub / Gitee）都经过本方法，语义同构。
-    //    DuplicateSignIn 组合：同 (userId, deviceId) 有现役 RT 时步骤 3 已抛 40109，
-    //    本步骤只在「换设备登录」或「先 signout 再登录」时可达 —— 都是真实的新凭据证明。
-    //    登录链路全部挂 @WalnutTx，输出腿的 after-commit 缓存写安全。
+    // 5. I3 方案②（L1）：完整登录 = 身份重新证明 ⇒ 按 lockCrossDevice 自动解锁。放在设备绑定之后（单设备分支要更新本设备行）；所有登录通道（OPAQUE / OTP / Google / GitHub / Gitee）都经过本方法，语义同构。
+    // DuplicateSignIn 组合：同 (userId, deviceId) 有现役 RT 时步骤 3 已抛 40109，
+    // 本步骤只在「换设备登录」或「先 signout 再登录」时可达 —— 都是真实的新凭据证明。登录链路全部挂 @WalnutTx，输出腿的 after-commit 缓存写安全。
     await this.userLockService.unlockOnLoginSuccess(payload.userId, deviceId, em)
 
-    return { accessToken, refreshTokenJti, authSessionKey: authSessionKey.toString('base64') }
+    // 6. /：写实时授权快照（登录 payload 本就是从 DB 实时组装的 membership）。
+    // best-effort：写失败只降级为「JWT 层回退 AT payload」，不该让一次成功登录失败。
+    try {
+      await this.cacheAuthzService.setLiveSnapshot(payload.userId, {
+        av,
+        roleIds: payload.roleIds,
+        roleNames: payload.roleNames,
+        roleMode: payload.roleMode,
+        currentRole: payload.currentRole ?? null,
+        currentRoleName: payload.currentRoleName,
+        mfaSetup: payload.mfaSetup,
+        realm: sessionRealm,
+      })
+    } catch (error) {
+      this.logger.warn(
+        `Failed to write live authz snapshot for user ${payload.userId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+    }
+
+    // 登录成功领域事件（会话/AT/RT/设备绑定全部完成之后）
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.LOGIN,
+      outcome: 'success',
+      userId: payload.userId,
+      realm: sessionRealm,
+      clientType: context.clientType,
+      deviceId,
+      sessionId,
+      reason: 'sign-in',
+    })
+
+    // clientType 是本次写入 RT 行的端类型 —— 登录端点据此判定响应体是否回 jti
+    // （与轮换端点同一条 helper 口径）。sessionId 供登录端点绑定 per-session 凭据
+    // （小程序 signKey）：不额外暴露任何 token 材料，只是刚创建会话的标识。
+    return {
+      accessToken,
+      refreshTokenJti,
+      clientType: context.clientType,
+      authSessionKey: authSessionKey.toString('base64'),
+      sessionId,
+    }
   }
 }

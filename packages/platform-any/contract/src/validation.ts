@@ -7,16 +7,6 @@
  *
  * 为什么必须上收（C6）：这些数字原先同时手抄在 server 的 class-validator 选项、
  * server 的 OpenAPI 声明与 admin 的表单规则里。三处各自漂移的后果不是编译错误，
- * 而是「文档写的约束 / 运行时真校验 / 前端先挡一道」互相对不上 —— 例如锁屏密码
- * 6..64 在 server DTO 与两个 admin 页面各写一遍，个人页改密则写成 8..32。
- *
- * 消费约定：
- * - server DTO 的 `validateOptions` 与 `swaggerOptions` 都从这里取值；field 装饰器
- *   会把 `minLen` / `maxLen` / `min` / `max` / `pattern` 同步进 OpenAPI（C6 结构修复）；
- * - admin 的表单规则 / 输入框 `minlength` / `maxlength` / 分页选项引用同一常量。
- *
- * D3（2026-11-30 评审）：登录口令只把长度（8..80）收进合同；复杂度规则
- * （admin `checkStrStrong`）保留为纯前端 UX 提示，不做服务端校验。
  */
 
 // ---------------------------------------------------------------- 列表分页
@@ -33,7 +23,7 @@ export const DEFAULT_PAGE = 1
 // ---------------------------------------------------------------- 口令 / 验证码长度
 
 /**
- * 登录口令长度下限（D3 拍板 8..80）。
+ * 登录口令长度下限（拍板 8..80）。
  *
  * OPAQUE 链路里 server 只收 `start` / `finish` 协议消息、**永远收不到明文口令**
  * （见 admin `api/request.d.ts` 的说明）—— 所以本常量没有 server DTO 消费点：
@@ -43,7 +33,7 @@ export const DEFAULT_PAGE = 1
  */
 export const LOGIN_MIN_LENGTH = 8
 
-/** 登录口令长度上限（D3 拍板 8..80） */
+/** 登录口令长度上限（拍板 8..80） */
 export const LOGIN_MAX_LENGTH = 80
 
 /** 锁屏密码长度下限（server `SysUserLockDTOBase.lockPwdHash` 与 admin 锁屏设置同源） */
@@ -63,6 +53,26 @@ export const VERIFY_CODE_LENGTH = 6
  * `SysUserMfaDeviceVerifyTotpDTO` 与 admin 验证码输入框共用）
  */
 export const BACKUP_CODE_MAX_LENGTH = 20
+
+// ---------------------------------------------------------------- 端级认证策略
+
+/** 每用户每端最大会话数下限（`auth_client_policy.max_sessions`） */
+export const CLIENT_POLICY_MAX_SESSIONS_MIN = 1
+
+/** 每用户每端最大会话数上限 */
+export const CLIENT_POLICY_MAX_SESSIONS_MAX = 100
+
+/** 绝对会话上限（秒）下限：1 分钟 */
+export const CLIENT_POLICY_MIN_ABSOLUTE_TTL_SECONDS = 60
+
+/** 绝对会话上限（秒）上限：365 天 */
+export const CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS = 365 * 24 * 60 * 60
+
+/** 策略变更原因最短长度（审计的 why） */
+export const CLIENT_POLICY_REASON_MIN_LENGTH = 4
+
+/** 策略变更原因最长长度 */
+export const CLIENT_POLICY_REASON_MAX_LENGTH = 200
 
 // ---------------------------------------------------------------- 其他数量 / 范围上限
 

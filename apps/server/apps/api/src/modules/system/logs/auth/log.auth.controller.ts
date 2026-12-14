@@ -12,7 +12,12 @@ import {
   WalnutAdminDecoratorParamUuid,
   WalnutAdminDecoratorParamUuids,
 } from '@walnut-server/decorators/params'
-import { WalnutAdminDecoratorHasPermission, WalnutAdminDecoratorUser } from '@walnut-server/guards'
+import {
+  RequireRealm,
+  WalnutAdminDecoratorHasPermission,
+  WalnutAdminDecoratorUser,
+  WalnutAdminDecoratorVisitorDeny,
+} from '@walnut-server/guards'
 import {
   SysLogAuthDTODeleteResponse,
   SysLogAuthDTOListRequest,
@@ -20,15 +25,15 @@ import {
   SysLogAuthDTOResponse,
   SysLogAuthService,
 } from '@walnut-server/system'
-import { SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 const { WalnutAdminDecoratorDelete, WalnutAdminDecoratorDeleteMany, WalnutAdminDecoratorList } =
   WalnutCrudDecorators({
     title: WalnutAdminConstDecoratorLogOperateTitle.LOG_AUTH,
-    // C2 / D5：delete 的响应面 id 恒有 —— 用响应版 DTO 声明（SysLogAuthDTO 继续只做派生基座）
+    // C2：delete 的响应面 id 恒有 —— 用响应版 DTO 声明（SysLogAuthDTO 继续只做派生基座）
     DTO: SysLogAuthDTOResponse,
-    // list 行是 RealPartialType(SysLogAuthDTOSafe)：字段集一致、全部可选 + 主键 id 必填（P2-6 收尾）。
+    // list 行是 RealPartialType(SysLogAuthDTOSafe)：字段集一致、全部可选 + 主键 id 必填（收尾）。
     listResponseDTO: SysLogAuthDTOListResponse,
   })
 
@@ -40,6 +45,7 @@ const { WalnutAdminDecoratorDelete, WalnutAdminDecoratorDeleteMany, WalnutAdminD
 @Controller(SystemRoutes.LOG_AUTH)
 @ApiTags('system/log/auth')
 @UseGuards(JwtAccessGuard)
+@RequireRealm(Realm.ADMIN)
 export class SysLogAuthController {
   constructor(private readonly logAuthService: SysLogAuthService) {}
 
@@ -72,6 +78,7 @@ export class SysLogAuthController {
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.LOG.AUTH.LIST)
   @WalnutAdminDecoratorList()
+  @WalnutAdminDecoratorVisitorDeny()
   async list(@Body() payload: SysLogAuthDTOListRequest) {
     return plainToInstance(SysLogAuthDTOListResponse, await this.logAuthService.list(payload))
   }

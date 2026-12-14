@@ -25,8 +25,8 @@ import { SysUserIdentitySharedService } from './shared/user_identity.shared.serv
 import { SysUserIdentityBasicRepository } from './user_identity.basic.repository'
 
 /**
- * B7a 迁移：事务句柄 `dbSession?: ClientSession` → `em?: EntityManager`（纯透传，
- * B1 模板）；`existing._id.toString()` → `existing.id`（PG 实体即 POJO）。
+ * 迁移：事务句柄 `dbSession?: ClientSession` → `em?: EntityManager`（纯透传，
+ * 模板）；`existing._id.toString` → `existing.id`（PG 实体即 POJO）。
  */
 @Injectable()
 export class SysUserIdentityService {
@@ -69,16 +69,28 @@ export class SysUserIdentityService {
     language: LocaleType,
   ) {
     const { identifier } = dto
+    // 发码与验码必须使用同一个规范化值（否则验证码缓存键不一致，计划 §3.9）；
+    // security 等非登录用途保持原文。
+    const normalizedIdentifier =
+      purpose === 'login'
+        ? this.identitySharedService.normalizeLoginValue(type, identifier)
+        : identifier
 
     // Check 1: Already bound by current user
     await this.identitySharedService.assertIdentityNotExists(userId, type, purpose)
 
     // Check 2: Value already used by another user
-    await this.identitySharedService.assertValueNotExists(type, purpose, identifier)
+    await this.identitySharedService.assertValueNotExists(type, purpose, normalizedIdentifier)
 
-    // All checks passed - send verification code
+    // All checks passed - send verification code（purpose 绑定）
     const otpType = this.identitySharedService.getOtpType(type)
-    await this.otpService.sendVerifyCode(otpType, identifier, language, userId)
+    await this.otpService.sendVerifyCode(
+      otpType,
+      normalizedIdentifier,
+      language,
+      userId,
+      `identity:${purpose}`,
+    )
   }
 
   // Bind identity (step 2: verify code and create)
@@ -91,8 +103,8 @@ export class SysUserIdentityService {
   ) {
     const { identifier, verifyCode, setAsSecurity } = dto
 
-    // Step 1: Verify the verification code
-    await this.identitySharedService.verifyOtpCode(type, identifier, verifyCode, userId)
+    // Step 1: Verify the verification code（与发送同 purpose）
+    await this.identitySharedService.verifyOtpCode(type, identifier, verifyCode, userId, purpose)
 
     // Step 2: Check if already exists
     await this.identitySharedService.assertIdentityNotExists(userId, type, purpose, em)
@@ -101,7 +113,7 @@ export class SysUserIdentityService {
     await this.identitySharedService.assertValueNotExists(type, purpose, identifier, em)
 
     // Step 4: Prepare identity value
-    const identityValue = this.identitySharedService.prepareIdentityValue(type, identifier)
+    const identityValue = this.identitySharedService.prepareIdentityValue(type, identifier, purpose)
 
     // Step 5: Create identity
     const result = await this.userIdentityRepoService.createIdentity(
@@ -177,8 +189,7 @@ export class SysUserIdentityService {
     const existing = await this.identitySharedService.getIdentityOrThrow(userId, type, purpose, em)
 
     // Cannot unbind if it's the only verified login method
-    //
-    // P2-25（2026-10-29）：password 不再豁免 keep-one 判据 —— 旧实现把 password 排除在外，
+    // password 不再豁免 keep-one 判据 —— 旧实现把 password 排除在外，
     // 只有口令一种登录方式的用户可以把口令解绑掉，账号再无任何可用登录方式。
     if (purpose === WalnutAdminConstSysUserIdentityPurpose.LOGIN) {
       await this.assertCanUnbind(userId, type, em)
@@ -232,7 +243,7 @@ export class SysUserIdentityService {
 
     const updatePayload: Partial<SysUserIdentityEntity> = {}
 
-    // P1-6③ 修复（2026-10-28）：判据从 `!== undefined` 改 `!= null` —— partial DTO 经
+    // ③ 修复：判据从 `!== undefined` 改 `!= null` —— partial DTO 经
     // 全局 ValidationPipe 深度实例化后，未给键以**显式 null** 落实例；旧判据把 null 当
     // 「给了值」→ verified 分支恒命中 useVerifyEndpoint，任何 body 都到不了改值逻辑。
     if (value != null) {
@@ -240,7 +251,7 @@ export class SysUserIdentityService {
       await this.identitySharedService.assertValueNotExists(type, purpose, value, em)
 
       // Prepare new identity value
-      const identityValue = this.identitySharedService.prepareIdentityValue(type, value)
+      const identityValue = this.identitySharedService.prepareIdentityValue(type, value, purpose)
       Object.assign(updatePayload, identityValue)
 
       // Reset verified to false when changing value - requires re-verification
@@ -249,7 +260,7 @@ export class SysUserIdentityService {
     }
 
     if (verified != null) {
-      // Can only set verified through verify() endpoint with code verification
+      // Can only set verified through verify endpoint with code verification
       throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.useVerifyEndpoint' })
     }
 
@@ -288,9 +299,15 @@ export class SysUserIdentityService {
       purpose,
     )
 
-    // Send verification code
+    // Send verification code（purpose 绑定）
     const otpType = this.identitySharedService.getOtpType(type)
-    await this.otpService.sendVerifyCode(otpType, identifier, language, userId)
+    await this.otpService.sendVerifyCode(
+      otpType,
+      identifier,
+      language,
+      userId,
+      `identity:${purpose}`,
+    )
   }
 
   // Verify identity (verify code and mark as verified)
@@ -312,8 +329,8 @@ export class SysUserIdentityService {
       em,
     )
 
-    // Step 2: Verify the verification code
-    await this.identitySharedService.verifyOtpCode(type, identifier, verifyCode, userId)
+    // Step 2: Verify the verification code（与发送同 purpose）
+    await this.identitySharedService.verifyOtpCode(type, identifier, verifyCode, userId, purpose)
 
     // Step 3: Mark as verified
     return this.identityBasicRepo.updateByField(

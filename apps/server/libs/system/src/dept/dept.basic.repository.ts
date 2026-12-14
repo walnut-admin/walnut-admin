@@ -25,17 +25,10 @@ export interface ISysDeptSubtreeRow {
 
 /**
  * 部门基础仓库 —— 邻接表树的 PG 查询能力（对齐 area.basic.repository 的手法）：
- *
- * - 日常路径：按 parent 查一层（`findChildrenByParentId`，根节点 parentId=null 走
- *   `IS NULL`）—— `idx_dept_parent` 是 partial index，根节点查询走 seq scan（部门表量级小，
- *   与 area 的顶层省份同口径）；
- * - 子树 / 整树：`findSubtreeById` 走 `WITH RECURSIVE ... CYCLE`（PG 14+ 环保护兜底），
- *   每层展开是一次 `idx_dept_parent` 索引扫描；成环数据由 `is_cycle` 标记并终止，
- *   查询永不悬挂（数据质量第一道防线是应用层的前置校验：parent 不得是自身/后代）；
- * - 引用计数：`countEmployeesByDeptId` 供删除前的前置校验（FK RESTRICT 是最后防线）。
- *
- * 实现说明（同 area 批）：`WITH RECURSIVE ... CYCLE` 是 TypeORM QueryBuilder 没有表达式
- * 形态的 PG 方言结构，用**固定语句文本 + 绑定参数**的原生 SQL（无任何值拼接）。
+ * 日常路径：按 parent 查一层（`findChildrenByParentId`，根节点 parentId=null 走 `IS NULL`）—— `idx_dept_parent` 是 partial index，根节点查询走 seq scan（部门表量级小，与 area 的顶层省份同口径）；
+ * 子树 / 整树：`findSubtreeById` 走 `WITH RECURSIVE ... CYCLE`（PG 14+ 环保护兜底），每层展开是一次 `idx_dept_parent` 索引扫描；成环数据由 `is_cycle` 标记并终止，查询永不悬挂（数据质量第一道防线是应用层的前置校验：parent 不得是自身/后代）；
+ * 引用计数：`countEmployeesByDeptId` 供删除前的前置校验（FK RESTRICT 是最后防线）。
+ * 实现说明（同 area 批）：`WITH RECURSIVE ... CYCLE` 是 TypeORM QueryBuilder 没有表达式形态的 PG 方言结构，用**固定语句文本 + 绑定参数**的原生 SQL（无任何值拼接）。
  */
 @Injectable()
 export class SysDeptBasicRepository extends WalnutAdminCommonPgBaseRepository<SysDeptEntity> {
@@ -63,17 +56,9 @@ export class SysDeptBasicRepository extends WalnutAdminCommonPgBaseRepository<Sy
 
   /**
    * @description 事务内对给定行加悲观写锁（`SELECT ... FOR UPDATE`），返回是否真的加了锁
-   *
-   * F-25：部门移动的防环是 check-then-write（读子树 → 判交 → 改 parent_id），并发两笔
-   * 互为父子的移动会在读与写之间互换状态、双双通过校验后把环写进库。调用方在事务内
-   * 锁住「被移动行 + 目标父行」即可把这两笔串行化（等锁者醒来读到的是胜者提交后的
-   * 新邻接关系，子树判定因此能看见环）。
-   *
-   * - **按 id 升序**加锁：两笔反向移动（A→B / B→A）锁的是同一对行，固定顺序才不会被
-   *   PG 判成 deadlock（无序遍历下 A→B 与 B→A 会各持一把互等）；
-   * - 只在**活跃事务**里下锁：`FOR UPDATE` 在连接级 manager 上是单语句事务，锁语句结束
-   *   即释放（同 refresh.repo.findByJti 的口径），此时退化为普通读并返回 false；
-   * - 行不存在不报错（父节点不存在由调用方的存在性校验翻译成受控 400）。
+   * F-25：部门移动的防环是 check-then-write（读子树 → 判交 → 改 parent_id），并发两笔互为父子的移动会在读与写之间互换状态、双双通过校验后把环写进库。调用方在事务内锁住「被移动行 + 目标父行」即可把这两笔串行化（等锁者醒来读到的是胜者提交后的新邻接关系，子树判定因此能看见环）。
+   * **按 id 升序**加锁：两笔反向移动（A→B / B→A）锁的是同一对行，固定顺序才不会被 PG 判成 deadlock（无序遍历下 A→B 与 B→A 会各持一把互等）；
+   * 只在**活跃事务**里下锁：`FOR UPDATE` 在连接级 manager 上是单语句事务，锁语句结束即释放（同 refresh.repo.findByJti 的口径），此时退化为普通读并返回 false；行不存在不报错（父节点不存在由调用方的存在性校验翻译成受控 400）。
    */
   public async lockByIdsForUpdate(
     ids: Array<string | null | undefined>,

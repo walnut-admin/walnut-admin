@@ -4,6 +4,7 @@ import { ApiTags } from '@nestjs/swagger'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  RequireRealm,
   WalnutAdminDecoratorDecryptRequest,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorHasPermission,
@@ -17,7 +18,7 @@ import {
   SysUserLockUnLockDto,
 } from '@walnut-server/identity'
 import { WalnutAdminPipeDeviceId } from '@walnut-server/pipes'
-import { SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 /**
@@ -26,6 +27,7 @@ import { plainToInstance } from 'class-transformer'
  */
 @Controller(SystemRoutes.USER_DEVICE)
 @ApiTags('system/user/device')
+@RequireRealm(Realm.ADMIN)
 export class SysUserDeviceController {
   constructor(private readonly userDeviceService: SysUserDeviceService) {}
 
@@ -106,10 +108,9 @@ export class SysUserDeviceController {
     description: 'unlock user device',
     primitive: 'boolean',
   })
-  // L2（2026-11-27）：设备列表的「解锁该设备」与 `lock/unlock` 是同一个
+  // L2：设备列表的「解锁该设备」与 `lock/unlock` 是同一个
   // `SysUserLockUnLockDto`，security 模式同样要提交锁屏密码。L1 只把信封接到
-  // lock/preference 与 lock/unlock；这里补齐设备维度的同一字段，避免锁屏密码以明文
-  // 进签名原文 / 网络抓包（未启用信封的客户端仍原样透传，灰度兼容）。
+  // lock/preference 与 lock/unlock；这里补齐设备维度的同一字段，避免锁屏密码以明文进签名原文 / 网络抓包（未启用信封的客户端仍原样透传，灰度兼容）。
   @WalnutAdminDecoratorDecryptRequest(['lockPwdHash'] as const)
   async unlockUserDevice(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
@@ -119,8 +120,7 @@ export class SysUserDeviceController {
   ) {
     // F-28：`SysUserLockUnLockDto` 是 RealPartialType ⇒ lockPwdHash 可缺省，而「非 security
     // 锁屏模式不需要解锁密码」是现状语义（shared service 的 hasPwd 判定把 '' / null /
-    // undefined 视为同一件事：未提交密码）。这里显式归一成空串，去掉掩盖可空契约的
-    // 非空断言；security 模式下缺密码仍由 shared service 报受控 40000，行为不变。
+    // undefined 视为同一件事：未提交密码）。这里显式归一成空串，去掉掩盖可空契约的非空断言；security 模式下缺密码仍由 shared service 报受控 40000，行为不变。
     const lockPwdHash = body.lockPwdHash ?? ''
 
     await this.userDeviceService.unlockUserDeviceWithUserIdAndDeviceId(

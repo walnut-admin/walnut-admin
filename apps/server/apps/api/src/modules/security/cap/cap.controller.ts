@@ -2,8 +2,9 @@ import type { Solution } from '@cap.js/server'
 import type { SchemaObject } from '@nestjs/swagger'
 import { Body, Controller, HttpCode, HttpStatus, Post, Req } from '@nestjs/common'
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
-import { WalnutAdminGuardJwtFree } from '@walnut-server/auth'
 import {
+  Public,
+  RequireClientType,
   WalnutAdminDecoratorFreeResponse,
   WalnutAdminDecoratorThrottle,
   WalnutAdminGuardCapFree,
@@ -12,7 +13,7 @@ import {
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import { SecurityCapService, SecurityCapSettingService } from '@walnut-server/security'
-import { SecurityRoutes } from '@walnut/contract'
+import { ClientType, SecurityRoutes } from '@walnut/contract'
 
 /**
  * F-18（DOC-07）：cap 两端点是 @WalnutAdminDecoratorFreeResponse() —— 响应**不套**
@@ -75,7 +76,14 @@ const CAP_REDEEM_SCHEMA: SchemaObject = {
 @Controller(SecurityRoutes.CAP)
 @ApiTags('security/cap')
 @WalnutAdminGuardCapFree()
-@WalnutAdminGuardJwtFree()
+// K3.5：匿名 CAP 挑战是登录前置，所有端的浏览器/原生壳都要能取；显式收窄到已知端。
+@Public({ reason: 'CAP challenge/redeem: anonymous proof-of-work before login' })
+@RequireClientType(
+  ClientType.ADMIN_WEB,
+  ClientType.ADMIN_DESKTOP,
+  ClientType.MINIAPP,
+  ClientType.MOBILE_APP,
+)
 @WalnutAdminGuardDeviceFree()
 @WalnutAdminGuardLockFree()
 @WalnutAdminDecoratorThrottle(SecurityCapSettingService)

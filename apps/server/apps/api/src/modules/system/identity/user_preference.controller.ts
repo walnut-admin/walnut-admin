@@ -1,9 +1,11 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Patch } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 
-import { WalnutAdminGuardJwtOptional } from '@walnut-server/auth'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  Public,
+  RequireClientType,
+  RequireRealm,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardDeviceFree,
@@ -19,7 +21,7 @@ import {
   SysUserPreferenceResponseDTO,
   SysUserPreferenceService,
 } from '@walnut-server/identity'
-import { SystemEndpointRoutes, SystemPermissions } from '@walnut/contract'
+import { ClientType, Realm, SystemEndpointRoutes, SystemPermissions } from '@walnut/contract'
 
 @Controller(SystemEndpointRoutes.USER_PREFERENCE)
 @ApiTags('system/user/preference')
@@ -28,17 +30,24 @@ export class SysUserPreferenceController {
 
   @Get('read')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminGuardJwtOptional()
   @WalnutAdminGuardLockFree()
   @WalnutAdminGuardSignFree()
   @WalnutAdminGuardMFAFree()
   @WalnutAdminGuardDeviceFree()
-  // 批次 8 / B3（2026-11）：撤掉 @WalnutAdminGuardIpFree() —— JwtOptional 只影响
-  // 「谁的身份」，不影响「这个 IP 还能不能来」；被拉黑 IP 拿到的偏好默认值没有价值。
   @ApiWalnutOkResponse({
     description: 'Get current user preference',
     DTO: SysUserPreferenceResponseDTO,
   })
+  @Public({
+    reason: 'user preference read: anonymous callers get defaults (JwtOptional)',
+    auth: 'optional',
+  })
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async get(@WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload) {
     const res = await this.preferenceService.getPreferenceForUser(user?.userId)
     return new SysUserPreferenceResponseDTO(res)
@@ -51,6 +60,7 @@ export class SysUserPreferenceController {
     description: 'Update current user basic preference',
     primitive: 'boolean',
   })
+  @RequireRealm(Realm.ADMIN)
   async basic(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Body() payload: SysUserPreferenceDTOBasicRequest,
@@ -65,6 +75,7 @@ export class SysUserPreferenceController {
     description: 'Update current user accessibility preference',
     primitive: 'boolean',
   })
+  @RequireRealm(Realm.ADMIN)
   async accessibility(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Body() payload: SysUserPreferenceDTOAccessibilityRequest,
@@ -79,6 +90,7 @@ export class SysUserPreferenceController {
     description: 'Update current user theme preference',
     primitive: 'boolean',
   })
+  @RequireRealm(Realm.ADMIN)
   async theme(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Body() payload: SysUserPreferenceDTOThemeRequest,
@@ -93,6 +105,7 @@ export class SysUserPreferenceController {
     description: 'Update current user layout preference',
     primitive: 'boolean',
   })
+  @RequireRealm(Realm.ADMIN)
   async layout(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Body() payload: SysUserPreferenceDTOLayoutRequest,

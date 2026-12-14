@@ -5,15 +5,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardLock } from '../lock.guard'
 
 /**
- * Lock guard 的 deviceId 判空（review-guards P1 / per-guard-issues）。
- *
+ * Lock guard 的 deviceId 判空。
  * 修复前：`lock.guard.ts:57` 写的是 `if (deviceId === null)`。
  * `getWalnutAdminCookie` 在 cookie 缺失时返回 **undefined**（不是 null），
  * 签名错的畸形值返回 **false**（cookie-parser@1.4.7 index.js:150）——
  * ⇒ 该分支**永不命中**，undefined/false 会被继续拼进
- * `APP:MURLOCK:LOCK_GUARD:<userId>:<undefined>` 和锁缓存键，
- * 所有无设备凭据的请求共用一个退化键空间去查锁。
- *
+ * `APP:MURLOCK:LOCK_GUARD:<userId>:<undefined>` 和锁缓存键，所有无设备凭据的请求共用一个退化键空间去查锁。
  * 「旧写法会红」的判据：用例 1/2 断言 `checkIsLocked` 与 `runWithLock` **一次都没有被调用**。
  * 旧代码必调（带 undefined / false），这两条会立刻红。
  */

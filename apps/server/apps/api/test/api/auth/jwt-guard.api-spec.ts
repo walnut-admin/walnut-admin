@@ -5,28 +5,24 @@ import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
+import { AppTechCacheCapService } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
+import { unsignCookieValue } from '../helpers/signed-cookie'
 
 /**
  * JWT 守卫的「Optional / Free / 轮换」三块边界（真实 HTTP 全链）。
- *
- * 1. **JwtOptional + 坏 AT ⇒ 降级为匿名**（`jwt-access.guard.ts:62-67`）：
- *    此前 `user-preference.api-spec.ts:55` 只测了「不带 AT」。这里补「带了但坏」的两形态
- *    （非 JWT 串 / 签名错）与「过期」，判据取**看得到差异**的那种：先把该用户偏好改成
- *    `en_US`，匿名默认是 `zh_CN` —— 坏 AT 若被当成登录态，读到的是 en_US（会红）；
- *    真降级则读到 zh_CN，且与「完全不带 AT」的响应逐字段相等。
- * 2. **JwtFree + 坏 AT ⇒ 完全忽略**：`/system/lang/list/public` 是 JwtFree（Sign/Device/
- *    Cap/Lock 全 Free），带坏 AT 必须与匿名同一份数据；同一枚坏 AT 打受保护端点是 40101
- *    （正对照 —— 证明「坏」是真的坏，不是被解析成了别的身份）。
- * 3. **RT 轮换后的凭据面**：新 AT 可用；**旧 AT 仍可用**（轮换只换令牌不换会话，sid 不变 ——
- *    与 `auth-session.api-spec.ts:263` 的实现口径一致，这里从 AT 侧对称印证）；真正作废的
- *    是**旧 RT**（旧 jti 行被撤销 ⇒ 40102）。任务书里「轮换后旧 AT 失效」的前提与实现不符，
- *    本文件按实现钉现状：最后两条用例把「失效的是 RT、不是 AT」双向钉住。
+ * 1. **JwtOptional + 坏 AT ⇒ 降级为匿名**（`jwt-access.guard.ts:62-67`）：此前 `user-preference.api-spec.ts:55` 只测了「不带 AT」。这里补「带了但坏」的两形态（非 JWT 串 / 签名错）与「过期」，判据取**看得到差异**的那种：先把该用户偏好改成 `en_US`，匿名默认是 `zh_CN` —— 坏 AT 若被当成登录态，读到的是 en_US（会红）；真降级则读到 zh_CN，且与「完全不带 AT」的响应逐字段相等。
+ * 2. **JwtFree + 坏 AT ⇒ 完全忽略**：`/system/lang/list/public` 是 JwtFree（Sign/Device/ Cap/Lock 全 Free），带坏 AT 必须与匿名同一份数据；同一枚坏 AT 打受保护端点是 40101（正对照 —— 证明「坏」是真的坏，不是被解析成了别的身份）。
+ * 3. **RT 轮换后的凭据面**：新 AT 可用；**旧 AT 仍可用**（轮换只换令牌不换会话，sid 不变 ——与 `auth-session.api-spec.ts:263` 的实现口径一致，这里从 AT 侧对称印证）；真正作废的是**旧 RT**（旧 jti 行被撤销 ⇒ 40102）。任务书里「轮换后旧 AT 失效」的前提与实现不符，本文件按实现钉现状：最后两条用例把「失效的是 RT、不是 AT」双向钉住。
  */
 
 interface IPreferenceShape {
@@ -86,7 +82,7 @@ describe('JWT 守卫：Optional / Free / RT 轮换（真实 HTTP 全链）', () 
         fixture.userId,
       ])
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
     }
@@ -204,6 +200,66 @@ describe('JWT 守卫：Optional / Free / RT 轮换（真实 HTTP 全链）', () 
       })
 
       expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+    })
+  })
+
+  describe('P1-7 浏览器端设备通道：x-device-id 不能替代签名 DEVICE_ID cookie', () => {
+    it('admin-web AT + 仅 x-device-id header（无 cookie）→ 40117（设备通道不可信，CAP 先于 JWT 拦截）', async () => {
+      const deviceCookie = api.getCookie(WalnutAdminConstCookieKeys.DEVICE_ID)
+      expect(deviceCookie).toBeTruthy()
+
+      api.dropCookie(WalnutAdminConstCookieKeys.DEVICE_ID)
+      try {
+        const res = await api.root('GET', api.apiPath(PROTECTED_PATH), undefined, {
+          'x-device-id': api.deviceId,
+        })
+
+        // 设备通道不可信（缺签名 DEVICE_ID cookie）→ CAP 前置闸先于 JWT 解析拒绝，
+        // 不再返回 40101。x-device-id header 仍不能替代签名 cookie；这里不为了回到
+        // 40101 去改 guard 顺序或关闭 CAP。
+        expect(bodyOf(res).code).toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_REFRESH_REQUIRED,
+        )
+      } finally {
+        api.setCookie(WalnutAdminConstCookieKeys.DEVICE_ID, deviceCookie!)
+      }
+    })
+
+    it('CAP 已满足时：仅 x-device-id header（无签名 DEVICE_ID cookie）仍被 JWT 拒绝 40101', async () => {
+      const deviceCookie = api.getCookie(WalnutAdminConstCookieKeys.DEVICE_ID)
+      const capCookie = api.getCookie(WalnutAdminConstCookieKeys.CAPJS_TOKEN)
+      expect(deviceCookie).toBeTruthy()
+      expect(capCookie).toBeTruthy()
+
+      const capToken = unsignCookieValue(capCookie!)
+      expect(capToken).toBeTruthy()
+
+      const capCache = app.get(AppTechCacheCapService)
+      // 让 CAP guard 对「缺 DEVICE_ID cookie」的键也视为已验证：只放开 CAP 变量，
+      // 证明 CAP 满足后 JWT 仍拒绝用 x-device-id header 顶替签名 cookie 的浏览器 AT；
+      // 不为此改 guard 顺序或关闭 CAP。
+      const missingDeviceKey = undefined as unknown as string
+      await capCache.setCapTokenCache(missingDeviceKey, capToken!)
+
+      api.dropCookie(WalnutAdminConstCookieKeys.DEVICE_ID)
+      try {
+        const res = await api.root('GET', api.apiPath(PROTECTED_PATH), undefined, {
+          'x-device-id': api.deviceId,
+        })
+
+        expect(bodyOf(res).code).toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
+        )
+      } finally {
+        api.setCookie(WalnutAdminConstCookieKeys.DEVICE_ID, deviceCookie!)
+        await capCache.delCapTokenCache(missingDeviceKey)
+      }
+    })
+
+    it('恢复签名 DEVICE_ID cookie 后同一 AT → 20000（正常浏览器通道零回归）', async () => {
+      const res = await api.root('GET', api.apiPath(PROTECTED_PATH))
+
+      expectOk(res, 'protected with signed device cookie')
     })
   })
 

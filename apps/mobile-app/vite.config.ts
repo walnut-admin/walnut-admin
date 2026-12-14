@@ -4,7 +4,7 @@ import { defineConfig, loadEnv } from 'vite'
 import { buildDevProxyTable } from './build/proxy.ts'
 
 /**
- * mobile-app 的 web 内核独立于 admin 的 Vite 插件表（D4）：
+ * mobile-app 的 web 内核独立于 admin 的 Vite 插件表：
  * 这里只要 Vue 单文件组件 + 一条 dev 代理，不引 `@walnut/vite-config` 的整套业务插件
  * （iconify / 组件自动注册 / sentry / CSP 等都属于桌面端的耦合面）。
  */

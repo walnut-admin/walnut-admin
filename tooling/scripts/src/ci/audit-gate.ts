@@ -7,22 +7,6 @@
  * push 都怼红，闸很快就会被「整段豁免」到看不见。快照比较让「**只减不增**」从第一天就能执行：
  * 存量记在快照里，新增 (GHSA, pkg) 才红；清掉一条就从快照删一条，进度天然可见。
  *
- * ## 两层互补
- *
- * - `audit.ignore`（`pnpm-workspace.yaml`；登记簿历史称呼 `auditConfig`）：把**已判不可达**的条目挡在 audit 输出之外；
- * - 本快照：兜住**真实可达但暂未修**的存量，每条带 reason 指针（指向 `audit.ignore` 条目、残余注释，
- *   或实施批的处置决定）。
- *
- * 快照缺文件时 `audit:check` **不是 crash**，而是明确告诉人「先跑 `pnpm walnut audit:baseline`
- * 生成」—— 这道闸刚落地、批 7 还没生成初值时，这是预期状态。
- *
- * ## 输出结构（pnpm 12.5.1 实测，2026-12-04）
- *
- * 顶层只有 `advisories`（按数字 id 分组）与 `metadata`。每条 advisory 带 `github_advisory_id`
- * （GHSA）、`module_name`（包名）、`severity`、`findings[].paths`；同一 advisory 的多个解析副本
- * 收在 findings 里。**没有** `ignored` 计数、也没有按包分组的第二份清单 —— 解析只看 advisories。
- *
- * 纯函数（解析 / 比较 / 合并）与 IO（跑 pnpm、读写快照）刻意分开，用例只钉前者。
  */
 
 import { Buffer } from 'node:buffer'

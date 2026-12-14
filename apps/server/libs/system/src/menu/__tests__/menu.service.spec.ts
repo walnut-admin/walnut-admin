@@ -6,15 +6,11 @@ import { SYS_MENU_META_FIELD_MAP, SysMenuDTOUpdateRequest } from '../dto/menu.dt
 import { SysMenuService } from '../menu.service'
 
 /**
- * menu.service.update 的真 PATCH 契约（2026-11 F1，mock 仓储）：
- *
- * - 请求里没给的**顶层列**不进 repo.update 的 payload（历史 bug：只改 title 会把
- *   name/title 等未给字符串列写成 NULL）；
- * - 显式传 null 是「清空」，必须原样进 payload；
- * - meta 给了即 19 个拍平列整体产出（Mongo 子文档语义，缺省键回默认值）；不给则 meta
- *   列一个都不进 payload；
- * - F3：只有 permission / status 真变化才清权限缓存。
- *
+ * menu.service.update 的真 PATCH 契约（F1，mock 仓储）：
+ * 请求里没给的**顶层列**不进 repo.update 的 payload（历史 bug：只改 title 会把 name/title 等未给字符串列写成 NULL）；
+ * 显式传 null 是「清空」，必须原样进 payload；
+ * meta 给了即 19 个拍平列整体产出（Mongo 子文档语义，缺省键回默认值）；不给则 meta 列一个都不进 payload；
+ * F3：只有 permission / status 真变化才清权限缓存。
  * 数据库级落库（UPDATE 不写 NULL）由 `menu.api-spec.ts` 的真实 HTTP 用例覆盖。
  */
 

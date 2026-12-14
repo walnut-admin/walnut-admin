@@ -1,2 +1,2 @@
 export { AppTechSseModule } from './sse.module'
-export { AppTechSseService } from './sse.service'
+export { AppTechSseService, hashSseClientId } from './sse.service'

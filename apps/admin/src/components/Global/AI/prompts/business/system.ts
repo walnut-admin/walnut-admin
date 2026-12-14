@@ -21,7 +21,6 @@ export function buildSystemPrompt(_deviceContext?: string): string {
   // segments.push(buildNavigatePrompt())
   // segments.push(buildDataQueryPrompt())
   // segments.push(buildReportPrompt())
-  // ...
 
   return segments.join('\n\n')
 }
@@ -31,9 +30,7 @@ export function buildSystemPrompt(_deviceContext?: string): string {
 // function buildNavigatePrompt(): string {
 //   return `【重要-导航】当用户表达页面跳转意图时，输出：
 //   {"type":"navigate","category":"action","target":"<页面路由>"}`
-// }
 
 // function buildReportPrompt(): string {
 //   return `【重要-报告】当用户要求生成报告时，输出：
 //   {"type":"report","category":"card","title":"...","htmlContent":"..."}`
-// }

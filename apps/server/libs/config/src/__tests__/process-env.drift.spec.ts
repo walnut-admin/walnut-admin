@@ -4,23 +4,13 @@ import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
 /**
- * env 契约的双向 drift spec（2026-11 P6）。
- *
+ * env 契约的双向 drift spec。
  * 同一批 env 键有两份**必然**存在的副本：
- * - `libs/config/src/validation.ts` 的 `EnvironmentVariables` —— 启动守卫的**行为真源**
- *   （装饰器决定「能不能启动」）；
- * - `libs/types/src/process.d.ts` 的 `ProcessEnv` —— `process.env.X` 的**类型真源**
- *   （缺声明 = 读了值但类型上看不见 / 写错名字不报错）。
- *
- * 复制是必然的（schema 要被 class-validator 反射、d.ts 要被 tsc 全局合并），**漂移不是**：
- * 探测实证过一次双向漂移 —— 6 个新键（CORS / trust proxy / RLS 运行时角色 / admin UI）
- * 只进了 schema 没进 d.ts，7 个 SMS 死键只留在 d.ts。这条 spec 读两份源码（不 import 应用
- * 代码、不需要 DB / Redis），把键集双向对账并打印可直接照抄的差集。
- *
+ * `libs/config/src/validation.ts` 的 `EnvironmentVariables` —— 启动守卫的**行为真源**（装饰器决定「能不能启动」）；
+ * `libs/types/src/process.d.ts` 的 `ProcessEnv` —— `process.env.X` 的**类型真源**（缺声明 = 读了值但类型上看不见 / 写错名字不报错）。
+ * 复制是必然的（schema 要被 class-validator 反射、d.ts 要被 tsc 全局合并），**漂移不是**：探测实证过一次双向漂移 —— 6 个新键（CORS / trust proxy / RLS 运行时角色 / admin UI） 只进了 schema 没进 d.ts，7 个 SMS 死键只留在 d.ts。这条 spec 读两份源码（不 import 应用代码、不需要 DB / Redis），把键集双向对账并打印可直接照抄的差集。
  * ## 唯一的例外：NODE_ENV
- * 它由进程侧注入（`cross-env NODE_ENV=...` / 部署环境），校验走
- * `validateConfig` 里的 `assertWalnutPgAppBootstrapPassword` + `IWalnutAdminConstAppEnv`
- * 类型约束，不属于 `EnvironmentVariables` 的字段 —— 只在 ProcessEnv 侧声明是刻意的。
+ * 它由进程侧注入（`cross-env NODE_ENV=...` / 部署环境），校验走 `validateConfig` 里的 `assertWalnutPgAppBootstrapPassword` + `IWalnutAdminConstAppEnv` 类型约束，不属于 `EnvironmentVariables` 的字段 —— 只在 ProcessEnv 侧声明是刻意的。
  * 除它以外的任何单边键都算漂移。
  */
 

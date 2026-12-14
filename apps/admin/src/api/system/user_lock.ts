@@ -7,11 +7,8 @@ import { appendRoute } from '../path'
 /**
  * 锁屏偏好写入（`PATCH /system/user/lock/preference`）。
  *
- * Q10（2026-11-27）：`lockPwdHash` 是明文入参，但网络形态必须是**请求信封**
+ * Q10：`lockPwdHash` 是明文入参，但网络形态必须是**请求信封**
  * （`base64(JSON{enc,key,iv,ct,tag})`）—— `_autoEncryptRequestData` 由请求拦截器在
- * 签名之前完成 AES-GCM + RSA-OAEP 加密，服务端 `@WalnutAdminDecoratorDecryptRequest`
- * 解回明文再进 DTO / bcrypt。别把 `_autoEncryptRequestData` 去掉：那会让锁屏密码以明文
- * 落进签名原文与网络抓包。
  */
 export function updateLockPreferenceAPI(
   data: components['schemas']['SysUserLockPreferenceUpdateDto'],

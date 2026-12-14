@@ -2,14 +2,9 @@
 /**
  * 发版唯一入口：生成意图 → 确认 bump → 消费意图 → changelog → 总览确认 → 提交/门禁/打标/推送。
  *
- * 为什么需要：发版是多步且**不可逆**的（消费意图 / 打 tag / push），任何一步失败或 Ctrl+C 之后
- * 重跑都必须从断点接上 —— 判据只来自可观测事实（见本目录 plan / facts / workspace），不靠本机记忆。
- *
- * 失败口径：0 完成（含「无需发版」）/ 1 检出不一致或子步骤失败 / 2 前置条件未满足
- * （分支、工作区、缺 flag）；细表见 args.ts 的 USAGE。
- *
- * 不做什么：不决定版本号（意图 + `pnpm version -r` 决定）、不建 GitHub Release（那是
- * `.github/workflows/release.yml` 的职责）、不改 workflow 文件。
+ * 发版多步且不可逆（消费意图 / 打 tag / push），失败或 Ctrl+C 后重跑必须从断点接上 ——
+ * 判据只来自可观测事实，不靠本机记忆。失败口径：0 完成（含无需发版）/ 1 检出不一致或
+ * 子步骤失败 / 2 前置条件未满足。不决定版本号、不建 GitHub Release、不改 workflow。
  */
 
 import type { ReleaseArgs } from './args.ts'
@@ -105,11 +100,9 @@ function childOutput(): ReturnType<typeof streamOutput> {
 }
 
 /**
- * 跑子进程的**统一出口**：日志出口 + 输出改道 + 剥过凭据的环境，一次给全。
- *
- * 为什么要有它：凭据剥离（`RELEASE_CHILD_ENV`）是「每个子进程都必须带」的性质，靠每个调用点
- * 自己写 `env` 迟早漏一个 —— 而漏掉的那个可能是 `git push`（它会触发仓内脚本，那些脚本读得到 token）。
- * 收进一个工厂函数后，「有没有剥凭据」不再是每个调用点的选择。
+ * 跑子进程的统一出口：日志出口 + 输出改道 + 剥过凭据的环境，一次给全。
+ * 凭据剥离是「每个子进程都必须带」的性质，靠调用点自己写 `env` 迟早漏一个 —— 漏掉的可能
+ * 是 `git push`（它触发仓内脚本，那些脚本读得到 token）。收进工厂函数就不是可选项。
  */
 function childOptions(extra: Record<string, unknown> = {}): any {
   return {
@@ -665,14 +658,9 @@ async function mainRelease(args: ReleaseArgs): Promise<void> {
 }
 
 /**
- * 总览要显示的「变更条目」。
- *
- * 意图被消费之后文件就没了（我们收走的），所以要按 **ledger** 反查本次版本消费了哪些意图 ——
- * 否则续跑时总览会打成「变更条目 0 条」，而它明明刚消费了几条，最容易被读成「什么都没做」。
- *
- * `version` 传**本次要发的版本**（消费之后必须传 `newVersion`）：传旧版本会把上一版消费的
- * 意图当成这一版的条目打印出来（v0.2.5 实测：总览写着「1 条 · 意图 cool-ducks-care」，
- * 而这一版其实消费了 4 条 —— cool-ducks-care 是 0.2.4 的那条）。
+ * 总览要显示的「变更条目」。意图被消费后文件就没了，所以要按 ledger 反查本次消费了哪些
+ * 意图，否则续跑时总览会打成「变更条目 0 条」，最容易被读成「什么都没做」。
+ * `version` 必须传**本次要发的版本**：传旧版本会把上一版消费的意图当成本版条目。
  */
 function readEntriesForDisplay(version: string): Intent[] {
   const onDisk = readIntents()
@@ -687,11 +675,9 @@ function readEntriesForDisplay(version: string): Intent[] {
 }
 
 /**
- * 消费之后的意图对账。
- *
- * 已消费的文件在 `deleteConsumedIntents()` 里当场收走了（registry 模式下 pnpm 不回收），所以这里
- * 只剩一种要报的形态：**没被 ledger 记账却还在盘上**的意图 —— 那说明 `pnpm version -r` 没把它们
- * 消费掉（半写入 / 有人手写新意图），必须人工确认版本到底 bump 了没有。
+ * 消费之后的意图对账。已消费的文件在 `deleteConsumedIntents()` 当场收走，所以这里只需
+ * 报**没被 ledger 记账却还在盘上**的意图 —— 那说明 `pnpm version -r` 没消费掉它们
+ *（半写入 / 有人手写新意图），必须人工确认版本到底 bump 了没有。
  */
 function reportIntentsAfterConsume(): void {
   const stale = unconsumedIntents()

@@ -2,7 +2,7 @@ import { Global, Module } from '@nestjs/common'
 import { SecurityRsaService } from './rsa.service'
 
 /**
- * RSA 服务模块（libs 解耦批 5 从 `modules/security/rsa/` 下沉）。
+ * RSA 服务模块（libs 解耦从 `modules/security/rsa/` 下沉）。
  *
  * 保持 @Global（解耦前同款）：decrypt/encrypt 拦截器与 rsa.controller 都直接注入
  * `SecurityRsaService`。controller 留在 app（swagger 路由归属不变），由

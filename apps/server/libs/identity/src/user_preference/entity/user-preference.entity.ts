@@ -3,7 +3,7 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColum
 /**
  * sys_user_preference —— MongoDB `sys_user_preference` 集合的 PostgreSQL 实体（phase2 4.14）。
  *
- * - user_id 按 Q2 定案补 UNIQUE（一用户一份偏好），uq_user_preference_user 同时服务 FK 查找。
+ * - user_id 按约定补 UNIQUE（一用户一份偏好），uq_user_preference_user 同时服务 FK 查找。
  * - 各枚举 CHECK（fontSize / colorMode / CVD / layoutMode）在 migration，取值域核对自 schema const。
  * - FK user_id → sys_user ON DELETE CASCADE，DDL 在 migration。
  * - 属性名 `CVD` 保持原样（Mongo 字段名），列名小写 cvd。

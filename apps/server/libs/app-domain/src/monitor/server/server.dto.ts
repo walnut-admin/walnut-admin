@@ -11,8 +11,7 @@ import {
 } from '@walnut-server/decorators/transformer'
 
 // 以下 DTO 是 systeminformation 直出字段的**轻量子集**（server service 逐字段投影，
-// 不把库的完整返回值透出）：每个类恰好就是该端点 wire 上的字段集，仅补 swagger 文档
-// （ApiProperty 不参与序列化，wire 零变化）。数值字段的 Transform* 是既有 wire 口径
+// 不把库的完整返回值透出）：每个类恰好就是该端点 wire 上的字段集，仅补 swagger 文档（ApiProperty 不参与序列化，wire 零变化）。数值字段的 Transform* 是既有 wire 口径
 // （如 mem total 出参是 `x.xx GB` 字符串），文档类型仍按构造期 number 声明。
 
 export class AppMonitorServerDTOCPU {

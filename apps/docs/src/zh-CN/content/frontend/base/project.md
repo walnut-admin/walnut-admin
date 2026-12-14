@@ -10,10 +10,8 @@
 
 ### 2. 现行简化方案（参考 <WBaseLink preset="antfu">antfu</WBaseLink> 大佬推荐）
 
-- **核心工具精简**：仅保留 [ESLint]，弃用 [Husky]，改用更轻量化的 **[lefthook]**（2026-09-23 起；此前是 simple-git-hooks，见 [ADR 0018](/content/adr/0018-git-hooks-lefthook)）。
-- 简化逻辑：原本通过 package.json 中 `pre-commit` 执行 [Lint staged]，再由 [Lint staged] 执行 `eslint --fix`。
-- 暂缺配置：
-  - 未使用 commit lint（因短期内项目由个人开发维护，后续若有社区参与，可能重新添加）。
+- **核心工具精简**：保留 [ESLint]（flat config）+ oxlint 双轨，格式化交给 oxfmt；弃用 [Husky]，改用更轻量化的 **[lefthook]**（2026-09-23 起；此前是 simple-git-hooks，见 [ADR 0018](/content/adr/0018-git-hooks-lefthook)）。
+- 简化逻辑：`pre-commit` 经 [Lint staged] 跑 `oxlint --fix` → `eslint --fix` → `oxfmt --write`；`commit-msg` 由 `commitlint` 校验 `type(scope): subject`（scope 白名单见 `tooling/commitlint-config/index.ts`）；`pre-push` 收敛为单条 `pnpm prepush` 门禁表。
 
 ## 二、当前 [ESLint] 配置文件详情
 

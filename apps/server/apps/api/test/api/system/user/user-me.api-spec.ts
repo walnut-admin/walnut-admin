@@ -4,14 +4,18 @@ import { randomUUID } from 'node:crypto'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 /**
  * C 段：`system/user/me` —— GET profile（populated roles 读腿）、PUT profile
- * （userName/nickName 必填 + avatar/description/gender 可选）、GET security-tab2
- * （getUserMfaTotalStatus：totp/webauthn 两通道的总状态形状）。
+ * （userName/nickName 必填 + avatar/description/gender 可选）、GET mfa-status
+ * （getUserMfaTotalStatus：totp/webauthn 两个 MFA 因子的总状态形状）。
  *
- * me 系端点用 root 自己的身份即可；security-tab2 的「有 totp 行」分支用 PG 直插
+ * me 系端点用 root 自己的身份即可；mfa-status 的「有 totp 行」分支用 PG 直插
  * sys_user_mfa 行制造（getUserMfaTotalStatus 只读 sys_user_mfa，无其他前置）。
  */
 
@@ -26,12 +30,12 @@ interface ProfileRow {
   roles_list?: Array<{ id: string; roleName?: string }>
 }
 
-interface SecurityTab2 {
+interface MfaStatus {
   totp: { status: boolean; verified: boolean }
   webauthn: { status: boolean; verified: boolean }
 }
 
-describe('C 段：system/user/me profile + security-tab2（真实 HTTP 全链）', () => {
+describe('C 段：system/user/me profile + mfa-status（真实 HTTP 全链）', () => {
   let app: NestExpressApplication
   let api: WalnutApiClient
 
@@ -53,7 +57,7 @@ describe('C 段：system/user/me profile + security-tab2（真实 HTTP 全链）
     if (api !== undefined && fixture !== null) {
       await api.pgDataSource.query('DELETE FROM sys_user_mfa WHERE user_id = $1', [fixture.userId])
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
     }
@@ -126,24 +130,24 @@ describe('C 段：system/user/me profile + security-tab2（真实 HTTP 全链）
     )
   })
 
-  it('GET security-tab2 → 初始双通道全关的形状', async () => {
-    const res = await api.root('GET', api.apiPath('/system/user/me/security-tab2'))
-    expectOk(res, 'security tab2 get')
+  it('GET mfa-status → 初始双因子全关的形状', async () => {
+    const res = await api.root('GET', api.apiPath('/system/user/me/mfa-status'))
+    expectOk(res, 'mfa status get')
 
-    const data = bodyOf<SecurityTab2>(res).data
+    const data = bodyOf<MfaStatus>(res).data
     expect(data.totp).toEqual({ status: false, verified: false })
     expect(data.webauthn).toEqual({ status: false, verified: false })
   })
 
-  it('GET security-tab2 → 有 totp 行后 verified=true、status 随行', async () => {
+  it('GET mfa-status → 有 totp 行后 verified=true、status 随行', async () => {
     await api.pgDataSource.query(
       `INSERT INTO sys_user_mfa (user_id, type, device_id, name, status)
        VALUES ($1, 'totp', $2, 'me-spec totp', false)`,
       [fixture!.userId, api.deviceId],
     )
 
-    const res = await api.root('GET', api.apiPath('/system/user/me/security-tab2'))
-    const data = bodyOf<SecurityTab2>(res).data
+    const res = await api.root('GET', api.apiPath('/system/user/me/mfa-status'))
+    const data = bodyOf<MfaStatus>(res).data
     // verified 只看「行存在」，status 透传行上的开关
     expect(data.totp).toEqual({ status: false, verified: true })
     expect(data.webauthn).toEqual({ status: false, verified: false })

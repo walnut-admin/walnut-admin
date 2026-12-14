@@ -486,7 +486,7 @@ run #15 保存下来的归档实测 **4,912,216 字节（4.7 MB）**，而按「
    v1 的归档里已经混着那批产物条目，而 `restore-keys` 是**前缀匹配** —— 只换 key 不换前缀，
    照样会把 v1 那份拉回来。
 
-⚠️ **改这条时踩的坑（实测）**：`pnpm run build:docs -- --cache-dir=x` 与 `pnpm build:docs --cache-dir=x`
+⚠️ **改这条时踩的坑（实测；当时 `build:docs` 还是根脚本，现在命令走入口 `pnpm walnut build:docs`）**：`pnpm run build:docs -- --cache-dir=x` 与 `pnpm build:docs --cache-dir=x`
 **只差一个 `--`，行为完全不同** —— 前者被 turbo 当成**透传给任务本身**的参数（VitePress 收到
 `--cache-dir=x`，缓存照旧写进默认目录），后者才到 turbo。判别法很简单：参数真到了 turbo ⇒ 新目录
 是空的 ⇒ 这次必定 miss 并重建；被吞掉 ⇒ 直接命中、新目录不会出现。

@@ -6,10 +6,10 @@ import { SysUserDeviceService } from '../user_device.service'
  *
  * 判据：
  * 1) 查询次数与设备数无关：1 条列表读 + 2 条批量读（设备 / monitor），不再有逐设备
- *    点查；空列表连批量读都不发；
+ * 点查；空列表连批量读都不发；
  * 2) 出参形状与排序与旧实现逐字一致（按 lastActiveAt 降序，同值保留列表原序）；
  * 3) 旧实现的「device 缺失 ⇒ 不取 monitor 行」门槛仍在 —— 此时 auth 必须是 undefined，
- *    即使批量读回了该设备的残留 monitor 行。
+ * 即使批量读回了该设备的残留 monitor 行。
  */
 interface IUserDeviceRow {
   deviceId: string

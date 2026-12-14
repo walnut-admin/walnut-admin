@@ -6,8 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SysUserCrudService } from '../user.crud.service'
 
 /**
- * P6（2026-11）：用户软删要顺手清掉该用户的锁缓存。
- *
+ * 用户软删要顺手清掉该用户的锁缓存。
  * 判据：`WALNUT_CACHE_SECURITY:LOCK:<uid>:*`（global / 各设备键 / UNLOCK_AUTH）**无 TTL**，
  * 被软删用户若曾置锁就留下孤儿键（恢复删除或重建同 uuid 时读到旧锁定态）。
  * 清理走 `AppTechCacheLockService.clearUserLockCache`（既有 API），且是 best-effort：
@@ -22,17 +21,28 @@ function makeService(options?: { clearUserLockCache?: () => Promise<void> }) {
   const deleteSoftById = vi.fn(async () => ({ id: TARGET_ID, deleted: true }))
   const invalidateForUser = vi.fn(async () => undefined)
   const clearUserLockCache = vi.fn(options?.clearUserLockCache ?? (async () => undefined))
+  const delPermissionsForUser = vi.fn(async () => undefined)
+  const bumpVersionAfterCommit = vi.fn(async () => undefined)
 
   const service = new SysUserCrudService(
     { deleteSoftById } as never,
     {} as never,
     {} as never,
-    {} as never,
+    { delPermissionsForUser } as never,
     { clearUserLockCache } as never,
+    { bumpVersionAfterCommit } as never,
     { invalidateForUser },
+    { assertTargetUserProtected: vi.fn(async () => undefined) },
   )
 
-  return { service, deleteSoftById, invalidateForUser, clearUserLockCache }
+  return {
+    service,
+    deleteSoftById,
+    invalidateForUser,
+    clearUserLockCache,
+    delPermissionsForUser,
+    bumpVersionAfterCommit,
+  }
 }
 
 afterEach(() => {

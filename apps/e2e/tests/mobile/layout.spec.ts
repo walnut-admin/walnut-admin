@@ -7,12 +7,6 @@
  * - mobile profile 真正独有的面是**响应式布局**：桌面 1600×900 的 context 覆盖（
  *   `lib/device-fixtures.ts` 的 `newBrowserContext`）天生看不到它，所以用 project 级
  *   `devices['Pixel 7']` + 浏览器内几何量断言，而不是复制业务用例。
- *
- * 刻意**不登录**（秒级、确定性）：登录链路的业务正确性已由 smoke / risk 覆盖；这里只证明
- * 「移动端 device 描述符真的生效 + 登录入口在 375–430px 视口内不溢出」。
- *
- * 设备登记仍走真实链路（`page.goto` → `POST /system/device/initial`），XFF 用
- * `installRealIpRoute` 注入（不变量 2：只加在同源 `/api/` 请求上），设备登记给清理 fixture。
  */
 import { expect, test } from '@playwright/test'
 import {

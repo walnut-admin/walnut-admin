@@ -1,17 +1,12 @@
 /**
  * `.vscode/settings-dev.schema.json` 的生成器（喂编辑器提示，不参与运行时）。
  *
- * **2026-11-28 换实现**：原先走 `ts-json-schema-generator` 的 classic 编译器 API
- * （`TJS.createGenerator(config).createSchema(type)`）。批次 8（P5c）把 `typescript` 包面换成
+ * **换实现**：原先走 `ts-json-schema-generator` 的 classic 编译器 API
+ * （`TJS.createGenerator(config).createSchema(type)`）。把 `typescript` 包面换成
  * TNB（typescript-native-bridge）之后，它在 **project mode** 下拿到的 Program 是空壳 ——
  * `getSourceFiles()` 里的文件没有语句，于是抛 `RootlessError: No root type "IStoreSetting.Dev"
  * found`，`predev` / `prebuild` / `pretypes:check` 三条链一起断（TNB 的缺陷在桥接层修，别在这里等）。
  * 现在改为 `tsrs/sync`（TS 7.1 形状的 JS API，catalog 锁 `7.1.0-beta.tsrs5`）的 checker 直接读类型图，
- * 手写这一份 draft-07 文档；产物**必须逐字节不变**（与 `HEAD:.vscode/settings-dev.schema.json`
- * 的 15517 字节 blob 对齐）—— 换生成器不该让 diff 里出现任何 schema 变化。
- *
- * 代码里几处「为什么不直觉」的地方（union 字面量取声明序、boolean 折叠成 `type: 'boolean'`、
- * `@description` 走 `getJsDocTags()`）都是为了对齐上面那份基线，改之前先跟 blob 比一遍。
  */
 
 import type { Checker, Project, Symbol as TsSymbol, Type, UnionType } from 'tsrs/sync'

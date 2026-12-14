@@ -4,37 +4,13 @@ import { isUuid } from '@walnut/contract/id'
 import isNil from 'lodash/isNil.js'
 
 /**
- * list 查询的**列类型 → 算子 / 值解释**唯一真源（P0 止血 · 批次 1）。
- *
+ * list 查询的**列类型 → 算子 / 值解释**唯一真源（止血）。
  * ## 为什么需要它
- *
- * B9 迁移把 Mongo 的 `find(filter)` 直译成 `query: Partial<Entity>`，算子按
- * **JS 值的 typeof** 挑（字符串 → ILIKE、布尔/数值/uuid 串 → 等值、数组 → IN/区间）。
- * Mongo 无 schema，这个推断成立；PG 有列类型，于是「值的类型 ≠ 列的类型」就会在
- * 数据库侧炸。R1 实测：6 列类型 × 5 入参形态的 30 格里 **22 格**产生 PG 错误
- * —— 不是一条路径，是全谱：
- *
- * | 路径 | 形态 | PG 码 |
- * |------|------|-------|
- * | A | `ILIKE` 打到非文本列（uuid / boolean / jsonb / timestamptz / 数值） | 42883 |
- * | B | `=` 的参数**输入语法**与该列类型不符（uuid 收 "123"、tstz 收 true） | 22P02 / 22007 / 22008 |
- * | C | 日期区间打到非时间列（`[1,2]` 被 `new Date(1)` 判成区间） | 22P02 |
- *
  * ## 口径（Lead 拍板 Q1）
- *
- * **值无法按列类型解释 → 丢弃该条件 + warn，绝不生成类型不匹配的 SQL。**
- * 不做 400：全局异常过滤器永远回 HTTP 200（`exception.filter.ts:93`），
- * "造 400"只是换个业务码，却要动校验层 —— 本批的唯一目标是让 500 消失。
- * 严格的 400 留给批次 4 的显式 filters 契约。
- *
+ * **值无法按列类型解释 → 丢弃该条件 + warn，绝不生成类型不匹配的 SQL。**不做 400：全局异常过滤器永远回 HTTP 200（`exception.filter.ts:93`），"造 400"只是换个业务码，却要动校验层 —— 本批的唯一目标是让 500 消失。严格的 400 留给显式 filters 契约。
  * ## 消费方（改这里的语义前先看这四处）
- *
- * 1. `pg-list.builder.ts` 的 `buildPgListQueryOptions` / `applyPgListQuery`（DB 列表主线）；
- * 2. `system/src/locale/repo/locale.repo.service.ts`（手写 CTE，自己拼 WHERE）；
- * 3. `system/src/deleted/deleted.basic.repository.ts`（jsonb `::text` 关键字旁路 + 主线）；
- * 4. `libs/list` 的 sort 白名单（只消费 `normalizeSortOrder`）。
- * 分页正规化同源但**不在本文件**：它被 tech-base 的 `libs/cache` 复用，必须落在更低的
- * `@walnut-server/utils/list-page`（见该文件头的分层理由）。
+ * 1. `pg-list.builder.ts` 的 `buildPgListQueryOptions` / `applyPgListQuery`（DB 列表主线）；2. `system/src/locale/repo/locale.repo.service.ts`（手写 CTE，自己拼 WHERE）；
+ * 分页正规化同源但**不在本文件**：它被 tech-base 的 `libs/cache` 复用，必须落在更低的 `@walnut-server/utils/list-page`（见该文件头的分层理由）。
  */
 
 /** 列类型的语义分类（只保留"能决定算子"的粒度） */
@@ -54,7 +30,7 @@ export interface IWalnutPgListCondition {
   /** 客户端原始值（未经 typeof 推断）。SQL 层用它按列类型重新裁决，权威以此为准 */
   raw?: unknown
   /**
-   * 显式过滤（批次 4-A）的来源算子。存在即表示"这是 `filters[].op` 给的算子"，
+   * 显式过滤的来源算子。存在即表示"这是 `filters[].op` 给的算子"，
    * SQL 层**不再按 raw 猜**，而是按 (filterOp, 列类型) 重新裁决；裁决不过 = 40099。
    */
   filterOp?: WalnutPgFilterOp
@@ -198,27 +174,10 @@ export function isPgSortableColumnKind(kind: WalnutPgColumnKind | undefined): bo
 }
 
 /**
- * 缺省排序：优先 `createdAt`（历史口径），其次 `deletedAt`（回收站没有 createdAt），
- * 最后退到主键 —— 保证**任何**实体都拿到确定性排序，否则 `LIMIT/OFFSET` 会重复/丢行。
- *
- * ## 因本函数而**改变**可见顺序的端点（批次 1 · 已登记，改前先读）
- *
- * 旧实现把默认排序硬编码成 `{ createdAt: 'DESC' }`，再由 SQL 层的列白名单过滤 ——
- * 实体**没有** `createdAt` 时一个 ORDER BY 都不生成（顺序由 PG 物理顺序决定，翻页可能重复/丢行）。
- * 现在这两条端点会拿到确定性排序：
- *
- * | 端点 | 实体 | 旧 | 新 |
- * |------|------|----|----|
- * | `POST /system/deleted/list` | `SysDeletedEntity`（无 createdAt，只有 deletedAt） | 无 ORDER BY | `deleted_at DESC` |
- * | `POST /app/monitor/user/list` | `AppMonitorUserEntity`（无 createdAt，只有 firstVisitAt/lastActiveAt） | 无 ORDER BY | `id DESC`（uuid，稳定但业务无意义） |
- *
- * 其余 15 个 DB list 端点都有 `createdAt`，排序不变（`created_at DESC`）。
- * R3 P2-1 指出上一版报告只登记了 deleted —— 这里补齐第二处。
- * 若 `/app/monitor/user/list` 需要"业务上有意义"的默认序，应显式给
- * `firstVisitAt DESC`（需产品确认，属批次 4 口径）。
- *
- * 另：`sys_deleted.deleted_at` 可空，PG 的 `DESC` 默认 `NULLS FIRST` —— 若出现历史
- * NULL 行会被排到最前（R3 P3 提示，本轮不改）。
+ * 缺省排序：优先 `createdAt`（历史口径），其次 `deletedAt`（回收站没有 createdAt），最后退到主键 —— 保证**任何**实体都拿到确定性排序，否则 `LIMIT/OFFSET` 会重复/丢行。
+ * ## 因本函数而**改变**可见顺序的端点（已登记，改前先读）
+ * 旧实现把默认排序硬编码成 `{ createdAt: 'DESC' }`，再由 SQL 层的列白名单过滤 ——实体**没有** `createdAt` 时一个 ORDER BY 都不生成（顺序由 PG 物理顺序决定，翻页可能重复/丢行）。
+ * 现在这两条端点会拿到确定性排序：其余 15 个 DB list 端点都有 `createdAt`，排序不变（`created_at DESC`）。R3 指出上一版报告只登记了 deleted —— 这里补齐第二处。若 `/app/monitor/user/list` 需要"业务上有意义"的默认序，应显式给 `firstVisitAt DESC`（需产品确认，属口径）。
  */
 export function defaultPgListSort(
   metadata: EntityMetadata | undefined,
@@ -425,7 +384,7 @@ export function isPgListOpAllowed(
 }
 
 // ---------------------------------------------------------------------------
-// 显式 filters（批次 4-A）—— 算子由调用方给，值按列类型解释，解释不了就 **拒绝**
+// 显式 filters—— 算子由调用方给，值按列类型解释，解释不了就 **拒绝**
 // ---------------------------------------------------------------------------
 
 /** wire 算子类型守卫：DTO 已按枚举校验过，直接调用方（测试/库外）没有，必须自己拦 */
@@ -493,7 +452,7 @@ function coerceScalarForKind(kind: WalnutPgColumnKind, value: unknown): unknown 
 /**
  * 数组取值按列类型逐个解释。
  *
- * json 列刻意不支持 in 算子（jsonb 数组到底是「值」还是「候选集」有歧义，与批次 1 同口径）。
+ * json 列刻意不支持 in 算子（jsonb 数组到底是「值」还是「候选集」有歧义，与既有口径同源）。
  */
 function coerceListForKind(
   kind: WalnutPgColumnKind,
@@ -515,22 +474,10 @@ function coerceListForKind(
 }
 
 /**
- * **显式 op x 列类型 -> 条件**（批次 4-A 的唯一裁决点）。
- *
- * 与 `resolvePgListCondition` 的分工：
- * - `resolvePgListCondition`：**旧 wire**（`query: Partial<Entity>`）用，算子按值的
- *   typeof 猜，猜不出来就丢弃 + warn（兼容兜底，保留给 query 兼容路径与库外调用方）；
- * - `resolvePgFilterCondition`（本函数）：**新 wire**（`filters: [{ field, op, value }]`）用，
- *   算子由调用方给，这里只裁决「这个 op 对这根列可用吗 / 这个值能按这根列解释吗」，
- *   裁决不过就**明确拒绝**（`ok: false`，调用方转 40099），不再降级成丢弃。
- *
- * 覆盖 R1 矩阵的全部 22 个报错格（6 列类型 × 5 入参形态）：
- * like 打非文本列 / uuid 列收非 uuid 串 / 布尔列收 "abc" / 时间列收数值 /
- * range 打非时间列 / 数值列收日期区间 —— 全部在进 SQL 之前被拒。
- *
- * **唯一一处例外（批次 9 · C6）**：`like` 打**布尔列**且值可解释成布尔（`true` / `false` /
- * `"true"` / `"false"`）时裁决成 `eq` —— 那颗字典布尔值（`sys_shared_status`）就这样变成
- * 真布尔，表头筛选才真的可用。值解释不了布尔时仍按「like 打非文本列」拒绝，语义没松。
+ * **显式 op x 列类型 -> 条件**（唯一裁决点）。与 `resolvePgListCondition` 的分工：
+ * `resolvePgListCondition`：**旧 wire**（`query: Partial<Entity>`）用，算子按值的 typeof 猜，猜不出来就丢弃 + warn（兼容兜底，保留给 query 兼容路径与库外调用方）；`resolvePgFilterCondition`（本函数）：**新 wire**（`filters: [{ field, op, value }]`）用，算子由调用方给，这里只裁决「这个 op 对这根列可用吗 / 这个值能按这根列解释吗」，裁决不过就**明确拒绝**（`ok: false`，调用方转 40099），不再降级成丢弃。
+ * 覆盖 R1 矩阵的全部 22 个报错格（6 列类型 × 5 入参形态）：like 打非文本列 / uuid 列收非 uuid 串 / 布尔列收 "abc" / 时间列收数值 / range 打非时间列 / 数值列收日期区间 —— 全部在进 SQL 之前被拒。
+ * **唯一一处例外**：`like` 打**布尔列**且值可解释成布尔（`true` / `false` /`"true"` / `"false"`）时裁决成 `eq` —— 那颗字典布尔值（`sys_shared_status`）就这样变成真布尔，表头筛选才真的可用。值解释不了布尔时仍按「like 打非文本列」拒绝，语义没松。
  */
 export function resolvePgFilterCondition(
   kind: WalnutPgColumnKind | undefined,
@@ -555,15 +502,11 @@ export function resolvePgFilterCondition(
   }
 
   if (op === 'like') {
-    // 布尔列 + like：**字典布尔值 → 真布尔**的唯一转换点（批次 9 · C6）。
-    //
-    // 场景：`status` 这类布尔列在表头挂的是字典 `sys_shared_status`，字典值在 seed 里是
-    // 字符串 "true"/"false"，而前端只有「值形态」没有「列类型」（`list-filters.ts` 的口径：
-    // 字符串 ⇒ like），于是它必然发出 `{ op: 'like', value: 'true' }`。布尔列没有子串语义，
-    // 这里把它裁决成**等值**；解释不了布尔（"abc" / 1 / 数组）仍然 40099。
-    //
-    // 换到前端转是不行的：那需要在前端维护「字段 → 列类型」的镜像（第二个真源），
-    // 而列类型的权威就在本函数手里（EntityMetadata）。所以转换只落这一处。
+    /*
+     * 布尔列 + like：**字典布尔值 → 真布尔**的唯一转换点。
+     * 场景：`status` 这类布尔列在表头挂的是字典 `sys_shared_status`，字典值在 seed 里是字符串 "true"/"false"，而前端只有「值形态」没有「列类型」（`list-filters.ts` 的口径：字符串 ⇒ like），于是它必然发出 `{ op: 'like', value: 'true' }`。布尔列没有子串语义，这里把它裁决成**等值**；解释不了布尔（"abc" / 1 / 数组）仍然 40099。
+     * 换到前端转是不行的：那需要在前端维护「字段 → 列类型」的镜像（第二个真源），而列类型的权威就在本函数手里（EntityMetadata）。所以转换只落这一处。
+     */
     if (kind === 'boolean') {
       const bool = toBooleanValue(value)
       if (bool !== undefined) {
@@ -617,22 +560,10 @@ export function resolvePgFilterCondition(
 }
 
 /**
- * 默认排序的**稳定性兜底**（D15）：把主键追加成最后一个排序键。
- *
+ * 默认排序的**稳定性兜底**：把主键追加成最后一个排序键。
  * ## 为什么必须加
- *
- * createdAt 只到毫秒（timestamptz 微秒，但业务写入常同毫秒），同毫秒的行在
- * `ORDER BY created_at DESC` 下**顺序不确定** —— 配合 LIMIT/OFFSET 就是翻页漏行/重行
- * （第 1 页尾与第 2 页头可能重叠，也可能有行永远看不到）。
- * 追加主键后排序是全序（PK 唯一），同一查询的任意两页严格不交叠。
- *
+ * createdAt 只到毫秒（timestamptz 微秒，但业务写入常同毫秒），同毫秒的行在 `ORDER BY created_at DESC` 下**顺序不确定** —— 配合 LIMIT/OFFSET 就是翻页漏行/重行（第 1 页尾与第 2 页头可能重叠，也可能有行永远看不到）。追加主键后排序是全序（PK 唯一），同一查询的任意两页严格不交叠。
  * ## 方向
- *
- * 追加键沿用**最后一个已有排序键的方向**（createdAt DESC => id DESC），
- * 这样「同毫秒内继续按同一方向细分」符合直觉；没有任何排序键时用 DESC。
- *
- * 幂等：主键已经在排序里就原样返回（applyPgListQuery 与 buildPgListQueryOptions
- * 两处都会调，不会重复追加）。
  */
 export function withPgListTiebreaker(
   sort: Record<string, 'ASC' | 'DESC'>,
@@ -651,14 +582,9 @@ export function withPgListTiebreaker(
 
 /**
  * 丢弃条件时留痕（不抛，不 400）。
- *
- * R3 P2-5 修正了两件事：
- * 1. **级别**：原先每条 `warn` —— 客户端一个请求带 N 个非法过滤值就是 N 条 warn，
- *    `logs/` 可被刷。现在逐条降为 `debug`，只按「property+kind+reason」计数，
- *    每累计 `DROP_SUMMARY_INTERVAL` 次落 **1 条 warn 汇总**（可观测性保留、放大被削）。
- * 2. **不再打印原值**：原先把 `raw` 截 120 字符写进日志，而过滤值可能是手机号/邮箱
- *    等查询词 —— 与本仓「日志脱敏」口径（`maskSensitiveFields`）不一致。
- *    现在只留**类型 + 长度**（`string(11)`），够定位问题、不含内容。
+ * R3 修正了两件事：
+ * 1. **级别**：原先每条 `warn` —— 客户端一个请求带 N 个非法过滤值就是 N 条 warn，`logs/` 可被刷。现在逐条降为 `debug`，只按「property+kind+reason」计数，每累计 `DROP_SUMMARY_INTERVAL` 次落 **1 条 warn 汇总**（可观测性保留、放大被削）。
+ * 2. **不再打印原值**：原先把 `raw` 截 120 字符写进日志，而过滤值可能是手机号/邮箱等查询词 —— 与本仓「日志脱敏」口径（`maskSensitiveFields`）不一致。现在只留**类型 + 长度**（`string(11)`），够定位问题、不含内容。
  */
 export const DROP_SUMMARY_INTERVAL = 100
 

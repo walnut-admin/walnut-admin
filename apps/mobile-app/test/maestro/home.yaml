@@ -5,9 +5,11 @@ androidWebViewHierarchy: devtools
 ---
 - launchApp:
     clearState: true
-- assertVisible: Walnut Mobile
-- assertVisible: Vue 3 + Vite + Capacitor 骨架
+# clearState 会清掉 deviceId / 会话；首屏是登录页（单 mobile-app 客户端）。
 - assertVisible:
-    id: home-screen
+    id: login-screen
+- assertVisible: 登录
+- assertVisible: 手机验证码
+- assertVisible: 获取验证码
 - assertVisible:
-    id: locale-count
+    id: login-submit

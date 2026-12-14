@@ -6,7 +6,11 @@ import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutCrudDecorators } from '@walnut-server/crud'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
-import { WalnutAdminDecoratorHasPermission } from '@walnut-server/guards'
+import {
+  RequireRealm,
+  WalnutAdminDecoratorHasPermission,
+  WalnutAdminDecoratorUser,
+} from '@walnut-server/guards'
 
 import {
   SysRoleDTOCreateRequest,
@@ -20,7 +24,8 @@ import {
   SysRoleService,
 } from '@walnut-server/system'
 
-import { SystemPermissions, SystemRoutes } from '@walnut/contract'
+import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
+import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
 const {
@@ -30,12 +35,12 @@ const {
   WalnutAdminDecoratorList,
 } = WalnutCrudDecorators({
   title: WalnutAdminConstDecoratorLogOperateTitle.ROLE,
-  // C2 / D5：create/read/update 的响应面 id 恒有 —— 用响应版 DTO 声明
+  // C2：create/read/update 的响应面 id 恒有 —— 用响应版 DTO 声明
   // （Safe 继续只做请求派生基座，list 过滤面不受影响）
   DTO: SysRoleDTOResponse,
   // list 行不是完整 SysRoleDTOResponse：controller 返回的 SysRoleDTOListResponse 只含
   // RealPartialType(SysRoleDTOSafeWithoutMenus)（menus / deptIds 不在行里）。
-  // 把真实响应类交给 list 装饰器，swagger 行 schema 才与 wire 一致（P2-6 收尾）。
+  // 把真实响应类交给 list 装饰器，swagger 行 schema 才与 wire 一致（收尾）。
   listResponseDTO: SysRoleDTOListResponse,
 })
 
@@ -47,14 +52,22 @@ const {
  */
 @Controller(SystemRoutes.ROLE)
 @ApiTags('system/role')
+@RequireRealm(Realm.ADMIN)
 export class SysRoleController {
   constructor(private readonly roleService: SysRoleService) {}
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.ROLE.CREATE)
   @WalnutAdminDecoratorCreate()
   @WalnutTx()
-  async create(@WalnutTxSession() ctx: WalnutTxContext, @Body() payload: SysRoleDTOCreateRequest) {
-    return plainToInstance(SysRoleDTOCreateResponse, await this.roleService.create(payload, ctx.em))
+  async create(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutTxSession() ctx: WalnutTxContext,
+    @Body() payload: SysRoleDTOCreateRequest,
+  ) {
+    return plainToInstance(
+      SysRoleDTOCreateResponse,
+      await this.roleService.create(payload, ctx.em, user),
+    )
   }
 
   @WalnutAdminDecoratorHasPermission(SystemPermissions.ROLE.READ)

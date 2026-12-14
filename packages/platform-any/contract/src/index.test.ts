@@ -8,13 +8,26 @@ import {
   WalnutAdminConstDecoratorLogOperateType,
 } from './audit'
 import { WalnutAdminConstAppCacheType } from './cache'
+import { ClientPolicySource } from './client'
 import { WalnutAdminConstCookieKeys } from './cookie'
 import { AES_GCM_WIRE, AppKeyTypeConst } from './crypto-wire'
 import { DataScope } from './data-scope'
+import {
+  DESKTOP_APPROVE_SIGN_CONTEXT,
+  DESKTOP_DEVICE_KEY_ALG,
+  DESKTOP_DEVICE_KEY_STORAGE,
+  DESKTOP_LOCAL_PORTS,
+  DESKTOP_LOCAL_PROTOCOL,
+  DESKTOP_SUMMARY_SIGN_ALG,
+  DESKTOP_SUMMARY_SIGN_CONTEXT,
+  DESKTOP_SUMMARY_VERSION,
+  WalnutAdminDesktopIntentDecision,
+  WalnutAdminDesktopLocalClient,
+  WalnutAdminDesktopLocalPaths,
+} from './desktop'
 import { DictBooleanValueConst, DictTypeNameConst } from './dict'
 import {
   AppKeyStatusConst,
-  DeviceLinkConst,
   DeviceTypeConst,
   SysDeptStatusConst,
   SysDictDataTagTypeConst,
@@ -72,6 +85,12 @@ import { LockModeConst } from './user-lock'
 import {
   AREA_DEPTH_VALUES,
   BACKUP_CODE_MAX_LENGTH,
+  CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS,
+  CLIENT_POLICY_MAX_SESSIONS_MAX,
+  CLIENT_POLICY_MAX_SESSIONS_MIN,
+  CLIENT_POLICY_MIN_ABSOLUTE_TTL_SECONDS,
+  CLIENT_POLICY_REASON_MAX_LENGTH,
+  CLIENT_POLICY_REASON_MIN_LENGTH,
   DEFAULT_PAGE,
   DEFAULT_PAGE_SIZE,
   DEVICE_IP_HISTORY_MAX_SIZE,
@@ -111,6 +130,12 @@ describe('contract snapshots', () => {
     expect(WalnutAdminConstAppResponseCode).toMatchSnapshot()
   })
 
+  // 管理面的来源是跨端 wire 词汇（admin UI 下轮按它渲染「继承 / env / 显式」），
+  // 改一个字母就是前端分支失效 —— 由快照拦。
+  it('client policy sources never change silently', () => {
+    expect(ClientPolicySource).toMatchSnapshot()
+  })
+
   it('roles never change silently', () => {
     expect(Role).toMatchSnapshot()
   })
@@ -129,6 +154,31 @@ describe('contract snapshots', () => {
 
   it('request header names never change silently', () => {
     expect(RequestHeaders).toMatchSnapshot()
+  })
+
+  // ADR 0042：固定端口列表是 Web 探测 / 桌面绑定 / e2e 三处的同一份真源；
+  // 路径与协议名是 wire 值，改一个字母就是「探测不到」或「不认识对方」。
+  it('desktop discovery ports / paths / protocol never change silently', () => {
+    expect({
+      ports: DESKTOP_LOCAL_PORTS,
+      paths: WalnutAdminDesktopLocalPaths,
+      protocol: DESKTOP_LOCAL_PROTOCOL,
+      client: WalnutAdminDesktopLocalClient,
+    }).toMatchSnapshot()
+  })
+
+  // ADR 0042：summary 与设备批准签名是跨端字节级协议（服务端签、桌面端验），
+  // 版本 / 算法 / 域分隔任一变化都必须显式决策。
+  it('desktop signing vocabulary never changes silently', () => {
+    expect({
+      summaryVersion: DESKTOP_SUMMARY_VERSION,
+      summarySignAlg: DESKTOP_SUMMARY_SIGN_ALG,
+      summarySignContext: DESKTOP_SUMMARY_SIGN_CONTEXT,
+      approveSignContext: DESKTOP_APPROVE_SIGN_CONTEXT,
+      deviceKeyAlg: DESKTOP_DEVICE_KEY_ALG,
+      deviceKeyStorage: DESKTOP_DEVICE_KEY_STORAGE,
+      intentDecision: WalnutAdminDesktopIntentDecision,
+    }).toMatchSnapshot()
   })
 
   it('http methods never change silently', () => {
@@ -199,7 +249,6 @@ describe('contract snapshots', () => {
       SysEmployeeStatusConst,
       SysDictDataTagTypeConst,
       SysUserGenderConst,
-      DeviceLinkConst,
       DeviceTypeConst,
       AppKeyStatusConst,
     }).toMatchSnapshot()
@@ -253,7 +302,7 @@ describe('contract snapshots', () => {
     expect(SortOrderValues).toMatchSnapshot()
   })
 
-  // 批次 4-A：list 过滤算子白名单是**跨端 wire 词汇**（前后端同一份），
+  // -A：list 过滤算子白名单是**跨端 wire 词汇**（前后端同一份），
   // 改一个字母就是破坏性变更 —— 由快照拦。
   it('filter op values never change silently', () => {
     expect(FilterOpValues).toMatchSnapshot()
@@ -298,6 +347,12 @@ describe('contract snapshots', () => {
       LOCK_PASSWORD_MAX_LENGTH,
       VERIFY_CODE_LENGTH,
       BACKUP_CODE_MAX_LENGTH,
+      CLIENT_POLICY_MAX_SESSIONS_MIN,
+      CLIENT_POLICY_MAX_SESSIONS_MAX,
+      CLIENT_POLICY_MIN_ABSOLUTE_TTL_SECONDS,
+      CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS,
+      CLIENT_POLICY_REASON_MIN_LENGTH,
+      CLIENT_POLICY_REASON_MAX_LENGTH,
       ROLE_DEPT_IDS_MAX_SIZE,
       DEVICE_IP_HISTORY_MAX_SIZE,
       GEO_LONGITUDE_MIN,

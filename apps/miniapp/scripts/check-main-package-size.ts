@@ -1,5 +1,5 @@
 /**
- * 小程序主包体积核对（P0 实验一 / 风险 #4）。
+ * 小程序主包体积核对（实验一 / 风险 #4）。
  *
  * 微信小程序的主包上限是 **2MB**（不含分包）。共享层一旦把 Node polyfill 或大依赖
  * 拖进来，这个数字会先于功能爆炸 —— 所以把它做成构建后置检查，而不是等上传时才发现。
@@ -7,9 +7,6 @@
  * 判据：
  *   - 读 `dist/app.json` 的 `subPackages` / `subpackages`，把这些目录排除在主包之外；
  *   - 开发期文件（project.config.json / project.private.config.json / sourcemap）不计入；
- *   - 其余所有文件的字节数求和，超过 2 * 1024 * 1024 退出 1 并列出最大的 10 个文件。
- *
- * 单独可跑：`pnpm --filter @walnut/miniapp check:size`。
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'

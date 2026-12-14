@@ -1,5 +1,5 @@
 /**
- * D16② 的机械守卫：locale **list 行**的分组键叫 `groupKey`，wire 上不能再有 `id`。
+ * 的机械守卫：locale **list 行**的分组键叫 `groupKey`，wire 上不能再有 `id`。
  *
  * 为什么值得一条用例：这个字段是 Mongo `$group._id` 的直译（= i18n key），却曾经叫 `id` ——
  * 前端 `rowKey` 与 read/delete 的路径参数都用它，一旦有人把它"规整"回 `id`，

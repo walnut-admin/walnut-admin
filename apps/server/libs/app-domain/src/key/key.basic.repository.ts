@@ -7,15 +7,10 @@ import { WalnutAdminCommonPgBaseRepository } from '@walnut-server/repository'
 import { AppKeyEntity } from './entity/key.entity'
 
 /**
- * B4 迁移（repo 层，key 模块原先无 repo、service 直持 model —— 随迁移补齐，模板同
- * error/basic.repository）。基类用 PG 版 `WalnutAdminCommonPgBaseRepository`，特有
- * 查询（取当前 ACTIVE key / 按类型判存在）用 QueryBuilder 落在本子类。
- *
+ * B4 迁移（repo 层，key 模块原先无 repo、service 直持 model —— 随迁移补齐，模板同 error/basic.repository）。基类用 PG 版 `WalnutAdminCommonPgBaseRepository`，特有查询（取当前 ACTIVE key / 按类型判存在）用 QueryBuilder 落在本子类。
  * 查询执行路径（对照 phase2 4.23 索引清单）：
- * - getCurrentActiveKey：`WHERE type=$1 AND status='ACTIVE' ORDER BY version DESC LIMIT 1`
- *   —— idx_app_key_status (status) 收敛 ACTIVE 行（key 表是个位数到数十行的配置级小表，
- *   文档索引清单刻意只有 PK / uq_key / idx_app_key_status，type 维度无索引即蓝图口径）；
- * - existsByType：`WHERE type=$1 LIMIT 1` —— 同上，小表顺序扫描即正确路径。
+ * getCurrentActiveKey：`WHERE type=$1 AND status='ACTIVE' ORDER BY version DESC LIMIT 1`—— idx_app_key_status (status) 收敛 ACTIVE 行（key 表是个位数到数十行的配置级小表，文档索引清单刻意只有 PK / uq_key / idx_app_key_status，type 维度无索引即蓝图口径）；
+ * existsByType：`WHERE type=$1 LIMIT 1` —— 同上，小表顺序扫描即正确路径。
  */
 @Injectable()
 export class AppKeyBasicRepository extends WalnutAdminCommonPgBaseRepository<AppKeyEntity> {
@@ -29,10 +24,7 @@ export class AppKeyBasicRepository extends WalnutAdminCommonPgBaseRepository<App
   /**
    * @description get current active app key by type（version 最大者，对齐 Mongo 版
    * findOne({type,status:ACTIVE}).sort({version:-1})）
-   *
-   * P1-1 修复（2026-10-28）：`lock` 为 true 时在事务内 `FOR UPDATE` 锁住当前 ACTIVE 行 ——
-   * rotate 的「读当前 → 置 DEPRECATED → 插新行」三腿被串行化，两路并发时败者在锁释放后
-   * 重读不到 ACTIVE 行（已被置 DEPRECATED）→ 受控 40401，不再产生两条同 version ACTIVE。
+   * 修复：`lock` 为 true 时在事务内 `FOR UPDATE` 锁住当前 ACTIVE 行 ——rotate 的「读当前 → 置 DEPRECATED → 插新行」三腿被串行化，两路并发时败者在锁释放后重读不到 ACTIVE 行（已被置 DEPRECATED）→ 受控 40401，不再产生两条同 version ACTIVE。
    * 只读调用方（getCurrent）不传 lock，保持无锁快路径。
    */
   public async getCurrentActiveKey(

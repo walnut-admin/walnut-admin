@@ -7,7 +7,6 @@
  * 3. 幂等（同一份日志被前后两次脱敏不会互相破坏），`redactDeep` 的输出仍是合法 JSON。
  *
  * 这些形状都是从真实日志里抄的：`util.inspect` 的 `'Bearer …'`（单引号）、HTTP header 行、
- * 后端 LoggerMiddleware 打的对象、`Request End` 的 body。
  */
 import { describe, expect, it } from 'vitest'
 import { redactDeep, REDACTED, redactText } from './redact.ts'
@@ -104,6 +103,15 @@ describe('redactText —— cookie 串与字段形态', () => {
     expect(out).toContain(`credential:${REDACTED}`)
     expect(out).toContain(`verifyCode:${REDACTED}`)
     expect(out).toContain('account_critical')
+  })
+
+  it('d4a 登录 intent：claim 请求体里的 verifier 被替换，intentId 保留', () => {
+    const input = `body={ intentId: 'public-intent-id', verifier: 'secret-verifier-value' }`
+    const out = redactText(input)
+
+    expect(out).not.toContain('secret-verifier-value')
+    expect(out).toContain(`verifier:${REDACTED}`)
+    expect(out).toContain(`intentId: 'public-intent-id'`)
   })
 })
 

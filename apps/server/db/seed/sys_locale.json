@@ -15166,5 +15166,1349 @@
     "value": "Failed to initialize file upload",
     "created_at": "2026-12-03T00:00:00.000Z",
     "updated_at": "2026-12-03T00:00:00.000Z"
+  },
+  {
+    "id": "c6c3b7ee-1fb0-5537-97ac-b0f768005aa2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "dict.sys_auth_type.wechat",
+    "value": "微信小程序认证",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "b6f7a762-523a-5c57-8415-4ac11b93d469",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "dict.sys_auth_type.wechat",
+    "value": "WeChat Mini Program Auth",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "5a339878-fd44-4320-beec-69035f94c695",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.reauth.title",
+    "value": "验证当前身份",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "873dde5d-7895-4a57-ada8-0873f718c809",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.reauth.tip",
+    "value": "为保护账号，绑定 MFA 前需先验证当前口令或已绑定的邮箱/手机号。",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "a3e39b18-c983-4e2e-987b-b2f125f2f26a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.reauth.send",
+    "value": "发送验证码",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "d1c35e7b-e48a-45c4-9385-e4a584324588",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.reauth.sent",
+    "value": "验证码已发送",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "5bcc1c6c-e165-4060-89ec-9d1fc18c44ae",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.reauth.required",
+    "value": "验证已过期或凭据错误，请重新验证当前口令或验证码。",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "97c61c21-8a11-4547-926f-451014f500e3",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.reauth.title",
+    "value": "Verify your identity",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "a9936db4-7743-495f-8161-5ce67a51a0c1",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.reauth.tip",
+    "value": "To protect your account, verify your current password or a verified email/phone before enrolling MFA.",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "52861851-3124-4188-a917-b97d7dfe5c41",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.reauth.send",
+    "value": "Send code",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "b152bf85-412c-4388-a7b6-46640cb11f52",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.reauth.sent",
+    "value": "Code sent",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "c731e787-ffd5-49f1-9429-0bcdfd3d75b6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.reauth.required",
+    "value": "Verification expired or credentials were rejected. Verify your current password or code again.",
+    "created_at": "2026-12-12T04:14:21.155Z",
+    "updated_at": "2026-12-12T04:14:21.155Z"
+  },
+  {
+    "id": "64d0a4f1-937d-5b09-a880-d9557ff9305c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "dict.sys_auth_type.device",
+    "value": "本机桌面端一键登录",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "2853fa59-2665-55f8-bb53-40c12a26611d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "dict.sys_auth_type.device",
+    "value": "Desktop Device Login",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "8c26b241-afbb-5d75-bde7-9db4df49c7f3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.scanHint",
+    "value": "请使用 Walnut App 扫描二维码",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "22e5d1d0-2a27-56ed-90d8-92f0d44cb6ab",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.scanHint",
+    "value": "Scan the QR code with the Walnut App",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "2b1c2ba0-327f-5f14-9a32-74611d6b3a43",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.attached",
+    "value": "已扫码，请在确认端确认",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "447d7ac6-35d1-5d52-8b99-366292689dc4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.attached",
+    "value": "Scanned. Confirm on your device.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "a1241546-447f-51e0-908b-a8ed9f9e43f5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.approved",
+    "value": "已确认：{account}",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "404f4077-0f16-501c-ac02-1a10f4157b76",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.approved",
+    "value": "Confirmed: {account}",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "f692d4f2-e312-5e2c-a18e-3a84ad543fa2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.switchHint",
+    "value": "将切换为 {account}",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "147b98d4-65b7-5614-a727-87dcb4c22f3d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.switchHint",
+    "value": "You will switch to {account}",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "33d5ff65-e273-5c1f-907e-965ee60dadb1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.enter",
+    "value": "进入管理后台",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "ad800889-9067-5b01-8555-fd8af5a47d97",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.enter",
+    "value": "Enter admin console",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "ae880ff3-9f91-5d07-ae09-830ba52d7872",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.notMe",
+    "value": "不是我，取消登录",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "b3eb696a-ae33-59b7-ae50-721b03fa971b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.notMe",
+    "value": "Not me, cancel",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "cdcb0ef3-833e-5fda-958a-8a7313c497b0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.denied",
+    "value": "已拒绝本次登录",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "33f778a9-e956-587a-8050-4ef93bf441ae",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.denied",
+    "value": "Sign-in request denied",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "659eb94c-5369-5302-b79c-e86aea4df2bb",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.cancelled",
+    "value": "已取消扫码登录",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "416db834-fa01-5a21-899e-192427fceba9",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.cancelled",
+    "value": "QR sign-in cancelled",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "9227ca3c-8d91-56cf-82cc-c26ccb24ef4e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.consumed",
+    "value": "二维码已被使用，请刷新",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "fedb0096-c63c-508e-a34c-fa8ac79e8c15",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.consumed",
+    "value": "This QR code was already used. Refresh to try again.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "761274b8-c97e-5d20-93bf-26307306d4e1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.expired",
+    "value": "二维码已过期",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "78481698-946a-5669-a03a-2052bf6c4183",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.expired",
+    "value": "QR code expired",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "e5925650-c7d6-5e9d-8405-2f57a73481ae",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.refresh",
+    "value": "刷新二维码",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "ebcdddb1-9e7c-5980-916f-264e141a7531",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.refresh",
+    "value": "Refresh QR code",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "5157ad8b-a5d2-546a-9477-9cb5f6d84519",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.remaining",
+    "value": "有效期剩余 {seconds} 秒",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "348736fb-e893-5c33-bfdf-fb2f8094a5a2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.remaining",
+    "value": "Expires in {seconds}s",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "1dccfb47-c8f7-5a11-855c-a3d8c7aec1f8",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.unavailable",
+    "value": "扫码登录暂不可用，改用密码/验证码",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "678f00ac-998f-5a0e-bb90-91a5307a8e71",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.unavailable",
+    "value": "QR sign-in is unavailable. Use a password or verification code.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "63fadd3b-d67e-5ee8-a839-0a6609f7b7cc",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.fallback",
+    "value": "改用密码 / 验证码",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "d199aaa9-8ac7-5853-a9b7-6b6f84669066",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.fallback",
+    "value": "Use password / verification code",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "2cfc1d22-2214-596e-baec-2a6c7344f707",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.invalid",
+    "value": "二维码无效，请刷新",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "986122ce-aa75-5809-9cf3-b5b943de212a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.invalid",
+    "value": "Invalid QR code. Please refresh.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "76c669f6-7493-5c9f-982b-dfdcaa5e7bed",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.stateConflict",
+    "value": "二维码状态已变化，请刷新",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "c719c73b-6134-57b9-bf44-2d271d4b89f5",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.stateConflict",
+    "value": "The QR code state changed. Please refresh.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "968858a3-ecc9-572d-884a-7d42ae84dced",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.alreadyScanned",
+    "value": "二维码已被扫码，请刷新",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "1291e1f1-004a-5594-9677-fd36fef6ec9e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.alreadyScanned",
+    "value": "This QR code was already scanned. Please refresh.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "dda37bb3-73ec-53c0-bada-ba3b320628c3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.scannerMismatch",
+    "value": "确认账号与扫码账号不一致，请重新扫码",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "ab2f5641-668f-52ed-a209-bfe5277c0110",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.scannerMismatch",
+    "value": "The confirming account does not match the scanned account. Please scan again.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "cf142e1d-70ea-5d50-90a7-185736ece7a6",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.exchangeInvalid",
+    "value": "登录凭据无效，请刷新",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "2e8e42b3-8518-542d-bac0-ee48db9a4ea7",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.exchangeInvalid",
+    "value": "The sign-in credential is invalid. Please refresh.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "6229a389-5119-5550-9e4d-0fa5c0bf8ea9",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.deviceMismatch",
+    "value": "设备不匹配，请在本设备重新扫码",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "a467c525-48a3-54b1-b0d5-6086e8e9b308",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.deviceMismatch",
+    "value": "Device mismatch. Please scan again on this device.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "6488992b-0d05-5718-8468-1f81ba56628f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.rateLimited",
+    "value": "操作过于频繁，请稍后再试",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "61507b83-a399-5822-8e63-8e88f8c3738e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.rateLimited",
+    "value": "Too many attempts. Please try again later.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "34981045-bbf2-51d3-a3f7-3a58fa1e4a13",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.duplicateAuth",
+    "value": "该设备已有登录会话，请先在其它端退出或换账号",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "dc6dba00-c7b4-53e4-a4e8-cf095f1840ec",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.duplicateAuth",
+    "value": "This device already has an active session. Sign out on the other device or use another account.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "1c9b576b-de9d-5a61-81eb-f713e0d74174",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.exitSession",
+    "value": "退出当前会话",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "9d5a885e-461d-5b42-a304-9fbc5f1b73c2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.exitSession",
+    "value": "Sign out current session",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "57c489ba-ae91-5191-814c-8d925b628580",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.switchAccount",
+    "value": "换账号登录",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "71dbbe09-40a2-5b7a-a278-75bae504dd32",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.switchAccount",
+    "value": "Use another account",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "c177344e-18cf-5f41-96dc-a9cb83a0330b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.login.genericError",
+    "value": "扫码登录失败，请刷新重试",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "113b985f-304c-51d3-bf2c-98b8c3b8be34",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.login.genericError",
+    "value": "QR sign-in failed. Refresh and try again.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "8311d118-1f05-5166-b386-ee2bef7b859f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.title",
+    "value": "确认扫码登录",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "6c55af75-e9cf-55e2-a3a1-d0dfef68c255",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.title",
+    "value": "Confirm QR sign-in",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "c7b303dd-9d7f-52bc-99c7-dbd431f23e8e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.loading",
+    "value": "正在读取扫码信息…",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "4cafd5c8-7f71-5c67-9fc3-06174847c790",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.loading",
+    "value": "Loading scan details…",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "b6722315-7f14-5335-9728-fe4910d94d56",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.back",
+    "value": "返回登录页",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "1836be1d-8a0a-5488-9afc-f50941c89dc2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.back",
+    "value": "Back to sign-in",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "948659c1-38a0-5fd2-b3bc-2ee46600a25a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.action",
+    "value": "授权这台浏览器登录管理后台",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "855b6a6d-a434-5a5c-b895-ce3a05b4ef80",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.action",
+    "value": "Authorize this browser to sign in to the admin console",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "f78d1296-97c8-5e7a-adb3-bc330213c9ad",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.site",
+    "value": "发起站点",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "cacb78e8-d326-5a2a-9196-3da7a88c8d92",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.site",
+    "value": "Requesting site",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "e8745d1c-0bef-5211-9a25-5cb02c09e5b2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.browser",
+    "value": "浏览器 / 系统",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "321db072-1301-50a1-8ea1-54f7f01faffa",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.browser",
+    "value": "Browser / system",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "64cd2d44-879c-5ca5-8466-f61456636ed6",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.region",
+    "value": "地点",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "de4cd6b5-0595-5c67-aaa1-d258f6383c57",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.region",
+    "value": "Location",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "7170d645-e0b4-52ff-9251-978bbc31662d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.time",
+    "value": "发起时间",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "2c162633-6575-5b9d-871c-f0403966b3ff",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.time",
+    "value": "Requested at",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "b40be56a-4312-5a26-9865-7cf8fdec2e28",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.account",
+    "value": "确认账号",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "d9dd340f-9812-5818-bdcb-77e174f64568",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.account",
+    "value": "Confirming account",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "265d8cde-ce80-5ffa-ad78-7584e6aa676a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.unknown",
+    "value": "未知",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "d8cc49cb-6327-5ba5-929b-9f22e41f4959",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.unknown",
+    "value": "Unknown",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "1d21b4a8-3fc6-5634-8751-4abb25b5e4dc",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.matchCode",
+    "value": "短码",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "8a4594a6-bda1-5293-9e1e-51ec4a389d7d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.matchCode",
+    "value": "Match code",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "bb47166e-74c4-5708-8c36-9e3727c8464d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.matchHint",
+    "value": "请与发起端屏幕上的短码逐位核对",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "a3b74595-b1f9-5d72-b612-5adf40cc4abb",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.matchHint",
+    "value": "Compare each digit with the code shown on the requesting browser",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "1730c71d-8f1d-59c9-9c24-dc9532f9b27f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.remaining",
+    "value": "剩余有效期 {seconds} 秒",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "88816f41-f648-59b5-ab23-047ece0a1184",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.remaining",
+    "value": "Expires in {seconds}s",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "ad4862c9-ed87-586f-9377-0b68ac94bda0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.securityTip",
+    "value": "只确认你自己刚在浏览器上发起的登录",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "2024c70d-d50e-5d3c-8738-805a614e493d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.securityTip",
+    "value": "Only confirm a sign-in you just started in your browser",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "c7643a22-5f96-58c4-8fe6-3f859b41a7cf",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.approved",
+    "value": "已确认登录，请回到发起端继续",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "82dcc142-0d52-55df-9370-2006174d1b93",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.approved",
+    "value": "Sign-in confirmed. Return to the requesting browser to continue.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "4d26cea0-fdaf-516d-95a5-34539510631c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.denied",
+    "value": "已拒绝本次登录",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "165d57a6-6431-50c5-803f-9a2027c551e6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.denied",
+    "value": "Sign-in request denied",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "4dc2957e-7f2e-55de-a6df-5ec3265162f2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.approve",
+    "value": "确认登录",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "db586ed5-5e60-5746-ba7c-c1e767732c98",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.approve",
+    "value": "Confirm sign-in",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "b0b09e23-c795-5485-af53-e094fff9a448",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.deny",
+    "value": "不是我，拒绝",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "1c723029-13c0-55e5-94c8-6864369f67e8",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.deny",
+    "value": "Not me, deny",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "b1128d08-a3e8-5da3-b800-521f40358cda",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.missingTicket",
+    "value": "缺少扫码票据，请重新扫码",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "aa64c6a2-6b4f-52ba-b9cd-6dcd779867eb",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.missingTicket",
+    "value": "Missing QR ticket. Please scan again.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "21c2cbc6-860d-5399-92ad-2aa5ee06a452",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.invalid",
+    "value": "票据无效或已过期，请重新扫码",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "c5fb61c1-055d-5568-8ec8-6e1b191bcdeb",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.invalid",
+    "value": "Invalid or expired ticket. Please scan again.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "631df5fe-cfbc-52df-8c67-50105ab5b418",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.expired",
+    "value": "票据已过期，请重新扫码",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "9142192c-0c12-5c1b-bc3c-50619806c2af",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.expired",
+    "value": "The ticket expired. Please scan again.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "4da240d1-7fcc-5692-923c-5e2218422668",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.stateConflict",
+    "value": "票据状态已变化，请重新扫码",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "7d1b88b6-cead-5742-a679-45feadf83f6e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.stateConflict",
+    "value": "The ticket state changed. Please scan again.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "2dfbf517-2ca7-5eb3-8d48-210c6663474d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.scannerMismatch",
+    "value": "当前账号与扫码账号不一致，请重新扫码",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "5dd7abce-7649-50cd-b519-c489c509be3e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.scannerMismatch",
+    "value": "The current account does not match the scanned account. Please scan again.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "9754384d-25a6-58ee-834f-2688a99db0e8",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.rateLimited",
+    "value": "操作过于频繁，请稍后再试",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "440c84af-07e8-58a4-b5c6-24792fe23035",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.rateLimited",
+    "value": "Too many attempts. Please try again later.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "1d690003-1773-581b-8157-5b49c9a2e66f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.duplicateAuth",
+    "value": "当前设备已有登录会话，请稍后再试",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "3c273199-397c-587d-b229-1f78b37a146b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.duplicateAuth",
+    "value": "This device already has an active session. Please try again later.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "eafbe666-6130-568c-be21-30dfcf282cbc",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.unavailable",
+    "value": "扫码登录暂不可用",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "8c8e0d5a-1f8c-5599-b2f8-0e3e6a75048d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.unavailable",
+    "value": "QR sign-in is currently unavailable.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "7603fe7a-1659-5a9b-ac11-f8ef80ef4f1c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "qr.confirm.genericError",
+    "value": "确认失败，请重新扫码",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "afba59c4-d55b-5cc9-aca9-72e215e3d41f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "qr.confirm.genericError",
+    "value": "Confirmation failed. Please scan again.",
+    "created_at": "2026-12-12T13:41:09.126Z",
+    "updated_at": "2026-12-12T13:41:09.126Z"
+  },
+  {
+    "id": "c41a9e37-2b58-5d6f-8e04-7a3c1f9b2d64",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "dict.sys_auth_type.password",
+    "value": "账号密码",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "d52b0f48-3c69-5e70-9f15-8b4d2a0c3e75",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "dict.sys_auth_type.password",
+    "value": "Password",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "4d6b4f65-0940-5e41-ad07-e559f46515f0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.button",
+    "value": "使用本机桌面端登录",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "2f18ef4a-b766-5fb5-a2ed-e088004abd9a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.button",
+    "value": "Sign in with this desktop app",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "8b5f9060-22b4-5fc8-bc1d-5abe9b2b2a5f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.buttonHint",
+    "value": "一键发起，请在桌面端确认",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "a7bee3d9-e581-5a01-b43f-17722129a695",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.buttonHint",
+    "value": "One click, confirm on your desktop",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "dbcb9459-6092-53ad-9b79-2fa406a2cb87",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.opening",
+    "value": "正在唤起桌面端…",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "394f7d5b-32e7-538e-aa67-f488cbd17b83",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.opening",
+    "value": "Opening the desktop app…",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "171637d6-4c30-5d83-a0de-64b2e40ec37f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.noResponse",
+    "value": "没有反应？改用密码或验证码登录",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "744d151d-affd-527e-8b89-aded7dfaa4ce",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.noResponse",
+    "value": "No response? Use a password or verification code",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "6b59cd04-dc97-52e7-a039-a5c887e44882",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.attached",
+    "value": "桌面端已收到请求，请在桌面端确认",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "354b1772-d5c7-5ea2-95b4-aa592fd06a35",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.attached",
+    "value": "The desktop app received the request. Confirm it there.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "a126f845-1053-53ee-a90c-3016ff1fbd60",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.approved",
+    "value": "桌面端已确认，正在登录…",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "8b4df357-0368-5aba-a08e-7c85c9eb4e4b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.approved",
+    "value": "Confirmed on the desktop. Signing you in…",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "dfad28d4-715d-5618-8ab9-083805527899",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.expired",
+    "value": "登录请求已过期，请重新发起",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "448bdb59-ba47-5143-8beb-5e7f71282ac2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.expired",
+    "value": "The sign-in request expired. Start again.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "8e66f12a-e674-5166-b3f8-8af7184d9a9c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.denied",
+    "value": "桌面端已拒绝本次登录",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "dad7a419-d429-599d-b5fb-aeab76a937c4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.denied",
+    "value": "The desktop app denied this sign-in.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "d167ef30-1cba-5f68-9980-0b860bb48238",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.cancelled",
+    "value": "已取消",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "e38d5673-289c-56f5-9121-ec40505153eb",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.cancelled",
+    "value": "Cancelled.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "9f530580-ecf7-5763-b046-6a4ca520d200",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.retry",
+    "value": "重新发起",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "f3b295c4-92fd-51ef-85c6-4b9512c81318",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.retry",
+    "value": "Try again",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "5aba556e-dfb3-5539-b0a8-b3a910057a72",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.cancel",
+    "value": "取消",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "cc25a8fa-76b7-5890-a47b-839dc1e1c7de",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.cancel",
+    "value": "Cancel",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "d7e00477-12cc-52b7-9a36-d1930bf04f5e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.fallback",
+    "value": "改用密码 / 验证码",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "c2573684-cc96-5a83-a34d-c6469a6428e9",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.fallback",
+    "value": "Use password or verification code",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "23038d2f-ad81-56a9-8fd7-7ce56100a364",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.remaining",
+    "value": "剩余 {seconds} 秒",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "9a2d5c5d-86ad-5bc5-b6dd-351fef9e06e2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.remaining",
+    "value": "{seconds}s left",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "fd52cc17-e028-5e21-a08a-db692e9fe5af",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.invalid",
+    "value": "登录请求无效，请重新发起",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "225e87e5-816b-5814-a779-ddf96f633e6b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.invalid",
+    "value": "The sign-in request is invalid. Start again.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "efa3b7c8-bb82-579f-a535-a241b63a9dbf",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.stateConflict",
+    "value": "桌面端已拒绝，或登录请求已失效，请重新发起",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "d6a6918b-f005-59c3-abed-f46e434a97d6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.stateConflict",
+    "value": "The desktop app denied the request or it is no longer valid. Start again.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "3e0a4b31-dd14-598d-9e52-fc2f8b054bc5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.alreadyAttached",
+    "value": "该请求已被其它桌面端处理",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "1400822e-46da-59be-b7dc-4d53a6ba119a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.alreadyAttached",
+    "value": "This request was handled by another desktop app.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "0a9ebc56-9183-5ff0-a3f4-e2f41ebb9dac",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.signatureInvalid",
+    "value": "桌面端确认签名无效，请重新确认",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "65f7345b-ceac-570e-83b7-4f952e06a937",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.signatureInvalid",
+    "value": "The desktop confirmation signature is invalid. Confirm again.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "b64e1333-4d2d-558d-b154-b2dd2262047a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.keyInvalid",
+    "value": "桌面端设备密钥无效，请重新登录桌面端",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "953c16af-063b-554b-a453-5ed66f23e4df",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.keyInvalid",
+    "value": "The desktop device key is invalid. Sign in to the desktop app again.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "16c51577-c9d8-5910-b043-3ea98e2e4512",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.keyConflict",
+    "value": "桌面端设备密钥需要重新登记",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "19937b9d-cac1-54ab-b470-479d46c17683",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.keyConflict",
+    "value": "The desktop device key needs to be registered again.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "2b58368b-d8f5-561d-92ac-a9aefe9c58ee",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.duplicateAuth",
+    "value": "该设备已有登录会话，请先退出或换账号",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "afd7c341-c125-54f3-a2df-5e89adebe0e8",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.duplicateAuth",
+    "value": "This device already has a session. Sign out or use another account.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "3ce6ad5a-7fbf-536d-b5a9-14c6328aa851",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.unavailable",
+    "value": "本机桌面端登录暂不可用",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "59c41057-ea0b-52c0-8afe-8816be08ee77",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.unavailable",
+    "value": "Desktop sign-in is unavailable.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "61e1abfd-416f-5f82-8dab-48bdfa6304ae",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.exitSession",
+    "value": "退出当前会话并重试",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "9ee1cc54-029d-5bde-b6e4-fd626b8cddff",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.exitSession",
+    "value": "Sign out and retry",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "85f93e3f-bfb4-5eb7-8829-b13b899734ac",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.switchAccount",
+    "value": "改用其它账号",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "61e924c2-3dee-5a26-a0c2-2b883454ccb1",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.switchAccount",
+    "value": "Use another account",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "dc6c530a-fbca-517a-8066-e17ecaea30a9",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "device.login.genericError",
+    "value": "桌面端登录失败，请重试或改用验证码",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "953cf14e-6eca-59cf-8531-5d5f668a8d14",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "device.login.genericError",
+    "value": "Desktop sign-in failed. Try again or use a verification code.",
+    "created_at": "2026-12-12T00:00:00.000Z",
+    "updated_at": "2026-12-12T00:00:00.000Z"
   }
 ]

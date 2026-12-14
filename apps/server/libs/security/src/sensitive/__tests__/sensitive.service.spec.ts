@@ -7,19 +7,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { SecuritySensitiveService } from '../sensitive.service'
 
 /**
- * C10-1（D8）：敏感操作的 TOTP 通道。
- *
- * 这里钉 `SecuritySensitiveService` 的**接线语义**（真正的 TOTP 窗口 / 备用码归一化 /
- * 一次性消费在 `SysUserMfaTotpService.verifyTotpOrBackupCode`，由 identity 侧单测与
- * user-mfa 全链覆盖）：
- *
+ * C10-1：敏感操作的 TOTP 通道。
+ * 这里钉 `SecuritySensitiveService` 的**接线语义**（真正的 TOTP 窗口 / 备用码归一化 /一次性消费在 `SysUserMfaTotpService.verifyTotpOrBackupCode`，由 identity 侧单测与 user-mfa 全链覆盖）：
  * 1. `getUserAvailableMethods` 只在「策略支持 mfa + 用户已绑定启用中 TOTP」时下发；
- * 2. `verifyMfaCode` 把登录链校验核心的失败（未绑定 / 错码）收成 false（不抛 500），
- *    成功才 true；
- * 3. 备用码与 TOTP 走同一入口 —— 服务层原样透传 credential（归一化在共用核心内部），
- *    不在这里造第二份归一逻辑；
- * 4. `verifyAndGrantPermission` 的既有失败语义不变：校验 false → 40000
- *    `business.auth.verificationFailed`，且不写 Redis 授权键。
+ * 2. `verifyMfaCode` 把登录链校验核心的失败（未绑定 / 错码）收成 false（不抛 500），成功才 true；
+ * 3. 备用码与 TOTP 走同一入口 —— 服务层原样透传 credential（归一化在共用核心内部），不在这里造第二份归一逻辑；
+ * 4. `verifyAndGrantPermission` 的既有失败语义不变：校验 false → 40000 `business.auth.verificationFailed`，且不写 Redis 授权键。
  */
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'
@@ -193,5 +186,95 @@ describe('verifyAndGrantPermission mfa：既有 40000 重试语义（C10-1）', 
     ).rejects.toBeInstanceOf(WalnutAdminExceptionBadRequest)
 
     expect(setEx).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * 2B：高角色目标 step-up 的 operationType 绑定。
+ * 现有 `sensitive_op:<user>:<device>:<level>` 不区分 operationType —— 一次验证解锁同
+ * level 的所有操作。新守卫只对**高角色目标**额外要求 operationType 匹配，不改既有
+ * 端点的既有语义（既有 guard 仍只按 level 判）。
+ */
+function createServiceWithGrant(data: Record<string, unknown> | null) {
+  const exists = vi.fn(async () => (data === null ? 0 : 1))
+  const get = vi.fn(async () => (data === null ? null : JSON.stringify(data)))
+  const redisService = { getClient: () => ({ setEx: vi.fn(), exists, get, ttl: async () => 60 }) }
+  const userIdentitySharedService = {
+    findIdentity: vi.fn(async (_userId: string, type: string) =>
+      type === 'emailAddress' ? { verified: true, status: true } : null,
+    ),
+  }
+  const service = new SecuritySensitiveService(
+    redisService as never,
+    userIdentitySharedService as never,
+    { verifyCode: vi.fn() } as never,
+    { isTotpEnabled: vi.fn(async () => false), verifyTotpOrBackupCode: vi.fn() } as never,
+  )
+
+  return { service, exists }
+}
+
+describe('2B：hasPermissionForOperation / checkVerificationStatus 的 operationType 绑定', () => {
+  const granted = {
+    operationType: 'user_admin_manage',
+    verifyMethod: 'email',
+    grantedAt: Date.now(),
+    expiresAt: Date.now() + 60_000,
+  }
+
+  it('hasPermissionForOperation：operationType 匹配 → true', async () => {
+    const { service } = createServiceWithGrant(granted)
+
+    await expect(
+      service.hasPermissionForOperation(USER_ID, DEVICE_ID, 'admin_critical', 'user_admin_manage'),
+    ).resolves.toBe(true)
+  })
+
+  it('hasPermissionForOperation：operationType 不匹配 → false（高角色目标额外收紧）', async () => {
+    const { service } = createServiceWithGrant(granted)
+
+    await expect(
+      service.hasPermissionForOperation(USER_ID, DEVICE_ID, 'admin_critical', 'password_change'),
+    ).resolves.toBe(false)
+  })
+
+  it('hasPermissionForOperation：无授权键 → false', async () => {
+    const { service } = createServiceWithGrant(null)
+
+    await expect(
+      service.hasPermissionForOperation(USER_ID, DEVICE_ID, 'admin_critical', 'user_admin_manage'),
+    ).resolves.toBe(false)
+  })
+
+  it('checkVerificationStatus(requiredOperationType)：匹配 → needsVerification=false', async () => {
+    const { service } = createServiceWithGrant(granted)
+
+    await expect(
+      service.checkVerificationStatus(
+        USER_ID,
+        DEVICE_ID,
+        'admin_critical',
+        ['email', 'mfa'],
+        'user_admin_manage',
+      ),
+    ).resolves.toMatchObject({ needsVerification: false })
+  })
+
+  it('checkVerificationStatus(requiredOperationType)：授权存在但 operationType 不符 → 重新挑战且带可用方式', async () => {
+    const { service } = createServiceWithGrant(granted)
+
+    await expect(
+      service.checkVerificationStatus(
+        USER_ID,
+        DEVICE_ID,
+        'admin_critical',
+        ['email', 'mfa'],
+        'password_change',
+      ),
+    ).resolves.toMatchObject({
+      needsVerification: true,
+      availableMethods: ['email'],
+      preferredMethod: 'email',
+    })
   })
 })

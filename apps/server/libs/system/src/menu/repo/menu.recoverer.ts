@@ -12,7 +12,7 @@ import {
 import { SysMenuEntity } from '../entity/menu.entity'
 
 /**
- * `sys_menu` 组合恢复器（P2-23）；批 7 从 deleted/repo/locale-cascade.recoverer 拆到
+ * `sys_menu` 组合恢复器； 从 deleted/repo/locale-cascade.recoverer 拆到
  * menu 域 —— 实体在哪个域就由哪个域登记。
  *
  * 插回菜单行，并按同 `title` 重放 `_cascade=1` 删除的 locale 行。

@@ -33,7 +33,6 @@ const t = useUiT()
  * 字典的 wire 值是字符串（如 `sys_shared_status` 的 `'true'` / `'false'`），
  * 而 boolean 模式下表单模型与控件值都是 JS 布尔 —— 只转 model 不转 options 会让
  * 「布尔模型与字符串选项严格比较」永远不命中，回显因此丢失（B1 修的就是这一处）。
- * 空字符串不转换：`Number('')` 是 0，会把「未配置」变成合法选项。
  */
 const getTOptions = computed(() => {
   const valueType = componentProps?.valueType ?? 'string'

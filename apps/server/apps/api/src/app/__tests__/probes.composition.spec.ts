@@ -12,12 +12,10 @@ import {
 } from '../probes.composition'
 
 /**
- * W2-B 探针复合单测（不启 Nest）：用 fake Express instance 捕获 raw route handler，
- * fake res 记录 status / header / body。钉住：
+ * W2-B 探针复合单测（不启 Nest）：用 fake Express instance 捕获 raw route handler，fake res 记录 status / header / body。钉住：
  * 1. live 同步 200；
  * 2. ready 全 up 200 + checks 形状 + no-store；
- * 3. pg 挂 → 503 且 checks 形状正确；
- * 4. redis 挂 → 503；
+ * 3. pg 挂 → 503 且 checks 形状正确；4. redis 挂 → 503；
  * 5. 探测超时按 down 计（fake timers 推进 1.5s）；
  * 6. draining → ready 直接 503，不触达依赖；**live 仍 200**（liveness 不随 readiness 置位）；
  * 7. 挂载时不解析依赖（惰性 getter）；

@@ -3,17 +3,10 @@
  * Frontend: shipped via @walnut/http
  * Backend: used as base shapes by DTO factories
  *
- * ## 批次 4-A：`query` 已被 `filters` 取代（破坏性变更，用户已批准）
+ * ## -A：`query` 已被 `filters` 取代（破坏性变更，用户已批准）
  *
  * 旧形态是 `query?: T`（T = ORM 实体 DTO 的 partial 派生）—— 它把**后端实体的形状**
  * 抬进了前后端共享契约，且算子是后端按 `typeof value` 猜出来的。PG 有列类型，
- * 「值的 JS 类型 ≠ 列类型」会在数据库侧炸（R1 实测：6 列类型 × 5 入参形态共 30 格，
- * 其中 **22 格**产生 PG 错误 —— 不是个别路径，是全谱）。
- *
- * 现在过滤条件显式写成 `{ field, op, value }`：
- * - `op` 由调用方给定，**不再由 JS 值推断**；
- * - 该 `op` 对某个列类型是否可用，由后端按列类型裁决（见 server 的 pg-column-op）；
- * - `field` 是普通字符串 —— 契约不再承载任何实体形状。
  */
 
 /** Sort direction for list queries */
@@ -92,7 +85,7 @@ export interface BaseListResponse<T = any> {
  * `query` 直接绑在表单 `:model` 上，**不是 wire 形态**：发请求时由
  * `@walnut/utils/list-filters` 的 `toWalnutListParams` 翻成 `filters: [{ field, op, value }]`。
  *
- * 2026-12 B1：随 `ApiSelect` 下沉从 admin 的 `useTableAPIListParams.ts` 上收 —— 组件包
+ * B1：随 `ApiSelect` 下沉从 admin 的 `useTableAPIListParams.ts` 上收 —— 组件包
  * （`@walnut/ui-composite`）需要这个形状但不能反向依赖 admin 的 Table 目录层；
  * admin 的 `useTableAPIListParams` 仍负责构造与复位，本接口只描述形状。
  */

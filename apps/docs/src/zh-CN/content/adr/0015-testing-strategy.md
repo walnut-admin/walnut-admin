@@ -34,7 +34,7 @@ The monorepo has vitest configured in most packages but zero actual test files i
 **Chosen:** Test files live in `__tests__/` directories co-located with source.
 
 ```
-packages/tooling/release/src/release/
+tooling/release/src/release/
 ├── plan.ts
 ├── steps.ts
 └── __tests__/
@@ -42,8 +42,9 @@ packages/tooling/release/src/release/
     └── steps.test.ts
 ```
 
-> 注意实践里是**两种并存**：`tooling/{release,scripts}` 用 `__tests__/` 目录，
-> 而 `platform-any/utils-core` 直接与源码同级（`src/queue.test.ts`）。两者都算「co-located」，
+> 注意实践里是**两种并存**：`tooling/{release,scripts}` 与 `platform-any/utils-core` 用 `__tests__/` 目录，
+> 而 `platform-any/contract` / `platform-any/http` / `platform-web/client` 直接与源码同级
+> （如 `packages/platform-any/contract/src/client.test.ts`）。两者都算「co-located」，
 > 门禁只要求 `*.test.ts` 命名一致（见下）。
 
 **Rationale:**

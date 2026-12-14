@@ -7,7 +7,7 @@ import { SysUserLockSharedModule } from './shared/user_lock.shared.module'
 import { SysUserLockService } from './user_lock.service'
 
 /**
- * B7b 迁移：Mongo forFeature 摘除，换 PG forFeature（B1 确立的接线形态，不另建 pg.module）。
+ * 迁移：Mongo forFeature 摘除，换 PG forFeature（确立的接线形态，不另建 pg.module）。
  */
 @Module({
   imports: [
@@ -15,7 +15,7 @@ import { SysUserLockService } from './user_lock.service'
     SysUserLockRepositoryModule,
     SysUserLockSharedModule,
   ],
-  // 批 6：controller 留 app（identity-http.module.ts）
+  // controller 留 app（identity-http.module.ts）
   controllers: [],
   providers: [SysUserLockService],
   exports: [SysUserLockService],

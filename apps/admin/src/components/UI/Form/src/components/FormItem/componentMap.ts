@@ -8,37 +8,10 @@ import { NDynamicInput, NInputOtp, NSlider } from 'naive-ui'
  *
  * ## 为什么不再是「目录名 == 组件名」的模板串动态 import
  *
- * 2026-11 之前这里是四个工厂（`getUIComponents` / `getExtraComponents` / `getBusinessComponents` /
+ * 之前这里是四个工厂（`getUIComponents` / `getExtraComponents` / `getBusinessComponents` /
  * `getExtendComponents`），每条都写成 `import(`../../../../%C%key}/index.ts`)`。
  * 那种写法有两个洞，且**两道门都看不见**：
  *
- * - `tsc / vue-tsc`：说明符不是字面量 ⇒ 拿不到可解析的模块 ⇒ 不做存在性检查；
- * - `vite build`：`@rollup/plugin-dynamic-import-vars` 把它展开成一张 glob 表，
- *   表里没有的 key **构建期不报错**，到运行期才抛 `Unknown variable dynamic import`。
- *
- * 代价已经发生过一次：`Switch / DynamicTags / TimePicker` 三个组件被搬进 `@walnut/ui` 后，
- * 这里的路径仍指向 `apps/admin/src/components/UI/` ⇒ 三个 schema 类型（`Base:Switch` 用了 63 处）
- * 渲染时静默不出现，构建与类型检查全绿。
- *
- * 现在每个条目的说明符都是**字面量**：缺文件时 `vue-tsc` 立刻红、`vite build` 立刻红。
- * 保留 `import()` 而不是改成顶层 `import X from …` 是有意的 —— 仍然是**按需分包**，
- * 30 个表单项组件不会被塞进首屏 chunk（三个 naive 直挂项除外，它们本来就是同步引用）。
- *
- * ## key 名的编译期约束（2026-11 R3 补）
- *
- * 上一版的表声明成 `Record<string, ModuleLoader>`，key 没有字面量类型约束 —— 于是
- * **只把 key 写错、路径没写错**（`Swtich: () => import('@/components/UI/Switch')`）会**全绿**，
- * 而 `Base:Switch` 的 63 处 schema 又变回静默不渲染（与上面同一个故障模式）。
- * 现在每张表用 `satisfies FormItemTable`，key 的取值域是 `types.ts` 里
- * `ComponentPropPool` 的 **key 集合去掉前缀**（`Base:Switch` → `Switch`）—— 写错 key 当场红。
- * 注意 `satisfies` 保留字面量推断，所以 `register()` 看到的仍是各表的真实 key。
- *
- * ## 维护约定
- *
- * 加一个表单项组件 = ① 在 `types.ts` 的 `ComponentPropPool` 里加一行 `'Base:<Name>'`；
- * ② 在下面某张表里加一行 `<Name>: () => import('…')`。两步都漏不掉：漏 ① 时 key 不在取值域里，
- * 漏 ② 时 schema 端没有实现（`types.ts` 的类型别名会指向不存在的 key）。
- * **不要**再引入任何拼接路径的 import（`pnpm lint:dynamic-imports` 会拦 `apps/**` 下重新出现的插值 `import()`）。
  */
 
 /** 懒加载模块：说明符必须是字面量，缺文件在编译期/构建期即报错 */

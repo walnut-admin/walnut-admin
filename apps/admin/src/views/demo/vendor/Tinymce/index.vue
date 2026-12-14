@@ -18,24 +18,6 @@ const _formData = ref({
 // const [register] = useForm<typeof formData.value>({
 //   labelWidth: 120,
 //   schemas: [
-//     {
-//       type: 'Base:Input',
-//       formProp: {
-//         path: 'title',
-//         label: 'Title',
-//         required: true,
-//       },
-//     },
-//     {
-//       type: 'Vendor:Tinymce',
-//       formProp: {
-//         path: 'content',
-//         label: 'Content',
-//         required: true,
-//       },
-//     },
-//   ],
-// })
 </script>
 
 <template>

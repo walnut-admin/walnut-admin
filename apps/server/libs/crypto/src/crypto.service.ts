@@ -18,7 +18,6 @@ export class AppTechCryptoService {
    * @param text 明文
    * @param encryptKey 加密密钥配置名，指向环境变量或数据库中的 base64 格式字符串
    * @param aad 附加认证数据（可选），如租户ID、表名等，用于防跨租户重放攻击
-   * @returns base64 编码的二进制数据（iv + ciphertext + authTag）
    */
   encrypt(text: string, encryptKey: string, aad?: string): string {
     const envKey = this.configService.get(encryptKey) as string
@@ -81,14 +80,7 @@ export class AppTechCryptoService {
   }
 
   /**
-   * 生成 HMAC 哈希 —— 用于**不可逆查找键**，不是身份根
-   *
-   * 现存唯一生产调用方是 `AppUserIdentitySharedService.generateValueHash`
-   * （`user_identity.shared.service.ts:64`，盐 = `USER_ID_HASH_SALT`，结果落
-   * `sys_user_identity.value_hash`，按身份值快查）。**别把它当设备身份的派生口**：
-   * 14-D 起 deviceId 与指纹都不走这里 —— deviceId 由服务端随机签发（B5），
-   * 指纹只作风控特征、不参与任何身份计算。
-   *
+   * 生成 HMAC 哈希 —— 用于**不可逆查找键**，不是身份根；现存唯一生产调用方是 `AppUserIdentitySharedService.generateValueHash`（`user_identity.shared.service.ts:64`，盐 = `USER_ID_HASH_SALT`，结果落 `sys_user_identity.value_hash`，按身份值快查）。**别把它当设备身份的派生口**：14-D 起 deviceId 与指纹都不走这里 —— deviceId 由服务端随机签发（B5），指纹只作风控特征、不参与任何身份计算。
    * @param text 原始数据
    * @param salt 盐值（可选，默认生成）
    * @param encoding 输出编码格式，默认 hex

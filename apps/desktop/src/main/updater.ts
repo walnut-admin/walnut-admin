@@ -1,5 +1,5 @@
 /**
- * 自动更新（P4）：electron-updater 的**纯逻辑接线**。
+ * 自动更新：electron-updater 的**纯逻辑接线**。
  *
  * 为什么本模块不 import electron / electron-updater：两条硬约束。
  * ① 单元测试跑在普通 Node（vitest）里，import `electron` 只会拿到可执行文件路径、而不是 API；
@@ -7,15 +7,6 @@
  *    真正的 autoUpdater 由 `index.ts` 在 `app.isPackaged` 分支里用 `createRequire` 装载后注入
  *    （electron-updater 是 CJS，`import()` 的静态导出分析看不见 `autoUpdater`，见 index.ts 注释）。
  *
- * 更新通道：electron-builder.yml 的 publish = github（owner/repo 写死，取自 git origin）。
- * 打包态的 `resources/app-update.yml` 由 electron-builder 生成，electron-updater 据此
- * 走 GitHub Releases：查 `/releases/latest` → 下载同一 Release 资产里的 latest.yml →
- * 按 latest.yml 的 sha512 校验并下载安装器 → NSIS 静默升级。因此 CI 必须把
- * `latest.yml` / `*.exe` / `*.exe.blockmap` 三件套挂到**非 draft、非 prerelease** 的 Release 上。
- *
- * 签名口径（D5）：第一版不签名。Windows NSIS 上 electron-updater 不强制校验发布者签名
- * （macOS 的 Squirrel.Mac 才强制）；`verifyUpdateCodeSignature` 默认只在配置了 publisherName
- * 时生效，本仓不配，故与未签名交付自洽。
  */
 
 /** 首次检查的延迟：避开启动时的窗口 / loopback 初始化，几秒后再动网络。 */

@@ -5,8 +5,10 @@ import process from 'node:process'
  * `server.url` 只由 **命令环境** 注入（dev:android 脚本会设 `MOBILE_APP_SERVER_URL`），
  * 绝不写死进本文件：打包产物必须加载 `webDir` 里的静态资源，不能被 last-mile 调试地址污染。
  *
- * 安卓原生工程按 D6 落 `infra/native/android`，`android.path` 指过去；若 Capacitor 对
- * app 外目录有摩擦，回退到 `apps/mobile-app/android`（只改下面这一行）。
+ * 安卓原生工程按 落 `infra/native/android`（Capacitor 对 app 外目录有摩擦时改下面这一行）。
+ * M2 扫码：`@capacitor/camera` 没有 config 项，相机 / 相册权限声明在
+ * `infra/native/android/app/src/main/AndroidManifest.xml`（CAMERA / READ_MEDIA_IMAGES /
+ * READ_EXTERNAL_STORAGE maxSdk=32）；`cap sync` 只负责把插件注册进原生工程，不改这些权限。
  */
 const devServerUrl = process.env.MOBILE_APP_SERVER_URL
 /**

@@ -10,11 +10,11 @@
 
 - `pnpm setup-env` —— 解密 `env-encrypted/` → `env-local/`（新成员初始化，需要根目录的 `.env.keys`，
   私钥经 1Password 共享）
-- `pnpm encrypt-env` —— 改完密钥后把 `env-local/` 重新加密回 `env-encrypted/`
+- `pnpm walnut encrypt-env` —— 改完密钥后把 `env-local/` 重新加密回 `env-encrypted/`
 
 `apps/server/env-local/` 是 gitignored 的。所以「改了 env 却不生效」的第一嫌疑永远是这个顺序问题：
 先 `setup-env`，并且**后端必须从 `apps/server/` 目录启动**（ConfigModule 用 `process.cwd()` 定位 env；
-从仓库根起后端走 `pnpm dev` 或 `pnpm dev:server` —— 它们由 turbo 在 `apps/server/` 下执行，cwd 正确）。
+从仓库根起后端走 `pnpm dev` 或 `pnpm walnut dev:server` —— 它们由 turbo 在 `apps/server/` 下执行，cwd 正确）。
 
 CI 里通过 GitHub Secret `ENV_KEYS`（内容就是 `.env.keys` 全文）自动解密；旧文档里的
 `DOTENVX_KEYS_FILE` 已废弃。
@@ -49,11 +49,44 @@ CI 里通过 GitHub Secret `ENV_KEYS`（内容就是 `.env.keys` 全文）自动
 这几个 key 的名字也抄在常驻指引 `apps/server/AGENTS.md` 里 —— 它们属于「改之前必须想起来」的那一类，
 不该只躺在参考文档里。
 
+## 认证与会话（Auth R1）
+
+准入开关与 key ring 的完整操作流程见 [认证运维 Runbook](./permissions/runbook.md)；这里只列键、默认值与生产口径。解析与校验真源是 `apps/server/libs/config/src/modules/auth.config.ts` / `apps/server/libs/config/src/validation.ts`。
+
+| key                                         | 默认 / 取值                                          | 说明                                                                                                                                                                                         |
+| ------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AUTH_ADMISSION_MODE`                       | 未设置 = `observe`；`observe/entry/all/default-deny` | **唯一**准入开关：路由准入 / default-deny；K6 后不再有旧开关                                                                                                                                 |
+| `AUTH_ADMISSION_COVERAGE_MANIFEST`          | 未设置 = 不校验                                      | 生产 `all` / `default-deny` 必须指向 `pnpm walnut auth:manifest` 生成、且 `sourceDigest` 匹配当前代码的零缺失清单，否则启动失败（仓库内为 `apps/server/auth-admission-coverage.json`）       |
+| `AUTH_ADMISSION_MANIFEST_ALLOW_STALE`       | 未设置 = 不豁免                                      | **只**跳过「清单 `sourceDigest` == 当前代码」这一项（启动 warn）；必须同时设置未过期的 `AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL`，否则启动失败；缺失计数 / 零值扫描面 / 非法形态仍拒绝启动 |
+| `AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL` | 未设置 = 无到期日（启用 allow-stale 时启动失败）     | allow-stale 的到期日，严格 `YYYY-MM-DD`（真实日历日期，UTC 日终到期）；过期即启动失败，未启用时出现只 warn                                                                                   |
+| `AUTH_ALLOW_OBSERVE_IN_PROD`                | 未设置 = 不豁免                                      | **仅**观察窗口内临时用；`NODE_ENV=production` 且 `AUTH_ADMISSION_MODE` 未显式设置时，它是唯一启动豁免                                                                                        |
+| `AUTH_RT_REUSE_GRACE_SECONDS`               | 代码默认 10（秒）                                    | 旧 RT 重放宽限：窗口内按并发竞争 40102，窗口外 40124；`0` 表示无宽限                                                                                                                         |
+| `AUTH_CLIENT_MAX_SESSIONS`                  | 代码默认 5                                           | `auth_client_policy` 无行时的会话数兜底                                                                                                                                                      |
+| `AUTH_CLIENT_ON_NEW_LOGIN`                  | 内置策略默认（`reject` / `replace` / `allow`）       | 同端新登录策略兜底                                                                                                                                                                           |
+| `AUTH_CLIENT_REPLACE_SCOPE`                 | 内置策略默认（`same_client` / `all_clients`）        | `replace` 时的替换范围                                                                                                                                                                       |
+| `AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN`           | 代码默认 7 天（秒）                                  | admin realm 无策略行时的绝对上限                                                                                                                                                             |
+| `AUTH_DEFAULT_ABSOLUTE_TTL_APP`             | 代码默认 30 天（秒）                                 | app realm 无策略行时的绝对上限                                                                                                                                                               |
+| `JWT_ACCESS_TOKEN_KID`                      | 未设置 = `default`                                   | 当前 AT 签名 key id；轮换时先显式设置阶段一 kid                                                                                                                                              |
+| `JWT_ACCESS_TOKEN_PREVIOUS_KEYS`            | 空                                                   | `kid:secret;kid:secret`；只保护**带 kid** 的旧 AT                                                                                                                                            |
+| `JWT_REFRESH_TOKEN_KID`                     | 未设置 = `default`                                   | 当前 RT 签名 key id（与 AT ring 独立）                                                                                                                                                       |
+| `JWT_REFRESH_TOKEN_PREVIOUS_KEYS`           | 空                                                   | 同形；RT 的切换前闸是「等满一个 RT TTL + `jwt_kid_missing` 归零」                                                                                                                            |
+
+> **K6 已删除** `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS`。
+> 部署环境仍设置它们不会启动失败：值被忽略，启动日志打 `[AuthConfig] ... 已废弃` warn。
+> 身份一致性（AT/RT × 会话）与 CAP / Sign / MFA / Device / Risk 义务已是唯一路径，不再有开关。
+
+**生产建议**：
+
+- `NODE_ENV=production` 必须显式设置 `AUTH_ADMISSION_MODE`；未设置会**启动失败**（fail-closed），错误信息点名 env 与 runbook。不要用 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 长期顶替。
+- 生产切到 `all` / `default-deny` 前必须设置 `AUTH_ADMISSION_COVERAGE_MANIFEST`：清单由 `pnpm walnut auth:manifest` 从源码生成并随改动提交（扫描面：`apps/api/src`、`libs`、`packages/platform-any/contract/src`），启动闸要求 `handlers/controllers > 0`、五个缺失计数全 0、`allZero` 与实算一致、`sourceDigest` 等于当前代码（源码树存在时现算优先，只有镜像内缺源码树才读 `pnpm build` 写出的 `dist/auth-admission-source-digest.json`；两者不一致按 digest 不可用拒绝启动）。手写零值 JSON / 过期清单都会被拒绝；只有 `AUTH_ADMISSION_MANIFEST_ALLOW_STALE=1` 加未过期的 `AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL=YYYY-MM-DD` 才能把 digest 不匹配降级为 warn（缺有效期 / 已过期都启动失败）。
+- key ring 阶段一必须显式设置 `*_KID`（否则实际生效是 `default`，`PREVIOUS_KEYS` 要写 `default:<old>`）；先部署 ring 代码、后换 secret。
+- 这些值写在服务器挂载的 `deploy/env/.env.production`（`deploy/docker-compose.yml` bind mount），**不改仓库 `env-encrypted/`**；回滚 = 改回旧值 + 滚动重启（已撤销的会话不会恢复）。
+
 ## 网络边界：与部署拓扑耦合的开关
 
 两个都是**可选**项，默认值就是本仓的部署形态（容器前面恰好一层 nginx）。也都不在 `env-encrypted/`
 的模板注释里 —— 需要时手动写进 `env-local/.env.<环境>`（文件名后缀见上面「加载哪几个文件」），
-再 `pnpm encrypt-env` 回写密文（`setup-env` 只负责解密，不会替你补 key）。两者都进
+再 `pnpm walnut encrypt-env` 回写密文（`setup-env` 只负责解密，不会替你补 key）。两者都进
 `apps/server/libs/config/src/validation.ts` 的 env schema，由 `ConfigModule` 在**启动时**校验：
 值不合法是**起不来**，不是静默降级。
 

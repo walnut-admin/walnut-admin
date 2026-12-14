@@ -61,6 +61,7 @@ export const ROW_SPECS: Record<string, RowSpec> = {
     ['component'],
     ['title'],
     ['icon'],
+    ['realm'],
     ['sort_order', 'meta.order'],
     ['ternal', 'meta.ternal'],
     ['url', 'meta.url'],
@@ -85,6 +86,7 @@ export const ROW_SPECS: Record<string, RowSpec> = {
   sys_role: [
     ['id', '_id'],
     ['role_name', 'roleName'],
+    ['realm'],
     ['description'],
     ['sort_order', 'order'],
     ['status'],
@@ -103,6 +105,8 @@ export const ROW_SPECS: Record<string, RowSpec> = {
     ['role_mode', 'roleMode'],
     ['current_role_id', 'currentRole'],
     ['mfa_setup', 'mfaSetup'],
+    ['realm'],
+    ['dept_id', 'deptId'],
     ...TIMESTAMPS,
   ],
 }

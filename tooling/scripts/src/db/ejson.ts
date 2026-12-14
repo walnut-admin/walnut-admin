@@ -7,20 +7,6 @@
  * 2. `db:seed:reshape` **读**那份快照，拍平成 PG 行形态（`{ id, created_at, … }`）写进仓内 seed。
  *
  * 也就是说：**读能力保留**（历史导出能一直导进来），但**仓内真源不是这个格式**了 ——
- * `apps/server/db/seed/*.json` 是纯 JSON 行数组，`lint:seed` 还会把残留的 `$oid` / `$date` 判红
- * （见 `ci/check-seed.ts` 的 `LEGACY_EJSON_MARKERS`）。
- *
- * ## 为什么当初是 Extended JSON
- *
- * 1. **精度**：`ObjectId` 与 `Date` 是两类会在导出-导入之间被弄坏的值（前者可能被当字符串、
- *    后者会退化成 ISO 字符串），而它们恰好是每个集合的 `_id` 与 `createdAt`。走 Extended JSON
- *    是**无损**的。
- * 2. **兼容老路子**：Compass / `mongoimport --jsonArray` 直接认这个格式。
- *
- * 精度这条理由在 PG 之后已经不成立：PG 主键本身就是 uuid 文本、timestamptz 直接吃 ISO 字符串，
- * 没有"会被弄坏的包装类型"了 —— 这就是 D5=B 重建真源的根据。
- *
- * 只认 `$oid` / `$date` 两个形状，别的一律原样返回。
  */
 /** 形状判定：恰好只有 `$oid` / `$date` 一个键、且值为字符串的对象才算包装 */
 function isWrapper<K extends string>(value: unknown, key: K): value is Record<K, string> {

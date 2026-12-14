@@ -1,6 +1,6 @@
 /**
  * User Identity Module Constants
- * （C5：wire 值集上收 `@walnut/contract/identity`；本文件退化为 re-export 壳，
+ * （：wire 值集上收 `@walnut/contract/identity`；本文件退化为 re-export 壳，
  * 既有 import 面不变 —— server 侧仍从 `@walnut-server/identity` 消费同一组名字。）
  *
  * 身份 type（phoneNumber / emailAddress / idCard / password）与 purpose（login /

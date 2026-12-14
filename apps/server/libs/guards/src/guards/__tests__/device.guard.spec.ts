@@ -1,4 +1,5 @@
 import type { ExecutionContext } from '@nestjs/common'
+import { createAuthContext } from '@walnut-server/auth/modules/context/auth-context.writer'
 import { AppTechCacheDeviceService, AppTechCacheService } from '@walnut-server/cache'
 import {
   WalnutAdminConstAppCacheKeys,
@@ -15,38 +16,30 @@ import {
   WalnutAdminExceptionDeviceLocked,
   WalnutAdminExceptionDeviceNotAcceptable,
 } from '@walnut-server/exceptions/base/406'
+import { WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardDevice } from '../device.guard'
 
 /**
- * Device guard —— 本文件补的是「一份单测都没有」的四处空白，全部只断言**可观测行为**
- * （返回值 / 抛出的 errCode / Redis 键 / 下发 cookie 的三元组）：
- *
- * 1. `@WalnutAdminGuardDeviceFree()` 短路（端点标了就不取设备）；
- * 2. `isValidDeviceId` 形态判据（B5 硬切：`d1_` + 32 hex 通过，旧 64hex / 空 / 畸形拒绝），
- *    并要求拒绝发生在**碰 DB 与缓存之前**；
- * 3. 缓存 miss ⇒ 回源 `sys_device` ⇒ 回填缓存（P2-2），回填后同一设备不再查库；
- * 4. 滑动续期窗口（`device.guard.ts:53-71`）：窗口空 ⇒ 重发 `DEVICE_ID` cookie，
- *    窗口内 ⇒ 不重发。这是「第 31 天全站 40605、连登录都进不去」那条死锁的后端半边。
- *
- * 时间语义一律用**假时钟**（`toFake: ['Date']` + `vi.setSystemTime`），假 Redis 的 TTL
- * 与 `markDeviceCookieRenewed` 的 `SET NX EX` 读同一个时钟 —— 断言是确定性等式
- * （「续期间隔恰好 N 毫秒」），不是 `Date.now()` 差值或「小于某毫秒」这类墙钟判据。
- *
- * 用真实 `AppTechCacheService` + 真实 `AppTechCacheDeviceService` + 假 Redis 客户端跑，
- * 「NX 只写一次」「TTL 到期窗口重开」这些语义是**被测对象自己**的行为，mock 掉就没得测了。
+ * Device guard 的四处可观测行为（返回值 / errCode / Redis 键 / cookie 三元组）：
+ * 1. `@WalnutAdminGuardDeviceFree` 短路；
+ * 2. `isValidDeviceId` 形态判据（d1_ + 32 hex；旧 64hex / 空 / 畸形拒绝）且在碰 DB/缓存前；
+ * 3. 缓存 miss ⇒ 回源 `sys_device` ⇒ 回填，之后同一设备不再查库；
+ * 4. 滑动续期窗口：空 ⇒ 重发 DEVICE_ID，窗口内 ⇒ 不重发（避免第 31 天全站 40605）。
+ * 时间一律用假时钟（`toFake: ['Date']` + `vi.setSystemTime`），续期断言是确定性等式。
+ * 用真实 cache service + 假 Redis 跑：NX 只写一次、TTL 到期窗口重开是被测对象的行为。
  */
 
 /** 服务端签发的合法形态：`d1_` + 32 位小写 hex（`libs/const/src/app/device.ts`） */
 const VALID_DEVICE_ID = `d1_${'0123456789abcdef'.repeat(2)}`
-/** B5 之前的旧形态：64 位小写 hex（实际存在过的客户端 cookie 值） */
+/** 之前的旧形态：64 位小写 hex（实际存在过的客户端 cookie 值） */
 const LEGACY_DEVICE_ID = 'b5'.repeat(32)
 const OTHER_DEVICE_ID = `d1_${'fedcba9876543210'.repeat(2)}`
 
 const CURRENT_IP = '203.0.113.10'
 
-/** 冻结的假时钟基准（2026-01-01T00:00:00Z）：续期窗口的判定坐标 */
+/** 冻结的假时钟基准（T00:00:00Z）：续期窗口的判定坐标 */
 const FROZEN_NOW = Date.UTC(2026, 0, 1, 0, 0, 0)
 
 /** 续期标记在 Redis 里的 TTL（秒）—— 与 `markDeviceCookieRenewed` 同源算法 */
@@ -81,12 +74,9 @@ interface IRedisSetOptions {
 
 /**
  * 假 Redis 客户端（只实现 guard 链用到的四条命令 + 真 TTL 语义）。
- *
  * - `set(condition: NX + expiration: EX)`：NX 命中已存在的键返回 null（= 没抢到续期窗口），
- *   EX 让键在假时钟走过 TTL 之后自己消失 —— 这正是「窗口重新打开」的来源，不需要被测
- *   代码有手动删除通道；
- * - `setEx`：`cacheService.set` 带 ttl 时走这条；
- * - `get` / `del`：读与删。
+ * EX 让键在假时钟走过 TTL 之后自己消失 —— 这正是「窗口重新打开」的来源，不需要被测
+ * 代码有手动删除通道；- `setEx`：`cacheService.set` 带 ttl 时走这条；- `get` / `del`：读与删。
  */
 function createFakeRedis(clock: () => number) {
   const store = new Map<string, { raw: string; expiresAt: number | null }>()
@@ -174,10 +164,12 @@ interface IDeviceState {
 }
 
 interface IGuardEnvOptions {
-  /** `@WalnutAdminGuardDeviceFree()` 是否生效 */
+  /** `@WalnutAdminGuardDeviceFree` 是否生效 */
   deviceFree?: boolean
   /** 请求 cookie 里的 DEVICE_ID（`undefined` = 没种这个 cookie） */
   cookieDeviceId?: string
+  /** 请求 header 里的 x-device-id（`undefined` = 不带；cookie 缺失时回落） */
+  headerDeviceId?: string
   /** 库里那一行（`null` = 库里没有这行，模拟 90 天 purge 之后） */
   deviceRow?: { locked: boolean; banned: boolean; active: boolean; ip: string | null } | null
   /** 缓存里已有状态（`undefined` = 缓存 miss） */
@@ -222,6 +214,10 @@ async function createEnv(options: IGuardEnvOptions = {}): Promise<IGuardEnv> {
 
   const cookie = vi.fn()
   const request: Record<string, unknown> = {
+    headers:
+      options.headerDeviceId === undefined
+        ? {}
+        : { [WalnutAdminConstAuthHeaderKeys.DEVICE_ID]: options.headerDeviceId },
     signedCookies:
       options.cookieDeviceId === undefined
         ? {}
@@ -229,6 +225,12 @@ async function createEnv(options: IGuardEnvOptions = {}): Promise<IGuardEnv> {
     realIp: options.realIp ?? CURRENT_IP,
     isPostman: options.isPostman ?? false,
     res: { cookie },
+    // K0：请求级 AuthContext 空壳（middleware 平时负责创建；单测直接挂上）
+    auth: createAuthContext({
+      requestId: 'device-guard-spec',
+      method: 'POST',
+      path: '/device-guard-spec',
+    }),
   }
 
   const context = {
@@ -536,5 +538,86 @@ describe('device guard：DEVICE_ID cookie 滑动续期窗口（P0-1）', () => {
     expect(env.cookie).toHaveBeenCalledTimes(1)
     const [, value] = env.cookie.mock.calls[0] as [string, string]
     expect(value).toBe(OTHER_DEVICE_ID)
+  })
+})
+
+describe('device guard：AuthContext device facts（K0 只写不读）', () => {
+  function deviceFactsOf(env: IGuardEnv): IWalnutAdminAuthDeviceFacts | null {
+    return (env.request.auth as IWalnutAdminAuthContext).device
+  }
+
+  it('cookie 校验全通过 ⇒ deviceId / source=cookie / verified=true / state=active', async () => {
+    const env = await createEnv({ cookieDeviceId: VALID_DEVICE_ID })
+
+    await expect(env.guard.canActivate(env.context)).resolves.toBe(true)
+
+    expect(deviceFactsOf(env)).toEqual({
+      deviceId: VALID_DEVICE_ID,
+      source: 'cookie',
+      verified: true,
+      state: 'active',
+    })
+  })
+
+  it('header 通道通过 ⇒ source=header（cookie 优先，缺失才回落）', async () => {
+    const env = await createEnv({ headerDeviceId: VALID_DEVICE_ID })
+
+    await expect(env.guard.canActivate(env.context)).resolves.toBe(true)
+
+    expect(deviceFactsOf(env)).toEqual({
+      deviceId: VALID_DEVICE_ID,
+      source: 'header',
+      verified: true,
+      state: 'active',
+    })
+  })
+
+  it('缺 deviceId ⇒ 40605，且不留下半写入（device 仍为 null）', async () => {
+    const env = await createEnv({ cookieDeviceId: undefined })
+
+    const error = await caught(env.guard.canActivate(env.context))
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionDeviceNotAcceptable)
+    expect(deviceFactsOf(env)).toBeNull()
+  })
+
+  it('封禁 / 锁定 ⇒ 40606 / 40607，且不留下半写入', async () => {
+    for (const [cached, exception] of [
+      [
+        { locked: false, banned: true, active: true, currentIp: CURRENT_IP },
+        WalnutAdminExceptionDeviceBanned,
+      ],
+      [
+        { locked: true, banned: false, active: true, currentIp: CURRENT_IP },
+        WalnutAdminExceptionDeviceLocked,
+      ],
+    ] as const) {
+      const env = await createEnv({ cookieDeviceId: VALID_DEVICE_ID, cached })
+
+      const error = await caught(env.guard.canActivate(env.context))
+
+      expect(error).toBeInstanceOf(exception)
+      expect(deviceFactsOf(env)).toBeNull()
+    }
+  })
+
+  it('@WalnutAdminGuardDeviceFree ⇒ 不做设备校验，也不写 device facts', async () => {
+    const env = await createEnv({ deviceFree: true, cookieDeviceId: VALID_DEVICE_ID })
+
+    await expect(env.guard.canActivate(env.context)).resolves.toBe(true)
+
+    expect(deviceFactsOf(env)).toBeNull()
+  })
+
+  it('postman 旁路 ⇒ 写 deviceId 但 verified=false（未做存在性/封禁/锁定校验）', async () => {
+    const env = await createEnv({ cookieDeviceId: VALID_DEVICE_ID, isPostman: true })
+
+    await expect(env.guard.canActivate(env.context)).resolves.toBe(true)
+
+    expect(deviceFactsOf(env)).toEqual({
+      deviceId: VALID_DEVICE_ID,
+      source: 'cookie',
+      verified: false,
+    })
   })
 })

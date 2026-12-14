@@ -252,8 +252,8 @@ Device ID 是签名系统的核心锚点：RSA 公钥（`SECURITY:RSA:PUB_KEY:<d
    别人的设备身份
 2. **形态判据唯一** - 单一正则 + DB CHECK 双保险；旧形态与伪造值走同一条拒绝路径
 3. **HttpOnly Cookie** - 身份只存在 HttpOnly 签名 cookie 里，XSS 拿不到
-4. **Secure + SameSite** - cookie 恒为 `secure`（生产 `SameSite=None` 以便 OAuth 回调跨站携带，
-   开发 / stage 为 `Lax`）
+4. **Secure + SameSite** - cookie 恒为 `secure` + `SameSite=Lax`（OAuth 回调是顶层 GET
+   导航，Lax 仍会携带；跨站 POST / iframe / XHR 不再带认证 cookie）
 5. **设备状态控制** - 支持远程锁定 / 封禁，封禁是同事务撤 RT + 提交后断连的「踢下线」
 6. **IP 变更追踪** - 自动检测并记录 IP 变化，辅助异常行为分析
 7. **分布式锁** - IP 更新走 MurLock，防止并发请求重复写入

@@ -30,7 +30,7 @@ import { runAfterCommit } from '@walnut-server/db'
 import { translateResponseMessage } from '@walnut-server/exceptions/exception.filter'
 import { WalnutAdminExceptionHandler } from '@walnut-server/exceptions/handler'
 import { WALNUT_ADMIN_IP_LOCATION_RESOLVER } from '@walnut-server/ip'
-import { maskSensitiveFields } from '@walnut-server/utils/mask'
+import { maskRequestSensitiveFields, maskSensitiveFields } from '@walnut-server/utils/mask'
 import { toWalnutPgJsonbPayload } from '@walnut-server/utils/pg-jsonb'
 import { WalnutAdminResponseSuccess } from '@walnut-server/utils/response'
 import { Recordable } from 'easy-fns-ts'
@@ -56,7 +56,7 @@ export class WalnutAdminInterceptorRequestOperateLog implements NestInterceptor 
 
   constructor(
     private readonly reflector: Reflector,
-    // 批 4：两个跨层服务改为端口注入（实现分别在 libs/ip / libs/system，
+    // 两个跨层服务改为端口注入（实现分别在 libs/ip / libs/system，
     // 经 SharedIpModule / SysLogOperateRepoModule 的 useExisting 绑定）；
     // F-14 起 IP 定位端口随实现住在 libs/ip（crud → ip = assemble → base）
     @Inject(WALNUT_ADMIN_OPERATE_LOG_WRITER)
@@ -108,9 +108,12 @@ export class WalnutAdminInterceptorRequestOperateLog implements NestInterceptor 
         const snapshotBefore = this.alsRequestService.get('snapshotBefore') as Recordable
         const snapshotAfter = this.alsRequestService.get('snapshotAfter') as Recordable
 
-        // B8（phase2 4.16 / Q7 定案）：request/response 数据直写 jsonb 列（不再 stringify），
-        // 序列化失败原文落 raw_* 旁路列 —— 行不因序列化失败整体丢失
-        const requestPayload = toWalnutPgJsonbPayload(request?.body ?? {})
+        // B8（phase2 4.16 / Q7 定案）：request/response 直写 jsonb；序列化失败原文落 raw_* 旁路列。
+        // 审计面收口：requestData 会经 SysLogOperateDTOSafe 暴露给 LOG.OPERATE.READ，写前与日志同口径脱敏；
+        // raw 旁路列同样只接脱敏后数据（不保留原文）。
+        const requestPayload = toWalnutPgJsonbPayload(
+          maskRequestSensitiveFields(request?.body ?? {}),
+        )
         const responsePayload = toWalnutPgJsonbPayload(
           Object.assign(resData, { msg: translatedMsg }),
         )
@@ -120,7 +123,8 @@ export class WalnutAdminInterceptorRequestOperateLog implements NestInterceptor 
           actionType: action,
           operation: operateType,
           method: request.method as IWalnutAdminConstAppHTTPMethods,
-          url: request.url,
+          // url 只记 path：query 可能带 code / state / token，且同样会暴露给 LOG.OPERATE.READ
+          url: request.path,
           httpVersion: request.httpVersion,
 
           statusCode: response.statusCode,
@@ -155,13 +159,9 @@ export class WalnutAdminInterceptorRequestOperateLog implements NestInterceptor 
         if (action === WalnutAdminConstDecoratorLogOperateAction.DELETE) {
           const id = request.params[WalnutAdminConstAppConfig.deleteField] as string
           if (id) {
-            // B9 收口：logOperateId / deletedId 均为 PG uuid，监听侧直等更新
-            // sys_deleted（SysDeletedPgRepoService，uuid 直等）。
-            //
-            // P2-29（2026-10-29）：回填事件必须等业务事务提交后再发 —— 本拦截器的 tap
+            // B9 收口：logOperateId / deletedId 均为 PG uuid，监听侧直等更新 sys_deleted（SysDeletedPgRepoService，uuid 直等）。回填事件必须等业务事务提交后再发 —— 本拦截器的 tap
             // 执行时机早于外层 `@WalnutTx()` 的 commit，旧实现「立即 emit」会让监听侧
-            // 在事务未提交时按 deletedId 更新（affected=0，关联永久丢失）。runAfterCommit
-            // 在有事务上下文时推迟到提交后、无事务上下文时内联执行（对齐 P2-12 手法）。
+            // 在事务未提交时按 deletedId 更新（affected=0，关联永久丢失）。runAfterCommit 在有事务上下文时推迟到提交后、无事务上下文时内联执行（对齐手法）。
             await runAfterCommit(async () => {
               this.eventEmitter.emit(WalnutAdminConstAppEvent.LOG_OPERATE_DELETE, {
                 logOperateId: operateLog.id,
@@ -178,7 +178,7 @@ export class WalnutAdminInterceptorRequestOperateLog implements NestInterceptor 
         if (action === WalnutAdminConstDecoratorLogOperateAction.DELETE_MANY) {
           const ids = request.params[WalnutAdminConstAppConfig.deleteManyField] as string
           if (ids) {
-            // B9 收口：同上（P2-29 同款 after-commit 推迟）
+            // B9 收口：同上（同款 after-commit 推迟）
             await runAfterCommit(async () => {
               this.eventEmitter.emit(WalnutAdminConstAppEvent.LOG_OPERATE_DELETE_MANY, {
                 logOperateId: operateLog.id,
@@ -209,7 +209,7 @@ export class WalnutAdminInterceptorRequestOperateLog implements NestInterceptor 
   }
 }
 
-// Note: IWalnutAdminLogOperateOptions 由本 lib 的 types.d.ts 全局声明（批 4 从 app 迁入）
+// Note: IWalnutAdminLogOperateOptions 由本 lib 的 types.d.ts 全局声明（从 app 迁入）
 
 /**
  * @description Custom operate log decorator, normally used for create/update/delete/export/import actions

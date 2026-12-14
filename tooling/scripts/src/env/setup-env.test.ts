@@ -1,7 +1,7 @@
 /**
  * `setup-env` 的两处纯字符串变换（dotenvx 加解密流程里最容易出错的地方，源码注释明写「导出以便单测」）。
  *
- * 用例与被测模块同层（`src/env/`）—— 2026-09-23 从 `src/lib/__tests__/` 迁过来，与目录分层对齐。
+ * 用例与被测模块同层（`src/env/`）—— 从 `src/lib/__tests__/` 迁过来，与目录分层对齐。
  */
 
 import { describe, expect, it } from 'vitest'

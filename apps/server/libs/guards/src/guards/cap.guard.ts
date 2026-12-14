@@ -1,9 +1,11 @@
 import type { WalnutLockService } from '@walnut-server/lock'
-import { CanActivate, ExecutionContext, Inject, Injectable, Logger } from '@nestjs/common'
+import { CanActivate, ExecutionContext, Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
+import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
 import { AppTechCacheCapService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
+import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
 import { getWalnutAdminCookie, getWalnutAdminCookieString } from '@walnut-server/cookie'
 import { WalnutAdminExceptionRiskUnavailable } from '@walnut-server/exceptions/base/406'
 import {
@@ -14,30 +16,22 @@ import {
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AppCapJS } from '@walnut-server/security/cap/cap.service'
 import { SecurityRiskChallengeStateService } from '@walnut-server/security/risk/modules/challenge.service'
+import { Realm } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
 
 import { isWellFormedCapJsToken, WalnutAdminConstDecoratorCapFreeKey } from './cap.decorator'
+import { resolveGuardRequestClientType } from './client-profile'
 import { isWalnutAdminRiskFailClose, walnutAdminRiskRouteKey } from './risk.sensitivity'
 
 /**
- * CAP Guard —— 人机验证执行入口
- *
- * 1. 读取 Risk Guard 的输出 recommendation
- * 2. 当 shouldChallenge=true 时，执行人机验证
- * 3. 三种错误语义（**三条都真实可达**，review CAP-6 修掉了 40111 的死码）：
- *    - 40111 Bot Verify Failed：cookie 里的值**不是一枚 cap.js token**（伪造 / 损坏 / 被改写）。
- *      这是本 guard 唯一能在本地证实的"客户端不可信"信号，重放同一枚坏 cookie 不会自愈。
- *    - 40116 Interaction Required：需要用户显式交互（新设备、高风险），或凭据缺失 + 策略要求挑战
- *    - 40117 Refresh Required：凭据缺失/已被 cap.js 判过期（一次性 token 已消费）——
- *      交给客户端无感刷新后重放
- * 4. After successful verification, mark critical factors as processed
- * 5. Risk guard 没留下 decision 时**按端点分级**（批次 8 / B2）：敏感端点 40667 fail-close，
- *    其余 fail-open + `request.riskDegraded` 留痕（旧实现无条件放行，正是守卫链的第三个缺口）
- *
- * 设计思路：
- * - 同一个 CAP Guard 类，在认证前后各执行一次
- * - Pre-auth 与 post-auth 的校验逻辑完全一致
- * - 不关心是否已认证，只读取 recommendation 并执行
+ * CAP Guard —— 人机验证执行入口：读 Risk Guard 的 recommendation，
+ * `shouldChallenge=true` 时执行验证，成功后标记 critical factors。
+ * 三种错误语义都真实可达：
+ * - 40111：cookie 值不是 cap.js token（伪造/损坏），本地唯一可证信号；
+ * - 40116：需要用户显式交互（新设备、高风险）或凭据缺失 + 策略要求挑战；
+ * - 40117：凭据缺失/已被 cap.js 判过期（一次性 token 已消费），客户端无感刷新后重放。
+ * Risk guard 没留下 decision 时按端点分级：敏感端点 40667 fail-close，其余 fail-open +
+ * `request.riskDegraded` 留痕。同一个类在认证前后各执行一次，只读 recommendation 并执行。
  */
 @Injectable()
 export class WalnutAdminGuardCap implements CanActivate {
@@ -48,6 +42,13 @@ export class WalnutAdminGuardCap implements CanActivate {
     @Inject(WALNUT_ADMIN_LOCK) private readonly lockService: WalnutLockService,
     private readonly cacheCapService: AppTechCacheCapService,
     private readonly challengeStateService: SecurityRiskChallengeStateService,
+    /**
+     * 准入 PDP（K3）：CAP 的「要不要做」由 `evaluateCap` 决策
+     * （native 预认证 / 静态 override / 端级档位）。
+     * `@Optional` 仅单测/最小上下文；缺失按最严处理（要求 CAP，fail-closed）。
+     */
+    @Optional()
+    private readonly authPolicyService?: AuthPolicyService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -55,22 +56,60 @@ export class WalnutAdminGuardCap implements CanActivate {
     const request = ctx.getRequest<IWalnutAdminExpressRequest>()
 
     // ============================================================
-    // Step 1: 检查是否跳过 CAP 验证
+    // Step 1: CAP 义务判定（AuthPolicyService）
     // ============================================================
-
-    // F-44：噪声过滤，**不是安全边界** —— isPostman 已被 isDev 门住（生产恒 false），权威说明见 apps/api/src/middleware/src/user-agent.middleware.ts 的 isPostmanRuntimeRequest。
-    if (request.isPostman) {
-      this.logger.debug('Skipping CAP for Postman Runtime request')
-      return true
-    }
 
     const capFree = this.reflector.getAllAndOverride<boolean>(WalnutAdminConstDecoratorCapFreeKey, [
       context.getHandler(),
       context.getClass(),
     ])
 
-    if (capFree) {
-      this.logger.debug('Skipping CAP for endpoint')
+    // 端点是否匿名可达（`@Public` 组合 JwtFree / JwtOptional）与请求是否带 AT。
+    // 只用于把原生载体的已认证请求推迟到 post-auth CAP；
+    // Public 端点仍按静态 override 判定，不因自报 Authorization 降档。
+    const isPublic =
+      this.reflector.getAllAndOverride<unknown>(WalnutAdminConstDecoratorAuthMetadataKey.PUBLIC, [
+        context.getHandler(),
+        context.getClass(),
+      ]) !== undefined
+    const authorization = request.headers?.authorization
+    const hasAccessToken = typeof authorization === 'string' && authorization !== ''
+
+    // CAP 义务的唯一判定点在 AuthPolicyService（native 预认证 / 静态 override /
+    // 端级档位）。guard 不再自己解析端策略：CAP / 设备 / 声明三组事实都由 policy
+    // 组合；Postman / @CapFree 也由 decision 表达。
+    const decision =
+      this.authPolicyService === undefined
+        ? {
+            // 最小上下文（policy 未装配）：保留 @CapFree / Postman 的既有跳过，
+            // 其余一律要求 CAP（fail-closed）。
+            requireCap: capFree !== true && request.isPostman !== true,
+            reason: 'policy_read_failed' as const,
+            source: 'policy-failure' as const,
+          }
+        : await this.authPolicyService.evaluateCap({
+            stage: request.user === undefined || request.user === null ? 'pre-auth' : 'post-auth',
+            subject:
+              request.user === undefined || request.user === null
+                ? null
+                : {
+                    realm: request.user.realm === Realm.APP ? Realm.APP : Realm.ADMIN,
+                    clientType: resolveGuardRequestClientType(request),
+                  },
+            declaration: request.auth?.declaration ?? null,
+            deviceVerified: request.auth?.device?.verified === true,
+            hasAccessToken,
+            endpoint: {
+              method: request.method ?? '',
+              path: request.path ?? '',
+              capFree: capFree === true,
+              isPublic,
+            },
+            isPostman: request.isPostman === true,
+          })
+
+    if (!decision.requireCap) {
+      this.logger.debug(`CAP skipped (${decision.source}: ${decision.reason})`)
       return true
     }
 
@@ -80,10 +119,9 @@ export class WalnutAdminGuardCap implements CanActivate {
 
     const recommendation = request.risk?.comprehensive?.recommendation
 
-    // 批次 8 / B2（守卫链第三腿）：Risk guard 因故没留下 decision 时，旧实现无条件放行 ——
-    // 它与 risk.guard 的两处 `return true` 叠加成「风控一挂 ⇒ 机器人防护完全不执行」。
-    // 现在与 risk.guard 同口径分级：**敏感端点 fail-close**（40667），其余 fail-open + 留痕。
-    // 纵深意义：即使将来有人把 Risk guard 从 APP_GUARD 里挪走 / 调换顺序，凭据面仍然不会裸奔。
+    // 守卫链第三腿：Risk guard 没留下 decision 时旧实现无条件放行，与 risk.guard 的
+    // `return true` 叠加成「风控一挂 ⇒ 机器人防护完全不执行」。现在同口径分级：
+    // 敏感端点 40667 fail-close，其余 fail-open + 留痕；即使 Risk guard 被挪走也不裸奔。
     if (recommendation === undefined) {
       if (isWalnutAdminRiskFailClose(request.method, request.path)) {
         const routeKey = walnutAdminRiskRouteKey(request.method, request.path)
@@ -102,9 +140,9 @@ export class WalnutAdminGuardCap implements CanActivate {
     // Step 3: CAP token 硬校验（必须先于 shouldChallenge）
     // ============================================================
 
-    // review CAP-4：`cookie-parser` 对「带 s: 前缀但签名错」的值返回 **false**（不是 undefined），
+    // `cookie-parser` 对「带 s: 前缀但签名错」的值返回 **false**（不是 undefined），
     // 所以「存在性」必须按**可用字符串**判，不能只判 isNil —— 否则 false 会一路走到
-    // `createHash().update(false)` 抛 ERR_INVALID_ARG_TYPE，变成 HTTP 200 + body.code 50000。
+    // `createHash.update(false)` 抛 ERR_INVALID_ARG_TYPE，变成 HTTP 200 + body.code 50000。
     const capToken = getWalnutAdminCookieString(request, WalnutAdminConstCookieKeys.CAPJS_TOKEN)
 
     // --- Token 缺失（含签名错 / 空串的畸形 cookie）---
@@ -123,7 +161,7 @@ export class WalnutAdminGuardCap implements CanActivate {
     }
 
     // deviceId 沿用旧读取器（返回 false 时只会退化成缓存键里的 "false"，不参与哈希）；
-    // 判空退化登记为 P3 / CAP-9，本轮 P1 不改
+    // 判空退化登记为 / CAP-9，本轮 不改
     const deviceId = getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.DEVICE_ID)
 
     // --- Token 存在，校验有效性 ---
@@ -147,8 +185,8 @@ export class WalnutAdminGuardCap implements CanActivate {
     // ============================================================
 
     // Token 有效且无需额外验证，通过
-    // F-06：capToken 是客户端凭据（可重放），不得入日志；deviceId 在本文其余 debug
-    // 日志里已经是定位口径，口径不变。
+    // capToken 是客户端凭据（可重放），不得入日志；deviceId 在本文其余 debug
+    // 日志里已经是定位口径不变。
     this.logger.debug(`CAP verification passed - device: ${deviceId}`)
 
     return true
@@ -209,23 +247,9 @@ export class WalnutAdminGuardCap implements CanActivate {
   private async performCapVerification(capToken: string, deviceId: string): Promise<boolean> {
     this.logger.log(`Starting CAP verification: ${deviceId}`)
 
-    // ---- 40111 出口（review CAP-6 / P3-31）----
-    // 旧写法把 `throw new WalnutAdminExceptionYouAreBot()` 放在 try 里，被自己的 catch
-    // 吞成 `return false` ⇒ 客户端永远只能看到 40116/40117，40111 与前端分支全是死码。
-    //
-    // 现在按「**谁能证明什么**」切开，而不是把三种语义糊成一个 false：
-    // - 值不是 cap.js token 的形态（`<id>:<vertoken>`，两段 hex）⇒ 本地即可判定客户端在
-    //   交伪造/损坏凭据 ⇒ 40111。注意这里**不是**"token 过期"：过期/已消费只表现为
-    //   `validateToken → success:false`，那属于可自愈路径，仍是 40116/40117。
-    // - validateToken **抛异常**（.data 文件存储坏 / 只读 FS / 磁盘满）⇒ 设施故障，
-    //   不能冤枉用户是机器人 ⇒ 返回 false 走 40116/40117。
-    // - success:false ⇒ 凭据已被 cap.js 消费或过期 ⇒ 返回 false 走 40116/40117 自愈。
-    //
-    // 为什么 success:false 不直接抛 40111（review CAP-6 option (a) 的做法）：cap.js 对
-    // "一次性 token 已被消费" 与 "判定为机器人" 返回的是**同一个** `{ success: false }`
-    // （@cap.js/server 4.0.5 index.js:409-437），而缓存窗口只有 20 分钟 ⇒ 每个正常用户
-    // 20 分钟后第一次请求都会命中这条分支。若抛 40111，前端会跳 /not-allowed，等于
-    // 每 20 分钟踢一次全部用户。
+    // 40111 只在**形态非法**（非 `<id>:<vertoken>` 两段 hex）时抛：伪造/损坏凭据本地可判。
+    // validateToken 抛异常 = 设施故障，success:false = 已消费/过期（cap.js 与「机器人」
+    // 同形，且缓存窗口 20 分钟）—— 两者都返回 false 走 40116/40117 自愈，不冤枉用户。
     if (!isWellFormedCapJsToken(capToken)) {
       this.logger.warn(`CAP token is not a cap.js token (malformed/forged): ${deviceId}`)
       throw new WalnutAdminExceptionYouAreBot()
@@ -253,13 +277,8 @@ export class WalnutAdminGuardCap implements CanActivate {
   }
 
   /**
-   * 标记当前 Request 中的 critical factors 已通过验证（修正版）
-   *
-   * 关键修正：
-   * 1. 使用新的 markChallengeHandled API
-   * 2. 自动区分设备级和用户-设备级因子
-   * 3. Pre Auth 因子只需要 deviceId
-   * 4. Post Auth 因子需要 userId + deviceId
+   * 标记当前 Request 中的 critical factors 已通过验证。
+   * 自动区分设备级（Pre Auth 只需 deviceId）与用户-设备级（Post Auth 需 userId + deviceId）因子。
    */
   private async markCriticalFactorsAsHandled(
     request: IWalnutAdminExpressRequest,

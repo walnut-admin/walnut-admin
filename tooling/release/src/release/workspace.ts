@@ -106,14 +106,10 @@ interface LedgerEntry {
 }
 
 /**
- * 读 `.changeset/ledger.yaml` —— pnpm 写的**消费台账**，append-only、随仓库提交。
- *
- * 为什么一切都以它为准（而不是「文件还在不在」）：`changelog.storage: registry` 模式下 pnpm
- * **不会**回收已消费的意图文件（回收要等 registry 确认该版本已带 changelog 发布，而本仓包全
- * private、从不 publish ⇒ 永不回收）。所以「文件还在」既可能是没消费、也可能是消费了没删干净；
- * 只有 ledger 能分辨。缺文件 = 空台账（首次发版前的正常状态），不是错误。
- *
- * 只被本文件的两个判据使用（`consumedIntentIds` / `intentsOfVersion`），故不导出。
+ * 读 `.changeset/ledger.yaml` —— pnpm 写的消费台账，append-only、随仓库提交。
+ * `changelog.storage: registry` 模式下 pnpm 不会回收已消费的意图（本仓包全 private、从不
+ * publish ⇒ 永不回收），「文件还在」既可能没消费也可能没删干净，只有 ledger 能分辨。
+ * 缺文件 = 空台账（首次发版前的正常状态），不是错误。
  */
 function readLedger(): LedgerEntry[] {
   let raw: string
@@ -186,13 +182,9 @@ export interface CollectedIntents {
 
 /**
  * 收走消费后的残留：① 已记账的意图文件；② pnpm 的 `.changeset/changelogs/` 寄存区。
- *
- * 为什么由我们删：registry 模式下 pnpm **不回收**（理由见 `readLedger` 的注释）。
- * 不收就会在每次发版时堆一批，并随 release commit 进仓库。判据仍在 ledger，
- * 所以删文件不影响「消费过没有」这个判断。
- *
- * 顺序要紧：必须在写 changelog **之前**调它，否则本次 release commit 的 `git add -A`
- * 会把刚收走的那些文件又卷进来。
+ * registry 模式下 pnpm 不回收（理由见 `readLedger`），不收就会在每次发版时堆一批并随
+ * release commit 进仓库。判据仍在 ledger，删文件不影响「消费过没有」。
+ * 必须在写 changelog **之前**调它，否则本次的 `git add -A` 会把刚收走的文件又卷进来。
  */
 export function deleteConsumedIntents(): CollectedIntents {
   const consumed = consumedIntentIds()

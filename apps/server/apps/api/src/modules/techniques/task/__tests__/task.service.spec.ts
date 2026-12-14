@@ -3,12 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { AppTechTasksService } from '../task.service'
 
 /**
- * W2-A 修复批「单次执行」守卫（2026-11-01）。
- *
- * 原缺陷：`@Cron` 方法先 `runExclusive(..., () => this.xxx(false))` 跑一遍任务体，
- * 随后锁外继续裸跑任务体 —— 每个 tick 双跑。这里用 fake cronLock（执行回调一次）
- * 实例化服务，断言每个公开 cron 方法只经锁执行任务体**恰好一次**；bootstrap 的
- * `runBootstrapXxx` 无锁入口直接执行任务体且完全不经过 cronLock。
+ * W2-A 修复批「单次执行」守卫。
+ * 原缺陷：`@Cron` 方法先 `runExclusive(..., () => this.xxx(false))` 跑一遍任务体，随后锁外继续裸跑任务体 —— 每个 tick 双跑。这里用 fake cronLock（执行回调一次） 实例化服务，断言每个公开 cron 方法只经锁执行任务体**恰好一次**；bootstrap 的 `runBootstrapXxx` 无锁入口直接执行任务体且完全不经过 cronLock。
  */
 function createHarness() {
   const appSettingRepo = { extractAppSettingIntoCache: vi.fn(async () => 3) }
@@ -37,6 +33,21 @@ function createHarness() {
     async (_taskName: string, _ttlSeconds: number, fn: () => Promise<unknown>) => fn(),
   )
 
+  // R3-B2：runner 在既有外层锁内以 useLock=false 运行，只计时 / 记指标
+  const run = vi.fn(async (options: { task: () => Promise<number> }) => {
+    const lastDeleted = await options.task()
+    return {
+      job: 'deleteExpiredRefreshToken',
+      lastRunAt: Date.now(),
+      lastSuccessAt: Date.now(),
+      lastDeleted,
+      lastDurationMs: 1,
+      consecutiveFailures: 0,
+      dryRun: false,
+      failed: false,
+    }
+  })
+
   const service = new AppTechTasksService(
     appSettingRepo as never,
     localeSharedService as never,
@@ -46,11 +57,13 @@ function createHarness() {
     appMonitorUserSharedService as never,
     sysUserMfaSharedService as never,
     { runExclusive } as never,
+    { run } as never,
   )
 
   return {
     service,
     runExclusive,
+    run,
     appSettingRepo,
     localeSharedService,
     authRefreshSharedService,

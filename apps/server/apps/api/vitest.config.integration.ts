@@ -4,28 +4,13 @@ import swc from 'unplugin-swc'
 import tsconfigPaths from 'vite-tsconfig-paths'
 
 /**
- * 基线集成测试（characterization tests）—— Repository 层现状行为固化，
- * 作为 MongoDB → PostgreSQL 迁移的安全网。
+ * 基线集成测试（characterization tests）：Repository 层现状行为固化，作为 DB 迁移安全网。
  *
- * 与 unit / e2e 配置的差别：
- * - 只收 `apps/api/test/integration/` 下的 `*.int-spec.ts`，**不进** CI / turbo test / prepush
- *   （CI 没有数据库，这套测试需要本地 Mongo 副本集 + Redis）。
- * - `fileParallelism: false`：多个测试文件共享同一个集成库 `walnut-admin-integration`，
- *   并行 + dropDatabase 会互相打架；串行跑，由 globalSetup 的 teardown 统一 drop。
- * - `setupFiles` 直接写 `process.env`：`libs/config` 的 `config.module.ts` 在模块加载期读
- *   `process.env.NODE_ENV` 决定加载哪个 env 文件（vitest 默认把它设成 `test`，会去找不存在的
- *   `.env.test`），`database.config.ts` 读 `process.env.DATABASE_NAME` 决定 dbName ——
- *   两者都必须赶在 Nest 模块加载前落到 `process.env` 上，不依赖 vitest `test.env` 的注入位置。
- * - `globalSetup` 在跑前先 drop 一次集成库（清掉上次异常退出的残留），跑完再统一 drop。
- * - `TEST_DATA=real` 时 include 收窄到只读 `real-data.api-spec.ts`：real 模式的全量 dump
- *   是给「真实体量断言」用的，既有 500+ 用例的清理前缀假设不适用于 dev 库数据，不能整轮
- *   跑真库。这条同时兜住必跑命令的 `-- real-data` —— Vitest 把 `--` 之后的参数当透传参数，
- *   位置过滤会失效；用 env 收窄 include 才让「单跑 real suite」的意图真正落地。
- *
- * Redis 缓存（CACHE_MANAGER）不在此处处理 —— `@keyv/redis` 是 ESM-only 包，在 vitest 的
- * 模块图里与 CJS 的 `@nestjs/cache-manager` 存在 keyv 双包隐患（`instanceof Keyv` 恒 false，
- * 缓存工厂把 Redis store 再包一层 Keyv 后崩在 `_checkIterableAdapter`），由测试装配辅助
- * `helpers/create-integration-app.ts` 把 CACHE_MANAGER 换成内存实现绕开。
+ * 只收 `apps/api/test/integration/` 下的 `.int-spec.ts`，不进 CI / turbo test / prepush。
+ * `fileParallelism: false`：同轮 spec 共享本轮集成库，串行 + globalSetup teardown 只 drop
+ * 本轮库。`setupFiles` 在 Nest 模块加载前写 `process.env`（vitest 默认 NODE_ENV=test 会找
+ * 不存在的 `.env.test`）。`TEST_DATA=real` 时 include 收窄到 real-data spec，避免真库被
+ * 500+ 用例的清理前缀假设破坏。Redis 的 keyv 双包隐患由 create-integration-app 换内存实现。
  */
 const realDataOnly = process.env.TEST_DATA === 'real'
 
@@ -45,8 +30,24 @@ const walnutConfig = defineWalnutVitestConfig({
     setupFiles: ['apps/api/test/integration/helpers/setup-env.ts'],
     globalSetup: ['apps/api/test/integration/helpers/global-setup.ts'],
     fileParallelism: false,
+    /**
+     * 关闭 Vitest 5 的 fsModuleCache。缓存按「源文件内容」失效，但不感知 pnpm 的
+     * peer 变体重排：实测缓存里固化了旧变体
+     * `vitest@5.1.2_@types+node@26_73d...` 的 `/@fs/...` import，而新 run 的 worker
+     * 实际执行另一个变体（`...f6e886...`），于是 spec 的 `describe` 落在未初始化的
+     * runner 上 —— 收集期 `Cannot read properties of undefined (reading 'config')`，
+     * 30+ 个 auth api-spec 全灭、断言根本没跑。本套耗时大头是 globalSetup
+     * 的建库 + seed，transform 缓存不是瓶颈；正确性优先。e2e 配置同口径。
+     */
+    fsModuleCache: false,
     testTimeout: 60_000,
-    hookTimeout: 120_000,
+    /**
+     * 240s（原 120s）：全量并行、CPU 被其他包 heavy test 抢满时，`createApiApp` 的
+     * `beforeAll`（全量 AppModule + DB/Redis/socket 装配）实测可超过 120s ——
+     * `data-scope-matrix.api-spec.ts` 曾因此报 hook 超时，单独复跑 14 tests 全绿、
+     * 含 beforeAll 共 83s。这是资源争用，不是断言失败；提高 hook 上限，不放宽断言。
+     */
+    hookTimeout: 240_000,
     teardownTimeout: 30_000,
   },
 })

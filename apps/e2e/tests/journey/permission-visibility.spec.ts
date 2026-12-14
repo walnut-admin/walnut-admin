@@ -34,19 +34,6 @@ import { createJourneyUser } from './journey-support.ts'
  * 形态（E1 已给 user / role 表与按钮加 testid）：
  * - 角色只挂 `system` catalog + `User` menu 两行 + `system:dept:list` 一个 element ——
  *   `/auth/permissions` 会把 `/system/user` 路由注册出来（菜单树），但**没有任何**
- *   `system:user:*` element 权限串；
- * - 进页后 `useTableAPI` 的 list 门禁（`useTableAPI.ts:42`）直接报「无权限」，**不发** list 请求；
- *   表头 create 按钮经 `WButton` 的 `auth` prop 整个不渲染（v-if）；
- * - 对照 root：同页同表，list 20000、行内按钮与 create 按钮齐全。
- *
- * 为什么额外授予 `system:dept:list`：用户页会拉 `/system/dept/tree`（`useDeptTree`，用户
- * 表单的部门选择器要用）。主用例授予它是为了把「user 模块的 element 权限是否裁剪界面」与
- * 「dept 辅助依赖的降级」两件事隔离开 —— 后者由下方的 J7b 单独覆盖（2026-11-28 已从
- * 「40105 未接线 → 全屏致命遮罩」的已知缺陷修成「空树降级 + 页面可用」）。
- *
- * 协议侧与 UI 侧都断言：`/auth/permissions` 的 `permissionStrings` 差异（协议）+ 页面真实
- * 裁剪（浏览器）—— 两层缺一不可（UI 隐藏不等于服务端授权，服务端权限串也不等于界面一定
- * 按它渲染）。
  */
 
 const NO_AUTHORITY_TEXT = '暂无权限，请联系管理员！'
@@ -238,15 +225,9 @@ test.describe('权限可见性 journey', { tag: '@journey' }, () => {
    * 角色只挂 `system` catalog + `User` menu（不给任何 element）→ 以该账号 UI 登录。
    * 用户页 setup 里的 `useDeptTree()` 需要 `system:dept:list`，而该权限未授予。
    *
-   * 曾经的缺陷（2026-11-27 发现，2026-11-28 修复）：hook 在 `onMounted` 无条件请求、
+   * 曾经的缺陷（发现，修复）：hook 在 `onMounted` 无条件请求、
    * 只 `await pending`、没有 catch ⇒ 40105 的 rejection 冒到 `main.ts` 的
    * `reportRuntimeFatal(..., 'unhandledrejection')` ⇒ 全屏「页面遇到无法恢复的错误」遮罩，
-   * 整页交互被锁死。修法（根因，不是绕过）：`useDeptTree` 先按权限点跳过注定被拒的请求
-   * （与 `useTableAPI` 的 list 门禁同一写法），并对权限串 / 服务端缓存漂移时的 40105
-   * 兜底吞掉 —— 两种情况都退化成空树，页面照常可用。
-   *
-   * 判据：**页面可用**（点查询能触发无权限提示 = 遮罩不存在，遮罩会拦截点击）+ 表格空 +
-   * 按钮隐藏 + 没有发出注定 40105 的 dept/tree 请求。
    */
   test('J7b 菜单给、依赖权限不给：dept/tree 降级为空树，页面可用且不弹致命遮罩', async ({
     browser,

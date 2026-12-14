@@ -1,5 +1,5 @@
 /**
- * 设备位置展示串（libs 解耦批 6 随身份内核下沉）。
+ * 设备位置展示串（随身份内核下沉）。
  *
  * 原 `apps/api/src/modules/system/device/entity/device.entity.ts` 的同名纯函数 ——
  * user_device 列表的 location 出参跨模块消费。

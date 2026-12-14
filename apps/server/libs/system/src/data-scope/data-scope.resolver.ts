@@ -1,35 +1,18 @@
 import type { IWalnutAdminDataScopeDescriptor } from '@walnut-server/db'
+import type { RoleModeType } from '@walnut/contract'
 import { WalnutAdminConstDataScopeMode } from '@walnut-server/const/app/dataScope'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { Role } from '@walnut/contract'
 import { toWalnutDataScopeMode } from './data-scope.predicates'
 
 /**
- * 数据权限**解析器**（纯函数）—— 输入 = 用户 junction 角色快照 + 各角色 dataScope +
- * 已解析的部门维度（用户 dept、dept 子树、CUSTOM 部门清单），输出 = 描述符。
- * 决策层不碰 DB/缓存，可完整单测（apps/docs/src/zh-CN/content/plans/data-scope-design.md §4 设计要点 1 /
- * §7「残余过滤条件接口」：未来接 OPA/策略引擎只换这一层）。
- *
+ * 数据权限**解析器**（纯函数）—— 输入 = 用户 junction 角色快照 + 各角色 dataScope +已解析的部门维度（用户 dept、dept 子树、CUSTOM 部门清单），输出 = 描述符。
+ * 决策层不碰 DB/缓存，可完整单测（apps/docs/src/zh-CN/content/plans/data-scope-design.md §4 设计要点 1 /§7「残余过滤条件接口」：未来接 OPA/策略引擎只换这一层）。
  * 六档语义（apps/docs/src/zh-CN/content/plans/data-scope-phase2-3-plan.md §1.1）：
- * - ALL：全量；
- * - CUSTOM：`sys_role_dept` 的部门清单（不递归子树；空清单默认拒绝）；
- * - DEPT：`[user.deptId]`（dept 为 NULL → 空集默认拒绝）；
- * - DEPT_AND_CHILD：用户部门 subtree（含自身；由服务层递归 CTE 预解析后传入）；
- * - SELF：本人；
- * - DEPT_OR_SELF：subtree ∪ 本人（描述符同时携带 deptIds 与 userIds）。
- *
- * 多角色语义（沿用 roleMode）：
- * - root 恒 ALL（COMBINE 下任一角色为 root；SWITCH 下 currentRole 为 root）；
- * - COMBINE：deptIds 取**并集**；任一 ALL → ALL；任一 SELF（含 DEPT_OR_SELF）→
- *   结果保留本人腿（DEPT_OR_SELF）；纯部门档位并集按 DEPT 描述（deptIds 已展开，
- *   执行层对 DEPT/DEPT_AND_CHILD/CUSTOM 是同一谓词）；
- * - SWITCH：只看 currentRole（失效时回退 junction 首角色，与 getCoreMenus 同口径）；
- * - 无启用角色 / 非法档位 → 默认拒绝（CUSTOM 空集 → SQL 恒假）。
- *
- * visitor 特例：permission.guard 对 visitor 放行所有 `:list` / `:read`，若按角色行里的
- * data_scope 走（默认 ALL）会让游客读全量业务表；游客账号本身没有业务行，这里固定
- * 按 SELF（等价「看不到任何他人数据」）。与 `SysMenuSharedService` 对 visitor 的
- * 特殊处理同一层语义。
+ * ALL：全量；CUSTOM：`sys_role_dept` 的部门清单（不递归子树；空清单默认拒绝）；DEPT：`[user.deptId]`（dept 为 NULL → 空集默认拒绝）；
+ * DEPT_AND_CHILD：用户部门 subtree（含自身；由服务层递归 CTE 预解析后传入）；SELF：本人；
+ * DEPT_OR_SELF：subtree ∪ 本人（描述符同时携带 deptIds 与 userIds）。
+ * visitor 特例：permission.guard 对 visitor 放行所有 `:list` / `:read`，若按角色行里的 data_scope 走（默认 ALL）会让游客读全量业务表；游客账号本身没有业务行，这里固定按 SELF（等价「看不到任何他人数据」）。与 `SysMenuSharedService` 对 visitor 的特殊处理同一层语义。
  */
 
 export interface IWalnutAdminDataScopeRoleSnapshot {
@@ -55,7 +38,7 @@ export interface IWalnutAdminDataScopeResolveInput {
    * effective roleMode（`SharedScopeResolverService.resolve(functionalRole, user)` 的
    * 结果，与 getCoreMenus 同口径 —— GLOBAL 配置下恒 switchable）。
    */
-  roleMode: string
+  roleMode: RoleModeType
   /** 用户行 `current_role_id`（SWITCH 的当前角色） */
   currentRoleId: string | null
   /** junction 绑定顺序（`findRoleIdsByUserId` 已按 roleId 排序，保证回退确定） */

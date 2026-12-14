@@ -64,14 +64,14 @@ chore(release): v0.1.0            ← 发版记账提交专用 scope（不是包
 feat(deploy): 部署后验证           ← 基础设施 scope
 ```
 
-| 层           | scope                                                                                    |
-| ------------ | ---------------------------------------------------------------------------------------- |
-| apps         | `admin` `server` `docs`                                                                  |
-| platform-any | `utils` `contract` `types`                                                               |
-| platform-web | `client` `http`                                                                          |
-| generated    | （**没有 scope**）`api-types` 的改动按**路径**归属 —— 它几乎总是随 server DTO 一起重生成 |
-| tooling      | `eslint-config` `commitlint-config` `tooling`                                            |
-| 基础设施     | `docker` `deploy` `pnpm` `release`                                                       |
+| 层           | scope                                                                   |
+| ------------ | ----------------------------------------------------------------------- |
+| apps         | `admin` `desktop` `mobile-app` `miniapp` `server` `docs` `e2e`          |
+| platform-any | `utils` `contract` `types` `http`                                       |
+| platform-web | `client` `hoc` `ui` `ui-composite` `ui-motion` `ui-plugin`              |
+| generated    | `api-types`（改动按**路径**归属 —— 它几乎总是随 server DTO 一起重生成） |
+| tooling      | `eslint-config` `commitlint-config` `tooling`                           |
+| 基础设施     | `docker` `deploy` `pnpm` `release`                                      |
 
 > 白名单真源是 `tooling/commitlint-config/index.ts` 的 `SCOPES`。`tooling` 这个 scope 保留给
 > 工具链包的改动（`@walnut/scripts` / `@walnut/release` / `@walnut/tsconfig` 都在 `tooling/` 下，
@@ -177,6 +177,7 @@ pnpm release
 | `doc-ts`               | `pnpm walnut lint:doc-ts`（标成 `ts` 的代码块必须能按 TypeScript 解析）                                                                                                                                                                                                                                                                                                   |
 | `doc-budget`           | `pnpm walnut lint:doc-budget`（常驻上下文文件不许膨胀，用不到一半也算失败）                                                                                                                                                                                                                                                                                               |
 | `emoji`                | `pnpm walnut lint:emoji`（注释与常驻文档里不许有 emoji：跨所有被跟踪文本文件）                                                                                                                                                                                                                                                                                            |
+| `no-npx`               | `pnpm walnut lint:no-npx`（脚本 / workflow / 源码的可执行面里禁止 `npx` / `npm <子命令>`：npx 是 npm 的 CLI、pnpm 不接管，npm 11 + pnpm 符号链接布局会解析错路径；只许 `pnpm exec` / `pnpm dlx` / `node <abs path>`）                                                                                                                                                     |
 | `seed`                 | `pnpm walnut lint:seed`（初始化数据形态：必需/禁入集合、体积、凭据形状、引用完整性）                                                                                                                                                                                                                                                                                      |
 | `openapi`              | `pnpm walnut openapi:check`（= **两段**：段① `openapi:check:export` 重导出 `openapi.json`（要引导 AppModule，连 PG/Redis）→ 段② `openapi:check:schema` 重生成 `@walnut/api-types` 的 `schema.d.ts`（只读文件、不要数据库），各自 `git diff --exit-code`。CI 的 openapi job 在**没有** `ENV_KEYS` 的分支里只跑段② —— fork PR 也能硬失败；有 secret 时跑全量）              |
 | `contract-lint`        | `pnpm walnut contract:lint`（Spectral 对 `apps/server/openapi.json` 跑 `tooling/scripts/contract/spectral.yaml`，finding 不在 `contract/allowlist.json` 里即红。只读生成物；Spectral 是 `@walnut/scripts` 的 devDependency，发版机 `pnpm install` 后必然可用。`contract:diff` **不在电池里**：它依赖外部 oasdiff 二进制或 docker daemon，权威触发面在 CI 的 openapi job） |

@@ -10,6 +10,7 @@ import {
 } from '@walnut-server/app-domain'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { DBTransactionHooksStore } from '@walnut-server/db'
+import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { SysUserDeviceRepositoryService, SysUserDeviceService } from '@walnut-server/identity'
 import {
   generateDeviceId,
@@ -18,31 +19,23 @@ import {
   SysDeviceRepositoryService,
   SysDeviceService,
 } from '@walnut-server/system'
+import { Role } from '@walnut/contract'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
-import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
+import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B6 设备三角用例（phase2 4.8/4.9/4.21 / phase3-plan §1 B6，on real PG）：
- * - device：按业务键 device_id 注册（initial upsert 覆盖写 + uq_device_id）、
- *   ipHistory/locationHistory 追加与 5 条截断语义、列表 location 过滤（jsonb ILIKE）、
- *   按业务键删除；IP 一律用私网段（ip.service 对本机 IP 确定性返回 LOCAL，不发外网请求）；
- * - user_device ↔ device：device_id 是**业务键** FK（Q5 定案）—— 未知业务键拒绝、
- *   (user_id, device_id) UNIQUE、设备删除 CASCADE、锁状态批量翻转、
- *   updateUserDeviceLastActiveAt 的基线（含 isNil 反转分支的原始行为）；
- * - monitor_user：visitorId upsert、left 过滤、populated user（sys_user 同源表）、
- *   forceQuit 链路（PG 读行 + doSignout；B7b 起 refresh revoke 写腿同为 PG，
- *   同库断言 revoked）、JOIN 版列表。
+ * device：按业务键 device_id 注册（initial upsert 覆盖写 + uq_device_id）、ipHistory/locationHistory 追加与 5 条截断语义、列表 location 过滤（jsonb ILIKE）、按业务键删除；IP 一律用私网段（ip.service 对本机 IP 确定性返回 LOCAL，不发外网请求）；
+ * user_device ↔ device：device_id 是**业务键** FK（Q5 定案）—— 未知业务键拒绝、(user_id, device_id) UNIQUE、设备删除 CASCADE、锁状态批量翻转、updateUserDeviceLastActiveAt 的基线（含 isNil 反转分支的原始行为）；
+ * monitor_user：visitorId upsert、left 过滤、populated user（sys_user 同源表）、forceQuit 链路（PG 读行 + doSignout；B7b 起 refresh revoke 写腿同为 PG，同库断言 revoked）、JOIN 版列表。
  */
 
 const LOCAL_LOCATION = { country: 'LOCAL', region: 'LOCAL', city: 'LOCAL' }
 
 /**
- * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的
- * ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
- *
- * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍
- * 字面量。
+ * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的 ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
+ * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍字面量。
  */
 function devId(label: string) {
   const digest = createHash('sha256').update(label).digest('hex').slice(0, 32)
@@ -114,7 +107,7 @@ describe('B6 device / user_device / monitor_user (on real PG)', () => {
   beforeAll(async () => {
     app = await createIntegrationApp()
     pgDataSource = getWalnutPgAdminDataSource(app)
-    expect(pgDataSource.options.database).toBe(INTEGRATION_DATABASE_NAME)
+    expect(pgDataSource.options.database).toBe(integrationDatabaseName())
 
     deviceBasicRepo = app.get(SysDeviceBasicRepository)
     deviceRepoService = app.get(SysDeviceRepositoryService)
@@ -474,7 +467,7 @@ describe('B6 device / user_device / monitor_user (on real PG)', () => {
   })
 
   describe('app_monitor_user：upsert、active 过滤、populated user', () => {
-    // 批次 8 / B6：findOneAndUpdate 的**行键**从 visitorId 改成 device_id（服务端解析的
+    // findOneAndUpdate 的**行键**从 visitorId 改成 device_id（服务端解析的
     // 设备身份）。visitorId 仍在写集里（首行登记用），但不再决定命中哪一行。
     itSystem('findOneAndUpdate：deviceId upsert（先插后改），DB 默认值落位', async () => {
       const visitorId = unique('b6-visitor-1')
@@ -585,6 +578,7 @@ describe('B6 device / user_device / monitor_user (on real PG)', () => {
       const result = await monitorUserService.forceQuitByMonitorId(
         randomUUID(),
         pgDataSource.manager,
+        pgUserId,
       )
       expect(result).toBe(false)
     })
@@ -616,13 +610,14 @@ describe('B6 device / user_device / monitor_user (on real PG)', () => {
           left: true,
         })
 
+        // actor === target（自踢）保留，数据权限校验直接放行
         const result = await monitorUserService.forceQuitByMonitorId(
           monitor.id,
           pgDataSource.manager,
+          pgUserId,
         )
 
-        // doSignout(admin-kick) 正常完成（返回 void）
-        expect(result).toBeUndefined()
+        expect(result).toBe(true)
 
         // B7b 归一：revoke 落 PG 同一行（原 B6~B7 跨引擎窗口的「不落 Mongo」现状断言随之退役）
         const rows: Array<{ revoked: boolean }> = await pgDataSource.query(
@@ -697,5 +692,186 @@ describe('B6 device / user_device / monitor_user (on real PG)', () => {
       } as never)
       expect(miss.total).toBe(0)
     })
+  })
+})
+
+/**
+ * R2 批次 B3：设备反查 / history / by-id 写的数据权限边界（真实 PG + 真实 DataScopeService）。
+ * 判据：当前在线用户越界 → 40105；history 只返回 scope 内用户；空闲设备的 by-id 写放行。
+ * 用独立 fixture（部门 + DEPT 角色）驱动，不依赖 HTTP 角色门（那是 device.api-spec 的面）。
+ */
+describe('device 数据权限边界（isUserInScope）', () => {
+  let app2: INestApplication
+  let pg2: DataSource
+  let deviceService2: SysDeviceService
+  let deviceBasicRepo2: SysDeviceBasicRepository
+  let monitorBasicRepo2: AppMonitorUserBasicRepository
+  let als2: ALSRequestService
+
+  const prefix = `dev-scope-${randomUUID().slice(0, 8)}`
+  const unique = (label: string) => `${prefix}-${label}`
+  const itSystem = (name: string, fn: () => Promise<void>) =>
+    it(name, async () => als2.runAsSystem(fn))
+
+  let deptA = ''
+  let deptB = ''
+  let actorRecordA = ''
+  let actorRoot = ''
+  let targetDeptA = ''
+  let targetDeptB = ''
+  const createdDeviceIds: string[] = []
+
+  async function insertUser(label: string, deptId: string | null): Promise<string> {
+    const rows: Array<{ id: string }> = await pg2.query(
+      'INSERT INTO sys_user (user_name, dept_id) VALUES ($1, $2) RETURNING id',
+      [label, deptId],
+    )
+    return rows[0]!.id
+  }
+
+  async function insertRole(roleName: string, dataScope: number, status = true): Promise<string> {
+    const rows: Array<{ id: string }> = await pg2.query(
+      'INSERT INTO sys_role (role_name, description, data_scope, status) VALUES ($1, $2, $3, $4) RETURNING id',
+      [roleName, `it device scope ${roleName}`, dataScope, status],
+    )
+    return rows[0]!.id
+  }
+
+  async function bindRole(userId: string, roleId: string) {
+    await pg2.query('INSERT INTO sys_user_role (user_id, role_id) VALUES ($1, $2)', [
+      userId,
+      roleId,
+    ])
+    await pg2.query('UPDATE sys_user SET role_mode = $2, current_role_id = $3 WHERE id = $1', [
+      userId,
+      'switchable',
+      roleId,
+    ])
+  }
+
+  async function createDeviceWithActiveUser(label: string, userId: string | null) {
+    const deviceId = devId(`${prefix}-${label}`)
+    createdDeviceIds.push(deviceId)
+    const device = await deviceBasicRepo2.create({
+      deviceName: unique(label),
+      deviceId,
+      deviceInfo: {},
+      ipHistory: [],
+    })
+    if (userId !== null) {
+      await monitorBasicRepo2.create({
+        visitorId: unique(`${label}-visitor`),
+        deviceId,
+        userId,
+        auth: true,
+        left: false,
+      })
+    }
+    return device
+  }
+
+  beforeAll(async () => {
+    app2 = await createIntegrationApp()
+    pg2 = getWalnutPgAdminDataSource(app2)
+    deviceService2 = app2.get(SysDeviceService)
+    deviceBasicRepo2 = app2.get(SysDeviceBasicRepository)
+    monitorBasicRepo2 = app2.get(AppMonitorUserBasicRepository)
+    als2 = app2.get(ALSRequestService)
+
+    const deptRows: Array<{ id: string }> = await pg2.query(
+      'INSERT INTO sys_dept (dept_code, dept_name) VALUES ($1, $2), ($3, $4) RETURNING id',
+      [`${prefix}-a`, `dev-scope A ${prefix}`, `${prefix}-b`, `dev-scope B ${prefix}`],
+    )
+    // deptA/deptB 是 const，这里用返回行断言顺序后写回 fixtures
+    const [deptRowA, deptRowB] = deptRows
+    if (!deptRowA || !deptRowB) throw new Error('sys_dept 应插入两行')
+    deptA = deptRowA.id
+    deptB = deptRowB.id
+
+    actorRecordA = await insertUser(`${prefix}-actor`, deptA)
+    targetDeptA = await insertUser(`${prefix}-target-a`, deptA)
+    targetDeptB = await insertUser(`${prefix}-target-b`, deptB)
+
+    const roleDept = await insertRole(`${prefix}-dept-role`, 3)
+    await bindRole(actorRecordA, roleDept)
+
+    // 空闲设备的高角色腿：复用 seed root 角色（不新建，避免唯一约束）
+    actorRoot = await insertUser(`${prefix}-root`, null)
+    const rootRoleRows: Array<{ id: string }> = await pg2.query(
+      "SELECT id FROM sys_role WHERE role_name = $1 AND realm = 'admin' LIMIT 1",
+      [Role.ROOT],
+    )
+    const rootRoleId = rootRoleRows[0]?.id
+    if (rootRoleId === undefined) throw new Error('seed root role missing')
+    await bindRole(actorRoot, rootRoleId)
+  })
+
+  afterAll(async () => {
+    if (pg2 !== undefined) {
+      const userIds = [actorRecordA, actorRoot, targetDeptA, targetDeptB].filter((id) => id !== '')
+      await pg2.query('DELETE FROM app_monitor_user WHERE visitor_id LIKE $1', [`${prefix}%`])
+      await pg2.query('DELETE FROM sys_user_device WHERE user_id = ANY($1::uuid[])', [userIds])
+      await pg2.query('DELETE FROM sys_user_role WHERE user_id = ANY($1::uuid[])', [userIds])
+      await pg2.query('DELETE FROM sys_user WHERE id = ANY($1::uuid[])', [userIds])
+      await pg2.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [
+        createdDeviceIds,
+      ])
+      await pg2.query('DELETE FROM sys_role WHERE role_name LIKE $1', [`${prefix}%`])
+      await pg2.query('DELETE FROM sys_dept WHERE dept_code LIKE $1', [`${prefix}%`])
+    }
+    await app2?.close()
+  })
+
+  itSystem('反查：在线用户在部门天窗外 → 40105', async () => {
+    const device = await createDeviceWithActiveUser('current-b', targetDeptB)
+
+    await expect(deviceService2.getCurrentActiveUser(device.id, actorRecordA)).rejects.toThrow(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+  })
+
+  itSystem('反查：在线用户在本部门 → 返回用户', async () => {
+    const device = await createDeviceWithActiveUser('current-a', targetDeptA)
+
+    await expect(
+      deviceService2.getCurrentActiveUser(device.id, actorRecordA),
+    ).resolves.toMatchObject({ id: targetDeptA })
+  })
+
+  itSystem('history：只返回 scope 内用户（天窗外被过滤）', async () => {
+    const device = await createDeviceWithActiveUser('history', targetDeptA)
+    // sys_user_device 是绑定历史（monitor 行不建绑定）：本部门 + 跨部门各一条
+    await pg2.query('INSERT INTO sys_user_device (user_id, device_id) VALUES ($1, $2)', [
+      targetDeptA,
+      device.deviceId,
+    ])
+    await pg2.query('INSERT INTO sys_user_device (user_id, device_id) VALUES ($1, $2)', [
+      targetDeptB,
+      device.deviceId,
+    ])
+
+    const users = await deviceService2.getHistoryUsersByDeviceId(device.id, actorRecordA)
+
+    expect(users.map((user) => user.id)).toEqual([targetDeptA])
+  })
+
+  itSystem('by-id 写：在线用户越界 → 40105；空闲设备仅高角色可操作', async () => {
+    const busy = await createDeviceWithActiveUser('busy', targetDeptB)
+    await expect(deviceService2.lock(busy.id, actorRecordA, pg2.manager)).rejects.toThrow(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+
+    // 空闲设备不再无条件放行 —— DEPT 角色 actor 40105，root 仍可操作
+    const idle = await createDeviceWithActiveUser('idle', null)
+    await expect(deviceService2.lock(idle.id, actorRecordA, pg2.manager)).rejects.toThrow(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+    await expect(deviceService2.lock(idle.id, actorRoot, pg2.manager)).resolves.toBe(true)
+
+    const idleRow: Array<{ locked: boolean }> = await pg2.query(
+      'SELECT locked FROM sys_device WHERE id = $1',
+      [idle.id],
+    )
+    expect(idleRow[0]?.locked).toBe(true)
   })
 })

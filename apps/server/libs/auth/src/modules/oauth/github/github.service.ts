@@ -2,6 +2,7 @@ import type { EntityManager } from 'typeorm'
 import { Injectable, Logger } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
+import { toSettingBoolean } from '@walnut-server/const/app/setting'
 import {
   WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
   WalnutPGConnectionName,
@@ -22,6 +23,7 @@ import {
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
 import { LocaleType } from '@walnut/contract'
 import { DataSource } from 'typeorm'
+import { digestLogIdentifier } from '../../shared/log-privacy'
 import { SharedWelcomeService } from '../../shared/welcome/welcome.service'
 
 @Injectable()
@@ -41,21 +43,10 @@ export class OAuthGitHubService {
   ) {}
 
   /**
-   * @description Validate user identity from github
-   * - First check if github account is already bound (by provider + providerId)
-   * - If bound, return the associated user directly
-   * - If not bound, check email identity
-   * - If email identity exists, reject with email already used error
-   * - If no email identity and auto-signup enabled, create new user and bind
-   *
-   * B7a 签名适配：user/identity/oauth 三条数据腿全部迁 PG。本流程从 passport
-   * strategy（guard 阶段）发起，早于拦截器事务 —— `request.txContext` 尚不存在，
-   * 故沿用 Mongo 版「自管事务」的形态换成 PG QueryRunner（签名不变，strategy 零改动）；
-   * refresh 写腿在 controller 的 generateAuthTokens（ctx.em，B7b 起 PG）。
-   *
-   * 事务生命周期交给 `withWalnutRlsTransaction`：guard 阶段没有拦截器兜底，connect /
-   * startTransaction / RLS 设置（登录链无请求用户，必须显式 system）任一失败都要
-   * 回滚并释放连接 —— 三步写在 try 之外的那一版会把活跃事务留在池里。
+   * Validate user identity from github：已绑定 → 复用；否则查邮箱身份，邮箱已存在则拒绝
+   * （email already used），无邮箱身份且允许自动注册时建号并绑定。
+   * 本流程在 passport strategy（guard 阶段）发起，早于请求事务 —— 自管 PG 事务：
+   * `withWalnutRlsTransaction` 负责 connect / start / RLS(system) / 回滚与释放。
    */
   async validateIdentity(
     githubUserId: string,
@@ -77,7 +68,9 @@ export class OAuthGitHubService {
         )
 
         if (existingBinding) {
-          this.logger.log(`GitHub user ${githubUserId} login with existing binding`)
+          this.logger.log(
+            `GitHub user ${digestLogIdentifier(githubUserId)} login with existing binding`,
+          )
 
           // GitHub account already bound, return the associated user
           const user = await this.sysUserRepoService.findUserByUserId(
@@ -98,7 +91,7 @@ export class OAuthGitHubService {
         // Step 2: Not bound - check if new user signup is allowed early
         const githubConfig = await this.cacheAppSettingsService.getAuthOAuthGitHubConfig()
 
-        if (githubConfig.newUserSignup === 0) {
+        if (!toSettingBoolean(githubConfig.newUserSignup)) {
           throw new WalnutAdminExceptionSignupBanned()
         }
 
@@ -147,7 +140,7 @@ export class OAuthGitHubService {
     deviceId: string,
     em: EntityManager,
   ): Promise<IWalnutAdminAccessTokenPayload> {
-    this.logger.log(`Creating new user from GitHub: ${email}`)
+    this.logger.log(`Creating new user from GitHub: ${digestLogIdentifier(email)}`)
 
     // Create new user
     const result =

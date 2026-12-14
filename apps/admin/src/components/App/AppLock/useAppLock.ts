@@ -15,14 +15,8 @@ import { useAppStoreLock } from '@/store/modules/app/app-lock'
 /**
  * 锁屏模式的副作用装配。
  *
- * D5 / D6（2026-11-27）：
- * - **D5**：旧实现在 `watch(getLockIdleSec)` 的回调里重新赋值 `modeScope`，把外层
- *   `modeScope` 的引用丢掉 → 第一次 seconds 变化后，旧 scope 的 `useIdle` 监听器
- *   永远停不掉（页面卸载后仍在跑，切换模式也会叠加）。这里拆成**固定的模式 scope**
- *   + **可重建的 idle 子 scope**，每次重建前先 `stop()` 旧的。
- * - **D6**：security 模式的秒数只在 setup 时读一次，改设置后要刷新页面才生效。现在
- *   两种模式都用 `watch(seconds, { immediate: true })` 建/重建 `useIdle`，保存偏好后
- *   立刻按新秒数计时。
+ * 旧实现：`watch(getLockIdleSec)` 回调里重新赋值 `modeScope` 会丢掉外层引用，旧 scope 的
+ * `useIdle` 监听器停不掉；现在拆成固定模式 scope + 可重建 idle 子 scope 并即时跟随设置。
  */
 export function useAppLock() {
   let lockScope: EffectScope | null = null
@@ -60,8 +54,7 @@ export function useAppLock() {
    * 按当前秒数建一个 idle 探测器（旧探测器先停）。
    *
    * 必须 `idleScope.run(...)` 包住 `useIdle`：`useIdle` 内部用 `tryOnScopeDispose`
-   * 注册清理，没有活动 scope 时监听器会泄漏（这也是 D5 的根因形态）。
-   * `watch(seconds, …, { immediate: true })` 放在模式 scope 里，秒数变化即重建。
+   * 注册清理，没有活动 scope 时监听器会泄漏（这也是 的根因形态）。
    */
   function setupIdleDetector(seconds: () => number) {
     watch(

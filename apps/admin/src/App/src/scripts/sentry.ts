@@ -8,18 +8,6 @@ import { useAppEnvSentry } from '@/hooks/app/useAppEnv'
  * 且**从本地按需 chunk 加载**而不是第三方 CDN（本批）。
  *
  * 形态：init 只带 browserTracing；`@sentry/replay` 的 `replayIntegration` 在首屏空闲后由
- * 本地动态 `import()` 拉取，代码进自己的按需 chunk。上一版用
- * `Sentry.lazyLoadIntegration('replayIntegration')` 从 browser.sentry-cdn.com 拉脚本 ——
- * 行为相同，但运行时要依赖第三方 CDN，所有者已拍板去掉。
- *
- * `@sentry/replay` 必须声明为 `@walnut/admin` 的直接依赖：本仓 pnpm 是 `hoist: false`，
- * 源码里的裸导入只认 package.json 里写过的包（@sentry/browser 自己能 import 它，是因为
- * 它的 .pnpm 目录里有兄弟依赖）。
- *
- * 采样率（`replaysSessionSampleRate` / `replaysOnErrorSampleRate`）仍留在 init 里 ——
- * replay 集成在 `addIntegration` 时才读 client options，延迟添加不改变采样语义。
- * LINK https://docs.sentry.io/platforms/javascript/guides/vue/configuration/integrations/
- * LINK https://docs.sentry.io/platforms/javascript/guides/vue/session-replay/
  */
 function setupReplayLazyLoad() {
   const loadReplay = () => {
@@ -57,8 +45,6 @@ export function setupSentry(app: App, router: Router) {
     // LINK https://docs.sentry.io/platforms/javascript/migration/v10-to-v11/
     // v11 移除了 `sendDefaultPii`：PII 采集改由 `dataCollection` 分项控制，其默认值
     // （userInfo / cookies / httpHeaders / urlQueryParams / httpBodies 全开）恰好等于旧的
-    // `sendDefaultPii: true`，删掉即保持原意；反过来若旧代码靠 v10 的「默认不采集」兜底，
-    // 升到 v11 就必须显式收窄 `dataCollection`（本仓刻意保持全开，与旧配置一致）。
     integrations: [Sentry.browserTracingIntegration({ router })],
     // Tracing
     tracesSampleRate: 1.0, // Capture 100% of the transactions

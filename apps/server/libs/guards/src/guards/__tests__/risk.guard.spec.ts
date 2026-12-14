@@ -11,18 +11,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardRisk } from '../risk.guard'
 
 /**
- * risk guard 的两层口径：
- *
- * 1. **P1-13（2026-10-28）受控异常不被吞**：`WalnutAdminExceptionRiskTooHigh` / 40666 必须
- *    原样抛给全局异常过滤器，不能被「优雅降级」吞成 20000。产品口径同时规定风险只触发
- *    CAP 升级，正常高风险路径不再由本 guard 抛 40666。
- *
- * 2. **批次 8 / B2 降级分级**：降级不再一律放行。
- *    - 敏感端点（凭据面，清单真源 `./risk.sensitivity.ts`）+ 风控不可用（未知异常 /
- *      无 deviceId）⇒ 受控 40667 fail-close；
- *    - 其余端点 ⇒ fail-open 放行，但必须留痕到 `request.riskDegraded`
- *      （成功拦截器透出成响应壳 `meta.riskDegraded`）。
- *
+ * risk guard 的两层口径：1. **受控异常不被吞**：`WalnutAdminExceptionRiskTooHigh` / 40666 必须
+ * 原样抛给全局异常过滤器，不能被「优雅降级」吞成 20000。产品口径同时规定风险只触发
+ * CAP 升级，正常高风险路径不再由本 guard 抛 40666。2. **降级分级**：降级不再一律放行。
+ * - 敏感端点（凭据面，清单真源 `./risk.sensitivity.ts`）+ 风控不可用（未知异常 /
+ * 无 deviceId）⇒ 受控 40667 fail-close；- 其余端点 ⇒ fail-open 放行，但必须留痕到 `request.riskDegraded`
+ * （成功拦截器透出成响应壳 `meta.riskDegraded`）。
  * 负对照：把 `degradeOrReject` 换回旧写法 `return true`，下面「敏感端点」四条会立刻红；
  * 把写 `riskDegraded` 的那行删掉，「留痕」两条会红。
  */

@@ -16,7 +16,6 @@ export function useLinkTag(baseHref?: string) {
    * @param href URL of the stylesheet (uses baseHref if not provided)
    * @param id Unique identifier for the stylesheet (optional, used for precise unloading)
    * @param attributes Additional HTML attributes (e.g., crossorigin, media, etc., optional)
-   * @returns Promise (resolves on successful load, rejects on failure)
    */
   const loadLink = (
     href: string = baseHref || '',
@@ -117,7 +116,6 @@ export function useLinkTag(baseHref?: string) {
    * @param href URL of the stylesheet (uses baseHref if not provided)
    * @param id Unique identifier for the stylesheet (optional)
    * @param attributes Additional attributes for the stylesheet (optional)
-   * @returns Promise (resolves with true on successful toggle, false on failure)
    */
   const toggleLink = async (
     href: string = baseHref || '',

@@ -55,14 +55,10 @@ export class SharedAliService {
         roleSessionName: string
       }>('vendor.ali.OSS')!
 
-    // F-12：**所有用户都必须带 policy**。以前非 visitor 传 undefined → STS 继承 roleArn
-    // （默认 OSS FullAccess 角色）的全部权限，任何登录用户都能读写/删整个 bucket；visitor
-    // 虽然带 policy，但 Resource 是 *。现在 visitor 只读、非 visitor 加上传动作，资源一律
-    // 收窄到本 bucket（构造与三态说明见 ali.policy.ts 头注释）。
-    //
-    // objectKeyPrefix 传 null 的原因：admin 前端对象键是 `${folder}/${fileName}`（folder 是
-    // 调用方 prop，默认 'example'），**不含 userId 前缀**，硬收窄会把上传打坏 —— 因此退化
-    // 为 bucket 级 Action 白名单。等对象键带上用户前缀后改这里传前缀即可自动收窄。
+    /*
+     * F-12：**所有用户都必须带 policy**。以前非 visitor 传 undefined → STS 继承 roleArn（默认 OSS FullAccess 角色）的全部权限，任何登录用户都能读写/删整个 bucket；visitor 虽然带 policy，但 Resource 是 *。现在 visitor 只读、非 visitor 加上传动作，资源一律收窄到本 bucket（构造与三态说明见 ali.policy.ts 头注释）。
+     * objectKeyPrefix 传 null 的原因：admin 前端对象键是 `${folder}/${fileName}`（folder 是调用方 prop，默认 'example'），**不含 userId 前缀**，硬收窄会把上传打坏 —— 因此退化为 bucket 级 Action 白名单。等对象键带上用户前缀后改这里传前缀即可自动收窄。
+     */
     const policy = buildAliOSSStsPolicy({
       currentRoleName: user.currentRoleName,
       bucket,

@@ -4,12 +4,9 @@
  * 用测试而不是新门禁：测试本来就跑在 `pnpm test`（prepush 与 CI 都跑）里 ⇒ 零额外接线，
  * 而这里守的都是「某个 workflow 文件里的一行字」⇒ 测试是最省的正确工具。
  *
- * ## 构建类步骤只有一份逻辑（2026-11-24）
+ * ## 构建类步骤只有一份逻辑
  *
  * 构建类步骤的逻辑住在 `ci/local-ci.ts` 的 `LOCAL_CI_STEPS` 里。`ci.yml` 的 build / openapi job
- * 要么跑同一条命令（镜像），要么经入口调用它（worker 冒烟）。两边各写一份的代价实测过：
- * worker 冒烟曾在 workflow 里是一段内联 bash，与 TS 实现是两套逻辑（轮询上限一处 40s、一处 180s）。
- * 下面的用例把 workflow 里的命令行与步骤表钉在一起 —— 只改一边就会红。
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -160,9 +157,8 @@ describe('ci.yml × LOCAL_CI_STEPS —— 构建类步骤只有一份逻辑', ()
     expect(ci).not.toContain('node dist/apps/worker/src/main.js')
     expect(ci).not.toMatch(/grep -\S+ .*cron jobs:/)
     // 原来的判据是「全文件不许出现 sha256sum」，它针对的是旧内联实现里
-    // `sha256sum .data/tokensList.json` 的起止校验。2026-12-01（C11）起 openapi job 用
+    // `sha256sum .data/tokensList.json` 的起止校验。（C11）起 openapi job 用
     // `sha256sum --check` 校验下载的 oasdiff 资产 —— 与 worker 冒烟无关，所以把断言收窄到
-    // 「sha256sum 与 tokensList 同现」这个真正的旧形态上。
     expect(ci).not.toMatch(/sha256sum[^\n]*tokensList/)
   })
 })

@@ -7,6 +7,7 @@ import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.e
 
 import type { Job } from 'bull'
 import { WalnutAdminCommonBasicProcessor } from '@walnut-server/queue'
+import { digestLogIdentifier } from '@walnut-server/utils'
 import { Recordable } from 'easy-fns-ts'
 import { I18nService } from 'nestjs-i18n'
 
@@ -39,7 +40,7 @@ export class AppMailerProcessor extends WalnutAdminCommonBasicProcessor {
           lang,
         },
       })
-      this.logger.log(`send welcome email to ${toEmail}`)
+      this.logger.log(`send welcome email to ${digestLogIdentifier(toEmail)}`)
     } catch (error) {
       this.logger.error(error)
       return false
@@ -72,7 +73,7 @@ export class AppMailerProcessor extends WalnutAdminCommonBasicProcessor {
           lang,
         },
       })
-      this.logger.log(`send verify code email to ${toEmail}`)
+      this.logger.log(`send verify code email to ${digestLogIdentifier(toEmail)}`)
     } catch (error) {
       this.logger.error(error)
       throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.sendVerifyCodeError' })

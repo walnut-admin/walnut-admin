@@ -16,11 +16,12 @@ import { WalnutAdminConstDecoratorRoleMode } from '@walnut-server/const/decorato
 import { WalnutAdminDecoratorList } from '@walnut-server/crud'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
+  RequireRealm,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorHasRole,
 } from '@walnut-server/guards'
 import { WalnutAdminPipeLogFileName, WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
-import { AppPermissions, AppRoutes, Role } from '@walnut/contract'
+import { AppPermissions, AppRoutes, Realm, Role } from '@walnut/contract'
 import {
   AppLoggerDTO,
   AppLoggerDTOListRequest,
@@ -32,6 +33,7 @@ import { AppLoggerService } from './logger.service'
 
 @Controller(AppRoutes.LOGGER)
 @ApiTags('app/logger')
+@RequireRealm(Realm.ADMIN)
 @WalnutAdminDecoratorHasRole([Role.ADMIN, Role.DEVELOPER], WalnutAdminConstDecoratorRoleMode.OR)
 export class AppLoggerController {
   constructor(private readonly appLoggerService: AppLoggerService) {}
@@ -40,7 +42,7 @@ export class AppLoggerController {
   @WalnutAdminDecoratorList({
     swagger: {
       DTO: AppLoggerDTO,
-      // list 行是 RealPartialType(AppLoggerDTO)：字段集一致、全部可选（P2-6 收尾）。
+      // list 行是 RealPartialType(AppLoggerDTO)：字段集一致、全部可选（收尾）。
       listResponseDTO: AppLoggerDTOListResponse,
     },
     operateLog: { title: WalnutAdminConstDecoratorLogOperateTitle.APP_LOGGER },

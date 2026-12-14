@@ -9,7 +9,7 @@
 #   3) 后端日志：是否出现致命错误、是否出现启动成功标记
 #   4) 前端与入口 nginx 日志：是否出现 5xx（日志走 stdout，见 deploy/nginx/Dockerfile）
 #   5) 端到端请求：经公网域名（--resolve 指回本机）访问前端与 API 静态路由，
-#      并确认 /health/ 探针被入口 nginx 挡成 404（挡板生效）
+#      并确认 /health/ 探针与 /internal/metrics 被入口 nginx 挡成 404（挡板生效）
 #   6) 安全响应头：入口 nginx 有没有把 HSTS 等 4 个头发出来（见下方 check_security_headers）
 # 轮询期内任一硬条件不满足 → 退出码 1，CI 步骤失败（部署不判成功）。
 #
@@ -39,6 +39,8 @@ API_DOMAIN="${API_DOMAIN:-api.walnut-admin.com}"
 API_PROBE_PATH="${API_PROBE_PATH:-/w/v1/static/images/demo.png}"
 # 探针只服务编排层：入口 nginx 应把它挡成 404（deploy/nginx/conf.d/api.conf 的 /health/ location）
 HEALTH_PROBE_PATH="${HEALTH_PROBE_PATH:-/health/ready}"
+# 指标端点（R3-B0）同样只走编排内网：公网必须 404（/internal/ location 是挡板）
+METRICS_PROBE_PATH="${METRICS_PROBE_PATH:-/internal/metrics}"
 
 # 后端起不来时的典型特征。保守取值：宁可漏报也不误报，
 # 漏报还有 healthcheck 与 --wait 兜底，误报会让部署白白失败。
@@ -50,6 +52,7 @@ BACKEND_READY=0
 FRONT_CODE=""
 API_CODE=""
 HEALTH_CODE=""
+METRICS_CODE=""
 HEADERS_MISSING=""
 
 say() { printf '[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
@@ -178,6 +181,7 @@ probe_urls() {
   FRONT_CODE="$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$FRONT_DOMAIN:443:127.0.0.1" "https://$FRONT_DOMAIN/" -m 10 || true)"
   API_CODE="$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$API_DOMAIN:443:127.0.0.1" "https://$API_DOMAIN$API_PROBE_PATH" -m 10 || true)"
   HEALTH_CODE="$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$API_DOMAIN:443:127.0.0.1" "https://$API_DOMAIN$HEALTH_PROBE_PATH" -m 10 || true)"
+  METRICS_CODE="$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$API_DOMAIN:443:127.0.0.1" "https://$API_DOMAIN$METRICS_PROBE_PATH" -m 10 || true)"
 }
 
 # ---- 安全响应头：入口 nginx 有没有把它们发出来 ----
@@ -222,10 +226,11 @@ while [ "$i" -lt "$ITER" ]; do
   scan_http_logs
   probe_urls
   check_security_headers
-  say "#$i 就绪=$BACKEND_READY 容器='${CONTAINERS_BAD}' tag='${IMAGE_TAG_BAD}' 前端=$FRONT_CODE API=$API_CODE 健康探针=$HEALTH_CODE 缺失安全头='${HEADERS_MISSING}'"
+  say "#$i 就绪=$BACKEND_READY 容器='${CONTAINERS_BAD}' tag='${IMAGE_TAG_BAD}' 前端=$FRONT_CODE API=$API_CODE 健康探针=$HEALTH_CODE 指标探针=$METRICS_CODE 缺失安全头='${HEADERS_MISSING}'"
   if [ "$BACKEND_READY" = "1" ] && [ -z "$CONTAINERS_BAD" ] && [ -z "$IMAGE_TAG_BAD" ] \
-    && [ "$FRONT_CODE" = "200" ] && [ "$API_CODE" = "200" ] && [ "$HEALTH_CODE" = "404" ] && [ -z "$HEADERS_MISSING" ]; then
-    printf '\n✅ POST-VERIFY PASS（第 %s 次轮询：容器 running、镜像 tag 一致、后端已就绪，前端 200，API 200，健康探针 404，安全头齐备）\n' "$i"
+    && [ "$FRONT_CODE" = "200" ] && [ "$API_CODE" = "200" ] && [ "$HEALTH_CODE" = "404" ] \
+    && [ "$METRICS_CODE" = "404" ] && [ -z "$HEADERS_MISSING" ]; then
+    printf '\n✅ POST-VERIFY PASS（第 %s 次轮询：容器 running、镜像 tag 一致、后端已就绪，前端 200，API 200，健康探针 404，指标探针 404，安全头齐备）\n' "$i"
     exit 0
   fi
   if [ "$i" -lt "$ITER" ]; then
@@ -246,8 +251,9 @@ docker logs --tail 20 "$CONTAINER_NGINX" 2>&1 || true
 FRONT_CODE="$(printf '%s' "${FRONT_CODE:-}" | tr -d '[:space:]')"
 API_CODE="$(printf '%s' "${API_CODE:-}" | tr -d '[:space:]')"
 HEALTH_CODE="$(printf '%s' "${HEALTH_CODE:-}" | tr -d '[:space:]')"
+METRICS_CODE="$(printf '%s' "${METRICS_CODE:-}" | tr -d '[:space:]')"
 
-say "最终各项：就绪=$BACKEND_READY 容器='${CONTAINERS_BAD}' tag='${IMAGE_TAG_BAD}' 前端='$FRONT_CODE' API='$API_CODE' 健康探针='$HEALTH_CODE' 缺失安全头='${HEADERS_MISSING}'"
+say "最终各项：就绪=$BACKEND_READY 容器='${CONTAINERS_BAD}' tag='${IMAGE_TAG_BAD}' 前端='$FRONT_CODE' API='$API_CODE' 健康探针='$HEALTH_CODE' 指标探针='$METRICS_CODE' 缺失安全头='${HEADERS_MISSING}'"
 [ -z "$CONTAINERS_BAD" ] || die "超时：容器状态不对 [$CONTAINERS_BAD]（部署在重建窗口内没等到 running？）"
 [ -z "$IMAGE_TAG_BAD" ] || die "超时：运行中的镜像与 IMG_TAG 不一致 [$IMAGE_TAG_BAD]"
 [ "$BACKEND_READY" = "1" ] || die "超时：后端既不是 healthy、日志里也没有启动标记（匹配 $READY_RE）"
@@ -255,3 +261,4 @@ say "最终各项：就绪=$BACKEND_READY 容器='${CONTAINERS_BAD}' tag='${IMAG
 [ -z "$HEADERS_MISSING" ] || die "超时：入口 nginx 仍缺安全响应头 [$HEADERS_MISSING]（改的是 deploy/nginx/conf.d/frontend.conf？重载了吗？）"
 [ "$API_CODE" = "200" ] || die "超时：API 域名返回 '$API_CODE'（期望 200）"
 [ "$HEALTH_CODE" = "404" ] || die "超时：经入口 nginx 访问 $HEALTH_PROBE_PATH 返回 '$HEALTH_CODE'（期望 404，/health 挡板未生效）"
+[ "$METRICS_CODE" = "404" ] || die "超时：经入口 nginx 访问 $METRICS_PROBE_PATH 返回 '$METRICS_CODE'（期望 404，/internal 挡板未生效）"

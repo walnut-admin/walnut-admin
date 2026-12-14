@@ -10,8 +10,7 @@ import { AuthOpaqueCoreService } from '../opaque.core.service'
  * 方案 a 的第三类失败：**OPAQUE 计算没有产出 loginResponse**（`server.startLogin` 返回
  * undefined / 空串）。类型上不可达，是服务端能观察到的、与「identifiers 旧口径」最接近的
  * 形态（真正的 identifiers 不一致发生在客户端 `client.finishLogin`，服务端拿不到信号）。
- *
- * 为什么不再 `vi.mock('@serenity-kit/opaque')`（2026-11）：vitest `isolate: false` 下
+ * 为什么不再 `vi.mock('@serenity-kit/opaque')`：vitest `isolate: false` 下
  * 模块图在同一 worker 内跨文件共享，文件级模块 mock **不再是文件私有的** ——
  * 若本文件先跑，假 OPAQUE 会泄漏给 opaque.core.service.spec 的真实密码学用例；
  * 若真实包已被别的文件求值过，本文件的 mock 又不会生效（本用例会拿真 setup 算假记录）。
@@ -61,6 +60,11 @@ function createService(nodeEnv: string) {
     {
       decryptValue: vi.fn(() => 'registration-record'),
     } as never,
+    { bumpVersion: vi.fn(async () => 1) } as never,
+    {
+      assertIdentifierNotLocked: vi.fn(async () => undefined),
+      clearIdentifierFailures: vi.fn(async () => undefined),
+    },
   )
   return { service, setOpaqueServerStateCache }
 }
@@ -85,9 +89,13 @@ describe('opaque.core.startLogin：OPAQUE 握手没有产出（方案 a）', () 
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining('reason: credential-handshake-undefined'),
     )
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining(`pnpm walnut db:seed:pg --admin ${USER_NAME}`),
-    )
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('db:seed:pg --admin <userName>'))
+
+    const logs = warnSpy.mock.calls
+      .flat()
+      .map((arg) => String(arg))
+      .join('\n')
+    expect(logs).not.toContain(USER_NAME)
 
     const meta = (caught as { getResponse: () => { meta?: Record<string, string> } }).getResponse()
       .meta!

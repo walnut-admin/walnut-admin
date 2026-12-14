@@ -1,5 +1,6 @@
 import type { ExecutionContext } from '@nestjs/common'
 import type { MockInstance } from 'vitest'
+import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminExceptionRiskUnavailable } from '@walnut-server/exceptions/base/406'
 import {
@@ -8,28 +9,19 @@ import {
   WalnutAdminExceptionYouAreBot,
 } from '@walnut-server/exceptions/business/auth'
 import { AppCapJS } from '@walnut-server/security/cap/cap.service'
+import { ClientType } from '@walnut/contract'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardCap } from '../cap.guard'
 
 /**
- * CAP guard 的三条出口（review CAP-4 / CAP-6）：
- *
+ * CAP guard 的三条出口：
  * | 输入 | 出口 | 为什么 |
  * |------|------|--------|
- * | cookie 缺失 / 签名错的 `false` / 空串 | 40116 / 40117 | 凭据本身不成立，客户端拿新的即可自愈 |
- * | cookie 是字符串但**不是 cap.js token 形态** | **40111** | 本地可证的伪造/损坏凭据（P3-31 死码修复） |
- * | 形态合法但 cap.js 判 `success:false` | 40116 / 40117 | 一次性 token 已消费 / 过期 —— 必须能自愈 |
- * | `validateToken` 抛异常（存储坏 / 只读 FS） | 40116 / 40117 | 设施故障不能冤枉用户是机器人 |
- *
- * 「旧写法会红」对照：
- * - 用例 1（畸形 cookie）在旧代码里 `isNil(false) === false` ⇒ 继续往下走
- *   ⇒ 真实链路是 `createHash().update(false)` 抛 ERR_INVALID_ARG_TYPE ⇒ body.code 50000。
- *   本文件用「`getCapTokenCache` 是否被调用」把它钉住（旧代码会带着 `false` 调进去）。
- * - 用例 3（不是 cap.js token）在旧代码里被 `catch` 吞成 false ⇒ 40116；现在是 40111。
- *
- * 桩法（2026-11）：不再 `vi.mock` 整个 cap.service 模块 —— `isolate: false` 下模块图
- * 跨文件共享，模块级 mock 会泄漏给 cap.service.spec 等真实实现用例。改为每个用例前
- * `vi.spyOn(AppCapJS, 'validateToken')`，共享预设的 `restoreMocks: true` 负责还原。
+ * | cookie 缺失 / 签名错 / 空串 | 40116 / 40117 | 凭据不成立，拿新的即可自愈 |
+ * | 不是 cap.js token 形态 | 40111 | 本地可证的伪造/损坏凭据 |
+ * | 形态合法但 `success:false` | 40116 / 40117 | 一次性 token 已消费/过期 |
+ * | `validateToken` 抛异常 | 40116 / 40117 | 设施故障不能冤枉用户 |
+ * 桩法：`vi.spyOn(AppCapJS, 'validateToken')`，避免模块级 mock 跨文件泄漏。
  */
 
 let validateTokenMock: MockInstance<typeof AppCapJS.validateToken>
@@ -106,7 +98,7 @@ describe('cap guard：畸形 cookie 不再 500（review CAP-4）', () => {
     const error = await caught(guard.canActivate(createContext(true, false)))
 
     expect(error).toBeInstanceOf(WalnutAdminExceptionCapInteractionRequired)
-    // 旧写法：isNil(false) === false ⇒ 继续 ⇒ 带着 boolean 去 createHash().update() ⇒ 50000
+    // 旧写法：isNil(false) === false ⇒ 继续 ⇒ 带着 boolean 去 createHash.update ⇒ 50000
     expect(mocks.getCapTokenCache).not.toHaveBeenCalled()
     expect(validateTokenMock).not.toHaveBeenCalled()
   })
@@ -259,5 +251,86 @@ describe('cap guard：Risk 没留下 decision 时按端点分级（批次 8 / B2
 
     await expect(guard.canActivate(context)).resolves.toBe(true)
     expect(request).toMatchObject({ riskDegraded: 'risk-recommendation-missing' })
+  })
+})
+
+describe('cap guard：匿名请求不能靠自报 clientType 关闭 CAP（P1 安全复审）', () => {
+  function createGuardWithPolicy() {
+    const resolveByClientType = vi.fn(async (clientType: string) => ({
+      realm: 'admin',
+      clientType,
+      allowConcurrent: true,
+      shareToken: false,
+      maxSessions: 5,
+      onNewLogin: 'reject',
+      replaceScope: 'same_client',
+      absoluteTtlSeconds: null,
+      // 关键：admin-desktop 档位 requireCap=false；admin-web 档位 requireCap=true
+      requireDevice: true,
+      requireSign: true,
+      requireCap: clientType !== ClientType.ADMIN_DESKTOP,
+      requireMfa: false,
+      status: true,
+    }))
+
+    const resolveWithMeta = vi.fn(async (_realm: string, clientType: string) => ({
+      policy: await resolveByClientType(clientType),
+      readFailed: false,
+      source: 'default',
+      version: 0,
+    }))
+
+    const policy = new AuthPolicyService(undefined, {
+      resolveByClientType,
+      resolveWithMeta,
+    } as never)
+
+    const guard = new WalnutAdminGuardCap(
+      { getAllAndOverride: () => false } as never,
+      {
+        runWithLock: vi.fn(async (_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()),
+      } as never,
+      {
+        getCapTokenCache: vi.fn(async () => null),
+        setCapTokenCache: vi.fn(async () => undefined),
+      } as never,
+      { markChallengeHandled: vi.fn(async () => undefined) } as never,
+      policy,
+    )
+
+    return { guard, resolveByClientType, resolveWithMeta }
+  }
+
+  it('伪造 x-client-type: admin-desktop 的匿名 login/otp 请求仍按 admin-web 档位被 CAP 拦截（40116）', async () => {
+    const { guard, resolveWithMeta } = createGuardWithPolicy()
+
+    const request = {
+      isPostman: false,
+      method: 'POST',
+      path: '/w/v1/auth/otp/verify',
+      // 未登录：没有 request.user / AT ct
+      headers: { 'x-client-type': ClientType.ADMIN_DESKTOP },
+      body: { clientType: ClientType.ADMIN_DESKTOP },
+      query: {},
+      signedCookies: {},
+      risk: {
+        comprehensive: {
+          recommendation: { shouldChallenge: true, criticalFactors: [] },
+        },
+      },
+    }
+
+    const context = {
+      switchToHttp: () => ({ getRequest: () => request }),
+      getHandler: () => function capGuardSpecHandler() {},
+      getClass: () => class CapGuardSpecController {},
+    } as unknown as ExecutionContext
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapInteractionRequired,
+    )
+
+    // 档位解析必须用默认端，而不是攻击者自报的 admin-desktop
+    expect(resolveWithMeta).toHaveBeenCalledExactlyOnceWith('admin', ClientType.ADMIN_WEB)
   })
 })

@@ -10,31 +10,22 @@ import {
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
  * `SECURITY:LOCK` 缓存的 TTL 边界（`guard-matrix.api-spec.ts:876` 只测了显式 unlock 后恢复）。
- *
  * 先摆事实（读实现得出，别照任务书抄）：
- * - 服务端锁定状态的**真源是 DB**（`sys_user_device.locked`），缓存只是加速；
- *   `AppTechCacheLockService.setDeviceLockCache` 写的是 `{ t: BUILT_IN }`、**不传 ttl**
- *   ⇒ 缓存键本身永不过期（`cache.lock.ts:37-48`，本文件最后一条用例直接断言 `ttl === 0`）；
- * - `lockIdleSec` 是 `sys_user_lock` 里的**客户端偏好**（空闲锁屏秒数）。
- *   注意两套默认值：无偏好行时 service 兜底 300，行存在时 DB 默认 600（entity:37-38）。
- *   服务端**没有**任何「按 lockIdleSec 自动解锁」的定时/惰性逻辑。
- *
- * 所以「TTL 到期自动解锁」在本仓能观测到的唯一语义是：**缓存键到期 ⇒ 守卫回源 DB ⇒
- * 以 DB 为准**。本文件用真实 Redis 的 `expire`（同一个键、同一条 `AppTechCacheService`
- * 通道，与「如果它真有 TTL」完全同构）把这条语义钉死，并给出两个方向的边界：
- * - TTL 到期但 **DB 仍锁** ⇒ 仍 40118（缓存消失**不**等于解锁，fail-closed）；
- * - TTL 未到期但 DB 已解（模拟空闲到期/管理员直改库）⇒ 仍 40118（缓存赢）；
- *   TTL 到期后同一请求 ⇒ 20000（DB 赢），并回填 `false` 到缓存。
- *
- * 键空间：`checkIsLocked` 先读全局键 `...:<userId>:global`、再读设备键
- * `...:<userId>:<deviceId>`；写哪一个是 `sys_user_lock.lock_cross_device` 决定的
- * （DB 默认 **true** ⇒ 全局键）。本文件在 beforeAll 显式把偏好钉成单设备模式（false），
- * 让 1–7 条用例全部落在设备键上；第 8 条再翻成 true，单独钉全局键那条腿。
+ * 服务端锁定状态的**真源是 DB**（`sys_user_device.locked`），缓存只是加速；`AppTechCacheLockService.setDeviceLockCache` 写的是 `{ t: BUILT_IN }`、**不传 ttl** ⇒ 缓存键本身永不过期（`cache.lock.ts:37-48`，本文件最后一条用例直接断言 `ttl === 0`）；
+ * `lockIdleSec` 是 `sys_user_lock` 里的**客户端偏好**（空闲锁屏秒数）。注意两套默认值：无偏好行时 service 兜底 300，行存在时 DB 默认 600（entity:37-38）。服务端**没有**任何「按 lockIdleSec 自动解锁」的定时/惰性逻辑。
+ * 所以「TTL 到期自动解锁」在本仓能观测到的唯一语义是：**缓存键到期 ⇒ 守卫回源 DB ⇒ 以 DB 为准**。本文件用真实 Redis 的 `expire`（同一个键、同一条 `AppTechCacheService` 通道，与「如果它真有 TTL」完全同构）把这条语义钉死，并给出两个方向的边界：
+ * TTL 到期但 **DB 仍锁** ⇒ 仍 40118（缓存消失**不**等于解锁，fail-closed）；
+ * TTL 未到期但 DB 已解（模拟空闲到期/管理员直改库）⇒ 仍 40118（缓存赢）；TTL 到期后同一请求 ⇒ 20000（DB 赢），并回填 `false` 到缓存。
+ * 键空间：`checkIsLocked` 先读全局键 `...:<userId>:global`、再读设备键 `...:<userId>:<deviceId>`；写哪一个是 `sys_user_lock.lock_cross_device` 决定的（DB 默认 **true** ⇒ 全局键）。本文件在 beforeAll 显式把偏好钉成单设备模式（false），让 1–7 条用例全部落在设备键上；第 8 条再翻成 true，单独钉全局键那条腿。
  */
 
 /** TypeORM 对 UPDATE/DELETE ... RETURNING 返回 `[rows, affectedCount]`；SELECT 直接返回 rows */
@@ -123,10 +114,7 @@ describe('Lock guard：SECURITY_LOCK 缓存 TTL 到期 ⇒ 回源 DB（DB 已解
 
   /**
    * 给锁缓存键压一个真实 TTL（与 setDeviceLockCache 同一个键、同一条缓存通道）。
-   *
-   * 判据取 `expire()` 的返回值（键存在且写入成功才 true）—— **不**断言 `ttl()` 的秒数：
-   * 那是「读时钟算差」，负载下读完可能已经跨秒甚至已过期。真实到期由下面的
-   * `waitForLockKeyGone` 轮询到「键确实不在了」这个**终态**来确认。
+   * 判据取 `expire()` 的返回值（键存在且写入成功才 true）—— **不**断言 `ttl()` 的秒数：那是「读时钟算差」，负载下读完可能已经跨秒甚至已过期。真实到期由下面的 `waitForLockKeyGone` 轮询到「键确实不在了」这个**终态**来确认。
    */
   async function expireLockCache(key: string, seconds: number): Promise<void> {
     const applied = await app.get(AppTechCacheService).expire(key, seconds)
@@ -205,7 +193,7 @@ describe('Lock guard：SECURITY_LOCK 缓存 TTL 到期 ⇒ 回源 DB（DB 已解
         fixture.userId,
       ])
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
     }

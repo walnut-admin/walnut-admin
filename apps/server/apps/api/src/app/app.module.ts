@@ -6,24 +6,27 @@ import { WalnutConfigModule } from '@walnut-server/config'
 import { WalnutModule } from '@walnut-server/db'
 import {
   ALSRequestInterceptor,
+  AuthContextFinalizeInterceptor,
+  WalnutAdminAuthorizationModule,
+  WalnutAdminGuardAuthorization,
   WalnutAdminGuardDevice,
   WalnutAdminGuardIP,
   WalnutAdminGuardLock,
   WalnutAdminGuardMFA,
+  WalnutAdminGuardRealm,
   WalnutAdminGuardRisk,
   WalnutAdminGuardSecurity,
   WalnutAdminGuardSign,
+  WalnutAdminGuardThrottler,
   WalnutAdminInterceptorResponseSuccess,
 } from '@walnut-server/guards'
 // CAP guard 的**类**只能从子路径取：barrel 只导出装饰器面，目的是把 cap.service（new Cap()
-// 的求值期副作用）挡在 worker 的 import 闭包之外。顺序与注册位置一字未动（拍板 D1）。
+// 的求值期副作用）挡在 worker 的 import 闭包之外。顺序与注册位置一字未动（拍板）。
 import { WalnutAdminGuardCap } from '@walnut-server/guards/guards/cap.guard'
 
-// F-33（ARCH-07）：组合根的**跨目录** import 一律走 `@/*`（= apps/api/src/*），与
-// socket.module.ts 同款 —— 相对路径在这里看不出「这个符号属于哪一层」，目录调整时集体断链。
+// F-33（ARCH-07）：组合根的**跨目录** import 一律走 `@/*`（= apps/api/src/*），与 socket.module.ts 同款 —— 相对路径在这里看不出「这个符号属于哪一层」，目录调整时集体断链。
 // 同目录的 `./app.controller` / `./app.service` / `./schedule.composition` 仍用相对路径
-// （code-style.md「相对路径只在同一模块内部使用」）。
-// worker / cli 的跨 app 相对路径是 ADR 认可的（它们直接复用具名文件，不经别名解析）。
+// （code-style.md「相对路径只在同一模块内部使用」）。worker / cli 的跨 app 相对路径是 ADR 认可的（它们直接复用具名文件，不经别名解析）。
 import { AppI18nModule } from '@/i18n/i18n.module'
 import { AppMiddlewareModule } from '@/middleware/middleware.module'
 import { AppAppModule } from '@/modules/app/app.module'
@@ -48,13 +51,17 @@ import { AppScheduleModule, isWorkerStandalone } from './schedule.composition'
     WalnutConfigModule,
 
     // ALS（请求上下文 + logger 上下文，@Global）不在这里单装：两套 ALS 已合一到
-    // `AppALSRequestModule`（D13②），随下面的 SharedModule 进图 —— 同一个模块只该有一个家。
+    // `AppALSRequestModule`，随下面的 SharedModule 进图 —— 同一个模块只该有一个家。
 
     // I18n
     AppI18nModule,
 
     // Database
     WalnutModule,
+
+    // 授权端口绑定：permission / role guard 与 app-domain key guard 只认端口。
+    // 无 controller，不改变路由装配顺序。
+    WalnutAdminAuthorizationModule,
 
     // Cron 归属：默认在此注册 ScheduleModule；WORKER_STANDALONE=true 时让位给独立 worker
     AppScheduleModule,
@@ -79,8 +86,7 @@ import { AppScheduleModule, isWorkerStandalone } from './schedule.composition'
 
     // bootstrap 任务归属（W2-A）：默认归 api；WORKER_STANDALONE=true 时归 worker
     // （apps/worker/src/worker.module.ts 恒加载），与 AppScheduleModule 的 cron
-    // 条件注册同一判据。放在 imports 末尾是为了不改变既有模块/路由注册顺序
-    // （openapi.json 的 paths 顺序依赖 RouterExplorer 的模块遍历顺序）。
+    // 条件注册同一判据。放在 imports 末尾是为了不改变既有模块/路由注册顺序（openapi.json 的 paths 顺序依赖 RouterExplorer 的模块遍历顺序）。
     ...(isWorkerStandalone() ? [] : [AppBootstrapTaskModule]),
 
     // OpenAPI 组装点要按 guard 元数据批量注入 bearer 声明，用 DiscoveryService 遍历控制器
@@ -124,6 +130,12 @@ import { AppScheduleModule, isWorkerStandalone } from './schedule.composition'
       provide: APP_GUARD,
       useClass: JwtAccessGuard,
     },
+    // realm guard（K1 observe）：必须紧跟 JWT 之后、post-auth Risk/CAP 之前。
+    // K1 任何分支都放行，只写 would_deny/observe 指标；删除本注册即完全回滚。
+    {
+      provide: APP_GUARD,
+      useClass: WalnutAdminGuardRealm,
+    },
     // risk guard (post-auth)
     {
       provide: APP_GUARD,
@@ -153,10 +165,29 @@ import { AppScheduleModule, isWorkerStandalone } from './schedule.composition'
       useClass: WalnutAdminGuardLock,
     },
 
+    // throttler：K5 从 tech.module.ts 迁回组合根，作为「准入链最后一个」；
+    // 资源授权必须排在它之后（未授权请求同样消耗配额，40105/40106 不抢 429）。
+    {
+      provide: APP_GUARD,
+      useClass: WalnutAdminGuardThrottler,
+    },
+    // authorization：@HasPermission / @HasRole 的唯一全局执行点（K5）。
+    // 严格在 Throttler 之后；方法级 AppKeyCurrentGuard 等显式动态授权仍在最内层。
+    {
+      provide: APP_GUARD,
+      useClass: WalnutAdminGuardAuthorization,
+    },
+
     // success interceptor
     {
       provide: APP_INTERCEPTOR,
       useClass: WalnutAdminInterceptorResponseSuccess,
+    },
+    // AuthContext finalize interceptor（K0）：handler 前冻结 + 断言；
+    // 必须在 ALS 之前，K0 无 stage 写入者故断言 no-op。
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: AuthContextFinalizeInterceptor,
     },
     // ALS request interceptor
     {

@@ -4,37 +4,28 @@ import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import { OAuthStateService } from '@walnut-server/auth'
+import { WalnutAdminExceptionClientNotAllowed } from '@walnut-server/exceptions/business/auth'
+import { ClientType } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * D 段：`auth` 外部 OAuth 三系（google fed_cm / gitee / github）—— **错误路径专项**
- * （真实 OAuth 回调依赖外部 IdP，不进回归）：
- *
- * - functional 开关关闭态（APP:SETTING 显式种 authEnable:0）：POST /auth/google、
- *   GET /auth/oauth/{gitee,github}/url → 50300 EndPointUnavailable（class 级 functional
- *   guard 在 passport guard 之前拦死）；
- * - P1-17（2026-10-28）：Google 端点 defaultClosed —— APP:SETTING 零配置（缓存缺失）时
- *   POST /auth/google 直接 50301（gitee/github 保持缺省放行）；开启态（authEnable=1）
- *   才进入本地 JWKS 校验腿；
- * - 开启态：gitee/github `/url` 端点 → 构造出的跳转 URL（authorize 地址 + client_id +
- *   redirect_uri + response_type + scope + 签名 state）；
- * - P2-13（2026-10-28）：state 不再是明文 JSON —— `base64url(JSON{lang,nonce})` +
- *   `.` + HMAC-SHA256 签名；callback 在换 code 前验签 + 绑 deviceId + Redis DEL 一次性
- *   消费（篡改 / 重放 / 跨设备一律受控 40000）。合法 state 的签发-消费闭环在 service
- *   层直测（真实 callback 需要外部 IdP，不进回归）；批次6-B 起明文段不再带客户端
- *   指纹（fp 全仓无消费方，已移除），deviceId 只落 Redis、不进 URL；
- * - 开启态：POST /auth/google 带 garbage credential → 本地 JWKS 校验失败 → 40107
- *   （不发外网）；
- * - callback 缺 code：P3-3 修复后（2026-10-28）guard 前置校验 → 受控 40000（HTTP 200
- *   统一壳），不再走 passport-oauth2 的 302 authorize 重定向腿；
- *
- * 全部端点 JwtFree（部分 SignFree）：登录态 jar 会污染单因子签名 —— 断言一律发在
- * 未登录的独立客户端上。
+ * D 段：`auth` 外部 OAuth 三系（google fed_cm / gitee / github）—— **错误路径专项**（真实 OAuth 回调依赖外部 IdP，不进回归）：
+ * functional 开关关闭态（APP:SETTING 显式种 authEnable:0）：POST /auth/google、GET /auth/oauth/{gitee,github}/url → 50300 EndPointUnavailable（class 级 functional guard 在 passport guard 之前拦死）；
+ * -：Google 补全后移除 `defaultClosed` —— APP:SETTING 零配置（缓存缺失）时与 gitee/github 一样放行到策略层（garbage credential → 40107）；
+ * `authEnable=0` 仍 50301；
+ * 开启态：gitee/github `/url` 端点 → 构造出的跳转 URL（authorize 地址 + client_id +redirect_uri + response_type + scope + 签名 state）；
+ * -：state 不再是明文 JSON —— `base64url(JSON{lang,nonce})` +`.` + HMAC-SHA256 签名；callback 在换 code 前验签 + 绑 deviceId + Redis DEL 一次性消费（篡改 / 重放 / 跨设备一律受控 40000）。合法 state 的签发-消费闭环在 service 层直测（真实 callback 需要外部 IdP，不进回归）；此后明文段不再带客户端指纹（fp 全仓无消费方，已移除），deviceId 只落 Redis、不进 URL；
+ * 开启态：POST /auth/google 带 garbage credential → 本地 JWKS 校验失败 → 40107（不发外网）；callback 缺 code： 修复后guard 前置校验 → 受控 40000（HTTP 200 统一壳），不再走 passport-oauth2 的 302 authorize 重定向腿；
+ * 全部端点 JwtFree（部分 SignFree）：登录态 jar 会污染单因子签名 —— 断言一律发在未登录的独立客户端上。
  */
 
 const GITEE_AUTHORIZE_URL = 'https://gitee.com/oauth/authorize'
@@ -71,7 +62,7 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
         await restoreSettings()
       }
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [
         [api.deviceId, anonClient.deviceId, otherClient.deviceId],
       ])
@@ -86,13 +77,14 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     await app.close()
   })
 
-  it('P1-17 零配置默认关闭：APP:SETTING 无 app.auth.google → POST /auth/google 50301（functional guard defaultClosed）', async () => {
-    // 不写任何 settings：通用 functional 口径是缺省放行，Google 控制器用 defaultClosed
-    // 显式要求 authEnable=1 —— 缺失即 EndPointUnavailable，先于 passport/JWKS 校验。
+  it('P1-10 零配置不再默认关闭：APP:SETTING 无 app.auth.google → 放行到策略层 40107（不发外网）', async () => {
+    // defaultClosed 已移除，Google 与 gitee/github 同口径 ——
+    // settings 缺失时 functional guard 放行；garbage credential 由本地 JWKS/issuer 校验拒绝。
+    // 「显式 authEnable=0 → 50301」由下一条用例覆盖。
     const res = await anonClient.anon('POST', anonClient.apiPath('/auth/google'), {
       credential: 'garbage',
     })
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN)
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_OAUTH_FAILED)
   })
 
   it('functional 关闭态：google/gitee/github 三系入口全被 50301 拦在 passport guard 之前', async () => {
@@ -120,6 +112,57 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     )
   })
 
+  it('OAuth 入口端白名单：非法 clientType → 40099；miniapp → 40122；admin-web 正常', async () => {
+    await restoreSettings!()
+    restoreSettings = await overrideAppSettings(app, {
+      'app.auth.google': JSON.stringify({ authEnable: 1, newUserSignup: 0 }),
+      'app.auth.gitee': JSON.stringify({ authEnable: 1, newUserSignup: 0 }),
+      'app.auth.github': JSON.stringify({ authEnable: 1, newUserSignup: 0 }),
+    })
+
+    // /url（gitee / github）与 Google POST 都要在入口解析 clientContext
+    for (const provider of ['gitee', 'github']) {
+      const invalid = await anonClient.anon(
+        'GET',
+        anonClient.apiPath(`/auth/oauth/${provider}/url?clientType=smart-fridge`),
+      )
+      expect(bodyOf(invalid).code, `${provider} invalid clientType`).toBe(
+        WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
+      )
+
+      const notAllowed = await anonClient.anon(
+        'GET',
+        anonClient.apiPath(`/auth/oauth/${provider}/url?clientType=miniapp`),
+      )
+      expect(bodyOf(notAllowed).code, `${provider} miniapp`).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+      )
+
+      const browser = await anonClient.anon(
+        'GET',
+        anonClient.apiPath(`/auth/oauth/${provider}/url?clientType=admin-web`),
+      )
+      expectOk(browser, `${provider} oauth url with admin-web declaration`)
+    }
+
+    // Google：端校验在外部 id_token 校验之前（garbage credential 不触发外网 JWKS）。
+    // 用第二设备发这两枚失败请求：失败登录风控按 (identifier, deviceId) 计数，
+    // 阈值为 5；占满 anonClient 的计数会让本文件后续的拒绝路径变成 40603。
+    const googleInvalid = await otherClient.anon('POST', otherClient.apiPath('/auth/google'), {
+      credential: 'garbage',
+      clientType: 'smart-fridge',
+    })
+    expect(bodyOf(googleInvalid).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
+
+    const googleNotAllowed = await otherClient.anon('POST', otherClient.apiPath('/auth/google'), {
+      credential: 'garbage',
+      clientType: 'miniapp',
+    })
+    expect(bodyOf(googleNotAllowed).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+    )
+  })
+
   it('开启态 gitee /url → 构造跳转 URL（authorize + client_id + redirect_uri + scope + state JSON）', async () => {
     await restoreSettings!()
     restoreSettings = await overrideAppSettings(app, {
@@ -138,8 +181,8 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     expect(url).toContain('response_type=code')
     expect(url).toContain('scope=user_info%20emails')
 
-    // P2-13：state = base64url(JSON{lang,nonce}) + '.' + HMAC 签名（不再是明文 JSON）
-    // 批次6-B：明文段只剩 lang / nonce —— 客户端指纹已移除，deviceId 只落 Redis 不外发
+    // state = base64url(JSON{lang,nonce}) + '.' + HMAC 签名（不再是明文 JSON）
+    // 明文段只剩 lang / nonce —— 客户端指纹已移除，deviceId 只落 Redis 不外发
     const stateRaw = url.split('&state=')[1]
     if (stateRaw === undefined) throw new Error('跳转 URL 里应带 state')
     expect(stateRaw.startsWith('{')).toBe(false)
@@ -192,12 +235,54 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     const state = await service.issueState('zh_CN', anonClient.deviceId)
 
     const first = await service.consumeState(state, anonClient.deviceId)
-    // 批次6-B：消费结果带回 state 绑定的 deviceId（回调侧据此推导投递频道）
+    // 消费结果带回 state 绑定的 deviceId（回调侧据此推导投递频道）
     expect(first?.deviceId).toBe(anonClient.deviceId)
     expect(first?.lang).toBe('zh_CN')
 
     // 同一 state 第二次消费 → null（Redis DEL 计数只有一次 = 1）
     expect(await service.consumeState(state, anonClient.deviceId)).toBeNull()
+  })
+
+  it('P2-14 /url 声明的端进 state 绑定：callback 不带 header 仍按 admin-desktop 消费', async () => {
+    await restoreSettings!()
+    restoreSettings = await overrideAppSettings(app, {
+      'app.auth.gitee': JSON.stringify({ authEnable: 1 }),
+    })
+
+    // /url 显式声明 admin-desktop（桌面壳发起）→ 绑定写进 Redis
+    const urlRes = await anonClient.anon(
+      'GET',
+      anonClient.apiPath('/auth/oauth/gitee/url?clientType=admin-desktop'),
+    )
+    const stateRaw = bodyOf<string>(urlRes).data.split('&state=')[1]
+    if (stateRaw === undefined) throw new Error('跳转 URL 里应带 state')
+
+    const service = app.get(OAuthStateService)
+
+    // 回调是顶层跳转，没有自定义 header / 没有声明 → 以 state 绑定值为准
+    const consumed = await service.consumeState(stateRaw, anonClient.deviceId)
+    expect(consumed?.clientType).toBe(ClientType.ADMIN_DESKTOP)
+
+    // 回调显式声明 admin-web（与绑定不一致）→ 40122（准入语义），且不烧 nonce；
+    // 同一枚 state 用正确声明仍能完成授权。
+    const secondUrl = await anonClient.anon(
+      'GET',
+      anonClient.apiPath('/auth/oauth/gitee/url?clientType=admin-desktop'),
+    )
+    const secondState = bodyOf<string>(secondUrl).data.split('&state=')[1]
+    if (secondState === undefined) throw new Error('跳转 URL 里应带 state')
+
+    // K4 起 state 绑定的端不一致是准入语义（40122），不是请求体格式错误（40099）
+    await expect(
+      service.consumeState(secondState, anonClient.deviceId, ClientType.ADMIN_WEB),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+
+    const retried = await service.consumeState(
+      secondState,
+      anonClient.deviceId,
+      ClientType.ADMIN_DESKTOP,
+    )
+    expect(retried?.clientType).toBe(ClientType.ADMIN_DESKTOP)
   })
 
   it('F5：oauth state 服务显式拒绝空 deviceId（不依赖 null == null 的伪绑定）', async () => {

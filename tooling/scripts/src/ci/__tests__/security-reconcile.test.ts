@@ -4,7 +4,7 @@
  * 判据：① Link 头游标（该端点不支持 page 参数，翻页错 = 只看到第一页却当成全量）；
  * ② 四桶划分（open 侧 ignore 优先于快照、两边都不在才是新增欠账；auto_dismissed 侧按登记簿
  * 在不在分「正确压住 / 规则漂移」）；③ 登记簿提取只认 pnpm 12 现行键 `audit.ignore`
- * （D3 迁移后旧键 `auditConfig.ignoreGhsas` 不再被工具读取）；④ 集合差不变量（看板 ⊆ 账面）；
+ * （迁移后旧键 `auditConfig.ignoreGhsas` 不再被工具读取）；④ 集合差不变量（看板 ⊆ 账面）；
  * ⑤ auto-triage 规则文本（每个登记 GHSA 一行 `ghsa_id:`，快照内真实欠账绝不进清单）。
  */
 

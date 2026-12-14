@@ -105,8 +105,7 @@ export class SecurityRiskChallengeStateService {
       const values = keys.map((k) => params[k]).filter(Boolean)
       if (values.length === 0) return
 
-      // Construct pattern: prefix:scope:val1:val2:*
-      // We need to handle the dynamic position of values.
+      // Construct pattern: prefix:scope:val1:val2:*We need to handle the dynamic position of values.
       // Simplified: Iterate combinations to ensure we catch the key.
       // e.g. for user-device (uid, did): `prefix:user-device:uid:*` AND `prefix:user-device:*:did`
 

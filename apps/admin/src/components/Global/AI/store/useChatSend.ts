@@ -98,13 +98,6 @@ export const useChatSend = createGlobalState(() => {
     // TODO: 接入目标项目的 AI API
     // import { sendAiMessage } from '@/api/ai'  // ← 按目标项目的 API 模式创建
     // sendAiMessage(_messages.value, {
-    //   ..._callbacks,
-    //   systemPrompt: _getSystemPrompt(),
-    //   deepThinking: _aiPrefs.value.deepThinking,
-    //   signal: _getSignal(cid),
-    // })
-    //
-    // 当前占位 — 直接模拟完成：
     _callbacks.onDone()
   }
 

@@ -52,10 +52,6 @@ export function createCSPPlugin(env: IViteEnv) {
       // 'default-src': ['\'self\'', 'https:'],
       // 'script-src': ['\'self\'', '\'unsafe-inline\'', '\'unsafe-eval\'', 'https://*.googletagmanager.com'],
       // 'style-src': ['\'self\'', '\'unsafe-inline\''],
-      // 'img-src': ['\'self\'', 'data:', 'https:', 'blob:', 'https://*.google-analytics.com', 'https://*.googletagmanager.com'],
-      // 'font-src': ['\'self\'', 'data:', 'https://fonts.gstatic.com'],
-      // 'worker-src': ['\'self\'', 'blob:'],
-      // 'connect-src': ['http:', 'wss:', 'https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://*.googletagmanager.com'],
     },
     build: {
       // https://github.com/vitejs/vite/issues/2377#issuecomment-2571422093

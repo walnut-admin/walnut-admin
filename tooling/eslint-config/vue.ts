@@ -2,7 +2,7 @@ import type { OptionsConfig } from '@antfu/eslint-config'
 import type { WalnutEslintConfig } from './base.ts'
 import antfu from '@antfu/eslint-config'
 import eslintConfigPrettier from 'eslint-config-prettier/flat'
-// oxlint 的 ignores / rules 两段与 base 共用同一份真源（批次 5 的两段式接法）
+// oxlint 的 ignores / rules 两段与 base 共用同一份真源
 import { buildOxlintIgnores, oxlintRules } from './base.ts'
 import { commentPolicyConfig } from './comment-rules'
 import { sortOwnershipConfig } from './sort-ownership'
@@ -44,9 +44,8 @@ export default function vueConfig(options: OptionsConfig = {}): WalnutEslintConf
     // 跨 workspace 包的深路径说明符禁令（M4 §2.3）—— 三个预设共用，理由见 workspace-specifiers.ts 顶部
     ...workspaceSpecifiersConfig(),
     // ── 双轨归属（oxlint 段）────────────────────────────────────────────────
-    // oxlint 只 lint `.vue` 的 **script 块**（官方兼容矩阵明示）：模板规则（`vue/*` 的模板侧、
-    // unocss 工具类顺序）继续由本预设负责，**没有**搬到 oxlint —— 下面这段只关「script 侧
-    // 已被 oxlint 覆盖」的规则。谁想加模板规则，加在这里，不要指望 oxlint。
+    // oxlint 只 lint `.vue` 的 script 块：模板规则（vue 模板侧、unocss 顺序）仍由本预设负责。
+    // 下面只关「script 侧已被 oxlint 覆盖」的规则；模板规则加在这里，不要指望 oxlint。
     ...oxlintRules,
     // ── 排序所有权 ── 语句级 import 排序与 `package.json` 的**根键序**归 oxfmt
     // （根 `.oxfmtrc.json`）；具名 specifier / export 与 package.json 的 `exports` 条件序 /

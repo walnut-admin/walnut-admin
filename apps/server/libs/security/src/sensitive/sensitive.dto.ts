@@ -19,7 +19,7 @@ import {
 } from './sensitive.const'
 
 /**
- * P3-4（C10-1 微修复）：`credential` 的**条件**长度校验 —— 仅 method=mfa 时要求 6..20。
+ * （C10-1 微修复）：`credential` 的**条件**长度校验 —— 仅 method=mfa 时要求 6..20。
  *
  * 服务端校验核心本身 fail-closed（错码 / 超长一律 40000），这里补的是管道层防御纵深。
  * 6..20 与登录链 `SysUserMfaDeviceVerifyTotpDTO` 同源（`@walnut/contract` 的
@@ -52,7 +52,7 @@ class SensitiveCredentialMfaLengthConstraint implements ValidatorConstraintInter
 /**
  * 敏感操作检查的 wire 响应面。
  *
- * 批 6-A（F-28 同一口径）：下面三个字段随 `needsVerification` 分支出现 ——
+ * （F-28 同一口径）：下面三个字段随 `needsVerification` 分支出现 ——
  * 已授权时只有 `remainingSeconds`，需要验证时有 `availableMethods` /
  * `preferredMethod`，缺席的那个分支里键根本不出现。原先用「`?` 类型标记」表达，
  * 等于给「可空」造第二个真源；现在按本文件 F-28 的既有写法收口：类型写 `| null`，
@@ -115,7 +115,7 @@ export class SecuritySensitiveVerifyRequestDTO {
   })
   method: IWalnutAdminConstVerifyMethod
 
-  // P3-4：条件长度（仅 method=mfa，6..20）—— 见文件顶部约束类；email/sms 不受限。
+  // 条件长度（仅 method=mfa，6..20）—— 见文件顶部约束类；email/sms 不受限。
   @Validate(SensitiveCredentialMfaLengthConstraint)
   @WalnutAdminDecoratorFieldString({
     swaggerOptions: {
@@ -124,8 +124,7 @@ export class SecuritySensitiveVerifyRequestDTO {
   })
   credential: string
 
-  // F-28：字段可选性只由装饰器的 `default` 表达（AGENTS 硬规矩：DTO 不写 ? 与 !）——
-  // 原先写 `operationType?` 且无 default，等于给「可空」造了第二个真源，调用侧只能靠
+  // F-28：字段可选性只由装饰器的 `default` 表达（AGENTS 硬规矩：DTO 不写 ? 与 !）——原先写 `operationType?` 且无 default，等于给「可空」造了第二个真源，调用侧只能靠
   // 非空断言（sensitive.controller 的 `dto.operationType!`）把它压回非空。
   // 语义：缺省 = 按 level 的整档策略（getOperationStrategy 的 operationType 参数可选）。
   @WalnutAdminDecoratorFieldEnum(() => WalnutAdminConstSecuritySensitiveType, {

@@ -9,16 +9,11 @@ import { AppTechCacheService } from '../cache.service'
 import { AppTechCacheAppSettingsService } from './appSettings.cache'
 
 /**
- * P0-3 修复（2026-10-28）：
- * - 缓存键掺 token 指纹（sha256 前 16 hex）—— 校验结果与「哪一枚 CAP token」绑定，
- *   跨设备移植另一台设备的签名 cookie 不再命中本设备的缓存快照。
- *
- * P1 修复（review CAP-1 / CAP-2）：
- * - TTL 单位钉成**秒**：`getCapJSConfig().ttl` 的权威单位是秒，缓存 `set` 也收秒，
- *   换算只走 `resolveCapCacheTtlSeconds`（同源 @walnut-server/const/app/cap）；
- *   旧的 `Math.ceil(config.ttl / 1000)` 把 ttl 当毫秒 ⇒ 种子值 3600 下缓存只有 **4 秒**。
- * - 窗口 = **min(ttl, 20min)**：cap.js 的 token 寿命硬编码 20 分钟，缓存不得长于它，
- *   否则缓存命中等于放行一枚 cap.js 已经不认的凭据。
+ * 修复：
+ * 缓存键掺 token 指纹（sha256 前 16 hex）—— 校验结果与「哪一枚 CAP token」绑定，跨设备移植另一台设备的签名 cookie 不再命中本设备的缓存快照。
+ * 修复（review CAP-1 / CAP-2）：
+ * TTL 单位钉成**秒**：`getCapJSConfig().ttl` 的权威单位是秒，缓存 `set` 也收秒，换算只走 `resolveCapCacheTtlSeconds`（同源 @walnut-server/const/app/cap）；旧的 `Math.ceil(config.ttl / 1000)` 把 ttl 当毫秒 ⇒ 种子值 3600 下缓存只有 **4 秒**。
+ * 窗口 = **min(ttl, 20min)**：cap.js 的 token 寿命硬编码 20 分钟，缓存不得长于它，否则缓存命中等于放行一枚 cap.js 已经不认的凭据。
  */
 @Injectable()
 export class AppTechCacheCapService {

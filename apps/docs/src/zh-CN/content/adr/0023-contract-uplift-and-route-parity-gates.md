@@ -41,6 +41,11 @@ sse 五个模块，并扩展 socket（payload map），补齐 RoleMode 与 AppKe
 > 2026-11-24 更新：这批架构 drift spec 已从产品源码搬到测试目录，现址是
 > `apps/server/apps/api/test/architecture/route-catalog.drift.spec.ts`。判据是「被测对象是整个 server
 > 的结构，而不是某个模块的行为」；同批搬走的 `module-graph.ts` 此前会被编进生产产物。
+>
+> 2026-12-14 后续：路由 parity / 覆盖率的实现已迁到纯脚本命令
+> `tooling/scripts/src/ci/contract-routes.ts` 与 `contract-coverage.ts`（命令 `pnpm walnut contract:routes` /
+> `contract:coverage`，共用 `tooling/scripts/src/ci/route-scan.ts`）；原 `route-catalog.drift.spec.ts`
+> 已不存在，Decision 3 的判据由这两条命令承接。
 
 ## Decision 4: server 方法级路径保留相对字面量
 
@@ -48,7 +53,7 @@ controller 类级前缀全部改引用 contract 常量（47/47）；方法级路
 controller 的 3 条绝对路由外）。原因是 Nest
 的方法路径相对 controller 前缀解析，contract 中的方法级常量是绝对路径，硬塞会改变真实路由。
 最终兜底是
-`pnpm openapi:export` 的零 diff 门禁，而不是把常量硬塞进方法装饰器。
+`pnpm -C apps/server openapi:export` 的零 diff 门禁，而不是把常量硬塞进方法装饰器。
 
 ## Alternatives considered
 

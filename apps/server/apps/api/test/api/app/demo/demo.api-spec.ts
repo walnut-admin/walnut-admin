@@ -6,19 +6,17 @@ import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * A 段试点：`POST /app/demo`（标准 CRUD 模板，WalnutCrudDecorators 全形态）走真实
- * HTTP 全链（全局 guard 链 + ValidationPipe + ClassSerializer + 事务拦截器 + 异常过滤器）。
- *
- * 覆盖：CRUD 全闭环（create → read → update → list 过滤/分页 → delete → deleteMany
- * → read 404）、入参校验失败（forbidNonWhitelisted / IsUppercase，body.code=40000）、
- * 未登录 401 路径（JwtAccessGuard，body.code=40101）、软删进回收站（sys_deleted 行）。
- *
- * 登录形态：describe 级 beforeAll 完成握手 + opaque 注册/登录（root 短路权限，
- * MFA 设备 verified 缓存走真实缓存通道）；数据 afterEach 清，库/缓存 afterAll 收口。
+ * A 段试点：`POST /app/demo`（标准 CRUD 模板，WalnutCrudDecorators 全形态）走真实 HTTP 全链（全局 guard 链 + ValidationPipe + ClassSerializer + 事务拦截器 + 异常过滤器）。
+ * 覆盖：CRUD 全闭环（create → read → update → list 过滤/分页 → delete → deleteMany → read 404）、入参校验失败（forbidNonWhitelisted / IsUppercase，body.code=40000）、未登录 401 路径（JwtAccessGuard，body.code=40101）、软删进回收站（sys_deleted 行）。
+ * 登录形态：describe 级 beforeAll 完成握手 + opaque 注册/登录（root 短路权限，MFA 设备 verified 缓存走真实缓存通道）；数据 afterEach 清，库/缓存 afterAll 收口。
  */
 
 /** AppDemoDTOCreateResponse 的被验字段面 */
@@ -100,7 +98,7 @@ describe('A 段试点：app/demo 标准 CRUD（真实 HTTP 全链）', () => {
     // （identity / junction / user_device / refresh）+ 角色 + 设备行收口
     if (api !== undefined && fixture !== null) {
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       await api.cleanupWalnutCacheKeys(seed8, api.deviceId, userId)
     }

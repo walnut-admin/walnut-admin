@@ -21,10 +21,8 @@ import {
 import { Expose } from 'class-transformer'
 import { SysDictDataTagTypeConst } from '../dict-data.const'
 
-// 批 4 结构重构：schema/ 并入 dto/（原 schema/dictData.schema.ts 的 SysDictDataModel
-// 改名 SysDictDataDTOBase），装饰器与字段本体零改动
-//
-// B3 迁移后基座仅作为 DTO 元数据保留（模型注册已随迁移从 dictData.module /
+// 结构重构：schema/ 并入 dto/（原 schema/dictData.schema.ts 的 SysDictDataModel
+// 改名 SysDictDataDTOBase），装饰器与字段本体零改动 B3 迁移后基座仅作为 DTO 元数据保留（模型注册已随迁移从 dictData.module /
 // dictType.module 摘除，@Prop 不再有运行时语义）；PG 列型见 entity/dict-data.entity.ts。
 export class SysDictDataDTOBase extends WalnutAdminCommonBasicModel {
   @Expose()
@@ -89,8 +87,7 @@ export class SysDictDataDTO extends SysDictDataDTOBase {
     Object.assign(this, partial)
   }
 
-  // PG 主键 id（uuid，phase2 4.7）：B1 模板 —— @Expose 供响应序列化
-  // （ClassSerializerInterceptor excludeExtraneousValues 只放行 Expose 字段）与
+  // PG 主键 id（uuid，phase2 4.7）：B1 模板 —— @Expose 供响应序列化（ClassSerializerInterceptor excludeExtraneousValues 只放行 Expose 字段）与
   // RealPickType/RealPartialType 的键枚举；入参不从这里进（主键只走路由参数的
   // uuid pipe），可选性由 required: false + default: null + uuid nullable 表达，字段不写 ?（F-38）
   @Expose()
@@ -118,7 +115,7 @@ export class SysDictDataDTOSafe extends SysDictDataDTO {
 }
 
 /**
- * 响应面 DTO（契约收口 C2 / D5）：Safe 的字段面 + 主键 `id` 恒有。
+ * 响应面 DTO（契约收口 C2）：Safe 的字段面 + 主键 `id` 恒有。
  *
  * Safe 同时是请求派生基座（list 过滤 / create / update），那里 id 必须可选 ——
  * 响应子类只在**响应声明处**（CRUD 工厂的 DTO / `ApiWalnutOkResponse`）使用；
@@ -151,11 +148,9 @@ class SysDictDataDTOSafeRequest extends RealPartialType(
   tagType: SysDictDataTagTypeConstType
 }
 
-// list
-// L2 sort 白名单：admin dict 详情页排 order/status/createdAt/updatedAt
+// list L2 sort 白名单：admin dict 详情页排 order/status/createdAt/updatedAt
 // （views/system/dict/detail.vue 四个 preset 列）。order → sort_order，有
-// idx_dict_data_type_order (type_id, sort_order) 支撑（详情列表恒带 typeId 过滤）；
-// status 无索引但 admin 在用 → 保留，见报告建议补索引
+// idx_dict_data_type_order (type_id, sort_order) 支撑（详情列表恒带 typeId 过滤）；status 无索引但 admin 在用 → 保留，见报告建议补索引
 export class SysDictDataDTOListRequest extends CreateWalnutAdminRequestListDTO(
   SysDictDataDTOSafeRequest,
   { sortOnlyIn: ['order', 'status', 'createdAt', 'updatedAt'] },
@@ -183,7 +178,7 @@ export class SysDictDataDTOCreateResponse extends SysDictDataDTOResponse {}
 // read
 export class SysDictDataDTOReadResponse extends SysDictDataDTOResponse {}
 
-// update —— 白名单同 create 的可选形态 + 真 PATCH 语义（preserveAbsent，2026-11 F2）
+// update —— 白名单同 create 的可选形态 + 真 PATCH 语义（preserveAbsentF2）
 export class SysDictDataDTOUpdateRequest extends RealPartialType(
   RealPickType(SysDictDataDTOSafe, [
     'typeId',

@@ -6,21 +6,18 @@ import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
-import { performHttpOpaqueLogin, registerRootUserFixture } from '../../helpers/auth-login'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 
 /**
- * A 段试点：`system/locale` —— 非标 CRUD 全形态（数组批量 create、GET /:key、
- * PUT /:id + oldKey 换 key、DELETE /:key、DELETE /deleteMany/:keys、list）走真实事务，
- * 加 `GET /system/locale/message/:locale?cache=1` 公开端点（全 Free + 响应缓存）。
- *
- * 请求形态钉现状：create/update 的 body 是**单对象** `{ key, [langId-uuid]: value, oldKey? }`，
- * 由 LocalePayloadTransformPipe 展开成按 langId 的数组（同 key 多语言一次提交）；
+ * A 段试点：`system/locale` —— 非标 CRUD 全形态（数组批量 create、GET /:key、PUT /:id + oldKey 换 key、DELETE /:key、DELETE /deleteMany/:keys、list）走真实事务，加 `GET /system/locale/message/:locale?cache=1` 公开端点（全 Free + 响应缓存）。
+ * 请求形态钉现状：create/update 的 body 是**单对象** `{ key, [langId-uuid]: value, oldKey? }`，由 LocalePayloadTransformPipe 展开成按 langId 的数组（同 key 多语言一次提交）；
  * PUT 的路由参数 :id 不参与处理，行定位靠 body.oldKey。
- *
- * message 缓存语义：HTTP create/delete 事务提交后 triggerCacheRefresh 会全量刷新
- * message 缓存（extractLocaleMessagesIntoCacheForCronJob），因此「缓存过期态 vs 新鲜态」
- * 的对拍用 PG 直插行（绕过 refresh）做：cache=1 命中旧缓存，cache=0 回源见新行。
+ * message 缓存语义：HTTP create/delete 事务提交后 triggerCacheRefresh 会全量刷新 message 缓存（extractLocaleMessagesIntoCacheForCronJob），因此「缓存过期态 vs 新鲜态」的对拍用 PG 直插行（绕过 refresh）做：cache=1 命中旧缓存，cache=0 回源见新行。
  */
 
 interface LocaleRow {
@@ -89,7 +86,7 @@ describe('A 段试点：system/locale 非标 CRUD + message 缓存开关（真�
     await api.seedMfaVerifiedCache(fixture.userId)
 
     // message 端点只认 contract Locale 枚举（zh_CN / en_US）——seed 真名 lang 才能全链打穿。
-    // C10-2 / D9 后 sys_lang 是封闭值集 + DB CHECK：不能再建 `x<seed8>` 这类任意代号，
+    // C10-2 后 sys_lang 是封闭值集 + DB CHECK：不能再建 `x<seed8>` 这类任意代号，
     // 第二语言固定用 seed 的 en_US（`seedLang` 命中既有行时 created=false，afterAll 不删）。
     const zh = await seedLang('zh_CN')
     langIdZh = zh.id
@@ -116,7 +113,7 @@ describe('A 段试点：system/locale 非标 CRUD + message 缓存开关（真�
   afterAll(async () => {
     if (api !== undefined && fixture !== null) {
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
-      await api.pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [fixture.roleId])
+      await cleanupRootUserFixture(api.pgDataSource, fixture)
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
       const createdLangIds = [
         ...(langIdZhCreated ? [langIdZh] : []),

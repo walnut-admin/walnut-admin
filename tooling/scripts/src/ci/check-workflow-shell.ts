@@ -8,20 +8,6 @@ import { execFileSync } from 'node:child_process'
  * workflow 里的 shell 是**字符串里的 shell** —— `actionlint` 只看 YAML 结构与 `${{ }}` 表达式，
  * **完全看不见 shell 语法**：
  *
- * - `deploy.yml` 的注入步骤曾有三层嵌套引号（宿主 `sh` → `docker compose exec` → 容器 `sh`），
- *   在服务器上手工跑没事、放进 workflow 必炸，而报错又被 `| tail -2` 吃掉 ⇒ 只看到"这一步红了"；
- * - 改成带引号 heredoc（`<<'INNER'`）之后，heredoc 的缩进与终止符是否正确**同样只有 shell 才认**。
- *
- * 这两次都只能靠发版撞出来。这道门禁把它们提前到推送前：语法错在这里就红。
- *
- * ## 两个必须处理的细节
- *
- * ① **GitHub 表达式在 bash 里非法**：`${{ secrets.X }}` 会让 bash 报 `bad substitution` ⇒
- *    先把 `${{ … }}` 换成占位符再验（占位符只是个裸词，语法上合法）；
- * ② **本机可能没有 bash**（Windows 开发者）⇒ 抛 `SkippedError`（**退出码 3，不是 0**）：
- *    跳过**不等于**通过，但也不在没有条件的机器上假装红。上游（prepush 的 workflows-shell 段、
- *    发版的发版电池）都认 3 并把这一行单列为「跳过（未验证）」。CI 的 ubuntu runner 自带 bash，
- *    所以这道闸在 CI 上一定是真跑的。
  */
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

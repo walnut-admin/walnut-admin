@@ -1,5 +1,5 @@
 /**
- * Token TTL 端口（libs 解耦批 2 的依赖反转）。
+ * Token TTL 端口（libs 解耦的依赖反转）。
  *
  * cache 的 mfa / permissions / sign 三个领域服务只需要「AT/RT 过期秒数」，此前直接
  * import app 的 AppTokenService（lib → app 反向依赖，libs 边界 lint 的存量疤）。

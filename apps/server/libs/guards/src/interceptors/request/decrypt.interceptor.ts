@@ -11,31 +11,14 @@ import { Observable, throwError } from 'rxjs'
 import { catchError, tap } from 'rxjs/operators'
 
 /**
- * 请求体信封解密（Q10 最后一公里，L1 2026-11-27）。
- *
- * ### 与 admin 侧 `_autoEncryptRequestData` 的 wire 契约
- * 客户端把字段值替换为：`base64( JSON{ enc:'AES_256_GCM', key, iv, ct, tag } )`，
- * 其中 `key = RSA-OAEP-SHA256(serverRsaPubKey, aesKey)`（32 字节 AES-256 密钥）、
- * `iv` 12 字节、`tag` 16 字节。服务端在本拦截器里用 app key 的 RSA 私钥解出 AES key，
- * 再 AES-GCM 解出明文 —— 与 `SecurityRsaService.decryptRequestValueWIthServerRsaPrivKey`
- * 逐字节互逆（该服务是 `rsa.service.ts` 里唯一的请求解密入口）。
- *
- * ### 明文必须真的替换 `request.body`
- * 旧实现只把结果写到 `request._decryptedBody`（配 `@WalnutAdminDecoratorBody` 用），
- * `@Body()` + 全局 ValidationPipe 拿到的仍是密文 → 校验必炸、业务字段恒空。现在同时：
- * 1. `request.body = 解密后的对象`（**真源**：`@Body()`、ValidationPipe、Sign 之后的读腿都看它）；
- * 2. `request._decryptedBody = 同一个对象`（`@WalnutAdminDecoratorBody` 的兼容通道）。
- *
- * ### 兼容：非信封值原样透传
- * 锁定与非锁定客户端可能同时存在（灰度期 / E2E 直连 / 存量 api-spec），所以**只解信封**：
- * 值不是合法信封时不做任何事（DTO 校验照常）。字段级严格模式（拒绝明文）留作后续硬化项 ——
- * 一旦服务端单方面强制，未启用 `_autoEncryptRequestData` 的客户端会拿到 40011 且无法自愈。
- *
- * ### 错误路径
- * 信封可识别但解不开（RSA 私钥轮换 / 客户端缓存了旧公钥 / 密文损坏）⇒ **40011**
- * （`BAD_REQUEST_DECRYPT_FAILED`）。admin 侧的 40011 自愈协议保持原样：清掉本地缓存的
- * 服务端公钥 → 重新拉取 → 重放原请求（`request/interceptor.ts` 的 `_encrypted=false`
- * 让重放重新加密）。非信封值不触发该协议。
+ * 请求体信封解密。客户端把字段值替换为 `base64(JSON{enc,key,iv,ct,tag})`：
+ * `key = RSA-OAEP-SHA256(serverRsaPubKey, aesKey)`，iv 12B、tag 16B；服务端用 RSA
+ * 私钥解出 AES key 再 AES-GCM 解明文，与 `SecurityRsaService` 逐字节互逆。
+ * 明文必须真的替换 `request.body`（`@Body`、ValidationPipe、Sign 之后的读腿都看它），
+ * 同时写 `request._decryptedBody` 兼容 `@WalnutAdminDecoratorBody`。
+ * 兼容：只解信封，非信封值原样透传（灰度期 / E2E / 存量 api-spec）；字段级严格模式留作
+ * 后续硬化 —— 服务端单方面强制会让未启用的客户端拿到 40011 且无法自愈。
+ * 错误路径：信封可识别但解不开 ⇒ 40011，admin 侧清缓存公钥 → 重新拉取 → 重放。
  */
 @Injectable()
 export class WalnutAdminInterceptorRequestDecrypt implements NestInterceptor {
@@ -79,7 +62,7 @@ export class WalnutAdminInterceptorRequestDecrypt implements NestInterceptor {
     data: T extends Recordable ? T : any,
     fields: keyof T | (keyof T)[],
   ): Promise<T> {
-    // F-44：噪声过滤，**不是安全边界** —— isPostman 已被 isDev 门住（生产恒 false），权威说明见 apps/api/src/middleware/src/user-agent.middleware.ts 的 isPostmanRuntimeRequest。
+    // 噪声过滤，**不是安全边界** —— isPostman 已被 isDev 门住（生产恒 false），权威说明见 apps/api/src/middleware/src/user-agent.middleware.ts 的 isPostmanRuntimeRequest。
     if (request.isPostman) {
       this.logger.debug(`Skipping decryption for Postman request`)
       return data
@@ -143,7 +126,8 @@ export class WalnutAdminInterceptorRequestDecrypt implements NestInterceptor {
     )
 
     this.logger.debug(
-      `Request decryption interceptor triggered for ${request.method} ${request.url}`,
+      // 只打 path（不含 query）：URL 的 query 可能带一次性凭据 / 验证码原文。
+      `Request decryption interceptor triggered for ${request.method} ${request.path}`,
     )
 
     try {
@@ -153,7 +137,7 @@ export class WalnutAdminInterceptorRequestDecrypt implements NestInterceptor {
         decryptFields ?? [],
       )
 
-      // 真的换掉 body：@Body() + ValidationPipe 从这里取（旧实现只写 _decryptedBody，
+      // 真的换掉 body：@Body + ValidationPipe 从这里取（旧实现只写 _decryptedBody，
       // 校验拿到的仍是密文 —— 这就是「信封最后一公里」断在哪里的原因）
       request.body = decryptedBody
       request._decryptedBody = decryptedBody

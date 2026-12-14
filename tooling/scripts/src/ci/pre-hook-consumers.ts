@@ -7,7 +7,6 @@
  * 理由写在数据里，而不是散落在门禁代码的注释里。
  *
  * 判定口径：脚本首词（剥掉 `cross-env` / `KEY=value` 之后）命中某个 `bin`，就算消费者。
- * 只对「包内有 `build/generate/`」的包生效 —— 没有生成物的包完全不管。
  */
 export interface PreHookConsumer {
   /** 脚本首词（剥掉 cross-env / KEY=value 之后比对） */

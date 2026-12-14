@@ -80,8 +80,6 @@ const getTableProps = computed((): WTable.Props<T> => ({
     // onBeforeRequest: isFunction(getProps.value.onBeforeRequest)
     //   ? (query) => {
     //       return getProps.value.onBeforeRequest!(query)!
-    //     }
-    //   : undefined,
 
     listApi: getBaseApi.value?.list.bind(getBaseApi.value),
 

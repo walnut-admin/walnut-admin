@@ -1,0 +1,106 @@
+# 浏览器端（admin-web）路线图
+
+> **定位**：`apps/admin` 浏览器 SPA 的载体路线图。它是 **admin realm** 的管理 / 运营入口，
+> 不是 C 端 Web。共享前置、realm 与 clientType 的口径见 [路线图总览](./index.md)；
+> Auth 内核与批次见 [Auth 路线图](./auth.md)。
+>
+> **状态**：进行中。登录面（账号密码 / 短信 / 邮箱 / 扫码 / OAuth / 桌面一键登录）与 R1 生产化
+> 已在工作区落地；策略管理 UI 仍是计划项；C 端 Web 明确暂不做。K7a / K7b / K7c 已完成（K7c 自动化），
+> admin realm 链路零变化；新增 miniapp / mobile-app 作为 admin realm 确认端。
+>
+> **一句话判断**：admin-web 的「登录 + 会话 + 扫码登录」已经闭环，接下来不是再加登录方式，
+> 而是把运营面（策略管理、审计 / 会话运维）补齐，并守住「一个载体一份客户端」。
+
+## 0. 定位与边界
+
+- **一个载体一份客户端**：`@walnut/admin` 是 admin-web 的唯一客户端；桌面壳加载同一份构建产物，
+  不为桌面复制业务面。
+- **账号域固定为 admin**：admin-web 只接受 admin realm 账号；app realm 账号应去移动端 / 小程序，
+  跨 realm 登录由服务端拒绝（40137），不在前端做「自动切换」或第二套登录。
+- **C 端 Web 暂不做**：仓库没有 app realm 的独立 Web 站点；Q-App 的生产入口也要等 app realm Web
+  需求明确后再开。不要把 admin-web 改造成双 realm 站点。
+- **扫码登录是 admin-web 的登录面**：二维码由 admin-web 创建、轮询、兑换；确认动作由已登录的
+  admin realm 客户端完成（桌面壳 / mobile-app / K7c 后的小程序）。admin 产物内的确认页在桌面壳
+  加载时复用，移动端另有原生确认页。
+
+## 1. 现状基线（代码证据）
+
+| 能力         | 现状                                                                                                                                | 主要证据                                                                                                   |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| 框架与形态   | Vue 3 + Vite 8 + Naive UI，浏览器 SPA，默认端口 3100                                                                                | `apps/admin`                                                                                               |
+| 登录 tab     | 账号密码（OPAQUE）、短信 OTP、邮箱 OTP、扫码等 tab；按后端公开设置挑选可用 tab，异步设置到达后纠正                                  | `apps/admin/src/views/auth/src/index.vue`                                                                  |
+| OAuth / 三方 | GitHub / Gitee OAuth（SSE 通道）、Google One Tap                                                                                    | `apps/admin/src/views/auth/src/shared/other.vue`、`apps/admin/src/views/auth/src/hooks/useGoogleOneTap.ts` |
+| 桌面一键登录 | 登录 tabs 之外的独立入口；失败 / 放弃后回落密码 / 验证码，不二次弹扫码                                                              | `apps/admin/src/views/auth/src/common/DesktopLoginButton.vue`                                              |
+| 扫码登录     | 创建 ticket → 轮询状态 → 显式 exchange；ticket 只在控制器内存，不写 storage / URL；40109 只撤当前设备 RT 后重建票；只认更大 version | `apps/admin/src/views/auth/src/common/QR.vue`、`apps/admin/src/views/auth/src/common/qr-login.ts`          |
+| 扫码确认页   | `/qr/confirm` 路由与确认控制器；只消费 `QrScanResponse` 白名单字段，不持有 Web AT / RT，默认焦点在「拒绝」                          | `apps/admin/src/router/routes/mainout.ts`、`apps/admin/src/views/qr/qr-confirm.ts`                         |
+| 会话         | AT 内存化 + 刷新恢复；RT 走 HttpOnly cookie；CSRF / Origin / Referer 校验；跨端 token 混用拒绝                                      | Auth R1 记录与 `apps/server/libs/auth/src/modules/**`                                                      |
+| 策略管理 UI  | **未做**：R2 的策略 CRUD / 契约 / 审计在后端已具备，admin 端没有策略管理视图                                                        | [R2 计划](../plans/auth-r2-policy-management-plan.md)                                                      |
+| 生产化       | 强制开关、key ring / kid、高角色 step-up、日志脱敏、`test:security`、runbook                                                        | [R1 计划](../plans/auth-r1-production-hardening-plan.md)                                                   |
+
+## 2. 阶段
+
+### R1 · 登录面与生产化收口（已完成，工作区）
+
+- **目标**：浏览器侧所有既有登录方式可用、会话可恢复、扫码登录可用，且生产化开关与安全基线可回滚。
+- **范围**：
+  - 登录 tab（OPAQUE / 短信 / 邮箱 / 扫码）与 OAuth、Google One Tap；
+  - 桌面一键登录入口与深链降级；
+  - 扫码登录状态机、确认页、40109 换账号提示；
+  - AT 内存化、RT cookie、CSRF / Origin、跨端 token 拒绝。
+- **依赖**：Auth 内核、Q1 / Q2 扫码端点与 Web UI、H1 深链解析。
+- **验收**：登录 → 刷新 → 权限 → 踢人 → 绝对过期；QR create → scan → confirm → exchange 全链；
+  确认端拿不到 Web token；ticket 不进 URL / storage / 日志；构建与 e2e 绿。
+- **状态**：已完成（工作区）。真实浏览器 e2e 已覆盖；D4a Web 侧真实 e2e 已补（2026-12-14 快照 4 passed）；OS 协议唤起 Electron / 桌面原生确认框 / 窗口焦点属桌面端，仍待人工。
+
+### R2 · 运营与策略管理（计划）
+
+- **目标**：让运营在 admin-web 内管理端策略、会话与审计，而不是靠 API / SQL。
+- **范围**：
+  - `auth_client_policy` 的策略 CRUD UI（复用 R2 后端与契约）；
+  - 在线会话 / 设备会话的查看与踢出入口（复用既有会话端点）；
+  - Auth 审计与指标的运营视图（复用 R3-B0 指标与审计表）；
+  - 权限点与菜单的显式登记，避免新增页面绕过授权。
+- **依赖**：R2 后端（已完成）、R3-B0 指标（已完成）；不需要 K7。
+- **验收**：策略改动经 UI 落库并可审计；权限不足的入口不可见且服务端仍拒绝；会话踢出在全端生效；
+  不新增第二套会话 / 权限表；`lint` / `types` / e2e 绿。
+- **状态**：计划。后端已就绪，UI 未开工；是否在最终 Review 前补齐由所有者拍板。
+
+### R3 · 运营化与长期（登记）
+
+- **目标**：把 admin-web 从「可登录」推进到「可运营、可观测、可回滚」。
+- **范围（候选）**：策略灰度与变更预览、审计检索与导出、扫码 / 设备登录的风险看板、
+  多实例运维入口；具体项由运营需求触发，不在本页预排。
+- **依赖**：R2 运营面、R3 多实例与观测（R3-B1 / B2 已完成）。
+- **验收**：每个新增运营动作都有审计、权限与回滚路径；不改变登录协议与会话模型。
+- **状态**：登记。
+
+## 3. 暂缓与触发条件
+
+| 项                             | 处置               | 触发条件 / 说明                                                             |
+| ------------------------------ | ------------------ | --------------------------------------------------------------------------- |
+| C 端 Web（app realm 独立站点） | 暂缓               | app realm 出现真实 Web 产品入口需求；当前不在 admin-web 内做双 realm        |
+| 策略管理 UI                    | 计划（时点未定）   | 所有者确定是否在最终 Review 前补齐；后端已可用，不阻塞登录主链              |
+| Q4 SSE 扫码状态推送            | 暂缓（非关键路径） | 轮询体验不足且事件总线已就绪；当前轮询是 P0                                 |
+| D4b loopback 探测 UI           | 条件批准 / blocked | 见 [桌面端路线图](./desktop.md)；admin-web 只提供入口，不自行探测端口       |
+| 扫码抗截图 / 抗翻拍（Q5）      | 登记（backlog）    | 生产出现扫码劫持、截图传播或冒充确认的真实风险；不把截屏检测当安全边界      |
+| 跨 realm 登录 / 自动桥接       | 不做               | 会破坏 realm 隔离；K7 只解决账号自动定 realm，不打开 app 用户确认 admin-web |
+
+## 4. 未决决策
+
+1. **策略管理 UI 的时点与范围**：只做策略 CRUD，还是把手机会话 / 设备密钥管理一并放进 admin-web。
+2. **设备密钥管理入口**：D1 的设备密钥端点只允许 admin-desktop；admin-web 是否展示只读列表，
+   需要所有者与安全评审拍板。
+3. **C 端 Web 是否立项**：若立项，应新建载体页与独立客户端，不改造 admin-web。
+4. **扫码安全增强**：Q5 的触发条件与验收口径。
+
+## 5. 与其他文档的关系
+
+- **共享大纲**：[路线图总览](./index.md)。
+- **Auth 模块**：[权限与认证（Auth）路线图](./auth.md)。
+- **执行顺序**：[Auth 全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)。
+- **扫码 / 桌面快捷登录**：[自建扫码 + 本机桌面端一键登录计划](../plans/self-built-qr-device-login-plan.md)。
+- **生产化 / 授权**：[R1](../plans/auth-r1-production-hardening-plan.md)、
+  [R2](../plans/auth-r2-policy-management-plan.md)、
+  [R3](../plans/auth-r3-multi-instance-observability-plan.md)。
+- **多端形态**：[ADR 0039](../adr/0039-multi-end-client-selection.md)、
+  [ADR 0040](../adr/0040-desktop-shell-loopback-integration.md)。

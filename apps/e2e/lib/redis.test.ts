@@ -4,15 +4,19 @@
  * 这里钉的不是 redis.ts 自己（它只是拼字符串），而是两张表的一致性：
  * `deviceScopedKeyPatterns` / `riskDeviceStatePatterns` 必须覆盖 `scripts/redis-gc.ts` 的
  * `DEVICE_KEY_FAMILIES` **每一条** —— 少一条就意味着「一轮绿之后还有设备键残留」，
- * 而那正是 P2-B 实测到的现象（旧表漏了 `risk:rate:device` 与 `risk:challenge:user-device`）。
+ * 而那正是 -B 实测到的现象（旧表漏了 `risk:rate:device` 与 `risk:challenge:user-device`）。
  *
  * 用**构造的键名**做交叉验证，不连 Redis / PG：GC 那边解析、fixture 这边模式匹配，
- * 两边对同一个键名给出同一个设备 id 才算对齐。
  */
 import type { DeviceKeyFamily } from '../scripts/redis-gc.ts'
 import { describe, expect, it } from 'vitest'
 import { DEVICE_KEY_FAMILIES, parseDeviceKey } from '../scripts/redis-gc.ts'
-import { deviceScopedKeyPatterns, lockCacheKey, riskDeviceStatePatterns } from './redis.ts'
+import {
+  authIntentRateDeviceKeys,
+  deviceScopedKeyPatterns,
+  lockCacheKey,
+  riskDeviceStatePatterns,
+} from './redis.ts'
 
 /** 构造一个形态合法的设备 id（d1_ + 32 hex） */
 function did(n: number): string {
@@ -38,6 +42,7 @@ const FAMILY_SAMPLES: Array<{ family: DeviceKeyFamily; key: string }> = [
     family: 'cache:auth:mfa:webauthn',
     key: `WALNUT_CACHE_AUTH:MFA:WEBAUTN:${USER}:${DID}:registration`,
   },
+  { family: 'cache:auth:intent-web', key: `WALNUT_CACHE_AUTH:INTENT:WEB:${DID}` },
   {
     family: 'cache:auth:opaque-state',
     key: `WALNUT_CACHE_AUTH:OPAQUE_STATE:admin:${DID}:SERVER_STATE`,
@@ -125,6 +130,15 @@ describe('fixture 清理键模式表', () => {
   it('两条新增键族：user-device challenge 与 rate:device 都被覆盖', () => {
     expect(riskDeviceStatePatterns(DID)).toContain(`risk:challenge:user-device:*:${DID}:*`)
     expect(riskDeviceStatePatterns(DID)).toContain(`risk:rate:device:${DID}:*`)
+  })
+
+  it('登录 intent 设备维度限流键：5 个 device 维度、摘要形态与 server 同口径', () => {
+    const keys = authIntentRateDeviceKeys(DID)
+    expect(keys).toHaveLength(5)
+    expect(new Set(keys).size).toBe(5)
+    for (const key of keys) {
+      expect(key).toMatch(/^WALNUT_CACHE_AUTH:INTENT:RATE:[a-z]+:device:[0-9a-f]{32}$/)
+    }
   })
 
   it('模式里永远带本设备 id（没有整库通配）', () => {

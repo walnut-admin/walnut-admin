@@ -19,22 +19,14 @@ import { SysRoleBasicRepository } from '@walnut-server/system'
 import { UUID_PATTERN } from '@walnut/contract/id'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
-import { INTEGRATION_DATABASE_NAME } from '../helpers/integration.const'
+import { integrationDatabaseName } from '../helpers/integration.const'
 
 /**
  * B7a 账户团第一段用例（phase2 4.1/4.10/4.13 / phase3-plan §1 B7a，on real PG）：
- * - sys_user：roles 数组 → sys_user_role junction（create 缺省 = defaultRole、update
- *   整组替换、未给不动）、roles_list / roles_count junction 组装、
- *   uq_user_name partial unique、列表 { data, total } + 计数、软删快照 + junction CASCADE；
- * - defaultRole 链路：role fixture 以 v5 uuid（ETL namespace 派生，独立参考实现与
- *   工具链 uuid5.ts 互为对拍）显式建行，`app.default.role` setting 走缓存直设 ——
- *   crud / shared 两条建用户路径都按 uuid 语义落到该角色；
- * - sys_user_identity：(user_id, type, purpose) 复合唯一 23505、value 的 select:false
- *   （默认查询不出、专用通道取回）、update / delete 的「未命中返回 null」语义、
- *   随 user 删除 CASCADE；
- * - sys_user_oauth：bindOAuthForUser upsert（同 (user, provider) 重绑更新 providerId）、
- *   uq_oauth (provider, provider_id) 唯一 23505（同一外部账号只能绑一个用户）、
- *   service.create 的存在即跳过语义。
+ * sys_user：roles 数组 → sys_user_role junction（create 缺省 = defaultRole、update 整组替换、未给不动）、roles_list / roles_count junction 组装、uq_user_name partial unique、列表 { data, total } + 计数、软删快照 + junction CASCADE；
+ * defaultRole 链路：role fixture 以 v5 uuid（ETL namespace 派生，独立参考实现与工具链 uuid5.ts 互为对拍）显式建行，`app.default.role` setting 走缓存直设 ——crud / shared 两条建用户路径都按 uuid 语义落到该角色；
+ * sys_user_identity：(user_id, type, purpose) 复合唯一 23505、value 的 select:false（默认查询不出、专用通道取回）、update / delete 的「未命中返回 null」语义、随 user 删除 CASCADE；
+ * sys_user_oauth：bindOAuthForUser upsert（同 (user, provider) 重绑更新 providerId）、uq_oauth (provider, provider_id) 唯一 23505（同一外部账号只能绑一个用户）、service.create 的存在即跳过语义。
  */
 
 /** 工具链 WALNUT_ADMIN_ETL_NAMESPACE 的字面量钉值（uuid5.ts 同源；改动须两处同步） */
@@ -96,7 +88,7 @@ describe('B7a user / identity / oauth (on real PG)', () => {
   beforeAll(async () => {
     app = await createIntegrationApp()
     pgDataSource = getWalnutPgAdminDataSource(app)
-    expect(pgDataSource.options.database).toBe(INTEGRATION_DATABASE_NAME)
+    expect(pgDataSource.options.database).toBe(integrationDatabaseName())
 
     userCrudService = app.get(SysUserCrudService)
     userMeService = app.get(SysUserMeService)
@@ -207,7 +199,7 @@ describe('B7a user / identity / oauth (on real PG)', () => {
       })
 
       const read = await userCrudService.read(created.id)
-      // ③（2026-11）：detail 响应补 roles（uuid 数组，与 roles_list 同一 junction 读腿）
+      // ③：detail 响应补 roles（uuid 数组，与 roles_list 同一 junction 读腿）
       expect(read.roles.sort()).toEqual([roleAId, roleBId].sort())
       expect(read.roles_list).toHaveLength(2)
       expect(read.roles_list.map((i) => i.id).sort()).toEqual([roleAId, roleBId].sort())
@@ -333,7 +325,7 @@ describe('B7a user / identity / oauth (on real PG)', () => {
     )
 
     itSystem(
-      'uq_identity (user_id, type, purpose)：复合唯一冲突 23505（对照 Mongo schema.index）',
+      'uq_identity (user_id, type, purpose)：复合唯一冲突 23505；换 user 可重复但 login value_hash 全局唯一',
       async () => {
         // 独立 user + 独立 (type, purpose) 组合，避免与同 describe 其他用例的键相撞
         const payload = identityPayload({ type: 'phoneNumber' })
@@ -349,9 +341,21 @@ describe('B7a user / identity / oauth (on real PG)', () => {
           identityPayload({ type: 'phoneNumber', purpose: 'security' }),
         )
 
-        // 换 user 同 (type, purpose) 放行
+        // 换 user 同 (type, purpose) 放行 —— 但 Batch A 的登录身份兜底索引要求
+        // value_hash 全局唯一，fixture 必须换 hash（同一手机号/邮箱不能挂两个用户）
         const otherUserId = await insertPgUser(uniqueName('b7a-id-user-2'))
-        await identityRepoService.createIdentity({ ...payload, userId: otherUserId })
+        await identityRepoService.createIdentity({
+          ...payload,
+          userId: otherUserId,
+          valueHash: uniqueName('b7a-id-hash-other'),
+        })
+
+        // Batch A uq_identity_login_hash：同 (type='phoneNumber', purpose='login')
+        // 的相同 value_hash 挂到第二个用户 → 23505（跨 realm 复用由上层 40136 先拦）
+        const thirdUserId = await insertPgUser(uniqueName('b7a-id-user-3'))
+        await expect(
+          identityRepoService.createIdentity({ ...payload, userId: thirdUserId }),
+        ).rejects.toMatchObject({ code: '23505' })
       },
     )
 

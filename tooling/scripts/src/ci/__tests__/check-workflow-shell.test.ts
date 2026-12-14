@@ -107,9 +107,8 @@ describe('真实仓库上跑一遍（防这道闸变成假绿）', () => {
   const bash = findBash()
 
   // 这两条扫**真实仓库**、且每段 shell 都要 spawn 一次 bash：本机（Windows）实测 5~8 秒，
-  // 但发版时同一台机器上还在并行跑门禁表与 turbo test，会被拖慢 —— 2026-09-30 实测它两次在
+  // 但发版时同一台机器上还在并行跑门禁表与 turbo test，会被拖慢 —— 实测它两次在
   // 30 秒上限上**偶发**变红，把 `pnpm release` 的 test 段整段拦下（判据没坏，是超时抖动）。
-  // 上限给足：要守的是"有没有语法错"，不是"能不能 30 秒跑完"。
   it('至少抽到 20 段 shell 块（抽不到就说明抽取器坏了）', () => {
     const files = listWorkflows(REPO_ROOT)
     expect(files.length).toBeGreaterThanOrEqual(3)

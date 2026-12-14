@@ -10,7 +10,7 @@ import { Base64 } from 'js-base64'
 /**
  * `patchRouter` 需要的那部分 setting-scope 能力（**结构类型**，不是对 store 模块的值 import）。
  *
- * 为什么由调用方传入（2026-11 循环依赖治理）：store 的 `onInitPrivateSettings()` 调 `patchRouter`，
+ * 为什么由调用方传入（循环依赖治理）：store 的 `onInitPrivateSettings` 调 `patchRouter`，
  * 而 `patchRouter` 原先自己 `useAppStoreSettingScope()` —— 模块级互引 `patch ↔ setting-scope`。
  * 传进来的实例就是同一个 store（`this`）：getter 语义、读取时机（每次 addRoute 时现读）都不变。
  */

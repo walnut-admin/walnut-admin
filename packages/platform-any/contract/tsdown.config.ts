@@ -10,11 +10,14 @@ import { defineConfig } from 'tsdown'
  */
 const entries = {
   index: resolve(import.meta.dirname, 'src/index.ts'),
+  'app-auth': resolve(import.meta.dirname, 'src/app-auth.ts'),
   audit: resolve(import.meta.dirname, 'src/audit.ts'),
   cache: resolve(import.meta.dirname, 'src/cache.ts'),
+  client: resolve(import.meta.dirname, 'src/client.ts'),
   cookie: resolve(import.meta.dirname, 'src/cookie.ts'),
   'crypto-wire': resolve(import.meta.dirname, 'src/crypto-wire.ts'),
   'data-scope': resolve(import.meta.dirname, 'src/data-scope.ts'),
+  desktop: resolve(import.meta.dirname, 'src/desktop.ts'),
   dict: resolve(import.meta.dirname, 'src/dict.ts'),
   domain: resolve(import.meta.dirname, 'src/domain.ts'),
   http: resolve(import.meta.dirname, 'src/http.ts'),
@@ -24,6 +27,7 @@ const entries = {
   menu: resolve(import.meta.dirname, 'src/menu.ts'),
   mfa: resolve(import.meta.dirname, 'src/mfa.ts'),
   pagination: resolve(import.meta.dirname, 'src/pagination.ts'),
+  'permission-match': resolve(import.meta.dirname, 'src/permission-match.ts'),
   permissions: resolve(import.meta.dirname, 'src/permissions.ts'),
   preference: resolve(import.meta.dirname, 'src/preference.ts'),
   response: resolve(import.meta.dirname, 'src/response.ts'),

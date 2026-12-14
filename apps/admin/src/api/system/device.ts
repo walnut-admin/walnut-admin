@@ -68,7 +68,7 @@ export async function initialDeviceAPI() {
   return getAppAxios().post<SystemDeviceInitialResponse>({
     url: SystemEndpointRoutes.DEVICE_INITIAL satisfies ApiPath,
     data: {
-      // 批次 11 / P4：不再发 `deviceName` —— B5 起设备名由服务端生成（`<类型>_<8hex>`），
+      // 不再发 `deviceName` —— 设备名由服务端生成（`<类型>_<8hex>`），
       // 这里再发只会被 wire 白名单判成 40099。
       private: isPrivate,
       sr: {
@@ -95,7 +95,6 @@ export async function initialDeviceAPI() {
       // 这里必须是 `satisfies` 而不是 `as`：`as` 会短路整份请求面契约
       // （request.d.ts 的 Deivce.Initial，对齐 server 的 SysDeviceDTOInitialRequest），多带一个
       // `deviceName` 时 tsc 也照样零报错；`satisfies` 保留字段级 excess property 检查，
-      // 前端再发 deviceName 立刻红，不必等服务端 whitelist 判 40099。
     } satisfies IRequestPayload.System.Deivce.Initial,
   })
 }

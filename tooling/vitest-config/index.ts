@@ -7,8 +7,6 @@
  * （猜错的默认值比重复三行更难查）。
  *
  * 为什么值得单独成包：这 7 份配置此前各写各的，`include` 那条 glob 抄了 6 遍。用例发现规则一旦
- * 漂移，症状是**测试静默地不再被收集**（vitest 对空集合不报错），而不是红 —— 正是那种应该由结构
- * 消灭、而不是靠 review 盯住的错。
  */
 
 import type { ViteUserConfig } from 'vitest/config'
@@ -45,14 +43,13 @@ export function defineWalnutVitestConfig(options: WalnutVitestConfigOptions = {}
     include: [...INCLUDE],
     /**
      * 关闭 per-file 隔离：同一 worker 内复用模块图，省掉每个测试文件重复求值/建 worker 的
-     * 启动成本（2026-11 本机实测全仓 `turbo test --force`：隔离 72.1s → 共享 28.3–28.8s）。
+     * 启动成本（本机实测全仓 `turbo test --force`：隔离 72.1s → 共享 28.3–28.8s）。
      *
      * **代价是全局状态真的会跨文件存活**：`vi.spyOn` / `vi.stubEnv` / `vi.stubGlobal`
      * 不再随文件结束自动回收，`vi.mock` 也不再是文件级私有的 —— 一个文件里 mock 掉的模块，
      * worker 内后续文件拿到的就是 mock 版（反过来，模块已被真实求值过时，本文件的
      * `vi.mock` 不会生效）。所以下面三条自动复位钩子**不是可选项**：它们把「忘记手动清理」
      * 从跨文件随机红降级为单文件内可解释的行为。测试里需要 mock 共享模块时，优先
-     * 依赖注入 / `vi.spyOn`（配自动 restore），不要用文件级 `vi.mock` 换模块实现。
      */
     isolate: false,
     /** 每个用例前还原 `vi.spyOn` 出来的 spy（含原型上的 Logger 等）。 */

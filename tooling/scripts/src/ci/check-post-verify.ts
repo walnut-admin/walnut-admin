@@ -7,27 +7,6 @@
  * 而这件事只有部署那一刻才会暴露：镜像已经上线，验证却报通过。
  * `deploy/post-verify.test.sh` 用假的 `docker` / `curl` 逐条覆盖那些失败分支，
  * 但它此前没有任何自动入口，只能手工 `bash`。
- *
- * 接线口径：
- * - 先探测 bash（照 `check-workflow-shell.ts` 的先例）。找不到 bash ⇒ `SkippedError`
- *   （退出码 3，**跳过不等于通过**）；CI 的 ubuntu runner 自带 bash，所以那里一定是真跑。
- * - 用 `runSync`（argv 直传、不经 shell）在**仓库根**跑测试脚本 —— 脚本按自身位置解析
- *   `post-verify.sh` 的路径，cwd 只影响它创建临时目录的位置。
- * - 「退出码 + 输出」到结论的映射是纯函数 {@link interpretRunResult}，可以脱离子进程单测；
- *   退出码 0 记通过（结论行带出脚本末尾的「通过 N，失败 M」），非 0 记违规（带出输出尾部），
- *   脚本没跑起来记前置条件未满足。
- *
- * 本机实测（2026-11-23，Windows + Git Bash）：直接 `bash deploy/post-verify.test.sh` 时 15 条
- * 用例全部通过、约 90 秒；经本门禁（Node 再起 MSYS bash）约 3 分钟 —— 差别来自 Windows 上
- * 每个假 `docker` / `curl` 子进程的启动开销。CI 的 ubuntu runner 上没有这层开销。
- *
- * ## 所以它有一条「适用范围」
- *
- * 每次推送都花 3 分钟去测一个**这次根本没改**的部署脚本，是纯成本：推送前门禁的定位是
- * 「静态门禁，快」，而这套测试只在它测的东西变了的时候才有新信息。所以本地先看改动面
- * （相对上游，见 {@link judgeApplicability}）：没改相关文件就打一行「不适用」正常返回；
- * 改了、或判不出改动面、或在 CI 上，照常真跑。这是「不适用」而不是「跳过」——
- * 后者是「该验而没验」（退出码 3），前者是「这一段没有要验的东西」。
  */
 
 import { existsSync } from 'node:fs'
@@ -66,9 +45,6 @@ export type Applicability =
  *
  * 三个「照常真跑」的方向，任何一个判不准都倒向真跑：
  * - CI 上每次都真跑（那边没有这层进程开销，也不该靠改动面去省）；
- * - 判不出改动面（没有上游、或 git 读不到）⇒ 真跑：不知道有没有改就按改了处理；
- * - 改了相关文件 ⇒ 真跑。
- * 只有「拿得到上游、算得出改动面、且里面没有相关文件」才是不适用。
  */
 export function judgeApplicability(input: {
   isCi: boolean
@@ -139,8 +115,6 @@ export function tailOf(output: string, maxLines: number = TAIL_LINES): string {
  *
  * 判据刻意只有三条：
  * - `code === null` ⇒ 前置条件未满足（没有可判定的结果，先修环境）；
- * - `code === 0` ⇒ 通过（计数行只是结论行的一部分，解析不到也不改判定 —— 退出码才是契约）；
- * - 其余 ⇒ 违规（用例真的有失败，改 `post-verify.sh` 或它的用例）。
  */
 export function interpretRunResult(result: PostVerifyRunResult): PostVerifyVerdict {
   if (result.code === null) {

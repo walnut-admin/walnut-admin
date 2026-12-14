@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common'
 import type { DataSource } from 'typeorm'
 import { randomUUID } from 'node:crypto'
 
+import { AppTechCacheMfaService } from '@walnut-server/cache'
 import { AppTechCryptoService } from '@walnut-server/crypto'
 import {
   SysUserMfaHelperService,
@@ -14,17 +15,13 @@ import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/cre
 
 /**
  * B7b user_mfa 用例（phase2 4.12 / phase3-plan §1 B7b，on real PG）：
- * - uq_user_mfa_credential partial unique：同凭据 id 二插 23505；NULL 凭据 id 不进
- *   唯一索引（partial WHERE NOT NULL）；device_id 松引用（Q5：不建 FK，未知设备键可插）；
- * - 密文列 select:false：默认查询不出，WithSecret / WithBackupCodes 专用通道取回
- *   （对齐 identity 的处理口径）；
- * - **备用码并入 totp 行**（phase2 4.12 定案）：确定性哈希（域+userId）再 AES-GCM
- *   逐项加密后写 backup_codes_ciphertext，用尽即禁用（P3-23，2026-10-29）；
- * - webauthn_counter bigint 列 number transformer（int8 驱动返 string）；
- * - aggregateMfaTypeStats 的 GROUP BY（cron 数据源：type ∈ {totp, webauthn} 且 status；
- *   P2-24 起按用户维度统计**类型数**，跨设备同类型只算一种）；
- * - 就绪判据单一化（P2-24）：cron 与 `getIsCurrentUserMfaVerified` 同源；
- * - 随 user 删除 CASCADE。
+ * uq_user_mfa_credential partial unique：同凭据 id 二插 23505；NULL 凭据 id 不进唯一索引（partial WHERE NOT NULL）；device_id 松引用（Q5：不建 FK，未知设备键可插）；
+ * 密文列 select:false：默认查询不出，WithSecret / WithBackupCodes 专用通道取回（对齐 identity 的处理口径）；
+ * **备用码并入 totp 行**（phase2 4.12 定案）：确定性哈希（域+userId）再 AES-GCM 逐项加密后写 backup_codes_ciphertext，用尽即禁用；
+ * webauthn_counter bigint 列 number transformer（int8 驱动返 string）；
+ * aggregateMfaTypeStats 的 GROUP BY（cron 数据源：type ∈ {totp, webauthn} 且 status；
+ * 此后按用户维度统计**类型数**，跨设备同类型只算一种）；
+ * 就绪判据单一化：cron 与 `getIsCurrentUserMfaVerified` 同源；随 user 删除 CASCADE。
  */
 describe('B7b user_mfa (on real PG)', () => {
   let app: INestApplication
@@ -196,7 +193,7 @@ describe('B7b user_mfa (on real PG)', () => {
     expect(mfaHelper.verifyBackupCodeHash(userId, formatted, decrypted)).toBe(true)
 
     // 旧方案（cryptoService.hash，随机盐 HMAC）的存量项无法按本方案解密 —— 消费侧跳过，
-    // 只能 unbind 后重新 bind 获得可用备用码（DESIGN-ISSUES P3-23 已登记）
+    // 只能 unbind 后重新 bind 获得可用备用码（DESIGN-ISSUES 已登记）
     const legacyHash = cryptoService.hash(formatted)
     expect(() => cryptoService.decrypt(legacyHash, 'crypto.mfaKey')).toThrow()
 
@@ -231,18 +228,22 @@ describe('B7b user_mfa (on real PG)', () => {
       status: true,
     })
 
-    await totpService.updateStatus(userId, false)
+    // 停用 TOTP 属于凭据变更，必须先有第二因子证明 —— 这里模拟
+    // 「本设备已通过 MFA 验证」的缓存，再停用。
+    await app.get(AppTechCacheMfaService).setVerifiedCache(userId, 'd-status', 'd-status-session')
+
+    await totpService.updateStatus(userId, 'd-status', false)
     expect(await mfaRepo.findActiveTotpByUserId(userId)).toBeNull()
     expect(await mfaRepo.findTotpByUserId(userId)).not.toBeNull()
 
-    expect(await totpService.unbindTotp(userId)).toBe(true)
+    expect(await totpService.unbindTotp(userId, 'd-status')).toBe(true)
     expect(await countMfa(userId)).toBe(0)
     const rows: Array<{ mfa_setup: boolean }> = await pgDataSource.query(
       'SELECT mfa_setup FROM sys_user WHERE id = $1',
       [userId],
     )
     expect(rows[0]?.mfa_setup, '②：unbind 后账号级 mfa_setup 必须立即为 false').toBe(false)
-    await expect(totpService.unbindTotp(userId)).rejects.toThrow()
+    await expect(totpService.unbindTotp(userId, 'd-status')).rejects.toThrow()
   })
 
   it('aggregateMfaTypeStats：GROUP BY 只统计 status=true 的 totp/webauthn 类型（同类型多设备只算一种）', async () => {
@@ -276,7 +277,7 @@ describe('B7b user_mfa (on real PG)', () => {
     const statA = stats.find((s) => s.userId === userA)
     expect(statA).toBeDefined()
     expect(typeof statA!.typeCount).toBe('number')
-    // P2-24：类型数而非行数 —— totp + webauthn 两种（设备数 2 恰好同值，另由下一用例
+    // 类型数而非行数 —— totp + webauthn 两种（设备数 2 恰好同值，另由下一用例
     // 用「两台设备同类型」钉死差异）
     expect(statA!.typeCount).toBe(2)
   })

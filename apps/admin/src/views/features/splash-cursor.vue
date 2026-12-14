@@ -390,7 +390,6 @@ onMounted(() => {
    *
    * 位置表是索引签名（键取自运行期 ACTIVE_UNIFORMS），索引访问的类型是
    * `WebGLUniformLocation | null | undefined`；GL 的 uniform* 只接受前两种。
-   * 键不存在 ⇒ 传 null（GL 的 no-op 语义），比把 undefined 漏进去更诚实。
    */
   function uniformOf(
     program: { uniforms: { [key: string]: WebGLUniformLocation | null } } | null,

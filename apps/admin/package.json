@@ -33,6 +33,7 @@
     "lint:fix": "cross-env NODE_OPTIONS=--max-old-space-size=8192 eslint . --fix --concurrency=4",
     "types:check": "vue-tsc --noEmit",
     "pretypes:check": "node build/generate/index.ts",
+    "test": "vitest run",
     "clean:cache": "rimraf node_modules/.vite",
     "clean:lib": "rimraf node_modules",
     "clean": "rimraf dist",
@@ -89,7 +90,6 @@
     "markdown-it": "catalog:",
     "mind-elixir": "catalog:",
     "naive-ui": "catalog:",
-    "nanoid": "catalog:",
     "pinia": "catalog:",
     "qs": "catalog:",
     "signature_pad": "catalog:",
@@ -109,7 +109,6 @@
     "@types/codemirror": "catalog:",
     "@types/gtag.js": "catalog:",
     "@types/lodash-es": "catalog:",
-    "@types/markdown-it": "catalog:",
     "@types/node": "catalog:",
     "@types/qs": "catalog:",
     "@types/sortablejs": "catalog:",
@@ -117,8 +116,10 @@
     "@walnut/eslint-config": "workspace:*",
     "@walnut/tsconfig": "workspace:*",
     "@walnut/vite-config": "workspace:*",
+    "@walnut/vitest-config": "workspace:*",
     "cross-env": "catalog:",
     "eslint": "catalog:",
+    "jsdom": "catalog:",
     "rimraf": "catalog:",
     "tinyglobby": "catalog:",
     "tinymce": "catalog:",
@@ -129,11 +130,12 @@
     "unplugin-turbo-console": "catalog:",
     "unplugin-vue-components": "catalog:",
     "vite": "catalog:",
+    "vitest": "catalog:",
     "vue-tsc": "catalog:",
     "web-vitals": "catalog:"
   },
   "engines": {
-    "node": ">=24.22.1",
+    "node": ">=24.24.0",
     "pnpm": ">=12.10.0"
   },
   "urls": {

@@ -2,21 +2,11 @@
  * `e2e:affected` 的**纯映射规则**：把 `git diff --name-only <base>...HEAD` 的改动路径
  * 分类成「跳过 / 只跑某个 project / 全量（可含重新封板）」。
  *
- * 判据（与优化文档 P1-5 一致，安全网优先）：
+ * 判据（与优化文档 一致，安全网优先）：
  * 1. **数据路径**（seed / 迁移 / prepare-db / seed 工具）→ **重新封板 + 全量**：基线里的数据
  *    不等于新源码的数据，先重建再跑；
  * 2. `apps/e2e/**` → 全量：测试宿主自身改了，选择逻辑本身也不可信；
  * 3. 全是文档（`apps/docs/**` 或任意 `*.md`）→ 跳过（打印理由、退出 0）；
- * 4. admin 登录 / auth 相关 → smoke（auth 面同时触发 journey）；
- * 5. server guards / system / ip / middleware → risk；
- * 6. admin 页面视图 / 路由（`views` / `router`）→ pages（逐页渲染的扩面批次 E4）；
- * 7. admin socket / 锁屏（组件 / store / user_lock API）→ journey（跨端旅程扩面批次 E5）；
- * 8. **其它任何路径 → 全量**。未知改动宁可多跑，不能漏测 —— 这是整条映射的安全网。
- *
- * 一条改动可以同时命中多个 project（如 `views/auth/**` 既是 smoke 的登录面、也是 pages 的页面面
- * 与 journey 的旅程起点）—— 映射是**加法**，不是互斥分类。
- *
- * 只做纯字符串判断（不做 I/O），单测直接钉住上面每一条；git 调用在 `scripts/affected.ts`。
  */
 
 import { isE2eDataPath } from './e2e-data-paths.ts'
@@ -113,7 +103,6 @@ function isAdminPagePath(path: string): boolean {
  *
  * auth 面同时是 smoke 的触发源 —— 登录冒烟与登录旅程是两条用例，映射是加法。
  * server 侧的 auth / identity / socket 目前**不**映射（仍走全量安全网）：E5 落地前，
- * 把它们单独收窄到 journey 会丢掉 risk 的 auth-matrix 覆盖。
  */
 function isJourneyPath(path: string): boolean {
   if (isAdminAuthPath(path)) {
@@ -240,7 +229,6 @@ export function describeAffectedPlan(plan: AffectedPlan): string {
  *
  * 为将来「按 affected 动态生成 CI matrix」留口：本批 nightly 是静态五 job（E4 / E5 落地前
  * pages / journey 为空跑），这个字段只是把「计划覆盖哪些 profile」说清楚，消费方不必自己
- * 推断 `mode` 与 `projects` 的组合。`all` 的覆盖面就是五个命名 profile；`skip` 是空列表。
  */
 export function affectedTargetProfiles(plan: AffectedPlan): string[] {
   if (plan.mode === 'skip') {

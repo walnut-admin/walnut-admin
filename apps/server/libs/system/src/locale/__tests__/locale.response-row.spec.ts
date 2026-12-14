@@ -1,13 +1,7 @@
 /**
- * P2-1 的机械守卫：locale **单行响应**（create / update / delete / deleteMany）的 wire 行。
- *
- * 与 list 聚合行（`locale.list-row.spec.ts`）不同形 —— 单行是实体行：`id` 恒有，
- * `groupKey` 不是分组键（它的值由聚合投影注入），而是继承字段被 nil→null transform
- * 物化出来的 `null`；`process` 同理。文档面（`SysLocaleDTOResponse`）按此表达：
- * id 必填、groupKey nullable 且不进 required。
- *
- * 序列化口径与全局 ClassSerializerInterceptor 一致：`plainToInstance` 走字段 transform，
- * 出站 `instanceToPlain({ excludeExtraneousValues: true })` 只放行 @Expose 字段。
+ * 机械守卫：locale **单行响应**（create / update / delete / deleteMany）的 wire 行。
+ * 与 list 聚合行（`locale.list-row.spec.ts`）不同形 —— 单行是实体行：`id` 恒有，`groupKey` 不是分组键（它的值由聚合投影注入），而是继承字段被 nil→null transform 物化出来的 `null`；`process` 同理。文档面（`SysLocaleDTOResponse`）按此表达：id 必填、groupKey nullable 且不进 required。
+ * 序列化口径与全局 ClassSerializerInterceptor 一致：`plainToInstance` 走字段 transform，出站 `instanceToPlain({ excludeExtraneousValues: true })` 只放行 @Expose 字段。
  */
 import { instanceToPlain, plainToInstance } from 'class-transformer'
 import { describe, expect, it } from 'vitest'

@@ -14,9 +14,13 @@ import { ApiParam, ApiTags } from '@nestjs/swagger'
 import { WalnutAdminConstDecoratorPermissionMetadataKey } from '@walnut-server/const/decorator/permissions'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
-import { WalnutAdminDecoratorHasRole } from '@walnut-server/guards'
+import {
+  DynamicAuthorization,
+  RequireRealm,
+  WalnutAdminDecoratorHasRole,
+} from '@walnut-server/guards'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
-import { AppPermissions, AppRoutes, Role } from '@walnut/contract'
+import { AppPermissions, AppRoutes, Realm, Role } from '@walnut/contract'
 
 import type { AppKeyTypeConstType } from './key.const'
 import { plainToInstance } from 'class-transformer'
@@ -31,6 +35,7 @@ import { AppKeyService } from './key.service'
  */
 @Controller(AppRoutes.KEY)
 @ApiTags('app/key')
+@RequireRealm(Realm.ADMIN)
 export class AppKeyController {
   constructor(private readonly appKeyService: AppKeyService) {}
 
@@ -43,6 +48,13 @@ export class AppKeyController {
     DTO: AppKeyCurrentResponseDTO,
   })
   @UseGuards(AppKeyCurrentGuard)
+  // K5：静态 PERMISSION 只给 AppKeyCurrentGuard 的 RSA_PAIR 分支；AES_KEY_URL 由动态
+  // guard 放行为「登录即可读」，全局 Authorization 必须跳过静态权限判定。
+  @DynamicAuthorization({
+    owner: 'app-domain/key',
+    reason: 'GET /app/key/current/:type is decided by AppKeyCurrentGuard from :type',
+    expiresAt: '2027-06-30',
+  })
   @SetMetadata(WalnutAdminConstDecoratorPermissionMetadataKey.PERMISSION, AppPermissions.KEY.READ)
   async getCurrent(
     @Param('type', new WalnutAdminPipeParamEnum(AppKeyTypeConst))

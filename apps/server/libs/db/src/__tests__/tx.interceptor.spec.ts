@@ -7,23 +7,13 @@ import { WalnutTxInterceptor } from '../tx.interceptor'
 
 /**
  * WalnutTxInterceptor 失败路径的**连接语义**回归 —— 「池污染」专项。
- *
- * bug 形态（历史上的生产故障）：拦截器 `startTransaction()` 成功后，catch 里**只
- * `release()` 不 `rollback()`**。TypeORM 的 `release()`（1.1.2 的
- * `PostgresQueryRunner.releasePostgresConnection()`，PostgresQueryRunner.js:93-105）只把
- * client 还给 pg-pool、把 runner 摘出 driver 的活跃清单：**不发 ROLLBACK，也不清
- * `isTransactionActive`**。于是这条「带着未提交事务回池」的连接被下一个借主拿走 ——
- * PG 对事务块内的 `START TRANSACTION` 只给 WARNING + no-op，借主看不出自己在别人的未提交
- * 事务里，它的语句（含 seed / 业务写）全落进那个事务：别人看不见、自己也不提交。
+ * bug 形态（历史上的生产故障）：拦截器 `startTransaction()` 成功后，catch 里**只 `release()` 不 `rollback()`**。TypeORM 的 `release()`（1.1.2 的 `PostgresQueryRunner.releasePostgresConnection()`，PostgresQueryRunner.js:93-105）只把 client 还给 pg-pool、把 runner 摘出 driver 的活跃清单：**不发 ROLLBACK，也不清 `isTransactionActive`**。于是这条「带着未提交事务回池」的连接被下一个借主拿走 ——PG 对事务块内的 `START TRANSACTION` 只给 WARNING + no-op，借主看不出自己在别人的未提交事务里，它的语句（含 seed / 业务写）全落进那个事务：别人看不见、自己也不提交。
  * 实测症状就是 concurrency 集成用例的 `expected 3 to be 1003`（种子 INSERT 没提交）。
- *
  * 本 spec 用**忠实于 1.1.2 语义**的假 runner 直接驱动拦截器：
- * - `startTransaction` 先置 `isTransactionActive = true` 再发语句（语句失败时标志仍是 true）；
- * - `rollbackTransaction` 在事务未开启时**抛** `TransactionNotStartedError`（不是 no-op）；
- * - `release` 记录「还池那一刻 isTransactionActive 是什么」—— 这就是池污染判据。
- *
- * 负对照：删掉 tx.interceptor.ts 里 `rollbackIfActive()` 的调用 / 它的 rollback 语句，
- * 本文件前三条用例当场变红（顺序与「还池时不带事务」两个断言都会失败）。
+ * `startTransaction` 先置 `isTransactionActive = true` 再发语句（语句失败时标志仍是 true）；
+ * `rollbackTransaction` 在事务未开启时**抛** `TransactionNotStartedError`（不是 no-op）；
+ * `release` 记录「还池那一刻 isTransactionActive 是什么」—— 这就是池污染判据。
+ * 负对照：删掉 tx.interceptor.ts 里 `rollbackIfActive()` 的调用 / 它的 rollback 语句，本文件前三条用例当场变红（顺序与「还池时不带事务」两个断言都会失败）。
  */
 
 interface IFakeRunnerScript {

@@ -3,19 +3,11 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
 /**
- * 拍板-5（设备追踪 P0 批）：`sys_device` 的「无真实浏览器活动的残留行」从此**只标记、
- * 不删除**（新增 `stale boolean NOT NULL DEFAULT false`）。
+ * `sys_device` 的「无真实浏览器活动的残留行」只标记、不删除（新增 `stale`）。
  *
- * 为什么不再物理删行（原 cron：`updateDeviceActiveStatusForCronJob` → 删行 + 删监控行）：
- * 1. **封禁绕过**：`banned` / `locked` 只存在这一行上，行被删 = 封禁被抹掉；攻击者只要
- *    `POST /app/monitor/user/state {left:true}` → `POST /system/device/initial` → 等一个
- *    cron tick，就能拿到一行干净设备（review P1-1 第 2 条绕过）。
- * 2. **cookie 死锁**：cookie 还在而行没了，DeviceGuard 回源 DB 查不到 ⇒ 40605，且前端
- *    没有重建路径（review P0-1 场景 B）。
- *
- * `stale` 只是「没有真实浏览器活动」的标记，不参与鉴权（DeviceGuard 不读）；设备重新
- * `initial` 时写回 false。索引是给后续「stale 且 updated_at 超过 N 天」的留存清理用的
- * （部分索引只收 stale 行，不膨胀）。
+ * 物理删行会抹掉 `banned` / `locked`（封禁绕过），且 cookie 还在而行没了会让
+ * DeviceGuard 回源查不到、返回 40605 且无重建路径。`stale` 不参与鉴权，
+ * 设备重新 `initial` 时写回 false；partial index 只收 stale 行，供后续留存清理。
  */
 const STALE_INDEX = 'idx_device_stale'
 

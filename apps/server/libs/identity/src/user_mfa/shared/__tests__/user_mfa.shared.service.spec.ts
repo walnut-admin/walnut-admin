@@ -3,12 +3,11 @@ import { SysUserMfaSharedService } from '../user_mfa.shared.service'
 
 /**
  * MFA 收敛 cron（`updateMfaSetupStatusForCronJob`）的批量写装配。
- *
- * 判据（2026-11-29 cron N+1 批）：
+ * 判据（cron N+1 批）：
  * 1) 语句数与用户规模无关 —— 逐用户 `findUserByIdAndUpdate`（2N 条语句）必须消失，
- *    改成「应 true / 应 false / 待重置」至多三组各一次 `updateMfaSetupByIds`；
+ * 改成「应 true / 应 false / 待重置」至多三组各一次 `updateMfaSetupByIds`；
  * 2) 分组判定仍以「用户维度已启用类型数 >= methodsRequiredCount」为准，返回值/日志计数
- *    与原实现一致；
+ * 与原实现一致；
  * 3) 空集不发批量写；重复（同一 id 同时落在两组）时后写的一组生效，对齐旧循环的覆盖顺序。
  */
 

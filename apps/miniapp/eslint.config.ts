@@ -1,7 +1,11 @@
 import vueConfig from '@walnut/eslint-config/vue'
+import { miniProgramRuntimeRecommended, wevuCompatibilityRecommended } from '@weapp-vite/eslint'
 
-// 与 apps/mobile-app 同口径：Vue 3 的浏览器侧预设（Taro 的 SFC 仍然是 Vue SFC）。
-// 小程序没有 UnoCSS，显式关掉全局默认开的 unocss 规则。
+// SFC 由 weapp-vite / wevu 编译；小程序用 Tailwind 4，没有 UnoCSS。
+// 在仓库 Vue 预设之后追加 @weapp-vite/eslint 的两段 recommended：
+//   · wevuCompatibilityRecommended：禁止 wevu 不支持的 Vue / vue-router API 与模板能力；
 export default vueConfig({
   unocss: false,
 })
+  .append([wevuCompatibilityRecommended])
+  .append([miniProgramRuntimeRecommended])

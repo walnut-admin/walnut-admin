@@ -1,14 +1,13 @@
 <script lang="tsx" setup>
 import type { LoginFormModel } from '@/api/request'
-// TODO 111
 import { NButton, NCheckbox } from 'naive-ui'
 import { computed, onMounted, ref } from 'vue'
 import { useForm } from '@/components/UI/Form'
-import { useAppMsgSuccess } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreNaive } from '@/store/modules/app/app-naive'
 import { useAppStoreSettingBackend } from '@/store/modules/app/app-setting-backend'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
+import AuthForgetPassword from './forget-password.vue'
 
 defineOptions({
   name: 'SignInWithAccount',
@@ -25,6 +24,8 @@ const accountFormData = ref<LoginFormModel>({
   password: '',
   rememberMe: true,
 })
+
+const forgetPasswordRef = ref<InstanceType<typeof AuthForgetPassword>>()
 
 async function onSubmit() {
   // eslint-disable-next-line ts/no-use-before-define
@@ -44,7 +45,8 @@ async function onSubmit() {
 }
 
 function onForgetPassword() {
-  useAppMsgSuccess('Forget password')
+  //匿名 OTP → OPAQUE 重置（没有口令的账号也走这里设置首枚口令）
+  forgetPasswordRef.value?.open()
 }
 
 const [register, { validate }] = useForm<typeof accountFormData.value>({
@@ -164,4 +166,6 @@ defineExpose({
 
 <template>
   <WForm :model="accountFormData" @hook="register" />
+
+  <AuthForgetPassword ref="forgetPasswordRef" />
 </template>

@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { maskEmail, maskIdentityValue } from '../mask'
+import {
+  digestLogIdentifier,
+  maskEmail,
+  maskIdentityValue,
+  maskRequestSensitiveFields,
+  scrubSensitiveLogText,
+} from '../mask'
 
-// libs 解耦批 6 随身份内核下沉的纯函数（原 SharedMaskService.maskIdentityValue）。
+// libs 解耦随身份内核下沉的纯函数（原 SharedMaskService.maskIdentityValue）。
 // 钉四类掩码格式 + 未知类型透传；手机号的「带/不带国家码」两条腿都要钉。
 
 describe('maskIdentityValue', () => {
@@ -39,10 +45,9 @@ describe('maskIdentityValue', () => {
   })
 })
 
-// maskEmail 的域名泛化回归（2026-11-01）。旧正则只认 `.com/.net/.org`：
+// maskEmail 的域名泛化回归。旧正则只认 `.com/.net/.org`：
 // `user@example.cn` 完全不掩码（PII 泄露），其余域名靠「从中间某处开始匹配」
-// 才碰巧掩盖，且会把 `@domain` 一起打星。新规则：local 段保留前 1-2 位、其余打星，
-// `@domain` 原样。
+// 才碰巧掩盖，且会把 `@domain` 一起打星。新规则：local 段保留前 1-2 位、其余打星，`@domain` 原样。
 describe('maskEmail', () => {
   it('任意 TLD（.cn）也掩码 local 段，@domain 原样', () => {
     expect(maskEmail('user@example.cn')).toBe('us**@example.cn')
@@ -62,5 +67,99 @@ describe('maskEmail', () => {
 
   it('local 含 + 时按字符位保留前 2 位（a+ 保留、其后打星）', () => {
     expect(maskEmail('a+b@example.com')).toBe('a+*@example.com')
+  })
+})
+
+describe('digestLogIdentifier', () => {
+  it('确定性、带长度、不可还原原文', () => {
+    const identifier = 'alice@example.com'
+    const first = digestLogIdentifier(identifier)
+
+    expect(first).toBe(digestLogIdentifier(identifier))
+    expect(first).toMatch(/^len=\d+,sha256:[0-9a-f]{12}$/)
+    expect(first).not.toContain(identifier)
+  })
+
+  it('不同标识得到不同摘要', () => {
+    expect(digestLogIdentifier('alice@example.com')).not.toBe(
+      digestLogIdentifier('bob@example.com'),
+    )
+  })
+
+  it('空串返回 len=0', () => {
+    expect(digestLogIdentifier('')).toBe('len=0')
+  })
+})
+
+// logger / operate-log / error reporter 共用同一份入站敏感键与整值掩码。
+describe('maskRequestSensitiveFields', () => {
+  it('请求面敏感键整值掩码，非敏感字段保持可读', () => {
+    expect(
+      maskRequestSensitiveFields({
+        finish: 'rec',
+        reauthToken: 'rt',
+        resetToken: 'rs',
+        verifyCode: '123456',
+        identifier: 'alice@example.com',
+        userName: 'alice',
+        password: 'pw',
+        // phoneCode 走精确键：不能被手机号局部掩码漏成原文
+        phoneCode: '654321',
+        verifier: 'v',
+        remark: 'keep-me',
+      }),
+    ).toEqual({
+      finish: '[MASKED]',
+      reauthToken: '[MASKED]',
+      resetToken: '[MASKED]',
+      verifyCode: '[MASKED]',
+      identifier: '[MASKED]',
+      userName: '[MASKED]',
+      password: '[MASKED]',
+      phoneCode: '[MASKED]',
+      verifier: '[MASKED]',
+      remark: 'keep-me',
+    })
+  })
+
+  it('嵌套对象与数组同样递归', () => {
+    expect(
+      maskRequestSensitiveFields({
+        list: [{ resetToken: 'x' }, { remark: 'keep' }],
+        keep: 1,
+      }),
+    ).toEqual({
+      list: [{ resetToken: '[MASKED]' }, { remark: 'keep' }],
+      keep: 1,
+    })
+  })
+})
+
+describe('scrubSensitiveLogText', () => {
+  it('清洗 PG 唯一键 detail 与 JSON 形态的凭据值', () => {
+    const scrubbed = scrubSensitiveLogText('Key (jti)=(abc) already exists; {"reauthToken":"def"}')
+
+    expect(scrubbed).not.toContain('abc')
+    expect(scrubbed).not.toContain('def')
+    expect(scrubbed).toContain('(jti)=[MASKED]')
+    expect(scrubbed).toContain('"reauthToken":"[MASKED]"')
+  })
+
+  it('清洗设备确认 verifier 的 key=value 与 JSON 形态', () => {
+    const scrubbed = scrubSensitiveLogText(
+      'claim failed: verifier=LEAK_VERIFIER; {"verifier":"LEAK_VERIFIER_JSON"}',
+    )
+
+    expect(scrubbed).not.toContain('LEAK_VERIFIER')
+    expect(scrubbed).not.toContain('LEAK_VERIFIER_JSON')
+    expect(scrubbed).toContain('verifier=[MASKED]')
+    expect(scrubbed).toContain('"verifier":"[MASKED]"')
+  })
+
+  it('普通文案与空串原样保留', () => {
+    expect(scrubSensitiveLogText('duplicate key value violates unique constraint')).toBe(
+      'duplicate key value violates unique constraint',
+    )
+    expect(scrubSensitiveLogText('')).toBe('')
   })
 })

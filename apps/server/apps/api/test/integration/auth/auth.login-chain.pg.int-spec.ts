@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config'
 
 import * as opaque from '@serenity-kit/opaque'
 import {
+  AuthGoogleService,
   AuthMfaService,
   AuthOpaqueCoreService,
   AuthOpaqueUserService,
@@ -51,40 +52,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
 
 /**
- * B7c 登录全链用例（phase3-plan §1 B7c，on real PG）—— auth 链 + security 收口后的
- * 端到端对账基准：
- *
- * - **登录/注册事务原子性（B7 核心验收）**：
- *   P1-14（2026-10-28）后 register 端点语义为「已登录用户补挂口令」——
- *   `finishRegister(userId, record)` 只 upsert password identity（单腿，挂调用方 em）；
- *   新用户由 `createForAuthUser` 建立（测试 fixture 走同一真实写腿）；
- *   登录（generateAuthTokens：refresh + user_device 联动腿同 em —— B7c 把
- *   bindDeviceForUser 收进事务后，登录事务内不再有事务外写腿）；
- * - opaque 全链（真实 crypto 栈：客户端 fixture 按服务真实用法走
- *   @serenity-kit/opaque 的 client 流程，identifiers 双端一致，serverSetup / app.name
- *   与服务同源配置）；
- * - otp 签发/校验（validateIdentity 新用户/存量/注册关闭三态 + verifyCode 缓存通道 +
- *   authWithOtp 签发与验证码消费）；
- * - oauth（gitee 全链 + github 冒烟）identity 建立链（自管 PG runner 事务内的
- *   user + email identity + oauth 绑定 upsert + email 占用拒绝 + 注册关闭拒绝）；
- * - signout 三触发（user-logout / user-kick-other / security-policy）的 RT revoke
- *   与 revoke_reason 落库（after-commit 缓存清理钩子经 ALS 钩子通道执行）；
- * - MFA verify 双通道（totp / webauthn 各一条 sys_user_mfa 行）：verified 判据、
- *   user.mfa_setup 写腿、trusted 写腿与 refresh 轮换同 em（B7c 收口后的事务形态）；
- * - sensitive：可用方式列举 / email OTP 通道 grant + Redis 授权生命周期 /
- *   不可用方式与错码拒绝 / password 通道钉现状（上游 select:false 缺陷原样保留，
- *   见 phase3-plan §6 B7c 登记）；
- * - risk：user / device / ip / failedLogin 四条评估与记录写腿（Redis 域 + PG 读腿，
- *   murlock 分布式锁用法不动）。
- *
- * controller 层取舍：auth 端点挂 sign guard（HMAC 握手）+ passport strategy guard +
- * functional guard 三层，集成装配下复刻握手成本远超 service 编排本身的被验面；
- * 与 B7a/B7b 既有 int-spec 同口径取 service 级（装配仍走完整 AppModule DI），
- * 事务拦截器形态由 pg.transaction.int-spec 覆盖。
- *
- * 注意：OPAQUE 的 serverLoginState / sessionKey 与 OTP 验证码走 CACHE_MANAGER
- * （集成装配换内存实现，设置快照仅还原内存缓存）；risk / ip / failedLogin / murlock
- * 走真实 Redis（AppTechRedisService），键带本轮 uuid 前缀并在 afterAll 清理。
+ * B7c 登录全链用例（phase3-plan §1 B7c，on real PG）—— auth 链 + security 收口后的端到端对账基准：
+ * **登录/注册事务原子性（B7 核心验收）**：
+ * 此后 register 端点语义为「已登录用户补挂口令」——`finishRegister(userId, record)` 只 upsert password identity（单腿，挂调用方 em）；
+ * 新用户由 `createForAuthUser` 建立（测试 fixture 走同一真实写腿）；登录（generateAuthTokens：refresh + user_device 联动腿同 em —— B7c 把 bindDeviceForUser 收进事务后，登录事务内不再有事务外写腿）；
+ * opaque 全链（真实 crypto 栈：客户端 fixture 按服务真实用法走@serenity-kit/opaque 的 client 流程，identifiers 双端一致，serverSetup / app.name 与服务同源配置）；otp 签发/校验（validateIdentity 新用户/存量/注册关闭三态 + verifyCode 缓存通道 +authWithOtp 签发与验证码消费）；oauth（gitee 全链 + github 冒烟）identity 建立链（自管 PG runner 事务内的 user + email identity + oauth 绑定 upsert + email 占用拒绝 + 注册关闭拒绝）；
+ * controller 层取舍：auth 端点挂 sign guard（HMAC 握手）+ passport strategy guard +functional guard 三层，集成装配下复刻握手成本远超 service 编排本身的被验面；
+ * 与 B7a/B7b 既有 int-spec 同口径取 service 级（装配仍走完整 AppModule DI），事务拦截器形态由 pg.transaction.int-spec 覆盖。
+ * 注意：OPAQUE 的 serverLoginState / sessionKey 与 OTP 验证码走 CACHE_MANAGER（集成装配换内存实现，设置快照仅还原内存缓存）；risk / ip / failedLogin / murlock 走真实 Redis（AppTechRedisService），键带本轮 uuid 前缀并在 afterAll 清理。
  */
 
 /** 复刻 tx.interceptor 的 ALS 钩子通道：signout / mfa.post 走 registerAfterCommitHook（strict 版） */
@@ -98,11 +73,8 @@ async function runInHookStore<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /**
- * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的
- * ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
- *
- * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍
- * 字面量。
+ * 设备业务键：必须是服务端签发的形态（d1_ + 32 位小写 hex）—— migration 的 ck_device_device_id_form 会拦旧形态（64 位 hex / 任意可读标签）。
+ * 标签到 id 的映射是确定性的：插入与断言用同一标签即得同一个 id，无需在两个地方各写一遍字面量。
  */
 function devId(label: string) {
   const digest = createHash('sha256').update(label).digest('hex').slice(0, 32)
@@ -121,6 +93,7 @@ describe('B7c auth login chain (on real PG)', () => {
   let verifyCodeCache: AppTechCacheVerifyCodeService
   let giteeService: OAuthGiteeService
   let githubService: OAuthGitHubService
+  let googleService: AuthGoogleService
   let authShared: AuthSharedService
   let refreshShared: AuthRefreshSharedService
   let signoutService: AuthSignoutService
@@ -148,6 +121,11 @@ describe('B7c auth login chain (on real PG)', () => {
   const createdUserIds: string[] = []
   /** 本轮落到真实 Redis 的键（risk / ip 黑名单 / failed-login），afterAll 统一清 */
   const redisKeysToClean: string[] = []
+  /**
+   * visitor 兜底行是否由本 fixture 真正插入（seed 已有 visitor 时 beforeAll 的
+   * ON CONFLICT DO NOTHING 不产生行，afterAll 必须 no-op —— 不能删共享的 seed 行）。
+   */
+  let createdVisitorFallback = false
 
   async function countPg(table: string, where: string, params: unknown[]) {
     const rows: Array<{ c: number }> = await pgDataSource.query(
@@ -240,7 +218,7 @@ describe('B7c auth login chain (on real PG)', () => {
   }
 
   /**
-   * P1-14 fixture：新用户注册 = createForAuthUser 建 user + finishRegister 补挂 password
+   * fixture：新用户注册 = createForAuthUser 建 user + finishRegister 补挂 password
    * identity（register 端点本身只做补挂，不再建用户）。
    */
   async function registerOpaqueUser(userName: string, password: string) {
@@ -296,6 +274,7 @@ describe('B7c auth login chain (on real PG)', () => {
     verifyCodeCache = app.get(AppTechCacheVerifyCodeService)
     giteeService = app.get(OAuthGiteeService)
     githubService = app.get(OAuthGitHubService)
+    googleService = app.get(AuthGoogleService)
     authShared = app.get(AuthSharedService)
     refreshShared = app.get(AuthRefreshSharedService)
     signoutService = app.get(AuthSignoutService)
@@ -319,13 +298,16 @@ describe('B7c auth login chain (on real PG)', () => {
     // opaque serverSetup 必须已配置（服务构造期读 jwt.opaque.secret）
     expect(configService.get<string>('jwt.opaque.secret')).toBeTruthy()
 
-    // defaultRole 兜底 fixture：集成库 settings 缓存为空 → createForAuthUser 走
-    // appSettings.cache 的 v5 兜底 uuid（visitor role）—— PG 侧必须有该行，junction /
-    // current_role_id 写入才不炸 FK（生产库由 ETL/seed 落地，B5 订正脚本同源）
-    await pgDataSource.query(
-      'INSERT INTO sys_role (id, role_name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
+    // defaultRole 兜底：settings 缓存为空 → createForAuthUser 走 v5 兜底 uuid（visitor role），
+    // PG 侧必须有该行（生产库由 ETL/seed 落地）。RETURNING 只在本 fixture 真正插入时返回行；
+    // seed visitor 已存在时 afterAll 必须 no-op（不删共享 seed 行）。
+    const insertedVisitor: Array<{ id: string }> = await pgDataSource.query(
+      `INSERT INTO sys_role (id, role_name) VALUES ($1, $2)
+       ON CONFLICT (id) DO NOTHING
+       RETURNING id`,
       ['d6e8ca57-1faf-56d7-b090-9ff0c0b78ce6', unique('b7c-visitor-role')],
     )
+    createdVisitorFallback = insertedVisitor.length > 0
   })
 
   afterAll(async () => {
@@ -337,7 +319,7 @@ describe('B7c auth login chain (on real PG)', () => {
     }
 
     // 2) PG 侧行随 user / device CASCADE 清场（identity / oauth / mfa / refresh /
-    //    user_device / sys_user_role 都挂在 user 上）
+    // user_device / sys_user_role 都挂在 user 上）
     if (createdUserIds.length > 0) {
       await pgDataSource.query('DELETE FROM sys_user WHERE id = ANY($1::uuid[])', [createdUserIds])
     }
@@ -345,9 +327,13 @@ describe('B7c auth login chain (on real PG)', () => {
     await pgDataSource.query('DELETE FROM sys_role WHERE role_name LIKE $1', [
       `${unique('b7c-role')}%`,
     ])
-    await pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [
-      'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6',
-    ])
+    // 只删本 fixture 自建的 visitor 兜底行；seed visitor 存在时 beforeAll 未插入，
+    // 这里必须 no-op（否则后续依赖 seed visitor 的 spec 会看不到它）。
+    if (createdVisitorFallback) {
+      await pgDataSource.query('DELETE FROM sys_role WHERE id = $1', [
+        'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6',
+      ])
+    }
 
     // 3) 真实 Redis 键清理（risk 系列 + ip 临时黑名单 + failed-login）
     if (redisKeysToClean.length > 0) {
@@ -355,8 +341,8 @@ describe('B7c auth login chain (on real PG)', () => {
     }
 
     // 4) 本轮缓存键清理（会话 / mfa verified / opaque 状态 / 验证码 —— 键内含 deviceId /
-    //    identifier 携带的 seed 片段；SCAN 精确收集后删除，绕开 cacheService.delByPattern
-    //    的空 scan 页缺陷）
+    // identifier 携带的 seed 片段；SCAN 精确收集后删除，绕开 cacheService.delByPattern
+    // 的空 scan 页缺陷）
     const staleCacheKeys: string[] = []
     for await (const keys of redisService
       .getClient()
@@ -384,7 +370,7 @@ describe('B7c auth login chain (on real PG)', () => {
       const identity = await readIdentity(user.id, 'password', 'login')
       expect(identity).toBeTruthy()
       if (!identity) throw new Error('password identity 行应存在')
-      // ①（2026-11）：不再裸存 record —— 落库 value 可解密回 record、valueHash 是盐化哈希
+      // ①：不再裸存 record —— 落库 value 可解密回 record、valueHash 是盐化哈希
       expect(identity.value_hash).toBe(identityShared.generateValueHash(registrationRecord))
       expect(identity.value_hash).not.toBe(registrationRecord)
       expect(identityShared.decryptValue(identity.value)).toBe(registrationRecord)
@@ -765,6 +751,103 @@ describe('B7c auth login chain (on real PG)', () => {
       const binding = await oauthRepo.findByProviderAndProviderId('github', providerId)
       expect(binding?.userId).toBe(payload.userId)
     })
+
+    // ───：Google FedCM 补全（同邮箱复用 + identity/oauth 绑定） ─────────
+
+    const googleEnabled = JSON.stringify({ authEnable: 1, newUserSignup: 1 })
+    const googleDisabled = JSON.stringify({ authEnable: 1, newUserSignup: 0 })
+
+    it('Google 新账号：user + 已验证邮箱 identity + provider=google-one-tap 绑定', async () => {
+      await applyAuthSettings({ 'app.auth.google': googleEnabled })
+
+      const sub = unique('b7c-google-sub')
+      const email = `b7c-google-${seed.slice(0, 8)}@walnut.local`
+
+      const payload = await googleService.validateGoogle(
+        sub,
+        email,
+        'zh_CN',
+        devId('b7c-google-dev'),
+      )
+      createdUserIds.push(payload.userId)
+
+      const binding = await oauthRepo.findByProviderAndProviderId('google-one-tap', sub)
+      expect(binding?.userId).toBe(payload.userId)
+
+      const identity = await readIdentity(payload.userId, 'emailAddress', 'login')
+      expect(identity?.value_hash).toBe(identityShared.generateValueHash(email))
+      // Google 已校验 email_verified ⇒ 身份直接落 verified（不需要再走一次 OTP）
+      expect(identity?.verified).toBe(true)
+    })
+
+    it('同一 Google 账号重复登录：同一 sub → 复用同一 userId（不再建号）', async () => {
+      await applyAuthSettings({ 'app.auth.google': googleEnabled })
+
+      const sub = unique('b7c-google-repeat')
+      const email = `b7c-google-repeat-${seed.slice(0, 8)}@walnut.local`
+      const first = await googleService.validateGoogle(sub, email, 'zh_CN', devId('b7c-google-dev'))
+      createdUserIds.push(first.userId)
+
+      const second = await googleService.validateGoogle(
+        sub,
+        email,
+        'zh_CN',
+        devId('b7c-google-dev'),
+      )
+      expect(second.userId).toBe(first.userId)
+    })
+
+    it('同邮箱不同 Google 账号：复用既有用户并补绑（providerId 更新到同一行）', async () => {
+      await applyAuthSettings({ 'app.auth.google': googleEnabled })
+
+      const email = `b7c-google-reuse-${seed.slice(0, 8)}@walnut.local`
+      const firstSub = unique('b7c-google-reuse-a')
+      const secondSub = unique('b7c-google-reuse-b')
+
+      const first = await googleService.validateGoogle(
+        firstSub,
+        email,
+        'zh_CN',
+        devId('b7c-google-dev'),
+      )
+      createdUserIds.push(first.userId)
+
+      const reused = await googleService.validateGoogle(
+        secondSub,
+        email,
+        'zh_CN',
+        devId('b7c-google-dev'),
+      )
+
+      expect(reused.userId).toBe(first.userId)
+
+      // (user, provider) 单行 upsert：providerId 被更新到第二个 sub
+      const rows: Array<{ provider_id: string }> = await pgDataSource.query(
+        'SELECT provider_id FROM sys_user_oauth WHERE user_id = $1 AND provider = $2',
+        [first.userId, 'google-one-tap'],
+      )
+      expect(rows).toEqual([{ provider_id: secondSub }])
+
+      // 不产生第二份账号
+      const userRows: Array<{ c: number }> = await pgDataSource.query(
+        'SELECT count(*)::int AS c FROM sys_user WHERE id = $1',
+        [first.userId],
+      )
+      expect(userRows).toEqual([{ c: 1 }])
+    })
+
+    it('注册关闭：同邮箱无既有账号的 Google 登录 → SignupBanned', async () => {
+      await applyAuthSettings({ 'app.auth.google': googleDisabled })
+
+      await expect(
+        googleService.validateGoogle(
+          unique('b7c-google-ban'),
+          `b7c-google-ban-${seed.slice(0, 8)}@walnut.local`,
+          'zh_CN',
+          devId('b7c-google-dev'),
+        ),
+      ).rejects.toThrow(WalnutAdminExceptionSignupBanned)
+    })
   })
 
   describe('signout 三触发：RT revoke 与 revoke_reason 落库', () => {
@@ -779,7 +862,8 @@ describe('B7c auth login chain (on real PG)', () => {
       return refreshShared.generateRefreshToken(
         userId,
         deviceId,
-        `sid-${deviceId}`,
+        // session_id 是 uuid 列，fixture 也必须用合法 uuid
+        randomUUID(),
         pgDataSource.manager,
       )
     }
@@ -866,11 +950,9 @@ describe('B7c auth login chain (on real PG)', () => {
   describe('MFA verify 双通道（totp / webauthn）', () => {
     /**
      * MFA verify 链路 fixture：
-     * - sys_user_mfa 行（type=totp / webauthn，device_id 松引用任意键）；
-     * - verified 判据走 cacheMfaService.setVerifiedCache（P2-24 起 getIsCurrentUserMfaVerified
-     *   按用户维度统计已启用 MFA **类型数**，与 methodsRequiredCount（缺省 1）比较；
-     *   getCurrentUserMfaSetupStatus 仍按当前设备返回可用方法列表）；
-     * - handlePostVerification 需要 (jti, device) 的有效 refresh 行（getNewAccessToken 轮换腿）。
+     * sys_user_mfa 行（type=totp / webauthn，device_id 松引用任意键）；
+     * verified 判据走 cacheMfaService.setVerifiedCache（此后 getIsCurrentUserMfaVerified 按用户维度统计已启用 MFA **类型数**，与 methodsRequiredCount（缺省 1）比较；getCurrentUserMfaSetupStatus 仍按当前设备返回可用方法列表）；
+     * handlePostVerification 需要 (jti, device) 的有效 refresh 行（getNewAccessToken 轮换腿）。
      */
     async function seedMfaUserChannel(type: 'totp' | 'webauthn') {
       const userId = await seedUser(unique(`b7c-mfa-${type}-user`))
@@ -889,28 +971,31 @@ describe('B7c auth login chain (on real PG)', () => {
         [userId, type, deviceId, `${type}-mfa`, credentialId],
       )
 
+      const sessionId = randomUUID()
       const jti = await refreshShared.generateRefreshToken(
         userId,
         deviceId,
-        `sid-mfa-${type}`,
+        sessionId,
         pgDataSource.manager,
       )
-      await mfaCache.setVerifiedCache(userId, deviceId)
+      await mfaCache.setVerifiedCache(userId, deviceId, sessionId)
+      // verifyMfaStatus 必须先消费一次性第二因子 ticket（绑定/注册成功才签发）
+      await mfaCache.setVerificationTicket(userId, deviceId, sessionId)
 
-      return { userId, deviceId, jti }
+      return { userId, deviceId, jti, sessionId }
     }
 
     it('totp 通道：verifyMfaStatus → user.mfaSetup + user_device.trusted 写腿与 refresh 轮换同 em', async () => {
-      const { userId, deviceId, jti } = await seedMfaUserChannel('totp')
+      const { userId, deviceId, jti, sessionId } = await seedMfaUserChannel('totp')
 
       // handlePostVerification 走 registerAfterCommitHook（strict）—— ALS 钩子通道内执行；
-      // revoke-and-insert（2026-10-27）：返回 { accessToken, jti } —— jti 是新 RT 行
+      // revoke-and-insert：返回 { accessToken, jti } —— jti 是新 RT 行
       const { accessToken: newAT, jti: newJti } = await runInHookStore(async () =>
         mfaService.verifyMfaStatus(
           jti,
           { trusted: true },
           userId,
-          'sid-mfa-totp',
+          sessionId,
           deviceId,
           pgDataSource.manager,
         ),
@@ -934,7 +1019,7 @@ describe('B7c auth login chain (on real PG)', () => {
     })
 
     it('webauthn 通道：同链路（sys_user_mfa webauthn 行 + device 维度判据）', async () => {
-      const { userId, deviceId, jti } = await seedMfaUserChannel('webauthn')
+      const { userId, deviceId, jti, sessionId } = await seedMfaUserChannel('webauthn')
 
       const status = await mfaService.getMfaStatus(userId, deviceId, pgDataSource.manager)
       expect(status.find((i) => i.type === 'webauthn')?.enabled).toBe(true)
@@ -944,7 +1029,7 @@ describe('B7c auth login chain (on real PG)', () => {
           jti,
           { trusted: true },
           userId,
-          'sid-mfa-webauthn',
+          sessionId,
           deviceId,
           pgDataSource.manager,
         ),
@@ -964,19 +1049,22 @@ describe('B7c auth login chain (on real PG)', () => {
       await seedUserRole(userId)
       const deviceId = devId('b7c-mfa-neg-dev')
       await seedDevice(deviceId)
+      const sessionId = randomUUID()
       const jti = await refreshShared.generateRefreshToken(
         userId,
         deviceId,
-        'sid-mfa-neg',
+        sessionId,
         pgDataSource.manager,
       )
+      // 先给 ticket，确保失败点落在「MFA 类型不足」而不是 40115（ticket 缺失）
+      await mfaCache.setVerificationTicket(userId, deviceId, sessionId)
 
       await expect(
         mfaService.verifyMfaStatus(
           jti,
           { trusted: false },
           userId,
-          'sid-mfa-neg',
+          sessionId,
           deviceId,
           pgDataSource.manager,
         ),
@@ -1058,7 +1146,13 @@ describe('B7c auth login chain (on real PG)', () => {
     })
 
     it('email OTP 通道：verify → grant → Redis 授权生命周期（remaining/extend/revoke）', async () => {
-      await verifyCodeCache.setVerifyCodeForAuthUserCache(userId, securityEmail, 778899, 300)
+      await verifyCodeCache.setVerifyCodeForAuthUserCache(
+        userId,
+        securityEmail,
+        778899,
+        300,
+        'identity:security',
+      )
 
       await sensitiveService.verifyAndGrantPermission(
         userId,
@@ -1095,7 +1189,13 @@ describe('B7c auth login chain (on real PG)', () => {
     })
 
     it('email 通道错码 → verificationFailed，不授权', async () => {
-      await verifyCodeCache.setVerifyCodeForAuthUserCache(userId, securityEmail, 111000, 300)
+      await verifyCodeCache.setVerifyCodeForAuthUserCache(
+        userId,
+        securityEmail,
+        111000,
+        300,
+        'identity:security',
+      )
 
       await expect(
         sensitiveService.verifyAndGrantPermission(

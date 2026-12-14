@@ -16,15 +16,16 @@ import {
   STAGE_ENTRY,
 } from '../../../../infra/scripts/verify-deploy-stage'
 
-// `verify-deploy-stage.ts` 的逻辑单测（脚本本体在 infra/scripts/，cli 入口 main() 不在此测）。
-// 钉五条部署面断言的正反用例：
-//   1. stage 的 package.json type=module；
-//   2. workspace 包的 ESM dist 随包进 stage；
-//   3. stage 目录里 import.meta.resolve('@walnut/contract') 必须落到 dist/index.js
-//      （P0 的部署面回归守卫：src/index.ts 必须被报出来）；
-//   4. 入口通过 node --check；
-//   5. 入口没有未改写的编译期别名。
-// 另外钉四态的两档：stage 缺失 = 前置未满足（2 的表达面）、探针不可执行 = 未验证（3 的表达面）。
+/*
+ * `verify-deploy-stage.ts` 的逻辑单测（脚本本体在 infra/scripts/，cli 入口 main() 不在此测）。
+ * 钉五条部署面断言的正反用例：
+ * 1. stage 的 package.json type=module；
+ * 2. workspace 包的 ESM dist 随包进 stage；
+ * 3. stage 目录里 import.meta.resolve('@walnut/contract') 必须落到 dist/index.js
+ * （部署面回归守卫：src/index.ts 必须被报出来）；
+ * 4. 入口通过 node --check；5. 入口没有未改写的编译期别名。
+ * 另外钉四态的两档：stage 缺失 = 前置未满足（2 的表达面）、探针不可执行 = 未验证（3 的表达面）。
+ */
 
 let root: string
 let stageDir: string
@@ -62,7 +63,7 @@ beforeEach(() => {
   stageDir = join(root, 'stage')
   mkdirSync(stageDir, { recursive: true })
 
-  // pnpm deploy 必须把 type: module 带进 stage（P1 翻转后镜像里的 .js 才是 ESM）
+  // pnpm deploy 必须把 type: module 带进 stage（翻转后镜像里的 .js 才是 ESM）
   writeStage('package.json', JSON.stringify({ name: '@walnut/server', type: 'module' }))
 
   // workspace 包的 ESM dist（部署面必须看到 dist/*.js，不是 src/*.ts）

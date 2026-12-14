@@ -14,16 +14,22 @@ export class WalnutAdminExceptionAccessTokenExpired extends WalnutAdminException
 }
 
 export class WalnutAdminExceptionRefreshTokenExpired extends WalnutAdminExceptionUnauthorized {
-  constructor() {
+  /**
+   * 墓碑语义：保留 40102 作为统一错误码（端侧不需要大改新增分支），由
+   * `meta.revokeReason` 区分「自然过期」（无 meta）与「被顶 / 被踢 / 改密 / 设备封禁」
+   * （RT 行的 `revoke_reason`）。撤销原因只来自服务端列值，不泄露 jti 等凭据。
+   */
+  constructor(payload?: Pick<IWalnutAdminExceptionConstructor, 'meta'>) {
     super({
       errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED,
+      meta: payload?.meta,
     })
   }
 }
 
 export class WalnutAdminExceptionInvalidCredential extends WalnutAdminExceptionUnauthorized {
   /**
-   * L1（2026-11-27）：可选 `meta` —— 锁屏兜底验证失败时携带
+   * L1：可选 `meta` —— 锁屏兜底验证失败时携带
    * `{ failCount, retryAfterSec? }`（Q7 的倒计时要能显示）。不传时与原实现逐字节一致。
    */
   constructor(payload?: Pick<IWalnutAdminExceptionConstructor, 'meta'>) {
@@ -159,6 +165,146 @@ export class WalnutAdminExceptionSensitiveVerificationFailed extends WalnutAdmin
     super({
       errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
       meta: payload?.meta,
+    })
+  }
+}
+
+/**
+ * 授权版本落后 —— 与 AccessTokenExpired（40101）区分。
+ *
+ * 触发点：JwtAccessGuard/Strategy 与 WS 握手在「会话有效、但 AT 的 av 与 Redis 当前
+ * 授权版本不一致」时抛出。客户端语义是「强制刷新」，不是「token 过期」。
+ */
+export class WalnutAdminExceptionAuthzVersionStale extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE,
+    })
+  }
+}
+
+/**
+ * token 的 realm/clientType 与会话记录 / RT 行 / 端点声明不一致。
+ *
+ * 触发点：JwtAccessStrategy（AT 的 `realm`/`ct` vs 会话记录）、refresh 链
+ * （RT 行 `client_type` vs RT JWT `ct` / 请求声明）。K6 起身份一致性始终
+ * enforce（不再有观察模式开关）。
+ */
+export class WalnutAdminExceptionClientMismatch extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH,
+    })
+  }
+}
+
+/** 当前登录入口 / 端点不允许该 clientType（plan §5.2） */
+export class WalnutAdminExceptionClientNotAllowed extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+    })
+  }
+}
+
+/** 会话超过绝对期限：滑动 TTL 仍有效也不能续期，必须重新登录 */
+export class WalnutAdminExceptionSessionAbsoluteExpired extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED,
+    })
+  }
+}
+
+/**
+ * 旧 RT jti 在轮换后被重放：按 RT 轮换的 reuse detection 语义，
+ * 撤销该设备全部会话 + 审计/指标，而不是像普通过期那样只回 40102。
+ */
+export class WalnutAdminExceptionRefreshTokenReuseDetected extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED,
+    })
+  }
+}
+
+// ─── 微信小程序（app realm）─────────────────────────────────────────────────────
+
+/**
+ * 微信 code / 手机号 quick-verify code 无效、过期或已使用（errcode 40029 / 40163）。
+ * 客户端动作：重新 `wx.login` 或重新点手机号按钮 —— **不要**重试同一个 code。
+ */
+export class WalnutAdminExceptionWechatCodeInvalid extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_CODE_INVALID,
+    })
+  }
+}
+
+/** 微信拒绝（高风险 40226 / 风控拦截）：提示走客服/人工，不自动重试 */
+export class WalnutAdminExceptionWechatUpstreamRejected extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_UPSTREAM_REJECTED,
+    })
+  }
+}
+
+/**
+ * openid / 手机号绑定冲突（不自动合并）。
+ *
+ * `meta` 只放**枚举级**冲突原因（`openid-bound` / `phone-bound` / `unionid-ambiguous`），
+ * 不放 openid / 手机号原文 —— 响应会进客户端日志与截图。
+ */
+export class WalnutAdminExceptionWechatBindingConflict extends WalnutAdminExceptionUnauthorized {
+  constructor(payload?: Pick<IWalnutAdminExceptionConstructor, 'meta'>) {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_BINDING_CONFLICT,
+      meta: payload?.meta,
+    })
+  }
+}
+
+/** 需要手机号验证（未绑定 openid / 缺 step-up）：拉起手机号按钮或补 step-up */
+export class WalnutAdminExceptionWechatPhoneRequired extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_PHONE_REQUIRED,
+    })
+  }
+}
+
+/** bindTicket 过期、已用或设备不符：重新走 `/auth/wechat/login` */
+export class WalnutAdminExceptionWechatBindTicketInvalid extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_BIND_TICKET_INVALID,
+    })
+  }
+}
+
+/** 手机号属于 admin realm 用户：不做跨 realm 自动桥接（提示使用管理端 / 联系管理员） */
+export class WalnutAdminExceptionWechatRealmConflict extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_WECHAT_REALM_CONFLICT,
+    })
+  }
+}
+
+/**
+ * 登录标识（手机号 / 邮箱）属于另一个账号域（realm）。
+ *
+ * 触发点：OTP / 账号密码登录在**身份解析点**（自动注册之前）比较「用户行 realm ×
+ * 入口声明 realm」，不一致即拒绝；发送端不泄露（恒 200 true），只有持有验证码 /
+ * 口令的人才会看到本码。`meta` 不携带标识原文（响应会进客户端日志与截图）。
+ * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §3.2
+ */
+export class WalnutAdminExceptionIdentityRealmConflict extends WalnutAdminExceptionUnauthorized {
+  constructor() {
+    super({
+      errCode: WalnutAdminConstAppResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
     })
   }
 }
