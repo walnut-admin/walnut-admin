@@ -116,7 +116,7 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 4. 授权版本 `av`（否则 40120）；
 5. 实时授权快照覆盖（快照缺失或 av 不一致时回退 AT payload）。
 
-> `share_token=true` 的端允许「请求声明的 clientType 与会话记录不一致」，但**不允许跨 realm**；观察模式下 40121 改成 `[AuthClientObserve]` warn。40123 优先于 40121 / 40120：绝对过期是终态，客户端应直接重新登录。
+> `share_token=true` 的端允许「请求声明的 clientType 与会话记录不一致」，但**不允许跨 realm**；K6 起 40121 始终 enforce，不再有 `[AuthClientObserve]` 观察分支。40123 优先于 40121 / 40120：绝对过期是终态，客户端应直接重新登录。
 
 ## 5. 关键机制 {#mechanisms}
 
@@ -127,12 +127,12 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 - 设备名由服务端生成且全局唯一，客户端不能传。
 - Device Guard 先校验设备 id 形态（`d1_` + 32 hex），再查 `SYSTEM:DEVICE` 缓存，miss 回源 `sys_device`；`banned` 先于 `locked` 判定。
 - **端档位解析是 fail-closed 的**：`resolveGuardRequestClientType` 只看已登录 AT 的 `ct`（缺失按 `admin-web`）；未登录请求**忽略** header / body / query 的自报值，一律按 `admin-web`（最严档位）处理。否则匿名请求自报 `admin-desktop` 就能选到 `require_cap=false` 的档位，等于让攻击者自行关闭人机验证。
-- **已落地的读取通道**：Device Guard 按「cookie 优先，回落 `x-device-id` / `x-refresh-token` / `body.refreshToken`」读取；**认证层**（JWT strategy / WS 握手 / 匿名心跳的已验证身份）保留来源并按 AT `ct` 门控：浏览器端（`admin-web` / `admin-desktop`）只接受签名 `DEVICE_ID` cookie，`x-device-id` header 仅对 `miniapp` / `mobile-app` 生效 —— 知道受害者 deviceId 不能替代签名 cookie 重放 AT。`require_device/sign/cap/mfa` 由对应 Guard 按 `client_type` 消费（admin-web/desktop 完成）。**未接线**：Sign / CAP / MFA / Risk / Lock 读 deviceId 仍只认 `DEVICE_ID` cookie，原生端的签名/设备闸随端侧批次；Risk / Lock 没有端级档位。
+- **已落地的读取通道**：Device Guard 按「cookie 优先，回落 `x-device-id` / `x-refresh-token` / `body.refreshToken`」读取；**认证层**（JWT strategy / WS 握手 / 匿名心跳的已验证身份）保留来源并按 AT `ct` 门控：浏览器端（`admin-web` / `admin-desktop`）只接受签名 `DEVICE_ID` cookie，`x-device-id` header 仅对 `miniapp` / `mobile-app` 生效 —— 知道受害者 deviceId 不能替代签名 cookie 重放 AT。`require_device/sign/cap/mfa` 由对应 Guard 按 `(realm, client_type)` 策略消费。**部分落地**：Device / Sign / MFA / Risk 已走统一 `getWalnutAdminDeviceId` helper；CAP / Lock 仍只认 `DEVICE_ID` cookie，原生端 CAP / 锁定闸待打通；Risk / Lock 没有端级档位。
 - 校验全通过后按 80% 窗口滑动续期 cookie，因此剩余寿命恒大于 20%。
 
 ### 5.2 端级安全档位 {#client-policy}
 
-`auth_client_policy` 每 `client_type` 一行（realm 由映射推导；179346 起无 realm 列），Guards 按端消费：
+`auth_client_policy` 每个 `(realm, client_type)` 一行（K7b 已落地；迁移 179355），Guards 按端消费：
 
 | 字段             | 消费方                | 语义                                                                                                       |
 | ---------------- | --------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -144,7 +144,7 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 
 - 策略读取顺序：进程内缓存（60 秒）→ DB 行 → 内置默认 + env 兜底；表缺失或读失败回落默认并记 error，认证可用性优先于策略新鲜度。
 - **未配置端的地板**：`clientType` 是客户端自报的，声明一个没有配置行的端会落到内置默认（可能更宽松）。只要同 realm 已有策略行，未配置端会被拉到同 realm 最严值（`allowConcurrent` / `maxSessions` / `onNewLogin` / `absoluteTtl` / 四个 `require_*`）；已配置端保留自己的档位（含 `admin-desktop` 的 `require_cap=false`）。`replace_scope` 与 `share_token` 不作为地板维度。
-- **未接线**：Risk / Lock 没有端级档位；策略表没有 CRUD API / UI（改策略靠 SQL 或迁移）。
+- **未接线**：Risk / Lock 没有端级档位；策略表的 CRUD API 已落地（`GET/PATCH /system/auth/policy/:realm/:clientType`），admin 前端配置页尚未接线。
 
 ### 5.3 Risk 与 CAP {#risk-cap}
 

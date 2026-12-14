@@ -1,7 +1,7 @@
 # 认证全链（auth 模块）
 
 认证模块覆盖「从裸设备到可用会话」的整条链路：匿名设备登记、CAP 人机验证、RSA/AES 签名握手、
-OPAQUE 口令登录、OTP 注册/登录、AT/RT 双令牌、登录后的轮换与登出，以及外部 OAuth。
+OPAQUE 口令登录、OTP 注册/登录、app 账号密码、AT/RT 双令牌、登录后的轮换与登出，以及外部 OAuth。
 
 本文写**当前实现**。全局守卫的职责与顺序见 [安全与 guard 链](./security.md)；
 已知缺陷的登记与裁决见
@@ -19,30 +19,31 @@ OPAQUE 口令登录、OTP 注册/登录、AT/RT 双令牌、登录后的轮换�
 `auth-http.module.ts` 的 `controllers` 数组为准（该文件是组合根，其中包含 legacy 的
 `WechatController`）：
 
-| 子模块               | 目录                                                                          | 职责                                                                                                                |
-| -------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| jwt                  | `libs/auth/src/modules/jwt/`                                                  | AT 的 passport-jwt 策略与 `JwtAccessGuard`；`validate` 补查登录会话键（P0-4）                                       |
-| refresh              | `libs/auth/src/modules/refresh/`                                              | RT 行存储、`JwtRefreshGuard`、轮换（revoke-and-insert）、过期清理任务                                               |
-| session              | `libs/auth/src/modules/session/`                                              | Redis 中的登录会话（sessionKey 哈希、realm/clientType/绝对上限）与 API 签名子密钥派生                               |
-| session management   | `libs/auth/src/modules/session/`                                              | `auth/sessions` 会话列表 / 按 sid 踢 / 全端登出（P1-5）                                                             |
-| client               | `libs/auth/src/modules/client/`                                               | 端上下文解析（realm/clientType）与 `auth_client_policy` 端级策略读取（P1-2/P1-3）                                   |
-| signout              | `libs/auth/src/modules/signout/`                                              | 登出触发：主动退出、踢其他设备、管理员踢人、安全策略全撤                                                            |
-| opaque/core          | `libs/auth/src/modules/opaque/core/`                                          | OPAQUE 协议服务端：登录 start/finish、注册、改密；口令永不落库为明文                                                |
-| opaque/user          | `libs/auth/src/modules/opaque/user/`                                          | 用户自助端点：`login/start` / `login/finish`、`client-error`、`register/_`、`change-password/_`                     |
-| opaque/admin         | `libs/auth/src/modules/opaque/admin/`                                         | 管理员改密/清密（按 `sys_user.id` 定位）                                                                            |
-| otp                  | `libs/auth/src/modules/otp/`                                                  | 邮箱/短信验证码：发送、校验、自动注册、一次性换发令牌                                                               |
-| mfa                  | `libs/auth/src/modules/mfa/`                                                  | `auth/mfa/status` / `auth/mfa/verify`：设备级 MFA 可信状态与 RT 轮换                                                |
-| google               | `libs/auth/src/modules/google/`                                               | Google FedCM id_token 校验（远程 JWKS）与登录                                                                       |
-| oauth/gitee · github | `libs/auth/src/modules/oauth/`                                                | 授权码跳转、回调、SSE 投递令牌                                                                                      |
-| cookie               | `libs/auth/src/modules/cookie/`                                               | `RT_JTI` 签名 cookie 的写入/清除                                                                                    |
-| shared               | `libs/auth/src/modules/shared/`                                               | `generateAuthTokens`：会话 + AT + RT + 设备绑定的一次性装配                                                         |
-| wechat（legacy）     | `libs/auth/src/modules/wechat/` + `apps/api/src/modules/auth/modules/wechat/` | 历史 Batch A 的微信小程序登录/绑定（`/auth/wechat/*`）；`app.auth.wechat.authEnable=0` 默认关闭，当前不作为登录方式 |
+| 子模块               | 目录                                                                          | 职责                                                                                                                         |
+| -------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| jwt                  | `libs/auth/src/modules/jwt/`                                                  | AT 的 passport-jwt 策略与 `JwtAccessGuard`；`validate` 补查登录会话键（P0-4）                                                |
+| refresh              | `libs/auth/src/modules/refresh/`                                              | RT 行存储、`JwtRefreshGuard`、轮换（revoke-and-insert）、过期清理任务                                                        |
+| session              | `libs/auth/src/modules/session/`                                              | Redis 中的登录会话（sessionKey 哈希、realm/clientType/绝对上限）与 API 签名子密钥派生                                        |
+| session management   | `libs/auth/src/modules/session/`                                              | `auth/sessions` 会话列表 / 按 sid 踢 / 全端登出（P1-5）                                                                      |
+| client               | `libs/auth/src/modules/client/`                                               | 端上下文解析（clientType / 载体画像）与 `auth_client_policy` 策略读取（P1-2/P1-3；K7b 已落地：策略按 `(realm, clientType)`） |
+| app-password         | `libs/auth/src/modules/app-password/`                                         | app realm 账号密码（登录 / 设置 / 修改 / reauth OTP；B4）                                                                    |
+| signout              | `libs/auth/src/modules/signout/`                                              | 登出触发：主动退出、踢其他设备、管理员踢人、安全策略全撤                                                                     |
+| opaque/core          | `libs/auth/src/modules/opaque/core/`                                          | OPAQUE 协议服务端：登录 start/finish、注册、改密；口令永不落库为明文                                                         |
+| opaque/user          | `libs/auth/src/modules/opaque/user/`                                          | 用户自助端点：`login/start` / `login/finish`、`client-error`、`register/_`、`change-password/_`                              |
+| opaque/admin         | `libs/auth/src/modules/opaque/admin/`                                         | 管理员改密/清密（按 `sys_user.id` 定位）                                                                                     |
+| otp                  | `libs/auth/src/modules/otp/`                                                  | 邮箱/短信验证码：发送、校验、自动注册、一次性换发令牌                                                                        |
+| mfa                  | `libs/auth/src/modules/mfa/`                                                  | `auth/mfa/status` / `auth/mfa/verify`：设备级 MFA 可信状态与 RT 轮换                                                         |
+| google               | `libs/auth/src/modules/google/`                                               | Google FedCM id_token 校验（远程 JWKS）与登录                                                                                |
+| oauth/gitee · github | `libs/auth/src/modules/oauth/`                                                | 授权码跳转、回调、SSE 投递令牌                                                                                               |
+| cookie               | `libs/auth/src/modules/cookie/`                                               | `RT_JTI` 签名 cookie 的写入/清除                                                                                             |
+| shared               | `libs/auth/src/modules/shared/`                                               | `generateAuthTokens`：会话 + AT + RT + 设备绑定的一次性装配                                                                  |
+| wechat（legacy）     | `libs/auth/src/modules/wechat/` + `apps/api/src/modules/auth/modules/wechat/` | 历史 Batch A 的微信小程序登录/绑定（`/auth/wechat/*`）；`app.auth.wechat.authEnable=0` 默认关闭，当前不作为登录方式          |
 
 > **legacy 口径（2026-12-12 方向变更）**：`WechatController` 注册了
 > `/auth/wechat/{login,phone,bind,unbind,phone/change,status}`，迁移 `179349` 建了
 > `sys_user_wechat` / `app-user` / `app.auth.wechat`。这些代码与端点**保留但默认关闭**
 > （`authEnable=0`，关闭时 50301），当前支持的登录方式不含微信；app realm 的登录方式为
-> 手机/邮箱 OTP（B2 已落地）与账号密码（B4，未实施）。不要把这组端点
+> 手机/邮箱 OTP 与账号密码（B2 / B3 / B4 已落地；真机 / runtime 证据待补）。不要把这组端点
 > 展开成当前登录能力，也不要用 `40131-40136` 写新的客户端主流程分支。
 
 ## 2. 未登录链
@@ -378,12 +379,15 @@ P2-32 修复后（2026-10-29）：`security-policy`（改密/敏感操作）在 
   存量行回填）。角色唯一约束是 `(realm, role_name)`（`uq_sys_role_realm_name`）。
   179346 起这三列与 `auth_refresh_token.realm` / `sys_log_auth.realm` 均有
   `CHECK (realm IN ('admin', 'app'))`，新增域必须同时改迁移。
-- 登录入口绑定：`admin-web` / `admin-desktop` → `admin`；`miniapp` / `mobile-app` → `app`。
-  用户实体上的 `realm` 是权威值：入口与用户 realm 不一致时**无条件** 40121（OTP / 账号密码在
-  身份解析点先返回 40137）；K6 起没有观察模式开关。
-- **身份一致性覆盖存量会话**：`validateAccessPayload`（HTTP / WS 共用）与
-  `getNewAccessToken` 也会校验 `getRealmByClientType(client_type) === 会话/RT 行 realm`；
-  观察期留下的跨域旧会话无法继续用旧 AT / 继续 refresh，只能重新登录。
+- 登录入口不再推导 realm：身份校验通过后取 `sys_user.realm` 作为会话 / AT / RT 的权威域
+  （K7a 已落地）。登录前只做载体与登录通道的**允许域**校验：`admin-web` / `admin-desktop` /
+  `admin-mobile` 当前只承载 `admin`，`miniapp` / `mobile-app` 当前只承载 `app`；OPAQUE / OAuth
+  只服务 `admin`，OTP 双域，app 账号密码只服务 `app`。不一致在身份解析点返回 **40137**；
+  token / 会话 / RT 行 / 端点声明之间的不一致仍是 **40121**（K6 起没有观察模式开关）。
+- **身份一致性覆盖存量会话**：`validateAccessPayload`（HTTP / WS 共用）与 `getNewAccessToken`
+  校验 AT × 会话记录，以及 RT 行 `(realm, client_type)` 是否被载体画像允许；K7a 起不再用
+  `getRealmByClientType(行 client_type)` 反推 realm。观察期留下的跨域旧会话无法继续用旧 AT /
+  继续 refresh，只能重新登录。
 - 权限计算按 realm 隔离：`populatedRolesList` 只返回用户 realm 的角色；`getCorePermissions`
   的 root 全量短路与非 root 根节点都只读当前 realm 的菜单。app 用户因此不会进入 admin
   角色轴（即使 junction 里有残留跨域绑定）。
@@ -392,7 +396,7 @@ P2-32 修复后（2026-10-29）：`security-policy`（改密/敏感操作）在 
   OTP / Google / Gitee / GitHub / 微信（legacy）的新用户自动建号只在对应通道
   `newUserSignup=0` 时受控拒绝 **40108**；开关打开时正常建号。OTP 入口同时放行
   `admin-web` / `admin-desktop` / `miniapp` / `mobile-app`（手机/邮箱 OTP 已落地）；
-  app 账号密码见 B4。
+  app 账号密码（B4）已落地，只服务 app realm。
 
 #### 3.6.2 clientType 与请求声明
 
@@ -408,10 +412,10 @@ P2-32 修复后（2026-10-29）：`security-policy`（改密/敏感操作）在 
 - AT claims（`realm`/`ct`）× Redis 会话记录（`realm`/`clientType`）在
   `JwtAccessTokenStrategy.validate` 比对；不一致时**无条件 40121**（K6 删除观察开关；
   旧会话无字段按 admin/admin-web 兼容）。
-- 账号域一致性：`getRealmByClientType(会话 client_type)` 必须等于会话 realm；不一致时
-  **无条件 40121**。
+- 账号域一致性：RT 行的 `(realm, client_type)` 必须被载体画像允许（`assertCarrierAllowsRealm`）；
+  不一致时**无条件 40121**。K7a 起 realm 权威是账号，不再由 `client_type` 反推。
 - 刷新请求声明的 clientType × RT 行 `client_type`：shareToken 未放行即 40121；
-  RT 行的 `client_type` 推导 realm 与行 `realm` 不一致同样 40121。
+  RT 行的 `client_type` 与行 `realm` 不被载体允许同样 40121。
 - RT JWT 只签 `{ jti, sid }`（179346）：端与域**不**进 RT payload，以 RT 行的
   `client_type` / `realm` 为权威；轮换继承旧行的端与绝对上限，不因刷新漂移。
   历史 RT（带 `realm` / `ct`）仍可验签，strategy 只取 `sid` / `jti`。
@@ -421,10 +425,14 @@ admin-web（审计是旁路写，不反向影响登录响应）。
 
 #### 3.6.3 端级策略 `auth_client_policy`
 
-每 `client_type` 一行（realm 由 `getRealmByClientType` 推导，179346 起不落库；表上 `client_type` 单列唯一）：`allow_concurrent`、`share_token`、`max_sessions`、
-`on_new_login`（`reject` / `replace` / `allow`）、`replace_scope`（`same_client` /
-`all_clients`）、`absolute_ttl_seconds`、`require_device/sign/cap/mfa`、`status`。
-迁移内置各端初始行（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`，以 contract `ClientType` 为准），有效默认 `on_new_login=reject`
+当前持久化是每 `(realm, client_type)` 一行（K7b / 迁移 179355 恢复 `realm` 列与组合唯一键）；
+同一载体在 admin / app 两个域下可分别配置。`(admin, miniapp)` / `(admin, mobile-app)` 是
+全 NULL + `status=false` 的占位行，K7c 才启用。
+字段：`allow_concurrent`、`share_token`、`max_sessions`、`on_new_login`（`reject` / `replace` /
+`allow`）、`replace_scope`（`same_client` / `all_clients`）、`absolute_ttl_seconds`、
+`require_device/sign/cap/mfa`、`status`。
+迁移内置各端初始行（`admin-web` / `admin-desktop` / `admin-mobile` / `miniapp` / `mobile-app`，
+以 contract `ClientType` 为准），有效默认 `on_new_login=reject`
 （与 P1 之前的 40109 语义一致；179350 起行内配置列可为 `NULL`，表示继承 env/默认）。
 
 读取顺序：进程内缓存（60s）→ DB 行 → 内置默认 + env 兜底
@@ -436,7 +444,7 @@ admin-web（审计是旁路写，不反向影响登录响应）。
 - `replace`：按 `replace_scope` 撤销旧会话（提交后精确删旧 sid 的会话键）再签发新会话。
 - `allow`：跨设备可并存（受 `max_sessions`），**同设备同端仍替换**（DB 不变量
   `uq_rt_active_device_user (user_id, device_id, client_type)` 只允许一条现役行）。
-- 刷新时再读一次 RT 行 `client_type` 的策略（realm 由映射推导）：`status=false` → **40122**（端停用后旧 RT
+- 刷新时再读一次 RT 行 `(realm, client_type)` 的策略：`status=false` → **40122**（端停用后旧 RT
   不能继续换发到绝对上限）。
 
 ##### 3.6.3.1 安全档位在 Guard 链内的消费（P1-7，2026-12-11）
@@ -464,9 +472,9 @@ Device / Sign / CAP 按默认最严档位执行，MFA 回落 `require_mfa=false`
 浏览器 AT 只带 header 直接 40101。
 
 **原生端 deviceId 读取（部分落地）**：`require_*` 字段已能被 admin 端 Guard 消费；
-`DeviceGuard` / `SignGuard` / `MFA Guard` 的 deviceId 已走统一 helper
-（签名 cookie 优先、`x-device-id` 回落），但 `CapGuard` / `RiskGuard` / `LockGuard`
-仍只读 `DEVICE_ID` cookie。因此 miniapp/mobile-app 的 CAP / 风控 / 锁定闸尚未打通；
+`DeviceGuard` / `SignGuard` / `MFA Guard` / `RiskGuard` 的 deviceId 已走统一 helper
+（签名 cookie 优先、`x-device-id` 回落），但 `CapGuard` / `LockGuard`
+仍只读 `DEVICE_ID` cookie。因此 miniapp/mobile-app 的 CAP / 锁定闸尚未打通；
 接入时必须把这些 guard 的 deviceId 读取切到统一 helper，**不得**用 `SignFree` 或放宽
 `require_sign` 来降级。
 
@@ -569,6 +577,19 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 实时快照覆盖。设备 id 同样 cookie → `x-device-id` header；随后仍执行设备封禁/锁定闸门。
 旧实现只查「会话键 + 版本」，绝对 TTL / realm / ct 与 HTTP 不一致 —— 已在第二轮复审修复，
 单测覆盖绝对过期拒绝、header device 通过、双缺失拒绝。
+
+#### 3.6.10 账号定 realm（K7）进度
+
+- **K7a 已完成**：`realm` 权威从「`clientType` 推导」收口到账号 `sys_user.realm`；`resolveClientContext`
+  只返回 `{ clientType, isBrowser, declared }`；契约新增载体画像 / 登录通道允许域与
+  `assertCarrierAllowsRealm` / `assertChannelAllowsRealm`；`getRealmByClientType` 标 deprecated，
+  只允许注册默认 / 历史解释 / 测试。零用户可见变化、无 DB 迁移。
+- **K7b 已完成（工作区；主会话验证中）**：策略 / 守卫 / 义务按 `(realm, clientType)` 与 realm
+  安全下限收口；迁移 `1793550000000-AuthClientPolicyRealm` 已恢复 `auth_client_policy.realm` 列与
+  组合唯一键，`(admin, miniapp)` / `(admin, mobile-app)` 仅是全 NULL + `status=false` 占位行。
+- **K7c 计划中**：放开 `miniapp` / `mobile-app` 的 admin realm，移除过渡 `admin-mobile`，统一
+  `mobile-app`。小程序 MFA / 扫码确认的**客户端 UI 已落地**，但服务端允许集与 MFA / 扫码前置仍
+  由 K7c 放开；K7c 之前管理员账号在 `miniapp` / `mobile-app` 仍按 40137 拒绝，扫码不可端到端使用。
 
 ## 4. 外部 OAuth
 
@@ -685,7 +706,7 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 `jwt.refresh.expire`（秒）。
 
 > `/auth/wechat/*` 不在上表展开：它是 legacy / 默认关闭的微信小程序登录（见 §1 的 legacy 口径），
-> 当前支持的登录方式不含微信；app realm 的手机/邮箱 OTP 已落地（B2），账号密码见 B4。
+> 当前支持的登录方式不含微信；app realm 的手机/邮箱 OTP 与账号密码均已落地（B2 / B4）。
 
 ## 6. 已知行为注记
 
@@ -744,10 +765,10 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 - **P1（2026-12-11，多端内核）**：realm / clientType / `auth_client_policy` / RT 三通道 /
   会话管理 / 绝对上限与 reuse detection / socket 主动断开 / P1-9 OPAQUE-OTP 收口 /
   P1-10 Google 补全均已落地，P2 授权抽象（`AuthorizationProvider` + `PermissionMatcher`）
-  也已落地，细节见 §3.6 与计划 §3.2/§3.3。Device / Sign / MFA 的 deviceId 已走统一 helper
-  （cookie 优先、`x-device-id` 回落）；CAP / Risk / Lock 仍只读 cookie。app 默认角色
-  `app-user` 已在 179349 落地；app realm 的手机/邮箱 OTP 已在 B2 落地（`@NativePreAuth` +
-  miniapp/mobile-app 入口 + 40137 跨 realm 判定），账号密码见 B4。微信入口是 legacy /
+  也已落地，细节见 §3.6 与计划 §3.2/§3.3。Device / Sign / MFA / Risk 的 deviceId 已走统一 helper
+  （cookie 优先、`x-device-id` 回落）；CAP / Lock 仍只读 cookie。app 默认角色
+  `app-user` 已在 179349 落地；app realm 的手机/邮箱 OTP（B2）与账号密码（B4）均已落地
+  （`@NativePreAuth` + miniapp/mobile-app 入口 + 40137 账号域判定）。微信入口是 legacy /
   默认关闭，不是当前登录方式。
   `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 已删除（K6）；身份一致性始终 enforce。
 - **2026-12-11 安全复审修复**：

@@ -3,7 +3,7 @@
 > **定位**：把 [mobile-app / miniapp 选型调研](../industry-research/mobile-miniapp-selection-research.md) 的结论落成**批次骨架**：每批做什么、按什么顺序、验收门禁是什么。「为什么」在调研篇，本篇只写「做什么、怎么验」；逐步操作手册不在本篇。
 > **读者**：执行各阶段的 agent 与评审的仓库所有者。选型已于 2026-12-03 定案，P0 验证批通过后进入 P1。
 > **权威边界**：批次拆解、验收口径与已拍板决策以本篇为真源；选型论证与对比数据以调研篇为真源；现状判断以[架构地图](../monorepo/architecture.md)为准。与代码冲突时以代码为准并回改本篇。
-> **状态**：**进行中**（2026-12-03 立项；同日选型定案并重排 P0；第二轮拍板完成 platform 轴、i18n 形态、key 域与语言切换四项；**2026-12-04 M1**：mobile-app 骨架 + Capacitor Android 工程 + 本机 Android 栈落地，P0 实验三的 Android 壳段以模拟器覆盖；**2026-12-04 M2**：miniapp 骨架落地，P0 实验一的编译 / 产物 / 体积三项实测通过，真实请求与 automator 运行期验收留待开发者工具就绪；**2026-12-04 M3**：release 接 Android debug APK 资产（tag → `WalnutMobile-<version>-debug.apk`），PR CI 仍不含 gradle；**2026-12-04 M4**：三端 Bootstrap 冒烟脚本落地（desktop / mobile-app 的 `dev:smoke`、miniapp 的 `bootstrap:weapp`），均不进 turbo test / CI；**2026-12-09–10**：miniapp 迁移到 **weapp-vite 7 + wevu**（分支 `feat/weapp-vite-migration`），Taro 依赖与 Webpack5 构建链完整退场，L0 全绿、L1 待 DevTools）。批次表随推进更新勾选；P0 验证批未过之前不进入 P1。
+> **状态**：**进行中**（2026-12-03 立项；同日选型定案并重排 P0；第二轮拍板完成 platform 轴、i18n 形态、key 域与语言切换四项；**2026-12-04 M1**：mobile-app 骨架 + Capacitor Android 工程 + 本机 Android 栈落地，P0 实验三的 Android 壳段以模拟器覆盖；**2026-12-04 M2**：miniapp 骨架落地，P0 实验一的编译 / 产物 / 体积三项实测通过，真实请求与 automator 运行期验收留待开发者工具就绪；**2026-12-04 M3**：release 接 Android debug APK 资产（tag → `WalnutMobile-<version>-debug.apk`），PR CI 仍不含 gradle；**2026-12-04 M4**：三端 Bootstrap 冒烟脚本落地（desktop / mobile-app 的 `dev:smoke`、miniapp 的 `bootstrap:weapp`），均不进 turbo test / CI；**2026-12-09–10**：miniapp 迁移到 **weapp-vite 7 + wevu**（分支 `feat/weapp-vite-migration`），Taro 依赖与 Webpack5 构建链完整退场，L0 全绿；**2026-12-10–13**：miniapp 联调打通，app realm 登录（B2–B4：OTP / 账号密码）与 mobile-app 登录 / 扫码确认落地（自动化；真机证据待补）。批次表按实际进展标注；P0 / P1 已启动，P2 起按批次推进）。
 > **口径**：2026-12-03 口径；数量写判据不抄死数——包数以 `pnpm-workspace.yaml` 的 `packages` 字段为准，门禁段以 `tooling/scripts/src/ci/prepush.ts` 的表为准。**尚未存在的路径与包名在正文里不加反引号**（`lint:docs-refs` 会把反引号里的路径当真实引用）。
 
 ## 0. 已拍板决策
@@ -130,14 +130,14 @@ infra/
 
 ### 3.0 批次总览
 
-| 批  | 内容                            | 前置              | 标记       | 状态                                                                                                    |
-| --- | ------------------------------- | ----------------- | ---------- | ------------------------------------------------------------------------------------------------------- |
-| P0  | 验证批：共享层接入 + 真机分发链 | —（所有者已拍板） | 可直接实施 | 进行中（实验三 Android 壳段已验；实验一编译 / 产物 / 体积已验，真实请求待 automator；preloadRule 未做） |
-| P1  | workspace 准备批                | P0 验证批通过     | 可直接实施 | 进行中（mobile-app / miniapp 骨架均已建；platform-mini 轴已落）                                         |
-| P2  | 共享层适配批                    | P1                | 可直接实施 | 未开工                                                                                                  |
-| P3  | miniapp 最小闭环                | P2                | 可直接实施 | 未开工                                                                                                  |
-| P4  | mobile-app Capacitor 壳最小闭环 | P2；可与 P3 并行  | 可直接实施 | 未开工                                                                                                  |
-| P5  | CI 与发版                       | P3 / P4           | 可直接实施 | 进行中（Android debug APK 资产已接 release tag；miniapp / iOS / PR 冒烟未接）                           |
+| 批  | 内容                            | 前置              | 标记       | 状态                                                                                                                                          |
+| --- | ------------------------------- | ----------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| P0  | 验证批：共享层接入 + 真机分发链 | —（所有者已拍板） | 可直接实施 | 进行中（实验三 Android 壳段已验；实验一编译 / 产物 / 体积已验，真实请求待 automator；preloadRule 未做）                                       |
+| P1  | workspace 准备批                | P0 验证批通过     | 可直接实施 | 进行中（mobile-app / miniapp 骨架均已建；platform-mini 轴已落）                                                                               |
+| P2  | 共享层适配批                    | P1                | 可直接实施 | 部分（`@walnut/http` 等 platform-any 包已落地；i18n-core 未建，按触发制保留）                                                                 |
+| P3  | miniapp 最小闭环                | P2                | 可直接实施 | 已落地（框架迁移、登录 / 动态菜单 / 请求层均已接续；见[小程序路线图](./miniapp-roadmap.md)）                                                  |
+| P4  | mobile-app Capacitor 壳最小闭环 | P2；可与 P3 并行  | 可直接实施 | 已落地（Capacitor 壳、登录、扫码确认、Android Keystore 安全存储；自动化，真机 Keystore 验证待补；见[移动端路线图](../roadmap/mobile-app.md)） |
+| P5  | CI 与发版                       | P3 / P4           | 可直接实施 | 进行中（Android debug APK 资产已接 release tag；miniapp / iOS / PR 冒烟未接）                                                                 |
 
 ### 3.1 P0 验证批：共享层接入 + 真机分发链
 
@@ -169,7 +169,7 @@ infra/
 
 动作：
 
-1. **Android 壳段（2026-12-04 M1 已完成模拟器部分）**：Capacitor 出 Android debug 包，在 AVD（Pixel 6 / Android 15）安装、启动，WebView 渲染共享层数据并直连本机后端（`10.0.2.2:3000/w/v1`）。相机拍照上传 + Preferences 登录态两项原生能力仍按 P4 接（模拟器可用虚拟相机；权限拒绝路径留真机外部验证）；键盘与 safe-area 表现（Capacitor 9 `insetsHandling=native` 下 `env(safe-area-inset-*)` 的实际行为）在 P4 验收。
+1. **Android 壳段（2026-12-04 M1 已完成模拟器部分）**：Capacitor 出 Android debug 包，在 AVD（Pixel 6 / Android 15）安装、启动，WebView 渲染共享层数据并直连本机后端（`10.0.2.2:3000/w/v1`）。相机拍照上传 + 登录态安全存储两项原生能力**后续已落地**：登录态走自研 `WalnutSecureStorage` 插件写 Android Keystore（AES-256-GCM；自动化，真机 Keystore 验证待补），未采用 Preferences 明文方案。键盘与 safe-area 表现（Capacitor 9 `insetsHandling=native` 下 `env(safe-area-inset-*)` 的实际行为）在 P4 验收。
 2. iOS 仅要求 CI 能出安装包（构建通过、产物可安装）；真机测试等苹果账号 / macOS 构建资源到位再补。
 3. 小程序分包 `preloadRule` 的**触发行为**留外部验证一次（真机，不是开发者工具）—— 本条不阻塞 mobile-app 骨架；miniapp 批次落地后执行。
 

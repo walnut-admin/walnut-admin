@@ -240,13 +240,13 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 
 ### 3.5 自助资料与角色切换
 
-| 端点                                              | 行为                                                                                                           |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `GET /system/user/me/profile`                     | 当前用户行 + `roles_list`                                                                                      |
-| `PUT /system/user/me/profile`                     | 白名单 `userName` / `nickName` 必填，`avatar` / `description` / `gender` 可选；持久化到用户行                  |
-| `GET /system/user/me/security-tab2`               | TOTP / WebAuthn 两通道的 `{ status, verified }` 形状（端点自带 `TODO should remove`）                          |
-| `PATCH /system/user/me/role/switch/:roleId`       | 行值 `role_mode` 必须为 switchable，否则 40000（P2-19）；`roleId` 必须在用户 junction 中；写 `current_role_id` |
-| `PATCH /system/user/me/roleMode/switch/:roleMode` | 枚举管道只收 `switchable` / `combinable`；写 `sys_user.role_mode`                                              |
+| 端点                                              | 行为                                                                                                                  |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `GET /system/user/me/profile`                     | 当前用户行 + `roles_list`                                                                                             |
+| `PUT /system/user/me/profile`                     | 白名单 `userName` / `nickName` 必填，`avatar` / `description` / `gender` 可选；持久化到用户行                         |
+| `GET /system/user/me/mfa-status`                  | 当前用户 TOTP / WebAuthn 两通道的 `{ status, verified }` 形状（原 `security-tab2` 已收敛，drift spec 禁止旧命名回归） |
+| `PATCH /system/user/me/role/switch/:roleId`       | 行值 `role_mode` 必须为 switchable，否则 40000（P2-19）；`roleId` 必须在用户 junction 中；写 `current_role_id`        |
+| `PATCH /system/user/me/roleMode/switch/:roleMode` | 枚举管道只收 `switchable` / `combinable`；写 `sys_user.role_mode`                                                     |
 
 两个 switch 端点都只改库，不回发新 AT；前端需按响应注释重新获取访问令牌并重拉权限。
 

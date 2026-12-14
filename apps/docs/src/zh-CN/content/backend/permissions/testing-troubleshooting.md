@@ -75,7 +75,7 @@ flowchart TD
   H5 --> H6["核对请求 clientType / AT.ct / 会话记录<br/>始终 enforce：换正确的端重新登录"]
 
   C -->|40122| H7["端不被允许"]
-  H7 --> H8["登录入口白名单不允许该 clientType<br/>OPAQUE / OTP 在 P1-8 前只允许 admin-web / admin-desktop"]
+  H7 --> H8["登录入口白名单不允许该 clientType<br/>OPAQUE / OAuth 只允许 admin-web / admin-desktop；OTP 已放行 miniapp / mobile-app"]
 
   C -->|40123| H9["会话绝对过期"]
   H9 --> H10["滑动 TTL 不能再续，重新登录"]

@@ -27,7 +27,7 @@
 
 ## Decision
 
-**用 lefthook 取代 simple-git-hooks，钩子内容的唯一真源是根 [`lefthook.yml`](/lefthook.yml)。**
+**用 lefthook 取代 simple-git-hooks，钩子内容的唯一真源是根 [`lefthook.yml`](https://github.com/walnut-admin/walnut-admin/blob/main/lefthook.yml)。**
 
 ```yaml
 min_version: 2.1.14
@@ -101,7 +101,7 @@ pre-push: # 单条：pnpm --silent prepush
 
 ## References
 
-- [`lefthook.yml`](/lefthook.yml) — 钩子唯一真源
+- [`lefthook.yml`](https://github.com/walnut-admin/walnut-admin/blob/main/lefthook.yml) — 钩子唯一真源
 - `packages/tooling/scripts/src/ci/check-git-hooks.ts` — 安装结果的可观测判据（`@walnut/scripts`）
 - `packages/tooling/scripts/src/ci/__tests__/lefthook-config.test.ts` — Windows 引号坑的机械判据
 - [ADR 0019](/content/adr/0019-tsconfig-presets-and-no-mjs) — 工具链拆包（`@walnut/tooling` → `@walnut/scripts` + `@walnut/release`）与 `prepush` 增段

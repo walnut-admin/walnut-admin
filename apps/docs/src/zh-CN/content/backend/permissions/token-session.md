@@ -76,6 +76,13 @@ interface IWalnutAdminRefreshTokenPayload {
 - **多标签同步**：登录 / 刷新广播 sessionKey（其它标签页更新本地签名材料）；登出广播让其它标签页清本地态。广播**不传 AT**。
 - **降级**：隐私模式下 sessionStorage 不可用时退化为进程内内存（当前标签页可用，刷新需重登），不阻塞登录。
 
+**mobile-app（Android）**
+
+- AT / sessionKey / RT jti / signKey 经 `WalnutSecureStorage` Capacitor 插件写 **Android Keystore**
+  （AES-256-GCM）；不可用或解密 / 写失败时 fail-closed 退化为内存态 + `degraded`，**不回退
+  localStorage 明文**；旧版本遗留的 localStorage 值在首次启动时一次性迁移并删除。
+- 状态：插件与迁移逻辑已落地（自动化；真机 Keystore 验证待补）。
+
 **小程序（现状，边界文档化；不改小程序代码）**
 
 | 凭据            | 存储键 / 位置                                         | 说明                                                      |
@@ -175,10 +182,10 @@ sequenceDiagram
 - 行锁把「读校验 + 撤销 + 插入」串行化，保证同 `(user, device, client_type)` 不会出现两条未撤销行；**恰一路成功由行级撤销保证**，不依赖两个请求同时到达的时序假设。`179345` 迁移把现役行唯一索引从 `(user_id, device_id)` 改为三列，同设备可并存 web / 桌面 / 小程序 / App 会话。
 - 绝对上限（`auth_refresh_token.absolute_expires_at`）在轮换中**不重置**：滑动 TTL 可以续，绝对上限到点后 refresh 返回 40123、JWT 层也会撤销会话并拒绝。默认 admin realm 7 天、app realm 30 天，按 `auth_client_policy` 可配。
 - 跨端混用：请求声明的 `clientType` 与 RT 行不一致时，只有 `auth_client_policy.share_token=true` 且 realm 一致才放行；否则**无条件** 40121（K6 起不再有观察模式开关）。
-- **账号域强一致**：refresh 轮换还会校验
-  `getRealmByClientType(RT 行 client_type) === 行 realm`，不一致**无条件** 40121。
-  同一判据也在 `validateAccessPayload`（HTTP / WS 每次带 AT 的请求）执行 —— 观察期留下的
-  跨域旧会话在 K6 后不能继续用旧 AT / 续 RT。
+- **账号域强一致**：refresh 轮换还会校验 RT 行 `(realm, client_type)` 是否被载体画像允许
+  （`assertCarrierAllowsRealm`），不一致**无条件** 40121。同一判据也在
+  `validateAccessPayload`（HTTP / WS 每次带 AT 的请求）执行 —— K7a 后 realm 权威是
+  `sys_user.realm`，不再用 `getRealmByClientType(行 client_type)` 反推；跨域旧会话仍不能继续用旧 AT / 续 RT。
 - **登录不 revive**：`generateRefreshToken` 在「无现役行」时**一律新 jti / 新行**，不再把
   历史 `revoked` 行翻回 `revoked=false`。signout / kick / 改密撤销的旧 jti 因此不可逆；
   同设备重登后，旧 `RT_JTI` cookie 再提交只会 40102。
@@ -266,4 +273,4 @@ sequenceDiagram
 
 - [认证全链](../modules/auth.md) §3 —— revoke-and-insert、会话一致性、signout 三清。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-4（RT 多通道）、P1-5（会话管理 API）、P1-6（绝对上限与重用检测）已落地；P1-7 的 admin-web/desktop 档位已接 Guard，原生端随 P1-8。
-- **原生端档位现状**：Sign / MFA / Device 已走统一 `getWalnutAdminDeviceId` helper（cookie 优先、非浏览器支持 `x-device-id`）；CAP / Risk / Lock 仍只读 `DEVICE_ID` cookie，原生端预认证通道随 App realm 登录计划（B2）落地。微信 `/auth/wechat/*` 代码存在但 `app.auth.wechat.authEnable=0` 默认关闭，属 legacy；当前登录方式不含微信，app realm 账号密码/手机 OTP/邮箱 OTP 见登录计划。`AUTH:PERMISSIONS` / `AUTH:USER:LIVE` 不再是现役键。
+- **原生端档位现状**：Sign / MFA / Device / Risk 已走统一 `getWalnutAdminDeviceId` helper（cookie 优先、非浏览器支持 `x-device-id`）；CAP / Lock 仍只读 `DEVICE_ID` cookie，原生端 CAP / 锁定闸仍待打通。app realm 的账号密码 / 手机 OTP / 邮箱 OTP（B2 / B4）已落地（自动化；真机 / runtime 证据待补）。微信 `/auth/wechat/*` 代码存在但 `app.auth.wechat.authEnable=0` 默认关闭，属 legacy；当前登录方式不含微信。`AUTH:PERMISSIONS` / `AUTH:USER:LIVE` 不再是现役键。

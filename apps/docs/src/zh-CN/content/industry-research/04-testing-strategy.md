@@ -428,12 +428,12 @@ export default defineConfig({
 
 ## 8. 与 Walnut Admin 的映射
 
-| 本文建议              | Walnut Admin 现状     | 差距                       |
-| --------------------- | --------------------- | -------------------------- |
-| Vitest 统一框架       | ✅ server 已有 vitest | 需推广到所有 packages      |
-| 共享 vitest preset    | ❌ 未提取             | 可暂缓，包少时直接复制配置 |
-| 按包类型分层策略      | ❌ 无明确策略         | 需制定覆盖率目标           |
-| co-located 测试文件   | ❌ 现有测试位置不统一 | 建议统一 `__tests__/` 约定 |
-| CI automated test     | ❌ ADR-0009 待实现    | 待实现                     |
-| E2E                   | ❌ 无                 | 非紧急——优先单元+集成覆盖  |
-| 覆盖率报告（Codecov） | ❌ 未集成             | 免费，值得加               |
+| 本文建议              | Walnut Admin 现状                                       | 差距                       |
+| --------------------- | ------------------------------------------------------- | -------------------------- |
+| Vitest 统一框架       | ✅ server 已有 vitest                                   | 需推广到所有 packages      |
+| 共享 vitest preset    | ❌ 未提取                                               | 可暂缓，包少时直接复制配置 |
+| 按包类型分层策略      | ❌ 无明确策略                                           | 需制定覆盖率目标           |
+| co-located 测试文件   | ❌ 现有测试位置不统一                                   | 建议统一 `__tests__/` 约定 |
+| CI automated test     | ✅ `.github/workflows/ci.yml` 已跑 lint / types / test  | —                          |
+| E2E                   | ✅ `apps/e2e`（Playwright）+ `apps/server` 真实进程 e2e | 真机 / 桌面人工证据待补    |
+| 覆盖率报告（Codecov） | ❌ 未集成                                               | 免费，值得加               |

@@ -2,6 +2,10 @@
 
 > **状态：调研 · 2026-12-12 定版（as-of 快照，不随代码维护）**
 >
+> **后续进展（2026-12-14）**：本文的收口方案已被采纳并落地为 **K0–K6**（`AuthContext` /
+> `RealmGuard` / `AuthPolicyService` / 声明式元数据 / `EnforceAll` / default-deny）；
+> **K7a（账号定 realm）已完成**，K7b（策略 / 守卫 / 义务）已完成（工作区；主会话验证中）。本文保留为设计依据。
+>
 > **定位**：回答一个架构问题——当系统同时有「账号域（realm）」「端类型（clientType）」「会话（session）」
 > 「授权（permission/role/data scope）」四个维度时，判定逻辑应该收口到哪里，才不会散落在 controller、
 > guard、strategy、service 里各写一套。调研对象是 Sa-Token 的 `StpLogic`/`SaTokenContext` 体系、
@@ -33,7 +37,7 @@
    注解只是注释；realm 判定仍会在 JWT validator、client-profile、policy service、controller 之间漂移。
 4. **RealmGuard 的关键不变量**（详见 §6.3）：
    - **身份一致性先于路由约束**：token/session/RT 三方不一致时先报 40121，不要先报「端点不允许」。
-   - **realm 由服务端签发的 clientType 推导**，永远不从请求声明推导。
+   - **realm 由服务端签发的 clientType 推导**（**K7a 起已改为账号 `user.realm` 为权威；载体 / 通道只校验允许域**），永远不从请求声明推导。
    - **请求声明不是身份**：匿名入口只拿它做入口白名单；已登录请求只认 AT 的 `ct`。
    - **`shareToken` 只放宽 ct，不放宽 realm**。
    - **4012x 的 owner 不变**：RealmGuard 只新增 40121/40122 的路由级判定，不接管 40101/40120/40123/40124。
@@ -757,6 +761,8 @@ flowchart TD
 2. **I2 身份一致性先于路由约束**：先判 `realmFacts.consistent`，再判 `@RequireRealm`/`@RequireClientType`。
 3. **I3 realm 由服务端签发的 clientType 推导**：`realm = getRealmByClientType(sessionClientType)`；
    请求声明永远不参与 realm 推导。
+   **（K7a 更新：realm 权威改为账号 `sys_user.realm`；载体 / 通道通过 `allowedRealms` 校验，
+   不再由 clientType 推导。本条保留为调研时的设计基线。）**
 4. **I4 请求声明不是身份**：匿名请求的声明只用于入口白名单；已登录请求只认 AT 的 `ct`。
    未登录的 guard 侧策略仍按最严默认端（admin-web）取档位。
 5. **I5 策略停用作用于已签发 AT**：`status=false` 必须让旧 AT 也失效（JWT 内核现有行为），

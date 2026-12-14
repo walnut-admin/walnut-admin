@@ -832,8 +832,8 @@ walnut-device-approve-v1
   回滚；verifier 用 `timingSafeEqual`，不匹配统一 40060（不区分原因）。
 - **不把 verifier 放进深链**：深链会经过 OS 日志、浏览器历史、第三方应用；只放 intentId/challenge。
 - claim 成功：`generateAuthTokens(user, webDeviceId, em, sessionKey?, clientContext)`，
-  `clientContext.clientType` 取票内 `web.clientType`（realm 由映射推导）；`setRTJtiCookie` 写 RT；
-  返回 AT + sessionKey；前端 `ExecuteCoreFnAfterAuth`。
+  `clientContext.clientType` 取票内 `web.clientType`（K7a 起 realm 取账号 `user.realm`，不再由映射推导）；
+  `setRTJtiCookie` 写 RT；返回 AT + sessionKey；前端 `ExecuteCoreFnAfterAuth`。
 
 ### 7.7 桌面端确认页展示什么
 

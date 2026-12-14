@@ -1,6 +1,6 @@
 # Auth R2 授权与策略管理实施计划
 
-> **状态**：计划 · 2026-12-11 · 基线 HEAD `fcbf6e3b`（工作区有其它 Agent 的并行改动；本文件只做计划，不改代码、不 commit/push）。
+> **状态**：已完成批次 A / B（工作区；2026-12-13 更新）· 立项 2026-12-11 · 基线 HEAD `fcbf6e3b`。后端 CRUD + 契约 + 审计、权限匹配器下沉、执行级矩阵、数据权限边界与 RLS 补强均已落地；**admin UI 未做**（用户已拍板的后续批次）。
 > **定位**：把 [Auth 路线图](../roadmap/auth.md) 的 R2「授权与策略管理」拆成可执行批次、文件级改动与机械验收判据，供实施 Agent 直接照做。批次口径与历史偏差以 [多端认证与权限升级计划](./auth-multi-client-upgrade-plan.md) 为真源，现状证据以 [认证与权限复审](../review/backend/auth-audit-2026-12-11.md) 与代码为准；执行留痕追加到 [夜间任务留痕](./overnight-worklog.md)。
 > **读者**：实施 Agent（按批执行）+ 主对话（调度与核验）+ 次日所有者（读遗留）。
 > **用户已拍板**：本轮先做「后端 CRUD + 契约 + 集成测试」，admin UI 下轮；ROI 高 / 中高 / 中都要覆盖。
@@ -10,7 +10,7 @@
 
 ### 1.1 基线
 
-- `auth_client_policy` 已存在：每 `client_type` 一行、`client_type` 单列唯一、无 `realm` 列（realm 由 contract 映射推导）；`AuthClientPolicyService` 的读取顺序是「进程内缓存 60s → DB 行 → 内置默认 + env」，表/查询失败不阻断登录。
+- `auth_client_policy` 已存在：计划写作时每 `client_type` 一行、`client_type` 单列唯一、无 `realm` 列（realm 由 contract 映射推导）；**后续 K7b / 迁移 179355 已恢复 `realm` 列并把唯一键改为 `(realm, client_type)`**。`AuthClientPolicyService` 的读取顺序是「进程内缓存 60s → DB 行 → 内置默认 + env」，表/查询失败不阻断登录。
 - 迁移 `1793470000000-AuthDataCanon.ts` 已把内置策略按 `client_type` 播种；种子行的配置字段**全是非空值**，因此 `AUTH_CLIENT_MAX_SESSIONS` / `AUTH_CLIENT_ON_NEW_LOGIN` / `AUTH_CLIENT_REPLACE_SCOPE` 在「表里有行」的部署里**永远不生效**；`absolute_ttl_seconds` 是唯一可为 NULL 的字段（NULL = 按 env / 内置默认）。
 - `auth_client_policy` 目前**没有写 API / service**：运营改策略只能改库；没有 `version`，没有 who/what/why 审计，没有写后缓存失效。
 - 授权侧已有 `AuthorizationProvider` 端口与 `PermissionMatcher`（精确 + 授予侧通配 + AND/OR/`orRole` + `*` 仅 root）；`permission.guard` 只依赖端口。`orRole` 纯函数已实现但**没有生产调用方**。
@@ -233,12 +233,16 @@
 
 **Controller**（建议新增 apps/server/apps/api/src/modules/system/auth-policy/auth-policy.controller.ts）：
 
-| 方法    | 路径                                     | 权限                                   | 说明                                                                        |
-| ------- | ---------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------- |
-| `GET`   | `/system/auth/policy`                    | `SystemPermissions.AUTH.POLICY.LIST`   | 按 `ClientTypeList` 返回全部端的生效视图 + sources；无分页/筛选（端是闭集） |
-| `GET`   | `/system/auth/policy/:clientType`        | `SystemPermissions.AUTH.POLICY.READ`   | 单端详情；未知端由 enum pipe 40099                                          |
-| `PATCH` | `/system/auth/policy/:clientType`        | `SystemPermissions.AUTH.POLICY.UPDATE` | 部分更新；缺行 upsert；body 含 `expectedVersion` + `reason`；不含 `status`  |
-| `PATCH` | `/system/auth/policy/:clientType/status` | `SystemPermissions.AUTH.POLICY.UPDATE` | 启停；body `{ status, expectedVersion, reason }`                            |
+> **2026-12-14 路由更新**：K7b（179355）起策略按 `(realm, clientType)` 双键，实际管理路由为
+> `GET/PATCH /system/auth/policy/:realm/:clientType`；下表已按当前路由更新，早期计划里的
+> `:clientType` 单键不再存在。
+
+| 方法    | 路径                                            | 权限                                   | 说明                                                                                 |
+| ------- | ----------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------ |
+| `GET`   | `/system/auth/policy`                           | `SystemPermissions.AUTH.POLICY.LIST`   | 按 `(realm, clientType)` 返回全部策略行的生效视图 + sources；无分页/筛选（端是闭集） |
+| `GET`   | `/system/auth/policy/:realm/:clientType`        | `SystemPermissions.AUTH.POLICY.READ`   | 单条策略详情；未知 realm / 端由校验 40099                                            |
+| `PATCH` | `/system/auth/policy/:realm/:clientType`        | `SystemPermissions.AUTH.POLICY.UPDATE` | 部分更新；缺行 upsert；body 含 `expectedVersion` + `reason`；不含 `status`           |
+| `PATCH` | `/system/auth/policy/:realm/:clientType/status` | `SystemPermissions.AUTH.POLICY.UPDATE` | 启停；body `{ status, expectedVersion, reason }`                                     |
 
 - 所有策略端点全部挂 `@WalnutAdminDecoratorVisitorDeny()`（visitor 只读后缀会放行 `:list` / `:read`）。
 - 写端点挂 `@WalnutTx()`，service 透传 `ctx.em`；读端点不强制事务。
@@ -894,9 +898,9 @@ apps/server/apps/api/test/api/app/error/error.api-spec.ts
 | R2-3 | 并行工作区          | P2   | 合并后        | 全量 `types:check` / `lint:seed` / `format:check` / `test:integration` 需在微信批次合入后复跑 |
 | R2-4 | 生成物              | P3   | 发版前        | `openapi.json` 含并行微信端点；合并后按统一代码状态重导，避免提交半批 diff                    |
 
-### 批次 B 未做（按要求）
+### 批次 B 完成情况
 
-- 权限匹配器下沉 / admin 通配 / 生成式矩阵扩面 / 设备与 deleted 数据权限边界 / RLS 运行时补强 / `getDataScope` 消费方均未实施；`getDataScope` 端口、orRole 接线也保持原状。
+- 权限匹配器下沉 / admin 通配 / 生成式矩阵扩面 / 设备与 deleted 数据权限边界 / RLS 运行时补强 / `getDataScope` 消费方均已按上表 B1–B5 落地；`getDataScope` 端口与 orRole 接线也已接入。此处旧「未做」记录作废。
 
 ## 批次 A Review
 

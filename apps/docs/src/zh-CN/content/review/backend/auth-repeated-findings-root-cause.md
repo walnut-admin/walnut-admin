@@ -8,6 +8,11 @@
 > 行号为 2026-12-12 工作区口径，后续提交会漂移；路径与语义不会。
 > **边界**：本文不评价某个具体补丁写得对不对，只回答「为什么下一轮 review 还会发现同型问题」。
 > 不记录 secret / token / PII 原文。
+>
+> **后续进展（2026-12-14）**：文中的核心判断「没有 `AuthContext`、没有统一 `RealmGuard`」已由
+> **K0–K6 落地**修正（`AuthContext` / `RealmGuard` / `AuthPolicyService` / 声明式元数据 /
+> `EnforceAll` / default-deny）；**K7a（账号定 realm）已完成**，K7b（策略 / 守卫 / 义务）已完成
+> （工作区；主会话验证中）。本文保留为根因分析的历史证据，具体缺陷状态以代码与 [Auth 路线图](../../roadmap/auth.md) 为准。
 
 ---
 
@@ -19,6 +24,8 @@
    由 controller、strategy、多个 Guard、`/auth/permissions`、`DataScopeService`、
    `RbacAuthorizationProvider` 各自计算，没有一份请求级 `AuthContext`，也没有一个
    只做一次 realm 判定的 `RealmGuard`。
+   **（2026-12-13 注：K0–K6 已落地 `AuthContext` / `RealmGuard` / `AuthPolicyService`，
+   K7a 已把 realm 权威收口到账号；本节保留为当时根因。）**
 2. **修复方式以「在发现点加分支」为主**：visitor 白名单、设备角色门、by-id scope、
    MFA 原生端豁免、40109 自愈……每一条都能立刻堵住已发现的路径，但也让
    「同一语义」又多了一个实现点；下一个端点只要复制最近的实现，就会复制它的缺口。

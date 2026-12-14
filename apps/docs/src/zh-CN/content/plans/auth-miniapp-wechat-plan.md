@@ -4,12 +4,11 @@
 > 微信一键登录、openid 建号/绑定不再作为登录主路径；小程序登录改为**账号密码 + 手机验证码
 >
 > - 邮箱验证码**。本文件保留 Batch A/B 的历史实施与 Review 记录；微信后端代码保留但标记
->   legacy、默认关闭。新方向见 [App realm 登录计划](./auth-app-realm-otp-plan.md)（编写中）与
+>   legacy、默认关闭。新方向见 [App realm 登录计划](./auth-app-realm-otp-plan.md)（B2–B4 已落地）与
 >   [自建扫码登录调研](../industry-research/self-built-qr-login-research.md)。
 
-> **状态：计划 · 2026-12-11 立项**。本计划只写「调研事实、决策、批次、文件级改动、测试与验收」；
-> 代码实施由后续 Agent 按批次执行。**tonight 目标**：完成后端实现 + 可重复的 mock 测试；真实凭证
-> smoke 在 AppSecret 可用时执行，缺失时自动 skip 并如实记录，不伪造成功。
+> **状态：历史计划（Batch A/B 已落地；微信链路 legacy / 默认关闭）· 2026-12-11 立项**。本计划保留
+> 「调研事实、决策、批次、文件级改动、测试与验收」的实施与 Review 记录；不得再按本计划扩展微信入口。
 >
 > **权威边界**：批次拆分与验收口径以本篇为真源；微信接口事实以官方文档为准（本篇标注抓取日期）；
 > 与代码冲突时以代码为准并回改本篇。
@@ -255,7 +254,8 @@ sys_user (realm='app')
 
 规则：
 
-1. **realm 由 clientType 推导**：`miniapp → app`；微信模块不接受 admin realm 的登录入口。
+1. **realm 由 clientType 推导**（历史口径；K7a 起改为账号 `user.realm` + 载体 / 通道允许域）：
+   `miniapp → app`；微信模块不接受 admin realm 的登录入口。
 2. **phone 是主凭证**：`sys_user_identity` 的 phoneNumber/login 行是账号归属的唯一权威。
 3. **openid 是绑定**：一个 openid 只能绑定一个 app 用户；一个 app 用户可以绑定多个 openid
    （同一手机号多微信），但每个 `(app_id, openid)` 只能出现一次。

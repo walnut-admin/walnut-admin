@@ -374,11 +374,11 @@ jobs:
 
 ## 9. 与 Walnut Admin 的映射
 
-| 本文建议                    | Walnut Admin 现状           | 差距                        |
-| --------------------------- | --------------------------- | --------------------------- |
-| affected-only CI            | ❌ ADR-0009 CI 流程尚未实现 | 待实现                      |
-| turbo remote cache          | ❌ 未配置                   | 推荐加上（免费，收益大）    |
-| `--frozen-lockfile`         | ❓ 待确认                   | 保守用 `--frozen-lockfile`  |
-| Changesets release workflow | ⚠️ ADR-0011 已决定，待实现  | 待实现                      |
-| Docker 多阶段构建           | ❓ 待确认                   | 如部署到 K8s/Docker，需加上 |
-| GitHub Environments         | ❓ 待确认                   | 有多环境部署需求时加        |
+| 本文建议                    | Walnut Admin 现状                                  | 差距                               |
+| --------------------------- | -------------------------------------------------- | ---------------------------------- |
+| affected-only CI            | ✅ 已落地：`.github/workflows/ci.yml` + Turbo 过滤 | —                                  |
+| turbo remote cache          | ❌ 未配置                                          | 推荐加上（免费，收益大）           |
+| `--frozen-lockfile`         | ✅ `pnpm install --frozen-lockfile`（CI）          | —                                  |
+| Changesets release workflow | ✅ 已改为 pnpm 原生 release + git-cliff 编排       | 见 `.github/workflows/release.yml` |
+| Docker 多阶段构建           | ❓ 待确认                                          | 如部署到 K8s/Docker，需加上        |
+| GitHub Environments         | ❓ 待确认                                          | 有多环境部署需求时加               |

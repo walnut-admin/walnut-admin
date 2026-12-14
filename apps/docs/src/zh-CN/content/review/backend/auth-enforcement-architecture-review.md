@@ -5,6 +5,12 @@
 > **范围**：`apps/server/libs/guards`、`apps/server/apps/api/src/middleware`、`apps/server/apps/api/src/modules/auth`、`apps/server/libs/auth`、`libs/token`、`libs/cookie`、`libs/system/src/data-scope`、`libs/identity`、`packages/platform-any/contract`、`apps/api/test/architecture`。
 > **不包含**：admin / miniapp / desktop 客户端实现（仅作为「真实端行为」的对照结论引用现有审计文档）、socket 网关细节、数据库迁移 DDL。
 > **敏感信息**：本文不记录任何 secret / token / sessionKey / jti / openid / 手机号原文，只引用字段名与文件行号。
+>
+> **后续进展（2026-12-13）**：本文提出的判定点收口已由 **K0–K6 落地**（`AuthContext` /
+> `RealmGuard` / `AuthPolicyService` / 声明式元数据 / `EnforceAll` / default-deny）；
+> **K7a（账号定 realm）已完成**，K7b（策略 / 守卫 / 义务）已完成（工作区；主会话验证中）。文中「realm 由 `clientType`
+> 推导」「`AUTH_REALM_ENFORCE` 观察模式」等描述是**测绘时基线**，已被 K6 / K7a 取代；
+> 现状见 [Auth 路线图](../../roadmap/auth.md)。本文保留原始判定点清单作为重构输入证据。
 
 ---
 

@@ -4,11 +4,13 @@
 > 以下能力全部取消，不再投入：微信开放平台网站应用、Web/PC 微信 OAuth 与快速登录、
 > 微信「手机号快速验证」组件、`WECHAT_WEB_APPID` / `WECHAT_WEB_SECRET`。
 > 登录收敛为**账号密码 + 手机验证码 + 邮箱验证码**；扫码登录改为**自建**（Web 生成二维码，
-> 已登录的小程序/APP 扫码确认）；桌面端做**局域网设备发现 + 一键登录**。
+> 已登录的 **admin realm** 客户端确认；当前确认端是 `admin-mobile`，K7c 后统一 `mobile-app`。
+> 小程序 app 账号在 K7c 前**不能**确认 admin-web）；桌面端做 **Web 发现本机桌面端 + 一键登录**，
+> 不做局域网其他设备扫描。
 > 本文件保留为历史调研、后台配置与失败记录；新方向见
 > [自建扫码登录调研](../industry-research/self-built-qr-login-research.md)、
 > [桌面设备发现调研](../industry-research/nearby-device-one-click-login-research.md) 与
-> [App realm 登录计划](./auth-app-realm-otp-plan.md)（编写中）。文内所有「微信登录为唯一路线」
+> [App realm 登录计划](./auth-app-realm-otp-plan.md)（B2–B4 已落地）。文内所有「微信登录为唯一路线」
 > 的结论按此变更作废；小程序 Batch A/B 的微信链路代码保留但标注 legacy、默认关闭。
 
 > **状态：路线图 + 架构判定 · 2026-12-12 定稿（供所有者早晨决策）**
@@ -47,7 +49,7 @@ W3 的 **P0-1（HTTP 面缺失）已由 Batch A 补上**，P0-2 只补了服务�
 P0-3（小程序客户端入口）**仍未做**。因此运行时闭环仍不成立：没有客户端入口、没有自动签名头，
 登录成功也无法完成业务闭环。
 
-| 维度            | 已提交基线 `fcbf6e3b` | 当前工作区（Batch A）                                        | 本篇判断                    |
+| 维度            | 已提交基线 `fcbf6e3b` | 当前工作区（Batch A）                                        | 本篇判断（历史快照）        |
 | --------------- | --------------------- | ------------------------------------------------------------ | --------------------------- |
 | 微信绑定表      | 无                    | `sys_user_wechat` 实体/仓库/迁移                             | 有代码，未提交，需 review   |
 | 小程序微信 HTTP | 无                    | `/auth/wechat/{login,phone,bind,unbind,phone/change,status}` | 有代码，未提交，需 API 回归 |
@@ -228,7 +230,8 @@ sys_user (realm = 'app')
 
 **规则**：
 
-1. **realm 由 clientType 推导**：`miniapp → app`；微信小程序入口只接受 `miniapp`，admin 端 AT 调
+1. **realm 由 clientType 推导**（历史口径；K7a 起改为账号 `user.realm` + 载体 / 通道允许域）：
+   `miniapp → app`；微信小程序入口只接受 `miniapp`，admin 端 AT 调
    微信绑定端点直接 40122（Batch A 的 `assertAppRealmUser` 还会再按 `sys_user.realm` 拒绝）。
 2. **手机号是主凭证**：`sys_user_identity` 的 phoneNumber/login 行是账号归属唯一权威。
 3. **openid 是绑定**：一个 openid 只能绑一个 app 用户；一个 app 用户可绑多个 openid（同一手机号多微信）；

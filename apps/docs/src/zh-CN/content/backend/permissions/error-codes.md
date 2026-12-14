@@ -5,7 +5,7 @@
 > **权威边界**：数值与常量名以 `packages/platform-any/contract/src/response-code.ts` 为准；异常类以 `apps/server/libs/exceptions/src/business/auth.ts` 与 `business/login-intent.ts` 为准；i18n 以 `apps/server/apps/api/src/i18n/zh_CN/response.json` 与 `en_US/response.json` 为准；演练映射以 `apps/server/libs/app-domain/src/error/error.controller.ts` 的 `ErrorMap` 为准。本页只做目录与客户端动作，各专题页的失败模式仍是深潜真源。
 > **基线**：2026-12-12。覆盖 `40050-40066`（扫码登录 / 本机桌面端一键登录；`40058` / `40059` 预留不用）、`40099`、`40100-40124`、`40131-40137` 与微信上游限流 `42901`；`40125-40130` 在 contract 中无定义，不虚构；预留段（`40091-40099`、`40191-40199` 等）不展开。`40131-40136` 属于 legacy 微信小程序登录（历史 Batch A），不是当前登录方式，见 §3.8；`40137` 是 app realm OTP / 账号密码登录的跨 realm 身份冲突码，见 §3.11。
 >
-> **方向（2026-12-12）**：不再依赖微信外部登录。微信登录代码与 `/auth/wechat/*` 端点保留，但标记 legacy、默认关闭（`app.auth.wechat.authEnable=0`），当前支持的登录方式不含微信；app realm 的 OTP 登录（手机 / 邮箱）已落地，账号密码由 B4 接入。
+> **方向（2026-12-12）**：不再依赖微信外部登录。微信登录代码与 `/auth/wechat/*` 端点保留，但标记 legacy、默认关闭（`app.auth.wechat.authEnable=0`），当前支持的登录方式不含微信；app realm 的 OTP 登录（手机 / 邮箱，B2）与账号密码（B4）均已落地。
 
 ## 1. 读法与口径 {#conventions}
 
@@ -66,7 +66,7 @@
 | 40134 | `UNAUTHORIZED_WECHAT_PHONE_REQUIRED` / `WalnutAdminExceptionWechatPhoneRequired`                   | 手机号换绑/绑定缺少 step-up：既没有 `loginCode` 也没有 `oldPhoneCode`；或旧手机号 code 不属于当前用户                                                                                                                                                                                                                                                      | 无                                                                                                                                                                                                                                  | 先完成当前手机号 step-up 或提供 loginCode；不要直接换绑                 | 完成验证后         | 绑定成功由 `[AuthAudit]` 的 `wechat_bind` / `wechat_phone_change` 记录                                                        |
 | 40135 | `UNAUTHORIZED_WECHAT_BIND_TICKET_INVALID` / `WalnutAdminExceptionWechatBindTicketInvalid`          | `bindTicket` 过期、已用或设备/端不符（legacy 微信链）                                                                                                                                                                                                                                                                                                      | 无                                                                                                                                                                                                                                  | 重新走 `/auth/wechat/login` 取新票据                                    | 重取票据后         | Redis 键是 `SHA-256(bindTicket)`，值内含 openid/unionid/deviceId，但不落日志；票据原文只在响应回一次                          |
 | 40136 | `UNAUTHORIZED_WECHAT_REALM_CONFLICT` / `WalnutAdminExceptionWechatRealmConflict`                   | 手机号或 openid 属于 admin realm 用户；不做跨 realm 自动桥接（legacy 微信链）                                                                                                                                                                                                                                                                              | 无                                                                                                                                                                                                                                  | 使用管理端或联系管理员                                                  | 否                 | 只记 userId；不记录手机号 / openid                                                                                            |
-| 40137 | `UNAUTHORIZED_IDENTITY_REALM_CONFLICT` / `WalnutAdminExceptionIdentityRealmConflict`               | 登录标识（手机号 / 邮箱）属于另一个账号域：OTP / 账号密码登录在身份解析点（自动注册之前）比较「用户行 realm × 入口 realm」不一致（app 入口遇到 admin 用户，或反向）                                                                                                                                                                                        | 无（不携带标识原文）                                                                                                                                                                                                                | 去对应客户端登录或联系管理员；不要刷新、不要换端重试                    | 否                 | 发送端恒 200 true（不泄露）；只有验证码 / 口令正确才会看到本码；审计只记 userId 与受控 reason，不记手机号 / 邮箱原文          |
+| 40137 | `UNAUTHORIZED_IDENTITY_REALM_CONFLICT` / `WalnutAdminExceptionIdentityRealmConflict`               | 登录标识（手机号 / 邮箱）属于另一个账号域：OTP / 账号密码登录在身份解析点（自动注册之前）比较「账号 `realm` × 载体 / 通道允许域」，不一致即拒绝（app 入口遇到 admin 用户，或反向）                                                                                                                                                                         | 无（不携带标识原文）                                                                                                                                                                                                                | 去对应客户端登录或联系管理员；不要刷新、不要换端重试                    | 否                 | 发送端恒 200 true（不泄露）；只有验证码 / 口令正确才会看到本码；审计只记 userId 与受控 reason，不记手机号 / 邮箱原文          |
 | 42901 | `TOO_MANY_REQUESTS_RATE_LIMITED` / `WalnutAdminExceptionTooManyRequestsRateLimited`                | 请求频率超限（接口限流，与 `42900` 的配额/限流策略命中分开）：OPAQUE 登录账号维度动态限流（`AuthOpaqueLoginThrottleGuard`）、OPAQUE 前置失败计数闸（`failedLogin.assertIdentifierNotLocked`）、OTP 冷却 / 标识 / IP / 设备 / 日预算与验证失败锁、微信上游 errcode 45011（legacy 微信链）                                                                   | `{ retryAfterSec, dimension? }`（OTP；dimension 是受控枚举 `cooldown` / `identifier-hour` / `identifier-day` / `ip` / `device` / `daily-budget` / `verify-fail-lock`）；`{ retryAfterSec? }`（OPAQUE）；`{ retryAfter? }`（微信链） | 等待后重试；不要立即循环                                                | 退避后             | OTP 维度只记通道 / 维度 / 计数，不记标识 / IP / 设备原文                                                                      |
 
 > **40124 i18n 文案（P2/P3，本批未改代码目录）**：`apps/server/apps/api/src/i18n/zh_CN/response.json`
@@ -77,8 +77,8 @@
 > **legacy 口径**：`40131-40136` 与 `40108` 的微信分支来自历史 Batch A 的小程序微信登录（迁移 179349），
 > 端点仍在但 `app.auth.wechat.authEnable=0` 默认关闭。当前登录方式不含微信；不要按「微信登录是当前能力」写客户端分支。
 >
-> **app realm 口径（B2 已落地）**：`40137` 已进入 contract / ErrorMap / i18n / 文档，
-> 由 OTP（及 B4 的账号密码）在**身份解析点**抛出；`40121` 仍是 token / 会话 / 端点一致性码，
+> **app realm 口径（B2 / B4 已落地）**：`40137` 已进入 contract / ErrorMap / i18n / 文档，
+> 由 OTP 与账号密码在**身份解析点**抛出；`40121` 仍是 token / 会话 / 端点一致性码，
 > 两者不要互换（见 §3.11）。
 
 ## 3. 易混码辨析 {#disambiguation}
@@ -133,7 +133,7 @@
 ### 3.8 40131–40136：小程序微信登录（legacy） {#wechat-codes}
 
 > 这一组码属于历史 Batch A 的微信小程序登录 / 绑定（迁移 179349），端点仍在但 `app.auth.wechat.authEnable=0` 默认关闭；
-> 2026-12-12 方向变更后，微信不是当前支持的登录方式。app realm 改为账号密码 + 手机/邮箱 OTP（计划，未实施）。
+> 2026-12-12 方向变更后，微信不是当前支持的登录方式。app realm 已改为账号密码 + 手机/邮箱 OTP（B2 / B4 已落地）。
 
 | 码    | 一句话判据                                                      | 客户端下一步                                |
 | ----- | --------------------------------------------------------------- | ------------------------------------------- |
@@ -194,8 +194,9 @@
 ### 3.11 40137：跨 realm 身份冲突（app OTP / 账号密码）{#identity-realm-conflict}
 
 - **40137 = 这个手机号 / 邮箱属于另一个账号域**：OTP / 账号密码登录在**身份解析点**
-  （自动注册之前）比较「用户行 `realm` × 入口声明 `clientType` 推导的 realm」，不一致即拒绝。
-  典型场景：admin 账号的邮箱在小程序（miniapp）里走 OTP；或 app 账号的手机号在 admin 端走 OTP。
+  （自动注册之前）比较「账号 `user.realm`」与「当前载体 / 登录通道允许的账号域」，不一致即拒绝
+  （K7a：realm 由账号决定，不再由入口 `clientType` 推导）。典型场景：admin 账号的邮箱在小程序
+  （miniapp）里走 OTP；或 app 账号的手机号在 admin 端走 OTP。
 - **不是 40121**：40121 的语义是「token / 会话 / RT 行 / 端点声明不一致」，客户端动作是换正确的端
   重新登录或刷新；40137 是「身份归属另一个账号域」，换端也解决不了，只能去对应客户端或联系管理员。
 - **不是 40122**：40122 是「入口白名单不允许该 clientType」；同一 `miniapp` 端可以合法访问 OTP，

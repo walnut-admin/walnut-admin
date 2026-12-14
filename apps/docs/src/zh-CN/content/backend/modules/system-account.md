@@ -418,7 +418,7 @@ fallback 细节：`verify/finish` 成功后写一枚「解锁授权」缓存
 | `findTotpWithBackupCodesByUserId`                  | 备用码列表读取                    | `backupCodesCiphertext`                                                                      |
 | 其余 `findTotpByUserId` / `findWebauthnBy*`        | 状态、查重、列表                  | 无（密文列不查）                                                                             |
 
-响应面不序列化实体：`user/me/security-tab2` 只回 `{ status, verified }`；
+响应面不序列化实体：`user/me/mfa-status` 只回 `{ status, verified }`；
 `SysUserMfaDTOBase` 里的密文字段仅作为 DTO 元数据基座，实际请求 DTO 只 pick
 `name` / `status` / `trusted`。generate 返回的 TOTP `secret` 与 bind 返回的备用码是
 **一次性的明文展示**，落库始终是密文/hash。暴露面复盘见 §8 的 P3-23。

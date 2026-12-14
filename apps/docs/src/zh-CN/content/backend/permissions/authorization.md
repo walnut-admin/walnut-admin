@@ -208,7 +208,7 @@ flowchart TD
 
 - `sys_user` / `sys_role` / `sys_menu` 已加 `realm` 列（现有行回填 `admin`）；角色唯一约束改为 `(realm, role_name)`。
 - **AUTHZ-03（已修复）**：菜单/权限串按 `user.realm` 过滤，`RbacAuthorizationProvider.getRolePermissions` 只取同 realm 菜单；数据权限也在 `DataScopeService` 中按用户 realm 过滤绑定角色，跨 realm 残留 junction 不再授予权限或扩大可见行。
-- 菜单 DTO 已回显 `realm`；角色/用户 DTO 尚未回显（未接线）。登录入口的 realm 绑定已落地：身份一致性（AT/RT × 会话 / RT 行 / 入口）**始终 enforce**，CAP / Sign / MFA / Device / Risk 义务只有 `AuthPolicyService` 一条 policy 路径（K6 删除旧开关）。
+- 菜单 DTO 已回显 `realm`；角色/用户 DTO 尚未回显（未接线）。登录入口的账号域校验已落地（K7a：realm 由账号决定，载体 / 通道只校验允许域，冲突 40137）；token / 会话 / 端点一致性（40121）**始终 enforce**，CAP / Sign / MFA / Device / Risk 义务只有 `AuthPolicyService` 一条 policy 路径（K6 删除旧开关）。
 - **AuthorizationProvider（P2-1）**：`getRoles` / `getPermissions` / `getDataScope` 三个端口的默认实现 `RbacAuthorizationProvider` 只读实时 membership；`@Global` 绑定在 `libs/guards` 的 `WalnutAdminAuthorizationModule`，app 组合根 import 一次。换 ABAC / OpenFGA / Casbin 只换绑定，Guard 零改动。
 - **PermissionMatcher（P2-2）**：纯函数（精确 / 授予侧通配符 / AND / OR / orRole / `*` 仅 root），完整单测。
 - **数据权限收口（P2-4 + P1-2）**：管理端按 id 操作用户的端点（改密 start/finish、清密、锁屏重置、`system/user` update）在写路径**之前**调用 `DataScopeService.assertUserInScope(actor, target)` / `assertTargetUserProtected(actor, target)`；目标角色含 root/developer 或目标就是 safe user id 时，**仅 root 操作者可通过**（数据权限 ALL 不是替代判据），非 root 一律 40105；`actor === target` 的自操作保留。系统通道（`withWalnutSystemManager` / `@DataScopeSystemChannel`）逐条登记在 `apps/server/apps/api/test/architecture/data-scope-system-channel.registry.ts`，drift spec 校验未登记 / 悬空 / 重复。
@@ -225,7 +225,7 @@ flowchart TD
 | 40120 | 授权版本落后         | 角色/状态/改密/全端登出后旧 AT 的 `av` 落后；客户端强制刷新                                                                                                                                                      |
 | 40121 | 端不匹配             | AT 的 `realm` / `ct` 与会话记录、RT 行或入口声明不一致（K6 起无条件 enforce；owner = JWT 内核 / admission policy / refresh policy）                                                                              |
 | 40122 | 端不被允许           | 入口白名单不含该 `clientType`、端策略 `status=false`，或 `default-deny` 下缺准入元数据（owner = RealmGuard / admission policy）                                                                                  |
-| 40137 | 跨 realm 身份冲突    | OTP / 账号密码在身份解析点发现用户行 realm × 入口 realm 不一致（owner = `AuthPolicyService.assertLoginEntryRealm`，不是 40121）                                                                                  |
+| 40137 | 跨 realm 身份冲突    | OTP / 账号密码在身份解析点发现账号 `realm` 不被当前载体 / 通道允许（owner = `AuthPolicyService.assertLoginEntryRealm`，不是 40121）                                                                              |
 | 40123 | 会话绝对过期         | 会话 `absolute_expires_at` 到点；JWT 层直接拒绝                                                                                                                                                                  |
 | 40104 | 账号被禁止登录       | 用户禁用 / 当前角色停用 / COMBINE 全角色停用；发生在登录或刷新校验                                                                                                                                               |
 
@@ -244,4 +244,4 @@ flowchart TD
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— D4（授权抽象节奏）、P2-1（AuthorizationProvider）、P1-1（realm 进入角色/菜单）。
 - [ADR 0027：数据权限行级设计](../../adr/0027-data-scope-row-level-six-tier-and-rls.md) —— 数据权限与功能权限的分界。
 - [认证与权限专项评审](../../review/backend/auth-permission-audit.md) —— AUTHZ 系列发现的背景快照。
-- **未接线 / 遗留**：角色/用户 DTO 尚未回显 `realm`；admin 前端 `hasPermission` 仍是精确匹配（服务端已支持授予侧前缀通配）；`P2-7` 的半成品清理（`security-tab2`、device trust TTL、TOTP unbind、`linkType`、欢迎短信）未在本轮。
+- **未接线 / 遗留**：角色/用户 DTO 尚未回显 `realm`；admin 前端 `hasPermission` 仍是精确匹配（服务端已支持授予侧前缀通配）；`P2-7` 里 `security-tab2` 已收敛为 `me/mfa-status`（drift spec 守卫），device trust TTL、TOTP unbind、`linkType`、欢迎短信仍按计划登记。

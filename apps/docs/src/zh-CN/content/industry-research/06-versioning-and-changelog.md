@@ -1,5 +1,9 @@
 # 版本管理与发布日志
 
+> **2026-12-13 现状更正**：本仓已不再使用 Changesets，改为 **pnpm 原生 release management + git-cliff**
+> （单一 `versioning.fixed` 组，全部 workspace 包同版本；编排入口 `pnpm release` / `walnut-release`）。
+> 本篇保留为 Changesets 的行业调研与对照，文末「Walnut 现状」表已按当前实现更新。
+
 > 大型 monorepo 的版本管理是一个**精确的协调问题**：多个包独立迭代但互有依赖，changelog 不能靠人工手写，发布流程不能靠记忆操作。本文档覆盖 **Changesets** 驱动的版本管理与发布体系——这是 2024-2026 年 TypeScript monorepo 的事实标准。
 
 ---
@@ -428,15 +432,15 @@ pnpm changeset publish --tag canary --no-git-tag
 
 ## 10. 与 Walnut Admin 的映射
 
-| 本文建议                              | Walnut Admin 现状       | 差距                          |
-| ------------------------------------- | ----------------------- | ----------------------------- |
-| Changesets 版本管理                   | ✅ ADR-0011 已决定      | 已配置                        |
-| git-cliff changelog                   | ✅ ADR-0011 已决定      | 已配置                        |
-| Independent 版本模式                  | ✅ 无 fixed/linked 声明 | 符合                          |
-| CI 自动化 release workflow            | ❌ release.yml 尚未实现 | 待实现                        |
-| Changeset Bot                         | ❌ 未安装               | 推荐安装                      |
-| `updateInternalDependencies: "patch"` | ❓ 待确认 config 细节   | 检查 `.changeset/config.json` |
-| 初始版本策略                          | ✅ 当前 `0.0.0`         | 符合 pre-1.0 阶段             |
+| 本文建议                              | Walnut Admin 现状                           | 差距                      |
+| ------------------------------------- | ------------------------------------------- | ------------------------- |
+| Changesets 版本管理                   | ❌ 未采用；改用 pnpm 原生 release           | 差异已定案                |
+| git-cliff changelog                   | ✅ 已接入                                   | 已配置                    |
+| Independent 版本模式                  | ❌ 单一 `versioning.fixed` 组（全部同版本） | 与文中独立模式相反        |
+| CI 自动化 release workflow            | ✅ `.github/workflows/release.yml` 已实现   | 已配置                    |
+| Changeset Bot                         | ❌ 未安装                                   | 不适用（未用 Changesets） |
+| `updateInternalDependencies: "patch"` | ❌ 不适用（workspace:* + fixed 组）         | —                         |
+| 初始版本策略                          | ✅ 当前 `0.0.1`（pre-1.0）                  | 符合 pre-1.0 阶段         |
 
 ---
 

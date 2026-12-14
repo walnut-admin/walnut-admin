@@ -88,7 +88,7 @@ flowchart LR
   O["以上都不满足"] -->|40115| X
 ```
 
-守卫读 `AUTH:MFA:VERIFIED` 时仍只用 `DEVICE_ID` cookie 取 deviceId（原生端随 P1-8）；`require_mfa` 由 `AuthClientPolicyService` 按请求的 clientType 解析，**未登录请求按 admin-web 最严档位**。
+守卫读 `AUTH:MFA:VERIFIED` 时已走统一 `getWalnutAdminDeviceId` helper（签名 cookie 优先、非浏览器端 `x-device-id` 回落）；`require_mfa` 由 `AuthClientPolicyService` 按 `(realm, clientType)` 策略解析（K7b 已落地），**未登录请求按 admin-web 最严档位**。
 
 ## 5. 失败模式与错误码 {#errors}
 
