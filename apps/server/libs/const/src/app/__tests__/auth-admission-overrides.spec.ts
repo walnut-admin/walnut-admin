@@ -5,6 +5,7 @@ import {
   resolveWalnutAdminAuthAdmissionOverride,
   resolveWalnutAdminAuthAdmissionOverrides,
   shouldSkipWalnutAdminAuthCapForOverride,
+  WALNUT_ADMIN_AUTH_ADMISSION_OVERRIDES,
 } from '../auth-admission-overrides'
 
 /**
@@ -130,6 +131,17 @@ describe('auth admission overrides：解析 / 有效期', () => {
       isWalnutAdminAuthAdmissionOverrideActive(SIGNOUT_ENTRY, new Date('2028-01-01T00:00:00Z')),
     ).toBe(false)
   })
+
+  it('当前日期下所有登记条目必须未过期（到期先红，不允许静默续期）', () => {
+    const now = new Date()
+
+    for (const entry of WALNUT_ADMIN_AUTH_ADMISSION_OVERRIDES) {
+      expect(
+        isWalnutAdminAuthAdmissionOverrideActive(entry, now),
+        `${entry.method} ${entry.path} expiresAt=${entry.expiresAt}`,
+      ).toBe(true)
+    }
+  })
 })
 
 describe('auth admission overrides：CAP 跳过条件', () => {
@@ -214,6 +226,40 @@ describe('auth admission overrides：CAP 跳过条件', () => {
         adminNativeInput(OTP_VERIFY_ENTRY, { carrierAllowedRealms: [Realm.APP, Realm.ADMIN] }),
       ),
     ).toBe(true)
+  })
+
+  it('过期条目一律不跳过（`now` 注入；过期即 CI 先红，不靠运行期降档）', () => {
+    expect(
+      shouldSkipWalnutAdminAuthCapForOverride(
+        adminNativeInput(OTP_VERIFY_ENTRY, { now: new Date('2028-01-01T00:00:00Z') }),
+      ),
+    ).toBe(false)
+    expect(
+      shouldSkipWalnutAdminAuthCapForOverride(
+        adminNativeInput(OTP_VERIFY_ENTRY, { now: new Date('2026-12-14T00:00:00Z') }),
+      ),
+    ).toBe(true)
+  })
+
+  it('policyRealm=app 时不套用 requiresSignAndMfa（admin realm 仍套用）', () => {
+    expect(
+      shouldSkipWalnutAdminAuthCapForOverride(
+        adminNativeInput(OTP_VERIFY_ENTRY, {
+          policyRealm: Realm.APP,
+          policyRequiresSign: false,
+          policyRequiresMfa: false,
+        }),
+      ),
+    ).toBe(true)
+
+    expect(
+      shouldSkipWalnutAdminAuthCapForOverride(
+        adminNativeInput(OTP_VERIFY_ENTRY, {
+          policyRequiresSign: false,
+          policyRequiresMfa: false,
+        }),
+      ),
+    ).toBe(false)
   })
 
   it('未命中条目（undefined）一律不跳过', () => {

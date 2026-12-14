@@ -176,6 +176,7 @@ export type WalnutAdminAuthObligationReason =
   | 'native_pre_auth'
   | 'native_pre_auth_defer'
   | 'native_pre_auth_override'
+  | 'native_pre_auth_app_fallback'
   | 'native_override_not_matched'
   | 'visitor_exempt'
   | 'anonymous'
@@ -668,6 +669,52 @@ export class AuthPolicyService {
           policyVersionOf(meta.meta),
         )
       }
+
+      // 窄回退：admin 行停用 / require_cap=true 时，app 账号仍按 **app 档位**完成
+      // 原生 OTP / 刷新；admin 行读取失败 / sign 或 MFA floor 不满足 / app 行不可用
+      // 一律不回退（CAP fail-closed）。回退不套用 admin 的 requiresSignAndMfa。
+      if (
+        !skipped &&
+        meta !== null &&
+        meta.meta.readFailed === false &&
+        override.adminNativeOnly === true &&
+        (!meta.meta.policy.status || meta.meta.policy.requireCap) &&
+        meta.meta.policy.requireSign === true &&
+        meta.meta.policy.requireMfa === true
+      ) {
+        const appMeta = await this.readPolicyMeta(Realm.APP, declaredClientType)
+
+        if (
+          appMeta !== null &&
+          appMeta.meta.readFailed === false &&
+          shouldSkipWalnutAdminAuthCapForOverride({
+            entry: override,
+            declaredClientType,
+            declarationValid,
+            declaredRealm: declaredRealm ?? Realm.ADMIN,
+            deviceVerified: input.deviceVerified,
+            policyStatus: appMeta.meta.policy.status,
+            policyRequiresCap: appMeta.meta.policy.requireCap,
+            policyRequiresSign: appMeta.meta.policy.requireSign,
+            policyRequiresMfa: appMeta.meta.policy.requireMfa,
+            carrierAllowedRealms: getClientProfile(declaredClientType).allowedRealms,
+            policyRealm: Realm.APP,
+            policyReadFailed: appMeta.meta.readFailed,
+          })
+        ) {
+          this.logger.debug(
+            `[AuthAdmission] CAP override fell back to app policy ` +
+              `(realm=${Realm.APP}, clientType=${declaredClientType})`,
+          )
+
+          return this.capDecision(
+            false,
+            'native-override',
+            'native_pre_auth_app_fallback',
+            policyVersionOf(appMeta.meta),
+          )
+        }
+      }
     }
 
     // 2'. 已带 AT 的原生请求（非 Public）：pre-auth 读不到账号 realm，推迟到 post-auth。
@@ -710,8 +757,9 @@ export class AuthPolicyService {
       )
     }
 
-    // 3. native 预认证四条件。声明端若能承载 admin（miniapp / mobile-app），
-    //    先看 admin native 例外；app 账号仍可走 app native 分支（app 档位不变）。
+    // 3. native 预认证四条件。声明端能承载 admin 时先看 admin native 例外；
+    // 只按「条目存在」判定：过期 override 仍阻止 app-native 分支（否则 admin 账号
+    // 会静默降级到 app 档免 CAP），过期由 overrides spec 的未过期断言在 CI 先红。
     const hasAdminNativeException =
       declaredClientType !== null &&
       getClientProfile(declaredClientType).allowedRealms.includes(Realm.ADMIN) &&

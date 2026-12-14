@@ -26,6 +26,8 @@ interface IPolicyOptions {
   >
   /** 读取失败（返回内置默认 + readFailed=true） */
   readFailed?: boolean
+  /** 按 `realm:clientType` 覆盖读取失败（用于双 realm 不对称故障） */
+  readFailedByKey?: Record<string, boolean>
 }
 
 function basePolicy(realm: string, clientType: string): IWalnutAdminClientPolicy {
@@ -55,11 +57,12 @@ function createPolicy(options: IPolicyOptions = {}): {
   resolveWithMeta: ReturnType<typeof vi.fn>
 } {
   const resolveWithMeta = vi.fn(async (realm: string, clientType: string) => {
+    const key = `${realm}:${clientType}`
     const base = basePolicy(realm, clientType)
-    const override = options.overrides?.[`${realm}:${clientType}`] ?? {}
+    const override = options.overrides?.[key] ?? {}
     return {
       policy: { ...base, ...override },
-      readFailed: options.readFailed ?? false,
+      readFailed: options.readFailedByKey?.[key] ?? options.readFailed ?? false,
       source: 'default' as const,
       version: 0,
     }
@@ -181,7 +184,7 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
     expect(decision.reason).toBe('policy_read_failed')
   })
 
-  it('admin native 登录入口：admin 策略 require_cap=true → 不回落 app 档位，仍要求 CAP', async () => {
+  it('admin native 登录入口：admin 策略 require_cap=true → app 档位回退（app 账号不被误伤）', async () => {
     const { policy } = createPolicy({
       overrides: { 'admin:mobile-app': { requireCap: true } },
     })
@@ -194,8 +197,9 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
       isPostman: false,
     })
 
-    expect(decision.requireCap).toBe(true)
-    expect(decision.source).toBe('admin-tier')
+    expect(decision.requireCap).toBe(false)
+    expect(decision.source).toBe('native-override')
+    expect(decision.reason).toBe('native_pre_auth_app_fallback')
   })
 
   it('@CapFree 端点跳过（admin-web 也不例外）', async () => {
@@ -303,7 +307,11 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
     ).resolves.toMatchObject({ requireCap: true, source: 'policy-failure' })
 
     const requiresCap = createPolicy({
-      overrides: { 'admin:mobile-app': { requireCap: true } },
+      // admin 与 app 行都要求 CAP：任何一侧都不满足回退条件
+      overrides: {
+        'admin:mobile-app': { requireCap: true },
+        'app:mobile-app': { requireCap: true },
+      },
     })
     await expect(
       requiresCap.policy.evaluateCap({
@@ -404,6 +412,154 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
 
     expect(decision.requireCap).toBe(false)
     expect(decision.source).toBe('client-policy')
+  })
+})
+
+describe('auth policy obligations · K7c 双 realm CAP 窄回退', () => {
+  const OTP_SEND_ENDPOINT = {
+    ...NO_ENDPOINT,
+    method: 'POST',
+    path: '/w/v1/auth/otp/send',
+  } as const
+
+  async function capFor(
+    options: IPolicyOptions,
+    clientType: string,
+    deviceVerified = true,
+  ): Promise<{
+    decision: Awaited<ReturnType<AuthPolicyService['evaluateCap']>>
+    resolveWithMeta: ReturnType<typeof vi.fn>
+  }> {
+    const { policy, resolveWithMeta } = createPolicy(options)
+    const decision = await policy.evaluateCap({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(clientType),
+      deviceVerified,
+      endpoint: OTP_SEND_ENDPOINT,
+      isPostman: false,
+    })
+
+    return { decision, resolveWithMeta }
+  }
+
+  it('admin 行停用 + app 正常 → 回退 app 档位（miniapp / mobile-app 都不误伤 app 账号）', async () => {
+    for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
+      const { decision, resolveWithMeta } = await capFor(
+        { overrides: { [`admin:${clientType}`]: { status: false } } },
+        clientType,
+      )
+
+      expect(decision.requireCap, clientType).toBe(false)
+      expect(decision.source, clientType).toBe('native-override')
+      expect(decision.reason, clientType).toBe('native_pre_auth_app_fallback')
+      expect(resolveWithMeta).toHaveBeenCalledWith('app', clientType)
+    }
+  })
+
+  it('admin require_cap=true + app 正常 → 回退 app 档位（miniapp / mobile-app）', async () => {
+    for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
+      const { decision } = await capFor(
+        { overrides: { [`admin:${clientType}`]: { requireCap: true } } },
+        clientType,
+      )
+
+      expect(decision.requireCap, clientType).toBe(false)
+      expect(decision.source, clientType).toBe('native-override')
+      expect(decision.reason, clientType).toBe('native_pre_auth_app_fallback')
+    }
+  })
+
+  it('admin 读取失败 → 不回退（保持 CAP fail-closed，也不读 app 档位）', async () => {
+    const { decision, resolveWithMeta } = await capFor(
+      { readFailedByKey: { 'admin:miniapp': true } },
+      ClientType.MINIAPP,
+    )
+
+    expect(decision.requireCap).toBe(true)
+    // admin 行读失败不回退 app 档位；最终按 admin-web 最严档位要求 CAP
+    expect(decision.source).toBe('admin-tier')
+    expect(resolveWithMeta).not.toHaveBeenCalledWith('app', ClientType.MINIAPP)
+  })
+
+  it('app 读取失败 / app 停用 / app require_cap=true → 不回退（保持 CAP fail-closed）', async () => {
+    const cases: IPolicyOptions[] = [
+      { readFailedByKey: { 'admin:miniapp': false, 'app:miniapp': true } },
+      { overrides: { 'app:miniapp': { status: false } } },
+      { overrides: { 'app:miniapp': { requireCap: true } } },
+    ]
+
+    for (const options of cases) {
+      const { decision } = await capFor(
+        {
+          ...options,
+          overrides: {
+            ...options.overrides,
+            // 触发回退尝试：admin 行停用
+            'admin:miniapp': { status: false },
+          },
+        },
+        ClientType.MINIAPP,
+      )
+
+      expect(decision.requireCap).toBe(true)
+      expect(decision.source).toBe('admin-tier')
+    }
+  })
+
+  it('admin 正常 + app 坏 → admin 等价门禁先命中，不受 app 影响', async () => {
+    const { decision, resolveWithMeta } = await capFor(
+      {
+        overrides: {
+          'app:miniapp': { status: false, requireCap: true },
+        },
+      },
+      ClientType.MINIAPP,
+    )
+
+    expect(decision.requireCap).toBe(false)
+    expect(decision.source).toBe('native-override')
+    expect(decision.reason).toBe('native_pre_auth_override')
+    expect(resolveWithMeta).not.toHaveBeenCalledWith('app', ClientType.MINIAPP)
+  })
+
+  it('admin require_sign=false / require_mfa=false → 不回退（admin 安全下限不满足）', async () => {
+    for (const patch of [{ requireSign: false }, { requireMfa: false }] as const) {
+      const { decision } = await capFor(
+        { overrides: { 'admin:miniapp': patch } },
+        ClientType.MINIAPP,
+      )
+
+      expect(decision.requireCap, JSON.stringify(patch)).toBe(true)
+      expect(decision.source, JSON.stringify(patch)).toBe('admin-tier')
+    }
+  })
+
+  it('设备未验证 → 不回退（app 档位同样要求 deviceVerified）', async () => {
+    const { decision } = await capFor(
+      { overrides: { 'admin:miniapp': { status: false } } },
+      ClientType.MINIAPP,
+      false,
+    )
+
+    expect(decision.requireCap).toBe(true)
+  })
+
+  it('override 过期后不回退 app 档位（fail-closed；由 CI 的过期断言先红）', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2028-01-01T00:00:00Z'))
+      const { decision, resolveWithMeta } = await capFor({}, ClientType.MINIAPP)
+
+      // 过期 override 不能兑现 admin 等价门禁；`hasAdminNativeException` 仍按「条目
+      // 存在」阻止 app-native 分支，最终回落到 admin-web 最严档 —— app 与 admin 都
+      // 被 CAP 拦住（可用性受损，但不允许静默降档绕过）。
+      expect(decision.requireCap).toBe(true)
+      expect(decision.source).toBe('admin-tier')
+      expect(resolveWithMeta).not.toHaveBeenCalledWith('app', ClientType.MINIAPP)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -765,7 +921,7 @@ describe('auth policy obligations · K7b admin realm × native 载体（不按 a
     ).resolves.toMatchObject({ requireDevice: true })
   })
 
-  it('k7c：admin 策略停用时 miniapp 的 OTP send fail-closed（不回落 app 免 CAP）', async () => {
+  it('k7c：admin 策略停用时 app 账号按 app 档位回退；admin 账号由签发拒绝兜底', async () => {
     const { policy } = createPolicy({
       overrides: { 'admin:miniapp': { status: false } },
     })
@@ -783,10 +939,11 @@ describe('auth policy obligations · K7b admin realm × native 载体（不按 a
       isPostman: false,
     })
 
-    // 声明端可承载 admin ⇒ 登录入口先按 admin 等价门禁；admin 行停用即不放行，
-    // 不能拿 app 的 require_cap=false 当依据（§6.3）。
-    expect(decision.requireCap).toBe(true)
-    expect(decision.source).toBe('admin-tier')
+    // pre-auth 读不到账号 realm：app 账号按 app 档位继续；admin 账号即使过了
+    // CAP，也会在 generateAuthTokens 按 admin 行 status=false 被 40122 拒绝。
+    expect(decision.requireCap).toBe(false)
+    expect(decision.source).toBe('native-override')
+    expect(decision.reason).toBe('native_pre_auth_app_fallback')
   })
 
   it('app×admin-web 仍按 app realm 基线（守卫侧不回退到 admin 档位）', async () => {

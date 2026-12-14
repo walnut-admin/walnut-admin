@@ -212,8 +212,8 @@ export function isWalnutAdminAuthAdmissionOverrideActive(
 /**
  * override 的纯判定（K3 契约）：端点命中 + 未过期 + 声明端非浏览器且被显式列出 +
  * realm floor（除非 `realmAny`）+ 设备已验证（或条目允许无设备）+ 策略读取成功且
- * `require_cap=false`。**原生端只有被显式列进 `clientTypes` 才可能通过** ——
- * 不存在「非浏览器就自动跳过」的路径。
+ * `require_cap=false`；原生端只有被显式列进 `clientTypes` 才可能通过。
+ * `policyRealm=app` 回退不套用 `requiresSignAndMfa`（admin 门禁）。
  */
 export function shouldSkipWalnutAdminAuthCapForOverride(input: {
   entry: IWalnutAdminAuthAdmissionOverride | undefined
@@ -229,6 +229,8 @@ export function shouldSkipWalnutAdminAuthCapForOverride(input: {
   policyRequiresMfa?: boolean
   /** 载体画像允许域；缺省按 contract `getClientProfile` 读取 */
   carrierAllowedRealms?: readonly IWalnutAdminRealm[]
+  /** 策略读取的账号域；缺省 `admin`（既有调用口径） */
+  policyRealm?: IWalnutAdminRealm
   policyReadFailed: boolean
   now?: Date
 }): boolean {
@@ -275,8 +277,15 @@ export function shouldSkipWalnutAdminAuthCapForOverride(input: {
   }
 
   if (entry.requiresSignAndMfa) {
-    // 读失败 / 缺少策略事实时按 false（不放行）；admin floor 正常应为 true
-    if (input.policyRequiresSign !== true || input.policyRequiresMfa !== true) {
+    // `requiresSignAndMfa` 是 admin realm 的等价门禁（admin native 登录入口）；
+    // app realm 没有 MFA 因子通道（require_mfa=false），回退到 app 档位时不能套用，
+    // 否则 app native 的 CAP 例外恒失败。缺省 policyRealm=admin 保持既有行为。
+    const policyRealm = input.policyRealm ?? Realm.ADMIN
+    if (
+      policyRealm === Realm.ADMIN &&
+      (input.policyRequiresSign !== true || input.policyRequiresMfa !== true)
+    ) {
+      // 读失败 / 缺少策略事实时按 false（不放行）；admin floor 正常应为 true
       return false
     }
   }
