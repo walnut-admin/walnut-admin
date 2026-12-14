@@ -236,11 +236,39 @@ describe('179346 auth schema dedup (on real PG)', () => {
         await migrationRunner.release()
       }
 
-      // 179349（并行小程序微信批次）在 179350 之前显式写入的档位：归一不覆盖非默认值，
-      // 恢复该基线后，下方「有效值仍按默认解析」按 miniapp=replace 断言。
+      // 179349（并行小程序微信批次）只服务 app realm：归一不覆盖非默认值。
+      // 必须带 realm 过滤，否则会把 (admin, miniapp) 也改成 replace（K7c admin 行应保持 NULL）。
       await pgDataSource.query(
-        `UPDATE auth_client_policy SET on_new_login = 'replace' WHERE client_type = 'miniapp'`,
+        `UPDATE auth_client_policy
+            SET on_new_login = 'replace'
+          WHERE realm = 'app' AND client_type = 'miniapp'`,
       )
+    })
+
+    afterAll(async () => {
+      // 本 describe 会把六行改成显式值并重放 179350；结束时恢复 K7c 基线，
+      // 避免污染后续 integration / api spec（全列回 NULL，只留 app×miniapp=replace）。
+      await pgDataSource.query(
+        `UPDATE auth_client_policy
+            SET allow_concurrent = NULL,
+                share_token = NULL,
+                max_sessions = NULL,
+                on_new_login = NULL,
+                replace_scope = NULL,
+                absolute_ttl_seconds = NULL,
+                require_device = NULL,
+                require_sign = NULL,
+                require_cap = NULL,
+                require_mfa = NULL,
+                status = true,
+                updated_at = now()`,
+      )
+      await pgDataSource.query(
+        `UPDATE auth_client_policy
+            SET on_new_login = 'replace'
+          WHERE realm = 'app' AND client_type = 'miniapp'`,
+      )
+      policyService.invalidate()
     })
 
     it('version 列存在、NOT NULL、默认 1', async () => {
@@ -348,9 +376,12 @@ describe('179346 auth schema dedup (on real PG)', () => {
         expect(row.status).toBe(true)
         expect(Number(row.version)).toBeGreaterThanOrEqual(1)
 
-        // 179349（小程序微信）显式把 miniapp 配成 replace；其余端在 179350 归一后全部 NULL。
+        // 179349（小程序微信）只把 app realm 的 miniapp 配成 replace；
+        // admin×miniapp 是 K7c 新启用行，179350 归一后保持 NULL。
         const allowedExplicit: Record<string, unknown> =
-          row.client_type === 'miniapp' ? { on_new_login: 'replace' } : {}
+          row.realm === Realm.APP && row.client_type === 'miniapp'
+            ? { on_new_login: 'replace' }
+            : {}
 
         for (const column of [
           'allow_concurrent',
@@ -383,7 +414,7 @@ describe('179346 auth schema dedup (on real PG)', () => {
       for (const { realm, client_type: clientType } of rows) {
         const resolved = await policyService.resolveWithSources(realm, clientType)
 
-        const isMiniapp = clientType === ClientType.MINIAPP
+        const isAppMiniapp = realm === Realm.APP && clientType === ClientType.MINIAPP
         const isAdminNative =
           realm === Realm.ADMIN &&
           (clientType === ClientType.MINIAPP || clientType === ClientType.MOBILE_APP)
@@ -392,13 +423,13 @@ describe('179346 auth schema dedup (on real PG)', () => {
           clientType,
           realm,
           maxSessions: 5,
-          onNewLogin: isMiniapp ? 'replace' : 'reject',
+          onNewLogin: isAppMiniapp ? 'replace' : 'reject',
           requireCap: clientType === ClientType.ADMIN_WEB,
           requireMfa: isAdminNative,
           status: true,
         })
         expect(resolved.sources.maxSessions).toBe('default')
-        expect(resolved.sources.onNewLogin).toBe(isMiniapp ? 'row' : 'default')
+        expect(resolved.sources.onNewLogin).toBe(isAppMiniapp ? 'row' : 'default')
         expect(resolved.sources.status).toBe('row')
         expect(resolved.version).toBeGreaterThanOrEqual(1)
         expect(resolved.updatedAt).toBeInstanceOf(Date)
