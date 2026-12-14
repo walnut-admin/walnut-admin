@@ -7,6 +7,7 @@
  * 机器，清理必须按 deviceId 精确命中；顺手清库会把同机其它会话的数据一起带走。
  */
 import type { RedisClientType } from 'redis'
+import { createHash } from 'node:crypto'
 import { createClient } from 'redis'
 import {
   assertE2eRedisPort,
@@ -302,11 +303,31 @@ export async function readPermissionsCache(
   }
 }
 
+/** 登录 intent 的 Web 设备活跃票索引（`AUTH:INTENT:WEB:<deviceId>`；设备级精确删） */
+export function authIntentWebKey(deviceId: string): string {
+  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_INTENT_WEB}:${deviceId}`
+}
+
+/** 与 `LoginIntentRateService.rateKey` 同口径：`sha256(value)` 前 32 hex */
+function loginIntentRateDigest(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex').slice(0, 32)
+}
+
 /**
- * 该设备的**应用缓存**键模式（全族，逐条对齐 `scripts/redis-gc.ts` 的 `DEVICE_KEY_FAMILIES`
- * 里 `cache:*` / `murlock:*` 那几条，以及服务端的 `WalnutAdminConstAppCacheKeys` 拼法）：
- *
- * - `SYSTEM:DEVICE:<deviceId>` / `SYSTEM:DEVICE:COOKIE_RENEW:<deviceId>`（device.cache）
+ * 设备维度的 `AUTH:INTENT:RATE` 精确键（服务端键里只有摘要，不能按设备 id 模式扫）。
+ * 覆盖 create / status / scan / confirm / exchange 五个 device scope 维度。
+ */
+export function authIntentRateDeviceKeys(deviceId: string): string[] {
+  const digest = loginIntentRateDigest(deviceId)
+  return ['create:device', 'status:device', 'scan:device', 'confirm:device', 'exchange:device'].map(
+    (dimension) => `${CACHE_PREFIX}_${ServerCacheKey.AUTH_INTENT_RATE}:${dimension}:${digest}`,
+  )
+}
+
+/**
+ * 该设备的应用缓存键模式（全族对齐 redis-gc.ts 的 DEVICE_KEY_FAMILIES 与 server 键拼法）：
+ * 设备缓存 / 会话 / 权限 / MFA / OPAQUE / 登录 intent WEB 索引（票本体按 idHash 精确删）/
+ * 签名 / CAP / RSA / 锁与敏感操作授权。LINK: apps/e2e/lib/server-consts.ts
  */
 export function deviceScopedKeyPatterns(deviceId: string): string[] {
   return [
@@ -318,6 +339,7 @@ export function deviceScopedKeyPatterns(deviceId: string): string[] {
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_TOTP}:*:${deviceId}`,
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_WEBAUTN}:*:${deviceId}:*`,
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_OPAQUE_STATE}:*:${deviceId}:*`,
+    authIntentWebKey(deviceId),
     `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_SIGN_TICKET}:${deviceId}`,
     `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_SIGN_AES_KEY}:${deviceId}`,
     `${CACHE_PREFIX}_${ServerCacheKey.SECURITY_CAP_TOKEN}:${deviceId}:*`,
@@ -336,16 +358,38 @@ export function deviceScopedKeyPatterns(deviceId: string): string[] {
 }
 
 /**
- * 删掉该设备上的**全部** Redis 键（用例收尾的自清理用）。**不 FLUSHDB**。
- *
- * 键形见 {@link deviceScopedKeyPatterns}；风控状态见 {@link riskDeviceStatePatterns}
- * （fixture 两处都调，见 `lib/device-fixtures.ts` 的 `cleanupDevices`）。
+ * 删掉该设备上的全部 Redis 键（用例收尾自清理；不 FLUSHDB）。模式见
+ * {@link deviceScopedKeyPatterns}，风控见 {@link riskDeviceStatePatterns}。
+ * 登录 intent 票本体只含 sha256(intentId)：先读 WEB 索引拿 idHash 再精确删。
  */
 export async function deleteDeviceScopedKeys(
   client: E2eRedisClient,
   deviceId: string,
 ): Promise<number> {
-  return deleteByPatterns(client, deviceScopedKeyPatterns(deviceId))
+  const extraKeys: string[] = [...authIntentRateDeviceKeys(deviceId)]
+
+  const webIndexRaw = await client.get(authIntentWebKey(deviceId))
+  if (webIndexRaw !== null) {
+    try {
+      const index = JSON.parse(webIndexRaw) as { idHash?: unknown }
+      if (typeof index.idHash === 'string' && /^[0-9a-f]{64}$/.test(index.idHash)) {
+        extraKeys.push(
+          ...(await scanKeys(
+            client,
+            `${CACHE_PREFIX}_${ServerCacheKey.AUTH_INTENT}:${index.idHash}:*`,
+          )),
+        )
+      }
+    } catch {
+      // 索引损坏时仍删索引本身；票本体按 TTL 过期
+    }
+  }
+
+  const deleted = await deleteByPatterns(client, deviceScopedKeyPatterns(deviceId))
+  if (extraKeys.length === 0) {
+    return deleted
+  }
+  return deleted + (await client.del(extraKeys))
 }
 
 /** 按一组精确键 / 模式扫键并删掉命中项（SCAN 不阻塞，命中为 0 时不发 DEL） */

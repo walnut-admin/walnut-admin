@@ -104,6 +104,15 @@ describe('redactText —— cookie 串与字段形态', () => {
     expect(out).toContain(`verifyCode:${REDACTED}`)
     expect(out).toContain('account_critical')
   })
+
+  it('d4a 登录 intent：claim 请求体里的 verifier 被替换，intentId 保留', () => {
+    const input = `body={ intentId: 'public-intent-id', verifier: 'secret-verifier-value' }`
+    const out = redactText(input)
+
+    expect(out).not.toContain('secret-verifier-value')
+    expect(out).toContain(`verifier:${REDACTED}`)
+    expect(out).toContain(`intentId: 'public-intent-id'`)
+  })
 })
 
 describe('redactText —— 不误杀排障信息', () => {

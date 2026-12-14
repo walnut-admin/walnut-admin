@@ -48,6 +48,9 @@ const SENSITIVE_FIELD_NAMES = [
   'credential',
   // 身份 / MFA 验证码（`verifyCode`）：邮箱 / 手机号绑定与验证的一次性码。
   'verifycode',
+  // D4a 桌面一键登录：Web 持有的 verifier 是换取会话的秘密（服务端只存 hash），
+  // 后端日志中间件会打印 claim 请求体，必须在落盘 / 附件前杀掉。
+  'verifier',
   'access_token',
   'refresh_token',
   'id_token',

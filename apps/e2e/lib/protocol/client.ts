@@ -448,12 +448,22 @@ export class WalnutProtocolClient {
    * login/start（单因子签名）→ 客户端 finishLogin → login/finish（仍单因子：sign guard 在
    * jwt guard 之后、passport 之前，此时 req.user 还未挂）。
    */
-  async login(userName: string, password: string): Promise<WalnutAuthTokens> {
+  async login(
+    userName: string,
+    password: string,
+    options: { clientType?: string } = {},
+  ): Promise<WalnutAuthTokens> {
     await ensureOpaqueReady()
+
+    // 端声明只在登录入口生效（服务端据此签发对应 client_type 的 RT/AT）；
+    // 登录后的请求以 AT 里的 `ct` 为权威，不再需要这个头。
+    const headers =
+      options.clientType === undefined ? undefined : { 'x-client-type': options.clientType }
 
     const { clientLoginState, startLoginRequest } = opaque.client.startLogin({ password })
     const start = await this.request<string>('POST', AuthRoutes.OPAQUE_USER_LOGIN_START, {
       body: { userName, start: startLoginRequest },
+      ...(headers === undefined ? {} : { headers }),
     })
 
     const loginResult = opaque.client.finishLogin({
@@ -472,7 +482,10 @@ export class WalnutProtocolClient {
     const finish = await this.request<{ accessToken: string; sessionKey: string }>(
       'POST',
       AuthRoutes.OPAQUE_USER_LOGIN_FINISH,
-      { body: { userName, finish: loginResult.finishLoginRequest } },
+      {
+        body: { userName, finish: loginResult.finishLoginRequest },
+        ...(headers === undefined ? {} : { headers }),
+      },
     )
 
     this.auth = { accessToken: finish.data.accessToken, sessionKey: finish.data.sessionKey }
@@ -494,13 +507,14 @@ export class WalnutProtocolClient {
 
     const { userName, password } = this.credential
     const { clientLoginState, startLoginRequest } = opaque.client.startLogin({ password })
-    const start = await this.request<string>('POST', AuthRoutes.OPAQUE_USER_REAUTH_START, {
-      body: { start: startLoginRequest },
+    // reauth 是已登录端点的自助动作：必须带 Authorization + 双因子签名（`request` 不带 AT）
+    const start = await this.root<string>('POST', AuthRoutes.OPAQUE_USER_REAUTH_START, {
+      start: startLoginRequest,
     })
 
     const loginResult = opaque.client.finishLogin({
       clientLoginState,
-      loginResponse: start.data,
+      loginResponse: start,
       password,
       identifiers: { client: userName, server: opaqueServerIdentifier() },
     })
@@ -509,13 +523,13 @@ export class WalnutProtocolClient {
       throw new Error('[e2e/protocol] reauth client finishLogin 返回 undefined')
     }
 
-    const finish = await this.request<{ reauthToken: string; expiresIn: number }>(
+    const finish = await this.root<{ reauthToken: string; expiresIn: number }>(
       'POST',
       AuthRoutes.OPAQUE_USER_REAUTH_FINISH,
-      { body: { finish: loginResult.finishLoginRequest } },
+      { finish: loginResult.finishLoginRequest },
     )
 
-    return finish.data.reauthToken
+    return finish.reauthToken
   }
 
   /**

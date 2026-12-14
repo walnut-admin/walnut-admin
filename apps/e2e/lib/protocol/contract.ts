@@ -69,6 +69,13 @@ export const WalnutAdminConstAppSettingType = mod.WalnutAdminConstAppSettingType
 export const WalnutAdminSocketEvents = mod.WalnutAdminSocketEvents
 // 来源：packages/platform-any/contract/src/user-lock.ts —— 锁屏模式（default / idle / security）
 export const LockModeConst = mod.LockModeConst
+// 来源：packages/platform-any/contract/src/client.ts —— 客户端形态（admin-web / admin-desktop / ...）
+export const ClientType = mod.ClientType
+// 来源：packages/platform-any/contract/src/desktop.ts —— 桌面端设备密钥与摘要签名契约
+export const DESKTOP_APPROVE_SIGN_CONTEXT = mod.DESKTOP_APPROVE_SIGN_CONTEXT
+export const DESKTOP_DEVICE_KEY_ALG = mod.DESKTOP_DEVICE_KEY_ALG
+export const DESKTOP_SUMMARY_SIGN_CONTEXT = mod.DESKTOP_SUMMARY_SIGN_CONTEXT
+export const DESKTOP_SUMMARY_VERSION = mod.DESKTOP_SUMMARY_VERSION
 // 来源：packages/platform-any/contract/src/routes.ts —— 认证 / 安全 / 系统 / 应用路由
 export const AppRoutes = mod.AppRoutes
 export const AuthRoutes = mod.AuthRoutes

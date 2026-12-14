@@ -139,6 +139,20 @@ export async function deleteDeviceRow(client: Client, deviceId: string): Promise
 }
 
 /**
+ * 硬删某台设备的桌面设备密钥（`auth_device_key` 是松引用、无外键，fixture 必须自己收尾）。
+ *
+ * 设备行删掉不会级联到这张表 —— 设备密钥用例（D4a 的确认端）造出的 active key
+ * 若留在库里，下一轮同 keyId 的注册会撞 40066。
+ */
+export async function deleteAuthDeviceKeysForDevice(
+  client: Client,
+  deviceId: string,
+): Promise<number> {
+  const result = await client.query('DELETE FROM auth_device_key WHERE device_id = $1', [deviceId])
+  return result.rowCount ?? 0
+}
+
+/**
  * 新设备 / 最近设备用例：把 created_at 回填到 N 毫秒前。
  *
  * 注意 **`updated_at` 不动**（TypeORM 的 UpdateDateColumn 只在 ORM 写时维护，裸 SQL 不回填）；

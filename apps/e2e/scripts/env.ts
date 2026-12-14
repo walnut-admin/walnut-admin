@@ -8,7 +8,8 @@
  *
  * **profile 化（Phase A）**：库名 / 三个端口 / 基线目录 / 锁 key / IP 段全部从
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { generateKeyPairSync } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WalnutAdminConstCookieKeys } from '../lib/protocol/contract.ts'
@@ -75,6 +76,89 @@ export const SERVER_E2E_ENV_FILE = path.join(SERVER_ROOT, 'env-local/.env.e2e')
 export const CREDENTIALS_FILE = path.join(AUTH_DIR, 'credentials.json')
 /** 本轮栈信息 */
 export const STACK_INFO_FILE = path.join(ARTIFACT_DIR, 'stack.json')
+/**
+ * D4a 桌面一键登录的服务端摘要签名密钥（**仅 E2E 测试栈**，gitignored）。
+ *
+ * `.env.stage` 不含 `DESKTOP_SUMMARY_PRIVATE_KEY`（生产由部署注入）；而设备 intent
+ * 所有入口在摘要密钥缺失时按开关关闭处理（50301），所以测试栈必须在启动后端前补一把
+ * 一次性 Ed25519 密钥。主进程（playwright config）生成后落盘，spec 读同一份公钥验签；
+ * 值不打印、不入报告。
+ */
+export const DESKTOP_SUMMARY_KEY_FILE = path.join(ARTIFACT_DIR, 'desktop-summary-key.json')
+
+export interface DesktopSummaryKeyPair {
+  /** PKCS#8 DER 的 base64url（给后端 env `DESKTOP_SUMMARY_PRIVATE_KEY`） */
+  privateKey: string
+  /** Ed25519 原始公钥 JWK x（base64url；spec 验签用） */
+  publicKey: string
+}
+
+let cachedDesktopSummaryKeyPair: DesktopSummaryKeyPair | null = null
+
+/** 读取（首次生成）当前 profile 的测试栈摘要签名密钥 */
+export function ensureDesktopSummaryKeyPair(): DesktopSummaryKeyPair {
+  if (cachedDesktopSummaryKeyPair !== null) {
+    return cachedDesktopSummaryKeyPair
+  }
+
+  const readExisting = (): DesktopSummaryKeyPair | null => {
+    if (!existsSync(DESKTOP_SUMMARY_KEY_FILE)) {
+      return null
+    }
+    try {
+      const parsed = JSON.parse(readFileSync(DESKTOP_SUMMARY_KEY_FILE, 'utf8')) as Partial<
+        Record<keyof DesktopSummaryKeyPair, unknown>
+      >
+      if (
+        typeof parsed.privateKey === 'string' &&
+        parsed.privateKey !== '' &&
+        typeof parsed.publicKey === 'string' &&
+        parsed.publicKey !== ''
+      ) {
+        return { privateKey: parsed.privateKey, publicKey: parsed.publicKey }
+      }
+    } catch {
+      // 损坏的旧文件按不存在处理，下面重新生成
+    }
+    return null
+  }
+
+  const existing = readExisting()
+  if (existing !== null) {
+    cachedDesktopSummaryKeyPair = existing
+    return existing
+  }
+
+  const pair = generateKeyPairSync('ed25519')
+  const privateKey = pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64url')
+  const publicKey = (pair.publicKey.export({ format: 'jwk' }) as { x?: string }).x ?? ''
+  if (publicKey === '') {
+    throw new Error('[e2e/env] 生成 Ed25519 摘要密钥失败：JWK 缺 x')
+  }
+
+  mkdirSync(ARTIFACT_DIR, { recursive: true })
+  const generated: DesktopSummaryKeyPair = { privateKey, publicKey }
+  try {
+    writeFileSync(DESKTOP_SUMMARY_KEY_FILE, `${JSON.stringify(generated)}\n`, {
+      encoding: 'utf8',
+      flag: 'wx',
+      mode: 0o600,
+    })
+  } catch (error) {
+    // 并发生成（两个进程同时首次加载）时以先落盘的那份为准，保证后端与 spec 同钥
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      const raced = readExisting()
+      if (raced !== null) {
+        cachedDesktopSummaryKeyPair = raced
+        return raced
+      }
+    }
+    throw error
+  }
+
+  cachedDesktopSummaryKeyPair = generated
+  return generated
+}
 /**
  * 基线的三个文件。
  *
@@ -269,6 +353,13 @@ export function backendEnvOverrides(): Record<string, string> {
     // - `AUTH_WEBAUTHN_RPID` 还必须等于页面 host（浏览器在 credentials.create/get 前自己先校验）。
     AUTH_WEBAUTHN_RPID: 'localhost',
     AUTH_WEBAUTHN_ORIGIN: WEBAUTHN_WEB_ORIGIN,
+    // 静态代理会把 Host 改写成上游 `127.0.0.1:<backendPort>`，于是浏览器 Origin
+    // （`http://127.0.0.1:<webPort>`）与后端看到的 same-origin 不一致 —— AuthRequestOriginGuard
+    // 靠 CORS 白名单放行本 profile 的页面源（dev 内置白名单只列了 4173，命名 profile 会 40000）。
+    APP_CORS_ALLOW_ORIGINS: `${WEB_ORIGIN},${WEBAUTHN_WEB_ORIGIN}`,
+    // D4a 桌面一键登录：`.env.stage` 没有这把摘要私钥，测试栈在启动后端前生成一次性密钥
+    // （缺失时设备 intent 全部 50301）。spec 用同一文件的公钥验签。
+    DESKTOP_SUMMARY_PRIVATE_KEY: ensureDesktopSummaryKeyPair().privateKey,
   }
 }
 

@@ -34,6 +34,7 @@ export type DeviceKeyFamily =
   | 'cache:auth:mfa:verified'
   | 'cache:auth:mfa:totp'
   | 'cache:auth:mfa:webauthn'
+  | 'cache:auth:intent-web'
   | 'cache:auth:opaque-state'
   | 'cache:security:sign-ticket'
   | 'cache:security:sign-aes-key'
@@ -79,6 +80,7 @@ export const DEVICE_KEY_FAMILIES: readonly {
   { family: 'cache:auth:mfa:verified', prefix: 'WALNUT_CACHE_AUTH:MFA:VERIFIED:', deviceIndex: 4 },
   { family: 'cache:auth:mfa:totp', prefix: 'WALNUT_CACHE_AUTH:MFA:TOTP:', deviceIndex: 4 },
   { family: 'cache:auth:mfa:webauthn', prefix: 'WALNUT_CACHE_AUTH:MFA:WEBAUTN:', deviceIndex: 4 },
+  { family: 'cache:auth:intent-web', prefix: 'WALNUT_CACHE_AUTH:INTENT:WEB:', deviceIndex: 3 },
   { family: 'cache:auth:opaque-state', prefix: 'WALNUT_CACHE_AUTH:OPAQUE_STATE:', deviceIndex: 3 },
   {
     family: 'cache:security:sign-ticket',
@@ -138,6 +140,7 @@ export const DEVICE_KEY_SCAN_PATTERNS: readonly string[] = [
   'WALNUT_CACHE_AUTH:SESSIONS:*',
   'WALNUT_CACHE_AUTH:PERMISSIONS:*',
   'WALNUT_CACHE_AUTH:MFA:*',
+  'WALNUT_CACHE_AUTH:INTENT:WEB:*',
   'WALNUT_CACHE_AUTH:OPAQUE_STATE:*',
   'WALNUT_CACHE_SECURITY:SIGN:*',
   'WALNUT_CACHE_SECURITY:CAP_TOKEN:*',
