@@ -834,7 +834,11 @@ CI / pre-push 执行。至少断言：
   （`e1f37414` / `025ee733` / `abb08831`）；
 - 过时注释清理；
 - `lint:no-npx` 门禁接入 prepush / CI / 发版电池
-  （`d3b63cd8` / `173ff624` / `47e760e3` / `a5a34c3f`）。
+  （`d3b63cd8` / `173ff624` / `47e760e3` / `a5a34c3f`）；
+- 契约门禁硬化：响应码枚举改为顶层 `type + x-extensible-enum`、全量 `enum` 放 `allOf`
+  单元素分支（oasdiff v1.41.0 的 response 侧不认顶层 `x-extensible-enum`，前端错误码联合
+  保留），并登记已批准的 R1 / K7 契约变更（ERR 账本 +8、WARN 账本 +13）
+  （`3efc8c82` / `a01fb9e6`；oasdiff v1.41.0 与 CI 钉版一致）。
 
 ### 验证证据（2026-12-14 本地全量快照）
 
@@ -842,7 +846,7 @@ CI / pre-push 执行。至少断言：
 
 | 套件                               | 结果                                                                            |
 | ---------------------------------- | ------------------------------------------------------------------------------- |
-| unit（`pnpm -C apps/server test`） | 301 files passed / 1 skipped；2781 tests passed / 2 skipped / 0 failed          |
+| unit（`pnpm -C apps/server test`） | 301 files passed / 1 skipped；2783 tests passed / 2 skipped / 0 failed          |
 | security（`test:security`）        | 19 files / 155 tests passed                                                     |
 | integration（`test:integration`）  | 118 files passed；1091 tests passed / 1 skipped；无文件级 beforeAll 失败        |
 | server-e2e observe                 | 35 passed / 46 skipped（5 files pass / 5 skip）                                 |
@@ -853,7 +857,7 @@ CI / pre-push 执行。至少断言：
 | server-e2e app-password            | 9 passed（1 file）                                                              |
 | OpenAPI                            | `openapi:check` exit 0；signKey 的 `x-walnut-guards.mfa: free` 已重导           |
 | 文档构建                           | `build:docs` exit 0；pagefind Indexed 298 pages                                 |
-| prepush                            | 40 段，39 段通过 / 1 段跳过（`contract-diff` 本机缺 oasdiff / docker，CI 权威） |
+| prepush                            | 40 段，40 段真跑通过（`contract-diff` 25.5s 真跑，0 error / 0 warning / 0 info） |
 
 ### 仍待 / 登记
 

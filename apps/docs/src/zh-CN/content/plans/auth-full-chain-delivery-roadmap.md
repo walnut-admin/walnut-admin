@@ -261,7 +261,7 @@ sequenceDiagram
 | K6               | 见 §3.2                                                                                                                              | K5                                      | 见 §3.2                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 见 §3.2                              | **已完成**                                          |
 | R3-B1            | 跨实例事件总线：会话撤销、authzVersion、policy 失效、OAuth SSE 结果投递；reconcile 兜底                                              | R3-B0                                   | 双实例 + 真实 Redis：A 踢人 B 可见；总线断开后 reconcile 收敛；重复 / 乱序 / 未知版本不炸；指标与 runbook                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 关闭总线 → reconcile；配置回退       | **已完成**                                          |
 | R3-B2            | 清理任务：RT 保留窗口、过期撤销批处理、孤儿 / legacy / policy / audit 收敛、dry-run、指标                                            | R3-B0                                   | 真实 PG/Redis：两次执行幂等；保留窗口正确；锁 / 失败 / 并发测试绿；不误删现役会话；指标可抓取                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | 关闭 cron；代码 revert               | **已完成**                                          |
-| T2 / 最终 Review | 全链路系统性真实集成测试 + 独立 Review：所有端、所有登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据、刷新 / 踢人 / 绝对过期 | T、K6、B4、M3、Q3、Q-App、D4b、R3-B1/B2 | 真实 dev server + 测试 PG/Redis + 真实 HTTP / e2e：矩阵全绿；无 mock 认证链；Review P0/P1 关闭或书面接受；runbook 可执行；文档与计划状态一致。自动化证据（2026-12-14 本地全量快照）：unit 301 files / 2781 tests passed（2 skipped）；security 19 files / 155 tests；integration 118 files / 1091 tests passed（1 skipped）；六模式（observe / entry / all / default-deny / admin-native / app-password）server-e2e 全绿；OpenAPI / build:docs 绿；CI 覆盖 test:security + server-e2e；M3 真机、B3/B4/M1 真机/runtime、M2 扫码、D4a 桌面仍待人工证据；Q-App 产品面、D4b loopback UI 仍待人工/产品决策。 | 发布门禁，无业务回滚；失败则阻断发版 | **自动化部分完成（2026-12-14；真机 / 产品面待补）** |
+| T2 / 最终 Review | 全链路系统性真实集成测试 + 独立 Review：所有端、所有登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据、刷新 / 踢人 / 绝对过期 | T、K6、B4、M3、Q3、Q-App、D4b、R3-B1/B2 | 真实 dev server + 测试 PG/Redis + 真实 HTTP / e2e：矩阵全绿；无 mock 认证链；Review P0/P1 关闭或书面接受；runbook 可执行；文档与计划状态一致。自动化证据（2026-12-14 本地全量快照）：unit 301 files / 2783 tests passed（2 skipped）；security 19 files / 155 tests；integration 118 files / 1091 tests passed（1 skipped）；六模式（observe / entry / all / default-deny / admin-native / app-password）server-e2e 全绿；OpenAPI / build:docs / prepush 40/40（contract-diff 真跑）绿；CI 覆盖 test:security + server-e2e；M3 真机、B3/B4/M1 真机/runtime、M2 扫码、D4a 桌面仍待人工证据；Q-App 产品面、D4b loopback UI 仍待人工/产品决策。 | 发布门禁，无业务回滚；失败则阻断发版 | **自动化部分完成（2026-12-14；真机 / 产品面待补）** |
 
 > 2026-12-13 T2 自动化证据（**历史值**：当时专用 suite 名为 `admin-mobile`，K7c 后已改名
 > `admin-native`）：`pnpm -C apps/server test` 2691 passed；`test:security` 154；`test:integration`
@@ -272,13 +272,14 @@ sequenceDiagram
 > 真机 / 产品面项见上表状态。
 >
 > 2026-12-14 T2 自动化证据（**本地全量快照**，计数按当日口径）：`pnpm -C apps/server test`
-> 301 files passed / 1 skipped，2781 tests passed / 2 skipped / 0 failed；`test:security`
+> 301 files passed / 1 skipped，2783 tests passed / 2 skipped / 0 failed；`test:security`
 > 19 files / 155 tests passed；`test:integration` 118 files passed，1091 tests passed / 1 skipped
 > （无文件级 beforeAll 失败）。六模式 `test:server:e2e*`：observe 35 passed / 46 skipped（5/5 files）、
 > entry 45 / 36（6/4）、all 42 / 39（6/4）、default-deny 40 / 41（6/4）、admin-native 13 passed
 > （1 file）、app-password 9 passed（1 file），均 0 failed。`openapi:check` exit 0（signKey 的
 > `x-walnut-guards.mfa: free` 已重导）；`build:docs` exit 0（pagefind Indexed 298 pages）；
-> `prepush` 40 段 39 通过 / 1 跳过（`contract-diff` 本机缺 oasdiff / docker，CI 权威）。
+> `prepush` 40 段 40 段真跑通过（`contract-diff` 25.5s 真跑，0 error / 0 warning / 0 info；
+> 本机 oasdiff v1.41.0 与 CI 钉版一致）。
 > 真机 / 产品面项见上表状态。
 
 ### 3.8 执行顺序（关键路径）

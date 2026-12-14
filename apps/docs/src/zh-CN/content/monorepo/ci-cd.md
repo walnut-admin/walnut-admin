@@ -320,6 +320,12 @@ oasdiff 获取按环境分派：本机 PATH 上的二进制 → 本机 docker da
 先 `git fetch` 一次 `origin/main`，再装钉版 oasdiff（v1.41.0 + 官方 sha256），最后跑同一条
 `pnpm walnut contract:diff`。
 
+本机装 oasdiff v1.41.0（与 CI 钉版同版，2026-12-14 已装入本机 PATH）后 `contract-diff` 可真跑；
+契约差异用响应码 `x-extensible-enum`（顶层 `type + x-extensible-enum`，全量 `enum` 放
+`allOf` 单元素分支）与 ERR / WARN 两份账本处理。同日本地 `prepush` 40 段全部真跑，
+`contract-diff` 25.5s、0 error / 0 warning / 0 info；`a01fb9e6` 登记 8 条 ERR / 13 条 WARN
+（R1 / K7 已批准变更）。
+
 docker 回退**只服务本地**，定位是 best-effort：默认镜像 `tufin/oasdiff:latest`，可用
 `OASDIFF_DOCKER_IMAGE` 覆盖（钉版本 / 换镜像源）。镜像有没有装、拉不拉得动都不进入 CI 判据
 —— CI 始终用钉版二进制，别把 docker 通道当第二个权威通道。
