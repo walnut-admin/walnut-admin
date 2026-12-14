@@ -820,7 +820,7 @@ catalog:
   # （vite 的可选 peer），catalog 取同版，避免双副本。
   sass: 1.108.2
   serve-favicon: 2.5.1
-  sharp: 0.34.5
+  sharp: 0.35.5
   signature_pad: 5.1.8
   socket.io: 4.8.4
   socket.io-client: 4.8.4
