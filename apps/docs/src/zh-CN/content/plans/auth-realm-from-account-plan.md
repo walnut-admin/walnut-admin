@@ -871,10 +871,17 @@ CI / pre-push 执行。至少断言：
 
 - **真机 Keystore 证据**：mobile-app 安全存储的自动化解密 / 重启恢复已测，真机 Keystore
   证据待补。
-- **miniapp DevTools / 真机扫码**：小程序 MFA / 扫码确认的客户端 UI 已落地，DevTools 与
-  真机证据待补。
+- **miniapp DevTools / 真机扫码**：DevTools automator 已补（`test:weapp` 10/10，含扫码 mock；
+  2026-12-14 快照）；真机相机 / 相册 / 原生扫码 UI / 权限弹窗待补。
+- **MFA 第一因子偏差**：第一因子仍先签发 AT / RT（`mfaVerified=false`），业务端点由 MFA guard
+  拦截（40115）；未做到「未完成 MFA 不签发 AT / RT」，见 §7.5.1 已知实现偏差。非越权，登记为
+  后续认证加固批次。
 - **桌面 Electron 人工证据**：D4a 深链一键登录的自动化已绿，安装包 / 真实更新 / 真机人工
   证据待补。
+- **桌面 Electron smoke 隔离**：`apps/desktop/test/smoke` 当前指向本机 dev PG / Redis，且首次
+  运行会给账号绑定 MFA（TOTP，secret 落本地 `.smoke/`），不能作为 CI / 本地自动证据；需补
+  隔离 profile（独立库 / 独立账号，不触碰 dev 数据）。OS 深链 / 原生确认 / 托盘等系统层交互
+  仍人工验证。
 - **APP OPAQUE**：原生 WebView WASM 可用性与包体预算评估通过前不排期（触发条件未满足）。
 - **失败 OTP 审计的 realm**：仍按载体域记录，账号 realm 未解析；成功审计已改用
   `request.user.realm`。
