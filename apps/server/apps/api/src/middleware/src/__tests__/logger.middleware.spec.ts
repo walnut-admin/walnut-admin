@@ -47,6 +47,7 @@ const LEAK_MARKERS = [
   'LEAK_RESET_TOKEN',
   'LEAK_IDENTIFIER',
   'LEAK_USERNAME',
+  'LEAK_VERIFIER',
 ] as const
 
 const WECHAT_LOGIN_PATH = '/w/v1/auth/wechat/login'
@@ -93,6 +94,7 @@ function createRequest(overrides: Record<string, unknown> = {}): Record<string, 
       resetToken: 'LEAK_RESET_TOKEN',
       identifier: 'LEAK_IDENTIFIER',
       userName: 'LEAK_USERNAME',
+      verifier: 'LEAK_VERIFIER',
       nickname: 'walnut',
     },
     realIp: '127.0.0.1',
@@ -206,6 +208,7 @@ describe('loggerMiddleware 入站日志脱敏（R1-3C-5）', () => {
       resetToken: '[MASKED]',
       identifier: '[MASKED]',
       userName: '[MASKED]',
+      verifier: '[MASKED]',
       // 非敏感字段保持可读
       nickname: 'walnut',
     })

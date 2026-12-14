@@ -36,7 +36,7 @@ const SCAN_ROOTS = [
 ] as const
 
 const SENSITIVE_IDENTIFIER =
-  /\b(?:jti|rtJti|atJti|refreshToken|refresh_token|accessToken|access_token|sessionKey|session_key|password|passwd|secret|verifyCode|verify_code|reauthToken|resetToken|identifier|userName|finish|cookie|authorization)\b/i
+  /\b(?:jti|rtJti|atJti|refreshToken|refresh_token|accessToken|access_token|sessionKey|session_key|password|passwd|secret|verifyCode|verify_code|reauthToken|resetToken|identifier|userName|finish|verifier|cookie|authorization)\b/i
 
 const URL_LIKE_IDENTIFIER = /\b(?:path|url|href)\b/i
 
@@ -83,6 +83,7 @@ const REQUIRED_REQUEST_LOG_SENSITIVE_KEYS = [
   'reauthToken',
   'resetToken',
   'finish',
+  'verifier',
 ] as const
 
 /** 从共享 utils 源码里读敏感键数组（不依赖运行时导出，删数组本身也会红）。 */

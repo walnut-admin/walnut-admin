@@ -105,6 +105,7 @@ describe('maskRequestSensitiveFields', () => {
         password: 'pw',
         // phoneCode 走精确键：不能被手机号局部掩码漏成原文
         phoneCode: '654321',
+        verifier: 'v',
         remark: 'keep-me',
       }),
     ).toEqual({
@@ -116,6 +117,7 @@ describe('maskRequestSensitiveFields', () => {
       userName: '[MASKED]',
       password: '[MASKED]',
       phoneCode: '[MASKED]',
+      verifier: '[MASKED]',
       remark: 'keep-me',
     })
   })
@@ -141,6 +143,17 @@ describe('scrubSensitiveLogText', () => {
     expect(scrubbed).not.toContain('def')
     expect(scrubbed).toContain('(jti)=[MASKED]')
     expect(scrubbed).toContain('"reauthToken":"[MASKED]"')
+  })
+
+  it('清洗设备确认 verifier 的 key=value 与 JSON 形态', () => {
+    const scrubbed = scrubSensitiveLogText(
+      'claim failed: verifier=LEAK_VERIFIER; {"verifier":"LEAK_VERIFIER_JSON"}',
+    )
+
+    expect(scrubbed).not.toContain('LEAK_VERIFIER')
+    expect(scrubbed).not.toContain('LEAK_VERIFIER_JSON')
+    expect(scrubbed).toContain('verifier=[MASKED]')
+    expect(scrubbed).toContain('"verifier":"[MASKED]"')
   })
 
   it('普通文案与空串原样保留', () => {

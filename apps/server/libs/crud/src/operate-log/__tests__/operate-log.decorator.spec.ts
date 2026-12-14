@@ -18,6 +18,7 @@ const LEAK_RESET_TOKEN = 'LEAK_RESET_TOKEN'
 const LEAK_VERIFY_CODE = 'LEAK_VERIFY_CODE'
 const LEAK_IDENTIFIER = 'LEAK_IDENTIFIER'
 const LEAK_USERNAME = 'LEAK_USERNAME'
+const LEAK_VERIFIER = 'LEAK_VERIFIER'
 
 const LEAK_MARKERS = [
   LEAK_FINISH,
@@ -26,6 +27,7 @@ const LEAK_MARKERS = [
   LEAK_VERIFY_CODE,
   LEAK_IDENTIFIER,
   LEAK_USERNAME,
+  LEAK_VERIFIER,
 ] as const
 
 const REQUEST_PATH = '/auth/opaque/user/change-password/finish'
@@ -67,6 +69,7 @@ function createHarness() {
       verifyCode: LEAK_VERIFY_CODE,
       identifier: LEAK_IDENTIFIER,
       userName: LEAK_USERNAME,
+      verifier: LEAK_VERIFIER,
       remark: 'keep-me',
     },
     signedCookies: {},
@@ -121,6 +124,7 @@ describe('operate-log requestData：凭据 / 登录标识脱敏', () => {
       verifyCode: '[MASKED]',
       identifier: '[MASKED]',
       userName: '[MASKED]',
+      verifier: '[MASKED]',
       // 非敏感字段保持可读
       remark: 'keep-me',
     })

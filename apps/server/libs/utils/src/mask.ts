@@ -183,6 +183,8 @@ export const REQUEST_LOG_SENSITIVE_KEYS = [
   'resetToken',
   // OPAQUE registration record：与 sys_user_identity.value 是同一份凭据材料
   'finish',
+  // D4a 设备一键登录 claim 的一次性秘密；日志 / 审计不得落原文
+  'verifier',
 ] as const
 
 const REQUEST_LOG_SENSITIVE_KEY_SET = new Set(
@@ -254,6 +256,7 @@ const SENSITIVE_TEXT_KEYS = [
   'resetToken',
   'reset_token',
   'finish',
+  'verifier',
   'js_code',
   'phoneCode',
   'loginCode',
