@@ -229,6 +229,10 @@ tooling（Taro `init`、miniprogram-automator、electron-builder）尤其不友�
 动态加载，工具很难给可靠结论。**可行用法是 triage 优先级**，若要把结论固化就出 VEX
 （OpenVEX 的 `not_affected` + justification），并人工 review + 到期复审。
 
+**2026-12-14 复核（本仓适用性）**：GitHub 原生 reachability analysis 需要 GitHub Enterprise
+Cloud，本仓个人账号 Free 不可用（实测 alert 的 `reachability.verdict = disabled`），因此本仓的
+可达性仍由人工沿锁文件链路判定；若未来转入 GHEC，可开启该能力作为排序信号（仍不自动 dismiss）。
+
 ### 2.5 2025-2026 时间线（与本主题相关）
 
 | 时间       | 变化                                                             | 来源                                                                                                                                                                                                       |

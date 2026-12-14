@@ -81,6 +81,41 @@ overrides:
 4. **不可达** → 档三登记，写明判据 ①②③ 中的哪一个。
 5. **落门禁**：任何「新增」都必须能被 G1 或 G2 拦住（见下节）；修完 / 登记完再更新快照。
 
+### 2.1 告警 SLA 与优先级
+
+内部默认目标（单维护者场景按「下一次可安排修复」理解，不是对外承诺）：
+
+| 优先级 | 判定（先过第 2 节决策树）                                        | 目标时效           |
+| ------ | ---------------------------------------------------------------- | ------------------ |
+| **P0** | critical 且运行期可达；或 CVE 在 CISA KEV 且可达                 | 立即（当天）       |
+| **P1** | high 且运行期可达；或 critical 仅构建 / 开发期但处于 CI / 发布链 | 24–72 小时         |
+| **P2** | moderate 运行期可达；或 high 仅构建 / dev 且不触达产物           | 7–14 天            |
+| **P3** | low、仅 docs 站、或已登记接受项                                  | 维护窗口或季度复核 |
+
+范围说明：
+
+- **已登记接受项与快照残余不走 SLA 计时**：前者按分组注释的 `review-by`、后者按
+  `osv-scanner.toml` 的 `effectiveUntil` 与季度复核节律处理。
+- **新告警先走决策树再套 SLA**：先判可达性与三档处置，SLA 是处置排序目标，不是绕过判据的捷径。
+
+### 2.2 判定因子
+
+| 因子           | 怎么用                                                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **可达性**     | 运行期 > 构建期 > dev > docs / 不加载；手工沿锁文件链路判定（`pnpm -C <importer> why <pkg>`）                                        |
+| **EPSS**       | GitHub alert 自带（`security_advisory.epss.percentage`），`security:reconcile` 每行输出展示；只作排序 / 优先级信号，**不作豁免依据** |
+| **KEV**        | CISA 已知被利用漏洞目录，人工核对 CVE；在列且可达时至少 P1                                                                           |
+| **修复版本**   | `first_patched_version` 为空走换包 / 升父包 / 残余三选一（见决策树第 3 步）                                                          |
+| **依赖 scope** | 区分 runtime / dev，用 `pnpm audit --prod` 对照                                                                                      |
+| **暴露面**     | admin / server 对外运行时 > desktop 安装包 > docs 站 > 构建机                                                                        |
+
+### 2.3 GitHub reachability analysis 不可用记录
+
+GitHub 原生 **reachability analysis** 于 2026-10 公测，但需要 GitHub Enterprise Cloud：
+本仓个人账号 Free 不可用，2026-12-14 实测 alert 的 `reachability.verdict = disabled`。
+因此当前可达性仍靠人工判定（见 2.2）；未来仓库转入 Enterprise Cloud 后可启用该能力，
+但它只作排序信号，**不会自动关闭告警，也不能自动删除 `audit.ignore` 登记**。
+
 ## 3. 门禁清单
 
 | 闸                                      | 触发面                                                                                                                                      | 何时红                                                                                        | 红了怎么办                                                                                                                                    |
@@ -90,6 +125,13 @@ overrides:
 | **G3** `pnpm walnut security:reconcile` | 人工季度对账 + 大升级批次后                                                                                                                 | 不红：只读输出三张清单                                                                        | 按第 4 节 dismiss / 处置；新增欠账回到决策树                                                                                                  |
 | **G4** 依赖自动 PR（Renovate）          | **已引入，保守模式**（`.github/renovate.json`）：周批 `lockFileMaintenance` + 安全 PR 插队；`pnpm-workspace.overrides` 冻结、不开 automerge | —                                                                                             | 版本升级仍以 catalog + 人工批次为主；PR 走仓库 CI + prepush 闸，跑稳后再议 `automergePatch`                                                   |
 | **G5** `pnpm walnut osv:scan`           | CI weekly（`.github/workflows/osv-scanner.yml`，官方 action 钉 `v2.7.1`）+ 本地手动                                                         | 根锁命中 `osv-scanner.toml` 投影之外的漏洞；投影条目过了 `effectiveUntil` 也会复红            | 先按决策树处置；确认不可达才登记 `audit.ignore` 并重跑 `security:reconcile --emit-osv-config`；真实可达走残余 + 快照（见第 7 节）             |
+| **BP** 分支保护 required checks         | GitHub `main` 分支保护（2026-12-14 通过 API 设置）                                                                                          | 必需检查未通过 / 未在该 PR 报告；`strict: false` 不要求分支保持最新                           | 等检查通过；改 CI job 名时同步改分支保护配置                                                                                                  |
+
+**分支保护 required status checks**：`main` 已设为必需的检查包括 CI 的 5 个 job ——
+`Lint / Types / Test / Boundaries`、`Build (server + shared packages, admin if secrets available)`、
+`OpenAPI drift (export + generate)`、`Auth authorization matrix (DB-backed)`、
+`Real server process e2e (dist + HTTP)`，以及 `Dependency review (fail on high)`。
+`strict: false` 表示不要求分支保持最新；改 job 名必须同步改分支保护配置，否则必需检查对不上会卡住 PR。
 
 补充：**G1 的「只减不增」是刻意的**。清账完成前 audit 全量是红的，按阈值设闸会立刻被整段
 豁免；快照让存量可见、新增必红。清掉一条就从快照删一条 —— `audit:check` 会把「快照里已无命中」
@@ -130,6 +172,15 @@ overrides:
 - 权限：dismiss 需要 `security_events` 级权限。本地 PAT 的 GET 已验证可用；**批量 dismiss 前
   先用一条验证 PATCH 权限**，不行就换 `gh auth login` 后用 `gh api`。
 - dismiss 不等于修复：告警随时可 reopen，理由留痕在告警上；季度对账保证不漂移。
+
+### 4.4 EPSS 与登记元数据
+
+- `pnpm walnut security:reconcile` 的每个桶行末尾展示 EPSS 百分比（`EPSS 12.34%`；字段缺失时为
+  `EPSS —`）。EPSS 只用于排序 / 优先级判断，不能作为接受登记的豁免依据。
+- `audit.ignore` 的分组注释须带 `owner: @handle` 与 `review-by: YYYY-MM-DD`（写在 `── … ──`
+  标题行之后）；同组后续条目没有新注释块时沿用上一组元数据。缺 owner / 缺 review-by / 已到期由
+  reconcile 以 warning 告警，30 天内到期用信息行提示。
+- `review-by` 与 osv-scanner 投影的 `effectiveUntil` 对齐（季度复核节拍）；复核时确认条目仍成立后再续期。
 
 ## 5. 本仓案例索引
 
@@ -178,6 +229,9 @@ overrides:
 - `audit.ignore` 的复核：**先删已无命中的条目，再重跑 `pnpm audit`**；
   新增登记必须落在判据 ①②③ 内，真实可达走残余注释。`audit.ignorePrune: true` 只让
   `pnpm audit --fix` 顺带清僵尸条目，不替代这一次人工复核。
+- 登记元数据的复核：`audit.ignore` 每个分组注释带 `owner: @handle` 与 `review-by: YYYY-MM-DD`，
+  与 `osv-scanner.toml` 的 `effectiveUntil` 同节拍；`security:reconcile` 对缺失 / 已到期告警，
+  30 天内到期提示。续期前先按判据 ①②③ 复核条目仍成立，不许只为消警而改日期。
 - audit 快照的复核：与 `audit.ignore` 同期做；`audit:check` 提示「快照里已无命中」时，
   删除对应条目并提交（那就是清账动作）。
 - osv-scanner 投影的复核：改 `audit.ignore` 或快照后重跑 `pnpm walnut security:reconcile

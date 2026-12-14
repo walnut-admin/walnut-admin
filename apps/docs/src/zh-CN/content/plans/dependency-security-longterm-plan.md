@@ -302,3 +302,15 @@ server 的 `express@5.3.0` 不受影响）。
   「登记还在、包已不在」的僵尸条目，也别让 weapp-vite 的新链绕过 audit / OSV 覆盖。
 - **计数会腐烂**：本篇只保留 2026-12-08 的背景读数；实施后以门禁输出与看板为准，不在常驻文件里
   抄读数。
+
+## 6. 流程层补齐（E 系列，2026-12-14）
+
+来源：横向对比 GPT 方案后吸收的 5 个流程层点；技术架构（三档处置、快照棘轮、OSV 投影、Renovate）不变。
+
+| 编号 | 补齐项                                                                   | 状态                                                             |
+| ---- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| E1   | 告警 SLA 与判定因子（可达性 / EPSS / KEV / 修复版本 / scope / 暴露面）   | 已实施（治理页 §2.1–§2.2）                                       |
+| E2   | reconcile 输出 EPSS 信号                                                 | 已实施（`security-reconcile.ts`）                                |
+| E3   | GitHub reachability analysis 可用性记录                                  | 不可用记录（需 GHEC；个人账号 Free 下 API `verdict = disabled`） |
+| E4   | `audit.ignore` 登记 owner / review-by 元数据 + reconcile 缺失 / 到期告警 | 已实施                                                           |
+| E5   | 分支保护 required status checks（CI 5 个 job + Dependency review）       | 已实施（`main` 分支保护配置）                                    |
