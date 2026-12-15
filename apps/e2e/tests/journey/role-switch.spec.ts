@@ -8,6 +8,7 @@ import {
   withPg,
 } from '../../lib/pg.ts'
 import {
+  AppRoutes,
   AuthRoutes,
   MenuType,
   SystemEndpointRoutes,
@@ -17,6 +18,7 @@ import {
 } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
 import { readPermissionsCache, withRedis } from '../../lib/redis.ts'
+import { ServerSettingKey } from '../../lib/server-consts.ts'
 import { captureEnvelopes, loginViaUI, navigateInApp, navigateToRoute } from '../../lib/ui.ts'
 import { expect, test } from '../fixtures.ts'
 import { createJourneyUser } from './journey-support.ts'
@@ -34,6 +36,8 @@ import { createJourneyUser } from './journey-support.ts'
 
 const ROLE_A_PERMISSION = SystemPermissions.USER.LIST
 const ROLE_B_PERMISSION = SystemPermissions.ROLE.LIST
+/** `app.functional.role.defaultRole` 的 seed 兜底（visitor 的 v5 uuid） */
+const DEFAULT_FUNCTIONAL_ROLE_ID = 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6'
 
 interface PermissionsPayload {
   permissionStrings: string[]
@@ -43,6 +47,109 @@ interface ServerEnvelope<T = Record<string, unknown>> {
   code: number
   data: T
   msg?: string
+}
+
+interface AppSettingRow {
+  id: string
+  settingKey: string
+  settingName: string
+  settingValue: string
+  settingType: string
+}
+
+/**
+ * 临时把 `app.functional.role` 配成 GLOBAL / switchable，并返回恢复原值的收尾函数。
+ * 默认 / seed 是 GLOBAL combinable（合并全部绑定角色），J8 断言需要 switchable。
+ * 走真实设置写端点（root）：AppSettingService.update 会刷新缓存、bump data-scope epoch
+ * 并失效授权快照（直接改库 + cache/refresh 不会清快照）；且须在建号 / 登录前设置。
+ */
+async function enableSwitchableRoleSetting(
+  root: Awaited<ReturnType<typeof rootClient>>,
+): Promise<{ restore: () => Promise<void> }> {
+  const settingKey = ServerSettingKey.APP_FUNCTIONAL_ROLE
+  const row = await withPg(async (pg) => {
+    const { rows } = await pg.query<{
+      id: string
+      setting_key: string
+      setting_name: string
+      setting_value: string
+      setting_type: string
+    }>(
+      'SELECT id, setting_key, setting_name, setting_value, setting_type FROM app_setting WHERE setting_key = $1',
+      [settingKey],
+    )
+    const found = rows[0]
+    if (found === undefined) {
+      return null
+    }
+    return {
+      id: found.id,
+      settingKey: found.setting_key,
+      settingName: found.setting_name,
+      settingValue: found.setting_value,
+      settingType: found.setting_type,
+    } satisfies AppSettingRow
+  })
+  if (row === null) {
+    throw new Error(`[e2e/role-switch] app_setting 缺 ${settingKey} 行（seed 应包含）`)
+  }
+
+  let original: Record<string, unknown>
+  try {
+    const parsed = JSON.parse(row.settingValue) as unknown
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('不是 JSON 对象')
+    }
+    original = parsed as Record<string, unknown>
+  } catch (error) {
+    throw new Error(
+      `[e2e/role-switch] ${settingKey} 的 setting_value 不是合法 JSON 对象：${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    )
+  }
+
+  const defaultRole =
+    typeof original.defaultRole === 'string' && original.defaultRole !== ''
+      ? original.defaultRole
+      : DEFAULT_FUNCTIONAL_ROLE_ID
+  const switchableValue = JSON.stringify({
+    ...original,
+    scope: 'global',
+    globalValue: 'switchable',
+    localKey: 'roleMode',
+    defaultRole,
+  })
+
+  const payload = (settingValue: string) => ({
+    settingKey: row.settingKey,
+    settingName: row.settingName,
+    settingValue,
+    settingType: row.settingType,
+  })
+
+  let restored = false
+  const restore = async (): Promise<void> => {
+    if (restored) {
+      return
+    }
+    restored = true
+    await root.root('PUT', `${AppRoutes.SETTING}/${row.id}`, payload(row.settingValue))
+  }
+
+  try {
+    const updated = await root.root<{ settingValue?: string }>(
+      'PUT',
+      `${AppRoutes.SETTING}/${row.id}`,
+      payload(switchableValue),
+    )
+    expect(updated.settingValue, `${settingKey} 未写成 switchable`).toBe(switchableValue)
+  } catch (error) {
+    await restore().catch(() => {})
+    throw error
+  }
+
+  return { restore }
 }
 
 /** 重签 AT 并读 `/auth/permissions`（AT payload 里的 currentRole 会在 refresh 时刷新） */
@@ -61,10 +168,15 @@ test.describe('角色切换 journey', { tag: '@journey' }, () => {
     const suffix = `${Date.now()}`
     const roleAName = `e2e-switch-a-${suffix}`
     const roleBName = `e2e-switch-b-${suffix}`
+    let settingRestore: (() => Promise<void>) | null = null
     let roleAId = ''
     let roleBId = ''
 
     try {
+      // 0. J8 语义是「切 currentRole 只生效当前角色」= 显式 GLOBAL / switchable
+      const setting = await enableSwitchableRoleSetting(root)
+      settingRestore = setting.restore
+
       // 1. 两个角色：A=User+user:list，B=Role+role:list（都带 dept:list）
       const ids = await withPg(async (pg) => {
         return {
@@ -241,6 +353,15 @@ test.describe('角色切换 journey', { tag: '@journey' }, () => {
         await deleteLoginableUser(user)
       }
     } finally {
+      if (settingRestore !== null) {
+        await settingRestore().catch((error: unknown) => {
+          console.warn(
+            `[e2e/role-switch] 恢复 ${ServerSettingKey.APP_FUNCTIONAL_ROLE} 设置失败：${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          )
+        })
+      }
       for (const id of [roleBId, roleAId]) {
         if (id !== '') {
           await withPg((pg) => deleteRoleById(pg, id)).catch(() => {})

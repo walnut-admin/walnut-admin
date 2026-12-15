@@ -557,6 +557,11 @@ export async function restoreBaseline(options: { maintenance: Client }): Promise
   }
   const credentials = readBaselineCredentials(manifest)
 
+  // 角色不在 pg_dump 里：全新集群（CI service container / 清空卷）缺 `walnut_app`，
+  // pg_restore 的 OWNER / GRANT 会批量报 role does not exist；在 DROP/CREATE 前用
+  // 维护连接（superuser）幂等建号并设口令（本地常驻栈已存在时只走 ALTER）。
+  await resetRuntimeRolePassword(options.maintenance)
+
   const container = resolvePgContainer()
   const started = Date.now()
   log(`DROP DATABASE IF EXISTS ${E2E_PG_DB} WITH (FORCE) → CREATE DATABASE（先清空目标库）`)
@@ -582,7 +587,7 @@ export async function restoreBaseline(options: { maintenance: Client }): Promise
 
   log(
     `restore 完成（${formatSeconds(Date.now() - started)}）：迁移头 ${manifest.migrationsHead.id}、菜单 ${facts.menuRows} 行、admin 存在；` +
-      `已重置 ${E2E_PG_APP_USER} 口令、清 Redis 设置缓存、写 ${CREDENTIALS_FILE}（口令取封板时那一份）`,
+      `已确保 ${E2E_PG_APP_USER} 角色存在并重置口令、清 Redis 设置缓存、写 ${CREDENTIALS_FILE}（口令取封板时那一份）`,
   )
 }
 
