@@ -76,6 +76,9 @@ export const DEVICE_KEY_FAMILIES: readonly {
   },
   { family: 'cache:system:device', prefix: 'WALNUT_CACHE_SYSTEM:DEVICE:', deviceIndex: 2 },
   { family: 'cache:auth:sessions', prefix: 'WALNUT_CACHE_AUTH:SESSIONS:', deviceIndex: 3 },
+  // 遗留：设备维度权限缓存已随 Guard 改读 AuthorizationProvider 删除写路径。
+  // 新分层键（AUTH:ROLE/REALM:PERMISSIONS 与 AUTH:USER:AUTHZ:<userId>:<av>）不含 deviceId，
+  // 由 AT TTL / 授权失效路径回收；这里保留旧族只为清理升级前残留的短 TTL 键。
   { family: 'cache:auth:permissions', prefix: 'WALNUT_CACHE_AUTH:PERMISSIONS:', deviceIndex: 3 },
   { family: 'cache:auth:mfa:verified', prefix: 'WALNUT_CACHE_AUTH:MFA:VERIFIED:', deviceIndex: 4 },
   { family: 'cache:auth:mfa:totp', prefix: 'WALNUT_CACHE_AUTH:MFA:TOTP:', deviceIndex: 4 },
@@ -138,6 +141,8 @@ export const DEVICE_KEY_FAMILIES: readonly {
 export const DEVICE_KEY_SCAN_PATTERNS: readonly string[] = [
   'WALNUT_CACHE_SYSTEM:DEVICE:*',
   'WALNUT_CACHE_AUTH:SESSIONS:*',
+  // 仅匹配旧键 `WALNUT_CACHE_AUTH:PERMISSIONS:<userId>:<deviceId>`；新分层键的段名不同
+  // （AUTH:ROLE:PERMISSIONS / AUTH:REALM:PERMISSIONS / AUTH:USER:AUTHZ），不会被扫进来。
   'WALNUT_CACHE_AUTH:PERMISSIONS:*',
   'WALNUT_CACHE_AUTH:MFA:*',
   'WALNUT_CACHE_AUTH:INTENT:WEB:*',

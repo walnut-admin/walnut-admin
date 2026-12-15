@@ -83,11 +83,10 @@ test.describe('IP 黑名单', { tag: '@risk' }, () => {
       )
       captured.stop()
 
-      // 负对照（闭环）：移除 IP + 刷新缓存后，同一 **context**（同设备 / 同登录态）重新加载不再被拒。
-      // 用新页面而不是复用被拒的页面：`captureEnvelopes` 只监听 response，被拒页面在 restore 之前
-      // 发出的请求可能到 restore 之后才返回 —— 那会把「旧请求的 40603」记进新采集数组，造成假红
+      // 负对照（闭环）：移除 IP + 刷新缓存后同一 context 重新加载不再被拒；用新页面避开旧 40603 串台。
+      // **恢复完成前不要关旧页**：AT 只存内存、sessionKey 在旧页 sessionStorage，新页 restore-auth
+      // 要靠 BroadcastChannel 向同源旧页要 key（300ms），先关旧页会被踢回 /auth 等不到 permissions。
       await restore()
-      await session.page.close()
       const recovered = await session.context.newPage()
       const after = captureEnvelopes(recovered)
       await recovered.goto('/')

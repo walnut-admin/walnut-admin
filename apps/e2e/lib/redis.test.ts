@@ -15,7 +15,13 @@ import {
   authIntentRateDeviceKeys,
   deviceScopedKeyPatterns,
   lockCacheKey,
+  realmPermissionsKey,
   riskDeviceStatePatterns,
+  rolePermissionsKey,
+  userAuthzAllPattern,
+  userAuthzGenerationKey,
+  userAuthzPattern,
+  userAuthzVersionKey,
 } from './redis.ts'
 
 /** 构造一个形态合法的设备 id（d1_ + 32 hex） */
@@ -26,6 +32,8 @@ function did(n: number): string {
 const DID = did(1)
 const OTHER_DID = did(2)
 const USER = 'aefa0706-4102-5438-99f3-85e0683335b8'
+const OTHER_USER = 'b7ba1817-5213-6549-aa04-96f1794446c9'
+const ROLE = '33333333-3333-4333-8333-333333333333'
 
 /** 每个键族一条**真实拼法**的样本（与 redis-gc.test.ts 的用例同形，故意重复以交叉校验两处表） */
 const FAMILY_SAMPLES: Array<{ family: DeviceKeyFamily; key: string }> = [
@@ -146,6 +154,53 @@ describe('fixture 清理键模式表', () => {
       expect(pattern).toContain(DID)
       expect(pattern).not.toBe('*')
       expect(pattern).not.toBe('*:*')
+    }
+  })
+})
+
+describe('权限缓存分层键（AUTH:ROLE / REALM / USER:AUTHZ / 世代 / 版本）', () => {
+  it('键形与 server 真源逐字对齐', () => {
+    expect(rolePermissionsKey(ROLE)).toBe(`WALNUT_CACHE_AUTH:ROLE:PERMISSIONS:${ROLE}`)
+    expect(realmPermissionsKey()).toBe('WALNUT_CACHE_AUTH:REALM:PERMISSIONS:admin')
+    expect(realmPermissionsKey('app')).toBe('WALNUT_CACHE_AUTH:REALM:PERMISSIONS:app')
+    expect(userAuthzPattern(USER)).toBe(`WALNUT_CACHE_AUTH:USER:AUTHZ:${USER}:*`)
+    expect(userAuthzAllPattern()).toBe('WALNUT_CACHE_AUTH:USER:AUTHZ:*')
+    expect(userAuthzGenerationKey()).toBe('WALNUT_CACHE_AUTH:USER:AUTHZ_GEN')
+    expect(userAuthzVersionKey(USER)).toBe(`WALNUT_CACHE_AUTH:USER:VERSION:${USER}`)
+  })
+
+  it('用户快照模式只命中自己的键（别的用户不命中）', () => {
+    const pattern = userAuthzPattern(USER)
+    expect(matchesPattern(`WALNUT_CACHE_AUTH:USER:AUTHZ:${USER}:0`, pattern)).toBe(true)
+    expect(matchesPattern(`WALNUT_CACHE_AUTH:USER:AUTHZ:${USER}:12`, pattern)).toBe(true)
+    expect(matchesPattern(`WALNUT_CACHE_AUTH:USER:AUTHZ:${OTHER_USER}:0`, pattern)).toBe(false)
+    expect(matchesPattern(userAuthzVersionKey(USER), pattern)).toBe(false)
+    expect(matchesPattern(userAuthzGenerationKey(), pattern)).toBe(false)
+  })
+
+  it('全清前缀 AUTH:USER:AUTHZ:* 不误伤世代键（下划线区隔，与 server 单测同口径）', () => {
+    const pattern = userAuthzAllPattern()
+    expect(matchesPattern(`WALNUT_CACHE_AUTH:USER:AUTHZ:${USER}:1`, pattern)).toBe(true)
+    expect(matchesPattern(userAuthzGenerationKey(), pattern)).toBe(false)
+    expect(matchesPattern(userAuthzVersionKey(USER), pattern)).toBe(false)
+    expect(matchesPattern(rolePermissionsKey(ROLE), pattern)).toBe(false)
+    expect(matchesPattern(realmPermissionsKey(), pattern)).toBe(false)
+  })
+
+  it('新分层键不含 deviceId：不会进入按设备 id 的清理面（误删共享派生缓存）', () => {
+    const patterns = allPatterns(DID)
+    const layeredKeys = [
+      rolePermissionsKey(ROLE),
+      realmPermissionsKey('admin'),
+      `WALNUT_CACHE_AUTH:USER:AUTHZ:${USER}:0`,
+      userAuthzGenerationKey(),
+      userAuthzVersionKey(USER),
+    ]
+    for (const key of layeredKeys) {
+      expect(
+        patterns.filter((pattern) => matchesPattern(key, pattern)),
+        `${key} 不应被设备清理模式命中`,
+      ).toEqual([])
     }
   })
 })

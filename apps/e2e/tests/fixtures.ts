@@ -195,11 +195,12 @@ export const test = base.extend<
   authedContext: [
     async ({ browser }, use) => {
       const context = await newBrowserContext(browser)
-      const page = await context.newPage()
-      await loginViaUI(page)
-      trackWorkerDevice(await resolveDeviceId(page))
-      // 登录页关闭后登录态仍留在 context（cookies + localStorage + IndexedDB）里
-      await page.close()
+      const holder = await context.newPage()
+      await loginViaUI(holder)
+      trackWorkerDevice(await resolveDeviceId(holder))
+      // **保留 holder 页面直到 context 关闭**：AT 只存内存、sessionKey 在 sessionStorage（按标签页隔离），
+      // 新开 authedPage 走 restore-auth 时需经 BroadcastChannel 向同源标签页要 sessionKey（300ms），
+      // 关掉 holder 会必然被踢回 /auth；它留在同源页面，由 context.close() 一并回收。
       await use(context)
       await context.close()
     },
