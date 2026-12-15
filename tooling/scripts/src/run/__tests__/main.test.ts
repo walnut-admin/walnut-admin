@@ -10,6 +10,7 @@
 
 import type { CommandExecutor } from '../execute.ts'
 import type { CommandPicker } from '../select.ts'
+import { Buffer } from 'node:buffer'
 import fs from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PreconditionError } from '../../lib/errors.ts'
@@ -29,9 +30,19 @@ describe('main —— 没有给 id 时的交互多选', () => {
     written = []
     executed = []
     // 同 execute.test.ts：非 TTY 下 log.ts 走 fs.writeSync，拦它就能捕获输出
-    vi.spyOn(fs, 'writeSync').mockImplementation(((fd: number, text: string) => {
-      written.push({ fd, text })
-      return 0
+    vi.spyOn(fs, 'writeSync').mockImplementation(((
+      fd: number,
+      data: string | Buffer,
+      offset = 0,
+      length?: number,
+    ) => {
+      if (typeof data === 'string') {
+        written.push({ fd, text: data })
+        return Buffer.byteLength(data)
+      }
+      const chunk = data.subarray(offset, offset + (length ?? data.length - offset))
+      written.push({ fd, text: chunk.toString('utf8') })
+      return chunk.length
     }) as never)
   })
 

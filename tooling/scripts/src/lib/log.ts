@@ -1,19 +1,95 @@
 /**
- * 人类输出的**唯一出口**：口径只有一条 —— TTY 走 `stream.write`，管道走 `fs.writeSync`。
+ * 人类输出的唯一出口：TTY 走 `stream.write`，管道走同步写（`writeAllSync`）。
  *
- * 为什么 TTY **不能**用 `fs.writeSync`（真实回归）：Windows 上 `process.stdout` 对 TTY 走
- * `WriteConsoleW`（宽字符，控制台按 Unicode 显示）；而 `fs.writeSync(1, text)` 往文件描述符写的是
- * **UTF-8 字节**，控制台按当前代码页（简体中文 Windows 是 CP936）解释 ⇒ 中文全成乱码。
- * 为什么管道**不能**用 `stream.write`：指向**管道**的 stdout 是异步的，紧跟其后的 `process.exit()`
- * 会把还没冲刷的缓冲丢掉 —— 实测 `… | cat` 这类非 TTY 调用里退出码是对的、**拒绝理由一个字都没出来**。
- * 管道按字节读、不经代码页，故 `fs.writeSync` 在那里既正确（UTF-8）又是同步的；TTY 的写入本来就是
+ * TTY 不能用 `fs.writeSync`：Windows 控制台走 `WriteConsoleW`，UTF-8 字节会被按 CP936 解成乱码。
+ * 管道不能用 `stream.write`：异步缓冲会被紧随的 `process.exit()` 丢掉，`| cat` 下拒绝理由全没。
+ * 管道同步写须处理背压/部分写：非阻塞管道上 `fs.writeSync` 会抛 EAGAIN（E2E 夜跑构建崩溃）
+ * 或只写一部分字节，故按 offset 补齐全量、遇 EAGAIN/0 同步小睡重试并设等待上限。
  */
 
+import { Buffer } from 'node:buffer'
 import fs from 'node:fs'
 import process from 'node:process'
 
 /** 只吞这几类：父进程提前收工（`| head`）与句柄失效 */
 const SWALLOWED_WRITE_ERRORS = new Set(['EPIPE', 'EBADF', 'ERR_STREAM_DESTROYED', 'ESTALE'])
+
+/** `EAGAIN` 的同步重试上限（毫秒）：防管道真的死掉时无限等待 */
+const DEFAULT_MAX_WAIT_MS = 5_000
+
+/** 每次背压重试的小睡时长（毫秒） */
+const RETRY_SLEEP_MS = 1
+
+/** 可注入的同步写依赖（单测用；生产走缺省实现） */
+export interface WriteAllDeps {
+  /** 同步写 fd；签名与 `fs.writeSync(fd, buf, offset, length)` 对齐 */
+  writeSync?: (fd: number, buffer: Buffer, offset: number, length: number) => number
+  /** 背压时的小睡（同步阻塞）；缺省用 `Atomics.wait` 睡 1ms */
+  sleep?: (ms: number) => void
+  /** EAGAIN 重试的总等待上限（毫秒）；缺省 5000 */
+  maxWaitMs?: number
+}
+
+/** 同步小睡：`Atomics.wait` 不依赖计时器，管道同步写路径里也能安全阻塞 */
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+function isSwallowedWriteError(error: unknown): boolean {
+  const code = (error as { code?: unknown }).code
+  return typeof code === 'string' && SWALLOWED_WRITE_ERRORS.has(code)
+}
+
+function isEagain(error: unknown): boolean {
+  const code = (error as { code?: unknown }).code
+  return code === 'EAGAIN' || code === 'EWOULDBLOCK'
+}
+
+/**
+ * 同步把 `text` 的 UTF-8 字节全量写入 `fd`：部分写累加 offset；`EAGAIN`/返回 0 时同步小睡重试，
+ * 超过 `maxWaitMs` 抛带说明的错误；`EPIPE` 等可吞句柄错误静默返回，其余错误原样抛出。
+ */
+export function writeAllSync(fd: number, text: string, deps: WriteAllDeps = {}): void {
+  const writeSync =
+    deps.writeSync ??
+    ((targetFd, buffer, offset, length) => fs.writeSync(targetFd, buffer, offset, length))
+  const sleep = deps.sleep ?? sleepSync
+  const maxWaitMs = deps.maxWaitMs ?? DEFAULT_MAX_WAIT_MS
+  const buffer = Buffer.from(text)
+  let offset = 0
+  let waitedMs = 0
+  let lastEagain: unknown
+  while (offset < buffer.length) {
+    try {
+      const written = writeSync(fd, buffer, offset, buffer.length - offset)
+      if (written > 0) {
+        offset += written
+        continue
+      }
+      // 返回 0：与 EAGAIN 同样视为暂时写不进去，走同一套等待上限
+      if (waitedMs >= maxWaitMs) {
+        throw new Error(
+          `writeAllSync: fd ${fd} 写入返回 0（背压），已等待 ${waitedMs}ms（上限 ${maxWaitMs}ms）后放弃（已写 ${offset}/${buffer.length} 字节）`,
+          { cause: lastEagain },
+        )
+      }
+      sleep(RETRY_SLEEP_MS)
+      waitedMs += RETRY_SLEEP_MS
+    } catch (error) {
+      if (isSwallowedWriteError(error)) return
+      if (!isEagain(error)) throw error
+      lastEagain = error
+      if (waitedMs >= maxWaitMs) {
+        throw new Error(
+          `writeAllSync: fd ${fd} 写入持续遇到 EAGAIN，已等待 ${waitedMs}ms（上限 ${maxWaitMs}ms）后放弃（已写 ${offset}/${buffer.length} 字节）`,
+          { cause: error },
+        )
+      }
+      sleep(RETRY_SLEEP_MS)
+      waitedMs += RETRY_SLEEP_MS
+    }
+  }
+}
 
 /** 横幅边框宽度：确定值（无颜色码、无终端探测），因此测试可以逐字节断言 */
 const RULE = '─'.repeat(62)
@@ -25,10 +101,9 @@ export function writeOut(text: string, toStdErr: boolean): void {
       stream.write(text)
       return
     }
-    fs.writeSync(toStdErr ? 2 : 1, text)
+    writeAllSync(toStdErr ? 2 : 1, text)
   } catch (error) {
-    const code = (error as { code?: unknown }).code
-    if (typeof code !== 'string' || !SWALLOWED_WRITE_ERRORS.has(code)) throw error
+    if (!isSwallowedWriteError(error)) throw error
   }
 }
 
