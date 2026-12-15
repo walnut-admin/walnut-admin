@@ -56,6 +56,10 @@ export function setupSocket() {
   socket.on(
     AppSocketEvents.FORCE_QUIT,
     async (payload: IWalnutAdminSocketEventDataMap['force:quit']) => {
+      // 只处理当前活跃 socket 的事件：destroySocket 后旧实例的迟到事件不得触发登出
+      if (getSocketInstance() !== socket) {
+        return
+      }
       console.log('[Socket] FORCE_QUIT received:', payload.strategy)
 
       const strategyMap: Record<

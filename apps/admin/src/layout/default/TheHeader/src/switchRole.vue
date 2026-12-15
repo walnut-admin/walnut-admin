@@ -1,7 +1,6 @@
 <script lang="ts" setup>
 import { useState } from '@walnut/client/hooks/core/useState'
 import { computed } from 'vue'
-import { switchRoleAPI } from '@/api/system/user_me'
 import { useForm } from '@/components/UI/Form'
 import { useAppConfirm } from '@/hooks/component/useConfirm'
 import { useAppMessage } from '@/hooks/component/useMessage'
@@ -50,9 +49,9 @@ const [register, { onOpen }] = useForm<typeof formData.value>({
       )
       if (confirmed) {
         try {
-          await switchRoleAPI(formData.value.roleId!)
+          // 顺序由 store 收口：先断本页 socket，再发切换 PATCH，最后刷新 AT/权限并重连
+          await userStoreAuth.SwitchRole(formData.value.roleId!)
           useAppMessage()
-          await userStoreAuth.ExecuteAfterSwitchRole()
         } finally {
           done()
         }

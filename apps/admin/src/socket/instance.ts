@@ -56,12 +56,17 @@ export function unregisterSocketEvent(event: IWalnutAdminSocketEvents) {
 }
 
 export function destroySocket() {
-  if (socket) {
-    Object.values(AppSocketEvents).forEach((event) => {
-      unregisterSocketEvent(event)
-    })
-    socket.disconnect()
-    socket = null
-    console.info('[Socket] Disconnected')
+  const target = socket
+  if (!target) {
+    return
   }
+  Object.values(AppSocketEvents).forEach((event) => {
+    unregisterSocketEvent(event)
+  })
+  // 先摘模块句柄并移除全部监听（含直接挂载的 FORCE_QUIT），再断开：角色自切换窗口里
+  // 服务端 bump 授权版本会立刻推 FORCE_QUIT；监听若还活着会触发 Signout 撤销 RT。
+  socket = null
+  target.removeAllListeners()
+  target.disconnect()
+  console.info('[Socket] Disconnected')
 }
