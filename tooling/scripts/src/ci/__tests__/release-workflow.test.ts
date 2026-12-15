@@ -49,9 +49,9 @@ describe('release.yml —— 镜像构建与推送', () => {
     expect(workflow.match(/^\s+load: true\s*$/gm)?.length ?? 0).toBeGreaterThanOrEqual(2)
   })
 
-  it('每个 push 都经过带 timeout 的重试循环，且默认 3 次 × 5 分钟', () => {
-    expect(workflow).toContain('PUSH_TIMEOUT: 5m')
-    expect(workflow).toContain('PUSH_ATTEMPTS: 3')
+  it('每个 push 都经过带 timeout 的重试循环，且默认 2 次 × 15 分钟', () => {
+    expect(workflow).toContain('PUSH_TIMEOUT: 15m')
+    expect(workflow).toContain('PUSH_ATTEMPTS: 2')
     expect(workflow).toContain('timeout --foreground --kill-after=30s "$PUSH_TIMEOUT" docker push')
     expect(workflow).toContain('attempt=$((attempt + 1))')
     // 不允许任何步骤绕过重试直接裸推
