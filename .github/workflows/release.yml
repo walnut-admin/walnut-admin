@@ -114,6 +114,7 @@ jobs:
       # 常规发版命中 registry 缓存后只推 ~2MB 应用层；但升级基础镜像（如 Node 24.24.0 的
       # 51.31MB 新 base layer）时需一次性上传大层，实测 5 分钟传不完（超时日志只剩该层
       # Waiting），故放宽到 15 分钟 × 2 次；base layer 进 CCR 后后续发版恢复分钟级。
+      # 跨境仍传不动新 base layer 时，先用 warm-registry-base.yml 在服务器侧预暖（见 deploy/README.md）。
       PUSH_TIMEOUT: 15m
       PUSH_ATTEMPTS: 2
     steps:

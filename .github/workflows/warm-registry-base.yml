@@ -1,0 +1,101 @@
+name: Warm registry base image
+
+# 基础镜像层预暖（仅手动触发，不随 push / PR / tag 自动跑）。
+#
+# 什么时候用：apps/server/Dockerfile 的 FROM（或其它被 FROM 的基础镜像）换到新镜像时。
+# GitHub hosted runner 跨境向 ccr.ccs.tencentyun.com 上传单个大 blob 实测只有 12-30KB/s
+# （Node 24.24.0 的 51.31MB base layer 15 分钟传不完、重试还会从头来）；而基础层 blob 一旦
+# 已存在于 backend 仓库，后续 release.yml 的 `docker push backend:vX.Y.Z` 就会显示
+# `Layer already exists`，只上传 app-overlay / manifest / config 等小对象。
+#
+# 做法：在腾讯云生产服务器（同区域到 Docker Hub / CCR 都快）上拉取基础镜像，原样 retag 成
+# ccr.ccs.tencentyun.com/tron1997/backend:<target_tag> 并推送，把基础层 blob 预置进 backend 仓库。
+# 日常应用发版**不需要**跑本 workflow；预暖 tag 只作占位，不参与部署（deploy 只拉发布 tag）。
+#
+# 用法：Actions → Warm registry base image → Run workflow
+#   source_image（默认 node:24.24.0-bookworm-slim）：要预暖的基础镜像
+#   target_tag（默认 base-node-24.24.0）：backend 仓库里的预暖 tag（勿与 vX.Y.Z 发布 tag 冲突）
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_image:
+        description: 要预暖的基础镜像（如 node:24.24.0-bookworm-slim）
+        required: true
+        type: string
+        default: node:24.24.0-bookworm-slim
+      target_tag:
+        description: backend 仓库里的预暖 tag（如 base-node-24.24.0；勿用发布 tag）
+        required: true
+        type: string
+        default: base-node-24.24.0
+
+concurrency:
+  group: warm-registry-base
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    name: Pre-seed base image in TCR
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Pull and push base image on server
+        uses: appleboy/ssh-action@v0.1.10
+        env:
+          SOURCE_IMAGE: ${{ inputs.source_image }}
+          TARGET_TAG: ${{ inputs.target_tag }}
+          TCR_USERNAME: ${{ secrets.TCR_USERNAME }}
+          TCR_PASSWORD: ${{ secrets.TCR_PASSWORD }}
+        with:
+          host: ${{ secrets.PROD_SERVER_HOST }}
+          username: ${{ secrets.PROD_SERVER_USERNAME }}
+          password: ${{ secrets.PROD_SERVER_PASSWORD }}
+          command_timeout: 15m
+          envs: SOURCE_IMAGE,TARGET_TAG,TCR_USERNAME,TCR_PASSWORD
+          script: |
+            set -euo pipefail
+
+            REGISTRY=ccr.ccs.tencentyun.com
+            NAMESPACE=tron1997
+            IMAGE=backend
+
+            # workflow_dispatch 的输入不可信：拼进 docker 命令之前先按白名单字符校验。
+            if ! printf '%s' "$SOURCE_IMAGE" | grep -Eq '^[A-Za-z0-9._:/@-]+$'; then
+              echo "ERROR: source_image 含非法字符（只允许 [A-Za-z0-9._:/@-]）"
+              exit 1
+            fi
+            case "$SOURCE_IMAGE" in
+              -*) echo "ERROR: source_image 不能以 - 开头（防被 docker 当成选项）"; exit 1 ;;
+            esac
+            if ! printf '%s' "$TARGET_TAG" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+              echo "ERROR: target_tag 含非法字符（只允许 [A-Za-z0-9._-]）"
+              exit 1
+            fi
+            test -n "${TCR_USERNAME:-}" || { echo "ERROR: 缺少 TCR_USERNAME secret"; exit 1; }
+            test -n "${TCR_PASSWORD:-}" || { echo "ERROR: 缺少 TCR_PASSWORD secret"; exit 1; }
+
+            TARGET_IMAGE="${REGISTRY}/${NAMESPACE}/${IMAGE}:${TARGET_TAG}"
+
+            echo "==> docker pull ${SOURCE_IMAGE}"
+            # 服务器到 Docker Hub 通常比 GitHub runner 快；这里慢或失败时日志可直接看到原因
+            docker pull "$SOURCE_IMAGE"
+
+            echo "==> docker login ${REGISTRY}"
+            # 密码只经 stdin 传给 docker login，不落到命令行参数或日志
+            printf '%s\n' "$TCR_PASSWORD" | docker login "$REGISTRY" -u "$TCR_USERNAME" --password-stdin
+
+            echo "==> docker tag ${SOURCE_IMAGE} -> ${TARGET_IMAGE}"
+            docker tag "$SOURCE_IMAGE" "$TARGET_IMAGE"
+
+            echo "==> docker push ${TARGET_IMAGE}"
+            docker push "$TARGET_IMAGE"
+
+            echo "==> image summary"
+            docker image inspect "$SOURCE_IMAGE" --format 'source: id={{.Id}} repodigests={{json .RepoDigests}} size={{.Size}}'
+            docker image inspect "$TARGET_IMAGE" --format 'target: id={{.Id}} repodigests={{json .RepoDigests}} size={{.Size}}'
+
+            # 刻意不 docker logout：服务器上的部署步骤（docker compose pull）依赖本机保存的 CCR 登录态
