@@ -1,14 +1,14 @@
 /**
- * 第 4–5 步的步骤体：总览确认 → 提交 / 门禁 / 打标 / 推送。
+ * 第 4–5 步的步骤体：总览确认 → 提交 / 门禁 / release PR 合并 / 打标 / 推 tag。
  *
- * 为什么单独成模块：这几步是**不可逆动作**（commit / tag / push），它们的守卫
- * （未消费意图、HEAD 版本、tag 指向、提交后干净、**门禁在打标之前**）必须挨着动作写才看得出顺序。
- *
- * 失败口径：一律经 `ui.die(码, 话)` 交给 CLI —— 本模块不自己退出（退出码是 CLI 的策略）。
- * 不做什么：不消费意图（consume.ts）、不算版本号、不写 changelog。
+ * 不可逆动作（commit / 推分支 / 建 PR / 合并 / tag / push）的守卫必须挨着动作写：未消费意图、
+ * HEAD 版本、tag 指向、提交后干净、**门禁在一切远端写入之前**。main 受分支保护 ⇒ release 提交
+ * 先推到 `release/vX.Y.Z` 临时分支，经 CI 检查后合并，再把 tag 打在合并提交上并只推 tag。
+ * 失败口径一律经 `ui.die` 交给 CLI；不消费意图、不算版本号、不写 changelog。
  */
 
 import type { ReleaseArgs, SkipGates } from './args.ts'
+import type { GithubClient, GithubPullRequest, GithubRepo } from './github.ts'
 import type { Intent } from './intents.ts'
 import type { ReleaseUi } from './ui.ts'
 import fs from 'node:fs'
@@ -16,9 +16,7 @@ import path from 'node:path'
 import { runArgs } from '@walnut/scripts/lib/child-run'
 import { SKIPPED_EXIT_CODE } from '@walnut/scripts/lib/errors'
 import {
-  branchIsPushed,
   changedFileCount,
-  currentBranch,
   headCommit,
   headSubject,
   porcelain,
@@ -29,8 +27,37 @@ import {
 import { assertSafeRef } from '@walnut/scripts/lib/ref-guard'
 import { REPO_ROOT } from '@walnut/scripts/lib/repo-root'
 import { skipGatesLabel } from './args.ts'
+import {
+  createPullRequest,
+  deleteBranchRef,
+  findPullRequestsByHead,
+  getPullRequest,
+  listCheckRunsForRef,
+  mergePullRequest,
+} from './github.ts'
+import { isAncestor, remoteBranchCommit, revParseCommit } from './release-git.ts'
+import {
+  buildMergeCommitTitle,
+  buildReleasePrBody,
+  buildReleasePrTitle,
+  RELEASE_PR_POLL_INTERVAL_DEFAULT_MS,
+  RELEASE_PR_REQUIRED_CHECKS,
+  releaseBranchForVersion,
+  releasePrWaitTimeoutMs,
+  waitForReleasePr,
+} from './release-pr.ts'
 import { summaryLines } from './report.ts'
 import { unconsumedIntents, versionAtRef } from './workspace.ts'
+
+/**
+ * 推送提示（release 分支与 tag 两次 push 共用）。段数**不写数字**：这张表一直在加段，
+ * 写死的那个数没有门禁拦得住（判据式措辞才是防腐）。真源是
+ * tooling/scripts/src/ci/prepush.ts 的 PREPUSH_GATES，本包不去 import 它的长度。
+ */
+const PUSH_HINT =
+  '远端 pre-receive 之前会先跑本仓的 pre-push 门禁（`pnpm --silent prepush`：' +
+  '段表在 tooling/scripts/src/ci/prepush.ts，并行执行、每段报耗时、跳过与通过分开报），' +
+  '冷缓存数分钟属预期；心跳会告诉你是「在跑」还是「卡住了」。'
 
 // ── 全量电池（发版前在本地跑 CI 会跑的那些面）────────────────────────────────
 
@@ -362,9 +389,10 @@ export async function runReleaseBattery(
 }
 
 /**
- * 打 tag **之前**跑的门禁。release 自己不跑门禁时完全依赖 push 触发的 pre-push 钩子，
- * 而 push 发生在打 tag 之后 —— 「本地全绿、发版成功、CI verify 却红」是可达的，那时远端
- * 已有指向坏提交的 tag。两个调用点都在打完 tag 之前：失败不留本地 tag，改完重跑即可。
+ * 打 tag 与推 release 分支 **之前**跑的门禁。release 自己不跑门禁时完全依赖 push 触发的
+ * pre-push 钩子，而 push 发生在打 tag 之后 —— 「本地全绿、发版成功、CI verify 却红」是可达的，
+ * 那时远端已有指向坏提交的 tag/PR。调用点在所有远端写入（推分支 / 建 PR / 合并 / tag / 推 tag）
+ * 之前：失败不留本地 tag、不产生远端 release 分支或 PR，改完重跑即可。
  */
 async function runReleaseGates(ui: ReleaseUi, target: string, skipGates: SkipGates): Promise<void> {
   if (skipGates === 'all') {
@@ -445,9 +473,87 @@ export async function confirmSummary(
 // ── 第 5 步：提交 / 打标 / 推送 ───────────────────────────────────────────
 
 export interface CommitTagPushOptions {
-  /** 版本改动是否还没提交（`versionConsumed`）。false = 补推续跑，**不许** `git add -A` */
+  /** 版本改动是否还没提交（`versionConsumed`）。false = 续跑，**不许** `git add -A` */
   commit: boolean
   skipGates: SkipGates
+  /** 写权限 GitHub 凭据与仓库坐标（进入本步前已校验 token 存在） */
+  github: { token: string; repo: GithubRepo }
+  /** PR 正文里的版本跃迁 / 基线 tag */
+  baseTag: string | null
+  fromVersion: string | null
+  baseBranch: string
+}
+
+export interface StepCommitResult {
+  tag: string
+  prNumber: number | null
+  prUrl: string | null
+  mergeCommitSha: string | null
+  tagPushed: boolean
+}
+
+/** release 分支推送 argv：首次创建 / force-with-lease 更新（分支是 throwaway，但 lease 仍保安全） */
+export function buildReleaseBranchPushArgs(
+  releaseBranch: string,
+  leaseSha: string | null,
+): string[] {
+  const safe = assertSafeRef(releaseBranch, '分支名')
+  const refspec = `HEAD:refs/heads/${safe}`
+  if (leaseSha === null) return ['-C', REPO_ROOT, 'push', 'origin', refspec]
+  if (!/^[0-9a-f]{40,64}$/.test(leaseSha)) {
+    throw new Error(`--force-with-lease 需要完整 commit sha，收到：${leaseSha.slice(0, 20)}`)
+  }
+  return [
+    '-C',
+    REPO_ROOT,
+    'push',
+    `--force-with-lease=refs/heads/${safe}:${leaseSha}`,
+    'origin',
+    refspec,
+  ]
+}
+
+/** 只推 tag 的 argv（不推 main；tag 推送触发 release.yml） */
+export function buildTagPushArgs(tag: string): string[] {
+  return ['-C', REPO_ROOT, 'push', 'origin', assertSafeRef(tag, 'tag 名')]
+}
+
+async function fetchOriginMain(ui: ReleaseUi): Promise<void> {
+  ui.log('拉取 origin/main（确认 release 提交是否已合并 / 取远端最新合并提交）...')
+  try {
+    await runArgs('git', ['-C', REPO_ROOT, 'fetch', 'origin', 'main'], {
+      hint: 'fetch origin main：只更新远端跟踪引用，不推 main',
+      ...ui.childOptions(),
+    })
+  } catch (error: any) {
+    ui.die(1, `git fetch origin main 失败：${error?.message ?? error}`)
+  }
+}
+
+async function fastForwardLocalMain(ui: ReleaseUi): Promise<void> {
+  const originMain = revParseCommit('origin/main')
+  ui.log(`把本地 main fast-forward 到 origin/main（${originMain.slice(0, 12)}）...`)
+  try {
+    await runArgs('git', ['-C', REPO_ROOT, 'merge', '--ff-only', 'origin/main'], {
+      hint: 'fast-forward 本地 main 到远端合并提交（不改写历史）',
+      ...ui.childOptions(),
+    })
+  } catch (error: any) {
+    ui.die(1, `无法把本地 main fast-forward 到 origin/main：${error?.message ?? error}`)
+  }
+}
+
+async function findPrsOrDie(
+  ui: ReleaseUi,
+  client: GithubClient,
+  headBranch: string,
+  state: 'open' | 'all',
+): Promise<GithubPullRequest[]> {
+  try {
+    return await findPullRequestsByHead(client, headBranch, state)
+  } catch (error: any) {
+    ui.die(1, `查询 release 分支 ${headBranch} 的 PR 失败：${error?.message ?? error}`)
+  }
 }
 
 /** `openapi.json` 里 `info.version` 的纯解析（文件缺失 / 坏 JSON 返回 null） */
@@ -503,15 +609,18 @@ async function syncOpenapiArtifacts(
 }
 
 /**
- * 提交 → 门禁 → 打 tag → 推送。`options.commit` 只在「版本改动还没提交」时为真：
- * 补推续跑时工作区里的东西与本次发版无关，`git add -A` 会把它们卷进假的 release commit。
+ * 提交 → 门禁 → 推 release 分支 / 建或复用 PR → 等检查 → API 合并 → fast-forward 本地 main
+ * → 在合并提交打 tag → 只推 tag。`options.commit` 只在「版本改动还没提交」时为真：
+ * 续跑时工作区里的东西与本次发版无关，`git add -A` 会把它们卷进假的 release commit。
  */
 export async function stepCommitTagPush(
   ui: ReleaseUi,
   newVersion: string,
   options: CommitTagPushOptions,
-): Promise<void> {
+): Promise<StepCommitResult> {
   const tag = `v${newVersion}`
+  const releaseBranch = releaseBranchForVersion(newVersion)
+  const client: GithubClient = { token: options.github.token, repo: options.github.repo }
 
   // 防线 ①：走到提交时不得还有**未消费**意图（否则说明阶梯与流程错位 —— 绝不能提交一个没 bump 的 release commit）
   const stale = unconsumedIntents()
@@ -523,10 +632,8 @@ export async function stepCommitTagPush(
     )
   }
 
-  const branch = currentBranch()
-
   // 生成物先跟上版本号，再提交 —— 否则 `openapi` 门禁（它在提交之后才重导）永远红。
-  // 只在真的要提交时做：`commit === false` 的补推续跑不许改动工作区。
+  // 只在真的要提交时做：`commit === false` 的续跑不许改动工作区。
   if (options.commit) await syncOpenapiArtifacts(ui, newVersion, options.skipGates)
 
   if (!options.commit) {
@@ -579,8 +686,245 @@ export async function stepCommitTagPush(
     )
   }
 
-  // ── 打标前门禁 ──────────────────────────────────────────────────────────
+  // ── 打标前门禁：在任何远端写入（推 release 分支 / 建 PR / 合并 / tag / 推 tag）之前 ──
   await runReleaseGates(ui, tag, options.skipGates)
+
+  // ── Release PR 流程 ──────────────────────────────────────────────────────
+  // 先 fetch origin/main：本地 release 提交若已在远端 main 历史里，说明之前已合并（中断续跑）。
+  await fetchOriginMain(ui)
+  const localHead = headCommit()
+  if (!localHead) ui.die(1, '读不到 HEAD 提交，无法继续 release 发布流程')
+
+  if (isAncestor(localHead, 'origin/main')) {
+    ui.log(
+      'release 提交已在 origin/main 历史里（之前已合并）—— 跳过创建 PR，对齐本地 main 后打标/推 tag',
+    )
+    return completeMergedRelease(ui, {
+      newVersion,
+      tag,
+      skipGates: options.skipGates,
+      client,
+      releaseBranch,
+      mergeSha: null,
+      prNumber: null,
+      prUrl: null,
+    })
+  }
+
+  if (tagExistsRemotely(tag)) {
+    ui.log(`标签 ${tag} 已在远端，跳过 release PR / 合并 / 推送（无需再发）`)
+    return { tag, prNumber: null, prUrl: null, mergeCommitSha: null, tagPushed: false }
+  }
+
+  // 已有 PR：已合并的走合并路径；打开的直接复用；closed 未合并的继续建新 PR。
+  const existingPrs = await findPrsOrDie(ui, client, releaseBranch, 'all')
+  const mergedPr = existingPrs
+    .filter((item) => item.merged)
+    .sort((left, right) => right.number - left.number)[0]
+  if (mergedPr) {
+    ui.log(`发现 release 分支 ${releaseBranch} 已有合并的 PR #${mergedPr.number}，按已合并路径继续`)
+    return completeMergedRelease(ui, {
+      newVersion,
+      tag,
+      skipGates: options.skipGates,
+      client,
+      releaseBranch,
+      mergeSha: mergedPr.mergeCommitSha,
+      prNumber: mergedPr.number,
+      prUrl: mergedPr.htmlUrl,
+    })
+  }
+
+  // 推 release 分支（不存在则创建；同 tag 未合并且指向别的提交时用 force-with-lease 更新）
+  const remoteSha = remoteBranchCommit(releaseBranch)
+  if (remoteSha === localHead) {
+    ui.log(
+      `远端 release 分支 ${releaseBranch} 已指向本次 release 提交（${localHead.slice(0, 12)}），复用`,
+    )
+  } else {
+    if (remoteSha === null) ui.log(`推送 release 分支 ${releaseBranch}（不推 main）...`)
+    else
+      ui.log(
+        `远端 release 分支 ${releaseBranch} 指向 ${remoteSha.slice(0, 12)}，用 --force-with-lease 更新为 ${localHead.slice(0, 12)}...`,
+      )
+    await runArgs('git', buildReleaseBranchPushArgs(releaseBranch, remoteSha), {
+      ...ui.childOptions(),
+      hint: PUSH_HINT,
+    })
+  }
+
+  let pr = existingPrs.find((item) => item.state === 'open' && !item.merged) ?? null
+  if (pr) {
+    ui.log(`复用已有 release PR #${pr.number}：${pr.htmlUrl}`)
+  } else {
+    const title = buildReleasePrTitle(newVersion)
+    const body = buildReleasePrBody({
+      version: newVersion,
+      fromVersion: options.fromVersion,
+      baseTag: options.baseTag,
+      releaseCommitSha: localHead,
+      baseBranch: options.baseBranch,
+    })
+    ui.log(`创建 release PR：${releaseBranch} → ${options.baseBranch}（${title}）...`)
+    try {
+      pr = await createPullRequest(client, {
+        head: releaseBranch,
+        base: options.baseBranch,
+        title,
+        body,
+      })
+    } catch (error: any) {
+      // 竞态：同名分支的 open PR 刚被创建 → 复用而不是失败
+      const raced = await findPullRequestsByHead(client, releaseBranch, 'open').catch(() => [])
+      const existing = raced.find((item) => item.state === 'open' && !item.merged) ?? null
+      if (existing === null) ui.die(1, `创建 release PR 失败：${error?.message ?? error}`)
+      pr = existing
+      ui.log(`创建 PR 返回冲突，复用已存在的 release PR #${existing.number}：${existing.htmlUrl}`)
+    }
+    if (pr === null) ui.die(1, '创建 release PR 后没有拿到 PR 信息')
+    ui.log(`release PR 已就绪：#${pr.number} ${pr.htmlUrl}`)
+  }
+
+  // 轮询必需检查 + mergeable_state=clean
+  const timeoutMs = releasePrWaitTimeoutMs()
+  ui.log(
+    `等待 release PR #${pr.number} 的必需检查（${RELEASE_PR_REQUIRED_CHECKS.length} 项）与 mergeable_state=clean...` +
+      `（每 ${Math.round(RELEASE_PR_POLL_INTERVAL_DEFAULT_MS / 1000)}s 轮询，超时 ${Math.round(timeoutMs / 60000)} 分钟，` +
+      '可用 RELEASE_PR_WAIT_TIMEOUT_MS 调整）',
+  )
+  let waitResult
+  try {
+    waitResult = await waitForReleasePr({
+      prNumber: pr.number,
+      timeoutMs,
+      pollIntervalMs: RELEASE_PR_POLL_INTERVAL_DEFAULT_MS,
+      getPullRequest: (number) => getPullRequest(client, number),
+      listCheckRunsForRef: (sha) => listCheckRunsForRef(client, sha),
+      log: (message) => ui.log(message),
+    })
+  } catch (error: any) {
+    ui.die(1, `等待 release PR 失败：${error?.message ?? error}`)
+  }
+
+  if (waitResult.kind === 'merged') {
+    ui.log(`release PR #${waitResult.pr.number} 在等待期间已合并，按已合并路径继续`)
+    return completeMergedRelease(ui, {
+      newVersion,
+      tag,
+      skipGates: options.skipGates,
+      client,
+      releaseBranch,
+      mergeSha: waitResult.pr.mergeCommitSha,
+      prNumber: waitResult.pr.number,
+      prUrl: waitResult.pr.htmlUrl,
+    })
+  }
+
+  // 合并 PR：merge method 固定 merge（保留 release 提交在历史里，不改写它）
+  const mergeTitle = buildMergeCommitTitle({
+    prNumber: waitResult.pr.number,
+    owner: client.repo.owner,
+    headBranch: releaseBranch,
+  })
+  ui.log(`合并 release PR #${waitResult.pr.number}（merge method=merge）...`)
+  let mergeResult
+  try {
+    mergeResult = await mergePullRequest(client, waitResult.pr.number, {
+      title: mergeTitle,
+      message: `chore(release): v${newVersion}`,
+    })
+  } catch (error: any) {
+    ui.die(1, `合并 release PR #${waitResult.pr.number} 失败：${error?.message ?? error}`)
+  }
+  if (!mergeResult.merged) {
+    ui.die(
+      1,
+      `GitHub 未确认合并 release PR #${waitResult.pr.number}（merged=false）；请到 PR 页面查看状态：${waitResult.pr.htmlUrl}`,
+    )
+  }
+  let mergeSha = mergeResult.sha
+  if (mergeSha === null) {
+    const after = await getPullRequest(client, waitResult.pr.number).catch(() => null)
+    mergeSha = after?.mergeCommitSha ?? null
+  }
+  if (mergeSha === null) {
+    ui.die(
+      1,
+      `release PR #${waitResult.pr.number} 合并成功但拿不到合并提交 sha，拒绝继续打 tag。请到 PR 页面确认：${waitResult.pr.htmlUrl}`,
+    )
+  }
+  ui.log(`release PR #${waitResult.pr.number} 已合并，合并提交 ${mergeSha.slice(0, 12)}`)
+
+  return completeMergedRelease(ui, {
+    newVersion,
+    tag,
+    skipGates: options.skipGates,
+    client,
+    releaseBranch,
+    mergeSha,
+    prNumber: waitResult.pr.number,
+    prUrl: waitResult.pr.htmlUrl,
+  })
+}
+
+interface CompleteMergedReleaseInput {
+  newVersion: string
+  tag: string
+  skipGates: SkipGates
+  client: GithubClient
+  releaseBranch: string
+  mergeSha: string | null
+  prNumber: number | null
+  prUrl: string | null
+}
+
+/**
+ * PR 合并后的收尾：fetch + fast-forward 本地 main 到远端合并提交 → 校验 HEAD 版本 →
+ * 在合并提交打 annotated tag → 只推 tag（不推 main）→ best-effort 清理 release 分支。
+ */
+async function completeMergedRelease(
+  ui: ReleaseUi,
+  input: CompleteMergedReleaseInput,
+): Promise<StepCommitResult> {
+  const { newVersion, tag, releaseBranch, client } = input
+
+  await fetchOriginMain(ui)
+  const originMainSha = revParseCommit('origin/main')
+  const headBefore = headCommit()
+  if (!headBefore) ui.die(1, '读不到 HEAD 提交，无法对齐本地 main')
+
+  if (input.mergeSha !== null && !isAncestor(input.mergeSha, 'origin/main')) {
+    ui.die(
+      1,
+      `合并提交 ${input.mergeSha.slice(0, 12)} 不在 origin/main 历史里（PR 可能被 squash/rebase 合并或远端尚未同步）。` +
+        '拒绝在未知提交上打 tag；请先查清远端 main 状态再重跑。',
+    )
+  }
+
+  if (headBefore !== originMainSha) {
+    if (!isAncestor(headBefore, 'origin/main')) {
+      ui.die(
+        1,
+        `本地 HEAD ${headBefore.slice(0, 12)} 不在 origin/main 历史里，无法 fast-forward 到 ${originMainSha.slice(0, 12)}。` +
+          '本地 release 提交可能已被 squash/rebase 合并或本地 main 分歧；请先核对远端 main 与本地状态再手工同步后重跑。',
+      )
+    }
+    await fastForwardLocalMain(ui)
+  } else {
+    ui.log(`本地 main 已在 origin/main（${originMainSha.slice(0, 12)}），无需 fast-forward`)
+  }
+
+  // 防线 ③（续）：合并后 HEAD 必须带着本次版本号
+  const headAfter = headCommit()
+  const headVersion = versionAtRef('HEAD')
+  if (headVersion !== newVersion) {
+    ui.die(
+      1,
+      `合并后 HEAD 上的 apps/admin 版本是 ${headVersion ?? '(读不到)'}，而本次要发 ${newVersion}。` +
+        `HEAD: ${headSubject() ?? '?'}（${headAfter?.slice(0, 12) ?? '?'}）。` +
+        '说明 origin/main 的合并提交不包含本次 release 提交，请先查清远端状态再重跑。',
+    )
+  }
 
   if (tagExistsLocally(tag)) {
     // 「本地已有这个 tag」不等于「它是上次运行打在 HEAD 上的」：别人的 tag / 早先失败的运行 /
@@ -591,15 +935,15 @@ export async function stepCommitTagPush(
       ui.die(
         1,
         `标签 ${tag} 已存在，但它指向 ${pointed?.slice(0, 12) ?? '(读不到)'}，而 HEAD 是 ${head?.slice(0, 12) ?? '(读不到)'}。\n` +
-          `   推它等于把一个**别的 commit** 发布成 ${tag}。请先查清这个 tag 是谁打的；确认要重打：git tag -d ${tag} 后重跑。`,
+          `   推它等于把一个**别的 commit** 发布成 ${tag}（tag 应打在合并提交上）。请先查清这个 tag 是谁打的；确认要重打：git tag -d ${tag} 后重跑。`,
       )
     }
-    ui.log(`标签 ${tag} 已存在且指向 HEAD，跳过打标`)
+    ui.log(`标签 ${tag} 已存在且指向合并提交 HEAD，跳过打标`)
   } else {
-    ui.log(`创建标签: ${tag}`)
+    ui.log(`创建标签: ${tag}（指向合并提交 ${headAfter?.slice(0, 12) ?? 'HEAD'}）`)
     // 跳过门禁要**留在 tag annotation 里**（事后可审计）：tag 是这条发版线的永久凭据，
     // 光在终端打一行警告，几个月后没人说得出「这一版有没有跑门禁」。多条 `-m` 在 git 里是多段正文。
-    const skipNote = skipGatesLabel(options.skipGates)
+    const skipNote = skipGatesLabel(input.skipGates)
     await runArgs(
       'git',
       [
@@ -616,35 +960,31 @@ export async function stepCommitTagPush(
     )
   }
 
-  if (tagExistsRemotely(tag) && branchIsPushed(branch)) {
-    ui.log('分支与标签都已在远端，跳过推送')
-    return
+  let tagPushed = false
+  if (tagExistsRemotely(tag)) {
+    ui.log(`标签 ${tag} 已在远端，跳过推送`)
+  } else {
+    ui.log(`推送标签 ${tag}（只推 tag，不推 main）...`)
+    await runArgs('git', buildTagPushArgs(tag), {
+      ...ui.childOptions(),
+      hint: PUSH_HINT,
+    })
+    tagPushed = true
   }
 
-  // `--atomic`：分支与 tag 两条 ref **要么一起成功、要么都不动**。没有它时 git 按 ref 独立处理 ——
-  // 分支因 non-fast-forward 被拒而 tag 照样落地，远端会留下一个指向未推送提交的 tag。
-  ui.log(`推送分支与标签（--atomic）...`)
-  await runArgs(
-    'git',
-    [
-      '-C',
-      REPO_ROOT,
-      'push',
-      '--atomic',
-      'origin',
-      assertSafeRef(branch, '当前分支名'),
-      assertSafeRef(tag, 'tag 名'),
-    ],
-    {
-      // 段数**不写数字**：这张表一直在加段，写死的那个数没有门禁拦得住（判据式措辞才是防腐）。
-      // 真源是 tooling/scripts/src/ci/prepush.ts 的 PREPUSH_GATES，本包不去 import 它
-      // 的长度 —— 一句提示不值得把两个包的构建面耦在一起。
-      hint:
-        '远端 pre-receive 之前会先跑本仓的 pre-push 门禁（`pnpm --silent prepush`：' +
-        '段表在 tooling/scripts/src/ci/prepush.ts，并行执行、每段报耗时、' +
-        '跳过与通过分开报），冷缓存数分钟属预期；' +
-        '心跳会告诉你是「在跑」还是「卡住了」。',
-      ...ui.childOptions(),
-    },
-  )
+  // release 分支是 throwaway：合并后 best-effort 清理（失败忽略，不影响发版结论）
+  try {
+    await deleteBranchRef(client, releaseBranch)
+    ui.log(`已删除远端 release 分支 ${releaseBranch}`)
+  } catch {
+    // 分支可能已被删除 / 权限限制；清理不是发版成功的前提
+  }
+
+  return {
+    tag,
+    prNumber: input.prNumber,
+    prUrl: input.prUrl,
+    mergeCommitSha: input.mergeSha ?? headAfter ?? originMainSha,
+    tagPushed,
+  }
 }

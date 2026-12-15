@@ -15,6 +15,9 @@ const ORIGINAL_GITHUB_TOKEN = process.env.GITHUB_TOKEN
 const ORIGINAL_GH_TOKEN = process.env.GH_TOKEN
 const ORIGINAL_MARKER = process.env.WALNUT_TEST_MARKER
 
+/** 环境变量口径用例显式禁用 git credential 回退（避免用例受本机 credential store 影响） */
+const ENV_ONLY = { readGitCredential: null } as const
+
 function restoreEnv(name: string, original: string | undefined): void {
   if (original === undefined) delete process.env[name]
   else process.env[name] = original
@@ -70,11 +73,11 @@ describe('子进程环境 RELEASE_CHILD_ENV —— 每个子进程统一从这�
   })
 })
 
-describe('resolveToken —— 来源顺序 `--token` > `GITHUB_TOKEN` > `GH_TOKEN` > 无', () => {
+describe('resolveToken —— 来源顺序 `--token` > `GITHUB_TOKEN` > `GH_TOKEN` > git credential > 无', () => {
   it('--token 赢过环境变量，source 记作 --token', () => {
     process.env.GITHUB_TOKEN = 'ghp_from_environment'
     process.env.GH_TOKEN = 'ghp_from_gh_env'
-    expect(resolveToken(argsWith({ token: 'ghp_from_flag' }))).toEqual({
+    expect(resolveToken(argsWith({ token: 'ghp_from_flag' }), ENV_ONLY)).toEqual({
       token: 'ghp_from_flag',
       source: '--token',
     })
@@ -83,7 +86,7 @@ describe('resolveToken —— 来源顺序 `--token` > `GITHUB_TOKEN` > `GH_TOKE
   it('没有 --token 时用 GITHUB_TOKEN，source 记作 GITHUB_TOKEN', () => {
     process.env.GITHUB_TOKEN = 'ghp_from_environment'
     process.env.GH_TOKEN = 'ghp_from_gh_env'
-    expect(resolveToken(argsWith())).toEqual({
+    expect(resolveToken(argsWith(), ENV_ONLY)).toEqual({
       token: 'ghp_from_environment',
       source: 'GITHUB_TOKEN',
     })
@@ -92,21 +95,119 @@ describe('resolveToken —— 来源顺序 `--token` > `GITHUB_TOKEN` > `GH_TOKE
   it('没有 GITHUB_TOKEN 时回退到 GH_TOKEN，source 记作 GH_TOKEN', () => {
     delete process.env.GITHUB_TOKEN
     process.env.GH_TOKEN = 'ghp_from_gh_env'
-    expect(resolveToken(argsWith())).toEqual({ token: 'ghp_from_gh_env', source: 'GH_TOKEN' })
+    expect(resolveToken(argsWith(), ENV_ONLY)).toEqual({
+      token: 'ghp_from_gh_env',
+      source: 'GH_TOKEN',
+    })
   })
 
   it('环境变量首尾空白被 trim；只有空白等于没给', () => {
     delete process.env.GH_TOKEN
     process.env.GITHUB_TOKEN = '  ghp_padded  '
-    expect(resolveToken(argsWith())).toEqual({ token: 'ghp_padded', source: 'GITHUB_TOKEN' })
+    expect(resolveToken(argsWith(), ENV_ONLY)).toEqual({
+      token: 'ghp_padded',
+      source: 'GITHUB_TOKEN',
+    })
 
     process.env.GITHUB_TOKEN = '   '
-    expect(resolveToken(argsWith())).toEqual({ token: null, source: null })
+    expect(resolveToken(argsWith(), ENV_ONLY)).toEqual({ token: null, source: null })
   })
 
-  it('两个环境变量都没有 ⇒ { token: null, source: null }（不是错误，公开仓匿名可用）', () => {
+  it('两个环境变量都没有且没有 credential 回退 ⇒ { token: null, source: null }', () => {
     delete process.env.GITHUB_TOKEN
     delete process.env.GH_TOKEN
-    expect(resolveToken(argsWith())).toEqual({ token: null, source: null })
+    expect(resolveToken(argsWith(), ENV_ONLY)).toEqual({ token: null, source: null })
+  })
+
+  it('可注入 env 对象（用例不必改 process.env）', () => {
+    expect(
+      resolveToken(argsWith(), {
+        env: { GH_TOKEN: 'ghp_injected_env' },
+        readGitCredential: null,
+      }),
+    ).toEqual({ token: 'ghp_injected_env', source: 'GH_TOKEN' })
+  })
+})
+
+describe('resolveToken —— git credential fill 回退', () => {
+  it('token 来源为空时按 origin host 调用 credential helper，source=git-credential', () => {
+    const seen: string[] = []
+    const resolved = resolveToken(argsWith(), {
+      env: {},
+      remoteUrl: 'https://github.com/o/r.git',
+      readGitCredential: (host) => {
+        seen.push(host)
+        return 'ghp_from_credential_store'
+      },
+    })
+    expect(seen).toEqual(['github.com'])
+    expect(resolved).toEqual({ token: 'ghp_from_credential_store', source: 'git-credential' })
+  })
+
+  it('企业 host 原样传给 credential helper', () => {
+    const seen: string[] = []
+    resolveToken(argsWith(), {
+      env: {},
+      remoteUrl: 'git@git.corp.example.com:team/repo.git',
+      readGitCredential: (host) => {
+        seen.push(host)
+        return 'ghp_enterprise'
+      },
+    })
+    expect(seen).toEqual(['git.corp.example.com'])
+  })
+
+  it('--token / 环境变量命中时不触碰 credential helper', () => {
+    let calls = 0
+    const reader = (): string => {
+      calls++
+      return 'ghp_should_not_be_used'
+    }
+    expect(
+      resolveToken(argsWith({ token: 'ghp_from_flag' }), {
+        env: {},
+        remoteUrl: 'https://github.com/o/r.git',
+        readGitCredential: reader,
+      }),
+    ).toEqual({ token: 'ghp_from_flag', source: '--token' })
+    expect(
+      resolveToken(argsWith(), {
+        env: { GITHUB_TOKEN: 'ghp_from_env' },
+        remoteUrl: 'https://github.com/o/r.git',
+        readGitCredential: reader,
+      }),
+    ).toEqual({ token: 'ghp_from_env', source: 'GITHUB_TOKEN' })
+    expect(calls).toBe(0)
+  })
+
+  it('credential helper 无凭据 / origin 非 GitHub / 显式关闭回退 ⇒ { token: null, source: null }', () => {
+    expect(
+      resolveToken(argsWith(), {
+        env: {},
+        remoteUrl: 'https://github.com/o/r.git',
+        readGitCredential: () => null,
+      }),
+    ).toEqual({ token: null, source: null })
+
+    let called = 0
+    const reader = (): string => {
+      called++
+      return 'ghp_never'
+    }
+    expect(
+      resolveToken(argsWith(), {
+        env: {},
+        remoteUrl: 'file:///tmp/repo.git',
+        readGitCredential: reader,
+      }),
+    ).toEqual({ token: null, source: null })
+    expect(
+      resolveToken(argsWith(), {
+        env: {},
+        remoteUrl: null,
+        readGitCredential: reader,
+      }),
+    ).toEqual({ token: null, source: null })
+    expect(called).toBe(0)
   })
 })

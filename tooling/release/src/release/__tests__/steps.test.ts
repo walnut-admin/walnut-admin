@@ -15,6 +15,8 @@ import path from 'node:path'
 import { REPO_ROOT } from '@walnut/scripts/lib/repo-root'
 import { describe, expect, it } from 'vitest'
 import {
+  buildReleaseBranchPushArgs,
+  buildTagPushArgs,
   openapiSyncSkipped,
   parseOpenapiVersion,
   releaseBatteryArgvs,
@@ -262,39 +264,60 @@ describe('openapi 版本同步（提交前重导的判据）', () => {
   })
 })
 
-describe('顺序不变式：门禁必须在打 tag **之前**', () => {
+describe('顺序不变式：门禁在远端写入之前，tag 打在合并提交上', () => {
   // 从**本用例自己的位置**推模块路径，而不是写死仓库相对路径：
   // 写死的那版在「release 从 scripts 包里拆成独立包」时当场失效（ENOENT），
   // 而它要断言的其实是「同一目录下的 steps.ts」——这个关系不随包搬家改变。
   const SOURCE_PATH = path.resolve(import.meta.dirname, '../steps.ts')
+  const source = readFileSync(SOURCE_PATH, 'utf8')
 
-  it('源码里 `runReleaseGates()` 的调用早于打 tag 的 argv 字面量', () => {
-    const source = readFileSync(SOURCE_PATH, 'utf8')
+  it('源码里 `runReleaseGates()` 的调用早于推 release 分支 / 建 PR / API 合并 / 打 tag', () => {
     const gateIndex = source.indexOf('await runReleaseGates(')
-    const tagArgvIndex = source.indexOf("'tag',")
+    const markers: [string, string][] = [
+      ['推 release 分支', "runArgs('git', buildReleaseBranchPushArgs("],
+      ['创建 PR', 'await createPullRequest('],
+      ['合并 PR', 'await mergePullRequest('],
+      ['打 tag', "'tag',"],
+    ]
 
     expect(
       gateIndex,
       '`await runReleaseGates(` 必须出现在 steps.ts 里（Step 5 的门禁调用）',
     ).toBeGreaterThan(-1)
+    for (const [label, marker] of markers) {
+      const index = source.indexOf(marker)
+      expect(index, `${label}（${marker}）必须出现在 steps.ts 里`).toBeGreaterThan(-1)
+      expect(
+        gateIndex < index,
+        `门禁必须在${label}之前跑：runReleaseGates() 在第 ${gateIndex} 个字符处，${label} 在第 ${index} 个字符处。` +
+          '顺序反了会让「本地全绿、发版成功、CI 的 verify 却红」变成可达 —— 那时远端已经有一个指向坏提交的 tag/PR。',
+      ).toBe(true)
+    }
+  })
+
+  it('tag 创建发生在合并与 fast-forward 本地 main 之后（tag 打在合并提交上）', () => {
+    const mergeIndex = source.indexOf('await mergePullRequest(')
+    const fastForwardIndex = source.indexOf('await fastForwardLocalMain(')
+    const tagIndex = source.indexOf("'tag',")
+
+    expect(mergeIndex).toBeGreaterThan(-1)
+    expect(fastForwardIndex).toBeGreaterThan(-1)
+    expect(tagIndex).toBeGreaterThan(-1)
     expect(
-      tagArgvIndex,
-      "`'tag',` 这个 argv 字面量必须出现在 steps.ts 里（创建标签的命令）",
-    ).toBeGreaterThan(-1)
+      mergeIndex < fastForwardIndex,
+      '合并 PR 早于 fast-forward 本地 main（顺序反了会试图在 pre-merge release 提交上打 tag）',
+    ).toBe(true)
     expect(
-      gateIndex < tagArgvIndex,
-      `门禁必须在打 tag 之前跑：runReleaseGates() 在第 ${gateIndex} 个字符处，tag argv 在第 ${tagArgvIndex} 个字符处。` +
-        '顺序反了会让「本地全绿、发版成功、CI 的 verify 却红」变成可达 —— 那时远端已经有一个指向坏提交的 tag。',
+      fastForwardIndex < tagIndex,
+      'fast-forward 本地 main 早于打 tag（tag 必须指向合并提交而不是 pre-merge release 提交）',
     ).toBe(true)
   })
 
-  it('推送用的是 --atomic（分支与 tag 要么一起成功、要么都不动）', () => {
-    const source = readFileSync(SOURCE_PATH, 'utf8')
-    expect(source).toContain("'--atomic'")
+  it('不再直接 push main（`--atomic` 推送已移除）', () => {
+    expect(source).not.toContain("'--atomic'")
   })
 
   it('openapi 生成物的重导早于 `git add -A`（否则 release commit 里永远是旧版本字段）', () => {
-    const source = readFileSync(SOURCE_PATH, 'utf8')
     const syncIndex = source.indexOf('await syncOpenapiArtifacts(')
     const addIndex = source.indexOf("['-C', REPO_ROOT, 'add', '-A']")
 
@@ -308,6 +331,38 @@ describe('顺序不变式：门禁必须在打 tag **之前**', () => {
       `openapi 重导必须在 git add -A 之前：重导在第 ${syncIndex} 个字符处，add 在第 ${addIndex} 个字符处。` +
         '顺序反了 ⇒ openapi 门禁（提交后才重导 + git diff）每一次发版都是红的。',
     ).toBe(true)
+  })
+})
+
+describe('推送 argv：只推 release 分支 / tag，不直接推 main', () => {
+  it('release 分支首次创建：HEAD:refs/heads/release/vX.Y.Z（不含 main / --atomic）', () => {
+    const args = buildReleaseBranchPushArgs('release/v1.2.3', null)
+    expect(args).toEqual(['-C', REPO_ROOT, 'push', 'origin', 'HEAD:refs/heads/release/v1.2.3'])
+    expect(args).not.toContain('main')
+    expect(args.join(' ')).not.toContain('--atomic')
+  })
+
+  it('release 分支已存在且指向别的提交：force-with-lease 绑定旧 sha', () => {
+    const sha = 'a'.repeat(40)
+    const args = buildReleaseBranchPushArgs('release/v1.2.3', sha)
+    expect(args).toEqual([
+      '-C',
+      REPO_ROOT,
+      'push',
+      `--force-with-lease=refs/heads/release/v1.2.3:${sha}`,
+      'origin',
+      'HEAD:refs/heads/release/v1.2.3',
+    ])
+    expect(() => buildReleaseBranchPushArgs('release/v1.2.3', 'not-a-sha')).toThrow(
+      '--force-with-lease 需要完整 commit sha',
+    )
+  })
+
+  it('tag 推送只带 tag 一个 ref（不推 main、不带 --atomic）', () => {
+    const args = buildTagPushArgs('v1.2.3')
+    expect(args).toEqual(['-C', REPO_ROOT, 'push', 'origin', 'v1.2.3'])
+    expect(args).not.toContain('main')
+    expect(args.join(' ')).not.toContain('--atomic')
   })
 })
 

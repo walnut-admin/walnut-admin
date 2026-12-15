@@ -37,7 +37,7 @@ export interface SummaryInput {
  */
 export function summaryLines(input: SummaryInput): string[] {
   const lines: string[] = [
-    '  本次发版总览（确认后才会提交 / 打 tag / 推送）',
+    '  本次发版总览（确认后才会提交 / 跑门禁 / 创建 release PR / 合并 / 打 tag / 推送）',
     '',
     `  版本      v${input.oldVersion} → v${input.newVersion}（${input.bump}）`,
     `  基线 tag  ${input.baseTag ?? '（无，首次发版）'}`,
@@ -56,11 +56,21 @@ export function summaryLines(input: SummaryInput): string[] {
       `change check / lint:workflows，分钟级${input.batterySkipped > 0 ? `；另有 ${input.batterySkipped} 条按配置暂缓` : ''}）`,
   )
   lines.push(
-    `  将推送    git push --atomic origin ${input.branch} v${input.newVersion}（一条 push；会触发 pre-push 门禁）`,
+    `  将发布    推送 release/v${input.newVersion} 分支并创建/复用 release PR` +
+      `（head release/v${input.newVersion} → base ${input.branch}），等必需检查全绿后 API 合并`,
   )
-  lines.push(`  Release   由 release.yml 在 tag 推送后创建，正文取本次提交的 changelog-latest.md`)
-  if (input.tokenMasked) lines.push(`  GitHub    git-cliff 用 ${input.tokenMasked} 补 PR 号与作者`)
-  else lines.push('  GitHub    未提供 GITHUB_TOKEN：changelog 只有 commit 链接（无 PR 号/作者）')
+  lines.push(
+    `            合并后将在合并提交打 tag v${input.newVersion} 并推送（只推 tag，不直接推 main）`,
+  )
+  lines.push(`  Release   由 release.yml 在 tag 推送后创建，正文取合并提交里的 changelog-latest.md`)
+  if (input.tokenMasked)
+    lines.push(
+      `  GitHub    ${input.tokenMasked} 用于 release PR / 合并 / 检查轮询与 git-cliff 元数据`,
+    )
+  else
+    lines.push(
+      '  GitHub    未提供 GITHUB_TOKEN：无法创建 release PR（正式发版需要 repo 写权限 token）',
+    )
 
   if (input.unrelated.length > 0) {
     lines.push('')
@@ -109,6 +119,7 @@ export function statusLines(input: StatusInput): string[] {
     `  版本      v${input.currentVersion}    基线 ${input.baseTag ?? '（无 tag）'}` +
       `${input.baseVersion ? `（v${input.baseVersion}）` : ''}`,
     `  分支      ${input.branch}${input.branchPushed ? '' : '（有未推送提交）'}`,
+    `  发版流程  release PR（必需检查全绿后 API 合并）→ 合并提交打 tag → 只推 tag`,
     `  待消费意图 ${input.pendingIntents} 个` +
       `${input.versionConsumed ? '    ledger 有未提交改动' : ''}`,
     `  标签      ${input.tag}：本地 ${yesNo(input.localTagExists)} / 远端 ${yesNo(input.remoteTagExists)}`,
@@ -172,7 +183,7 @@ export function dryRunGenerateLines(input: DryRunGenerateInput): string[] {
     `  将生成     ${input.generated} 个意图`,
     `  目标版本   v${input.target}（${input.bump}${input.bumpOverridden ? '，由 --bump 指定' : '，自动检测'}）`,
     `  随后会跑   发版前全量电池 ${input.batteryCount} 条`,
-    '  未演练     pnpm version -r / 提交 / 打标 / 推送 / changelog 落盘（它们要么改工作区要么打远端）',
+    '  未演练     pnpm version -r / 提交 / 推 release 分支与建 PR / 合并 / 打标 / 推送 / changelog 落盘（它们要么改工作区要么打远端）',
     '',
     '  正式执行：pnpm release',
   ]

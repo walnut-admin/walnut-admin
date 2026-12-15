@@ -25,11 +25,11 @@ export interface ReleaseArgs {
   intentOnly: boolean
   dryRun: boolean
   allowDirty: boolean
-  /** 缺 GITHUB_TOKEN 时硬失败，而不是降级渲染（changelog 里就没有 PR 号/作者） */
+  /** 缺 GITHUB_TOKEN 时硬失败（兼容旧行为；正式发版写入本就要求 token） */
   requireGithubMeta: boolean
   skipGates: SkipGates
   bump: Bump | null
-  /** GitHub token：**只用于 git-cliff 的 API 富化**，不落盘、不建 Release */
+  /** GitHub token：release PR 流程（创建/合并/轮询 checks）与 git-cliff 元数据；不落盘、不进子进程 */
   token: string | null
   consumeAttempts: number
 }
@@ -209,15 +209,17 @@ export const USAGE = `walnut-release —— walnut-admin 发版唯一入口
   pnpm release [选项]
 
 流程（一条命令走完，中途失败可原样重跑并从断点接上）：
-  0 前置      分支=main / 未落后上游 / fixed 组已对齐 / 钩子已装 / GITHUB_TOKEN（可选）
+  0 前置      分支=main / 未落后上游 / fixed 组已对齐 / 钩子已装 / GitHub token（正式发版必需）
   1 生成意图  扫上次 tag 以来的 commit → 归属到包 → pnpm change --bump --summary <pkg…>
   2 确认 bump 列出意图摘要 + 预期版本 → 交互确认，或 --bump 覆盖
   3 消费意图  pnpm version -r --no-git-checks（版本 + ledger）
   3.5 changelog 逐包 git-cliff 渲染 → 写 <包>/CHANGELOG.md（唯一写入者，幂等）
   3.6 notes     整仓本次发版段落 → 写根 changelog-latest.md（CI 的 Release 正文源）
-  4 总览确认  包归属 / bump / 版本 / 条目 / 将提交文件数 / 将推 refs / 相关无关改动 → Y/n
+  4 总览确认  包归属 / bump / 版本 / 条目 / 将提交文件数 / release PR 流程 / 无关改动 → Y/n
   5 提交发布  git add -A → commit "chore(release): vX.Y.Z" → 发版前门禁 + 全量电池
-              → git tag -a → git push --atomic origin main vX.Y.Z
+              → 推 release/vX.Y.Z 分支并建/复用 PR → 轮询必需检查（失败即停/超时可调）
+              → API 合并（merge commit）→ fetch + fast-forward 本地 main
+              → 在合并提交 git tag -a vX.Y.Z → git push origin vX.Y.Z（只推 tag，不推 main）
   6 完成      GitHub Release 由 .github/workflows/release.yml 在 tag 推送后创建
 
 只读面（零写盘、零推送，不交互）：
@@ -236,22 +238,27 @@ export const USAGE = `walnut-release —— walnut-admin 发版唯一入口
   --allow-dirty              允许与发版无关的改动被一并提交（默认拦截本次运行期间新出现的无关改动）
   --skip-gates               跳发版前门禁**与**全量电池（会写进 tag annotation，事后可审计）
   --skip-gates=<id>[,<id>]   只跳这几项，其余项与全量电池照跑（未知 id 退 2）
-  --token <值>               GitHub token（**只用于** git-cliff 补 PR 号/作者；不落盘、不建 Release）
-  --require-github-meta      缺 GITHUB_TOKEN 时硬失败，而不是降级渲染 changelog
+  --token <值>               GitHub token（release PR 创建/合并/检查轮询 + git-cliff 元数据；
+                             正式发版写入必需，不落盘、不进任何子进程）
+  --require-github-meta      缺 token 时硬失败（兼容旧行为；正式发版本就要求 token）
   --consume-attempts <1..20> 消费意图的重试次数（默认 ${CONSUME_ATTEMPTS_DEFAULT}）
   --json                     人类日志全部走 stderr，stdout 只放一个 JSON 结果
   --help, -h                 本页
 
 环境变量：
-  GITHUB_TOKEN           git-cliff 调 GitHub API 用（未认证时 60 次/小时，够一次发版）。
+  GITHUB_TOKEN           正式发版必需（创建/合并 release PR、轮询必需检查；需要 repo 写权限）；
+                         只读/演练入口可选（git-cliff 元数据）。也认 GH_TOKEN；
+                         都没有时尝试 git credential fill（按 origin host 读本地 credential store）。
                          ⚠️ 它不会进入任何子进程（见 src/release/env.ts），也不会写进任何文件。
+  RELEASE_PR_WAIT_TIMEOUT_MS 等待 release PR 必需检查/可合并状态的上限（默认 30 分钟）
   RELEASE_CMD_TIMEOUT_MS 单条子命令的预算（默认 15 分钟）
   CONSUME_TIMEOUT_MS     pnpm version -r 的预算（默认 3 分钟）
 
 退出码：
   0 完成（含「无需发版」「已在目标状态」）
   1 检出不一致 / 子步骤失败（fixed 组不一致、HEAD 版本复核失败、提交后工作区仍脏、
-    门禁或电池未过、changelog 渲染失败、push 失败）
-  2 前置条件未满足（不在 main、落后上游、fixed 组半升级、非交互缺 flag、未知 --skip-gates id）
+    门禁或电池未过、changelog 渲染失败、release PR 检查失败/超时/合并失败、push 失败）
+  2 前置条件未满足（不在 main、落后上游、fixed 组半升级、非交互缺 flag、未知 --skip-gates id、
+    正式发版缺 GitHub token 或 origin 不是 GitHub 地址）
   信号中断：POSIX 按 128+N（130/143）；Windows 上表现为 1
 `
