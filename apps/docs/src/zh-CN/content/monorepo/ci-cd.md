@@ -62,7 +62,7 @@ runner（pnpm store 命中，install ≈30s）
 2. **每个镜像独立的 buildx 缓存 scope**（见 `docker-bake.hcl`）。三次 build 若共用默认 `scope=buildkit`，会互相覆盖缓存（Docker 官方文档："each build will overwrite the cache of the previous"）→ 第一个构建的 backend 永远是冷缓存，这正是 15 分钟 ~ 78 分钟巨大抖动的原因。
 3. **backend 与 frontend 在同一个 bake 里并行构建**；nginx 因为被 frontend 的 `FROM` 依赖，先以独立 bake target（scope=nginx）构建并推送，顺序确定、无隐式依赖。
 4. **backend 镜像按变化频率分层**。`apps/server/Dockerfile` 不再 `COPY . .`：staging 只保留运行期需要的 `package.json` + `dist` + `node_modules` + 覆盖清单，把 workspace 包 / `package.json` / `dist` 合并成 `app-overlay/` 小层，第三方依赖按名字哈希分桶到 `deps/`，并把全部 mtime 归零（Docker COPY 层 digest 含 mtime，不归零内容不变也会换 digest）。依赖层跨版本在 registry 命中同一 digest，日常发版只推约 2MB 的 `app-overlay`（历史是每版重传整份 ~42MB 单层）；拆分后的首次发版需要一次性上传约 38MB 依赖桶，之后只推增量。
-5. **推送可中断重试**。bake 只 `--load` 到 runner 本地镜像库，不直接 `push`；每个镜像用带 `timeout` 的循环推送（默认 5 分钟 × 3 次，日志明确镜像名 / attempt / 退出码）。超时被杀时已完成的分层 blob 留在 registry，下一次 attempt 只续传未传完的桶；这样跨境链路卡住最多占用几分钟，不会再让单个上传挂满一个小时的 job。`provenance: false` 与推送后从 registry manifest 读取 digest 的 `digests.json` 流程保持不变。
+5. **推送可中断重试**。bake 只 `--load` 到 runner 本地镜像库，不直接 `push`；每个镜像用带 `timeout` 的循环推送（默认 15 分钟 × 2 次，日志明确镜像名 / attempt / 退出码）。超时被杀时已完成的分层 blob 留在 registry，下一次 attempt 只续传未传完的桶；这样跨境链路卡住最多占用 30 分钟，不会再让单个上传挂满一个小时的 job。常规发版只推 ~2MB 应用层；升级基础镜像时新增的大层（如 Node 24.24.0 的 51.31MB base layer）需一次性上传，实测 5 分钟不够（超时日志只剩该层 `Waiting`），故放宽到 15 分钟；该层进 CCR 后后续发版恢复分钟级。`provenance: false` 与推送后从 registry manifest 读取 digest 的 `digests.json` 流程保持不变。
 
 ### 镜像仓库的版本上限与清理策略（2026-09-23 决定）
 

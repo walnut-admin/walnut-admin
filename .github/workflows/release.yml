@@ -104,16 +104,18 @@ jobs:
   images:
     name: Build & push images
     runs-on: ubuntu-latest
-    # 60 分钟上限：镜像推送已改为本地构建 + 每镜像 3 次 × 5 分钟超时重试（见下面的 push 步骤），
-    # 单次 push 卡住最多占用几分钟而不是以前的一小时。上游构建/安装/裁剪本身是分钟级；
+    # 60 分钟上限：镜像推送已改为本地构建 + 每镜像 2 次 × 15 分钟超时重试（见下面的 push 步骤），
+    # 单次 push 卡住最多占用 30 分钟而不是以前的一小时。上游构建/安装/裁剪本身是分钟级；
     # 这里留足首次推送新分层（依赖桶一次性上传）与重试的预算。
     timeout-minutes: 60
     env:
       DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
-      # docker push 的单次超时 / 尝试次数：卡住的跨境上传最多占用约 3 × 5 分钟（镜像内层
-      # 命中 registry 后只推变化的小层；v0.2.7 首次会一次性传拆分后的依赖桶）。
-      PUSH_TIMEOUT: 5m
-      PUSH_ATTEMPTS: 3
+      # docker push 的单次超时 / 尝试次数：卡住的跨境上传最多占用约 2 × 15 分钟。
+      # 常规发版命中 registry 缓存后只推 ~2MB 应用层；但升级基础镜像（如 Node 24.24.0 的
+      # 51.31MB 新 base layer）时需一次性上传大层，实测 5 分钟传不完（超时日志只剩该层
+      # Waiting），故放宽到 15 分钟 × 2 次；base layer 进 CCR 后后续发版恢复分钟级。
+      PUSH_TIMEOUT: 15m
+      PUSH_ATTEMPTS: 2
     steps:
       - uses: actions/checkout@v5
 
