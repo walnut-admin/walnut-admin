@@ -212,6 +212,60 @@ docker compose pull && docker compose up -d --wait
 # 1) 后端：构建 + 抽取生产依赖（产出 build/image/server）
 pnpm exec turbo run build --filter=@walnut/server...
 pnpm deploy --legacy --filter=@walnut/server --prod build/image/server
+
+# 1.5) 裁剪 / 拆层（与 release.yml 的 Stage backend runtime 步骤同口径）：
+#   - 只保留运行期文件（源码树 / env / docs 不进 context）；先跑部署面五条断言
+#   - workspace 包与 package.json / dist 合并进 app-overlay/，第三方依赖分桶到 deps/
+#   - 全部 mtime 归零（Docker COPY 层 digest 含 mtime，否则内容不变也会换 digest）
+server_stage=build/image/server
+node apps/server/infra/scripts/verify-deploy-stage.ts "$server_stage"
+
+for entry in "$server_stage"/* "$server_stage"/.[!.]*; do
+  [ -e "$entry" ] || [ -L "$entry" ] || continue
+  case "${entry##*/}" in
+    package.json|auth-admission-coverage.json|dist|node_modules|Dockerfile) ;;
+    *) rm -rf "$entry" ;;
+  esac
+done
+[ -f "$server_stage/auth-admission-coverage.json" ] || \
+  cp apps/server/auth-admission-coverage.json "$server_stage/"
+rm -f "$server_stage/node_modules/.modules.yaml" \
+  "$server_stage/node_modules/.pnpm/lock.yaml"
+
+app_overlay="$server_stage/app-overlay"
+mkdir -p "$app_overlay/node_modules/.pnpm" "$app_overlay/logs"
+[ -e "$server_stage/node_modules/@walnut" ] && \
+  mv "$server_stage/node_modules/@walnut" "$app_overlay/node_modules/@walnut"
+for entry in "$server_stage"/node_modules/.pnpm/@walnut+*; do
+  [ -e "$entry" ] || continue
+  mv "$entry" "$app_overlay/node_modules/.pnpm/"
+done
+mv "$server_stage/package.json" "$app_overlay/package.json"
+mv "$server_stage/auth-admission-coverage.json" "$app_overlay/auth-admission-coverage.json"
+mv "$server_stage/dist" "$app_overlay/dist"
+
+bucket_count=16
+for i in $(seq 0 $((bucket_count - 1))); do
+  bucket=$(printf '%02d' "$i")
+  mkdir -p "$server_stage/deps/$bucket/node_modules/.pnpm"
+done
+mkdir -p "$server_stage/deps/top/node_modules"
+for entry in "$server_stage"/node_modules/.pnpm/*; do
+  [ -e "$entry" ] || [ -L "$entry" ] || continue
+  name="${entry##*/}"
+  bucket=$(( $(printf '%s' "$name" | cksum | cut -d' ' -f1) % bucket_count ))
+  bucket=$(printf '%02d' "$bucket")
+  mv "$entry" "$server_stage/deps/$bucket/node_modules/.pnpm/"
+done
+for entry in "$server_stage"/node_modules/* "$server_stage"/node_modules/.[!.]*; do
+  [ -e "$entry" ] || [ -L "$entry" ] || continue
+  [ "${entry##*/}" = '.pnpm' ] && continue
+  mv "$entry" "$server_stage/deps/top/node_modules/"
+done
+rmdir "$server_stage/node_modules/.pnpm"
+rmdir "$server_stage/node_modules"
+find "$server_stage" -exec touch -h -d @0 {} +
+
 # Dockerfile 必须落在 **context 根**：`docker buildx bake` 里 `dockerfile` 相对 context 解析
 # （`docker build -f` 才是相对 cwd）—— 少了这行，`pnpm images:*` 会报 "failed to read dockerfile"
 cp apps/server/Dockerfile build/image/server/Dockerfile

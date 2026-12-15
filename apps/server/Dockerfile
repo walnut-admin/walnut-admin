@@ -1,39 +1,58 @@
-# ---------- runtime（薄镜像）----------
+# ---------- runtime（薄镜像，按变化频率分层）----------
 # 所有重活都在 CI runner 上完成，本文件只做 COPY：
 #   pnpm install → SWC 构建（nest build api -c infra/nest/prod.json）
 #   → pnpm deploy --legacy --filter=@walnut/server --prod build/image/server
-# 产物 build/image/server 就是本镜像的构建上下文（见 docker-bake.hcl）。
+# 产物 build/image/server 经 release.yml 的 Stage 步骤裁剪 / 拆层后就是本镜像的构建上下文
+# （见 docker-bake.hcl）：
+#   deps/00 … deps/15/       ← 第三方生产依赖（node_modules/.pnpm 按名字哈希分桶）+ deps/top
+#   app-overlay/             ← 运行期应用文件：workspace 包（@walnut/contract、@walnut/utils）、
+#                              package.json、dist、auth-admission-coverage.json、空 logs/
 #
-# 为什么不再在镜像里 install/build：历史上镜像内要冷装全仓 5800+ 依赖再构建，
-# 单次部署的 backend 构建耗时 77m53s（deploy run #14；整条流水线 85 分钟里它占 78 分钟）。
-# runner 侧 pnpm store 有缓存，同样的 install 只要 ~30s。
+# 为什么按这个顺序拆层：腾讯云 CCR 是跨境推送，最大的 node_modules 层约 38MB 压缩后
+# 上传耗时波动极大（实测同一份制品 2 分钟 ~ 1 小时）。把跨版本不变的第三方依赖拆成
+# 独立层之后，日常发版只推送 app-overlay 这一个约 2MB 的小层；依赖层在 registry 里
+# 命中同一 digest 即跳过。依赖再按名字哈希分成 16 个桶：`docker push` 超时重试时已完成
+# 的分层 blob 留在 registry，下一次 attempt 只续传没完成的那几桶，而不是把整个 38MB 层
+# 每次从头重传。staging 步骤把上下文文件的 mtime 归零 —— Docker COPY 层 digest 含 mtime，
+# 不归零会让「内容没变」的层每次构建都换 digest，等于没拆。
+#
+# 运行期只需要上面的文件：源码树（apps/libs/db/infra）不进镜像；auth-admission-source-digest
+# 在无源码树时会读取 dist 根下的构建产物（见 libs/config/src/utils/auth-admission-source-digest.ts）。
+# 明文 env（env-local / env-encrypted）也不在上下文里：staging 白名单已剔除，本文件只做
+# 显式 COPY，不会把它们带进镜像。
 #
 # 本地复现（见 deploy/README.md「本地构建镜像」）：
 #   pnpm exec turbo run build --filter=@walnut/server...
 #   pnpm deploy --legacy --filter=@walnut/server --prod build/image/server
+#   按 deploy/README.md 的 Stage 步骤裁剪 / 拆出 deps、app-overlay 并归零 mtime
 #   REGISTRY=... NS=... TAG=local pnpm images:build
 FROM node:24.24.0-bookworm-slim
 
 ENV NODE_ENV=production
 WORKDIR /app
 
-# 上下文内即 pnpm deploy --prod 产物：package.json + dist/ + node_modules/（仅生产依赖）
-COPY . .
+# 1) 第三方依赖层（按名字哈希分桶，跨版本稳定；与 release.yml 的 bucket_count=16 对应）
+COPY deps/00/ /app/
+COPY deps/01/ /app/
+COPY deps/02/ /app/
+COPY deps/03/ /app/
+COPY deps/04/ /app/
+COPY deps/05/ /app/
+COPY deps/06/ /app/
+COPY deps/07/ /app/
+COPY deps/08/ /app/
+COPY deps/09/ /app/
+COPY deps/10/ /app/
+COPY deps/11/ /app/
+COPY deps/12/ /app/
+COPY deps/13/ /app/
+COPY deps/14/ /app/
+COPY deps/15/ /app/
+COPY deps/top/ /app/
 
-# 兜底清理（staging 步骤已删过一遍，这里保证镜像内绝不出现）：
-# - env-local：dotenvx 解密出的明文密钥（数据库/Redis 密码、OPAQUE/MFA/RT 等加密 key）。
-#   pnpm deploy 会把它一起拷进产物 —— 镜像里绝不允许有，compose 以 bind mount
-#   注入 ./env/.env.production（见 deploy/docker-compose.yml）。
-# - env-encrypted / .turbo / .vscode / docs / docker：构建期内容，运行不需要。
-# - .data：Cap.js 的运行态 token 存储（apps/server/.data/，gitignored）—— pnpm deploy 会把它
-#   拷进 staging 产物，镜像里没有意义（进程启动时自建）。
-# - .tmp / logs / dist-stage：本地构建路径的兜底（CI 干净 checkout 不带这些）。
-# - openapi.json / apps/api/test：tracked 文件，CI staging 也必带，rm 是必要清理。
-# - .tmp 可能含 app_key.jsonl（ACTIVE AES key）与真实数据 dump，
-#   dist-stage / test 是另一套构建与测试面，都不允许进镜像。
-RUN rm -rf /app/env-local /app/env-encrypted /app/.turbo /app/.vscode /app/docs /app/docker /app/.data \
-    /app/.tmp /app/logs /app/dist-stage /app/openapi.json /app/apps/api/test \
-    && mkdir -p /app/logs
+# 2) 应用层：workspace 包 + package.json + dist（含空 logs/ 目录）。每版都会 bump version，
+#    体积小（约 2MB 压缩），单独一层；整棵源目录 mtime 归零后 COPY 层 digest 可复现。
+COPY app-overlay/ /app/
 
 EXPOSE 3000
 
