@@ -1,5 +1,15 @@
 # @walnut/admin
 
+## 0.2.8
+
+### 新功能
+
+- [`cb50262`](https://github.com/walnut-admin/walnut-admin/commit/cb502625487aa0ee8e6878e00ccb957f82842ffa) by @Zhaocl1997 **deploy** add warm-registry-base workflow for pre-seeding base image layers
+
+### 修复
+
+- [`b2ce623`](https://github.com/walnut-admin/walnut-admin/commit/b2ce623bbe5f4c795509c523e3e796baa34e3fb8) by @Zhaocl1997 **deploy** include api migrations in backend image and serialize recreate
+
 ## 0.2.7
 
 ### 新功能

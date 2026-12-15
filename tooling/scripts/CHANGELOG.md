@@ -1,5 +1,11 @@
 # @walnut/scripts
 
+## 0.2.8
+
+### 修复
+
+- [`b2ce623`](https://github.com/walnut-admin/walnut-admin/commit/b2ce623bbe5f4c795509c523e3e796baa34e3fb8) by @Zhaocl1997 **deploy** include api migrations in backend image and serialize recreate
+
 ## 0.2.7
 
 ### 新功能

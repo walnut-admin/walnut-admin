@@ -1,5 +1,7 @@
 # @walnut/eslint-config
 
+## 0.2.8
+
 ## 0.2.7
 
 ### 新功能
