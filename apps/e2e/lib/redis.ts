@@ -263,33 +263,52 @@ export function authSessionKeyPattern(deviceId: string): string {
   return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_SESSIONS}:*:${deviceId}:*`
 }
 
-/**
- * 某用户**全部设备**的权限缓存 SCAN 模式（`AUTH:PERMISSIONS:<userId>:<deviceId>`）。
- *
- * 角色授权/停用、用户角色整组替换都会经 `delPermissionsForUser` 按这个前缀清；菜单的
- * permission/status 变更与删除走全量前缀清。用例用它做「缓存失效」的直接判据 ——
- */
-export function permissionsCachePattern(userId: string): string {
-  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_PERMISSIONS}:${userId}:*`
+/** 角色维度权限派生缓存键（`AUTH:ROLE:PERMISSIONS:<roleId>`，跨用户共享） */
+export function rolePermissionsKey(roleId: string): string {
+  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_ROLE_PERMISSIONS}:${roleId}`
 }
 
-/**
- * 读某设备的权限缓存值（`AUTH:PERMISSIONS:<userId>:<deviceId>`，缓存服务包了一层 `{v}`）。
- *
- * 角色切换旅程的判据：切换后应用会重拉 `/auth/permissions`，服务端按新 currentRole 重算并
- * **覆盖**该设备的缓存 —— 旧角色的权限串必须消失（permission.guard 只认这份缓存，留着旧值
- */
-export async function readPermissionsCache(
-  client: E2eRedisClient,
-  userId: string,
-  deviceId: string,
-): Promise<string[] | null> {
-  const keys = await scanKeys(client, permissionsCachePattern(userId))
-  const key = keys.find((candidate) => candidate.endsWith(`:${deviceId}`))
-  if (key === undefined) {
-    return null
-  }
-  const raw = await client.get(key)
+/** realm 维度权限派生缓存键（`AUTH:REALM:PERMISSIONS:<realm>`；root 全量短路） */
+export function realmPermissionsKey(realm = 'admin'): string {
+  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_REALM_PERMISSIONS}:${realm}`
+}
+
+/** 用户级授权快照 SCAN 模式（`AUTH:USER:AUTHZ:<userId>:<av>`） */
+export function userAuthzPattern(userId: string): string {
+  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_USER_AUTHZ}:${userId}:*`
+}
+
+/** 全部用户级授权快照（菜单权限内容变更 `delAllPermissions` 的全清前缀） */
+export function userAuthzAllPattern(): string {
+  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_USER_AUTHZ}:*`
+}
+
+/** 全局授权世代键（纯整数；菜单/权限内容变更 INCR —— 下划线区隔，不被 AUTHZ:* 前缀命中） */
+export function userAuthzGenerationKey(): string {
+  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_USER_AUTHZ_GENERATION}`
+}
+
+/** 用户授权版本键（纯整数 `AUTH:USER:VERSION:<userId>`；授权输入变更时 INCR） */
+export function userAuthzVersionKey(userId: string): string {
+  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_USER_VERSION}:${userId}`
+}
+
+export interface UserAuthzSnapshotValue {
+  av?: number
+  generation?: number
+  roleIds?: string[]
+  roleNames?: string[]
+  currentRole?: string | null
+  /** 缺省 = 尚未派生（权限面由 AuthorizationProvider 首次计算后回写）；`[]` 是有效值 */
+  permissions?: string[]
+}
+
+export interface UserAuthzSnapshotEntry {
+  key: string
+  value: UserAuthzSnapshotValue
+}
+
+function parseCacheArray(raw: string | null): string[] | null {
   if (raw === null) {
     return null
   }
@@ -301,6 +320,102 @@ export async function readPermissionsCache(
   } catch {
     return null
   }
+}
+
+/** 读角色维度权限缓存（`AUTH:ROLE:PERMISSIONS:<roleId>`，缓存服务包了一层 `{v}`） */
+export async function readRolePermissionsCache(
+  client: E2eRedisClient,
+  roleId: string,
+): Promise<string[] | null> {
+  return parseCacheArray(await client.get(rolePermissionsKey(roleId)))
+}
+
+/** 读 realm 维度权限缓存（`AUTH:REALM:PERMISSIONS:<realm>`） */
+export async function readRealmPermissionsCache(
+  client: E2eRedisClient,
+  realm = 'admin',
+): Promise<string[] | null> {
+  return parseCacheArray(await client.get(realmPermissionsKey(realm)))
+}
+
+function isAuthzSnapshotValue(value: unknown): value is UserAuthzSnapshotValue {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * 读某用户的全部授权快照（按 av 倒序，最新在前）。
+ * 新标签页 / 刷新后的快照通常只有角色面（无 permissions）；权限面由带 `@HasPermission`
+ * 的业务端点经 `RbacAuthorizationProvider.getPermissions` 派生后回写（`/auth/permissions`
+ * 本身只读 DB 返回菜单，不再写权限缓存）。
+ */
+export async function readUserAuthzSnapshots(
+  client: E2eRedisClient,
+  userId: string,
+): Promise<UserAuthzSnapshotEntry[]> {
+  const keys = await scanKeys(client, userAuthzPattern(userId))
+  const entries: UserAuthzSnapshotEntry[] = []
+  for (const key of keys) {
+    const raw = await client.get(key)
+    if (raw === null) {
+      continue
+    }
+    try {
+      const parsed = JSON.parse(raw) as { v?: unknown }
+      if (isAuthzSnapshotValue(parsed.v)) {
+        entries.push({ key, value: parsed.v })
+      }
+    } catch {
+      // 坏值跳过：断言会因缺条目失败，但解析错误不该盖掉真正的业务判据
+    }
+  }
+  return entries.sort((left, right) => (right.value.av ?? 0) - (left.value.av ?? 0))
+}
+
+/** 读某用户最新（av 最大）的授权快照；没有返回 null */
+export async function readLatestUserAuthzSnapshot(
+  client: E2eRedisClient,
+  userId: string,
+): Promise<UserAuthzSnapshotEntry | null> {
+  const snapshots = await readUserAuthzSnapshots(client, userId)
+  return snapshots[0] ?? null
+}
+
+/** 读纯整数缓存（世代 / 版本）：缺失按 0（与 server `getNumber` 同口径） */
+async function readCounter(client: E2eRedisClient, key: string): Promise<number> {
+  const raw = await client.get(key)
+  const value = raw === null ? 0 : Number(raw)
+  return Number.isFinite(value) ? value : 0
+}
+
+/** 读全局授权世代 `AUTH:USER:AUTHZ_GEN`（菜单权限内容变更时 INCR） */
+export async function readUserAuthzGeneration(client: E2eRedisClient): Promise<number> {
+  return readCounter(client, userAuthzGenerationKey())
+}
+
+/** 读用户授权版本 `AUTH:USER:VERSION:<userId>`（角色 / 用户授权输入变更时 INCR） */
+export async function readUserAuthzVersion(
+  client: E2eRedisClient,
+  userId: string,
+): Promise<number> {
+  return readCounter(client, userAuthzVersionKey(userId))
+}
+
+/**
+ * 兼容旧调用：读某用户最新授权快照的 `permissions` 面。
+ *
+ * 旧设备维度 `AUTH:PERMISSIONS:<userId>:<deviceId>` 已随 Guard 改读端口删除写路径，
+ * deviceId 不再参与键形；保留形参只为既有调用点（role-switch 旅程）稳定。
+ */
+export async function readPermissionsCache(
+  client: E2eRedisClient,
+  userId: string,
+  _deviceId: string,
+): Promise<string[] | null> {
+  const latest = await readLatestUserAuthzSnapshot(client, userId)
+  if (latest === null || !Array.isArray(latest.value.permissions)) {
+    return null
+  }
+  return latest.value.permissions.filter((item): item is string => typeof item === 'string')
 }
 
 /** 登录 intent 的 Web 设备活跃票索引（`AUTH:INTENT:WEB:<deviceId>`；设备级精确删） */
@@ -325,15 +440,15 @@ export function authIntentRateDeviceKeys(deviceId: string): string[] {
 }
 
 /**
- * 该设备的应用缓存键模式（全族对齐 redis-gc.ts 的 DEVICE_KEY_FAMILIES 与 server 键拼法）：
- * 设备缓存 / 会话 / 权限 / MFA / OPAQUE / 登录 intent WEB 索引（票本体按 idHash 精确删）/
- * 签名 / CAP / RSA / 锁与敏感操作授权。LINK: apps/e2e/lib/server-consts.ts
+ * 该设备的应用缓存键模式（对齐 redis-gc.ts 与 server 拼法）；新分层权限缓存键不含
+ * deviceId 不属清理面，旧 AUTH:PERMISSIONS 仅清历史残留。LINK: apps/e2e/lib/server-consts.ts
  */
 export function deviceScopedKeyPatterns(deviceId: string): string[] {
   return [
     deviceCacheKey(deviceId),
     deviceCookieRenewKey(deviceId),
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_SESSIONS}:*:${deviceId}:*`,
+    // 遗留键：旧设备维度权限缓存已无写路径（服务端删除写腿），保留模式仅清升级前残留
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_PERMISSIONS}:*:${deviceId}`,
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_VERIFIED}:*:${deviceId}`,
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_TOTP}:*:${deviceId}`,

@@ -21,7 +21,15 @@ export const ServerCacheKey = {
   APP_SETTING: 'APP:SETTING',
   APP_MURLOCK: 'APP:MURLOCK',
 
+  /** @deprecated 设备维度权限缓存已无写路径（保留常量只为清理历史残留键） */
   AUTH_PERMISSIONS: 'AUTH:PERMISSIONS',
+  // 权限缓存分层（server `AppTechCachePermissionsService` / `AppTechCacheAuthzService`）：
+  // 角色 / realm 派生缓存 + 带 av 的用户授权快照 + 全局世代。
+  AUTH_ROLE_PERMISSIONS: 'AUTH:ROLE:PERMISSIONS',
+  AUTH_REALM_PERMISSIONS: 'AUTH:REALM:PERMISSIONS',
+  AUTH_USER_VERSION: 'AUTH:USER:VERSION',
+  AUTH_USER_AUTHZ: 'AUTH:USER:AUTHZ',
+  AUTH_USER_AUTHZ_GENERATION: 'AUTH:USER:AUTHZ_GEN',
   AUTH_SESSIONS: 'AUTH:SESSIONS',
   AUTH_OPAQUE_STATE: 'AUTH:OPAQUE_STATE',
   AUTH_MFA_VERIFIED: 'AUTH:MFA:VERIFIED',
