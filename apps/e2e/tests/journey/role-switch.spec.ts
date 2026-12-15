@@ -10,7 +10,6 @@ import {
 import {
   AuthRoutes,
   MenuType,
-  RequestHeaders,
   SystemEndpointRoutes,
   SystemPermissions,
   SystemRoutes,
@@ -50,17 +49,10 @@ interface ServerEnvelope<T = Record<string, unknown>> {
 async function permissionsAfterRefresh(
   client: Awaited<ReturnType<typeof rootClient>>,
 ): Promise<string[]> {
-  const refreshed = await client.request<{ accessToken: string }>('POST', AuthRoutes.REFRESH)
-  const accessToken = refreshed.data.accessToken
-  // requestFree 返回**原始响应壳**（不剥 data），与 request 的差异见 protocol/client.ts
-  const envelope = await client.requestFree<{ data: PermissionsPayload }>(
-    'GET',
-    AuthRoutes.PERMISSIONS,
-    {
-      headers: { [RequestHeaders.AUTHORIZATION]: `Bearer ${accessToken}` },
-    },
-  )
-  return envelope.data.permissionStrings
+  // refresh() 会把新 AT 写回 client（后续 root() 调用才有最新授权版本）
+  await client.refresh()
+  const permissions = await client.root<PermissionsPayload>('GET', AuthRoutes.PERMISSIONS)
+  return permissions.permissionStrings
 }
 
 test.describe('角色切换 journey', { tag: '@journey' }, () => {
@@ -112,6 +104,8 @@ test.describe('角色切换 journey', { tag: '@journey' }, () => {
         status: true,
         roles: [roleAId, roleBId],
       })
+      // 用户角色整组替换会 bump authz version（旧 AT 立即 40120）：先 refresh 再切角色
+      await client.refresh()
       await client.root('PATCH', `${SystemEndpointRoutes.USER_ME_SWITCH_ROLE}/${roleAId}`)
 
       // 协议侧「切换前」：A 的权限串在、B 的不在

@@ -37,6 +37,20 @@ const IDENTITY_EMAIL = WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS
 const PURPOSE_LOGIN = WalnutAdminConstSysUserIdentityPurpose.LOGIN
 const PURPOSE_SECURITY = WalnutAdminConstSysUserIdentityPurpose.SECURITY
 
+/**
+ * 验证码缓存键的 purpose 段（服务端 `otp.shared` 的键形：
+ * `WALNUT_CACHE_AUTH:VERIFY_CODE:<userId>:<purpose>:<identifier>`）。
+ *
+ * 身份绑定/校验经 `user_identity.service` 传 `identity:<purpose>`；敏感操作二次验证的
+ * email/sms 校验固定 `identity:security`（`security/sensitive.service` 与 identity send-code 同键）。
+ */
+const VERIFY_CODE_PURPOSE_IDENTITY_LOGIN = `identity:${PURPOSE_LOGIN}`
+const VERIFY_CODE_PURPOSE_IDENTITY_SECURITY = `identity:${PURPOSE_SECURITY}`
+
+function verifyCodeKey(userId: string, identifier: string, purpose: string): string {
+  return `${VERIFY_CODE_KEY_PREFIX}:${userId}:${purpose}:${identifier}`
+}
+
 /** 本用例只消费 email / phone 两类身份（identity type 全集在 contract，UI 面是窄化） */
 type IdentityType =
   | typeof WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS
@@ -82,10 +96,11 @@ function uniqueEmail(prefix: string): string {
 async function waitForVerifyCode(
   userId: string,
   identifier: string,
+  purpose: string,
   timeoutMs = 15_000,
 ): Promise<string> {
+  const key = verifyCodeKey(userId, identifier, purpose)
   const raw = await withRedis(async (redis) => {
-    const key = `${VERIFY_CODE_KEY_PREFIX}:${userId}:${identifier}`
     const deadline = Date.now() + timeoutMs
     for (;;) {
       const value = await redis.get(key)
@@ -109,9 +124,14 @@ async function waitForVerifyCode(
   return String(code).padStart(6, '0')
 }
 
-/** 清掉本用例造的验证码键（按 userId + identifier 精确删；用户随后会被硬删，键否则残留到 TTL） */
+/** 清掉本用例造的验证码键（login / security 两个 purpose 精确删；用户随后会被硬删，键否则残留到 TTL） */
 async function deleteVerifyCode(userId: string, identifier: string): Promise<void> {
-  await withRedis((redis) => redis.del(`${VERIFY_CODE_KEY_PREFIX}:${userId}:${identifier}`))
+  await withRedis((redis) =>
+    redis.del([
+      verifyCodeKey(userId, identifier, VERIFY_CODE_PURPOSE_IDENTITY_LOGIN),
+      verifyCodeKey(userId, identifier, VERIFY_CODE_PURPOSE_IDENTITY_SECURITY),
+    ]),
+  )
 }
 
 /** security 用途的身份行数（`/me` 安全页的解绑对象就是它） */
@@ -159,7 +179,7 @@ async function createSensitiveUser(userNamePrefix: string): Promise<SensitiveFix
     `${SystemEndpointRoutes.USER_IDENTITY_CHECK}/${IDENTITY_EMAIL}/${PURPOSE_LOGIN}`,
     { identifier: email },
   )
-  const code = await waitForVerifyCode(user.userId, email)
+  const code = await waitForVerifyCode(user.userId, email, VERIFY_CODE_PURPOSE_IDENTITY_LOGIN)
   await client.root<boolean>(
     'POST',
     `${SystemEndpointRoutes.USER_IDENTITY_BIND}/${IDENTITY_EMAIL}/${PURPOSE_LOGIN}`,
@@ -274,8 +294,12 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
         await page.locator(METHOD_EMAIL).click()
         await expect(page.locator(VERIFY_CODE_BOX)).toBeVisible({ timeout: 20_000 })
 
-        // ④ 从真实缓存读码 → 输满 6 位 → onFinish 提交 /security/sensitive/verify
-        const code = await waitForVerifyCode(user.userId, user.email)
+        // ④ 从真实缓存读码（敏感操作 email 校验用 identity:security 键）→ 输满 6 位 → onFinish
+        const code = await waitForVerifyCode(
+          user.userId,
+          user.email,
+          VERIFY_CODE_PURPOSE_IDENTITY_SECURITY,
+        )
         await typeOtp(page, code)
 
         // ⑤ 弹窗关闭 + 原 DELETE 被自动重放
@@ -365,7 +389,11 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
         await page.locator(METHOD_EMAIL).click()
         await expect(page.locator(VERIFY_CODE_BOX)).toBeVisible({ timeout: 20_000 })
 
-        const code = await waitForVerifyCode(user.userId, user.email)
+        const code = await waitForVerifyCode(
+          user.userId,
+          user.email,
+          VERIFY_CODE_PURPOSE_IDENTITY_SECURITY,
+        )
         // 错码 = 真码 +1（同一长度，必不相等；服务端对 email 通道只做等值比较，不消费码）
         const wrongCode = String((Number(code) + 1) % 1_000_000).padStart(6, '0')
         expect(wrongCode).not.toBe(code)
