@@ -23,23 +23,36 @@ import {
   findRoleIdByName,
   withPg,
 } from '../../lib/pg.ts'
+import { WalnutProtocolRequestError } from '../../lib/protocol/client.ts'
 import {
   AuthRoutes,
   DataScope,
   SystemPermissions,
   SystemRoutes,
+  WalnutAdminConstAppResponseCode,
 } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
-import { permissionsCachePattern, scanKeys, withRedis } from '../../lib/redis.ts'
+import {
+  readLatestUserAuthzSnapshot,
+  readRolePermissionsCache,
+  readUserAuthzSnapshots,
+  readUserAuthzVersion,
+  withRedis,
+} from '../../lib/redis.ts'
 import { expect, test } from '../fixtures.ts'
 
 /** seed 里带授权的非 root 角色（test-home 有 1 条 menu junction；visitor 的权限走角色名短路） */
 const SEED_ROLE_WITH_MENUS = 'test-home'
 
-/** 三个稳定权限串（seed 的 element 菜单；A/B 用于授权整组替换，C 用于用户换角色） */
-const PERM_A = SystemPermissions.USER.CREATE
-const PERM_B = SystemPermissions.ROLE.CREATE
-const PERM_C = SystemPermissions.DICT.TYPE.CREATE
+/**
+ * 三个稳定权限串（seed 的 element 菜单；A/B 用于授权整组替换，C 用于用户换角色）。
+ * 选 LIST 权限：它们对应只读 list 端点，可以让非 root 用户真实调用带 `@HasPermission` 的
+ * 业务端点（成功 20000 / 未授予 40105），从而经 `RbacAuthorizationProvider.getPermissions`
+ * 写入并验证分层权限缓存（不产生业务行副作用）。
+ */
+const PERM_A = SystemPermissions.USER.LIST
+const PERM_B = SystemPermissions.ROLE.LIST
+const PERM_C = SystemPermissions.DICT.TYPE.LIST
 
 async function permissionStrings(
   client: Awaited<ReturnType<typeof rootClient>>,
@@ -63,6 +76,42 @@ async function newRole(
     status: true,
     menus,
   })
+}
+
+/** 带 @HasPermission 的只读 list 端点载荷（过滤条件无意义，只为走权限守卫） */
+function listProbePayload(field: string, value: string): Record<string, unknown> {
+  return {
+    filters: [{ field, op: 'like', value }],
+    page: { page: 1, pageSize: 1 },
+  }
+}
+
+function userListProbe(): Record<string, unknown> {
+  return listProbePayload('userName', 'e2e-role-perm-probe')
+}
+
+function roleListProbe(): Record<string, unknown> {
+  return listProbePayload('roleName', 'e2e-role-perm-probe')
+}
+
+function dictTypeListProbe(): Record<string, unknown> {
+  return listProbePayload('type', 'e2e-role-perm-probe')
+}
+
+/** 断言协议请求以指定业务码失败（例如权限守卫 40105 / 授权版本落后 40120） */
+async function expectErrorCode(
+  request: Promise<unknown>,
+  code: number,
+  message: string,
+): Promise<void> {
+  let caught: unknown
+  try {
+    await request
+  } catch (error) {
+    caught = error
+  }
+  expect(caught, message).toBeInstanceOf(WalnutProtocolRequestError)
+  expect((caught as WalnutProtocolRequestError).code, message).toBe(code)
 }
 
 test(
@@ -194,13 +243,47 @@ test(
       expect(before, `初始角色不应授予 ${PERM_B}`).not.toContain(PERM_B)
       expect(before, `初始角色不应授予 ${PERM_C}`).not.toContain(PERM_C)
 
-      // 权限缓存由 /auth/permissions 写入（不是 fixture 伪造的键）
-      const cachedBefore = await withRedis((redis) =>
-        scanKeys(redis, permissionsCachePattern(createdUser.userId)),
+      // 新语义：/auth/permissions 只读 DB 返回菜单，**不再写**旧的设备维度 AUTH:PERMISSIONS，
+      // 也不写角色维度缓存；登录本身只写用户级授权快照的角色面（permissions 尚未派生）
+      const snapshotAfterLogin = await withRedis((redis) =>
+        readLatestUserAuthzSnapshot(redis, createdUser.userId),
       )
-      expect(cachedBefore.length, '/auth/permissions 没有写该用户的权限缓存').toBeGreaterThan(0)
+      expect(snapshotAfterLogin, '登录后没有写用户级授权快照 AUTH:USER:AUTHZ').not.toBeNull()
+      expect(snapshotAfterLogin!.value.roleIds ?? []).toContain(roleId)
+      expect(
+        snapshotAfterLogin!.value.permissions,
+        '登录快照不应预填 permissions 面（尚未派生）',
+      ).toBeUndefined()
+      expect(
+        await withRedis((redis) => readRolePermissionsCache(redis, roleId)),
+        '/auth/permissions 不应写 AUTH:ROLE:PERMISSIONS 角色缓存',
+      ).toBeNull()
 
-      // 角色授权整组替换 A → B：服务端按 sys_user_role 反查成员清缓存
+      // 触发权限守卫：带 @HasPermission 的 user/list（PERM_A 已授予 → 20000）。
+      // Provider 首次派生：写 AUTH:ROLE:PERMISSIONS:<roleId> + 回写快照 permissions 面
+      await userClient.root('POST', `${SystemRoutes.USER}/list`, userListProbe())
+      expect(
+        await withRedis((redis) => readRolePermissionsCache(redis, roleId)),
+        '带权限点的端点没有写 AUTH:ROLE:PERMISSIONS 角色缓存',
+      ).toEqual([PERM_A])
+      const snapshotAfterGuard = await withRedis((redis) =>
+        readLatestUserAuthzSnapshot(redis, createdUser.userId),
+      )
+      expect(
+        snapshotAfterGuard!.value.permissions,
+        '首次派生后没有回写快照 permissions 面',
+      ).toEqual([PERM_A])
+      // 未授予的权限点仍被拒：缓存命中但全串不匹配 → 40105
+      await expectErrorCode(
+        userClient.root('POST', `${SystemRoutes.ROLE}/list`, roleListProbe()),
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
+        `未授予 ${PERM_B} 时应在权限守卫被拒（40105）`,
+      )
+
+      // 角色授权整组替换 A → B：bump 成员授权版本 + 清成员快照 + 清角色 / realm 派生缓存
+      const versionBeforeUpdate = await withRedis((redis) =>
+        readUserAuthzVersion(redis, createdUser.userId),
+      )
       await root.root<SystemRole>('PUT', `${SystemRoutes.ROLE}/${roleId}`, {
         roleName,
         description: `${roleName} updated`,
@@ -209,29 +292,93 @@ test(
         menus: [menuB],
       })
       expect(
-        await withRedis((redis) => scanKeys(redis, permissionsCachePattern(createdUser.userId))),
-        '角色授权变化后用户的 AUTH:PERMISSIONS 缓存没有被清',
+        await withRedis((redis) => readRolePermissionsCache(redis, roleId)),
+        '角色授权变化后 AUTH:ROLE:PERMISSIONS 角色缓存没有被清',
+      ).toBeNull()
+      expect(
+        await withRedis((redis) => readUserAuthzSnapshots(redis, createdUser.userId)),
+        '角色授权变化后用户的 AUTH:USER:AUTHZ 快照没有被清',
       ).toEqual([])
+      const versionAfterUpdate = await withRedis((redis) =>
+        readUserAuthzVersion(redis, createdUser.userId),
+      )
+      expect(versionAfterUpdate, '角色授权变化后用户授权版本没有 INCR').toBeGreaterThan(
+        versionBeforeUpdate,
+      )
 
-      //角色授权变化 INCR 授权版本 —— 旧 AT 下一次请求 40120，先 refresh
+      // 角色授权变化 INCR 授权版本 —— 旧 AT 下一次请求 40120，先 refresh
+      await expectErrorCode(
+        userClient.root('POST', `${SystemRoutes.USER}/list`, userListProbe()),
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE,
+        '角色授权变化后旧 AT 应 40120（授权版本失效）',
+      )
       await userClient.refresh()
+      const snapshotAfterRefresh = await withRedis((redis) =>
+        readLatestUserAuthzSnapshot(redis, createdUser.userId),
+      )
+      expect(
+        snapshotAfterRefresh!.value.permissions,
+        'refresh 快照不应预填 permissions 面（待首次派生）',
+      ).toBeUndefined()
+
+      // 新授权 B：受权限门禁端点 20000 → 角色缓存按新菜单重算 + 快照权限面覆盖为 B
+      await userClient.root('POST', `${SystemRoutes.ROLE}/list`, roleListProbe())
+      expect(
+        await withRedis((redis) => readRolePermissionsCache(redis, roleId)),
+        '角色改授 B 后角色缓存没有按新菜单重算',
+      ).toEqual([PERM_B])
+      const snapshotAfterRoleUpdate = await withRedis((redis) =>
+        readLatestUserAuthzSnapshot(redis, createdUser.userId),
+      )
+      expect(
+        snapshotAfterRoleUpdate!.value.permissions,
+        '角色改授 B 后快照权限面没有重算为 B',
+      ).toEqual([PERM_B])
+
       const afterRoleUpdate = await permissionStrings(userClient)
       expect(afterRoleUpdate, '角色改授 B 后权限串没有变化').toContain(PERM_B)
       expect(afterRoleUpdate, '角色改授 B 后旧权限串 A 仍然存在').not.toContain(PERM_A)
 
-      // 用户角色整组替换（role1 → role2）：同一失效通道 + 权限串换成 C
+      // 用户角色整组替换（role1 → role2）：bump 本人授权版本 + 清本人快照（不动角色共享缓存）
+      const versionBeforeUserUpdate = await withRedis((redis) =>
+        readUserAuthzVersion(redis, createdUser.userId),
+      )
       await root.root<SystemUser>('PUT', `${SystemRoutes.USER}/${createdUser.userId}`, {
         userName: createdUser.userName,
         status: true,
         roles: [role2Id],
       })
       expect(
-        await withRedis((redis) => scanKeys(redis, permissionsCachePattern(createdUser.userId))),
-        '用户角色整组替换后 AUTH:PERMISSIONS 缓存没有被清',
+        await withRedis((redis) => readUserAuthzSnapshots(redis, createdUser.userId)),
+        '用户角色整组替换后 AUTH:USER:AUTHZ 快照没有被清',
       ).toEqual([])
+      expect(
+        await withRedis((redis) => readUserAuthzVersion(redis, createdUser.userId)),
+        '用户角色整组替换后授权版本没有 INCR',
+      ).toBeGreaterThan(versionBeforeUserUpdate)
+      await expectErrorCode(
+        userClient.root('POST', `${SystemRoutes.USER}/list`, userListProbe()),
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE,
+        '用户角色整组替换后旧 AT 应 40120（授权版本失效）',
+      )
 
-      //用户 roles 整组替换同样 INCR 版本，先 refresh 再重拉权限
+      // 用户 roles 整组替换同样 INCR 版本，先 refresh 再重拉权限
       await userClient.refresh()
+      // role2 授予 C（dict:type:list）：受权限门禁端点 20000 → role2 缓存写入 + 快照权限面为 C
+      await userClient.root('POST', `${SystemRoutes.DICT_TYPE}/list`, dictTypeListProbe())
+      expect(
+        await withRedis((redis) => readRolePermissionsCache(redis, role2Id)),
+        '换到 role2 后 AUTH:ROLE:PERMISSIONS 没有写入 role2 的权限串',
+      ).toEqual([PERM_C])
+      const snapshotAfterUserUpdate = await withRedis((redis) =>
+        readLatestUserAuthzSnapshot(redis, createdUser.userId),
+      )
+      expect(
+        snapshotAfterUserUpdate!.value.permissions,
+        '用户换到 role2 后快照权限面应重算为 C',
+      ).toEqual([PERM_C])
+      expect(snapshotAfterUserUpdate!.value.permissions).not.toContain(PERM_B)
+
       const afterUserUpdate = await permissionStrings(userClient)
       expect(afterUserUpdate, '用户换到 role2 后权限串应含 C').toContain(PERM_C)
       expect(afterUserUpdate, '用户换到 role2 后不应再有 role1 的 B').not.toContain(PERM_B)

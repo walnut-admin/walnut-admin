@@ -14,9 +14,23 @@ import type {
   SystemMenuTree,
   SystemMenuTreeResponse,
 } from '@walnut/api-types'
+import type { LoginableUser } from '../../lib/account-fixtures.ts'
 import type { SystemMenuListPage } from '../../lib/protocol/api-types.ts'
 import { randomBytes } from 'node:crypto'
-import { countDeletedRows, findRootMenuId, findUserIdByUserName, withPg } from '../../lib/pg.ts'
+import {
+  createLoginableUser,
+  deleteLoginableUser,
+  loginAs,
+  uniqueUserName,
+} from '../../lib/account-fixtures.ts'
+import {
+  countDeletedRows,
+  deleteRoleById,
+  findRootMenuId,
+  findUserIdByUserName,
+  withPg,
+} from '../../lib/pg.ts'
+import { WalnutProtocolRequestError } from '../../lib/protocol/client.ts'
 import {
   AuthRoutes,
   MenuTernal,
@@ -24,9 +38,18 @@ import {
   SystemEndpointRoutes,
   SystemPermissions,
   SystemRoutes,
+  WalnutAdminConstAppResponseCode,
 } from '../../lib/protocol/contract.ts'
 import { rootClient } from '../../lib/protocol/root-client.ts'
-import { permissionsCachePattern, scanKeys, withRedis } from '../../lib/redis.ts'
+import {
+  readLatestUserAuthzSnapshot,
+  readRealmPermissionsCache,
+  readRolePermissionsCache,
+  readUserAuthzGeneration,
+  readUserAuthzSnapshots,
+  realmPermissionsKey,
+  withRedis,
+} from '../../lib/redis.ts'
 import { readCredentials } from '../../scripts/env.ts'
 import { expect, test } from '../fixtures.ts'
 
@@ -80,6 +103,44 @@ async function permissionStrings(
   return permissions.permissionStrings
 }
 
+/** 带 @HasPermission 的业务端点清单请求载荷（过滤条件无意义，只用于触发权限守卫） */
+function guardProbePayload(): Record<string, unknown> {
+  return {
+    filters: [{ field: 'userName', op: 'like', value: 'e2e-menu-permission-probe' }],
+    page: { page: 1, pageSize: 1 },
+  }
+}
+
+/** 断言请求在权限守卫处被拒（40105）；守卫会先派生并写权限缓存，拒绝对缓存写入无影响 */
+async function expectPermissionDenied(
+  client: Awaited<ReturnType<typeof rootClient>>,
+  path: string,
+  body: Record<string, unknown>,
+): Promise<void> {
+  let caught: unknown
+  try {
+    await client.root('POST', path, body)
+  } catch (error) {
+    caught = error
+  }
+  expect(caught, `${path} 应在权限守卫被拒（40105）`).toBeInstanceOf(WalnutProtocolRequestError)
+  expect((caught as WalnutProtocolRequestError).code).toBe(
+    WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
+  )
+}
+
+const REALM_SENTINEL = ['sentinel:realm-permissions']
+
+/** 塞一个 realm 维度权限缓存哨兵，验证 full-clear 覆盖第三层（AUTH:REALM:PERMISSIONS） */
+async function seedRealmSentinel(): Promise<void> {
+  await withRedis(async (redis) => {
+    await redis.set(
+      realmPermissionsKey('admin'),
+      JSON.stringify({ v: REALM_SENTINEL, ttl: 600, start: Date.now(), t: 'AUTH' }),
+    )
+  })
+}
+
 /**
  * update 载荷（admin 表单口径：读回整行后整行回传）。
  *
@@ -112,6 +173,8 @@ test(
     const prefix = `e2e-menu-${Date.now()}-${randomBytes(2).toString('hex')}`
     let catalogId = ''
     let elementId = ''
+    let probeRoleId = ''
+    let probeUser: LoginableUser | null = null
 
     try {
       // 1. 只读：seed 的树形与权限串（不写库）
@@ -181,14 +244,62 @@ test(
       // 4. 权限串生效：root 的 permissionStrings 来自全部菜单的 permission 列
       await expect(permissionStrings(root)).resolves.toContain(elementPermission)
 
-      // 权限缓存确实由 /auth/permissions 写入（服务端 setPermissions；这个键不是 fixture 伪造的）
-      const cachedAfterPermissionCall = await withRedis((redis) =>
-        scanKeys(redis, permissionsCachePattern(adminUserId)),
+      // 4b. 新分层缓存写路径：`/auth/permissions` 只读 DB 不写缓存；带 @HasPermission 的业务端点
+      //     触发 RbacAuthorizationProvider.getPermissions → 写 AUTH:ROLE:PERMISSIONS:<roleId> +
+      //     回写 AUTH:USER:AUTHZ:<userId>:<av> 的 permissions 面（登录只写角色面）。
+      const probeRole = await root.root<{ id: string }>('POST', SystemRoutes.ROLE, {
+        roleName: uniqueUserName('e2e-menu-probe-role'),
+        description: 'menu cache probe role',
+        order: 100,
+        status: true,
+        menus: [elementId],
+      })
+      probeRoleId = probeRole.id
+      const createdProbe = await createLoginableUser(root, {
+        userNamePrefix: 'e2e-menu-probe-user',
+        roleId: probeRoleId,
+      })
+      probeUser = createdProbe
+      const probeClient = await loginAs(createdProbe)
+      await probeClient.bindTotp()
+
+      // 登录快照只写角色面；/auth/permissions 也不写权限缓存（新语义只由 Provider 回写）
+      const snapshotAfterLogin = await withRedis((redis) =>
+        readLatestUserAuthzSnapshot(redis, createdProbe.userId),
+      )
+      expect(snapshotAfterLogin, '登录后没有写用户级授权快照 AUTH:USER:AUTHZ').not.toBeNull()
+      expect(snapshotAfterLogin!.value.roleIds ?? []).toContain(probeRoleId)
+      expect(
+        snapshotAfterLogin!.value.permissions,
+        '登录快照不应预填 permissions 面（尚未派生）',
+      ).toBeUndefined()
+      await expect(permissionStrings(probeClient)).resolves.toContain(elementPermission)
+      const snapshotAfterPermissionPull = await withRedis((redis) =>
+        readLatestUserAuthzSnapshot(redis, createdProbe.userId),
       )
       expect(
-        cachedAfterPermissionCall.length,
-        '/auth/permissions 后没有写 AUTH:PERMISSIONS 缓存',
-      ).toBeGreaterThan(0)
+        snapshotAfterPermissionPull!.value.permissions,
+        '/auth/permissions 不应再写权限缓存（只读 DB 返回菜单）',
+      ).toBeUndefined()
+
+      // 触发权限守卫：端点需要 system:user:list，probe 角色只有新 element → 40105，
+      // 但守卫在拒绝前已派生并写入角色缓存 + 快照 permissions 面
+      await expectPermissionDenied(probeClient, `${SystemRoutes.USER}/list`, guardProbePayload())
+      expect(
+        await withRedis((redis) => readRolePermissionsCache(redis, probeRoleId)),
+        '带权限点的端点没有写 AUTH:ROLE:PERMISSIONS 角色缓存',
+      ).toEqual([elementPermission])
+      const snapshotAfterGuard = await withRedis((redis) =>
+        readLatestUserAuthzSnapshot(redis, createdProbe.userId),
+      )
+      expect(
+        snapshotAfterGuard!.value.permissions,
+        '首次派生后没有回写快照 permissions 面',
+      ).toEqual([elementPermission])
+      expect(
+        await withRedis((redis) => readUserAuthzSnapshots(redis, adminUserId)),
+        'root 登录快照应已写入 AUTH:USER:AUTHZ',
+      ).not.toHaveLength(0)
 
       // 树里能看到父子关系
       const treeAfterCreate = await root.root<SystemMenuTreeResponse>(
@@ -203,6 +314,14 @@ test(
       ).toBe(true)
 
       // 5. 改 permission：新串出现、旧串消失，且权限缓存被全量清掉（F3：permission 变化才清）
+      //    全清 = delAllPermissions：bump 全局世代 + 清角色 / realm / 用户快照三层。
+      await seedRealmSentinel()
+      expect(
+        await withRedis((redis) => readRealmPermissionsCache(redis, 'admin')),
+        'realm 哨兵未写入（断言前置失败）',
+      ).toEqual(REALM_SENTINEL)
+      const generationBeforeUpdate = await withRedis((redis) => readUserAuthzGeneration(redis))
+
       const updatedPermission = `${prefix}:update`
       const currentElement = await root.root<SystemMenu>('GET', `${SystemRoutes.MENU}/${elementId}`)
       const updated = await root.root<SystemMenu>(
@@ -214,12 +333,28 @@ test(
       )
       expect(updated.meta.permission).toBe(updatedPermission)
 
-      // 先看缓存（update 后服务端清全量），再重拉 /auth/permissions —— 反过来会把新键写回去，
-      // 断言就变成永假 / 永真的空转（R4 实施时踩到过的顺序坑）。
+      // 先看缓存（update 后服务端 after-commit 清全量），再重拉 /auth/permissions —— 反过来会被
+      // 重算写回新值，断言就变成永假 / 永真的空转（R4 实施时踩到过的顺序坑）。
       expect(
-        await withRedis((redis) => scanKeys(redis, permissionsCachePattern(adminUserId))),
-        'permission 变化后 AUTH:PERMISSIONS 缓存没有被清掉',
+        await withRedis((redis) => readRolePermissionsCache(redis, probeRoleId)),
+        'permission 变化后 AUTH:ROLE:PERMISSIONS 角色缓存没有被清掉',
+      ).toBeNull()
+      expect(
+        await withRedis((redis) => readRealmPermissionsCache(redis, 'admin')),
+        'permission 变化后 AUTH:REALM:PERMISSIONS realm 缓存没有被清掉',
+      ).toBeNull()
+      expect(
+        await withRedis((redis) => readUserAuthzSnapshots(redis, createdProbe.userId)),
+        'permission 变化后 probe 用户的 AUTH:USER:AUTHZ 快照没有被清掉',
       ).toEqual([])
+      expect(
+        await withRedis((redis) => readUserAuthzSnapshots(redis, adminUserId)),
+        'permission 变化后 admin 用户的 AUTH:USER:AUTHZ 快照没有被清掉',
+      ).toEqual([])
+      const generationAfterUpdate = await withRedis((redis) => readUserAuthzGeneration(redis))
+      expect(generationAfterUpdate, 'permission 变化后授权世代没有 bump').toBeGreaterThan(
+        generationBeforeUpdate,
+      )
 
       const stringsAfterUpdate = await permissionStrings(root)
       expect(stringsAfterUpdate, '改 permission 后新权限串没有生效').toContain(updatedPermission)
@@ -227,12 +362,32 @@ test(
         elementPermission,
       )
 
-      // 6. 负对照：只改 title 不清权限缓存（F3 收窄的直接判据）
-      await permissionStrings(root) // 重新写一份缓存
-      const cachedBeforeTitleUpdate = await withRedis((redis) =>
-        scanKeys(redis, permissionsCachePattern(adminUserId)),
+      // 重算证明：再次触发守卫，Provider 按新菜单权限重建角色缓存与快照 permissions 面
+      await expectPermissionDenied(probeClient, `${SystemRoutes.USER}/list`, guardProbePayload())
+      expect(
+        await withRedis((redis) => readRolePermissionsCache(redis, probeRoleId)),
+        'permission 变化后角色缓存没有按新菜单重算',
+      ).toEqual([updatedPermission])
+      const snapshotAfterRecompute = await withRedis((redis) =>
+        readLatestUserAuthzSnapshot(redis, createdProbe.userId),
       )
-      expect(cachedBeforeTitleUpdate.length).toBeGreaterThan(0)
+      expect(
+        snapshotAfterRecompute!.value.permissions,
+        'permission 变化后快照 permissions 面没有按新菜单重算',
+      ).toEqual([updatedPermission])
+      expect(snapshotAfterRecompute!.value.permissions).not.toContain(elementPermission)
+
+      // 6. 负对照：只改 title 不清权限缓存（F3 收窄的直接判据）
+      await seedRealmSentinel()
+      const generationBeforeTitleUpdate = await withRedis((redis) => readUserAuthzGeneration(redis))
+      const roleCacheBeforeTitleUpdate = await withRedis((redis) =>
+        readRolePermissionsCache(redis, probeRoleId),
+      )
+      const snapshotBeforeTitleUpdate = await withRedis((redis) =>
+        readLatestUserAuthzSnapshot(redis, createdProbe.userId),
+      )
+      expect(roleCacheBeforeTitleUpdate).toEqual([updatedPermission])
+      expect(snapshotBeforeTitleUpdate).not.toBeNull()
 
       const currentCatalog = await root.root<SystemMenu>('GET', `${SystemRoutes.MENU}/${catalogId}`)
       const renamed = await root.root<SystemMenu>(
@@ -245,9 +400,21 @@ test(
       expect(renamed.title).toBe(`${prefix}-cat-title-renamed`)
       expect(renamed.meta.permission, 'title-only update 不应改动 meta.permission').toBeNull()
       expect(
-        await withRedis((redis) => scanKeys(redis, permissionsCachePattern(adminUserId))),
-        '只改 title 却清了 AUTH:PERMISSIONS 缓存（F3 收窄失效）',
-      ).toEqual(cachedBeforeTitleUpdate)
+        await withRedis((redis) => readRolePermissionsCache(redis, probeRoleId)),
+        '只改 title 却清了角色权限缓存（F3 收窄失效）',
+      ).toEqual(roleCacheBeforeTitleUpdate)
+      expect(
+        await withRedis((redis) => readRealmPermissionsCache(redis, 'admin')),
+        '只改 title 却清了 realm 权限缓存（F3 收窄失效）',
+      ).toEqual(REALM_SENTINEL)
+      expect(
+        await withRedis((redis) => readUserAuthzSnapshots(redis, createdProbe.userId)),
+        '只改 title 却清了用户授权快照（F3 收窄失效）',
+      ).toEqual([snapshotBeforeTitleUpdate])
+      expect(
+        await withRedis((redis) => readUserAuthzGeneration(redis)),
+        '只改 title 却 bump 了授权世代（F3 收窄失效）',
+      ).toBe(generationBeforeTitleUpdate)
 
       // 7. 列表：唯一前缀 like 只命中这两行；行里带 meta 对象
       const list = await root.root<SystemMenuListPage>('POST', `${SystemRoutes.MENU}/list`, {
@@ -263,6 +430,7 @@ test(
       expect(listedElement!.pid).toBe(catalogId)
 
       // 8. 删除（软删 = 主行移除 + sys_deleted 快照）：列表 / 树 / 权限串三处都要消失
+      const generationBeforeDelete = await withRedis((redis) => readUserAuthzGeneration(redis))
       const deletedElement = await root.root<SystemMenu>(
         'DELETE',
         `${SystemRoutes.MENU}/${elementId}`,
@@ -276,6 +444,20 @@ test(
       )
       expect(deletedCatalog.id).toBe(catalogId)
       catalogId = ''
+
+      // 删除同样走全量失效：世代 bump + 角色缓存 / 用户快照被清
+      const generationAfterDelete = await withRedis((redis) => readUserAuthzGeneration(redis))
+      expect(generationAfterDelete, '菜单删除后授权世代没有 bump').toBeGreaterThan(
+        generationBeforeDelete,
+      )
+      expect(
+        await withRedis((redis) => readRolePermissionsCache(redis, probeRoleId)),
+        '菜单删除后角色权限缓存没有被清掉',
+      ).toBeNull()
+      expect(
+        await withRedis((redis) => readUserAuthzSnapshots(redis, createdProbe.userId)),
+        '菜单删除后用户授权快照没有被清掉',
+      ).toEqual([])
 
       const afterDelete = await root.root<SystemMenuListPage>('POST', `${SystemRoutes.MENU}/list`, {
         filters: [{ field: 'name', op: 'like', value: prefix }],
@@ -306,7 +488,14 @@ test(
         ).toBe(1)
       })
     } finally {
-      // 失败路径也把半造的行清掉（软删端点幂等；删不存在的 id 会 40401，吞掉即可）
+      // 失败路径也把半造的行清掉（先删用户/角色，再删菜单 —— sys_role_menu 是 FK CASCADE，
+      // 但清理顺序保持与创建逆序更好读）；软删端点幂等，删不存在的 id 会 40401，吞掉即可
+      if (probeUser !== null) {
+        await deleteLoginableUser(probeUser).catch(() => {})
+      }
+      if (probeRoleId !== '') {
+        await withPg((pg) => deleteRoleById(pg, probeRoleId)).catch(() => {})
+      }
       for (const id of [elementId, catalogId]) {
         if (id !== '') {
           await root.root('DELETE', `${SystemRoutes.MENU}/${id}`).catch(() => {})
