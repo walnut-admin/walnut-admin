@@ -1,5 +1,48 @@
 # @walnut/docs
 
+## 0.2.7
+
+### 新功能
+
+- [`a29ee78`](https://github.com/walnut-admin/walnut-admin/commit/a29ee7826e24f666fd7ef3f79d3c13e3bb52d8db) by @Zhaocl1997 **tooling** dedupe 卫生门禁进 prepush/CI/发版电池
+- [`76645fd`](https://github.com/walnut-admin/walnut-admin/commit/76645fd9380f3f82e6621eb5fe093646ef6afcfc) by @Zhaocl1997 **tooling** 集成 osv-scanner 第二审计源（投影生成器 + CI weekly + SBOM）
+- [`88778f3`](https://github.com/walnut-admin/walnut-admin/commit/88778f3981366921726172cb254aaedbeec3af14) by @Zhaocl1997 **http** 上收 platform-any 并新增 ADR 0041（miniapp/admin 跨端复用）
+- [`ebace9c`](https://github.com/walnut-admin/walnut-admin/commit/ebace9c33d2d0ae0bd8ebd1a875eb6b8b0b9efc3) by @Zhaocl1997 **tooling** 注释规范 Lint 规则（禁临时信息/行数阈值）
+- [`5672cfa`](https://github.com/walnut-admin/walnut-admin/commit/5672cfa84895e03dbb6bd13777d044d0455b094d) by @Zhaocl1997 **contract** 多端契约、错误码与缓存键收口
+- [`d18089b`](https://github.com/walnut-admin/walnut-admin/commit/d18089b13fb9758dd6d26f54b6c34cf520c928fd) by @Zhaocl1997 **contract** 40137 与 app capabilities
+- [`8236e74`](https://github.com/walnut-admin/walnut-admin/commit/8236e74d60f09e4129ecbb5147bd49693f0ee38d) by @Zhaocl1997 **server** B2 app realm OTP
+- [`a509586`](https://github.com/walnut-admin/walnut-admin/commit/a509586c68f63fd36406780628ed2d332b3844c5) by @Zhaocl1997 **tooling** 登录标识审计与 canonical 迁移
+- [`9046ff1`](https://github.com/walnut-admin/walnut-admin/commit/9046ff1ce145132a8a01ba53cda20c4be03f946e) by @Zhaocl1997 **contract** 桌面快捷登录契约与 ADR 0042
+- [`0fa748f`](https://github.com/walnut-admin/walnut-admin/commit/0fa748fccf4890d29a09505e89c5a552549cfe03) by @Zhaocl1997 **server** R3-B2 清理任务与指标
+- [`042d4a4`](https://github.com/walnut-admin/walnut-admin/commit/042d4a47b3f47809d8b332c06e087c7b31fb6388) by @Zhaocl1997 **server** R3-B1 跨实例事件总线
+- [`b774ed6`](https://github.com/walnut-admin/walnut-admin/commit/b774ed6d697adb9e5321bcfcc148bb55ee565e0d) by @Zhaocl1997 **server** contract 纳入准入 digest
+- [`932d403`](https://github.com/walnut-admin/walnut-admin/commit/932d4033675f3f767aae14d50643e166317082d1) by @Zhaocl1997 **server** K7b 策略按 realm 与安全下限
+- [`a5a34c3`](https://github.com/walnut-admin/walnut-admin/commit/a5a34c3f8d42f906b460630478894f077cf3ed76) by @Zhaocl1997 **tooling** 禁止脚本调用 npx/npm
+
+### 修复
+
+- [`cdf1cb3`](https://github.com/walnut-admin/walnut-admin/commit/cdf1cb39a12425c5935222bf5dbb56a0415c3358) by @Zhaocl1997 **pnpm** audit 登记键迁移 audit.ignore 并启用 ignorePrune
+- [`ac3d817`](https://github.com/walnut-admin/walnut-admin/commit/ac3d817d149cbfcfb685eb642473d541ca73e83c) by @Zhaocl1997 **miniapp** 替换 miniprogram-automator 为 @weapp-vite 实现，移除 jimp 远古链
+- [`4e6e6ea`](https://github.com/walnut-admin/walnut-admin/commit/4e6e6ead8cdc21a08f4be91b5fdfb5a79127c78c) by @Zhaocl1997 **server** OAuth 结果页静态化并移除 hbs 视图引擎（GHSA-7f5c 欠账清零）
+- [`807426d`](https://github.com/walnut-admin/walnut-admin/commit/807426d845dc056fbd1aaf872efa9f3c650d06f3) by @Zhaocl1997 **miniapp** 复审修复 keep-alive 跨账号泄漏与投影/校验缺口
+- [`b03cee9`](https://github.com/walnut-admin/walnut-admin/commit/b03cee92c46f1c80ce3c9200fbc6bb21d48a4911) by @Zhaocl1997 **server** 升级窗口 Redis 租约候选排除 DB15
+- [`8bb8682`](https://github.com/walnut-admin/walnut-admin/commit/8bb86829d5c04b82622389cd5ddb4ac27a2d6225) by @Zhaocl1997 **server** R3-B1 OAuth SSE 非持有者不消费
+- [`3ed374c`](https://github.com/walnut-admin/walnut-admin/commit/3ed374cdbbe3fc5e6502e49b45e5f92c0947dc2c) by @Zhaocl1997 **server** 收紧清单豁免与 digest 解析
+- [`95c28e0`](https://github.com/walnut-admin/walnut-admin/commit/95c28e0f8646c2610d22d618bad1efa90df1e995) by @Zhaocl1997 **desktop** 移除 summary 账号暴露
+- [`39b16a7`](https://github.com/walnut-admin/walnut-admin/commit/39b16a764838bcbde03410472ff737f681a5680f) by @Zhaocl1997 **server** K7a 载体白名单校验
+- [`abb0883`](https://github.com/walnut-admin/walnut-admin/commit/abb0883170a4394207e4e22a3731fdd8e385c254) by @Zhaocl1997 **miniapp** 引导未绑定 MFA 的管理员
+- [`47e760e`](https://github.com/walnut-admin/walnut-admin/commit/47e760e3ee92ad75b30e29a89eb969e52c18087b) by @Zhaocl1997 **docs** 固定 pagefind 索引命令
+- [`db6eab3`](https://github.com/walnut-admin/walnut-admin/commit/db6eab37337c5ec8dbccdf2afafb68b05b7149ba) by @Zhaocl1997 **server** 迁移 prom-client 至 @prometheus-io/client（官方续作，清 deprecated）
+- [`cb5703d`](https://github.com/walnut-admin/walnut-admin/commit/cb5703d2cdfd99a3968b63477c2688f6ef93efee) by @Zhaocl1997 **docker** split backend image layers and bound registry pushes
+
+### 重构
+
+- [`a53ba7a`](https://github.com/walnut-admin/walnut-admin/commit/a53ba7a46913072197f0613ebab8d881f395a552) by @Zhaocl1997 **server** K6 删除旧开关与第二套判定
+
+### 基建（CI / 构建 / 部署）
+
+- [`5522e54`](https://github.com/walnut-admin/walnut-admin/commit/5522e547acc2e6f4a912a3b936049dce37b7a816) by @Zhaocl1997 **tooling** 引入 Renovate 配置（overrides 冻结 + 周期维护 + 漏洞 PR 插队）
+
 ## 0.2.6
 
 ## 0.2.5

@@ -1,5 +1,34 @@
 # @walnut/scripts
 
+## 0.2.7
+
+### 新功能
+
+- [`061a436`](https://github.com/walnut-admin/walnut-admin/commit/061a4368086bb4e5c770c1c7e0c79238310cc27b) by @Zhaocl1997 **tooling** reconcile 升级三向对账并生成 auto-triage 规则内容
+- [`a29ee78`](https://github.com/walnut-admin/walnut-admin/commit/a29ee7826e24f666fd7ef3f79d3c13e3bb52d8db) by @Zhaocl1997 **tooling** dedupe 卫生门禁进 prepush/CI/发版电池
+- [`76645fd`](https://github.com/walnut-admin/walnut-admin/commit/76645fd9380f3f82e6621eb5fe093646ef6afcfc) by @Zhaocl1997 **tooling** 集成 osv-scanner 第二审计源（投影生成器 + CI weekly + SBOM）
+- [`efa304d`](https://github.com/walnut-admin/walnut-admin/commit/efa304d59c8a0c75e2a8ca2e010bb1d3cb16fcde) by @Zhaocl1997 **tooling** docs-refs 登记迁移规划中的待落地路径
+- [`e239d23`](https://github.com/walnut-admin/walnut-admin/commit/e239d233bdf462e9a1fdefe6a6ca35002b61839d) by @Zhaocl1997 **miniapp** axios 请求层与首页真实接口接入（纯逻辑接缝 + 传输适配）
+- [`88778f3`](https://github.com/walnut-admin/walnut-admin/commit/88778f3981366921726172cb254aaedbeec3af14) by @Zhaocl1997 **http** 上收 platform-any 并新增 ADR 0041（miniapp/admin 跨端复用）
+- [`5672cfa`](https://github.com/walnut-admin/walnut-admin/commit/5672cfa84895e03dbb6bd13777d044d0455b094d) by @Zhaocl1997 **contract** 多端契约、错误码与缓存键收口
+- [`a509586`](https://github.com/walnut-admin/walnut-admin/commit/a509586c68f63fd36406780628ed2d332b3844c5) by @Zhaocl1997 **tooling** 登录标识审计与 canonical 迁移
+- [`5abe05f`](https://github.com/walnut-admin/walnut-admin/commit/5abe05f76a333b7f895e16e4494e1ca565c38f4f) by @Zhaocl1997 **server** Q1 QR 登录端点
+- [`b595763`](https://github.com/walnut-admin/walnut-admin/commit/b5957634e53f1835f740f26a91a0edabd29527d2) by @Zhaocl1997 **server** D0 device intent 端点
+- [`f87644c`](https://github.com/walnut-admin/walnut-admin/commit/f87644c06cca9ad4c095403dbdc8cf040b9eeb46) by @Zhaocl1997 **server** D1 设备密钥端点
+- [`a2ccb88`](https://github.com/walnut-admin/walnut-admin/commit/a2ccb88920d2d04aaa68fae68ba32840897e9f0d) by @Zhaocl1997 **tooling** auth:manifest 与源码 digest
+- [`a5a34c3`](https://github.com/walnut-admin/walnut-admin/commit/a5a34c3f8d42f906b460630478894f077cf3ed76) by @Zhaocl1997 **tooling** 禁止脚本调用 npx/npm
+- [`23c396b`](https://github.com/walnut-admin/walnut-admin/commit/23c396b80c68bd3285481f017374255e6060c65f) by @Zhaocl1997 **tooling** reconcile 输出 EPSS 并校验登记 owner/review-by 元数据
+- [`dd2bfd5`](https://github.com/walnut-admin/walnut-admin/commit/dd2bfd53a113e9243a4bab9af7bc77a188d7badb) by @Zhaocl1997 **tooling** 依赖安全例外登记迁至 dependency-exceptions.yaml（单一真源 + 投影/门禁改造）
+
+### 修复
+
+- [`cdf1cb3`](https://github.com/walnut-admin/walnut-admin/commit/cdf1cb39a12425c5935222bf5dbb56a0415c3358) by @Zhaocl1997 **pnpm** audit 登记键迁移 audit.ignore 并启用 ignorePrune
+- [`4e6e6ea`](https://github.com/walnut-admin/walnut-admin/commit/4e6e6ead8cdc21a08f4be91b5fdfb5a79127c78c) by @Zhaocl1997 **server** OAuth 结果页静态化并移除 hbs 视图引擎（GHSA-7f5c 欠账清零）
+- [`ff6552d`](https://github.com/walnut-admin/walnut-admin/commit/ff6552dfe8bba6e5fce48c8da448a14557c32a8f) by @Zhaocl1997 **tooling** check-catalog-lockstep 支持 scoped override selector 判定
+- [`aa9f8c6`](https://github.com/walnut-admin/walnut-admin/commit/aa9f8c6704c024049b320b8518daa345a6967609) by @Zhaocl1997 **server** 默认配置止血（defaultRole/OTP 注册/visitor 设备）
+- [`d83dbfa`](https://github.com/walnut-admin/walnut-admin/commit/d83dbfa8d170a78010b2064f26c5ed4e0da75292) by @Zhaocl1997 **tooling** 管道输出处理 EAGAIN 背压与部分写（修复 E2E 夜跑构建日志写入崩溃）
+- [`cb5703d`](https://github.com/walnut-admin/walnut-admin/commit/cb5703d2cdfd99a3968b63477c2688f6ef93efee) by @Zhaocl1997 **docker** split backend image layers and bound registry pushes
+
 ## 0.2.5
 
 ### 修复

@@ -1,5 +1,19 @@
 # @walnut/utils
 
+## 0.2.7
+
+### 新功能
+
+- [`e85d1bc`](https://github.com/walnut-admin/walnut-admin/commit/e85d1bc6bc9535c170760ca313c0eb0e924170e0) by @Zhaocl1997 **utils** 下沉响应信封/语言包/过渡名，mobile-app 与小程序共用
+- [`f20905f`](https://github.com/walnut-admin/walnut-admin/commit/f20905f26e09e3356c5b3ab448605452573b1432) by @Zhaocl1997 **server** Auth 内核 K0-K3
+- [`8236e74`](https://github.com/walnut-admin/walnut-admin/commit/8236e74d60f09e4129ecbb5147bd49693f0ee38d) by @Zhaocl1997 **server** B2 app realm OTP
+- [`50d3814`](https://github.com/walnut-admin/walnut-admin/commit/50d38144a4bb52ae83875061bea17e591c7fd4fb) by @Zhaocl1997 **utils** admin-mobile 原生签名 UA
+- [`08e2f81`](https://github.com/walnut-admin/walnut-admin/commit/08e2f81b8893629dc8dd398f331981965ce2d88f) by @Zhaocl1997 **server** K7c admin native 与移除 admin-mobile
+
+### 修复
+
+- [`807426d`](https://github.com/walnut-admin/walnut-admin/commit/807426d845dc056fbd1aaf872efa9f3c650d06f3) by @Zhaocl1997 **miniapp** 复审修复 keep-alive 跨账号泄漏与投影/校验缺口
+
 ## 0.2.5
 
 ### 修复

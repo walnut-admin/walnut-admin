@@ -1,6 +1,6 @@
 {
   "name": "@walnut/mobile-app",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "private": true,
   "description": "移动端 App（Vue 3 + Vite + Capacitor）：单 APK / 单 clientType=mobile-app；OTP 登录后按账号 realm 分流（管理员 MFA / 扫码，普通用户 OTP）",
   "license": "MIT",

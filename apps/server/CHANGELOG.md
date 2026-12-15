@@ -1,5 +1,85 @@
 # @walnut/server
 
+## 0.2.7
+
+### 新功能
+
+- [`e62f6fe`](https://github.com/walnut-admin/walnut-admin/commit/e62f6fe97d86c98d0059266fae9791fbe9ab6640) by @Zhaocl1997 **miniapp** L1 联调打通（appid、DevTools UA 豁免、WeChat 白名单、e2e 超时适配）
+- [`2c7c649`](https://github.com/walnut-admin/walnut-admin/commit/2c7c649c79cca470e3f2deaf9a8004d1f9f80447) by @Zhaocl1997 **contract** AT 增加 av，新增 40120 AUTHZ_VERSION_STALE
+- [`4481fcd`](https://github.com/walnut-admin/walnut-admin/commit/4481fcd36c9390769a4a680fadbb4a43bc6aeea5) by @Zhaocl1997 **server** P0 安全止血（MFA 证明链/authzVersion/覆盖门禁/RT 一致性/OTP）
+- [`d38cb5e`](https://github.com/walnut-admin/walnut-admin/commit/d38cb5e49c05aa6f1149d75bdb809ef79f1fe226) by @Zhaocl1997 **server** P1 多端认证内核（realm/clientType/policy/RT 通道/会话管理）
+- [`cfdad16`](https://github.com/walnut-admin/walnut-admin/commit/cfdad16225f614d30ae72b3417a86f8e02077a80) by @Zhaocl1997 **server** P2 授权抽象与 P1-7 安全档位
+- [`69fc6c8`](https://github.com/walnut-admin/walnut-admin/commit/69fc6c8922a8bd2772b360699369ca636c045991) by @Zhaocl1997 **server** 认证内核收口（P1-9 再认证/P1-10 Google/MFA 入口/WS 撤销）
+- [`a19d37a`](https://github.com/walnut-admin/walnut-admin/commit/a19d37a6e9bca42b4c42d28f9d936a8620ead8f7) by @Zhaocl1997 **server** visitor 只读语义 + MFA/visitor effective 口径
+- [`5672cfa`](https://github.com/walnut-admin/walnut-admin/commit/5672cfa84895e03dbb6bd13777d044d0455b094d) by @Zhaocl1997 **contract** 多端契约、错误码与缓存键收口
+- [`8eec30a`](https://github.com/walnut-admin/walnut-admin/commit/8eec30adf1eb28bb50431bbb9b4c6a820464eb65) by @Zhaocl1997 **server** admin-mobile 数据面与 auth schema 基线
+- [`67ed725`](https://github.com/walnut-admin/walnut-admin/commit/67ed7257fcd698b2742405e19d22dac27334b4e6) by @Zhaocl1997 **server** Q0 login intent 状态机
+- [`f20905f`](https://github.com/walnut-admin/walnut-admin/commit/f20905f26e09e3356c5b3ab448605452573b1432) by @Zhaocl1997 **server** Auth 内核 K0-K3
+- [`4a983a3`](https://github.com/walnut-admin/walnut-admin/commit/4a983a31bbb8a87cb49a92170f2e3aa3c0528bbb) by @Zhaocl1997 **server** K3.5 元数据回填与覆盖门禁
+- [`63f9361`](https://github.com/walnut-admin/walnut-admin/commit/63f936145d976a7ecbc33222a2378dda290f9c0f) by @Zhaocl1997 **server** K4 EnforceAll 与准入收口
+- [`d18089b`](https://github.com/walnut-admin/walnut-admin/commit/d18089b13fb9758dd6d26f54b6c34cf520c928fd) by @Zhaocl1997 **contract** 40137 与 app capabilities
+- [`8236e74`](https://github.com/walnut-admin/walnut-admin/commit/8236e74d60f09e4129ecbb5147bd49693f0ee38d) by @Zhaocl1997 **server** B2 app realm OTP
+- [`b1bae73`](https://github.com/walnut-admin/walnut-admin/commit/b1bae7348ae3a94e25914ae0f2bdb57b93937338) by @Zhaocl1997 **server** 设备密钥原语与 auth_device_key
+- [`5abe05f`](https://github.com/walnut-admin/walnut-admin/commit/5abe05f76a333b7f895e16e4494e1ca565c38f4f) by @Zhaocl1997 **server** Q1 QR 登录端点
+- [`5fdb3f5`](https://github.com/walnut-admin/walnut-admin/commit/5fdb3f59c53a456053cd6e483f56e7cd2af0516e) by @Zhaocl1997 **server** M0b admin-mobile 登录入口
+- [`4d6b08a`](https://github.com/walnut-admin/walnut-admin/commit/4d6b08a748a27a00bb148c670a508c30a29b8405) by @Zhaocl1997 **admin** 扫码登录 UI 与确认页
+- [`5d0ec67`](https://github.com/walnut-admin/walnut-admin/commit/5d0ec67121dabc641b7171d12ad5eb595bb25065) by @Zhaocl1997 **server** B4 app 密码与 reauth OTP
+- [`b595763`](https://github.com/walnut-admin/walnut-admin/commit/b5957634e53f1835f740f26a91a0edabd29527d2) by @Zhaocl1997 **server** D0 device intent 端点
+- [`f87644c`](https://github.com/walnut-admin/walnut-admin/commit/f87644c06cca9ad4c095403dbdc8cf040b9eeb46) by @Zhaocl1997 **server** D1 设备密钥端点
+- [`51e515d`](https://github.com/walnut-admin/walnut-admin/commit/51e515dcf2c7f4dcad4e27d9ab667e03fdd43001) by @Zhaocl1997 **server** mobile-app 原生签名通道
+- [`73e6c96`](https://github.com/walnut-admin/walnut-admin/commit/73e6c96fe9860fd7e2a7f25003c36495cab535b2) by @Zhaocl1997 **server** Q3 QR 审计限流与 40109
+- [`7d52b85`](https://github.com/walnut-admin/walnut-admin/commit/7d52b85306b9ac6bda0ad59e21241112b4672963) by @Zhaocl1997 **admin** 桌面深链一键登录
+- [`995b061`](https://github.com/walnut-admin/walnut-admin/commit/995b061c4126a59e917c7adba458bc2e3c30600c) by @Zhaocl1997 **server** K5 全局授权与 default-deny
+- [`0fa748f`](https://github.com/walnut-admin/walnut-admin/commit/0fa748fccf4890d29a09505e89c5a552549cfe03) by @Zhaocl1997 **server** R3-B2 清理任务与指标
+- [`042d4a4`](https://github.com/walnut-admin/walnut-admin/commit/042d4a47b3f47809d8b332c06e087c7b31fb6388) by @Zhaocl1997 **server** R3-B1 跨实例事件总线
+- [`a2ccb88`](https://github.com/walnut-admin/walnut-admin/commit/a2ccb88920d2d04aaa68fae68ba32840897e9f0d) by @Zhaocl1997 **tooling** auth:manifest 与源码 digest
+- [`bfe41b6`](https://github.com/walnut-admin/walnut-admin/commit/bfe41b62657856c804db3a798486a0785164a69d) by @Zhaocl1997 **server** 准入清单 digest 启动闸
+- [`b774ed6`](https://github.com/walnut-admin/walnut-admin/commit/b774ed6d697adb9e5321bcfcc148bb55ee565e0d) by @Zhaocl1997 **server** contract 纳入准入 digest
+- [`a649f86`](https://github.com/walnut-admin/walnut-admin/commit/a649f865462a121ebe3090558fd77e3700bf6a15) by @Zhaocl1997 **server** K7a realm 归账号收口
+- [`932d403`](https://github.com/walnut-admin/walnut-admin/commit/932d4033675f3f767aae14d50643e166317082d1) by @Zhaocl1997 **server** K7b 策略按 realm 与安全下限
+- [`08e2f81`](https://github.com/walnut-admin/walnut-admin/commit/08e2f81b8893629dc8dd398f331981965ce2d88f) by @Zhaocl1997 **server** K7c admin native 与移除 admin-mobile
+
+### 修复
+
+- [`4e6e6ea`](https://github.com/walnut-admin/walnut-admin/commit/4e6e6ead8cdc21a08f4be91b5fdfb5a79127c78c) by @Zhaocl1997 **server** OAuth 结果页静态化并移除 hbs 视图引擎（GHSA-7f5c 欠账清零）
+- [`a485b22`](https://github.com/walnut-admin/walnut-admin/commit/a485b22693a3f198dc19f7b70f5032dfa3a78119) by @Zhaocl1997 **server** 第二轮复审修复（TOTP status/登录 av/RT 跨端/policy 地板/WS）
+- [`caccffb`](https://github.com/walnut-admin/walnut-admin/commit/caccffbe57601e89f9f5f869dde460d79757cb82) by @Zhaocl1997 **server** 恢复 cache 默认前缀字面量，e2e 防漂移断言继续生效
+- [`b03cee9`](https://github.com/walnut-admin/walnut-admin/commit/b03cee92c46f1c80ce3c9200fbc6bb21d48a4911) by @Zhaocl1997 **server** 升级窗口 Redis 租约候选排除 DB15
+- [`5a826f8`](https://github.com/walnut-admin/walnut-admin/commit/5a826f8f4267c2b92962717130fc84fd37ad4c01) by @Zhaocl1997 **server** 第三轮核验（RT 跨端/绝对过期/OTP 前移/policy 地板）
+- [`cf181c0`](https://github.com/walnut-admin/walnut-admin/commit/cf181c0ff5dd37931b8f76fc3dfadfac3dc4c694) by @Zhaocl1997 **server** 数据库去重迁移（policy.realm/无用索引/CHECK/RT claims）
+- [`8312d50`](https://github.com/walnut-admin/walnut-admin/commit/8312d505020866f2a58f71570ed472fc8e6052d2) by @Zhaocl1997 **server** 复审修复（worker DI/AUTHZ-01 SWITCH/CAP 自报/口令 userId/Google/RT-01）
+- [`1ad8510`](https://github.com/walnut-admin/walnut-admin/commit/1ad85108c6654f75132bff663b455a664d5131e8) by @Zhaocl1997 **server** 授予侧通配符支持冒号格式；浏览器 refreshToken 省略
+- [`bce0a87`](https://github.com/walnut-admin/walnut-admin/commit/bce0a878e7c210f1fbb5ce556f8a9f31956cdc7c) by @Zhaocl1997 **server** AUTHZ-02 配置变更改清快照，不强制重登
+- [`c790382`](https://github.com/walnut-admin/walnut-admin/commit/c790382cc35b24ece8cbeb060ee85d0b2b2607a1) by @Zhaocl1997 **server** 授权快照补算 effectiveRoleMode 并更新 visitor 矩阵断言
+- [`aa9f8c6`](https://github.com/walnut-admin/walnut-admin/commit/aa9f8c6704c024049b320b8518daa345a6967609) by @Zhaocl1997 **server** 默认配置止血（defaultRole/OTP 注册/visitor 设备）
+- [`9f82e6a`](https://github.com/walnut-admin/walnut-admin/commit/9f82e6aabc8a4167022318114d6eb9b92cf08c70) by @Zhaocl1997 **server** 高角色目标保护与权限缓存 after-commit 失效
+- [`b530b45`](https://github.com/walnut-admin/walnut-admin/commit/b530b45ce6ba6b20d3c4e5872792b70739020658) by @Zhaocl1997 **server** 真实端 clientType/OAuth/device header/CSRF
+- [`fdd5e82`](https://github.com/walnut-admin/walnut-admin/commit/fdd5e829d06b0032ca5fbc77283160ef8d09afce) by @Zhaocl1997 **server** 授权/数据权限/日志与 MFA 安全加固
+- [`8632b6c`](https://github.com/walnut-admin/walnut-admin/commit/8632b6c95ee68ad714ae2f67640ad2669410f041) by @Zhaocl1997 **server** 非法 clientType 统一 40099
+- [`b30fb53`](https://github.com/walnut-admin/walnut-admin/commit/b30fb53428235e8d26baff875871c6c8221eb537) by @Zhaocl1997 **server** D0 DeviceModule 装配
+- [`e422a1b`](https://github.com/walnut-admin/walnut-admin/commit/e422a1be8a8fc922fc45ec0765405cbc9ec7b351) by @Zhaocl1997 **server** 补 app-password reauth 操作枚举
+- [`8bb8682`](https://github.com/walnut-admin/walnut-admin/commit/8bb86829d5c04b82622389cd5ddb4ac27a2d6225) by @Zhaocl1997 **server** R3-B1 OAuth SSE 非持有者不消费
+- [`f0483a1`](https://github.com/walnut-admin/walnut-admin/commit/f0483a173d0b81228d00025027ea61307271d909) by @Zhaocl1997 **server** 收紧设备摘要与 MFA 失败口径
+- [`7a31463`](https://github.com/walnut-admin/walnut-admin/commit/7a31463fef834d2c0ea5e5560a5ecf2e36598efc) by @Zhaocl1997 **server** T2 集成回归与跨 realm 凭据边界
+- [`7eaa0a1`](https://github.com/walnut-admin/walnut-admin/commit/7eaa0a154b4f82aaad108f5f369aa24e6368c291) by @Zhaocl1997 **server** admin-mobile 错误上报可达与 MFA 测试补强
+- [`3ed374c`](https://github.com/walnut-admin/walnut-admin/commit/3ed374cdbbe3fc5e6502e49b45e5f92c0947dc2c) by @Zhaocl1997 **server** 收紧清单豁免与 digest 解析
+- [`95c28e0`](https://github.com/walnut-admin/walnut-admin/commit/95c28e0f8646c2610d22d618bad1efa90df1e995) by @Zhaocl1997 **desktop** 移除 summary 账号暴露
+- [`39b16a7`](https://github.com/walnut-admin/walnut-admin/commit/39b16a764838bcbde03410472ff737f681a5680f) by @Zhaocl1997 **server** K7a 载体白名单校验
+- [`7837971`](https://github.com/walnut-admin/walnut-admin/commit/78379719e2a20f3458ec484fbb5fa6db67c7e929) by @Zhaocl1997 **server** K7c entry 双 realm policy
+- [`54d0e86`](https://github.com/walnut-admin/walnut-admin/commit/54d0e86a366e719bc08db891a89f91e35d0548bf) by @Zhaocl1997 **server** admin native 首因子可签发 signKey
+- [`45cf4ad`](https://github.com/walnut-admin/walnut-admin/commit/45cf4adee52d1b57da25902415e6e693e7a02dcc) by @Zhaocl1997 **server** 双 realm CAP 预认证回退
+- [`58af35f`](https://github.com/walnut-admin/walnut-admin/commit/58af35f9d3e3d2d703fb29cf884b4e06d5c396ce) by @Zhaocl1997 **server** 拒绝不可满足的 native 端策略
+- [`271ad2e`](https://github.com/walnut-admin/walnut-admin/commit/271ad2e8198e015f61abd5cf63a770d9517d7ca8) by @Zhaocl1997 **server** 拒绝非法 clientType 的旧 AT
+- [`3efc8c8`](https://github.com/walnut-admin/walnut-admin/commit/3efc8c822ee35bf49a23878d775e329423a47346) by @Zhaocl1997 **contract** 响应码枚举声明为可扩展
+- [`99dc8b2`](https://github.com/walnut-admin/walnut-admin/commit/99dc8b249d4699fcd25294c00f670521d6d9c177) by @Zhaocl1997 **server** 脱敏设备确认 verifier
+- [`db6eab3`](https://github.com/walnut-admin/walnut-admin/commit/db6eab37337c5ec8dbccdf2afafb68b05b7149ba) by @Zhaocl1997 **server** 迁移 prom-client 至 @prometheus-io/client（官方续作，清 deprecated）
+- [`cb5703d`](https://github.com/walnut-admin/walnut-admin/commit/cb5703d2cdfd99a3968b63477c2688f6ef93efee) by @Zhaocl1997 **docker** split backend image layers and bound registry pushes
+
+### 重构
+
+- [`e3d8164`](https://github.com/walnut-admin/walnut-admin/commit/e3d8164f33dc6337dc7c6a9e21e63b719bb760a2) by @Zhaocl1997 **server** 类型加固 roleMode/realm/clientType
+- [`a53ba7a`](https://github.com/walnut-admin/walnut-admin/commit/a53ba7a46913072197f0613ebab8d881f395a552) by @Zhaocl1997 **server** K6 删除旧开关与第二套判定
+
 ## 0.2.6
 
 ### 修复

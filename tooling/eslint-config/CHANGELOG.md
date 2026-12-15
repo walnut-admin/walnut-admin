@@ -1,5 +1,17 @@
 # @walnut/eslint-config
 
+## 0.2.7
+
+### 新功能
+
+- [`ebace9c`](https://github.com/walnut-admin/walnut-admin/commit/ebace9c33d2d0ae0bd8ebd1a875eb6b8b0b9efc3) by @Zhaocl1997 **tooling** 注释规范 Lint 规则（禁临时信息/行数阈值）
+- [`dd2bfd5`](https://github.com/walnut-admin/walnut-admin/commit/dd2bfd53a113e9243a4bab9af7bc77a188d7badb) by @Zhaocl1997 **tooling** 依赖安全例外登记迁至 dependency-exceptions.yaml（单一真源 + 投影/门禁改造）
+
+### 修复
+
+- [`b29efe3`](https://github.com/walnut-admin/walnut-admin/commit/b29efe350d93e7ace485b68857cfb78b19fb83df) by @Zhaocl1997 **pnpm** dedupe 合并 esbuild 重复副本（GHSA-g7r4 命中消失）
+- [`622bf48`](https://github.com/walnut-admin/walnut-admin/commit/622bf48ab502c36234a9f932d8035b836fad0073) by @Zhaocl1997 **eslint-config** 放行 audit.ignore 登记元数据的 review-by 日期
+
 ## 0.2.6
 
 ## 0.2.5

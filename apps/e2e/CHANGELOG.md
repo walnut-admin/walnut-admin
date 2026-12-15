@@ -1,5 +1,15 @@
 # @walnut/e2e
 
+## 0.2.7
+
+### 新功能
+
+- [`5672cfa`](https://github.com/walnut-admin/walnut-admin/commit/5672cfa84895e03dbb6bd13777d044d0455b094d) by @Zhaocl1997 **contract** 多端契约、错误码与缓存键收口
+
+### 修复
+
+- [`7a035fb`](https://github.com/walnut-admin/walnut-admin/commit/7a035fb388c129ea89a4a9f3b3c87cc8d59524ea) by @Zhaocl1997 **e2e** 授权变更后先刷新再拉权限（40120 语义）
+
 ## 0.2.6
 
 ## 0.2.5
