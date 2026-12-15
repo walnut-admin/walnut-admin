@@ -57,18 +57,42 @@ export async function readLockCache(
   }
 }
 
-/** 设备级 MFA 已验证缓存键（`mfa.cache`； 的 40115 回归要把它删掉） */
-export function mfaVerifiedKey(userId: string, deviceId: string): string {
-  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_VERIFIED}:${userId}:${deviceId}`
+/**
+ * 设备级 MFA 已验证缓存键（`mfa.cache` 的 `getVerifiedCacheKey`； 的 40115 回归要把它删掉）。
+ *
+ * 当前服务端写的是会话维度键：`AUTH:MFA:VERIFIED:<userId>:<deviceId>:<sessionId>`
+ * （一次 MFA 证明只属于完成证明的那个会话）；省略 sid 的三段键只是设备级兼容口径。
+ */
+export function mfaVerifiedKey(userId: string, deviceId: string, sessionId?: string): string {
+  const base = `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_VERIFIED}:${userId}:${deviceId}`
+  return sessionId === undefined || sessionId === '' ? base : `${base}:${sessionId}`
 }
 
-/** 删设备级 MFA 已验证缓存（模拟「本设备尚未完成 MFA」；不碰其它键） */
+/** 该用户 + 设备全部会话的 MFA verified 键 SCAN 模式（`AUTH:MFA:VERIFIED:<uid>:<did>:*`） */
+export function mfaVerifiedDevicePattern(userId: string, deviceId: string): string {
+  return `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_VERIFIED}:${userId}:${deviceId}:*`
+}
+
+/**
+ * 删设备级 MFA 已验证缓存（模拟「本设备尚未完成 MFA」；不碰其它键）。
+ *
+ * 传 sessionId → 只删该会话；不传 → 删该设备全部会话的 verified 键（当前键带 sid），
+ * 并清掉三段兼容键。
+ */
 export async function deleteMfaVerifiedCache(
   client: E2eRedisClient,
   userId: string,
   deviceId: string,
+  sessionId?: string,
 ): Promise<number> {
-  return client.del(mfaVerifiedKey(userId, deviceId))
+  if (sessionId !== undefined && sessionId !== '') {
+    return client.del(mfaVerifiedKey(userId, deviceId, sessionId))
+  }
+
+  return deleteByPatterns(client, [
+    mfaVerifiedKey(userId, deviceId),
+    mfaVerifiedDevicePattern(userId, deviceId),
+  ])
 }
 
 /**
@@ -451,6 +475,7 @@ export function deviceScopedKeyPatterns(deviceId: string): string[] {
     // 遗留键：旧设备维度权限缓存已无写路径（服务端删除写腿），保留模式仅清升级前残留
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_PERMISSIONS}:*:${deviceId}`,
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_VERIFIED}:*:${deviceId}`,
+    `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_VERIFIED}:*:${deviceId}:*`,
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_TOTP}:*:${deviceId}`,
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_MFA_WEBAUTN}:*:${deviceId}:*`,
     `${CACHE_PREFIX}_${ServerCacheKey.AUTH_OPAQUE_STATE}:*:${deviceId}:*`,

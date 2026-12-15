@@ -15,6 +15,8 @@ import {
   authIntentRateDeviceKeys,
   deviceScopedKeyPatterns,
   lockCacheKey,
+  mfaVerifiedDevicePattern,
+  mfaVerifiedKey,
   realmPermissionsKey,
   riskDeviceStatePatterns,
   rolePermissionsKey,
@@ -132,6 +134,25 @@ describe('fixture 清理键模式表', () => {
       deviceScopedKeyPatterns(DID).some((pattern) =>
         matchesPattern(lockCacheKey(USER, DID), pattern),
       ),
+    ).toBe(true)
+  })
+
+  it('mfa verified 会话维度键：sessionId 形态与设备级模式同口径', () => {
+    expect(mfaVerifiedKey(USER, DID)).toBe(`WALNUT_CACHE_AUTH:MFA:VERIFIED:${USER}:${DID}`)
+    expect(mfaVerifiedKey(USER, DID, 'sid-1')).toBe(
+      `WALNUT_CACHE_AUTH:MFA:VERIFIED:${USER}:${DID}:sid-1`,
+    )
+    expect(
+      matchesPattern(mfaVerifiedKey(USER, DID, 'sid-1'), mfaVerifiedDevicePattern(USER, DID)),
+    ).toBe(true)
+    expect(
+      matchesPattern(mfaVerifiedKey(USER, OTHER_DID, 'sid-1'), mfaVerifiedDevicePattern(USER, DID)),
+    ).toBe(false)
+    expect(
+      deviceScopedKeyPatterns(DID).some((pattern) =>
+        matchesPattern(mfaVerifiedKey(USER, DID, 'sid-1'), pattern),
+      ),
+      '会话维度 MFA verified 键必须被 fixture 清理模式命中',
     ).toBe(true)
   })
 

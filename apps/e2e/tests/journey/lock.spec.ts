@@ -442,7 +442,8 @@ test.describe('锁屏闭环 journey', { tag: '@journey' }, () => {
       await expect(page.getByTestId('lock-pwd-input')).toBeVisible()
       await page.getByTestId('lock-forgot-link').click()
 
-      // 2.：删掉设备级 MFA 已验证缓存 → verify/start 40115 → 锁屏守卫必须放行 /mfa-verified
+      // 2.：删掉本设备全部会话的 MFA 已验证缓存（当前键含 sessionId）→ verify/start 40115
+      //     → 锁屏守卫必须放行 /mfa-verified
       await withRedis((client) => deleteMfaVerifiedCache(client, user.userId, session.deviceId))
 
       const mfaStartResponse = page.waitForResponse(

@@ -133,10 +133,45 @@ function onOpen(): Promise<string> {
   })
 }
 
+/**
+ * 解析 OPAQUE identifiers.client 用的登录名：`/mfa-required` 下 profile 被 40114 拦住未加载，
+ * 仅依赖 `userStoreProfile.getUserName` 会让首绑再认证恒失败；回退记住我与 AT payload。
+ */
+function resolveUserName(): string | undefined {
+  const profileName = userStoreProfile.getUserName
+  if (profileName) {
+    return profileName
+  }
+
+  const remembered = userStoreAuth.getRemember?.userName
+  if (remembered) {
+    return remembered
+  }
+
+  const token = userStoreAuth.getAccessToken
+  if (!token) {
+    return undefined
+  }
+
+  const segment = token.split('.')[1]
+  if (!segment) {
+    return undefined
+  }
+
+  try {
+    const base64 = segment.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
+    const payload = JSON.parse(atob(padded)) as { userName?: unknown }
+    return typeof payload.userName === 'string' ? payload.userName : undefined
+  } catch {
+    return undefined
+  }
+}
+
 async function onPasswordSubmit() {
   if (!canSubmitPassword.value) return
 
-  const userName = userStoreProfile.getUserName
+  const userName = resolveUserName()
   if (!userName) {
     errorMessage.value = t('app.base.failure')
     return
