@@ -8,6 +8,7 @@
  * 而 **ESM 模块内部调用拦不住**（`vi.spyOn(log, 'writeOut')` 对同模块内的调用无效 —— 实测）。
  * 这样顺带能断言"违规走的是 **stderr**"。
  */
+import { Buffer } from 'node:buffer'
 import fs from 'node:fs'
 import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -21,9 +22,21 @@ describe('runCli —— 错误 → 退出码', () => {
 
   beforeEach(() => {
     written = []
-    vi.spyOn(fs, 'writeSync').mockImplementation(((fd: number, text: string) => {
-      written.push({ fd, text })
-      return 0
+    vi.spyOn(fs, 'writeSync').mockImplementation(((
+      fd: number,
+      data: string | Buffer,
+      offset = 0,
+      length?: number,
+    ) => {
+      // log.ts 的管道路径经 writeAllSync 以 Buffer + (offset, length) 调用；
+      // 返回实际字节数（返回 0 会被当成背压重试）。
+      if (typeof data === 'string') {
+        written.push({ fd, text: data })
+        return Buffer.byteLength(data)
+      }
+      const chunk = data.subarray(offset, offset + (length ?? data.length - offset))
+      written.push({ fd, text: chunk.toString('utf8') })
+      return chunk.length
     }) as never)
     process.exitCode = undefined
   })

@@ -370,5 +370,10 @@ java-jdk v25 提案）；③ 关闭 dockerfile `node` 更新（保持 Node 24 �
 独立迁移）；④ GitHub Actions major 单独分组 `GitHub Actions (major)` / `github-actions-major`
 （非 major 仍走 `group:allNonMajor`）。配置经 `renovate-config-validator` 校验通过。
 
+**2026-12-15 复核**：
+
+- `prom-client` 被 npm 标记 deprecated（官方迁移 `@prometheus-io/client`）→ 已迁移至 `@prometheus-io/client`；Renovate Deprecations/Replacements 应清零。
+- `vitepress` 复核：npm latest 仍 `1.6.4`、next `2.0.0-alpha.21`（GitHub release 最新同），尚无 2.0 stable → 未升级；vite 5 例外继续保留，待 stable 发布再做 docs 升级批次。
+
 > 旧称说明：历史章节里的 `auditConfig` / `audit.ignore` / `audit.ignorePrune` 均指旧登记机制，
 > 现行设计以 `dependency-exceptions.yaml` 为准。
