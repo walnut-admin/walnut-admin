@@ -1,6 +1,6 @@
 {
   "name": "@walnut/miniapp",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "private": true,
   "description": "微信小程序骨架（weapp-vite 7 + wevu + Vue 3）：消费 platform-any 共享层",
   "license": "MIT",

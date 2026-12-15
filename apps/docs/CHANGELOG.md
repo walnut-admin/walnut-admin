@@ -1,5 +1,11 @@
 # @walnut/docs
 
+## 0.2.8
+
+### 新功能
+
+- [`cb50262`](https://github.com/walnut-admin/walnut-admin/commit/cb502625487aa0ee8e6878e00ccb957f82842ffa) by @Zhaocl1997 **deploy** add warm-registry-base workflow for pre-seeding base image layers
+
 ## 0.2.7
 
 ### 新功能

@@ -625,6 +625,10 @@
     - wild-cobras-fly
     - wise-jeans-compete
     - young-cooks-pay
+"@walnut/docs@0.2.8":
+  dir: apps/docs
+  intents:
+    - thick-wasps-pump
 "@walnut/e2e@0.2.0":
   dir: apps/e2e
   intents:
@@ -1162,6 +1166,10 @@
     - wide-jobs-study
     - wise-eggs-exist
     - wise-jeans-compete
+"@walnut/scripts@0.2.8":
+  dir: tooling/scripts
+  intents:
+    - empty-snakes-shake
 "@walnut/server@0.1.0":
   dir: apps/server
   intents:
@@ -1462,6 +1470,11 @@
     - young-boats-beg
     - young-cooks-pay
     - young-geese-bathe
+"@walnut/server@0.2.8":
+  dir: apps/server
+  intents:
+    - empty-snakes-shake
+    - modern-rabbits-hope
 "@walnut/tsconfig@0.1.0":
   dir: packages/tooling/tsconfig
   intents:
