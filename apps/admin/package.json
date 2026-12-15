@@ -50,6 +50,7 @@
     "@codemirror/theme-one-dark": "catalog:",
     "@codemirror/view": "catalog:",
     "@fingerprintjs/fingerprintjs": "catalog:",
+    "@fontsource/dm-mono": "catalog:",
     "@sentry/replay": "catalog:",
     "@sentry/vue": "catalog:",
     "@serenity-kit/opaque": "catalog:",
