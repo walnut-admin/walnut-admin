@@ -86,6 +86,19 @@ cd /home/ubuntu/walnut-admin/deploy && docker compose pull && docker compose up 
 - 构建失败的补救：在该 run 上点 **Re-run all jobs**（同一个 tag，缓存命中后会快很多）
 - 镜像 tag = 发布 tag（如 `v1.2.3`）；TCR 上同时保留 `nginx:brotli` 稳定别名
 
+### 基础镜像层预暖（仅升级 `FROM` 时需要）
+
+`release.yml` 的镜像从 GitHub runner 跨境推送到 CCR；升级 `apps/server/Dockerfile` 的 `FROM`
+（例如 `node:24.24.0-bookworm-slim`）时，新增的 base layer blob 较大，跨境上传可能超过 15 分钟
+超时。日常应用发版不需要任何额外操作；换基础镜像时先手动跑
+**Actions → Warm registry base image → Run workflow**（`.github/workflows/warm-registry-base.yml`）：
+
+- 在生产服务器上拉取 `source_image`，retag 成 `ccr.ccs.tencentyun.com/tron1997/backend:<target_tag>`
+  并推送 —— 借服务器到 Docker Hub / CCR 的同区网络，把基础层 blob 预置进 `backend` 仓库；
+- 之后正常发版的 `docker push backend:vX.Y.Z` 会命中 `Layer already exists`，只传应用层与清单；
+- 预暖 tag 只作占位，不参与部署。输入会做字符白名单校验，默认值分别是
+  `node:24.24.0-bookworm-slim` 与 `base-node-24.24.0`。
+
 ### 参考数据注入（每次部署自动跑）
 
 空库起来后界面能用，但**菜单是空的、界面显示 i18n key** —— 参考数据（菜单 / 字典 / 语言包 / 应用设置）
