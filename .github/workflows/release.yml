@@ -172,10 +172,14 @@ jobs:
           # pnpm deploy 产物先按部署面五条断言验一遍（node 直接跑；deploy 之后不能再用 pnpm）。
           node apps/server/infra/scripts/verify-deploy-stage.ts "$server_stage"
 
-          # 运行期只需要 package.json + dist + node_modules + 准入覆盖清单；apps/libs/db/infra
-          # 等源码树、env-local/env-encrypted、docs 等一律不进构建上下文（allowlist 同时
-          # 清掉 pnpm deploy 拷来的明文 env）。auth-admission-source-digest 在无源码树时读
-          # dist 根的构建产物，见 libs/config/src/utils/auth-admission-source-digest.ts。
+          # 运行期只需要 package.json + dist + node_modules + 准入覆盖清单 + apps/api/migrations；
+          # 其余 apps/libs/db/infra 源码树、env-local/env-encrypted、docs 等一律不进构建上下文
+          # （allowlist 同时清掉 pnpm deploy 拷来的明文 env）。migrations/*.ts 由下面的
+          # app-overlay 步骤从工作区补回：data-source.cli.ts 以 /app 为 cwd 指向
+          # ./apps/api/migrations/*.ts，缺了它 migration:run 会报 "No migrations are pending"
+          # （v0.2.7 事故：裁剪白名单把 migrations 丢掉，新表/列没建、worker 崩溃、seed 对账失败）。
+          # auth-admission-source-digest 在无源码树时读 dist 根的构建产物，见
+          # libs/config/src/utils/auth-admission-source-digest.ts。
           for entry in "$server_stage"/* "$server_stage"/.[!.]*; do
             [ -e "$entry" ] || [ -L "$entry" ] || continue
             case "${entry##*/}" in
@@ -193,9 +197,9 @@ jobs:
             "$server_stage/node_modules/.pnpm/lock.yaml"
 
           # 运行期应用文件合并进单独一层 app-overlay（workspace 包 + package.json + dist +
-          # 覆盖清单 + 空 logs/）。workspace 包在 .pnpm 下是带源码的目录，fixed 组每次发版都会
-          # bump 其中 package.json 的 version —— 从第三方大依赖层里挪出来，避免拖累跨版本
-          # 稳定的依赖层；整层约 2MB 压缩，每版随 dist/version 一起变即可。
+          # 覆盖清单 + apps/api/migrations + 空 logs/）。workspace 包在 .pnpm 下是带源码的目录，
+          # fixed 组每次发版都会 bump 其中 package.json 的 version —— 从第三方大依赖层里挪出来，
+          # 避免拖累跨版本稳定的依赖层；整层约 2MB 压缩，每版随 dist/version 一起变即可。
           app_overlay="$server_stage/app-overlay"
           mkdir -p "$app_overlay/node_modules/.pnpm" "$app_overlay/logs"
           if [ -e "$server_stage/node_modules/@walnut" ]; then
@@ -208,6 +212,19 @@ jobs:
           mv "$server_stage/package.json" "$app_overlay/package.json"
           mv "$server_stage/auth-admission-coverage.json" "$app_overlay/auth-admission-coverage.json"
           mv "$server_stage/dist" "$app_overlay/dist"
+          # migrations 是运行期必需文件（data-source.cli.ts 以 /app 为 cwd 指向
+          # ./apps/api/migrations/*.ts，Node 24 原生类型剥离直接加载 .ts），随 app-overlay
+          # 进镜像的 /app/apps/api/migrations/。它们在 pnpm deploy 产物的 apps/ 下，
+          # 上面的源码树裁剪会整棵删掉 apps/ —— 必须从工作区补回并在这里就断言非空，
+          # 否则 migration:run 永远报 "No migrations are pending"（v0.2.7 生产事故）。
+          mkdir -p "$app_overlay/apps/api/migrations"
+          cp -a apps/server/apps/api/migrations/. "$app_overlay/apps/api/migrations/"
+          migration_count=$(find "$app_overlay/apps/api/migrations" -maxdepth 1 -type f -name '*.ts' | wc -l | tr -d ' ')
+          if [ "$migration_count" -eq 0 ]; then
+            echo "::error::app-overlay 缺少 apps/api/migrations/*.ts —— migration:run 将静默无迁移可跑"
+            exit 1
+          fi
+          echo "migrations 已并入 app-overlay：${migration_count} 个 .ts"
 
           # 第三方依赖按名字哈希分成 16 桶（与 apps/server/Dockerfile 的 deps/00…15 对应）：
           # 每桶单独一层，docker push 超时重试时已完成的分层留在 registry，下一 attempt 只续传
@@ -452,7 +469,7 @@ jobs:
             echo "| --- | --- |"
             echo "| backend（拆分后的构建上下文） | $(du -sh "$IMAGE_STAGE/server" 2>/dev/null | cut -f1 || echo n/a) |"
             echo "| backend 第三方依赖（deps/） | $(du -sh "$IMAGE_STAGE/server/deps" 2>/dev/null | cut -f1 || echo n/a) |"
-            echo "| backend 应用层（app-overlay：workspace 包 + dist + package.json） | $(du -sh "$IMAGE_STAGE/server/app-overlay" 2>/dev/null | cut -f1 || echo n/a) |"
+            echo "| backend 应用层（app-overlay：workspace 包 + dist + package.json + migrations） | $(du -sh "$IMAGE_STAGE/server/app-overlay" 2>/dev/null | cut -f1 || echo n/a) |"
             echo "| frontend（Vite dist） | $(du -sh "$IMAGE_STAGE/frontend/html" 2>/dev/null | cut -f1 || echo n/a) |"
           } >> "$GITHUB_STEP_SUMMARY"
 

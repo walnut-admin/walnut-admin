@@ -229,6 +229,7 @@ pnpm deploy --legacy --filter=@walnut/server --prod build/image/server
 # 1.5) 裁剪 / 拆层（与 release.yml 的 Stage backend runtime 步骤同口径）：
 #   - 只保留运行期文件（源码树 / env / docs 不进 context）；先跑部署面五条断言
 #   - workspace 包与 package.json / dist 合并进 app-overlay/，第三方依赖分桶到 deps/
+#   - apps/server/apps/api/migrations 拷进 app-overlay/apps/api/migrations（运行期 migration:run 依赖）
 #   - 全部 mtime 归零（Docker COPY 层 digest 含 mtime，否则内容不变也会换 digest）
 server_stage=build/image/server
 node apps/server/infra/scripts/verify-deploy-stage.ts "$server_stage"
@@ -256,6 +257,12 @@ done
 mv "$server_stage/package.json" "$app_overlay/package.json"
 mv "$server_stage/auth-admission-coverage.json" "$app_overlay/auth-admission-coverage.json"
 mv "$server_stage/dist" "$app_overlay/dist"
+# migrations 是运行期必需文件（data-source.cli.ts 以 /app 为 cwd 指向 ./apps/api/migrations/*.ts）：
+# 裁剪会删掉 pnpm deploy 产物里的 apps/，必须从工作区补回并断言非空（与 CI 同口径）
+mkdir -p "$app_overlay/apps/api/migrations"
+cp -a apps/server/apps/api/migrations/. "$app_overlay/apps/api/migrations/"
+migration_count=$(find "$app_overlay/apps/api/migrations" -maxdepth 1 -type f -name '*.ts' | wc -l | tr -d ' ')
+[ "$migration_count" -gt 0 ] || { echo "ERROR: app-overlay 缺少 apps/api/migrations/*.ts"; exit 1; }
 
 bucket_count=16
 for i in $(seq 0 $((bucket_count - 1))); do

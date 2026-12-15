@@ -6,7 +6,8 @@
 # （见 docker-bake.hcl）：
 #   deps/00 … deps/15/       ← 第三方生产依赖（node_modules/.pnpm 按名字哈希分桶）+ deps/top
 #   app-overlay/             ← 运行期应用文件：workspace 包（@walnut/contract、@walnut/utils）、
-#                              package.json、dist、auth-admission-coverage.json、空 logs/
+#                              package.json、dist、apps/api/migrations（*.ts）、
+#                              auth-admission-coverage.json、空 logs/
 #
 # 为什么按这个顺序拆层：腾讯云 CCR 是跨境推送，最大的 node_modules 层约 38MB 压缩后
 # 上传耗时波动极大（实测同一份制品 2 分钟 ~ 1 小时）。把跨版本不变的第三方依赖拆成
@@ -16,8 +17,11 @@
 # 每次从头重传。staging 步骤把上下文文件的 mtime 归零 —— Docker COPY 层 digest 含 mtime，
 # 不归零会让「内容没变」的层每次构建都换 digest，等于没拆。
 #
-# 运行期只需要上面的文件：源码树（apps/libs/db/infra）不进镜像；auth-admission-source-digest
-# 在无源码树时会读取 dist 根下的构建产物（见 libs/config/src/utils/auth-admission-source-digest.ts）。
+# 运行期只需要上面的文件：除 apps/api/migrations/*.ts 外的源码树（apps/libs/db/infra）不进镜像。
+# migrations 是运行期必需的：data-source.cli.ts 以 /app 为 cwd 指向 ./apps/api/migrations/*.ts，
+# 部署链的 migration:run 直接加载它们（Node 24 原生类型剥离执行 .ts）—— 别从 app-overlay 里裁掉。
+# auth-admission-source-digest 在无源码树时会读取 dist 根下的构建产物
+# （见 libs/config/src/utils/auth-admission-source-digest.ts）。
 # 明文 env（env-local / env-encrypted）也不在上下文里：staging 白名单已剔除，本文件只做
 # 显式 COPY，不会把它们带进镜像。
 #
@@ -50,8 +54,9 @@ COPY deps/14/ /app/
 COPY deps/15/ /app/
 COPY deps/top/ /app/
 
-# 2) 应用层：workspace 包 + package.json + dist（含空 logs/ 目录）。每版都会 bump version，
-#    体积小（约 2MB 压缩），单独一层；整棵源目录 mtime 归零后 COPY 层 digest 可复现。
+# 2) 应用层：workspace 包 + package.json + dist + apps/api/migrations（含空 logs/ 目录）。
+#    每版都会 bump version，体积小（约 2MB 压缩），单独一层；整棵源目录 mtime 归零后
+#    COPY 层 digest 可复现。migrations 必须留在这一层，见文件头「运行期只需要上面的文件」。
 COPY app-overlay/ /app/
 
 EXPOSE 3000

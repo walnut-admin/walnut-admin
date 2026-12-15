@@ -393,7 +393,24 @@ jobs:
             #     扫**累计日志** —— 不重建，上一轮 post-verify 探测 `/` 打的 `Cannot GET /`
             #     会留在尾部，把一次正常的重复部署判红。
             # 这些都是「本次部署的容器/日志」语义，重建才是对的；应用容器重建只有几秒空窗。
-            docker compose up -d --no-deps --force-recreate backend frontend nginx worker
+            #
+            # 重建顺序必须分两批：先 backend/worker（--no-deps 不碰 postgres/redis），等 backend
+            # 健康后再重建 frontend/nginx。四条服务同时 --force-recreate 时 nginx 会在后端重启
+            # 窗口往日志里写 5xx，post-verify 的「nginx 日志无 5xx」判据会误报部署失败（实测踩到）。
+            # 空库首部署时 backend 在迁移/seed 前本来就不健康（见上面 up -d 注释），所以等待
+            # 必须有界：超时只告警继续，由后面的 migration/seed 与 Wait for health after seeding
+            # 做最终健康判据。
+            docker compose up -d --no-deps --force-recreate backend worker
+            health_wait=0
+            until [ "$(docker inspect -f '{{.State.Health.Status}}' walnut-backend 2>/dev/null || true)" = "healthy" ]; do
+              health_wait=$((health_wait + 1))
+              if [ "$health_wait" -ge 120 ]; then
+                echo "WARN backend 重建后 120s 内未 healthy（空库首部署会在 seed 后才健康），继续重建 frontend/nginx"
+                break
+              fi
+              sleep 1
+            done
+            docker compose up -d --no-deps --force-recreate frontend nginx
             echo "mongo 容器已按 orphan 移除（若原先存在）；数据卷保留在服务器上，如确认永不再用可手动 docker volume rm"
             echo "仍保留的 mongo 相关卷（若有）："
             docker volume ls --format '{{.Name}}' 2>/dev/null | grep -i mongo || echo "  （无）"

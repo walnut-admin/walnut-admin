@@ -41,6 +41,19 @@ describe('apps/server/Dockerfile × release.yml —— 依赖层拆分约定', (
     expect(workflow).toContain('find "$server_stage" -exec touch -h -d @0 {} +')
     expect(workflow).toContain('app-overlay')
   })
+
+  it('staging 把 apps/api/migrations 拷进 app-overlay 并在归零 mtime 前断言非空（v0.2.7 事故回归）', () => {
+    const copyStep = `cp -a apps/server/apps/api/migrations/. "$app_overlay/apps/api/migrations/"`
+    const copyIndex = workflow.indexOf(copyStep)
+    const touchIndex = workflow.indexOf('find "$server_stage" -exec touch -h -d @0 {} +')
+    expect(copyIndex, 'staging 必须把 migrations 从工作区拷进 app-overlay').toBeGreaterThan(-1)
+    expect(copyIndex, 'migrations 必须在 mtime 归零之前放进上下文').toBeLessThan(touchIndex)
+    expect(workflow).toContain(
+      `find "$app_overlay/apps/api/migrations" -maxdepth 1 -type f -name '*.ts'`,
+    )
+    expect(workflow).toContain('if [ "$migration_count" -eq 0 ]; then')
+    expect(dockerfile).toContain('apps/api/migrations')
+  })
 })
 
 describe('release.yml —— 镜像构建与推送', () => {
