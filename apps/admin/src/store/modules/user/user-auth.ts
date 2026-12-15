@@ -23,6 +23,7 @@ import {
 import { verifyWithOTPAPI } from '@/api/auth/otp'
 import { passwordForgetFinishAPI, passwordForgetStartAPI } from '@/api/auth/password'
 import { updatePasswordFinishAPI, updatePasswordStartAPI } from '@/api/system/user'
+import { switchRoleAPI } from '@/api/system/user_me'
 import { AppConstPersistKey } from '@/const/persistent'
 import { AppCoreFn1 } from '@/core'
 import { useAppMsgError } from '@/hooks/component/useMessage'
@@ -39,6 +40,7 @@ import { useAppStoreSecurity } from '@/store/modules/app/app-security'
 import { useAppStoreTab } from '@/store/modules/app/app-tab'
 import { useStoreCompCapJS } from '@/store/modules/component/comp-capjs'
 import { getAccessTokenRef, hydrateAccessTokenStorage } from '@/store/modules/user/access-token'
+import { executeRoleSwitch } from '@/store/modules/user/role-switch'
 import { publishSessionKey, publishSignout } from '@/store/modules/user/session-key-sync'
 import { clearSessionMarker, setSessionMarker } from '@/store/modules/user/session-marker'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
@@ -194,10 +196,24 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
     },
 
     /**
+     * @description switch role (self): disconnect socket BEFORE PATCH
+     */
+    async SwitchRole(roleId: string) {
+      await executeRoleSwitch(
+        {
+          destroySocket,
+          requestSwitchRole: (id) => switchRoleAPI(id),
+          executeAfterSwitchRole: () => this.ExecuteAfterSwitchRole(),
+        },
+        roleId,
+      )
+    },
+
+    /**
      * @description refresh AT and permission after switch role
      */
     async ExecuteAfterSwitchRole() {
-      // destroy socket
+      // SwitchRole 已在 PATCH 前断过；这里再调一次是幂等兜底（socket 已置空）
       destroySocket()
 
       const accessToken = await this.GetNewATWithRT()
