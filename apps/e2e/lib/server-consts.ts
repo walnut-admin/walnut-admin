@@ -72,6 +72,8 @@ export const ServerSettingKey = {
   APP_GLOBAL_CAPJS_CONFIG: 'app.global.capjs.config',
   APP_GLOBAL_FORCE_QUIT_CONFIG: 'app.global.forceQuit.config',
   APP_FUNCTIONAL_FRONT_TRANSITION: 'app.functional.front.transition',
+  /** effective roleMode 的来源（GLOBAL 取 globalValue / LOCAL 取用户行 roleMode） */
+  APP_FUNCTIONAL_ROLE: 'app.functional.role',
   APP_AUTH_MFA: 'app.auth.mfa',
   /** 本机桌面端一键登录开关（默认 0；未开启时入口隐藏、/auth/device/* 50301） */
   APP_AUTH_DEVICE_LOGIN: 'app.auth.deviceLogin',
