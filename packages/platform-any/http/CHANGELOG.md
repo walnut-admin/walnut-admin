@@ -1,5 +1,11 @@
 # @walnut/http
 
+## 0.2.7
+
+### 新功能
+
+- [`88778f3`](https://github.com/walnut-admin/walnut-admin/commit/88778f3981366921726172cb254aaedbeec3af14) by @Zhaocl1997 **http** 上收 platform-any 并新增 ADR 0041（miniapp/admin 跨端复用）
+
 ## 0.2.6
 
 ## 0.2.5

@@ -220,6 +220,19 @@
   dir: apps/admin
   intents:
     - wicked-rocks-wink
+"@walnut/admin@0.2.7":
+  dir: apps/admin
+  intents:
+    - big-clocks-yell
+    - bright-plums-sin
+    - clean-waves-perform
+    - empty-pots-care
+    - lucky-dragons-bathe
+    - mean-turkeys-draw
+    - quiet-insects-drive
+    - strong-spiders-cry
+    - tame-kiwis-compare
+    - tiny-emus-think
 "@walnut/api-types@0.2.0":
   dir: packages/generated/api-types
   intents:
@@ -253,6 +266,20 @@
   dir: packages/generated/api-types
   intents:
     - wicked-rocks-wink
+"@walnut/api-types@0.2.7":
+  dir: packages/generated/api-types
+  intents:
+    - brave-eels-argue
+    - bright-rabbits-film
+    - empty-pens-knock
+    - fair-lions-run
+    - fair-pandas-tie
+    - fair-trees-serve
+    - good-worms-crash
+    - lucky-chairs-do
+    - soft-donkeys-speak
+    - tall-cows-scream
+    - wise-eggs-exist
 "@walnut/client@0.1.0":
   dir: packages/platform-web/client
   intents:
@@ -290,6 +317,12 @@
   dir: packages/platform-web/client
   intents:
     - wicked-rocks-wink
+"@walnut/client@0.2.7":
+  dir: packages/platform-web/client
+  intents:
+    - bright-plums-sin
+    - good-clocks-joke
+    - strong-queens-type
 "@walnut/commitlint-config@0.1.0":
   dir: packages/tooling/commitlint-config
   intents:
@@ -367,6 +400,25 @@
   dir: packages/platform-any/contract
   intents:
     - wicked-rocks-wink
+"@walnut/contract@0.2.7":
+  dir: packages/platform-any/contract
+  intents:
+    - big-hairs-decide
+    - brave-eels-argue
+    - bright-ducks-doubt
+    - bright-rabbits-film
+    - curly-maps-sort
+    - curvy-rice-retire
+    - empty-pens-knock
+    - fair-lions-run
+    - lucky-chairs-do
+    - lucky-queens-exist
+    - proud-seas-cheat
+    - slow-cups-double
+    - soft-donkeys-speak
+    - tall-cows-scream
+    - wise-eggs-exist
+    - young-cooks-pay
 "@walnut/desktop@0.2.0":
   dir: apps/desktop
   intents:
@@ -380,6 +432,16 @@
   dir: apps/desktop
   intents:
     - wicked-rocks-wink
+"@walnut/desktop@0.2.7":
+  dir: apps/desktop
+  intents:
+    - good-toys-press
+    - loud-moles-whisper
+    - mean-turkeys-draw
+    - pretty-hairs-fetch
+    - short-poets-brake
+    - soft-donkeys-speak
+    - tiny-buses-study
 "@walnut/docs@0.1.0":
   dir: apps/docs
   intents:
@@ -531,6 +593,38 @@
   intents:
     - silly-hairs-pump
     - wicked-rocks-wink
+"@walnut/docs@0.2.7":
+  dir: apps/docs
+  intents:
+    - brave-icons-destroy
+    - breezy-sheep-whisper
+    - bright-rabbits-film
+    - clean-books-invent
+    - clever-camels-bake
+    - dry-clouds-raise
+    - fair-lions-run
+    - fair-pandas-tie
+    - fluffy-spoons-fetch
+    - friendly-onions-think
+    - gentle-pears-call
+    - large-clouds-march
+    - loud-melons-greet
+    - modern-buses-ask
+    - modern-geese-kick
+    - proud-seas-cheat
+    - shiny-spoons-type
+    - silent-camels-ring
+    - soft-donkeys-speak
+    - thin-knives-poke
+    - thin-planes-worry
+    - thin-waves-open
+    - tough-doors-repeat
+    - warm-boxes-vanish
+    - wicked-kings-retire
+    - wicked-squids-flash
+    - wild-cobras-fly
+    - wise-jeans-compete
+    - young-cooks-pay
 "@walnut/e2e@0.2.0":
   dir: apps/e2e
   intents:
@@ -575,6 +669,11 @@
   dir: apps/e2e
   intents:
     - wicked-rocks-wink
+"@walnut/e2e@0.2.7":
+  dir: apps/e2e
+  intents:
+    - fair-lions-run
+    - wild-pears-scream
 "@walnut/eslint-config@0.1.0":
   dir: packages/tooling/eslint-config
   intents:
@@ -604,6 +703,13 @@
   dir: tooling/eslint-config
   intents:
     - wicked-rocks-wink
+"@walnut/eslint-config@0.2.7":
+  dir: tooling/eslint-config
+  intents:
+    - pretty-suns-deliver
+    - thin-rats-trade
+    - warm-boxes-vanish
+    - wide-jobs-study
 "@walnut/hoc@0.2.0":
   dir: packages/platform-web/hoc
   intents:
@@ -646,6 +752,10 @@
   dir: packages/platform-web/http
   intents:
     - wicked-rocks-wink
+"@walnut/http@0.2.7":
+  dir: packages/platform-any/http
+  intents:
+    - friendly-onions-think
 "@walnut/miniapp@0.2.0":
   dir: apps/miniapp
   intents:
@@ -654,6 +764,28 @@
   dir: apps/miniapp
   intents:
     - wicked-rocks-wink
+"@walnut/miniapp@0.2.7":
+  dir: apps/miniapp
+  intents:
+    - afraid-pandas-attack
+    - angry-moles-hug
+    - big-jeans-promise
+    - big-kiwis-drum
+    - brave-eels-argue
+    - empty-owls-enjoy
+    - modern-geese-kick
+    - neat-clouds-smile
+    - nice-houses-type
+    - old-flies-deliver
+    - pretty-lamps-joke
+    - proud-buses-greet
+    - shiny-spoons-type
+    - silly-books-cheat
+    - spicy-rivers-fetch
+    - tough-apes-kick
+    - tough-doors-repeat
+    - warm-carrots-kick
+    - wicked-ravens-wink
 "@walnut/mobile-app@0.2.0":
   dir: apps/mobile-app
   intents:
@@ -663,6 +795,14 @@
   dir: apps/mobile-app
   intents:
     - wicked-rocks-wink
+"@walnut/mobile-app@0.2.7":
+  dir: apps/mobile-app
+  intents:
+    - curvy-chairs-call
+    - hungry-dolphins-remember
+    - kind-falcons-enjoy
+    - kind-suns-design
+    - thick-dogs-relax
 "@walnut/release@0.1.0":
   dir: packages/tooling/release
   intents:
@@ -724,6 +864,11 @@
   dir: tooling/release
   intents:
     - chilly-rice-poke
+"@walnut/release@0.2.7":
+  dir: tooling/release
+  intents:
+    - brave-icons-destroy
+    - silent-camels-ring
 "@walnut/scripts@0.1.0":
   dir: packages/tooling/scripts
   intents:
@@ -986,6 +1131,37 @@
   dir: tooling/scripts
   intents:
     - friendly-kiwis-join
+"@walnut/scripts@0.2.7":
+  dir: tooling/scripts
+  intents:
+    - afraid-pandas-attack
+    - brave-icons-destroy
+    - clean-pumas-brush
+    - clever-camels-bake
+    - curvy-rice-retire
+    - curvy-trees-relax
+    - fair-lions-run
+    - fair-pandas-tie
+    - fluffy-spoons-fetch
+    - friendly-cows-add
+    - friendly-knives-start
+    - friendly-onions-think
+    - good-worms-crash
+    - hungry-forks-sell
+    - kind-socks-open
+    - large-clouds-march
+    - light-rice-sort
+    - little-squids-dress
+    - loud-roses-sit
+    - nice-birds-cross
+    - short-forks-relate
+    - silent-camels-ring
+    - silly-cobras-compete
+    - smooth-stars-tickle
+    - thin-eggs-drum
+    - wide-jobs-study
+    - wise-eggs-exist
+    - wise-jeans-compete
 "@walnut/server@0.1.0":
   dir: apps/server
   intents:
@@ -1214,6 +1390,78 @@
   dir: apps/server
   intents:
     - mighty-moose-judge
+"@walnut/server@0.2.7":
+  dir: apps/server
+  intents:
+    - big-hairs-decide
+    - brave-eels-argue
+    - breezy-falcons-repair
+    - breezy-sheep-whisper
+    - bright-ducks-doubt
+    - bright-geckos-cry
+    - bright-rabbits-film
+    - chilly-waves-give
+    - clean-books-invent
+    - clever-beds-roll
+    - cool-ants-drum
+    - curly-maps-sort
+    - curly-wolves-film
+    - curvy-rice-retire
+    - dry-clouds-raise
+    - empty-birds-buy
+    - empty-carrots-train
+    - empty-pens-knock
+    - empty-pots-care
+    - fair-lions-run
+    - fair-pandas-tie
+    - fair-trees-serve
+    - fluffy-roses-punch
+    - friendly-cows-add
+    - friendly-elephants-swim
+    - friendly-snails-repeat
+    - gentle-bottles-poke
+    - gentle-pears-call
+    - good-worms-crash
+    - large-clouds-march
+    - lazy-socks-tease
+    - loud-books-ask
+    - loud-melons-greet
+    - lucky-chairs-do
+    - mean-hounds-destroy
+    - mean-turkeys-draw
+    - modern-melons-notice
+    - new-eggs-reply
+    - old-flies-deliver
+    - proud-mugs-hide
+    - proud-swans-greet
+    - quick-teeth-hang
+    - quiet-knives-end
+    - short-forks-relate
+    - silly-goats-exist
+    - slow-cups-double
+    - slow-rocks-buy
+    - small-bats-sort
+    - small-tigers-cheer
+    - smooth-jars-whisper
+    - soft-donkeys-speak
+    - sour-plums-teach
+    - tall-cows-scream
+    - thin-knives-poke
+    - thin-waves-open
+    - tidy-squids-rest
+    - tiny-buses-study
+    - tiny-cats-retire
+    - tiny-emus-think
+    - vast-tigers-own
+    - weak-eggs-bathe
+    - wicked-kings-retire
+    - wicked-squids-flash
+    - wide-pumas-run
+    - wild-cobras-fly
+    - wise-eggs-exist
+    - young-boats-beg
+    - young-cooks-pay
+    - young-geese-bathe
 "@walnut/tsconfig@0.1.0":
   dir: packages/tooling/tsconfig
   intents:
@@ -1232,6 +1480,10 @@
   dir: tooling/tsconfig
   intents:
     - wicked-rocks-wink
+"@walnut/tsconfig@0.2.7":
+  dir: tooling/tsconfig
+  intents:
+    - friendly-onions-think
 "@walnut/types@0.1.0":
   dir: packages/platform-any/types
   intents:
@@ -1307,6 +1559,11 @@
   dir: packages/platform-web/ui/motion
   intents:
     - wicked-rocks-wink
+"@walnut/ui-motion@0.2.7":
+  dir: packages/platform-web/ui/motion
+  intents:
+    - hungry-dolphins-remember
+    - modern-geese-kick
 "@walnut/ui-plugin@0.2.0":
   dir: packages/platform-web/ui/plugin
   intents:
@@ -1395,6 +1652,15 @@
   dir: packages/platform-any/utils-core
   intents:
     - wicked-rocks-wink
+"@walnut/utils@0.2.7":
+  dir: packages/platform-any/utils-core
+  intents:
+    - big-hairs-decide
+    - hungry-dolphins-remember
+    - modern-geese-kick
+    - olive-moles-love
+    - weak-eggs-bathe
+    - wicked-squids-flash
 "@walnut/vite-config@0.2.0":
   dir: tooling/vite-config
   intents:

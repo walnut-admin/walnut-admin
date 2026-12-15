@@ -1,5 +1,20 @@
 # @walnut/desktop
 
+## 0.2.7
+
+### 新功能
+
+- [`1cc7267`](https://github.com/walnut-admin/walnut-admin/commit/1cc72671a19877126f609cf0d5be76d550432895) by @Zhaocl1997 **desktop** 深链解析与冷启动排队
+- [`2e55108`](https://github.com/walnut-admin/walnut-admin/commit/2e5510896e0b5ecee59383f35bb1b8b47de69228) by @Zhaocl1997 **desktop** loopback 固定端口本地通道
+- [`b1bae73`](https://github.com/walnut-admin/walnut-admin/commit/b1bae7348ae3a94e25914ae0f2bdb57b93937338) by @Zhaocl1997 **server** 设备密钥原语与 auth_device_key
+- [`4bd5d4e`](https://github.com/walnut-admin/walnut-admin/commit/4bd5d4e212790baf4d8de1ccc7da5b9ff3dd0325) by @Zhaocl1997 **desktop** 原生确认与设备签名
+
+### 修复
+
+- [`b530b45`](https://github.com/walnut-admin/walnut-admin/commit/b530b45ce6ba6b20d3c4e5872792b70739020658) by @Zhaocl1997 **server** 真实端 clientType/OAuth/device header/CSRF
+- [`f9de7eb`](https://github.com/walnut-admin/walnut-admin/commit/f9de7ebabdff7bd891008a996f361231b95e3df4) by @Zhaocl1997 **desktop** 修正 loopback 反代与测试
+- [`95c28e0`](https://github.com/walnut-admin/walnut-admin/commit/95c28e0f8646c2610d22d618bad1efa90df1e995) by @Zhaocl1997 **desktop** 移除 summary 账号暴露
+
 ## 0.2.6
 
 ## 0.2.5

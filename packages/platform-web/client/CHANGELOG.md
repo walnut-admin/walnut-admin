@@ -1,5 +1,16 @@
 # @walnut/client
 
+## 0.2.7
+
+### 新功能
+
+- [`c8e3d33`](https://github.com/walnut-admin/walnut-admin/commit/c8e3d33589798109c8cc806fe0c22f3c65cea21d) by @Zhaocl1997 **client** 新增 sessionStorage 持久化适配
+
+### 修复
+
+- [`01d921f`](https://github.com/walnut-admin/walnut-admin/commit/01d921f99bfd4d11e9b9a304668843b73fd87fad) by @Zhaocl1997 **client** 终态 auth 错误码统一登出
+- [`f7de88a`](https://github.com/walnut-admin/walnut-admin/commit/f7de88ad1979bee9d1c8311340b140a667eeec44) by @Zhaocl1997 **client** 新增 40121/40122 服务端撤销判定
+
 ## 0.2.5
 
 ### 修复

@@ -1,5 +1,15 @@
 # @walnut/mobile-app
 
+## 0.2.7
+
+### 新功能
+
+- [`e85d1bc`](https://github.com/walnut-admin/walnut-admin/commit/e85d1bc6bc9535c170760ca313c0eb0e924170e0) by @Zhaocl1997 **utils** 下沉响应信封/语言包/过渡名，mobile-app 与小程序共用
+- [`f2fbf18`](https://github.com/walnut-admin/walnut-admin/commit/f2fbf1887506291f8779887d16dc90def785545c) by @Zhaocl1997 **mobile-app** 移动壳登录地基
+- [`ac31579`](https://github.com/walnut-admin/walnut-admin/commit/ac31579cfb9bc89c99df95b19e49adb2bc35d04d) by @Zhaocl1997 **mobile-app** 扫码确认与相机权限
+- [`7eef522`](https://github.com/walnut-admin/walnut-admin/commit/7eef522d7c206815d128ca7b18d6ccb971b469df) by @Zhaocl1997 **mobile-app** Android Keystore 安全存储
+- [`e5a5569`](https://github.com/walnut-admin/walnut-admin/commit/e5a55695e4d13324d3a96a1567f45226635a1cc9) by @Zhaocl1997 **mobile-app** 单 APK 与 mobile-app 载体
+
 ## 0.2.5
 
 ### 修复

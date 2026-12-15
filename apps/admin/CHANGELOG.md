@@ -1,5 +1,63 @@
 # @walnut/admin
 
+## 0.2.7
+
+### 新功能
+
+- [`061a436`](https://github.com/walnut-admin/walnut-admin/commit/061a4368086bb4e5c770c1c7e0c79238310cc27b) by @Zhaocl1997 **tooling** reconcile 升级三向对账并生成 auto-triage 规则内容
+- [`a29ee78`](https://github.com/walnut-admin/walnut-admin/commit/a29ee7826e24f666fd7ef3f79d3c13e3bb52d8db) by @Zhaocl1997 **tooling** dedupe 卫生门禁进 prepush/CI/发版电池
+- [`76645fd`](https://github.com/walnut-admin/walnut-admin/commit/76645fd9380f3f82e6621eb5fe093646ef6afcfc) by @Zhaocl1997 **tooling** 集成 osv-scanner 第二审计源（投影生成器 + CI weekly + SBOM）
+- [`cd94ec4`](https://github.com/walnut-admin/walnut-admin/commit/cd94ec47d4174a508b0cad4aff05fb035aa35619) by @Zhaocl1997 **miniapp** weapp-vite 构建配置与类型/Lint/Knip 骨架
+- [`88778f3`](https://github.com/walnut-admin/walnut-admin/commit/88778f3981366921726172cb254aaedbeec3af14) by @Zhaocl1997 **http** 上收 platform-any 并新增 ADR 0041（miniapp/admin 跨端复用）
+- [`e85d1bc`](https://github.com/walnut-admin/walnut-admin/commit/e85d1bc6bc9535c170760ca313c0eb0e924170e0) by @Zhaocl1997 **utils** 下沉响应信封/语言包/过渡名，mobile-app 与小程序共用
+- [`504fc3d`](https://github.com/walnut-admin/walnut-admin/commit/504fc3d13d8252e77adb048614fc11573c1ea4dc) by @Zhaocl1997 **miniapp** 页面动画/骨架屏/keep-alive 与动态菜单投影接入
+- [`1c35f38`](https://github.com/walnut-admin/walnut-admin/commit/1c35f38e4eac831ca1b5ccc2830028b60a26ae45) by @Zhaocl1997 **admin** 40120 复用 40101 刷新路径
+- [`ed77f74`](https://github.com/walnut-admin/walnut-admin/commit/ed77f74d72a098d4f9f737cdc652f3d269edc2f9) by @Zhaocl1997 **admin** 忘记密码与改密再认证 UI
+- [`91bf73e`](https://github.com/walnut-admin/walnut-admin/commit/91bf73e53763572ddb1688c4028c708417a421cb) by @Zhaocl1997 **miniapp** OTP 登录页与 capabilities
+- [`a509586`](https://github.com/walnut-admin/walnut-admin/commit/a509586c68f63fd36406780628ed2d332b3844c5) by @Zhaocl1997 **tooling** 登录标识审计与 canonical 迁移
+- [`2e55108`](https://github.com/walnut-admin/walnut-admin/commit/2e5510896e0b5ecee59383f35bb1b8b47de69228) by @Zhaocl1997 **desktop** loopback 固定端口本地通道
+- [`4d6b08a`](https://github.com/walnut-admin/walnut-admin/commit/4d6b08a748a27a00bb148c670a508c30a29b8405) by @Zhaocl1997 **admin** 扫码登录 UI 与确认页
+- [`5d0ec67`](https://github.com/walnut-admin/walnut-admin/commit/5d0ec67121dabc641b7171d12ad5eb595bb25065) by @Zhaocl1997 **server** B4 app 密码与 reauth OTP
+- [`b595763`](https://github.com/walnut-admin/walnut-admin/commit/b5957634e53f1835f740f26a91a0edabd29527d2) by @Zhaocl1997 **server** D0 device intent 端点
+- [`ac31579`](https://github.com/walnut-admin/walnut-admin/commit/ac31579cfb9bc89c99df95b19e49adb2bc35d04d) by @Zhaocl1997 **mobile-app** 扫码确认与相机权限
+- [`4bd5d4e`](https://github.com/walnut-admin/walnut-admin/commit/4bd5d4e212790baf4d8de1ccc7da5b9ff3dd0325) by @Zhaocl1997 **desktop** 原生确认与设备签名
+- [`7d52b85`](https://github.com/walnut-admin/walnut-admin/commit/7d52b85306b9ac6bda0ad59e21241112b4672963) by @Zhaocl1997 **admin** 桌面深链一键登录
+- [`042d4a4`](https://github.com/walnut-admin/walnut-admin/commit/042d4a47b3f47809d8b332c06e087c7b31fb6388) by @Zhaocl1997 **server** R3-B1 跨实例事件总线
+- [`7eef522`](https://github.com/walnut-admin/walnut-admin/commit/7eef522d7c206815d128ca7b18d6ccb971b469df) by @Zhaocl1997 **mobile-app** Android Keystore 安全存储
+- [`08e2f81`](https://github.com/walnut-admin/walnut-admin/commit/08e2f81b8893629dc8dd398f331981965ce2d88f) by @Zhaocl1997 **server** K7c admin native 与移除 admin-mobile
+- [`a5a34c3`](https://github.com/walnut-admin/walnut-admin/commit/a5a34c3f8d42f906b460630478894f077cf3ed76) by @Zhaocl1997 **tooling** 禁止脚本调用 npx/npm
+- [`dd2bfd5`](https://github.com/walnut-admin/walnut-admin/commit/dd2bfd53a113e9243a4bab9af7bc77a188d7badb) by @Zhaocl1997 **tooling** 依赖安全例外登记迁至 dependency-exceptions.yaml（单一真源 + 投影/门禁改造）
+
+### 修复
+
+- [`cdf1cb3`](https://github.com/walnut-admin/walnut-admin/commit/cdf1cb39a12425c5935222bf5dbb56a0415c3358) by @Zhaocl1997 **pnpm** audit 登记键迁移 audit.ignore 并启用 ignorePrune
+- [`b29efe3`](https://github.com/walnut-admin/walnut-admin/commit/b29efe350d93e7ace485b68857cfb78b19fb83df) by @Zhaocl1997 **pnpm** dedupe 合并 esbuild 重复副本（GHSA-g7r4 命中消失）
+- [`ac3d817`](https://github.com/walnut-admin/walnut-admin/commit/ac3d817d149cbfcfb685eb642473d541ca73e83c) by @Zhaocl1997 **miniapp** 替换 miniprogram-automator 为 @weapp-vite 实现，移除 jimp 远古链
+- [`4e6e6ea`](https://github.com/walnut-admin/walnut-admin/commit/4e6e6ead8cdc21a08f4be91b5fdfb5a79127c78c) by @Zhaocl1997 **server** OAuth 结果页静态化并移除 hbs 视图引擎（GHSA-7f5c 欠账清零）
+- [`0c64572`](https://github.com/walnut-admin/walnut-admin/commit/0c64572ce69a7d42bb187c3b0addddb445e7a413) by @Zhaocl1997 **deploy** 只拉应用镜像，基础镜像不随每次部署重拉
+- [`39e677d`](https://github.com/walnut-admin/walnut-admin/commit/39e677db909de4ca3993245cbc3b71d7cee93757) by @Zhaocl1997 **deploy** 每次部署强制重建 worker，重置历史 RestartCount
+- [`5f76038`](https://github.com/walnut-admin/walnut-admin/commit/5f76038e3eb2eb3289e6b9fd90c4cbc400746333) by @Zhaocl1997 **deploy** 部署时强制重建全部应用容器
+- [`01d921f`](https://github.com/walnut-admin/walnut-admin/commit/01d921f99bfd4d11e9b9a304668843b73fd87fad) by @Zhaocl1997 **client** 终态 auth 错误码统一登出
+- [`b349459`](https://github.com/walnut-admin/walnut-admin/commit/b349459170de9d1b7b24b5f9a60e867f03b3fda7) by @Zhaocl1997 **admin** 40121/40122 走服务端登出
+- [`b530b45`](https://github.com/walnut-admin/walnut-admin/commit/b530b45ce6ba6b20d3c4e5872792b70739020658) by @Zhaocl1997 **server** 真实端 clientType/OAuth/device header/CSRF
+- [`d2684ba`](https://github.com/walnut-admin/walnut-admin/commit/d2684ba4db78183219dec7093baca25b7c106856) by @Zhaocl1997 **admin** 恢复登录态与 MFA reauth/40109 自愈
+- [`3b9b496`](https://github.com/walnut-admin/walnut-admin/commit/3b9b496841224568302ec2be91f7d6ef76c89146) by @Zhaocl1997 **pnpm** 统一 sharp 0.35.6 并钉 undici 6.29.2
+- [`65ea525`](https://github.com/walnut-admin/walnut-admin/commit/65ea5254de1582a6f2e673835a48b501a74ca2ee) by @Zhaocl1997 **tooling** 补齐 Renovate 护栏（gradle-wrapper 与 node-version）
+- [`db6eab3`](https://github.com/walnut-admin/walnut-admin/commit/db6eab37337c5ec8dbccdf2afafb68b05b7149ba) by @Zhaocl1997 **server** 迁移 prom-client 至 @prometheus-io/client（官方续作，清 deprecated）
+- [`4ed8e26`](https://github.com/walnut-admin/walnut-admin/commit/4ed8e26b87761ff3fe99568c04b20057013216f5) by @Zhaocl1997 **admin** 自托管 DM Mono 字体，移除构建期 Google Fonts 拉取（修复 E2E prepare 网络超时）
+- [`cf9acc4`](https://github.com/walnut-admin/walnut-admin/commit/cf9acc48a0b5a3c7711746ef64aba5129ed56097) by @Zhaocl1997 **admin** 角色切换前断开本页 socket，避免自切换触发 FORCE_QUIT 登出
+- [`cb5703d`](https://github.com/walnut-admin/walnut-admin/commit/cb5703d2cdfd99a3968b63477c2688f6ef93efee) by @Zhaocl1997 **docker** split backend image layers and bound registry pushes
+
+### 重构
+
+- [`a53ba7a`](https://github.com/walnut-admin/walnut-admin/commit/a53ba7a46913072197f0613ebab8d881f395a552) by @Zhaocl1997 **server** K6 删除旧开关与第二套判定
+
+### 基建（CI / 构建 / 部署）
+
+- [`5522e54`](https://github.com/walnut-admin/walnut-admin/commit/5522e547acc2e6f4a912a3b936049dce37b7a816) by @Zhaocl1997 **tooling** 引入 Renovate 配置（overrides 冻结 + 周期维护 + 漏洞 PR 插队）
+- [`6e96822`](https://github.com/walnut-admin/walnut-admin/commit/6e96822d4f54e53977331d7287da0aee39cf1b5e) by @Zhaocl1997 **tooling** 清单过期门禁
+- [`d25cd5a`](https://github.com/walnut-admin/walnut-admin/commit/d25cd5aa0856b931797a870c5ea9e681e3bd5c77) by @Zhaocl1997 **tooling** Renovate 护栏（typescript 冻结 / gradle 关闭 / node+postgres major 关闭 / actions major 分组）
+
 ## 0.2.6
 
 ### 修复
