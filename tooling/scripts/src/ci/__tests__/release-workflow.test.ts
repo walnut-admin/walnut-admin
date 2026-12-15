@@ -68,11 +68,11 @@ describe('release notes 的 @ 提及转义', () => {
   expect(mentionBlock, 'release.yml 应当有 Neutralize at-mentions 步骤').toBeDefined()
   const mentionScript = mentionBlock?.script ?? ''
 
-  const runStep = (content: string, env: NodeJS.ProcessEnv = process.env) => {
+  const runScript = (script: string, content: string, env: NodeJS.ProcessEnv = process.env) => {
     const dir = mkdtempSync(join(tmpdir(), 'walnut-release-notes-'))
     try {
       writeFileSync(join(dir, 'changelog-latest.md'), content)
-      const result = spawnSync(bash!, ['-c', mentionScript], {
+      const result = spawnSync(bash!, ['-c', script], {
         cwd: dir,
         encoding: 'utf8',
         env,
@@ -87,6 +87,9 @@ describe('release notes 的 @ 提及转义', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   }
+
+  const runStep = (content: string, env?: NodeJS.ProcessEnv) =>
+    runScript(mentionScript, content, env)
 
   const run = bash === null ? it.skip : it
 
@@ -105,7 +108,8 @@ describe('release notes 的 @ 提及转义', () => {
   })
 
   run('perl 失败仍以非 0 退出（|| true 只兜 grep 无匹配）', () => {
-    const result = runStep('由 @alice 提交\n', { ...process.env, PATH: '/nonexistent' })
+    // shell 函数优先于外部命令：两个平台都稳定命中假 perl，不依赖 PATH / 真 perl 是否存在。
+    const result = runScript(`perl() { return 1; }\n${mentionScript}`, '由 @alice 提交\n')
     expect(result.status).not.toBe(0)
   })
 })
