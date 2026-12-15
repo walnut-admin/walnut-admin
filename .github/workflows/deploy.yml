@@ -166,6 +166,9 @@ jobs:
           script: |
             set -e
             cd /home/ubuntu/walnut-admin/deploy
+            # 清掉上一轮可能残留的 post-verify 日志：本次流程若在前面失败，
+            # Fetch post-verify verdict 不应把旧 deploy 的判定当成本次结果抓走。
+            rm -f /tmp/post-verify.log
 
             # ---- 写入 CI 生成的环境文件 ----
             mv -f deploy-files/.env .env
@@ -466,6 +469,10 @@ jobs:
               exit 1
             fi
 
+            # 记录迁移完成时刻（UTC）：Wait for health after seeding 只扫此后的后端日志，
+            # 避免 schema 变更版本首次启动时「迁移前缺表」的启动 ERROR 把正常部署判红。
+            date -u +%Y-%m-%dT%H:%M:%SZ > .health-check-since
+
             echo "=== 部署后 ==="
             docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
             docker inspect --format '{{.Name}} → {{.Config.Image}}' walnut-nginx walnut-frontend walnut-backend
@@ -678,8 +685,17 @@ jobs:
             fi
             echo "=== 健康检查后 ==="
             docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'
-            # 后端有没有在启动期报错（空库那条 JSON.parse 就是在这里暴露的）
-            docker compose logs --tail=40 backend | grep -E "ERROR|SyntaxError" && {
+            # 后端有没有在启动期报错（空库那条 JSON.parse 就是在这里暴露的）。
+            # schema 变更的版本首次启动时，backend 会在迁移跑完前因缺表（如 auth_client_policy）
+            # 打 ERROR —— 那是迁移前的旧日志，不能判本次部署失败。Deploy on server 在迁移完成后
+            # 写了 .health-check-since（UTC），有它就只看该时刻之后的日志；没有则退回旧行为。
+            if [ -s .health-check-since ]; then
+              since="$(cat .health-check-since)"
+              backend_logs="$(docker compose logs --since "$since" --tail=200 backend 2>&1 || true)"
+            else
+              backend_logs="$(docker compose logs --tail=40 backend 2>&1 || true)"
+            fi
+            printf '%s\n' "$backend_logs" | grep -E "ERROR|SyntaxError" && {
               echo "ERROR: 后端日志里有启动期错误（上面这些行）"; exit 1
             } || echo "后端日志无启动期错误"
 

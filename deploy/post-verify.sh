@@ -159,14 +159,19 @@ scan_backend_logs() {
 }
 
 # ---- 前端 / 入口 nginx 日志：5xx ----
+# 只统计本应用产生的 5xx：日志格式（见 deploy/nginx/*.conf）为
+#   $remote_addr ... "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent" ...
+# 外部扫描器直接探测 /ping 等路径时会经默认站点返回 500（referer 是外部域名），
+# 不属于应用故障；因此仅当 quoted referer 为 `-` 或自家域名时才计入/打印。
 scan_http_logs() {
   local c logs n
+  local app_5xx_re='" 5[0-9]{2} [^ ]+ "(-|https?://(www\.|api\.)?walnut-admin\.com(:[0-9]+)?(/[^"]*)?)"'
   for c in "$CONTAINER_FRONTEND" "$CONTAINER_NGINX"; do
     logs="$(docker logs --tail 300 "$c" 2>&1 || true)"
-    n="$(printf '%s\n' "$logs" | grep -Ec '" 5[0-9]{2} ' || true)"
+    n="$(printf '%s\n' "$logs" | grep -Ec "$app_5xx_re" || true)"
     n="${n:-0}"
     if [ "$n" -gt 0 ]; then
-      printf '%s\n' "$logs" | grep -E '" 5[0-9]{2} ' | tail -n 5
+      printf '%s\n' "$logs" | grep -E "$app_5xx_re" | tail -n 5
       die "容器 $c 出现 $n 条 5xx 响应"
     fi
   done
