@@ -30,7 +30,7 @@ describe('formatStepHeader —— 进度头', () => {
     expect(formatStepHeader('confirm-bump')).toContain('[2/5]')
     expect(formatStepHeader('consume-intents')).toContain('[3/5]')
     expect(formatStepHeader('commit-tag-push')).toBe(
-      '── [5/5] 提交版本变更 → 跑门禁 → 打 tag → 推分支与 tag',
+      '── [5/5] 提交版本变更 → 跑门禁 → release PR 合并 → 在合并提交打 tag 并推 tag',
     )
   })
 
@@ -98,7 +98,7 @@ describe('planRelease —— 阶梯的每一档', () => {
     const plan = planRelease(facts({ currentVersion: '1.1.0', bumpUncommitted: false }))
     expect(plan.step).toBe('commit-tag-push')
     expect(plan.tag).toBe('v1.1.0')
-    expect(plan.reason).toContain('只剩提交/打标/推送')
+    expect(plan.reason).toContain('只剩提交 / 跑门禁 / release PR 合并 / 打标 / 推送')
   })
 
   it('② 上次已确认 bump、还没消费 ⇒ consume-intents（状态文件唯一生效的一档）', () => {
@@ -230,7 +230,7 @@ describe('describeStep —— 六个步骤的人话说明', () => {
     'confirm-bump': '确认版本升级类型（major / minor / patch）',
     'consume-intents': '消费意图：pnpm version -r（改版本 + 写 ledger）',
     'confirm-summary': '输出本次变更总览并等你确认',
-    'commit-tag-push': '提交版本变更 → 跑门禁 → 打 tag → 推分支与 tag',
+    'commit-tag-push': '提交版本变更 → 跑门禁 → release PR 合并 → 在合并提交打 tag 并推 tag',
     done: '已完成',
   }
 

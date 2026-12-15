@@ -4,13 +4,13 @@
 
 **按 `type(包名): message` 提交 conventional commits，发版一条命令：`pnpm release`。**
 
-| 环节                | 谁负责                                                                                                                                                                                                                                                                                   |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 版本号怎么定        | **pnpm 原生 release management**（`pnpm change` 写意图 → `pnpm version -r` 消费）                                                                                                                                                                                                        |
-| CHANGELOG 怎么出    | **git-cliff** 逐包渲染，由 `@walnut/release` 的 `src/release/changelog.ts` 写入（**唯一写入者**）                                                                                                                                                                                        |
-| GitHub Release 正文 | `pnpm release` 生成的根 `changelog-latest.md`（随 release commit 提交）                                                                                                                                                                                                                  |
-| 创建 GitHub Release | `.github/workflows/release.yml`（tag 推送触发，本地不调 API）                                                                                                                                                                                                                            |
-| 发了什么            | **全部有版本号的 workspace 包**（判据：`versioning.fixed` 组成员 = 有 `version` 的 workspace 包，两个集合逐名相等由 `versioning-config.test.ts` 机械拦；别在这里抄数字）+ 各包 `CHANGELOG.md` + `changelog-latest.md` + `.changeset/ledger.yaml` + git tag `vX.Y.Z` + push（分支 + tag） |
+| 环节                | 谁负责                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 版本号怎么定        | **pnpm 原生 release management**（`pnpm change` 写意图 → `pnpm version -r` 消费）                                                                                                                                                                                                                                                                                 |
+| CHANGELOG 怎么出    | **git-cliff** 逐包渲染，由 `@walnut/release` 的 `src/release/changelog.ts` 写入（**唯一写入者**）                                                                                                                                                                                                                                                                 |
+| GitHub Release 正文 | `pnpm release` 生成的根 `changelog-latest.md`（随 release commit 提交）                                                                                                                                                                                                                                                                                           |
+| 创建 GitHub Release | `.github/workflows/release.yml`（tag 推送触发，本地不调 Release API）                                                                                                                                                                                                                                                                                             |
+| 发了什么            | **全部有版本号的 workspace 包**（判据：`versioning.fixed` 组成员 = 有 `version` 的 workspace 包，两个集合逐名相等由 `versioning-config.test.ts` 机械拦；别在这里抄数字）+ 各包 `CHANGELOG.md` + `changelog-latest.md` + `.changeset/ledger.yaml` + release PR（`release/vX.Y.Z` → `main`，合并后保留 release 提交）+ git tag `vX.Y.Z`（打在合并提交上）+ 只推 tag |
 
 > ⚠️ 本仓**不用** `@changesets/cli`。意图文件仍是 changesets 格式（`pnpm change` 沿用），但版本策略的
 > 唯一真源是根 [`pnpm-workspace.yaml`](https://github.com/walnut-admin/walnut-admin/blob/main/pnpm-workspace.yaml) 的 `versioning` 段，
@@ -126,7 +126,7 @@ pnpm release
 六步（分节顺序即执行顺序）：
 
 ```
-0   前置      分支=main / 未落后上游 / fixed 组已对齐 / 钩子已装 / GITHUB_TOKEN 或 GH_TOKEN（可选）
+0   前置      分支=main / 未落后上游 / fixed 组已对齐 / 钩子已装 / GitHub token（正式发版必需）
 1   生成意图  扫上次 tag 以来的 commit → 归属到包 → pnpm change --bump --summary <pkg…>
 2   确认 bump 列出意图摘要 + 预期版本 → 交互确认，或 --bump 覆盖
 3   消费意图  pnpm version -r --no-git-checks（版本 + ledger）
@@ -134,10 +134,15 @@ pnpm release
 3.5 changelog 逐包 git-cliff 渲染 → 写 <包>/CHANGELOG.md（幂等、空段跳过、渲染失败即中止；
               pnpm 12.26 起会直写 CHANGELOG.md，那些 changesets 英文段会被识别并替换）
 3.6 notes     整仓本次发版段落 → 写根 changelog-latest.md（CI 的 Release 正文源）
-4   总览确认  包归属 / bump / 版本 / 条目 / 将提交文件数 / 将推 refs / 无关改动 → Y/n
+4   总览确认  包归属 / bump / 版本 / 条目 / 将提交文件数 / release PR 流程 / 无关改动 → Y/n
 5   提交发布  提交前重导 openapi.json（info.version 从 server package.json 反射，否则 openapi 门禁必红）
               → git add -A → git commit -m "chore(release): vX.Y.Z"
-              → 发版前全量电池 → git tag -a → git push --atomic origin main vX.Y.Z
+              → 发版前全量电池（在任何远端写入之前）
+              → 推送 release/vX.Y.Z 临时分支 → 创建/复用 release PR（head release/vX.Y.Z → base main）
+              → 轮询必需检查与 mergeable_state=clean（失败即停；默认 30 分钟超时）
+              → API 合并（merge_method=merge，保留 release 提交）
+              → git fetch origin main + git merge --ff-only origin/main（同步本地 main）
+              → 在合并提交 git tag -a vX.Y.Z → git push origin vX.Y.Z（只推 tag，不推 main）
 6   完成       GitHub Release 由 release.yml 在 tag 推送后创建
 ```
 
@@ -151,7 +156,7 @@ pnpm release
 
 ## 为什么「门禁在打 tag 之前」
 
-`pnpm release` 在**打 tag 之前**跑一遍发版前全量电池（`release/steps.ts` 的 `RELEASE_BATTERY`）：
+`pnpm release` 在**任何远端写入之前**（推 release 分支 / 建 PR / 合并 / 打 tag / 推 tag）跑一遍发版前全量电池（`release/steps.ts` 的 `RELEASE_BATTERY`）：
 
 | id                     | 内容                                                                                                                                                                                                                                                                                                                                                                      |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -226,7 +231,12 @@ pnpm release
 
 **为什么是刻意的**：不跑门禁时，release 完全依赖 `git push` 顺带触发的 pre-push 钩子 ——
 而 push 发生在打 tag **之后**。于是「本地全绿、发版成功、CI 的 verify 却红」是可达的，
-那时远端已经有一个指向坏提交的 tag。放在打标之前 ⇒ 失败**不留本地 tag**，改完直接重跑。
+那时远端已经有一个指向坏提交的 tag。放在所有远端写入之前 ⇒ 失败**不留本地 tag、不产生
+远端 release 分支/PR**，改完直接重跑。
+
+PR 合并前还会在 GitHub 上再跑一遍必需检查（分支保护的 required status checks），只有它们
+全部 `completed/success` 且 `mergeable_state=clean` 时才会调用 API 合并。**tag 打在合并提交上**
+（不是 pre-merge release 提交）；合并后 tag 推送才触发 `release.yml`。
 
 失败时退出码非 0，且**不会**留下需要手工清理的本地 tag。
 确实要带病发版：`--skip-gates`（门禁与电池一起跳）或 `--skip-gates=<id>[,<id>]`（只跳这几项）。
@@ -254,37 +264,39 @@ pnpm release
 
 不写盘 ⇒ 待消费意图恒为 0 ⇒ **它只演练到第 1 步**，输出的是「将要生成的意图 + 目标版本 / tag +
 后续命令链」（`--json` 里是 `wouldGenerate` / `toVersion` / `bump`）。
-会写盘或联网的步（`pnpm version -r` / commit / tag / push / changelog 落盘）**不演练** ——
-它们要么改工作区要么打远端。
+会写盘或联网的步（`pnpm version -r` / commit / 推 release 分支与建 PR / 合并 / tag / push /
+changelog 落盘）**不演练** —— 它们要么改工作区要么打远端。
 
 它也不受「非交互必须给 flag」约束：缺 `--bump` 时采用自动检测档位并打印预览。
 
 ## 退出码
 
-| 码    | 含义                                                                                                                          |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------- |
-| 0     | 完成（含「无需发版」「已在目标状态」）                                                                                        |
-| 1     | 检出不一致 / 子步骤失败（fixed 组不一致、HEAD 版本复核失败、提交后工作区仍脏、门禁或电池未过、changelog 渲染失败、push 失败） |
-| 2     | 前置条件未满足（不在 main、落后上游、fixed 组半升级、非交互缺 flag、未知 `--skip-gates` id）                                  |
-| 128+N | 信号中断（POSIX 130/143；Windows 上表现为 1）                                                                                 |
+| 码    | 含义                                                                                                                                                             |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0     | 完成（含「无需发版」「已在目标状态」）                                                                                                                           |
+| 1     | 检出不一致 / 子步骤失败（fixed 组不一致、HEAD 版本复核失败、提交后工作区仍脏、门禁或电池未过、changelog 渲染失败、release PR 检查失败/超时/合并失败、push 失败） |
+| 2     | 前置条件未满足（不在 main、落后上游、fixed 组半升级、非交互缺 flag、未知 `--skip-gates` id、正式发版缺 GitHub token 或 origin 非 GitHub）                        |
+| 128+N | 信号中断（POSIX 130/143；Windows 上表现为 1）                                                                                                                    |
 
 ## 断点续跑
 
 判定只看**可观测事实**（git / 工作区 / ledger / 远端 Release），不靠本机记忆：
 
-| 停在哪                        | 重跑会做什么                                                 |
-| ----------------------------- | ------------------------------------------------------------ |
-| 意图已生成、未消费            | 直接进 bump 确认（意图正文里的 hash 是幂等键，不会重复生成） |
-| 版本已 bump、changelog 没写完 | 幂等补写缺的那些包                                           |
-| 版本已 bump、未提交           | 跳到总览确认 —— **不会**再 bump 一次                         |
-| 已提交、未打 tag / 未 push    | 只补打 tag、只补 push                                        |
-| 一切都已发布                  | 打印 `done` 与原因，退出 0                                   |
+| 停在哪                        | 重跑会做什么                                                                                                                                                                           |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 意图已生成、未消费            | 直接进 bump 确认（意图正文里的 hash 是幂等键，不会重复生成）                                                                                                                           |
+| 版本已 bump、changelog 没写完 | 幂等补写缺的那些包                                                                                                                                                                     |
+| 版本已 bump、未提交           | 跳到总览确认 —— **不会**再 bump 一次                                                                                                                                                   |
+| 已提交、未打 tag / 未 push    | 按事实续跑：release 提交未合并 ⇒ 复用/更新 `release/vX.Y.Z` 分支与已有 PR，继续轮询/合并；PR 已合并但没打 tag ⇒ fetch + fast-forward 本地 main，在合并提交打/推 tag；tag 已推 ⇒ `done` |
+| release PR 已创建、检查进行中 | 复用同一 PR 继续轮询（不会重复建 PR；分支不同则 `--force-with-lease` 更新）                                                                                                            |
+| PR 已合并、tag 还没推         | 跳过建 PR；fetch + fast-forward 本地 main，校验 HEAD 版本，在合并提交打 tag 并只推 tag                                                                                                 |
+| 一切都已发布                  | 打印 `done` 与原因，退出 0                                                                                                                                                             |
 
 - `.changeset/.release-state.json`（gitignored）是**写前日志**：只让原因显示得更准，丢了也能正确接上。
 - Ctrl+C / SIGTERM 有信号钩子：**先确认子进程树真的死了**，再按事实重算下一步、打印「停在哪、重跑怎么接」，
-  然后按 shell 约定（128+N）退出。
+  然后按 shell 约定（128+N）退出。等待 PR 检查用异步 sleep，每个轮询周期打心跳日志，不阻塞信号处理。
 - 「还有没有未消费的意图」以 `.changeset/ledger.yaml` 为准，**不看文件是否残留**。
-- 补推只推不提交：只有「版本改动还没提交」时才 `git add -A` + commit。
+- 续跑只补缺的动作（不重复提交、不重复建 PR）：只有「版本改动还没提交」时才 `git add -A` + commit。
 
 ### 需要人工介入的状态
 
@@ -292,39 +304,74 @@ pnpm release
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `工作区不是可发版状态：fixed 组没对齐`         | 上次消费被中断留下半升级状态。`git checkout -- .` 还原后重跑                                                                           |
 | `已 bump 但还剩 N 个未消费意图`                | 刻意不自动选「删」还是「重来」：在已 bump 的版本上再 bump 一档会打出错版本号的 tag。看一眼再决定                                       |
-| `标签 vX.Y.Z 已存在，但它指向 …，而 HEAD 是 …` | 推它等于把别人的 commit 发布成这个版本。先查清是谁打的；确认重打：`git tag -d vX.Y.Z`                                                  |
+| `标签 vX.Y.Z 已存在，但它指向 …，而 HEAD 是 …` | 推它等于把别人的 commit 发布成这个版本（tag 应打在合并提交上）。先查清是谁打的；确认重打：`git tag -d vX.Y.Z`                          |
 | `拒绝打标：HEAD 上的 apps/admin 版本是 …`      | release commit 没落到 HEAD（提交被钩子拒绝 / 跳过）。先查清再重跑                                                                      |
+| `release PR #N 的检查失败`                     | 错误会列出失败检查的名字与结论；到 PR 页看日志，修复后重跑（复用同一分支/PR）。不要带红合并                                            |
+| `等待 release PR #N 超时`                      | 默认 30 分钟，可用 `RELEASE_PR_WAIT_TIMEOUT_MS` 调整；错误里带当前必需检查进度与 `mergeable_state`。重跑会复用 PR 继续等               |
+| `PR 已关闭但未合并 / mergeable_state=dirty …`  | 立即中止；按错误提示更新分支/解决冲突或查 PR 页后重跑                                                                                  |
+| `本地 HEAD 不在 origin/main 历史里`            | 本地 release 提交可能被 squash/rebase 合并或本地 main 分歧；先核对 `origin/main` 版本与提交再手工同步本地 main 后重跑                  |
 | `changelog 渲染失败`                           | **在打标之前中止**（放过去那一版的 changelog 就永远补不回来）。常见原因：`pnpm install` 没装全、`cliff.toml` 被改坏、GitHub API 不可达 |
 
 ## GitHub 集成
 
-### Release 由 CI 创建，本地不调 API
+### Release 由 CI 创建；release PR 由本地通过 API 管理
+
+`main` 有分支保护（required status checks + enforce_admins），直接 `git push origin main vX.Y.Z`
+会被 GH006 拒绝。因此 `pnpm release` 的发布通道是 **release PR**：
+
+1. 本地 release 提交（`chore(release): vX.Y.Z`）先跑完发版前全量电池，再推到临时分支
+   `release/vX.Y.Z`（不推 main）。
+2. 通过 GitHub REST API 创建（或复用已有 open）PR：head `release/vX.Y.Z` → base `main`，
+   title `chore(release): vX.Y.Z`，正文说明版本跃迁 / release commit / CI 验证后合并。
+3. 轮询 PR 的必需检查（名字 = `.github/workflows/ci.yml` 的 job name）：
+   `Lint / Types / Test / Boundaries`、
+   `Build (server + shared packages, admin if secrets available)`、
+   `OpenAPI drift (export + generate)`、
+   `Auth authorization matrix (DB-backed)`、
+   `Real server process e2e (dist + HTTP)`、
+   `Dependency review (fail on high)`。
+   全部 `completed/success` 且 `mergeable_state=clean` 才继续；检查失败立即中止并列出
+   名字/结论；默认 30 分钟超时（`RELEASE_PR_WAIT_TIMEOUT_MS` 可调），每 15s 轮询并打心跳日志。
+4. 调 merge API（`merge_method=merge`，保留 release 提交在历史里）；校验 `merged=true` 与
+   merge sha，然后 `git fetch origin main` + `git merge --ff-only origin/main` 同步本地 main。
+5. 校验 HEAD 版本号后，在**合并提交**上创建 annotated tag `vX.Y.Z`（保留 `--skip-gates`
+   annotation 语义），**只推 tag**（`git push origin vX.Y.Z`，不推 main）；tag 推送才触发
+   `release.yml`。合并后 best-effort 删除远端 release 分支（失败忽略）。
+
+中断续跑：已合并但未打 tag 会跳过建 PR 直接同步本地 main 并打/推 tag；PR 已打开则复用并继续
+轮询；远端 tag 已存在视为已完成（no-op）。
 
 `release.yml` 的 release job 在 `verify` + `images` 之后运行，用
 `body_path: changelog-latest.md` 作为正文。那份文件由 `pnpm release` 生成并**随 release commit 提交**，
 所以 CI checkout 到该 tag 时读到的就是本次的正文；旧 tag 重跑也能复现同一份正文。
 
-发版机因此**不需要任何能改远端内容的凭据**。
-
 创建 Release 前，release job 会把正文里形如 `@xxx` 的文本插入零宽空格以打断 GitHub 提及解析
 （显示不变、避免 Contributors 面板误挂陌生用户）；changelog 里没有 `@` 时转义计数为 0 也照常通过。
 
-### `GITHUB_TOKEN` 是可选的（只影响 changelog 的丰富度）
+### GitHub token 是正式发版的必需项
 
-git-cliff 走 GitHub 原生 provider 补 **PR 号与作者**：
+PR 创建/合并/查询与检查轮询需要 **repo 写权限**的 GitHub token（classic PAT 的 `repo`，或
+fine-grained token 的 Contents + Pull requests 写权限）。来源顺序：
+
+1. `--token <值>`
+2. `GITHUB_TOKEN`（也认 `GH_TOKEN`；两个都设时 `GITHUB_TOKEN` 优先）
+3. `git credential fill`（按 origin host 读本地 credential store；`GIT_TERMINAL_PROMPT=0` + 超时，best-effort）
+
+正式发版写入（非 `--status` / `--plan` / `--dry-run` / `--intent-only`）若仍无 token，会在**任何
+写入之前**以退出码 2 中止并提示配置 `GITHUB_TOKEN` / `--token`。只读与演练入口不需要 token
+（公开仓匿名查询仍受限流影响）。
 
 ```bash
-export GITHUB_TOKEN=<token>    # 可选；公开仓匿名也能查，但限流 60 次/小时
-# 也认 GH_TOKEN（gh CLI 的惯用名）；两个都设了时 GITHUB_TOKEN 优先
+export GITHUB_TOKEN=<有 repo 写权限的 token>   # 或 --token <值>；或存进 git credential store
 pnpm release
 ```
 
-「从环境变量读 GitHub token」只有一处口径：`tooling/scripts/src/lib/github.ts` 的 `tokenFromEnv`，发版编排与 `pnpm walnut docs:version` 共用。
-
-- 有 token：条目形如 `- [#12](…/pull/12) [`1a82770`](…/commit/1a82770…) by @user **admin** 支持记住登录状态`
-- 无 token：Step 0 打一次明确警告，条目降级为 commit 链接 + 主题
-- 要「缺 token 就硬失败」：`--require-github-meta`
+- token 同时用于 git-cliff 补 PR 号与作者：有 token 时条目形如
+  `- [#12](…/pull/12) [`1a82770`](…/commit/1a82770…) by @user **admin** 支持记住登录状态`；
+  只读入口没有 token 时降级为 commit 链接 + 主题
+- 要「缺 token 就硬失败」：`--require-github-meta`（兼容旧用法；正式发版本就要求 token）
 - token **不落盘**（没有 `~/.config` 凭证文件），且**不进任何子进程**（`git push` 会触发本仓脚本）
+- 「从环境变量读 GitHub token」的口径在 `tooling/scripts/src/lib/github.ts` 的 `tokenFromEnv`，发版编排与 `pnpm walnut docs:version` 共用；git credential 回退在 `tooling/release/src/release/credentials.ts`
 
 ### 想确认 Release 建好了
 

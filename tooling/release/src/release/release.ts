@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 /**
- * 发版唯一入口：生成意图 → 确认 bump → 消费意图 → changelog → 总览确认 → 提交/门禁/打标/推送。
+ * 发版唯一入口：生成意图 → 确认 bump → 消费意图 → changelog → 总览确认 → 提交/门禁/
+ * release PR 合并 → 合并提交打 tag 并只推 tag。
  *
- * 发版多步且不可逆（消费意图 / 打 tag / push），失败或 Ctrl+C 后重跑必须从断点接上 ——
- * 判据只来自可观测事实，不靠本机记忆。失败口径：0 完成（含无需发版）/ 1 检出不一致或
- * 子步骤失败 / 2 前置条件未满足。不决定版本号、不建 GitHub Release、不改 workflow。
+ * 发版多步且不可逆（消费意图 / 推 release 分支 / 合并 PR / 打 tag / 推 tag），失败或
+ * Ctrl+C 后重跑必须从断点接上 —— 判据只来自可观测事实，不靠本机记忆。失败口径：
+ * 0 完成（含无需发版）/ 1 检出不一致或子步骤失败 / 2 前置条件未满足。
+ * 不决定版本号、不建 GitHub Release（由 release.yml 在 tag 推送后创建）、不改 workflow。
  */
 
 import type { ReleaseArgs } from './args.ts'
 import type { CollectedFacts } from './facts.ts'
+import type { GithubRepo } from './github.ts'
 import type { Bump, Intent } from './intents.ts'
 import type { ReleaseStep } from './plan.ts'
 import type { ReleaseState } from './state.ts'
@@ -41,7 +44,7 @@ import { resolveToken } from './credentials.ts'
 import { RELEASE_CHILD_ENV } from './env.ts'
 import { collateFacts, collectUnrelatedChanges, makeReleaseProbe } from './facts.ts'
 import { generateIntents, nextVersionOrDie, resolveBump } from './generate.ts'
-import { maskToken } from './github.ts'
+import { maskToken, parseGithubRemote } from './github.ts'
 import { writeReleaseNotes } from './notes.ts'
 import { describeStep, formatStepHeader, isBumped, planRelease } from './plan.ts'
 import { abortHintLines, dryRunGenerateLines, statusLines } from './report.ts'
@@ -273,24 +276,41 @@ async function mainRelease(args: ReleaseArgs): Promise<void> {
   // 记「开跑前工作区长什么样」：后面判定「无关改动」只认基线之外新冒出来的
   snapshotDirtyBaseline()
 
-  // 0. 凭据：**只用于 git-cliff 补 PR 号/作者**（只读公开仓），不建 Release、不落盘
+  // 0. 凭据：正式发版写入**必需**（创建/合并 release PR、轮询必需检查）；只读/演练可选
+  //    （仅用于 git-cliff 元数据与 Release 查询）。不落盘、不进任何子进程。
   const { token, source } = resolveToken(args)
   const writesAnything = !args.intentOnly && !args.status && !args.plan && !args.dryRun
+  let writeGithub: { token: string; repo: GithubRepo } | null = null
   if (writesAnything) {
-    if (token) {
-      log(`GitHub token: ${maskToken(token)}（来自 ${source}）—— 仅用于 git-cliff 补 PR 号与作者`)
-    } else if (args.requireGithubMeta) {
+    if (!token) {
+      if (args.requireGithubMeta) {
+        die(
+          2,
+          '给了 --require-github-meta 但没有可用的 GitHub token：无法补 PR 号/作者，release PR 流程也无法进行，按你的要求中止。' +
+            '给法：① export GITHUB_TOKEN=<有 repo 写权限的 token>（或 GH_TOKEN）② --token <值> ③ 存进 git credential store（会自动回退读取）。',
+        )
+      }
       die(
         2,
-        '给了 --require-github-meta 但没有 GITHUB_TOKEN / GH_TOKEN：无法补 PR 号/作者，按你的要求中止。' +
-          '给法：① 环境变量 GITHUB_TOKEN=<token>（或 GH_TOKEN）② --token <值>。去掉该 flag 就用降级渲染（只有 commit 链接）。',
-      )
-    } else {
-      warn(
-        '未提供 GITHUB_TOKEN / GH_TOKEN：changelog 里只有 commit 链接，没有 PR 号/作者。' +
-          'export GITHUB_TOKEN=<token> 可补齐（公开仓匿名也能查，但限流 60 次/小时）。',
+        '正式发版必须提供 GitHub token（创建/合并 release PR、轮询必需检查与清理分支）：' +
+          'export GITHUB_TOKEN=<有 repo 写权限的 token> 或 --token <值>' +
+          '（也可先存进 git credential store，会自动回退读取）。' +
+          '只读/演练入口 --status / --plan / --dry-run / --intent-only 不需要 token。',
       )
     }
+    const remote = gitRemoteUrl()
+    const repo = remote ? parseGithubRemote(remote) : null
+    if (!repo) {
+      die(
+        2,
+        `origin remote 不是可解析的 GitHub 地址，无法创建 release PR / 合并 / 轮询检查：${remote ?? '（读不到 origin）'}。` +
+          '请确认仓库 remote 配置后重跑。',
+      )
+    }
+    writeGithub = { token, repo }
+    log(
+      `GitHub token: ${maskToken(token)}（来自 ${source}）—— 用于 release PR / 合并 / 检查轮询与 git-cliff 元数据`,
+    )
   }
 
   let facts = await collectFacts(args, token)
@@ -305,8 +325,8 @@ async function mainRelease(args: ReleaseArgs): Promise<void> {
   /**
    * 前置条件：本地分支**不得落后上游**。
    *
-   * 为什么必须前置拦：最后那条 push 推两条 ref（分支 + tag）。即使加了 `--atomic`，让远端分支
-   * 已经前进却还要发版，本身就是「基于过时代码打了一个版本号」—— 那比 push 失败更难收拾。
+   * 为什么必须前置拦：release PR 之后会合并并 fast-forward 本地 main。让远端分支已经前进却
+   * 还要发版，本身就是「基于过时代码打了一个版本号」—— 那比 push/合并失败更难收拾。
    */
   const behind = branchBehind(branch)
   if (behind > 0) {
@@ -626,9 +646,19 @@ async function mainRelease(args: ReleaseArgs): Promise<void> {
     branch,
   })
   stepHeader('commit-tag-push')
-  await stepCommitTagPush(ui, newVersion, {
+  const githubAuth = writeGithub
+  if (githubAuth === null)
+    die(
+      2,
+      '正式发版缺少 GitHub 写凭据（内部路径不一致）：请重跑并确认 GITHUB_TOKEN / --token 配置。',
+    )
+  const stepResult = await stepCommitTagPush(ui, newVersion, {
     commit: freshFacts.versionConsumed,
     skipGates: ARGS.skipGates,
+    github: githubAuth,
+    baseTag: freshFacts.baseTag,
+    fromVersion: freshFacts.baseVersion,
+    baseBranch: branch,
   })
 
   clearState()
@@ -638,6 +668,9 @@ async function mainRelease(args: ReleaseArgs): Promise<void> {
   const releaseUrl = remote
     ? `${remote.replace(/\.git$/, '')}/releases/tag/${encodeURIComponent(tag)}`
     : null
+  if (stepResult.prUrl) log(`  release PR: ${stepResult.prUrl}`)
+  if (stepResult.mergeCommitSha)
+    log(`  合并提交: ${stepResult.mergeCommitSha.slice(0, 12)}（tag ${tag} 打在合并提交上）`)
   log(`✅ 发版完成: ${tag}${skip === '' ? '' : `  ⚠️ 本次${skip}`}`)
   log(`   GitHub Release 由 release.yml 在 tag 推送后创建${releaseUrl ? `：${releaseUrl}` : ''}`)
   log('   想确认它建好了：pnpm release --status（公开仓无需 token）')
@@ -649,6 +682,9 @@ async function mainRelease(args: ReleaseArgs): Promise<void> {
     tag,
     branch,
     releaseUrl,
+    releasePrUrl: stepResult.prUrl,
+    mergeCommitSha: stepResult.mergeCommitSha,
+    tagPushed: stepResult.tagPushed,
     releaseCreatedBy: 'release.yml',
     gatesSkipped: ARGS.skipGates,
     batterySkipped: ARGS.skipGates === 'all',

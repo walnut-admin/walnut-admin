@@ -83,7 +83,7 @@ export function planRelease(facts: ReleaseFacts): ReleasePlan {
       )
     return at(
       'commit-tag-push',
-      `工作区版本已从 v${facts.baseVersion} 变成 v${facts.currentVersion}，只剩提交/打标/推送`,
+      `工作区版本已从 v${facts.baseVersion} 变成 v${facts.currentVersion}，只剩提交 / 跑门禁 / release PR 合并 / 打标 / 推送`,
     )
   }
 
@@ -134,7 +134,7 @@ const STEP_TEXT: Record<ReleaseStep, string> = {
   'confirm-bump': '确认版本升级类型（major / minor / patch）',
   'consume-intents': '消费意图：pnpm version -r（改版本 + 写 ledger）',
   'confirm-summary': '输出本次变更总览并等你确认',
-  'commit-tag-push': '提交版本变更 → 跑门禁 → 打 tag → 推分支与 tag',
+  'commit-tag-push': '提交版本变更 → 跑门禁 → release PR 合并 → 在合并提交打 tag 并推 tag',
   done: '已完成',
 }
 

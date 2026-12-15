@@ -70,7 +70,11 @@ describe('summaryLines —— 确认前必须说清的四件事', () => {
     expect(text).toContain('将提交    17 个文件')
     expect(text).toContain('变更条目  1 条')
     expect(text).toContain('基线 tag  v1.0.0')
-    expect(text).toContain('git push --atomic origin main v1.1.0')
+    expect(text).not.toContain('git push --atomic')
+    expect(text).toContain('release/v1.1.0')
+    expect(text).toContain('创建/复用 release PR')
+    expect(text).toContain('将在合并提交打 tag v1.1.0 并推送')
+    expect(text).toContain('只推 tag，不直接推 main')
   })
 
   it('首次发版（没有基线 tag）明确写出来，不留空白', () => {
@@ -118,12 +122,12 @@ describe('summaryLines —— 确认前必须说清的四件事', () => {
   })
 
   it('token 有无走两条不同的说明', () => {
-    expect(summaryLines(summaryInput({ tokenMasked: 'ghp_****mnop' })).join('\n')).toContain(
-      'git-cliff 用 ghp_****mnop 补 PR 号与作者',
-    )
-    expect(summaryLines(summaryInput({ tokenMasked: null })).join('\n')).toContain(
-      '未提供 GITHUB_TOKEN',
-    )
+    const withToken = summaryLines(summaryInput({ tokenMasked: 'ghp_****mnop' })).join('\n')
+    expect(withToken).toContain('ghp_****mnop 用于 release PR / 合并 / 检查轮询')
+    expect(withToken).toContain('git-cliff 元数据')
+    const withoutToken = summaryLines(summaryInput({ tokenMasked: null })).join('\n')
+    expect(withoutToken).toContain('未提供 GITHUB_TOKEN')
+    expect(withoutToken).toContain('无法创建 release PR')
   })
 
   it('暂缓的电池条数只在有暂缓项时才提', () => {
