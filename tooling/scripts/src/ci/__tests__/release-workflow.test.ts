@@ -8,26 +8,13 @@
  *    release job 判失败（v0.2.6 的 GitHub Release 因此没建成）。
  */
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { REPO_ROOT } from '../../lib/repo-root.ts'
 import { collectShellBlocks, findBash } from '../check-workflow-shell.ts'
-
-/**
- * 把 Node 的路径转成 Git Bash 能直接消费的 POSIX 路径。
- *
- * Windows 上 `tmpdir()` 返回 `C:\Users\...`：这种路径既不会被 Git Bash 当成 BASH_ENV
- * 文件读取，直接塞进 PATH 还会被冒号拆坏（`C` + `\Users...`）。Git Bash 认 `/c/Users/...`。
- */
-const toBashPath = (filePath: string): string => {
-  if (process.platform !== 'win32') return filePath
-  return `/${filePath
-    .replace(/\\/g, '/')
-    .replace(/^([a-z]):\//i, (_match, drive: string) => `${drive.toLowerCase()}/`)}`
-}
 
 const workflowPath = join(REPO_ROOT, '.github/workflows/release.yml')
 const workflow = readFileSync(workflowPath, 'utf8')
@@ -81,11 +68,11 @@ describe('release notes 的 @ 提及转义', () => {
   expect(mentionBlock, 'release.yml 应当有 Neutralize at-mentions 步骤').toBeDefined()
   const mentionScript = mentionBlock?.script ?? ''
 
-  const runStep = (content: string, env: NodeJS.ProcessEnv = process.env) => {
+  const runScript = (script: string, content: string, env: NodeJS.ProcessEnv = process.env) => {
     const dir = mkdtempSync(join(tmpdir(), 'walnut-release-notes-'))
     try {
       writeFileSync(join(dir, 'changelog-latest.md'), content)
-      const result = spawnSync(bash!, ['-c', mentionScript], {
+      const result = spawnSync(bash!, ['-c', script], {
         cwd: dir,
         encoding: 'utf8',
         env,
@@ -100,6 +87,9 @@ describe('release notes 的 @ 提及转义', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   }
+
+  const runStep = (content: string, env?: NodeJS.ProcessEnv) =>
+    runScript(mentionScript, content, env)
 
   const run = bash === null ? it.skip : it
 
@@ -118,23 +108,8 @@ describe('release notes 的 @ 提及转义', () => {
   })
 
   run('perl 失败仍以非 0 退出（|| true 只兜 grep 无匹配）', () => {
-    // 不能用 env.PATH：Git Bash 启动会 source /etc/profile 把 /usr/bin 重新前置，
-    // 真实 perl 仍排在前面；PATH=/nonexistent 在 Linux 上测的也只是找不到 grep/wc。
-    // 用 BASH_ENV 在非交互 bash 执行脚本前把假 perl 目录顶到 PATH 最前。
-    const fakeBin = mkdtempSync(join(tmpdir(), 'walnut-fake-perl-'))
-    try {
-      const fakePerl = join(fakeBin, 'perl')
-      writeFileSync(fakePerl, '#!/bin/sh\nexit 1\n')
-      chmodSync(fakePerl, 0o755)
-      const bashEnv = join(fakeBin, 'bash-env.sh')
-      writeFileSync(bashEnv, `PATH='${toBashPath(fakeBin)}':"$PATH"\nexport PATH\n`)
-      const result = runStep('由 @alice 提交\n', {
-        ...process.env,
-        BASH_ENV: toBashPath(bashEnv),
-      })
-      expect(result.status).not.toBe(0)
-    } finally {
-      rmSync(fakeBin, { recursive: true, force: true })
-    }
+    // shell 函数优先于外部命令：两个平台都稳定命中假 perl，不依赖 PATH / 真 perl 是否存在。
+    const result = runScript(`perl() { return 1; }\n${mentionScript}`, '由 @alice 提交\n')
+    expect(result.status).not.toBe(0)
   })
 })
