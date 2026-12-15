@@ -261,6 +261,9 @@ catalogs:
     '@fingerprintjs/fingerprintjs':
       specifier: 5.3.0
       version: 5.3.0
+    '@fontsource/dm-mono':
+      specifier: 5.3.1
+      version: 5.3.1
     '@iconify/json':
       specifier: 2.2.562
       version: 2.2.562
@@ -1080,6 +1083,9 @@ importers:
       '@fingerprintjs/fingerprintjs':
         specifier: 'catalog:'
         version: 5.3.0
+      '@fontsource/dm-mono':
+        specifier: 'catalog:'
+        version: 5.3.1
       '@sentry/replay':
         specifier: 'catalog:'
         version: 11.20.0
@@ -5329,6 +5335,9 @@ packages:
 
   '@fingerprintjs/fingerprintjs@5.3.0':
     resolution: {integrity: sha512-goxeuSCF/LR8E/lcsCh/YTjhlFW7AOhj4A9RQ5GHpBOKwkX/OG3z8mY5ADR1xGVRB5bSEJB66WNh5eBwehx2nQ==}
+
+  '@fontsource/dm-mono@5.3.1':
+    resolution: {integrity: sha512-yoXra+9ITIeHYnFfAxL99LyS3kbDsELwTDeO4V4S9NejRdZotGggEz40tr/a6zg0CO/pvLqw1FoySRgicng6Wg==}
 
   '@fortawesome/fontawesome-common-types@7.3.1':
     resolution: {integrity: sha512-k0C0sdHmZtAo6dRDtd1Z/qcpyHbL0CKsjV8seMY/21xGhY5Wsv0XRmiI/xEEH4y2c9b1+jvgNs/3EqhV27yUEA==}
@@ -21197,6 +21206,8 @@ snapshots:
       '@noble/hashes': 2.2.0
 
   '@fingerprintjs/fingerprintjs@5.3.0': {}
+
+  '@fontsource/dm-mono@5.3.1': {}
 
   '@fortawesome/fontawesome-common-types@7.3.1': {}
 

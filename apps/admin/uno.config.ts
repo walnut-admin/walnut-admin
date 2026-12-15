@@ -2,7 +2,6 @@ import {
   defineConfig,
   presetAttributify,
   presetTypography,
-  presetWebFonts,
   presetWind3,
   transformerVariantGroup,
 } from 'unocss'
@@ -49,6 +48,12 @@ export default defineConfig({
         'wave-circle': 'infinite',
       },
     },
+
+    // 不用 presetWebFonts（构建期访问 fonts.googleapis.com，CI 超时会让 build 非确定性失败）：
+    // DM Mono 由 `@fontsource/dm-mono` 自托管（main.ts 引 CSS）；sans/serif 零使用，只留 mono。
+    fontFamily: {
+      mono: 'DM Mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace',
+    },
   },
 
   presets: [
@@ -57,13 +62,6 @@ export default defineConfig({
     }),
     presetAttributify({ prefix: 'w:' }),
     presetTypography(),
-    presetWebFonts({
-      fonts: {
-        sans: 'DM Sans',
-        serif: 'DM Serif Display',
-        mono: 'DM Mono',
-      },
-    }),
   ],
   transformers: [transformerVariantGroup()],
 })

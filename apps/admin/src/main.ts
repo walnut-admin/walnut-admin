@@ -13,6 +13,9 @@ import 'virtual:uno.css'
 import 'virtual:icon/bundle'
 // LINK https://github.com/unocss/unocss/issues/2127
 import '@unocss/reset/tailwind-compat.css'
+// 自托管 DM Mono（400 / 500）：构建期不再访问 Google Fonts，woff2 随包产物打包
+import '@fontsource/dm-mono/latin-400.css'
+import '@fontsource/dm-mono/latin-500.css'
 // animate
 import 'animate.css'
 // custom css
