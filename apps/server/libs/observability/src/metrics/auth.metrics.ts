@@ -8,6 +8,7 @@ import type {
   IAuthSocketReconcileReason,
 } from './metrics.const'
 import { Injectable } from '@nestjs/common'
+import { Counter, Gauge, Histogram } from '@prometheus-io/client'
 import {
   AUTH_CLEANUP_JOB_LIST,
   createEmptyAuthCleanupMetricRecord,
@@ -17,7 +18,6 @@ import {
   isWalnutAdminRealm,
   WalnutAdminConstDecoratorLogAuthType,
 } from '@walnut/contract'
-import { Counter, Gauge, Histogram } from 'prom-client'
 import {
   AUTH_ADMISSION_CODES,
   AUTH_ADMISSION_DECISIONS,

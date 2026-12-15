@@ -4,7 +4,7 @@ import { AuthMetricsService } from './metrics/auth.metrics'
 import { MetricsService } from './metrics/metrics.service'
 
 /**
- * 观测地基（R3-B0/B1）的装配点：独立 prom-client Registry + Auth 业务指标 +
+ * 观测地基（R3-B0/B1）的装配点：独立 @prometheus-io/client Registry + Auth 业务指标 +
  * 跨实例事件总线。
  *
  * `@Global` 的理由：指标与总线横切 `auth` / `cache` / `system` / `app-domain`

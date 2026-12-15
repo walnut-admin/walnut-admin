@@ -1,6 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common'
+import { Counter } from '@prometheus-io/client'
 import { MetricsService, normalizeClientType } from '@walnut-server/observability'
-import { Counter } from 'prom-client'
 
 /**
  * Login intent 生命周期指标（计划 §6 / Q3）。

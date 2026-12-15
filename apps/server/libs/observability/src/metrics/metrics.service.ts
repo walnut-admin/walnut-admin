@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common'
-import { collectDefaultMetrics, Registry } from 'prom-client'
+import { collectDefaultMetrics, Registry } from '@prometheus-io/client'
 
 /**
  * 进程级指标注册表（Prometheus 文本暴露的唯一出口）。
@@ -31,12 +31,12 @@ export class MetricsService {
     return this.registry.contentType
   }
 
-  /** 渲染全部指标（async：prom-client 的 metric collectors 可返回 Promise） */
+  /** 渲染全部指标（async：@prometheus-io/client 的 metric collectors 可返回 Promise） */
   async render(): Promise<string> {
     return this.registry.metrics()
   }
 
-  /** 幂等：重复调用不会重复注册（prom-client 对同名指标会直接抛错） */
+  /** 幂等：重复调用不会重复注册（@prometheus-io/client 对同名指标会直接抛错） */
   private registerDefaultMetrics(): void {
     if (this.defaultMetricsRegistered) return
     this.defaultMetricsRegistered = true

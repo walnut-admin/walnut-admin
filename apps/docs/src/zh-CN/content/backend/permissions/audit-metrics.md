@@ -101,7 +101,7 @@ flowchart LR
 
 #### 4.3.1 Auth R1 指标家族 {#auth-r1-metrics}
 
-以下事件都走结构化日志行，采集侧按前缀 + `event` 字段检索；**R3-B0 起新增 Prometheus 端点作为并行面**（`prom-client` 独立 Registry），日志行继续保留给告警未覆盖的排障场景。
+以下事件都走结构化日志行，采集侧按前缀 + `event` 字段检索；**R3-B0 起新增 Prometheus 端点作为并行面**（`@prometheus-io/client` 独立 Registry），日志行继续保留给告警未覆盖的排障场景。
 
 | 日志前缀 / event                                                         | 来源                                                                         | 用途 / 判据                                                                                   |
 | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -118,7 +118,7 @@ flowchart LR
 
 #### 4.3.2 Prometheus 指标端点（R3-B0） {#prometheus-metrics}
 
-**形态**：`prom-client` 独立 `Registry`，由 `apps/server/libs/observability` 装配（`@Global` 模块，api 与 worker 都进图）。端点 `GET /internal/metrics` 由 `apps/server/apps/api/src/app/metrics.composition.ts` 在 `NestFactory.create()` 之后、`listen()` 之前挂成 raw Express 路由 —— 因此不经过全局响应包装 / 异常过滤器 / `APP_GUARD` 链。
+**形态**：`@prometheus-io/client` 独立 `Registry`，由 `apps/server/libs/observability` 装配（`@Global` 模块，api 与 worker 都进图）。端点 `GET /internal/metrics` 由 `apps/server/apps/api/src/app/metrics.composition.ts` 在 `NestFactory.create()` 之后、`listen()` 之前挂成 raw Express 路由 —— 因此不经过全局响应包装 / 异常过滤器 / `APP_GUARD` 链。
 
 | 配置              | 默认    | 说明                                                                  |
 | ----------------- | ------- | --------------------------------------------------------------------- |
@@ -143,7 +143,7 @@ flowchart LR
 | `walnut_auth_authz_version_mismatch_total` | Counter  | `source`                                   | `AppTechCacheAuthzService.isVersionCurrent`（`http` / `ws`）                                 |
 | `walnut_auth_policy_cache_total`           | Counter  | `result`                                   | `AuthClientPolicyService.resolve`：命中 `hit`；未命中且读表成功 `miss`；读表异常只记 `error` |
 | `walnut_auth_sessions_active`              | Gauge    | `realm`, `client_type`                     | 预留：api 侧周期采集现役 RT 行；B0 只定义与暴露接口                                          |
-| `walnut_process_*` / `walnut_nodejs_*`     | 默认指标 | prom-client 默认                           | `collectDefaultMetrics({ prefix: 'walnut_' })`                                               |
+| `walnut_process_*` / `walnut_nodejs_*`     | 默认指标 | @prometheus-io/client 默认                 | `collectDefaultMetrics({ prefix: 'walnut_' })`                                               |
 
 登录指标的两个旁路口径：
 
