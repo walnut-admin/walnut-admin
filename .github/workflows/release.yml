@@ -104,16 +104,16 @@ jobs:
   images:
     name: Build & push images
     runs-on: ubuntu-latest
-    # 90 分钟（原 45）：bake 那一步的耗时**波动很大** —— 实测两次同 tag 重跑，
-    # v0.1.5 整轮 34 分钟（bake 跑完），v0.1.6 的 bake 跑了 45 分钟仍没结束 ⇒ 45 分钟的上限
-    # 把它**取消**掉了（现象是"挂起"，实际是作业超时）。慢但能跑完的构建不该被砍掉。
-    #
-    # 波动来源（尚未治理）：构建上下文是 `pnpm deploy` 的 staging 产物（约 268MB / 4 万文件），
-    # 经 `source: .` 传给 BuildKit 容器，外加 GHA 缓存的冷热差异。治本要么瘦身上下文、
-    # 要么换更省传输的形式 —— 那需要先量，别凭猜改。
-    timeout-minutes: 90
+    # 60 分钟上限：镜像推送已改为本地构建 + 每镜像 3 次 × 5 分钟超时重试（见下面的 push 步骤），
+    # 单次 push 卡住最多占用几分钟而不是以前的一小时。上游构建/安装/裁剪本身是分钟级；
+    # 这里留足首次推送新分层（依赖桶一次性上传）与重试的预算。
+    timeout-minutes: 60
     env:
       DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
+      # docker push 的单次超时 / 尝试次数：卡住的跨境上传最多占用约 3 × 5 分钟（镜像内层
+      # 命中 registry 后只推变化的小层；v0.2.7 首次会一次性传拆分后的依赖桶）。
+      PUSH_TIMEOUT: 5m
+      PUSH_ATTEMPTS: 3
     steps:
       - uses: actions/checkout@v5
 
@@ -163,15 +163,84 @@ jobs:
           rm -rf "$IMAGE_STAGE/server"
           mkdir -p "$IMAGE_STAGE/server"
           pnpm deploy --legacy --filter=@walnut/server --prod "$IMAGE_STAGE/server"
-          # pnpm deploy 会把 apps/server/env-local（dotenvx 解密出的明文密钥）一起拷进产物，
-          # 旧流程把它 COPY 进了镜像。这里先剔除，Dockerfile 里还有一层兜底。
-          rm -rf "$IMAGE_STAGE/server/env-local" "$IMAGE_STAGE/server/env-encrypted"
+
+          server_stage="$IMAGE_STAGE/server"
+
+          # pnpm deploy 产物先按部署面五条断言验一遍（node 直接跑；deploy 之后不能再用 pnpm）。
+          node apps/server/infra/scripts/verify-deploy-stage.ts "$server_stage"
+
+          # 运行期只需要 package.json + dist + node_modules + 准入覆盖清单；apps/libs/db/infra
+          # 等源码树、env-local/env-encrypted、docs 等一律不进构建上下文（allowlist 同时
+          # 清掉 pnpm deploy 拷来的明文 env）。auth-admission-source-digest 在无源码树时读
+          # dist 根的构建产物，见 libs/config/src/utils/auth-admission-source-digest.ts。
+          for entry in "$server_stage"/* "$server_stage"/.[!.]*; do
+            [ -e "$entry" ] || [ -L "$entry" ] || continue
+            case "${entry##*/}" in
+              package.json|auth-admission-coverage.json|dist|node_modules|Dockerfile) ;;
+              *) rm -rf "$entry" ;;
+            esac
+          done
+          if [ ! -f "$server_stage/auth-admission-coverage.json" ]; then
+            cp apps/server/auth-admission-coverage.json "$server_stage/"
+          fi
+
+          # .modules.yaml / .pnpm/lock.yaml 含 store 路径、prunedAt 时间戳与 workspace 路径，
+          # 运行期不需要；留着会让依赖层 digest 每次构建都漂。
+          rm -f "$server_stage/node_modules/.modules.yaml" \
+            "$server_stage/node_modules/.pnpm/lock.yaml"
+
+          # 运行期应用文件合并进单独一层 app-overlay（workspace 包 + package.json + dist +
+          # 覆盖清单 + 空 logs/）。workspace 包在 .pnpm 下是带源码的目录，fixed 组每次发版都会
+          # bump 其中 package.json 的 version —— 从第三方大依赖层里挪出来，避免拖累跨版本
+          # 稳定的依赖层；整层约 2MB 压缩，每版随 dist/version 一起变即可。
+          app_overlay="$server_stage/app-overlay"
+          mkdir -p "$app_overlay/node_modules/.pnpm" "$app_overlay/logs"
+          if [ -e "$server_stage/node_modules/@walnut" ]; then
+            mv "$server_stage/node_modules/@walnut" "$app_overlay/node_modules/@walnut"
+          fi
+          for entry in "$server_stage"/node_modules/.pnpm/@walnut+*; do
+            [ -e "$entry" ] || continue
+            mv "$entry" "$app_overlay/node_modules/.pnpm/"
+          done
+          mv "$server_stage/package.json" "$app_overlay/package.json"
+          mv "$server_stage/auth-admission-coverage.json" "$app_overlay/auth-admission-coverage.json"
+          mv "$server_stage/dist" "$app_overlay/dist"
+
+          # 第三方依赖按名字哈希分成 16 桶（与 apps/server/Dockerfile 的 deps/00…15 对应）：
+          # 每桶单独一层，docker push 超时重试时已完成的分层留在 registry，下一 attempt 只续传
+          # 没传完的桶（整层 38MB 一次传的话，慢链路下每轮都从头重来）。哈希分桶而不是按排序
+          # 切片，保证增删一个包只影响它所在的那一桶。
+          bucket_count=16
+          for i in $(seq 0 $((bucket_count - 1))); do
+            bucket=$(printf '%02d' "$i")
+            mkdir -p "$server_stage/deps/$bucket/node_modules/.pnpm"
+          done
+          mkdir -p "$server_stage/deps/top/node_modules"
+          for entry in "$server_stage"/node_modules/.pnpm/*; do
+            [ -e "$entry" ] || [ -L "$entry" ] || continue
+            name="${entry##*/}"
+            bucket=$(( $(printf '%s' "$name" | cksum | cut -d' ' -f1) % bucket_count ))
+            bucket=$(printf '%02d' "$bucket")
+            mv "$entry" "$server_stage/deps/$bucket/node_modules/.pnpm/"
+          done
+          for entry in "$server_stage"/node_modules/* "$server_stage"/node_modules/.[!.]*; do
+            [ -e "$entry" ] || [ -L "$entry" ] || continue
+            [ "${entry##*/}" = '.pnpm' ] && continue
+            mv "$entry" "$server_stage/deps/top/node_modules/"
+          done
+          rmdir "$server_stage/node_modules/.pnpm"
+          rmdir "$server_stage/node_modules"
+
+          # Docker COPY 层 digest 含 mtime（以及 COPY 写入共享父目录时的 build 时间戳）：
+          # 把上下文全部 mtime 归零，且 app-overlay/ 作为单个 COPY 源目录整棵复制，内容不变
+          # 则层 digest 稳定（依赖桶才能在 registry 里跨版本命中同 digest）。-h 不跟随符号链接。
+          find "$server_stage" -exec touch -h -d @0 {} +
           # Dockerfile 必须落在 **context 根**：`docker buildx bake` 里 `dockerfile` 是相对
           # context 解析的（不像 `docker build -f` 那样相对 cwd）—— 少了这一行，bake 会报
           # "failed to read dockerfile: …/walnut-image-staging/server: not found"（2026-09-30
           # v0.1.0 首次发版实测踩到）。
-          cp apps/server/Dockerfile "$IMAGE_STAGE/server/Dockerfile"
-          du -sh "$IMAGE_STAGE/server"
+          cp apps/server/Dockerfile "$server_stage/Dockerfile"
+          du -sh "$server_stage"
 
       - name: Stage frontend runtime
         run: |
@@ -188,18 +257,49 @@ jobs:
       - name: Login to Tencent TCR
         run: echo "${{ secrets.TCR_PASSWORD }}" | docker login "$REGISTRY" -u "${{ secrets.TCR_USERNAME }}" --password-stdin
 
-      # nginx 必须先推送：frontend target 的 NGINX_BASE 指向 ${REGISTRY}/nginx:${TAG}，
-      # 它从 registry 拉取基础镜像。nginx 构建仅 apk 安装（约 20s），不占关键路径。
-      - name: Build & push nginx
+      # 先构建并推送 nginx：frontend 的 NGINX_BASE 指向 ${REGISTRY}/nginx:${TAG}，
+      # 由 buildx 的 docker-container builder 从 registry 拉基础镜像（它看不到 runner 本地
+      # docker 镜像 store）。nginx 走独立的 bake target + GHA 缓存 scope=nginx；这里只
+      # load 到本地，推送交给下一步带超时 + 重试的循环。
+      - name: Build nginx (bake, local load)
+        uses: docker/bake-action@v6
+        env:
+          NS: ${{ env.IMAGE_NS }}
+        with:
+          source: .
+          files: docker-bake.hcl
+          targets: nginx
+          load: true
+          provenance: false
+
+      - name: Push nginx images (timeout + retry)
         run: |
           set -euo pipefail
-          docker build \
-            -f deploy/nginx/Dockerfile \
-            -t "$REGISTRY/$IMAGE_NS/nginx:$TAG" \
-            -t "$REGISTRY/$IMAGE_NS/nginx:brotli" \
-            deploy/nginx
-          docker push "$REGISTRY/$IMAGE_NS/nginx:$TAG"
-          docker push "$REGISTRY/$IMAGE_NS/nginx:brotli"
+          push_image() {
+            local image="$1"
+            local attempt=1
+            local rc=0
+            while [ "$attempt" -le "$PUSH_ATTEMPTS" ]; do
+              echo "==> docker push ${image}（attempt ${attempt}/${PUSH_ATTEMPTS}，timeout ${PUSH_TIMEOUT}）"
+              set +e
+              timeout --foreground --kill-after=30s "$PUSH_TIMEOUT" docker push "$image"
+              rc=$?
+              set -e
+              if [ "$rc" -eq 0 ]; then
+                echo "==> docker push ${image} 成功（attempt ${attempt}/${PUSH_ATTEMPTS}）"
+                return 0
+              fi
+              echo "::warning::docker push ${image} 失败（attempt ${attempt}/${PUSH_ATTEMPTS}，exit ${rc}，timeout=${PUSH_TIMEOUT}）"
+              attempt=$((attempt + 1))
+              if [ "$attempt" -le "$PUSH_ATTEMPTS" ]; then
+                sleep 5
+              fi
+            done
+            echo "::error::docker push ${image} 在 ${PUSH_ATTEMPTS} 次尝试后仍失败（每次超时 ${PUSH_TIMEOUT}）"
+            return 1
+          }
+          push_image "$REGISTRY/$IMAGE_NS/nginx:$TAG"
+          push_image "$REGISTRY/$IMAGE_NS/nginx:brotli"
 
       # backend 与 frontend 在同一个 bake 里并行构建，各自使用独立的 GHA 缓存 scope
       # （历史 bug：三次 build 共用默认 scope=buildkit → 互相覆盖缓存 → backend 永远冷构建）
@@ -213,14 +313,18 @@ jobs:
       #
       # dockerfile 走**绝对路径**：bake 的 `dockerfile` 字段相对谁解析（context / bake 文件 / cwd）
       # 文档里没写清，试错成本是一次发版 —— 绝对路径三种解释下都指向同一个文件。
-      # bake 的开始时刻记进 `$GITHUB_ENV`（跨步骤可见）—— 后面的 `Image digests`（`if: always()`）
-      # 用它算 bake 的整体耗时。这一步刻意独立：不碰上下任何现有脚本。
+      #
+      # 这里**只 load 不 push**：跨境推送卡在单次 `docker push` 上时，用下一步的超时 + 重试
+      # 收口（每次尝试日志带镜像名 / attempt / timeout；已完成的分层留在 registry，重试只续传
+      # 没传完的依赖桶）。v0.2.7 首次跑拆分后的 Dockerfile 会一次性上传约 38MB 依赖桶，
+      # 之后版本只推变化的小层（约 2MB）。
       - name: Mark bake start
         run: echo "BAKE_START=$(date +%s)" >> "$GITHUB_ENV"
 
-      - name: Build & push backend + frontend (bake)
+      - name: Build backend + frontend (bake, local load)
         uses: docker/bake-action@v6
         env:
+          NS: ${{ env.IMAGE_NS }}
           SERVER_CONTEXT: ${{ env.IMAGE_STAGE }}/server
           FRONTEND_CONTEXT: ${{ env.IMAGE_STAGE }}/frontend
           SERVER_DOCKERFILE: ${{ github.workspace }}/${{ env.IMAGE_STAGE }}/server/Dockerfile
@@ -228,17 +332,49 @@ jobs:
         with:
           source: .
           files: docker-bake.hcl
-          push: true
+          load: true
           provenance: false
+
+      - name: Mark push start
+        run: echo "PUSH_START=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Push backend + frontend images (timeout + retry)
+        run: |
+          set -euo pipefail
+          push_image() {
+            local image="$1"
+            local attempt=1
+            local rc=0
+            while [ "$attempt" -le "$PUSH_ATTEMPTS" ]; do
+              echo "==> docker push ${image}（attempt ${attempt}/${PUSH_ATTEMPTS}，timeout ${PUSH_TIMEOUT}）"
+              set +e
+              timeout --foreground --kill-after=30s "$PUSH_TIMEOUT" docker push "$image"
+              rc=$?
+              set -e
+              if [ "$rc" -eq 0 ]; then
+                echo "==> docker push ${image} 成功（attempt ${attempt}/${PUSH_ATTEMPTS}）"
+                return 0
+              fi
+              echo "::warning::docker push ${image} 失败（attempt ${attempt}/${PUSH_ATTEMPTS}，exit ${rc}，timeout=${PUSH_TIMEOUT}）"
+              attempt=$((attempt + 1))
+              if [ "$attempt" -le "$PUSH_ATTEMPTS" ]; then
+                sleep 5
+              fi
+            done
+            echo "::error::docker push ${image} 在 ${PUSH_ATTEMPTS} 次尝试后仍失败（每次超时 ${PUSH_TIMEOUT}）"
+            return 1
+          }
+          push_image "$REGISTRY/$IMAGE_NS/backend:$TAG"
+          push_image "$REGISTRY/$IMAGE_NS/frontend:$TAG"
 
       # ---------- 度量：把体积/耗时/digest 写进 run summary，便于和基线对比 ----------
       #
-      # bake 的**整体耗时**从这里算：上一步（bake 之前）把开始时刻写进 `$GITHUB_ENV`，
+      # bake 与 push 的**整体耗时**从这里算：前面两步分别在开始前把时间戳写进 `$GITHUB_ENV`，
       # 本步（`if: always()`，取消/失败也会跑）算出差值。想知道 transfer / build / cache-export
       # 的**内部分段**，看本 run 的 artifact `docker-build-*`（docker 的 build record，含每步耗时）。
       #
-      # 为什么只测这一处：bake 是唯一"分钟级且方差大"的步骤（实测 22 分钟 ~ 45 分钟未完），
-      # 超时上限的取舍全靠这个数；其余步骤在 run 页面各自有耗时，重复度量只会加噪声。
+      # 为什么测这两处：过去 bake+push 合在一步，跨境推大层是唯一的"分钟级且方差大"来源；
+      # 拆成 load 构建 + 带超时重试的 push 后，两个数分开看才能判断慢在构建还是上传。
       - name: Image digests
         if: always()
         run: |
@@ -252,6 +388,11 @@ jobs:
               echo "| bake（backend + frontend） | $(( $(date +%s) - BAKE_START ))s |"
             else
               echo "| bake（backend + frontend） | n/a（没走到 bake） |"
+            fi
+            if [ -n "${PUSH_START:-}" ]; then
+              echo "| push（backend + frontend） | $(( $(date +%s) - PUSH_START ))s |"
+            else
+              echo "| push（backend + frontend） | n/a（没走到 push） |"
             fi
             echo "| bake 内部分段 | 见本 run 的 artifact \`docker-build-*\`（build record，含 transfer / build / cache-export） |"
             echo ""
@@ -306,7 +447,9 @@ jobs:
             echo ""
             echo "| 构建上下文 | 体积 |"
             echo "| --- | --- |"
-            echo "| backend（pnpm deploy --prod 产物） | $(du -sh "$IMAGE_STAGE/server" 2>/dev/null | cut -f1 || echo n/a) |"
+            echo "| backend（拆分后的构建上下文） | $(du -sh "$IMAGE_STAGE/server" 2>/dev/null | cut -f1 || echo n/a) |"
+            echo "| backend 第三方依赖（deps/） | $(du -sh "$IMAGE_STAGE/server/deps" 2>/dev/null | cut -f1 || echo n/a) |"
+            echo "| backend 应用层（app-overlay：workspace 包 + dist + package.json） | $(du -sh "$IMAGE_STAGE/server/app-overlay" 2>/dev/null | cut -f1 || echo n/a) |"
             echo "| frontend（Vite dist） | $(du -sh "$IMAGE_STAGE/frontend/html" 2>/dev/null | cut -f1 || echo n/a) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -360,7 +503,12 @@ jobs:
         run: |
           set -euo pipefail
           perl -CSD -i -pe 's/@(?=[A-Za-z0-9])/@\x{200B}/g' changelog-latest.md
-          grep -c $'\xe2\x80\x8b' changelog-latest.md >/dev/null && echo "已转义 $(grep -o $'\xe2\x80\x8b' changelog-latest.md | wc -l) 处 @"
+          # `grep -o` 在没有匹配时退出 1；set -e + pipefail 下整条管道会非 0，v0.2.6 的
+          # release job 正是因此失败（changelog 没有 @ 提及）。`|| true` 只兜 grep 的
+          # 「无匹配」，perl 失败仍由 set -e 立即中止。
+          count="$(grep -o $'\xe2\x80\x8b' changelog-latest.md | wc -l || true)"
+          count="${count//[[:space:]]/}"
+          echo "已转义 ${count} 处 @"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

@@ -73,6 +73,8 @@ group "all" {
 
 # nginx + brotli：apk 同源安装，构建期 nginx -t 兜底（上下文 = deploy/nginx，
 # 其 .dockerignore 排除 certs/，证书私钥永不进入构建上下文）
+# CI 用 targets=nginx + load 构建、再走带超时重试的 docker push（release.yml）；
+# 本地 `pnpm images:build` 走 all 组。
 target "nginx" {
   context    = "deploy/nginx"
   # `dockerfile` 相对 **context 根**解析（context 已是 deploy/nginx，见
@@ -95,6 +97,8 @@ target "nginx" {
 # `cache-to` 刻意**不写 `mode=max`**（2026-09-30 改）：本镜像是单 stage 薄镜像，`min` 已经覆盖
 # 全部有效层；而 `mode=max` 会把每个 stage 的缓存全量导出，冷缓存下是最常见的"构建卡几十分钟"来源
 # （v0.1.2 实测：这一步跑了 45 分钟仍没结束，被人工取消）。
+# Dockerfile 按变化频率分层（deps 分桶 + app-overlay），CI 也是先 load 再 push；本地
+# `pnpm images:build` / `images:push` 保持 bake 原生用法不变。
 target "backend" {
   context    = SERVER_CONTEXT
   dockerfile = SERVER_DOCKERFILE

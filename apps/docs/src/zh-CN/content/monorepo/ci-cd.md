@@ -49,18 +49,20 @@ runner（pnpm store 命中，install ≈30s）
   ├─ turbo run build --filter=@walnut/server...      → apps/server/dist
   ├─ turbo run build --filter=@walnut/admin          → apps/admin/dist（含 .br/.gz 预压缩）
   ├─ pnpm deploy --legacy --filter=@walnut/server --prod <stage>/server
-  ├─ stage frontend：dist 拷贝 + frontend-server.conf
-  └─ docker buildx bake
-        ├─ nginx     （docker build 先推送，约 20s；含 brotli 模块）
-        ├─ backend   （context=<stage>/server，只 COPY，scope=backend）
-        └─ frontend  （context=<stage>/frontend，FROM nginx:${TAG}，scope=frontend）
+  ├─ Stage backend：verify-deploy-stage → 白名单裁剪 → app-overlay + deps/ 分桶 + mtime 归零
+  ├─ Stage frontend：dist 拷贝 + frontend-server.conf
+  ├─ docker buildx bake --load（targets=nginx，scope=nginx）→ push nginx（timeout + retry）
+  ├─ docker buildx bake --load（backend + frontend 并行；scope=backend / frontend）
+  └─ push backend / frontend（timeout + retry）→ imagetools inspect 写 digests.json
 ```
 
-三个关键点：
+关键点：
 
 1. **镜像内不再 install / 构建**。历史实现把全仓 5800+ 依赖的 `pnpm install`、SWC 构建、`pnpm deploy` 都塞进镜像：单次上线实测 **85 分 07 秒**，其中 backend 镜像构建 **77 分 53 秒**（同一份 Dockerfile 在另一 run 只要 15 分 49 秒）。
 2. **每个镜像独立的 buildx 缓存 scope**（见 `docker-bake.hcl`）。三次 build 若共用默认 `scope=buildkit`，会互相覆盖缓存（Docker 官方文档："each build will overwrite the cache of the previous"）→ 第一个构建的 backend 永远是冷缓存，这正是 15 分钟 ~ 78 分钟巨大抖动的原因。
-3. **backend 与 frontend 在同一个 bake 里并行构建**；nginx 因为被 frontend 的 `FROM` 依赖，单独用 `docker build` 先推送，顺序确定、无隐式依赖。
+3. **backend 与 frontend 在同一个 bake 里并行构建**；nginx 因为被 frontend 的 `FROM` 依赖，先以独立 bake target（scope=nginx）构建并推送，顺序确定、无隐式依赖。
+4. **backend 镜像按变化频率分层**。`apps/server/Dockerfile` 不再 `COPY . .`：staging 只保留运行期需要的 `package.json` + `dist` + `node_modules` + 覆盖清单，把 workspace 包 / `package.json` / `dist` 合并成 `app-overlay/` 小层，第三方依赖按名字哈希分桶到 `deps/`，并把全部 mtime 归零（Docker COPY 层 digest 含 mtime，不归零内容不变也会换 digest）。依赖层跨版本在 registry 命中同一 digest，日常发版只推约 2MB 的 `app-overlay`（历史是每版重传整份 ~42MB 单层）；拆分后的首次发版需要一次性上传约 38MB 依赖桶，之后只推增量。
+5. **推送可中断重试**。bake 只 `--load` 到 runner 本地镜像库，不直接 `push`；每个镜像用带 `timeout` 的循环推送（默认 5 分钟 × 3 次，日志明确镜像名 / attempt / 退出码）。超时被杀时已完成的分层 blob 留在 registry，下一次 attempt 只续传未传完的桶；这样跨境链路卡住最多占用几分钟，不会再让单个上传挂满一个小时的 job。`provenance: false` 与推送后从 registry manifest 读取 digest 的 `digests.json` 流程保持不变。
 
 ### 镜像仓库的版本上限与清理策略（2026-09-23 决定）
 

@@ -306,6 +306,9 @@ pnpm release
 
 发版机因此**不需要任何能改远端内容的凭据**。
 
+创建 Release 前，release job 会把正文里形如 `@xxx` 的文本插入零宽空格以打断 GitHub 提及解析
+（显示不变、避免 Contributors 面板误挂陌生用户）；changelog 里没有 `@` 时转义计数为 0 也照常通过。
+
 ### `GITHUB_TOKEN` 是可选的（只影响 changelog 的丰富度）
 
 git-cliff 走 GitHub 原生 provider 补 **PR 号与作者**：
