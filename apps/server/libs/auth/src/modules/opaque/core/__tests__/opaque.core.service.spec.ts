@@ -107,7 +107,25 @@ interface IIdentityRow {
   maskedValue: string
   verified: boolean
   verifiedAt: Date
+  status: boolean
   metadata: Record<string, unknown>
+}
+
+/** 登录 finder 读腿的实体形状（BE-06 需要 value + status + verified） */
+function identityRowStub(value: string, patch: Partial<IIdentityRow> = {}): IIdentityRow {
+  return {
+    userId: USER_ID,
+    type: 'password',
+    purpose: 'login',
+    value,
+    valueHash: hashStub(value),
+    maskedValue: '********',
+    verified: true,
+    verifiedAt: new Date(),
+    status: true,
+    metadata: {},
+    ...patch,
+  }
 }
 
 const rowKey = (userId: string, type: string, purpose: string) => `${userId}:${type}:${purpose}`
@@ -130,13 +148,14 @@ function createService(options: IServiceOptions) {
       maskedValue: '********',
       verified: true,
       verifiedAt: new Date(),
+      status: true,
       metadata: {},
     })
   }
-  // 读腿返回**密文**（① 之后库里的真实形态）
-  const getValueByUserIdTypeAndPurpose = vi.fn(
+  // 读腿返回**密文**（① 之后库里的真实形态；BE-06 单次查询带 status/verified）
+  const findByUserIdTypeAndPurposeWithValue = vi.fn(
     async (userId: string, type: string, purpose: string) => {
-      return rows.get(rowKey(userId, type, purpose))?.value ?? null
+      return rows.get(rowKey(userId, type, purpose)) ?? null
     },
   )
   const upsertIdentity = vi.fn(async (payload: IIdentityRow) => {
@@ -145,6 +164,12 @@ function createService(options: IServiceOptions) {
     rows.set(key, next)
     return next
   })
+  const findByUserIdTypeAndPurpose = vi.fn(
+    async (userId: string, type: string, purpose: string) =>
+      rows.get(rowKey(userId, type, purpose)) ?? null,
+  )
+  const getOpaqueServerStateCache = vi.fn(async () => 'server-login-state')
+  const delOpaqueServerStateCache = vi.fn(async () => undefined)
   const setOpaqueServerStateCache = vi.fn(async () => undefined)
 
   const configService = {
@@ -159,11 +184,15 @@ function createService(options: IServiceOptions) {
   }
 
   const service = new AuthOpaqueCoreService(
-    { setOpaqueServerStateCache } as never,
+    {
+      getOpaqueServerStateCache,
+      setOpaqueServerStateCache,
+      delOpaqueServerStateCache,
+    } as never,
     configService as never,
     {} as never,
     { findUserByUserName, findUserByUserId } as never,
-    { getValueByUserIdTypeAndPurpose, upsertIdentity } as never,
+    { findByUserIdTypeAndPurposeWithValue, findByUserIdTypeAndPurpose, upsertIdentity } as never,
     identityCrypto as never,
     { bumpVersion: async () => 1 } as never,
     {
@@ -176,7 +205,8 @@ function createService(options: IServiceOptions) {
     service,
     findUserByUserName,
     findUserByUserId,
-    getValueByUserIdTypeAndPurpose,
+    findByUserIdTypeAndPurposeWithValue,
+    findByUserIdTypeAndPurpose,
     upsertIdentity,
     setOpaqueServerStateCache,
     identityCrypto,
@@ -189,12 +219,49 @@ function startLoginRequest() {
   return opaque.client.startLogin({ password: PASSWORD }).startLoginRequest
 }
 
+describe('opaque.core：login identity status/verified 统一判据（BE-06）', () => {
+  it.each([
+    { label: 'status=false', patch: { status: false, verified: true } },
+    { label: 'verified=false', patch: { status: true, verified: false } },
+  ])('password identity $label → 仍等量跑完 OPAQUE 计算与写缓存，最后 40103', async ({ patch }) => {
+    const ctx = createService({
+      user: { id: USER_ID, userName: USER_NAME },
+      identity: registrationRecord,
+    })
+    ctx.findByUserIdTypeAndPurposeWithValue.mockResolvedValueOnce(
+      identityRowStub(encryptStub(registrationRecord), patch),
+    )
+
+    const caught = await ctx.service
+      .startLogin(USER_NAME, startLoginRequest(), DEVICE_ID, EM)
+      .catch((e: unknown) => e)
+
+    expect(caught).toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+    expect(ctx.setOpaqueServerStateCache).toHaveBeenCalledOnce()
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('reason: credential-unusable'))
+  })
+
+  it('verifyLoginProof（再认证 / 锁屏兜底）：password identity 禁用 → 40103', async () => {
+    const ctx = createService({
+      user: { id: USER_ID, userName: USER_NAME },
+      identity: registrationRecord,
+    })
+    ctx.findByUserIdTypeAndPurpose.mockResolvedValueOnce(
+      identityRowStub(encryptStub(registrationRecord), { status: false, verified: true }),
+    )
+
+    await expect(
+      ctx.service.verifyLoginProof(USER_NAME, 'finish', DEVICE_ID, EM, 'reauth'),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+  })
+})
+
 describe('opaque.core.startLogin：用户枚举等时化（F-45）', () => {
   it('存在的用户：返回 loginResponse，identity 按真实 userId 读一次，Redis 写一次', async () => {
     const {
       service,
       findUserByUserName,
-      getValueByUserIdTypeAndPurpose,
+      findByUserIdTypeAndPurposeWithValue,
       setOpaqueServerStateCache,
     } = createService({
       user: { id: USER_ID, userName: USER_NAME },
@@ -206,7 +273,7 @@ describe('opaque.core.startLogin：用户枚举等时化（F-45）', () => {
     expect(typeof response).toBe('string')
     expect(response.length).toBeGreaterThan(0)
     expect(findUserByUserName).toHaveBeenCalledExactlyOnceWith(USER_NAME, EM)
-    expect(getValueByUserIdTypeAndPurpose).toHaveBeenCalledExactlyOnceWith(
+    expect(findByUserIdTypeAndPurposeWithValue).toHaveBeenCalledExactlyOnceWith(
       USER_ID,
       'password',
       'login',
@@ -219,7 +286,7 @@ describe('opaque.core.startLogin：用户枚举等时化（F-45）', () => {
     const {
       service,
       findUserByUserName,
-      getValueByUserIdTypeAndPurpose,
+      findByUserIdTypeAndPurposeWithValue,
       setOpaqueServerStateCache,
     } = createService({
       user: null,
@@ -232,7 +299,7 @@ describe('opaque.core.startLogin：用户枚举等时化（F-45）', () => {
 
     // 等量 DB 读：user 1 次 + identity 1 次（假读腿查 nil uuid）
     expect(findUserByUserName).toHaveBeenCalledExactlyOnceWith(USER_NAME, EM)
-    expect(getValueByUserIdTypeAndPurpose).toHaveBeenCalledExactlyOnceWith(
+    expect(findByUserIdTypeAndPurposeWithValue).toHaveBeenCalledExactlyOnceWith(
       NIL_USER_ID,
       'password',
       'login',
@@ -250,16 +317,17 @@ describe('opaque.core.startLogin：用户枚举等时化（F-45）', () => {
   })
 
   it('存在用户但无口令凭据：同样跑完假计算 + 一次 Redis 写，再抛 40103（不泄露子状态）', async () => {
-    const { service, setOpaqueServerStateCache, getValueByUserIdTypeAndPurpose } = createService({
-      user: { id: USER_ID, userName: USER_NAME },
-      identity: null,
-    })
+    const { service, setOpaqueServerStateCache, findByUserIdTypeAndPurposeWithValue } =
+      createService({
+        user: { id: USER_ID, userName: USER_NAME },
+        identity: null,
+      })
 
     await expect(
       service.startLogin(USER_NAME, startLoginRequest(), DEVICE_ID, EM),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
 
-    expect(getValueByUserIdTypeAndPurpose).toHaveBeenCalledExactlyOnceWith(
+    expect(findByUserIdTypeAndPurposeWithValue).toHaveBeenCalledExactlyOnceWith(
       USER_ID,
       'password',
       'login',
@@ -428,12 +496,13 @@ describe('opaque.core：password 身份加密落库与读回（①）', () => {
   })
 
   it('旧明文行（无存量迁移的本地库）：解密失败 ⇒ 统一 40103，不泄露 crypto 错误', async () => {
-    const { service, getValueByUserIdTypeAndPurpose, setOpaqueServerStateCache } = createService({
-      user: { id: USER_ID, userName: USER_NAME },
-      identity: registrationRecord,
-    })
+    const { service, findByUserIdTypeAndPurposeWithValue, setOpaqueServerStateCache } =
+      createService({
+        user: { id: USER_ID, userName: USER_NAME },
+        identity: registrationRecord,
+      })
     // 把读腿换回 ① 之前的明文形态
-    getValueByUserIdTypeAndPurpose.mockResolvedValueOnce(registrationRecord)
+    findByUserIdTypeAndPurposeWithValue.mockResolvedValueOnce(identityRowStub(registrationRecord))
 
     await expect(
       service.startLogin(USER_NAME, startLoginRequest(), DEVICE_ID, EM),
@@ -527,7 +596,9 @@ describe('opaque.core.startLogin：凭证陈旧的可诊断化（方案 a）', (
       identity: registrationRecord,
       nodeEnv,
     })
-    ctx.getValueByUserIdTypeAndPurpose.mockResolvedValueOnce(registrationRecord)
+    ctx.findByUserIdTypeAndPurposeWithValue.mockResolvedValueOnce(
+      identityRowStub(registrationRecord),
+    )
     return ctx
   }
 
@@ -645,7 +716,9 @@ describe('opaque.core.startLogin：凭证陈旧的可诊断化（方案 a）', (
         nodeEnv: 'development',
       })
       if (scenario.plaintext)
-        ctx.getValueByUserIdTypeAndPurpose.mockResolvedValueOnce(registrationRecord)
+        ctx.findByUserIdTypeAndPurposeWithValue.mockResolvedValueOnce(
+          identityRowStub(registrationRecord),
+        )
 
       if (scenario.throws) {
         await expect(

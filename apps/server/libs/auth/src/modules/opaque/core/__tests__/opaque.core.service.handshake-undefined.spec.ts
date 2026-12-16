@@ -56,7 +56,13 @@ function createService(nodeEnv: string) {
     } as never,
     {} as never,
     { findUserByUserName: vi.fn(async () => ({ id: USER_ID, userName: USER_NAME })) } as never,
-    { getValueByUserIdTypeAndPurpose: vi.fn(async () => 'enc:record') } as never,
+    {
+      findByUserIdTypeAndPurposeWithValue: vi.fn(async () => ({
+        value: 'enc:record',
+        status: true,
+        verified: true,
+      })),
+    } as never,
     {
       decryptValue: vi.fn(() => 'registration-record'),
     } as never,

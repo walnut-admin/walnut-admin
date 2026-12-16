@@ -40,6 +40,7 @@ function createHarness() {
     purpose: 'login',
     metadata: { format: APP_PASSWORD_IDENTITY_FORMAT },
     status: true,
+    verified: true,
   }
   const userIdentityRepo = {
     findByUserIdTypeAndPurpose: vi.fn(async () => passwordRow),
@@ -50,7 +51,7 @@ function createHarness() {
   const userIdentitySharedService = {
     normalizeLoginValue: vi.fn((_type: string, value: string) => value.trim().toLowerCase()),
     findLoginIdentity: vi.fn(async () => ({
-      identity: { userId: USER_ID },
+      identity: { userId: USER_ID, status: true, verified: true },
       normalized: IDENTIFIER,
       canonicalHash: 'canonical',
       matched: 'canonical' as const,
@@ -71,6 +72,7 @@ function createHarness() {
   }
 
   const authRefreshRepo = {
+    lockUserSessionScope: vi.fn(async () => undefined),
     findAllRTForUser: vi.fn(async () => [{ deviceId: DEVICE_ID, clientType: 'miniapp' }]),
     updateRevokedAndReason: vi.fn(async () => true),
   }
@@ -210,6 +212,82 @@ describe('app password service', () => {
     expect(h.cacheService.incr).toHaveBeenCalledTimes(3)
   })
 
+  it('登录 identity 被禁用（status=false）→ 40103 且记失败（即使口令正确，BE-06）', async () => {
+    const h = createHarness()
+    await primeStoredHash(h, 'correct-horse-battery')
+    h.userIdentitySharedService.findLoginIdentity.mockResolvedValueOnce({
+      identity: { userId: USER_ID, status: false, verified: true },
+      normalized: IDENTIFIER,
+      canonicalHash: 'canonical',
+      matched: 'canonical',
+    } as never)
+
+    await expect(
+      h.service.validateLogin({
+        type: 'email',
+        identifier: IDENTIFIER,
+        password: 'correct-horse-battery',
+        deviceId: DEVICE_ID,
+        ip: IP,
+        clientType: 'miniapp',
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+
+    expect(h.userRepo.findUserByUserId).not.toHaveBeenCalled()
+    expect(h.cacheService.incr).toHaveBeenCalledTimes(3)
+  })
+
+  it('登录 identity 未验证（verified=false）→ 40103（统一 verified 语义，BE-06）', async () => {
+    const h = createHarness()
+    await primeStoredHash(h, 'correct-horse-battery')
+    h.userIdentitySharedService.findLoginIdentity.mockResolvedValueOnce({
+      identity: { userId: USER_ID, status: true, verified: false },
+      normalized: IDENTIFIER,
+      canonicalHash: 'canonical',
+      matched: 'canonical',
+    } as never)
+
+    await expect(
+      h.service.validateLogin({
+        type: 'email',
+        identifier: IDENTIFIER,
+        password: 'correct-horse-battery',
+        deviceId: DEVICE_ID,
+        ip: IP,
+        clientType: 'miniapp',
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+  })
+
+  it('password identity 被禁用 / 未验证 → 40103（BE-06）', async () => {
+    for (const patch of [
+      { status: false, verified: true },
+      { status: true, verified: false },
+    ]) {
+      const h = createHarness()
+      await primeStoredHash(h, 'correct-horse-battery')
+      h.userIdentityRepo.findByUserIdTypeAndPurpose.mockResolvedValueOnce({
+        id: 'row-1',
+        userId: USER_ID,
+        type: 'password',
+        purpose: 'login',
+        metadata: { format: APP_PASSWORD_IDENTITY_FORMAT },
+        ...patch,
+      })
+
+      await expect(
+        h.service.validateLogin({
+          type: 'email',
+          identifier: IDENTIFIER,
+          password: 'correct-horse-battery',
+          deviceId: DEVICE_ID,
+          ip: IP,
+          clientType: 'miniapp',
+        }),
+      ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+    }
+  })
+
   it('set：现有 password 行不是 app 格式（OPAQUE）→ 40103，不覆盖', async () => {
     const h = createHarness()
     h.userIdentityRepo.findByUserIdTypeAndPurpose.mockResolvedValueOnce({
@@ -287,6 +365,7 @@ describe('app password service', () => {
     expect(payload.valueHash).toBe(`hash:app-password:${USER_ID}`)
     expect(payload.maskedValue).toBe('********')
 
+    expect(h.authRefreshRepo.lockUserSessionScope).toHaveBeenCalledWith(USER_ID, undefined)
     expect(h.authRefreshRepo.updateRevokedAndReason).toHaveBeenCalledWith(
       USER_ID,
       DEVICE_ID,

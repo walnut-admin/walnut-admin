@@ -12,6 +12,7 @@ import {
 import { WalnutAdminConstAppEnv } from '@walnut-server/const/app/env'
 import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
 import {
+  isLoginIdentityUsable,
   SysUserIdentityRepositoryService,
   SysUserIdentitySharedService,
   SysUserRepositoryService,
@@ -43,6 +44,8 @@ const OPAQUE_LOGIN_FAILURE = {
   CREDENTIAL_HANDSHAKE_UNDEFINED: 'credential-handshake-undefined',
   CREDENTIAL_OPAQUE_INCOMPATIBLE: 'credential-opaque-incompatible',
   CREDENTIAL_MISSING: 'credential-missing',
+  /** password identity 存在但 `status=false` / `verified=false`（BE-06 统一禁用判据） */
+  CREDENTIAL_UNUSABLE: 'credential-unusable',
   USER_NOT_FOUND: 'user-not-found',
   CLIENT_REQUEST_INVALID: 'client-request-invalid',
   CACHE_WRITE_FAILED: 'cache-write-failed',
@@ -153,23 +156,23 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     // Find user by username
     const user = await this.userRepo.findUserByUserName(userName, em)
 
-    // 用户枚举时序侧信道：不存在的用户也把整条流程走一遍（补 identity 查询、
-    // 用 fake registrationRecord 完成等量 OPAQUE 计算、照常写 SERVER_STATE），
-    // 之后才统一抛 40103 —— 两条路径的 DB 读 / Redis 写 / 计算量一致。
-    const encryptedPasswordIdentity =
+    // 用户枚举等时化：不存在用户也走同一条 OPAQUE 计算与 Redis 写，统一 40103。
+    // 单次查询同时取 `value` / `status` / `verified`（BE-06：禁用身份不可登录）。
+    const passwordIdentityRow =
       user === null
-        ? await this.userIdentityRepo.getValueByUserIdTypeAndPurpose(
+        ? await this.userIdentityRepo.findByUserIdTypeAndPurposeWithValue(
             OPAQUE_DUMMY_USER_ID,
             'password',
             'login',
             em,
           )
-        : await this.userIdentityRepo.getValueByUserIdTypeAndPurpose(
+        : await this.userIdentityRepo.findByUserIdTypeAndPurposeWithValue(
             user.id,
             'password',
             'login',
             em,
           )
+    const encryptedPasswordIdentity = passwordIdentityRow?.value ?? null
 
     let passwordIdentity: string | null = null
     let loginResponse: string | undefined
@@ -193,6 +196,15 @@ export class AuthOpaqueCoreService implements OnModuleInit {
         } catch (error) {
           credentialFailure = OPAQUE_LOGIN_FAILURE.CREDENTIAL_FORMAT_STALE
           credentialFailureDetail = error instanceof Error ? error.message : String(error)
+        }
+
+        // BE-06：password identity 的 status / verified 是统一登录判据；
+        // 不可用时仍跑完整等量 OPAQUE 计算（不提前返回，避免时序/枚举），最后统一 40103。
+        if (
+          credentialFailure === null &&
+          !isLoginIdentityUsable(passwordIdentityRow, { requireVerified: true })
+        ) {
+          credentialFailure = OPAQUE_LOGIN_FAILURE.CREDENTIAL_UNUSABLE
         }
       }
 
@@ -315,6 +327,8 @@ export class AuthOpaqueCoreService implements OnModuleInit {
       [OPAQUE_LOGIN_FAILURE.CREDENTIAL_OPAQUE_INCOMPATIBLE]:
         '口令凭据记录无法被当前 OPAQUE 参数解析',
       [OPAQUE_LOGIN_FAILURE.CREDENTIAL_MISSING]: '该账号没有可用的 password 身份行',
+      [OPAQUE_LOGIN_FAILURE.CREDENTIAL_UNUSABLE]:
+        '该账号的 password 身份已停用或未验证（status/verified 不满足登录条件）',
       [OPAQUE_LOGIN_FAILURE.USER_NOT_FOUND]: '',
       [OPAQUE_LOGIN_FAILURE.CLIENT_REQUEST_INVALID]: '',
       [OPAQUE_LOGIN_FAILURE.CACHE_WRITE_FAILED]: '',
@@ -406,6 +420,17 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     // 2. 用户必须在（登录口令挂在这张用户上）
     const user = await this.userRepo.findUserByUserName(userName, em)
     if (!user) {
+      throw new WalnutAdminExceptionInvalidCredential()
+    }
+
+    // BE-06：再认证 / 锁屏兜底同样遵守统一身份状态判据（禁用 / 未验证口令行不可用）
+    const passwordRow = await this.userIdentityRepo.findByUserIdTypeAndPurpose(
+      user.id,
+      'password',
+      'login',
+      em,
+    )
+    if (!isLoginIdentityUsable(passwordRow, { requireVerified: true })) {
       throw new WalnutAdminExceptionInvalidCredential()
     }
 

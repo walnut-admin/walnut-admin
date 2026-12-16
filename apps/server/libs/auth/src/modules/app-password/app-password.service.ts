@@ -11,6 +11,7 @@ import { WalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
 import { WalnutAdminExceptionTooManyRequestsRateLimited } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
 import {
+  isLoginIdentityUsable,
   SysUserIdentityRepositoryService,
   SysUserIdentitySharedService,
   SysUserRepositoryService,
@@ -181,7 +182,7 @@ export class AppPasswordService {
     let user: Awaited<ReturnType<SysUserRepositoryService['findUserByUserId']>> | null = null
     let storedHash: unknown = null
 
-    if (found !== null) {
+    if (found !== null && isLoginIdentityUsable(found.identity, { requireVerified: true })) {
       user = await this.userRepo.findUserByUserId(found.identity.userId)
 
       if (user !== null) {
@@ -193,7 +194,7 @@ export class AppPasswordService {
 
         if (
           passwordRow !== null &&
-          passwordRow.status !== false &&
+          isLoginIdentityUsable(passwordRow, { requireVerified: true }) &&
           passwordRow.metadata?.format === APP_PASSWORD_IDENTITY_FORMAT
         ) {
           const encrypted = await this.userIdentityRepo.getValueByUserIdTypeAndPurpose(
@@ -418,6 +419,9 @@ export class AppPasswordService {
    * 才能稳定命中 40120（删键会先命中 40101）。旧 RT 已撤销，等价于全端下线。
    */
   private async revokeAllSessions(userId: string, em?: EntityManager) {
+    // 与 refresh 轮换共享用户级会话锁：改密全端下线不得漏掉并发轮换刚插入的新现役行
+    await this.authRefreshRepo.lockUserSessionScope(userId, em)
+
     const rows = await this.authRefreshRepo.findAllRTForUser(userId, em)
     const deviceIds = [...new Set(rows.map((row) => row.deviceId))]
 

@@ -77,16 +77,41 @@ function makeService(
       verified: true,
       status: true,
     })),
-    findByValueHash: vi.fn(async () => ({
-      id: 'identity-1',
-      userId: USER_ID,
-      verified: true,
-      status: true,
-    })),
     getValueByUserIdTypeAndPurpose: vi.fn(async () => 'encrypted-value'),
   }
 
   const identityShared = {
+    normalizeLoginValue: vi.fn((_type: string, value: string) => value.trim().toLowerCase()),
+    findLoginIdentity: vi.fn(
+      async (
+        _type: string,
+        value: string,
+      ): Promise<{
+        identity: {
+          id: string
+          userId: string
+          type: string
+          purpose: string
+          verified: boolean
+          status: boolean
+        }
+        normalized: string
+        canonicalHash: string
+        matched: 'canonical' | 'alias' | 'legacy'
+      } | null> => ({
+        identity: {
+          id: 'identity-1',
+          userId: USER_ID,
+          type: 'emailAddress',
+          purpose: 'login',
+          verified: true,
+          status: true,
+        },
+        normalized: value.trim().toLowerCase(),
+        canonicalHash: `hash:${value.trim().toLowerCase()}`,
+        matched: 'canonical',
+      }),
+    ),
     decryptValue: vi.fn(() => 'spec@example.com'),
     generateValueHash: vi.fn((value: string) => `hash:${value}`),
     prepareIdentityValue: vi.fn((type: string, value: string) => ({
@@ -513,9 +538,98 @@ describe('authPasswordService：再认证票据', () => {
 })
 
 describe('authPasswordService：忘记口令', () => {
+  it('be-12：标识按登录同源规范化（大小写/空格）匹配 identity，发码与缓存键都用规范化值', async () => {
+    const mocks = makeService()
+
+    await expect(mocks.service.sendResetCode('email', '  A@B.C  ', 'zh_CN')).resolves.toBe(true)
+
+    expect(mocks.identityShared.normalizeLoginValue).toHaveBeenCalledWith(
+      'emailAddress',
+      '  A@B.C  ',
+    )
+    expect(mocks.identityShared.findLoginIdentity).toHaveBeenCalledWith(
+      'emailAddress',
+      'a@b.c',
+      undefined,
+    )
+    expect(mocks.otpShared.sendVerifyCode).toHaveBeenCalledWith(
+      'email',
+      'a@b.c',
+      'zh_CN',
+      USER_ID,
+      'password-reset',
+    )
+  })
+
+  it('be-12：start 用规范化值验码并把规范化标识写入 reset 票', async () => {
+    const mocks = makeService()
+
+    const result = await mocks.service.startReset(
+      'email',
+      '  A@B.C  ',
+      '123456',
+      'registration-request',
+    )
+
+    expect(mocks.otpShared.verifyCode).toHaveBeenCalledWith(
+      'email',
+      'a@b.c',
+      '123456',
+      USER_ID,
+      'password-reset',
+    )
+    const [key] = [...mocks.cache.store.keys()] as [string]
+    expect(mocks.cache.store.get(key)).toMatchObject({
+      userId: USER_ID,
+      identifier: 'a@b.c',
+      type: 'email',
+    })
+    expect(result.resetToken).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('be-12 / be-06：legacy hash 命中可重置；身份禁用或未验证 → 静默失败', async () => {
+    const legacy = makeService()
+    legacy.identityShared.findLoginIdentity.mockResolvedValueOnce({
+      identity: {
+        id: 'identity-1',
+        userId: USER_ID,
+        type: 'emailAddress',
+        purpose: 'login',
+        verified: true,
+        status: true,
+      },
+      normalized: 'a@b.c',
+      canonicalHash: 'hash:a@b.c',
+      matched: 'legacy',
+    })
+    await expect(legacy.service.sendResetCode('email', 'a@b.c', 'zh_CN')).resolves.toBe(true)
+    expect(legacy.otpShared.sendVerifyCode).toHaveBeenCalledOnce()
+
+    for (const patch of [
+      { status: false, verified: true },
+      { status: true, verified: false },
+    ]) {
+      const blocked = makeService()
+      blocked.identityShared.findLoginIdentity.mockResolvedValueOnce({
+        identity: {
+          id: 'identity-1',
+          userId: USER_ID,
+          type: 'emailAddress',
+          purpose: 'login',
+          ...patch,
+        },
+        normalized: 'a@b.c',
+        canonicalHash: 'hash:a@b.c',
+        matched: 'canonical',
+      })
+      await expect(blocked.service.sendResetCode('email', 'a@b.c', 'zh_CN')).resolves.toBe(true)
+      expect(blocked.otpShared.sendVerifyCode).not.toHaveBeenCalled()
+    }
+  })
+
   it('send：身份不存在 / 账号停用 → 静默 true 且不发码（不暴露枚举信号）', async () => {
     const missing = makeService()
-    missing.identityRepo.findByValueHash.mockResolvedValueOnce(null as never)
+    missing.identityShared.findLoginIdentity.mockResolvedValueOnce(null)
     await expect(missing.service.sendResetCode('email', 'a@b.c', 'zh_CN')).resolves.toBe(true)
     expect(missing.otpShared.sendVerifyCode).not.toHaveBeenCalled()
 
@@ -578,7 +692,7 @@ describe('authPasswordService：忘记口令', () => {
 
   it('start：未知身份 / 错码统一 40000（与 verifyCodeError 同码）', async () => {
     const missing = makeService()
-    missing.identityRepo.findByValueHash.mockResolvedValueOnce(null as never)
+    missing.identityShared.findLoginIdentity.mockResolvedValueOnce(null)
     await expect(
       missing.service.startReset('email', 'a@b.c', '123456', 'registration-request'),
     ).rejects.toThrow(WalnutAdminExceptionBadRequest)
