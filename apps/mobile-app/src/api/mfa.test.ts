@@ -26,7 +26,7 @@ describe('hasTotpChannel', () => {
   })
 })
 
-describe('mfa API（admin realm 会话）', () => {
+describe('mfa API（admin / app 双域会话）', () => {
   it('getStatus 对非数组响应回落 []', async () => {
     const { client, get } = fakeClient()
     get.mockResolvedValue({ nope: true })

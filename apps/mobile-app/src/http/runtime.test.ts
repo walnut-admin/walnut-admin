@@ -153,6 +153,15 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
         return
       }
 
+      if (record.method === 'GET' && path === '/w/v1/auth/mfa/status') {
+        sendJson(res, {
+          code: 20000,
+          msg: 'ok',
+          data: { totpBound: false, webauthnBound: false },
+        })
+        return
+      }
+
       if (record.method === 'POST' && path === '/w/v1/auth/refresh') {
         const refreshToken = (body as { refreshToken?: string } | undefined)?.refreshToken ?? ''
         const realm = realmByRefreshToken.get(refreshToken) ?? 'app'
@@ -263,7 +272,7 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     expect(signoutCall.url).not.toContain('rt-rotated-from-rt-login-admin')
   })
 
-  it('app realm：OTP 登录固定 mobile-app 端，MFA 端点被客户端拒绝，body RT 刷新可用', async () => {
+  it('app realm：OTP 登录固定 mobile-app 端，MFA 自助端点可用，body RT 刷新可用', async () => {
     requests.length = 0
     realmByRefreshToken.clear()
     const store = createSessionStore(createMemoryStorage())
@@ -290,11 +299,18 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     expect(verifyBody.identifier).toBe('13800138000')
     expect(store.getSession()?.userName).toBe('app-user')
 
-    const requestCount = requests.length
-    await expect(client.get({ url: '/auth/mfa/status' })).rejects.toBeInstanceOf(
-      MobileRealmEndpointError,
-    )
-    expect(requests).toHaveLength(requestCount)
+    await expect(client.get({ url: '/auth/mfa/status' })).resolves.toEqual({
+      totpBound: false,
+      webauthnBound: false,
+    })
+    expect(requests.filter((request) => request.url === '/w/v1/auth/mfa/status')).toHaveLength(1)
+    const requestCountAfterMfa = requests.length
+
+    // 管理员口令管理面仍是 admin-only：app realm 在客户端本地拒绝、不发网络请求
+    await expect(
+      client.post({ url: '/auth/opaque/admin/password/update/start', data: {} }),
+    ).rejects.toBeInstanceOf(MobileRealmEndpointError)
+    expect(requests).toHaveLength(requestCountAfterMfa)
 
     await client.refresh()
     expect(store.getSession()?.refreshToken).toBe('rt-rotated-from-rt-login-app')

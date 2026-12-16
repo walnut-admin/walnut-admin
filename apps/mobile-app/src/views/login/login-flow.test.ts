@@ -1,4 +1,6 @@
+import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
 import type { MobileAuthCapabilities } from '@/api/capabilities'
+import { RoleMode } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { MobileOpaqueError } from '@/api/opaque'
 import {
@@ -6,7 +8,9 @@ import {
   canSubmitPasswordLogin,
   describeMobileOpaqueError,
   describeOpaqueLoginError,
+  MFA_SETUP_REQUIRED_MESSAGE,
   resolveLoginMethodAvailability,
+  resolvePostLoginMfaDecision,
 } from './login-flow'
 
 function capabilitiesWithOpaque(enabled: boolean): MobileAuthCapabilities {
@@ -83,5 +87,56 @@ describe('login-flow：错误文案', () => {
     )
     expect(describeMobileOpaqueError(new MobileOpaqueError('UNKNOWN', 'boom'))).toBe('boom')
     expect(describeOpaqueLoginError(new Error('unexpected'))).toBe('unexpected')
+  })
+})
+
+describe('login-flow：MFA 登录后分流（按 AT payload，不按 realm 硬编码）', () => {
+  const basePayload: IWalnutAdminAccessTokenPayload = {
+    userName: 'alice',
+    userId: 'u1',
+    roleIds: ['r1'],
+    roleNames: ['app-user'],
+    currentRole: 'r1',
+    roleMode: RoleMode.SWITCH,
+    currentRoleName: 'app-user',
+    realm: 'app',
+    mfaSetup: false,
+    mfaVerified: false,
+  }
+
+  it('已绑定未验证 → verify（admin / app 同规则）', () => {
+    for (const realm of ['admin', 'app'] as const) {
+      expect(
+        resolvePostLoginMfaDecision({
+          ...basePayload,
+          realm,
+          mfaSetup: true,
+          mfaVerified: false,
+        }),
+      ).toBe('verify')
+    }
+  })
+
+  it('策略要求但未绑定 → setup-required；未要求 / 已验证 / 无 payload → home', () => {
+    expect(
+      resolvePostLoginMfaDecision({
+        ...basePayload,
+        mfaSetup: false,
+        mfaSetupRequired: true,
+      }),
+    ).toBe('setup-required')
+    expect(MFA_SETUP_REQUIRED_MESSAGE).toContain('MFA 绑定')
+    expect(
+      resolvePostLoginMfaDecision({
+        ...basePayload,
+        mfaSetup: false,
+        mfaSetupRequired: false,
+      }),
+    ).toBe('home')
+    expect(resolvePostLoginMfaDecision({ ...basePayload, mfaSetup: true, mfaVerified: true })).toBe(
+      'home',
+    )
+    expect(resolvePostLoginMfaDecision(null)).toBe('home')
+    expect(resolvePostLoginMfaDecision(undefined)).toBe('home')
   })
 })

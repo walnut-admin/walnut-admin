@@ -8,7 +8,7 @@ import type { StoredAuthSession } from '@/session/session'
 import { OtpType } from '@walnut/contract'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { authCapabilitiesApi, deviceApi, mfaApi, opaqueApi, otpApi } from '@/api'
+import { authCapabilitiesApi, deviceApi, mfaApi, opaqueApi, otpApi, sessionApi } from '@/api'
 import { hasTotpChannel } from '@/api/mfa'
 import { isLoginIdentifierValid, OTP_RESEND_SECONDS, toMobileOtpError } from '@/api/otp'
 import {
@@ -17,12 +17,14 @@ import {
   sessionStorageReady,
   subscribeSessionStorageStatus,
 } from '@/http/http'
-import { canUseAdminCapabilities, getSessionRealm } from '@/session/session'
+import { decodeAccessTokenPayload } from '@/session/jwt'
 import {
   canSelectLoginMethod,
   canSubmitPasswordLogin,
   describeOpaqueLoginError,
+  MFA_SETUP_REQUIRED_MESSAGE,
   resolveLoginMethodAvailability,
+  resolvePostLoginMfaDecision,
 } from './login-flow'
 
 /**
@@ -207,8 +209,24 @@ async function sendCode(): Promise<void> {
 }
 
 async function completeLogin(session: StoredAuthSession): Promise<void> {
-  // realm 由服务端按账号签发：只有 admin realm 才走 MFA 前置。
-  if (canUseAdminCapabilities(getSessionRealm(session))) {
+  // 不按 realm 硬编码：服务端登录签发时把 `mfaSetupRequired`（策略要求）写入 AT，
+  // 客户端按 payload 的 mfaSetup / mfaVerified / mfaSetupRequired 分流。
+  const payload = decodeAccessTokenPayload(session.accessToken)
+  const decision = resolvePostLoginMfaDecision(payload)
+
+  if (decision === 'setup-required') {
+    // 移动端没有 MFA 首绑 UI：撤销刚建立的会话并留在登录页提示去 Web 账号中心绑定，
+    // 避免用户带着一个「所有业务端点都会 40114」的会话进入首页。
+    try {
+      await sessionApi.signout()
+    } catch {
+      // 服务端撤 RT 失败不阻塞本地登出（sessionApi 内部已尝试清本地态）
+    }
+    error.value = MFA_SETUP_REQUIRED_MESSAGE
+    return
+  }
+
+  if (decision === 'verify') {
     try {
       const status = await mfaApi.getStatus()
       if (hasTotpChannel(status)) {

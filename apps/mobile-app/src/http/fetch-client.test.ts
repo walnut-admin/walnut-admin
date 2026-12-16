@@ -170,7 +170,7 @@ describe('fetch-client：单载体固定头与无 cookie', () => {
       fetch: fetchMock,
     })
 
-    await expect(client.post({ url: '/auth/mfa/verify', data: {} })).rejects.toBeInstanceOf(
+    await expect(client.post({ url: '/auth/google/start', data: {} })).rejects.toBeInstanceOf(
       MobileRealmEndpointError,
     )
     await expect(
@@ -185,7 +185,7 @@ describe('fetch-client：单载体固定头与无 cookie', () => {
 })
 
 describe('fetch-client：会话 realm 驱动端点准入', () => {
-  it('admin realm 可用扫码 / MFA；app realm 可用扫码确认但 MFA 被拒绝', async () => {
+  it('admin / app 双域都可用扫码与 MFA（策略决定是否要求 MFA），管理员口令仍 admin-only', async () => {
     const admin = createTestStore({ realm: 'admin', withSession: true })
     const adminRecording = createRecordingFetch(({ url }) =>
       url.includes('/security/sign/miniapp/key')
@@ -229,14 +229,29 @@ describe('fetch-client：会话 realm 驱动端点准入', () => {
     await expect(
       appClient.post({ url: AuthRoutes.QR_SCAN, data: { ticket: 't'.repeat(43) } }),
     ).resolves.toEqual([])
-    await expect(appClient.get({ url: AuthRoutes.MFA_STATUS })).rejects.toBeInstanceOf(
-      MobileRealmEndpointError,
-    )
+    await expect(appClient.get({ url: AuthRoutes.MFA_STATUS })).resolves.toEqual([])
     expect(
-      appRecording.calls.filter((call) => call.url.endsWith(AuthRoutes.MFA_STATUS)),
-    ).toHaveLength(0)
-    expect(appRecording.calls.some((call) => call.url.endsWith(AuthRoutes.QR_SCAN))).toBe(true)
+      appRecording.calls.filter(
+        (call) => call.url.endsWith(AuthRoutes.MFA_STATUS) || call.url.endsWith(AuthRoutes.QR_SCAN),
+      ),
+    ).toHaveLength(2)
     expect(app.store.getSession()).not.toBeNull()
+
+    // 管理员口令管理面仍是 admin-only：app realm 客户端在本地拒绝，不发网络请求
+    const adminOnlyRecording = createRecordingFetch(() => jsonResponse(success([])))
+    const strictAppClient = createFetchHttpClient({
+      baseURL: BASE_URL,
+      sessionStore: app.store,
+      fetch: adminOnlyRecording.fetch,
+      language: () => 'zh_CN',
+    })
+    await expect(
+      strictAppClient.post({
+        url: '/auth/opaque/admin/password/update/start',
+        data: {},
+      }),
+    ).rejects.toBeInstanceOf(MobileRealmEndpointError)
+    expect(adminOnlyRecording.calls).toHaveLength(0)
   })
 
   it('app realm 可用 app 自助端点，admin realm 不能被 app 端点串用', async () => {

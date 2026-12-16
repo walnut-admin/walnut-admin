@@ -1,3 +1,4 @@
+import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
 import type { MobileAuthCapabilities } from '@/api/capabilities'
 import type { MobileOpaqueError } from '@/api/opaque'
 import { isOpaqueLoginEnabled } from '@/api/capabilities'
@@ -70,4 +71,24 @@ export function describeMobileOpaqueError(error: MobileOpaqueError): string {
 
 export function describeOpaqueLoginError(error: unknown): string {
   return describeMobileOpaqueError(toMobileOpaqueError(error))
+}
+
+/** 登录成功后的 MFA 分流：不再按 realm 硬编码，按 AT payload + 策略提示判断。 */
+export type PostLoginMfaDecision = 'home' | 'verify' | 'setup-required'
+
+export const MFA_SETUP_REQUIRED_MESSAGE =
+  '当前账号需要先完成 MFA 绑定，请先在 Web 端账号中心绑定 MFA 后再登录。'
+
+/**
+ * - `verify`：账号已绑定 MFA 且本次会话尚未完成第二因子验证；
+ * - `setup-required`：端策略要求 MFA（`mfaSetupRequired=true`）但账号尚未绑定；
+ * - `home`：无需 MFA 流程（含旧 token 无 claim）。
+ */
+export function resolvePostLoginMfaDecision(
+  payload: IWalnutAdminAccessTokenPayload | null | undefined,
+): PostLoginMfaDecision {
+  if (!payload) return 'home'
+  if (payload.mfaSetup === true && payload.mfaVerified !== true) return 'verify'
+  if (payload.mfaSetup === false && payload.mfaSetupRequired === true) return 'setup-required'
+  return 'home'
 }
