@@ -1,4 +1,5 @@
 import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
+import { Logger } from '@nestjs/common'
 import {
   WalnutAdminExceptionDataStale,
   WalnutAdminExceptionRequestDataError,
@@ -386,13 +387,43 @@ describe('authClientPolicyAdminService：updateStatus（启停 / 自锁）', () 
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
   })
 
-  it('停用最后一个 admin 端 → 40099', async () => {
-    const { service } = createHarness({
+  it('缺行端按默认启用计入：其他 admin 端未配置时允许停用显式行（BE-15）', async () => {
+    const { service, state } = createHarness({
       rows: [row({ clientType: 'admin-desktop', version: 1 })],
     })
 
+    const disabled = await service.updateStatus(
+      'admin',
+      'admin-desktop',
+      false,
+      1,
+      'disable explicit row while defaults stay enabled',
+      adminActor(),
+    )
+
+    expect(disabled.status).toBe(false)
+    expect(state.rows[0]?.version).toBe(2)
+  })
+
+  it('显式停用全部其他 admin 端后才能判定最后一个 admin 端 → 40099（BE-15）', async () => {
+    const { service } = createHarness({
+      rows: [
+        row({ clientType: 'admin-web', status: false, version: 1 }),
+        row({ clientType: 'admin-desktop', status: true, version: 1 }),
+        row({ clientType: 'miniapp', status: false, version: 1 }),
+        row({ clientType: 'mobile-app', status: false, version: 1 }),
+      ],
+    })
+
     await expect(
-      service.updateStatus('admin', 'admin-desktop', false, 1, 'disable last admin', adminActor()),
+      service.updateStatus(
+        'admin',
+        'admin-desktop',
+        false,
+        1,
+        'disable last admin endpoint',
+        adminActor({ ct: 'miniapp' }),
+      ),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
   })
 
@@ -427,6 +458,77 @@ describe('authClientPolicyAdminService：updateStatus（启停 / 自锁）', () 
       adminActor(),
     )
     expect(appView.status).toBe(false)
+  })
+
+  it('rev-arch-08：app realm 只计可承载 app 的端 —— admin-web/desktop 缺省启用不掩盖最后一个 app 端', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    try {
+      const { service } = createHarness({
+        rows: [
+          row({ realm: 'app', clientType: 'miniapp', status: false, version: 1 }),
+          row({ realm: 'app', clientType: 'mobile-app', status: true, version: 1 }),
+        ],
+      })
+
+      const view = await service.updateStatus(
+        'app',
+        'mobile-app',
+        false,
+        1,
+        'disable last app endpoint',
+        adminActor(),
+      )
+
+      expect(view.status).toBe(false)
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("disabling the last app-realm endpoint 'mobile-app'"),
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('rev-arch-08：app realm 另一个允许 app 的端缺行默认启用 → 不视为最后端', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    try {
+      const { service } = createHarness({
+        rows: [row({ realm: 'app', clientType: 'miniapp', status: true, version: 1 })],
+      })
+
+      const view = await service.updateStatus(
+        'app',
+        'miniapp',
+        false,
+        1,
+        'disable miniapp while mobile-app default enabled',
+        adminActor(),
+      )
+
+      expect(view.status).toBe(false)
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('last app-realm'))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('admin realm：dual-realm 原生端（miniapp）可承载 admin，缺行默认启用时允许停用另一端', async () => {
+    const { service } = createHarness({
+      rows: [
+        row({ clientType: 'admin-web', status: false, version: 1 }),
+        row({ clientType: 'admin-desktop', status: false, version: 1 }),
+        row({ clientType: 'mobile-app', status: true, version: 1 }),
+      ],
+    })
+
+    const view = await service.updateStatus(
+      'admin',
+      'mobile-app',
+      false,
+      1,
+      'disable mobile-app while miniapp default stays enabled',
+      adminActor({ ct: 'miniapp' }),
+    )
+    expect(view.status).toBe(false)
   })
 
   it('status=false 后允许 requireDevice=false；再次启用必须先把 device/sign 恢复', async () => {

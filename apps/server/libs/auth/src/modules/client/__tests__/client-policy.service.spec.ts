@@ -622,3 +622,49 @@ describe('authClientPolicyService.resolve：R3-B0 缓存指标', () => {
     expect(await readPolicy(metricsService)).toEqual([{ labels: { result: 'error' }, value: 1 }])
   })
 })
+
+describe('authClientPolicyService：读失败不缓存（BE-15）', () => {
+  it('readFailed 结果不写入 60s 缓存：下一次请求重新回源，DB 恢复后立即生效', async () => {
+    const healthyRow = policyRow({ maxSessions: 8, version: 2 })
+    let fail = true
+    let lookups = 0
+    const repo = {
+      findByRealmAndClientType: async () => {
+        lookups += 1
+        if (fail) throw new Error('db down')
+        return healthyRow
+      },
+      findByRealm: async () => {
+        if (fail) throw new Error('db down')
+        return [healthyRow]
+      },
+      findAllRows: async () => [healthyRow],
+    }
+    const service = new AuthClientPolicyService({ get: () => undefined } as never, repo as never)
+
+    const first = await service.resolveWithMeta('admin', 'admin-web')
+    expect(first.readFailed).toBe(true)
+    expect(first.policy.maxSessions).toBe(5)
+    expect(lookups).toBe(1)
+
+    // 缓存未钉住失败结果：第二次请求回源（仍失败）
+    const second = await service.resolveWithMeta('admin', 'admin-web')
+    expect(second.readFailed).toBe(true)
+    expect(lookups).toBe(2)
+
+    // DB 恢复后无需等 TTL，立即读到健康值并重新进入缓存
+    fail = false
+    const recovered = await service.resolveWithMeta('admin', 'admin-web')
+    expect(recovered.readFailed).toBe(false)
+    expect(recovered.policy.maxSessions).toBe(8)
+    expect(recovered.version).toBe(2)
+    expect(recovered.source).toBe('row')
+    expect(lookups).toBe(3)
+
+    const cached = await service.resolveWithMeta('admin', 'admin-web')
+    expect(cached.readFailed).toBe(false)
+    expect(cached.policy.maxSessions).toBe(8)
+    // 成功结果恢复 60s 缓存
+    expect(lookups).toBe(3)
+  })
+})

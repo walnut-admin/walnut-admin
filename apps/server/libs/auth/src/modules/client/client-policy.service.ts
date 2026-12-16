@@ -182,10 +182,17 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       version: resolved.version,
     }
 
-    this.cache.set(key, {
-      meta,
-      expiresAt: now + POLICY_CACHE_TTL_MS,
-    })
+    // BE-15：读表失败的结果（readFailed=true）不写入 60s 缓存 —— 否则一次瞬时 DB
+    // 抖动会把 fail-closed 决策钉住整个 TTL；失败时同时清掉旧条目，下一次请求立即回源。
+    // 恢复后首个成功读取重新进入缓存。
+    if (readFailed) {
+      this.cache.delete(key)
+    } else {
+      this.cache.set(key, {
+        meta,
+        expiresAt: now + POLICY_CACHE_TTL_MS,
+      })
+    }
 
     return meta
   }

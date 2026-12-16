@@ -25,7 +25,9 @@ import {
   CLIENT_POLICY_REASON_MIN_LENGTH,
   ClientPolicyOnNewLogin,
   ClientPolicyReplaceScope,
+  ClientTypeList,
   DefaultClientType,
+  getClientProfile,
   isWalnutAdminClientType,
   isWalnutAdminRealm,
 } from '@walnut/contract'
@@ -346,7 +348,7 @@ export class AuthClientPolicyAdminService {
     }
   }
 
-  /** 自锁保护：不许停用当前请求端；admin realm 必须至少保留一个可用端 */
+  /** 自锁保护：不许停用当前请求端；admin realm 必须至少保留一个可用端（含未配置行默认启用） */
   private async assertDisableAllowed(
     realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
@@ -361,13 +363,24 @@ export class AuthClientPolicyAdminService {
     // 跨行不变量（至少保留一个启用端）必须在行锁下判定：两个并发请求各停用一行时，
     // 行级 version 乐观锁互相看不见，只有 FOR UPDATE 才能把「检查 + 写入」串行化。
     const rows = await this.repo.findAllRows(em, { lock: true })
-    const realmRows = rows.filter(
-      (row) => row.realm === realm && isWalnutAdminClientType(row.clientType),
-    )
 
-    const hasOtherEnabled = realmRows.some(
-      (row) => !(row.realm === realm && row.clientType === clientType) && row.status,
-    )
+    // BE-15：判定必须覆盖**生效端全集**（已配置行状态 + 缺行默认启用）——
+    // 缺行端 status 默认为 true，不能只数显式行，否则「只剩未配置端」会被误判成最后
+    // 一个 admin 端而拒绝停用，或反过来漏掉真实启用的默认端。
+    const explicitStatus = new Map<IWalnutAdminClientType, boolean>()
+    for (const row of rows) {
+      if (row.realm !== realm || !isWalnutAdminClientType(row.clientType)) continue
+      explicitStatus.set(row.clientType, row.status !== false)
+    }
+
+    // REV-ARCH-08：候选端必须是能承载该 realm 的端（allowedRealms）；不能承载
+    // app realm 的 admin-web/admin-desktop 缺行默认启用不能算成 app 可用端，否则
+    // 最后一个 app 端被停用会被掩盖。
+    const hasOtherEnabled = ClientTypeList.some((candidate) => {
+      if (candidate === clientType) return false
+      if (!getClientProfile(candidate).allowedRealms.includes(realm)) return false
+      return explicitStatus.get(candidate) ?? true
+    })
 
     if (hasOtherEnabled) return
 
