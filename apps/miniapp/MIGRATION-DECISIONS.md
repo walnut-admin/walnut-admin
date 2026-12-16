@@ -658,6 +658,30 @@ D23 的「登录路线 A–E 待拍板」已有完整调研支撑，报告落在
 
 ---
 
+## D30 · 真实权限投影 / 40122 能力拒绝对齐（2026-12-15，Auth 模块审计 R1-E）
+
+- **真实权限接口**：`navigation/loadNavigation()` 改为已登录时调 `GET /auth/permissions`
+  （`api/permissions.ts` 复用 `httpClient` 的 AT / Device / signKey 拦截器）；响应按不可信输入
+  逐字段收敛（深度封顶、坏值置 null、未知节点丢弃），未登录 / 请求失败 / 畸形回落 registry
+  默认 tab + 空入口，不用 fixture 顶替。`permissions.demo.ts` 仅保留为投影形状测试夹具。
+- **权限语义**：导航 / 页面权限统一走 `@walnut/contract` 的 `matchesWalnutAdminPermission(List)`
+  （授予侧边界通配、反向不匹配、`*` 仅 root、数组缺省 AND、显式 OR）；`permissionStrings=null`
+  视为数据未到不拦截。
+- **刷新触发**：`auth-token.ts` 在登录 / 刷新 / 角色或 `av` 变化 / 登出时发会话事件
+  （`session-events.ts`），导航层自动重拉或重置；登录页 / MFA 验证成功显式触发一次；迟到响应
+  按会话代数丢弃；首页 / about / custom-tab-bar 经投影订阅响应式更新。
+- **访问守卫（W-01）**：投影记录隐藏普通页 `blockedPageKeys`；页面 `onShow` 守卫在 token
+  检查后复核投影（隐藏 tab / 隐藏菜单页拒绝直达并回落默认首页），registry 页面权限同口径。
+- **40122 对齐 mobile-app**：`UNAUTHORIZED_CLIENT_NOT_ALLOWED` 从终态集合移出；业务请求、
+  refresh 与 signKey 签发（包装为 `MiniAppSignChannelUnavailableError`）遇到 40122 均保留
+  AT/RT/signKey 并抛出明确能力错误，不再清会话 / reLaunch / 撤 RT（D29 的「40121-40124 终态」
+  表述按此收窄为 40121/40123/40124）。
+- **遗留**：小程序凭据（AT/RT/signKey/sessionKey）仍是 wx storage 明文（CL-12 / W-23）；
+  MFA 页 `trusted` 恒 false 无设备信任 UI、登录协议 URL 仍为空占位（CL-13）；真机 / DevTools
+  验收由主流程另行补录。
+
+---
+
 ## 附：调研期纠正的事实清单（供 review）
 
 1. 「WEVU 是与 Vue3 并列的模式」→ 不准确；wevu 是运行时，SFC 是编写格式，二者搭配即 WEVU 实践。

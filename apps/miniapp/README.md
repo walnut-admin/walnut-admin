@@ -10,8 +10,9 @@
 3. axios + `@wevu/web-apis` 能在小程序构建期解析，首页能打真实后端接口；
 4. 运行期语言包 / 亮暗主题 / 三层登录守卫可用（OPAQUE 登录本身受运行时与服务端门槛限制，
    见 D24，不要当成已通）；
-5. 方案 C 动态菜单：page registry 定 tab 成员，菜单投影只做顺序 / 文案 / 图标 / 徽标 /
-   可见性与二级入口（R1 用 DB 导出的 fixture）；
+5. 方案 C 动态菜单：page registry 定 tab 成员，菜单投影从真实 `GET /auth/permissions`
+   拉取（未登录 / 失败 / 畸形响应回落 registry 默认），只做顺序 / 文案 / 图标 / 徽标 /
+   可见性与二级入口，并在登录 / 刷新 / 角色变化后自动重拉；
 6. 主包 ≤ 2MB（`scripts/check-main-package-size.ts` 在 `build` 后置跑）；
 7. 管理员 MFA（TOTP / 备用码）与扫码确认：客户端 UI 与服务端允许集都已落地（K7c）；
    管理员账号 OTP 后走 MFA → admin realm，可确认 admin-web 二维码；真机 / DevTools 证据待补。
@@ -75,7 +76,7 @@ apps/miniapp/
    ├─ app-page-registry.ts      # 构建期页面 / tab 成员真源（app.vue 相对导入）
    ├─ pages/{home,components,profile,about,login,password,scan,mfa}/index.vue
    ├─ custom-tab-bar/           # tabBar.custom 的约定入口（index.vue + index.wxss）
-   ├─ navigation/               # menu-projection 纯函数 + 运行期投影 / tabBar 同步
+   ├─ navigation/               # 权限 matcher / 投影纯函数 / 页面访问守卫 / 运行期投影与 tabBar 同步
    ├─ i18n/                     # 运行期语言包、chrome 本地化、主题
    ├─ qr/payload.ts             # walnut-admin://auth/qr#t= 纯函数解析
    ├─ transitions/              # 页面进场过渡配置
@@ -84,7 +85,7 @@ apps/miniapp/
    ├─ http/
    │  ├─ http-client.ts         # 纯逻辑：信封解包（unwrapEnvelope）/ MiniAppHttpError / HttpClient
    │  └─ axios-client.ts        # 传输层：@walnut/http 的 Axios 实例 + 信封 responseInterceptors
-   ├─ api/{auth,auth-token,locale,otp,wechat,mfa,qr}.ts
+   ├─ api/{auth,auth-token,locale,otp,wechat,mfa,qr,permissions}.ts
    └─ static/tabbar/            # 生成的原生 tabBar 图标（普通 / 选中）
 ```
 
@@ -262,9 +263,10 @@ pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 aut
 - 分支：`feat/weapp-vite-migration`；Batch 0–6 已全部提交。
 - 大纲与批次判据：[`MIGRATION-PLAN.md`](./MIGRATION-PLAN.md)；逐条决策与实测约束：
   [`MIGRATION-DECISIONS.md`](./MIGRATION-DECISIONS.md)。
-- 当前口径：**L0 / L1 均已验证**（见文首）；R1 动态菜单 fixture 投影已落地（M3），
-  管理员 MFA / 扫码确认已落地（客户端 UI + 服务端 K7c 允许集）；M4 登录真实可用
-  仍待 D24 路线拍板。其余里程碑见
+- 当前口径：**L0 / L1 均已验证**（见文首）；动态菜单已接真实 `GET /auth/permissions`
+  （未登录 / 失败回落 registry 默认；fixture 仅留作投影形状测试），隐藏 tab / 菜单隐藏页
+  由页面级访问守卫拦截；管理员 MFA / 扫码确认已落地（客户端 UI + 服务端 K7c 允许集）；
+  40122 按能力拒绝保留会话 / signKey（对齐 mobile-app）。其余里程碑见
   [`miniapp-roadmap.md`](../docs/src/zh-CN/content/plans/miniapp-roadmap.md)。
 - 不要重新引入 Taro 依赖或旧 Webpack5 构建链；共享包接入只走 `resolve.conditions` 的
   `source` 条件，不要再加 `compile.include` / webpack alias 两层 hack。
