@@ -68,6 +68,7 @@ interface OtpSessionData {
 interface QrTicketData {
   ticket: string | null
   matchCode?: string
+  targetRealm?: string | null
 }
 
 interface QrScanData {
@@ -371,9 +372,15 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     }
   }
 
-  async function createQrTicket(web: ServerE2eApiClient): Promise<QrTicketData> {
+  async function createQrTicket(
+    web: ServerE2eApiClient,
+    targetRealm?: 'admin' | 'app',
+  ): Promise<QrTicketData> {
     await clearQrRateKeys()
-    const response = await web.anon('POST', AuthRoutes.QR_TICKET, { replace: true })
+    const response = await web.anon('POST', AuthRoutes.QR_TICKET, {
+      replace: true,
+      ...(targetRealm === undefined ? {} : { targetRealm }),
+    })
     const body = response.body as Envelope<QrTicketData>
     expect(body.code, 'qr ticket').toBe(WalnutAdminConstAppResponseCode.SUCCESS)
     if (typeof body.data.ticket !== 'string' || body.data.ticket === '') {
@@ -716,27 +723,26 @@ describe.skipIf(!RUN_SUITE)('server-e2e · K7c 原生载体 admin 账号（OTP +
     )
 
     it.each(APP_CARRIERS)(
-      '%s：app 会话 scan / confirm → 40122（票保持 PENDING）',
+      '%s：app 会话 scan / confirm admin 目标票 → 40054（票保持 PENDING）',
       async (clientType) => {
         const { client } = await createAppNativeAccount(clientType)
         await client.issueSignKey()
 
-        const scanTicket = await createQrTicket(web)
+        const scanTicket = await createQrTicket(web, 'admin')
+        expect(scanTicket.targetRealm).toBe('admin')
         const scan = await client.signed('POST', AuthRoutes.QR_SCAN, {
           ticket: scanTicket.ticket,
         })
-        expect(codeOf(scan)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
-        // 拒绝只是权限门禁：票的真状态仍由 QR 状态机决定，必须仍是 PENDING
+        expect(codeOf(scan)).toBe(WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH)
+        // 拒绝只是 realm 矩阵门禁：票的真状态仍由 QR 状态机决定，必须仍是 PENDING
         expect((await fetchQrTicketState(web, scanTicket.ticket!)).state).toBe('PENDING')
 
-        const confirmTicket = await createQrTicket(web)
+        const confirmTicket = await createQrTicket(web, 'admin')
         const confirm = await client.signed('POST', AuthRoutes.QR_CONFIRM, {
           ticket: confirmTicket.ticket,
           decision: 'approve',
         })
-        expect(codeOf(confirm)).toBe(
-          WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
-        )
+        expect(codeOf(confirm)).toBe(WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH)
         expect((await fetchQrTicketState(web, confirmTicket.ticket!)).state).toBe('PENDING')
       },
     )

@@ -13,6 +13,7 @@ import {
   DESKTOP_SUMMARY_SIGN_CONTEXT,
   DESKTOP_SUMMARY_VERSION,
   Realm,
+  SystemEndpointRoutes,
 } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -31,7 +32,7 @@ import { createHarnessPgClient, createHarnessRedisClient } from './helpers/setup
  * 真实设备密钥签名，不手搓 JWT、不 mock 认证链；断言 HTTP status + body.code。
  *
  * 端点准入 40122 只在 `AUTH_ADMISSION_MODE=all` 下 enforce；其余链路在 observe 下同样
- * 可跑。设置项经 PG + 真实 `setting/cache/refresh` 切换并恢复快照，不污染同 run 其它 spec。
+ * 可跑。设置项经 Policy Center API 切换并恢复快照（缓存经投影刷新），不污染同 run 其它 spec。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
  * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md
  */
@@ -43,28 +44,14 @@ const IS_ALL = identity.authAdmissionMode === 'all'
 assertServerE2eExpectedMode({ specMode: 'all', actualMode: identity.authAdmissionMode })
 
 const SETTING_KEYS = ['app.auth.qrcode', 'app.auth.deviceLogin', 'app.auth.email'] as const
+const SETTING_REASON = 'server-e2e full-chain settings'
 
 /**
- * server-e2e 的 seed 刻意不灌 `app_setting`（部署配置不是参考数据），本 spec 自己
- * 落最小配置行，再走真实 `setting/cache/refresh` 写进缓存；afterAll 按快照还原。
+ * server-e2e 的 seed 刻意不灌部署配置；这些键已迁移 Policy Center（`sys_policy_value`
+ * 是唯一真源，legacy `app_setting` 行不再投影）。本 spec 经真实 Policy Center API
+ * 落最小配置并触发缓存投影，afterAll 按快照还原。
  */
-const SETTING_SEEDS: ReadonlyArray<{
-  key: (typeof SETTING_KEYS)[number]
-  name: string
-  type: 'auth'
-  value: string
-}> = [
-  { key: 'app.auth.qrcode', name: '认证 - 二维码', type: 'auth', value: '1' },
-  {
-    key: 'app.auth.deviceLogin',
-    name: '认证 - 桌面端一键登录',
-    type: 'auth',
-    value: '1',
-  },
-  { key: 'app.auth.email', name: '邮箱验证码', type: 'auth', value: '' },
-]
-
-const EMAIL_SETTING_VALUE = JSON.stringify({
+const EMAIL_SETTING_VALUE = {
   authEnable: 1,
   sendEnable: 1,
   verifyFigure: 6,
@@ -73,7 +60,13 @@ const EMAIL_SETTING_VALUE = JSON.stringify({
   sendTtl: 600,
   newUserSignup: 1,
   dailyLimit: 0,
-})
+}
+
+interface PolicyValueSnapshotRow {
+  policy_key: string
+  value: unknown
+  version: number
+}
 
 interface Envelope<T = unknown> {
   code: number
@@ -370,7 +363,7 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
 
   let appSession: Awaited<ReturnType<typeof loginAppUserWithOtp>>
 
-  let settingsSnapshot: Map<string, string>
+  let settingsSnapshot: PolicyValueSnapshotRow[] = []
 
   /** 上一组用例注册的 active key（本组 approve 用）与已轮换 / 已吊销的 key（40065 用） */
   let activeKey: DeviceKeyMaterial
@@ -394,27 +387,46 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
     expectOk(response, 'setting/cache/refresh')
   }
 
-  async function applySettingValues(patch: Record<string, string>): Promise<void> {
+  async function readPolicyVersion(key: string): Promise<number> {
+    const response = await actor.rootClient.root(
+      'GET',
+      `${SystemEndpointRoutes.POLICY_CENTER_EFFECTIVE}?key=${encodeURIComponent(key)}`,
+    )
+    const body = expectOk(response, `policy effective ${key}`)
+    const data = body.data as
+      | { items?: ReadonlyArray<{ key?: string; version?: number }> }
+      | undefined
+    return data?.items?.find((item) => item.key === key)?.version ?? 0
+  }
+
+  async function applySettingValues(patch: Record<string, unknown>): Promise<void> {
     for (const [key, value] of Object.entries(patch)) {
-      await pg.query(
-        'UPDATE app_setting SET setting_value = $2, updated_at = now() WHERE setting_key = $1',
-        [key, value],
+      const expectedVersion = await readPolicyVersion(key)
+      expectOk(
+        await actor.rootClient.root('PATCH', SystemEndpointRoutes.POLICY_CENTER_APP_SETTINGS, {
+          key,
+          value,
+          expectedVersion,
+          reason: SETTING_REASON,
+        }),
+        `policy-center app-settings ${key}`,
       )
     }
     await refreshAppSettings()
   }
 
   async function restoreSettings(): Promise<void> {
-    for (const key of SETTING_KEYS) {
-      const value = settingsSnapshot.get(key)
-      if (value === undefined) {
-        // seed 本来没有这一行：删掉本 spec 插入的配置，恢复「未配置」现场
-        await pg.query('DELETE FROM app_setting WHERE setting_key = $1', [key])
-        continue
-      }
+    await pg.query('DELETE FROM sys_policy_value WHERE policy_key = ANY($1::text[])', [
+      SETTING_KEYS,
+    ])
+    await pg.query(
+      'DELETE FROM sys_policy_revision WHERE policy_key = ANY($1::text[]) AND reason = $2',
+      [SETTING_KEYS, SETTING_REASON],
+    )
+    for (const row of settingsSnapshot) {
       await pg.query(
-        'UPDATE app_setting SET setting_value = $2, updated_at = now() WHERE setting_key = $1',
-        [key, value],
+        'INSERT INTO sys_policy_value (policy_key, value, version) VALUES ($1, $2::jsonb, $3)',
+        [row.policy_key, JSON.stringify(row.value), row.version],
       )
     }
     await refreshAppSettings()
@@ -565,26 +577,17 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
     // root 操作者（设置刷新 / admin-web 负路径）+ 本轮专属 admin 确认端；不复用其它 spec 的会话
     actor = await createFullChainActor({ identity, pg, redis })
 
-    // 设置快照（seed 里本来没有 app_setting 行）→ 落最小配置行 → 打开
+    // 设置快照（Policy Center 权威值）→ 经真实 Policy Center API 打开
     // QR / deviceLogin / 邮箱 OTP 新用户注册；afterAll 按快照还原。
-    const snapshot = await pg.query<{ setting_key: string; setting_value: string }>(
-      'SELECT setting_key, setting_value FROM app_setting WHERE setting_key = ANY($1::text[])',
+    const snapshot = await pg.query<PolicyValueSnapshotRow>(
+      'SELECT policy_key, value, version FROM sys_policy_value WHERE policy_key = ANY($1::text[])',
       [SETTING_KEYS],
     )
-    settingsSnapshot = new Map(snapshot.rows.map((row) => [row.setting_key, row.setting_value]))
-
-    for (const seed of SETTING_SEEDS) {
-      await pg.query(
-        `INSERT INTO app_setting (setting_name, setting_key, setting_value, setting_type)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (setting_key) DO NOTHING`,
-        [seed.name, seed.key, seed.value, seed.type],
-      )
-    }
+    settingsSnapshot = snapshot.rows
 
     await applySettingValues({
-      'app.auth.qrcode': '1',
-      'app.auth.deviceLogin': '1',
+      'app.auth.qrcode': 1,
+      'app.auth.deviceLogin': 1,
       'app.auth.email': EMAIL_SETTING_VALUE,
     })
 
@@ -763,7 +766,7 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
     )
 
     it('qrcode=0：create → 50301；恢复后同一设备可再建票', async () => {
-      await applySettingValues({ 'app.auth.qrcode': '0' })
+      await applySettingValues({ 'app.auth.qrcode': 0 })
       try {
         expectCode(
           await qrWeb.anon('POST', AuthRoutes.QR_TICKET, { replace: true }),
@@ -771,7 +774,7 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
           'qrcode=0 ticket',
         )
       } finally {
-        await applySettingValues({ 'app.auth.qrcode': '1' })
+        await applySettingValues({ 'app.auth.qrcode': 1 })
       }
 
       const restored = await createQrTicket(qrWeb)
@@ -915,7 +918,7 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
     )
 
     it('deviceLogin=0：设备密钥端点 → 50301；恢复后可用', async () => {
-      await applySettingValues({ 'app.auth.deviceLogin': '0' })
+      await applySettingValues({ 'app.auth.deviceLogin': 0 })
       try {
         expectCode(
           await desktop.root('GET', AuthRoutes.DEVICE_KEY_LIST),
@@ -923,7 +926,7 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
           'deviceLogin=0 list',
         )
       } finally {
-        await applySettingValues({ 'app.auth.deviceLogin': '1' })
+        await applySettingValues({ 'app.auth.deviceLogin': 1 })
       }
 
       expectOk(await desktop.root('GET', AuthRoutes.DEVICE_KEY_LIST), 'device key list restored')

@@ -35,6 +35,8 @@ export const SERVER_E2E_API_PREFIX_ENV = 'WALNUT_SE2E_API_PREFIX'
 export const SERVER_E2E_API_VERSION_ENV = 'WALNUT_SE2E_API_VERSION'
 export const SERVER_E2E_OPAQUE_SERVER_ENV = 'WALNUT_SE2E_OPAQUE_SERVER'
 export const SERVER_E2E_SERVER_PID_ENV = 'WALNUT_SE2E_SERVER_PID'
+/** 新库首启日志快照文件路径（setup 在 ready 后写、worker 只读；AU-25 启动日志回归） */
+export const SERVER_E2E_STARTUP_LOG_ENV = 'WALNUT_SE2E_STARTUP_LOG'
 /** 子进程实际生效的准入模式（spec 读；observe / entry / all / default-deny） */
 export const SERVER_E2E_AUTH_ADMISSION_MODE_ENV = 'WALNUT_SE2E_AUTH_ADMISSION_MODE'
 
@@ -85,8 +87,8 @@ export const SERVER_E2E_READY_TIMEOUT_MS = 120_000
 /** 停止子进程的优雅窗口；超时后强制 kill */
 export const SERVER_E2E_SHUTDOWN_TIMEOUT_MS = 15_000
 
-/** 子进程日志环缓冲上限（只保留尾部，失败时打印摘要） */
-export const SERVER_E2E_LOG_TAIL_BYTES = 64 * 1024
+/** 子进程日志环缓冲上限（只保留尾部，失败时打印摘要；足够容纳完整启动日志供 AU-25 快照） */
+export const SERVER_E2E_LOG_TAIL_BYTES = 512 * 1024
 
 /** 测试账号（seed 里的演示账号；口令由本 run 随机生成并写入 sys_user_identity） */
 export const SERVER_E2E_ADMIN_USER = 'admin'

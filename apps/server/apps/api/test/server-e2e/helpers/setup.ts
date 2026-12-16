@@ -5,6 +5,9 @@ import type { PgConnectionOptions } from './pg'
 import type { RedisConnectionOptions, ServerE2eRedisLease } from './redis'
 import type { ServerProcessHandle } from './server-process'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import process from 'node:process'
 import { createClient } from 'redis'
 import {
@@ -27,6 +30,7 @@ import {
   SERVER_E2E_REDIS_DB_ENV,
   SERVER_E2E_RUN_ID_ENV,
   SERVER_E2E_SERVER_PID_ENV,
+  SERVER_E2E_STARTUP_LOG_ENV,
   serverE2eCachePrefixOf,
   serverE2eDatabaseNameOf,
   serverE2eIdentity,
@@ -344,6 +348,11 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
       )
     }
 
+    // AU-25：新库首启日志快照（ready 时点，含 onModuleInit / onApplicationBootstrap 输出），
+    // 供 server-e2e 回归断言启动期无 settings 缓存缺失告警 / undefined JSON.parse 错误。
+    const startupLogPath = startupLogPathOf(runId)
+    writeFileSync(startupLogPath, partial.processHandle.logs.tail(), 'utf8')
+
     const pgClient = createPgDatabaseClient(pg, databaseName)
     await pgClient.connect()
 
@@ -386,6 +395,7 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
     process.env[SERVER_E2E_AUTH_ADMISSION_MODE_ENV] = state.authAdmissionMode
     process.env[SERVER_E2E_DESKTOP_SUMMARY_PUBLIC_KEY_ENV] = desktopSummaryPublicKey
     process.env[SERVER_E2E_SERVER_PID_ENV] = String(state.serverPid ?? '')
+    process.env[SERVER_E2E_STARTUP_LOG_ENV] = startupLogPath
 
     log(
       `就绪：${baseUrl}（pid ${String(state.serverPid)}，socket 端口 ${socketPort}）；` +
@@ -397,6 +407,21 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
     log(`准备失败：${error instanceof Error ? error.message : String(error)}`)
     return cleanupPartialState(partial, error)
   }
+}
+
+function startupLogPathOf(runId: string): string {
+  return join(tmpdir(), `walnut-server-e2e-startup-${runId}.log`)
+}
+
+/** 读取 globalSetup 在 ready 时点落下的新库首启日志快照（仅 server-e2e worker 用） */
+export function readServerE2eStartupLog(): string {
+  const path = process.env[SERVER_E2E_STARTUP_LOG_ENV]
+  if (path === undefined || path === '') {
+    throw new Error(
+      `[server-e2e] 缺少 ${SERVER_E2E_STARTUP_LOG_ENV}：请通过 globalSetup 跑 server-e2e 套件`,
+    )
+  }
+  return readFileSync(path, 'utf8')
 }
 
 function clearIdentityEnv(): void {
@@ -415,6 +440,7 @@ function clearIdentityEnv(): void {
     SERVER_E2E_AUTH_ADMISSION_MODE_ENV,
     SERVER_E2E_DESKTOP_SUMMARY_PUBLIC_KEY_ENV,
     SERVER_E2E_SERVER_PID_ENV,
+    SERVER_E2E_STARTUP_LOG_ENV,
   ]) {
     Reflect.deleteProperty(process.env, key)
   }
@@ -468,6 +494,7 @@ export async function teardownServerE2E(state: ServerE2EState): Promise<void> {
 
   await closeServerE2eRedisLease(state.redisLease)
 
+  rmSync(startupLogPathOf(state.runId), { force: true })
   clearIdentityEnv()
 
   if (failures.length > 0) {
