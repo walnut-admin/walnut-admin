@@ -5,8 +5,16 @@ import {
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
 import { resolveCapCacheTtlSeconds } from '@walnut-server/const/app/cap'
+import { isValidDeviceId } from '@walnut-server/const/app/device'
 import { AppTechCacheService } from '../cache.service'
 import { AppTechCacheAppSettingsService } from './appSettings.cache'
+
+/**
+ * CAP 校验缓存的无设备命名空间分区：显式常量，绝不把 `undefined` 强转/插值成
+ * 字面量 `"undefined"`（会和真实设备键空间混淆）。合法设备 id（`d1_` + 32 hex）
+ * 之外的任何值（含缺失 / 畸形 header）统一落这里，形成独立 fail-closed 分区。
+ */
+export const CAP_TOKEN_CACHE_NO_DEVICE_PARTITION = 'no-device'
 
 /**
  * 修复：
@@ -24,8 +32,13 @@ export class AppTechCacheCapService {
     private readonly cacheAppSettingsService: AppTechCacheAppSettingsService,
   ) {}
 
-  private readonly getCapTokenCacheKey = (deviceId: string, tokenFingerprint: string) =>
-    `${WalnutAdminConstAppCacheKeys.SECURITY_CAP_TOKEN}:${deviceId}:${tokenFingerprint}`
+  /** 设备分区：只接受服务端签发形态，缺失 / 畸形值落显式 no-device 命名空间 */
+  private resolveDevicePartition(deviceId: string | undefined): string {
+    return isValidDeviceId(deviceId) ? deviceId : CAP_TOKEN_CACHE_NO_DEVICE_PARTITION
+  }
+
+  private readonly getCapTokenCacheKey = (deviceId: string | undefined, tokenFingerprint: string) =>
+    `${WalnutAdminConstAppCacheKeys.SECURITY_CAP_TOKEN}:${this.resolveDevicePartition(deviceId)}:${tokenFingerprint}`
 
   /**
    * @description token 指纹（值绑定设备）：完整 token 不进 Redis 键，取 sha256 前 16 hex
@@ -37,7 +50,7 @@ export class AppTechCacheCapService {
   /**
    * @description set CAP server state cache（键 = deviceId + token 指纹）
    */
-  async setCapTokenCache(deviceId: string, token: string) {
+  async setCapTokenCache(deviceId: string | undefined, token: string) {
     const cacheKey = this.getCapTokenCacheKey(deviceId, this.getTokenFingerprint(token))
     const config = await this.cacheAppSettingsService.getCapJSConfig()
     // config.ttl 单位是秒；窗口 = min(ttl, cap.js token 寿命 20min)，
@@ -53,7 +66,7 @@ export class AppTechCacheCapService {
   /**
    * @description delete CAP token cache（该设备的所有 token 指纹）
    */
-  async delCapTokenCache(deviceId: string) {
+  async delCapTokenCache(deviceId: string | undefined) {
     const pattern = `${this.getCapTokenCacheKey(deviceId, '*')}`
     const deletedKeys = await this.cacheService.delByPattern(pattern)
     this.logger.debug(
@@ -65,7 +78,7 @@ export class AppTechCacheCapService {
   /**
    * @description get CAP token cache（按设备 + token 指纹查）
    */
-  async getCapTokenCache(deviceId: string, token: string) {
+  async getCapTokenCache(deviceId: string | undefined, token: string) {
     const cacheKey = this.getCapTokenCacheKey(deviceId, this.getTokenFingerprint(token))
     this.logger.debug(`Get CAP token cache: key => ${cacheKey}`)
     return this.cacheService.get<boolean>(cacheKey)

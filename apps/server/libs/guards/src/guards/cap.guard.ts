@@ -6,7 +6,7 @@ import { AppTechCacheCapService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
-import { getWalnutAdminCookie, getWalnutAdminCookieString } from '@walnut-server/cookie'
+import { getWalnutAdminCookieString } from '@walnut-server/cookie'
 import { WalnutAdminExceptionRiskUnavailable } from '@walnut-server/exceptions/base/406'
 import {
   WalnutAdminExceptionCapInteractionRequired,
@@ -21,6 +21,7 @@ import isNil from 'lodash/isNil.js'
 
 import { isWellFormedCapJsToken, WalnutAdminConstDecoratorCapFreeKey } from './cap.decorator'
 import { resolveGuardRequestClientType } from './client-profile'
+import { resolveGuardDeviceId } from './device-id'
 import { isWalnutAdminRiskFailClose, walnutAdminRiskRouteKey } from './risk.sensitivity'
 
 /**
@@ -160,9 +161,15 @@ export class WalnutAdminGuardCap implements CanActivate {
       throw new WalnutAdminExceptionCapRefreshRequired() // 40117
     }
 
-    // deviceId 沿用旧读取器（返回 false 时只会退化成缓存键里的 "false"，不参与哈希）；
-    // 判空退化登记为 / CAP-9，本轮 不改
-    const deviceId = getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.DEVICE_ID)
+    // 统一设备解析（浏览器只认签名 cookie；原生端仅在服务端权威通道事实上回落
+    // x-device-id；`@NativePreAuth` 是服务端端点元数据）。缺失保持 undefined，
+    // 缓存层使用显式 no-device 命名空间，不再把 undefined 强转成字面量 "undefined"。
+    const nativePreAuth =
+      this.reflector.getAllAndOverride<boolean>(
+        WalnutAdminConstDecoratorAuthMetadataKey.NATIVE_PREAUTH,
+        [context.getHandler(), context.getClass()],
+      ) === true
+    const deviceId = resolveGuardDeviceId(request, { nativePreAuthEndpoint: nativePreAuth })
 
     // --- Token 存在，校验有效性 ---
     const isValid = await this.validateCapToken(capToken, deviceId)
@@ -187,7 +194,7 @@ export class WalnutAdminGuardCap implements CanActivate {
     // Token 有效且无需额外验证，通过
     // capToken 是客户端凭据（可重放），不得入日志；deviceId 在本文其余 debug
     // 日志里已经是定位口径不变。
-    this.logger.debug(`CAP verification passed - device: ${deviceId}`)
+    this.logger.debug(`CAP verification passed - device: ${deviceId ?? 'no-device'}`)
 
     return true
   }
@@ -199,7 +206,7 @@ export class WalnutAdminGuardCap implements CanActivate {
   /**
    * 验证 CAP Token（带缓存 + 分布式锁 + Double-check）
    */
-  private async validateCapToken(capToken: string, deviceId: string): Promise<boolean> {
+  private async validateCapToken(capToken: string, deviceId: string | undefined): Promise<boolean> {
     // 1. 快速路径：检查缓存（缓存键 = deviceId + token 指纹，跨设备移植的 token 不命中）
     const cachedResult = await this.cacheCapService.getCapTokenCache(deviceId, capToken)
 
@@ -215,8 +222,11 @@ export class WalnutAdminGuardCap implements CanActivate {
   /**
    * 使用分布式锁验证 CAP Token
    */
-  private async verifyCapTokenWithLock(capToken: string, deviceId: string): Promise<boolean> {
-    const lockKey = `${WalnutAdminConstAppCacheKeys.APP_MURLOCK}:CAP:${deviceId}`
+  private async verifyCapTokenWithLock(
+    capToken: string,
+    deviceId: string | undefined,
+  ): Promise<boolean> {
+    const lockKey = `${WalnutAdminConstAppCacheKeys.APP_MURLOCK}:CAP:${deviceId ?? 'no-device'}`
 
     try {
       return await this.lockService.runWithLock(
@@ -227,7 +237,7 @@ export class WalnutAdminGuardCap implements CanActivate {
           const cachedResult = await this.cacheCapService.getCapTokenCache(deviceId, capToken)
 
           if (cachedResult !== null) {
-            this.logger.debug(`CAP token double-check cache hit: ${deviceId}`)
+            this.logger.debug(`CAP token double-check cache hit: ${deviceId ?? 'no-device'}`)
             return cachedResult
           }
 
@@ -244,14 +254,19 @@ export class WalnutAdminGuardCap implements CanActivate {
   /**
    * 执行实际的 CAP 验证（调用第三方 API）
    */
-  private async performCapVerification(capToken: string, deviceId: string): Promise<boolean> {
-    this.logger.log(`Starting CAP verification: ${deviceId}`)
+  private async performCapVerification(
+    capToken: string,
+    deviceId: string | undefined,
+  ): Promise<boolean> {
+    this.logger.log(`Starting CAP verification: ${deviceId ?? 'no-device'}`)
 
     // 40111 只在**形态非法**（非 `<id>:<vertoken>` 两段 hex）时抛：伪造/损坏凭据本地可判。
     // validateToken 抛异常 = 设施故障，success:false = 已消费/过期（cap.js 与「机器人」
     // 同形，且缓存窗口 20 分钟）—— 两者都返回 false 走 40116/40117 自愈，不冤枉用户。
     if (!isWellFormedCapJsToken(capToken)) {
-      this.logger.warn(`CAP token is not a cap.js token (malformed/forged): ${deviceId}`)
+      this.logger.warn(
+        `CAP token is not a cap.js token (malformed/forged): ${deviceId ?? 'no-device'}`,
+      )
       throw new WalnutAdminExceptionYouAreBot()
     }
 
@@ -265,14 +280,14 @@ export class WalnutAdminGuardCap implements CanActivate {
     }
 
     if (!success) {
-      this.logger.warn(`CAP verification failed: ${deviceId}`)
+      this.logger.warn(`CAP verification failed: ${deviceId ?? 'no-device'}`)
       return false
     }
 
     // 缓存验证结果（键绑定本轮通过校验的 token 指纹）
     await this.cacheCapService.setCapTokenCache(deviceId, capToken)
 
-    this.logger.log(`CAP verification successful: ${deviceId}`)
+    this.logger.log(`CAP verification successful: ${deviceId ?? 'no-device'}`)
     return true
   }
 
@@ -282,7 +297,7 @@ export class WalnutAdminGuardCap implements CanActivate {
    */
   private async markCriticalFactorsAsHandled(
     request: IWalnutAdminExpressRequest,
-    deviceId: string,
+    deviceId: string | undefined,
   ): Promise<void> {
     const recommendation = request.risk?.comprehensive?.recommendation
     const criticalFactors = recommendation?.criticalFactors

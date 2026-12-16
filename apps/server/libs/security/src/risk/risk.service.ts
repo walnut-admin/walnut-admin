@@ -300,7 +300,7 @@ export class SecurityRiskService implements IAuthRiskService {
     }
   }
 
-  async clearPostAuthRiskResult(params: ChallengeParams): Promise<void> {
+  async clearPostAuthRiskResult(params: ChallengeParams & { deviceId: string }): Promise<void> {
     const { userId, deviceId } = params
     await Promise.all([
       this.userService.clearUserCache(userId!),

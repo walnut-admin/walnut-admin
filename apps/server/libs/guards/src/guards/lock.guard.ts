@@ -10,12 +10,11 @@ import {
 import { Reflector } from '@nestjs/core'
 import { AppTechCacheLockService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
-import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { getWalnutAdminCookieString } from '@walnut-server/cookie'
 import { WalnutAdminExceptionUserLocked } from '@walnut-server/exceptions/business/auth'
 import { SysUserLockService } from '@walnut-server/identity'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import isNil from 'lodash/isNil.js'
+import { resolveGuardDeviceId } from './device-id'
 
 export const WalnutAdminConstDecoratorLockKey = Symbol('WALNUT_ADMIN_CONST_DECORATOR_LOCK_FREE')
 
@@ -55,12 +54,11 @@ export class WalnutAdminGuardLock implements CanActivate {
       return true
     }
 
-    // Step 3: 从 request 取 deviceId（Device Guard 挂载）。按 isNil 判缺失，并把
-    // false / 空串归一 —— 旧写法 `=== null` 永不命中，undefined/false 会拼出退化
-    // 缓存键，让无凭据请求共用「已锁定」键而误判 40606。
-    const deviceId = getWalnutAdminCookieString(request, WalnutAdminConstCookieKeys.DEVICE_ID)
+    // Step 3: 统一设备解析（浏览器只认签名 cookie、原生端按 AT ct 回落 x-device-id）；
+    // 按 isNil 判缺失（false/空串已归一），避免旧 `=== null` 拼出退化缓存键误判 40606。
+    const deviceId = resolveGuardDeviceId(request)
     if (isNil(deviceId)) {
-      this.logger.debug('Lock check skipped: device ID not found in cookies')
+      this.logger.debug('Lock check skipped: device ID not found or not trusted for client')
       return true
     }
 

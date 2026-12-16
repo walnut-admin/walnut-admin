@@ -1,7 +1,11 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, randomUUID } from 'node:crypto'
-import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-server/cache'
+import {
+  AppTechCacheLockService,
+  AppTechCacheVerifyCodeService,
+  AppTechRedisService,
+} from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { ClientType } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
@@ -115,6 +119,29 @@ describe('mobile-app native 签名通道（M1：与 miniapp 共用 UA / signKey�
         ...headers,
       }),
     )
+  }
+
+  /** 已登录 mobile-app 的 native 签名 GET /auth/permissions（无 cookie，仅 header） */
+  async function signedPermissions(): ReturnType<WalnutApiClient['unsigned']> {
+    const timestamp = Date.now()
+    const nonce = generateNonce()
+    const raw = buildSignRaw({
+      method: 'GET',
+      path: '/auth/permissions',
+      timestamp,
+      nonce,
+      ua: MINIAPP_SIGN_UA,
+    })
+    const sign = createHmac('sha256', signKey!.signKey).update(raw, 'utf8').digest('hex')
+
+    return mobileRequest('GET', '/auth/permissions', undefined, {
+      authorization: `Bearer ${session!.accessToken}`,
+      'x-sign-mode': 'native',
+      'x-sign-key-id': signKey!.signKeyId,
+      'x-sign': sign,
+      'x-nonce': nonce,
+      'x-timestamp': String(timestamp),
+    })
   }
 
   beforeAll(async () => {
@@ -280,5 +307,41 @@ describe('mobile-app native 签名通道（M1：与 miniapp 共用 UA / signKey�
     })
 
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
+  })
+
+  it('mobile-app 锁定设备：x-device-id 命中 Lock guard → 40118；解锁后恢复 20000', async () => {
+    expect(session, '登录用例必须先通过').not.toBeNull()
+    expect(signKey, 'signKey 用例必须先通过').not.toBeNull()
+    const userId = createdUserIds[0]
+    expect(typeof userId).toBe('string')
+
+    await client.pgDataSource.query(
+      'UPDATE sys_user_device SET locked = true WHERE user_id = $1 AND device_id = $2',
+      [userId, client.deviceId],
+    )
+    // 直接改 DB 绕过了 lock 端点的同步缓存写：先清掉前序请求回填的 false 快照
+    const lockCache = app.get(AppTechCacheLockService)
+    await lockCache.clearUserLockCache(userId!)
+
+    try {
+      const lockedRows = await client.pgDataSource.query<Array<{ locked: boolean }>>(
+        'SELECT locked FROM sys_user_device WHERE user_id = $1 AND device_id = $2',
+        [userId, client.deviceId],
+      )
+      expect(lockedRows).toHaveLength(1)
+      expect(lockedRows[0]?.locked).toBe(true)
+
+      const locked = await signedPermissions()
+      expect(bodyOf(locked).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCOUNT_LOCKED)
+    } finally {
+      await client.pgDataSource.query(
+        'UPDATE sys_user_device SET locked = false WHERE user_id = $1 AND device_id = $2',
+        [userId, client.deviceId],
+      )
+      await lockCache.clearUserLockCache(userId!)
+    }
+
+    const restored = await signedPermissions()
+    expectOk(restored, 'mobile-app native after unlock')
   })
 })
