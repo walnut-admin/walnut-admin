@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType } from '@walnut/contract'
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type { IAuthLoginAttemptGuard } from '../../../auth.ports'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import * as opaque from '@serenity-kit/opaque'
@@ -59,6 +59,7 @@ export class AuthOpaqueUserService {
     deviceId: string,
     clientType?: IWalnutAdminClientType,
     ip = '',
+    allowedRealms?: readonly IWalnutAdminRealm[],
   ) {
     // identifier + 来源 IP 的失败锁定 —— 在读取 handshake 状态之前收敛。
     // 全局 identifier count 只用于告警/CAP；一个 IP 的攻击不会锁死其他 IP 的受害者。
@@ -91,6 +92,12 @@ export class AuthOpaqueUserService {
           server: this.opaqueCoreService.getAppName(),
         },
       })
+
+      // 过渡兼容别名只服务 admin realm：口令证明通过后才发现跨域账号 → 40137，
+      // 但不泄漏账号存在性（口令未证明前一律 40103）。
+      if (allowedRealms !== undefined && !allowedRealms.includes(user.realm ?? DefaultRealm)) {
+        throw new WalnutAdminExceptionIdentityRealmConflict()
+      }
 
       // 口令已证明后才做登录入口判定：静态载体/通道 → 40137；策略行 status /
       // allowed_login_channels 收窄或读失败 → 40122（fail-closed，不留给签发层）。

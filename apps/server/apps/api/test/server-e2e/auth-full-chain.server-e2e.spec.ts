@@ -20,13 +20,13 @@ import { clearOtpAbuseKeys, loginAppUserWithOtp, readVerifyCode } from './helper
 import { ServerE2eApiClient } from './helpers/client'
 import { serverE2eIdentity } from './helpers/const'
 import { createFullChainActor } from './helpers/full-chain-fixture'
-import { miniAppCodeOf, ServerE2eMiniAppClient } from './helpers/miniapp-client'
+import { miniAppCodeOf } from './helpers/miniapp-client'
 import { assertServerE2eExpectedMode } from './helpers/sentinels'
 import { createHarnessPgClient, createHarnessRedisClient } from './helpers/setup'
 
 /**
  * 真实全链路矩阵（真实子进程 + 真实 TCP/HTTP + 真实 PG/Redis）：QR / 桌面设备密钥 /
- * 本机一键登录 / app realm OTP 与 app 密码交叉断言。全部走真实 OPAQUE / OTP 登录与
+ * 本机一键登录 / app realm OTP 与 legacy app-password 硬切断言。全部走真实 OPAQUE / OTP 登录与
  * 真实设备密钥签名，不手搓 JWT、不 mock 认证链；断言 HTTP status + body.code。
  *
  * 端点准入 40122 只在 `AUTH_ADMISSION_MODE=all` 下 enforce；其余链路在 observe 下同样
@@ -41,12 +41,7 @@ const IS_ALL = identity.authAdmissionMode === 'all'
 // 专用 all run：若注入了 EXPECT_MODE=all 而实际模式不符，直接抛错（不允许整组 skip）。
 assertServerE2eExpectedMode({ specMode: 'all', actualMode: identity.authAdmissionMode })
 
-const SETTING_KEYS = [
-  'app.auth.qrcode',
-  'app.auth.deviceLogin',
-  'app.auth.email',
-  'app.auth.password',
-] as const
+const SETTING_KEYS = ['app.auth.qrcode', 'app.auth.deviceLogin', 'app.auth.email'] as const
 
 /**
  * server-e2e 的 seed 刻意不灌 `app_setting`（部署配置不是参考数据），本 spec 自己
@@ -66,7 +61,6 @@ const SETTING_SEEDS: ReadonlyArray<{
     value: '1',
   },
   { key: 'app.auth.email', name: '邮箱验证码', type: 'auth', value: '' },
-  { key: 'app.auth.password', name: 'app 账号密码', type: 'auth', value: '' },
 ]
 
 const EMAIL_SETTING_VALUE = JSON.stringify({
@@ -79,10 +73,6 @@ const EMAIL_SETTING_VALUE = JSON.stringify({
   newUserSignup: 1,
   dailyLimit: 0,
 })
-
-const PASSWORD_SETTING_VALUE = JSON.stringify({ authEnable: 1 })
-
-const APP_PASSWORD = 'se2e-full-chain-password-2026'
 
 interface Envelope<T = unknown> {
   code: number
@@ -318,14 +308,6 @@ async function createClient(): Promise<ServerE2eApiClient> {
   })
 }
 
-async function createMiniApp(): Promise<ServerE2eMiniAppClient> {
-  return ServerE2eMiniAppClient.create(identity.baseUrl, {
-    apiPrefix: identity.apiPrefix,
-    apiVersion: identity.apiVersion,
-    forwardedFor: nextMiniAppForwardedFor(),
-  })
-}
-
 /**
  * 为「无 DEVICE_ID cookie 的浏览器声明」换一枚新鲜 CAP cookie：真实 challenge → PoW 解题
  * → redeem（cap.js token 单次可用，不能复用别的设备已校验过的 token）。
@@ -386,12 +368,6 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
   let desktop: ServerE2eApiClient
 
   let appSession: Awaited<ReturnType<typeof loginAppUserWithOtp>>
-  let passwordSession: {
-    client: ServerE2eMiniAppClient
-    accessToken: string
-    refreshToken: string
-    sessionKey: string
-  } | null = null
 
   let settingsSnapshot: Map<string, string>
 
@@ -589,7 +565,7 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
     actor = await createFullChainActor({ identity, pg, redis })
 
     // 设置快照（seed 里本来没有 app_setting 行）→ 落最小配置行 → 打开
-    // QR / deviceLogin / 邮箱 OTP 新用户注册 / app 密码；afterAll 按快照还原。
+    // QR / deviceLogin / 邮箱 OTP 新用户注册；afterAll 按快照还原。
     const snapshot = await pg.query<{ setting_key: string; setting_value: string }>(
       'SELECT setting_key, setting_value FROM app_setting WHERE setting_key = ANY($1::text[])',
       [SETTING_KEYS],
@@ -609,7 +585,6 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
       'app.auth.qrcode': '1',
       'app.auth.deviceLogin': '1',
       'app.auth.email': EMAIL_SETTING_VALUE,
-      'app.auth.password': PASSWORD_SETTING_VALUE,
     })
 
     // 三个匿名 Web 设备（各自的 DEVICE_ID / CAP / 签名握手）：
@@ -1289,84 +1264,21 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
       expect(usersAfter).toEqual(usersBefore)
     })
 
-    it('app 密码交叉：密码登录 AT 打 admin 端点 40122 / app 自助 20000', async () => {
-      // reauth OTP → set password → password login（最小能力，不重跑 b4 全链）
-      await clearOtpAbuseKeys(redis, identity)
-      const reauthSend = await appSession.client.signed(
-        'POST',
-        '/auth/app/password/reauth/otp/send',
-        { type: 'email' },
-      )
-      expect(miniAppCodeOf(reauthSend)).toBe(20000)
+    it('legacy app-password 硬切：旧 /auth/app/password/* 路由已移除（40400）且 capability password=false', async () => {
+      // 旧能力探测形状兼容：`password.enabled` 恒 false（不再读 app.auth.password）
+      const caps = await appSession.client.anon('GET', '/auth/app/capabilities')
+      const capsBody = caps.body as Envelope<{
+        password?: { enabled?: boolean }
+      }>
+      expect(capsBody.code).toBe(20000)
+      expect(capsBody.data?.password?.enabled).toBe(false)
 
-      const reauthCode = await readVerifyCode(
-        redis,
-        identity,
-        `AUTH:VERIFY_CODE:${appSession.userId}:reauth:${appSession.identifier}`,
-      )
-      const reauthVerify = await appSession.client.signed(
-        'POST',
-        '/auth/app/password/reauth/otp/verify',
-        { type: 'email', verifyCode: reauthCode },
-      )
-      const reauthBody = reauthVerify.body as Envelope<{ reauthToken?: string }>
-      expect(reauthBody.code).toBe(20000)
-      expect(typeof reauthBody.data?.reauthToken).toBe('string')
-
-      const set = await appSession.client.signed('POST', '/auth/app/password/set', {
-        password: APP_PASSWORD,
-        reauthToken: reauthBody.data?.reauthToken,
-      })
-      expect(miniAppCodeOf(set)).toBe(20000)
-
-      // 改密会让旧 AT 失效；用新口令重新登录拿 app 会话
-      const passwordClient = await createMiniApp()
-      const login = await passwordClient.anon('POST', '/auth/app/password/login', {
+      const removed = await appSession.client.anon('POST', '/auth/app/password/login', {
         type: 'email',
         identifier: appSession.identifier,
-        password: APP_PASSWORD,
+        password: 'legacy-password-should-not-work',
       })
-      const loginBody = login.body as Envelope<{
-        accessToken?: string
-        refreshToken?: string
-        sessionKey?: string
-      }>
-      expect(loginBody.code).toBe(20000)
-      expect(typeof loginBody.data?.accessToken).toBe('string')
-      expect(typeof loginBody.data?.refreshToken).toBe('string')
-      expect(typeof loginBody.data?.sessionKey).toBe('string')
-
-      passwordClient.setSession({
-        accessToken: loginBody.data?.accessToken ?? '',
-        refreshToken: loginBody.data?.refreshToken ?? '',
-        sessionKey: loginBody.data?.sessionKey ?? '',
-      })
-      await passwordClient.issueSignKey()
-
-      const claims = ServerE2eApiClient.decodeAccessToken(loginBody.data?.accessToken ?? '')
-      expect(claims.realm).toBe('app')
-      expect(claims.ct).toBe(ClientType.MINIAPP)
-
-      expect(miniAppCodeOf(await passwordClient.signed('GET', '/auth/permissions'))).toBe(20000)
-      expect(miniAppCodeOf(await passwordClient.signed('GET', '/system/user/me/profile'))).toBe(
-        20000,
-      )
-
-      passwordSession = {
-        client: passwordClient,
-        accessToken: loginBody.data?.accessToken ?? '',
-        refreshToken: loginBody.data?.refreshToken ?? '',
-        sessionKey: loginBody.data?.sessionKey ?? '',
-      }
-    })
-
-    it.skipIf(!IS_ALL)('app 密码 AT 打 admin 端点 /system/user/list → 40122', async () => {
-      expect(passwordSession, '前置密码登录用例必须已写入会话').not.toBeNull()
-      expectCode(
-        await passwordSession!.client.signed('POST', '/system/user/list', {}),
-        WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
-        'password app AT user list',
-      )
+      expect((removed.body as Envelope).code).toBe(WalnutAdminConstAppResponseCode.NOT_FOUND)
     })
   })
 })

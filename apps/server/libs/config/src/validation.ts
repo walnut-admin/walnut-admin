@@ -270,6 +270,14 @@ export class EnvironmentVariables {
   AUTH_DEVICE_TRUST_DAYS: number
 
   /**
+   * 口令强度检查可选远端泄露库 range API base（如 https://api.pwnedpasswords.com/range）。
+   * 缺省 / 空串 = 禁用远端，仅使用本地弱口令语料。只接受 http(s) base，路径由服务拼接 5 位前缀。
+   */
+  @IsOptional()
+  @IsString()
+  AUTH_PASSWORD_BREACH_API_BASE: string
+
+  /**
    * 路由准入模式（K6 唯一准入开关）：`observe`（默认）/ `entry` / `all` / `default-deny`。
    * 解析口径的唯一真源是 `utils/auth-enforce.ts` 的 `readAuthAdmissionMode`。
    */

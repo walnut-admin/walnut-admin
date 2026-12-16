@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common'
 import { PassportStrategy } from '@nestjs/passport'
 import { WalnutAdminConstAppAuthStrategy } from '@walnut-server/const/app/strategy'
 import { getWalnutAdminDeviceId } from '@walnut-server/cookie'
+import { Realm } from '@walnut/contract'
 import { Strategy } from 'passport-local'
 import { resolveClientTransportFacts } from '../../client/client-context'
 import { digestLogIdentifier } from '../../shared/log-privacy'
@@ -37,12 +38,16 @@ export class AuthOpaqueUserStrategy extends PassportStrategy(
     // 在启动 OPAQUE 校验 / 读 identity 之前执行。
     const clientContext = resolveClientTransportFacts(request)
 
+    // 旧 `/auth/opaque/user/login/*` 是 admin-web / admin-desktop 过渡兼容别名：
+    // 只接受 admin realm 账号（跨域账号在口令证明通过后 40137；新客户端走统一
+    // `/auth/opaque/login/*`）。
     return this.authOpaqueUserService.validateOpaqueUser(
       userName,
       finish,
       deviceId,
       clientContext.clientType,
       request.realIp,
+      [Realm.ADMIN],
     )
   }
 }

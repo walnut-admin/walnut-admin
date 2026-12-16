@@ -22,7 +22,7 @@ describe('extractRiskIdentifier：各登录 / 找回 DTO 字段', () => {
     expect(extractRiskIdentifier({ phoneNumber: '13800138000' })).toBe('13800138000')
   })
 
-  it('identifier（OTP / app-password 登录 DTO）', () => {
+  it('identifier（OTP / 统一 OPAQUE 登录 DTO）', () => {
     expect(extractRiskIdentifier({ type: 'email', identifier: ' a@b.c ' })).toBe('a@b.c')
   })
 

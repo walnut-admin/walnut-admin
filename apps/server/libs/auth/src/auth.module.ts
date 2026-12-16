@@ -3,7 +3,6 @@ import { Module } from '@nestjs/common'
 import { SysMenuSharedModule } from '@walnut-server/system'
 import { AuthService } from './auth.service'
 import { AuthAdmissionModule } from './modules/admission/auth-policy.module'
-import { AppPasswordModule } from './modules/app-password/app-password.module'
 import { AppAuthModule } from './modules/app/app-auth.module'
 import { AuthAuditModule } from './modules/audit/audit.module'
 import { AuthClientModule } from './modules/client/client.module'
@@ -17,6 +16,7 @@ import { OAuthGiteeModule } from './modules/oauth/gitee/gitee.module'
 import { OAuthGitHubModule } from './modules/oauth/github/github.module'
 import { AuthOpaqueModule } from './modules/opaque/opaque.module'
 import { OtpModule } from './modules/otp/otp.module'
+import { AuthPasswordStrengthModule } from './modules/password-strength/password-strength.module'
 import { AuthRefreshModule } from './modules/refresh/refresh.module'
 import { AuthSessionManagementModule } from './modules/session/session-management.module'
 import { AuthSessionModule } from './modules/session/session.module'
@@ -53,14 +53,14 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
     OtpModule,
     AuthGoogleModule,
     AuthOpaqueModule,
+    AuthPasswordStrengthModule,
     AuthMfaModule,
 
     // 小程序微信（app realm）：登录 / 手机号 quick-verify / 绑定 / signKey
     AuthWechatModule,
 
-    // app realm 登录自助面（B2：能力探测；B4 账号密码）
+    // app realm 登录自助面（能力探测；口令统一由 OPAQUE 提供）
     AppAuthModule,
-    AppPasswordModule,
 
     // 扫码登录 / 本机桌面端一键登录共享的 login intent 纯状态机（Q0）
     AuthLoginIntentModule,
@@ -86,13 +86,13 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
     OtpModule,
     AuthGoogleModule,
     AuthOpaqueModule,
+    AuthPasswordStrengthModule,
     AuthMfaModule,
     AuthWechatModule,
     AuthLoginIntentModule,
     OAuthGiteeModule,
     OAuthGitHubModule,
     AppAuthModule,
-    AppPasswordModule,
   ],
 })
 export class SysAuthModule {}

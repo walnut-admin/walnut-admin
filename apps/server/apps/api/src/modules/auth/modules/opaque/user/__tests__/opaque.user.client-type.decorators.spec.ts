@@ -6,9 +6,9 @@ import { AuthOpaqueUserController } from '../opaque.user.controller'
 
 /**
  * OPAQUE 登录链端点的 clientType 白名单必须与真实可达链路一致：
- * - 登录 start / finish 与登录错误上报只服务 admin realm 的浏览器 / 桌面壳；
- * - K7c 起 miniapp / mobile-app 的管理员走 OTP + MFA，不使用 OPAQUE（另立批次）；
- * - 口令找回同样只服务 Web / 桌面。
+ * - 旧 `/auth/opaque/user/login/*` 保留为 admin-web / admin-desktop 过渡兼容别名；
+ * - 自服务（register / change-password / reauth / forget / status）双域可用，开放
+ *   admin-web / admin-desktop / mobile-app；miniapp 不具备 OPAQUE 客户端能力被排除。
  */
 const proto = AuthOpaqueUserController.prototype
 
@@ -29,24 +29,39 @@ function clientTypesOf(name: keyof typeof proto): readonly string[] {
   return metadata ?? []
 }
 
-const OPAQUE_CLIENT_TYPES = [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const
+const LEGACY_ADMIN_CLIENT_TYPES = [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const
+const DUAL_REALM_CLIENT_TYPES = [
+  ClientType.ADMIN_WEB,
+  ClientType.ADMIN_DESKTOP,
+  ClientType.MOBILE_APP,
+] as const
 
-describe('opaque login chain：admin realm 端白名单与链路可达性一致', () => {
+describe('opaque login chain：端白名单与链路可达性一致', () => {
   it.each(['startLogin', 'finishLogin', 'reportClientError'] as const)(
-    '%s 的白名单是 admin-web / admin-desktop',
+    '%s（旧兼容别名）的白名单是 admin-web / admin-desktop',
     (name) => {
-      expect(clientTypesOf(name)).toEqual([...OPAQUE_CLIENT_TYPES])
+      expect(clientTypesOf(name)).toEqual([...LEGACY_ADMIN_CLIENT_TYPES])
     },
   )
 
-  it.each(['passwordForgetSend', 'passwordForgetStart', 'passwordForgetFinish'] as const)(
-    '%s 不含原生端（找回只走 Web / 桌面）',
-    (name) => {
-      expect(clientTypesOf(name)).toEqual([...OPAQUE_CLIENT_TYPES])
-    },
-  )
+  it.each([
+    'passwordForgetSend',
+    'passwordForgetStart',
+    'passwordForgetFinish',
+    'startRegister',
+    'finishRegister',
+    'changePasswordStart',
+    'changePasswordFinish',
+    'reauthStart',
+    'reauthFinish',
+    'reauthOtpSend',
+    'reauthOtpVerify',
+    'getPasswordStatus',
+  ] as const)('%s 双域自助白名单 = admin-web / admin-desktop / mobile-app', (name) => {
+    expect(clientTypesOf(name)).toEqual([...DUAL_REALM_CLIENT_TYPES])
+  })
 
-  it('白名单不混入原生端（miniapp / mobile-app 走 OTP + MFA 或 app 通道）', () => {
+  it('所有 OPAQUE 端点白名单排除 miniapp（无 WASM / OPAQUE 客户端能力）', () => {
     for (const name of [
       'startLogin',
       'finishLogin',
@@ -54,9 +69,17 @@ describe('opaque login chain：admin realm 端白名单与链路可达性一致'
       'passwordForgetSend',
       'passwordForgetStart',
       'passwordForgetFinish',
+      'startRegister',
+      'finishRegister',
+      'changePasswordStart',
+      'changePasswordFinish',
+      'reauthStart',
+      'reauthFinish',
+      'reauthOtpSend',
+      'reauthOtpVerify',
+      'getPasswordStatus',
     ] as const) {
       expect(clientTypesOf(name)).not.toContain(ClientType.MINIAPP)
-      expect(clientTypesOf(name)).not.toContain(ClientType.MOBILE_APP)
     }
   })
 })

@@ -344,91 +344,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/auth/app/password/login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Sign in app realm with phone/email + password (issues AT/RT/sessionKey) */
-        post: operations["AppPasswordController_login"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/app/password/set": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Set app password for the first time (requires a reauth ticket from OTP) */
-        post: operations["AppPasswordController_setPassword"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/app/password/change": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Change app password with the current password proof */
-        post: operations["AppPasswordController_changePassword"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/app/password/reauth/otp/send": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Send re-auth OTP to the verified login email/phone on file */
-        post: operations["AppPasswordController_reauthOtpSend"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/app/password/reauth/otp/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Verify re-auth OTP and return a one-time ticket for password set */
-        post: operations["AppPasswordController_reauthOtpVerify"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/auth/refresh": {
         parameters: {
             query?: never;
@@ -542,6 +457,57 @@ export interface paths {
         put?: never;
         /** Auth with google fed_cm */
         post: operations["AuthGoogleController_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/opaque/login/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start unified OPAQUE login with identifier (userName / verified email / verified sms) */
+        post: operations["AuthOpaqueLoginController_startLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/opaque/login/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish unified OPAQUE login with canonical userName and finish */
+        post: operations["AuthOpaqueLoginController_finishLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/opaque/login/client-error": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report a client-side OPAQUE failure (always answers 40103) */
+        post: operations["AuthOpaqueLoginController_reportClientError"];
         delete?: never;
         options?: never;
         head?: never;
@@ -786,6 +752,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/opaque/user/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current user OPAQUE password status (set / usable / resetRequired) */
+        get: operations["AuthOpaqueUserController_getPasswordStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/opaque/admin/password/update/start": {
         parameters: {
             query?: never;
@@ -831,6 +814,23 @@ export interface paths {
         put?: never;
         /** Clear password for user */
         post: operations["AuthOpaqueAdminController_clearPasswordFinish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/password/strength/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Password strength / breach check by SHA-1 prefix (k-anonymity) */
+        post: operations["PasswordStrengthController_check"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5027,75 +5027,6 @@ export interface components {
             channels: components["schemas"]["AuthCapabilitiesChannelsDTO"];
             registration: components["schemas"]["AuthCapabilitiesRegistrationDTO"];
         };
-        AuthSuccessDTO: {
-            accessToken: string;
-            /**
-             * refresh token jti (non-browser clients only)
-             * @description Only returned when the RT row client_type is a non-browser client (admin-web / admin-desktop never get it, even if they declare another type). Send it back via X-Refresh-Token header or body.refreshToken on /auth/refresh and /auth/signout.
-             */
-            refreshToken?: string;
-            /**
-             * client type
-             * @enum {string}
-             */
-            clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
-            sessionKey: string;
-        };
-        AppPasswordLoginDTO: {
-            /** credential */
-            identifier: string;
-            /**
-             * identifier type (sms | email)
-             * @enum {string}
-             */
-            type: "email" | "sms";
-            /**
-             * password
-             * Format: password
-             */
-            password: string;
-        };
-        AppPasswordSetDTO: {
-            /**
-             * new password
-             * Format: password
-             */
-            password: string;
-            /** one-time reauth ticket */
-            reauthToken: string;
-        };
-        AppPasswordChangeDTO: {
-            /**
-             * current password
-             * Format: password
-             */
-            currentPassword: string;
-            /**
-             * new password
-             * Format: password
-             */
-            newPassword: string;
-        };
-        AppPasswordReauthOtpSendDTO: {
-            /**
-             * OTP channel (sms | email)
-             * @enum {string}
-             */
-            type: "email" | "sms";
-        };
-        AuthOpaqueReauthTicketDTO: {
-            reauthToken: string;
-            expiresIn: number;
-        };
-        AppPasswordReauthOtpVerifyDTO: {
-            /**
-             * OTP channel (sms | email)
-             * @enum {string}
-             */
-            type: "email" | "sms";
-            /** verify code */
-            verifyCode: string;
-        };
         AuthTokenRotationDTO: {
             accessToken: string;
             /**
@@ -5157,6 +5088,20 @@ export interface components {
              */
             type: "email" | "sms";
         };
+        AuthSuccessDTO: {
+            accessToken: string;
+            /**
+             * refresh token jti (non-browser clients only)
+             * @description Only returned when the RT row client_type is a non-browser client (admin-web / admin-desktop never get it, even if they declare another type). Send it back via X-Refresh-Token header or body.refreshToken on /auth/refresh and /auth/signout.
+             */
+            refreshToken?: string;
+            /**
+             * client type
+             * @enum {string}
+             */
+            clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
+            sessionKey: string;
+        };
         OtpVerifyDTO: {
             /** credential */
             identifier: string;
@@ -5185,15 +5130,31 @@ export interface components {
              */
             clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
         };
-        AuthOpaqueStartSignInDTO: {
+        AuthOpaqueUnifiedStartLoginResultDTO: {
+            start: string;
+            identifier: string;
+        };
+        AuthOpaqueUnifiedStartLoginDTO: {
+            /** start */
+            start: string;
+            /** identifier */
+            identifier: string;
+            /**
+             * identifierType
+             * @description Optional; when omitted it is auto-detected (contains @ -> email, phone shape -> sms, otherwise userName)
+             * @enum {string}
+             */
+            identifierType?: "userName" | "email" | "sms";
+        };
+        AuthOpaqueFinishSignInDTO: {
             /**
              * user name
              * @description should be unique, used for normal password sign in
              * @default null
              */
             userName: string;
-            /** start */
-            start: string;
+            /** finish */
+            finish: string;
         };
         AuthOpaqueClientErrorDTO: {
             /**
@@ -5208,15 +5169,15 @@ export interface components {
              */
             clientError: "passwordError" | "serverStaticKeyMismatch";
         };
-        AuthOpaqueFinishSignInDTO: {
+        AuthOpaqueStartSignInDTO: {
             /**
              * user name
              * @description should be unique, used for normal password sign in
              * @default null
              */
             userName: string;
-            /** finish */
-            finish: string;
+            /** start */
+            start: string;
         };
         AuthOpaqueStartSignUpDTO: {
             /** start */
@@ -5245,6 +5206,10 @@ export interface components {
         AuthOpaqueReauthStartDTO: {
             /** start */
             start: string;
+        };
+        AuthOpaqueReauthTicketDTO: {
+            reauthToken: string;
+            expiresIn: number;
         };
         AuthOpaqueReauthFinishDTO: {
             /** finish */
@@ -5300,6 +5265,11 @@ export interface components {
             /** one-time password reset token (from password/forget/start) */
             resetToken: string;
         };
+        AuthOpaquePasswordStatusDTO: {
+            set: boolean;
+            usable: boolean;
+            resetRequired: boolean;
+        };
         AuthOpaqueStartChangePasswordForAdminDTO: {
             /**
              * user id (uuid)
@@ -5330,6 +5300,24 @@ export interface components {
             id: string;
             /** reason */
             reason?: string;
+        };
+        PasswordStrengthEntryDTO: {
+            /** @description SHA-1 hex suffix (remaining 35 uppercase characters) */
+            suffix: string;
+            /** @description Matched occurrence count (local + remote sources) */
+            count: number;
+        };
+        PasswordStrengthCheckResultDTO: {
+            /** @description Normalized uppercase 5-character SHA-1 prefix */
+            prefix: string;
+            entries: components["schemas"]["PasswordStrengthEntryDTO"][];
+        };
+        PasswordStrengthCheckRequestDTO: {
+            /**
+             * prefix
+             * @description SHA-1 hex prefix (exactly 5 characters; uppercase normalized)
+             */
+            prefix: string;
         };
         AuthMfaStatusDTO: {
             /** @description enabled or not */
@@ -10640,8 +10628,12 @@ export interface components {
         };
         SysUserIdentityListDTO: Record<string, never>;
         SysUserIdentityStatusPasswordDTO: {
-            /** @description Whether the password is set */
+            /** @description Whether a password identity row exists (including legacy app-password rows) */
             set: boolean;
+            /** @description Whether the password identity is usable OPAQUE (compatible format + verified/active) */
+            usable: boolean;
+            /** @description Whether the password identity is unusable and requires an OTP-proven reset/set */
+            resetRequired: boolean;
             /**
              * Format: date-time
              * @description Last changed time of password
@@ -11876,186 +11868,6 @@ export interface operations {
             };
         };
     };
-    AppPasswordController_login: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppPasswordLoginDTO"];
-            };
-        };
-        responses: {
-            /** @description Sign in app realm with phone/email + password (issues AT/RT/sessionKey) */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data?: components["schemas"]["AuthSuccessDTO"];
-                        /**
-                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
-                         * @default 20000
-                         */
-                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
-                        /**
-                         * @description response msg, `Success` or error msg
-                         * @default Success
-                         */
-                        readonly msg?: string | null;
-                    };
-                };
-            };
-        };
-    };
-    AppPasswordController_setPassword: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppPasswordSetDTO"];
-            };
-        };
-        responses: {
-            /** @description Set app password for the first time (requires a reauth ticket from OTP) */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data?: boolean;
-                        /**
-                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
-                         * @default 20000
-                         */
-                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
-                        /**
-                         * @description response msg, `Success` or error msg
-                         * @default Success
-                         */
-                        readonly msg?: string | null;
-                    };
-                };
-            };
-        };
-    };
-    AppPasswordController_changePassword: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppPasswordChangeDTO"];
-            };
-        };
-        responses: {
-            /** @description Change app password with the current password proof */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data?: boolean;
-                        /**
-                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
-                         * @default 20000
-                         */
-                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
-                        /**
-                         * @description response msg, `Success` or error msg
-                         * @default Success
-                         */
-                        readonly msg?: string | null;
-                    };
-                };
-            };
-        };
-    };
-    AppPasswordController_reauthOtpSend: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppPasswordReauthOtpSendDTO"];
-            };
-        };
-        responses: {
-            /** @description Send re-auth OTP to the verified login email/phone on file */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data?: boolean;
-                        /**
-                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
-                         * @default 20000
-                         */
-                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
-                        /**
-                         * @description response msg, `Success` or error msg
-                         * @default Success
-                         */
-                        readonly msg?: string | null;
-                    };
-                };
-            };
-        };
-    };
-    AppPasswordController_reauthOtpVerify: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppPasswordReauthOtpVerifyDTO"];
-            };
-        };
-        responses: {
-            /** @description Verify re-auth OTP and return a one-time ticket for password set */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data?: components["schemas"]["AuthOpaqueReauthTicketDTO"];
-                        /**
-                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
-                         * @default 20000
-                         */
-                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
-                        /**
-                         * @description response msg, `Success` or error msg
-                         * @default Success
-                         */
-                        readonly msg?: string | null;
-                    };
-                };
-            };
-        };
-    };
     AuthRefreshController_refreshAccessTokenByRefreshToken: {
         parameters: {
             query?: never;
@@ -12299,6 +12111,114 @@ export interface operations {
                 content: {
                     "application/json": {
                         data?: components["schemas"]["AuthSuccessDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    AuthOpaqueLoginController_startLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthOpaqueUnifiedStartLoginDTO"];
+            };
+        };
+        responses: {
+            /** @description Start unified OPAQUE login with identifier (userName / verified email / verified sms) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthOpaqueUnifiedStartLoginResultDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    AuthOpaqueLoginController_finishLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthOpaqueFinishSignInDTO"];
+            };
+        };
+        responses: {
+            /** @description Finish unified OPAQUE login with canonical userName and finish */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthSuccessDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    AuthOpaqueLoginController_reportClientError: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthOpaqueClientErrorDTO"];
+            };
+        };
+        responses: {
+            /** @description Always an error envelope: records the client-side OPAQUE failure and always throws 40103 (HTTP 200 with body.code = 40103 and body.data = null). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: null;
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
@@ -12818,6 +12738,38 @@ export interface operations {
             };
         };
     };
+    AuthOpaqueUserController_getPasswordStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current user OPAQUE password status (set / usable / resetRequired) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthOpaquePasswordStatusDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
     AuthOpaqueAdminController_changePasswordStart: {
         parameters: {
             query?: never;
@@ -12911,6 +12863,42 @@ export interface operations {
                 content: {
                     "application/json": {
                         data?: boolean;
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PasswordStrengthController_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordStrengthCheckRequestDTO"];
+            };
+        };
+        responses: {
+            /** @description Password strength / breach check by SHA-1 prefix (k-anonymity) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PasswordStrengthCheckResultDTO"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000

@@ -94,34 +94,26 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
   },
   {
     kind: 'permission-exemption',
-    handler: 'AppPasswordController.setPassword',
-    owner: 'auth/app-password',
+    handler: 'AuthOpaqueUserController.changePasswordStart',
+    owner: 'auth/opaque',
     reason:
-      'self-scoped app-realm first-time password set: a one-time reauth ticket bound to the authenticated user + device proves the caller, and only the caller own user.userId credential row is written; no admin permission point applies',
+      'self-scoped OPAQUE password change step 1 (dual-realm self-service): requires a one-time reauth ticket bound to the caller user + device + sid and only returns a registration challenge for the caller own password; no admin permission point applies',
     expiresAt: '2027-06-30',
   },
   {
     kind: 'permission-exemption',
-    handler: 'AppPasswordController.changePassword',
-    owner: 'auth/app-password',
+    handler: 'AuthOpaqueUserController.changePasswordFinish',
+    owner: 'auth/opaque',
     reason:
-      'self-scoped app-realm password change: proves the current password and binds user.userId + device + sid, mutating only the caller own credential; no admin permission point applies',
+      'self-scoped OPAQUE password change step 2 (dual-realm self-service): consumes the reauth ticket bound to the caller user + device + sid, writes only the caller own password identity and revokes the caller sessions; no admin permission point applies',
     expiresAt: '2027-06-30',
   },
   {
     kind: 'permission-exemption',
-    handler: 'AppPasswordController.reauthOtpSend',
-    owner: 'auth/app-password',
+    handler: 'AuthOpaqueUserController.getPasswordStatus',
+    owner: 'auth/opaque',
     reason:
-      'self-scoped app-realm reauth OTP send: the target identifier is read from the caller own verified identity row, and purpose-bound throttling applies; no cross-user read or admin permission point',
-    expiresAt: '2027-06-30',
-  },
-  {
-    kind: 'permission-exemption',
-    handler: 'AppPasswordController.reauthOtpVerify',
-    owner: 'auth/app-password',
-    reason:
-      'self-scoped app-realm reauth OTP verify: purpose-bound code in the caller own userId scope, issues a one-time ticket for the caller own password set; no admin permission point applies',
+      'self-scoped read of the caller own password identity status (set / usable / resetRequired); never reads another user; no admin permission point applies',
     expiresAt: '2027-06-30',
   },
   {

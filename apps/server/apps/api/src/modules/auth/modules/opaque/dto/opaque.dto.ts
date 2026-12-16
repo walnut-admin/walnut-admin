@@ -2,13 +2,14 @@ import type { IOpaqueClientError, IOtpType } from '@walnut/contract/identity'
 import { ApiProperty, IntersectionType } from '@nestjs/swagger'
 import { IdentityVerifyDTO } from '@walnut-server/auth'
 import {
+  WalnutAdminDecoratorFieldBoolean,
   WalnutAdminDecoratorFieldEnum,
   WalnutAdminDecoratorFieldNumber,
   WalnutAdminDecoratorFieldString,
 } from '@walnut-server/decorators/field'
 import { WalnutAdminDecoratorValidatorUuid } from '@walnut-server/decorators/validator'
 import { RealPickType } from '@walnut-server/utils/dto'
-import { OpaqueClientError, OtpType } from '@walnut/contract/identity'
+import { OpaqueClientError, OpaqueIdentifierType, OtpType } from '@walnut/contract/identity'
 import { SysUserDTOSafe } from '@/modules/system/user/dto/user.dto'
 
 /**
@@ -43,6 +44,56 @@ export class AuthOpaqueStartSignInDTO extends IntersectionType(
   RealPickType(SysUserDTOSafe, ['userName']),
   AuthOpaqueStartDTO,
 ) {}
+
+// ─── 统一 OPAQUE 登录（admin + app 双域 / userName·email·sms 解析） ─────────
+
+export class AuthOpaqueUnifiedStartLoginDTO extends AuthOpaqueStartDTO {
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { minLen: 1, maxLen: 255 },
+    transformOptions: { req: { trim: true } },
+    swaggerOptions: { title: 'identifier' },
+  })
+  identifier: string
+
+  @WalnutAdminDecoratorFieldEnum(() => OpaqueIdentifierType, {
+    validateOptions: { optional: true },
+    swaggerOptions: {
+      title: 'identifierType',
+      description:
+        'Optional; when omitted it is auto-detected (contains @ -> email, phone shape -> sms, otherwise userName)',
+    },
+  })
+  identifierType?: (typeof OpaqueIdentifierType)[keyof typeof OpaqueIdentifierType]
+}
+
+export class AuthOpaqueUnifiedStartLoginResultDTO {
+  constructor(partial: Partial<AuthOpaqueUnifiedStartLoginResultDTO>) {
+    Object.assign(this, partial)
+  }
+
+  @WalnutAdminDecoratorFieldString({})
+  start: string
+
+  /** Canonical account userName (OPAQUE identifiers.client on finish) */
+  @WalnutAdminDecoratorFieldString({})
+  identifier: string
+}
+
+/** `GET /auth/opaque/user/status` 响应：口令身份状态（set / usable / resetRequired） */
+export class AuthOpaquePasswordStatusDTO {
+  constructor(partial: Partial<AuthOpaquePasswordStatusDTO>) {
+    Object.assign(this, partial)
+  }
+
+  @WalnutAdminDecoratorFieldBoolean({})
+  set: boolean
+
+  @WalnutAdminDecoratorFieldBoolean({})
+  usable: boolean
+
+  @WalnutAdminDecoratorFieldBoolean({})
+  resetRequired: boolean
+}
 
 // 客户端错误码值集上收 `@walnut/contract/identity`（DTO 只保留 swagger 文档面）；
 // enum 形态不变（对象映射），openapi 的 enum 数组逐字一致。

@@ -11,7 +11,6 @@ import {
   IWalnutAdminConstAppSettingAuthOAuthGitHubKeys,
   IWalnutAdminConstAppSettingAuthOAuthGoogleKeys,
   IWalnutAdminConstAppSettingAuthOpaqueKeys,
-  IWalnutAdminConstAppSettingAuthPasswordKeys,
   IWalnutAdminConstAppSettingAuthSmsKeys,
   IWalnutAdminConstAppSettingAuthWechatKeys,
   IWalnutAdminConstAppSettingCapJSKeys,
@@ -245,21 +244,6 @@ export class AppTechCacheAppSettingsService {
 
   async getAuthOpaqueConfig(): Promise<IWalnutAdminConstAppSettingAuthOpaqueKeys> {
     return this.getSetting(WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE, this.defaultOpaqueConfig)
-  }
-
-  /**
-   * app realm 账号密码（B4）：默认关闭（`authEnable=0`）。
-   * 与 seed / 迁移的 `app.auth.password` 行逐字段同源。
-   */
-  private readonly defaultPasswordConfig: IWalnutAdminConstAppSettingAuthPasswordKeys = {
-    authEnable: 0,
-  }
-
-  async getAuthPasswordConfig(): Promise<IWalnutAdminConstAppSettingAuthPasswordKeys> {
-    return this.getSetting(
-      WalnutAdminConstAppSettingKeys.APP_AUTH_PASSWORD,
-      this.defaultPasswordConfig,
-    )
   }
 
   /**

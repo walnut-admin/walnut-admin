@@ -638,21 +638,29 @@ describe('authPasswordService：忘记口令', () => {
     expect(disabled.otpShared.sendVerifyCode).not.toHaveBeenCalled()
   })
 
-  it('app realm 账号：send 静默不发码、start 与未知账号同码且不建票', async () => {
+  it('app realm 账号：send 正常发码，start 正常返回 registrationResponse + resetToken', async () => {
     const appRealm = makeService({ userRealm: 'app' })
 
     await expect(appRealm.service.sendResetCode('email', 'a@b.c', 'zh_CN')).resolves.toBe(true)
-    expect(appRealm.otpShared.sendVerifyCode).not.toHaveBeenCalled()
+    expect(appRealm.otpShared.sendVerifyCode).toHaveBeenCalledWith(
+      'email',
+      'a@b.c',
+      'zh_CN',
+      USER_ID,
+      'password-reset',
+    )
 
-    await expect(
-      appRealm.service.startReset('email', 'a@b.c', '123456', 'registration-request'),
-    ).rejects.toThrow(WalnutAdminExceptionBadRequest)
-    expect(appRealm.otpShared.verifyCode).not.toHaveBeenCalled()
-    expect(appRealm.opaqueCore.startRegister).not.toHaveBeenCalled()
-    expect([...appRealm.cache.store.keys()]).toEqual([])
+    const result = await appRealm.service.startReset(
+      'email',
+      'a@b.c',
+      '123456',
+      'registration-request',
+    )
+    expect(result.userName).toBe('spec')
+    expect(appRealm.opaqueCore.startRegister).toHaveBeenCalledWith('spec', 'registration-request')
   })
 
-  it('finish：票对应账号是 app realm → 40103，不写 identity、不下线', async () => {
+  it('finish：票对应账号是 app realm → 同样完成重置（写 opaque-v1 / 全端下线）', async () => {
     const mocks = makeService()
     const { resetToken } = await mocks.service.startReset(
       'email',
@@ -661,7 +669,7 @@ describe('authPasswordService：忘记口令', () => {
       'registration-request',
     )
 
-    // 签发后账号域为 app（例如升级前遗留的旧票）：admin 找回不得改写 app 账号的 identity
+    // 签发后账号域为 app（与 admin 同一 finish 路径）
     mocks.userRepo.findUserByUserId.mockResolvedValueOnce({
       id: USER_ID,
       userName: 'spec',
@@ -669,12 +677,20 @@ describe('authPasswordService：忘记口令', () => {
       realm: 'app',
     })
 
-    await expect(mocks.service.finishReset(resetToken, 'registration-record', EM)).rejects.toThrow(
-      WalnutAdminExceptionInvalidCredential,
+    await expect(mocks.service.finishReset(resetToken, 'registration-record', EM)).resolves.toBe(
+      true,
     )
 
-    expect(mocks.opaqueCore.finishChangePassword).not.toHaveBeenCalled()
-    expect(mocks.signout.doSignout).not.toHaveBeenCalled()
+    expect(mocks.opaqueCore.finishChangePassword).toHaveBeenCalledWith(
+      USER_ID,
+      'registration-record',
+      EM,
+    )
+    expect(mocks.signout.doSignout).toHaveBeenCalledWith(
+      USER_ID,
+      { trigger: 'security-policy', revokeReason: 'updatePass' },
+      EM,
+    )
   })
 
   it('send：可用账号 → 以 password-reset purpose + userId 作用域发码', async () => {

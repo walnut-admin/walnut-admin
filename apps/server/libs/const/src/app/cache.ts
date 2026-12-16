@@ -111,8 +111,6 @@ export const WalnutAdminConstAppSettingKeys = {
   APP_AUTH_PHONE: 'app.auth.phone',
 
   APP_AUTH_OPAQUE: 'app.auth.opaque',
-  // app realm 账号密码（B4，无 WASM）：只服务 miniapp/mobile-app；默认 0（关闭）
-  APP_AUTH_PASSWORD: 'app.auth.password',
   APP_AUTH_QR: 'app.auth.qrcode',
   // 本机桌面端一键登录（device intent）入口开关；默认 0，未开启时所有 /auth/device/* 50301
   APP_AUTH_DEVICE_LOGIN: 'app.auth.deviceLogin',

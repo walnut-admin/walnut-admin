@@ -32,7 +32,8 @@ import {
 /**
  * app realm 登录能力探测（计划 §3.6 / §4.3）：通道开关来自 `app.auth.*`，
  * 供应商凭据只判存在性（`vendor.ali.OSS.id/secret`、`EMAIL_*`），**只回布尔**。
- * `password` 读 `app.auth.password.authEnable`（B4），不伪造第二套开关。
+ * 旧 `password` 字段（app Argon2id）已硬切：仅保留兼容形状并恒返回 false；
+ * 统一口令能力以 `/auth/capabilities` 的 OPAQUE（`app.auth.opaque`）为准。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md
  */
 @Injectable()
@@ -76,26 +77,19 @@ export class AppAuthCapabilitiesService implements OnModuleInit {
   }
 
   async getCapabilities(): Promise<AppAuthCapabilitiesDTO> {
-    const [
-      smsEnabled,
-      smsSendEnabled,
-      emailEnabled,
-      emailSendEnabled,
-      wechatConfig,
-      passwordConfig,
-    ] = await Promise.all([
-      this.otpSettingService.getAuthEnabled('sms'),
-      this.otpSettingService.getSendEnabled('sms'),
-      this.otpSettingService.getAuthEnabled('email'),
-      this.otpSettingService.getSendEnabled('email'),
-      this.appSettingsService.getAuthWechatConfig(),
-      this.appSettingsService.getAuthPasswordConfig(),
-    ])
+    const [smsEnabled, smsSendEnabled, emailEnabled, emailSendEnabled, wechatConfig] =
+      await Promise.all([
+        this.otpSettingService.getAuthEnabled('sms'),
+        this.otpSettingService.getSendEnabled('sms'),
+        this.otpSettingService.getAuthEnabled('email'),
+        this.otpSettingService.getSendEnabled('email'),
+        this.appSettingsService.getAuthWechatConfig(),
+      ])
 
     return new AppAuthCapabilitiesDTO({
-      password: new AppAuthPasswordCapabilityDTO({
-        enabled: toSettingBoolean(passwordConfig.authEnable),
-      }),
+      // 旧 app 账号密码（Argon2id / `/auth/app/password/*`）已硬切移除：兼容响应形状
+      // 保留 `password` 字段但恒为 false；口令能力统一以 OPAQUE 为准（`/auth/capabilities`）。
+      password: new AppAuthPasswordCapabilityDTO({ enabled: false }),
       otp: new AppAuthOtpCapabilityDTO({
         sms: new AppAuthChannelCapabilityDTO({
           enabled: smsEnabled,

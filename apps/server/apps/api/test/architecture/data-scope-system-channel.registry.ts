@@ -131,11 +131,11 @@ export const DATA_SCOPE_SYSTEM_CHANNEL_EXEMPTIONS: IDataScopeSystemChannelExempt
     reason: 'OTP 发送 / 验证是未登录前置（JwtFree），按 identifier 查/建用户',
   },
   {
-    file: 'apps/api/src/modules/auth/modules/app/app-password.controller.ts',
+    file: 'apps/api/src/modules/auth/modules/opaque/login/opaque.login.controller.ts',
     kind: 'decorator',
-    owner: 'auth/app-password',
+    owner: 'auth/opaque',
     reason:
-      'app 账号密码登录在 guard 阶段（passport strategy）读账号 / 身份行，早于请求事务；handler 级系统通道只服务登录入口（set/change/reauth 仍走请求上下文）',
+      '统一 OPAQUE 登录 start / finish 在认证前执行（JwtFree），需要读账号 / 身份记录与写登录前置缓存',
   },
   {
     file: 'apps/api/src/modules/auth/modules/refresh/refresh.controller.ts',

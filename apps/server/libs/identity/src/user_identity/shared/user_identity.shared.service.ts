@@ -23,6 +23,7 @@ import {
   loginIdentityAliases,
   normalizeIdentityValue,
 } from '../login-identifier'
+import { resolveOpaquePasswordStatus } from '../opaque-format'
 import { SysUserIdentityRepositoryService } from '../repo/user_identity.repo.service'
 
 /**
@@ -219,7 +220,12 @@ export class SysUserIdentitySharedService {
     const identities = await this.userIdentityRepoService.findByUserId(userId, em)
 
     const result: SysUserIdentityStatusResponseDTO = {
-      password: { set: false, lastChanged: new Date(0) },
+      password: {
+        set: false,
+        usable: false,
+        resetRequired: false,
+        lastChanged: new Date(0),
+      },
       phoneNumber: {
         bound: false,
         maskedValue: null,
@@ -237,10 +243,10 @@ export class SysUserIdentitySharedService {
     for (const identity of identities) {
       const { type, purpose: identityPurpose, maskedValue, verified, createdAt, status } = identity
 
-      // Password has no purpose distinction
+      // Password has no purpose distinction；状态区分可用 OPAQUE 与 legacy 残留行
       if (type === WalnutAdminConstSysUserIdentityType.PASSWORD) {
         result.password = {
-          set: true,
+          ...resolveOpaquePasswordStatus(identity),
           lastChanged: createdAt,
         }
         continue

@@ -14,7 +14,6 @@ import type { DataSource } from 'typeorm'
 
 export const EMAIL_SETTING_KEY = 'app.auth.email'
 export const OPAQUE_SETTING_KEY = 'app.auth.opaque'
-export const PASSWORD_SETTING_KEY = 'app.auth.password'
 
 /** 邮箱验证码设置（与 `defaultEmailConfig` / seed 行同键；测试按需 patch） */
 export function emailSetting(patch: Record<string, unknown> = {}): string {
@@ -35,11 +34,6 @@ export function emailSetting(patch: Record<string, unknown> = {}): string {
 /** OPAQUE 设置（注册/忘记/改密全开） */
 export function opaqueSetting(patch: Record<string, unknown> = {}): string {
   return JSON.stringify({ authEnable: 1, register: 1, forget: 1, change: 1, ...patch })
-}
-
-/** app realm 账号密码登录设置 */
-export function passwordSetting(patch: Record<string, unknown> = {}): string {
-  return JSON.stringify({ authEnable: 1, ...patch })
 }
 
 export interface ClientPolicyBaselineRow {

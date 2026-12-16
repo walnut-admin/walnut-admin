@@ -6,7 +6,7 @@ import { miniAppCodeOf, ServerE2eMiniAppClient } from './miniapp-client'
 /**
  * app realm（miniapp）真实 OTP 夹具：真实 HTTP + 真实 Redis 验证码，不手搓 JWT。
  *
- * 与 `auth-app-password.server-e2e.spec.ts` 内联的 B4 登录同一条链：
+ * 与全链路 e2e 的 app realm 登录同一条链：
  * `/auth/otp/send` → 从本轮 Redis 前缀读 6 位码 → `/auth/otp/verify`（x-client-type=miniapp）
  * → 换 app AT/RT/sessionKey → 签发 per-session signKey（后续 signed 请求用）。
  * 只在 app 用户 fixture 里复用；不 mock 服务端任何一步。

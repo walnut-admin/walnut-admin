@@ -17,14 +17,6 @@ export * from './dto/identity.dto'
 
 export * from './modules/admission/index'
 
-// app realm 账号密码（B4，无 WASM）：Argon2id + reauth ticket + 失败限流
-export * from './modules/app-password/app-password.const'
-export * from './modules/app-password/app-password.dto'
-export * from './modules/app-password/app-password.hash'
-export * from './modules/app-password/app-password.module'
-export * from './modules/app-password/app-password.service'
-export * from './modules/app-password/app-password.strategy'
-
 export * from './modules/app/app-auth.module'
 export * from './modules/app/app-capabilities.dto'
 export * from './modules/app/app-capabilities.service'
@@ -83,6 +75,8 @@ export * from './modules/opaque/admin/opaque.admin.service'
 export * from './modules/opaque/core/opaque.core.module'
 export * from './modules/opaque/core/opaque.core.service'
 export * from './modules/opaque/opaque.module'
+export * from './modules/opaque/shared/opaque.audit'
+export * from './modules/opaque/user/opaque.login.service'
 export * from './modules/opaque/user/opaque.user.login.setting.service'
 export * from './modules/opaque/user/opaque.user.module'
 export * from './modules/opaque/user/opaque.user.service'
@@ -101,6 +95,11 @@ export * from './modules/otp/otp.strategy'
 export * from './modules/otp/shared/otp-abuse.service'
 export * from './modules/otp/shared/otp.shared.module'
 export * from './modules/otp/shared/otp.shared.service'
+// 口令强度 / 泄露检查（k-anonymity SHA-1 前缀查询）
+export * from './modules/password-strength/password-strength.const'
+export * from './modules/password-strength/password-strength.module'
+export * from './modules/password-strength/password-strength.service'
+
 // 口令再认证票据 + 忘记口令自助重置（OPAQUE register/change-password 的前置证明）
 export * from './modules/password/auth-password.module'
 export * from './modules/password/auth-password.service'

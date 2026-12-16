@@ -251,16 +251,5 @@
     "created_by": null,
     "created_at": "2026-12-11T00:00:00.000Z",
     "updated_at": "2026-12-11T00:00:00.000Z"
-  },
-  {
-    "id": "0a7f3d21-5c64-5e8b-9d24-7b1f6a0c3e58",
-    "setting_name": "小程序账号密码登录",
-    "setting_key": "app.auth.password",
-    "setting_value": "{\"authEnable\":0}",
-    "setting_type": "auth",
-    "remark": "authEnable: 1/0  app realm（miniapp/mobile-app）账号密码登录 / 设置 / 修改 / reauth 总开关（默认关闭）",
-    "created_by": null,
-    "created_at": "2026-12-12T00:00:00.000Z",
-    "updated_at": "2026-12-12T00:00:00.000Z"
   }
 ]

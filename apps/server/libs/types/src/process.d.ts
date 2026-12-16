@@ -62,6 +62,9 @@ declare global {
       /* 可选：已信任设备保留天数（默认 30；正整数） */
       AUTH_DEVICE_TRUST_DAYS: string
 
+      /* 可选：口令强度检查远端泄露库 range API base（缺省禁用远端，仅本地语料） */
+      AUTH_PASSWORD_BREACH_API_BASE?: string
+
       /* 可选：生产显式豁免「AUTH_ADMISSION_MODE 未设置」的启动闸（1/true 才生效） */
       AUTH_ALLOW_OBSERVE_IN_PROD?: string
       /* 可选：路由准入模式（K6 唯一准入开关；observe 默认 / entry / all / default-deny） */

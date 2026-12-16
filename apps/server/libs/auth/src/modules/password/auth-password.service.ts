@@ -1,7 +1,6 @@
 import type { LocaleType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IOtpType } from '../otp/const/otp.const'
-import { Realm } from '@walnut/contract'
 
 import type { IWalnutAdminConstSysUserIdentityType } from '@walnut-server/identity'
 import type { IAuthLoginAttemptGuard } from '../../auth.ports'
@@ -48,11 +47,6 @@ export const AUTH_PASSWORD_RESET_TOKEN_TTL_SECONDS = 600
 export const AUTH_REAUTH_OPERATION = {
   REGISTER: 'register',
   CHANGE_PASSWORD: 'change-password',
-  /**
-   * app realm 账号密码首次设置（B4）。独立操作值：OTP reauth 签发的票只能在
-   * app password set 腿上消费，不能拿去 register / change-password（反之亦然）。
-   */
-  APP_PASSWORD_SET: 'app-password-set',
   /**
    * MFA 因子首次绑定 / 换绑（Auth 内核审计）。
    * 独立操作值：一枚改密票不能在 MFA 绑定腿上消费，反之亦然。
@@ -551,8 +545,8 @@ export class AuthPasswordService {
       throw this.invalidReauthTicket()
     }
 
-    // admin 找回链路只改写 admin realm 账号的 password identity：app realm 账号
-    // （app-password-v1）一旦被 OPAQUE 格式覆盖，app 登录与会话全部失效。
+    // 找回链路对 admin / app 双域一致：app realm 旧 app-password-v1 行在账号经 OTP
+    // 证明后被 OPAQUE 格式覆盖（硬切语义），并全端下线。
     // BE-06：窗口期内 identity 被禁用 / 取消验证后也不得完成重置（与 start 同一判据）。
     const target = await this.findResetTarget(ticket.type, ticket.identifier, em)
     if (target === null || target.id !== ticket.userId) {
@@ -619,7 +613,7 @@ export class AuthPasswordService {
   }
 
   /**
-   * 找可重置账号：identity 需 status/verified，user 需 status=true 且 admin realm；
+   * 找可重置账号：identity 需 status/verified，user 需 status=true（admin / app 双域均可）；
    * 未命中返回 null（防枚举）。BE-12：与登录共用 findLoginIdentity（含 legacy 兼容）。
    */
   private async findResetTarget(type: IOtpType, normalizedIdentifier: string, em?: EntityManager) {
@@ -634,7 +628,7 @@ export class AuthPasswordService {
     }
 
     const user = await this.userRepo.findUserByUserId(found.identity.userId, em)
-    if (!user || !user.status || user.realm !== Realm.ADMIN) return null
+    if (!user || !user.status) return null
 
     return user
   }

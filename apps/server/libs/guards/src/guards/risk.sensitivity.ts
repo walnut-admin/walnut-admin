@@ -81,6 +81,36 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
   },
   {
     method: 'POST',
+    path: AuthRoutes.OPAQUE_LOGIN_START,
+    sensitivity: 'fail-close',
+    reason: '统一 OPAQUE 登录链起点（admin + app 双域）',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.OPAQUE_LOGIN_FINISH,
+    sensitivity: 'fail-close',
+    reason: '统一 OPAQUE 登录收口（admin + app 双域）：签发 AT + RT',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.OPAQUE_LOGIN_CLIENT_ERROR,
+    sensitivity: 'fail-open',
+    reason: '统一 OPAQUE 客户端错误上报：只写 auth 日志、恒抛 40103',
+  },
+  {
+    method: 'GET',
+    path: AuthRoutes.OPAQUE_USER_STATUS,
+    sensitivity: 'fail-open',
+    reason: '已认证读本人口令身份状态（set/usable/resetRequired）：不签发也不校验凭据',
+  },
+  {
+    method: 'POST',
+    path: AuthRoutes.PASSWORD_STRENGTH_CHECK,
+    sensitivity: 'fail-open',
+    reason: '口令强度 k-anonymity 查询：只读公开语料，无凭据/用户状态、不写库',
+  },
+  {
+    method: 'POST',
     path: `${AuthRoutes.OPAQUE_USER}/register/start`,
     sensitivity: 'fail-close',
     reason: '注册（补挂口令）第一腿：产生口令材料',
@@ -281,37 +311,6 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
     sensitivity: 'fail-open',
     reason:
       '统一登录能力探测：只读载体能力 / 通道可用性 / 注册策略摘要（布尔与枚举），不校验也不签发凭据',
-  },
-  // ─── app realm 账号密码（B4）───────────────────────────────────────────────
-  {
-    method: 'POST',
-    path: AuthRoutes.APP_PASSWORD_LOGIN,
-    sensitivity: 'fail-close',
-    reason: 'app 账号密码登录：验口令后签发 AT + RT（凭据面，风控缺席即拒绝）',
-  },
-  {
-    method: 'POST',
-    path: AuthRoutes.APP_PASSWORD_SET,
-    sensitivity: 'fail-close',
-    reason: '首次设置 app 口令：消费 reauth ticket 并写入口令身份',
-  },
-  {
-    method: 'POST',
-    path: AuthRoutes.APP_PASSWORD_CHANGE,
-    sensitivity: 'fail-close',
-    reason: '修改 app 口令：校验当前口令并写入口令身份 + 全端下线',
-  },
-  {
-    method: 'POST',
-    path: AuthRoutes.APP_PASSWORD_REAUTH_OTP_SEND,
-    sensitivity: 'fail-open',
-    reason: 'app 口令 reauth 发码：不校验凭据，有独立 OTP throttle 兜底',
-  },
-  {
-    method: 'POST',
-    path: AuthRoutes.APP_PASSWORD_REAUTH_OTP_VERIFY,
-    sensitivity: 'fail-close',
-    reason: 'app 口令 reauth OTP 校验：证明核，成功后发放一次性 ticket',
   },
   // ─── 小程序微信（Batch A）──────────────────────────────────────────────────
   {

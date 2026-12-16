@@ -154,6 +154,23 @@ describe('authOpaqueLoginThrottleGuard：identifier + IP tracker / 42901', () =>
     ).resolves.toBe('203.0.113.7')
   })
 
+  it('统一 OPAQUE start（body.identifier）tracker 对标识做摘要：不含原始邮箱/手机号', async () => {
+    const guard = createGuard({ increment: vi.fn() })
+    const getTracker = (
+      guard as unknown as {
+        getTracker: (req: IWalnutAdminExpressRequest, context?: ExecutionContext) => Promise<string>
+      }
+    ).getTracker.bind(guard)
+
+    const tracker = await getTracker({
+      body: { identifier: 'victim@example.com' },
+      realIp: '203.0.113.7',
+    } as unknown as IWalnutAdminExpressRequest)
+
+    expect(tracker).toMatch(/^identifier:[0-9a-f]{64}:203\.0\.113\.7$/)
+    expect(tracker).not.toContain('victim@example.com')
+  })
+
   it('>5 个不同账号连续 login/start 不触发 42900（每个账号独立 10/60s 桶）', async () => {
     const storage = createCountingStorage()
     const guard = createGuard(storage)

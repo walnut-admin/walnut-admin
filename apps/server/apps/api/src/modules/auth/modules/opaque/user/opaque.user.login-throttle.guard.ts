@@ -5,6 +5,7 @@ import type {
   ThrottlerRequest,
   ThrottlerStorage,
 } from '@nestjs/throttler'
+import { createHash } from 'node:crypto'
 import { Injectable } from '@nestjs/common'
 import { ModuleRef, Reflector } from '@nestjs/core'
 import { ThrottlerGuard } from '@nestjs/throttler'
@@ -14,8 +15,10 @@ import isNil from 'lodash/isNil.js'
 
 /**
  * OPAQUE 口令登录的专用限流守卫。
- * 与全局 guard 的差异：tracker 为 `userName + realIp`（换 deviceId 不重置，也不把
+ * 与全局 guard 的差异：tracker 为 `identifier + realIp`（换 deviceId 不重置，也不把
  * 多账号并进同一 IP 桶）；超限抛 42901（接口限流），不是默认的 42900。
+ * 统一 start 的 body 是 `identifier`（可能是邮箱 / 手机号），tracker 先做 SHA-256 摘要，
+ * 不把原始联系标识放进 tracker（Redis 键本身也由 throttler storage 再做摘要）。
  * 只读专用 `AUTH_OPAQUE_LOGIN_THROTTLE_SERVICE_KEY`，不碰全局 `THROTTLE_SERVICE_KEY`。
  */
 @Injectable()
@@ -30,10 +33,22 @@ export class AuthOpaqueLoginThrottleGuard extends ThrottlerGuard {
   }
 
   protected override async getTracker(req: IWalnutAdminExpressRequest): Promise<string> {
-    const body = req.body as { userName?: unknown } | undefined
+    const body = req.body as { userName?: unknown; identifier?: unknown } | undefined
     const userName = typeof body?.userName === 'string' ? body.userName : ''
 
-    return userName === '' ? req.realIp : `${userName}:${req.realIp}`
+    // 旧别名 / 统一 finish：body.userName 已是 canonical userName
+    if (userName !== '') {
+      return `${userName}:${req.realIp}`
+    }
+
+    // 统一 start：body.identifier 可能是邮箱 / 手机号，摘要后再进 tracker
+    const identifier = typeof body?.identifier === 'string' ? body.identifier : ''
+    if (identifier !== '') {
+      const digest = createHash('sha256').update(identifier, 'utf8').digest('hex')
+      return `identifier:${digest}:${req.realIp}`
+    }
+
+    return req.realIp
   }
 
   override async handleRequest(requestProps: ThrottlerRequest) {

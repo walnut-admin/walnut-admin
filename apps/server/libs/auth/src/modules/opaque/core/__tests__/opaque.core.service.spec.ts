@@ -434,7 +434,7 @@ describe('opaque.core：password 身份加密落库与读回（①）', () => {
         valueHash: hashStub(newRecord),
         maskedValue: '********',
         verified: true,
-        metadata: {},
+        metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
       }),
       EM,
     )
@@ -469,7 +469,7 @@ describe('opaque.core：password 身份加密落库与读回（①）', () => {
         valueHash: hashStub(record),
         maskedValue: '********',
         verified: true,
-        metadata: {},
+        metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
       }),
       EM,
     )
@@ -754,5 +754,89 @@ describe('opaque.core.startRegister：日志脱敏', () => {
       .join('\n')
     expect(logs).toContain(digestLogIdentifier(USER_NAME))
     expect(logs).not.toContain(USER_NAME)
+  })
+})
+
+/**
+ * 统一口令格式：旧 app-password-v1 / 未知显式格式绝不按 OPAQUE 读取；
+ * 存量 admin OPAQUE 行 `{}` 与新写入 `opaque-v1` 兼容可读。
+ */
+describe('opaque.core：口令身份 format 兼容门禁', () => {
+  it.each(['app-password-v1', 'future-format-v9'])(
+    'startLogin：显式 format=%s → 不调用 decrypt、等时 fake 计算 + 写一次缓存、40103',
+    async (format) => {
+      const ctx = createService({
+        user: { id: USER_ID, userName: USER_NAME },
+        identity: registrationRecord,
+        nodeEnv: 'development',
+      })
+      ctx.findByUserIdTypeAndPurposeWithValue.mockResolvedValueOnce(
+        identityRowStub(encryptStub(registrationRecord), { metadata: { format } }),
+      )
+
+      const caught = await ctx.service
+        .startLogin(USER_NAME, startLoginRequest(), DEVICE_ID, EM)
+        .catch((e: unknown) => e)
+
+      expect(caught).toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+      expect(ctx.identityCrypto.decryptValue).not.toHaveBeenCalled()
+      expect(ctx.setOpaqueServerStateCache).toHaveBeenCalledOnce()
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('reason: credential-format-unsupported'),
+      )
+    },
+  )
+
+  it.each([
+    { label: '存量 admin OPAQUE（metadata={}）', metadata: {} },
+    { label: '新写入 opaque-v1', metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 } },
+  ])('startLogin：$label 兼容可读并返回 loginResponse', async ({ metadata }) => {
+    const ctx = createService({
+      user: { id: USER_ID, userName: USER_NAME },
+      identity: registrationRecord,
+    })
+    ctx.findByUserIdTypeAndPurposeWithValue.mockResolvedValueOnce(
+      identityRowStub(encryptStub(registrationRecord), { metadata }),
+    )
+
+    await expect(
+      ctx.service.startLogin(USER_NAME, startLoginRequest(), DEVICE_ID, EM),
+    ).resolves.toEqual(expect.any(String))
+    expect(ctx.identityCrypto.decryptValue).toHaveBeenCalledOnce()
+  })
+
+  it.each(['app-password-v1', 'future-format-v9'])(
+    'verifyLoginProof（再认证 / 锁屏兜底）：format=%s → 40103',
+    async (format) => {
+      const ctx = createService({
+        user: { id: USER_ID, userName: USER_NAME },
+        identity: registrationRecord,
+      })
+      ctx.findByUserIdTypeAndPurpose.mockResolvedValueOnce(
+        identityRowStub(encryptStub(registrationRecord), { metadata: { format } }),
+      )
+
+      await expect(
+        ctx.service.verifyLoginProof(USER_NAME, 'finish', DEVICE_ID, EM, 'reauth'),
+      ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+    },
+  )
+
+  it('writeOpaquePasswordIdentity：所有写腿落 metadata.format=opaque-v1', async () => {
+    const { service, upsertIdentity } = createService({
+      user: { id: USER_ID, userName: USER_NAME },
+      identity: null,
+    })
+
+    await service.writeOpaquePasswordIdentity(USER_ID, registrationRecord, EM)
+
+    expect(upsertIdentity).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
+        verified: true,
+        status: true,
+      }),
+      EM,
+    )
   })
 })

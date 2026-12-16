@@ -173,10 +173,25 @@ class SysUserIdentityStatusOTPItemDTO extends RealPickType(SysUserIdentityDTO, [
 class SysUserIdentityStatusPasswordDTO {
   @WalnutAdminDecoratorFieldBoolean({
     swaggerOptions: {
-      description: 'Whether the password is set',
+      description: 'Whether a password identity row exists (including legacy app-password rows)',
     },
   })
   set: boolean
+
+  @WalnutAdminDecoratorFieldBoolean({
+    swaggerOptions: {
+      description:
+        'Whether the password identity is usable OPAQUE (compatible format + verified/active)',
+    },
+  })
+  usable: boolean
+
+  @WalnutAdminDecoratorFieldBoolean({
+    swaggerOptions: {
+      description: 'Whether the password identity is unusable and requires an OTP-proven reset/set',
+    },
+  })
+  resetRequired: boolean
 
   @WalnutAdminDecoratorFieldDate({
     swaggerOptions: {

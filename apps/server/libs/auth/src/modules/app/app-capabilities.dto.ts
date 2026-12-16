@@ -17,7 +17,8 @@ import { ClientType, Realm } from '@walnut/contract'
  * `GET /auth/app/capabilities` 的 wire DTO（B2，B3 登录页消费）。
  *
  * 只回布尔值：通道开关 / 发送开关 / 供应商凭据是否就绪。**不含**标识、密钥、
- * 模板或供应商账号。`password` 来自 `app.auth.password.authEnable`（B4 起）。
+ * 模板或供应商账号。`password` 为兼容形状，旧 app 口令硬切后恒为 false；
+ * 统一 OPAQUE 能力由 `/auth/capabilities` 暴露。
  */
 export class AppAuthChannelCapabilityDTO {
   constructor(partial: Partial<AppAuthChannelCapabilityDTO>) {

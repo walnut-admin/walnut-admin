@@ -4,7 +4,6 @@ import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { createHash, randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import * as opaque from '@serenity-kit/opaque'
-import { APP_PASSWORD_IDENTITY_FORMAT, hashAppPassword } from '@walnut-server/auth'
 import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import {
@@ -12,6 +11,7 @@ import {
   SysUserIdentitySharedService,
   SysUserSharedService,
 } from '@walnut-server/identity'
+import { ClientType, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient, walnutCacheKey } from '../helpers/api-client'
@@ -27,10 +27,7 @@ import {
   emailSetting,
   OPAQUE_SETTING_KEY,
   opaqueSetting,
-  PASSWORD_SETTING_KEY,
-  passwordSetting,
 } from '../helpers/auth-policy-fixtures'
-import { decodeJwtPayload } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
 import { clearOtpSendQuota } from '../helpers/otp-abuse'
 
@@ -38,7 +35,7 @@ import { clearOtpSendQuota } from '../helpers/otp-abuse'
  * R2-C · 身份状态/verified 强制与 OTP 注册域/滥用（BE-02 / BE-06 / TS-04）。
  * OTP：adminSignup 默认关闭、header 优先 body/query、native 注册域恒 app、显式开启；
  * 滥用冷却跨 realm/声明统一（miniapp 发码后 admin-web 自报仍 42901）；
- * identity 状态：OTP / OPAQUE / app-password / password-reset 的 status/verified 判据。
+ * identity 状态：OTP / OPAQUE / legacy app-password 硬切 / password-reset 的判据。
  */
 
 const PASSWORD = 'App-Password-2026!'
@@ -112,6 +109,10 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
       client.unsigned('POST', client.apiPath(path), body, {
         'x-client-type': clientType,
         'x-device-id': client.deviceId,
+        // ADR 0044：mobile-app 标准 cap.js（无 cookie → X-Cap-Token header）
+        ...(clientType === ClientType.MOBILE_APP
+          ? { [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: client.capToken }
+          : {}),
       }),
     )
   }
@@ -275,7 +276,6 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
     restoreSettings = await overrideAppSettings(app, {
       [EMAIL_SETTING_KEY]: emailSetting(),
       [OPAQUE_SETTING_KEY]: opaqueSetting(),
-      [PASSWORD_SETTING_KEY]: passwordSetting(),
     })
   })
 
@@ -546,65 +546,48 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
     expect(typeof ok.accessToken).toBe('string')
   })
 
-  it('app-password 身份（BE-06）：登录邮箱或 password 行 status/verified 不满足均 40103', async () => {
+  it('legacy app-password 行（硬切）：统一 OPAQUE 登录不读取、不按口令校验，统一 40103；旧路由已移除', async () => {
     const email = `id-app-pw-${seed8}@example.com`
     const user = await createAppUser('id-app-pw-user', email)
     const repo = app.get(SysUserIdentityRepositoryService)
-    const hash = await hashAppPassword(PASSWORD)
     await repo.upsertIdentity({
       userId: user.id,
       type: 'password',
       purpose: 'login',
-      value: identityShared().encryptValue(JSON.stringify(hash)),
+      // 旧 Argon2id JSON 形态：绝不能被当作 OPAQUE registration record 解析
+      value: identityShared().encryptValue(
+        JSON.stringify({ algorithm: 'argon2id', hash: 'legacy-app-password-hash' }),
+      ),
       valueHash: identityShared().generateValueHash(`app-password:${user.id}`),
       maskedValue: '********',
       verified: true,
       verifiedAt: new Date(),
       isPrimary: true,
       status: true,
-      metadata: { format: APP_PASSWORD_IDENTITY_FORMAT, algo: 'argon2id' },
+      metadata: { format: 'app-password-v1', algo: 'argon2id' },
     })
 
-    const attempt = async (password = PASSWORD) =>
-      nativePost(native, 'miniapp', '/auth/app/password/login', {
-        type: 'email',
-        identifier: email,
-        password,
-      })
-
-    const baseline = await attempt()
-    expectOk(baseline, 'app password baseline login')
-    const baselineData = bodyOf<{ accessToken: string; refreshToken?: string }>(baseline).data
-    expect(decodeJwtPayload(baselineData.accessToken).realm).toBe('app')
-    expect(typeof baselineData.refreshToken).toBe('string')
-    expect(await activeRtCount(user.id, native.deviceId)).toBe(1)
-
-    // 清掉基线 RT，逐一验证四个状态组合均 40103 且不新增 RT
-    await pg().query('DELETE FROM auth_refresh_token WHERE user_id = $1', [user.id])
-
-    await setIdentityFlags(email, { verified: false })
-    expect(bodyOf(await attempt()).code).toBe(
+    api.setAuth(null)
+    api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+    const { startLoginRequest } = opaque.client.startLogin({ password: PASSWORD })
+    const start = await api.anon('POST', api.apiPath('/auth/opaque/login/start'), {
+      identifier: email,
+      identifierType: 'email',
+      start: startLoginRequest,
+    })
+    expect(bodyOf(start).code).toBe(
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS,
     )
-    await setIdentityFlags(email, { verified: true, status: false })
-    expect(bodyOf(await attempt()).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS,
-    )
-    await setIdentityFlags(email, { status: true })
+    expect(await activeRtCount(user.id, api.deviceId)).toBe(0)
 
-    await setPasswordIdentityFlags(user.id, { verified: false })
-    expect(bodyOf(await attempt()).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS,
-    )
-    await setPasswordIdentityFlags(user.id, { verified: true, status: false })
-    expect(bodyOf(await attempt()).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS,
-    )
+    // 旧路由已移除（不再接受口令登录）
+    const removed = await nativePost(native, 'miniapp', '/auth/app/password/login', {
+      type: 'email',
+      identifier: email,
+      password: PASSWORD,
+    })
+    expect(bodyOf(removed).code).toBe(WalnutAdminConstAppResponseCode.NOT_FOUND)
     expect(await activeRtCount(user.id, native.deviceId)).toBe(0)
-
-    // 全部恢复后登录成功
-    await setPasswordIdentityFlags(user.id, { status: true, verified: true })
-    expectOk(await attempt(), 'app password login after flags restored')
   })
 
   it('password reset 身份状态（BE-06）：identity 停用/未验证静默不发码、start 40000、finish 复核 40103', async () => {
