@@ -22,6 +22,7 @@ import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 import { setupStore } from '@/store/pinia'
 import { isDev } from '@/utils/constant/vue'
 import { installDesktopDeviceLogin } from '@/utils/desktop/device-login'
+import { installDesktopQrDeepLink } from '@/utils/desktop/qr-deep-link-install'
 import { setupAppAxios } from '@/utils/http'
 import { reportRuntimeFatal } from './runtime-error'
 import { setupAnalytics, setupDeviceId, setupFingerprint, setupSign } from './scripts'
@@ -279,6 +280,15 @@ export async function bootstrapApp(app: App): Promise<BootstrapResult> {
         router.onError((error) => {
           reportRuntimeFatal(error, 'router.onError（页面资源加载失败；多半是刚发版、刷新即可）')
         })
+      },
+    },
+    // 桌面壳 QR 深链（auth/qr / qr/confirm）：订阅 preload 桥，把内存 ticket 交给确认页；
+    // 必须在 router 之后（导航要等 AppRouter ready），浏览器里是 no-op。
+    {
+      name: 'desktop-qr-deep-link',
+      level: 'optional',
+      run: () => {
+        installDesktopQrDeepLink()
       },
     },
     { name: 'sentry', level: 'optional', run: () => setupSentry(app, router!) },

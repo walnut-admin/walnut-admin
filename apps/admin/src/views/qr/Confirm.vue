@@ -5,6 +5,10 @@ import { confirmQrTicketAPI, scanQrTicketAPI } from '@/api/auth/qr'
 import { useAppI18n } from '@/locales/index'
 import { mainoutConst } from '@/router/routes/mainout'
 import {
+  subscribePendingQrDeepLinkTicket,
+  takePendingQrDeepLinkTicket,
+} from '@/utils/desktop/qr-deep-link'
+import {
   createQrConfirmController,
   focusDenyButton,
   parseQrConfirmTicket,
@@ -12,14 +16,10 @@ import {
 } from './qr-confirm'
 
 /**
- * QR 确认页（计划 §3.4 / §7.3 Q2）。
- *
- * - 需要 admin 登录（路由 `_auth: true`）；
- * - 只消费服务端 `QrScanResponse`，**不展示 / 不持有** 发起端 Web AT / RT / sessionKey；
- * - ticket 只从 URL fragment `#t=<ticket>` 读取（不进 query / path / Referrer）；
- * - 默认焦点在「拒绝」，approve / deny 都是显式动作。
- *
- * 打开方式：`/qr/confirm#t=<ticket>`（App / 桌面壳扫码后转交 ticket）。
+ * QR 确认页（计划 §3.4 / §7.3 Q2）：需要 admin 登录（`_auth: true`），只消费服务端
+ * `QrScanResponse`，不持有发起端 AT / RT / sessionKey。ticket 来自桌面壳深链内存槽（优先，
+ * 不进 URL / 存储 / 日志）或直接打开的 `#t=<ticket>` fragment；深链绝不自动 approve / 登录，
+ * 默认焦点在「拒绝」，approve / deny 都由用户显式点击。
  */
 defineOptions({
   name: 'QrConfirm',
@@ -49,17 +49,39 @@ function onBackToSignIn() {
   void router.push({ name: mainoutConst.auth.name })
 }
 
-onMounted(async () => {
-  await load(parseQrConfirmTicket(route.hash))
+async function loadTicket(ticket: string | null) {
+  await load(ticket)
 
   if (phase.value === 'ready') {
     // 默认焦点 = 拒绝；等 v-if 分支渲染出按钮后再聚焦。
     await nextTick()
     focusDenyButton()
   }
+}
+
+let unsubscribeDeepLink: (() => void) | null = null
+
+onMounted(async () => {
+  // 先订阅再消费：已挂载时后到的深链也能替换当前 ticket（无需刷新/重挂载）。
+  unsubscribeDeepLink = subscribePendingQrDeepLinkTicket(() => {
+    const pending = takePendingQrDeepLinkTicket()
+    if (pending !== null) void loadTicket(pending.ticket)
+  })
+
+  const pending = takePendingQrDeepLinkTicket()
+  if (pending !== null) {
+    await loadTicket(pending.ticket)
+    return
+  }
+
+  await loadTicket(parseQrConfirmTicket(route.hash))
 })
 
-onBeforeUnmount(dispose)
+onBeforeUnmount(() => {
+  unsubscribeDeepLink?.()
+  unsubscribeDeepLink = null
+  dispose()
+})
 </script>
 
 <template>

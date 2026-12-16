@@ -40,7 +40,11 @@ import { useAppStoreRoute } from '@/store/modules/app/app-route'
 import { useAppStoreSecurity } from '@/store/modules/app/app-security'
 import { useAppStoreTab } from '@/store/modules/app/app-tab'
 import { useStoreCompCapJS } from '@/store/modules/component/comp-capjs'
-import { getAccessTokenRef, hydrateAccessTokenStorage } from '@/store/modules/user/access-token'
+import {
+  getAccessTokenRef,
+  getAccessTokenValue,
+  hydrateAccessTokenStorage,
+} from '@/store/modules/user/access-token'
 import { executeRoleModeSwitch, executeRoleSwitch } from '@/store/modules/user/role-switch'
 import { publishSessionKey, publishSignout } from '@/store/modules/user/session-key-sync'
 import { clearSessionMarker, setSessionMarker } from '@/store/modules/user/session-marker'
@@ -48,6 +52,11 @@ import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
 import { notifyDesktopDeviceLoginAuthReady } from '@/utils/desktop/device-login'
+import {
+  completeDesktopQrDeepLinkAfterAuth,
+  resetDesktopQrDeepLinkOnPrincipalChange,
+  resetDesktopQrDeepLinkState,
+} from '@/utils/desktop/qr-deep-link-install'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
 
@@ -76,6 +85,21 @@ function loadOpaque(): Promise<OpaqueModule> {
     })
 
   return opaqueModulePromise
+}
+
+/** 从 JWT payload 解 userId（只解码不验签；仅用于判断登录主体是否变化）。 */
+function decodeTokenUserId(token: string | null | undefined): string | null {
+  if (token === null || token === undefined || token === '') return null
+  const segment = token.split('.')[1]
+  if (!segment) return null
+  try {
+    const base64 = segment.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
+    const parsed = JSON.parse(atob(padded)) as { userId?: unknown }
+    return typeof parsed.userId === 'string' && parsed.userId !== '' ? parsed.userId : null
+  } catch {
+    return null
+  }
 }
 
 type RememberStorage = Ref<Partial<Omit<LoginFormModel, 'rememberMe'>> | null>
@@ -175,6 +199,8 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       this.setAccessToken('')
       // HAS_SESSION 只是恢复线索：AT 已清，不能再让下一个标签页/刷新尝试恢复。
       clearSessionMarker()
+      // 登出 / 会话终止属于认证边界：深链待处理票与 handled 去重表一并清空。
+      resetDesktopQrDeepLinkState()
     },
 
     /**
@@ -272,6 +298,13 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       // 走「向其它标签页请求 → 拿不到就回登录页」，而不是直接以为未登录。
       setSessionMarker(true)
 
+      // 账号切换（旧会话主体存在且与新 AT 不同）：登录前的深链待处理票 / 去重表
+      // 属于上一个账号边界，不能带入新主体；首次登录（无旧主体）保留待处理票供接续。
+      resetDesktopQrDeepLinkOnPrincipalChange(
+        decodeTokenUserId(getAccessTokenValue()),
+        decodeTokenUserId(at),
+      )
+
       // set tokens
       this.setAccessToken(at)
 
@@ -302,6 +335,10 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
 
       // send beacon
       sendUserMonitorBeacon({ userId: userStoreProfile.profile.id, auth: true })
+
+      // 登录前收到桌面壳 QR 深链（未登录被守卫重定向到 /auth）：优先接续到确认页，
+      // 不要再 goIndex 把用户带离确认页。ticket 只在内存槽里，不写 URL。
+      if (await completeDesktopQrDeepLinkAfterAuth()) return
 
       // push to the index menu
       await appStoreMenu.goIndex()
