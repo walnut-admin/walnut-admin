@@ -1,12 +1,11 @@
-import process from 'node:process'
+import { getProcessEnv } from './env'
 
 /**
- * Auth 清理任务（R3-B2）的**受控值真源**：任务名、保留窗口默认值、dry-run 解析、
- * Redis 指标记录键与记录形状。
- *
- * 为什么在 const 而不是 config：清理 env 需要 auth / system / observability / cache
- * 四层共用同一份口径；这里只做纯函数 + 常量，接入 `app.config.ts` 时以本文件为默认值来源。
- * `AUTH_CLEANUP_DRY_RUN` 只对**新增**清理任务生效（RT purge / 过期撤销沿用既有行为）。
+ * Auth 清理任务的受控值真源：任务名、保留窗口默认值、dry-run 解析、Redis 指标记录形状。
+ * 为什么在 const 而不是 config：auth / system / observability / cache 四层共用同一份口径。
+ * 保留窗口 / dry-run 目标迁往 Policy Center `auth.cleanup.retention`；store 读腿落地前保留
+ * `AUTH_*_RETENTION_DAYS` / `AUTH_CLEANUP_DRY_RUN` 为内部过渡 env，默认值仍是本文件常量。
+ * // LINK: apps/docs/src/zh-CN/content/plans/backend-env-config-governance-plan.md
  */
 
 /** 清理任务名（与 `@Cron` 方法名 / 锁键保持一致，进 Prometheus `job` 标签） */
@@ -72,7 +71,7 @@ function readBoolean(value: string | undefined, fallback: boolean): boolean {
  * RT 保留 >=1 天（默认 7）；日志保留 >=30 天（默认 180）；dry-run 接受 1/true/0/false。
  */
 export function resolveAuthCleanupConfig(
-  env: Record<string, string | undefined> = process.env,
+  env: Record<string, string | undefined> = getProcessEnv(),
 ): IWalnutAdminAuthCleanupConfig {
   return {
     rtRetentionDays: readIntegerAtLeast(

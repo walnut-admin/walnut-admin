@@ -13,9 +13,8 @@ import {
  * - `observe` / `entry` / `all` / `default-deny` → 原值，`explicit=true`；
  * - 其它值抛受控错误（脏值不静默回落）。
  *
- * K6 已删除 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS`
- * 的解析与 config 字段。部署环境仍设置旧 env 不会启动失败：它们被完全忽略，
- * 只由 `legacyAuthEnvWarnings` 在启动日志里点名（见 main.ts）。
+ * 历史开关（`AUTH_REALM_ENFORCE` 等）已从 schema / 模板 / 代码彻底移除；
+ * 出现时按普通未知 env 忽略，不再有专门的遗留告警面。
  */
 export interface IWalnutAuthAdmissionModeResolution {
   mode: IWalnutAdminConstAppAuthAdmissionMode
@@ -23,13 +22,6 @@ export interface IWalnutAuthAdmissionModeResolution {
 }
 
 export const AUTH_ADMISSION_MODE_ALLOWED_VALUES = 'observe/entry/all/default-deny'
-
-/** K6：已删除的历史开关。出现即忽略 + 启动 warn（不再参与任何判定）。 */
-export const LEGACY_AUTH_ENV_NAMES = [
-  'AUTH_REALM_ENFORCE',
-  'AUTH_CLIENT_ENFORCE',
-  'AUTH_ADMISSION_OBLIGATIONS',
-] as const
 
 /** 唯一的准入模式解析口径（启动校验 / ConfigService 工厂共用） */
 export function readAuthAdmissionMode(
@@ -56,21 +48,9 @@ export function readAuthAdmissionMode(
   )
 }
 
-/** 启动校验入口：只校验 `AUTH_ADMISSION_MODE`（旧开关已删除，不参与解析） */
+/** 启动校验入口：只校验 `AUTH_ADMISSION_MODE`（旧开关已从代码移除，不参与解析） */
 export function assertAuthEnforceEnv(env: Record<string, unknown>): void {
   readAuthAdmissionMode(env.AUTH_ADMISSION_MODE, 'AUTH_ADMISSION_MODE')
-}
-
-/**
- * 旧开关的启动告警：出现即忽略（不失败），但必须让部署方看见并删除。
- * 不含值（避免把历史配置原文写进日志）；只点名 env。
- */
-export function legacyAuthEnvWarnings(env: Record<string, unknown>): string[] {
-  return LEGACY_AUTH_ENV_NAMES.filter((name) => env[name] !== undefined).map(
-    (name) =>
-      `[AuthConfig] ${name} 已废弃（K6 起忽略该值）：准入只由 AUTH_ADMISSION_MODE 决定。` +
-      '请从部署环境 / env 文件中删除。',
-  )
 }
 
 const TRUE_VALUES = new Set(['1', 'true'])

@@ -2,50 +2,34 @@ import { describe, expect, it } from 'vitest'
 import { buildAuthConfig } from '../modules/auth.config'
 
 /**
- * `AUTH_RT_REUSE_GRACE_SECONDS` 等数值 env 的解析口径。
- *
- * 旧实现 `readNumber` 用 `parsed > 0` 拒绝 0 —— `AUTH_RT_REUSE_GRACE_SECONDS=0`
- *（关掉 reuse 宽限、立即判重放）会被静默回落成 10 秒，等于配置不生效。
- * 0 是合法值（ttl / 宽限都可以为 0），合法判据应是「非负有限数」。
+ * auth.config 的运行时默认值：reuse 宽限 / device 信任期 / 绝对会话上限不再由 env 覆盖；
+ * 默认值来自代码常量与 `@walnut/contract` 的 `REALM_POLICY`。
+ * 运行时调整留待 Policy Center 有界策略（见 plans/backend-env-config-governance-plan.md）。
  */
-describe('auth.config 数值 env 解析', () => {
-  it('reuseGraceSeconds：AUTH_RT_REUSE_GRACE_SECONDS=0 可配（0 = 无宽限，不是回落 10）', () => {
-    const config = buildAuthConfig({ AUTH_RT_REUSE_GRACE_SECONDS: '0' })
-    expect(config.client.reuseGraceSeconds).toBe(0)
-  })
-
-  it('未配置 → 10 秒', () => {
+describe('auth.config 运行时默认值（已移除 env 覆盖）', () => {
+  it('reuseGraceSeconds 固定为代码默认 10 秒（忽略遗留 env）', () => {
     expect(buildAuthConfig({}).client.reuseGraceSeconds).toBe(10)
-  })
-
-  it('负数 / 非数字 → 回落 10 秒（脏配置不生效）', () => {
+    expect(buildAuthConfig({ AUTH_RT_REUSE_GRACE_SECONDS: '0' }).client.reuseGraceSeconds).toBe(10)
     expect(buildAuthConfig({ AUTH_RT_REUSE_GRACE_SECONDS: '-1' }).client.reuseGraceSeconds).toBe(10)
     expect(buildAuthConfig({ AUTH_RT_REUSE_GRACE_SECONDS: 'abc' }).client.reuseGraceSeconds).toBe(
       10,
     )
   })
 
-  it('绝对上限 env 仍可覆盖（0 视作未配置，由策略服务回落到内置默认）', () => {
+  it('绝对上限来自契约 REALM_POLICY（admin 7 天 / app 30 天；忽略遗留 env）', () => {
     const config = buildAuthConfig({
       AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN: '123',
       AUTH_DEFAULT_ABSOLUTE_TTL_APP: '456',
     })
-    expect(config.client.absoluteTtlAdmin).toBe(123)
-    expect(config.client.absoluteTtlApp).toBe(456)
-
-    const zero = buildAuthConfig({ AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN: '0' })
-    expect(zero.client.absoluteTtlAdmin).toBe(0)
+    expect(config.client.absoluteTtlAdmin).toBe(7 * 24 * 60 * 60)
+    expect(config.client.absoluteTtlApp).toBe(30 * 24 * 60 * 60)
   })
 
-  it('device.trustDays：默认 30 天，AUTH_DEVICE_TRUST_DAYS 可覆盖', () => {
+  it('device.trustDays 固定为代码默认 30 天（忽略遗留 env / 脏值）', () => {
     expect(buildAuthConfig({}).device.trustDays).toBe(30)
-    expect(buildAuthConfig({ AUTH_DEVICE_TRUST_DAYS: '7' }).device.trustDays).toBe(7)
-  })
-
-  it('device.trustDays：0 / 负数 / 非数字回落 30（信任期不允许归零或 NaN）', () => {
-    expect(buildAuthConfig({ AUTH_DEVICE_TRUST_DAYS: '0' }).device.trustDays).toBe(30)
-    expect(buildAuthConfig({ AUTH_DEVICE_TRUST_DAYS: '-3' }).device.trustDays).toBe(30)
-    expect(buildAuthConfig({ AUTH_DEVICE_TRUST_DAYS: 'abc' }).device.trustDays).toBe(30)
+    for (const value of ['7', '0', '-3', 'abc']) {
+      expect(buildAuthConfig({ AUTH_DEVICE_TRUST_DAYS: value }).device.trustDays, value).toBe(30)
+    }
   })
 })
 

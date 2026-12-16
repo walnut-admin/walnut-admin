@@ -11,7 +11,6 @@ import { NestFactory, Reflector } from '@nestjs/core'
 import { getDataSourceToken } from '@nestjs/typeorm'
 import { apiReference } from '@scalar/nestjs-api-reference'
 import { AppTechRedisService } from '@walnut-server/cache'
-import { legacyAuthEnvWarnings } from '@walnut-server/config/utils/auth-enforce'
 import {
   authRuntimeWarnings,
   formatAuthRuntimeSummary,
@@ -53,16 +52,12 @@ async function bootstrap() {
   const env = configService.get<string>('NODE_ENV')!
 
   // 强制开关的生效值与来源必须启动可见（grep `[AuthConfig]`），且不含任何 secret。
-  // K6：旧 env 已删除，出现即忽略 + warn（部署方需从 env 文件删除）。
   const authConfig = configService.get<IWalnutAuthConfig>('auth')
   if (authConfig !== undefined) {
     console.log(formatAuthRuntimeSummary(authConfig, { nodeEnv: env }))
     for (const warning of authRuntimeWarnings(authConfig, { nodeEnv: env })) {
       console.warn(warning)
     }
-  }
-  for (const warning of legacyAuthEnvWarnings(process.env)) {
-    console.warn(warning)
   }
 
   // 2A：JWT key ring 的启动可见面（grep `[AuthKeys]`）。只打印 kid 列表与保留期提示，

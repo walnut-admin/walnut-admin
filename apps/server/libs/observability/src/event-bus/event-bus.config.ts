@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
-import process from 'node:process'
+import { getProcessEnv } from '@walnut-server/const/app/env'
 import { AUTH_BUS_DEDUPE_MAX_ENTRIES, AUTH_BUS_DEDUPE_TTL_MS } from './event-bus.types'
 
 /**
@@ -56,7 +56,7 @@ function readTrimmed(value: string | undefined): string | undefined {
 
 /** 默认通道名：与 `AppTechCacheService` 的键前缀同源（`APP_CACHE_PREFIX` 可覆盖） */
 export function resolveAuthEventBusChannel(
-  env: Record<string, string | undefined> = process.env,
+  env: Record<string, string | undefined> = getProcessEnv(),
 ): string {
   const explicit = readTrimmed(env.AUTH_EVENT_BUS_CHANNEL)
   if (explicit !== undefined) return explicit
@@ -67,7 +67,7 @@ export function resolveAuthEventBusChannel(
 
 /** 实例标识：`INSTANCE_ID` > `HOSTNAME` > os.hostname() > randomUUID() */
 export function resolveInstanceId(
-  env: Record<string, string | undefined> = process.env,
+  env: Record<string, string | undefined> = getProcessEnv(),
   fallbackHostname: string = hostname(),
 ): string {
   return (
@@ -79,7 +79,7 @@ export function resolveInstanceId(
 }
 
 export function resolveAuthEventBusConfig(
-  env: Record<string, string | undefined> = process.env,
+  env: Record<string, string | undefined> = getProcessEnv(),
 ): IAuthEventBusConfig {
   return {
     enabled: readBoolean(env.AUTH_EVENT_BUS_ENABLED, AUTH_EVENT_BUS_DEFAULTS.enabled),
@@ -98,7 +98,7 @@ export function resolveAuthEventBusConfig(
 
 /** socket reconcile 周期（默认 60s，最小 5s；0 / 非数字回落默认） */
 export function resolveSocketReconcileConfig(
-  env: Record<string, string | undefined> = process.env,
+  env: Record<string, string | undefined> = getProcessEnv(),
 ): IAuthSocketReconcileConfig {
   return {
     intervalMs: readIntegerAtLeast(

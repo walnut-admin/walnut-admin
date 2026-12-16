@@ -1,6 +1,6 @@
-import process from 'node:process'
 import { DocumentBuilder } from '@nestjs/swagger'
 import AppConfig from '@walnut-server/config/modules/app.config'
+import { getProcessEnv } from '@walnut-server/const/app/env'
 
 /**
  * Swagger 文档 options 的**唯一来源** —— main.ts（运行时挂 /api 标量文档）与 apps/cli/src/export-openapi.ts（离线导出 openapi.json）共用，保证导出物与在线文档同源。二者都经 common/swagger/swagger.document.ts 的 createSwaggerDocument 取文档（那里还负责按 guard 元数据批量注入 bearer 声明）。
@@ -24,7 +24,7 @@ export function buildSwaggerDocumentOptions() {
       ].join('\n'),
     )
     // https://docs.npmjs.com/cli/v10/using-npm/scripts
-    .setVersion(process.env.npm_package_version!)
+    .setVersion(getProcessEnv().npm_package_version!)
     .addBearerAuth()
 
   const serverUrl = buildSwaggerServerUrl()

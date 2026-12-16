@@ -5,14 +5,12 @@ import * as process from 'node:process'
 import { DataSource } from 'typeorm'
 
 /**
- * TypeORM migration 专用 CLI 数据源（`migration:run` / `migration:revert` 的 `-d` 入口）。
- *
- * 与运行时 `WalnutPGConfigService` 同源：连接四要素读同一组 `DATABASE_PG_*`，但角色不同 ——
- * 本文件走 `DATABASE_PG_USER`（DDL 权限），运行时走 `DATABASE_PG_APP_USER`（受 RLS 约束），
- * 两通道分离是 RLS 生效前提；`synchronize: false`，schema 演进一律走迁移。
- * typeorm CLI 用 Node 原生类型剥离直接执行（无 Nest DI / dotenvx），所以用 `node:fs` 手动解析
- * env（与 `readEnvLocal` 同模式）；`process.cwd()` 定位，只应从 `apps/server/` 运行；语法只允许
- * 可剥离 TS（不用 enum / 参数属性 / 装饰器 / namespace）。
+ * TypeORM migration 专用 CLI 数据源（migration:run / migration:revert 的 -d 入口）。
+ * 与运行时同源：连接四要素读 DATABASE_PG_*，但走 DATABASE_PG_USER（DDL）而非运行时 RLS 角色。
+ * typeorm CLI 用 Node 原生类型剥离直接执行（无 Nest DI / dotenvx），故用 node:fs 手动解析 env；
+ * process.cwd() 定位，只应从 apps/server/ 运行；语法只允许可剥离 TS（无 enum / 参数属性等）。
+ * env 治理例外：本文件不能走 @walnut-server/* 别名，是唯一允许裸读 process.env.NODE_ENV
+ * 的非配置层 CLI 入口（仅决定加载哪份 env-local，不承载业务配置）。
  */
 
 function readEnvLocal(key: string): string {

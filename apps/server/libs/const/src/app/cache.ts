@@ -93,7 +93,6 @@ export const WalnutAdminConstAppSettingKeys = {
   APP_GLOBAL_BROWSER_WHITELIST: 'app.global.browserWhiteList',
   APP_GLOBAL_CAPJS_CONFIG: 'app.global.capjs.config',
   APP_GLOBAL_FORCE_QUIT_CONFIG: 'app.global.forceQuit.config',
-  APP_GLOBAL_CRYPTO_HKDF: 'app.crypto.hkdfInfo',
 
   APP_FUNCTIONAL_ROLE: 'app.functional.role',
   APP_FUNCTIONAL_FRONT: 'app.functional.front',

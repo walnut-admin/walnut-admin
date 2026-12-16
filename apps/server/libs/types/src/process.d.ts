@@ -59,11 +59,11 @@ declare global {
       AUTH_WEBAUTHN_RPID: string
       AUTH_WEBAUTHN_ORIGIN: string
 
-      /* 可选：已信任设备保留天数（默认 30；正整数） */
-      AUTH_DEVICE_TRUST_DAYS: string
-
       /* 可选：口令强度检查远端泄露库 range API base（缺省禁用远端，仅本地语料） */
       AUTH_PASSWORD_BREACH_API_BASE?: string
+
+      /* 可选：桌面端一键登录摘要签名私钥（Ed25519 PKCS#8 DER base64url；缺失关闭设备 intent） */
+      DESKTOP_SUMMARY_PRIVATE_KEY?: string
 
       /* 可选：生产显式豁免「AUTH_ADMISSION_MODE 未设置」的启动闸（1/true 才生效） */
       AUTH_ALLOW_OBSERVE_IN_PROD?: string
@@ -75,15 +75,6 @@ declare global {
       AUTH_ADMISSION_MANIFEST_ALLOW_STALE?: string
       /* 可选：allow-stale 到期日（严格 YYYY-MM-DD，UTC 日终；启用时缺省 / 过期即启动失败） */
       AUTH_ADMISSION_MANIFEST_ALLOW_STALE_UNTIL?: string
-      /* 可选：RT reuse 宽限（秒，0 = 无宽限） */
-      AUTH_RT_REUSE_GRACE_SECONDS: string
-      /* 可选：DB 无策略行时的端级兜底（最大会话数 / 新登录策略 / 替换范围） */
-      AUTH_CLIENT_MAX_SESSIONS: string
-      AUTH_CLIENT_ON_NEW_LOGIN: string
-      AUTH_CLIENT_REPLACE_SCOPE: string
-      /* 可选：绝对上限兜底（秒） */
-      AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN: string
-      AUTH_DEFAULT_ABSOLUTE_TTL_APP: string
 
       /* 可选：小程序微信通道（缺失时该通道不可用，不影响服务启动） */
       WECHAT_MINIAPP_APPID: string

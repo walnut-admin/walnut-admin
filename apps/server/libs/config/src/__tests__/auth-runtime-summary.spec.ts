@@ -5,7 +5,7 @@ import { authRuntimeWarnings, formatAuthRuntimeSummary } from '../utils/auth-run
 /**
  * 启动摘要 `[AuthConfig]`：只打印生效值 + 来源（env / default），可 grep、可对账。
  * 绝不打印任何 secret（AT/RT 签名密钥、OAuth clientSecret、Opaque/加密根都不在摘要面）。
- * K6 后摘要只保留 `admissionMode` 一个准入轴；旧开关 / obligations 已删除。
+ * 摘要只保留 `admissionMode` 一个准入轴；数值为代码 / 契约默认。
  */
 describe('auth-runtime-summary：启动摘要纯函数', () => {
   it('未显式设置 → observe(source=default)，数值默认值来自 auth.config', () => {
@@ -29,22 +29,6 @@ describe('auth-runtime-summary：启动摘要纯函数', () => {
     })
 
     expect(line).toContain('admissionMode=entry(source=env)')
-  })
-
-  it('旧开关出现不改变摘要（K6：忽略 + warn 由 main 输出）', () => {
-    const line = formatAuthRuntimeSummary(
-      buildAuthConfig({
-        AUTH_REALM_ENFORCE: '1',
-        AUTH_CLIENT_ENFORCE: '1',
-        AUTH_ADMISSION_OBLIGATIONS: 'policy',
-      }),
-      { nodeEnv: 'production' },
-    )
-
-    expect(line).toContain('admissionMode=observe(source=default)')
-    expect(line).not.toContain('realmEnforce')
-    expect(line).not.toContain('clientEnforce')
-    expect(line).not.toContain('obligations')
   })
 
   it('不打印任何 secret（OAuth / JWT / 加密根都不出现在摘要里）', () => {

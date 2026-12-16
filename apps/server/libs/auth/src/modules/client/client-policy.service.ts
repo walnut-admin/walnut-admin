@@ -10,10 +10,10 @@ import type {
   IWalnutAdminRealm,
 } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
-import type { IClientPolicyEnvResolution, IClientPolicyEnvValue } from './client-policy.env'
 import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { OnEvent } from '@nestjs/event-emitter'
+import { AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT } from '@walnut-server/const/app/auth'
 import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
 import { AuthEventBusService, AuthMetricsService } from '@walnut-server/observability'
 import {
@@ -30,13 +30,11 @@ import {
   isValidAllowedLoginChannels,
   isWalnutAdminClientType,
   isWalnutAdminRealm,
-  Realm,
   REALM_POLICY,
   RealmList,
   resolveAllowedLoginChannelsForClient,
 } from '@walnut/contract'
 import { formatClientPolicyDiagnostics } from './client-policy.diagnostics'
-import { resolveClientPolicyEnv } from './client-policy.env'
 import { AuthClientPolicyEntity } from './entity/client-policy.entity'
 import { AuthClientPolicyRepositoryService } from './repo/client-policy.repo.service'
 
@@ -81,8 +79,10 @@ interface IClientPolicyRealmFloor {
 }
 
 /**
- * 端级策略读取：逐字段优先级 行值 > env > 默认（NULL = 继承），来源记入 sources。
- * 进程内缓存 60s → 行 → env → 内置默认；表/查询失败回落默认并记 error，不阻断登录。
+ * 端级策略读取：逐字段优先级 行值 > 内置默认（NULL = 继承），来源记入 sources。
+ * `AUTH_CLIENT_*` / `AUTH_DEFAULT_ABSOLUTE_TTL_*` 的 env 兜底层已移除；
+ * 默认值由 `@walnut/contract` 的静态策略声明 / Policy Center 提供。
+ * 进程内缓存 60s → 行 → 内置默认；表/查询失败回落默认并记 error，不阻断登录。
  * K7b 起策略键是 `(realm, clientType)`：realm 是账号域，由调用方显式传入；
  * `resolveByClientType` 只保留给诊断 / 管理兼容。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-r2-policy-management-plan.md
@@ -129,7 +129,7 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
   /** 旧 jti 重放的宽限期（秒）：窗口内按并发竞争处理（40102），窗口外才判 reuse */
   getReuseGraceSeconds(): number {
     const value = this.configService.get<number>('auth.client.reuseGraceSeconds')
-    return typeof value === 'number' && value >= 0 ? value : 10
+    return typeof value === 'number' && value >= 0 ? value : AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT
   }
 
   /** 按 `(realm, clientType)` 读策略（K7b；缓存命中不查库，key 含 realm） */
@@ -223,23 +223,22 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     clientType: IWalnutAdminClientType,
     em?: EntityManager,
   ): Promise<{ resolved: IWalnutAdminClientPolicyResolved; readFailed: boolean }> {
-    const env = resolveClientPolicyEnv()
     const { row, realmRows, readFailed } = await this.loadRows(realm, clientType, em)
-    const base = this.resolveFromRow(row, realm, clientType, env)
+    const base = this.resolveFromRow(row, realm, clientType)
 
     let policy = base.policy
     let sources = base.sources
 
     // clientType 是客户端自报的 —— 声明一个**没有配置行**的端会落到内置默认（可能更宽松）。
-    // 地板只作用于这种未配置端：已配置端必须保留自己的档位（含 NULL → env 兜底）。
+    // 地板只作用于这种未配置端：已配置端必须保留自己的档位（含 NULL → 默认继承）。
     if (row === null) {
-      const floored = this.applyRealmFloor(base.policy, base.sources, realmRows, env)
+      const floored = this.applyRealmFloor(base.policy, base.sources, realmRows)
       policy = floored.policy
       sources = floored.sources
     }
 
     // realm 安全下限是最后一道：admin 原生端的 MFA / device / sign 不允许被
-    // 行值或 env 降档（floor 只能收紧，不能放宽）。
+    // 行值降档（floor 只能收紧，不能放宽）。
     const secured = this.applySecurityFloor(policy, sources)
     policy = secured.policy
     sources = secured.sources
@@ -257,14 +256,14 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
   }
 
   /**
-   * 不带 DB 行的「继承视图」：用于 PATCH `null` 时把字段解析成 env / 默认的生效值
+   * 不带 DB 行的「继承视图」：用于 PATCH `null` 时把字段解析成默认的生效值
    * （跨字段校验必须看到真实值，而不是把 NULL 当 false / 0）。
    */
   resolveInheritedPolicy(
     realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
   ): IWalnutAdminClientPolicy {
-    const inherited = this.resolveFromRow(null, realm, clientType, resolveClientPolicyEnv())
+    const inherited = this.resolveFromRow(null, realm, clientType)
     return this.applySecurityFloor(inherited.policy, inherited.sources).policy
   }
 
@@ -295,7 +294,7 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
   }
 
   /**
-   * 绝对上限（秒）：行内显式值优先，否则 env，最后内置默认。
+   * 绝对上限（秒）：行内显式值优先，否则按 realm 契约默认（`REALM_POLICY`）。
    * 同步版本供管理视图 / 地板计算复用；异步版本保留既有调用面。
    */
   resolveEffectiveAbsoluteTtl(policy: IWalnutAdminClientPolicy): number {
@@ -307,14 +306,6 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       return policy.absoluteTtlSeconds
     }
 
-    const env = resolveClientPolicyEnv()
-    const envValue =
-      policy.realm === Realm.ADMIN ? env.absoluteTtlAdmin.value : env.absoluteTtlApp.value
-
-    if (typeof envValue === 'number' && Number.isInteger(envValue) && envValue > 0) {
-      return envValue
-    }
-
     return DefaultAbsoluteTtlSeconds[policy.realm]
   }
 
@@ -324,7 +315,7 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
 
   /**
    * 登录入口的 clientType 允许集由端点 metadata + `RealmGuard` 判定；本服务只负责
-   * DB/env 策略解析。
+   * DB 策略解析。
    */
 
   /** 清缓存（配置写入 after-commit / 测试；key = `realm:clientType`，与 resolve 同源） */
@@ -423,7 +414,6 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     row: AuthClientPolicyEntity | null,
     realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
-    env: IClientPolicyEnvResolution,
   ): { policy: IWalnutAdminClientPolicy; sources: IWalnutAdminClientPolicyFieldSources } {
     const defaults = createDefaultClientPolicy(realm, clientType)
     const rowPresent = row !== null
@@ -434,7 +424,6 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       field: 'allowConcurrent',
       rowPresent,
       rowValue: row?.allowConcurrent ?? null,
-      env: env.allowConcurrent,
       isValid: bool,
       fallback: defaults.allowConcurrent,
     })
@@ -443,7 +432,6 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       field: 'shareToken',
       rowPresent,
       rowValue: row?.shareToken ?? null,
-      env: env.shareToken,
       isValid: bool,
       fallback: defaults.shareToken,
     })
@@ -452,8 +440,7 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       field: 'maxSessions',
       rowPresent,
       rowValue: row?.maxSessions ?? null,
-      env: env.maxSessions,
-      // 行值 0 / 负数 / 非整数 / 超上限 = 非法；env 同规则（与 DTO / contract 常量同一区间）
+      // 行值 0 / 负数 / 非整数 / 超上限 = 非法（与 DTO / contract 常量同一区间）
       isValid: (value) =>
         Number.isInteger(value) &&
         value >= CLIENT_POLICY_MAX_SESSIONS_MIN &&
@@ -465,7 +452,6 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       field: 'onNewLogin',
       rowPresent,
       rowValue: row?.onNewLogin ?? null,
-      env: env.onNewLogin,
       isValid: (value) => Object.values(ClientPolicyOnNewLogin).includes(value),
       fallback: defaults.onNewLogin,
     })
@@ -474,7 +460,6 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       field: 'replaceScope',
       rowPresent,
       rowValue: row?.replaceScope ?? null,
-      env: env.replaceScope,
       isValid: (value) => Object.values(ClientPolicyReplaceScope).includes(value),
       fallback: defaults.replaceScope,
     })
@@ -483,7 +468,6 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       field: 'requireDevice',
       rowPresent,
       rowValue: row?.requireDevice ?? null,
-      env: env.requireDevice,
       isValid: bool,
       fallback: defaults.requireDevice,
     })
@@ -492,7 +476,6 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       field: 'requireSign',
       rowPresent,
       rowValue: row?.requireSign ?? null,
-      env: env.requireSign,
       isValid: bool,
       fallback: defaults.requireSign,
     })
@@ -501,7 +484,6 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       field: 'requireCap',
       rowPresent,
       rowValue: row?.requireCap ?? null,
-      env: env.requireCap,
       isValid: bool,
       fallback: defaults.requireCap,
     })
@@ -510,7 +492,6 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       field: 'requireMfa',
       rowPresent,
       rowValue: row?.requireMfa ?? null,
-      env: env.requireMfa,
       isValid: bool,
       fallback: defaults.requireMfa,
     })
@@ -519,7 +500,6 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       field: 'absoluteTtlSeconds',
       rowPresent,
       rowValue: row?.absoluteTtlSeconds ?? null,
-      env: realm === Realm.ADMIN ? env.absoluteTtlAdmin : env.absoluteTtlApp,
       // 行值 NULL 是「继承」而不是非法；0 / 负数 / 非整数 = 非法
       isValid: (value) => Number.isInteger(value) && value > 0,
       fallback: DefaultAbsoluteTtlSeconds[realm],
@@ -536,8 +516,7 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       field: 'requireMfaSetup',
       rowPresent,
       rowValue: row?.requireMfaSetup ?? null,
-      // 新字段暂无 env 兜底：行值 > 默认（来源只可能 row / default / invalid）
-      env: { value: undefined, invalid: false },
+      // 无 env 兜底：行值 > 默认（来源只可能 row / default / invalid）
       isValid: bool,
       fallback: defaults.requireMfaSetup,
     })
@@ -600,102 +579,50 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
         }
       }
 
-      this.logInvalid(clientType, 'allowedLoginChannels', 'row', rowValue)
+      this.logInvalid(clientType, 'allowedLoginChannels', rowValue)
       return { value: fallback, source: ClientPolicySource.INVALID }
     }
 
     return { value: fallback, source: ClientPolicySource.DEFAULT }
   }
 
-  /**
-   * 单字段解析：行值 > env > 默认。行值非法时落到后续层，但 source 记为 `invalid`
-   * （可观测性：运维需要知道 DB 里有脏值）。
-   */
+  /** 单字段解析：行值 > 默认；行值非法时回落默认并把 source 记为 `invalid` */
   private resolveField<T>(params: {
     clientType: IWalnutAdminClientType
     field: string
     rowPresent: boolean
     rowValue: T | null
-    env: IClientPolicyEnvValue<T>
     isValid: (value: T) => boolean
     fallback: T
   }): IClientPolicyFieldResolution<T> {
-    const { clientType, field, rowPresent, rowValue, env, isValid, fallback } = params
+    const { clientType, field, rowPresent, rowValue, isValid, fallback } = params
 
     if (rowPresent && rowValue !== null) {
       if (isValid(rowValue)) {
         return { value: rowValue, source: ClientPolicySource.ROW }
       }
 
-      this.logInvalid(clientType, field, 'row', rowValue)
-      return this.resolveAfterInvalidRow(clientType, field, env, isValid, fallback)
-    }
-
-    return this.resolveEnvOrDefault(clientType, field, env, isValid, fallback)
-  }
-
-  private resolveAfterInvalidRow<T>(
-    clientType: IWalnutAdminClientType,
-    field: string,
-    env: IClientPolicyEnvValue<T>,
-    isValid: (value: T) => boolean,
-    fallback: T,
-  ): IClientPolicyFieldResolution<T> {
-    // 行值非法：即使 env 可用，source 仍记 invalid（提醒修 DB）
-    if (env.value !== undefined) {
-      if (isValid(env.value)) {
-        return { value: env.value, source: ClientPolicySource.INVALID }
-      }
-      this.logInvalid(clientType, field, 'env')
-    } else if (env.invalid) {
-      this.logInvalid(clientType, field, 'env')
-    }
-
-    return { value: fallback, source: ClientPolicySource.INVALID }
-  }
-
-  private resolveEnvOrDefault<T>(
-    clientType: IWalnutAdminClientType,
-    field: string,
-    env: IClientPolicyEnvValue<T>,
-    isValid: (value: T) => boolean,
-    fallback: T,
-  ): IClientPolicyFieldResolution<T> {
-    if (env.value !== undefined) {
-      if (isValid(env.value)) {
-        return { value: env.value, source: ClientPolicySource.ENV }
-      }
-      this.logInvalid(clientType, field, 'env')
-      return { value: fallback, source: ClientPolicySource.INVALID }
-    }
-
-    if (env.invalid) {
-      this.logInvalid(clientType, field, 'env')
+      this.logInvalid(clientType, field, rowValue)
       return { value: fallback, source: ClientPolicySource.INVALID }
     }
 
     return { value: fallback, source: ClientPolicySource.DEFAULT }
   }
 
-  private logInvalid(
-    clientType: IWalnutAdminClientType,
-    field: string,
-    kind: 'row' | 'env',
-    value?: unknown,
-  ) {
-    const key = `${clientType}:${field}:${kind}:${String(value ?? '')}`
+  private logInvalid(clientType: IWalnutAdminClientType, field: string, value?: unknown) {
+    const key = `${clientType}:${field}:${String(value ?? '')}`
     if (this.loggedInvalid.has(key)) return
     this.loggedInvalid.add(key)
 
     // 不打印值本身（配置值虽是安全配置，但避免把运维误填的敏感串带进日志）
     this.logger.error(
-      `[AuthClientPolicy] invalid ${kind} value for ${clientType}.${field}; falling back`,
+      `[AuthClientPolicy] invalid row value for ${clientType}.${field}; falling back`,
     )
   }
 
   /**
    * realm 安全下限（K7b）的最后一道：admin 原生载体的 MFA / device / sign 一旦被
-   * 行值或 env 置 false，这里强制拉回 true（floor 只能收紧，不能放宽）。
+   * 行值置 false，这里强制拉回 true（floor 只能收紧，不能放宽）。
    * 浏览器 admin-web / admin-desktop 保持既有档位（对二者零变化）。
    */
   private applySecurityFloor(
@@ -750,7 +677,7 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
 
   /**
    * 「不弱于同 realm 最严配置」地板。
-   * 只作用于**没有该端行**的端；已配置端必须保留自身档位（含 NULL → env 兜底）。
+   * 只作用于**没有该端行**的端；已配置端必须保留自身档位（含 NULL → 默认继承）。
    * floor 计算前先把 NULL 字段解析成非空值（NULL 不能当 false / 0），
    * 再做 min / max / OR 合并。
    */
@@ -758,7 +685,6 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     base: IWalnutAdminClientPolicy,
     baseSources: IWalnutAdminClientPolicyFieldSources,
     realmRows: AuthClientPolicyEntity[],
-    env: IClientPolicyEnvResolution,
   ): {
     policy: IWalnutAdminClientPolicy
     sources: IWalnutAdminClientPolicyFieldSources
@@ -780,7 +706,7 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     }
 
     const floor = rows
-      .map((row) => this.resolveFromRow(row, row.realm, row.clientType, env).policy)
+      .map((row) => this.resolveFromRow(row, row.realm, row.clientType).policy)
       .reduce<IClientPolicyRealmFloor>(
         (acc, policy) => ({
           allowConcurrent: acc.allowConcurrent && policy.allowConcurrent,

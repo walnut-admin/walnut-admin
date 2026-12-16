@@ -3,8 +3,8 @@ import type {
   IWalnutAdminCacheListRequest,
   IWalnutAdminCacheListRow,
 } from './cache-list.types'
-import * as process from 'node:process'
 import { Injectable, Logger } from '@nestjs/common'
+import { getProcessEnv } from '@walnut-server/const/app/env'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { normalizeListPage } from '@walnut-server/utils/list-page'
@@ -29,7 +29,7 @@ interface WalnutAdminCacheContent<T = any> extends IWalnutAdminCacheOptions {
 
 /** 取当前进程的键前缀：每次读 env，避免测试 setupFiles 与模块加载顺序耦合 */
 function activeCachePrefix(fallback: string): string {
-  const prefix = process.env.APP_CACHE_PREFIX?.trim()
+  const prefix = getProcessEnv().APP_CACHE_PREFIX?.trim()
   return prefix === undefined || prefix === '' ? fallback : prefix
 }
 

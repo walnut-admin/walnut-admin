@@ -8,7 +8,6 @@ import { buildAuthConfig } from '../modules/auth.config'
 import {
   assertAuthAdmissionCoverageManifest,
   assertAuthObserveAllowedInProd,
-  legacyAuthEnvWarnings,
   readAuthAdmissionMode,
   readAuthBooleanFlag,
 } from '../utils/auth-enforce'
@@ -18,47 +17,12 @@ import 'reflect-metadata'
 
 /**
  * K6 · `AUTH_ADMISSION_MODE` 唯一准入开关。
- * 旧 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS`
- * 被完全忽略（脏值也不失败），只产生启动 warn。
+ * 历史开关已从 schema / 模板 / 代码移除。
  */
 
-const LEGACY_ENVS = [
-  'AUTH_REALM_ENFORCE',
-  'AUTH_CLIENT_ENFORCE',
-  'AUTH_ADMISSION_OBLIGATIONS',
-] as const
-
-describe('k6 · 旧开关被忽略 + 启动 warn', () => {
-  it.each(LEGACY_ENVS)('%s 任意值（含脏值）都不再参与 config / 不启动失败', (name) => {
-    for (const value of ['0', '1', 'true', 'false', 'yes', 'legacy', 'policy', '']) {
-      expect(() => buildAuthConfig({ [name]: value })).not.toThrow()
-      expect(buildAuthConfig({ [name]: value }).admission).toEqual({
-        mode: 'observe',
-        explicit: false,
-      })
-    }
-  })
-
-  it('legacyAuthEnvWarnings 只点名实际出现的旧 env（不做值解析）', () => {
-    expect(legacyAuthEnvWarnings({})).toEqual([])
-    expect(legacyAuthEnvWarnings({ AUTH_ADMISSION_MODE: 'all' })).toEqual([])
-
-    const warnings = legacyAuthEnvWarnings({
-      AUTH_REALM_ENFORCE: 'yes',
-      AUTH_ADMISSION_OBLIGATIONS: 'policy',
-    })
-
-    expect(warnings).toHaveLength(2)
-    expect(warnings.join('\n')).toContain('AUTH_REALM_ENFORCE')
-    expect(warnings.join('\n')).toContain('AUTH_ADMISSION_OBLIGATIONS')
-    expect(warnings.join('\n')).not.toContain('yes')
-    expect(warnings.join('\n')).not.toContain('policy')
-  })
-
-  it('assertAuthEnforceEnv 只校验 AUTH_ADMISSION_MODE，旧 env 脏值放行', () => {
-    expect(() =>
-      assertAuthEnforceEnv({ AUTH_REALM_ENFORCE: 'yes', AUTH_CLIENT_ENFORCE: 'on' }),
-    ).not.toThrow()
+describe('k6 · assertAuthEnforceEnv 只校验 AUTH_ADMISSION_MODE', () => {
+  it('无 mode 不抛错；脏 mode 点名 AUTH_ADMISSION_MODE', () => {
+    expect(() => assertAuthEnforceEnv({})).not.toThrow()
     expect(() => assertAuthEnforceEnv({ AUTH_ADMISSION_MODE: 'on' })).toThrow(/AUTH_ADMISSION_MODE/)
   })
 })
@@ -107,13 +71,14 @@ describe('aUTH_ADMISSION_MODE：默认 observe、显式值、脏值启动失败'
   })
 })
 
-describe('数值 env 的空串语义（空键 = 未配置，不是 0）', () => {
-  it('reuse 宽限空串 / 纯空白 → 10；显式 0 仍为 0', () => {
-    expect(buildAuthConfig({ AUTH_RT_REUSE_GRACE_SECONDS: '' }).client.reuseGraceSeconds).toBe(10)
-    expect(buildAuthConfig({ AUTH_RT_REUSE_GRACE_SECONDS: '   ' }).client.reuseGraceSeconds).toBe(
-      10,
-    )
-    expect(buildAuthConfig({ AUTH_RT_REUSE_GRACE_SECONDS: '0' }).client.reuseGraceSeconds).toBe(0)
+describe('已移除的 env 不再影响 auth 配置', () => {
+  it('reuse 宽限固定为代码默认 10（AUTH_RT_REUSE_GRACE_SECONDS 被忽略）', () => {
+    for (const value of ['', '   ', '0', '30', '-1', 'abc']) {
+      expect(
+        buildAuthConfig({ AUTH_RT_REUSE_GRACE_SECONDS: value }).client.reuseGraceSeconds,
+        value,
+      ).toBe(10)
+    }
   })
 })
 

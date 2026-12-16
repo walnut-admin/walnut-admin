@@ -1,18 +1,19 @@
 import type { IWalnutAdminConstAppAuthAdmissionMode } from '@walnut-server/const/app/auth'
 import * as process from 'node:process'
 import { registerAs } from '@nestjs/config'
+import {
+  AUTH_DEVICE_TRUST_DAYS_DEFAULT,
+  AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT,
+} from '@walnut-server/const/app/auth'
+import {
+  ClientType,
+  createDefaultClientPolicy,
+  DefaultAbsoluteTtlSeconds,
+  Realm,
+} from '@walnut/contract'
 import { readAuthAdmissionMode } from '../utils/auth-enforce'
 
-function readNumber(value: string | undefined, fallback: number): number {
-  // 空串 / 纯空白 = 未配置（dotenv 的空键形态），必须回落默认值：
-  // Number('') === 0，若不先拦会把 AUTH_RT_REUSE_GRACE_SECONDS= 解析成「无宽限」。
-  if (value === undefined || value.trim() === '') return fallback
-
-  // 0 是合法值（如 AUTH_RT_REUSE_GRACE_SECONDS=0 表示「无宽限」）；只拒绝负数 / 非数字。
-  // 各消费方再按语义决定是否把 0 当「未配置」（如 max_sessions / absolute_ttl 用 > 0 判定）。
-  const parsed = Number(value)
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback
-}
+const DEFAULT_ADMIN_CLIENT_POLICY = createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)
 
 /** 必须为正数的配置（0 / 负数 / 非数字都是脏配置，回落默认值） */
 function readPositiveNumber(value: string | undefined, fallback: number): number {
@@ -40,7 +41,7 @@ export interface IWalnutAuthConfig {
   google: { clientId: string | undefined }
   mfa: { webauthn: { rpId: string | undefined; origin: string | undefined } }
   device: {
-    /** 已信任设备的保留天数（默认 30；0 / 负数 / 非数字回落默认值） */
+    /** 已信任设备的保留天数（代码默认 30；运行时覆盖由 Policy Center 接缝接管） */
     trustDays: number
   }
   /**
@@ -63,10 +64,11 @@ export interface IWalnutAuthConfig {
     explicit: boolean
   }
   client: {
+    /** 旧 jti 重放判定宽限（秒；代码默认 10，Policy Center 有界策略可覆盖） */
     reuseGraceSeconds: number
+    /** 启动摘要展示用的契约默认值（行策略缺失时由 AuthClientPolicyService 兜底） */
     fallbackMaxSessions: number
-    fallbackOnNewLogin: string | undefined
-    fallbackReplaceScope: string | undefined
+    /** 契约 REALM_POLICY 默认绝对会话上限（秒） */
     absoluteTtlAdmin: number
     absoluteTtlApp: number
   }
@@ -115,10 +117,11 @@ export function buildAuthConfig(
     },
     /**
      * 设备信任期：`sys_user_device.trusted_expired_at` 的跨度。
-     * 旧实现硬编码 30 天；默认仍是 30，部署可用 `AUTH_DEVICE_TRUST_DAYS` 覆盖。
+     * `AUTH_DEVICE_TRUST_DAYS` 已从公开 env 移除：使用代码常量 30，
+     * 运行时调整留给 Policy Center 有界策略（交接见 plans/backend-env-config-governance-plan.md）。
      */
     device: {
-      trustDays: readPositiveNumber(env.AUTH_DEVICE_TRUST_DAYS, 30),
+      trustDays: AUTH_DEVICE_TRUST_DAYS_DEFAULT,
     },
     /**
      * 桌面摘要签名私钥：base64url(PKCS#8 DER)。空串 / 纯空白视同未配置
@@ -129,16 +132,15 @@ export function buildAuthConfig(
     },
     /**
      * 多端内核。身份一致性（realm / clientType）始终 enforce，不再有 kill switch。
+     * `AUTH_CLIENT_*` / `AUTH_DEFAULT_ABSOLUTE_TTL_*` / `AUTH_RT_REUSE_GRACE_SECONDS` 的
+     * env 兜底层已移除：策略行 > 契约 / Policy Center 默认。
      */
     client: {
-      /** 旧 jti 重放的判定宽限期（秒）：并发刷新 / 多标签竞争在窗口内仍按 40102；0 = 无宽限 */
-      reuseGraceSeconds: readNumber(env.AUTH_RT_REUSE_GRACE_SECONDS, 10),
-      /** DB 无策略行时的 env 兜底（不改代码即可切「拒绝 / 替换 / 共享」） */
-      fallbackMaxSessions: readNumber(env.AUTH_CLIENT_MAX_SESSIONS, 5),
-      fallbackOnNewLogin: env.AUTH_CLIENT_ON_NEW_LOGIN,
-      fallbackReplaceScope: env.AUTH_CLIENT_REPLACE_SCOPE,
-      absoluteTtlAdmin: readNumber(env.AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN, 7 * 24 * 60 * 60),
-      absoluteTtlApp: readNumber(env.AUTH_DEFAULT_ABSOLUTE_TTL_APP, 30 * 24 * 60 * 60),
+      /** 旧 jti 重放的判定宽限期（秒）：并发刷新 / 多标签竞争在窗口内仍按 40102 */
+      reuseGraceSeconds: AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT,
+      fallbackMaxSessions: DEFAULT_ADMIN_CLIENT_POLICY.maxSessions,
+      absoluteTtlAdmin: DefaultAbsoluteTtlSeconds[Realm.ADMIN],
+      absoluteTtlApp: DefaultAbsoluteTtlSeconds[Realm.APP],
     },
     wechat: {
       // 空串视同未配置（dotenv 的空键形态）
