@@ -11,6 +11,7 @@ export type RuntimeStateSlot =
   | 'navigationProjection'
   | 'storageTombstones'
   | 'storageVault'
+  | 'authCapabilities'
 
 interface RuntimeStateStore {
   version: number

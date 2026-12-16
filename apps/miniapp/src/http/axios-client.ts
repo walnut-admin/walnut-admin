@@ -114,6 +114,7 @@ const SIGN_FREE_URLS: ReadonlySet<string> = new Set([
   AuthRoutes.OTP_SEND,
   AuthRoutes.OTP_VERIFY,
   AuthRoutes.APP_CAPABILITIES,
+  AuthRoutes.CAPABILITIES,
   AuthRoutes.REFRESH,
   AuthRoutes.SIGNOUT,
   SecurityRoutes.SIGN_MINIAPP_KEY,

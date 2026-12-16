@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'wevu'
+import type { AuthCapabilities } from '@/api/auth-capabilities'
+import { computed, onMounted, ref } from 'wevu'
+import { loadAuthCapabilitiesCached } from '@/api/auth-capabilities'
 import { decodeAccessTokenPayload, getAccessToken } from '@/api/auth-token'
 import { usePageTransition } from '@/composables/usePageTransition'
 import { SCAN_ROUTE, shouldShowQrEntry } from '@/pages/scan/entry'
@@ -15,9 +17,21 @@ const props = defineProps<{
 // 页面不传 prop、不写死名字，后续菜单接口可统一改写 routeNames。
 const { transitionClass } = usePageTransition()
 
+/** 统一能力探测结果：undefined = 未加载 / 未请求，null = 探测失败 */
+const authCapabilities = ref<AuthCapabilities | null | undefined>(undefined)
+
+onMounted(() => {
+  if (props.showScan === false || !getAccessToken()) return
+
+  void loadAuthCapabilitiesCached().then((value) => {
+    authCapabilities.value = value
+  })
+})
+
 /**
- * 扫码入口显隐：只对已登录且 `realm=admin` 的会话显示（K7c 后自动生效）；
- * 未登录（登录页）与 app realm 普通用户都不显示。`showScan=false` 可强制隐藏。
+ * 扫码入口显隐：已登录的 admin / app 会话都按统一能力 `channels.qr.enabled` 判定
+ * （app 会话扫 app 票）；能力未加载/失败时 admin 保持旧可见性、app 默认隐藏。
+ * `showScan=false` 可强制隐藏。
  */
 const scanVisible = computed(() => {
   if (props.showScan === false) return false
@@ -25,7 +39,10 @@ const scanVisible = computed(() => {
   const token = getAccessToken()
   if (!token) return false
 
-  return shouldShowQrEntry({ realm: decodeAccessTokenPayload(token)?.realm })
+  return shouldShowQrEntry({
+    realm: decodeAccessTokenPayload(token)?.realm,
+    capabilities: authCapabilities.value,
+  })
 })
 
 function openScanPage(): void {
