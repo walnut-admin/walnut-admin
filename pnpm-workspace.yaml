@@ -346,6 +346,13 @@ overrides:
   # xss() 中间件挂在每个请求上，2.13 存在 javascript: URI 与 </textarea> 两条校验绕过（存储型 XSS 面）。
   # 2.18 与 2.13 的 API 兼容（同一 2.x 线，无移除项）。
   sanitize-html: 2.18.2
+  # semver：GHSA-rfgr-cjwv-66j6（ReDoS，patched 5.7.3 / 6.3.2 / 7.8.6）。锁内 5.7.2 / 6.3.1 /
+  # 7.7.4 命中；7.8.6 树内已有副本。5/6/7 线均取同线补丁版（父包声明 ^5 / ^6 / ^7 兼容），
+  # 全部是 dev / 构建链（electron-builder、Babel、Spectral 等）与 admin 的 ali-oss → urllib 链。
+  # 验收：pnpm install 锁内旧版本消失 + pnpm audit 该 GHSA 消失 + audit:check 绿。
+  semver@^5: 5.7.3
+  semver@^6: 6.3.2
+  semver@^7: 7.8.6
   # simple-git：tooling/vite-config → unplugin-info → simple-git（构建期读 git branch/hash）。
   # 锁文件 3.36.0，带 1 critical + 2 high（unsafe-operation guard 未拦 trailer / config include、
   # long-option 缩写绕过，patched 4.0.0/4.0.1）+ 其内嵌 @simple-git/argv-parser 1.1.1 的
