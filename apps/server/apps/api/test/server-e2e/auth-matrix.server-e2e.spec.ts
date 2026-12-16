@@ -231,14 +231,28 @@ describe('auth 授权矩阵（真实子进程 + 真实 HTTP）', () => {
     expectCode('developer POST /system/user', create, [40105, 40106])
   })
 
-  it('admin（seed admin 角色）：/auth/permissions 20000；无用户管理权限 40105', async () => {
+  it('admin（seed admin 角色）：/auth/permissions 20000；用户列表放行、策略写 40105', async () => {
     const permissions = await probe('admin', users.admin.client, 'GET', '/auth/permissions')
     expectCode('admin GET /auth/permissions', permissions, [20000])
-    expect(permissionStringsOf(permissions.response)).toContain('system:auth:policy:list')
+    const strings = permissionStringsOf(permissions.response)
+    expect(strings).toContain('system:auth:policy:list')
+    expect(strings).toContain('system:user:list')
+    expect(strings).not.toContain('system:auth:policy:update')
 
+    // BE-03 后 seed admin 角色拥有 system:user:list（最小权限矩阵的正常授予）
     expectCode(
       'admin POST /system/user/list',
       await probe('admin', users.admin.client, 'POST', '/system/user/list', {}),
+      [20000],
+    )
+
+    // 无写入策略权限仍必须被拒（admin 对策略面只读）
+    expectCode(
+      'admin PATCH /system/auth/policy',
+      await probe('admin', users.admin.client, 'PATCH', '/system/auth/policy/admin/admin-web', {
+        maxSessions: 5,
+        reason: 'matrix admin must not update policy',
+      }),
       [40105],
     )
   })
