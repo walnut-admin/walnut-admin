@@ -210,6 +210,42 @@ export class AuthRefreshSharedService {
   }
 
   /**
+   * BE-10：校验 Redis 会话记录存在且与 RT 行快照（realm / clientType）一致。
+   * sid / device 由缓存键（已归一）保证；三态：存在=`ok`、键缺失=`missing`、
+   * Redis 读失败=`error`。`error` 不是 `missing` —— 读失败不能触发「撤销现役 RT」。
+   */
+  private async checkAuthSessionMatch(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    expectedRealm: string,
+    expectedClientType: string,
+  ): Promise<'ok' | 'missing' | 'mismatch' | 'error'> {
+    const session = await this.authSessionService.getAuthSessionRecordOrError(
+      userId,
+      deviceId,
+      sessionId,
+    )
+
+    if (session === 'error') {
+      return 'error'
+    }
+
+    if (session === null) {
+      return 'missing'
+    }
+
+    const sessionRealm = session.realm ?? 'admin'
+    const sessionClientType = session.clientType ?? 'admin-web'
+
+    if (sessionRealm !== expectedRealm || sessionClientType !== expectedClientType) {
+      return 'mismatch'
+    }
+
+    return 'ok'
+  }
+
+  /**
    * 撤销「某一枚 RT 行所属会话」对应的 Redis 会话键。
    * - 行有 sid → 只删该 sid（同设备另一端的会话键不受影响）；
    * - legacy 行（session_id=NULL）→ 按 clientType 精确清（会话值里带端类型），
@@ -383,6 +419,8 @@ export class AuthRefreshSharedService {
     revokeReason?: IWalnutAdminConstRevokeRTType,
     options?: { clientType?: IWalnutAdminClientType; sessionId?: string },
   ) {
+    // 与 refresh 轮换共享用户级会话锁：先锁再 UPDATE，避免并发轮换的新现役行漏撤
+    await this.authRefreshRepo.lockUserSessionScope(userId, em)
     const revoked = await this.authRefreshRepo.updateRevokedAndReason(
       userId,
       deviceId,
@@ -430,24 +468,42 @@ export class AuthRefreshSharedService {
   }
 
   /**
-   * @description revoke refresh token for user
-   * revoke-and-insert 后同设备多行 —— 按设备去重后逐设备全量撤销（撤销本身按
-   * (user, device) 整维度生效，见 updateRevokedAndReason），避免每行重复 update。
-   * 撤销后同步删该用户**全部设备**的会话（after-commit；改密/全端登出语义）。
+   * 撤销用户现役 RT（按设备去重整维度撤销）。默认提交后清理该用户全部会话；
+   * `skipSessionCleanup=true` 交由调用方统一清理（REV-ARCH-05：security-policy
+   * 自身 after-commit 已清会话/权限/MFA，避免双扫与双事件）。
    */
   async revokeRTForUser(
     userId: string,
     em?: EntityManager,
     revokeReason?: IWalnutAdminConstRevokeRTType,
+    options?: {
+      /**
+       * BE-05：提交后清会话时保留这些 sid（换绑后同事务签发的新会话）。
+       * 引用在 hook 执行时读取 —— 调用方可在签发新会话后把 sid 加入同一 Set。
+       */
+      preserveSessionIds?: ReadonlySet<string>
+      /** 调用方拥有会话清理（自己注册 after-commit hook）时设为 true，跳过本方法的清理。 */
+      skipSessionCleanup?: boolean
+    },
   ) {
+    // 与 refresh 轮换共享用户级会话锁：读行与逐设备撤销都在锁内
+    await this.authRefreshRepo.lockUserSessionScope(userId, em)
     const allAuthRefreshRecords = await this.authRefreshRepo.findAllRTForUser(userId, em)
     const deviceIds = [...new Set(allAuthRefreshRecords.map((record) => record.deviceId))]
     for (const deviceId of deviceIds) {
       await this.authRefreshRepo.updateRevokedAndReason(userId, deviceId, true, em, revokeReason)
     }
 
+    if (options?.skipSessionCleanup === true) {
+      return
+    }
+
     await runAfterCommit(async () => {
-      await this.authSessionService.revokeSession(userId)
+      if (options?.preserveSessionIds !== undefined) {
+        await this.authSessionService.revokeSessionExcluding(userId, options.preserveSessionIds)
+      } else {
+        await this.authSessionService.revokeSession(userId)
+      }
     })
   }
 
@@ -621,6 +677,10 @@ export class AuthRefreshSharedService {
     const clientType = options?.clientType ?? 'admin-web'
     const realm = options?.realm ?? 'admin'
 
+    // 登录签发与同一用户的会话撤销/轮换共享锁（登录事务内通常已由
+    // applyNewLoginPolicy 持有，xact 级 advisory 锁可重入）
+    await this.authRefreshRepo.lockUserSessionScope(userId, em)
+
     if (await this.isCurrentUserInThisDeviceHasSignIn(userId, deviceId, em, clientType)) {
       throw new WalnutAdminExceptionDuplicateSignIn()
     }
@@ -684,6 +744,10 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionClientNotAllowed()
     }
 
+    // 登录策略撤销既有会话与并发 refresh 轮换共享用户级会话锁：避免策略撤销
+    // UPDATE 漏掉并发轮换刚插入的新现役行
+    await this.authRefreshRepo.lockUserSessionScope(userId, em)
+
     const active = await this.authRefreshRepo.findActiveByUserIdAndClientType(
       userId,
       policy.clientType,
@@ -733,8 +797,18 @@ export class AuthRefreshSharedService {
     }
 
     if (policy.onNewLogin === ClientPolicyOnNewLogin.ALLOW) {
-      // allow：同设备仍只能有一条现役行（DB 部分唯一索引），所以本设备旧会话让位；
-      // 其他设备按 allowConcurrent / maxSessions 判定。
+      // allow：同设备旧行让位，其他设备按 allowConcurrent / maxSessions 判定。
+      // BE-11：先完成全部拒绝判定再做副作用；maxSessions 排除本设备被替换旧行。
+      if (!policy.allowConcurrent && otherDevices.length > 0) {
+        throw new WalnutAdminExceptionDuplicateSignIn()
+      }
+
+      const overflow = otherDevices.length + 1 - policy.maxSessions
+      if (overflow > otherDevices.length) {
+        // maxSessions < 1：连「只保留新会话」都超额，拒绝且不做任何副作用
+        throw new WalnutAdminExceptionDuplicateSignIn()
+      }
+
       if (sameDevice) {
         await this.authRefreshRepo.updateRevokedAndReason(
           userId,
@@ -755,13 +829,10 @@ export class AuthRefreshSharedService {
         })
       }
 
-      if (!policy.allowConcurrent && otherDevices.length > 0) {
-        throw new WalnutAdminExceptionDuplicateSignIn()
-      }
-
-      if (active.length >= policy.maxSessions) {
-        const overflow = active.length - policy.maxSessions + 1
-        const oldest = otherDevices.slice(0, overflow)
+      if (overflow > 0) {
+        const oldest = [...otherDevices]
+          .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+          .slice(0, overflow)
         for (const row of oldest) {
           await this.authRefreshRepo.updateRevokedAndReason(
             userId,
@@ -884,6 +955,10 @@ export class AuthRefreshSharedService {
     // 已绝对过期 jti 就能撤销 B 的设备会话（DoS）。
     if (preCheck !== null) {
       this.assertMfaCallerOwnsRefreshToken(preCheck, deviceId, options?.userId)
+      // 用户级会话锁必须在任何撤销分支、锁定读与轮换写腿之前取得：
+      // 与 revoke-all / 按 sid 踢 / signout / security-policy 共享同一临界区，
+      // 锁顺序恒为「advisory 用户锁 → auth_refresh_token 行锁」。
+      await this.authRefreshRepo.lockUserSessionScope(preCheck.userId, em)
     }
 
     if (
@@ -901,6 +976,50 @@ export class AuthRefreshSharedService {
       )
       this.authMetrics?.recordSecurityError({ code: 40123, scope: 'http' })
       throw new WalnutAdminExceptionSessionAbsoluteExpired()
+    }
+
+    // BE-10：仅**确认键缺失**才撤销现役 RT（Redis 读失败 40101 但不撤销/不删会话）；
+    // 事务外预检负责 missing 撤销、锁内复检关闭竞态，两侧读失败都 fail-closed 零副作用；
+    // realm/ct 不一致归 40121（不撤销）。
+    if (preCheck !== null && !preCheck.revoked) {
+      const sessionCheck = await this.checkAuthSessionMatch(
+        preCheck.userId,
+        preCheck.deviceId,
+        sessionId,
+        preCheck.realm ?? 'admin',
+        preCheck.clientType ?? 'admin-web',
+      )
+
+      if (sessionCheck === 'error') {
+        this.logger.warn(
+          `Refresh denied: auth session read failed ` +
+            `(jti=${digestLogIdentifier(preCheck.jti)}, session=${sessionId})`,
+        )
+        throw new WalnutAdminExceptionAccessTokenExpired()
+      }
+
+      if (sessionCheck === 'missing') {
+        this.logger.warn(
+          `Refresh denied: auth session missing ` +
+            `(jti=${digestLogIdentifier(preCheck.jti)}, session=${sessionId})`,
+        )
+        await this.revokeRTForUserDevice(
+          preCheck.userId,
+          preCheck.deviceId,
+          undefined,
+          WalnutAdminConstRevokeRTType.userKickOther,
+          { clientType: preCheck.clientType, sessionId },
+        )
+        throw new WalnutAdminExceptionAccessTokenExpired()
+      }
+
+      if (sessionCheck === 'mismatch') {
+        this.logger.warn(
+          `Refresh denied: auth session mismatch ` +
+            `(jti=${digestLogIdentifier(preCheck.jti)}, session=${sessionId})`,
+        )
+        throw new WalnutAdminExceptionClientMismatch()
+      }
     }
 
     // Step 1 - get refresh token record（事务内轮换读腿，持悲观写锁串行化「读校验+
@@ -984,6 +1103,29 @@ export class AuthRefreshSharedService {
     // 撤销写腿之前 —— 配置修好后旧 RT 仍可继续。
     if (!isBrowserClientType(rowClientType) && policy.requireCap) {
       throw new WalnutAdminExceptionClientNotAllowed()
+    }
+
+    // BE-10：锁内再核一次会话（防预检到轮换之间的竞态）；缺失/读失败 40101、不匹配 40121，
+    // 均不进入任何轮换写腿（现役行由下一次预检撤销 / 自然过期；读失败不回滚也不撤销）。
+    const sessionMatch = await this.checkAuthSessionMatch(
+      record.userId,
+      record.deviceId,
+      sessionId,
+      rowRealm,
+      rowClientType,
+    )
+    if (sessionMatch === 'error') {
+      this.logger.warn(
+        `Refresh denied: auth session read failed inside transaction ` +
+          `(jti=${digestLogIdentifier(record.jti)}, session=${sessionId})`,
+      )
+      throw new WalnutAdminExceptionAccessTokenExpired()
+    }
+    if (sessionMatch === 'missing') {
+      throw new WalnutAdminExceptionAccessTokenExpired()
+    }
+    if (sessionMatch === 'mismatch') {
+      throw new WalnutAdminExceptionClientMismatch()
     }
 
     // 绝对上限 —— 到点即拒绝（撤销由上面的非事务预检完成；事务内抛错会回滚，

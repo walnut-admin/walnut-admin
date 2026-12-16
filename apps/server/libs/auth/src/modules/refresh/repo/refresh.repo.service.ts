@@ -33,6 +33,22 @@ export class AuthRefreshRepositoryService {
   }
 
   /**
+   * 事务级用户会话写链互斥锁：串行化同一用户的 refresh 轮换与各类会话撤销
+   * （revoke-all / 按 sid 踢 / signout / security-policy / 设备封禁），避免
+   * READ COMMITTED 撤销快照漏掉并发轮换新插入的现役行；用户级粒度（不同用户
+   * 互不阻塞），锁序恒为 advisory 用户锁 → RT 行锁；仅活跃事务内生效，否则 no-op。
+   */
+  async lockUserSessionScope(userId: string, em?: EntityManager): Promise<void> {
+    if (em?.queryRunner?.isTransactionActive !== true) {
+      return
+    }
+
+    await em.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+      `auth.session:${userId}`,
+    ])
+  }
+
+  /**
    * @description find all refresh token for user
    */
   async findAllRTForUser(userId: string, em?: EntityManager) {
@@ -278,7 +294,13 @@ export class AuthRefreshRepositoryService {
       where: { deviceId, revoked: false },
       select: { userId: true },
     })
-    const userIds = [...new Set(activeRows.map((row) => row.userId))]
+    // 按 userId 排序加锁：多用户设备封禁与并发轮换/撤销共享同一把用户级锁，
+    // 固定顺序避免两笔设备封禁互相持锁对方用户的死锁；锁后再 UPDATE，语句新快照
+    // 能看见等待期间轮换提交的新现役行。
+    const userIds = [...new Set(activeRows.map((row) => row.userId))].sort()
+    for (const userId of userIds) {
+      await this.lockUserSessionScope(userId, em)
+    }
 
     await repository.update({ deviceId, revoked: false }, { revoked: true, revokeReason })
 

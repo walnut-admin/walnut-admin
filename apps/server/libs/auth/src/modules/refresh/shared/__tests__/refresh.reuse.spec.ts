@@ -1,5 +1,6 @@
 import type { EntityManager } from 'typeorm'
 import type { AuthRefreshTokenEntity } from '../../entity/refresh-token.entity'
+import { Buffer } from 'node:buffer'
 import { Logger } from '@nestjs/common'
 import {
   WalnutAdminExceptionAccessTokenExpired,
@@ -66,6 +67,10 @@ function makeService(
     policyRequireCap?: boolean
     activeRows?: AuthRefreshTokenEntity[]
     metrics?: AuthMetricsService
+    /** undefined = 默认与 record 的 realm/clientType 匹配；null = 会话键缺失 */
+    sessionRecord?: { realm?: string; clientType?: string } | null
+    /** Redis 读失败（探测三态里的 error） */
+    sessionReadError?: boolean
   } = {},
 ) {
   const updates: unknown[][] = []
@@ -74,20 +79,40 @@ function makeService(
   const saves: unknown[][] = []
   const creates: unknown[][] = []
   const emits: unknown[][] = []
+  const calls: Array<{ method: string; args: unknown[] }> = []
 
   const repo = {
-    findByJti: async () => options.record ?? null,
-    findActiveByDeviceIdAndUserId: async () => options.successor ?? null,
-    findActiveByUserIdAndClientType: async () => options.activeRows ?? [],
+    lockUserSessionScope: async (...args: unknown[]) => {
+      calls.push({ method: 'lockUserSessionScope', args })
+    },
+    findByJti: async (...args: unknown[]) => {
+      calls.push({ method: 'findByJti', args })
+      return options.record ?? null
+    },
+    findActiveByDeviceIdAndUserId: async (...args: unknown[]) => {
+      calls.push({ method: 'findActiveByDeviceIdAndUserId', args })
+      return options.successor ?? null
+    },
+    findActiveByUserIdAndClientType: async (...args: unknown[]) => {
+      calls.push({ method: 'findActiveByUserIdAndClientType', args })
+      return options.activeRows ?? []
+    },
     updateRevokedAndReason: async (...args: unknown[]) => {
+      calls.push({ method: 'updateRevokedAndReason', args })
       updates.push(args)
       return true
     },
-    saveRefreshTokenDoc: async (document: AuthRefreshTokenEntity, data: object) => {
+    saveRefreshTokenDoc: async (
+      document: AuthRefreshTokenEntity,
+      data: object,
+      ...args: unknown[]
+    ) => {
+      calls.push({ method: 'saveRefreshTokenDoc', args: [document, data, ...args] })
       saves.push([document, data])
       return Object.assign(document, data)
     },
-    create: async (data: object) => {
+    create: async (data: object, ...args: unknown[]) => {
+      calls.push({ method: 'create', args: [data, ...args] })
       creates.push([data])
       return Object.assign(row(), data)
     },
@@ -100,6 +125,32 @@ function makeService(
       byClientTypeRevocations.push(args)
     },
     touchAuthSessionTTL: async () => undefined,
+    getAuthSessionRecord: async () => {
+      if (options.sessionReadError === true) {
+        return null
+      }
+      if (options.sessionRecord !== undefined) {
+        return options.sessionRecord
+      }
+      return {
+        realm: options.record?.realm ?? 'admin',
+        clientType: options.record?.clientType ?? 'admin-web',
+        authSessionKeyHash: Buffer.alloc(0),
+      }
+    },
+    getAuthSessionRecordOrError: async () => {
+      if (options.sessionReadError === true) {
+        return 'error'
+      }
+      if (options.sessionRecord !== undefined) {
+        return options.sessionRecord
+      }
+      return {
+        realm: options.record?.realm ?? 'admin',
+        clientType: options.record?.clientType ?? 'admin-web',
+        authSessionKeyHash: Buffer.alloc(0),
+      }
+    },
   }
   const clientPolicyService = {
     getReuseGraceSeconds: () => options.graceSeconds ?? 10,
@@ -147,7 +198,16 @@ function makeService(
     options.metrics,
   )
 
-  return { service, updates, revocations, byClientTypeRevocations, saves, creates, emits }
+  return {
+    service,
+    updates,
+    revocations,
+    byClientTypeRevocations,
+    saves,
+    creates,
+    emits,
+    calls,
+  }
 }
 
 describe('authRefreshSharedService.getTokenByJti：P1-6 重用检测', () => {
@@ -283,6 +343,28 @@ describe('authRefreshSharedService.getTokenByJti：RT-01 调用者绑定', () =>
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRefreshTokenReuseDetected)
     expect(updates).toHaveLength(1)
     expect(revocations).toHaveLength(1)
+  })
+})
+
+describe('authRefreshSharedService.getNewAccessToken：事务内用户级会话锁', () => {
+  it('先取用户级会话锁，再锁定读旧行并执行 revoke-and-insert', async () => {
+    const em = {} as EntityManager
+    const { service, calls } = makeService({ record: row() })
+
+    await expect(
+      service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, em),
+    ).resolves.toMatchObject({ jti: 'jti-new' })
+
+    expect(calls.map((call) => call.method)).toEqual([
+      'findByJti',
+      'lockUserSessionScope',
+      'findByJti',
+      'saveRefreshTokenDoc',
+      'create',
+    ])
+    expect(calls[1]?.args).toEqual([USER_ID, em])
+    // 第二次 findByJti 是事务内悲观锁读
+    expect(calls[2]?.args).toEqual(['jti-old', em, { lock: true }])
   })
 })
 
@@ -596,6 +678,7 @@ describe('authRefreshSharedService：reuse detection 撤销范围跨端（问题
       (sessionId === undefined || target.sessionId === sessionId)
 
     const repo = {
+      lockUserSessionScope: async () => undefined,
       findByJti: async (jti: string) => rows.find((item) => item.jti === jti) ?? null,
       findActiveByDeviceIdAndUserId: async (
         deviceId: string,
@@ -955,5 +1038,64 @@ describe('r3-b0：refresh 链指标（40123 / 40124 / rt reuse）', () => {
         expect.objectContaining({ labels: { code: '40123', scope: 'http' }, value: 1 }),
       ]),
     )
+  })
+})
+
+describe('authRefreshSharedService.getNewAccessToken：BE-10 Redis 会话必须存在且匹配', () => {
+  it('会话键缺失：撤销现役 RT / 会话并 40101，不轮换、不建新行', async () => {
+    const { service, updates, revocations, saves, creates } = makeService({
+      record: row(),
+      sessionRecord: null,
+    })
+
+    try {
+      await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager)
+      throw new Error('expected throw')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WalnutAdminExceptionAccessTokenExpired)
+      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED)
+    }
+
+    expect(updates).toEqual([[USER_ID, DEVICE_ID, true, undefined, 'userKickOther', 'admin-web']])
+    expect(revocations).toEqual([[USER_ID, DEVICE_ID, SESSION_HEX]])
+    expect(saves).toEqual([])
+    expect(creates).toEqual([])
+  })
+
+  it('会话 realm/clientType 与 RT 行不一致：40121 拒绝且不轮换、不撤销行', async () => {
+    const { service, updates, revocations, saves, creates } = makeService({
+      record: row({ realm: 'admin', clientType: 'admin-web' }),
+      sessionRecord: { realm: 'app', clientType: 'miniapp' },
+    })
+
+    await expect(
+      service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientMismatch)
+
+    expect(updates).toEqual([])
+    expect(revocations).toEqual([])
+    expect(saves).toEqual([])
+    expect(creates).toEqual([])
+  })
+
+  it('回归（REV-ARCH-02）：Redis 会话读取失败 → 受控 40101，不撤销 RT / 不删会话 / 不轮换', async () => {
+    const { service, updates, revocations, saves, creates } = makeService({
+      record: row(),
+      sessionReadError: true,
+    })
+
+    try {
+      await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager)
+      throw new Error('expected throw')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WalnutAdminExceptionAccessTokenExpired)
+      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED)
+    }
+
+    // 读失败不能等价于「键缺失」：RT 行保持现役、会话键不删、不轮换
+    expect(updates).toEqual([])
+    expect(revocations).toEqual([])
+    expect(saves).toEqual([])
+    expect(creates).toEqual([])
   })
 })

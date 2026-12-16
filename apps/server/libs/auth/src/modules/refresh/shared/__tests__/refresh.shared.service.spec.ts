@@ -81,6 +81,10 @@ class FakeRefreshRepo {
     this.calls.push({ method, args })
   }
 
+  async lockUserSessionScope(userId: string, em?: EntityManager) {
+    this.record('lockUserSessionScope', [userId, em])
+  }
+
   async findActiveByDeviceIdAndUserId(
     deviceId: string,
     userId: string,
@@ -175,6 +179,20 @@ function createService(repo: FakeRefreshRepo = new FakeRefreshRepo()) {
 }
 
 describe('refresh generateRefreshToken：duplicate-signin 竞态（F-26）', () => {
+  it('事务内先取用户级会话锁，再读取现役行（与 revoke-all/撤销串行化）', async () => {
+    const { service, repo } = createService()
+
+    await expect(service.generateRefreshToken(USER_ID, DEVICE_ID, SESSION_ID, EM)).resolves.toBe(
+      'jti-new',
+    )
+
+    expect(repo.calls.map((call) => call.method).slice(0, 2)).toEqual([
+      'lockUserSessionScope',
+      'findActiveByDeviceIdAndUserId',
+    ])
+    expect(repo.calls[0]?.args).toEqual([USER_ID, EM])
+  })
+
   it('读腿持锁：findActiveByDeviceIdAndUserId 收到 { lock: true } 与事务 em', async () => {
     const { service, repo } = createService()
     repo.active = activeToken()

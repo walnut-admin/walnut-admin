@@ -1,7 +1,7 @@
 import type { IWalnutAdminAuthSessionRevokedEvent } from '@walnut-server/const/app/event'
 import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import { Buffer } from 'node:buffer'
-import { createHash, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, hkdfSync, randomBytes } from 'node:crypto'
 import { Injectable, Logger, Optional } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { AppTechCacheAppSettingsService, AppTechCacheService } from '@walnut-server/cache'
@@ -19,7 +19,7 @@ import isNil from 'lodash/isNil.js'
  * Auth Session 存储结构
  * 生产环境必须使用 Redis 并启用持久化
  */
-interface AuthSession {
+export interface AuthSession {
   /**
    * Session Key 的 SHA-256 哈希值（32 字节 Buffer）
    * 为什么存储 hash 而不是明文？
@@ -192,31 +192,64 @@ export class AuthSessionService {
   }
 
   /**
-   * 读取完整会话记录（JWT strategy 一次读同时拿 hash / realm / clientType，
-   * 避免为了比对整个会话再多做一次 Redis GET）。
+   * 读取会话记录的底层读腿：三态（记录 / null=键不存在 / `'error'`=Redis 读失败）。
+   * 绝不把读失败伪装成「键不存在」—— 刷新预检会按 missing 撤销现役 RT，误判等于把
+   * 一次 Redis 抖动变成全量会话吊销。
    */
-  async getAuthSessionRecord(
+  private async readAuthSessionRecord(
     userId: string,
     deviceId: string,
     sessionId: string,
-  ): Promise<AuthSession | null> {
+    options: { logMissing: boolean },
+  ): Promise<AuthSession | null | 'error'> {
     try {
       const session = await this.cacheService.get<AuthSession>(
         this.getCacheKey(userId, deviceId, sessionId),
       )
 
       if (isNil(session)) {
-        this.logger.warn(
-          `Auth session not found: user=${userId}, device=${deviceId}, session=${sessionId}`,
-        )
+        if (options.logMissing) {
+          this.logger.warn(
+            `Auth session not found: user=${userId}, device=${deviceId}, session=${sessionId}`,
+          )
+        }
         return null
       }
 
       return session
     } catch (error: any) {
       this.logger.error(`Failed to get auth session record: ${error}`)
-      return null
+      return 'error'
     }
+  }
+
+  /**
+   * 读取完整会话记录（JWT strategy 一次读同时拿 hash / realm / clientType，
+   * 避免为了比对整个会话再多做一次 Redis GET）。
+   * 读失败返回 null（调用方按 fail-closed 40101 处理）；需要区分「键缺失」与「读失败」
+   * 的调用方（刷新预检不得因 Redis 故障撤销 RT）用 `getAuthSessionRecordOrError`。
+   */
+  async getAuthSessionRecord(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+  ): Promise<AuthSession | null> {
+    const result = await this.readAuthSessionRecord(userId, deviceId, sessionId, {
+      logMissing: true,
+    })
+    return result === 'error' ? null : result
+  }
+
+  /**
+   * 三态读取会话记录：`AuthSession` = 存在、`null` = 键确实缺失、`'error'` = Redis 读失败。
+   * 刷新链路的「missing 才撤销 RT」必须走本方法，不能把读失败当 missing。
+   */
+  async getAuthSessionRecordOrError(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+  ): Promise<AuthSession | null | 'error'> {
+    return this.readAuthSessionRecord(userId, deviceId, sessionId, { logMissing: true })
   }
 
   /**
@@ -230,19 +263,15 @@ export class AuthSessionService {
     deviceId: string,
     sessionId: string,
   ): Promise<'present' | 'missing' | 'error'> {
-    try {
-      const session = await this.cacheService.get<AuthSession>(
-        this.getCacheKey(userId, deviceId, sessionId),
-      )
-      return isNil(session) ? 'missing' : 'present'
-    } catch (error) {
-      this.logger.warn(
-        `Auth session state probe failed: user=${userId}, device=${deviceId}, session=${sessionId} — ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      )
+    const session = await this.readAuthSessionRecord(userId, deviceId, sessionId, {
+      logMissing: false,
+    })
+
+    if (session === 'error') {
       return 'error'
     }
+
+    return session === null ? 'missing' : 'present'
   }
 
   /**
@@ -282,43 +311,6 @@ export class AuthSessionService {
     } catch (error: any) {
       this.logger.error(`Failed to derive API sign key: ${error}`)
       return null
-    }
-  }
-
-  /**
-   * 验证 Session Key（调试 / 高安全场景）：常量时间比对 `session.authSessionKeyHash`。
-   */
-  async verifySessionKey(
-    userId: string,
-    deviceId: string,
-    sessionId: string,
-    candidateKey: Buffer,
-  ): Promise<boolean> {
-    try {
-      const session = await this.cacheService.get<AuthSession>(
-        this.getCacheKey(userId, deviceId, sessionId),
-      )
-
-      if (isNil(session)) {
-        this.logger.warn(
-          `Session not found for verification: user=${userId}, device=${deviceId}, session=${sessionId}`,
-        )
-        return false
-      }
-
-      const candidateHash = hash(candidateKey)
-
-      // 使用 timingSafeEqual 防止时序攻击
-      const isValid = timingSafeEqual(session.authSessionKeyHash, candidateHash)
-
-      this.logger.debug(
-        `Session key verification: user=${userId}, device=${deviceId}, session=${sessionId}, valid=${isValid}`,
-      )
-
-      return isValid
-    } catch (error: any) {
-      this.logger.error(`Failed to verify session key: ${error}`)
-      return false
     }
   }
 
@@ -403,6 +395,41 @@ export class AuthSessionService {
       this.logger.error(`Failed to revoke session: ${error}`)
       throw error
     }
+  }
+
+  /**
+   * 吊销该用户会话但**保留指定 sid**（BE-05：换绑手机号等「全端下线 + 同事务
+   * 为当前设备签发新会话」流程）。新会话 sid 只在提交后 hook 执行前才加入保留集，
+   * 因此旧会话被清、新会话键存活；若事务回滚则不注册 hook，旧键也不会被误删。
+   */
+  async revokeSessionExcluding(
+    userId: string,
+    preserveSessionIds: ReadonlySet<string>,
+  ): Promise<void> {
+    if (preserveSessionIds.size === 0) {
+      await this.revokeSession(userId)
+      return
+    }
+
+    const preserved = new Set(
+      [...preserveSessionIds].map((sid) => sid.replaceAll('-', '').toLowerCase()),
+    )
+    const pattern = `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:${userId}:*`
+    const keys = await this.cacheService.keysByPattern(pattern)
+
+    for (const cacheKey of keys) {
+      const rawSid = cacheKey.split(':').pop()
+      const sid = rawSid?.replaceAll('-', '').toLowerCase()
+      if (sid !== undefined && preserved.has(sid)) {
+        continue
+      }
+      await this.cacheService.del(cacheKey)
+    }
+
+    this.emitSessionRevoked({ userId })
+    this.logger.log(
+      `Session(s) revoked except preserved: user=${userId}, preserved=${preserved.size}`,
+    )
   }
 
   /**

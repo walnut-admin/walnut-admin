@@ -47,7 +47,18 @@ export class AuthSignoutService implements IIdentitySignoutService {
   /**
    * Execute logout operation
    */
-  async doSignout(userId: string, payload: IWalnutAdminSignoutPayload, em?: EntityManager) {
+  async doSignout(
+    userId: string,
+    payload: IWalnutAdminSignoutPayload,
+    em?: EntityManager,
+    options?: {
+      /**
+       * security-policy 事务提交后清会话时保留这些 sid（换绑后同事务签发的新会话）。
+       * 引用在 after-commit hook 执行时读取，调用方可在签发后把新 sid 加入同一 Set。
+       */
+      preserveSessionIds?: ReadonlySet<string>
+    },
+  ) {
     switch (payload.trigger) {
       case 'user-logout':
         await this.handleUserLogout(userId, payload, em)
@@ -59,7 +70,7 @@ export class AuthSignoutService implements IIdentitySignoutService {
         await this.handleAdminKick(userId, payload, em)
         break
       case 'security-policy':
-        await this.handleSecurityPolicy(userId, payload, em)
+        await this.handleSecurityPolicy(userId, payload, em, options)
         break
     }
   }
@@ -292,19 +303,27 @@ export class AuthSignoutService implements IIdentitySignoutService {
     userId: string,
     payload: IWalnutAdminSecurityPolicyPayload,
     em?: EntityManager,
+    options?: { preserveSessionIds?: ReadonlySet<string> },
   ) {
     const { revokeReason } = payload
 
-    // revoke 所有设备的 RT 并记录 revoke 原因
-    await this.authRefreshSharedService.revokeRTForUser(userId, em, revokeReason)
+    // revoke 所有设备的 RT 并记录 revoke 原因；会话 / 权限 / MFA 清理由本方法统一拥有
+    // （skipSessionCleanup 避免 revokeRTForUser 再注册一份重复的 after-commit 清理与撤销事件）
+    await this.authRefreshSharedService.revokeRTForUser(userId, em, revokeReason, {
+      ...options,
+      skipSessionCleanup: true,
+    })
 
-    // 版本 INCR 在提交前（失败即回滚，不依赖 after-commit 的吞错路径）
+    // 版本 INCR 留在提交前（Redis 失败回滚事务，fail-closed 封住「口令已改旧会话未失效」）；
+    // Redis INCR 不随 PG 回滚，PG 提交失败只多一次 40120，客户端刷新按当前 av 重签。
     await this.cacheAuthzService.bumpVersion(userId)
 
     // 事务提交后清全设备缓存 + 通知在线设备
     await runAfterCommit(async () => {
       await Promise.all([
-        this.authSessionService.revokeSession(userId),
+        options?.preserveSessionIds !== undefined
+          ? this.authSessionService.revokeSessionExcluding(userId, options.preserveSessionIds)
+          : this.authSessionService.revokeSession(userId),
         this.sysMenuSharedService.clearUserPermissionsCache(userId),
         this.cacheMfaService.delVerifiedCacheForUser(userId),
       ])

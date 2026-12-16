@@ -94,6 +94,75 @@ describe('authSessionService：会话键 sid 归一', () => {
     expect(cache.delByPattern).toHaveBeenCalledOnce()
   })
 
+  it('revokeSessionExcluding 只删旧会话，保留新 sid（含 uuid 归一）', async () => {
+    const newHex = 'a'.repeat(32)
+    const oldHex = '0'.repeat(32)
+    const otherHex = 'b'.repeat(32)
+    const cache = {
+      get: vi.fn(async () => null),
+      expire: vi.fn(async () => undefined),
+      del: vi.fn(async () => undefined),
+      delByPattern: vi.fn(async () => undefined),
+      keysByPattern: vi.fn(async () => [
+        `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:u1:d1:${oldHex}`,
+        `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:u1:d1:${newHex}`,
+        `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:u1:d2:${otherHex}`,
+      ]),
+    }
+    const eventEmitter = { emit: vi.fn() }
+    const service = new AuthSessionService(
+      cache as never,
+      { getRefreshTokenExpireSeconds: () => 3600 } as never,
+      {} as never,
+      eventEmitter as never,
+    )
+
+    // 调用方传 PG uuid 形态的新 sid，键内是无连字符 32 hex —— 归一后仍保留新键
+    await service.revokeSessionExcluding('u1', new Set(['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa']))
+
+    expect(cache.del).toHaveBeenCalledWith(
+      `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:u1:d1:${oldHex}`,
+    )
+    expect(cache.del).toHaveBeenCalledWith(
+      `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:u1:d2:${otherHex}`,
+    )
+    expect(cache.del).not.toHaveBeenCalledWith(
+      `${WalnutAdminConstAppCacheKeys.AUTH_SESSIONS}:u1:d1:${newHex}`,
+    )
+    // 单 owner 清理只发一次撤销事件（重复清理会双发）
+    expect(eventEmitter.emit).toHaveBeenCalledExactlyOnceWith(
+      WalnutAdminConstAppEvent.AUTH_SESSION_REVOKED,
+      { userId: 'u1' },
+    )
+  })
+
+  it('三态读取：Redis get 拒绝 → getAuthSessionRecordOrError 返回 error（不伪装 missing）', async () => {
+    const cache = { get: vi.fn(async () => Promise.reject(new Error('redis down'))) }
+    const service = new AuthSessionService(
+      cache as never,
+      { getRefreshTokenExpireSeconds: () => 3600 } as never,
+      {} as never,
+    )
+
+    // 精确区分「键缺失」（null）与「读失败」（error）
+    await expect(service.getAuthSessionRecordOrError('u1', 'd1', 'sid-1')).resolves.toBe('error')
+    await expect(service.getAuthSessionState('u1', 'd1', 'sid-1')).resolves.toBe('error')
+    // 旧调用面保持 fail-closed null（JWT 侧按 40101 处理），但不等于 missing 语义
+    await expect(service.getAuthSessionRecord('u1', 'd1', 'sid-1')).resolves.toBeNull()
+  })
+
+  it('三态读取：键确实缺失 → OrError / state 均为缺失态', async () => {
+    const cache = { get: vi.fn(async () => null) }
+    const service = new AuthSessionService(
+      cache as never,
+      { getRefreshTokenExpireSeconds: () => 3600 } as never,
+      {} as never,
+    )
+
+    await expect(service.getAuthSessionRecordOrError('u1', 'd1', 'sid-1')).resolves.toBeNull()
+    await expect(service.getAuthSessionState('u1', 'd1', 'sid-1')).resolves.toBe('missing')
+  })
+
   it('touchAuthSessionTTL 遇到绝对过期 → 删键并抛 40123（不是静默返回）', async () => {
     const cache = {
       get: vi.fn(async () => ({

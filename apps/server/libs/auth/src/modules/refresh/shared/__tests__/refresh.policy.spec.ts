@@ -58,18 +58,30 @@ function policy(patch: Partial<IWalnutAdminClientPolicy> = {}): IWalnutAdminClie
 
 function makeService(active: AuthRefreshTokenEntity[], all: AuthRefreshTokenEntity[] = active) {
   const updates: unknown[][] = []
+  const calls: Array<{ method: string; args: unknown[] }> = []
   const repo = {
+    lockUserSessionScope: async (...args: unknown[]) => {
+      calls.push({ method: 'lockUserSessionScope', args })
+    },
     // 真实仓储按 clientType 过滤（同设备多端时 policy 只处理本端）
-    findActiveByUserIdAndClientType: async (_userId: string, clientType: string) =>
-      active.filter((item) => item.clientType === clientType),
-    findAllRTForUser: async () => all,
+    findActiveByUserIdAndClientType: async (...args: unknown[]) => {
+      calls.push({ method: 'findActiveByUserIdAndClientType', args })
+      const clientType = args[1] as string
+      return active.filter((item) => item.clientType === clientType)
+    },
+    findAllRTForUser: async (...args: unknown[]) => {
+      calls.push({ method: 'findAllRTForUser', args })
+      return all
+    },
     updateRevokedAndReason: async (...args: unknown[]) => {
+      calls.push({ method: 'updateRevokedAndReason', args })
       updates.push(args)
       return true
     },
   }
   const sessionRevs: unknown[][] = []
   const clientTypeSessionRevs: unknown[][] = []
+  const excludedSessionRevs: unknown[][] = []
   // 会话键状态（用于验证「不误删同设备另一端」的行为，而不是只看调用形状）
   const sessions = new Map<string, string>()
   for (const item of all) {
@@ -87,6 +99,9 @@ function makeService(active: AuthRefreshTokenEntity[], all: AuthRefreshTokenEnti
         if (sessionId !== undefined && sid !== sessionId) continue
         sessions.delete(key)
       }
+    },
+    revokeSessionExcluding: async (...args: unknown[]) => {
+      excludedSessionRevs.push(args)
     },
     revokeSessionByClientType: async (...args: unknown[]) => {
       clientTypeSessionRevs.push(args)
@@ -119,10 +134,31 @@ function makeService(active: AuthRefreshTokenEntity[], all: AuthRefreshTokenEnti
     new AuthPolicyService(),
   )
 
-  return { service, updates, sessionRevs, clientTypeSessionRevs, sessions }
+  return {
+    service,
+    updates,
+    calls,
+    sessionRevs,
+    clientTypeSessionRevs,
+    excludedSessionRevs,
+    sessions,
+  }
 }
 
 describe('applyNewLoginPolicy：reject', () => {
+  it('事务内先取用户级会话锁，再读现役行（与 refresh 轮换串行化）', async () => {
+    const same = row({ deviceId: 'dev-1', sessionId: 'aa' })
+    const { service, calls } = makeService([same])
+
+    await service.applyNewLoginPolicy(USER_ID, 'dev-1', policy(), EM)
+
+    expect(calls.map((call) => call.method)).toEqual([
+      'lockUserSessionScope',
+      'findActiveByUserIdAndClientType',
+    ])
+    expect(calls[0]?.args).toEqual([USER_ID, EM])
+  })
+
   it('同设备已有现役行 → 不撤销（40109 由 generateRefreshToken 的现役行判定抛出）', async () => {
     const same = row({ deviceId: 'dev-1', sessionId: 'aa' })
     const { service, updates } = makeService([same])
@@ -256,5 +292,111 @@ describe('applyNewLoginPolicy：allow / maxSessions', () => {
       [USER_ID, 'dev-2', true, EM, 'userKickOther', 'admin-web'],
       [USER_ID, 'dev-3', true, EM, 'userKickOther', 'admin-web'],
     ])
+  })
+
+  it('allow + maxSessions=2：同设备旧行不占新名额，不误驱逐异设备（BE-11）', async () => {
+    const same = row({ deviceId: 'dev-1', sessionId: 'aa' })
+    const other = row({ deviceId: 'dev-2', sessionId: 'bb' })
+    const { service, updates, sessionRevs } = makeService([same, other])
+
+    await service.applyNewLoginPolicy(
+      USER_ID,
+      'dev-1',
+      policy({ onNewLogin: 'allow', maxSessions: 2 }),
+      EM,
+    )
+
+    // 新会话占 1 + 异设备 1 = 2 ≤ maxSessions；只应撤本设备旧行
+    expect(updates).toEqual([[USER_ID, 'dev-1', true, EM, 'userKickOther', 'admin-web']])
+    expect(sessionRevs).toEqual([[USER_ID, 'dev-1', 'aa']])
+  })
+
+  it('allow + allowConcurrent=false 且异设备有会话：拒绝且先于同设备撤销副作用（BE-11）', async () => {
+    const same = row({ deviceId: 'dev-1', sessionId: 'aa' })
+    const other = row({ deviceId: 'dev-2', sessionId: 'bb' })
+    const { service, updates, sessionRevs } = makeService([same, other])
+
+    await expect(
+      service.applyNewLoginPolicy(
+        USER_ID,
+        'dev-1',
+        policy({ onNewLogin: 'allow', allowConcurrent: false, maxSessions: 5 }),
+        EM,
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionDuplicateSignIn)
+
+    // 校验失败必须发生在任何撤销 / 清理副作用之前
+    expect(updates).toEqual([])
+    expect(sessionRevs).toEqual([])
+  })
+
+  it('allow + 非法 maxSessions（0）：拒绝且无任何副作用', async () => {
+    const same = row({ deviceId: 'dev-1', sessionId: 'aa' })
+    const { service, updates, sessionRevs } = makeService([same])
+
+    await expect(
+      service.applyNewLoginPolicy(
+        USER_ID,
+        'dev-1',
+        policy({ onNewLogin: 'allow', maxSessions: 0 }),
+        EM,
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionDuplicateSignIn)
+
+    expect(updates).toEqual([])
+    expect(sessionRevs).toEqual([])
+  })
+})
+
+describe('revokeRTForUser：会话清理所有权（REV-ARCH-05）', () => {
+  it('事务内先取用户级会话锁，再读行并撤销（与 refresh 轮换串行化）', async () => {
+    const web = row({ deviceId: 'dev-1', sessionId: 'aa' })
+    const { service, calls } = makeService([web])
+
+    await service.revokeRTForUser(USER_ID, EM, 'updatePass')
+
+    expect(calls.map((call) => call.method)).toEqual([
+      'lockUserSessionScope',
+      'findAllRTForUser',
+      'updateRevokedAndReason',
+    ])
+    expect(calls[0]?.args).toEqual([USER_ID, EM])
+  })
+
+  it('默认路径：撤销 RT 并在提交后清理一次该用户全部会话', async () => {
+    const web = row({ deviceId: 'dev-1', sessionId: 'aa' })
+    const { service, updates, sessionRevs } = makeService([web])
+
+    await service.revokeRTForUser(USER_ID, EM, 'updatePass')
+
+    expect(updates).toEqual([[USER_ID, 'dev-1', true, EM, 'updatePass']])
+    expect(sessionRevs).toEqual([[USER_ID]])
+  })
+
+  it('skipSessionCleanup=true：只撤销 RT，不自行注册会话清理（调用方单一 owner）', async () => {
+    const web = row({ deviceId: 'dev-1', sessionId: 'aa' })
+    const { service, updates, sessionRevs, excludedSessionRevs } = makeService([web])
+
+    await service.revokeRTForUser(USER_ID, EM, 'updatePhoneNumber', {
+      skipSessionCleanup: true,
+      preserveSessionIds: new Set(['new-sid']),
+    })
+
+    expect(updates).toEqual([[USER_ID, 'dev-1', true, EM, 'updatePhoneNumber']])
+    expect(sessionRevs).toEqual([])
+    expect(excludedSessionRevs).toEqual([])
+  })
+
+  it('默认路径传 preserveSessionIds：提交后按排除集合清理一次', async () => {
+    const web = row({ deviceId: 'dev-1', sessionId: 'aa' })
+    const { service, sessionRevs, excludedSessionRevs } = makeService([web])
+    const preserve = new Set(['new-sid'])
+
+    await service.revokeRTForUser(USER_ID, EM, 'updatePhoneNumber', {
+      preserveSessionIds: preserve,
+    })
+
+    expect(sessionRevs).toEqual([])
+    expect(excludedSessionRevs).toEqual([[USER_ID, preserve]])
   })
 })

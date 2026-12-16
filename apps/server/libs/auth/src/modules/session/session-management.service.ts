@@ -61,6 +61,10 @@ export class AuthSessionManagementService {
     sid: string,
     em?: EntityManager,
   ): Promise<{ deviceId: string; sid: string }> {
+    // 与 refresh 轮换共享用户级会话锁：读现役行与撤销都在同一临界区，
+    // 防止并发轮换在快照外插入新现役行残留
+    await this.authRefreshRepo.lockUserSessionScope(userId, em)
+
     const target = normalizeSid(sid)
     const rows = await this.authRefreshRepo.findActiveByUserId(userId, em)
     const row = rows.find((item) => normalizeSid(item.sessionId ?? '') === target)
@@ -115,6 +119,10 @@ export class AuthSessionManagementService {
     options: { keepCurrent?: boolean; currentSid?: string; currentDeviceId?: string },
     em?: EntityManager,
   ): Promise<{ revoked: number }> {
+    // 与 refresh 轮换共享用户级会话锁：先锁再读现役行 + 按设备批量撤销，
+    // 保证「轮换先提交 → 撤销看到新行并撤掉；撤销先拿锁 → 轮换等待后读到已撤旧行」
+    await this.authRefreshRepo.lockUserSessionScope(userId, em)
+
     const currentSid =
       options.currentSid !== undefined && options.currentSid !== ''
         ? normalizeSid(options.currentSid)

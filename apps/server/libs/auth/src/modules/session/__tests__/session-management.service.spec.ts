@@ -34,6 +34,9 @@ function row(patch: Partial<AuthRefreshTokenEntity> = {}): AuthRefreshTokenEntit
 function makeService(rows: AuthRefreshTokenEntity[]) {
   const calls: Array<{ method: string; args: unknown[] }> = []
   const repo = {
+    lockUserSessionScope: async (...args: unknown[]) => {
+      calls.push({ method: 'lockUserSessionScope', args })
+    },
     findActiveByUserId: async (...args: unknown[]) => {
       calls.push({ method: 'findActiveByUserId', args })
       return rows
@@ -109,6 +112,19 @@ describe('authSessionManagementService.listSessions', () => {
 })
 
 describe('authSessionManagementService.revokeSessionBySid', () => {
+  it('事务内先取用户级会话锁，再读现役行并撤销', async () => {
+    const em = { marker: 'em' } as never
+    const { service, calls } = makeService([row({ sessionId: 'aa', deviceId: 'dev-1' })])
+
+    await service.revokeSessionBySid(USER_ID, 'aa', em)
+
+    expect(calls.slice(0, 2).map((call) => ({ method: call.method, args: call.args }))).toEqual([
+      { method: 'lockUserSessionScope', args: [USER_ID, em] },
+      { method: 'findActiveByUserId', args: [USER_ID, em] },
+    ])
+    expect(calls.at(-1)?.method).toBe('updateRevokedAndReason')
+  })
+
   it('hex sid 命中 PG uuid 形态的 session_id，撤销该设备 RT + 精确删会话', async () => {
     const { service, calls, sessionRevs } = makeService([
       row({ sessionId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', deviceId: 'dev-1' }),
@@ -148,6 +164,23 @@ describe('authSessionManagementService.revokeSessionBySid', () => {
 })
 
 describe('authSessionManagementService.revokeAllSessions', () => {
+  it('事务内先取用户级会话锁，再读现役行并批量撤销（与 refresh 轮换串行化）', async () => {
+    const em = { marker: 'em' } as never
+    const { service, calls } = makeService([
+      row({ sessionId: 'aa', deviceId: 'dev-1' }),
+      row({ sessionId: 'bb', deviceId: 'dev-2', clientType: 'miniapp', realm: 'app' }),
+    ])
+
+    await service.revokeAllSessions(USER_ID, { keepCurrent: false }, em)
+
+    expect(calls[0]).toEqual({ method: 'lockUserSessionScope', args: [USER_ID, em] })
+    expect(calls[1]).toEqual({ method: 'findActiveByUserId', args: [USER_ID, em] })
+    expect(calls.slice(2).map((call) => call.method)).toEqual([
+      'updateRevokedAndReason',
+      'updateRevokedAndReason',
+    ])
+  })
+
   it('keepCurrent=true 保留当前会话，其余按设备撤销', async () => {
     const { service, calls, sessionRevs } = makeService([
       row({ sessionId: 'aa', deviceId: 'dev-1' }),
