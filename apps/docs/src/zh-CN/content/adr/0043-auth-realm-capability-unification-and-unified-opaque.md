@@ -1,0 +1,197 @@
+# ADR-0043: Auth realm 隔离与能力矩阵统一（统一 OPAQUE · 双域 Web / 桌面 · 中立 QR）
+
+**Date:** 2026-12-16
+**Status:** Accepted
+
+## Context
+
+Auth 模块在 2026-12 已落地 K7「账号定 realm」、app realm OTP / 账号密码、自建扫码与桌面快捷登录，
+但登录方式、载体能力与策略仍分散在多个层：
+
+- `@walnut/contract` 的 `CLIENT_PROFILES` 把「载体能做什么」与「能承载哪个 realm」混在一起；
+  `admin-web` / `admin-desktop` 的 `allowedRealms` 固定为 `[admin]`，服务层、Guard、QR 状态机与
+  前端多处保留 `realm === 'admin'` 或 `realm === 'app'` 分支。
+- 口令存在两套真源：admin 用 OPAQUE（`/auth/opaque/user/*`），app 用 Argon2id
+  （`/auth/app/password/*`，`metadata.format='app-password-v1'`）；两套哈希不可互转，且 app 用户
+  无法经统一 OTP 重置口令。
+- 扫码（login intent）票与确认端校验写死 admin realm；小程序 / mobile-app 的 app 会话无法确认
+  app 域二维码，admin-web 也没有面向普通用户的入口。
+- 身份入口、注册域、MFA / CAP / Sign / Device 义务与策略表之间存在隐性耦合：新增端或调整
+  realm 组合要同步改 contract、多个服务分支、seed、测试与 UI，容易漂移。
+- 小程序运行期没有标准 `WebAssembly`（`WXWebAssembly` 承载 CAP / OPAQUE 尚待真机验证），
+  原生载体仍靠静态 CAP 等价门禁例外；`mobile-app` 与 `admin-desktop` 具备标准 cap.js 能力，
+  尚未接入。
+
+2026-12-16 所有者复核并批准以下方向（细节与分批见
+[Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md)）：
+
+- realm 继续作为隔离 / 安全下限边界，同时统一登录能力矩阵；
+- `admin-web` 与 `admin-desktop` 都同时承载 `admin` / `app` 两个账号域；
+- 口令统一为 OPAQUE，旧 app Argon2id 口令硬切；
+- 公共登录入口只自助注册 `app` 账号，管理员由管理端创建 / 邀请；
+- 扫码采用中立票 + 同域确认；
+- 能力 / 策略矩阵由强类型声明与纯函数 resolver 驱动（Policy Center-lite，演进见
+  [ADR 0045](./0045-internal-typed-policy-center-evolution.md)），现阶段不引入外部策略引擎。
+
+## Decision 1: realm 保留为账号域、权限域与安全下限边界
+
+- `sys_user.realm` 仍是唯一权威：角色 / 菜单 / 权限、`DataScope` 角色域过滤、默认角色、
+  默认会话 TTL / 上限、realm 安全下限与审计域都按 realm 分。**不**合并 `admin` / `app`
+  数据面，**不**做跨 realm 账号桥接。
+- 管理面 API（用户 / 角色 / 菜单 / 策略 / 日志等）保持 `@RequireRealm(admin)`；app 用户即使被
+  授予 app 域菜单，也不能调用管理面接口。
+- 自助面接口保持双域可用（`@AuthenticatedOnly()` + 所有权 / 权限校验），不因放开 app 账号而
+  扩大到管理面。
+- 菜单 / 页面 / 权限继续复用既有 realm 隔离的角色与菜单模型；app 用户默认进入个人中心自助面
+  （账号信息、口令设置 / 修改、会话列表 / 下线、退出、偏好；MFA / 身份绑定 / 设备管理 / 锁屏
+  在明确支持前先隐藏）。
+- realm 声明只表达「账号域 + 安全下限 + 默认值」，不再散落为服务层 `if (realm === ...)`
+  决策分支；承载能力与策略由 Decision 3 的统一解析层推导。
+
+## Decision 2: admin-web 与 admin-desktop 双域承载，登录页保持独立表单
+
+- `admin-web` 与 `admin-desktop` 的静态允许域上限均为 `[admin, app]`；策略行
+  `(realm, clientType)` 只能在静态上限内收窄（如 `status=false` 或
+  `allowed_login_channels` 白名单），不能扩大。
+- 不建设独立的 app 专属 Web 站点：普通用户与管理员共用同一 admin-web 构建、同一登录页与
+  同一套认证 / 安全机制；登录页不让用户选择 realm，账号 realm 由服务端解析后的
+  `sys_user.realm` 决定。
+- **保留现有按登录方式独立的表单（OPAQUE / OTP / 扫码 / OAuth 各自入口），不重构成单一
+  自动识别输入框**（所有者 2026-12-16 明确）；能力端点只决定各入口的显隐与可用性。
+- 登录后菜单 / 路由 / 权限与数据范围仍按账号 realm 从服务端下发；app realm 默认提供可渲染的
+  个人中心自助页，避免落入无权限页。
+- `admin-desktop` 放开 app realm 后，桌面壳仍只承担承载与代理，不在壳内新造登录协议或权限
+  判定；快捷登录（设备密钥 / 原生确认）的既有 admin 语义另行演进，不因双域自动扩权。
+
+## Decision 3: 统一 OPAQUE 口令、旧 app Argon2id 硬切、口令强度检查接口
+
+- admin 与普通（app）账号只保留 **OPAQUE 一种口令模型**：同一协议、统一端点、统一存储格式
+  （`metadata.format='opaque-v1'`）与共享客户端实现；`admin-web`、`mobile-app`、
+  `admin-desktop` 使用 OPAQUE。
+- 登录标识支持 `userName` / 已验证邮箱 / 已验证手机号解析到账号；realm 从账号读取，登录请求
+  不携带 realm；OPAQUE 的 canonical identifier 使用账号 `userName`。
+- 旧 app Argon2id（`app-password-v1`）**硬切**：不转换、不双写、不双读、不保留先旧口令登录再
+  升级的窗口；旧行视为「需重置口令」，用户经 OTP 证明后重新设置 OPAQUE 口令；随后移除
+  `/auth/app/password/*` 与 Argon2 旧路径。回滚以 OTP 登录 / 重置为兜底，不承诺恢复旧口令。
+- 开关口径：保留全局 `app.auth.opaque` 开关，并通过 `auth_client_policy` 的
+  `allowed_login_channels` 按 `(realm, clientType)` 收窄 / 灰度；不新增按 realm 独立的第二套
+  口令开关。
+- 口令强度与泄露检查由**后端口令强度模块**统一提供，采用 k-anonymity 哈希前缀查询 API
+  （弱口令 / 已泄露口令集）：客户端只发送 SHA-1 前缀，不在前端内置弱口令列表，也不上送明文
+  或完整哈希。OPAQUE 服务端不见明文，因此强度校验与后端 k-anonymity 检查共同构成口令策略，
+  不能把客户端校验声称为服务端已见明文的强制。
+- 小程序在 `WXWebAssembly` 验证通过前隐藏密码登录 / 设置入口、只开放 OTP（+ legacy 微信默认
+  关闭）；失败回退与 CAP 过渡见 [ADR 0044](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)。
+- 「记住我」**保留既有加密保存口令行为，对所有用户一致**（admin realm 与后续在 admin-web /
+  admin-desktop 登录的 app realm 普通用户）；小程序保持只记用户名、不保存密码。所有者 2026-12-16
+  明确保留该行为并**接受残余风险**（同源 XSS / 本地解锁用户等可解密，OPAQUE 不阻止重放），不改为
+  「仅记用户名」，本轮不改接口与代码；见 [决策记录 O-10](../plans/auth-module-audit-2026-12-15-decisions.md)。
+
+## Decision 4: 公共登录入口仅自助注册 app realm，管理员走管理 / 邀请
+
+- 统一公共登录入口（OTP 等可获得注册能力的通道）自助注册的默认且唯一目标域为 `app`，默认
+  角色 `app-user`；`admin` realm 不经公共入口自动建号。
+- `admin` 账号由管理端创建 / 邀请流程或显式后台操作产生；既有 `adminSignup` 不再作为公共
+  登录页自动创建 admin 账号的开关。
+- 已有账号的 realm 永远读 `sys_user.realm`，不因入口或开关改变；未知 / 冲突的注册目标按默认
+  拒绝处理。
+- 本决策修订 2026-12-15 审计决策 `D-01` 的「由可信载体推导注册域」：在双域 Web / 桌面下
+  载体无法唯一决定注册域，改为注册策略显式给出默认 `app`。
+
+## Decision 5: 扫码使用中立票 + 严格同域确认
+
+- QR 票新增 `targetRealm`（可空 = 中立）与 `allowedRealms` 快照；无 `targetRealm` 的中立票由
+  确认账号的 realm 决定最终会话 realm，接口保留可选 `targetRealm` 供桌面或未来专属入口使用。
+- 确认端会话 realm 必须属于票的 `allowedRealms`；`targetRealm` 非空时必须与之相等。**不允许
+  跨 realm 确认**（admin 会话不能确认 app 票，反之亦然）；`miniapp` / `mobile-app` 的 app 会话
+  可确认 app 域票据（待对应批次实现），确认端仍需具备 QR 确认 UI 能力。
+- 票内 `web` 上下文、确认 / 审批状态机与兑换按确认账号 realm 签发会话 / cookie / 审计；
+  旧版无 `targetRealm` / `allowedRealms` 的票按 admin-only 处理（fail-safe）。
+- 审计 `sys_log_auth` 写实际账号 realm，不再固定 admin；跨域确认尝试按受控错误拒绝。
+
+## Decision 6: 强类型声明 + 纯函数 resolver 统一能力矩阵
+
+- 在 `@walnut/contract` 提供显式、强类型、可快照测试的声明：载体能力（RT 通道、CAP 求解器、
+  签名通道、MFA / QR UI、OPAQUE 客户端能力等）、realm 安全下限与默认值、登录通道策略、
+  QR 确认矩阵、注册策略。
+- 服务端提供默认拒绝、无 DB / Redis 依赖的纯函数 resolver，统一产出登录入口、注册、QR 确认、
+  访问与义务决策（含 `reason` / `policyVersion` / `readFailed`）；`AuthPolicyService`、guard
+  与业务服务逐步委托它，不在业务代码新增 realm 特判。
+- 策略读取失败按 fail-closed 处理（入口拒绝、不缓存失败结果）；策略行 / env 只能收窄静态
+  声明上限，不能放宽 realm 安全下限。
+- 策略字段先通过 seed / 配置生效，admin 策略页的编辑能力放到下一批；声明层与 resolver 的
+  演进、版本 / 审计 / dry-run / observe-enforce 与外部 PDP 触发条件见
+  [ADR 0045](./0045-internal-typed-policy-center-evolution.md)。
+- 迁移按计划分批推进（P0 策略声明与解析层 → P1 admin-web 双 realm 与 QR → P2 统一 OPAQUE 与
+  旧口令切换 → P3 清理），每批可独立评审、灰度与回滚；`(app, admin-web)` 策略行 `status=false`
+  与通道白名单是运行时回滚开关。
+
+## Alternatives considered
+
+- **保持现状：按 realm 写死载体画像与服务分支**。改动最小，但每新增一个域 / 端 / 通道组合都要
+  在 contract、服务、guard、QR、seed、UI 与测试多处同步，双域 Web 与统一口令会让分支继续膨胀；
+  默认拒绝与安全下限难以逐组合验证。
+- **合并 admin / app realm 为单一账号域或做跨 realm 账号桥接**。能省去双域入口，但会破坏现有
+  角色 / 菜单 / 数据范围与默认安全下限的隔离边界，越权面与审计歧义显著扩大，所有者明确
+  保留 realm 隔离。
+- **保留双口令（admin OPAQUE + app Argon2id）或做透明转换 / 双写**。两套真源长期并存会持续
+  产生入口、限流、审计与迁移分叉；透明转换需要在服务端接触明文并引入隐性双路径，扩大明文
+  暴露面并违背唯一口令模型。
+- **单独建设 app realm Web 站点**。可隔离产品面，但要维护第二套构建、登录页与安全机制，
+  且与「一个 admin 构建同时服务两个账号域、菜单按 realm 隔离」的既有模型冲突；所有者选择
+  复用现有构建与登录页。
+- **保持 admin-desktop 仅 admin，或要求登录前选择 realm / 仅接受预指定目标的二维码**。
+  前者排除普通用户的桌面入口；后者把账号域选择前移到产品层并引入额外入口 / 事故面。所有者
+  选择 admin-web / admin-desktop 双域 + 中立票 + 同域确认。
+- **重构成单一自动识别输入框（统一账号 / 邮箱 / 手机号输入）**。看起来更简洁，但会改动既有
+  独立登录表单与交互习惯；所有者明确保留现有独立表单，仅由能力端点控制显隐。
+- **在前端内置弱口令表或把完整口令 / 完整哈希发给后端做强度查询**。前端字表可被绕过且持续
+  维护成本高；完整哈希上送违反最小暴露。选择后端模块 + k-anonymity SHA-1 前缀查询 API。
+- **现在引入外部策略引擎（OPA / Cedar / Cerbos / OpenFGA / SpiceDB 等）**。本仓是单后端、
+  强类型 NestJS、当前单实例部署，安全下限与 realm / RLS 语义耦合紧密；新增外部运行时与
+  策略分发会放大故障面且不能替代配置中心需求，按 [ADR 0045](./0045-internal-typed-policy-center-evolution.md)
+  后置。
+- **在小程序未验证 `WXWebAssembly` 前直接接入纯 JS OPAQUE 或取消其 CAP 门禁**。纯 JS OPAQUE
+  与标准实现不可互通且性能风险高；取消门禁会把无 CAP 能力载体降为非受控。因此小程序在验证前
+  保持 OTP-only + 现有等价门禁（见 ADR 0044）。
+
+## Consequences
+
+- 正面：realm 隔离与安全下限不变，同时一个 admin 构建即可服务管理员与普通用户；口令只保留
+  OPAQUE 一种真源，消除双口令分叉；扫码与登录入口按账号 realm 决策；能力矩阵集中为声明 +
+  纯函数 resolver，可全矩阵测试、默认拒绝并保留策略灰度 / 回滚开关。
+- 负面：公共入口默认只注册 app，管理员开通流程需改由管理端 / 邀请；旧 app Argon2id 口令被
+  硬切会造成一次用户可见的「需 OTP 重置」断点；OPAQUE 客户端与迁移、双域菜单 / 自助页、
+  QR 状态机与策略 resolver 的改造面较大，需分阶段发布与回滚演练；口令强度检查需新增后端
+  模块与网络依赖（弱口令 / 泄露库），要处理超时 / fail-closed 边界与隐私（只发 SHA-1 前缀）。
+- 中性：admin-web / admin-desktop 的静态允许域上限扩为双域，但仍由 `(realm, clientType)`
+  策略行运行时收窄；登录页保留按方式独立的表单；策略字段先经 seed / 配置生效，admin UI
+  编辑下一批补齐；「记住我」按所有者 2026-12-16 决定保留既有加密保存口令（所有用户一致，
+  接受残余风险，不阻塞本决策实施；见 O-10）。
+- 约束：管理面 API 恒为 admin-only；app 用户只能拿 realm 隔离菜单与双域自助接口；策略 / env
+  不得突破静态声明上限或 realm 安全下限；任何入口不得信任客户端自报 realm；旧 app-password
+  不得被新 OPAQUE 登录路径读取；miniapp 在验证前不得开放密码入口。
+- 实施状态（截至 2026-12-16 文档批次）：本 ADR 记录所有者已批准的决策，**P0–P3 迁移尚未实现**
+  （当前代码仍是决策前行为：admin-web / admin-desktop 仍为 admin-only、OPAQUE 仍仅 admin、
+  app-password 仍存在、QR 仍写死 admin）。Round 2 代码波次已分 7 个本地 commit 提交（`5bb3cba5..65936b1d`，
+  未 push），其内容是 2026-12-15 审计遗留项（AU-05/06/07/08/12/14：CAP/Lock deviceId、Redis throttler、
+  会话 DTO、WebAuthn 管理、miniapp 存储加密、desktop QR 深链），**不是 P0–P3 realm / 统一 OPAQUE
+  实现**。分阶段实施、验收矩阵与回滚开关以
+  [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md) 为准。
+
+## Related
+
+- [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md) — 目标模型、
+  现存差距、统一 OPAQUE、QR 双 realm、分批迁移与测试矩阵
+- [Auth 策略引擎与策略中心调研评估（2026-12-16）](../industry-research/auth-policy-engine-research-2026-12-16.md)
+  — 策略中心与外部 PDP 评估
+- [ADR 0044 原生 / 桌面端 CAP 策略与小程序 WXWebAssembly 过渡门禁](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)
+- [ADR 0045 内部有类型策略 / 能力中心演进](./0045-internal-typed-policy-center-evolution.md)
+- [账号定 realm（K7）计划](../plans/auth-realm-from-account-plan.md) ｜
+  [App realm 登录计划](../plans/auth-app-realm-otp-plan.md) ｜
+  [自建扫码 + 本机桌面端一键登录计划](../plans/self-built-qr-device-login-plan.md)
+- [登录与账号域](../backend/permissions/login-account.md) ｜
+  [设备与请求安全](../backend/permissions/request-security.md) ｜
+  [Token 与会话](../backend/permissions/token-session.md)
+- [Auth 权限模块审计决策记录（2026-12-15）](../plans/auth-module-audit-2026-12-15-decisions.md)（D-01 修订；O-02 / O-10 记住我）
+- [ADR 0039 多端客户端选型](./0039-multi-end-client-selection.md)（本文追记双域与 CAP 演进，原决策保留）

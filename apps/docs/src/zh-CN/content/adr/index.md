@@ -65,50 +65,53 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 
 ## ADR 列表
 
-| ADR                                                                   | 决策                                                                                             | 状态     |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------- |
-| [0001](./0001-package-naming.md)                                      | 包命名——诚实命名，不用 "shared" / "core"                                                         | Accepted |
-| [0002](./0002-dual-mode-consumption.md)                               | 双模式消费——`"source"` 给 Vite，双格式 dist（ESM 主线 + CJS 兼容面）给 Node                      | Accepted |
-| [0003](./0003-no-env-defaults.md)                                     | 共享包不做环境变量默认值                                                                         | Accepted |
-| [0004](./0004-direct-contract-consumption.md)                         | 直接 import `@walnut/contract`，不加包装层                                                       | Accepted |
-| [0005](./0005-jit-vs-build.md)                                        | 前端 only 包 JIT（源码），共享包构建 CJS                                                         | Accepted |
-| [0006](./0006-runtime-api-separation.md)                              | 按运行时 API 依赖分层                                                                            | Accepted |
-| [0007](./0007-backend-libs-not-workspace.md)                          | 后端 libs 保留为 NestJS CLI 内部 monorepo                                                        | Accepted |
-| [0008](./0008-unified-versioning-separate-deploy.md)                  | 统一版本号，独立部署                                                                             | Accepted |
-| [0009](./0009-ci-quality-gates.md)                                    | 三级质量门禁：commit → push → CI                                                                 | Accepted |
-| [0010](./0010-no-ts-project-references.md)                            | 不用 TypeScript Project References                                                               | Accepted |
-| [0011](./0011-dependency-governance-release.md)                       | `catalogMode: strict`、pnpm 原生发版（单一 fixed 组）+ git-cliff                                 | Accepted |
-| [0012](./0012-toolchain-divergence.md)                                | 前后端工具链分歧（tsconfig 独立、env 加载、hoisting、边界）                                      | Accepted |
-| [0013](./0013-barrel-exports-policy.md)                               | Barrel export 策略——桶由「有没有真实消费者」决定（2026-11 修订），不用 `export *`                | Accepted |
-| [0014](./0014-eslint-config-strategy.md)                              | ESLint 配置策略——共享 config 包 + 三预设                                                         | Accepted |
-| [0015](./0015-testing-strategy.md)                                    | 测试策略——Vitest 统一、co-located、分层覆盖率                                                    | Accepted |
-| [0016](./0016-validation-strategy.md)                                 | 验证策略——保持 class-validator，暂不迁移 Zod                                                     | Accepted |
-| [0017](./0017-package-reorganization.md)                              | Package 重组——多维标签 + 目录分组 + 新增包规划                                                   | Accepted |
-| [0018](./0018-git-hooks-lefthook.md)                                  | Git Hooks——lefthook 取代 simple-git-hooks                                                        | Accepted |
-| [0019](./0019-tsconfig-presets-and-no-mjs.md)                         | 共享 tsconfig 预设包与「无 `.mjs`」约束                                                          | Accepted |
-| [0020](./0020-remove-unplugin-auto-import.md)                         | 移除 `unplugin-auto-import`，隐式全局改显式 import                                               | Accepted |
-| [0021](./0021-postgresql-migration.md)                                | 数据库从 MongoDB 整体迁移到 PostgreSQL                                                           | Accepted |
-| [0022](./0022-backend-lib-layering-and-composition-roots.md)          | 后端领域 lib 分层与组合根形态                                                                    | Accepted |
-| [0023](./0023-contract-uplift-and-route-parity-gates.md)              | 契约上收与路由常量 parity 门禁                                                                   | Accepted |
-| [0024](./0024-health-probes-liveness-readiness-separation.md)         | 健康探针 liveness / readiness 分离                                                               | Accepted |
-| [0025](./0025-cron-single-instance-lock-and-bootstrap-ownership.md)   | 定时任务单实例锁与 bootstrap 归属                                                                | Accepted |
-| [0026](./0026-shared-sign-raw-across-frontend-and-backend.md)         | 请求签名原文跨端统一                                                                             | Accepted |
-| [0027](./0027-data-scope-row-level-six-tier-and-rls.md)               | 数据权限行级设计（六档 + PG RLS 双保险）                                                         | Accepted |
-| [0028](./0028-top-level-tooling-directory.md)                         | tooling 提升为顶层目录组                                                                         | Accepted |
-| [0029](./0029-command-table-and-entry.md)                             | 命令表与统一入口                                                                                 | Accepted |
-| [0030](./0030-admin-build-config-as-tooling-package.md)               | admin 构建配置抽出为 tooling 包                                                                  | Accepted |
-| [0031](./0031-rust-toolchain-migration.md)                            | 前端工具链 Rust 化：oxfmt / oxlint / tsdown / tsrs / TNB                                         | Accepted |
-| [0032](./0032-backend-tsconfig-single-source-and-build-assertions.md) | 后端 tsconfig 单真源与产物断言                                                                   | Accepted |
-| [0033](./0033-server-esm-migration.md)                                | server 全面 ESM 迁移                                                                             | Accepted |
-| [0034](./0034-ui-package-phased-rebuild.md)                           | `@walnut/ui` 分批重建：源码直消费 + 纯净度硬约束                                                 | Accepted |
-| [0035](./0035-platform-any-purity-admission.md)                       | platform-any 纯度准入判据                                                                        | Accepted |
-| [0036](./0036-contract-uplift-cipher-uuid-separator.md)               | 契约上收 C1 / C2 / C4：加密信封、UUID 判据与批量 id 分隔符                                       | Accepted |
-| [0037](./0037-component-sinking-criteria.md)                          | 组件下沉判据与业务组件留置原则                                                                   | Accepted |
-| [0038](./0038-value-conversion-in-component-boundary.md)              | 值转换下沉组件边界（WithValue 退役）                                                             | Accepted |
-| [0039](./0039-multi-end-client-selection.md)                          | 多端客户端选型——Electron / Capacitor / Taro（小程序端 2026-12-10 起迁 weapp-vite），uni-app 出局 | Accepted |
-| [0040](./0040-desktop-shell-loopback-integration.md)                  | 桌面壳 loopback 集成——本地 dist 服务 + `/api` / `/socket` 反代                                   | Accepted |
-| [0041](./0041-http-uplift-to-platform-any.md)                         | `@walnut/http` 上收 platform-any——三端共用 HTTP 机制层，miniapp 复用实例与拦截器接缝             | Accepted |
-| [0042](./0042-desktop-quick-login-fixed-port-device-key.md)           | 桌面快捷登录——固定 loopback 端口 `47821/47822/47823`、Ed25519 设备密钥与服务端签名 summary       | Accepted |
+| ADR                                                                    | 决策                                                                                                 | 状态     |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------- |
+| [0001](./0001-package-naming.md)                                       | 包命名——诚实命名，不用 "shared" / "core"                                                             | Accepted |
+| [0002](./0002-dual-mode-consumption.md)                                | 双模式消费——`"source"` 给 Vite，双格式 dist（ESM 主线 + CJS 兼容面）给 Node                          | Accepted |
+| [0003](./0003-no-env-defaults.md)                                      | 共享包不做环境变量默认值                                                                             | Accepted |
+| [0004](./0004-direct-contract-consumption.md)                          | 直接 import `@walnut/contract`，不加包装层                                                           | Accepted |
+| [0005](./0005-jit-vs-build.md)                                         | 前端 only 包 JIT（源码），共享包构建 CJS                                                             | Accepted |
+| [0006](./0006-runtime-api-separation.md)                               | 按运行时 API 依赖分层                                                                                | Accepted |
+| [0007](./0007-backend-libs-not-workspace.md)                           | 后端 libs 保留为 NestJS CLI 内部 monorepo                                                            | Accepted |
+| [0008](./0008-unified-versioning-separate-deploy.md)                   | 统一版本号，独立部署                                                                                 | Accepted |
+| [0009](./0009-ci-quality-gates.md)                                     | 三级质量门禁：commit → push → CI                                                                     | Accepted |
+| [0010](./0010-no-ts-project-references.md)                             | 不用 TypeScript Project References                                                                   | Accepted |
+| [0011](./0011-dependency-governance-release.md)                        | `catalogMode: strict`、pnpm 原生发版（单一 fixed 组）+ git-cliff                                     | Accepted |
+| [0012](./0012-toolchain-divergence.md)                                 | 前后端工具链分歧（tsconfig 独立、env 加载、hoisting、边界）                                          | Accepted |
+| [0013](./0013-barrel-exports-policy.md)                                | Barrel export 策略——桶由「有没有真实消费者」决定（2026-11 修订），不用 `export *`                    | Accepted |
+| [0014](./0014-eslint-config-strategy.md)                               | ESLint 配置策略——共享 config 包 + 三预设                                                             | Accepted |
+| [0015](./0015-testing-strategy.md)                                     | 测试策略——Vitest 统一、co-located、分层覆盖率                                                        | Accepted |
+| [0016](./0016-validation-strategy.md)                                  | 验证策略——保持 class-validator，暂不迁移 Zod                                                         | Accepted |
+| [0017](./0017-package-reorganization.md)                               | Package 重组——多维标签 + 目录分组 + 新增包规划                                                       | Accepted |
+| [0018](./0018-git-hooks-lefthook.md)                                   | Git Hooks——lefthook 取代 simple-git-hooks                                                            | Accepted |
+| [0019](./0019-tsconfig-presets-and-no-mjs.md)                          | 共享 tsconfig 预设包与「无 `.mjs`」约束                                                              | Accepted |
+| [0020](./0020-remove-unplugin-auto-import.md)                          | 移除 `unplugin-auto-import`，隐式全局改显式 import                                                   | Accepted |
+| [0021](./0021-postgresql-migration.md)                                 | 数据库从 MongoDB 整体迁移到 PostgreSQL                                                               | Accepted |
+| [0022](./0022-backend-lib-layering-and-composition-roots.md)           | 后端领域 lib 分层与组合根形态                                                                        | Accepted |
+| [0023](./0023-contract-uplift-and-route-parity-gates.md)               | 契约上收与路由常量 parity 门禁                                                                       | Accepted |
+| [0024](./0024-health-probes-liveness-readiness-separation.md)          | 健康探针 liveness / readiness 分离                                                                   | Accepted |
+| [0025](./0025-cron-single-instance-lock-and-bootstrap-ownership.md)    | 定时任务单实例锁与 bootstrap 归属                                                                    | Accepted |
+| [0026](./0026-shared-sign-raw-across-frontend-and-backend.md)          | 请求签名原文跨端统一                                                                                 | Accepted |
+| [0027](./0027-data-scope-row-level-six-tier-and-rls.md)                | 数据权限行级设计（六档 + PG RLS 双保险）                                                             | Accepted |
+| [0028](./0028-top-level-tooling-directory.md)                          | tooling 提升为顶层目录组                                                                             | Accepted |
+| [0029](./0029-command-table-and-entry.md)                              | 命令表与统一入口                                                                                     | Accepted |
+| [0030](./0030-admin-build-config-as-tooling-package.md)                | admin 构建配置抽出为 tooling 包                                                                      | Accepted |
+| [0031](./0031-rust-toolchain-migration.md)                             | 前端工具链 Rust 化：oxfmt / oxlint / tsdown / tsrs / TNB                                             | Accepted |
+| [0032](./0032-backend-tsconfig-single-source-and-build-assertions.md)  | 后端 tsconfig 单真源与产物断言                                                                       | Accepted |
+| [0033](./0033-server-esm-migration.md)                                 | server 全面 ESM 迁移                                                                                 | Accepted |
+| [0034](./0034-ui-package-phased-rebuild.md)                            | `@walnut/ui` 分批重建：源码直消费 + 纯净度硬约束                                                     | Accepted |
+| [0035](./0035-platform-any-purity-admission.md)                        | platform-any 纯度准入判据                                                                            | Accepted |
+| [0036](./0036-contract-uplift-cipher-uuid-separator.md)                | 契约上收 C1 / C2 / C4：加密信封、UUID 判据与批量 id 分隔符                                           | Accepted |
+| [0037](./0037-component-sinking-criteria.md)                           | 组件下沉判据与业务组件留置原则                                                                       | Accepted |
+| [0038](./0038-value-conversion-in-component-boundary.md)               | 值转换下沉组件边界（WithValue 退役）                                                                 | Accepted |
+| [0039](./0039-multi-end-client-selection.md)                           | 多端客户端选型——Electron / Capacitor / Taro（小程序端 2026-12-10 起迁 weapp-vite），uni-app 出局     | Accepted |
+| [0040](./0040-desktop-shell-loopback-integration.md)                   | 桌面壳 loopback 集成——本地 dist 服务 + `/api` / `/socket` 反代                                       | Accepted |
+| [0041](./0041-http-uplift-to-platform-any.md)                          | `@walnut/http` 上收 platform-any——三端共用 HTTP 机制层，miniapp 复用实例与拦截器接缝                 | Accepted |
+| [0042](./0042-desktop-quick-login-fixed-port-device-key.md)            | 桌面快捷登录——固定 loopback 端口 `47821/47822/47823`、Ed25519 设备密钥与服务端签名 summary           | Accepted |
+| [0043](./0043-auth-realm-capability-unification-and-unified-opaque.md) | Auth realm 隔离与能力矩阵统一——统一 OPAQUE、admin-web / admin-desktop 双域、中立 QR 与强类型声明解析 | Accepted |
+| [0044](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)   | 原生 / 桌面端 CAP 策略——标准 cap.js、`X-Cap-Token` 回落与小程序 WXWebAssembly 过渡门禁               | Accepted |
+| [0045](./0045-internal-typed-policy-center-evolution.md)               | Auth 策略中心演进——内部有类型策略 / 能力中心，外部 PDP 按触发条件后置                                | Accepted |
 
 > 已登记的 ADR 目前全部是 `Accepted`。其中 [0014](./0014-eslint-config-strategy.md) 的
 > Decision 2 / 3（「不引入 oxlint」「格式化由 ESLint stylistic 承担」）已被
@@ -119,6 +122,13 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 > [0042](./0042-desktop-quick-login-fixed-port-device-key.md) **部分取代**（本地 dist、反代与安全基线
 > 继续有效）。按 ADR 不回溯的惯例，原文与状态都不改，取代 / 推进关系只在新篇声明。枚举的价值在于：
 > 真出现 `Rejected` / `Superseded by ADR-NNNN` 时，有地方放、也有门禁保证它被填对。
+>
+> **2026-12-16 追记**：[0043](./0043-auth-realm-capability-unification-and-unified-opaque.md)
+> 批准 admin-web / admin-desktop 双 realm 与统一 OPAQUE，[0044](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)
+> 批准 mobile-app / admin-desktop 标准 CAP 与小程序的 WXWebAssembly 过渡门禁；二者在
+> [0039](./0039-multi-end-client-selection.md) / [0040](./0040-desktop-shell-loopback-integration.md) /
+> [0042](./0042-desktop-quick-login-fixed-port-device-key.md) 顶部以「2026-12-16 追记」标注影响范围，
+> 原文与 `Status` 保持不变；[0045](./0045-internal-typed-policy-center-evolution.md) 记录策略中心演进。
 
 ## 补充文档
 

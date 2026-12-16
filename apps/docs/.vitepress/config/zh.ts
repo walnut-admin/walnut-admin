@@ -460,6 +460,18 @@ const sidebar: DefaultTheme.Sidebar = {
           text: '0042 桌面固定端口与设备密钥',
           link: '/content/adr/0042-desktop-quick-login-fixed-port-device-key',
         },
+        {
+          text: '0043 realm 能力矩阵与统一 OPAQUE',
+          link: '/content/adr/0043-auth-realm-capability-unification-and-unified-opaque',
+        },
+        {
+          text: '0044 原生 CAP 与小程序 WX 门禁',
+          link: '/content/adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate',
+        },
+        {
+          text: '0045 内部策略中心演进',
+          link: '/content/adr/0045-internal-typed-policy-center-evolution',
+        },
         { text: 'Zod vs class-validator 评估', link: '/content/adr/zod-evaluation' },
       ],
     },
@@ -548,6 +560,22 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: 'Auth R3 运维观测与多实例计划',
           link: '/content/plans/auth-r3-multi-instance-observability-plan',
+        },
+        {
+          text: 'Auth 多实例就绪评估清单（2026-12-16）',
+          link: '/content/plans/auth-multi-instance-readiness',
+        },
+        {
+          text: 'Auth realm 隔离与能力矩阵统一设计（2026-12-16）',
+          link: '/content/plans/auth-realm-capability-unification-plan',
+        },
+        {
+          text: '小程序 WXWebAssembly CAP / OPAQUE spike（2026-12-16）',
+          link: '/content/plans/miniapp-wxwebassembly-cap-opaque-spike',
+        },
+        {
+          text: '移动端真机验收清单（2026-12-16）',
+          link: '/content/plans/mobile-app-real-device-acceptance-checklist',
         },
         {
           text: '小程序微信 Auth 子模块实施计划',
@@ -758,6 +786,14 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: 'Auth 权限模块架构与加固调研（2026-12-15）',
           link: '/content/industry-research/auth-module-architecture-research-2026-12-15',
+        },
+        {
+          text: 'Auth 策略引擎与策略中心调研（2026-12-16）',
+          link: '/content/industry-research/auth-policy-engine-research-2026-12-16',
+        },
+        {
+          text: 'Auth 记住我 / 口令留存调研（2026-12-16）',
+          link: '/content/industry-research/auth-remember-me-credential-storage-research-2026-12-16',
         },
         {
           text: '微信小程序快捷登录最新调研（2026-12）',
