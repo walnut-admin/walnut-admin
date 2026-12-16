@@ -71,9 +71,8 @@ export type IOpaqueClientError = ValueOf<typeof OpaqueClientError>
 /**
  * 统一 OPAQUE 口令身份的规范存储格式（`sys_user_identity.metadata.format`）。
  *
- * - 新写入（admin / app / 重置 / 改密 / 管理端改密）一律写本值；
- * - 存量 admin OPAQUE 行 `metadata` 为 `{}`（无 format）保持可读兼容；
- * - 存量 app Argon2id 行 `format='app-password-v1'` 与任何未知显式格式一律视为不可用
+ * - 唯一合法格式：新写入（admin / app / 重置 / 改密 / 管理端改密）一律写本值；
+ * - 读取时只接受 `metadata.format === 'opaque-v1'`；缺失 / 未知格式一律视为不可用
  *   （需 OTP 重置），绝不按 OPAQUE 读取。
  */
 export const OPAQUE_IDENTITY_FORMAT = 'opaque-v1'
@@ -109,9 +108,9 @@ export interface IWalnutAdminOpaqueLoginStartResponse {
 /**
  * 口令身份状态（`GET /auth/opaque/user/status`，也作为 `getUserIdentityStatus` 的
  * `password` 字段形状）：
- * - `set`：password/login identity 行是否存在（含 legacy 残留行）；
- * - `usable`：该行是 OPAQUE 兼容格式且 status/verified 可用；
- * - `resetRequired`：行存在但不可用（legacy app-password / 未知格式 / 停用 / 未验证），
+ * - `set`：password/login identity 行是否存在（不论格式 / 状态）；
+ * - `usable`：该行格式为 `opaque-v1` 且 status/verified 可用；
+ * - `resetRequired`：行存在但不可用（格式缺失 / 未知 / 停用 / 未验证），
  *   需要经 OTP 证明后重新设置 OPAQUE 口令。
  */
 export interface IWalnutAdminOpaquePasswordStatus {

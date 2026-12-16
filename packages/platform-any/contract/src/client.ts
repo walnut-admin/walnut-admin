@@ -170,9 +170,9 @@ export interface IWalnutAdminClientPolicy {
 /**
  * 策略字段的生效来源（管理面观测维度）。
  * - `row`：`auth_client_policy` 行内显式值；
- * - `env`：行缺失 / 字段 NULL，由 `AUTH_CLIENT_*` 兜底；
- * - `default`：env 也未配置，使用 `createDefaultClientPolicy` / 静态声明；
- * - `invalid`：行值或 env 值非法，已回落到 env / 默认值（运维需要看日志修数据）。
+ * - `env`：历史 `AUTH_CLIENT_*` 兜底来源（env 治理起已不再产出，保留枚举值兼容旧诊断数据）；
+ * - `default`：使用 `createDefaultClientPolicy` / 静态策略 / Policy Center 默认；
+ * - `invalid`：行值非法，已回落到默认值（运维需要看日志修数据）。
  */
 export const ClientPolicySource = {
   ROW: 'row',
@@ -209,7 +209,7 @@ export interface IWalnutAdminClientPolicyAdminView extends Omit<
   IWalnutAdminClientPolicy,
   'absoluteTtlSeconds'
 > {
-  /** 生效的绝对会话上限（秒）：行值 > env > 内置默认，恒 > 0 */
+  /** 生效的绝对会话上限（秒）：行值 > 契约 / Policy Center 默认，恒 > 0 */
   absoluteTtlSeconds: number
   /** 乐观锁版本；缺行（继承）时为 0 */
   version: number
@@ -245,11 +245,10 @@ export function createDefaultClientPolicy(
   const capabilities = getCarrierCapabilities(clientType)
   const native = !isBrowserClientType(clientType)
   /**
-   * CAP 由载体能力决定：带 cap.js 通道的载体（admin-web / admin-desktop / mobile-app）
-   * 默认要求；miniapp 在 WXWebAssembly 真机验证前保持 `capSolver=null`，走带期限的
-   * CAP 等价门禁，不按 app 档位免 CAP。
+   * CAP 由载体能力决定：四端都具备 CAP 求解能力（admin-web / admin-desktop / mobile-app
+   * 为 `cap-js`；miniapp 为 `cap-wx` 的 WXWebAssembly 适配求解器），默认要求标准 CAP。
    */
-  const requireCap = capabilities.capSolver === 'cap-js'
+  const requireCap = capabilities.capSolver !== null
   const requireMfa = native ? floor.requireMfa : false
 
   return {
@@ -261,8 +260,8 @@ export function createDefaultClientPolicy(
     onNewLogin: ClientPolicyOnNewLogin.REJECT,
     replaceScope: ClientPolicyReplaceScope.SAME_CLIENT,
     /**
-     * null = 按 realm 内置默认（admin 7 天 / app 30 天），并让
-     * `AUTH_DEFAULT_ABSOLUTE_TTL_*` 的 env 兜底保持生效。行内显式值才会覆盖 env。
+     * null = 按 realm 内置默认（admin 7 天 / app 30 天）。行内显式值或
+     * Policy Center 有界策略才会覆盖（`AUTH_DEFAULT_ABSOLUTE_TTL_*` env 已移除）。
      */
     absoluteTtlSeconds: null,
     allowedLoginChannels: getDefaultAllowedLoginChannels(realm, clientType),

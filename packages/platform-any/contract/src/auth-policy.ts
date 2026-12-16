@@ -74,7 +74,7 @@ export type IWalnutAdminCarrierCapabilityKey =
  * 载体能力（只描述技术上能做什么，不描述它服务哪个 realm）。
  * - `refreshToken`：RT 交付通道（cookie / body）；
  * - `capSolver`：人机验证求解能力（ADR 0044：admin-web / admin-desktop / mobile-app 为 `cap-js`；
- *   miniapp 在 WXWebAssembly 真机验证前保持 `null` 并沿用带期限的等价门禁）；
+ *   miniapp 为 `cap-wx`（WXWebAssembly 适配的 cap.js 求解器，cap-wasm 二进制 + 路径加载 glue））；
  * - `sign`：请求签名通道（浏览器匿名 / 原生 per-session signKey）；
  * - `mfaFactorUi`：载体是否具备 MFA 因子 UI（能力与是否被要求 MFA 正交）；
  * - `qrConfirmUi`：载体是否具备 QR 确认 UI；
@@ -121,12 +121,13 @@ export const CLIENT_CAPABILITIES: Readonly<
   [ClientType.MINIAPP]: freezeCarrierCapabilities({
     clientType: ClientType.MINIAPP,
     refreshToken: 'body',
-    capSolver: null,
+    // 小程序经 WXWebAssembly 适配 cap.js 求解器（cap_wasm_bg.wasm）
+    capSolver: 'cap-wx',
     sign: 'session',
     mfaFactorUi: true,
     qrConfirmUi: true,
-    // WXWebAssembly 验证前：小程序不具备 OPAQUE 客户端能力
-    opaqueClient: false,
+    // 小程序经 WXWebAssembly 承载 @serenity-kit/opaque 客户端协议
+    opaqueClient: true,
   }),
   [ClientType.MOBILE_APP]: freezeCarrierCapabilities({
     clientType: ClientType.MOBILE_APP,

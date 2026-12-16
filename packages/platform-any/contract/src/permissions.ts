@@ -161,6 +161,18 @@ export const SystemPermissions = {
       UPDATE: 'system:auth:policy:update',
     },
   },
+  /**
+   * 内部有类型策略中心（ADR 0045 Phase 0）：目录 / 有效值 / 历史 / 仿真 / 模式 /
+   * 例外视图与受控更新 / 回滚。独立于 app:setting:update —— 能改站点设置不等于能改
+   * 安全策略或回滚历史。
+   */
+  POLICY_CENTER: {
+    LIST: 'system:policy-center:list',
+    READ: 'system:policy-center:read',
+    UPDATE: 'system:policy-center:update',
+    SIMULATE: 'system:policy-center:simulate',
+    ROLLBACK: 'system:policy-center:rollback',
+  },
 } as const
 
 // ─── app:* ───────────────────────────────────────────────────────────────────

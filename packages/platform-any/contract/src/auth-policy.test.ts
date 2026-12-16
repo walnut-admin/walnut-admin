@@ -35,7 +35,7 @@ describe('cLIENT_CAPABILITIES / CARRIER_REALM_CEILING：载体能力与静态上
     }
   })
 
-  it('cAP 能力值（ADR 0044）：admin-web / admin-desktop / mobile-app 是 cap-js；miniapp 仍无 cap', () => {
+  it('cAP 能力值（ADR 0044）：admin-web / admin-desktop / mobile-app 是 cap-js；miniapp 是 cap-wx', () => {
     for (const clientType of [
       ClientType.ADMIN_WEB,
       ClientType.ADMIN_DESKTOP,
@@ -44,8 +44,8 @@ describe('cLIENT_CAPABILITIES / CARRIER_REALM_CEILING：载体能力与静态上
       expect(carrierSupportsCap(clientType), clientType).toBe(true)
       expect(CLIENT_CAPABILITIES[clientType].capSolver).toBe('cap-js')
     }
-    expect(carrierSupportsCap(ClientType.MINIAPP)).toBe(false)
-    expect(CLIENT_CAPABILITIES[ClientType.MINIAPP].capSolver).toBeNull()
+    expect(carrierSupportsCap(ClientType.MINIAPP)).toBe(true)
+    expect(CLIENT_CAPABILITIES[ClientType.MINIAPP].capSolver).toBe('cap-wx')
   })
 
   it('oPAQUE / QR / MFA UI 能力与静态上限矩阵', () => {
@@ -65,9 +65,9 @@ describe('cLIENT_CAPABILITIES / CARRIER_REALM_CEILING：载体能力与静态上
     })
     expect(CLIENT_CAPABILITIES[ClientType.MINIAPP]).toMatchObject({
       refreshToken: 'body',
-      capSolver: null,
+      capSolver: 'cap-wx',
       sign: 'session',
-      opaqueClient: false,
+      opaqueClient: true,
       qrConfirmUi: true,
     })
     expect(CLIENT_CAPABILITIES[ClientType.MOBILE_APP]).toMatchObject({
@@ -82,10 +82,13 @@ describe('cLIENT_CAPABILITIES / CARRIER_REALM_CEILING：载体能力与静态上
     }
   })
 
-  it('carrierSupportsCapability：未知载体一律 false', () => {
-    expect(carrierSupportsCapability(ClientType.MINIAPP, 'opaqueClient')).toBe(false)
+  it('carrierSupportsCapability：四端 OPAQUE 能力均为 true；未知载体一律 false', () => {
+    for (const clientType of ClientTypeList) {
+      expect(carrierSupportsCapability(clientType, 'opaqueClient'), clientType).toBe(true)
+    }
     expect(carrierSupportsCapability(ClientType.MINIAPP, 'qrConfirmUi')).toBe(true)
     expect(carrierSupportsCapability('bogus' as never, 'qrConfirmUi')).toBe(false)
+    expect(carrierSupportsCapability('bogus' as never, 'opaqueClient')).toBe(false)
   })
 })
 
@@ -132,11 +135,11 @@ describe('lOGIN_CHANNEL_POLICY：通道 × realm / 载体 × 能力', () => {
     )
   })
 
-  it('oPAQUE 需要 opaqueClient 能力（miniapp 被排除；admin-desktop / mobile-app 可用）', () => {
+  it('oPAQUE 需要 opaqueClient 能力（四端均具备：miniapp 经 WXWebAssembly 适配）', () => {
     expect(isChannelAllowedOnCarrier(ClientType.ADMIN_WEB, LoginChannel.OPAQUE)).toBe(true)
     expect(isChannelAllowedOnCarrier(ClientType.ADMIN_DESKTOP, LoginChannel.OPAQUE)).toBe(true)
     expect(isChannelAllowedOnCarrier(ClientType.MOBILE_APP, LoginChannel.OPAQUE)).toBe(true)
-    expect(isChannelAllowedOnCarrier(ClientType.MINIAPP, LoginChannel.OPAQUE)).toBe(false)
+    expect(isChannelAllowedOnCarrier(ClientType.MINIAPP, LoginChannel.OPAQUE)).toBe(true)
   })
 
   it('oAuth 仅 Web/桌面；WeChat 仅 miniapp；所有载体 qrConfirmUi=true', () => {
@@ -162,11 +165,11 @@ describe('lOGIN_CHANNEL_POLICY：通道 × realm / 载体 × 能力', () => {
     const expected: Record<string, string[]> = {
       'admin:admin-web': ['otp', 'opaque', 'oauth', 'qr'],
       'admin:admin-desktop': ['otp', 'opaque', 'oauth', 'qr'],
-      'admin:miniapp': ['otp', 'qr'],
+      'admin:miniapp': ['otp', 'opaque', 'qr'],
       'admin:mobile-app': ['otp', 'opaque', 'qr'],
       'app:admin-web': ['otp', 'opaque', 'qr'],
       'app:admin-desktop': ['otp', 'opaque', 'qr'],
-      'app:miniapp': ['otp', 'wechat', 'qr'],
+      'app:miniapp': ['otp', 'opaque', 'wechat', 'qr'],
       'app:mobile-app': ['otp', 'opaque', 'qr'],
     }
 

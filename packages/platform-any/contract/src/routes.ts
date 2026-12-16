@@ -133,6 +133,8 @@ export const SystemRoutes = {
   USER_MFA_WEBAUTHN: '/system/user/mfa/webauthn',
   // 端级认证策略管理面（列表 / 详情 / PATCH upsert / 启停）
   AUTH_POLICY: '/system/auth/policy',
+  // 内部有类型策略中心（ADR 0045 Phase 0）：目录 / 有效值 / 历史 / 仿真 / 模式 / 例外
+  POLICY_CENTER: '/system/policy-center',
 } as const
 
 // ============ System named endpoints ============
@@ -202,6 +204,15 @@ export const SystemEndpointRoutes = {
   LOCALE_MESSAGE: '/system/locale/message',
   DICT_TYPE_S: '/system/dict/type/s',
   DELETED_RECOVER: '/system/deleted/recover',
+  POLICY_CENTER_CATALOG: '/system/policy-center/catalog',
+  POLICY_CENTER_EFFECTIVE: '/system/policy-center/effective',
+  POLICY_CENTER_EXCEPTIONS: '/system/policy-center/exceptions',
+  POLICY_CENTER_REVISIONS: '/system/policy-center/revisions',
+  POLICY_CENTER_REVISION: '/system/policy-center/revisions/{id}',
+  POLICY_CENTER_SIMULATE: '/system/policy-center/simulate',
+  POLICY_CENTER_APP_SETTINGS: '/system/policy-center/app-settings',
+  POLICY_CENTER_MODES: '/system/policy-center/modes',
+  POLICY_CENTER_ROLLBACK: '/system/policy-center/rollback',
 } as const
 
 // ============ Application ============

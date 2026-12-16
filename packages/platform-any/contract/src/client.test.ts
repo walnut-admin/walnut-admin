@@ -69,11 +69,11 @@ describe('载体画像 CLIENT_PROFILES：四端矩阵', () => {
     })
   })
 
-  it('miniapp：body RT + 无 CAP + session 签名 + 可 MFA / QR，静态上限 admin + app', () => {
+  it('miniapp：body RT + cap-wx（WXWebAssembly 适配）+ session 签名 + 可 MFA / QR，静态上限 admin + app', () => {
     expect(CLIENT_PROFILES[ClientType.MINIAPP]).toEqual({
       clientType: ClientType.MINIAPP,
       refreshToken: 'body',
-      cap: null,
+      cap: 'cap-wx',
       sign: 'session',
       mfaVerify: true,
       qrConfirm: true,
@@ -181,12 +181,16 @@ describe('assertChannelAllowsRealm：登录通道允许域', () => {
     }
   })
 
-  it('给定载体时同时校验载体能力（miniapp 不具备 opaqueClient）', () => {
+  it('给定载体时同时校验载体能力（miniapp 经 WXWebAssembly 适配后具备 opaqueClient）', () => {
     expect(() =>
       assertChannelAllowsRealm(Realm.APP, LoginChannel.OPAQUE, ClientType.MOBILE_APP),
     ).not.toThrow()
     expect(() =>
       assertChannelAllowsRealm(Realm.APP, LoginChannel.OPAQUE, ClientType.MINIAPP),
+    ).not.toThrow()
+    // 非法载体仍被能力闸拒绝
+    expect(() =>
+      assertChannelAllowsRealm(Realm.APP, LoginChannel.OPAQUE, 'bogus' as never),
     ).toThrow(WalnutAdminRealmNotAllowedError)
   })
 
@@ -214,7 +218,7 @@ describe('realm 安全下限 REALM_SECURITY_FLOOR：realm 安全下限（K7b/K7c
     })
   })
 
-  it('admin native（miniapp / mobile-app）默认 MFA / device / sign 为真；CAP 随 capSolver 能力', () => {
+  it('admin native（miniapp / mobile-app）默认 MFA / device / sign 为真；CAP 随 capSolver 能力（均要求）', () => {
     for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
       expect(createDefaultClientPolicy(Realm.ADMIN, clientType)).toMatchObject({
         realm: Realm.ADMIN,
@@ -222,7 +226,7 @@ describe('realm 安全下限 REALM_SECURITY_FLOOR：realm 安全下限（K7b/K7c
         requireDevice: true,
         requireSign: true,
         requireMfa: true,
-        requireCap: clientType === ClientType.MOBILE_APP,
+        requireCap: true,
         requireMfaSetup: true,
         maxSessions: 5,
       })
@@ -248,7 +252,7 @@ describe('realm 安全下限 REALM_SECURITY_FLOOR：realm 安全下限（K7b/K7c
     })
   })
 
-  it('app realm 保持 MFA 基线；CAP 随 capSolver：miniapp 不要求、mobile-app 要求', () => {
+  it('app realm 保持 MFA 基线；四端均具备 capSolver → 默认都要求 CAP', () => {
     for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
       expect(createDefaultClientPolicy(Realm.APP, clientType)).toMatchObject({
         realm: Realm.APP,
@@ -256,7 +260,7 @@ describe('realm 安全下限 REALM_SECURITY_FLOOR：realm 安全下限（K7b/K7c
         requireDevice: true,
         requireSign: true,
         requireMfa: false,
-        requireCap: clientType === ClientType.MOBILE_APP,
+        requireCap: true,
         requireMfaSetup: false,
       })
     }
@@ -267,10 +271,11 @@ describe('realm 安全下限 REALM_SECURITY_FLOOR：realm 安全下限（K7b/K7c
       createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_WEB).allowedLoginChannels,
     ).toEqual([LoginChannel.OTP, LoginChannel.OPAQUE, LoginChannel.OAUTH, LoginChannel.QR])
     expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.MINIAPP).allowedLoginChannels).toEqual(
-      [LoginChannel.OTP, LoginChannel.QR],
+      [LoginChannel.OTP, LoginChannel.OPAQUE, LoginChannel.QR],
     )
     expect(createDefaultClientPolicy(Realm.APP, ClientType.MINIAPP).allowedLoginChannels).toEqual([
       LoginChannel.OTP,
+      LoginChannel.OPAQUE,
       LoginChannel.WECHAT,
       LoginChannel.QR,
     ])

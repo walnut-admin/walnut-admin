@@ -30,6 +30,7 @@ const entries = {
   pagination: resolve(import.meta.dirname, 'src/pagination.ts'),
   'permission-match': resolve(import.meta.dirname, 'src/permission-match.ts'),
   permissions: resolve(import.meta.dirname, 'src/permissions.ts'),
+  'policy-center': resolve(import.meta.dirname, 'src/policy-center.ts'),
   preference: resolve(import.meta.dirname, 'src/preference.ts'),
   response: resolve(import.meta.dirname, 'src/response.ts'),
   'response-code': resolve(import.meta.dirname, 'src/response-code.ts'),
