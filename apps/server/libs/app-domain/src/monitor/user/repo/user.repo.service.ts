@@ -61,10 +61,29 @@ export class AppMonitorUserRepositoryService
     options: { upsert: boolean },
     em?: EntityManager,
   ) {
+    const deviceId = typeof filter.deviceId === 'string' ? filter.deviceId.trim() : ''
+
+    // 不变量兜底：monitor 行键不得为空（service 已先行拦截；这里保证任何调用方都不会
+    // 写出空 device_id 的幽灵行占住 uq_monitor_visitor）。空键对齐「未命中」语义，
+    // 不写库、返回 null。
+    if (deviceId === '') {
+      return null
+    }
+
     return this.withSystemManager(em, async (manager) => {
       const repository = manager.getRepository(AppMonitorUserEntity)
 
-      const target = await repository.findOne({ where: filter })
+      // 写集里的 deviceId 同样归一：空/缺省时保持 filter 的行键，避免 update 把列洗空。
+      const updateDeviceId =
+        typeof update.deviceId === 'string' && update.deviceId.trim() !== ''
+          ? update.deviceId.trim()
+          : deviceId
+      const normalizedUpdate: Partial<AppMonitorUserEntity> = {
+        ...update,
+        deviceId: updateDeviceId,
+      }
+
+      const target = await repository.findOne({ where: { deviceId } })
 
       if (!target) {
         if (!options.upsert) {
@@ -74,11 +93,11 @@ export class AppMonitorUserRepositoryService
         // 首行登记：visitorId 由 service 校过（与**本设备已存行**的 visitor_id 比，判据见
         // AppMonitorUserService.updateState）后随 update 一起落库。B5 起不需要 HMAC：行键是
         // 不可伪造的 deviceId（服务端签发、随签名 cookie 携带），指纹只活在请求面、是风控特征而非身份根 —— 判的是「同一设备不许换指纹」，不是「指纹能推出设备」。
-        await repository.insert({ ...filter, ...update })
-        return repository.findOne({ where: filter })
+        await repository.insert({ ...filter, ...normalizedUpdate, deviceId: updateDeviceId })
+        return repository.findOne({ where: { deviceId: updateDeviceId } })
       }
 
-      Object.assign(target, update)
+      Object.assign(target, normalizedUpdate)
       return repository.save(target)
     })
   }
@@ -162,6 +181,54 @@ export class AppMonitorUserRepositoryService
     return this.withSystemManager(em, async (manager) =>
       manager.getRepository(AppMonitorUserEntity).findOne({ where: { deviceId } }),
     )
+  }
+
+  /**
+   * @description find monitor row by visitor id（visitor_id 唯一，一访客一行）
+   * 用于心跳首落时识别历史「空 deviceId 幽灵行」与检查 visitorId 是否已绑定其它设备。
+   */
+  async findFirstByVisitorId(visitorId: string, em?: EntityManager) {
+    return this.withSystemManager(em, async (manager) =>
+      manager.getRepository(AppMonitorUserEntity).findOne({ where: { visitorId } }),
+    )
+  }
+
+  /**
+   * @description 安全收养历史「空 deviceId 幽灵行」（旧客户端在 device/initial 前写心跳留下的行）
+   * 仅当 id / visitorId 命中且 device_id 仍为空白（NULL/''/纯空白）时条件更新为真实 deviceId；
+   * 并发已改写时受影响行数为 0 返回 null（由 service 重判归属）；空目标 deviceId 不写库返回 null。
+   */
+  async adoptPhantomRow(
+    id: string,
+    visitorId: string,
+    deviceId: string,
+    update: Partial<AppMonitorUserEntity>,
+    em?: EntityManager,
+  ) {
+    const normalizedDeviceId = typeof deviceId === 'string' ? deviceId.trim() : ''
+
+    if (normalizedDeviceId === '') {
+      return null
+    }
+
+    return this.withSystemManager(em, async (manager) => {
+      const repository = manager.getRepository(AppMonitorUserEntity)
+
+      const result = await repository
+        .createQueryBuilder()
+        .update(AppMonitorUserEntity)
+        .set({ ...update, deviceId: normalizedDeviceId, visitorId })
+        .where('id = :id', { id })
+        .andWhere('visitor_id = :visitorId', { visitorId })
+        .andWhere("(device_id IS NULL OR btrim(device_id) = '')")
+        .execute()
+
+      if ((result.affected ?? 0) === 0) {
+        return null
+      }
+
+      return repository.findOne({ where: { id } })
+    })
   }
 
   /**

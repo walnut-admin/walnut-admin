@@ -76,3 +76,98 @@ describe('findFirstByDeviceIds：一条 IN 读 + Map 索引', () => {
     expect([...res.keys()]).toEqual(['d1'])
   })
 })
+
+/**
+ * 行键不变量（空 deviceId 不落库）与历史幽灵行收养的条件更新。
+ * 不连库：`em` 传入时 `withWalnutSystemManager` 直接执行回调，假 repository 即可断言语句装配。
+ */
+describe('findOneAndUpdate / adoptPhantomRow：空 deviceId 不落库 + 幽灵行条件收养', () => {
+  it('findOneAndUpdate：空 / 纯空白 deviceId ⇒ 返回 null，不触碰 repository', async () => {
+    for (const blankDeviceId of ['', '   ']) {
+      const getRepository = vi.fn()
+      const em = { getRepository }
+      const service = new AppMonitorUserRepositoryService({} as never)
+
+      await expect(
+        service.findOneAndUpdate(
+          { deviceId: blankDeviceId },
+          { visitorId: 'v1', deviceId: blankDeviceId },
+          { upsert: true },
+          em as never,
+        ),
+      ).resolves.toBeNull()
+      expect(getRepository, JSON.stringify(blankDeviceId)).not.toHaveBeenCalled()
+    }
+  })
+
+  it('adoptPhantomRow：按 id + visitorId + 空 device_id 条件更新，成功回读该行', async () => {
+    const execute = vi.fn(async () => ({ affected: 1 }))
+    const qb = {
+      update: vi.fn(() => qb),
+      set: vi.fn((_value: unknown) => qb),
+      where: vi.fn((_sql: string, _params?: unknown) => qb),
+      andWhere: vi.fn((_sql: string, _params?: unknown) => qb),
+      execute,
+    }
+    const findOne = vi.fn(async () => ({ id: 'phantom-row' }))
+    const createQueryBuilder = vi.fn(() => qb)
+    const em = { getRepository: () => ({ createQueryBuilder, findOne }) }
+    const service = new AppMonitorUserRepositoryService({} as never)
+
+    const res = await service.adoptPhantomRow(
+      'phantom-row',
+      'v1',
+      ' d-real ',
+      { focus: true, auth: true },
+      em as never,
+    )
+
+    expect(res).toEqual({ id: 'phantom-row' })
+    expect(createQueryBuilder).toHaveBeenCalledOnce()
+    expect(execute).toHaveBeenCalledOnce()
+    const setPayload = (qb.set.mock.calls[0] as unknown[] | undefined)?.[0]
+    expect(setPayload).toMatchObject({
+      deviceId: 'd-real',
+      visitorId: 'v1',
+      focus: true,
+      auth: true,
+    })
+    expect(qb.where.mock.calls[0]?.[0]).toBe('id = :id')
+    expect(qb.where.mock.calls[0]?.[1]).toEqual({ id: 'phantom-row' })
+    expect(qb.andWhere.mock.calls[0]?.[0]).toBe('visitor_id = :visitorId')
+    expect(qb.andWhere.mock.calls[0]?.[1]).toEqual({ visitorId: 'v1' })
+    expect(qb.andWhere.mock.calls[1]?.[0]).toBe("(device_id IS NULL OR btrim(device_id) = '')")
+    expect(findOne).toHaveBeenCalledWith({ where: { id: 'phantom-row' } })
+  })
+
+  it('adoptPhantomRow：条件更新未命中（并发已改写）⇒ 返回 null', async () => {
+    const qb = {
+      update: vi.fn(() => qb),
+      set: vi.fn(() => qb),
+      where: vi.fn(() => qb),
+      andWhere: vi.fn(() => qb),
+      execute: vi.fn(async () => ({ affected: 0 })),
+    }
+    const findOne = vi.fn(async () => ({ id: 'phantom-row' }))
+    const em = { getRepository: () => ({ createQueryBuilder: () => qb, findOne }) }
+    const service = new AppMonitorUserRepositoryService({} as never)
+
+    await expect(
+      service.adoptPhantomRow('phantom-row', 'v1', 'd-real', { focus: true }, em as never),
+    ).resolves.toBeNull()
+    expect(findOne).not.toHaveBeenCalled()
+  })
+
+  it('adoptPhantomRow：空 / 纯空白目标 deviceId ⇒ 返回 null，不写库', async () => {
+    for (const blankDeviceId of ['', '   ']) {
+      const getRepository = vi.fn()
+      const em = { getRepository }
+      const service = new AppMonitorUserRepositoryService({} as never)
+
+      await expect(
+        service.adoptPhantomRow('phantom-row', 'v1', blankDeviceId, { focus: true }, em as never),
+      ).resolves.toBeNull()
+      expect(getRepository, JSON.stringify(blankDeviceId)).not.toHaveBeenCalled()
+    }
+  })
+})

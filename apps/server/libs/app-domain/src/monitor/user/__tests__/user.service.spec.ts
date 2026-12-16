@@ -16,6 +16,7 @@ import { AppMonitorUserService } from '../user.service'
  */
 
 const DEVICE_ID = `d1_${'b'.repeat(32)}`
+const OTHER_DEVICE_ID = `d2_${'c'.repeat(32)}`
 const VISITOR_ID = '020ce1fb9ab27da269915faff17a6814'
 const ATTACKER_VISITOR_ID = 'ffffffffffffffffffffffffffffffff'
 const EM = { marker: 'entity-manager' } as unknown as EntityManager
@@ -26,8 +27,23 @@ interface IRepoCall {
   options: Record<string, unknown>
 }
 
-function createService(options: { rowExists?: boolean; boundVisitorId?: string } = {}) {
+interface IAdoptCall {
+  id: string
+  visitorId: string
+  deviceId: string
+  update: Record<string, unknown>
+}
+
+function createService(
+  options: {
+    rowExists?: boolean
+    boundVisitorId?: string
+    visitorRow?: { id: string; visitorId: string; deviceId: string | null } | null
+    adoptResult?: { id: string; userId?: string | null; left?: boolean } | null
+  } = {},
+) {
   const calls: IRepoCall[] = []
+  const adoptCalls: IAdoptCall[] = []
 
   const findOneAndUpdate = vi.fn(
     async (
@@ -45,18 +61,40 @@ function createService(options: { rowExists?: boolean; boundVisitorId?: string }
     options.boundVisitorId === undefined ? null : { visitorId: options.boundVisitorId },
   )
 
+  const findFirstByVisitorId = vi.fn(async () => options.visitorRow ?? null)
+
+  const adoptPhantomRow = vi.fn(
+    async (id: string, visitorId: string, deviceId: string, update: Record<string, unknown>) => {
+      adoptCalls.push({ id, visitorId, deviceId, update })
+      return options.adoptResult ?? null
+    },
+  )
+
+  const updateUserDeviceLastActiveAt = vi.fn(async () => undefined)
+  const updateDeviceActive = vi.fn(async () => undefined)
+
   const service = new AppMonitorUserService(
     {} as never,
-    { updateUserDeviceLastActiveAt: vi.fn(async () => undefined) } as never,
+    { updateUserDeviceLastActiveAt } as never,
     {} as never,
-    { updateDeviceActive: vi.fn(async () => undefined) } as never,
+    { updateDeviceActive } as never,
     {} as never,
-    { findOneAndUpdate, findFirstByDeviceId } as never,
+    { findOneAndUpdate, findFirstByDeviceId, findFirstByVisitorId, adoptPhantomRow } as never,
     {} as never,
     { assertUserInScope: vi.fn(async () => undefined) } as never,
   )
 
-  return { service, calls, findOneAndUpdate, findFirstByDeviceId }
+  return {
+    service,
+    calls,
+    adoptCalls,
+    findOneAndUpdate,
+    findFirstByDeviceId,
+    findFirstByVisitorId,
+    adoptPhantomRow,
+    updateUserDeviceLastActiveAt,
+    updateDeviceActive,
+  }
 }
 
 describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6）+ visitorId 与本设备已存行比（B5 收尾）', () => {
@@ -129,6 +167,143 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
     const { service } = createService({ rowExists: false })
 
     await expect(service.updateState(DEVICE_ID, { visitorId: VISITOR_ID }, EM)).resolves.toBe(false)
+  })
+
+  it('空 / 纯空白 deviceId（设备注册前的匿名心跳）⇒ 直接返回 false，不做任何 repo 读写', async () => {
+    for (const blankDeviceId of ['', '   ', '\t\n']) {
+      const h = createService()
+
+      await expect(
+        h.service.updateState(blankDeviceId, { visitorId: VISITOR_ID, focus: true }, EM),
+      ).resolves.toBe(false)
+
+      expect(h.findFirstByDeviceId, JSON.stringify(blankDeviceId)).not.toHaveBeenCalled()
+      expect(h.findFirstByVisitorId, JSON.stringify(blankDeviceId)).not.toHaveBeenCalled()
+      expect(h.adoptPhantomRow, JSON.stringify(blankDeviceId)).not.toHaveBeenCalled()
+      expect(h.findOneAndUpdate, JSON.stringify(blankDeviceId)).not.toHaveBeenCalled()
+      expect(h.updateUserDeviceLastActiveAt, JSON.stringify(blankDeviceId)).not.toHaveBeenCalled()
+      expect(h.updateDeviceActive, JSON.stringify(blankDeviceId)).not.toHaveBeenCalled()
+    }
+  })
+
+  it('真实 deviceId（无既有行、无幽灵行）⇒ 正常 upsert 建行', async () => {
+    const h = createService()
+
+    await expect(
+      h.service.updateState(
+        DEVICE_ID,
+        { visitorId: VISITOR_ID, auth: true, focus: true, currentRouter: '/home' },
+        EM,
+      ),
+    ).resolves.toBe(true)
+
+    expect(h.findFirstByVisitorId).toHaveBeenCalledWith(VISITOR_ID, EM)
+    expect(h.adoptPhantomRow).not.toHaveBeenCalled()
+    expect(h.calls).toHaveLength(1)
+    expect(h.calls[0]?.filter).toEqual({ deviceId: DEVICE_ID })
+    expect(h.calls[0]?.update).toMatchObject({
+      deviceId: DEVICE_ID,
+      visitorId: VISITOR_ID,
+      auth: true,
+      focus: true,
+      currentRouter: '/home',
+    })
+    expect(h.calls[0]?.options).toEqual({ upsert: true })
+  })
+
+  it('历史幽灵行（deviceId 空 + 同 visitorId）⇒ 收养/更新为真实 deviceId，不再 insert', async () => {
+    for (const blankDeviceId of ['', null, '   ']) {
+      const h = createService({
+        visitorRow: { id: 'phantom-row', visitorId: VISITOR_ID, deviceId: blankDeviceId },
+        adoptResult: { id: 'phantom-row', userId: null, left: false },
+      })
+
+      await expect(
+        h.service.updateState(
+          DEVICE_ID,
+          { visitorId: VISITOR_ID, auth: true, focus: true, currentRouter: '/home' },
+          EM,
+        ),
+      ).resolves.toBe(true)
+
+      expect(h.findFirstByVisitorId).toHaveBeenCalledWith(VISITOR_ID, EM)
+      expect(h.adoptPhantomRow).toHaveBeenCalledOnce()
+      expect(h.adoptPhantomRow).toHaveBeenCalledWith(
+        'phantom-row',
+        VISITOR_ID,
+        DEVICE_ID,
+        expect.objectContaining({
+          visitorId: VISITOR_ID,
+          auth: true,
+          focus: true,
+          currentRouter: '/home',
+        }),
+        EM,
+      )
+      expect(h.adoptCalls[0]?.update).not.toHaveProperty('deviceId')
+      expect(h.findOneAndUpdate).not.toHaveBeenCalled()
+      expect(h.updateUserDeviceLastActiveAt).toHaveBeenCalledWith(DEVICE_ID, undefined, EM)
+      expect(h.updateDeviceActive).toHaveBeenCalledWith(DEVICE_ID, true, EM)
+    }
+  })
+
+  it('visitorId 已绑定另一台真实设备 ⇒ 40099，不接管、不写库', async () => {
+    const h = createService({
+      visitorRow: { id: 'other-row', visitorId: VISITOR_ID, deviceId: OTHER_DEVICE_ID },
+    })
+
+    const error = await h.service
+      .updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM)
+      .then(
+        () => null,
+        (e: unknown) => e,
+      )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionRequestDataError)
+    expect(h.adoptPhantomRow).not.toHaveBeenCalled()
+    expect(h.findOneAndUpdate).not.toHaveBeenCalled()
+  })
+
+  it('并发收养失败但本设备已被并发请求落地 ⇒ 交给普通 upsert 更新，不重复 insert', async () => {
+    const h = createService({
+      visitorRow: { id: 'phantom-row', visitorId: VISITOR_ID, deviceId: '' },
+      adoptResult: null,
+    })
+    h.findFirstByDeviceId
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ visitorId: VISITOR_ID })
+
+    await expect(
+      h.service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM),
+    ).resolves.toBe(true)
+
+    expect(h.adoptPhantomRow).toHaveBeenCalledOnce()
+    expect(h.findOneAndUpdate).toHaveBeenCalledOnce()
+    expect(h.calls[0]?.filter).toEqual({ deviceId: DEVICE_ID })
+  })
+
+  it('并发收养失败且幽灵行被别的设备抢先收养 ⇒ 40099，不插入撞唯一键', async () => {
+    const h = createService({
+      visitorRow: { id: 'phantom-row', visitorId: VISITOR_ID, deviceId: '' },
+      adoptResult: null,
+    })
+    h.findFirstByVisitorId
+      .mockResolvedValueOnce({ id: 'phantom-row', visitorId: VISITOR_ID, deviceId: '' })
+      .mockResolvedValueOnce({
+        id: 'phantom-row',
+        visitorId: VISITOR_ID,
+        deviceId: OTHER_DEVICE_ID,
+      })
+
+    const error = await h.service
+      .updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM)
+      .then(
+        () => null,
+        (e: unknown) => e,
+      )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionRequestDataError)
+    expect(h.findOneAndUpdate).not.toHaveBeenCalled()
   })
 })
 
