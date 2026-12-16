@@ -37,12 +37,14 @@ services:
     # 与 env_file 注入 process.env 相比，文件缺失会在启动时立即暴露而非静默
     volumes:
       - ./env/.env.production:/app/env-local/.env.production:ro
+      # 单实例写 ./logs；多 api 副本同机部署时不能共用同一宿主目录（winston 按天轮转互踩），
+      # 且需要 per-instance 日志路径或改 stdout 集中采集；JSON 日志已带 instanceId/role 字段。
       - ./logs:/app/logs
-      # CAP 人机验证的 token 落盘：cap.service.ts 的 tokens_store_path = `.data/tokensList.json`
-      # （相对 cwd=/app，即容器内 /app/.data）。镜像构建时 Dockerfile 会删掉 .data、进程启动时自建，
-      # 所以不挂卷 = 每次重建容器都从空文件开始 —— 滚动重启丢**已签发但尚未校验**的 token，
-      # 表现为前端 CAP 校验失败（40116/40117）。单实例前提不变：多副本部署必须共享同一份存储
-      # （代码侧已声明，见 apps/server/libs/security/src/cap/cap.service.ts 头注释）。
+      # CAP 人机验证的 token 落盘（仅 AUTH_CAP_TOKEN_STORE=file 默认单实例模式使用）：
+      # tokens_store_path = `.data/tokensList.json`（相对 cwd=/app，即容器内 /app/.data）。
+      # 多副本部署必须在 env 设 AUTH_CAP_TOKEN_STORE=redis（共享 Redis 存储，GETDEL 一次性消费 +
+      # fail-closed），此时不再需要 cap_data 卷（所有副本读写同一 Redis DB / APP_CACHE_PREFIX；
+      # 禁止 file/redis 混跑）。单实例保留本卷可避免滚动重启丢已签发未校验 token。
       - cap_data:/app/.data
     depends_on:
       # 两个数据层依赖都 healthy 才起 backend：启动期就会连 PG / Redis
@@ -74,7 +76,9 @@ services:
   # **同一镜像、只换 command**：入口 dist/apps/worker/src/main.js 由 api 的同一次 `nest build api`
   # 一并产出（apps/server/infra/nest/prod.json:52 的 filenames 含 apps/worker/src），镜像不必有第二个 target。
   # 单实例约束（ADR 0025）：1 个 api + 0 或 1 个 worker。**不要扩容本服务** ——
-  # @Cron 是进程内定时器，没有分布式锁，两个 worker 会把同一批任务各跑一遍。
+  # @Cron 入口已有 Redis try-lock（Redis 故障时 fail-open，任务靠幂等谓词兜底），但 bootstrap
+  # 启动任务无锁，且多 worker 会放大 DB/Redis 压力 / 双跑预热。worker 写 TTL 心跳键
+  # `${APP_CACHE_PREFIX}_AUTH:WORKER:HEARTBEAT`；日志目录与多 api 副本同机时需按实例隔离或走 stdout。
   worker:
     image: ccr.ccs.tencentyun.com/tron1997/backend:${IMG_TAG}
     restart: always
@@ -98,9 +102,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    # **不写 healthcheck**：worker 没有 HTTP 监听（apps/worker/src/main.ts:21 用 createApplicationContext），
-    # 唯一现成的存活信号是日志里的 `cron jobs: N`。`docker compose up -d --wait` 对没有 healthcheck
-    # 的服务只要求 running，所以不写探针也能收敛。
+    # **不写 healthcheck**：worker 没有 HTTP 监听（apps/worker/src/main.ts 用 createApplicationContext），
+    # 存活信号是启动日志里的 `cron jobs: N` 与 Redis 心跳键 `${APP_CACHE_PREFIX}_AUTH:WORKER:HEARTBEAT`
+    # （TTL 45s，15s 刷新）。`docker compose up -d --wait` 对没有 healthcheck 的服务只要求 running，
+    # 所以不写探针也能收敛；监控侧应按心跳键存在 / TTL 告警。
 
   # ---------- 数据层 ----------
   # 单节点 PostgreSQL（ADR 0021 Decision 1：单节点即完整 ACID，不再需要副本集拓扑）。

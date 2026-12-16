@@ -1,0 +1,29 @@
+# Walnut Admin Auth 指标抓取配置（仓库内约定；Prometheus 本身由部署侧承载）
+#
+# 安全约定：
+# - /internal/metrics 只服务编排内网；公网入口 nginx 对 /internal/ 做 404 挡板（deploy/nginx/conf.d/api.conf）。
+# - Bearer token 来自部署密钥文件，不写进仓库；METRICS_TOKEN 需与后端 env 一致。
+# - 多副本时把全部 api 实例加入 targets（或改用 file_sd_configs / kubernetes_sd_configs 服务发现），
+#   并保留 instance / pod / role 标签。walnut_auth_sessions_active 与清理 Gauge 是所有实例读同一份
+#   共享状态：聚合规则用 max by (job)，不要 sum（会按副本数翻倍）。
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: walnut-auth
+    metrics_path: /internal/metrics
+    scheme: http
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/walnut_metrics_token
+    static_configs:
+      # 单实例 compose 默认服务名。多副本：追加每个 api 副本的 target（或启用服务发现），
+      # worker 不提供 HTTP 指标端点，不列为 target。
+      - targets:
+          - backend:3000
+        labels:
+          service: walnut-server
