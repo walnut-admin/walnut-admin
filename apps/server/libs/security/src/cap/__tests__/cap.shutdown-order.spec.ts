@@ -6,7 +6,7 @@ import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
 import { AppTechCookieService } from '@walnut-server/cookie'
 import { describe, expect, it, vi } from 'vitest'
 
-import { AppCapJS, SecurityCapService } from '../cap.service'
+import { SecurityCapService } from '../cap.service'
 
 /**
  * 「收到 SIGTERM 后，PG 连接池与 Bull 队列都已关闭，进程才退出」的**机械断言**。
@@ -43,10 +43,6 @@ class SpecFakeBullQueue implements OnApplicationShutdown {
 describe('关闭顺序：CAP cleanup 必须在 PG / Bull 排空之前', () => {
   it('onModuleDestroy(Redis) → beforeApplicationShutdown(CAP) → onApplicationShutdown(PG / Bull)，全程不 process.exit', async () => {
     events.length = 0
-
-    const cleanupSpy = vi.spyOn(AppCapJS, 'cleanup').mockImplementation(async () => {
-      events.push('cap.cleanup')
-    })
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
 
     const moduleRef = await Test.createTestingModule({
@@ -60,11 +56,17 @@ describe('关闭顺序：CAP cleanup 必须在 PG / Bull 排空之前', () => {
       ],
     }).compile()
 
+    let cleanupSpy: ReturnType<typeof vi.spyOn> | undefined
     try {
       await moduleRef.init()
+      const service = moduleRef.get(SecurityCapService)
+      const cap = (service as unknown as { cap: { cleanup: () => Promise<void> } }).cap
+      cleanupSpy = vi.spyOn(cap, 'cleanup').mockImplementation(async () => {
+        events.push('cap.cleanup')
+      })
       await moduleRef.close()
     } finally {
-      cleanupSpy.mockRestore()
+      cleanupSpy?.mockRestore()
       exitSpy.mockRestore()
     }
 

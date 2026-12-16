@@ -53,7 +53,7 @@ function createProbe() {
   return { service, readyCalls: () => calls, release: gate.resolve }
 }
 
-describe('opaque.core.onModuleInit：等待 wasm 就绪（P2 冷启动竞态）', () => {
+describe('opaque.core.onModuleInit：等待 wasm 就绪（冷启动竞态）', () => {
   it('调用就绪接缝恰好一次，且 ready 兑现前 onModuleInit 不 resolve', async () => {
     const probe = createProbe()
     let settled = false

@@ -25,5 +25,8 @@ import { SecuritySignController } from './sign/sign.controller'
     SecurityCapController,
     SecuritySensitiveController,
   ],
+  // APP_GUARD（WalnutAdminGuardCap）在 AppModule 上下文解析 SecurityCapService；
+  // 与 AuthModule 转出 SysAuthModule 同款：把数据面导出到 AppModule。
+  exports: [SysSecurityModule],
 })
 export class SecurityModule {}

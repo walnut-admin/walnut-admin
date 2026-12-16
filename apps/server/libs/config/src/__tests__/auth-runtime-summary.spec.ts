@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { buildAuthConfig } from '../modules/auth.config'
-import { authRuntimeWarnings, formatAuthRuntimeSummary } from '../utils/auth-runtime-summary'
+import {
+  authRuntimeWarnings,
+  formatAuthRuntimeSummary,
+  formatInstanceSummary,
+} from '../utils/auth-runtime-summary'
 
 /**
  * 启动摘要 `[AuthConfig]`：只打印生效值 + 来源（env / default），可 grep、可对账。
@@ -8,6 +12,22 @@ import { authRuntimeWarnings, formatAuthRuntimeSummary } from '../utils/auth-run
  * 摘要只保留 `admissionMode` 一个准入轴；数值为代码 / 契约默认。
  */
 describe('auth-runtime-summary：启动摘要纯函数', () => {
+  it('formatInstanceSummary：统一打印实例身份 / 角色 / 总线 / 指标开关（无 secret）', () => {
+    const line = formatInstanceSummary({
+      instanceId: 'pod-a',
+      role: 'worker',
+      workerStandalone: true,
+      eventBusEnabled: true,
+      eventBusChannel: 'WALNUT_CACHE_AUTH_EVENTS_V1',
+      metricsEnabled: false,
+    })
+    expect(line).toContain('[Instance] id=pod-a role=worker')
+    expect(line).toContain('workerStandalone=true')
+    expect(line).toContain('eventBus=enabled')
+    expect(line).toContain('channel=WALNUT_CACHE_AUTH_EVENTS_V1')
+    expect(line).toContain('metrics=off')
+  })
+
   it('未显式设置 → observe(source=default)，数值默认值来自 auth.config', () => {
     const line = formatAuthRuntimeSummary(buildAuthConfig({}), { nodeEnv: 'development' })
 
@@ -21,6 +41,20 @@ describe('auth-runtime-summary：启动摘要纯函数', () => {
     expect(line).toContain('maxSessions=5')
     expect(line).toContain('absoluteTtlAdmin=604800s')
     expect(line).toContain('absoluteTtlApp=2592000s')
+  })
+
+  it('传入计算后的实例标识 → 摘要打印实例身份（无 secret）', () => {
+    const line = formatAuthRuntimeSummary(buildAuthConfig({}), {
+      nodeEnv: 'development',
+      instanceIdentity: {
+        instanceId: 'api-host-1',
+        role: 'api',
+        eventBusChannel: 'WALNUT_CACHE_AUTH_EVENTS_V1',
+      },
+    })
+    expect(line).toContain('instanceId=api-host-1')
+    expect(line).toContain('instanceRole=api')
+    expect(line).toContain('eventBusChannel=WALNUT_CACHE_AUTH_EVENTS_V1')
   })
 
   it('显式设置 admission mode → 摘要打印生效值与来源', () => {

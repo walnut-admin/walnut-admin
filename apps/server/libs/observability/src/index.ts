@@ -1,8 +1,15 @@
 export {
   AUTH_EVENT_BUS_DEFAULTS,
+  AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MAX,
+  AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MIN,
+  AUTH_SOCKET_RECONCILE_INTERVAL_MAX,
+  AUTH_SOCKET_RECONCILE_INTERVAL_MIN,
+  normalizePublishTimeoutMs,
+  normalizeSocketReconcileIntervalMs,
   resolveAuthEventBusChannel,
   resolveAuthEventBusConfig,
   resolveInstanceId,
+  resolveInstanceRole,
   resolveSocketReconcileConfig,
 } from './event-bus/event-bus.config'
 export type { IAuthEventBusConfig, IAuthSocketReconcileConfig } from './event-bus/event-bus.config'
@@ -29,6 +36,7 @@ export type {
   IAuthBusPayloadMap,
   IAuthClientPolicyChangedPayload,
   IAuthOAuthSseReadyPayload,
+  IAuthPolicyChangedPayload,
   IAuthSessionRevokedPayload,
 } from './event-bus/event-bus.types'
 export {
@@ -46,6 +54,11 @@ export {
   normalizeMetricSource,
   normalizeMfaVerifyFactor,
   normalizePolicyCacheResult,
+  normalizePolicyRuntimeDecision,
+  normalizePolicyRuntimeKeyLabel,
+  normalizePolicyRuntimeMode,
+  normalizePolicyRuntimeReason,
+  normalizePolicyRuntimeVersion,
   normalizeRealm,
   normalizeSecurityErrorCode,
   normalizeSocketReconcileReason,
@@ -65,6 +78,9 @@ export {
   AUTH_METRIC_LABELS,
   AUTH_METRIC_NAMES,
   AUTH_MFA_VERIFY_FACTORS,
+  AUTH_POLICY_RUNTIME_DECISION_LABELS,
+  AUTH_POLICY_RUNTIME_KEY_LABELS,
+  AUTH_POLICY_RUNTIME_REASON_LABELS,
   AUTH_SECURITY_ERROR_CODES,
   AUTH_SOCKET_RECONCILE_REASONS,
   FORBIDDEN_AUTH_LABEL_NAMES,
@@ -82,8 +98,16 @@ export type {
   IAuthMetricSource,
   IAuthMfaVerifyFactor,
   IAuthPolicyCacheResult,
+  IAuthPolicyRuntimeDecisionLabel,
+  IAuthPolicyRuntimeKeyLabel,
+  IAuthPolicyRuntimeReasonLabel,
   IAuthSecurityErrorCode,
   IAuthSocketReconcileReason,
 } from './metrics/metrics.const'
 export { MetricsService } from './metrics/metrics.service'
+export { AUTH_ACTIVE_SESSIONS_SQL, collectAuthSessionMetrics } from './metrics/session.metrics'
+export type {
+  IAuthActiveSessionMetricRow,
+  IAuthActiveSessionMetricSource,
+} from './metrics/session.metrics'
 export { ObservabilityModule } from './observability.module'

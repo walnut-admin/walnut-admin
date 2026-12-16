@@ -53,7 +53,7 @@ export class AuthController {
   @Post('signout')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardSignFree()
-  @WalnutAdminGuardCapFree()
+  @WalnutAdminGuardCapFree('native')
   @WalnutAdminGuardDeviceFree()
   @WalnutTx()
   @ApiWalnutOkResponse({

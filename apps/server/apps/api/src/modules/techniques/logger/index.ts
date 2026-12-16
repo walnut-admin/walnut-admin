@@ -1,6 +1,7 @@
 import type { Recordable } from 'easy-fns-ts'
 import { loggerContextALS } from '@walnut-server/als'
 import { isDev } from '@walnut-server/config/utils/env'
+import { resolveAuthEventBusConfig } from '@walnut-server/observability'
 import { getPackageJsonData } from '@walnut-server/utils/pkg'
 import isNil from 'lodash/isNil.js'
 import { utilities, WinstonModule } from 'nest-winston'
@@ -8,6 +9,8 @@ import * as winston from 'winston'
 import 'winston-daily-rotate-file'
 
 const AppName = getPackageJsonData().name as string
+// 多副本排障：每条 JSON 日志都带实例身份（来源与事件总线同源；不含秘密）。
+const runtimeIdentity = resolveAuthEventBusConfig()
 
 /**
  * 【核心修复器】
@@ -35,11 +38,19 @@ const normalizeNestContextFormat = winston.format((info) => {
   return info
 })()
 
+// 实例身份注入（文件 JSON + 终端一致；后台任务 / 总线日志没有 ALS store 也能按副本区分）
+const instanceContextFormat = winston.format((info) => {
+  info.instanceId = runtimeIdentity.instanceId
+  info.role = runtimeIdentity.role
+  return info
+})()
+
 // --- 1. 终端输出格式 (仅供人看，纯净、无JSON) ---
 const consoleLogFormat = winston.format.combine(
   winston.format.timestamp({ format: 'HH:mm:ss' }),
   winston.format.ms(),
   normalizeNestContextFormat,
+  instanceContextFormat,
   utilities.format.nestLike(AppName, {
     colors: true,
     prettyPrint: true,
@@ -52,6 +63,7 @@ const consoleLogFormat = winston.format.combine(
 const fileJsonFormat = winston.format.combine(
   winston.format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
   normalizeNestContextFormat,
+  instanceContextFormat,
 
   // 【核心】手动重排序并注入 requestId
   winston.format.printf((info) => {
@@ -97,6 +109,8 @@ const fileJsonFormat = winston.format.combine(
       message,
       context,
       requestId,
+      instanceId: runtimeIdentity.instanceId,
+      role: runtimeIdentity.role,
     }
 
     if (type) orderedInfo.type = type

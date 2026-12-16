@@ -1,8 +1,8 @@
 import process from 'node:process'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { AppCapJS, SecurityCapService, WALNUT_ADMIN_CAP_DETACHED_HOOKS } from '../cap.service'
+import { SecurityCapService, WALNUT_ADMIN_CAP_TOKEN_STORE_PATH } from '../cap.service'
 
 /**
  * CAP `ttl` 单位统一（review CAP-1）的**消费侧**钉子。
@@ -34,7 +34,33 @@ interface ICookieCall {
   options: { maxAge: number }
 }
 
-function createService(config = SEED_CONFIG) {
+interface CapLike {
+  createChallenge: ReturnType<typeof vi.fn<(conf?: { expiresMs?: number }) => Promise<unknown>>>
+  redeemChallenge: ReturnType<typeof vi.fn<(payload: unknown) => Promise<unknown>>>
+  validateToken: ReturnType<typeof vi.fn<(token: string) => Promise<{ success: boolean }>>>
+  cleanup: ReturnType<typeof vi.fn<() => Promise<void>>>
+}
+
+function capOf(service: SecurityCapService): CapLike {
+  return (service as unknown as { cap: CapLike }).cap
+}
+
+let savedStoreMode: string | undefined
+
+beforeAll(() => {
+  savedStoreMode = process.env.AUTH_CAP_TOKEN_STORE
+  process.env.AUTH_CAP_TOKEN_STORE = 'file'
+})
+
+afterAll(() => {
+  if (savedStoreMode === undefined) delete process.env.AUTH_CAP_TOKEN_STORE
+  else process.env.AUTH_CAP_TOKEN_STORE = savedStoreMode
+})
+
+function createService(
+  config = SEED_CONFIG,
+  redisService?: ConstructorParameters<typeof SecurityCapService>[2],
+) {
   const cookieCalls: ICookieCall[] = []
 
   const cacheAppSettingsService = {
@@ -50,17 +76,35 @@ function createService(config = SEED_CONFIG) {
   const service = new SecurityCapService(
     cacheAppSettingsService as unknown as ConstructorParameters<typeof SecurityCapService>[0],
     cookieService as unknown as ConstructorParameters<typeof SecurityCapService>[1],
+    redisService,
   )
 
-  return { service, cookieCalls }
+  const raw = capOf(service)
+  const original = {
+    createChallenge: raw.createChallenge.bind(raw),
+    redeemChallenge: raw.redeemChallenge.bind(raw),
+    validateToken: raw.validateToken.bind(raw),
+    cleanup: raw.cleanup.bind(raw),
+  }
+  const cap: CapLike = {
+    createChallenge: vi.fn(async (conf?: { expiresMs?: number }) => original.createChallenge(conf)),
+    redeemChallenge: vi.fn(async (payload: unknown) => original.redeemChallenge(payload)),
+    validateToken: vi.fn(async (token: string) => original.validateToken(token)),
+    cleanup: vi.fn(async () => original.cleanup()),
+  }
+  Object.assign(raw, cap)
+
+  return { service, cookieCalls, cap }
 }
 
 describe('cap.service：ttl 按「秒」进、按 cap.js / Express 要的单位出', () => {
   it('challenge：ttl=3600 秒 ⇒ expiresMs = 3600000（≈60 分钟），不是 3600（=3.6 秒）', async () => {
-    const { service } = createService()
-    const createChallengeSpy = vi
-      .spyOn(AppCapJS, 'createChallenge')
-      .mockResolvedValue({ challenge: {}, token: 'seed-token', expires: 0 } as never)
+    const { service, cap } = createService()
+    const createChallengeSpy = cap.createChallenge.mockResolvedValue({
+      challenge: {},
+      token: 'seed-token',
+      expires: 0,
+    })
 
     await service.challenge()
 
@@ -73,15 +117,11 @@ describe('cap.service：ttl 按「秒」进、按 cap.js / Express 要的单位�
     expect(expiresMs / 1000 / 60).toBe(60) // 手算：60 分钟
     // 旧写法 `expiresMs: config.ttl` ⇒ 3600（3.6 秒）。改回去这一行必红。
     expect(expiresMs).not.toBe(SEED_TTL_SECONDS)
-
-    createChallengeSpy.mockRestore()
   })
 
   it('redeem：cookie maxAge = 3600000 ms（≈60 分钟），与 challenge 的有效期同一换算', async () => {
-    const { service, cookieCalls } = createService()
-    const redeemSpy = vi
-      .spyOn(AppCapJS, 'redeemChallenge')
-      .mockResolvedValue({ success: true, token: 'deadbeef:cafebabe' })
+    const { service, cookieCalls, cap } = createService()
+    cap.redeemChallenge.mockResolvedValue({ success: true, token: 'deadbeef:cafebabe' })
 
     await service.redeem({} as never, {} as never)
 
@@ -92,25 +132,25 @@ describe('cap.service：ttl 按「秒」进、按 cap.js / Express 要的单位�
     expect((cookieCalls[0]?.options.maxAge ?? 0) / 1000 / 60).toBe(60)
     // 旧写法若把 ttl 当毫秒再乘 1000 ⇒ 3.6e9 ms（415 天）。改回去这一行必红。
     expect(cookieCalls[0]?.options.maxAge).not.toBe(SEED_TTL_SECONDS * 1000 * 1000)
-
-    redeemSpy.mockRestore()
   })
 
-  it('模块加载后进程上不留 cap.js 自己的信号钩子（AppCapJS 构造期那 4 个已被摘掉）', () => {
-    expect(WALNUT_ADMIN_CAP_DETACHED_HOOKS).toHaveLength(4)
+  it('实例构造后进程上不留 cap.js 自己的信号钩子（构造期那 4 个已被摘掉）', () => {
+    const { service } = createService()
 
-    for (const hook of WALNUT_ADMIN_CAP_DETACHED_HOOKS) {
+    expect(service.detachedHooks).toHaveLength(4)
+
+    for (const hook of service.detachedHooks) {
       expect(process.listeners(hook.event)).not.toContain(hook.listener)
     }
   })
 
   it('beforeApplicationShutdown：await cap.js cleanup 之后才返回（关闭序列里落盘）', async () => {
-    const { service } = createService()
+    const { service, cap } = createService()
 
     let release: (() => void) | undefined
     let settled = false
 
-    const cleanupSpy = vi.spyOn(AppCapJS, 'cleanup').mockImplementation(async () => {
+    const cleanupSpy = cap.cleanup.mockImplementation(async () => {
       await new Promise<void>((resolve) => {
         release = resolve
       })
@@ -136,13 +176,11 @@ describe('cap.service：ttl 按「秒」进、按 cap.js / Express 要的单位�
     expect(String(logSpy.mock.calls[0]?.[0])).toContain('signal=SIGTERM')
 
     logSpy.mockRestore()
-    cleanupSpy.mockRestore()
   })
 
   it('beforeApplicationShutdown：cleanup 失败只记 error，不抛出（抛出去 Nest 会 process.exit(1)）', async () => {
-    const { service } = createService()
-
-    const cleanupSpy = vi.spyOn(AppCapJS, 'cleanup').mockRejectedValue(new Error('disk full'))
+    const { service, cap } = createService()
+    cap.cleanup.mockRejectedValue(new Error('disk full'))
     const errorSpy = vi
       .spyOn((service as unknown as { logger: { error: (msg: string) => void } }).logger, 'error')
       .mockImplementation(() => undefined)
@@ -152,7 +190,6 @@ describe('cap.service：ttl 按「秒」进、按 cap.js / Express 要的单位�
     expect(String(errorSpy.mock.calls[0]?.[0])).toContain('disk full')
 
     errorSpy.mockRestore()
-    cleanupSpy.mockRestore()
   })
 
   it('启动日志声明单实例前提（cap.js token 存本地文件，多副本必失败）', () => {
@@ -164,9 +201,45 @@ describe('cap.service：ttl 按「秒」进、按 cap.js / Express 要的单位�
 
     expect(warnSpy).toHaveBeenCalledTimes(1)
     const message = warnSpy.mock.calls[0]?.[0]
-    expect(message).toContain('.data/tokensList.json')
+    expect(message).toContain(WALNUT_ADMIN_CAP_TOKEN_STORE_PATH)
     expect(message).toContain('SINGLE instance')
 
     warnSpy.mockRestore()
+  })
+
+  it('validateToken 委托给当前实例的 cap 存储（Redis 模式失败向上抛由 guard fail-closed）', async () => {
+    const { service, cap } = createService()
+    cap.validateToken.mockResolvedValue({ success: true })
+
+    await expect(service.validateToken('deadbeef:cafebabe')).resolves.toEqual({ success: true })
+    expect(cap.validateToken).toHaveBeenCalledWith('deadbeef:cafebabe')
+  })
+
+  it('aUTH_CAP_TOKEN_STORE=redis：启动日志打印共享存储模式（不打印 token）', () => {
+    process.env.AUTH_CAP_TOKEN_STORE = 'redis'
+    try {
+      const { service } = createService(SEED_CONFIG, {
+        getClient: () => undefined,
+      } as never)
+      expect(service.getTokenStoreMode()).toBe('redis')
+      const logger = (
+        service as unknown as {
+          logger: { log: (msg: string) => void; warn: (msg: string) => void }
+        }
+      ).logger
+      const logSpy = vi.spyOn(logger, 'log').mockImplementation(() => undefined)
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
+
+      service.onModuleInit()
+
+      expect(logSpy).toHaveBeenCalledOnce()
+      expect(String(logSpy.mock.calls[0]?.[0])).toContain('shared Redis')
+      expect(warnSpy).not.toHaveBeenCalled()
+
+      logSpy.mockRestore()
+      warnSpy.mockRestore()
+    } finally {
+      process.env.AUTH_CAP_TOKEN_STORE = 'file'
+    }
   })
 })

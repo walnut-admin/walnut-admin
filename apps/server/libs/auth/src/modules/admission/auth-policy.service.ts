@@ -161,8 +161,8 @@ export interface IWalnutAdminAuthEndpointFacts {
   method: string
   /** 运行期 `request.path`（可带全局前缀）或 openapi 形态路径 */
   path: string
-  /** `@CapFree` */
-  capFree: boolean
+  /** `@CapFree`：`true` 全端豁免；`'native'` 只豁免原生声明端（浏览器仍走 CAP） */
+  capFree: boolean | 'native'
   /** `@SignFree` */
   signFree: boolean
   /** `@DeviceFree` */
@@ -784,7 +784,7 @@ export class AuthPolicyService {
    * LINK: apps/docs/src/zh-CN/content/plans/auth-kernel-refactor-plan.md §1.5.3
    */
   async evaluateCap(input: IWalnutAdminAuthCapPolicyInput): Promise<IWalnutAdminAuthCapDecision> {
-    if (input.endpoint.capFree) {
+    if (input.endpoint.capFree === true) {
       return this.capDecision(false, 'endpoint-free', 'endpoint_free')
     }
 
@@ -805,6 +805,12 @@ export class AuthPolicyService {
       declaredCapabilities.sign === 'session'
     const declaredRealm =
       declaredClientType === null ? null : getRealmByClientType(declaredClientType)
+
+    // `@CapFree('native')`：只对合法声明的原生载体免 CAP（signout 无 cookie/CAP 也能
+    // 登出）；浏览器 / 未声明不豁免，继续走下方端策略判定（admin-web 仍需 CAP）。
+    if (input.endpoint.capFree === 'native' && nativeDeclared) {
+      return this.capDecision(false, 'endpoint-free', 'endpoint_free')
+    }
 
     // 2'. 已带 AT 的原生请求（非 Public）：pre-auth 读不到账号 realm，推迟到 post-auth。
     // CAP 认证后用 AT `(realm, ct)` 判定（admin 仍 admin 档、app 仍 app 档，不是免 CAP）。

@@ -118,6 +118,11 @@ export function applySwaggerBearerAuth(app: INestApplication): number {
         ApiExtension('x-walnut-role-mode', roleMode)(prototype, methodKey, descriptor)
       }
 
+      const capFree = reflector.getAllAndOverride<boolean | 'native'>(
+        WalnutAdminConstDecoratorCapFreeKey,
+        [...metadataTargets],
+      )
+
       const guards: IWalnutAdminGuardExtension = {
         jwt: isAnonymous ? 'free' : isOptional ? 'optional' : 'required',
         device: freeOrRequired(
@@ -130,11 +135,8 @@ export function applySwaggerBearerAuth(app: INestApplication): number {
             ...metadataTargets,
           ]),
         ),
-        cap: freeOrRequired(
-          reflector.getAllAndOverride<boolean>(WalnutAdminConstDecoratorCapFreeKey, [
-            ...metadataTargets,
-          ]),
-        ),
+        // `'native'` 只豁免原生声明端：OpenAPI 的默认（浏览器）口径仍是 required。
+        cap: freeOrRequired(capFree === true),
         mfa: freeOrRequired(
           reflector.getAllAndOverride<boolean>(WalnutAdminConstDecoratorMFAKey, [
             ...metadataTargets,

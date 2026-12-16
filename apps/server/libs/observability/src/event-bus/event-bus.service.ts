@@ -1,14 +1,22 @@
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common'
+import type { IPolicyRuntimeResolver } from '@walnut-server/const/app/policy-runtime'
 import type { IAuthEventBusConfig } from './event-bus.config'
 import type { AuthBusEventType, IAuthBusEnvelope } from './event-bus.types'
 import { Buffer } from 'node:buffer'
 import { Injectable, Logger, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
+import { ModuleRef } from '@nestjs/core'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
+import { WALNUT_ADMIN_POLICY_RUNTIME } from '@walnut-server/const/app/policy-runtime'
 import { createClient, RedisClientType } from 'redis'
 import { AuthMetricsService } from '../metrics/auth.metrics'
-import { resolveAuthEventBusConfig } from './event-bus.config'
+import {
+  AUTH_EVENT_BUS_DEFAULTS,
+  normalizePublishTimeoutMs,
+  normalizeSocketReconcileIntervalMs,
+  resolveAuthEventBusConfig,
+} from './event-bus.config'
 import {
   AUTH_BUS_MAX_MESSAGE_BYTES,
   createAuthBusEnvelope,
@@ -21,6 +29,7 @@ const LOCAL_EVENT_BY_BUS_TYPE: Readonly<Record<AuthBusEventType, string>> = {
   'auth.authz.version.bumped': WalnutAdminConstAppEvent.AUTH_AUTHZ_VERSION_BUMPED,
   'auth.client_policy.changed': WalnutAdminConstAppEvent.AUTH_CLIENT_POLICY_CHANGED,
   'app.setting.changed': WalnutAdminConstAppEvent.APP_SETTING_CHANGED,
+  'auth.policy.changed': WalnutAdminConstAppEvent.AUTH_POLICY_CHANGED,
   'auth.oauth.sse.ready': WalnutAdminConstAppEvent.AUTH_OAUTH_SSE_READY,
 }
 
@@ -31,8 +40,9 @@ const PUBLISHER_DISABLED_MESSAGE =
  * 跨实例 Auth 事件总线（R3-B1，Redis pub/sub）。
  *
  * 本地优先 / 远端尽力：emit 先同步本地 EventEmitter2，再 fire-and-forget publish；
- * 失败 / 超时只计数不抛。订阅跳过自 instanceId、按 id 去重 60s，未知消息只计数。
- * 断线自动重连并触发 onReconnect（reconcile 兜底）；ENABLED=false 退化为纯本地。
+ * 失败 / 超时只计数不抛。订阅端按**本进程发布的信封 id** 跳过自身消息（而不是只比
+ * instanceId —— 两个副本若共享 hostname 仍能互收）、按 id 去重 60s，未知消息只计数。
+ * 断线自动重连并触发 onReconnect（reconcile / 本地缓存失效兜底）；ENABLED=false 退化为纯本地。
  * 自建 publisher / subscriber 两条连接（SUBSCRIBE 模式不能复用普通 client）。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-r3-multi-instance-observability-plan.md
  */
@@ -50,13 +60,20 @@ export class AuthEventBusService implements OnModuleInit, OnModuleDestroy {
 
   /** id → 过期时刻（ms）；只在订阅端写入 */
   private readonly dedupe = new Map<string, number>()
+  /** 本进程 publish 出去的信封 id → 过期时刻（ms）；用于跳过自己消息的回声 */
+  private readonly selfPublished = new Map<string, number>()
   /** 限频 warn 的 key（type / invalid） */
   private readonly warned = new Set<string>()
+
+  private socketReconcileIntervalMs: number = AUTH_EVENT_BUS_DEFAULTS.socketReconcileIntervalMs
 
   constructor(
     private readonly configService: ConfigService,
     @Optional() private readonly metrics?: AuthMetricsService,
     @Optional() private readonly emitter?: EventEmitter2,
+    // Policy Center auth.event-bus.tunables（observe 仅预览，enforce 才应用）。
+    // 延迟经 ModuleRef 解析：避免 EventBus ← Runtime ← PolicyCenterService ← AuthClientPolicyService ← EventBus 的构造环。
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -71,6 +88,11 @@ export class AuthEventBusService implements OnModuleInit, OnModuleDestroy {
   getConfig(): IAuthEventBusConfig {
     this.config ??= resolveAuthEventBusConfig()
     return this.config
+  }
+
+  /** 生效的 socket reconcile 周期（Policy Center 应用值或代码默认） */
+  getSocketReconcileIntervalMs(): number {
+    return this.socketReconcileIntervalMs
   }
 
   get instanceId(): string {
@@ -124,6 +146,7 @@ export class AuthEventBusService implements OnModuleInit, OnModuleDestroy {
     }
 
     const envelope = createAuthBusEnvelope(type, payload, { instanceId: config.instanceId })
+    this.recordSelfPublished(envelope.id)
     const raw = JSON.stringify(envelope)
 
     if (Buffer.byteLength(raw, 'utf8') > AUTH_BUS_MAX_MESSAGE_BYTES) {
@@ -181,13 +204,16 @@ export class AuthEventBusService implements OnModuleInit, OnModuleDestroy {
     }
 
     const envelope = parsed.envelope
+    const now = Date.now()
 
-    if (envelope.instanceId === this.instanceId) {
+    // 自身判定按发布过的信封 id，不依赖 instanceId 相等：两个副本即使 hostname 相同
+    // （回落到同一 hostname / 部署漏配唯一实例标识）也不会互相把对方事件当自身跳过。
+    this.pruneSelfPublished(now)
+    if (this.selfPublished.has(envelope.id)) {
       this.metrics?.recordEventBusReceive({ type: envelope.type, result: 'self' })
       return
     }
 
-    const now = Date.now()
     this.pruneDedupe(now)
 
     const expiry = this.dedupe.get(envelope.id)
@@ -216,6 +242,7 @@ export class AuthEventBusService implements OnModuleInit, OnModuleDestroy {
   async start(): Promise<void> {
     this.stopped = false
     this.config = resolveAuthEventBusConfig()
+    await this.applyPolicyTunables()
 
     if (!this.config.enabled) {
       this.logger.log('[AuthEventBus] disabled by AUTH_EVENT_BUS_ENABLED=false (local-only events)')
@@ -244,12 +271,42 @@ export class AuthEventBusService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private getPolicyRuntime(): IPolicyRuntimeResolver | undefined {
+    if (this.moduleRef === undefined) return undefined
+    try {
+      return this.moduleRef.get<IPolicyRuntimeResolver>(WALNUT_ADMIN_POLICY_RUNTIME, {
+        strict: false,
+      })
+    } catch {
+      return undefined
+    }
+  }
+
+  private async applyPolicyTunables(): Promise<void> {
+    const policyRuntime = this.getPolicyRuntime()
+    if (policyRuntime === undefined || this.config === null) return
+    const decision = await policyRuntime.resolveRuntimePolicy<{
+      publishTimeoutMs: number
+      socketReconcileIntervalMs: number
+    }>('auth.event-bus.tunables', {
+      baseline: {
+        publishTimeoutMs: AUTH_EVENT_BUS_DEFAULTS.publishTimeoutMs,
+        socketReconcileIntervalMs: AUTH_EVENT_BUS_DEFAULTS.socketReconcileIntervalMs,
+      },
+    })
+    this.config.publishTimeoutMs = normalizePublishTimeoutMs(decision.value.publishTimeoutMs)
+    this.socketReconcileIntervalMs = normalizeSocketReconcileIntervalMs(
+      decision.value.socketReconcileIntervalMs,
+    )
+  }
+
   async stop(): Promise<void> {
     this.stopped = true
     this.started = false
     this.readyOnce = false
     this.reconnectHandlers.clear()
     this.dedupe.clear()
+    this.selfPublished.clear()
     this.metrics?.setEventBusUp(false)
 
     const subscriber = this.subscriber
@@ -369,6 +426,30 @@ export class AuthEventBusService implements OnModuleInit, OnModuleDestroy {
       type: envelope.type,
       seconds: (Date.now() - publishedAt) / 1000,
     })
+  }
+
+  private recordSelfPublished(id: string): void {
+    const now = Date.now()
+    this.pruneSelfPublished(now)
+    this.selfPublished.set(id, now + this.getConfig().dedupeTtlMs)
+
+    const maxEntries = this.getConfig().dedupeMaxEntries
+    if (this.selfPublished.size <= maxEntries) return
+    const overflow = this.selfPublished.size - maxEntries
+    let removed = 0
+    for (const key of this.selfPublished.keys()) {
+      if (removed >= overflow) break
+      this.selfPublished.delete(key)
+      removed += 1
+    }
+  }
+
+  private pruneSelfPublished(now: number): void {
+    for (const [id, expiry] of this.selfPublished) {
+      if (expiry <= now) {
+        this.selfPublished.delete(id)
+      }
+    }
   }
 
   private pruneDedupe(now: number): void {

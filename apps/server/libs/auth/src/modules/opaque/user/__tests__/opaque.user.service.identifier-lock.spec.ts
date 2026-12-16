@@ -46,8 +46,10 @@ interface IHarnessOptions {
 }
 
 function createHarness(options: IHarnessOptions) {
+  const takeOpaqueServerStateCache = vi.fn(async () => options.serverLoginState)
   const cache = {
-    getOpaqueServerStateCache: vi.fn(async () => options.serverLoginState),
+    takeOpaqueServerStateCache,
+    getOpaqueServerStateCache: takeOpaqueServerStateCache,
     setOpaqueSessionKeyCache: vi.fn(async () => undefined),
     delOpaqueServerStateCache: vi.fn(async () => undefined),
   }

@@ -10,19 +10,28 @@ import type {
   IWalnutAdminRealm,
 } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
-import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common'
+import {
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
+} from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { OnEvent } from '@nestjs/event-emitter'
 import { AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT } from '@walnut-server/const/app/auth'
 import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
 import { AuthEventBusService, AuthMetricsService } from '@walnut-server/observability'
 import {
+  CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS,
   CLIENT_POLICY_MAX_SESSIONS_MAX,
   CLIENT_POLICY_MAX_SESSIONS_MIN,
+  CLIENT_POLICY_MIN_ABSOLUTE_TTL_SECONDS,
   ClientPolicyOnNewLogin,
   ClientPolicyReplaceScope,
   ClientPolicySource,
-  ClientType,
+  ClientTypeList,
   createDefaultClientPolicy,
   DefaultAbsoluteTtlSeconds,
   getRealmByClientType,
@@ -88,11 +97,14 @@ interface IClientPolicyRealmFloor {
  * LINK: apps/docs/src/zh-CN/content/plans/auth-r2-policy-management-plan.md
  */
 @Injectable()
-export class AuthClientPolicyService implements OnApplicationBootstrap {
+export class AuthClientPolicyService
+  implements OnApplicationBootstrap, OnModuleInit, OnModuleDestroy
+{
   private readonly logger = new Logger(AuthClientPolicyService.name)
   private readonly cache = new Map<string, IClientPolicyCacheEntry>()
   /** 同一 (clientType, 字段, 来源) 的非法值只记一次，避免每请求刷日志 */
   private readonly loggedInvalid = new Set<string>()
+  private unregisterReconnect: (() => void) | null = null
 
   constructor(
     private readonly configService: ConfigService,
@@ -103,6 +115,19 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     // R3-B1：跨实例失效（after-commit 写路径 emit；订阅端清本进程 Map）。
     @Optional() private readonly eventBus?: AuthEventBusService,
   ) {}
+
+  onModuleInit(): void {
+    // 总线重连后可能漏过失效事件：清空全部 60s 缓存，下一次 resolve 回源 DB
+    this.unregisterReconnect =
+      this.eventBus?.registerReconnectHandler(() => {
+        this.invalidate()
+      }) ?? null
+  }
+
+  onModuleDestroy(): void {
+    this.unregisterReconnect?.()
+    this.unregisterReconnect = null
+  }
 
   /** 启动时打印每端生效值 + 来源（表/查询失败不阻断启动） */
   async onApplicationBootstrap(): Promise<void> {
@@ -126,7 +151,11 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     }
   }
 
-  /** 旧 jti 重放的宽限期（秒）：窗口内按并发竞争处理（40102），窗口外才判 reuse */
+  /**
+   * 旧 jti 重放的宽限期（秒）：窗口内按并发竞争处理（40102），窗口外才判 reuse。
+   * 该同步方法保留代码默认 / 配置兜底；运行期 Policy Center auth.session.runtime 的
+   * 消费接缝在 AuthRefreshSharedService.resolveReuseGraceSeconds（observe 不生效）。
+   */
   getReuseGraceSeconds(): number {
     const value = this.configService.get<number>('auth.client.reuseGraceSeconds')
     return typeof value === 'number' && value >= 0 ? value : AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT
@@ -275,7 +304,9 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     const result: IWalnutAdminClientPolicyResolved[] = []
 
     for (const realm of RealmList) {
-      for (const clientType of Object.values(ClientType)) {
+      // 顺序真源是 contract 的 ClientTypeList（与矩阵 / seed / DTO 同序），
+      // 不用 Object.values(ClientType) 以免常量定义形态变化时漂移。
+      for (const clientType of ClientTypeList) {
         result.push(await this.resolveWithSources(realm, clientType))
       }
     }
@@ -351,16 +382,32 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
   invalidateAndPublish(realm?: IWalnutAdminRealm, clientType?: IWalnutAdminClientType): void {
     this.invalidate(realm, clientType)
 
-    this.eventBus?.emit(
-      'auth.client_policy.changed',
-      clientType === undefined ? {} : { realm, clientType },
-    )
+    // 载荷与本地失效粒度一致：只传 realm 时远端也只清该域全部端（不再退化成整表）。
+    const payload =
+      clientType !== undefined && realm !== undefined
+        ? { realm, clientType }
+        : realm !== undefined
+          ? { realm }
+          : {}
+    this.eventBus?.emit('auth.client_policy.changed', payload)
   }
 
   /**
    * 跨实例策略失效：缺省 / 非法 clientType 都按「整表失效」保守处理（宁可多清一次，
    * 不可漏清导致远端继续用旧策略 60s）。
    */
+  /**
+   * Policy Center 策略变更事件：client-policy 的 mode / 管理面经策略中心写入时清缓存；
+   * 其他策略族不影响端级策略行。缺省 key 保守按整表失效处理。
+   */
+  @OnEvent(WalnutAdminConstAppEvent.AUTH_POLICY_CHANGED)
+  handlePolicyCenterChanged(payload?: { key?: unknown }): void {
+    const key = typeof payload?.key === 'string' ? payload.key : undefined
+    if (key === undefined || key === 'auth.client-policy') {
+      this.invalidate()
+    }
+  }
+
   @OnEvent(WalnutAdminConstAppEvent.AUTH_CLIENT_POLICY_CHANGED)
   handleClientPolicyChanged(payload: IWalnutAdminAuthClientPolicyChangedEvent): void {
     const { realm, clientType } = payload
@@ -384,7 +431,12 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     this.invalidate()
   }
 
-  /** 读库：`(realm, clientType)` 行 + 同 realm 行；失败按「无行」处理（不阻断登录） */
+  /**
+   * 读库：`(realm, clientType)` 行 + 同 realm 行（后者只给缺失端的 realm floor 用）。
+   * 两次读分离开口：realm 行读取失败不得丢掉已读到的 policy 行（否则会回落默认，
+   * 可能比该端显式配置更宽松）；只有「本端行读取失败」或「无行且 floor 读失败」才标记
+   * readFailed 走 fail-closed。失败均按受控兜底处理，不阻断登录。
+   */
   private async loadRows(
     realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
@@ -394,10 +446,9 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     realmRows: AuthClientPolicyEntity[]
     readFailed: boolean
   }> {
+    let row: AuthClientPolicyEntity | null = null
     try {
-      const row = await this.repo.findByRealmAndClientType(realm, clientType, em)
-      const realmRows = await this.repo.findByRealm(realm, em)
-      return { row, realmRows, readFailed: false }
+      row = await this.repo.findByRealmAndClientType(realm, clientType, em)
     } catch (error) {
       this.authMetrics?.recordPolicyCache('error')
       this.logger.error(
@@ -406,6 +457,23 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
         }`,
       )
       return { row: null, realmRows: [] as AuthClientPolicyEntity[], readFailed: true }
+    }
+
+    try {
+      const realmRows = await this.repo.findByRealm(realm, em)
+      return { row, realmRows, readFailed: false }
+    } catch (error) {
+      const readFailed = row === null
+      if (readFailed) {
+        this.authMetrics?.recordPolicyCache('error')
+      }
+      this.logger.error(
+        `Failed to read realm-floor rows for auth_client_policy (${realm}); ` +
+          `${row === null ? 'falling back to built-in defaults' : 'keeping policy row'}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+      )
+      return { row, realmRows: [], readFailed }
     }
   }
 
@@ -500,8 +568,11 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       field: 'absoluteTtlSeconds',
       rowPresent,
       rowValue: row?.absoluteTtlSeconds ?? null,
-      // 行值 NULL 是「继承」而不是非法；0 / 负数 / 非整数 = 非法
-      isValid: (value) => Number.isInteger(value) && value > 0,
+      // 行值 NULL 是「继承」而不是非法；与非整数 / 0 / 59 / 超上限 = 非法（与 DTO 同一区间）
+      isValid: (value) =>
+        Number.isInteger(value) &&
+        value >= CLIENT_POLICY_MIN_ABSOLUTE_TTL_SECONDS &&
+        value <= CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS,
       fallback: DefaultAbsoluteTtlSeconds[realm],
     })
     const allowedLoginChannels = this.resolveAllowedLoginChannelsField({
@@ -766,22 +837,26 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       requireMfaSetup: base.requireMfaSetup || floor.requireMfaSetup,
     }
 
-    // 地板把哪个字段收紧了，就把它的 source 标成 row（来自同 realm 的配置行）
+    // 地板把哪个字段收紧了，就把它的 source 标成 realm-floor（值来自同 realm 另一行，
+    // 不是本端显式配置；UI 据此区分「显式 / 域下限 / 默认」）。
     const sources: IWalnutAdminClientPolicyFieldSources = { ...baseSources }
     if (policy.allowConcurrent !== base.allowConcurrent)
-      sources.allowConcurrent = ClientPolicySource.ROW
-    if (policy.maxSessions !== base.maxSessions) sources.maxSessions = ClientPolicySource.ROW
-    if (policy.onNewLogin !== base.onNewLogin) sources.onNewLogin = ClientPolicySource.ROW
+      sources.allowConcurrent = ClientPolicySource.REALM_FLOOR
+    if (policy.maxSessions !== base.maxSessions)
+      sources.maxSessions = ClientPolicySource.REALM_FLOOR
+    if (policy.onNewLogin !== base.onNewLogin) sources.onNewLogin = ClientPolicySource.REALM_FLOOR
     if (policy.absoluteTtlSeconds !== base.absoluteTtlSeconds)
-      sources.absoluteTtlSeconds = ClientPolicySource.ROW
+      sources.absoluteTtlSeconds = ClientPolicySource.REALM_FLOOR
     if (policy.allowedLoginChannels.length !== base.allowedLoginChannels.length)
-      sources.allowedLoginChannels = ClientPolicySource.ROW
-    if (policy.requireDevice !== base.requireDevice) sources.requireDevice = ClientPolicySource.ROW
-    if (policy.requireSign !== base.requireSign) sources.requireSign = ClientPolicySource.ROW
-    if (policy.requireCap !== base.requireCap) sources.requireCap = ClientPolicySource.ROW
-    if (policy.requireMfa !== base.requireMfa) sources.requireMfa = ClientPolicySource.ROW
+      sources.allowedLoginChannels = ClientPolicySource.REALM_FLOOR
+    if (policy.requireDevice !== base.requireDevice)
+      sources.requireDevice = ClientPolicySource.REALM_FLOOR
+    if (policy.requireSign !== base.requireSign)
+      sources.requireSign = ClientPolicySource.REALM_FLOOR
+    if (policy.requireCap !== base.requireCap) sources.requireCap = ClientPolicySource.REALM_FLOOR
+    if (policy.requireMfa !== base.requireMfa) sources.requireMfa = ClientPolicySource.REALM_FLOOR
     if (policy.requireMfaSetup !== base.requireMfaSetup)
-      sources.requireMfaSetup = ClientPolicySource.ROW
+      sources.requireMfaSetup = ClientPolicySource.REALM_FLOOR
 
     return { policy, sources }
   }

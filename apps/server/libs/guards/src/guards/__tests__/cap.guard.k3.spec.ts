@@ -46,7 +46,10 @@ function clientPolicy(clientType: string): IWalnutAdminClientPolicy {
   }
 }
 
-function createGuard(options: { capFree?: boolean; readFailed?: boolean }): WalnutAdminGuardCap {
+function createGuard(options: {
+  capFree?: boolean | 'native'
+  readFailed?: boolean
+}): WalnutAdminGuardCap {
   const resolveWithMeta = vi.fn(async (_realm: string, clientType: string) => ({
     policy: clientPolicy(clientType),
     readFailed: options.readFailed ?? false,
@@ -70,7 +73,8 @@ function createGuard(options: { capFree?: boolean; readFailed?: boolean }): Waln
     } as never,
     { markChallengeHandled: vi.fn(async () => undefined) } as never,
     policy,
-    // 构造参数只到 policy；下面用真实 request 提供声明 / 设备事实
+    // 下面用真实 request 提供声明 / 设备事实；假 CAP 服务让校验走 fail-closed 失败分支
+    { validateToken: vi.fn(async () => ({ success: false })) } as never,
   )
 }
 
@@ -205,9 +209,9 @@ describe('cap guard · K3 policy decision', () => {
     )
   })
 
-  it('post /auth/signout 以 @CapFree 跳过（miniapp / mobile-app 声明 + 无设备事实）', async () => {
+  it("post /auth/signout 以 @CapFree('native') 跳过（miniapp / mobile-app 声明 + 无设备事实）", async () => {
     for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
-      const guard = createGuard({ capFree: true })
+      const guard = createGuard({ capFree: 'native' })
       const { context } = createContext({
         declaration: clientType,
         method: 'POST',
@@ -216,6 +220,22 @@ describe('cap guard · K3 policy decision', () => {
       })
 
       await expect(guard.canActivate(context), clientType).resolves.toBe(true)
+    }
+  })
+
+  it("post /auth/signout 的 @CapFree('native') 不放行 admin-web / 未声明", async () => {
+    for (const declaration of [ClientType.ADMIN_WEB, null] as const) {
+      const guard = createGuard({ capFree: 'native' })
+      const { context } = createContext({
+        declaration,
+        method: 'POST',
+        path: '/w/v1/auth/signout',
+        deviceVerified: false,
+      })
+
+      await expect(guard.canActivate(context), String(declaration)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionCapRefreshRequired,
+      )
     }
   })
 

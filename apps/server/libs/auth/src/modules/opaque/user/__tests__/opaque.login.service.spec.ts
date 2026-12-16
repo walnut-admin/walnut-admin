@@ -100,8 +100,10 @@ function createHarness(options: IHarnessOptions = {}) {
     })),
     getAppName: () => APP_NAME,
   }
+  const takeOpaqueServerStateCache = vi.fn(async (): Promise<string | null> => 'server-state')
   const cache = {
-    getOpaqueServerStateCache: vi.fn(async (): Promise<string | null> => 'server-state'),
+    takeOpaqueServerStateCache,
+    getOpaqueServerStateCache: takeOpaqueServerStateCache,
     setOpaqueSessionKeyCache: vi.fn(async () => undefined),
     delOpaqueServerStateCache: vi.fn(async () => undefined),
   }
@@ -332,7 +334,7 @@ describe('authOpaqueLoginService.finishLogin：口令证明 → 入口策略 →
       USER_NAME,
       '203.0.113.7',
     )
-    expect(ctx.cache.delOpaqueServerStateCache).toHaveBeenCalledWith(USER_NAME, DEVICE_ID)
+    expect(ctx.cache.takeOpaqueServerStateCache).toHaveBeenCalledWith(USER_NAME, DEVICE_ID)
   })
 
   it('缺失 server state：40103，不进入协议核，不签发', async () => {
@@ -420,7 +422,7 @@ describe('authOpaqueLoginService.finishLogin：口令证明 → 入口策略 →
     ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
     expect(ctx.authPolicyService.assertLoginEntryAllowed).not.toHaveBeenCalled()
     expect(ctx.opaqueCoreService.finishLogin).not.toHaveBeenCalled()
-    expect(ctx.cache.delOpaqueServerStateCache).toHaveBeenCalledWith(USER_NAME, DEVICE_ID)
+    expect(ctx.cache.takeOpaqueServerStateCache).toHaveBeenCalledWith(USER_NAME, DEVICE_ID)
   })
 
   it.each([

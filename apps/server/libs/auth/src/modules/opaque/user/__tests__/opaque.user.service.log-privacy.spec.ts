@@ -13,8 +13,10 @@ const USER_NAME = 'opaque-sentinel@example.com'
 const DEVICE_ID = 'device-1'
 
 function createService() {
+  const takeOpaqueServerStateCache = vi.fn(async () => 'server-login-state')
   const opaqueCacheService = {
-    getOpaqueServerStateCache: vi.fn(async () => 'server-login-state'),
+    takeOpaqueServerStateCache,
+    getOpaqueServerStateCache: takeOpaqueServerStateCache,
     setOpaqueSessionKeyCache: vi.fn(async () => undefined),
     delOpaqueServerStateCache: vi.fn(async () => undefined),
   }
@@ -37,7 +39,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('authOpaqueUserService：finish 失败日志只留 userName 摘要 ', () => {
+describe('authOpaqueUserService：finish 失败日志只留 userName 摘要', () => {
   it('非法 finish 的 error 日志不含 userName 原文', async () => {
     const errorSpy = vi.spyOn(Logger.prototype, 'error')
     const { service } = createService()

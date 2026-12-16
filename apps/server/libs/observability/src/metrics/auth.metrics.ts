@@ -31,6 +31,9 @@ import {
   AUTH_METRIC_LABELS,
   AUTH_METRIC_NAMES,
   AUTH_MFA_VERIFY_FACTORS,
+  AUTH_POLICY_RUNTIME_DECISION_LABELS,
+  AUTH_POLICY_RUNTIME_KEY_LABELS,
+  AUTH_POLICY_RUNTIME_REASON_LABELS,
   AUTH_SECURITY_ERROR_CODES,
   AUTH_SOCKET_RECONCILE_REASONS,
 } from './metrics.const'
@@ -51,6 +54,9 @@ const ADMISSION_STAGES = new Set<string>(AUTH_ADMISSION_STAGES)
 const ADMISSION_DECISIONS = new Set<string>(AUTH_ADMISSION_DECISIONS)
 const ADMISSION_REASONS = new Set<string>(AUTH_ADMISSION_REASONS)
 const ADMISSION_CODES = new Set<string>(AUTH_ADMISSION_CODES)
+const POLICY_RUNTIME_KEYS = new Set<string>(AUTH_POLICY_RUNTIME_KEY_LABELS)
+const POLICY_RUNTIME_DECISIONS = new Set<string>(AUTH_POLICY_RUNTIME_DECISION_LABELS)
+const POLICY_RUNTIME_REASONS = new Set<string>(AUTH_POLICY_RUNTIME_REASON_LABELS)
 
 /** realm：只接受 contract 的两个账号域 */
 export function normalizeRealm(value: string): string {
@@ -86,6 +92,34 @@ export function normalizeMetricSource(value: string): string {
 /** policy 缓存结果：hit / miss / error */
 export function normalizePolicyCacheResult(value: string): string {
   return value === 'hit' || value === 'miss' || value === 'error' ? value : UNKNOWN
+}
+
+/** Policy Center 运行期策略键：只接受登记的非安全运行期族 */
+export function normalizePolicyRuntimeKeyLabel(value: string): string {
+  return POLICY_RUNTIME_KEYS.has(value) ? value : UNKNOWN
+}
+
+/** Policy Center 运行期版本：非负整数转字符串 */
+export function normalizePolicyRuntimeVersion(value: number | string): string {
+  const numeric = typeof value === 'number' ? value : Number(value)
+  return Number.isInteger(numeric) && numeric >= 0 && numeric <= 1_000_000_000
+    ? String(numeric)
+    : UNKNOWN
+}
+
+/** Policy Center 运行期模式：仅 enforce / observe */
+export function normalizePolicyRuntimeMode(value: string): string {
+  return value === 'enforce' || value === 'observe' ? value : UNKNOWN
+}
+
+/** Policy Center 运行期决策：固定枚举 */
+export function normalizePolicyRuntimeDecision(value: string): string {
+  return POLICY_RUNTIME_DECISIONS.has(value) ? value : UNKNOWN
+}
+
+/** Policy Center 运行期原因：固定枚举 */
+export function normalizePolicyRuntimeReason(value: string): string {
+  return POLICY_RUNTIME_REASONS.has(value) ? value : UNKNOWN
 }
 
 /** 准入阶段：entry / access */
@@ -149,6 +183,7 @@ type SecurityErrorLabel = 'code' | 'scope'
 type RtReuseLabel = 'client_type'
 type MismatchLabel = 'source'
 type PolicyCacheLabel = 'result'
+type PolicyRuntimeLabel = 'policy_key' | 'version' | 'mode' | 'decision' | 'reason'
 type ActiveSessionsLabel = 'realm' | 'client_type'
 type AdmissionObserveLabel = 'stage' | 'reason' | 'decision'
 type AdmissionWouldDenyLabel = 'code'
@@ -174,6 +209,7 @@ export class AuthMetricsService {
   private readonly rtReuse: Counter<RtReuseLabel>
   private readonly authzVersionMismatch: Counter<MismatchLabel>
   private readonly policyCache: Counter<PolicyCacheLabel>
+  private readonly policyRuntimeDecisions: Counter<PolicyRuntimeLabel>
   private readonly admissionObserve: Counter<AdmissionObserveLabel>
   private readonly admissionWouldDeny: Counter<AdmissionWouldDenyLabel>
   private readonly contextMissing: Counter<ContextMissingLabel>
@@ -231,6 +267,13 @@ export class AuthMetricsService {
       name: AUTH_METRIC_NAMES.policyCache,
       help: 'Client policy cache lookups by result (hit / miss / error)',
       labelNames: [...AUTH_METRIC_LABELS.policyCache] as PolicyCacheLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.policyRuntimeDecisions = new Counter({
+      name: AUTH_METRIC_NAMES.policyRuntimeDecisions,
+      help: 'Policy Center runtime decisions (applied / would_apply / would_deny / fallback) by policy key, version, mode, decision and reason',
+      labelNames: [...AUTH_METRIC_LABELS.policyRuntimeDecisions] as PolicyRuntimeLabel[],
       registers: [this.metrics.getRegistry()],
     })
 
@@ -415,6 +458,23 @@ export class AuthMetricsService {
     this.policyCache.inc({ result: normalizePolicyCacheResult(result) })
   }
 
+  /** Policy Center 运行期决策（受控策略键 / 版本 / 模式 / 决策 / 原因；无 PII / 秘密） */
+  recordPolicyRuntimeDecision(input: {
+    key: string
+    version: number
+    mode: string
+    decision: string
+    reason: string
+  }): void {
+    this.policyRuntimeDecisions.inc({
+      policy_key: normalizePolicyRuntimeKeyLabel(input.key),
+      version: normalizePolicyRuntimeVersion(input.version),
+      mode: normalizePolicyRuntimeMode(input.mode),
+      decision: normalizePolicyRuntimeDecision(input.decision),
+      reason: normalizePolicyRuntimeReason(input.reason),
+    })
+  }
+
   /** K1 准入 observe：每次 RealmGuard 观察一条（allow / would_deny） */
   recordAdmissionObserve(input: { stage: string; reason: string; decision: string }): void {
     this.admissionObserve.inc({
@@ -434,7 +494,10 @@ export class AuthMetricsService {
     this.contextMissing.inc({ stage: normalizeAdmissionStage(input.stage) })
   }
 
-  /** 活跃会话（周期采集；多副本各报各的） */
+  /**
+   * 活跃会话（scrape-time 从 PG 现役 RT 行全局聚合；所有实例读到同一份全局值，
+   * 多副本聚合时取 `max by (job)` 而不是 sum，避免按副本数翻倍）。
+   */
   setActiveSessions(input: { realm: string; clientType: string }, value: number): void {
     this.sessionsActive.set(
       {
@@ -443,6 +506,11 @@ export class AuthMetricsService {
       },
       value,
     )
+  }
+
+  /** 清空活跃会话 Gauge 的全部标签组合（每次 scrape 前重置，消失的分组不能残留旧值） */
+  resetActiveSessions(): void {
+    this.sessionsActive.reset()
   }
 
   /**

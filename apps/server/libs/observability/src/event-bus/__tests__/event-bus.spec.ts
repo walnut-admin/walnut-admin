@@ -5,9 +5,12 @@ import { AuthMetricsService } from '../../metrics/auth.metrics'
 import { AUTH_METRIC_NAMES } from '../../metrics/metrics.const'
 import { MetricsService } from '../../metrics/metrics.service'
 import {
+  normalizePublishTimeoutMs,
+  normalizeSocketReconcileIntervalMs,
   resolveAuthEventBusChannel,
   resolveAuthEventBusConfig,
   resolveInstanceId,
+  resolveInstanceRole,
   resolveSocketReconcileConfig,
 } from '../event-bus.config'
 import { AuthEventBusService } from '../event-bus.service'
@@ -53,7 +56,7 @@ class FakeRedisClient extends EventEmitter {
   connect = vi.fn(async () => undefined)
   subscribe = vi.fn(async () => undefined)
   quit = vi.fn(async () => undefined)
-  publish = vi.fn(async () => 1)
+  publish = vi.fn(async (_channel?: string, _message?: string) => 1)
 }
 
 class TestableBus extends AuthEventBusService {
@@ -75,15 +78,7 @@ class TestableBus extends AuthEventBusService {
   }
 }
 
-const ENV_KEYS = [
-  'INSTANCE_ID',
-  'HOSTNAME',
-  'APP_CACHE_PREFIX',
-  'AUTH_EVENT_BUS_ENABLED',
-  'AUTH_EVENT_BUS_CHANNEL',
-  'AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MS',
-  'AUTH_SOCKET_RECONCILE_INTERVAL_MS',
-] as const
+const ENV_KEYS = ['HOSTNAME', 'APP_CACHE_PREFIX', 'AUTH_EVENT_BUS_ENABLED'] as const
 
 let savedEnv: Record<string, string | undefined> = {}
 
@@ -92,10 +87,8 @@ beforeEach(() => {
   for (const key of ENV_KEYS) {
     savedEnv[key] = process.env[key]
   }
-  process.env.INSTANCE_ID = 'self-instance'
+  process.env.HOSTNAME = 'self-instance'
   Reflect.deleteProperty(process.env, 'AUTH_EVENT_BUS_ENABLED')
-  Reflect.deleteProperty(process.env, 'AUTH_EVENT_BUS_CHANNEL')
-  Reflect.deleteProperty(process.env, 'AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MS')
   Reflect.deleteProperty(process.env, 'APP_CACHE_PREFIX')
 })
 
@@ -106,20 +99,18 @@ afterEach(() => {
   }
 })
 
-describe('事件总线 env 解析', () => {
-  it('默认：启用、通道带 WALNUT_CACHE 前缀、实例 id 可覆盖', () => {
-    const config = resolveAuthEventBusConfig({
-      INSTANCE_ID: 'api-1',
-      APP_INSTANCE_ROLE: 'api',
-    })
+describe('事件总线 env / 实例身份解析', () => {
+  it('默认：启用、通道带 WALNUT_CACHE 前缀、实例 id 来自 HOSTNAME', () => {
+    const config = resolveAuthEventBusConfig({ HOSTNAME: 'api-1' })
 
     expect(config.enabled).toBe(true)
     expect(config.channel).toBe('WALNUT_CACHE_AUTH_EVENTS_V1')
     expect(config.publishTimeoutMs).toBe(500)
     expect(config.instanceId).toBe('api-1')
+    expect(config.role).toBe('api')
   })
 
-  it('aPP_CACHE_PREFIX / AUTH_EVENT_BUS_CHANNEL 的优先级与回滚开关', () => {
+  it('通道只由 APP_CACHE_PREFIX 派生；遗留 AUTH_EVENT_BUS_CHANNEL 被忽略', () => {
     expect(resolveAuthEventBusChannel({ APP_CACHE_PREFIX: 'WALNUT_CACHE_IT_abc' })).toBe(
       'WALNUT_CACHE_IT_abc_AUTH_EVENTS_V1',
     )
@@ -128,28 +119,38 @@ describe('事件总线 env 解析', () => {
         APP_CACHE_PREFIX: 'WALNUT_CACHE_IT_abc',
         AUTH_EVENT_BUS_CHANNEL: 'custom.channel',
       }),
-    ).toBe('custom.channel')
+    ).toBe('WALNUT_CACHE_IT_abc_AUTH_EVENTS_V1')
 
     expect(resolveAuthEventBusConfig({ AUTH_EVENT_BUS_ENABLED: 'false' }).enabled).toBe(false)
     expect(resolveAuthEventBusConfig({ AUTH_EVENT_BUS_ENABLED: '0' }).enabled).toBe(false)
     expect(resolveAuthEventBusConfig({ AUTH_EVENT_BUS_ENABLED: 'dirty' }).enabled).toBe(true)
   })
 
-  it('iNSTANCE_ID > HOSTNAME > os.hostname；超时 / reconcile 周期脏值回落默认', () => {
-    expect(resolveInstanceId({ INSTANCE_ID: 'i-1', HOSTNAME: 'host-1' }, 'os-host')).toBe('i-1')
-    expect(resolveInstanceId({ HOSTNAME: 'host-1' }, 'os-host')).toBe('host-1')
-    expect(resolveInstanceId({}, 'os-host')).toBe('os-host')
+  it('实例标识：HOSTNAME > os.hostname；INSTANCE_ID 已退休被忽略', () => {
+    expect(resolveInstanceId({ INSTANCE_ID: 'legacy-id', HOSTNAME: 'host-1' }, 'os-host')).toBe(
+      'host-1',
+    )
+    expect(resolveInstanceId({ INSTANCE_ID: 'legacy-id' }, 'os-host')).toBe('os-host')
+    expect(resolveInstanceId({ HOSTNAME: '   ' }, 'os-host')).toBe('os-host')
+  })
 
-    expect(
-      resolveAuthEventBusConfig({ AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MS: '0' }).publishTimeoutMs,
-    ).toBe(500)
+  it('实例角色按进程入口派生（api / worker / cli）', () => {
+    expect(resolveInstanceRole(['node', '/app/dist/apps/api/src/main.js'])).toBe('api')
+    expect(resolveInstanceRole(['node', '/app/dist/apps/worker/src/main.js'])).toBe('worker')
+    expect(resolveInstanceRole(['node', 'C:\\repo\\apps\\worker\\src\\main.ts'])).toBe('worker')
+    expect(resolveInstanceRole(['node', '/app/dist/apps/cli/src/export-openapi.js'])).toBe('cli')
+  })
+
+  it('超时 / reconcile 周期：遗留 env 被忽略，只接受有界归一值', () => {
     expect(
       resolveAuthEventBusConfig({ AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MS: '120' }).publishTimeoutMs,
-    ).toBe(120)
-    expect(resolveSocketReconcileConfig({}).intervalMs).toBe(60_000)
-    expect(
-      resolveSocketReconcileConfig({ AUTH_SOCKET_RECONCILE_INTERVAL_MS: '1000' }).intervalMs,
-    ).toBe(60_000)
+    ).toBe(500)
+    expect(resolveSocketReconcileConfig({ intervalMs: 1000 }).intervalMs).toBe(60_000)
+    expect(resolveSocketReconcileConfig().intervalMs).toBe(60_000)
+    expect(normalizePublishTimeoutMs(120)).toBe(120)
+    expect(normalizePublishTimeoutMs(0)).toBe(500)
+    expect(normalizeSocketReconcileIntervalMs(5000)).toBe(5000)
+    expect(normalizeSocketReconcileIntervalMs(3600001)).toBe(60_000)
   })
 })
 
@@ -198,21 +199,24 @@ describe('信封解析（不炸）', () => {
 })
 
 describe('事件总线：自身跳过 / 去重 / 未知消息 / 发布降级', () => {
-  it('跳过自身 instanceId（本地 emit 已是主路径，避免双踢）', async () => {
+  it('跳过自身发布的消息回波（按信封 id），不误伤同 instanceId 的其他实例', async () => {
     const { metricsService, authMetrics } = createMetrics()
     const emitter = { emit: vi.fn() }
-    const bus = new TestableBus(new FakeRedisClient(), new FakeRedisClient(), authMetrics, emitter)
+    const publisher = new FakeRedisClient()
+    let ownRaw = ''
+    publisher.publish.mockImplementation(async (_channel?: string, raw?: string) => {
+      ownRaw = raw ?? ''
+      return 1
+    })
+    const bus = new TestableBus(publisher, new FakeRedisClient(), authMetrics, emitter)
+    await bus.start()
 
-    bus.handleRawMessage(
-      JSON.stringify(
-        createAuthBusEnvelope(
-          'auth.session.revoked',
-          { userId: 'u1' },
-          { instanceId: 'self-instance' },
-        ),
-      ),
-    )
+    bus.emit('auth.session.revoked', { userId: 'u1' })
+    await vi.waitFor(() => expect(ownRaw).not.toBe(''))
 
+    // 本地 emit 已发生；订阅回波按 id 跳过，不重复 emit
+    emitter.emit.mockClear()
+    bus.handleRawMessage(ownRaw)
     expect(emitter.emit).not.toHaveBeenCalled()
     expect(await metricValues(metricsService, AUTH_METRIC_NAMES.eventBusReceive)).toEqual(
       expect.arrayContaining([
@@ -222,6 +226,19 @@ describe('事件总线：自身跳过 / 去重 / 未知消息 / 发布降级', (
         }),
       ]),
     )
+
+    // 同一 instanceId（重复 hostname）但非本进程发布的消息必须照常投递
+    bus.handleRawMessage(
+      JSON.stringify(
+        createAuthBusEnvelope(
+          'auth.session.revoked',
+          { userId: 'u2' },
+          { instanceId: 'self-instance' },
+        ),
+      ),
+    )
+    expect(emitter.emit).toHaveBeenCalledOnce()
+    expect(emitter.emit).toHaveBeenCalledWith('event.auth.session.revoked', { userId: 'u2' })
   })
 
   it('重复 id 只投递一次；未知类型 / 未知版本 / 非法 JSON 不投递也不抛', async () => {
@@ -332,7 +349,6 @@ describe('事件总线：自身跳过 / 去重 / 未知消息 / 发布降级', (
   })
 
   it('publish 超时 → result="timeout"，不阻塞调用方', async () => {
-    process.env.AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MS = '20'
     const { metricsService, authMetrics } = createMetrics()
     const publisher = new FakeRedisClient()
     publisher.publish.mockImplementation(async () => new Promise<number>(() => undefined))

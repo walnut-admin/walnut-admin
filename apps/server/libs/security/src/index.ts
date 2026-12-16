@@ -8,6 +8,7 @@ export * from './cap/cap.dto'
 export * from './cap/cap.module'
 export * from './cap/cap.service'
 export * from './cap/cap.setting.service'
+export * from './cap/cap.storage'
 
 export * from './risk/modules/challenge.service'
 export * from './risk/modules/device.service'

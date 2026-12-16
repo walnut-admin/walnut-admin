@@ -213,7 +213,7 @@ export class AuthOpaqueLoginService {
       throw error
     }
 
-    const serverLoginState = await this.opaqueCacheService.getOpaqueServerStateCache(
+    const serverLoginState = await this.opaqueCacheService.takeOpaqueServerStateCache(
       userName,
       deviceId,
     )
@@ -306,9 +306,8 @@ export class AuthOpaqueLoginService {
         markIdentifierLockFailure(invalid)
       }
       throw attachOpaqueAuditMeta(invalid, auditOf(credentialFailure))
-    } finally {
-      await this.opaqueCacheService.delOpaqueServerStateCache(userName, deviceId)
     }
+    // server login state 已在入口 GETDEL 原子消费（失败路径同样已消费）。
   }
 
   /** 当前用户口令状态（set / usable / resetRequired）；非 opaque-v1 / 不可用行 → resetRequired */

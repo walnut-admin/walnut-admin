@@ -168,7 +168,8 @@ function createService(options: IServiceOptions) {
     async (userId: string, type: string, purpose: string) =>
       rows.get(rowKey(userId, type, purpose)) ?? null,
   )
-  const getOpaqueServerStateCache = vi.fn(async () => 'server-login-state')
+  const takeOpaqueServerStateCache = vi.fn(async () => 'server-login-state')
+  const getOpaqueServerStateCache = takeOpaqueServerStateCache
   const delOpaqueServerStateCache = vi.fn(async () => undefined)
   const setOpaqueServerStateCache = vi.fn(async () => undefined)
 
@@ -185,6 +186,7 @@ function createService(options: IServiceOptions) {
 
   const service = new AuthOpaqueCoreService(
     {
+      takeOpaqueServerStateCache,
       getOpaqueServerStateCache,
       setOpaqueServerStateCache,
       delOpaqueServerStateCache,
@@ -219,7 +221,7 @@ function startLoginRequest() {
   return opaque.client.startLogin({ password: PASSWORD }).startLoginRequest
 }
 
-describe('opaque.core：login identity status/verified 统一判据（BE-06）', () => {
+describe('opaque.core：login identity status/verified 统一判据', () => {
   it.each([
     { label: 'status=false', patch: { status: false, verified: true } },
     { label: 'verified=false', patch: { status: true, verified: false } },
@@ -256,7 +258,7 @@ describe('opaque.core：login identity status/verified 统一判据（BE-06）',
   })
 })
 
-describe('opaque.core.startLogin：用户枚举等时化（F-45）', () => {
+describe('opaque.core.startLogin：用户枚举等时化', () => {
   it('存在的用户：返回 loginResponse，identity 按真实 userId 读一次，Redis 写一次', async () => {
     const {
       service,
@@ -699,7 +701,7 @@ describe('opaque.core.startLogin：凭证陈旧的可诊断化（方案 a）', (
   // 触发 —— 单独一份文件的 `vi.mock` 不会污染本文件其余的真实密码学用例。
   // 见 __tests__/opaque.core.service.handshake-undefined.spec.ts。
 
-  it('格式陈旧 / 记录缺失与成功路径的 SERVER_STATE 写次数一致（各 1 次，F-45 结构断言）', async () => {
+  it('格式陈旧 / 记录缺失与成功路径的 SERVER_STATE 写次数一致（各 1 次，结构断言）', async () => {
     const scenarios = [
       // 格式陈旧：读腿返回旧明文 ⇒ decrypt 抛，但仍走 fake 等量计算 + 写缓存
       { identity: registrationRecord, plaintext: true, throws: true },

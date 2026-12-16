@@ -65,8 +65,9 @@ export class AuthOpaqueUserService {
     // 全局 identifier count 只用于告警/CAP；一个 IP 的攻击不会锁死其他 IP 的受害者。
     await this.loginAttemptGuard.assertIdentifierNotLocked(userName, ip)
 
-    // Retrieve cached server login state from step 1
-    const serverLoginState = await this.opaqueCacheService.getOpaqueServerStateCache(
+    // Retrieve and atomically consume cached server login state (GETDEL):
+    // concurrent finishes on the same state across instances → only one proceeds.
+    const serverLoginState = await this.opaqueCacheService.takeOpaqueServerStateCache(
       userName,
       deviceId,
     )
@@ -153,9 +154,7 @@ export class AuthOpaqueUserService {
         markIdentifierLockFailure(invalid)
       }
       throw invalid
-    } finally {
-      // Clean up server login state regardless of success or failure
-      await this.opaqueCacheService.delOpaqueServerStateCache(userName, deviceId)
     }
+    // server login state 已在入口 GETDEL 原子消费（失败路径同样已消费，无需 finally 再删）。
   }
 }

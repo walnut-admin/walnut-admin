@@ -521,8 +521,8 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     em: EntityManager,
     scope: IOpaqueCacheScope,
   ): Promise<{ userId: string }> {
-    // 1. Retrieve cached server login state（缺失 = start 未执行 / 已过期 / 已被消费）
-    const serverLoginState = await this.opaqueCacheService.getOpaqueServerStateCache(
+    // 1. 原子消费 cached server login state（GETDEL；缺失 = start 未执行 / 已过期 / 已被消费）
+    const serverLoginState = await this.opaqueCacheService.takeOpaqueServerStateCache(
       userName,
       deviceId,
       scope,
@@ -569,10 +569,8 @@ export class AuthOpaqueCoreService implements OnModuleInit {
         `OPAQUE login proof failed, userName: ${digestLogIdentifier(userName)}, error: ${error}`,
       )
       throw new WalnutAdminExceptionInvalidCredential()
-    } finally {
-      // 4. 单次消费：成功失败都清（与登录 finish 的 finally 同口径）
-      await this.opaqueCacheService.delOpaqueServerStateCache(userName, deviceId, scope)
     }
+    // 4. 单次消费：入口已 GETDEL（成功失败都消费，无需 finally 再删）。
   }
 
   /**

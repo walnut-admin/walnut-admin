@@ -21,6 +21,9 @@ declare global {
       /** 可选：Redis 键前缀（默认 WALNUT_CACHE；集成测试用 run 前缀） */
       APP_CACHE_PREFIX: string
 
+      /* 可选：CAP token 存储 file（默认，单实例）/ redis（共享 Redis，多副本必须） */
+      AUTH_CAP_TOKEN_STORE?: string
+
       /* 可选：/internal/metrics（默认关闭；启用时 token >= 32 字符，只放部署密钥） */
       METRICS_ENABLED?: string
       METRICS_TOKEN?: string

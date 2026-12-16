@@ -17,6 +17,7 @@ export type EnvGroup =
   | 'wechat'
   | 'auth-admission'
   | 'auth-session'
+  | 'cap'
   | 'jwt'
   | 'crypto'
   | 'socket'
@@ -128,6 +129,7 @@ const GROUP_OWNERS: Readonly<Record<EnvGroup, string>> = {
   wechat: 'auth-backend-owner',
   'auth-admission': 'auth-backend-owner',
   'auth-session': 'auth-backend-owner',
+  cap: 'security-owner',
   jwt: 'security-owner',
   crypto: 'security-owner',
   socket: 'platform-runtime',
@@ -576,6 +578,16 @@ export const ENV_REGISTRY: readonly IEnvRegistryEntry[] = Object.freeze([
     consumers: ['vendor.config'],
   }),
   optionalEnv(
+    'AUTH_CAP_TOKEN_STORE',
+    'cap',
+    'enum',
+    'CAP token 存储模式：file（默认，单实例）/ redis（共享 Redis，多副本必须；fail-closed）',
+    {
+      default: 'file',
+      consumers: ['security/cap/cap.service', 'security/cap/cap.storage'],
+    },
+  ),
+  optionalEnv(
     'METRICS_ENABLED',
     'metrics',
     'boolean',
@@ -603,112 +615,17 @@ export const ENV_REGISTRY: readonly IEnvRegistryEntry[] = Object.freeze([
     consumers: ['config.module', 'const/app/env'],
   }),
   internalEnv(
-    'AUTH_RT_RETENTION_DAYS',
-    'cleanup',
-    'integer',
-    '过期 RT 物理保留天数（代码默认 7；Policy Center auth.cleanup.retention 目标值）',
-    {
-      classification: 'policy-center',
-      default: 7,
-      policyFamily: 'auth.cleanup.retention',
-      consumers: ['resolveAuthCleanupConfig', 'refresh.pg.purge.service'],
-      description:
-        '过期 RT 物理保留天数（代码默认 7；过渡内部 env，目标迁移 Policy Center auth.cleanup.retention）',
-    },
-  ),
-  internalEnv(
-    'AUTH_LOG_RETENTION_DAYS',
-    'cleanup',
-    'integer',
-    'sys_log_auth 保留天数（代码默认 180；Policy Center auth.cleanup.retention 目标值）',
-    {
-      classification: 'policy-center',
-      default: 180,
-      policyFamily: 'auth.cleanup.retention',
-      consumers: ['resolveAuthCleanupConfig', 'log.auth.purge.service'],
-      description:
-        'sys_log_auth 保留天数（代码默认 180；过渡内部 env，目标迁移 Policy Center auth.cleanup.retention）',
-    },
-  ),
-  internalEnv(
-    'AUTH_CLEANUP_DRY_RUN',
-    'cleanup',
-    'boolean',
-    '新增清理任务 dry-run（代码默认 false；过渡内部 env，目标 Policy Center auth.cleanup.retention）',
-    {
-      classification: 'policy-center',
-      default: false,
-      policyFamily: 'auth.cleanup.retention',
-      consumers: ['resolveAuthCleanupConfig', 'cleanup tasks'],
-    },
-  ),
-  internalEnv(
     'AUTH_EVENT_BUS_ENABLED',
     'observability',
     'boolean',
-    '跨实例事件总线回滚开关（false 退化为进程内事件；默认 true）',
+    '跨实例事件总线应急回滚开关（false 退化为进程内事件；默认 true）',
     { default: true, consumers: ['event-bus.config', 'event-bus.service'] },
-  ),
-  internalEnv(
-    'AUTH_EVENT_BUS_CHANNEL',
-    'observability',
-    'string',
-    '事件总线通道覆盖（缺省由 APP_CACHE_PREFIX 派生 _AUTH_EVENTS_V1）',
-    {
-      classification: 'embed-default',
-      consumers: ['event-bus.config'],
-    },
-  ),
-  internalEnv(
-    'AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MS',
-    'observability',
-    'integer',
-    '事件总线 publish 超时毫秒（代码默认 500；有界可调）',
-    {
-      classification: 'policy-center',
-      default: 500,
-      policyFamily: 'auth.event-bus.tunables',
-      consumers: ['event-bus.config'],
-    },
-  ),
-  internalEnv(
-    'AUTH_SOCKET_RECONCILE_INTERVAL_MS',
-    'observability',
-    'integer',
-    'socket reconcile 周期毫秒（代码默认 60000，最小 5000；有界可调）',
-    {
-      classification: 'policy-center',
-      default: 60000,
-      policyFamily: 'auth.event-bus.tunables',
-      consumers: ['event-bus.config', 'socket-reconcile.service'],
-    },
-  ),
-  internalEnv(
-    'INSTANCE_ID',
-    'observability',
-    'string',
-    '实例标识（缺省 HOSTNAME / os.hostname / randomUUID 自动生成）',
-    {
-      classification: 'embed-default',
-      consumers: ['event-bus.config'],
-    },
-  ),
-  internalEnv(
-    'APP_INSTANCE_ROLE',
-    'observability',
-    'string',
-    '实例角色（日志 / 指标区分 api / worker；默认 api，待按进程类型派生）',
-    {
-      classification: 'embed-default',
-      default: 'api',
-      consumers: ['event-bus.config'],
-    },
   ),
   defineEnv({
     name: 'HOSTNAME',
     group: 'observability',
     type: 'string',
-    description: 'OS 主机名（INSTANCE_ID 缺失时的自动回退来源）',
+    description: 'OS 主机名（事件总线实例标识的自动来源；无则 os.hostname() / randomUUID）',
     lifecycle: 'runtime-provided',
     template: 'none',
     inValidation: false,
@@ -895,16 +812,74 @@ export const RETIRED_ENV_REGISTRY: readonly IRetiredEnvEntry[] = Object.freeze([
   {
     name: 'AUTH_RT_REUSE_GRACE_SECONDS',
     classification: 'embed-default',
-    replacement: 'AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT (10) + Policy Center handoff',
+    replacement: 'Policy Center auth.session.runtime.reuseGraceSeconds (default 10)',
     removedAt: '2026-12-16',
-    reason: '安全默认值固定 10 秒；需要运行时调整时由 Policy Center 有界策略覆盖。',
+    reason:
+      '安全默认值固定 10 秒；运行时调整由 Policy Center auth.session.runtime 有界策略覆盖（observe 不生效）。',
   },
   {
     name: 'AUTH_DEVICE_TRUST_DAYS',
     classification: 'embed-default',
-    replacement: 'AUTH_DEVICE_TRUST_DAYS_DEFAULT (30) + Policy Center handoff',
+    replacement: 'Policy Center auth.session.runtime.deviceTrustDays (default 30)',
     removedAt: '2026-12-16',
-    reason: '默认值固定 30 天；需要运行时调整时由 Policy Center 有界策略覆盖。',
+    reason:
+      '默认值固定 30 天；运行时调整由 Policy Center auth.session.runtime 有界策略覆盖（observe 不生效）。',
+  },
+  {
+    name: 'AUTH_RT_RETENTION_DAYS',
+    classification: 'policy-center',
+    replacement: 'Policy Center auth.cleanup.retention.rtRetentionDays (default 7)',
+    removedAt: '2026-12-16',
+    reason: 'Phase 1：清理任务接入 Policy Center；过渡内部 env 下线，失败回落代码默认 7 天。',
+  },
+  {
+    name: 'AUTH_LOG_RETENTION_DAYS',
+    classification: 'policy-center',
+    replacement: 'Policy Center auth.cleanup.retention.logRetentionDays (default 180)',
+    removedAt: '2026-12-16',
+    reason: 'Phase 1：清理任务接入 Policy Center；过渡内部 env 下线，失败回落代码默认 180 天。',
+  },
+  {
+    name: 'AUTH_CLEANUP_DRY_RUN',
+    classification: 'policy-center',
+    replacement: 'Policy Center auth.cleanup.retention.dryRun (default false)',
+    removedAt: '2026-12-16',
+    reason: 'Phase 1：清理任务接入 Policy Center；过渡内部 env 下线，失败回落代码默认 false。',
+  },
+  {
+    name: 'AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MS',
+    classification: 'policy-center',
+    replacement: 'Policy Center auth.event-bus.tunables.publishTimeoutMs (default 500)',
+    removedAt: '2026-12-16',
+    reason: 'Phase 2：事件总线运行期调参迁入 Policy Center；代码常量保留 fail-closed 默认。',
+  },
+  {
+    name: 'AUTH_SOCKET_RECONCILE_INTERVAL_MS',
+    classification: 'policy-center',
+    replacement: 'Policy Center auth.event-bus.tunables.socketReconcileIntervalMs (default 60000)',
+    removedAt: '2026-12-16',
+    reason: 'Phase 2：socket reconcile 周期迁入 Policy Center；代码常量保留 fail-closed 默认。',
+  },
+  {
+    name: 'AUTH_EVENT_BUS_CHANNEL',
+    classification: 'embed-default',
+    replacement: 'derived from APP_CACHE_PREFIX + _AUTH_EVENTS_V1',
+    removedAt: '2026-12-16',
+    reason: 'Phase 2：通道名由 APP_CACHE_PREFIX 派生，不再保留独立覆盖 env。',
+  },
+  {
+    name: 'INSTANCE_ID',
+    classification: 'embed-default',
+    replacement: 'auto-generated HOSTNAME / os.hostname() / randomUUID()',
+    removedAt: '2026-12-16',
+    reason: 'Phase 2：实例标识自动生成并在启动摘要打印；独立覆盖 env 下线。',
+  },
+  {
+    name: 'APP_INSTANCE_ROLE',
+    classification: 'embed-default',
+    replacement: 'derived from process entry (api / worker / cli)',
+    removedAt: '2026-12-16',
+    reason: 'Phase 2：实例角色按进程入口派生，不再需要部署 env。',
   },
 ])
 

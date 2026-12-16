@@ -14,7 +14,7 @@ import {
   WalnutAdminExceptionYouAreBot,
 } from '@walnut-server/exceptions/business/auth'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
-import { AppCapJS } from '@walnut-server/security/cap/cap.service'
+import { SecurityCapService } from '@walnut-server/security/cap/cap.service'
 import { SecurityRiskChallengeStateService } from '@walnut-server/security/risk/modules/challenge.service'
 import {
   carrierSupportsCap,
@@ -24,6 +24,7 @@ import {
 } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
 
+import type { WalnutAdminCapFreeScope } from './cap.decorator'
 import { isWellFormedCapJsToken, WalnutAdminConstDecoratorCapFreeKey } from './cap.decorator'
 import { resolveGuardRequestClientType } from './client-profile'
 import { resolveGuardDeviceId } from './device-id'
@@ -111,6 +112,9 @@ export class WalnutAdminGuardCap implements CanActivate {
      */
     @Optional()
     private readonly authPolicyService?: AuthPolicyService,
+    /** CAP 存储/校验服务（file 或 Redis 共享存储）；缺失按最严 fail-closed。 */
+    @Optional()
+    private readonly capService?: SecurityCapService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -121,10 +125,10 @@ export class WalnutAdminGuardCap implements CanActivate {
     // Step 1: CAP 义务判定（AuthPolicyService）
     // ============================================================
 
-    const capFree = this.reflector.getAllAndOverride<boolean>(WalnutAdminConstDecoratorCapFreeKey, [
-      context.getHandler(),
-      context.getClass(),
-    ])
+    const capFree = this.reflector.getAllAndOverride<WalnutAdminCapFreeScope>(
+      WalnutAdminConstDecoratorCapFreeKey,
+      [context.getHandler(), context.getClass()],
+    )
 
     // 端点是否匿名可达（`@Public` 组合 JwtFree / JwtOptional）与请求是否带 AT。
     // 只用于把原生载体的已认证请求推迟到 post-auth CAP；
@@ -164,7 +168,7 @@ export class WalnutAdminGuardCap implements CanActivate {
             endpoint: {
               method: request.method ?? '',
               path: request.path ?? '',
-              capFree: capFree === true,
+              capFree: capFree ?? false,
               isPublic,
             },
             isPostman: request.isPostman === true,
@@ -338,10 +342,15 @@ export class WalnutAdminGuardCap implements CanActivate {
       throw new WalnutAdminExceptionYouAreBot()
     }
 
+    if (this.capService === undefined) {
+      this.logger.error('CAP service unavailable; failing closed')
+      return false
+    }
+
     let success: boolean
 
     try {
-      ;({ success } = await AppCapJS.validateToken(capToken))
+      ;({ success } = await this.capService.validateToken(capToken))
     } catch (error: any) {
       this.logger.error(`CAP API call failed: ${error}`)
       return false

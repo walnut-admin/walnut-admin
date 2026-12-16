@@ -56,7 +56,7 @@ function makeService(options: { allowed: boolean }) {
   }
 }
 
-describe('authOpaqueAdminService：P2-4 部门天花板', () => {
+describe('authOpaqueAdminService：部门天花板', () => {
   it('start：越界 → 40105，且不读用户 / 不启动改密', async () => {
     const mocks = makeService({ allowed: false })
 

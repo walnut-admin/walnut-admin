@@ -17,6 +17,7 @@ export const AUTH_BUS_EVENT_TYPES = [
   'auth.authz.version.bumped',
   'auth.client_policy.changed',
   'app.setting.changed',
+  'auth.policy.changed',
   'auth.oauth.sse.ready',
 ] as const
 
@@ -39,7 +40,7 @@ export interface IAuthBusEnvelope<T = unknown> {
   type: AuthBusEventType
   /** 发布时刻 ISO；订阅端只用于 lag 指标，不用于业务判定 */
   at: string
-  /** 实例标识：INSTANCE_ID ?? HOSTNAME ?? randomUUID() */
+  /** 实例标识：自动生成（HOSTNAME / os.hostname() / randomUUID()） */
   instanceId: string
   payload: T
 }
@@ -67,6 +68,11 @@ export interface IAppSettingChangedPayload {
   keys: string[]
 }
 
+export interface IAuthPolicyChangedPayload {
+  /** 变化的策略族 key；缺省 = 全部失效 */
+  key?: string
+}
+
 export interface IAuthOAuthSseReadyPayload {
   /** sha256(sseClientId) 的前 32 hex；不把 deviceId 放进总线 */
   channelHash: string
@@ -78,6 +84,7 @@ export interface IAuthBusPayloadMap {
   'auth.authz.version.bumped': IAuthAuthzVersionBumpedPayload
   'auth.client_policy.changed': IAuthClientPolicyChangedPayload
   'app.setting.changed': IAppSettingChangedPayload
+  'auth.policy.changed': IAuthPolicyChangedPayload
   'auth.oauth.sse.ready': IAuthOAuthSseReadyPayload
 }
 

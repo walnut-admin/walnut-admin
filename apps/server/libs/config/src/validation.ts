@@ -86,6 +86,16 @@ export class EnvironmentVariables {
   @IsString()
   APP_CORS_ALLOW_ORIGINS: string
 
+  /**
+   * CAP 人机验证 token 存储：`file`（默认，本地 `.data/tokensList.json`，仅单实例）/
+   * `redis`（共享 Redis，多副本必须；Redis 故障时校验 fail-closed，不回退 file）。
+   * 脏值启动失败，不静默回落。
+   */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toOptionalNormalizedString(value))
+  @IsIn(['file', 'redis'])
+  AUTH_CAP_TOKEN_STORE: string
+
   @IsNumber()
   APP_THROTTLE_TTL: number
 

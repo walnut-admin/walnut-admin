@@ -1,5 +1,10 @@
 import type { IWalnutAdminConstAppCleanupJob } from '@walnut-server/const/app/cleanup'
 import { AUTH_CLEANUP_JOB_LIST } from '@walnut-server/const/app/cleanup'
+import {
+  AUTH_POLICY_RUNTIME_DECISIONS,
+  AUTH_POLICY_RUNTIME_KEYS,
+  AUTH_POLICY_RUNTIME_REASONS,
+} from '@walnut-server/const/app/policy-runtime'
 import { AUTH_BUS_EVENT_TYPES } from '../event-bus/event-bus.types'
 
 /**
@@ -30,6 +35,11 @@ export const AUTH_METRIC_NAMES = {
   authzVersionMismatch: 'walnut_auth_authz_version_mismatch_total',
   /** 端级策略缓存读取结果 */
   policyCache: 'walnut_auth_policy_cache_total',
+  /**
+   * Policy Center 运行期决策（applied / would_apply / would_deny / default / fallback）：
+   * 标签只接受受控策略键 / 模式 / 决策 / 原因；版本号归一为整数或 unknown。
+   */
+  policyRuntimeDecisions: 'walnut_auth_policy_runtime_decisions_total',
   /**
    * K1 准入 observe：每次 RealmGuard 观察都记一条（allow / would_deny），
    * `reason` 是受控原因枚举；observe 期**不改变请求结果**。
@@ -78,6 +88,7 @@ export const AUTH_METRIC_LABELS: Readonly<
   rtReuse: ['client_type'],
   authzVersionMismatch: ['source'],
   policyCache: ['result'],
+  policyRuntimeDecisions: ['policy_key', 'version', 'mode', 'decision', 'reason'],
   admissionObserve: ['stage', 'reason', 'decision'],
   admissionWouldDeny: ['code'],
   contextMissing: ['stage'],
@@ -110,6 +121,9 @@ export const ALLOWED_AUTH_LABEL_NAMES = [
   'reason',
   'job',
   'type',
+  'policy_key',
+  'version',
+  'mode',
 ] as const
 
 /**
@@ -141,6 +155,18 @@ export type IAuthSecurityErrorCode = (typeof AUTH_SECURITY_ERROR_CODES)[number] 
 export type IAuthMetricSource = 'http' | 'ws'
 
 export type IAuthPolicyCacheResult = 'hit' | 'miss' | 'error'
+
+/** Policy Center 运行期决策的受控标签值（非法值归一 unknown） */
+export const AUTH_POLICY_RUNTIME_KEY_LABELS = AUTH_POLICY_RUNTIME_KEYS
+export type IAuthPolicyRuntimeKeyLabel = (typeof AUTH_POLICY_RUNTIME_KEY_LABELS)[number] | 'unknown'
+export const AUTH_POLICY_RUNTIME_DECISION_LABELS = AUTH_POLICY_RUNTIME_DECISIONS
+export type IAuthPolicyRuntimeDecisionLabel =
+  | (typeof AUTH_POLICY_RUNTIME_DECISION_LABELS)[number]
+  | 'unknown'
+export const AUTH_POLICY_RUNTIME_REASON_LABELS = AUTH_POLICY_RUNTIME_REASONS
+export type IAuthPolicyRuntimeReasonLabel =
+  | (typeof AUTH_POLICY_RUNTIME_REASON_LABELS)[number]
+  | 'unknown'
 
 /** MFA 第二因子因子类型白名单（非法值归一 unknown，绝不把用户输入带进标签） */
 export const AUTH_MFA_VERIFY_FACTORS = ['totp', 'webauthn', 'backup_code'] as const
@@ -205,3 +231,35 @@ export type IAuthEventBusReceiveResult = (typeof AUTH_EVENT_BUS_RECEIVE_RESULTS)
 /** socket reconcile 断开 / 读失败原因（固定枚举） */
 export const AUTH_SOCKET_RECONCILE_REASONS = ['session_missing', 'av_stale', 'error'] as const
 export type IAuthSocketReconcileReason = (typeof AUTH_SOCKET_RECONCILE_REASONS)[number]
+
+/** 运行时策略键：只接受登记的非安全运行期族，其余归 unknown */
+export function normalizePolicyRuntimeKeyLabel(value: string): string {
+  return (AUTH_POLICY_RUNTIME_KEY_LABELS as readonly string[]).includes(value) ? value : 'unknown'
+}
+
+/** 运行时策略版本：非负整数转字符串，其余归 unknown */
+export function normalizePolicyRuntimeVersion(value: number | string): string {
+  const numeric = typeof value === 'number' ? value : Number(value)
+  return Number.isInteger(numeric) && numeric >= 0 && numeric <= 1_000_000_000
+    ? String(numeric)
+    : 'unknown'
+}
+
+/** 运行时模式：仅 enforce / observe */
+export function normalizePolicyRuntimeMode(value: string): string {
+  return value === 'enforce' || value === 'observe' ? value : 'unknown'
+}
+
+/** 运行时决策：固定枚举 */
+export function normalizePolicyRuntimeDecision(value: string): string {
+  return (AUTH_POLICY_RUNTIME_DECISION_LABELS as readonly string[]).includes(value)
+    ? value
+    : 'unknown'
+}
+
+/** 运行时原因：固定枚举 */
+export function normalizePolicyRuntimeReason(value: string): string {
+  return (AUTH_POLICY_RUNTIME_REASON_LABELS as readonly string[]).includes(value)
+    ? value
+    : 'unknown'
+}

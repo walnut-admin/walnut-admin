@@ -296,7 +296,7 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
     expect(decision.reason).toBe('endpoint_free')
   })
 
-  it('signout 以端点 @CapFree 跳过（miniapp / mobile-app 声明 + 无设备事实也放行）', async () => {
+  it("signout @CapFree('native')：原生声明免 CAP；admin-web / 未声明仍需 CAP", async () => {
     for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
       const { policy } = createPolicy()
       const decision = await policy.evaluateCap({
@@ -308,7 +308,7 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
           ...NO_ENDPOINT,
           method: 'POST',
           path: '/w/v1/auth/signout',
-          capFree: true,
+          capFree: 'native',
         },
         isPostman: false,
       })
@@ -316,6 +316,25 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
       expect(decision.requireCap, clientType).toBe(false)
       expect(decision.source, clientType).toBe('endpoint-free')
       expect(decision.reason, clientType).toBe('endpoint_free')
+    }
+
+    for (const declarationClientType of [ClientType.ADMIN_WEB, null] as const) {
+      const { policy } = createPolicy()
+      const decision = await policy.evaluateCap({
+        stage: 'pre-auth',
+        subject: null,
+        declaration: declarationClientType === null ? null : declaration(declarationClientType),
+        deviceVerified: false,
+        endpoint: {
+          ...NO_ENDPOINT,
+          method: 'POST',
+          path: '/w/v1/auth/signout',
+          capFree: 'native',
+        },
+        isPostman: false,
+      })
+
+      expect(decision.requireCap, String(declarationClientType)).toBe(true)
     }
   })
 
@@ -898,7 +917,7 @@ describe('auth policy obligations · MFA（effective 集合）', () => {
   })
 })
 
-describe('auth policy obligations · K7b admin realm × native 载体（不按 app 档位降档）', () => {
+describe('auth policy obligations · admin realm × native 载体（不按 app 档位降档）', () => {
   it('evaluateMfa 用 subject.realm=admin 读策略：app 行 require_mfa=false 不能豁免 admin×miniapp', async () => {
     const { policy, resolveWithMeta } = createPolicy({
       overrides: {
@@ -1108,7 +1127,7 @@ describe('auth policy obligations · Device / Risk / stepUp', () => {
     expect(evaluated.evaluate).toBe(true)
   })
 
-  it('stepUp：端点声明 + 已登录 → 需要 step-up（K3 只出决策）', () => {
+  it('stepUp：端点声明 + 已登录 → 需要 step-up（只出决策）', () => {
     const { policy } = createPolicy()
 
     const required = policy.evaluateStepUp({

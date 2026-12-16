@@ -38,4 +38,10 @@ export { AppTechCacheOpaqueService } from './service/opaque.cache'
 export { AppTechCachePermissionsService } from './service/permissions.cache'
 export { AppTechCacheSignService } from './service/sign.cache'
 export { AppTechCacheVerifyCodeService } from './service/verifyCode.cache'
+export {
+  AppTechCacheWorkerHeartbeatService,
+  WORKER_HEARTBEAT_INTERVAL_MS,
+  WORKER_HEARTBEAT_KEY,
+  WORKER_HEARTBEAT_TTL_SECONDS,
+} from './service/worker-heartbeat.service'
 export { type IWalnutAdminTokenTtl, WALNUT_ADMIN_TOKEN_TTL } from './token-ttl.port'

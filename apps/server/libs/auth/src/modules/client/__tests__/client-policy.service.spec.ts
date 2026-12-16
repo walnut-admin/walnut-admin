@@ -226,6 +226,28 @@ describe('authClientPolicyService：逐字段优先级（row > default）', () =
     expect(resolved.sources.maxSessions).toBe('row')
   })
 
+  it('行内 absoluteTtlSeconds 0 / 59（低于 DTO 下限）→ 回落默认，source=invalid', async () => {
+    for (const value of [0, 59]) {
+      const resolved = await makeService({
+        row: policyRow({ absoluteTtlSeconds: value }),
+      }).resolveWithSources('admin', 'admin-web')
+
+      expect(resolved.policy.absoluteTtlSeconds, String(value)).toBeNull()
+      expect(resolved.sources.absoluteTtlSeconds, String(value)).toBe('invalid')
+      await expect(
+        makeService({ row: policyRow({ absoluteTtlSeconds: value }) }).resolveAbsoluteTtlSeconds(
+          resolved.policy,
+        ),
+      ).resolves.toBe(7 * 24 * 60 * 60)
+    }
+
+    const minValid = await makeService({
+      row: policyRow({ absoluteTtlSeconds: 60 }),
+    }).resolveWithSources('admin', 'admin-web')
+    expect(minValid.policy.absoluteTtlSeconds).toBe(60)
+    expect(minValid.sources.absoluteTtlSeconds).toBe('row')
+  })
+
   it('行内非法枚举 → 回落默认，source=invalid', async () => {
     const service = makeService({
       row: policyRow({ onNewLogin: 'destroy-everything', replaceScope: 'galaxy' }),
@@ -303,7 +325,7 @@ describe('authClientPolicyService：逐字段优先级（row > default）', () =
   })
 })
 
-describe('authClientPolicyService：策略键是 (realm, clientType)（K7b）', () => {
+describe('authClientPolicyService：策略键是 (realm, clientType)', () => {
   it('同一 clientType 在两个 realm 下解析出各自的行', async () => {
     const service = makeService({
       rows: [
@@ -408,7 +430,7 @@ describe('authClientPolicyService：策略键是 (realm, clientType)（K7b）', 
   })
 })
 
-describe('authClientPolicyService：绝对上限（D5）与开关', () => {
+describe('authClientPolicyService：绝对上限与开关', () => {
   it('行内显式 absoluteTtlSeconds 优先', async () => {
     const service = makeService()
     const policy = { ...(await service.resolve('admin', 'admin-web')), absoluteTtlSeconds: 99 }
@@ -428,7 +450,7 @@ describe('authClientPolicyService：绝对上限（D5）与开关', () => {
     ).resolves.toBe(30 * 24 * 60 * 60)
   })
 
-  it('未配置行 → D5 默认：admin 7 天、app 30 天', async () => {
+  it('未配置行 → 默认：admin 7 天、app 30 天', async () => {
     const service = makeService()
     await expect(
       service.resolveAbsoluteTtlSeconds(await service.resolve('admin', 'admin-web')),
@@ -475,14 +497,44 @@ describe('authClientPolicyService：同 realm 地板（未配置端不能更宽�
     expect(desktop.policy.allowConcurrent).toBe(false)
     expect(desktop.policy.absoluteTtlSeconds).toBe(100)
     expect(desktop.policy.requireCap).toBe(true)
-    expect(desktop.sources.maxSessions).toBe('row')
-    expect(desktop.sources.allowConcurrent).toBe('row')
-    expect(desktop.sources.absoluteTtlSeconds).toBe('row')
+    expect(desktop.sources.maxSessions).toBe('realm-floor')
+    expect(desktop.sources.allowConcurrent).toBe('realm-floor')
+    expect(desktop.sources.absoluteTtlSeconds).toBe('realm-floor')
 
     // 已配置端保留自身档位
     const web = await service.resolve('admin', 'admin-web')
     expect(web.maxSessions).toBe(2)
     expect(web.absoluteTtlSeconds).toBe(100)
+  })
+
+  it('realm-floor 读失败时保留已读到的本端 policy 行（fail-safe）', async () => {
+    const service = makeService({
+      row: policyRow({
+        realm: 'admin',
+        clientType: 'admin-web',
+        maxSessions: 8,
+        requireMfa: true,
+      }),
+      throwOnRealmRead: true,
+    })
+
+    const sources = await service.resolveWithSources('admin', 'admin-web')
+    expect(sources.policy.maxSessions).toBe(8)
+    expect(sources.policy.requireMfa).toBe(true)
+    expect(sources.sources.maxSessions).toBe('row')
+
+    const meta = await service.resolveWithMeta('admin', 'admin-web')
+    expect(meta.readFailed).toBe(false)
+    expect(meta.policy.maxSessions).toBe(8)
+  })
+
+  it('无本端行且 realm-floor 读失败 → 标记 readFailed（不静默按默认更宽松）', async () => {
+    const service = makeService({ throwOnRealmRead: true })
+
+    const meta = await service.resolveWithMeta('admin', 'admin-desktop')
+
+    expect(meta.readFailed).toBe(true)
+    expect(meta.policy.maxSessions).toBe(5)
   })
 
   it('已配置端保留自身档位：desktop require_cap=false / 自有 maxSessions / absolute=null', async () => {
@@ -533,6 +585,71 @@ describe('authClientPolicyService：缓存与失效', () => {
     expect((await service.resolve('admin', 'admin-web')).maxSessions).toBe(1)
   })
 
+  it('invalidate 只传 realm 时只清该域全部端，其他 realm 缓存保留', async () => {
+    const state = {
+      rows: [
+        policyRow({ realm: 'admin', clientType: 'admin-web', maxSessions: 2 }),
+        policyRow({ realm: 'admin', clientType: 'admin-desktop', maxSessions: 3 }),
+        policyRow({ realm: 'app', clientType: 'miniapp', maxSessions: 9 }),
+      ] as Array<Record<string, unknown>>,
+    }
+    const repo = {
+      findByRealmAndClientType: async (realm: string, clientType: string) =>
+        state.rows.find((row) => row.realm === realm && row.clientType === clientType) ?? null,
+      findByRealm: async (realm: string) => state.rows.filter((row) => row.realm === realm),
+      findAllRows: async () => state.rows,
+    }
+    const service = new AuthClientPolicyService({ get: () => undefined } as never, repo as never)
+
+    expect((await service.resolve('admin', 'admin-web')).maxSessions).toBe(2)
+    expect((await service.resolve('admin', 'admin-desktop')).maxSessions).toBe(3)
+    expect((await service.resolve('app', 'miniapp')).maxSessions).toBe(9)
+
+    state.rows = [
+      policyRow({ realm: 'admin', clientType: 'admin-web', maxSessions: 4 }),
+      policyRow({ realm: 'admin', clientType: 'admin-desktop', maxSessions: 5 }),
+      policyRow({ realm: 'app', clientType: 'miniapp', maxSessions: 1 }),
+    ]
+    service.invalidate('app')
+
+    // app 域被清 → 读取新值；admin 域缓存仍在（未被误清）
+    expect((await service.resolve('app', 'miniapp')).maxSessions).toBe(1)
+    expect((await service.resolve('admin', 'admin-web')).maxSessions).toBe(2)
+    expect((await service.resolve('admin', 'admin-desktop')).maxSessions).toBe(3)
+
+    service.invalidate()
+    expect((await service.resolve('admin', 'admin-web')).maxSessions).toBe(4)
+  })
+
+  it('invalidateAndPublish 载荷粒度与本地失效一致（跨实例）', async () => {
+    const emitted: Array<{ type: string; payload: unknown }> = []
+    const eventBus = {
+      emit: (type: string, payload: unknown) => emitted.push({ type, payload }),
+      registerReconnectHandler: () => () => undefined,
+    }
+    const repo = {
+      findByRealmAndClientType: async () => null,
+      findByRealm: async () => [],
+      findAllRows: async () => [],
+    }
+    const service = new AuthClientPolicyService(
+      { get: () => undefined } as never,
+      repo as never,
+      undefined,
+      eventBus as never,
+    )
+
+    service.invalidateAndPublish('app')
+    service.invalidateAndPublish('app', 'miniapp')
+    service.invalidateAndPublish()
+
+    expect(emitted).toEqual([
+      { type: 'auth.client_policy.changed', payload: { realm: 'app' } },
+      { type: 'auth.client_policy.changed', payload: { realm: 'app', clientType: 'miniapp' } },
+      { type: 'auth.client_policy.changed', payload: {} },
+    ])
+  })
+
   it('resolveWithSources 不走 60s 缓存（管理面看到最新 version）', async () => {
     const rowState: { current: Record<string, unknown> | null } = {
       current: policyRow({ maxSessions: 1 }),
@@ -554,7 +671,7 @@ describe('authClientPolicyService：缓存与失效', () => {
   })
 })
 
-describe('authClientPolicyService.resolve：R3-B0 缓存指标', () => {
+describe('authClientPolicyService.resolve：缓存指标', () => {
   function makeMetricService(options: { throwOnRead?: boolean } = {}) {
     const metricsService = new MetricsService()
     const authMetrics = new AuthMetricsService(metricsService)
@@ -609,7 +726,7 @@ describe('authClientPolicyService.resolve：R3-B0 缓存指标', () => {
   })
 })
 
-describe('authClientPolicyService：读失败不缓存（BE-15）', () => {
+describe('authClientPolicyService：读失败不缓存', () => {
   it('readFailed 结果不写入 60s 缓存：下一次请求重新回源，DB 恢复后立即生效', async () => {
     const healthyRow = policyRow({ maxSessions: 8, version: 2 })
     let fail = true

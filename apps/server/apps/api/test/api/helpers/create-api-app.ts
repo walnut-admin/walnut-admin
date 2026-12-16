@@ -11,6 +11,7 @@ import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/
 import {
   AuthMetricsService,
   collectAuthCleanupMetrics,
+  collectAuthSessionMetrics,
   MetricsService,
 } from '@walnut-server/observability'
 import { getThrottlerStorageKeyPrefix } from '@walnut-server/throttle'
@@ -68,6 +69,7 @@ export async function createApiApp(
         app.get(AppTechRedisService).getClient(),
         app.get(AuthMetricsService),
       )
+      await collectAuthSessionMetrics(getWalnutPgDataSource(app), app.get(AuthMetricsService))
     },
   })
 

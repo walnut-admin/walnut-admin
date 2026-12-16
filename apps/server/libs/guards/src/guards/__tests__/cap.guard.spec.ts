@@ -1,6 +1,5 @@
 import type { ExecutionContext } from '@nestjs/common'
 import type { IWalnutAdminClientType } from '@walnut/contract'
-import type { MockInstance } from 'vitest'
 import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
@@ -10,7 +9,6 @@ import {
   WalnutAdminExceptionCapRefreshRequired,
   WalnutAdminExceptionYouAreBot,
 } from '@walnut-server/exceptions/business/auth'
-import { AppCapJS } from '@walnut-server/security/cap/cap.service'
 import { ClientType } from '@walnut/contract'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { WalnutAdminConstDecoratorCapFreeKey } from '../cap.decorator'
@@ -24,13 +22,13 @@ import { WalnutAdminGuardCap } from '../cap.guard'
  * | 不是 cap.js token 形态 | 40111 | 本地可证的伪造/损坏凭据 |
  * | 形态合法但 `success:false` | 40116 / 40117 | 一次性 token 已消费/过期 |
  * | `validateToken` 抛异常 | 40116 / 40117 | 设施故障不能冤枉用户 |
- * 桩法：`vi.spyOn(AppCapJS, 'validateToken')`，避免模块级 mock 跨文件泄漏。
+ * 桩法：注入假的 SecurityCapService（`validateToken` vi.fn），避免模块级 mock 跨文件泄漏。
  */
 
-let validateTokenMock: MockInstance<typeof AppCapJS.validateToken>
+let validateTokenMock: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
-  validateTokenMock = vi.spyOn(AppCapJS, 'validateToken')
+  validateTokenMock = vi.fn()
 })
 
 interface CapGuardMocks {
@@ -66,6 +64,8 @@ function createGuard(options: { capFree?: boolean; nativePreAuth?: boolean } = {
     { runWithLock: mocks.runWithLock } as never,
     { getCapTokenCache: mocks.getCapTokenCache, setCapTokenCache: mocks.setCapTokenCache } as never,
     { markChallengeHandled: mocks.markChallengeHandled } as never,
+    undefined,
+    { validateToken: validateTokenMock } as never,
   )
 
   return { guard, mocks }
@@ -312,6 +312,7 @@ describe('cap guard：匿名请求不能靠自报 clientType 关闭 CAP（P1 安
       } as never,
       { markChallengeHandled: vi.fn(async () => undefined) } as never,
       policy,
+      { validateToken: validateTokenMock } as never,
     )
 
     return { guard, resolveByClientType, resolveWithMeta }

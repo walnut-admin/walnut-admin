@@ -30,6 +30,8 @@ export const WalnutAdminConstAppCacheKeys = {
   AUTH_MFA_VERIFIED: 'AUTH:MFA:VERIFIED',
   AUTH_MFA_TICKET: 'AUTH:MFA:TICKET',
   AUTH_MFA_TOTP: 'AUTH:MFA:TOTP',
+  // TOTP 时间步防重放（per userId + mfa 行 id 的单调递增 timeStep，TTL 覆盖容差窗口）
+  AUTH_MFA_TOTP_STEP: 'AUTH:MFA:TOTP_STEP',
   AUTH_MFA_WEBAUTN: 'AUTH:MFA:WEBAUTN',
   AUTH_VERIFY_CODE: 'AUTH:VERIFY_CODE',
   // 微信小程序绑定票据（Redis 只存 SHA-256；TTL 300s；一次性 GETDEL）
@@ -67,6 +69,9 @@ export const WalnutAdminConstAppCacheKeys = {
   // 原生载体（miniapp / mobile-app）per-session 签名密钥（Redis 只存 SHA-256 与归属元数据）
   SECURITY_SIGN_MINIAPP_KEY: 'SECURITY:SIGN:MINIAPP',
   SECURITY_CAP_TOKEN: 'SECURITY:CAP_TOKEN',
+  // CAP 共享存储（cap.js storage hooks，AUTH_CAP_TOKEN_STORE=redis 时启用；Redis TTL 自清理）
+  SECURITY_CAP_CHALLENGE: 'SECURITY:CAP:CHALLENGE',
+  SECURITY_CAP_TOKEN_STORE: 'SECURITY:CAP:TOKEN',
 
   SYS_LOCALE_MESSAGES: 'SYSTEM:LOCALE',
   SYS_LANG_LIST_PUBLIC: 'SYSTEM:LANGUAGE:PUBLIC_LIST',

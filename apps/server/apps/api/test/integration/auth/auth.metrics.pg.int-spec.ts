@@ -123,6 +123,26 @@ describe('r3-b0：/internal/metrics 与 Auth 指标（真实 HTTP + PG + Redis�
     )
   })
 
+  it('sessions_active Gauge 由 PG 现役会话 scrape-time 聚合（多副本同值）', async () => {
+    const rows: Array<{ realm: string; clientType: string; count: number }> =
+      await api.pgDataSource.query(
+        `SELECT client_type AS "clientType", realm, count(*)::int AS count
+           FROM auth_refresh_token
+          WHERE revoked = false AND expired_at > now()
+          GROUP BY client_type, realm`,
+      )
+    const adminWeb = rows.find((row) => row.realm === 'admin' && row.clientType === 'admin-web')
+    expect(adminWeb?.count ?? 0).toBeGreaterThanOrEqual(1)
+
+    const response = await scrape(`Bearer ${METRICS_TOKEN}`)
+    expect(response.text).toContain('# TYPE walnut_auth_sessions_active gauge')
+    expect(response.text).toMatch(
+      new RegExp(
+        `walnut_auth_sessions_active\\{realm="admin",client_type="admin-web"\\} ${adminWeb!.count}(\\s|$)`,
+      ),
+    )
+  })
+
   it('所有指标标签都不含敏感维度（userId / jti / deviceId / 原始路由）', async () => {
     const response = await scrape(`Bearer ${METRICS_TOKEN}`)
     const text = response.text
