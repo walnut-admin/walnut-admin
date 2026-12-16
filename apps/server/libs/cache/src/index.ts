@@ -14,6 +14,7 @@ export { AppTechCacheModule } from './cache.module'
 export {
   AppTechCacheService,
   getWalnutAdminCacheKey,
+  getWalnutAdminCachePrefix,
   stripWalnutAdminCacheKey,
 } from './cache.service'
 export { AppTechRedisModule } from './redis/redis.module'

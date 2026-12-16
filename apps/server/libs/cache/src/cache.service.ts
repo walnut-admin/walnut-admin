@@ -51,6 +51,14 @@ export function stripWalnutAdminCacheKey(fullKey: string): string {
 }
 
 /**
+ * 当前生效的缓存键前缀（不含拼键用的末尾 `_`；默认 `WALNUT_CACHE`，`APP_CACHE_PREFIX` 覆盖）。
+ * 给自带键形、但需要与缓存域同前缀隔离的模块复用（如限流存储的 `:THROTTLE:` 命名空间）。
+ */
+export function getWalnutAdminCachePrefix(): string {
+  return activeCachePrefix('WALNUT_CACHE')
+}
+
+/**
  * 拼完整 Redis 键（`WALNUT_CACHE_` / `APP_CACHE_PREFIX` 前缀）。
  *
  * 导出给 login intent 等**自带键形**的模块复用：前缀逻辑只有这一份，不要在

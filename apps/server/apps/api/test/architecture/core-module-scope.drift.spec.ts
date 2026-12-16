@@ -29,7 +29,7 @@ const SOCKET_CORE_MODULE_FILE = 'apps/api/src/socket/socket-core.module.ts'
  * **HTTP-only 模块（按文件）** —— 进了 worker 就是装错地方。逐条给判据：
  * middleware.module.ts：Express 中间件，只在 NestApplication.init() 里生效
  * security.module.ts：CAP 宿主，4 个 controller，CAP 写路径只在这里；health.module.ts：一个 /health controller
- * throttler.module.ts：ThrottlerModule.forRootAsync + 进程内计数器，tracker 是 req.realIp
+ * throttler.module.ts：ThrottlerModule.forRootAsync + 共享 Redis 限流存储，tracker 是 req.realIp
  * tech.module.ts：本身只是聚合，但它是**第 12 条 APP_GUARD（Throttler）的注册处**（/C1）；socket.module.ts：SocketGateway + SocketAuthMiddleware，适配器只在 api 装配
  * app.module.ts（modules/app）：AppAppModule 含 demo / deleted / error / monitor 的 controller
  * monitor.module.ts / user-http.module.ts：monitor 的 HTTP 组合；*-http.module.ts 三件：auth / system / identity 的 controller 宿主

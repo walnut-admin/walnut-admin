@@ -3,7 +3,6 @@ import type { Response as SuperTestResponse } from 'supertest'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import type { SeedPermissionChainFixture } from '../../helpers/seed-permissions'
 import { randomUUID } from 'node:crypto'
-import { ThrottlerStorage } from '@nestjs/throttler'
 import { WalnutAdminConstDataScope } from '@walnut-server/const/app/dataScope'
 import { WalnutAdminConstAppSettingScopeType } from '@walnut-server/const/app/setting'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
@@ -18,7 +17,7 @@ import {
   performHttpOpaqueLogin,
   registerRootUserFixture,
 } from '../../helpers/auth-login'
-import { createApiApp } from '../../helpers/create-api-app'
+import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 
 /**
@@ -176,14 +175,8 @@ describe('数据权限二期批 2：app_demo M1-M10 矩阵（六档 / 越权 404
 
   async function createClient(): Promise<WalnutApiClient> {
     // device/initial 上限 4 次/60s（按 IP）；本 spec 需要 12 个独立设备。
-    // ThrottlerStorage 是 app 实例内的内存 Map（按 app 隔离）—— 引导前清空计数
-    // （storage + hitExpirations，手法同 data-scope.dept.api-spec）。
-    const storage = app.get<{
-      storage: Map<string, unknown>
-      hitExpirations: Map<string, unknown>
-    }>(ThrottlerStorage)
-    storage.storage.clear()
-    storage.hitExpirations.clear()
+    // 限流存储是共享 Redis（本 run 前缀）—— 每次客户端引导前清空限流键（SCAN + DEL，不 FLUSHDB）。
+    await clearThrottlerState(app)
 
     const client = await WalnutApiClient.create(app)
     clients.push(client)

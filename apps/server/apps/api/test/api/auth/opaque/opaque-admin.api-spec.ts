@@ -5,7 +5,6 @@ import type { SeedPermissionChainFixture } from '../../helpers/seed-permissions'
 import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
-import { ThrottlerStorage } from '@nestjs/throttler'
 import * as opaque from '@serenity-kit/opaque'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
@@ -19,7 +18,7 @@ import {
   performHttpOpaqueLogin,
   registerRootUserFixture,
 } from '../../helpers/auth-login'
-import { createApiApp } from '../../helpers/create-api-app'
+import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
 
 /**
@@ -167,18 +166,13 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
   })
 
   /**
-   * 登录限流是 app 实例内的内存桶。本 spec 会多次用同一目标用户走 login/start，
-   * 4/60s（finish）与 10/60s（start）在 60s 窗口内会跨用例累计 —— 每个用例前清空，
-   * 并把两个客户端恢复到 beforeAll 的登录态，避免失败用例的 `setAuth(null)` 泄漏到
-   * 下一例（级联 40112）。限流行为本身由 throttle 专项 spec 覆盖。
+   * 登录限流计数在共享 Redis（本 run 前缀 `:THROTTLE:*`）。本 spec 会多次用同一目标用户
+   * 走 login/start，4/60s（finish）与 10/60s（start）在 60s 窗口内会跨用例累计 —— 每个
+   * 用例前清空限流键，并把两个客户端恢复到 beforeAll 的登录态，避免失败用例的
+   * `setAuth(null)` 泄漏到下一例（级联 40112）。限流行为本身由 throttle 专项 spec 覆盖。
    */
-  beforeEach(() => {
-    const storage = app.get<{
-      storage: Map<string, unknown>
-      hitExpirations: Map<string, unknown>
-    }>(ThrottlerStorage)
-    storage.storage.clear()
-    storage.hitExpirations.clear()
+  beforeEach(async () => {
+    await clearThrottlerState(app)
 
     if (mainTokens !== null) api.setAuth(mainTokens)
     if (targetTokens !== null) apiTarget.setAuth(targetTokens)

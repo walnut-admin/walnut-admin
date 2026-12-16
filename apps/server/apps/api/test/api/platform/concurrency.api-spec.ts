@@ -27,7 +27,7 @@ import { WALNUT_TEST_USER_AGENT } from '../helpers/sign-handshake'
  * 实测结论先记（各用例内有详细注释，条目收编于 DESIGN-ISSUES.md）：
  * G1 RT 重放：悲观锁挡不住并发重放（轮换是同 jti 原地换锁，等锁事务读到的永远是「新的一轮未撤销行」）—— **二次重构为 revoke-and-insert**：轮换 =旧行置撤销（reason=rotate）+ INSERT 新行，旧行 jti 行级作废，恰 1 路 20000 由「入口快照比对」（首修，只挡真正同时到达的请求、错峰实测出过 2×20000） 升级为**确定性成立**（败者要么 guard 层读到撤销行、要么锁内读到撤销行）；
  * G6 key rotate： 已修—— 读腿在事务内 FOR UPDATE，两路并发 rotate 由行锁串行化，恰一条 ACTIVE、败者受控 40401（修复前读腿无锁产生两条同 version ACTIVE）。
- * Throttle 预算：device/initial 是 4 次/60s（tracker=realIp，存储按 app 实例隔离）——本文件 bootstrap 1 次 + G3 竞态 3 次 = 恰好 4 次，压线不超。
+ * Throttle 预算：device/initial 是 4 次/60s（tracker=realIp，共享 Redis 存储由 createApiApp 在引导前清空本 run 限流键）——本文件 bootstrap 1 次 + G3 竞态 3 次 = 恰好 4 次，压线不超。
  */
 
 interface DemoRow {

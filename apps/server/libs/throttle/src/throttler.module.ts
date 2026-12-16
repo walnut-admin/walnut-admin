@@ -1,18 +1,18 @@
 import { Module } from '@nestjs/common'
 import { ThrottlerModule } from '@nestjs/throttler'
+import { AppTechRedisModule } from '@walnut-server/cache'
 import { ThrottlerConfigService } from './throttler.service'
 
 /**
- * ThrottlerModule 的薄封装：只负责动态注册（配置来自 ThrottlerConfigService）。
- *
- * **guard 边界**（libs 解耦）：`WalnutAdminGuardThrottler` 是 app 的全局 guard
- * （`libs/guards/src/guards/throttler.guard.ts`），其 APP_GUARD 注册留在 app 侧
- * （`AppTechModule`）—— lib 禁止 import app。ThrottlerModule 自身是 @Global 的，
- * 选项与 storage 对 app 侧注册的 guard 仍然可见。
+ * ThrottlerModule 薄封装：动态注册限流配置（ThrottlerConfigService 注入共享 Redis storage）。
+ * forRootAsync 显式 import AppTechRedisModule 拿连接；ThrottlerModule 是 @Global 的，
+ * 选项与 ThrottlerStorage token 对全局 guard 和 auth 域 OTP / OPAQUE 登录 guard 一致可见。
+ * guard 边界：WalnutAdminGuardThrottler 的 APP_GUARD 注册留在 app 组合根（lib 禁止 import app）。
  */
 @Module({
   imports: [
     ThrottlerModule.forRootAsync({
+      imports: [AppTechRedisModule],
       useClass: ThrottlerConfigService,
     }),
   ],

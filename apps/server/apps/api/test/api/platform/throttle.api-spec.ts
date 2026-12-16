@@ -7,11 +7,11 @@ import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { createApiApp } from '../helpers/create-api-app'
 
 /**
- * F 段：限流 Throttle —— `POST /system/device/initial` 的 @WalnutAdminDecoratorThrottle 动态覆盖（SysDeviceSettingService：limit=4 / ttl=60s，硬编码非 settings），tracker 是 `req.realIp`（本进程内恒 127.0.0.1）。存储是 @nestjs/throttler 默认内存 Map —— **按 app 实例隔离**，因此本文件的连发不会影响其他 spec（每份 spec 自建 app），但要精确控制本文件内的配额：引导期 WalnutApiClient.create 已消耗 1 次，本文件再发 3 次压线通过，第 5 次 429。
+ * F 段：限流 Throttle —— `POST /system/device/initial` 的 @WalnutAdminDecoratorThrottle 动态覆盖（SysDeviceSettingService：limit=4 / ttl=60s，硬编码非 settings），tracker 是 `req.realIp`（本进程内恒 127.0.0.1）。存储是共享 Redis（`<prefix>:THROTTLE:*`，跨实例共享）—— 每个 spec 的 app 由 `createApiApp` 引导前清空本 run 限流键，保持 spec 级隔离；本文件内要精确控制配额：引导期 WalnutApiClient.create 已消耗 1 次，本文件再发 3 次压线通过，第 5 次 429。
  * 独立成文件的原因：连发会占用同 IP 的 60s 配额，放主矩阵文件会挤占其他用例的引导请求。
  * 429 的响应形态经全局异常过滤器统一：**HTTP 200 + body.code 42900**（TOO_MANY_REQUESTS，原生 ThrottlerException 429 由 handler 映射，钉现状）。
  */
-describe('F 段：Throttle —— device/initial 4 次/60s（动态覆盖 + 内存存储按 app 隔离）', () => {
+describe('F 段：Throttle —— device/initial 4 次/60s（动态覆盖 + 共享 Redis 存储按 spec 引导清理）', () => {
   let app: NestExpressApplication
   let api: WalnutApiClient
 
