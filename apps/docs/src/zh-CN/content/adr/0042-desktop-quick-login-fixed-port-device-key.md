@@ -14,6 +14,11 @@
 > ticket 仅经内存交给 admin renderer 显式确认（不落盘 / 不进日志 / 不经 URL），本地分支
 > 已补齐去重、bootstrap 前排队与登录后接续确认页（未 push）；设备一键登录的 admin 语义、固定端口、
 > 设备密钥与签名 summary 结论保持不变。
+>
+> **2026-12-17 追记**：D4b loopback 探测作为显式点击触发的渐进增强落地（LNA 权限态 / 固定端口
+> hello / 202 通知 / 60s 无确认提示 / 失败回落深链），并新增契约白名单 loopback 状态快照与只读
+> 诊断面；真实 Chromium / Windows LNA 权限弹窗与 OS 协议唤起仍为人工发布门禁。见
+> [ADR-0049](./0049-desktop-loopback-progressive-enhancement-diagnostics.md)。
 
 ## Context
 

@@ -9,6 +9,9 @@
 > （`cap-wx`）与 OPAQUE 已在 miniapp **全量上线**（迁移 179360，CAP 等价例外 / 2027 门禁移除；
 > DevTools 闭环通过，iOS / Android 真机兼容性待人工）；Policy Center v1 后端与 `app_setting` 迁移、
 > 后端 env / config 治理已落地工作区；调研结论以 ADR 0043—0046 与对应计划为准。
+> **2026-12-17 收口追记**：TOTP 恢复 / 防重放、app realm 账号互联 / MFA、多实例工程边界与桌面 loopback
+> 辅助决策的调研见 [Auth 收口决策调研（2026-12-17）](./auth-closure-decisions-research-2026-12-17.md)；
+> 决策以 ADR 0047–0049 与 [最终收口计划](../plans/auth-permission-audit-final-closure-plan.md) 为准。
 
 ## 概述
 
@@ -47,6 +50,7 @@
 | [Auth 权限模块架构与加固行业调研（2026-12-15）](./auth-module-architecture-research-2026-12-15.md)                   | PEP/PDP/PIP、RBAC/ABAC/ReBAC、policy-as-code、RLS、JWT BCP/DPoP/mTLS/RT 轮换、OPAQUE/passkeys/MFA/恢复与 OTP 滥用、Redis 限流/审计/指标基数、NestJS 模块/事务/真实链测试与 Walnut 对账                         |
 | [Auth 策略引擎与策略中心调研评估（2026-12-16）](./auth-policy-engine-research-2026-12-16.md)                         | 本仓策略 / 配置层盘点、OPA / Cedar / Cerbos / Casbin / OpenFGA / SpiceDB / Oso / AuthZEN 对照、内部有类型策略中心分阶段建议与外部 PDP 触发条件（决策见 ADR 0045）                                              |
 | [客户端「记住我」与口令留存行业调研评估（2026-12-16）](./auth-remember-me-credential-storage-research-2026-12-16.md) | 记住我的语义拆解、应用内保存口令的风险边界、浏览器密码管理器 / 持久会话 / passkey / OPAQUE 对照与分层建议（所有者 2026-12-16 决定保留既有加密保存口令、所有用户一致并接受残余风险，见决策 O-10；调研推荐保留） |
+| [Auth 收口决策调研（2026-12-17）](./auth-closure-decisions-research-2026-12-17.md)                                   | TOTP secret / 恢复码 / 时间步防重放、同标识账号互联不自动合并、多实例 CAP / 缓存 / socket 策略、桌面 loopback 渐进增强与浏览器 LNA 的行业对照与本仓取舍（对应 ADR 0047 / 0048 / 0049 与 O-14..O-26）           |
 | [微信小程序快捷登录最新调研](./wechat-miniapp-login-latest-research.md)                                              | 微信小程序一键 / 手机号等快捷登录方案的最新现状与可行性（2026-12，历史）                                                                                                                                       |
 | [Web/桌面端微信快捷登录与二维码调研](./wechat-web-pc-qr-login-research.md)                                           | Web / PC 微信快捷登录与二维码登录方案（2026-12，历史）                                                                                                                                                         |
 

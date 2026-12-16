@@ -337,6 +337,10 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: 'Knip：死代码与无用依赖检测', link: '/content/monorepo/knip' },
         { text: '环境变量加密管理', link: '/content/monorepo/env-management' },
         { text: 'Worktree 环境初始化', link: '/content/monorepo/worktree' },
+        {
+          text: '三端闭环验证手册（Web / Desktop / 小程序）',
+          link: '/content/monorepo/three-end-closed-loop-verification',
+        },
         { text: '与参考仓 Z 的基建交叉对比', link: '/content/monorepo/reference-repo-comparison' },
         { text: '架构待办事项', link: '/content/monorepo/architecture-todo' },
         {
@@ -471,6 +475,22 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '0045 内部策略中心演进',
           link: '/content/adr/0045-internal-typed-policy-center-evolution',
+        },
+        {
+          text: '0046 后端 env 治理',
+          link: '/content/adr/0046-backend-env-config-governance',
+        },
+        {
+          text: '0047 多实例就绪与共享状态',
+          link: '/content/adr/0047-auth-multi-instance-readiness-shared-state',
+        },
+        {
+          text: '0048 TOTP 恢复与 app 互联 / MFA',
+          link: '/content/adr/0048-totp-recovery-replay-and-app-realm-linking-mfa',
+        },
+        {
+          text: '0049 桌面 loopback 渐进增强与诊断',
+          link: '/content/adr/0049-desktop-loopback-progressive-enhancement-diagnostics',
         },
         { text: 'Zod vs class-validator 评估', link: '/content/adr/zod-evaluation' },
       ],
@@ -616,6 +636,10 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: 'Auth 权限模块审计决策记录（2026-12-15）',
           link: '/content/plans/auth-module-audit-2026-12-15-decisions',
+        },
+        {
+          text: 'Auth 权限模块审计最终收口计划（2026-12-17）',
+          link: '/content/plans/auth-permission-audit-final-closure-plan',
         },
         {
           text: 'Auth 全链路执行清单（2026-12-12）',
@@ -802,6 +826,10 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: 'Auth 记住我 / 口令留存调研（2026-12-16）',
           link: '/content/industry-research/auth-remember-me-credential-storage-research-2026-12-16',
+        },
+        {
+          text: 'Auth 收口决策调研（2026-12-17）',
+          link: '/content/industry-research/auth-closure-decisions-research-2026-12-17',
         },
         {
           text: '微信小程序快捷登录最新调研（2026-12）',

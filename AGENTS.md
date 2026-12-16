@@ -112,3 +112,4 @@ pnpm setup-env        # 解密 env-encrypted/ → env-local/（需根 .env.keys�
 ## 资源
 
 - 演示：https://www.walnut-admin.com ｜ 文档：https://walnut-admin-doc.netlify.app
+- 三端闭环验证（Web / 桌面 / 小程序 DevTools，操作逻辑 + 日志 + 截图三件套）：[三端闭环验证手册](./apps/docs/src/zh-CN/content/monorepo/three-end-closed-loop-verification.md)

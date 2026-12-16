@@ -143,8 +143,10 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
   `sys_policy_revision` / `sys_policy_mode`、目录 / effective / revision / diff / simulate / rollback、
   observe-enforce 模式记录与审计、admin API 与权限 seed；admin `/system/policy-center` 五 tab /
   FamilyEditor / CodeMirrorMerge diff / simulate / 例外视图已落地，菜单、权限与 zh/en locale seed
-  同步补齐），**observe 决策分支仍在后续批次**（消费方当前按 enforce 读取，无 fail-open）；观察阈值、
-  保留期等可作为策略族管理，但应急 kill switch 仍留在 env；`auth_client_policy` 的既有 CRUD /
+  同步补齐）；**2026-12-16 运行期波次已补齐 observe / enforce 决策语义与消费接线**（显式 `observeStrategy`：
+  仅五个运行期调参 preview 族可 observe 且只记 `would_apply` / `would_deny`、不应用候选值；安全族 / 不变量 /
+  例外 / bootstrap 恒 `enforce-only`；过期 observe 回落 enforce；运行期门面 / 有界指标 / 去重日志 / 2s 缓存本地失效；
+  观察评估只读、不自动晋升）；应急 kill switch 仍留在 env；`auth_client_policy` 的既有 CRUD /
   乐观锁 / 审计 / 自锁保护保留并对齐 revision。
 - 约束：不新增 `sys_permission`；不把普通站点配置全量纳入；不把安全不变量下放为可放宽配置；
   不做动态代码执行；不让 observe 模式在安全拒绝路径静默 fail-open；策略历史 / 决策日志不得
@@ -160,7 +162,7 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
   - `auth_client_policy` 新增 `allowed_login_channels` / `require_mfa_setup`（迁移 179357 / 179358 /
     179359），admin `/system/auth-policy` 已可编辑这两个字段并保留显式 / 继承、乐观锁与审计；
   - 统一公开 `GET /auth/capabilities` 由同一 resolver 的能力视图驱动。
-  - **Policy Center v1 后端与 `app_setting` 迁移（2026-12-16 新波次，工作区未提交）**：
+  - **Policy Center v1 后端与 `app_setting` 迁移（2026-12-16 既有新波次已提交本地分支；运行期波次工作区未提交）**：
     - 新领域模块 `apps/server/libs/auth/src/modules/policy-center/**`；迁移
       `1793610000000-PolicyCenter` 建 `sys_policy_value`（唯一 `policy_key`、jsonb `value`、
       乐观锁 `version`）、`sys_policy_revision`（append-only）、`sys_policy_mode`（observe /
@@ -169,8 +171,8 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
       reason / actor + 审计 + rollback 校验。
     - 统一目录 / effective（`{value, source, version, readFailed, mode}`）/ exceptions / revisions /
       diff / simulate / family update / mode / rollback；observe / enforce 模式已持久化、审计、
-      到期感知、在 effective / simulate 暴露，但**消费方决策分支当前仍只按 enforce 语义读取**
-      （未接入 observe-only 观察分支，因此不会 fail-open）。
+      到期感知、在 effective / simulate 暴露；**运行期波次已接入 observe 决策分支 / 消费接线**
+      （见下方运行期 / 配置波次条目；安全族 enforce-only、preview 族 observe 仅记录不生效，无 fail-open）。
     - Admin API `GET /system/policy-center/{catalog,effective,exceptions,revisions,revisions/:id}`、
       `POST simulate`、`PATCH {app-settings,modes}`、`POST rollback`；权限点
       `system:policy-center:{list,read,update,simulate,rollback}` seed：developer 全授、admin
@@ -198,11 +200,45 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
       通用 `/app/setting` create / update 拒绝迁移 / 退役键（40000）并把写委托 Policy Center；
       `APP:SETTING` 缓存投影合并 `sys_policy_value`，角色默认校验共享并保持 epoch / authz 快照
       失效语义。
-    - **仍待后续批次**：observe 决策分支语义与接线（消费方当前按 enforce 读取，无 fail-open）、
-      清理 / 观察 / 风险阈值消费接线（`auth.cleanup.retention` 仍保留内部过渡 env 兜底，见
-      ADR 0046）、旧库遗留 `app_setting` 行清理与 legacy 回读移除、多实例跨进程缓存失效；
-      OpenAPI / schema / auth manifest 由集成批次统一重生成；外部 PDP 不引入。
-  - 多实例实施按所有者决策延后，独立评估文档为
+  - **2026-12-16 运行期 / 配置波次（工作区未提交）**：
+    - descriptor 显式 `observeStrategy`（`preview` / `enforce-only`，目录版本 `1.1.0`）：仅
+      `auth.cleanup.retention` / `auth.observation.thresholds` / `auth.risk.thresholds` /
+      `auth.session.runtime` / `auth.event-bus.tunables` 为 preview；`auth.client-policy`、`app.auth.*`、
+      `app.global.*`、`app.functional.role`、不变量、限时例外与 bootstrap 开关恒 enforce-only（更新 observe
+      被拒 40099；库中遗留 observe 行在 effective / 运行期按 enforce 忽略）。
+    - 运行期唯一门面 `PolicyCenterRuntimeService`（`WALNUT_ADMIN_POLICY_RUNTIME`）与纯函数
+      `decidePolicyRuntimeValue`：enforce（含过期 observe 回落 enforce）才应用候选值；observe 返回基线并记录
+      `would_apply` / `would_deny`；读取失败 / 非法 / 未知键回退基准；有界指标
+      `walnut_auth_policy_runtime_decisions_total{policy_key,version,mode,decision,reason}` 与去重日志
+      `[PolicyCenterRuntime]`（不含值 / PII / 密钥）；2s 进程内缓存，本地值 / mode / rollback 写入立即失效。
+    - 五族消费接线：cleanup（refresh purge / legacy 报告 / 孤儿会话 / `sys_log_auth` purge / client policy
+      audit）、risk（`SecurityRiskConfigService.resolveThresholds()` + 风险服务）、observation（只读评估
+      `evaluateObservationWindow` + `PolicyCenterObservationService`，不自动晋升；simulate 支持 `observation`
+      事实样本）、session runtime（reuse grace / device trust）、event-bus tunables（事件总线 / socket reconcile）。
+    - legacy 清理：`app_setting` 迁移键回读移除（`APP:SETTING` 投影只来自 Policy Center，旧行忽略）、
+      `OtpSettingService.getAdminSignupEnabled` 删除；旧库遗留行物理清理为可选运维动作。
+    - 修复：`PolicyCenterService` defaultRole 校验 DI（具体 `SysRoleRepoService` + `@Inject` + module import，
+      update / rollback / setting 委托共享 40000 判据）；migration 179349 重放限定 `app:miniapp`（不碰
+      `admin:miniapp`、不覆盖 179350 归一、重放 no-op）；revisions 分页 / UUID 校验受控 40099 / 40002（不再 50000）。
+    - 测试：真实后端集成 / server-e2e 扩面（`opaque-boundary`、`miniapp-cap-advanced`、`policy-center-api`、
+      `policy-center-app-setting`、`policy-runtime-api`、`policy-runtime-session`、`policy-runtime-consumers`、
+      `seed-policy-setting-boundary`、`auth-wave-migrations`、`auth-miniapp-policy-state`、
+      `miniapp-policy-center.server-e2e`、`policy-runtime-e2e.server-e2e`；真实子进程 + 真实 HTTP/PG/Redis）；
+      首批发现 3 个缺陷并已修复，原 `it.fails` 转正。
+    - **2026-12-17 收口追记**：多实例跨进程缓存失效已闭环——`auth.policy.changed` 事件清除各实例
+      `PolicyCenterRuntimeCache`（2s TTL + 重连清空），`AuthClientPolicyService` 监听
+      `auth.client_policy.changed` / `auth.policy.changed` 并挂重连清空；`app.setting.changed`
+      跨实例失效 `APP:SETTING` memo（60s TTL 兜底）。fresh-seed 缓存投影修复：迁移键默认值完整投影
+      到 `APP:SETTING`（16 键，未读失败时保留 `failClosedValue`），旧 `app_setting` 迁移键行不参与
+      投影，修复 fresh seed 登录页通道全关 / `JSON.parse(undefined)`；Catalog 筛选后表格陈旧由
+      `PolicyCatalogGroups` render-key 组件 + jsdom 回归测试修复；新增只读观察评估 CLI
+      `auth:observation:report`（不写库、不自动晋升）与 `deploy/monitoring/` 抓取 / 告警 / 看板
+      基线。多副本部署与 30 天生产观察仍是外部发布运维门禁（见
+      [ADR 0047](./0047-auth-multi-instance-readiness-shared-state.md) 与
+      [Auth 多实例就绪评估清单](../plans/auth-multi-instance-readiness.md)）。
+      **剩余**：旧库遗留 `app_setting` 行物理清理（可选运维）；OpenAPI / schema / auth manifest
+      最新刷新由集成批次提交核对；外部 PDP 不引入。
+  - 多实例工程前置与发布边界见 [ADR 0047](./0047-auth-multi-instance-readiness-shared-state.md) 与
     [Auth 多实例就绪评估清单](../plans/auth-multi-instance-readiness.md)。
   - 计划与交接：见 [app_setting ↔ Policy Center 配置迁移计划](../plans/auth-config-policy-center-migration-plan.md)
     （已登记 sidebar / plans index）与 [后端 env / config 治理专项计划](../plans/backend-env-config-governance-plan.md)。

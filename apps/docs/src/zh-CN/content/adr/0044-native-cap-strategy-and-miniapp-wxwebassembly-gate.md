@@ -123,8 +123,9 @@ owner / expiresAt 登记），不是「按 app 档位免 CAP」。
   `X-Cap-Token` 回落增加 Guard 读取分支与防伪装测试；miniapp 引入 WASM / 包体与适配层维护成本；
   真机验证（性能、内存、低版本基础库）仍可能暴露 DevTools 未覆盖的问题，人工兼容性检查未完成。
 - 中性：`capSolver` 能力声明进入 contract 与策略解析，与 `requireCap` 解耦；客户端可将
-  CAP 求解成功 / 失败纳入既有 40111 / 40116 / 40117 处理；`cap.js` token 服务端存储当前仍为
-  单实例（多实例按所有者决策延后，见多实例就绪评估）。
+  CAP 求解成功 / 失败纳入既有 40111 / 40116 / 40117 处理；CAP token 服务端存储已支持
+  `AUTH_CAP_TOKEN_STORE=file | redis`（多副本显式切共享 Redis、GETDEL 一次性消费、fail-closed，
+  默认 `file` 保持单实例，见 [ADR 0047](./0047-auth-multi-instance-readiness-shared-state.md)）。
 - 约束：无 CAP 能力且策略 `requireCap=true` 时必须 fail-closed 拒签；`X-Cap-Token` 回落
   不得绕过声明端 / deviceId 校验；miniapp 不再享有 CAP 等价例外，其 CAP / OPAQUE 与其它端
   走同一标准链路；不得用纯 JS 方案或免 CAP 作为真机问题的捷径。
@@ -132,9 +133,10 @@ owner / expiresAt 登记），不是「按 app 档位免 CAP」。
   （本地分支 `feat/auth-module-audit` 已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，
   其后含清理与文档提交，详见 git log）：
   - contract `CLIENT_CAPABILITIES` 中 `admin-desktop` / `mobile-app` 的 `capSolver` 为 `'cap-js'`，
-    `miniapp` 为 `null`；迁移 `1793590000000-EnableStandardCapForDesktopMobile` 将 desktop / mobile
-    的 admin / app 四行 `require_cap` 归一为 `NULL`（继承 `capSolver='cap-js'` 默认 `require_cap=true`），
-    `admin-web` 默认 true、`miniapp` 默认 false。
+    `miniapp` 随后随全量上线改为 `'cap-wx'`（原过渡期 `null` 已被取代）；迁移
+    `1793590000000-EnableStandardCapForDesktopMobile` 将 desktop / mobile 的 admin / app 四行
+    `require_cap` 归一为 `NULL`（继承 `capSolver='cap-js'` 默认 `require_cap=true`），
+    `admin-web` 默认 true、`miniapp` 全量上线后按 `cap-wx` 走标准 CAP 默认 `require_cap=true`。
   - `CapGuard` 实现 cookie 优先 + `x-cap-token` header 回落：header 只在载体具备 CAP 能力 /
     声明端有效且设备可解析时接受（预认证还需可信设备或 `@NativePreAuth` + verified device）；
     校验共用同一缓存 / 锁 / deviceId 绑定；畸形 token `40111`、缺凭据 / 需交互 `40116` / `40117`。
@@ -152,8 +154,12 @@ owner / expiresAt 登记），不是「按 app 档位免 CAP」。
     automator 既有 e2e 10/10、真实后端 `MINIAPP_REAL_AUTH_E2E=1` auth-wasm e2e 1/1 覆盖 cap-wx
     能力 / CAP token 缓存命中 / OTP 登录 / OTP 重认证设密 / OPAQUE 登录 / refresh 轮换 / 旧口令拒绝 /
     改密 / 新口令登录；console 0 error；DevTools 无 `selectComponent('.page-shell')`，QR 入口由能力
-    声明 + 既有 mock 扫码页 automator 覆盖）；仍未完成 miniapp iOS / Android 真机兼容性 /
-    低版本基础库 / 性能内存与真实设备 mobile CAP 验收。
+    声明 + 既有 mock 扫码页 automator 覆盖）；**2026-12-17 最终验证**：miniapp 端测试与构建通过
+    （`pnpm --filter @walnut/miniapp test` 530 用例、最终构建主包 1.67 MB，含 `pages/legal` 与资料年龄；
+    真后端 auth-wasm e2e 1/1 41.46s、0 console errors、9 截图；证据在 gitignored
+    `verification-artifacts/2026-12-17-auth-closure/miniapp/`，逐项见
+    [三端闭环验证手册](../monorepo/three-end-closed-loop-verification.md) §8）；仍未完成 miniapp
+    iOS / Android 真机兼容性 / 低版本基础库 / 性能内存与真实设备 mobile CAP 验收（AU-22 人工发布门禁）。
   - 其余多实例 / 发布边界以 [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md)
     与 [Auth 多实例就绪评估](../plans/auth-multi-instance-readiness.md) 为准。
 

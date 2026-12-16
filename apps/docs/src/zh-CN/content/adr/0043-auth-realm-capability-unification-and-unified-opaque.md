@@ -230,6 +230,13 @@ Auth 模块在 2026-12 已落地 K7「账号定 realm」、app realm OTP / 账�
     生产看板 / 告警接线与全量 integration 最终复跑仍未完成，不声称已验证。
   - 分阶段实施、验收矩阵与回滚开关以
     [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md) 为准。
+  - **2026-12-17 收口追记**：app realm 账号互联（手机 / 邮箱 canonical 绑定与解绑、keep-one 含
+    启用 OAuth、冲突 40000、不自动合并、OAuth 列表脱敏 / 敏感解绑、authzVersion bump 40120）、
+    app MFA（策略 `require_mfa` / `require_mfa_setup` 驱动、AT `mfaSetupRequired`、TOTP / WebAuthn
+    双域自助、`SysUserMfaTotpStatusGuard` 保留 admin 权限路径）与资料扩展（`age` 等值域 + UI）
+    已落地，见 [ADR 0048](./0048-totp-recovery-replay-and-app-realm-linking-mfa.md)；多实例子域
+    相关的缓存 / CAP / 跨实例失效见 [ADR 0047](./0047-auth-multi-instance-readiness-shared-state.md)。
+    外部人工验收（真机 / 微信真机 / LNA / SmartScreen）仍按发布门禁执行，未在工程台账挂空状态。
 
 ## Related
 

@@ -15,6 +15,12 @@
 > 本地 dist 托管与 `/api` / `/socket` 反代，不新造登录协议或权限判定，所以本文的 loopback
 > 承载、代理、安全基线结论不变；扫码深链 `qr/confirm#t=` 的 ticket 仅经内存交给
 > admin renderer 显式确认（Round 2 本地提交 `6d9525b7` / `65936b1d` 已补齐支持；本地分支，未 push）。
+>
+> **2026-12-17 追记**：D4b loopback 探测 UI / 状态快照 / 只读诊断面已落地，探测保持显式点击触发的
+> 渐进增强与深链降级；兜底页修复自定义协议 origin 归一与 `persist:desktop` 分区协议注册，真实
+> Chromium LNA 权限弹窗仍是人工发布门禁。见
+> [ADR-0049](./0049-desktop-loopback-progressive-enhancement-diagnostics.md) 与
+> [决策记录](../plans/auth-module-audit-2026-12-15-decisions.md)。
 
 ## Context
 

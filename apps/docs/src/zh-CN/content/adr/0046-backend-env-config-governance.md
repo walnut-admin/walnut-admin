@@ -70,21 +70,24 @@ Policy Center 演进见 [ADR 0045](./0045-internal-typed-policy-center-evolution
   `AUTH_PASSWORD_BREACH_API_BASE`）、bootstrap 与启动闸（`AUTH_ADMISSION_MODE` /
   `AUTH_ALLOW_OBSERVE_IN_PROD` / 覆盖清单）、应急回滚开关（如 `AUTH_EVENT_BUS_ENABLED`）与测试夹具；
   **不把密钥、数据库连接、外部供应商凭据、`AUTH_ADMISSION_*` 或内部 runner 开关搬进 Policy Center。**
-- **迁入 Policy Center（C 类）**：`auth.client-policy`（已登记）、`auth.cleanup.retention`（清理保留期
-  / dry-run 目标族）以及后续 `auth.event-bus.tunables` / `auth.session.runtime`（或并入既有族）；
-  消费者只读统一 effective 门面，读失败回落代码默认（fail-closed / 不静默放宽）。
+- **迁入 Policy Center（C 类）**：`auth.client-policy`、`auth.cleanup.retention`、`auth.observation.thresholds`、
+  `auth.risk.thresholds`、`auth.session.runtime`、`auth.event-bus.tunables` 均已登记并接消费；其中仅五个运行期
+  调参族（cleanup / observation / risk / session / event-bus）为 `preview`（observe 只记录不生效、enforce 应用），
+  安全族 / 不变量 / 例外 / bootstrap 恒 `enforce-only`；消费者只读统一 effective 门面 / `PolicyCenterRuntimeService`，
+  读失败回落代码默认（fail-closed / 不静默放宽）。
 - **嵌入代码 / 契约常量（B 类）**：移除 `AUTH_CLIENT_*` 与 `AUTH_DEFAULT_ABSOLUTE_TTL_*` 的公开 env
   兜底层，client policy 优先级为「策略行 > contract / Policy Center 默认」；绝对 TTL 默认从
   `@walnut/contract` 的 `REALM_POLICY` / 默认值派生；`AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10`、
   `AUTH_DEVICE_TRUST_DAYS_DEFAULT = 30`、cleanup 默认值（RT 7 天 / 日志 180 天 / dry-run false）落
-  `libs/const` 常量。
+  `libs/const` 常量作为 fail-closed 基准。
 - **移除（D 类）**：`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 已从
   代码 / schema / 模板 / 测试彻底移除（`main.ts` 不再输出遗留 warn）；`AUTH_CLIENT_*` / 默认 TTL env
-  与 `client-policy.env.ts` 已删除。
-- **过渡期交接**：cleanup 三个内部过渡 env（`AUTH_RT_RETENTION_DAYS` / `AUTH_LOG_RETENTION_DAYS` /
-  `AUTH_CLEANUP_DRY_RUN`）暂由 `getProcessEnv()` 读取、默认值仍是代码常量，待 Policy Center
-  `auth.cleanup.retention` 消费接线后删除；event-bus / 会话运行期调参的独立 env 同理在策略族接线后
-  下线（`AUTH_EVENT_BUS_CHANNEL` / `INSTANCE_ID` / `APP_INSTANCE_ROLE` 目标为派生 / 自动生成）。
+  与 `client-policy.env.ts` 已删除；cleanup 三过渡 env、event-bus 两调参 env 与 `AUTH_EVENT_BUS_CHANNEL` /
+  `INSTANCE_ID` / `APP_INSTANCE_ROLE` 已在 Phase 1–2 退役并进入 `RETIRED_ENV_REGISTRY`。
+- **过渡期交接（已完成）**：cleanup 三个内部过渡 env 已随 `auth.cleanup.retention` 接线下线；event-bus /
+  会话运行期调参 env 已随 `auth.event-bus.tunables` / `auth.session.runtime` 接线下线；通道由
+  `APP_CACHE_PREFIX` 派生、实例标识自动生成、角色按进程入口派生并在启动摘要打印；`AUTH_EVENT_BUS_ENABLED`
+  保留为应急回滚 env。
 
 ## Alternatives considered
 
@@ -106,24 +109,37 @@ Policy Center 演进见 [ADR 0045](./0045-internal-typed-policy-center-evolution
   模板 / 运行时读取的漂移由测试拦截；密钥条目无默认值、诊断不泄露值；运行时 `process.env` 读取面
   收窄到明确 allowlist；与 Policy Center / `app_setting` 的边界清晰，减少重复默认值与旧开关。
 - 负面：新增 / 删除 env 的流程更重（需同步 registry、schema、类型与模板）；历史部署 env 中的
-  废弃键不再生效（依赖旧 env 调参的部署需把值迁到策略行 / 代码默认后重新部署）；过渡期的
-  cleanup / event-bus 内部 env 仍存在但不在公开模板，运维文档需明确其过渡属性。
+  废弃键不再生效（依赖旧 env 调参的部署需把值迁到策略行 / 代码默认后重新部署）；运行期调参改由 Policy Center
+  preview 族承载，运维需理解 observe（只预览）/ enforce（生效）/ 过期 observe 回落 enforce 语义，并查看运行期指标
+  与日志；多实例跨实例缓存失效已随 2026-12-17 收口波次接入事件总线（见
+  [ADR 0047](./0047-auth-multi-instance-readiness-shared-state.md)），实际多副本部署与演练仍属发布运维门禁。
 - 中性：当前部署默认行为不变（reuse grace 10 秒、device trust 30 天、cleanup 7d / 180d / dry-run
   false、绝对 TTL admin 7 天 / app 30 天）；未知 env 不报错；`env-encrypted/` 密文值本次不改，
   只删除废弃 key 行；业务 config 继续由 `ConfigService` 消费。
 - 约束：禁止新增 `WALNUT_ADMIN_*` 公开 env（进程级内部旗标仅脚本注入）；禁止重复 / 同义 env；
   密钥轮换只改部署密钥 / `env-local` 密文，不在日志 / 文档 / 错误信息打印值；模板校验只读 key 名 /
   是否加密，不读取或输出 `env-local/` 与 `.env.keys` 内容。
-- 实施状态（2026-12-16，工作区未提交）：Phase 0 已落地——新增 `env-registry.ts` 与
-  `env-registry.spec.ts` / `env-access.drift.spec.ts`（按 2026-12-16 快照 99 条活跃 = 79 validated +
-  14 内部 / 运行期 / bootstrap + 6 test-only，另有 16 条 retired 账本，以文件为准）；删除旧
-  `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 与模板 key / 注释；
-  删除 `client-policy.env.ts` 及 `AUTH_CLIENT_*` / `AUTH_DEFAULT_ABSOLUTE_TTL_*` env 兜底，内嵌
-  reuse grace / device trust 默认值；运行时裸读迁到 `getProcessEnv()`；cleanup 三个内部过渡 env 保留
-  待 Policy Center 接线；三份模板仅删除废弃 key 行，密文不变。Phase 1（cleanup 策略族接读 + 下线过渡
-  env）与 Phase 2（event-bus / 会话运行期调参迁入策略）仍为交接项；Phase 3 文档同步已随本批登记
-  [后端 env / config 治理专项计划](../plans/backend-env-config-governance-plan.md) 与
-  [app_setting ↔ Policy Center 配置迁移计划](../plans/auth-config-policy-center-migration-plan.md)。
+- 实施状态（2026-12-16，运行期 / 配置波次工作区未提交）：
+  - **Phase 0**：新增 `env-registry.ts` 与 `env-registry.spec.ts` / `env-access.drift.spec.ts`；删除旧
+    `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 与模板 key / 注释；删除
+    `client-policy.env.ts` 及 `AUTH_CLIENT_*` / `AUTH_DEFAULT_ABSOLUTE_TTL_*` env 兜底，内嵌 reuse grace /
+    device trust 默认值；运行时裸读迁到 `getProcessEnv()`；三份模板仅删除废弃 key 行，密文不变。
+  - **Phase 1（已交付）**：cleanup 三内部过渡 env（`AUTH_RT_RETENTION_DAYS` / `AUTH_LOG_RETENTION_DAYS` /
+    `AUTH_CLEANUP_DRY_RUN`）退役并进 retired 账本；refresh purge / legacy 报告 / 孤儿会话 / `sys_log_auth`
+    purge / client policy audit 统一经 `resolveAuthCleanupConfigWithPolicy` 读 `auth.cleanup.retention`
+    （preview 族：observe 不生效、enforce 应用、失败回落代码默认 7d / 180d / false）。
+  - **Phase 2（已交付）**：`auth.event-bus.tunables` / `auth.session.runtime` 登记并接线；`AUTH_EVENT_BUS_PUBLISH_TIMEOUT_MS` /
+    `AUTH_SOCKET_RECONCILE_INTERVAL_MS` / `AUTH_EVENT_BUS_CHANNEL` / `INSTANCE_ID` / `APP_INSTANCE_ROLE` 退役；
+    通道由 `APP_CACHE_PREFIX` 派生、实例标识 `HOSTNAME` / `os.hostname()` / `randomUUID()` 自动生成、角色按进程入口
+    `api` / `worker` / `cli` 派生，启动摘要 `[AuthConfig]` 打印计算身份；`AUTH_EVENT_BUS_ENABLED` 保留为唯一应急 env。
+  - **当前快照**：`env-registry.ts` 91 条活跃（79 validated + 1 process-only + 1 internal + 2 runtime-provided +
+    2 bootstrap + 6 test-only）+ 24 条 retired，以文件为准。
+  - **Phase 3（可选 / 剩余）**：模板可选键补密文仍待密钥所有者；文档同步已随本批完成
+    [后端 env / config 治理专项计划](../plans/backend-env-config-governance-plan.md) 与
+    [app_setting ↔ Policy Center 配置迁移计划](../plans/auth-config-policy-center-migration-plan.md)；
+    registry 生成文档表为可选后续。**2026-12-17 收口追记**：env 治理无未关闭工程台账项；
+    可选键补密文属于密钥所有者 / 部署运维待办；`APP_CORS_ALLOW_ORIGINS` 等手工验证环境覆盖口径
+    已补入 [三端闭环验证手册](../monorepo/three-end-closed-loop-verification.md)。
 
 ## Related
 
