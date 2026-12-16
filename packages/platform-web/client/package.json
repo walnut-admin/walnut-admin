@@ -21,6 +21,7 @@
     "clean:all": "rimraf dist node_modules"
   },
   "dependencies": {
+    "@serenity-kit/opaque": "catalog:",
     "@vueuse/core": "catalog:",
     "@walnut/api-types": "workspace:*",
     "@walnut/contract": "workspace:*",
