@@ -517,8 +517,8 @@ export function validateConfig(config: Record<string, unknown>) {
   // 先于类校验执行，错误信息点名 env 与合法值域（类校验器只列字段名）。
   assertAuthEnforceEnv(config)
 
-  // 生产 fail-closed：AUTH_ADMISSION_MODE 未显式设置时启动失败
-  // （AUTH_ALLOW_OBSERVE_IN_PROD=1 可显式豁免）。
+  // 生产 fail-closed：AUTH_ADMISSION_MODE 为 observe（含未设置 / 显式 observe）时启动失败
+  // （AUTH_ALLOW_OBSERVE_IN_PROD=1 是唯一显式豁免，仅临时观察 / 回滚窗口）。
   assertAuthObserveAllowedInProd(config)
 
   // 生产 all / default-deny：覆盖清单必须存在且零缺失（K6）。

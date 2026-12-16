@@ -16,7 +16,7 @@ import { AuthPolicyService } from '../auth-policy.service'
  * - 声明非法只在**消费声明的入口**（有 clientType 允许集）产生 40099；
  * - 未声明按 admin-web 兼容；
  * - realm 只由服务端签发的 clientType 推导；
- * - 端策略 status=false → 40122（读取失败 / 未装配不据此拒绝）。
+ * - 端策略 status=false → 40122(policy_disabled)；读取失败 / 未装配 → 40122(policy_read_failed) fail-closed。
  * mode 解析默认 observe，禁止从旧开关推导。
  */
 
@@ -26,6 +26,12 @@ interface IPolicyOptions {
   policyStatusThrows?: boolean
   /** 按 `realm:clientType` 覆盖 status（dual-realm 入口用；未命中回落到 policyStatus） */
   policyStatusByKey?: Record<string, boolean | undefined>
+  /** 读表失败（readFailed=true，策略回落默认） */
+  policyReadFailed?: boolean
+  /** 按 `realm:clientType` 覆盖 readFailed（dual-realm 不对称故障） */
+  policyReadFailedByKey?: Record<string, boolean | undefined>
+  /** 不装配策略解析器（入口决策应 fail-closed） */
+  noPolicyService?: boolean
 }
 
 function createPolicy(options: IPolicyOptions = {}): AuthPolicyService {
@@ -36,27 +42,34 @@ function createPolicy(options: IPolicyOptions = {}): AuthPolicyService {
     },
   }
 
-  const needsPolicy =
-    options.policyStatus !== undefined ||
-    options.policyStatusThrows === true ||
-    options.policyStatusByKey !== undefined
+  const resolveWithMeta = async (realm: string, clientType: string) => {
+    if (options.policyStatusThrows === true) {
+      throw new Error('policy read failed')
+    }
+    const key = `${realm}:${clientType}`
+    const status =
+      options.policyStatusByKey !== undefined && Object.hasOwn(options.policyStatusByKey, key)
+        ? options.policyStatusByKey[key]
+        : (options.policyStatus ?? true)
+    const readFailed =
+      options.policyReadFailedByKey !== undefined &&
+      Object.hasOwn(options.policyReadFailedByKey, key)
+        ? options.policyReadFailedByKey[key] === true
+        : options.policyReadFailed === true
+    return {
+      policy: { status: status ?? false },
+      readFailed,
+      source: 'default' as const,
+      version: 0,
+    }
+  }
 
-  const clientPolicyService = !needsPolicy
+  const clientPolicyService = options.noPolicyService
     ? undefined
     : {
-        resolve: async (realm: string, clientType: string) => {
-          if (options.policyStatusThrows === true) {
-            throw new Error('policy read failed')
-          }
-          const key = `${realm}:${clientType}`
-          if (
-            options.policyStatusByKey !== undefined &&
-            Object.hasOwn(options.policyStatusByKey, key)
-          ) {
-            return { status: options.policyStatusByKey[key] }
-          }
-          return { status: options.policyStatus ?? true }
-        },
+        resolveWithMeta,
+        resolve: async (realm: string, clientType: string) =>
+          (await resolveWithMeta(realm, clientType)).policy,
       }
 
   return new AuthPolicyService(
@@ -250,12 +263,28 @@ describe('auth policy · evaluateEntry 矩阵', () => {
     ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_disabled' })
   })
 
-  it('策略读取失败 → 不据此拒绝（既有登录链可用性语义）', async () => {
+  it('策略读取抛错 → fail-closed 40122(policy_read_failed)', async () => {
     const policy = createPolicy({ policyStatusThrows: true })
 
     await expect(
       policy.evaluateEntry({ declaration: ADMIN_DECLARATION, metadata: ADMIN_LOGIN_METADATA }),
-    ).resolves.toEqual({ allow: true, reason: 'allowed' })
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_read_failed' })
+  })
+
+  it('策略 readFailed=true（表读取失败回落默认）→ fail-closed 40122(policy_read_failed)', async () => {
+    const policy = createPolicy({ policyReadFailed: true })
+
+    await expect(
+      policy.evaluateEntry({ declaration: ADMIN_DECLARATION, metadata: ADMIN_LOGIN_METADATA }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_read_failed' })
+  })
+
+  it('未装配策略解析器 → 入口策略无法确认，fail-closed 40122(policy_read_failed)', async () => {
+    const policy = createPolicy({ noPolicyService: true })
+
+    await expect(
+      policy.evaluateEntry({ declaration: ADMIN_DECLARATION, metadata: ADMIN_LOGIN_METADATA }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_read_failed' })
   })
 
   it('k7c dual realm：任一 eligible realm 启用即放行入口（app 停用不误杀 admin）', async () => {
@@ -284,9 +313,24 @@ describe('auth policy · evaluateEntry 矩阵', () => {
     ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_disabled' })
   })
 
-  it('k7c dual realm：eligible status undefined 视为放行（读失败不误杀）', async () => {
+  it('k7c dual realm：一个停用、一个读取失败且无启用行 → fail-closed policy_read_failed', async () => {
     const policy = createPolicy({
-      policyStatusByKey: { 'app:miniapp': false, 'admin:miniapp': undefined },
+      policyStatusByKey: { 'app:miniapp': false, 'admin:miniapp': true },
+      policyReadFailedByKey: { 'admin:miniapp': true },
+    })
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: MINIAPP_DECLARATION,
+        metadata: DUAL_REALM_LOGIN_METADATA,
+      }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'policy_read_failed' })
+  })
+
+  it('k7c dual realm：一个实际启用、另一个读取失败 → 仍可进入登录链（具体账号由 access policy 判定）', async () => {
+    const policy = createPolicy({
+      policyStatusByKey: { 'app:miniapp': true, 'admin:miniapp': true },
+      policyReadFailedByKey: { 'admin:miniapp': true },
     })
 
     await expect(

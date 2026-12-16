@@ -127,32 +127,41 @@ describe('prod 未显式设置 AUTH_ADMISSION_MODE：机械闸', () => {
     )
   })
 
-  it('production + 显式 observe（回滚窗口）→ 放行', () => {
+  it('production + 显式 observe（无豁免）→ 启动失败，点明 escape hatch', () => {
     expect(() =>
       assertAuthObserveAllowedInProd({
         NODE_ENV: 'production',
         AUTH_ADMISSION_MODE: 'observe',
       }),
-    ).not.toThrow()
-  })
-
-  it('production + 显式 all / default-deny → 放行（覆盖清单由另一道闸校验）', () => {
-    expect(() =>
-      assertAuthObserveAllowedInProd({ NODE_ENV: 'production', AUTH_ADMISSION_MODE: 'all' }),
-    ).not.toThrow()
+    ).toThrow(/AUTH_ALLOW_OBSERVE_IN_PROD/)
     expect(() =>
       assertAuthObserveAllowedInProd({
         NODE_ENV: 'production',
-        AUTH_ADMISSION_MODE: 'default-deny',
+        AUTH_ADMISSION_MODE: 'OBSERVE',
       }),
-    ).not.toThrow()
+    ).toThrow(/observe/)
   })
 
-  it('allow observe in prod=1 显式豁免 → 放行', () => {
+  it('production + entry / all / default-deny → 放行（all / default-deny 覆盖清单由另一道闸校验）', () => {
+    for (const mode of ['entry', 'all', 'default-deny'] as const) {
+      expect(() =>
+        assertAuthObserveAllowedInProd({ NODE_ENV: 'production', AUTH_ADMISSION_MODE: mode }),
+      ).not.toThrow()
+    }
+  })
+
+  it('allow observe in prod=1 显式豁免 → 放行（未设置 / 显式 observe 均可，仅临时窗口）', () => {
     expect(() =>
       assertAuthObserveAllowedInProd({
         NODE_ENV: 'production',
         AUTH_ALLOW_OBSERVE_IN_PROD: '1',
+      }),
+    ).not.toThrow()
+    expect(() =>
+      assertAuthObserveAllowedInProd({
+        NODE_ENV: 'production',
+        AUTH_ADMISSION_MODE: 'observe',
+        AUTH_ALLOW_OBSERVE_IN_PROD: 'true',
       }),
     ).not.toThrow()
   })
@@ -177,6 +186,23 @@ describe('prod 未显式设置 AUTH_ADMISSION_MODE：机械闸', () => {
         DATABASE_PG_APP_PASS: 'a-strong-production-password',
       }),
     ).toThrow(/AUTH_ADMISSION_MODE/)
+  })
+
+  it('validateConfig 接线：production + 显式 observe 无豁免同样失败；带豁免放行该闸', () => {
+    const base = {
+      NODE_ENV: 'production',
+      DATABASE_PG_APP_USER: 'walnut_app',
+      DATABASE_PG_APP_PASS: 'a-strong-production-password',
+    }
+    expect(() => validateConfig({ ...base, AUTH_ADMISSION_MODE: 'observe' })).toThrow(/observe/)
+    // 豁免后不再在该闸抛错（后续类校验因缺字段报错是另一层，断言信息不含 observe 闸文案）
+    expect(() =>
+      validateConfig({
+        ...base,
+        AUTH_ADMISSION_MODE: 'observe',
+        AUTH_ALLOW_OBSERVE_IN_PROD: '1',
+      }),
+    ).not.toThrow(/生产禁止观察模式/)
   })
 })
 

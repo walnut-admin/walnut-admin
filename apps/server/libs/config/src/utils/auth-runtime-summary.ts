@@ -39,8 +39,8 @@ export function formatAuthRuntimeSummary(
 
 /**
  * prod 观察模式的 warn 行（不含 secret；不阻断启动）。
- * `assertAuthObserveAllowedInProd` 已保证生产必须显式设置 mode（或显式豁免），
- * 这里的 warn 用于让「生产仍处于 observe」在日志里持续可见。
+ * `assertAuthObserveAllowedInProd` 已保证生产必须显式设置非 observe 模式（或显式豁免），
+ * 这里的 warn 用于让「生产仍处于 observe」在日志里持续可见（豁免窗口）。
  */
 export function authRuntimeWarnings(
   config: IWalnutAuthConfig,

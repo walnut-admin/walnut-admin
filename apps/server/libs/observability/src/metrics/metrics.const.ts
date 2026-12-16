@@ -151,6 +151,7 @@ export const AUTH_ADMISSION_REASONS = [
   'client_not_allowed',
   'realm_not_allowed',
   'policy_disabled',
+  'policy_read_failed',
   'subject_missing',
   'realm_facts_missing',
   'realm_inconsistent',

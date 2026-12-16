@@ -48,6 +48,7 @@ export type WalnutAdminAuthAdmissionReason =
   | 'client_not_allowed'
   | 'realm_not_allowed'
   | 'policy_disabled'
+  | 'policy_read_failed'
   | 'subject_missing'
   | 'realm_facts_missing'
   | 'realm_inconsistent'
@@ -499,6 +500,8 @@ export class AuthPolicyService {
   /**
    * 匿名入口准入：声明合法 → 端允许集 → 载体允许域 ∩ 端点 realms → 端策略；
    * 未声明按 admin-web。非 @AuthFlow 的 Public 不判定（not_auth_flow）。
+   * 端策略读取失败（`readFailed=true` / 解析器未装配）按 fail-closed 拒绝
+   * （`policy_read_failed`），不能把「读不到策略」当成默认启用。
    */
   async evaluateEntry(
     input: IWalnutAdminAuthEntryPolicyInput,
@@ -539,24 +542,66 @@ export class AuthPolicyService {
 
     if (eligibleRealms.length === 1) {
       // 单 realm：保持原语义；调用方显式 policyStatus 覆盖只在这里生效。
-      const policyStatus =
-        input.policyStatus === undefined
-          ? await this.resolveEntryPolicyStatus(eligibleRealms[0]!, declaredClientType)
-          : input.policyStatus
-
-      return policyStatus === false ? deny(40122, 'policy_disabled') : allow('allowed')
+      return this.decideEntryRealm(eligibleRealms[0]!, declaredClientType, input.policyStatus)
     }
 
-    // 多 realm：任一 eligible 行启用 / 未解析成功即允许进入登录链；具体账号能否使用
-    // 由登录后的 `(realm, clientType)` access policy 决定。单值 policyStatus 不能
-    // 代表两行，故忽略并自行解析。
-    const statuses = await Promise.all(
+    // 多 realm：任一 eligible 行读取成功且启用即允许进入登录链（账号可用性由登录后
+    // access policy 判定）；全部停用 → policy_disabled，有读失败且无可用行 →
+    // policy_read_failed（fail-closed）。
+    const resolutions = await Promise.all(
       eligibleRealms.map(async (realm) => this.resolveEntryPolicyStatus(realm, declaredClientType)),
     )
 
-    return statuses.every((status) => status === false)
-      ? deny(40122, 'policy_disabled')
-      : allow('allowed')
+    if (resolutions.some((resolution) => !resolution.readFailed && resolution.status === true)) {
+      return allow('allowed')
+    }
+
+    return deny(
+      40122,
+      resolutions.some((resolution) => resolution.readFailed)
+        ? 'policy_read_failed'
+        : 'policy_disabled',
+    )
+  }
+
+  /**
+   * 单 realm 入口策略闸（如 OTP admin 自动注册前的端策略检查）：载体必须能承载该域，
+   * 且该域端策略启用。复用 `evaluateEntry` 同一套 `(realm, clientType)` 解析与
+   * readFailed fail-closed 口径 —— 调用方无需伪造端点元数据。
+   */
+  async evaluateRealmEntry(input: {
+    realm: IWalnutAdminRealm
+    clientType: IWalnutAdminClientType
+    policyStatus?: boolean | null
+  }): Promise<IWalnutAdminAuthPolicyDecision> {
+    if (!getClientProfile(input.clientType).allowedRealms.includes(input.realm)) {
+      return deny(40122, 'realm_not_allowed')
+    }
+
+    return this.decideEntryRealm(input.realm, input.clientType, input.policyStatus)
+  }
+
+  /** 单 realm 入口决策：显式 policyStatus（K1 覆盖）优先，否则按读取结果 fail-closed */
+  private async decideEntryRealm(
+    realm: IWalnutAdminRealm,
+    clientType: IWalnutAdminClientType,
+    policyStatus?: boolean | null,
+  ): Promise<IWalnutAdminAuthPolicyDecision> {
+    if (policyStatus === false) {
+      return deny(40122, 'policy_disabled')
+    }
+
+    if (policyStatus === true || policyStatus === null) {
+      return allow('allowed')
+    }
+
+    const resolution = await this.resolveEntryPolicyStatus(realm, clientType)
+
+    if (resolution.readFailed) {
+      return deny(40122, 'policy_read_failed')
+    }
+
+    return resolution.status === false ? deny(40122, 'policy_disabled') : allow('allowed')
   }
 
   /**
@@ -1087,28 +1132,31 @@ export class AuthPolicyService {
   }
 
   /**
-   * 入口端策略 status。读取失败 / 未装配策略解析器 → undefined（不据此拒绝）。
-   * `AuthClientPolicyService` 自身已有「行 > env > 默认 + 读失败回落默认」的兜底，
-   * 所以这里的 catch 只防装配错误，不改变既有登录链的可用性语义。
+   * 入口端策略 status + 读取失败信号（三态语义）：用 `resolveWithMeta` 保留
+   * `readFailed`；未装配解析器 / 抛错同样按 `readFailed=true` 返回，由入口决策
+   * fail-closed 拒绝（不能把读失败当成默认启用）。
    */
   private async resolveEntryPolicyStatus(
     realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
-  ): Promise<boolean | undefined> {
+  ): Promise<{ status: boolean; readFailed: boolean }> {
     if (this.clientPolicyService === undefined) {
-      return undefined
+      this.logger.warn(
+        `[AuthAdmission] client policy resolver unavailable for ${realm}:${clientType}; denying entry (fail-closed)`,
+      )
+      return { status: false, readFailed: true }
     }
 
     try {
-      const policy = await this.clientPolicyService.resolve(realm, clientType)
-      return policy.status
+      const meta = await this.clientPolicyService.resolveWithMeta(realm, clientType)
+      return { status: meta.policy.status, readFailed: meta.readFailed }
     } catch (error) {
       this.logger.warn(
         `[AuthAdmission] client policy read failed for ${realm}:${clientType}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       )
-      return undefined
+      return { status: false, readFailed: true }
     }
   }
 }

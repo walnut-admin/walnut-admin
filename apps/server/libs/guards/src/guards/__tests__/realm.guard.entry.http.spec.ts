@@ -109,6 +109,12 @@ async function createEntryApp(options: IEntryAppOptions): Promise<INestApplicati
         provide: AuthClientPolicyService,
         useValue: {
           resolve: async () => ({ status: options.policyStatus ?? true }),
+          resolveWithMeta: async () => ({
+            policy: { status: options.policyStatus ?? true },
+            readFailed: false,
+            source: 'default',
+            version: 0,
+          }),
         },
       },
       AuthPolicyService,

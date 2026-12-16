@@ -53,8 +53,9 @@ export interface IWalnutAuthConfig {
   }
   /**
    * 路由准入模式（K6 唯一真源）：`observe` 是默认；`entry` / `all` /
-   * `default-deny` 在显式设置时生效。CAP / Sign / MFA / Device / Risk 义务
-   * 始终由 `AuthPolicyService` 裁决，不再有第二套模式开关。
+   * `default-deny` 在显式设置时生效。生产（`NODE_ENV=production`）禁止 observe，
+   * 除非显式设置 `AUTH_ALLOW_OBSERVE_IN_PROD=1`（临时观察 / 回滚窗口）。
+   * CAP / Sign / MFA / Device / Risk 义务始终由 `AuthPolicyService` 裁决，不再有第二套模式开关。
    */
   admission: {
     mode: IWalnutAdminConstAppAuthAdmissionMode
