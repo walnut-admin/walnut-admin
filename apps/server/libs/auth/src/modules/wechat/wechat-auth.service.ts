@@ -2,6 +2,7 @@ import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract
 import type { EntityManager } from 'typeorm'
 import type { IWalnutAdminClientContext } from '../client/client-context'
 import { Injectable, Logger } from '@nestjs/common'
+import { WalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
 import { WalnutAdminExceptionInternalServerError } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
@@ -15,6 +16,7 @@ import {
   WalnutAdminExceptionWechatRealmConflict,
 } from '@walnut-server/exceptions/business/auth'
 import {
+  isLoginIdentityUsable,
   SysUserIdentityRepositoryService,
   SysUserIdentitySharedService,
   SysUserRepositoryService,
@@ -28,9 +30,9 @@ import { ClientType, LoginChannel, Realm, WalnutAdminConstAppResponseCode } from
 import { AuthPolicyService } from '../admission/auth-policy.service'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 import { AuthClientPolicyService } from '../client/client-policy.service'
-import { AuthSessionService } from '../session/session.service'
 import { AuthSharedService } from '../shared/shared.service'
 import { MiniAppSignService } from '../sign/miniapp-sign.service'
+import { AuthSignoutService } from '../signout/signout.service'
 import { WechatApiService } from './wechat-api.service'
 import { maskWechatIdentifier, normalizeWechatPhone } from './wechat-phone.util'
 import { WECHAT_BIND_TICKET_TTL_SECONDS, WechatTicketService } from './wechat-ticket.service'
@@ -103,7 +105,8 @@ export class WechatAuthService {
     private readonly miniAppSign: MiniAppSignService,
     private readonly clientPolicy: AuthClientPolicyService,
     private readonly tokenService: AppTokenService,
-    private readonly authSessionService: AuthSessionService,
+    // 账号安全撤销统一入口（revoke RT + av bump + 提交后清缓存；BE-05）
+    private readonly authSignoutService: AuthSignoutService,
     private readonly authAudit: AuthAuditService,
     // 登录身份解析点：用户行 realm × 入口 realm（B2 前 40121，40137 落地后换码）
     private readonly authPolicyService: AuthPolicyService,
@@ -235,7 +238,7 @@ export class WechatAuthService {
         throw new WalnutAdminExceptionWechatRealmConflict()
       }
 
-      if (phoneIdentity.status !== true) {
+      if (!isLoginIdentityUsable(phoneIdentity, { requireVerified: true })) {
         throw new WalnutAdminExceptionUserBannedToSignin()
       }
 
@@ -364,7 +367,16 @@ export class WechatAuthService {
     this.emitAudit(WalnutAdminAuthAuditEvent.WECHAT_BIND, newUserPayload.userId, deviceId)
 
     const tokens = await this.generateTokens(newUserPayload.userId, deviceId, clientContext, em)
-    return { status: 'bound', ...tokens }
+    return {
+      status: 'bound',
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      sessionKey: tokens.sessionKey,
+      clientType: tokens.clientType,
+      signKey: tokens.signKey,
+      signKeyId: tokens.signKeyId,
+      signKeyExpiresAt: tokens.signKeyExpiresAt,
+    }
   }
 
   /**
@@ -432,9 +444,14 @@ export class WechatAuthService {
       await this.wechatRepo.unbind(binding.appId, binding.openid, em)
     }
 
-    // 会话撤销在事务提交前 best-effort；即使后续提交失败，用户重新登录即可，
-    // 而「被解绑的微信继续持有旧会话」是不可接受的 fail-open。
-    await this.authSessionService.revokeSession(userId)
+    // BE-05：解绑 = 账号安全事件，走与 signout security-policy 完全一致的撤销语义
+    // （同事务撤全部 RT 行 + av INCR；Redis 会话 / 权限 / MFA 清理在提交后执行，
+    // 事务回滚不会提前删掉旧会话）。
+    await this.authSignoutService.doSignout(
+      userId,
+      { trigger: 'security-policy', revokeReason: WalnutAdminConstRevokeRTType.userKickOther },
+      em,
+    )
     this.emitAudit(WalnutAdminAuthAuditEvent.WECHAT_UNBIND, userId, deviceId)
 
     return true
@@ -502,11 +519,30 @@ export class WechatAuthService {
     // 直接 `createIdentity` 在「新号尚未被任何人使用」这一最常见分支会撞唯一键（实测 40000）。
     await this.upsertPhoneIdentity(userId, normalized, appId, em)
 
-    // 换绑 = 全端下线；随后为当前设备重新签发
-    await this.authSessionService.revokeSession(userId)
+    // BE-05：换绑 = 全端下线（与 signout security-policy 同语义：撤全部 RT 行 + av INCR +
+    // 提交后清会话 / 权限 / MFA 缓存），随后为当前设备签发新会话。旧 Redis 会话清理
+    // 走 after-commit，且保留本次新会话 sid —— reject 策略失败 / 事务回滚时旧会话不被误删。
+    const preserveSessionIds = new Set<string>()
+    await this.authSignoutService.doSignout(
+      userId,
+      { trigger: 'security-policy', revokeReason: WalnutAdminConstRevokeRTType.updatePhoneNumber },
+      em,
+      { preserveSessionIds },
+    )
     this.emitAudit(WalnutAdminAuthAuditEvent.WECHAT_PHONE_CHANGE, userId, deviceId)
 
-    return this.buildLoginResult(userId, deviceId, clientContext, em)
+    const issued = await this.generateTokens(userId, deviceId, clientContext, em)
+    preserveSessionIds.add(issued.sessionId)
+    return {
+      status: 'bound',
+      accessToken: issued.accessToken,
+      refreshToken: issued.refreshToken,
+      sessionKey: issued.sessionKey,
+      clientType: issued.clientType,
+      signKey: issued.signKey,
+      signKeyId: issued.signKeyId,
+      signKeyExpiresAt: issued.signKeyExpiresAt,
+    }
   }
 
   /** `/auth/wechat/status`：绑定状态（只回掩码，不回完整 openid / 手机号） */
@@ -688,8 +724,17 @@ export class WechatAuthService {
       await beforeTokens()
     }
 
-    const tokens = await this.generateTokens(userId, deviceId, clientContext, em)
-    return { status: 'bound', ...tokens }
+    const issued = await this.generateTokens(userId, deviceId, clientContext, em)
+    return {
+      status: 'bound',
+      accessToken: issued.accessToken,
+      refreshToken: issued.refreshToken,
+      sessionKey: issued.sessionKey,
+      clientType: issued.clientType,
+      signKey: issued.signKey,
+      signKeyId: issued.signKeyId,
+      signKeyExpiresAt: issued.signKeyExpiresAt,
+    }
   }
 
   private async generateTokens(
@@ -717,22 +762,31 @@ export class WechatAuthService {
       clientContext,
     )
 
-    const signKeyTtl = await this.resolveSignKeyTtl()
-    const sign = await this.miniAppSign.issue({
-      userId,
-      deviceId,
-      sessionId: tokens.sessionId,
-      ttlSeconds: signKeyTtl,
-    })
+    try {
+      const signKeyTtl = await this.resolveSignKeyTtl()
+      const sign = await this.miniAppSign.issue({
+        userId,
+        deviceId,
+        sessionId: tokens.sessionId,
+        ttlSeconds: signKeyTtl,
+      })
 
-    return {
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshTokenJti,
-      sessionKey: tokens.authSessionKey,
-      clientType: tokens.clientType,
-      signKey: sign.signKey,
-      signKeyId: sign.signKeyId,
-      signKeyExpiresAt: sign.expiresAt,
+      return {
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshTokenJti,
+        sessionKey: tokens.authSessionKey,
+        clientType: tokens.clientType,
+        signKey: sign.signKey,
+        signKeyId: sign.signKeyId,
+        signKeyExpiresAt: sign.expiresAt,
+        /** 仅内部使用（换绑保留新会话键）；不进入 wire 响应 */
+        sessionId: tokens.sessionId,
+      }
+    } catch (error) {
+      // BE-18：signKey 签发失败会让 controller 事务回滚（RT 行 / 设备绑定回滚），
+      // 但已写入的 Redis 会话不在事务内 —— 必须补偿删除本次新建的会话。
+      await this.authShared.compensateIssuedSession(userId, deviceId, tokens.sessionId)
+      throw error
     }
   }
 
