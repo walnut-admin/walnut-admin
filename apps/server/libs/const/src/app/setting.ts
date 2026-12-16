@@ -81,8 +81,6 @@ export interface IWalnutAdminConstAppSettingCapJSKeys {
 export interface IWalnutAdminConstAppSettingAuthEmailKeys {
   authEnable: number
   newUserSignup: number
-  // adminSignup 已随共享注册统一到 app-only（ADR 0043）废弃；旧配置行里的残留字段
-  // 被 Policy Center schema 丢弃，OtpSettingService.getAdminSignupEnabled 仅作历史读兼容。
   sendEnable: number
   verifyFigure: number
   verifyTtl: number
@@ -96,8 +94,6 @@ export interface IWalnutAdminConstAppSettingAuthEmailKeys {
 export interface IWalnutAdminConstAppSettingAuthSmsKeys {
   authEnable: number
   newUserSignup: number
-  // adminSignup 已随共享注册统一到 app-only（ADR 0043）废弃；旧配置行里的残留字段
-  // 被 Policy Center schema 丢弃，OtpSettingService.getAdminSignupEnabled 仅作历史读兼容。
   sendEnable: number
   verifyFigure: number
   verifyTtl: number

@@ -9,6 +9,7 @@ import {
   resolveCapabilityObligation,
   resolveLoginEntry,
   resolveMfaDecision,
+  resolveMfaSetupRequiredByPolicy,
   resolveObligationDecision,
   resolveQrConfirmationDecision,
   resolveRegistration,
@@ -669,5 +670,16 @@ describe('resolver · 统一能力视图（公开、布尔 / 枚举）', () => {
       },
     })
     expect(caps.carrier.clientType).toBe('admin-web')
+  })
+})
+
+describe('resolver · resolveMfaSetupRequiredByPolicy（AT UX hint 单一判据）', () => {
+  it.each([
+    [false, false, false],
+    [true, false, true],
+    [false, true, true],
+    [true, true, true],
+  ] as const)('requireMfa=%s requireMfaSetup=%s → %s', (requireMfa, requireMfaSetup, expected) => {
+    expect(resolveMfaSetupRequiredByPolicy({ requireMfa, requireMfaSetup })).toBe(expected)
   })
 })

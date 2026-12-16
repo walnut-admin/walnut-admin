@@ -1,8 +1,14 @@
+import type { IPolicyRuntimeResolver } from '@walnut-server/const/app/policy-runtime'
 import type { EntityManager } from 'typeorm'
 import { randomUUID } from 'node:crypto'
-import { Injectable } from '@nestjs/common'
+import { Inject, Injectable, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { InjectDataSource } from '@nestjs/typeorm'
+import {
+  AUTH_DEVICE_TRUST_DAYS_DEFAULT,
+  AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT,
+} from '@walnut-server/const/app/auth'
+import { WALNUT_ADMIN_POLICY_RUNTIME } from '@walnut-server/const/app/policy-runtime'
 import { WalnutPGConnectionName, withWalnutSystemManager } from '@walnut-server/db'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import isNil from 'lodash/isNil.js'
@@ -16,7 +22,7 @@ export interface IUserDevicePopulatedUser {
 }
 
 /** 设备信任期默认值：旧实现的硬编码 30 天，配置缺失/脏值时保持同一语义 */
-export const DEFAULT_TRUSTED_EXPIRED_DAYS = 30
+export const DEFAULT_TRUSTED_EXPIRED_DAYS = AUTH_DEVICE_TRUST_DAYS_DEFAULT
 
 /** 信任期天数归一：只接受正数，其余（含 0 / 负数 / NaN）一律回落默认 30 天 */
 export function resolveTrustedExpiredDays(value: unknown): number {
@@ -39,6 +45,10 @@ export class SysUserDeviceRepositoryService {
     @InjectDataSource(WalnutPGConnectionName)
     private readonly dataSource: DataSource,
     private readonly configService: ConfigService,
+    // Policy Center auth.session.runtime.deviceTrustDays（observe 仅预览；enforce 才应用）
+    @Optional()
+    @Inject(WALNUT_ADMIN_POLICY_RUNTIME)
+    private readonly policyRuntime?: IPolicyRuntimeResolver,
   ) {}
 
   private getManager(em?: EntityManager) {
@@ -57,8 +67,39 @@ export class SysUserDeviceRepositoryService {
    * @description calculate trusted expired date (configured days, default 30, from now)
    */
   getTrustedExpiredAt(expiredAt?: Date): Date {
+    return this.addTrustedDays(expiredAt, this.trustedExpiredDays)
+  }
+
+  private addTrustedDays(expiredAt: Date | undefined, days: number): Date {
     const start = expiredAt || AppDayjs().toDate()
-    return AppDayjs(start).add(this.trustedExpiredDays, 'day').toDate()
+    return AppDayjs(start).add(days, 'day').toDate()
+  }
+
+  /**
+   * 解析生效设备信任期（Policy Center auth.session.runtime.deviceTrustDays）：
+   * enforce 应用候选值；observe 仅记录 would_apply，使用代码默认 30；失败 / 越界回落默认。
+   */
+  async resolveTrustedExpiredDays(): Promise<number> {
+    if (this.policyRuntime === undefined) {
+      return resolveTrustedExpiredDays(this.configService.get('auth.device.trustDays'))
+    }
+    const decision = await this.policyRuntime.resolveRuntimePolicy<{
+      reuseGraceSeconds: number
+      deviceTrustDays: number
+    }>('auth.session.runtime', {
+      baseline: {
+        reuseGraceSeconds: AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT,
+        deviceTrustDays: DEFAULT_TRUSTED_EXPIRED_DAYS,
+      },
+    })
+    const value = decision.value.deviceTrustDays
+    return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 365
+      ? value
+      : DEFAULT_TRUSTED_EXPIRED_DAYS
+  }
+
+  async resolveTrustedExpiredAt(expiredAt?: Date): Promise<Date> {
+    return this.addTrustedDays(expiredAt, await this.resolveTrustedExpiredDays())
   }
 
   /**

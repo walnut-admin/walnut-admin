@@ -1,15 +1,13 @@
 import type {
   IWalnutAdminPolicyCenterBoundaryClass,
   IWalnutAdminPolicyCenterDescriptor,
+  IWalnutAdminPolicyCenterObserveStrategy,
   IWalnutAdminPolicyCenterScope,
   IWalnutAdminPolicyCenterValueSource,
 } from '@walnut/contract'
 import { createHash } from 'node:crypto'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
-import {
-  resolveAuthCleanupConfig,
-  WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS,
-} from '@walnut-server/const/app/cleanup'
+import { WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS } from '@walnut-server/const/app/cleanup'
 import {
   WalnutAdminConstInvariantSettingKeys,
   WalnutAdminConstMigratedAppSettingKeys,
@@ -30,6 +28,7 @@ import {
   LOGIN_CHANNEL_POLICY,
   LoginChannel,
   PolicyCenterBoundaryClass,
+  PolicyCenterObserveStrategy,
   QR_CONFIRM_MATRIX,
   REALM_POLICY,
   REALM_SECURITY_FLOOR,
@@ -40,7 +39,7 @@ import {
 } from '@walnut/contract'
 
 /** 目录版本（描述符结构与元数据的版本；变更描述符必须 bump） */
-export const POLICY_CENTER_CATALOG_VERSION = '1.0.0'
+export const POLICY_CENTER_CATALOG_VERSION = '1.2.0'
 
 export interface IPolicyFieldSpec {
   type: 'boolean' | 'number' | 'string' | 'enum' | 'array'
@@ -71,6 +70,12 @@ export interface IPolicyFamilyDefinition {
   failClosedValue: unknown
   /** 允许通过策略中心更新值的族（false = 只读投影 / 由既有专用 API 写） */
   valueEditable: boolean
+  /**
+   * 显式 observe 语义（descriptor.observeStrategy 的本地镜像）：
+   * - preview：仅非安全运行期调参，observe 只观测不生效；
+   * - enforce-only：安全拒绝路径 / 不变量 / 应急开关，恒 enforce。
+   */
+  observeStrategy: IWalnutAdminPolicyCenterObserveStrategy
 }
 
 const NUMBER_01: IPolicyFieldSpec = { type: 'number', integer: true, min: 0, max: 1 }
@@ -82,7 +87,7 @@ const FORCE_QUIT_STRATEGIES = Object.values(
 function defaultForceQuitConfig(): Record<string, string> {
   const S = WalnutAdminConstAppSettingForceQuitStrategy
   return {
-    updatePass: S.FORCE_COUNTDOWN_MODAL,
+    updatePass: S.FORCE_IMMEDIATE_SIGNOUT,
     resetPass: S.FORCE_COUNTDOWN_MODAL,
     updateEmail: S.FORCE_COUNTDOWN_MODAL,
     updatePhoneNumber: S.FORCE_COUNTDOWN_MODAL,
@@ -132,9 +137,17 @@ function defineFamily(input: {
   editable: boolean
   valueEditable?: boolean
   source: string
-  observeAllowed: boolean
+  observeAllowed?: boolean
+  observeStrategy?: IWalnutAdminPolicyCenterObserveStrategy
   description: string
 }): IPolicyFamilyDefinition {
+  // 显式语义优先；兼容旧调用点的 observeAllowed=false 映射为 enforce-only。
+  const observeStrategy: IWalnutAdminPolicyCenterObserveStrategy =
+    input.observeStrategy ??
+    (input.observeAllowed === true
+      ? PolicyCenterObserveStrategy.PREVIEW
+      : PolicyCenterObserveStrategy.ENFORCE_ONLY)
+  const observeAllowed = observeStrategy === PolicyCenterObserveStrategy.PREVIEW
   const descriptor: IWalnutAdminPolicyCenterDescriptor = {
     key: input.key,
     group: input.group,
@@ -149,7 +162,8 @@ function defineFamily(input: {
     consumers: input.consumers,
     editable: input.editable,
     source: input.source,
-    observeAllowed: input.observeAllowed,
+    observeAllowed,
+    observeStrategy,
     description: input.description,
   }
 
@@ -158,6 +172,7 @@ function defineFamily(input: {
     valueSchema: input.schema,
     failClosedValue: input.failClosedValue ?? input.defaultValue,
     valueEditable: input.valueEditable ?? input.editable,
+    observeStrategy,
   }
 }
 
@@ -236,7 +251,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     consumers: ['AuthPolicyService', 'RealmGuard', 'AuthClientPolicyService'],
     editable: false,
     source: 'contract:auth-policy.REALM_POLICY',
-    observeAllowed: false,
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '账号域静态下限 / 默认（安全 floor、失败语义、默认 TTL）；DB / env 不可放宽',
   }),
   defineFamily({
@@ -252,7 +267,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     consumers: ['AuthClientPolicyService', 'AuthPolicyService'],
     editable: false,
     source: 'contract:client.REALM_SECURITY_FLOOR',
-    observeAllowed: false,
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '各 realm 的 requireDevice/requireSign/requireMfa 安全下限（只读投影）',
   }),
   defineFamily({
@@ -268,7 +283,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     consumers: ['AuthPolicyService', 'resolveAuthCapabilities', 'AppAuthCapabilitiesService'],
     editable: false,
     source: 'contract:auth-policy.CLIENT_CAPABILITIES',
-    observeAllowed: false,
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '四端载体能力声明（RT 通道 / CAP / sign / MFA UI / QR UI / OPAQUE 客户端）',
   }),
   defineFamily({
@@ -284,7 +299,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     consumers: ['AuthPolicyService', 'RealmGuard', 'resolveLoginEntry'],
     editable: false,
     source: 'contract:auth-policy.CARRIER_REALM_CEILING',
-    observeAllowed: false,
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '载体允许承载的账号域静态上限（策略行只能收窄）',
   }),
   defineFamily({
@@ -300,7 +315,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     consumers: ['resolveLoginEntry', 'resolveChannelRegistration', 'resolveAuthCapabilities'],
     editable: false,
     source: 'contract:auth-policy.LOGIN_CHANNEL_POLICY',
-    observeAllowed: false,
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '登录通道静态矩阵（允许域 / 载体 / 能力 / 注册目标）',
   }),
   defineFamily({
@@ -316,7 +331,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     consumers: ['resolveRegistration', 'resolveAuthCapabilities', 'AuthPolicyService'],
     editable: false,
     source: 'contract:auth-policy.REGISTRATION_POLICY',
-    observeAllowed: false,
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '公共自助注册只落 app 域；admin 不因共享登录自动建号',
   }),
   defineFamily({
@@ -332,7 +347,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     consumers: ['resolveQrConfirmationDecision', 'QrService'],
     editable: false,
     source: 'contract:auth-policy.QR_CONFIRM_MATRIX',
-    observeAllowed: false,
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: 'QR 确认矩阵（目标域 × 确认端账号域严格同域 / neutral 票）',
   }),
   defineFamily({
@@ -348,7 +363,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     consumers: ['RealmGuard', 'AuthorizationGuard', 'JwtAccessGuard'],
     editable: false,
     source: 'server:auth-policy-invariants',
-    observeAllowed: false,
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '错误码 owner 汇总（只读，不随策略配置变化）',
   }),
   defineFamily({
@@ -364,7 +379,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     consumers: ['AppModule', 'guard-order.drift.spec'],
     editable: false,
     source: 'server:APP_GUARD order',
-    observeAllowed: false,
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '全局 guard 执行顺序（14 条；只读投影，改动必须同步 guard-order drift spec）',
   }),
   defineFamily({
@@ -388,7 +403,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     ],
     editable: false,
     source: 'contract:HKDF invariant',
-    observeAllowed: false,
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: 'HKDF info 参数属于签名 / 加密不变量，只读展示，不可由 DB/env 修改',
   }),
 
@@ -438,7 +453,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     editable: true,
     valueEditable: false,
     source: 'auth_client_policy',
-    observeAllowed: true,
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description:
       '按 (realm, clientType) 的登录 / 会话 / 义务策略行；写路径走既有管理面并经策略中心记录 revision',
   }),
@@ -459,17 +474,19 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
         change: NUMBER_01,
       },
     },
-    defaultValue: { authEnable: 0, register: 0, forget: 0, change: 0 },
+    // 与旧 app_setting seed 语义对齐（迁移前默认 OPAQUE 登录/注册/忘记/改密全开）；
+    // 读失败/非法值仍落 failClosedValue（全关），保持 fail-closed。
+    defaultValue: { authEnable: 1, register: 1, forget: 1, change: 1 },
     failClosedValue: { authEnable: 0, register: 0, forget: 0, change: 0 },
-    priority: ['policy-center', 'legacy-app-setting', 'default'],
+    priority: ['policy-center', 'default'],
     owner: 'auth-backend-owner',
     consumers: [
       'AppTechCacheAppSettingsService.getAuthOpaqueConfig',
       'Opaque login/register/forget',
     ],
     editable: true,
-    source: 'sys_policy_value (migrated from app_setting)',
-    observeAllowed: true,
+    source: 'sys_policy_value (Policy Center sole authority)',
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: 'OPAQUE 口令认证通道开关（登录 / 注册 / 忘记 / 改密）',
   }),
   defineFamily({
@@ -479,9 +496,11 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     scopeDimensions: ['global'],
     valueType: 'object',
     schema: { kind: 'object', fields: OTP_FIELDS },
+    // 与旧 app_setting seed 语义对齐（迁移前默认认证/发送开启、匿名注册关闭）；
+    // 读失败/非法值仍落 failClosedValue（authEnable/sendEnable=0），保持 fail-closed。
     defaultValue: {
-      authEnable: 0,
-      sendEnable: 0,
+      authEnable: 1,
+      sendEnable: 1,
       verifyFigure: 6,
       verifyTtl: 300,
       sendLimit: 5,
@@ -499,7 +518,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       newUserSignup: 0,
       dailyLimit: 0,
     },
-    priority: ['policy-center', 'legacy-app-setting', 'default'],
+    priority: ['policy-center', 'default'],
     owner: 'auth-backend-owner',
     consumers: [
       'OtpSettingService',
@@ -507,8 +526,8 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       'AppSettingService.getAuthSettings',
     ],
     editable: true,
-    source: 'sys_policy_value (migrated from app_setting)',
-    observeAllowed: true,
+    source: 'sys_policy_value (Policy Center sole authority)',
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '邮箱 OTP 通道开关 / 验证码长度与 TTL / 发送限流 / 注册开关（adminSignup 已废弃）',
   }),
   defineFamily({
@@ -518,9 +537,11 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     scopeDimensions: ['global'],
     valueType: 'object',
     schema: { kind: 'object', fields: OTP_FIELDS },
+    // 与旧 app_setting seed 语义对齐（迁移前默认认证/发送开启、匿名注册关闭）；
+    // 读失败/非法值仍落 failClosedValue（authEnable/sendEnable=0），保持 fail-closed。
     defaultValue: {
-      authEnable: 0,
-      sendEnable: 0,
+      authEnable: 1,
+      sendEnable: 1,
       verifyFigure: 6,
       verifyTtl: 300,
       sendLimit: 5,
@@ -538,7 +559,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       newUserSignup: 0,
       dailyLimit: 0,
     },
-    priority: ['policy-center', 'legacy-app-setting', 'default'],
+    priority: ['policy-center', 'default'],
     owner: 'auth-backend-owner',
     consumers: [
       'OtpSettingService',
@@ -546,8 +567,8 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       'AppSettingService.getAuthSettings',
     ],
     editable: true,
-    source: 'sys_policy_value (migrated from app_setting)',
-    observeAllowed: true,
+    source: 'sys_policy_value (Policy Center sole authority)',
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '短信 OTP 通道开关 / 验证码长度与 TTL / 发送限流 / 注册开关（adminSignup 已废弃）',
   }),
   defineFamily({
@@ -567,12 +588,12 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     },
     defaultValue: { authEnable: 0, newUserSignup: 1, loginLimit: 20, loginTtl: 60 },
     failClosedValue: { authEnable: 0, newUserSignup: 0, loginLimit: 20, loginTtl: 60 },
-    priority: ['policy-center', 'legacy-app-setting', 'default'],
+    priority: ['policy-center', 'default'],
     owner: 'auth-backend-owner',
     consumers: ['WechatSettingService', 'AppAuthCapabilitiesService'],
     editable: true,
-    source: 'sys_policy_value (migrated from app_setting)',
-    observeAllowed: true,
+    source: 'sys_policy_value (Policy Center sole authority)',
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '小程序微信登录开关 / 建号开关 / 登录限流',
   }),
   defineFamily({
@@ -584,12 +605,12 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     schema: { kind: 'number', integer: true, min: 0, max: 1 },
     defaultValue: 0,
     failClosedValue: 0,
-    priority: ['policy-center', 'legacy-app-setting', 'default'],
+    priority: ['policy-center', 'default'],
     owner: 'auth-backend-owner',
     consumers: ['LoginIntentSettingService.isQrEnabled', 'AppSettingService.getAuthSettings'],
     editable: true,
-    source: 'sys_policy_value (migrated from app_setting)',
-    observeAllowed: true,
+    source: 'sys_policy_value (Policy Center sole authority)',
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '扫码登录入口开关（0 关闭 / 1 开启；未配置 = 关闭 fail-closed）',
   }),
   defineFamily({
@@ -601,15 +622,15 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     schema: { kind: 'number', integer: true, min: 0, max: 1 },
     defaultValue: 0,
     failClosedValue: 0,
-    priority: ['policy-center', 'legacy-app-setting', 'default'],
+    priority: ['policy-center', 'default'],
     owner: 'auth-backend-owner',
     consumers: [
       'LoginIntentSettingService.isDeviceLoginEnabled',
       'AppSettingService.getAuthSettings',
     ],
     editable: true,
-    source: 'sys_policy_value (migrated from app_setting)',
-    observeAllowed: true,
+    source: 'sys_policy_value (Policy Center sole authority)',
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '本机桌面端一键登录入口开关（0 关闭 / 1 开启；未配置 = 关闭 fail-closed）',
   }),
   defineFamily({
@@ -624,12 +645,12 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     },
     defaultValue: { methodsRequiredCount: 1 },
     failClosedValue: { methodsRequiredCount: 1 },
-    priority: ['policy-center', 'legacy-app-setting', 'default'],
+    priority: ['policy-center', 'default'],
     owner: 'auth-backend-owner',
     consumers: ['UserMfaSharedService'],
     editable: true,
-    source: 'sys_policy_value (migrated from app_setting)',
-    observeAllowed: true,
+    source: 'sys_policy_value (Policy Center sole authority)',
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: 'MFA 必需因子数量（1..3）',
   }),
   ...(
@@ -646,14 +667,16 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       scopeDimensions: ['global'],
       valueType: 'object',
       schema: { kind: 'object', fields: { authEnable: NUMBER_01, newUserSignup: NUMBER_01 } },
-      defaultValue: { authEnable: 0, newUserSignup: 0 },
+      // 与旧 app_setting seed 语义对齐（迁移前默认 OAuth 通道开启、新用户注册关闭）；
+      // 读失败/非法值仍落 failClosedValue（全关），保持 fail-closed。
+      defaultValue: { authEnable: 1, newUserSignup: 0 },
       failClosedValue: { authEnable: 0, newUserSignup: 0 },
-      priority: ['policy-center', 'legacy-app-setting', 'default'],
+      priority: ['policy-center', 'default'],
       owner: 'auth-backend-owner',
       consumers: ['OAuth service/capabilities', 'AppSettingService.getAuthSettings'],
       editable: true,
-      source: 'sys_policy_value (migrated from app_setting)',
-      observeAllowed: true,
+      source: 'sys_policy_value (Policy Center sole authority)',
+      observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
       description: `${label} OAuth 通道开关 / 新用户注册开关`,
     }),
   ),
@@ -693,12 +716,12 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       throttleTtl: 60,
     },
     constraints: { ttlUnit: 'seconds' },
-    priority: ['policy-center', 'legacy-app-setting', 'default'],
+    priority: ['policy-center', 'default'],
     owner: 'security-owner',
     consumers: ['AppTechCacheAppSettingsService.getCapJSConfig', 'CapService', 'CapCacheService'],
     editable: true,
-    source: 'sys_policy_value (migrated from app_setting)',
-    observeAllowed: true,
+    source: 'sys_policy_value (Policy Center sole authority)',
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: 'cap.js 挑战 / 限流配置（ttl 单位为秒，禁止毫秒混用）',
   }),
   defineFamily({
@@ -710,7 +733,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     schema: { kind: 'object', fields: FORCE_QUIT_FIELDS },
     defaultValue: defaultForceQuitConfig(),
     failClosedValue: defaultForceQuitConfig(),
-    priority: ['policy-center', 'legacy-app-setting', 'default'],
+    priority: ['policy-center', 'default'],
     owner: 'security-owner',
     consumers: [
       'AppTechCacheAppSettingsService.getForceQuitConfig',
@@ -718,8 +741,8 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       'MonitorUserSharedService',
     ],
     editable: true,
-    source: 'sys_policy_value (migrated from app_setting)',
-    observeAllowed: true,
+    source: 'sys_policy_value (Policy Center sole authority)',
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '会话强制退出交互策略映射（按 revokeReason）',
   }),
   defineFamily({
@@ -731,12 +754,12 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     schema: { kind: 'array', items: 'string', minItems: 0, maxItems: 10000 },
     defaultValue: [],
     failClosedValue: [],
-    priority: ['policy-center', 'legacy-app_setting', 'default'],
+    priority: ['policy-center', 'default'],
     owner: 'security-owner',
     consumers: ['SharedIpService', 'SecurityGuard', 'IpGuard'],
     editable: true,
-    source: 'sys_policy_value (migrated from app_setting)',
-    observeAllowed: true,
+    source: 'sys_policy_value (Policy Center sole authority)',
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '永久 IP 黑名单（字符串数组；写路径经策略中心 / 既有 IP 服务）',
   }),
   defineFamily({
@@ -746,14 +769,14 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     scopeDimensions: ['global'],
     valueType: 'array',
     schema: { kind: 'array', items: 'string', minItems: 1, maxItems: 200 },
-    defaultValue: ['Mobile', 'Mac OS', 'Windows', 'UNIX', 'Linux', 'iOS', 'Android'],
+    defaultValue: ['Mobile', 'Mac OS', 'Windows', 'UNIX', 'Linux', 'iOS', 'Android', 'Ubuntu'],
     failClosedValue: [],
-    priority: ['policy-center', 'legacy-app-setting', 'default'],
+    priority: ['policy-center', 'default'],
     owner: 'security-owner',
     consumers: ['WalnutAdminGuardSecurity'],
     editable: true,
-    source: 'sys_policy_value (migrated from app_setting)',
-    observeAllowed: true,
+    source: 'sys_policy_value (Policy Center sole authority)',
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: 'User-Agent OS 白名单（空数组 = 全拒绝 fail-closed）',
   }),
   defineFamily({
@@ -777,12 +800,12 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       'WeChat',
     ],
     failClosedValue: [],
-    priority: ['policy-center', 'legacy-app-setting', 'default'],
+    priority: ['policy-center', 'default'],
     owner: 'security-owner',
     consumers: ['WalnutAdminGuardSecurity'],
     editable: true,
-    source: 'sys_policy_value (migrated from app_setting)',
-    observeAllowed: true,
+    source: 'sys_policy_value (Policy Center sole authority)',
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: 'User-Agent 浏览器白名单（空数组 = 全拒绝 fail-closed）',
   }),
 
@@ -828,7 +851,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       defaultRole: 'must be an assignable non-safe role uuid (existing setting validator)',
       dedupedLegacyKey: 'app.default.role',
     },
-    priority: ['policy-center', 'legacy-app-setting', 'default'],
+    priority: ['policy-center', 'default'],
     owner: 'system-owner',
     consumers: [
       'DataScopeService',
@@ -837,13 +860,13 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       'SysUserCrudService',
     ],
     editable: true,
-    source: 'sys_policy_value (migrated from app_setting; app.default.role deduped)',
-    observeAllowed: true,
+    source: 'sys_policy_value (Policy Center sole authority; app.default.role deduped)',
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description:
       '有效角色模式（GLOBAL/SWITCH 或 LOCAL 按用户行）/ 默认角色（并入 app.default.role）',
   }),
 
-  // ── 有界可调：保留期 / 观察 / 风险阈值（env 仍可作启动兜底）──────────────────
+  // ── 有界可调：运行期调参（preview observe 仅观测；不改变任何安全判定）───────
   defineFamily({
     key: 'auth.cleanup.retention',
     group: 'thresholds',
@@ -871,14 +894,20 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
       orphanMinAgeMs: WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS.orphanMinAgeMs,
       dryRun: false,
     },
-    priority: ['policy-center', 'env', 'default'],
+    priority: ['policy-center', 'default'],
     owner: 'auth-backend-owner',
-    consumers: ['AuthClientPolicyAuditService', 'Auth session maintenance', 'cleanup tasks'],
+    consumers: [
+      'AuthRefreshTokenPgPurgeService',
+      'AuthRefreshLegacyReportService',
+      'AuthOrphanSessionPurgeService',
+      'AuthClientPolicyAuditService',
+      'SysLogAuthPurgeService',
+    ],
     editable: true,
-    source:
-      'sys_policy_value / env AUTH_RT_RETENTION_DAYS / AUTH_LOG_RETENTION_DAYS / AUTH_CLEANUP_DRY_RUN',
-    observeAllowed: true,
-    description: '清理保留期 / dry-run（RT 7d、sys_log_auth 180d 默认；env 仍可覆盖兜底）',
+    source: 'sys_policy_value',
+    observeStrategy: PolicyCenterObserveStrategy.PREVIEW,
+    description:
+      '清理保留期 / dry-run（RT 7d、sys_log_auth 180d 默认；observe 仅观测候选值不生效）',
   }),
   defineFamily({
     key: 'auth.observation.thresholds',
@@ -899,10 +928,14 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     failClosedValue: { windowDays: 30, expiryWarningDays: 7, minSamples: 0, allowDenyRate: 0 },
     priority: ['policy-center', 'default'],
     owner: 'auth-backend-owner',
-    consumers: ['observe metrics', 'policy center exceptions / expiry warnings'],
+    consumers: [
+      'PolicyCenterObservationService',
+      'PolicyCenterRuntimeService',
+      'policy center expiry warnings / runbook',
+    ],
     editable: true,
     source: 'sys_policy_value',
-    observeAllowed: true,
+    observeStrategy: PolicyCenterObserveStrategy.PREVIEW,
     description: '30 天观察窗口 / 到期前提醒窗口 / 观察晋升 enforce 的最小样本与拒绝率阈值',
   }),
   defineFamily({
@@ -954,15 +987,76 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     owner: 'security-owner',
     consumers: [
       'SecurityRiskConfigService',
-      'failedLogin.service',
-      'rate limit thresholds',
-      'Migration batch wires consumers',
+      'SecurityRiskService',
+      'SecurityRiskFailedLoginService',
+      'SecurityRiskRateService',
+      'SecurityRiskDeviceService',
+      'SecurityRiskUserDeviceService',
     ],
     editable: true,
     source: 'sys_policy_value / security/risk.config.service.ts defaults',
-    observeAllowed: true,
+    observeStrategy: PolicyCenterObserveStrategy.PREVIEW,
     description:
-      '失败登录 / 限流 / 风险等级 / 设备新鲜度阈值（有界可调；消费方接线由配置迁移批次完成）',
+      '失败登录 / 限流 / 风险等级 / 设备新鲜度阈值（observe 仅记录 would_apply / would_deny，安全基准值不变）',
+  }),
+
+  defineFamily({
+    key: 'auth.session.runtime',
+    group: 'session',
+    boundaryClass: PolicyCenterBoundaryClass.BOUNDED_TUNABLE,
+    scopeDimensions: ['global'],
+    valueType: 'object',
+    schema: {
+      kind: 'object',
+      fields: {
+        reuseGraceSeconds: { type: 'number', integer: true, min: 0, max: 300 },
+        deviceTrustDays: { type: 'number', integer: true, min: 1, max: 365 },
+      },
+    },
+    defaultValue: { reuseGraceSeconds: 10, deviceTrustDays: 30 },
+    failClosedValue: { reuseGraceSeconds: 10, deviceTrustDays: 30 },
+    constraints: { floor: 'reuseGraceSeconds >= 0 / deviceTrustDays >= 1（代码常量兜底）' },
+    priority: ['policy-center', 'default'],
+    owner: 'auth-backend-owner',
+    consumers: [
+      'AuthRefreshSharedService',
+      'AuthClientPolicyService',
+      'SysUserDeviceRepositoryService',
+      'SysUserDeviceSharedService',
+    ],
+    editable: true,
+    source: 'sys_policy_value',
+    observeStrategy: PolicyCenterObserveStrategy.PREVIEW,
+    description:
+      '会话运行期调参：旧 jti 重放宽限（0..300s，默认 10）与设备信任期（1..365 天，默认 30）',
+  }),
+  defineFamily({
+    key: 'auth.event-bus.tunables',
+    group: 'observability',
+    boundaryClass: PolicyCenterBoundaryClass.BOUNDED_TUNABLE,
+    scopeDimensions: ['global'],
+    valueType: 'object',
+    schema: {
+      kind: 'object',
+      fields: {
+        publishTimeoutMs: { type: 'number', integer: true, min: 1, max: 60000 },
+        socketReconcileIntervalMs: { type: 'number', integer: true, min: 5000, max: 3600000 },
+      },
+    },
+    defaultValue: { publishTimeoutMs: 500, socketReconcileIntervalMs: 60000 },
+    failClosedValue: { publishTimeoutMs: 500, socketReconcileIntervalMs: 60000 },
+    constraints: {
+      emergencySwitch: 'AUTH_EVENT_BUS_ENABLED=false（env 回滚本地事件）',
+      channel: '由 APP_CACHE_PREFIX 派生，不在策略面',
+    },
+    priority: ['policy-center', 'default'],
+    owner: 'observability-owner',
+    consumers: ['AuthEventBusService', 'SocketReconcileService'],
+    editable: true,
+    source: 'sys_policy_value',
+    observeStrategy: PolicyCenterObserveStrategy.PREVIEW,
+    description:
+      '事件总线运行期调参：publish 超时（1..60000ms，默认 500）与 socket reconcile 周期（5000..3600000ms，默认 60000）',
   }),
 
   // ── 限时例外（只读登记）────────────────────────────────────────────────────
@@ -979,7 +1073,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     consumers: ['AuthPolicyService.evaluateCap', 'auth-admission-overrides.spec'],
     editable: false,
     source: 'const/app/auth-admission-overrides.ts',
-    observeAllowed: false,
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '静态准入 override 登记（owner/reason/expiresAt；到期即失败，不得静默续期）',
   }),
 
@@ -997,7 +1091,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     consumers: ['RealmGuard', 'AuthPolicyService.getAdmissionMode', 'startup gate'],
     editable: false,
     source: 'env AUTH_ADMISSION_MODE',
-    observeAllowed: false,
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '全局路由准入 kill switch / 应急兜底（env 唯一真源；生产禁止默认 observe）',
   }),
   defineFamily({
@@ -1013,7 +1107,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     consumers: ['assertAuthObserveAllowedInProd', 'startup gate'],
     editable: false,
     source: 'env AUTH_ALLOW_OBSERVE_IN_PROD',
-    observeAllowed: false,
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '生产 observe 临时豁免（仅显式 1/true；不得长期使用）',
   }),
   defineFamily({
@@ -1043,7 +1137,7 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     consumers: ['deployment / startup diagnostics'],
     editable: false,
     source: 'env presence only (never exposes values)',
-    observeAllowed: false,
+    observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
     description: '密钥 / 供应商 env 存在性（只回布尔，不暴露任何秘密值）',
   }),
 ])
@@ -1311,26 +1405,6 @@ export function resolveBootstrapEnvFamily(
   return null
 }
 
-export function resolveCleanupFamily(): {
-  value: unknown
-  source: IWalnutAdminPolicyCenterValueSource
-} {
-  const envConfig = resolveAuthCleanupConfig()
-  const defaults = WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS
-  const equalsDefaults = (Object.keys(defaults) as Array<keyof typeof defaults>).every(
-    (key) => envConfig[key] === defaults[key],
-  )
-  return {
-    value: {
-      rtRetentionDays: envConfig.rtRetentionDays,
-      logRetentionDays: envConfig.logRetentionDays,
-      orphanMinAgeMs: envConfig.orphanMinAgeMs,
-      dryRun: envConfig.dryRun,
-    },
-    source: equalsDefaults ? 'default' : 'env',
-  }
-}
-
 export function isPolicyFamilyKey(key: string): boolean {
   return POLICY_FAMILY_BY_KEY.has(key)
 }
@@ -1338,6 +1412,17 @@ export function isPolicyFamilyKey(key: string): boolean {
 export function isEditablePolicyFamilyKey(key: string): boolean {
   const family = POLICY_FAMILY_BY_KEY.get(key)
   return family !== undefined && family.valueEditable
+}
+
+/** 该族是否允许 preview observe（安全族恒 false，更新 observe 必须被拒绝） */
+export function isPreviewObservePolicyFamily(key: string): boolean {
+  return POLICY_FAMILY_BY_KEY.get(key)?.observeStrategy === PolicyCenterObserveStrategy.PREVIEW
+}
+
+/** 该族是否恒 enforce（安全拒绝路径 / 不变量 / 应急开关） */
+export function isEnforceOnlyPolicyFamily(key: string): boolean {
+  const family = POLICY_FAMILY_BY_KEY.get(key)
+  return family !== undefined && family.observeStrategy === PolicyCenterObserveStrategy.ENFORCE_ONLY
 }
 
 export function familyScopeMatches(

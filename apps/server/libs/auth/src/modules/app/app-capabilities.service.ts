@@ -4,7 +4,7 @@ import type {
   IWalnutAdminAuthResolverPolicyInput,
 } from '../admission/auth-policy.resolver'
 import type { IOtpType } from '../otp/const/otp.const'
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
 import { toSettingBoolean } from '@walnut-server/const/app/setting'
@@ -37,7 +37,7 @@ import {
  * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md
  */
 @Injectable()
-export class AppAuthCapabilitiesService implements OnModuleInit {
+export class AppAuthCapabilitiesService implements OnApplicationBootstrap {
   private readonly logger = new Logger(AppAuthCapabilitiesService.name)
 
   constructor(
@@ -50,9 +50,31 @@ export class AppAuthCapabilitiesService implements OnModuleInit {
 
   /**
    * 启动诊断（§8.3）：通道开着但供应商凭据缺失时 warn（不含密钥）。
-   * 不阻断启动 —— capabilities 的 `configured=false` 让客户端提前提示。
+   * 不阻断启动；放在 `onApplicationBootstrap`，等所有 `onModuleInit`（含 APP:SETTING
+   * 预热）完成后再读，避免新库首启在预热前打 cache-missing 告警（AU-25）。
    */
-  async onModuleInit(): Promise<void> {
+  async onApplicationBootstrap(): Promise<void> {
+    // 预热前/worker 未起时缓存为空是正常冷启动：跳过诊断，不触发 cache-missing 告警
+    // （请求路径仍按 fail-closed 默认值）；缓存读取本身失败仍记录 warn。
+    let cached: unknown
+    try {
+      cached = await this.appSettingsService.getAppSettings()
+    } catch (error) {
+      this.logger.warn(
+        `[AppAuthCapabilities] settings cache read failed at startup; skipping capability diagnostic: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+      return
+    }
+
+    if (cached === null || cached === undefined) {
+      this.logger.log(
+        '[AppAuthCapabilities] settings cache not warmed yet; skipping startup capability diagnostic',
+      )
+      return
+    }
+
     for (const type of ['sms', 'email'] as const) {
       try {
         const [enabled, sendEnabled] = await Promise.all([

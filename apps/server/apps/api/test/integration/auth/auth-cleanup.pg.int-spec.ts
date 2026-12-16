@@ -1,13 +1,14 @@
 import type { INestApplication } from '@nestjs/common'
 import type { DataSource } from 'typeorm'
 import { createHash, randomUUID } from 'node:crypto'
-import process from 'node:process'
 import { SchedulerRegistry } from '@nestjs/schedule'
 import {
   AuthClientPolicyAuditService,
   AuthOrphanSessionPurgeService,
   AuthRefreshLegacyReportService,
   AuthRefreshTokenPgPurgeService,
+  PolicyCenterRuntimeCache,
+  PolicyCenterService,
 } from '@walnut-server/auth'
 import {
   AppTechCacheCleanupTaskRunnerService,
@@ -21,6 +22,7 @@ import {
 import {
   buildAuthCleanupMetricKey,
   parseAuthCleanupMetricRecord,
+  WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS,
   WalnutAdminConstAppCleanupJob,
 } from '@walnut-server/const/app/cleanup'
 import { WalnutAdminConstAppCronTaskNames } from '@walnut-server/const/app/task'
@@ -70,13 +72,26 @@ describe('r3-b2 清理任务（真实 PG + Redis）', () => {
   let cleanupRunner: AppTechCacheCleanupTaskRunnerService
   let authMetrics: AuthMetricsService
   let tasksService: AppTechTasksService
+  let policyCenter: PolicyCenterService
 
   const seed = randomUUID().slice(0, 8)
   const unique = (prefix: string) => `${prefix}-${seed}`
   let userId = ''
   const deviceKeys: string[] = []
-  const originalDryRun = process.env.AUTH_CLEANUP_DRY_RUN
-  const originalRtRetention = process.env.AUTH_RT_RETENTION_DAYS
+
+  async function setCleanupPolicy(patch: {
+    rtRetentionDays?: number
+    logRetentionDays?: number
+    orphanMinAgeMs?: number
+    dryRun?: boolean
+  }): Promise<void> {
+    await policyCenter.updateFamilyValueSystem({
+      key: 'auth.cleanup.retention',
+      value: { ...WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS, ...patch },
+      reason: 'auth-cleanup-it',
+    })
+    app.get(PolicyCenterRuntimeCache).clear()
+  }
 
   async function insertRt(input: {
     jti: string
@@ -154,9 +169,7 @@ describe('r3-b2 清理任务（真实 PG + Redis）', () => {
     cleanupRunner = app.get(AppTechCacheCleanupTaskRunnerService)
     authMetrics = app.get(AuthMetricsService)
     tasksService = app.get(AppTechTasksService)
-
-    delete process.env.AUTH_CLEANUP_DRY_RUN
-    process.env.AUTH_RT_RETENTION_DAYS = '7'
+    policyCenter = app.get(PolicyCenterService)
 
     const userRows: Array<{ id: string }> = await pgDataSource.query(
       'INSERT INTO sys_user (user_name) VALUES ($1) RETURNING id',
@@ -176,12 +189,6 @@ describe('r3-b2 清理任务（真实 PG + Redis）', () => {
 
   afterAll(async () => {
     if (app === undefined) return
-
-    if (originalDryRun === undefined) delete process.env.AUTH_CLEANUP_DRY_RUN
-    else process.env.AUTH_CLEANUP_DRY_RUN = originalDryRun
-
-    if (originalRtRetention === undefined) delete process.env.AUTH_RT_RETENTION_DAYS
-    else process.env.AUTH_RT_RETENTION_DAYS = originalRtRetention
 
     // 只清本 spec 的键：会话按 user 前缀；清理记录按固定 job 键（不 FLUSH）
     if (cacheService !== undefined && userId !== '') {
@@ -335,7 +342,7 @@ describe('r3-b2 清理任务（真实 PG + Redis）', () => {
 
     // dry-run：只报告，不删（会话在 real run 之后创建，确保扫描时仍存在）
     await setSession(dryRunSid, Date.now() - 2 * 3600_000)
-    process.env.AUTH_CLEANUP_DRY_RUN = 'true'
+    await setCleanupPolicy({ dryRun: true })
     const dryRunCount = await orphanService.purgeOrphanAuthSessions()
     expect(dryRunCount).toBeGreaterThanOrEqual(1)
     expect(await cacheService.get(sessionKey(dryRunSid))).not.toBeNull()
@@ -346,14 +353,14 @@ describe('r3-b2 清理任务（真实 PG + Redis）', () => {
     expect(dryRunRecord?.dryRun).toBe(true)
     expect(dryRunRecord?.lastDeleted).toBeGreaterThanOrEqual(1)
 
-    delete process.env.AUTH_CLEANUP_DRY_RUN
+    await setCleanupPolicy({ dryRun: false })
     await orphanService.purgeOrphanAuthSessions()
     expect(await cacheService.get(sessionKey(dryRunSid))).toBeNull()
 
     // 最后一次再跑 dry-run，把 Redis 记录恢复成 dryRun=true，供最终指标读回用例断言
-    process.env.AUTH_CLEANUP_DRY_RUN = 'true'
+    await setCleanupPolicy({ dryRun: true })
     await orphanService.purgeOrphanAuthSessions()
-    delete process.env.AUTH_CLEANUP_DRY_RUN
+    await setCleanupPolicy({ dryRun: false })
   })
 
   it('sys_log_auth 保留期：只删 180 天外；system 事务生效；第二次 0 行', async () => {
@@ -373,11 +380,11 @@ describe('r3-b2 清理任务（真实 PG + Redis）', () => {
 
     // dry-run：只报数，行保留
     await insertAuthLog(200)
-    process.env.AUTH_CLEANUP_DRY_RUN = 'true'
+    await setCleanupPolicy({ dryRun: true })
     const wouldDelete = await logPurgeService.purgeAuthLogs()
     expect(wouldDelete).toBeGreaterThanOrEqual(1)
     expect(await countOurAuthLogs()).toBe(2)
-    delete process.env.AUTH_CLEANUP_DRY_RUN
+    await setCleanupPolicy({ dryRun: false })
   })
 
   it('legacy RT 报告：只读，计数不减；指标 lastDeleted 为发现数', async () => {

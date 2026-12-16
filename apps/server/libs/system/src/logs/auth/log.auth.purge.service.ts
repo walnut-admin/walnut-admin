@@ -1,11 +1,13 @@
-import { Injectable, Logger } from '@nestjs/common'
+import type { IPolicyRuntimeResolver } from '@walnut-server/const/app/policy-runtime'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { Cron } from '@nestjs/schedule'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { AppTechCacheCleanupTaskRunnerService } from '@walnut-server/cache'
 import {
-  resolveAuthCleanupConfig,
+  resolveAuthCleanupConfigWithPolicy,
   WalnutAdminConstAppCleanupJob,
 } from '@walnut-server/const/app/cleanup'
+import { WALNUT_ADMIN_POLICY_RUNTIME } from '@walnut-server/const/app/policy-runtime'
 import { WalnutAdminConstAppCronTaskNames } from '@walnut-server/const/app/task'
 import { runInWalnutSystemTransaction, WalnutPGConnectionName } from '@walnut-server/db'
 import { extractPgReturningRows } from '@walnut-server/utils/pg-query-result'
@@ -18,13 +20,9 @@ const AUTH_LOG_PURGE_MAX_BATCHES = 20
 
 /**
  * `sys_log_auth` 保留期清理（R3-B2）。
- *
- * - 判据：`authenticated_at < now() - AUTH_LOG_RETENTION_DAYS`（默认 180 天，env 最小 30）；
- * - **必须走 `runInWalnutSystemTransaction`**：`sys_log_auth` 在数据权限注册表里，cron
- *   没有请求用户；池级 manager 的 DELETE 会被 RLS 过滤成 0 行（静默不删）；
- * - 批处理：`DELETE ... WHERE id IN (SELECT ... LIMIT N FOR UPDATE SKIP LOCKED)`，
- *   每批一个 system 事务，避免长事务；
- * - dry-run 只 count 不删；每日 04:30。
+ * 判据 `authenticated_at < now() - logRetentionDays`（Policy Center auth.cleanup.retention，
+ * 默认 180 天 / 最小 30）；必须走 system 事务，否则 RLS 把 DELETE 过滤成 0 行。
+ * 批处理 SKIP LOCKED；dry-run 只 count 不删；每日 04:30。
  */
 @Injectable()
 export class SysLogAuthPurgeService {
@@ -34,6 +32,9 @@ export class SysLogAuthPurgeService {
     @InjectDataSource(WalnutPGConnectionName)
     private readonly dataSource: DataSource,
     private readonly cleanupRunner: AppTechCacheCleanupTaskRunnerService,
+    @Optional()
+    @Inject(WALNUT_ADMIN_POLICY_RUNTIME)
+    private readonly policyRuntime?: IPolicyRuntimeResolver,
   ) {}
 
   @Cron('0 30 4 * * *', {
@@ -41,7 +42,7 @@ export class SysLogAuthPurgeService {
     waitForCompletion: true,
   })
   async purgeAuthLogs(): Promise<number | null> {
-    const config = resolveAuthCleanupConfig()
+    const { config } = await resolveAuthCleanupConfigWithPolicy(this.policyRuntime)
 
     const result = await this.cleanupRunner.run({
       job: WalnutAdminConstAppCleanupJob.PURGE_AUTH_LOGS,

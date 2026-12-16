@@ -380,6 +380,17 @@ function failureRequiresMfa(realm: IWalnutAdminRealm): boolean {
 }
 
 /**
+ * AT `mfaSetupRequired` UX 提示：策略字段 OR requireMfa，决定登录后是否先引导 MFA；
+ * 仅提示、不是授权判据——真正拒绝由 `WalnutAdminGuardMFA` 按实时策略执行。
+ */
+export function resolveMfaSetupRequiredByPolicy(policy: {
+  requireMfa: boolean
+  requireMfaSetup: boolean
+}): boolean {
+  return policy.requireMfa === true || policy.requireMfaSetup === true
+}
+
+/**
  * MFA 义务：strict 域读失败 / status=false 要求 MFA；floor 域按安全下限。
  * requireMfaSetup = 策略字段（或 realm 默认）OR requireMfa；
  * visitor 豁免仅在 requireMfa=false 且 effective 集合恰为 visitor（null 不豁免）。

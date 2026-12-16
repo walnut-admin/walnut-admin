@@ -39,7 +39,6 @@ const PROCESS_ENV_ALLOWLIST: ReadonlyArray<{
 
 /** 已经迁到 getProcessEnv() 的运行时读取文件（锁定回退） */
 const RUNTIME_READERS_MIGRATED = [
-  'libs/const/src/app/cleanup.ts',
   'libs/cache/src/cache.service.ts',
   'libs/observability/src/event-bus/event-bus.config.ts',
   'apps/api/src/app/schedule.composition.ts',
@@ -141,6 +140,17 @@ describe('env 访问边界：生产源码禁止裸 process.env（配置层与低
       expect(entry, `${file} 应存在`).toBeDefined()
       expect(entry?.code, `${file} 应使用 getProcessEnv()`).toContain('getProcessEnv')
     }
+  })
+
+  it('cleanup 配置不读任何 env（Policy Center auth.cleanup.retention 唯一定源）', () => {
+    const entry = sourceEntries.find(
+      (candidate) => candidate.file === 'libs/const/src/app/cleanup.ts',
+    )
+    expect(entry, 'libs/const/src/app/cleanup.ts 应在扫描结果中').toBeDefined()
+    expect(entry?.code, 'cleanup.ts 不应再含 env 读取').not.toContain('getProcessEnv')
+    expect(entry?.code, 'cleanup.ts 不应再含 AUTH_RT_RETENTION_DAYS').not.toContain(
+      'AUTH_RT_RETENTION_DAYS',
+    )
   })
 
   it('client-policy 的 AUTH_CLIENT_* env 兜底层文件已删除', () => {

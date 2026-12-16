@@ -1,21 +1,13 @@
 import type { IPolicyCenterActor, IPolicyCenterSimulateInput } from '@walnut-server/auth'
 import type { WalnutTxContext } from '@walnut-server/db'
 import type { IWalnutAdminAccessTokenPayload, IWalnutAdminPolicyCenterMode } from '@walnut/contract'
-import {
-  Body,
-  Controller,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  Patch,
-  Post,
-  Query,
-} from '@nestjs/common'
+import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post, Query } from '@nestjs/common'
 import { ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger'
 import { PolicyCenterService } from '@walnut-server/auth'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
+import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
+import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import {
   RequireRealm,
   WalnutAdminDecoratorHasPermission,
@@ -48,6 +40,19 @@ function actorOf(user: IWalnutAdminAccessTokenPayload): IPolicyCenterActor {
 
 function optionalQueryString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
+}
+
+function optionalQueryInteger(value: unknown, field: string): number | undefined {
+  const raw = optionalQueryString(value)
+  if (raw === undefined) return undefined
+  if (!/^-?\d+$/.test(raw)) {
+    throw new WalnutAdminExceptionRequestDataError(`${field} 必须是整数`)
+  }
+  const parsed = Number(raw)
+  if (!Number.isSafeInteger(parsed)) {
+    throw new WalnutAdminExceptionRequestDataError(`${field} 超出安全整数范围`)
+  }
+  return parsed
 }
 
 /**
@@ -93,17 +98,22 @@ export class PolicyCenterController {
   })
   @WalnutAdminDecoratorVisitorDeny()
   async effective(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Query('key') key?: string,
     @Query('realm') realm?: string,
     @Query('clientType') clientType?: string,
   ) {
-    const result = await this.policyCenterService.getEffective({
-      ...(optionalQueryString(key) === undefined ? {} : { key: optionalQueryString(key)! }),
-      ...(optionalQueryString(realm) === undefined ? {} : { realm: optionalQueryString(realm)! }),
-      ...(optionalQueryString(clientType) === undefined
-        ? {}
-        : { clientType: optionalQueryString(clientType)! }),
-    })
+    const result = await this.policyCenterService.getEffective(
+      {
+        ...(optionalQueryString(key) === undefined ? {} : { key: optionalQueryString(key)! }),
+        ...(optionalQueryString(realm) === undefined ? {} : { realm: optionalQueryString(realm)! }),
+        ...(optionalQueryString(clientType) === undefined
+          ? {}
+          : { clientType: optionalQueryString(clientType)! }),
+      },
+      undefined,
+      actorOf(user),
+    )
     return plainToInstance(PolicyCenterDTOEffectiveResponse, result)
   }
 
@@ -139,6 +149,7 @@ export class PolicyCenterController {
   })
   @WalnutAdminDecoratorVisitorDeny()
   async revisions(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Query('policyKey') policyKey?: string,
     @Query('scopeKey') scopeKey?: string,
     @Query('kind') kind?: string,
@@ -148,26 +159,29 @@ export class PolicyCenterController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    const result = await this.policyCenterService.listRevisions({
-      ...(optionalQueryString(policyKey) === undefined
-        ? {}
-        : { policyKey: optionalQueryString(policyKey)! }),
-      ...(optionalQueryString(scopeKey) === undefined
-        ? {}
-        : { scopeKey: optionalQueryString(scopeKey)! }),
-      ...(optionalQueryString(kind) === undefined ? {} : { kind: optionalQueryString(kind)! }),
-      ...(optionalQueryString(actorId) === undefined
-        ? {}
-        : { actorId: optionalQueryString(actorId)! }),
-      ...(optionalQueryString(from) === undefined ? {} : { from: optionalQueryString(from)! }),
-      ...(optionalQueryString(to) === undefined ? {} : { to: optionalQueryString(to)! }),
-      ...(optionalQueryString(page) === undefined
-        ? {}
-        : { page: Number.parseInt(optionalQueryString(page)!, 10) }),
-      ...(optionalQueryString(pageSize) === undefined
-        ? {}
-        : { pageSize: Number.parseInt(optionalQueryString(pageSize)!, 10) }),
-    })
+    const result = await this.policyCenterService.listRevisions(
+      {
+        ...(optionalQueryString(policyKey) === undefined
+          ? {}
+          : { policyKey: optionalQueryString(policyKey)! }),
+        ...(optionalQueryString(scopeKey) === undefined
+          ? {}
+          : { scopeKey: optionalQueryString(scopeKey)! }),
+        ...(optionalQueryString(kind) === undefined ? {} : { kind: optionalQueryString(kind)! }),
+        ...(optionalQueryString(actorId) === undefined
+          ? {}
+          : { actorId: optionalQueryString(actorId)! }),
+        ...(optionalQueryString(from) === undefined ? {} : { from: optionalQueryString(from)! }),
+        ...(optionalQueryString(to) === undefined ? {} : { to: optionalQueryString(to)! }),
+        ...(optionalQueryInteger(page, 'page') === undefined
+          ? {}
+          : { page: optionalQueryInteger(page, 'page')! }),
+        ...(optionalQueryInteger(pageSize, 'pageSize') === undefined
+          ? {}
+          : { pageSize: optionalQueryInteger(pageSize, 'pageSize')! }),
+      },
+      actorOf(user),
+    )
     return plainToInstance(PolicyCenterDTORevisionListResponse, result)
   }
 
@@ -180,10 +194,13 @@ export class PolicyCenterController {
     DTO: PolicyCenterDTORevisionView,
   })
   @WalnutAdminDecoratorVisitorDeny()
-  async revision(@Param('id') id: string) {
+  async revision(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorParamUuid('id') id: string,
+  ) {
     return plainToInstance(
       PolicyCenterDTORevisionView,
-      await this.policyCenterService.getRevision(id),
+      await this.policyCenterService.getRevision(id, actorOf(user)),
     )
   }
 
@@ -195,7 +212,10 @@ export class PolicyCenterController {
     DTO: PolicyCenterDTOSimulationResponse,
   })
   @WalnutAdminDecoratorVisitorDeny()
-  async simulate(@Body() payload: PolicyCenterDTOSimulateRequest) {
+  async simulate(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @Body() payload: PolicyCenterDTOSimulateRequest,
+  ) {
     const input: IPolicyCenterSimulateInput = {
       ...(typeof payload.matrix === 'boolean' ? { matrix: payload.matrix } : {}),
       ...(Array.isArray(payload.clientPolicies)
@@ -223,10 +243,15 @@ export class PolicyCenterController {
           }
         : {}),
       ...(typeof payload.capabilities === 'boolean' ? { capabilities: payload.capabilities } : {}),
+      ...(payload.observation !== undefined &&
+      payload.observation !== null &&
+      typeof payload.observation === 'object'
+        ? { observation: payload.observation as IPolicyCenterSimulateInput['observation'] }
+        : {}),
     }
     return plainToInstance(
       PolicyCenterDTOSimulationResponse,
-      await this.policyCenterService.simulate(input),
+      await this.policyCenterService.simulate(input, actorOf(user)),
     )
   }
 

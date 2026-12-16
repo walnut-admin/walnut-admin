@@ -7,6 +7,7 @@ import {
   WalnutAdminExceptionRequestDataError,
 } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
+import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import {
   ClientType,
   ClientTypeList,
@@ -27,10 +28,14 @@ interface IHarnessOptions {
   policyValuesReadThrows?: boolean
   config?: Record<string, unknown>
   policyRows?: Record<string, Record<string, unknown>>
+  seedPolicyValues?: Record<string, unknown>
 }
 
 function createHarness(options: IHarnessOptions = {}) {
   const values = new Map<string, { value: unknown; version: number; updatedAt: Date }>()
+  for (const [key, value] of Object.entries(options.seedPolicyValues ?? {})) {
+    values.set(key, { value, version: 1, updatedAt: new Date('2026-12-16T00:00:00.000Z') })
+  }
   const modes = new Map<string, PolicyModeEntity>()
   const revisions: PolicyRevisionEntity[] = []
   const legacy = new Map<string, string>(Object.entries(options.legacySettings ?? {}))
@@ -286,7 +291,7 @@ describe('policy center service · catalog / effective / exceptions', () => {
     expect(catalog.descriptors.length).toBeGreaterThan(20)
   })
 
-  it('effective：客户端策略来自 auth_client_policy，静态矩阵只读，app_setting 迁移键按 policy-center > legacy > default 解析', async () => {
+  it('effective：客户端策略来自 auth_client_policy，静态矩阵只读，迁移键按 policy-center > default 解析（legacy 缓存不再回读）', async () => {
     const h = createHarness({
       policyRows: {
         'admin:admin-web': { realm: 'admin', clientType: 'admin-web', maxSessions: 8, version: 3 },
@@ -337,9 +342,19 @@ describe('policy center service · catalog / effective / exceptions', () => {
     expect(realmPolicy.source).toBe('contract')
     expect((realmPolicy.value as Record<string, unknown>).admin).toBeDefined()
 
+    // Policy Center 唯一权威：旧 APP:SETTING 缓存行不再回读；未写入策略行时回落 descriptor 默认
     const email = effectiveItem(result, 'app.auth.email')
-    expect(email.source).toBe('legacy-app-setting')
-    expect(email.value).toMatchObject({ authEnable: 1, sendEnable: 1 })
+    expect(email.source).toBe('default')
+    expect(email.value).toMatchObject({
+      authEnable: 1,
+      sendEnable: 1,
+      verifyFigure: 6,
+      verifyTtl: 300,
+      sendLimit: 5,
+      sendTtl: 600,
+      newUserSignup: 0,
+      dailyLimit: 0,
+    })
     expect(email.value).not.toHaveProperty('adminSignup')
 
     const wechat = effectiveItem(result, 'app.auth.wechat')
@@ -374,16 +389,6 @@ describe('policy center service · catalog / effective / exceptions', () => {
   })
 
   it('effective：读失败 fail-closed 且标记 readFailed（不回落宽松默认）', async () => {
-    const throwing = createHarness({ legacyReadThrows: true })
-    const result = await throwing.service.getEffective({ key: 'app.auth.email' })
-    expect(result.readFailed).toBe(true)
-    expect(result.items).toHaveLength(1)
-    expect(result.items[0]).toMatchObject({
-      readFailed: true,
-      source: 'read-failed',
-      value: { authEnable: 0, sendEnable: 0, newUserSignup: 0 },
-    })
-
     const dbDown = createHarness({ policyValuesReadThrows: true })
     const dbResult = await dbDown.service.getEffective({ key: 'app.auth.wechat' })
     expect(dbResult.readFailed).toBe(true)
@@ -392,13 +397,31 @@ describe('policy center service · catalog / effective / exceptions', () => {
       source: 'read-failed',
       value: { authEnable: 0, newUserSignup: 0 },
     })
+
+    // 默认开启的通道在读失败时仍必须落 failClosedValue（不得回落宽松默认）
+    const opaqueResult = await dbDown.service.getEffective({ key: 'app.auth.opaque' })
+    expect(opaqueResult.readFailed).toBe(true)
+    expect(opaqueResult.items[0]).toMatchObject({
+      readFailed: true,
+      source: 'read-failed',
+      value: { authEnable: 0, register: 0, forget: 0, change: 0 },
+    })
   })
 
-  it('effective：非法存储值标记 invalid 并使用失败关闭值', async () => {
-    const h = createHarness({ legacySettings: { 'app.auth.email': '{"authEnable":2}' } })
+  it('effective：非法存储值标记 invalid 并使用失败关闭值；legacy APP:SETTING 缓存不再回读', async () => {
+    const h = createHarness({
+      seedPolicyValues: { 'app.auth.email': { authEnable: 2 } },
+      legacySettings: { 'app.auth.wechat': '{"authEnable":1,"newUserSignup":1}' },
+    })
     const result = await h.service.getEffective({ key: 'app.auth.email' })
     expect(result.items[0]).toMatchObject({ source: 'invalid', readFailed: false })
     expect(result.items[0]?.value).toMatchObject({ authEnable: 0, sendEnable: 0 })
+
+    const legacy = createHarness({
+      legacySettings: { 'app.auth.wechat': '{"authEnable":1,"newUserSignup":1}' },
+    })
+    const wechat = await legacy.service.getEffective({ key: 'app.auth.wechat' })
+    expect(wechat.items[0]).toMatchObject({ source: 'default', version: 0 })
   })
 
   it('exceptions 视图包含 active/expired 统计与 owner/reason/expiresAt', () => {
@@ -417,6 +440,70 @@ describe('policy center service · catalog / effective / exceptions', () => {
 })
 
 describe('policy center service · update / revision / rollback', () => {
+  it('更新后 APP:SETTING 投影包含全部迁移键默认值 + 策略覆盖值 + 通用键，不回灌 legacy 迁移行', async () => {
+    const h = createHarness({
+      legacySettings: {
+        'app.functional.front': JSON.stringify({ fullScreen: '1' }),
+        'app.auth.email': JSON.stringify({ legacyShadow: true }),
+      },
+    })
+    await h.service.updateFamilyValue({
+      key: 'app.auth.qrcode',
+      value: 1,
+      expectedVersion: 0,
+      reason,
+      actor,
+    })
+    const setAppSettingsMock = h.cache.setAppSettings as unknown as {
+      mock: { calls: Array<[Record<string, string>]> }
+    }
+    const projected = setAppSettingsMock.mock.calls.at(-1)?.[0] ?? {}
+    expect(projected['app.functional.front']).toBe(JSON.stringify({ fullScreen: '1' }))
+    expect(JSON.parse(projected['app.auth.qrcode']!)).toBe(1)
+    expect(JSON.parse(projected['app.auth.opaque']!)).toEqual({
+      authEnable: 1,
+      register: 1,
+      forget: 1,
+      change: 1,
+    })
+    expect(JSON.parse(projected['app.auth.email']!)).toEqual({
+      authEnable: 1,
+      sendEnable: 1,
+      verifyFigure: 6,
+      verifyTtl: 300,
+      sendLimit: 5,
+      sendTtl: 600,
+      newUserSignup: 0,
+      dailyLimit: 0,
+    })
+    expect(JSON.parse(projected['app.auth.wechat']!)).toEqual({
+      authEnable: 0,
+      newUserSignup: 1,
+      loginLimit: 20,
+      loginTtl: 60,
+    })
+    expect(JSON.parse(projected['app.functional.role']!)).toEqual({
+      scope: 'global',
+      globalValue: 'combinable',
+      localKey: 'roleMode',
+      defaultRole: 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6',
+    })
+    expect(JSON.parse(projected['app.global.osWhiteList']!)).toContain('Ubuntu')
+    const forceQuit = JSON.parse(projected['app.global.forceQuit.config']!) as {
+      updatePass: string
+    }
+    expect(forceQuit.updatePass).toBe('FORCE_IMMEDIATE_SIGNOUT')
+    // 16 个迁移键全部投影
+    expect(
+      Object.keys(projected).filter(
+        (key) =>
+          key.startsWith('app.auth.') ||
+          key.startsWith('app.global.') ||
+          key === 'app.functional.role',
+      ),
+    ).toHaveLength(16)
+  })
+
   it('update 家族值：schema 校验 + CAS + 写库删旧行 + revision(before/after/actor/reason/mode) + 审计 + 缓存投影', async () => {
     const h = createHarness()
     const result = await h.service.updateFamilyValue({
@@ -651,7 +738,7 @@ describe('policy center service · update / revision / rollback', () => {
     expect(replayed.effective?.value).toBe(1)
 
     const mode = await h.service.updateMode({
-      policyKey: 'app.auth.qrcode',
+      policyKey: 'auth.cleanup.retention',
       mode: 'observe',
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
       expectedVersion: 0,
@@ -670,13 +757,29 @@ describe('policy center service · update / revision / rollback', () => {
 })
 
 describe('policy center service · modes (observe/enforce)', () => {
-  it('不变量/非法 scope 拒绝 observe；observe 必须带未来 expiresAt；过期自动视为 enforce', async () => {
+  it('安全族 / 不变量拒绝 observe；仅 preview 运行期调参族允许 observe 与过期回落', async () => {
     const h = createHarness()
+    for (const policyKey of ['auth.realm-policy', 'app.auth.qrcode', 'auth.client-policy']) {
+      await expect(
+        h.service.updateMode({
+          policyKey,
+          ...(policyKey === 'auth.client-policy'
+            ? { scope: { realm: Realm.ADMIN, clientType: ClientType.ADMIN_WEB } }
+            : {}),
+          mode: 'observe',
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          expectedVersion: 0,
+          reason,
+          actor,
+        }),
+        policyKey,
+      ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
+    }
+
     await expect(
       h.service.updateMode({
-        policyKey: 'auth.realm-policy',
+        policyKey: 'auth.cleanup.retention',
         mode: 'observe',
-        expiresAt: new Date(Date.now() + 60_000).toISOString(),
         expectedVersion: 0,
         reason,
         actor,
@@ -685,17 +788,7 @@ describe('policy center service · modes (observe/enforce)', () => {
 
     await expect(
       h.service.updateMode({
-        policyKey: 'app.auth.qrcode',
-        mode: 'observe',
-        expectedVersion: 0,
-        reason,
-        actor,
-      }),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
-
-    await expect(
-      h.service.updateMode({
-        policyKey: 'app.auth.qrcode',
+        policyKey: 'auth.cleanup.retention',
         mode: 'observe',
         expiresAt: new Date(Date.now() - 60_000).toISOString(),
         expectedVersion: 0,
@@ -705,7 +798,7 @@ describe('policy center service · modes (observe/enforce)', () => {
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
 
     const observe = await h.service.updateMode({
-      policyKey: 'app.auth.qrcode',
+      policyKey: 'auth.cleanup.retention',
       mode: 'observe',
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
       expectedVersion: 0,
@@ -717,7 +810,7 @@ describe('policy center service · modes (observe/enforce)', () => {
       effectiveMode: 'observe',
       expired: false,
     })
-    const eff = await h.service.getEffective({ key: 'app.auth.qrcode' })
+    const eff = await h.service.getEffective({ key: 'auth.cleanup.retention' })
     expect(eff.items[0]).toMatchObject({
       configuredMode: 'observe',
       mode: 'observe',
@@ -725,8 +818,8 @@ describe('policy center service · modes (observe/enforce)', () => {
     })
 
     // 种一条已过期的观察模式：effective 自动落回 enforce
-    h.modes.set(`app.auth.qrcode:{}`, {
-      policyKey: 'app.auth.qrcode',
+    h.modes.set(`auth.cleanup.retention:{}`, {
+      policyKey: 'auth.cleanup.retention',
       scopeKey: '{}',
       scope: {},
       mode: 'observe',
@@ -737,21 +830,40 @@ describe('policy center service · modes (observe/enforce)', () => {
       createdAt: new Date(),
       updatedAt: new Date(),
     })
-    const expiredEff = await h.service.getEffective({ key: 'app.auth.qrcode' })
+    const expiredEff = await h.service.getEffective({ key: 'auth.cleanup.retention' })
     expect(expiredEff.items[0]).toMatchObject({
       configuredMode: 'observe',
       mode: 'enforce',
       modeExpired: true,
     })
+
+    // 即使库里残留安全族的 observe 行，effective 也始终 enforce（不显示为 observe-active）
+    h.modes.set(`app.auth.qrcode:{}`, {
+      policyKey: 'app.auth.qrcode',
+      scopeKey: '{}',
+      scope: {},
+      mode: 'observe',
+      reason: 'legacy observe row',
+      expiresAt: new Date(Date.now() + 60_000),
+      version: 1,
+      updatedBy: actor.userId,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+    const securityEff = await h.service.getEffective({ key: 'app.auth.qrcode' })
+    expect(securityEff.items[0]).toMatchObject({
+      configuredMode: 'enforce',
+      mode: 'enforce',
+      modeExpired: false,
+    })
   })
 
-  it('client-policy mode 需要合法 realm/clientType scope；版本冲突 40003', async () => {
+  it('client-policy mode 需要合法 realm/clientType scope；安全族恒 enforce；版本冲突 40003', async () => {
     const h = createHarness()
     await expect(
       h.service.updateMode({
         policyKey: 'auth.client-policy',
-        mode: 'observe',
-        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        mode: 'enforce',
         expectedVersion: 0,
         reason,
         actor,
@@ -760,8 +872,7 @@ describe('policy center service · modes (observe/enforce)', () => {
     const result = await h.service.updateMode({
       policyKey: 'auth.client-policy',
       scope: { realm: Realm.ADMIN, clientType: ClientType.ADMIN_WEB },
-      mode: 'observe',
-      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      mode: 'enforce',
       expectedVersion: 0,
       reason,
       actor,
@@ -901,6 +1012,31 @@ describe('policy center · contract/permission sanity', () => {
     })
     expect(computeRevisionDiff(1, 1).changedFields).toEqual([])
     expect(computeRevisionDiff(1, 2).changedFields).toEqual(['$'])
+  })
+})
+
+describe('policy center · 读端点 service 层 admin realm 纵深', () => {
+  it('app realm actor 调用读 / simulate 服务方法 → 40105（controller 已有 RequireRealm）', async () => {
+    const h = createHarness()
+    const appActor = { userId: 'app-user', userName: 'app-user', realm: 'app' }
+    const adminActor = { userId: 'admin-user', userName: 'admin-user', realm: 'admin' }
+
+    await expect(h.service.getEffective({}, undefined, appActor)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+    await expect(h.service.listRevisions({}, appActor)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+    await expect(h.service.getRevision(randomUUID(), appActor)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+    await expect(h.service.simulate({ matrix: false }, appActor)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+
+    await expect(h.service.getEffective({}, undefined, adminActor)).resolves.toBeDefined()
+    await expect(h.service.listRevisions({}, adminActor)).resolves.toBeDefined()
+    await expect(h.service.simulate({ matrix: false }, adminActor)).resolves.toBeDefined()
   })
 })
 

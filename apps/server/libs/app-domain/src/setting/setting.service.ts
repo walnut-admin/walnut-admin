@@ -97,13 +97,18 @@ export class AppSettingService {
     const opaqueConfig = await this.cacheAppSettingsService.getAuthOpaqueConfig()
     const googleConfig = await this.cacheAppSettingsService.getAuthOAuthGoogleConfig()
 
+    // 整表缓存缺失（未预热 / 被外部清空）时按开关关闭 fail-closed，不因 undefined 下标抛 TypeError；
+    // 正常投影下这两键由 Policy Center descriptor 默认值提供（0 = 关闭）。
+    const allSettings = res as unknown as Record<string, string> | null | undefined
+    const qrcodeRaw = allSettings?.[WalnutAdminConstAppSettingKeys.APP_AUTH_QR]
+    const deviceLoginRaw = allSettings?.[WalnutAdminConstAppSettingKeys.APP_AUTH_DEVICE_LOGIN]
+
     return {
       email: +emailConfig.authEnable === 1,
       phone: +smsConfig.authEnable === 1,
-      qrcode: +res[WalnutAdminConstAppSettingKeys.APP_AUTH_QR as keyof typeof res] === 1,
+      qrcode: +(qrcodeRaw ?? 0) === 1,
       // 本机桌面端一键登录入口（默认 0；未开启时前端不渲染按钮、/auth/device/* 50301）
-      deviceLogin:
-        +res[WalnutAdminConstAppSettingKeys.APP_AUTH_DEVICE_LOGIN as keyof typeof res] === 1,
+      deviceLogin: +(deviceLoginRaw ?? 0) === 1,
       gitee: +giteeConfig.authEnable === 1,
       github: +githubConfig.authEnable === 1,
       google: +googleConfig.authEnable === 1,

@@ -1,8 +1,17 @@
-import { CLIENT_CAPABILITIES, ClientType, PolicyCenterBoundaryClass, Realm } from '@walnut/contract'
+import { WalnutAdminConstMigratedAppSettingKeys } from '@walnut-server/const/app/policy-setting'
+import {
+  CLIENT_CAPABILITIES,
+  ClientType,
+  PolicyCenterBoundaryClass,
+  PolicyCenterObserveStrategy,
+  Realm,
+} from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import {
   assertCatalogCompleteness,
   isEditablePolicyFamilyKey,
+  isEnforceOnlyPolicyFamily,
+  isPreviewObservePolicyFamily,
   normalizeFamilyValue,
   POLICY_CATALOG_DESCRIPTORS,
   POLICY_CATALOG_HASH,
@@ -42,6 +51,10 @@ describe('policy center registry / catalog', () => {
       'app.functional.role',
       'app.crypto.hkdfInfo',
       'auth.cleanup.retention',
+      'auth.observation.thresholds',
+      'auth.risk.thresholds',
+      'auth.session.runtime',
+      'auth.event-bus.tunables',
       'auth.bootstrap.admission-mode',
     ]) {
       expect(POLICY_FAMILY_BY_KEY.has(required), required).toBe(true)
@@ -57,26 +70,69 @@ describe('policy center registry / catalog', () => {
       expect(d.priority.length, `${d.key}.priority`).toBeGreaterThan(0)
       expect(d.source.trim(), `${d.key}.source`).not.toBe('')
       expect(typeof d.observeAllowed, `${d.key}.observeAllowed`).toBe('boolean')
+      expect(
+        [PolicyCenterObserveStrategy.PREVIEW, PolicyCenterObserveStrategy.ENFORCE_ONLY],
+        `${d.key}.observeStrategy`,
+      ).toContain(d.observeStrategy)
+      expect(d.observeAllowed, `${d.key}.observeAllowed should match strategy`).toBe(
+        d.observeStrategy === PolicyCenterObserveStrategy.PREVIEW,
+      )
       expect(typeof d.editable, `${d.key}.editable`).toBe('boolean')
       expect(d.schema, `${d.key}.schema`).toBeTruthy()
     }
   })
 
-  it('不变量/floor 恒只读且禁止 observe；有界可调允许 observe', () => {
+  it('不变量/安全族恒 enforce-only；仅 5 个运行期调参族允许 preview observe', () => {
+    const previewKeys = new Set([
+      'auth.cleanup.retention',
+      'auth.observation.thresholds',
+      'auth.risk.thresholds',
+      'auth.session.runtime',
+      'auth.event-bus.tunables',
+    ])
     for (const family of POLICY_FAMILIES) {
       const d = family.descriptor
       if (d.boundaryClass === PolicyCenterBoundaryClass.INVARIANT) {
         expect(d.editable, `${d.key} invariant must not be editable`).toBe(false)
         expect(d.observeAllowed, `${d.key} invariant must be enforce only`).toBe(false)
+        expect(d.observeStrategy, `${d.key} invariant strategy`).toBe(
+          PolicyCenterObserveStrategy.ENFORCE_ONLY,
+        )
         expect(isEditablePolicyFamilyKey(d.key)).toBe(false)
       }
-      if (d.boundaryClass === PolicyCenterBoundaryClass.BOOTSTRAP_KILL_SWITCH) {
+      if (
+        d.boundaryClass === PolicyCenterBoundaryClass.BOOTSTRAP_KILL_SWITCH ||
+        d.boundaryClass === PolicyCenterBoundaryClass.TIME_BOUND_EXCEPTION
+      ) {
         expect(d.editable).toBe(false)
         expect(d.observeAllowed).toBe(false)
+        expect(d.observeStrategy).toBe(PolicyCenterObserveStrategy.ENFORCE_ONLY)
       }
       if (d.boundaryClass === PolicyCenterBoundaryClass.BOUNDED_TUNABLE) {
-        expect(d.observeAllowed, `${d.key} bounded policy should allow observe`).toBe(true)
+        const preview = previewKeys.has(d.key)
+        expect(d.observeStrategy, `${d.key}.observeStrategy`).toBe(
+          preview ? PolicyCenterObserveStrategy.PREVIEW : PolicyCenterObserveStrategy.ENFORCE_ONLY,
+        )
+        expect(d.observeAllowed, `${d.key}.observeAllowed`).toBe(preview)
+        expect(isPreviewObservePolicyFamily(d.key)).toBe(preview)
+        expect(isEnforceOnlyPolicyFamily(d.key)).toBe(!preview)
       }
+    }
+    // 安全拒绝路径族：即使可编辑也恒 enforce，不能被 observe 弱化
+    for (const key of [
+      'auth.client-policy',
+      'app.auth.email',
+      'app.auth.qrcode',
+      'app.global.ipBlackList',
+      'app.functional.role',
+    ]) {
+      expect(isPreviewObservePolicyFamily(key), key).toBe(false)
+      expect(POLICY_FAMILY_BY_KEY.get(key)?.descriptor.observeAllowed, key).toBe(false)
+    }
+    // 运行期调参族：允许 preview observe
+    for (const key of previewKeys) {
+      expect(isPreviewObservePolicyFamily(key), key).toBe(true)
+      expect(isEnforceOnlyPolicyFamily(key), key).toBe(false)
     }
     expect(isEditablePolicyFamilyKey('auth.client-policy')).toBe(false)
     expect(isEditablePolicyFamilyKey('app.auth.email')).toBe(true)
@@ -96,6 +152,130 @@ describe('policy center registry / catalog', () => {
         POLICY_FAMILY_BY_KEY.get('auth.carrier-realm-ceiling')!.descriptor.defaultValue,
       ).toHaveProperty(clientType)
     }
+  })
+
+  it('迁移自 app_setting 的 16 个策略族默认值与旧 seed 语义逐项对齐，failClosedValue 保持禁用/收紧', () => {
+    const expectedDefaults: Record<string, unknown> = {
+      'app.auth.opaque': { authEnable: 1, register: 1, forget: 1, change: 1 },
+      'app.auth.email': {
+        authEnable: 1,
+        sendEnable: 1,
+        verifyFigure: 6,
+        verifyTtl: 300,
+        sendLimit: 5,
+        sendTtl: 600,
+        newUserSignup: 0,
+        dailyLimit: 0,
+      },
+      'app.auth.phone': {
+        authEnable: 1,
+        sendEnable: 1,
+        verifyFigure: 6,
+        verifyTtl: 300,
+        sendLimit: 5,
+        sendTtl: 600,
+        newUserSignup: 0,
+        dailyLimit: 0,
+      },
+      'app.auth.wechat': { authEnable: 0, newUserSignup: 1, loginLimit: 20, loginTtl: 60 },
+      'app.auth.qrcode': 0,
+      'app.auth.deviceLogin': 0,
+      'app.auth.mfa': { methodsRequiredCount: 1 },
+      'app.auth.github': { authEnable: 1, newUserSignup: 0 },
+      'app.auth.gitee': { authEnable: 1, newUserSignup: 0 },
+      'app.auth.google': { authEnable: 1, newUserSignup: 0 },
+      'app.global.capjs.config': {
+        count: 10,
+        size: 16,
+        difficulty: 4,
+        ttl: 3600,
+        throttleLimit: 4,
+        throttleTtl: 60,
+      },
+      'app.global.forceQuit.config': {
+        updatePass: 'FORCE_IMMEDIATE_SIGNOUT',
+        resetPass: 'FORCE_COUNTDOWN_MODAL',
+        updateEmail: 'FORCE_COUNTDOWN_MODAL',
+        updatePhoneNumber: 'FORCE_COUNTDOWN_MODAL',
+        forceQuitOnline: 'FORCE_IMMEDIATE_SIGNOUT',
+        forceQuitOffline: 'FORCE_COUNTDOWN_MODAL',
+        currentRoleBanned: 'FORCE_IMMEDIATE_SIGNOUT',
+        currentUserBanned: 'FORCE_IMMEDIATE_SIGNOUT',
+        deviceBanned: 'FORCE_IMMEDIATE_SIGNOUT',
+        deviceHighRisk: 'FORCE_COUNTDOWN_MODAL',
+        versionUpgrade: 'MANUAL_COUNTDOWN_MODAL',
+        userKickOther: 'MANUAL_COUNTDOWN_MODAL',
+      },
+      'app.global.ipBlackList': [],
+      'app.global.osWhiteList': [
+        'Mobile',
+        'Mac OS',
+        'Windows',
+        'UNIX',
+        'Linux',
+        'iOS',
+        'Android',
+        'Ubuntu',
+      ],
+      'app.global.browserWhiteList': [
+        'IE',
+        'Safari',
+        'Mobile Safari',
+        'Edge',
+        'Opera',
+        'Chrome',
+        'Mobile Chrome',
+        'Firefox',
+        'Samsung Browser',
+        'UCBrowser',
+        'WeChat',
+      ],
+      'app.functional.role': {
+        scope: 'global',
+        defaultRole: 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6',
+        globalValue: 'combinable',
+        localKey: 'roleMode',
+      },
+    }
+
+    expect(new Set(WalnutAdminConstMigratedAppSettingKeys)).toEqual(
+      new Set(Object.keys(expectedDefaults)),
+    )
+    for (const [key, expected] of Object.entries(expectedDefaults)) {
+      const family = POLICY_FAMILY_BY_KEY.get(key)
+      expect(family, key).toBeDefined()
+      expect(family!.descriptor.defaultValue, `${key}.defaultValue`).toEqual(expected)
+      expect(validatePolicyValue(family!, family!.descriptor.defaultValue), key).toEqual([])
+    }
+
+    // 读失败 / 非法值仍必须 fail-closed（通道关闭 / 白名单收紧为全拒绝）
+    expect(POLICY_FAMILY_BY_KEY.get('app.auth.opaque')!.failClosedValue).toEqual({
+      authEnable: 0,
+      register: 0,
+      forget: 0,
+      change: 0,
+    })
+    for (const key of ['app.auth.email', 'app.auth.phone']) {
+      expect(POLICY_FAMILY_BY_KEY.get(key)!.failClosedValue).toMatchObject({
+        authEnable: 0,
+        sendEnable: 0,
+        newUserSignup: 0,
+      })
+    }
+    for (const key of ['app.auth.github', 'app.auth.gitee', 'app.auth.google']) {
+      expect(POLICY_FAMILY_BY_KEY.get(key)!.failClosedValue).toEqual({
+        authEnable: 0,
+        newUserSignup: 0,
+      })
+    }
+    expect(POLICY_FAMILY_BY_KEY.get('app.auth.wechat')!.failClosedValue).toMatchObject({
+      authEnable: 0,
+      newUserSignup: 0,
+    })
+    expect(POLICY_FAMILY_BY_KEY.get('app.auth.qrcode')!.failClosedValue).toBe(0)
+    expect(POLICY_FAMILY_BY_KEY.get('app.auth.deviceLogin')!.failClosedValue).toBe(0)
+    expect(POLICY_FAMILY_BY_KEY.get('app.global.osWhiteList')!.failClosedValue).toEqual([])
+    expect(POLICY_FAMILY_BY_KEY.get('app.global.browserWhiteList')!.failClosedValue).toEqual([])
   })
 
   it('schema 校验：枚举/数值范围/数组/未知字段；旧 adminSignup 被 schema 丢弃', () => {

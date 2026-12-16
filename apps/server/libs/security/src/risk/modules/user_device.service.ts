@@ -92,6 +92,7 @@ export class SecurityRiskUserDeviceService {
   }
 
   private async performUserDeviceEvaluation(userId: string, deviceId: string) {
+    const { thresholds, riskLevel } = await this.configService.resolveThresholds()
     let score = 0
     const factors: string[] = []
 
@@ -119,14 +120,14 @@ export class SecurityRiskUserDeviceService {
     if (
       this.userDeviceRepo.getIsDeviceInactive(
         userDevice.lastActiveAt,
-        this.configService.thresholds.userDevice.inactiveDays,
+        thresholds.userDevice.inactiveDays,
       )
     ) {
       score += this.configService.getWeight(WalnutAdminConstRiskFactor.USER_DEVICE_INACTIVE)
       factors.push(WalnutAdminConstRiskFactor.USER_DEVICE_INACTIVE)
     }
 
-    const { score: finalScore, level } = calcScoreAndLevel(score)
+    const { score: finalScore, level } = calcScoreAndLevel(score, riskLevel)
 
     const result: IWalnutAdminUserDeviceRiskInfo = {
       userId,

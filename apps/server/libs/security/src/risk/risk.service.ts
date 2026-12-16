@@ -81,6 +81,7 @@ export class SecurityRiskService implements IAuthRiskService {
 
     this.logger.debug(`Pre-Auth Score: ${score.toFixed(2)}`)
 
+    const { riskLevel } = await this.configService.resolveThresholds()
     return {
       type: WalnutAdminConstRiskType.BEFORE_AUTH,
       ip: ipResult,
@@ -89,7 +90,12 @@ export class SecurityRiskService implements IAuthRiskService {
       rate: rateResult,
       failedLogin: failedLoginResult,
       score,
-      level: getRiskLevel(score),
+      level: getRiskLevel(score, {
+        CRITICAL: riskLevel.critical,
+        HIGH: riskLevel.high,
+        MEDIUM: riskLevel.medium,
+        LOW: riskLevel.low,
+      }),
     }
   }
 
@@ -109,12 +115,18 @@ export class SecurityRiskService implements IAuthRiskService {
 
     this.logger.debug(`Post-Auth Score: ${score.toFixed(2)}`)
 
+    const { riskLevel } = await this.configService.resolveThresholds()
     return {
       type: WalnutAdminConstRiskType.AFTER_AUTH,
       user: userResult,
       userDevice: userDeviceResult,
       score,
-      level: getRiskLevel(score),
+      level: getRiskLevel(score, {
+        CRITICAL: riskLevel.critical,
+        HIGH: riskLevel.high,
+        MEDIUM: riskLevel.medium,
+        LOW: riskLevel.low,
+      }),
     }
   }
 
@@ -135,7 +147,13 @@ export class SecurityRiskService implements IAuthRiskService {
     ].flatMap((r) => r.factors)
 
     const score = Number(preAuth.score.toFixed(2))
-    const level = getRiskLevel(score)
+    const { riskLevel } = await this.configService.resolveThresholds()
+    const level = getRiskLevel(score, {
+      CRITICAL: riskLevel.critical,
+      HIGH: riskLevel.high,
+      MEDIUM: riskLevel.medium,
+      LOW: riskLevel.low,
+    })
 
     const result: IWalnutAdminComprehensiveRiskResult = {
       type: WalnutAdminConstRiskType.COMPREHENSIVE,
@@ -175,7 +193,13 @@ export class SecurityRiskService implements IAuthRiskService {
 
     // 50/50 Weighting
     const score = Number(((preAuth.score + postAuth.score) / 2).toFixed(2))
-    const level = getRiskLevel(score)
+    const { riskLevel } = await this.configService.resolveThresholds()
+    const level = getRiskLevel(score, {
+      CRITICAL: riskLevel.critical,
+      HIGH: riskLevel.high,
+      MEDIUM: riskLevel.medium,
+      LOW: riskLevel.low,
+    })
 
     const result: IWalnutAdminComprehensiveRiskResult = {
       type: WalnutAdminConstRiskType.COMPREHENSIVE,

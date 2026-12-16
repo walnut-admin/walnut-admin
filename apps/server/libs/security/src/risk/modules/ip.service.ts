@@ -54,7 +54,8 @@ export class SecurityRiskIPService {
       factors.push(WalnutAdminConstRiskFactor.IP_BLACKLIST_TEMPORARY)
     }
 
-    const { score: finalScore, level } = calcScoreAndLevel(score)
+    const { riskLevel } = await this.configService.resolveThresholds()
+    const { score: finalScore, level } = calcScoreAndLevel(score, riskLevel)
 
     return {
       type: WalnutAdminConstRiskType.IP,

@@ -1,5 +1,6 @@
 import type { IWalnutAdminAuthCleanupConfig } from '@walnut-server/const/app/cleanup'
-import { Injectable, Logger } from '@nestjs/common'
+import type { IPolicyRuntimeResolver } from '@walnut-server/const/app/policy-runtime'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { Cron } from '@nestjs/schedule'
 import { InjectDataSource } from '@nestjs/typeorm'
 import {
@@ -10,9 +11,10 @@ import {
 } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import {
-  resolveAuthCleanupConfig,
+  resolveAuthCleanupConfigWithPolicy,
   WalnutAdminConstAppCleanupJob,
 } from '@walnut-server/const/app/cleanup'
+import { WALNUT_ADMIN_POLICY_RUNTIME } from '@walnut-server/const/app/policy-runtime'
 import { WalnutAdminConstAppCronTaskNames } from '@walnut-server/const/app/task'
 import { WalnutPGConnectionName } from '@walnut-server/db'
 import { DataSource } from 'typeorm'
@@ -50,6 +52,9 @@ export class AuthOrphanSessionPurgeService {
     @InjectDataSource(WalnutPGConnectionName)
     private readonly dataSource: DataSource,
     private readonly cleanupRunner: AppTechCacheCleanupTaskRunnerService,
+    @Optional()
+    @Inject(WALNUT_ADMIN_POLICY_RUNTIME)
+    private readonly policyRuntime?: IPolicyRuntimeResolver,
   ) {}
 
   /**
@@ -60,7 +65,7 @@ export class AuthOrphanSessionPurgeService {
     waitForCompletion: true,
   })
   async purgeOrphanAuthSessions(): Promise<number | null> {
-    const config = resolveAuthCleanupConfig()
+    const { config } = await resolveAuthCleanupConfigWithPolicy(this.policyRuntime)
 
     const result = await this.cleanupRunner.run({
       job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS,

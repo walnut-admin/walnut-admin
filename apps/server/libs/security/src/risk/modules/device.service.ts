@@ -97,6 +97,7 @@ export class SecurityRiskDeviceService {
   }
 
   private async performDeviceEvaluation(deviceId: string) {
+    const { thresholds, riskLevel } = await this.configService.resolveThresholds()
     let score = 0
     const factors: string[] = []
 
@@ -107,10 +108,10 @@ export class SecurityRiskDeviceService {
 
     const daysSinceCreated = this.deviceRepoService.getDeviceCreatedDays(device.createdAt)
 
-    if (daysSinceCreated < this.configService.thresholds.device.newDeviceDays) {
+    if (daysSinceCreated < thresholds.device.newDeviceDays) {
       score += this.configService.getWeight(WalnutAdminConstRiskFactor.DEVICE_NEW)
       factors.push(WalnutAdminConstRiskFactor.DEVICE_NEW)
-    } else if (daysSinceCreated < this.configService.thresholds.device.recentDeviceDays) {
+    } else if (daysSinceCreated < thresholds.device.recentDeviceDays) {
       score += this.configService.getWeight(WalnutAdminConstRiskFactor.DEVICE_RECENT)
       factors.push(WalnutAdminConstRiskFactor.DEVICE_RECENT)
     }
@@ -151,7 +152,7 @@ export class SecurityRiskDeviceService {
       factors.push(WalnutAdminConstRiskFactor.DEVICE_PRIVATE)
     }
 
-    const { score: finalScore, level } = calcScoreAndLevel(score)
+    const { score: finalScore, level } = calcScoreAndLevel(score, riskLevel)
 
     const result: IWalnutAdminDeviceRiskInfo = {
       deviceId,
@@ -159,7 +160,7 @@ export class SecurityRiskDeviceService {
       factors,
       level,
       evaluatedAt: AppDayjs().valueOf(),
-      isNewDevice: daysSinceCreated < this.configService.thresholds.device.newDeviceDays,
+      isNewDevice: daysSinceCreated < thresholds.device.newDeviceDays,
       isBanned: device.banned,
       isLocked: device.locked,
       daysSinceCreated,

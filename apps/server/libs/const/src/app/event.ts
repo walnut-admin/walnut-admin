@@ -39,6 +39,12 @@ export const WalnutAdminConstAppEvent = {
   APP_SETTING_CHANGED: 'event.app.setting.changed',
 
   /**
+   * Policy Center 策略值 / 模式变更（after-commit）：订阅端清本进程运行期策略缓存，
+   * 以及 `auth.client-policy` 的 60s Map 缓存。载荷 `{ key }`；缺省 key = 全部失效。
+   */
+  AUTH_POLICY_CHANGED: 'event.auth.policy.changed',
+
+  /**
    * OAuth 登录结果已写入 Redis（TTL 30s）：各实例按 channelHash 尝试 `GETDEL` 并本地投递。
    * 总线只传 hash，不把 accessToken / sessionKey 放上 pub/sub。
    */
@@ -67,6 +73,11 @@ export interface IWalnutAdminAuthClientPolicyChangedEvent {
 /** `APP_SETTING_CHANGED` 的载荷：空数组 / 缺省 = 整表失效 */
 export interface IWalnutAdminAppSettingChangedEvent {
   keys: string[]
+}
+
+/** `AUTH_POLICY_CHANGED` 的载荷：策略族 key；缺省 = 整表失效 */
+export interface IWalnutAdminPolicyChangedEvent {
+  key?: string
 }
 
 /** `AUTH_OAUTH_SSE_READY` 的载荷：sha256(sseClientId) 的前 32 hex */

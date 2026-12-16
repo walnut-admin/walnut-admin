@@ -123,7 +123,8 @@ export class SecurityRiskUserService {
       factors.push(WalnutAdminConstRiskFactor.USER_NO_MFA)
     }
 
-    const { score: finalScore, level } = calcScoreAndLevel(score)
+    const { riskLevel } = await this.configService.resolveThresholds()
+    const { score: finalScore, level } = calcScoreAndLevel(score, riskLevel)
 
     const result: IWalnutAdminUserRiskInfo = {
       userId,

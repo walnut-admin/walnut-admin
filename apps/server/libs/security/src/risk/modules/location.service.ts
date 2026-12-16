@@ -114,7 +114,8 @@ export class SecurityRiskLocationService {
       factors.push(WalnutAdminConstRiskFactor.LOCATION_VPN_OR_PROXY)
     }
 
-    const { score: finalScore, level } = calcScoreAndLevel(score)
+    const { riskLevel } = await this.configService.resolveThresholds()
+    const { score: finalScore, level } = calcScoreAndLevel(score, riskLevel)
 
     const result = {
       ip,

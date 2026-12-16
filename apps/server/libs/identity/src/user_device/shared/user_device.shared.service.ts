@@ -74,7 +74,7 @@ export class SysUserDeviceSharedService {
     trusted: boolean,
     em?: EntityManager,
   ) {
-    const trustedExpiredAt = trusted ? this.userDeviceRepo.getTrustedExpiredAt() : null
+    const trustedExpiredAt = trusted ? await this.userDeviceRepo.resolveTrustedExpiredAt() : null
 
     return this.userDeviceRepo.updateTrustedStatus(userId, deviceId, trusted, trustedExpiredAt, em)
   }

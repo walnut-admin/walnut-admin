@@ -19,7 +19,7 @@ import type { EntityManager } from 'typeorm'
 import type { IWalnutAdminAuthCapabilitiesSettings } from '../admission/auth-policy.resolver'
 import type { PolicyModeEntity } from './entity/policy-mode.entity'
 import type { PolicyRevisionEntity } from './entity/policy-revision.entity'
-import { Injectable, Logger, Optional } from '@nestjs/common'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { AppTechCacheAppSettingsService, AppTechCacheAuthzService } from '@walnut-server/cache'
 import {
@@ -34,10 +34,12 @@ import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
 import { runAfterCommit } from '@walnut-server/db'
 import {
   WalnutAdminExceptionDataStale,
+  WalnutAdminExceptionInvalidID,
   WalnutAdminExceptionRequestDataError,
 } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
+import { AuthEventBusService } from '@walnut-server/observability'
 import {
   assertDefaultRoleAssignable,
   DataScopeService,
@@ -54,6 +56,7 @@ import {
   ClientPolicyOnNewLogin,
   ClientPolicyReplaceScope,
   ClientTypeList,
+  isUuid,
   isValidAllowedLoginChannels,
   isWalnutAdminClientType,
   isWalnutAdminLoginChannel,
@@ -75,10 +78,17 @@ import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit
 import { AuthClientPolicyAdminService } from '../client/client-policy-admin.service'
 import { AuthClientPolicyService } from '../client/client-policy.service'
 import { validateClientPolicyCandidate } from '../client/client-policy.validation'
+import { PolicyCenterRuntimeCache } from './policy-center-runtime.cache'
+import {
+  AUTH_OBSERVATION_THRESHOLD_DEFAULTS,
+  evaluateObservationWindow,
+  normalizeObservationThresholds,
+} from './policy-center.observation'
 import {
   canonicalPolicyJson,
   canonicalScopeKey,
   CLIENT_POLICY_REALM_CLIENT_PAIRS,
+  isPreviewObservePolicyFamily,
   MIGRATED_APP_SETTING_POLICY_KEY_SET,
   normalizeFamilyValue,
   POLICY_CATALOG_DESCRIPTORS,
@@ -87,7 +97,6 @@ import {
   POLICY_FAMILY_BY_KEY,
   policyValueHash,
   resolveBootstrapEnvFamily,
-  resolveCleanupFamily,
   STATIC_INVARIANT_VALUES,
 } from './policy-center.registry'
 import { PolicyCenterRepositoryService } from './repo/policy-center.repo.service'
@@ -218,6 +227,14 @@ export interface IPolicyCenterSimulateInput {
   mfa?: ISimulateMfaSample[]
   qrConfirmations?: ISimulateQrSample[]
   capabilities?: boolean
+  /** 观察窗口事实样本（只读评估；需搭配 appSettings draft 才会产生差异样本） */
+  observation?: {
+    startedAt: string
+    expiresAt?: string | null
+    now?: string
+    samples: number
+    denyRate: number
+  }
 }
 
 interface IResolvedPolicySnapshot {
@@ -258,10 +275,19 @@ export class PolicyCenterService {
     @Optional() private readonly configService?: ConfigService,
     @Optional() private readonly cacheAuthzService?: AppTechCacheAuthzService,
     @Optional() private readonly dataScopeService?: DataScopeService,
-    // defaultRole 完整判据（存在 / 启用 / admin realm / 非 safe role）与 app_setting 写通道共用；
-    // SysRoleRepoModule 是 @Global，生产装配必有；纯单测未注入时退化为 safe-role 检查。
-    @Optional() private readonly roleRepoService?: Pick<SysRoleRepoService, 'findById'>,
+    // defaultRole 完整判据（存在 / 启用 / admin realm / 非 safe role）与 app_setting 写通道共用。
+    // 必须用具体类类型 + 显式 token：`Pick<...>` 会退化成 Object 元数据，Nest 无法解析注入。
+    // AuthPolicyCenterModule 显式 import SysRoleRepoModule；纯单测未注入时退化为 safe-role 检查。
+    @Optional()
+    @Inject(SysRoleRepoService)
+    private readonly roleRepoService?: SysRoleRepoService,
+    @Optional() private readonly runtimeCache?: PolicyCenterRuntimeCache,
+    @Optional() private readonly eventBus?: AuthEventBusService,
   ) {}
+
+  private invalidateRuntimeCache(key?: string): void {
+    this.runtimeCache?.invalidate(key)
+  }
 
   // ── 目录 ──────────────────────────────────────────────────────────────────
   getCatalog(): IWalnutAdminPolicyCenterCatalog {
@@ -276,7 +302,9 @@ export class PolicyCenterService {
   async getEffective(
     query: IPolicyCenterEffectiveQuery = {},
     em?: EntityManager,
+    actor?: IPolicyCenterActor,
   ): Promise<IWalnutAdminPolicyCenterEffectiveResponse> {
+    if (actor !== undefined) this.assertAdminActor(actor)
     const now = new Date()
     const keyFilter =
       query.key !== undefined && query.key.trim() !== '' ? query.key.trim() : undefined
@@ -312,20 +340,6 @@ export class PolicyCenterService {
       )
     }
     const modeByScope = new Map(modes.map((row) => [`${row.policyKey}:${row.scopeKey}`, row]))
-
-    let legacySettings: Record<string, string> | null = null
-    let legacyReadFailed = false
-    try {
-      const raw = await this.cacheAppSettingsService.getAppSettings()
-      legacySettings = raw ?? {}
-    } catch (error) {
-      legacyReadFailed = true
-      this.logger.error(
-        `[PolicyCenter] failed to read APP:SETTING compatibility cache (fail-closed): ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      )
-    }
 
     const items: IWalnutAdminPolicyCenterEffectiveItem[] = []
     const descriptors = POLICY_CATALOG_DESCRIPTORS.filter(
@@ -402,9 +416,7 @@ export class PolicyCenterService {
         family,
         key,
         row,
-        legacySettings,
         policyValuesReadFailed,
-        legacyReadFailed,
         mode,
       })
       items.push(item)
@@ -481,12 +493,10 @@ export class PolicyCenterService {
     family: ReturnType<typeof POLICY_FAMILY_BY_KEY.get> & object
     key: string
     row: { value: unknown; version: number; updatedAt: Date } | undefined
-    legacySettings: Record<string, string> | null
     policyValuesReadFailed: boolean
-    legacyReadFailed: boolean
     mode: IModeResolution
   }): IWalnutAdminPolicyCenterEffectiveItem {
-    const { family, key, row, legacySettings, policyValuesReadFailed, legacyReadFailed } = input
+    const { family, key, row, policyValuesReadFailed } = input
 
     if (policyValuesReadFailed) {
       return this.makeEffectiveItem({
@@ -527,63 +537,6 @@ export class PolicyCenterService {
         updatedAt: row.updatedAt.toISOString(),
         mode: input.mode,
         note: `stored value invalid: ${normalized.issues.map((issue) => `${issue.path} ${issue.message}`).join('; ')}`,
-      })
-    }
-
-    if (legacyReadFailed) {
-      return this.makeEffectiveItem({
-        key,
-        scope: {},
-        value: family.failClosedValue,
-        source: 'read-failed',
-        version: 0,
-        readFailed: true,
-        updatedAt: null,
-        mode: this.forceEnforceMode(input.mode),
-        note: 'legacy app_setting cache read failed; fail-closed fallback',
-      })
-    }
-
-    if (legacySettings !== null && Object.hasOwn(legacySettings, key)) {
-      const normalized = normalizeFamilyValue(family, legacySettings[key])
-      if (normalized.ok) {
-        return this.makeEffectiveItem({
-          key,
-          scope: {},
-          value: normalized.value,
-          source: 'legacy-app-setting',
-          version: 0,
-          readFailed: false,
-          updatedAt: null,
-          mode: input.mode,
-          note: 'migrated key still served from legacy app_setting cache; write via policy center to author',
-        })
-      }
-      return this.makeEffectiveItem({
-        key,
-        scope: {},
-        value: family.failClosedValue,
-        source: 'invalid',
-        version: 0,
-        readFailed: false,
-        updatedAt: null,
-        mode: input.mode,
-        note: `legacy value invalid: ${normalized.issues.map((issue) => `${issue.path} ${issue.message}`).join('; ')}`,
-      })
-    }
-
-    if (key === 'auth.cleanup.retention') {
-      const cleanup = resolveCleanupFamily()
-      return this.makeEffectiveItem({
-        key,
-        scope: {},
-        value: cleanup.value,
-        source: cleanup.source,
-        version: 0,
-        readFailed: false,
-        updatedAt: null,
-        mode: input.mode,
-        note: null,
       })
     }
 
@@ -645,7 +598,8 @@ export class PolicyCenterService {
       reason: null,
       updatedAt: null,
     }
-    if (!descriptor.observeAllowed) return fallback
+    // 安全族 / 不变量恒 enforce：即使库里有历史 observe 行也不生效、不显示为 observe
+    if (!isPreviewObservePolicyFamily(descriptor.key)) return fallback
 
     const scopeKey = canonicalScopeKey(scope)
     const row = modeByScope.get(`${descriptor.key}:${scopeKey}`)
@@ -677,11 +631,25 @@ export class PolicyCenterService {
   // ── 历史 / diff / 回滚 ────────────────────────────────────────────────────
   async listRevisions(
     query: IPolicyCenterRevisionQuery,
+    actor?: IPolicyCenterActor,
   ): Promise<IWalnutAdminPolicyRevisionListResponse> {
-    const page = Math.max(1, Math.trunc(query.page ?? 1))
-    const pageSize = Math.min(200, Math.max(1, Math.trunc(query.pageSize ?? 50)))
+    if (actor !== undefined) this.assertAdminActor(actor)
+    const rawPage = query.page ?? 1
+    const rawPageSize = query.pageSize ?? 50
+    if (typeof rawPage !== 'number' || !Number.isInteger(rawPage)) {
+      throw new WalnutAdminExceptionRequestDataError('page 必须是整数')
+    }
+    if (typeof rawPageSize !== 'number' || !Number.isInteger(rawPageSize)) {
+      throw new WalnutAdminExceptionRequestDataError('pageSize 必须是整数')
+    }
+    const page = Math.max(1, rawPage)
+    const pageSize = Math.min(200, Math.max(1, rawPageSize))
     const from = parseOptionalDate(query.from)
     const to = parseOptionalDate(query.to)
+    const actorId = query.actorId !== undefined && query.actorId !== '' ? query.actorId : undefined
+    if (actorId !== undefined && !isUuid(actorId)) {
+      throw new WalnutAdminExceptionInvalidID()
+    }
     const { rows, total } = await this.repo.listRevisions({
       ...(query.policyKey !== undefined && query.policyKey !== ''
         ? { policyKey: query.policyKey }
@@ -690,7 +658,7 @@ export class PolicyCenterService {
         ? { scopeKey: query.scopeKey }
         : {}),
       ...(query.kind !== undefined && query.kind !== '' ? { kind: query.kind } : {}),
-      ...(query.actorId !== undefined && query.actorId !== '' ? { actorId: query.actorId } : {}),
+      ...(actorId !== undefined ? { actorId } : {}),
       ...(from !== undefined ? { from } : {}),
       ...(to !== undefined ? { to } : {}),
       limit: pageSize,
@@ -699,7 +667,15 @@ export class PolicyCenterService {
     return { data: rows.map((row) => this.toRevisionView(row)), total }
   }
 
-  async getRevision(id: string): Promise<IWalnutAdminPolicyRevisionView> {
+  async getRevision(
+    id: string,
+    actor?: IPolicyCenterActor,
+  ): Promise<IWalnutAdminPolicyRevisionView> {
+    if (actor !== undefined) this.assertAdminActor(actor)
+    // 非 uuid 直接按查无此条处理：避免把语法非法值送进 PG uuid 比较退化成 50000。
+    if (!isUuid(id)) {
+      throw new WalnutAdminExceptionDataNotFound()
+    }
     const row = await this.repo.findRevisionById(id)
     if (row === null) {
       throw new WalnutAdminExceptionDataNotFound()
@@ -923,8 +899,11 @@ export class PolicyCenterService {
     reason: string
     mode: IWalnutAdminPolicyCenterMode
   }): Promise<void> {
+    this.invalidateRuntimeCache(input.key)
     await runAfterCommit(async () => {
       await this.refreshAppSettingsProjection()
+      // 跨实例运行期缓存 / client-policy 缓存失效（本地已在写前清）
+      this.eventBus?.emit('auth.policy.changed', { key: input.key })
       await this.emitPolicyAudit({
         action: 'family-value-update',
         policyKey: input.key,
@@ -946,16 +925,20 @@ export class PolicyCenterService {
   private async refreshAppSettingsProjection(): Promise<void> {
     try {
       const legacy = await this.repo.listLegacyAppSettings()
-      const policyValues = await this.repo.listPolicyValues()
+      // 与启动期 AppSettingRepositoryService.extractAppSettingIntoCache 同口径：
+      // 迁移键投影 Policy Center 有效值（权威行 > descriptor 默认值；读失败/非法值落
+      // failClosedValue），保证刷新后仍包含所有迁移键、不把默认值丢回 undefined。
+      const effective = await this.getEffective({})
       const merged: Record<string, string> = {}
       for (const row of legacy) {
+        // 迁移键以 Policy Center 为唯一真源：忽略旧 app_setting 行，只投影通用设置
+        if (MIGRATED_APP_SETTING_POLICY_KEY_SET.has(row.settingKey)) continue
         merged[row.settingKey] = row.settingValue
       }
-      // Policy Center 权威值覆盖 legacy app_setting 行（仅投影迁移自 app_setting 的键；
-      // client-policy / 静态矩阵等不属于 APP:SETTING 投影面）
-      for (const row of policyValues) {
-        if (!MIGRATED_APP_SETTING_POLICY_KEY_SET.has(row.policyKey)) continue
-        merged[row.policyKey] = JSON.stringify(row.value)
+      // 非迁移策略族（client-policy / 静态矩阵等）不属于 APP:SETTING 投影面
+      for (const item of effective.items) {
+        if (!MIGRATED_APP_SETTING_POLICY_KEY_SET.has(item.key)) continue
+        merged[item.key] = JSON.stringify(item.value)
       }
       await this.cacheAppSettingsService.setAppSettings(merged, {
         t: WalnutAdminConstAppCacheType.BUILT_IN,
@@ -981,9 +964,9 @@ export class PolicyCenterService {
     if (descriptor === undefined) {
       throw new WalnutAdminExceptionRequestDataError(`未知策略族: ${input.policyKey}`)
     }
-    if (!descriptor.observeAllowed) {
+    if (input.mode === 'observe' && !isPreviewObservePolicyFamily(input.policyKey)) {
       throw new WalnutAdminExceptionRequestDataError(
-        `策略 ${input.policyKey} 属于 ${descriptor.boundaryClass}，不允许 observe 模式（恒 enforce）`,
+        `策略 ${input.policyKey}（${descriptor.boundaryClass} / ${descriptor.observeStrategy}）不允许 observe 模式（安全拒绝路径与不变量恒 enforce）`,
       )
     }
     const scope = this.validateModeScope(descriptor, input.scope)
@@ -1037,7 +1020,9 @@ export class PolicyCenterService {
       input.em,
     )
 
+    this.invalidateRuntimeCache(input.policyKey)
     await runAfterCommit(async () => {
+      this.eventBus?.emit('auth.policy.changed', { key: input.policyKey })
       await this.emitPolicyAudit({
         action: 'mode-update',
         policyKey: input.policyKey,
@@ -1133,7 +1118,7 @@ export class PolicyCenterService {
       reason: null,
       updatedAt: null,
     }
-    if (descriptor === undefined || !descriptor.observeAllowed) return fallback
+    if (descriptor === undefined || !isPreviewObservePolicyFamily(policyKey)) return fallback
     try {
       const row = await this.repo.findPolicyMode(policyKey, canonicalScopeKey(scope), em)
       if (row === null) return fallback
@@ -1165,6 +1150,9 @@ export class PolicyCenterService {
     this.assertAdminActor(input.actor)
     this.assertReason(input.reason)
     this.assertExpectedVersion(input.expectedVersion)
+    if (!isUuid(input.revisionId)) {
+      throw new WalnutAdminExceptionDataNotFound()
+    }
 
     const revision = await this.repo.findRevisionById(input.revisionId, input.em)
     if (revision === null) {
@@ -1200,7 +1188,7 @@ export class PolicyCenterService {
     if (!isWalnutAdminRealm(realm) || !isWalnutAdminClientType(clientType)) {
       throw new WalnutAdminExceptionRequestDataError('client-policy revision scope 非法')
     }
-    const current = await this.clientPolicyAdminService.read(realm, clientType)
+    const current = await this.clientPolicyAdminService.read(realm, clientType, input.actor)
     if (current.version !== input.expectedVersion) {
       throw new WalnutAdminExceptionDataStale(
         `expectedVersion=${input.expectedVersion}, current=${current.version}`,
@@ -1294,9 +1282,9 @@ export class PolicyCenterService {
       throw new WalnutAdminExceptionRequestDataError('mode revision 目标 mode 非法')
     }
     const descriptor = POLICY_FAMILY_BY_KEY.get(revision.policyKey)?.descriptor
-    if (descriptor === undefined || !descriptor.observeAllowed) {
+    if (descriptor === undefined || !isPreviewObservePolicyFamily(revision.policyKey)) {
       throw new WalnutAdminExceptionRequestDataError(
-        `策略 ${revision.policyKey} 不允许 observe / mode 回滚`,
+        `策略 ${revision.policyKey} 不允许 observe / mode 回滚（恒 enforce）`,
       )
     }
     return this.updateMode({
@@ -1374,7 +1362,11 @@ export class PolicyCenterService {
   }
 
   // ── simulate / dry-run ────────────────────────────────────────────────────
-  async simulate(input: IPolicyCenterSimulateInput): Promise<IWalnutAdminPolicySimulationResponse> {
+  async simulate(
+    input: IPolicyCenterSimulateInput,
+    actor?: IPolicyCenterActor,
+  ): Promise<IWalnutAdminPolicySimulationResponse> {
+    if (actor !== undefined) this.assertAdminActor(actor)
     const basePolicies = new Map<string, IResolvedPolicySnapshot>()
     const draftPolicies = new Map<string, IResolvedPolicySnapshot>()
     const validationErrors: string[] = []
@@ -1743,6 +1735,33 @@ export class PolicyCenterService {
         after: draftValue,
         changed: canonicalPolicyJson(before) !== canonicalPolicyJson(draftValue),
         policyKey: key,
+        policyVersion: `policy-center:${beforeItem?.version ?? 0}`,
+        mode: beforeItem?.mode ?? 'enforce',
+      })
+    }
+
+    if (input.observation !== undefined) {
+      const thresholdKey = 'auth.observation.thresholds'
+      const beforeItem = effectiveByKey.get(thresholdKey)
+      const beforeThresholds = normalizeObservationThresholds(
+        beforeItem?.value as Record<string, unknown> | undefined,
+        AUTH_OBSERVATION_THRESHOLD_DEFAULTS,
+      )
+      const draftValue = draftAppSettings.get(thresholdKey)
+      const afterThresholds =
+        draftValue === undefined
+          ? beforeThresholds
+          : normalizeObservationThresholds(draftValue, AUTH_OBSERVATION_THRESHOLD_DEFAULTS)
+      const beforeWindow = evaluateObservationWindow(input.observation, beforeThresholds)
+      const afterWindow = evaluateObservationWindow(input.observation, afterThresholds)
+      samples.push({
+        id: 'observation-window',
+        kind: 'observation-window',
+        input: { ...input.observation },
+        before: beforeWindow,
+        after: afterWindow,
+        changed: canonicalPolicyJson(beforeWindow) !== canonicalPolicyJson(afterWindow),
+        policyKey: thresholdKey,
         policyVersion: `policy-center:${beforeItem?.version ?? 0}`,
         mode: beforeItem?.mode ?? 'enforce',
       })

@@ -5,6 +5,7 @@ import {
   WalnutAdminDecoratorFieldNumber,
   WalnutAdminDecoratorFieldString,
 } from '@walnut-server/decorators/field'
+import { WalnutAdminDecoratorValidatorUuid } from '@walnut-server/decorators/validator'
 import {
   CLIENT_POLICY_REASON_MAX_LENGTH,
   CLIENT_POLICY_REASON_MIN_LENGTH,
@@ -248,6 +249,7 @@ export class PolicyCenterDTORollbackRequest {
     validateOptions: { minLen: 1, pattern: /\S/ },
     swaggerOptions: { title: 'revision id to roll back' },
   })
+  @WalnutAdminDecoratorValidatorUuid()
   revisionId: string
 
   @WalnutAdminDecoratorFieldEnum(() => ({ BEFORE: 'before', AFTER: 'after' }), {
@@ -325,4 +327,10 @@ export class PolicyCenterDTOSimulateRequest {
     swaggerOptions: { title: 'include capabilities view comparison', default: false },
   })
   capabilities: boolean
+
+  @WalnutAdminDecoratorFieldAny({
+    validateOptions: { optional: true },
+    swaggerOptions: { title: 'observation window facts (read-only evaluation)' },
+  })
+  observation: unknown
 }

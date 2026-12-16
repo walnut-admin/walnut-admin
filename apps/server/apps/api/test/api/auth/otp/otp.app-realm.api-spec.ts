@@ -758,7 +758,8 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
       sendEnabled: true,
       configured: expect.any(Boolean),
     })
-    expect(data.otp.sms.enabled).toBe(false)
+    // 旧 seed 语义：email/phone 默认 authEnable=1（匿名注册仍关闭）
+    expect(data.otp.sms.enabled).toBe(true)
     expect(data.wechat.legacy).toBe(true)
     expect(typeof data.wechat.enabled).toBe('boolean')
 

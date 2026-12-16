@@ -1,11 +1,17 @@
+import type { IPolicyRuntimeResolver } from '@walnut-server/const/app/policy-runtime'
 import type {
   IWalnutAdminClientPolicy,
   IWalnutAdminClientType,
   IWalnutAdminRealm,
 } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
-import { Injectable, Logger, Optional } from '@nestjs/common'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { AppTechCacheAuthzService, AppTechCacheDeviceService } from '@walnut-server/cache'
+import {
+  AUTH_DEVICE_TRUST_DAYS_DEFAULT,
+  AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT,
+} from '@walnut-server/const/app/auth'
+import { WALNUT_ADMIN_POLICY_RUNTIME } from '@walnut-server/const/app/policy-runtime'
 import {
   IWalnutAdminConstRevokeRTType,
   WalnutAdminConstRevokeRTType,
@@ -42,7 +48,10 @@ import {
   isBrowserClientType,
 } from '@walnut/contract'
 import { QueryFailedError } from 'typeorm'
-import { resolveCapabilityObligation } from '../../admission/auth-policy.resolver'
+import {
+  resolveCapabilityObligation,
+  resolveMfaSetupRequiredByPolicy,
+} from '../../admission/auth-policy.resolver'
 import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../../audit/auth-audit.service'
 import { AuthClientPolicyService } from '../../client/client-policy.service'
@@ -122,7 +131,34 @@ export class AuthRefreshSharedService {
     private readonly authPolicyService: AuthPolicyService,
     // R3-B0：40123 / 40124 与 RT reuse 计数（阈值与日志口径共用同一判定分支）
     @Optional() private readonly authMetrics?: AuthMetricsService,
+    // Policy Center auth.session.runtime（observe 仅预览，enforce 才应用）
+    @Optional()
+    @Inject(WALNUT_ADMIN_POLICY_RUNTIME)
+    private readonly policyRuntime?: IPolicyRuntimeResolver,
   ) {}
+
+  /**
+   * 旧 jti 重放宽限期（秒）：Policy Center auth.session.runtime > 代码默认 10。
+   * observe 候选不生效（仍用 10）；非法 / 读取失败同样回落默认。
+   */
+  private async resolveReuseGraceSeconds(): Promise<number> {
+    if (this.policyRuntime !== undefined) {
+      const decision = await this.policyRuntime.resolveRuntimePolicy<{
+        reuseGraceSeconds: number
+        deviceTrustDays: number
+      }>('auth.session.runtime', {
+        baseline: {
+          reuseGraceSeconds: AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT,
+          deviceTrustDays: AUTH_DEVICE_TRUST_DAYS_DEFAULT,
+        },
+      })
+      const value = decision.value.reuseGraceSeconds
+      return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 300
+        ? value
+        : AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT
+    }
+    return this.clientPolicyService.getReuseGraceSeconds()
+  }
 
   private readonly logger = new Logger(AuthRefreshSharedService.name)
 
@@ -315,7 +351,7 @@ export class AuthRefreshSharedService {
         undefined,
         record.clientType,
       )
-      const graceMs = this.clientPolicyService.getReuseGraceSeconds() * 1000
+      const graceMs = (await this.resolveReuseGraceSeconds()) * 1000
 
       if (successor && Date.now() - successor.createdAt.getTime() > graceMs) {
         // 事务内不再补写：抛错会回滚，撤销必须由事务外的入口（JwtRefreshGuard 的
@@ -1212,6 +1248,7 @@ export class AuthRefreshSharedService {
 
     const accessToken = await this.tokenService.generateJwtAccessToken({
       ...tokenPayload,
+      mfaSetupRequired: resolveMfaSetupRequiredByPolicy(policy),
       sid: sessionId,
       av,
     })

@@ -1,11 +1,13 @@
-import { Injectable, Logger } from '@nestjs/common'
+import type { IPolicyRuntimeResolver } from '@walnut-server/const/app/policy-runtime'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { Cron } from '@nestjs/schedule'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { AppTechCacheCleanupTaskRunnerService } from '@walnut-server/cache'
 import {
-  resolveAuthCleanupConfig,
+  resolveAuthCleanupConfigWithPolicy,
   WalnutAdminConstAppCleanupJob,
 } from '@walnut-server/const/app/cleanup'
+import { WALNUT_ADMIN_POLICY_RUNTIME } from '@walnut-server/const/app/policy-runtime'
 import { WalnutAdminConstAppCronTaskNames } from '@walnut-server/const/app/task'
 import { WalnutPGConnectionName } from '@walnut-server/db'
 import { ClientTypeList, RealmList } from '@walnut/contract'
@@ -39,6 +41,9 @@ export class AuthClientPolicyAuditService {
     @InjectDataSource(WalnutPGConnectionName)
     private readonly dataSource: DataSource,
     private readonly cleanupRunner: AppTechCacheCleanupTaskRunnerService,
+    @Optional()
+    @Inject(WALNUT_ADMIN_POLICY_RUNTIME)
+    private readonly policyRuntime?: IPolicyRuntimeResolver,
   ) {}
 
   @Cron('0 40 4 * * *', {
@@ -46,7 +51,7 @@ export class AuthClientPolicyAuditService {
     waitForCompletion: true,
   })
   async auditClientPolicyRows(): Promise<number | null> {
-    const config = resolveAuthCleanupConfig()
+    const { config } = await resolveAuthCleanupConfigWithPolicy(this.policyRuntime)
 
     const result = await this.cleanupRunner.run({
       job: WalnutAdminConstAppCleanupJob.AUDIT_CLIENT_POLICY,

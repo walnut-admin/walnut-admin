@@ -52,3 +52,58 @@ describe('getTrustedExpiredAt：信任期可配置（默认 30 天）', () => {
     expect(expiredAt).toBeLessThan(before + 2.1 * 24 * 60 * 60 * 1000)
   })
 })
+
+function createPolicyRepo(mode: 'enforce' | 'observe', value: unknown) {
+  const resolveRuntimePolicy = vi.fn(async (_key: string, options: { baseline: unknown }) => ({
+    key: 'auth.session.runtime',
+    value: mode === 'enforce' ? value : options.baseline,
+    candidate: value,
+    mode,
+    configuredMode: mode,
+    expired: false,
+    source: 'policy-center',
+    version: 1,
+    readFailed: false,
+    decision: mode === 'enforce' ? 'applied' : 'would_apply',
+    reason: mode === 'enforce' ? 'enforce_applied' : 'observe_would_apply',
+    changed: true,
+    note: null,
+  }))
+  const runtime = { resolveRuntimePolicy }
+  const configService = { get: () => undefined }
+  return {
+    repo: new SysUserDeviceRepositoryService({} as never, configService as never, runtime as never),
+    resolveRuntimePolicy,
+  }
+}
+
+describe('resolveTrustedExpiredAt：Policy Center auth.session.runtime.deviceTrustDays', () => {
+  it('enforce：应用候选信任期（90 天）', async () => {
+    const { repo, resolveRuntimePolicy } = createPolicyRepo('enforce', {
+      reuseGraceSeconds: 10,
+      deviceTrustDays: 90,
+    })
+    expect(daysFromBase(await repo.resolveTrustedExpiredAt(BASE))).toBe(90)
+    expect(resolveRuntimePolicy).toHaveBeenCalledWith(
+      'auth.session.runtime',
+      expect.objectContaining({ baseline: { reuseGraceSeconds: 10, deviceTrustDays: 30 } }),
+    )
+  })
+
+  it('observe：候选值不生效，仍用默认 30 天', async () => {
+    const { repo } = createPolicyRepo('observe', { reuseGraceSeconds: 10, deviceTrustDays: 90 })
+    expect(daysFromBase(await repo.resolveTrustedExpiredAt(BASE))).toBe(30)
+  })
+
+  it('enforce 越界 / 非法候选回落默认 30 天；未注入运行时用配置默认 30', async () => {
+    for (const value of [
+      { reuseGraceSeconds: 10, deviceTrustDays: 0 },
+      { reuseGraceSeconds: 10, deviceTrustDays: 366 },
+      { reuseGraceSeconds: 10, deviceTrustDays: 1.5 },
+    ]) {
+      const { repo } = createPolicyRepo('enforce', value)
+      expect(daysFromBase(await repo.resolveTrustedExpiredAt(BASE))).toBe(30)
+    }
+    expect(daysFromBase(await createRepo(undefined).resolveTrustedExpiredAt(BASE))).toBe(30)
+  })
+})

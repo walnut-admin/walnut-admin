@@ -20,7 +20,7 @@ import { clearOtpSendQuota } from '../../helpers/otp-abuse'
 
 /**
  * D 段：`auth/otp`（email 通道，真实 HTTP 全链）：
- * 默认现场（app_setting 空表 → OtpSettingService 走缺省配置 authEnable=0/sendEnable=0）：send → OtpSendFunctionalGuard 50300 EndPointUnavailable，verify → OtpFunctionalGuard 同码 —— 「sendEnable=0 不真发邮件」的受控返回；
+ * 显式关闭现场（覆盖 app.auth.email sendEnable=0）：send → OtpSendFunctionalGuard 50300 EndPointUnavailable，verify → OtpFunctionalGuard 同码 —— 「sendEnable=0 不真发邮件」的受控返回（缺省值本身按旧 seed 语义开启，见 policy-center fresh defaults 回归）；
  * 种 APP:SETTING 缓存开 email 功能（用例自管缓存，afterAll 还原）后：send → 20000 true，验证码落 `AUTH:VERIFY_CODE:visitor:<identifier>`（邮件任务进 Bull 队列，测试环境无 worker 不真发 —— C 段 user-identity 同口径），从真实缓存通道读回真码；
  * verify 走 OtpGuard（passport-local → OtpStrategy）：错码 40000 verifyCodeError；对码换发令牌（20000 + accessToken/sessionKey + RT_JTI cookie）+ identity 标记 verified + 验证码缓存删除（authWithOtp finally）。
  * verify 换发的 RT 走新建行分支（专用客户端全程未登录，无同设备旧行）。
@@ -91,13 +91,31 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
     await clearOtpSendQuota(app)
   })
 
-  it('缺省配置（sendEnable=0）：send → 50301 EndPointUnavailable，验证码缓存不落', async () => {
-    const res = await anonClient.anon('POST', anonClient.apiPath('/auth/otp/send'), {
-      type: 'email',
-      identifier,
+  it('显式 sendEnable=0：send → 50301 EndPointUnavailable，验证码缓存不落', async () => {
+    const restore = await overrideAppSettings(app, {
+      [OTP_EMAIL_SETTING_KEY]: JSON.stringify({
+        authEnable: 1,
+        sendEnable: 0,
+        verifyFigure: 6,
+        verifyTtl: 300,
+        sendLimit: 5,
+        sendTtl: 600,
+        newUserSignup: 0,
+        dailyLimit: 0,
+      }),
     })
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN)
-    expect(await verifyCodeService.getVerifyCodeForVisitorCache(identifier)).toBeNull()
+    try {
+      const res = await anonClient.anon('POST', anonClient.apiPath('/auth/otp/send'), {
+        type: 'email',
+        identifier,
+      })
+      expect(bodyOf(res).code).toBe(
+        WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN,
+      )
+      expect(await verifyCodeService.getVerifyCodeForVisitorCache(identifier)).toBeNull()
+    } finally {
+      await restore()
+    }
   })
 
   it('type 非法 → 40099（functional guard 对无效 type 放行，ValidationPipe IsEnum 收口）', async () => {

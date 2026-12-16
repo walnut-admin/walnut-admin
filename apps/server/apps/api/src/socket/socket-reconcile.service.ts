@@ -1,11 +1,15 @@
 import type { OnModuleDestroy, OnModuleInit } from '@nestjs/common'
+import type { IPolicyRuntimeResolver } from '@walnut-server/const/app/policy-runtime'
 import type { ISocket } from './socket'
-import { Injectable, Logger, Optional } from '@nestjs/common'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { AuthSessionService } from '@walnut-server/auth'
 import { AppTechCacheAuthzService } from '@walnut-server/cache'
+import { WALNUT_ADMIN_POLICY_RUNTIME } from '@walnut-server/const/app/policy-runtime'
 import {
+  AUTH_EVENT_BUS_DEFAULTS,
   AuthEventBusService,
   AuthMetricsService,
+  normalizeSocketReconcileIntervalMs,
   resolveSocketReconcileConfig,
 } from '@walnut-server/observability'
 import { WalnutAdminConstAppSettingForceQuitStrategy } from '@walnut/contract/setting'
@@ -39,10 +43,13 @@ export class SocketReconcileService implements OnModuleInit, OnModuleDestroy {
     private readonly cacheAuthzService: AppTechCacheAuthzService,
     @Optional() private readonly metrics?: AuthMetricsService,
     @Optional() private readonly eventBus?: AuthEventBusService,
+    @Optional()
+    @Inject(WALNUT_ADMIN_POLICY_RUNTIME)
+    private readonly policyRuntime?: IPolicyRuntimeResolver,
   ) {}
 
-  onModuleInit(): void {
-    const { intervalMs } = resolveSocketReconcileConfig()
+  async onModuleInit(): Promise<void> {
+    const intervalMs = await this.resolveIntervalMs()
 
     this.timer = setInterval(() => {
       void this.reconcileOnce()
@@ -57,6 +64,22 @@ export class SocketReconcileService implements OnModuleInit, OnModuleDestroy {
     }
 
     this.logger.log(`[SocketReconcile] started: interval=${intervalMs}ms`)
+  }
+
+  private async resolveIntervalMs(): Promise<number> {
+    if (this.policyRuntime === undefined) {
+      return resolveSocketReconcileConfig().intervalMs
+    }
+    const decision = await this.policyRuntime.resolveRuntimePolicy<{
+      publishTimeoutMs: number
+      socketReconcileIntervalMs: number
+    }>('auth.event-bus.tunables', {
+      baseline: {
+        publishTimeoutMs: AUTH_EVENT_BUS_DEFAULTS.publishTimeoutMs,
+        socketReconcileIntervalMs: AUTH_EVENT_BUS_DEFAULTS.socketReconcileIntervalMs,
+      },
+    })
+    return normalizeSocketReconcileIntervalMs(decision.value.socketReconcileIntervalMs)
   }
 
   onModuleDestroy(): void {

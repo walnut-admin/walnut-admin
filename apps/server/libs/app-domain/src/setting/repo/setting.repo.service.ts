@@ -19,8 +19,9 @@ import { AppSettingEntity } from '../entity/setting.entity'
 /**
  * app_setting 仓库（ADR 0045）：通用配置走原 PG findOne/save；迁移键（IP 黑名单端口等）
  * 委托 `PolicyCenterService`（唯一策略存储 / revision / 投影 / epoch 失效），不再写
- * app_setting 形成第二真源；`extractAppSettingIntoCache` 合并 `sys_policy_value` 迁移键
- * 权威值进 `APP:SETTING` 缓存，现有 getter / guard 消费者无需改读法。
+ * app_setting 形成第二真源；`extractAppSettingIntoCache` 投影 Policy Center 迁移键有效值
+ * （含 descriptor 默认值 / fail-closed 回落）进 `APP:SETTING` 缓存，现有 getter / guard
+ * 消费者无需改读法。
  * `implements IWalnutAdminBlacklistRepository` 是 libs/ip 端口的编译期守护；绑定在
  * AppSettingsRepositoryModule（@Global）。
  */
@@ -51,34 +52,60 @@ export class AppSettingRepositoryService implements IWalnutAdminBlacklistReposit
     const manager = this.getManager()
     const allAppSettings = await manager.getRepository(AppSettingEntity).find()
 
+    // Policy Center 为迁移键唯一真源：旧 app_setting 遗留行不再投影进 APP:SETTING
+    // （避免 legacy 行作为影子配置被消费者读回）
     const dataToCache: Record<string, string> = Object.fromEntries(
-      allAppSettings.map((i) => [i.settingKey, i.settingValue]),
+      allAppSettings
+        .filter((i) => !isWalnutAdminPolicyManagedSettingKey(i.settingKey))
+        .map((i) => [i.settingKey, i.settingValue]),
     )
 
-    // 合并 Policy Center 权威值（只投影迁移自 app_setting 的键；policy-center 覆盖 legacy）
-    try {
-      if (typeof (manager as { query?: unknown }).query === 'function') {
-        const rows = await manager.query<Array<{ policy_key?: unknown; value?: unknown }>>(
-          'SELECT policy_key, value FROM sys_policy_value WHERE policy_key = ANY($1::text[])',
-          [WalnutAdminConstMigratedAppSettingKeys],
+    // 迁移键唯一投影来源 = Policy Center 有效值：包含 descriptor 默认值（fresh seed 无
+    // sys_policy_value 行时仍与旧 app_setting seed 语义对齐）与 failClosedValue（读失败 /
+    // 非法存储值保持 fail-closed）；policy-center 值覆盖默认值，legacy 行不再参与。
+    let projectedFromPolicyCenter = false
+    if (this.policyCenterService !== undefined) {
+      try {
+        const effective = await this.policyCenterService.getEffective({})
+        for (const item of effective.items) {
+          if (!WalnutAdminConstMigratedAppSettingKeySet.has(item.key)) continue
+          dataToCache[item.key] = JSON.stringify(item.value)
+          projectedFromPolicyCenter = true
+        }
+      } catch (error) {
+        this.logger.warn(
+          `[AppSetting] failed to project Policy Center effective values into APP:SETTING cache: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
         )
-        for (const row of Array.isArray(rows) ? rows : []) {
-          if (
-            typeof row.policy_key === 'string' &&
-            WalnutAdminConstMigratedAppSettingKeySet.has(row.policy_key)
-          ) {
-            dataToCache[row.policy_key] = JSON.stringify(row.value)
+      }
+    }
+
+    // 单测 / 未装配 PolicyCenterService（或上述调用异常）时退回直接读 sys_policy_value 的
+    // 兼容投影，不阻断通用设置刷新。
+    if (!projectedFromPolicyCenter) {
+      try {
+        if (typeof (manager as { query?: unknown }).query === 'function') {
+          const rows = await manager.query<Array<{ policy_key?: unknown; value?: unknown }>>(
+            'SELECT policy_key, value FROM sys_policy_value WHERE policy_key = ANY($1::text[])',
+            [WalnutAdminConstMigratedAppSettingKeys],
+          )
+          for (const row of Array.isArray(rows) ? rows : []) {
+            if (
+              typeof row.policy_key === 'string' &&
+              WalnutAdminConstMigratedAppSettingKeySet.has(row.policy_key)
+            ) {
+              dataToCache[row.policy_key] = JSON.stringify(row.value)
+            }
           }
         }
+      } catch (error) {
+        this.logger.warn(
+          `[AppSetting] failed to project sys_policy_value into APP:SETTING cache: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
       }
-    } catch (error) {
-      // 旧库 / 单测 mock 没有 sys_policy_value（或查询失败）时保持 legacy 投影，
-      // 不阻断通用设置刷新；缺失迁移键由 cache getter 默认值兜底（多数为 fail-closed）。
-      this.logger.warn(
-        `[AppSetting] failed to project sys_policy_value into APP:SETTING cache: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      )
     }
 
     await this.cacheAppSettingsService.setAppSettings(dataToCache, {
