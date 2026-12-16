@@ -45,15 +45,31 @@ function makeWebauthn(clientType = 'admin-web') {
       jti: 'jti-wa',
       clientType,
     })),
+    listCredentials: vi.fn(
+      async () =>
+        [] as Array<{
+          id: string
+          name: string
+          deviceId: string
+          credentialIdPrefix: string | null
+          status: boolean
+          createdAt: Date
+          lastUsedAt: Date | null
+        }>,
+    ),
+    unbindCredential: vi.fn(async () => true),
   }
   const authCookieService = { setRTJtiCookie: vi.fn() }
+  const authAuditService = { emit: vi.fn() }
   return {
     controller: new SysUserMfaWebauthnController(
       userMfaWebauthnService as never,
       authCookieService as never,
+      authAuditService as never,
     ),
     userMfaWebauthnService,
     authCookieService,
+    authAuditService,
   }
 }
 
@@ -104,5 +120,65 @@ describe('totp / webauthn verify：轮换写腿', () => {
     expect(authCookieService.setRTJtiCookie).toHaveBeenCalledExactlyOnceWith(req, 'jti-wa')
     expect(res).toMatchObject({ accessToken: 'at-wa', clientType: 'admin-web' })
     expect(res.refreshToken).toBeUndefined()
+  })
+})
+
+describe('webauthn list / unbind：自助管理 controller 委托与审计', () => {
+  it('listCredentials：按当前 userId 查 service 并包成 DTO 列表', async () => {
+    const { controller, userMfaWebauthnService } = makeWebauthn()
+    userMfaWebauthnService.listCredentials.mockResolvedValueOnce([
+      {
+        id: 'cred-row-1',
+        name: 'Passkey',
+        deviceId: 'dev-1',
+        credentialIdPrefix: 'abcdefgh',
+        status: true,
+        createdAt: new Date('2026-12-01T00:00:00Z'),
+        lastUsedAt: null,
+      },
+    ])
+
+    const res = await controller.listCredentials(USER, 'dev-1', {
+      em: EM,
+    } as unknown as WalnutTxContext)
+
+    expect(userMfaWebauthnService.listCredentials).toHaveBeenCalledExactlyOnceWith(
+      'user-1',
+      'dev-1',
+      'sid-1',
+      EM,
+    )
+    expect(res).toMatchObject({
+      items: [{ id: 'cred-row-1', name: 'Passkey', credentialIdPrefix: 'abcdefgh' }],
+    })
+  })
+
+  it('unbindCredential：委托 service 成功后发 MFA_CREDENTIAL_UNBIND 审计事件', async () => {
+    const { controller, userMfaWebauthnService, authAuditService } = makeWebauthn()
+
+    const res = await controller.unbindCredential(
+      USER,
+      'dev-1',
+      { em: EM } as unknown as WalnutTxContext,
+      'cred-row-1',
+    )
+
+    expect(res).toBe(true)
+    expect(userMfaWebauthnService.unbindCredential).toHaveBeenCalledExactlyOnceWith(
+      'user-1',
+      'dev-1',
+      'sid-1',
+      'cred-row-1',
+      EM,
+    )
+    expect(authAuditService.emit).toHaveBeenCalledExactlyOnceWith({
+      type: 'mfa_credential_unbind',
+      outcome: 'success',
+      userId: 'user-1',
+      deviceId: 'dev-1',
+      sessionId: 'sid-1',
+      reason: 'webauthn',
+      meta: { factor: 'webauthn', credentialRowId: 'cred-row-1' },
+    })
   })
 })

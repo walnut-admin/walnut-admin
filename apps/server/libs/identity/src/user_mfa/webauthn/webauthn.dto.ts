@@ -1,6 +1,10 @@
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server'
 import { ApiProperty } from '@nestjs/swagger'
-import { WalnutAdminDecoratorFieldString } from '@walnut-server/decorators/field'
+import {
+  WalnutAdminDecoratorFieldBoolean,
+  WalnutAdminDecoratorFieldDate,
+  WalnutAdminDecoratorFieldString,
+} from '@walnut-server/decorators/field'
 import { WalnutAdminDecoratorFieldObject } from '@walnut-server/decorators/field/object.decorator'
 import { RealPickType } from '@walnut-server/utils/dto'
 import { Expose } from 'class-transformer'
@@ -319,4 +323,49 @@ export class SysUserMfaWebauthnAuthenticateVerifyDTO extends RealPickType(SysUse
     },
   })
   response: AuthenticationResponseJSON
+}
+
+/**
+ * 当前用户已注册 WebAuthn 凭证的管理元数据。
+ * 永不返回公钥密文 / 完整认证器材料；`credentialIdPrefix` 只给前 8 位用于 UI 辨识。
+ */
+export class SysUserMfaWebauthnCredentialDTO {
+  constructor(partial: Partial<SysUserMfaWebauthnCredentialDTO>) {
+    Object.assign(this, partial)
+  }
+
+  /** sys_user_mfa 行主键（解绑目标 id） */
+  @WalnutAdminDecoratorFieldString({})
+  id: string
+
+  /** 注册时用户填写的设备显示名 */
+  @WalnutAdminDecoratorFieldString({})
+  name: string
+
+  /** 注册时的设备 id（松引用，不保证设备行仍存在） */
+  @WalnutAdminDecoratorFieldString({})
+  deviceId: string
+
+  /** 凭据 id 前缀（base64url 前 8 位）；缺凭据 id 的坏行回 null */
+  @WalnutAdminDecoratorFieldString({ swaggerOptions: { required: false, nullable: true } })
+  credentialIdPrefix: string | null
+
+  @WalnutAdminDecoratorFieldBoolean({})
+  status: boolean
+
+  @WalnutAdminDecoratorFieldDate({})
+  createdAt: Date
+
+  /** 最近一次 WebAuthn 认证成功时间；注册后从未使用为 null */
+  @WalnutAdminDecoratorFieldDate({ swaggerOptions: { required: false, nullable: true } })
+  lastUsedAt: Date | null
+}
+
+export class SysUserMfaWebauthnListDTO {
+  constructor(partial: Partial<SysUserMfaWebauthnListDTO>) {
+    Object.assign(this, partial)
+  }
+
+  @WalnutAdminDecoratorFieldObject(SysUserMfaWebauthnCredentialDTO, { isArray: true })
+  items: SysUserMfaWebauthnCredentialDTO[]
 }

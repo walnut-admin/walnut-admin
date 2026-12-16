@@ -99,6 +99,38 @@ export class SysUserMfaRepositoryService {
   }
 
   /**
+   * @description find all webauthn credentials owned by user（自助管理列表；含停用行，按创建时间倒序）
+   * 默认查询已排除 select:false 的加密列（public key / backup codes），列表只消费元数据。
+   */
+  async findAllWebauthnByUserId(userId: string, em?: EntityManager) {
+    return this.getRepository(em).find({
+      where: { userId, type: 'webauthn' },
+      order: { createdAt: 'DESC' },
+    })
+  }
+
+  /**
+   * @description find one webauthn credential by row id + owner（自助解绑的归属校验）
+   */
+  async findWebauthnByIdAndUserId(id: string, userId: string, em?: EntityManager) {
+    return this.getRepository(em).findOne({
+      where: { id, userId, type: 'webauthn' },
+    })
+  }
+
+  /**
+   * @description delete one webauthn credential by row id + owner（返回删除行数）
+   */
+  async deleteWebauthnByIdAndUserId(id: string, userId: string, em?: EntityManager) {
+    const result = await this.getRepository(em).delete({
+      id,
+      userId,
+      type: 'webauthn',
+    })
+    return result.affected ?? 0
+  }
+
+  /**
    * @description find webauthn record by credential id（凭据 id 全局唯一，uq_user_mfa_credential）
    */
   async findWebauthnByCredentialId(credentialId: string, em?: EntityManager) {

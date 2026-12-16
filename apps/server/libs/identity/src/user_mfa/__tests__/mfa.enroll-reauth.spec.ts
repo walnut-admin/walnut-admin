@@ -34,12 +34,13 @@ function createPolicy(
     enabledTypeCount?: number
     verified?: boolean
     trusted?: boolean
+    verifyLookup?: (userId: string, deviceId: string, sessionId?: string) => Promise<boolean | null>
     assertEnrollTicket?: () => Promise<void>
     consumeEnrollTicket?: () => Promise<void>
   } = {},
 ) {
   const countEnabledMfaTypesByUserId = vi.fn(async () => options.enabledTypeCount ?? 0)
-  const getVerifiedCache = vi.fn(async () => options.verified ?? false)
+  const getVerifiedCache = vi.fn(options.verifyLookup ?? (async () => options.verified ?? false))
   const getUserDeviceTrusted = vi.fn(async () => options.trusted ?? false)
   const assertEnrollTicket = vi.fn(options.assertEnrollTicket ?? (async () => undefined))
   const consumeEnrollTicket = vi.fn(options.consumeEnrollTicket ?? (async () => undefined))
@@ -109,11 +110,49 @@ describe('sysUserMfaPolicyService：MFA_ENROLL 再认证票据', () => {
     expect(codeOf(error)).toBe(40115)
   })
 
-  it('已配置账号 + 有效 ticket + verified ⇒ firstSetup=false', async () => {
-    const { service } = createPolicy({ enabledTypeCount: 1, verified: true })
+  it('已配置账号 + 有效 ticket + verified ⇒ firstSetup=false（按当前会话 sid 查证明）', async () => {
+    const { service, getVerifiedCache } = createPolicy({ enabledTypeCount: 1, verified: true })
 
     await expect(
       service.assertCanEnrollFactors(USER_ID, DEVICE_ID, SESSION_ID, TOKEN, 'assert', EM),
+    ).resolves.toEqual({ firstSetup: false })
+    expect(getVerifiedCache).toHaveBeenCalledExactlyOnceWith(USER_ID, DEVICE_ID, SESSION_ID)
+  })
+
+  it('同设备兄弟会话已验证但当前 sid 未验证 ⇒ 40115（不继承设备级证明）', async () => {
+    const sessions = new Set([`${USER_ID}:${DEVICE_ID}:sid-sibling`])
+    const { service, getVerifiedCache } = createPolicy({
+      enabledTypeCount: 1,
+      trusted: false,
+      verifyLookup: async (userId, deviceId, sid) =>
+        sessions.has(`${userId}:${deviceId}:${sid ?? ''}`) ? true : null,
+    })
+
+    const error = await service
+      .assertCanManageFactors(USER_ID, DEVICE_ID, SESSION_ID, EM)
+      .catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
+    expect(codeOf(error)).toBe(40115)
+    expect(getVerifiedCache).toHaveBeenCalledExactlyOnceWith(USER_ID, DEVICE_ID, SESSION_ID)
+  })
+
+  it('缺少 sid 的已配置账号：不读设备级聚合，只能靠 trusted 设备放行', async () => {
+    const { service, getVerifiedCache, getUserDeviceTrusted } = createPolicy({
+      enabledTypeCount: 1,
+      verified: true,
+      trusted: false,
+    })
+
+    await expect(service.assertCanManageFactors(USER_ID, DEVICE_ID, '', EM)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionMfaVerifyFailed,
+    )
+    expect(getVerifiedCache).not.toHaveBeenCalled()
+    expect(getUserDeviceTrusted).toHaveBeenCalledExactlyOnceWith(USER_ID, DEVICE_ID, EM)
+
+    const trusted = createPolicy({ enabledTypeCount: 1, verified: false, trusted: true })
+    await expect(
+      trusted.service.assertCanManageFactors(USER_ID, DEVICE_ID, '', EM),
     ).resolves.toEqual({ firstSetup: false })
   })
 
@@ -198,6 +237,7 @@ describe('tOTP / WebAuthn 首次绑定：无 ticket 时不得触达 MFA 材料',
           throw new WalnutAdminExceptionInvalidCredential()
         }),
       } as never,
+      {} as never,
     )
 
     await expect(
@@ -222,6 +262,7 @@ describe('tOTP / WebAuthn 首次绑定：无 ticket 时不得触达 MFA 材料',
           throw new WalnutAdminExceptionInvalidCredential()
         }),
       } as never,
+      {} as never,
     )
 
     await expect(

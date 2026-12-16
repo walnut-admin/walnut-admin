@@ -453,6 +453,22 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
   },
   {
     kind: 'permission-exemption',
+    handler: 'SysUserMfaWebauthnController.listCredentials',
+    owner: 'identity/mfa/webauthn',
+    reason:
+      'self-scoped WebAuthn credential metadata read (current user own rows only; no public key material)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMfaWebauthnController.unbindCredential',
+    owner: 'identity/mfa/webauthn',
+    reason:
+      'self-scoped WebAuthn credential unbind (own row by id; requires existing-factor proof when MFA is configured)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
     handler: 'SysUserMfaWebauthnController.generateRegistrationOptions',
     owner: 'identity/mfa/webauthn',
     reason: 'self-scoped WebAuthn setup step 1',

@@ -31,7 +31,14 @@ function row(patch: Partial<AuthRefreshTokenEntity> = {}): AuthRefreshTokenEntit
   }
 }
 
-function makeService(rows: AuthRefreshTokenEntity[]) {
+function makeService(
+  rows: AuthRefreshTokenEntity[],
+  userDevices: Array<{
+    deviceId: string
+    deviceName: string | null
+    lastActiveAt: Date | null
+  }> = [],
+) {
   const calls: Array<{ method: string; args: unknown[] }> = []
   const repo = {
     lockUserSessionScope: async (...args: unknown[]) => {
@@ -44,6 +51,12 @@ function makeService(rows: AuthRefreshTokenEntity[]) {
     updateRevokedAndReason: async (...args: unknown[]) => {
       calls.push({ method: 'updateRevokedAndReason', args })
       return true
+    },
+  }
+  const userDeviceRepo = {
+    findAllDevicesForCurrentUser: async (...args: unknown[]) => {
+      calls.push({ method: 'findAllDevicesForCurrentUser', args })
+      return userDevices
     },
   }
   const sessionRevs: Array<{ userId: string; deviceId?: string; sessionId?: string }> = []
@@ -62,6 +75,7 @@ function makeService(rows: AuthRefreshTokenEntity[]) {
       repo as never,
       sessionService as never,
       { emit: () => undefined } as never,
+      userDeviceRepo as never,
     ),
     calls,
     sessionRevs,
@@ -108,6 +122,35 @@ describe('authSessionManagementService.listSessions', () => {
     const items = await service.listSessions(USER_ID, {})
     expect(items[0]).toMatchObject({ revokeReason: null })
     expect(items[1]).toMatchObject({ revokeReason: 'userKickOther' })
+  })
+
+  it('设备名 / 最后活跃一次性批量装配（每会话不是一次点查），缺失设备行回 null', async () => {
+    const lastActiveAt = new Date('2026-12-16T08:00:00.000Z')
+    const { service, calls } = makeService(
+      [
+        row({ sessionId: 'aa', deviceId: 'dev-1' }),
+        row({ id: 'rt-2', sessionId: 'bb', deviceId: 'dev-2', clientType: 'miniapp' }),
+      ],
+      [
+        { deviceId: 'dev-1', deviceName: 'My Laptop', lastActiveAt },
+        { deviceId: 'dev-unused', deviceName: 'Other', lastActiveAt: new Date(0) },
+      ],
+    )
+
+    const items = await service.listSessions(USER_ID, {})
+
+    expect(items[0]).toMatchObject({ deviceName: 'My Laptop', lastActiveAt })
+    expect(items[1]).toMatchObject({ deviceName: null, lastActiveAt: null })
+    const deviceCalls = calls.filter((call) => call.method === 'findAllDevicesForCurrentUser')
+    expect(deviceCalls).toHaveLength(1)
+    expect(deviceCalls[0]?.args).toEqual([USER_ID])
+  })
+
+  it('空会话集不触发设备批量读', async () => {
+    const { service, calls } = makeService([])
+
+    await expect(service.listSessions(USER_ID, {})).resolves.toEqual([])
+    expect(calls.some((call) => call.method === 'findAllDevicesForCurrentUser')).toBe(false)
   })
 })
 

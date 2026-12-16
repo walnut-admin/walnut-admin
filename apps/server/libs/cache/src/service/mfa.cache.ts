@@ -76,25 +76,21 @@ export class AppTechCacheMfaService {
   }
 
   /**
-   * 带 sid → 精确命中该会话（guard 的唯一鉴权判据）。
-   * 不带 sid → **设备级兼容读**：只服务 `SysUserMfaPolicyService` 的既有口径（本设备
-   * 任一会话验证过即可管理因子）。这是兼容桥，不是鉴权判据 —— 会话级化需把 sid
-   * 透传进 identity 的 totp/webauthn 服务，属跨库改造，勿用它替代 guard 的精确读。
+   * @description 按当前会话 sid 精确命中 `AUTH:MFA:VERIFIED:<userId>:<deviceId>:<sid>`。
+   * 缺少 sid 一律返回 null（fail-closed）：不做设备级聚合 — 同设备另一会话的证明不能
+   * 借给当前会话，也不再保留「任一会话验证过」的兼容读。
    */
   async getVerifiedCache(userId: string, deviceId: string, sessionId?: string) {
-    if (sessionId !== undefined && sessionId !== '') {
-      const cacheKey = this.getVerifiedCacheKey(userId, deviceId, sessionId)
-      this.logger.debug(`Get MFA verified cache: key => ${cacheKey}`)
-      return this.cacheService.get<boolean>(cacheKey)
+    if (sessionId === undefined || sessionId === '') {
+      this.logger.debug(
+        `Get MFA verified cache skipped (missing sid): user=${userId}, device=${deviceId}`,
+      )
+      return null
     }
 
-    const keys = await this.cacheService.keysByPattern(
-      this.getVerifiedDevicePattern(userId, deviceId),
-    )
-    this.logger.debug(
-      `Get MFA verified cache for device: user=${userId}, device=${deviceId}, keys=${keys.length}`,
-    )
-    return keys.length > 0 ? true : null
+    const cacheKey = this.getVerifiedCacheKey(userId, deviceId, sessionId)
+    this.logger.debug(`Get MFA verified cache: key => ${cacheKey}`)
+    return this.cacheService.get<boolean>(cacheKey)
   }
 
   // ───：第二因子证明 ticket（bind / webauthn register 成功后签发，一次性） ──

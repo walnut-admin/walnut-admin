@@ -1,14 +1,27 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import {
+  AuthAuditService,
   AuthCookieService,
   AuthRefreshEntryGuard,
   AuthTokenRotationDTO,
   shouldExposeRefreshTokenInBody,
+  WalnutAdminAuthAuditEvent,
 } from '@walnut-server/auth'
 
 import type { WalnutTxContext } from '@walnut-server/db'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
+import { WalnutAdminDecoratorParamUuid } from '@walnut-server/decorators/params'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger/response.decorator'
 import {
   RequireClientType,
@@ -22,6 +35,8 @@ import {
 import {
   SysUserMfaWebauthnAuthenticateOptionsDTO,
   SysUserMfaWebauthnAuthenticateVerifyDTO,
+  SysUserMfaWebauthnCredentialDTO,
+  SysUserMfaWebauthnListDTO,
   SysUserMfaWebauthnRegisterOptionsDTO,
   SysUserMfaWebauthnRegisterResponseDTO,
   SysUserMfaWebauthnRegisterVerifyDTO,
@@ -46,7 +61,67 @@ export class SysUserMfaWebauthnController {
   constructor(
     private readonly userMfaWebauthnService: SysUserMfaWebauthnService,
     private readonly authCookieService: AuthCookieService,
+    private readonly authAuditService: AuthAuditService,
   ) {}
+
+  @Get('list')
+  @HttpCode(HttpStatus.OK)
+  @WalnutTx()
+  @ApiWalnutOkResponse({
+    description: 'list current user WebAuthn credentials (metadata only, no public key)',
+    DTO: SysUserMfaWebauthnListDTO,
+  })
+  async listCredentials(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
+    @WalnutTxSession() ctx: WalnutTxContext,
+  ) {
+    const items = await this.userMfaWebauthnService.listCredentials(
+      user.userId,
+      deviceId,
+      user.sid ?? '',
+      ctx.em,
+    )
+
+    return new SysUserMfaWebauthnListDTO({
+      items: items.map((item) => new SysUserMfaWebauthnCredentialDTO(item)),
+    })
+  }
+
+  @Delete('unbind/:id')
+  @HttpCode(HttpStatus.OK)
+  @WalnutTx()
+  @ApiWalnutOkResponse({
+    description:
+      'unbind one own WebAuthn credential (requires existing-factor proof when MFA is configured)',
+    primitive: 'boolean',
+  })
+  async unbindCredential(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
+    @WalnutTxSession() ctx: WalnutTxContext,
+    @WalnutAdminDecoratorParamUuid('id') id: string,
+  ) {
+    await this.userMfaWebauthnService.unbindCredential(
+      user.userId,
+      deviceId,
+      user.sid ?? '',
+      id,
+      ctx.em,
+    )
+
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.MFA_CREDENTIAL_UNBIND,
+      outcome: 'success',
+      userId: user.userId,
+      deviceId,
+      sessionId: user.sid ?? null,
+      reason: 'webauthn',
+      meta: { factor: 'webauthn', credentialRowId: id },
+    })
+
+    return true
+  }
 
   @Post('register/options')
   @HttpCode(HttpStatus.OK)

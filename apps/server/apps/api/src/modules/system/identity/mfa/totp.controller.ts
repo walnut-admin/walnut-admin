@@ -124,7 +124,7 @@ export class SysUserMfaTotpController {
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
   ) {
-    return this.userMfaTotpService.unbindTotp(user.userId, deviceId, ctx.em)
+    return this.userMfaTotpService.unbindTotp(user.userId, deviceId, user.sid ?? '', ctx.em)
   }
 
   @Post('verify')
@@ -176,6 +176,12 @@ export class SysUserMfaTotpController {
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() dto: SysUserMfaUpdateStatusDTO,
   ) {
-    return this.userMfaTotpService.updateStatus(user.userId, deviceId, dto.status, ctx.em)
+    return this.userMfaTotpService.updateStatus(
+      user.userId,
+      deviceId,
+      user.sid ?? '',
+      dto.status,
+      ctx.em,
+    )
   }
 }

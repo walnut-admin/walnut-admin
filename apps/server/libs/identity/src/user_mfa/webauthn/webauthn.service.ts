@@ -25,11 +25,21 @@ import {
   WalnutAdminExceptionBadRequest,
   WalnutAdminExceptionNotFound,
 } from '@walnut-server/exceptions/base.exception'
+import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
 import isNil from 'lodash/isNil.js'
 import { WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION } from '../../identity.ports'
+import { SysUserRepositoryService } from '../../user/repo/user.repo.service'
 import { SysUserMfaPolicyService } from '../mfa.policy.service'
 import { SysUserMfaRepositoryService } from '../repo/user_mfa.repo.service'
 import { SysUserMfaWebauthnAuthenticateVerifyDTO } from './webauthn.dto'
+
+/** 凭据 id 前缀长度：仅用于 UI 辨识，不暴露完整认证器凭据材料 */
+const WEBAUTHN_CREDENTIAL_ID_PREFIX_LENGTH = 8
+
+export function webauthnCredentialIdPrefix(credentialId: string | null | undefined): string | null {
+  const value = credentialId?.trim() ?? ''
+  return value === '' ? null : value.slice(0, WEBAUTHN_CREDENTIAL_ID_PREFIX_LENGTH)
+}
 
 /**
  * 迁移：Mongo model 直持 → SysUserMfaRepositoryService（PG）。
@@ -64,10 +74,78 @@ export class SysUserMfaWebauthnService {
     @Inject(WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION)
     private readonly mfaPostVerification: IIdentityMfaPostVerification,
     private readonly mfaPolicyService: SysUserMfaPolicyService,
+    private readonly userRepo: SysUserRepositoryService,
   ) {
     this.rpName = this.configService.get('app.name')!
     this.rpID = this.configService.get('auth.mfa.webauthn.rpId')!
     this.origin = this.configService.get('auth.mfa.webauthn.origin')!
+  }
+
+  /**
+   * 当前用户的 WebAuthn 凭证列表（自助管理面）。
+   * 只返回元数据：行 id / 名称 / 注册设备 / 凭据 id 前缀 / 状态 / 时间；
+   * 公钥密文与 reserve 列默认 select:false，不进入出参。按创建时间倒序（repo 排序）。
+   */
+  async listCredentials(userId: string, deviceId: string, sessionId: string, em?: EntityManager) {
+    // 列表只回元数据，但仍属 MFA 凭据管理面：与解绑同判据（会话级 verified / trusted）
+    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, sessionId, em)
+
+    const rows = await this.sysUserMfaRepo.findAllWebauthnByUserId(userId, em)
+
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      deviceId: row.deviceId,
+      credentialIdPrefix: webauthnCredentialIdPrefix(row.webauthnCredentialId),
+      status: row.status,
+      createdAt: row.createdAt,
+      lastUsedAt: row.lastUsedAt ?? null,
+    }))
+  }
+
+  /**
+   * 解绑当前用户的一个 WebAuthn 凭证（按行 id，且必须属于本人）。
+   * 安全语义与 TOTP unbind 同源：已配置账号必须先证明既有因子
+   * （`AUTH:MFA:VERIFIED` 或 trusted 设备，否则 40115）；未配置账号允许清理残留行。
+   * 删除后若账号已无任何启用中的 MFA 类型，在同一事务把 `sys_user.mfa_setup` 回落 false。
+   */
+  async unbindCredential(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    credentialRowId: string,
+    em?: EntityManager,
+  ) {
+    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, sessionId, em)
+
+    const target = await this.sysUserMfaRepo.findWebauthnByIdAndUserId(credentialRowId, userId, em)
+
+    if (!target) {
+      throw new WalnutAdminExceptionDataNotFound()
+    }
+
+    const deletedCount = await this.sysUserMfaRepo.deleteWebauthnByIdAndUserId(
+      credentialRowId,
+      userId,
+      em,
+    )
+
+    if (deletedCount === 0) {
+      throw new WalnutAdminExceptionDataNotFound()
+    }
+
+    await this.syncMfaSetupIfNoEnabledFactor(userId, em)
+
+    return true
+  }
+
+  /** 账号级 mfa_setup 跟随因子状态收敛：无启用因子时立即置 false（与 TOTP verify/updateStatus 同源） */
+  private async syncMfaSetupIfNoEnabledFactor(userId: string, em?: EntityManager) {
+    const enabledTypeCount = await this.sysUserMfaRepo.countEnabledMfaTypesByUserId(userId, em)
+
+    if (enabledTypeCount === 0) {
+      await this.userRepo.findUserByIdAndUpdate(userId, { mfaSetup: false }, em)
+    }
   }
 
   /**

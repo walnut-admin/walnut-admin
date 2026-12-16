@@ -166,6 +166,8 @@ export const SystemEndpointRoutes = {
   USER_MFA_TOTP_BIND: '/system/user/mfa/totp/bind',
   USER_MFA_TOTP_UNBIND: '/system/user/mfa/totp/unbind',
   USER_MFA_TOTP_STATUS: '/system/user/mfa/totp/status',
+  USER_MFA_WEBAUTHN_LIST: '/system/user/mfa/webauthn/list',
+  USER_MFA_WEBAUTHN_UNBIND: '/system/user/mfa/webauthn/unbind',
   USER_MFA_WEBAUTHN_REGISTER_OPTIONS: '/system/user/mfa/webauthn/register/options',
   USER_MFA_WEBAUTHN_REGISTER_VERIFY: '/system/user/mfa/webauthn/register/verify',
   USER_MFA_WEBAUTHN_AUTHENTICATE_OPTIONS: '/system/user/mfa/webauthn/authenticate/options',

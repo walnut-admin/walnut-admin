@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutApiClient } from '../helpers/api-client'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
+import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient as WalnutApiClientClass } from '../helpers/api-client'
@@ -21,8 +22,10 @@ import { createApiApp } from '../helpers/create-api-app'
 interface SessionItem {
   sid: string | null
   deviceId: string
+  deviceName: string | null
   clientType: string
   realm: string
+  lastActiveAt: string | null
   current: boolean
 }
 
@@ -36,6 +39,8 @@ describe('F 段：会话管理边界（list 过滤 / 按 sid 踢 / legacy NULL /
 
   const seed8 = randomUUID().slice(0, 8)
   const deviceIds: string[] = []
+  const device1Name = `Session Device ${seed8}`
+  const device1LastActiveAt = new Date('2026-12-16T09:00:00.000Z')
   let legacyOnDevice1Jti = ''
   let legacyOnDevice2Jti = ''
 
@@ -78,6 +83,12 @@ describe('F 段：会话管理边界（list 过滤 / 按 sid 踢 / legacy NULL /
     other.setAuth(await performHttpOpaqueLogin(other, app, fixture))
     await other.seedMfaVerifiedCache(fixture.userId)
 
+    // 设备名 / 最后活跃来自 sys_user_device（登录已绑定设备行；这里覆写以钉装配口径）
+    await api.pgDataSource.query(
+      'UPDATE sys_user_device SET device_name = $2, last_active_at = $3 WHERE user_id = $1 AND device_id = $4',
+      [fixture.userId, device1Name, device1LastActiveAt, api.deviceId],
+    )
+
     // legacy 行：滚动升级窗口里的 stock RT（session_id 未回填）。同设备不同端可以并存
     // （三列唯一索引 `(user_id, device_id, client_type)`）。
     legacyOnDevice1Jti = `legacy1-${randomUUID()}`
@@ -94,8 +105,10 @@ describe('F 段：会话管理边界（list 过滤 / 按 sid 踢 / legacy NULL /
     expect(current).toHaveLength(1)
     expect(current[0]).toMatchObject({
       deviceId: api.deviceId,
+      deviceName: device1Name,
       clientType: 'admin-web',
       realm: 'admin',
+      lastActiveAt: AppDayjs(device1LastActiveAt).format('YYYY-MM-DD HH:mm:ss'),
     })
 
     // legacy 行：sid=null、current=false（没有 sid 无法证明它是当前会话）

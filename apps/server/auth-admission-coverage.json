@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-12-15T19:55:49.208Z",
-  "sourceDigest": "sha256:b429063aabfb0ef1b0cf8fbf80da8d3c48066659354f122aaa920e5314de37ea",
+  "generatedAt": "2026-12-16T03:46:57.464Z",
+  "sourceDigest": "sha256:edfec32ad5cef3ae080e9d041d9076601c6e6c101fab1bacbffdab64ea310a58",
   "totals": {
-    "handlers": 243,
+    "handlers": 245,
     "controllers": 55,
     "missingRealm": 0,
     "missingCategory": 0,

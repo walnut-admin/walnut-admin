@@ -23,6 +23,13 @@ export class AuthSessionItemDTO {
   @WalnutAdminDecoratorFieldString({})
   deviceId: string
 
+  /**
+   * 当前用户对该设备的显示名（`sys_user_device.device_name`）；设备绑定行缺失或未命名时为 null。
+   * 仅返回本人设备数据，不暴露 IP / 地理位置等额外 PII。
+   */
+  @WalnutAdminDecoratorFieldString({ swaggerOptions: { required: false, nullable: true } })
+  deviceName: string | null
+
   @WalnutAdminDecoratorFieldString({})
   clientType: IWalnutAdminClientType
 
@@ -31,6 +38,13 @@ export class AuthSessionItemDTO {
 
   @WalnutAdminDecoratorFieldDate({})
   createdAt: Date
+
+  /**
+   * 设备级最后活跃时间（`sys_user_device.last_active_at`，由在线心跳更新）；
+   * 从未上报活跃时为 null。会话行本身不逐请求写时间，避免对 RT 大表产生写放大。
+   */
+  @WalnutAdminDecoratorFieldDate({ swaggerOptions: { required: false, nullable: true } })
+  lastActiveAt: Date | null
 
   @WalnutAdminDecoratorFieldDate({})
   expiresAt: Date

@@ -396,9 +396,9 @@ export class SysUserMfaTotpService {
    * 换绑的前置；禁用（`updateStatus(false)`）只临时关闭因子。只有显式解绑才在同一
    * 事务里把账号级 `mfa_setup` 立即回落 false（cron 只做最终收敛）。
    */
-  async unbindTotp(userId: string, deviceId: string, em?: EntityManager) {
-    // -A：已配置 MFA 的账号解绑必须先证明既有因子（否则第一因子 AT 可清掉第二因子）
-    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, em)
+  async unbindTotp(userId: string, deviceId: string, sessionId: string, em?: EntityManager) {
+    // -A：已配置 MFA 的账号解绑必须先证明既有因子（会话级证明，否则第一因子 AT 可清掉第二因子）
+    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, sessionId, em)
 
     const deletedCount = await this.sysUserMfaRepo.deleteByUserIdAndType(userId, 'totp', em)
 
@@ -418,8 +418,14 @@ export class SysUserMfaTotpService {
    * 再走 generate/bind 拿 ticket 完成 MFA 绕过。因此与 unbind 同判据：已配置账号
    * 必须先有第二因子证明（`AUTH:MFA:VERIFIED` 或 trusted 设备），否则 40115。
    */
-  async updateStatus(userId: string, deviceId: string, status: boolean, em?: EntityManager) {
-    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, em)
+  async updateStatus(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+    status: boolean,
+    em?: EntityManager,
+  ) {
+    await this.mfaPolicyService.assertCanManageFactors(userId, deviceId, sessionId, em)
 
     const result = await this.sysUserMfaRepo.updateStatusByUserIdAndType(userId, 'totp', status, em)
 

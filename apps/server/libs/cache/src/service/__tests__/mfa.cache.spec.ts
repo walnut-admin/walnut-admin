@@ -4,9 +4,8 @@ import { AppTechCacheMfaService } from '../mfa.cache'
 
 /**
  * `AUTH:MFA:VERIFIED` 的键空间（问题 3）：
- * - 写入/精确读取带 `sid` —— 同设备两个 clientType 会话互不放行；
- * - 不带 sid 的读是「本设备任一会话验证过」的兼容口径（因子管理策略用）；
- * - 不带 sid 的删是设备级 pattern 清（登出/踢人）；带 sid 的删只清该会话。
+ * - 写入/读取必须带 `sid` —— 同设备两个会话互不放行；缺 sid 读 fail-closed 返回 null；
+ * - 不带 sid 的删是设备级 pattern 清（登出 / 踢人）；带 sid 的删只清该会话。
  */
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'
@@ -78,18 +77,14 @@ describe('appTechCacheMfaService：verified 缓存按 sid 分键', () => {
     await expect(rig.service.getVerifiedCache(USER_ID, DEVICE_ID, SID_B)).resolves.toBeNull()
   })
 
-  it('不带 sid 的读 = 本设备任一会话验证过（设备级兼容口径，供因子管理策略）', async () => {
+  it('缺 sid 的读 fail-closed 返回 null（即使同设备其它会话已写缓存，也不做设备级聚合）', async () => {
     const rig = makeService()
-    rig.setScanResult([`WALNUT_CACHE_${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:x`])
+    await rig.service.setVerifiedCache(USER_ID, DEVICE_ID, SID_A)
 
-    await expect(rig.service.getVerifiedCache(USER_ID, DEVICE_ID)).resolves.toBe(true)
-    expect(rig.patternCalls).toEqual([
-      `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${USER_ID}:${DEVICE_ID}:*`,
-    ])
-
-    const empty = makeService()
-    empty.setScanResult([])
-    await expect(empty.service.getVerifiedCache(USER_ID, DEVICE_ID)).resolves.toBeNull()
+    await expect(rig.service.getVerifiedCache(USER_ID, DEVICE_ID)).resolves.toBeNull()
+    await expect(rig.service.getVerifiedCache(USER_ID, DEVICE_ID, '')).resolves.toBeNull()
+    // 不再按设备前缀扫描聚合
+    expect(rig.patternCalls).toEqual([])
   })
 
   it('del 带 sid 只删该会话键；不带 sid 按设备前缀 pattern 清', async () => {

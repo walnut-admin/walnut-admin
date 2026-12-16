@@ -34,6 +34,8 @@ export const WalnutAdminAuthAuditEvent = {
   SESSION_REVOKE_ALL: 'session_revoke_all',
   /** 第二因子验证通过（step-up） */
   MFA_VERIFY: 'mfa_verify',
+  /** 用户自助解绑 MFA 凭证（如 WebAuthn passkey） */
+  MFA_CREDENTIAL_UNBIND: 'mfa_credential_unbind',
   /** RT 重用检测 */
   RT_REUSE_DETECTED: 'rt_reuse_detected',
   /** 小程序微信绑定（step-up 通过后写入 sys_user_wechat） */

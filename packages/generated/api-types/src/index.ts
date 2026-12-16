@@ -279,6 +279,15 @@ export type AuthMfaWebauthnRegisterOptions =
   components['schemas']['SysUserMfaWebauthnRegisterResponseDTO']
 
 /**
+ * `GET /system/user/mfa/webauthn/list` 响应（当前用户 WebAuthn 凭证管理元数据，
+ * 不含公钥密文）。对应 server DTO `SysUserMfaWebauthnListDTO`。
+ */
+export type AuthMfaWebauthnList = components['schemas']['SysUserMfaWebauthnListDTO']
+
+/** `GET /system/user/mfa/webauthn/list` 行形态。 */
+export type AuthMfaWebauthnCredential = components['schemas']['SysUserMfaWebauthnCredentialDTO']
+
+/**
  * `POST /system/user/mfa/webauthn/authenticate/options` 响应。`options` 的生成形态按
  * @simplewebauthn/server 的 PublicKeyCredentialRequestOptionsJSON 逐字段文档化，
  * 与 @simplewebauthn/browser 的 `startAuthentication({ optionsJSON })` 入参结构等价。
