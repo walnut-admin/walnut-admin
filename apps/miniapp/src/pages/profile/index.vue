@@ -96,10 +96,6 @@ function handleSignout() {
     },
   })
 }
-
-function openPasswordPage() {
-  wx.navigateTo({ url: '/pages/password/index' })
-}
 </script>
 
 <template>
@@ -113,12 +109,6 @@ function openPasswordPage() {
         <text class="section__title">{{ t('app.user.center.account', '账号') }}</text>
         <wd-cell-group border>
           <wd-cell :title="t('app.base.userName', '用户名')" :value="displayName" />
-          <wd-cell
-            :title="t('miniapp.password.title', '账号密码')"
-            :value="t('miniapp.password.entry', '设置 / 修改')"
-            is-link
-            @click="openPasswordPage"
-          />
         </wd-cell-group>
       </view>
 

@@ -36,7 +36,6 @@ describe('evaluatePageAccess（W-01 页面级 allowlist / 权限守卫）', () =
       '/pages/components/index',
       'pages/profile/index',
       'pages/about/index',
-      'pages/password/index',
       'pages/scan/index',
       'pages/mfa/index',
       'pages/login/index',

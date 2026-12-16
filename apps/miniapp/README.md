@@ -74,7 +74,7 @@ apps/miniapp/
    ├─ app.vue                   # defineAppJson(pages / tabBar / window) + 全局样式入口
    ├─ app.css                   # @import 'tailwindcss' + 全局基线
    ├─ app-page-registry.ts      # 构建期页面 / tab 成员真源（app.vue 相对导入）
-   ├─ pages/{home,components,profile,about,login,password,scan,mfa}/index.vue
+   ├─ pages/{home,components,profile,about,login,scan,mfa}/index.vue
    ├─ custom-tab-bar/           # tabBar.custom 的约定入口（index.vue + index.wxss）
    ├─ navigation/               # 权限 matcher / 投影纯函数 / 页面访问守卫 / 运行期投影与 tabBar 同步
    ├─ i18n/                     # 运行期语言包、chrome 本地化、主题

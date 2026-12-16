@@ -7,7 +7,7 @@ import { isPermissionSatisfied } from './permission-match'
 /**
  * 页面级访问判定（W-01 深链 / switchTab 收口，纯函数）。
  * tab 页看投影 `visible`；普通页在 `entries` 可见 ⇒ 允许，被菜单隐藏记入
- * `blockedPageKeys` ⇒ 拒绝，未纳入菜单的内部页（password / scan）保持可达。
+ * `blockedPageKeys` ⇒ 拒绝，未纳入菜单的内部页（scan / mfa）保持可达。
  * registry 页面权限同口径走共享 matcher（通配 / AND / OR）；`permissionStrings === null`
  * （数据未到）不因缺数据拦截。只是路由层 UX 兜底，安全仍由服务端鉴权保证。
  */
