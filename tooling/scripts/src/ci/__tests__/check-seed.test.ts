@@ -559,7 +559,7 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
     expect(allowed.size).toBeGreaterThan(100)
     expect(allowed.has('system:user:list')).toBe(true)
     expect(allowed.has('app:key:read')).toBe(true)
-    expect(allowed.has('me:auth:opaque:changePassword')).toBe(true)
+    expect(allowed.has('system:user:updateProfile')).toBe(true)
     expect(allowed.has('app:demo:create')).toBe(false)
     expect(existsSync(join(REPO_ROOT, CONTRACT_PERMISSIONS_FILE))).toBe(true)
   })

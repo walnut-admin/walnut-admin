@@ -41,12 +41,6 @@ export const SystemPermissions = {
     MFA_TOTP: {
       UPDATE_STATUS: 'system:user:mfa:totp:updateStatus',
     },
-    PREFERENCE: {
-      UPDATE_BASIC: 'system:user:preference:updateBasic',
-      UPDATE_ACCESSIBILITY: 'system:user:preference:updateAccessibility',
-      UPDATE_THEME: 'system:user:preference:updateTheme',
-      UPDATE_LAYOUT: 'system:user:preference:updateLayout',
-    },
   },
 
   ROLE: {
@@ -232,21 +226,9 @@ export const AppPermissions = {
   },
 } as const
 
-// ─── me:* ────────────────────────────────────────────────────────────────────
-
-export const MePermissions = {
-  AUTH: {
-    OPAQUE: {
-      CHANGE_PASSWORD: 'me:auth:opaque:changePassword',
-    },
-  },
-} as const
-
 /** `system:*` 权限码联合 */
 export type SystemPermission = Leaves<typeof SystemPermissions>
 /** `app:*` 权限码联合 */
 export type AppPermission = Leaves<typeof AppPermissions>
-/** `me:*` 权限码联合 */
-export type MePermission = Leaves<typeof MePermissions>
 /** 全量权限码联合（前后端共享的封闭值集） */
-export type Permission = SystemPermission | AppPermission | MePermission
+export type Permission = SystemPermission | AppPermission

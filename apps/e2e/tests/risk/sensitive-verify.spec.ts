@@ -158,8 +158,8 @@ async function hasSensitiveGrant(userId: string, deviceId: string): Promise<bool
 /**
  * 造一个可登录、已绑 TOTP、且**绑定了 security 用途邮箱**的用户。
  *
- * 角色用 seed 里的 `admin`：`/me` 页挂在 `me:auth:opaque:changePassword` 上，`admin` 角色的
- * 5 条菜单里正好有 `/me` + 那条 element（`root` 角色**不能**用 —— 它是 safe role，
+ * 角色用 seed 里的 `admin`：`/me` 页是认证自助页（不挂权限点），`admin` 角色已有 `/me` 菜单
+ *（`root` 角色**不能**用 —— 它是 safe role）。
  */
 async function createSensitiveUser(userNamePrefix: string): Promise<SensitiveFixtureUser> {
   const root = await rootClient()

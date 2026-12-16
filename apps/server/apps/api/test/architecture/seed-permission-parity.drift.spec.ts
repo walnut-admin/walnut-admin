@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
 import { isWalnutAdminVisitorReadOnlyPermission } from '@walnut-server/const/app/permission'
-import { AppPermissions, MePermissions, SystemPermissions } from '@walnut/contract'
+import { AppPermissions, SystemPermissions } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { scanAuthorizationMatrix } from '../api/auth/authorization-matrix.scan'
 
@@ -66,13 +66,12 @@ const BUILT_IN_ROLES = {
   appUser: 'app-user',
 } as const
 
+/**
+ * admin / developer 的内置自助权限点；偏好写入与 OPAQUE 改密是双 realm 认证自助，
+ * 不挂权限点，不在菜单 / 角色授权内。
+ */
 const SELF_SERVICE_ADMIN_PERMISSIONS = [
-  MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD,
   SystemPermissions.USER.UPDATE_PROFILE,
-  SystemPermissions.USER.PREFERENCE.UPDATE_BASIC,
-  SystemPermissions.USER.PREFERENCE.UPDATE_ACCESSIBILITY,
-  SystemPermissions.USER.PREFERENCE.UPDATE_THEME,
-  SystemPermissions.USER.PREFERENCE.UPDATE_LAYOUT,
   SystemPermissions.USER.MFA_TOTP.UPDATE_STATUS,
   SystemPermissions.USER.DEVICE.LIST,
   SystemPermissions.USER.DEVICE.UPDATE_NAME,
@@ -84,7 +83,6 @@ const SELF_SERVICE_ADMIN_PERMISSIONS = [
 const CONTRACT_PERMISSION_ROOTS = {
   SystemPermissions,
   AppPermissions,
-  MePermissions,
 } as const
 
 function readSeed<T>(name: string): T[] {
@@ -337,7 +335,7 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
     expect(disabledMenuGrants, 'sys_role_menu 不应授权停用菜单').toEqual([])
   })
 
-  it('自助权限：admin / developer 具备 profile / preference / MFA / 本人设备 / 改密；app-user app realm 最小自助', () => {
+  it('自助权限：admin / developer 具备 profile / MFA / 本人设备；app-user app realm 最小自助', () => {
     for (const roleName of [BUILT_IN_ROLES.admin, BUILT_IN_ROLES.developer] as const) {
       const granted = grantedPermissionsByRole(roleName)
       const missing = SELF_SERVICE_ADMIN_PERMISSIONS.filter(

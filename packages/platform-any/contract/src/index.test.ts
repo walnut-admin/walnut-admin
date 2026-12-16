@@ -49,7 +49,7 @@ import * as contract from './index'
 import { CacheKeyStrategy, MenuTernal, MenuType } from './menu'
 import { WalnutAdminConstSysUserMfaType, WalnutAdminConstSysUserMfaWebauthnTransport } from './mfa'
 import { FilterOpValues, SortOrderValues } from './pagination'
-import { AppPermissions, MePermissions, SystemPermissions } from './permissions'
+import { AppPermissions, SystemPermissions } from './permissions'
 import {
   colorModeConst,
   CVDConst,
@@ -320,7 +320,7 @@ describe('contract snapshots', () => {
   // 都按字面量匹配）。值零变更的迁移由本快照 + tooling/scripts 的 `contract:permissions`
   // 双闸兜住（C12 从 server spec 迁入）。
   it('permission codes never change silently', () => {
-    expect({ SystemPermissions, AppPermissions, MePermissions }).toMatchSnapshot()
+    expect({ SystemPermissions, AppPermissions }).toMatchSnapshot()
   })
 
   it('api routes never change silently', () => {

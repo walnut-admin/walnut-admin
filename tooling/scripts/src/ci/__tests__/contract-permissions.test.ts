@@ -34,6 +34,9 @@ const CONTRACT_PERMISSIONS = `export const SystemPermissions = {
   USER: {
     LIST: 'system:user:list',
     READ: 'system:user:read',
+    DEVICE: {
+      LIST: 'system:user:device:list',
+    },
   },
   ROLE: {
     LIST: 'system:role:list',
@@ -43,14 +46,6 @@ const CONTRACT_PERMISSIONS = `export const SystemPermissions = {
 export const AppPermissions = {
   KEY: {
     READ: 'app:key:read',
-  },
-} as const
-
-export const MePermissions = {
-  AUTH: {
-    OPAQUE: {
-      CHANGE_PASSWORD: 'me:auth:opaque:changePassword',
-    },
   },
 } as const
 `
@@ -77,9 +72,9 @@ export class KeyController {
   current() {}
 }
 `,
-  'apps/server/apps/api/src/modules/me/me.controller.ts': `@Controller('me')
-export class MeController {
-  @WalnutAdminDecoratorHasPermission(MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD) update() {}
+  'apps/server/apps/api/src/modules/system/user/device.controller.ts': `@Controller('system/user/device')
+export class UserDeviceController {
+  @WalnutAdminDecoratorHasPermission(SystemPermissions.USER.DEVICE.LIST) list() {}
 }
 `,
   'apps/server/libs/app-domain/src/demo/demo.controller.ts': `@Controller('app/demo')
@@ -138,7 +133,7 @@ describe('contract-permissions —— 夹具扫描器', () => {
 
     expect(values).toContain('system:role:list') // 同文件 const
     expect(values).toContain('system:user:list') // contract 路径
-    expect(values).toContain('me:auth:opaque:changePassword') // 三层 contract 路径
+    expect(values).toContain('system:user:device:list') // 三层 contract 路径
     expect(values).toContain('app:key:read') // SetMetadata(PERMISSION)
     expect(values).toContain('app:demo:create') // 字面量（排除前缀）
     expect(scan.entries.some((entry) => entry.form === 'set-metadata')).toBe(true)
@@ -223,7 +218,7 @@ export class UnregisteredController {
 describe('contract-permissions —— 解析失败必须 fail loudly', () => {
   it('contract 分组缺失 ⇒ 抛 PermissionScanError', () => {
     const root = makeRepo({
-      contract: CONTRACT_PERMISSIONS.replace('export const MePermissions', 'const MePermissions'),
+      contract: CONTRACT_PERMISSIONS.replace('export const AppPermissions', 'const AppPermissions'),
     })
     expect(() => loadContractPermissionTrees(root)).toThrow(PermissionScanError)
   })

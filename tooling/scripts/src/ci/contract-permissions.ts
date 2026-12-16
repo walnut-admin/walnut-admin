@@ -17,12 +17,8 @@ import { REPO_ROOT } from '../lib/repo-root.ts'
 
 /** contract 权限码的源码路径（不 import dist：tooling 要的是随仓库提交的源码文本） */
 export const CONTRACT_PERMISSIONS_FILE = 'packages/platform-any/contract/src/permissions.ts'
-/** contract 的三个权限分组（与 `permissions.ts` 的导出名一致） */
-export const CONTRACT_PERMISSION_GROUPS = [
-  'SystemPermissions',
-  'AppPermissions',
-  'MePermissions',
-] as const
+/** contract 的两个权限分组（与 `permissions.ts` 的导出名一致） */
+export const CONTRACT_PERMISSION_GROUPS = ['SystemPermissions', 'AppPermissions'] as const
 
 /** 扫描器遇到「不支持的形态 / 无法解析的输入」时抛这个（改代码就能过，不是脚本崩了） */
 export class PermissionScanError extends Error {
@@ -299,7 +295,7 @@ export interface IContractObject {
 }
 
 /**
- * 从 contract 源码解析三个权限分组的对象树。
+ * 从 contract 源码解析权限分组的对象树。
  *
  * 找不到分组块 / 块里解析不到字符串叶子 —— 直接抛：空树会让「反孤儿」永远通过。
  */
@@ -570,7 +566,7 @@ export function contractLeaves(contractObjects: readonly IContractObject[]): ICo
 // ─── 对账判定（纯函数，供篡改自测复用）──────────────────────────────────────────
 
 // 段字符集覆盖 `app:health:memory-heap` 这类带连字符的值；不允许空格 / 大写前缀外的形态
-const PERMISSION_PATTERN = /^(?:system|app|me):[\w-]+(?::[\w-]+)*$/
+const PERMISSION_PATTERN = /^(?:system|app):[\w-]+(?::[\w-]+)*$/
 
 function isExcludedFile(file: string): boolean {
   return EXCLUDED_FILE_SUFFIXES.some((suffix) => file.endsWith(suffix))
@@ -634,9 +630,7 @@ export function collectContractStructureProblems(contractValues: readonly string
   for (const value of contractValues) {
     seen.set(value, (seen.get(value) ?? 0) + 1)
     if (!PERMISSION_PATTERN.test(value)) {
-      problems.push(
-        `contract 权限码 ${value} 形态不合法（期望 system: / app: / me: 前缀 + 非空段）`,
-      )
+      problems.push(`contract 权限码 ${value} 形态不合法（期望 system: / app: 前缀 + 非空段）`)
     }
     for (const prefix of EXCLUDED_PREFIXES) {
       if (value.startsWith(prefix)) problems.push(`contract 里出现排除前缀的权限码 ${value}`)

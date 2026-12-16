@@ -591,13 +591,6 @@ exports[`contract snapshots > permission codes never change silently 1`] = `
       },
     },
   },
-  "MePermissions": {
-    "AUTH": {
-      "OPAQUE": {
-        "CHANGE_PASSWORD": "me:auth:opaque:changePassword",
-      },
-    },
-  },
   "SystemPermissions": {
     "AUTH": {
       "POLICY": {
@@ -722,12 +715,6 @@ exports[`contract snapshots > permission codes never change silently 1`] = `
         "CLEAR": "system:user:pass:clear",
         "UPDATE": "system:user:pass:update",
       },
-      "PREFERENCE": {
-        "UPDATE_ACCESSIBILITY": "system:user:preference:updateAccessibility",
-        "UPDATE_BASIC": "system:user:preference:updateBasic",
-        "UPDATE_LAYOUT": "system:user:preference:updateLayout",
-        "UPDATE_THEME": "system:user:preference:updateTheme",
-      },
       "READ": "system:user:read",
       "UPDATE": "system:user:update",
       "UPDATE_PROFILE": "system:user:updateProfile",
@@ -838,7 +825,6 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "LockModeConst",
   "LoginChannel",
   "MAX_PAGE_SIZE",
-  "MePermissions",
   "MenuTernal",
   "MenuType",
   "OPAQUE_IDENTITY_FORMAT",

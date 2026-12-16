@@ -8,7 +8,6 @@ import { JwtService } from '@nestjs/jwt'
 import * as opaque from '@serenity-kit/opaque'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
-import { MePermissions } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
@@ -141,8 +140,8 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     fixture = await registerRootUserFixture(app, api.pgDataSource, `opaque-admin-${seed8}`)
     fixtureTarget = await seedPermissionChainUser(app, api.pgDataSource, {
       userNamePrefix: `opaque-target-${seed8}`,
-      // me 通道改密需要该权限；管理端两个端点由 root 短路，不由目标权限决定
-      grantedPermissions: [MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD],
+      // me 通道改密是双 realm 认证自助、不挂权限点；管理端两个端点由 root 短路，不由目标权限决定
+      grantedPermissions: [],
       deniedPermissions: [],
     })
     targetPassword = fixtureTarget.password

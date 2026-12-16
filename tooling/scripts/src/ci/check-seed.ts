@@ -188,7 +188,7 @@ export const LEGACY_EJSON_MARKERS = ['"$oid"', '"$date"']
 export const CONTRACT_PERMISSIONS_FILE = 'packages/platform-any/contract/src/permissions.ts'
 
 /** 权限串形态（与 contract permissions.ts 的叶子一致：前缀 + 非空段，允许连字符 / 驼峰） */
-export const PERMISSION_VALUE_PATTERN = /^(?:system|app|me):[\w-]+(?::[\w-]+)*$/
+export const PERMISSION_VALUE_PATTERN = /^(?:system|app):[\w-]+(?::[\w-]+)*$/
 
 /**
  * 从 contract permissions.ts 源码提取权限全集。
