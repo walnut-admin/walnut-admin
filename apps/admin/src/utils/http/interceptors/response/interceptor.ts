@@ -19,8 +19,10 @@ import {
   mainoutMfaVerifiedRoute,
 } from '@/router/routes/mainout'
 import { useAppStoreRoute } from '@/store/modules/app/app-route'
+import { useAppStoreSecurity } from '@/store/modules/app/app-security'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 import { replayAppRequest } from '@/utils/http/replay'
+import { createAuthRetryHandler } from './authRetry'
 import { SingletonPromiseCapJSInteraction, SingletonPromiseCapJSRefresh } from './capJSToken'
 import { decryptResponseValue } from './crypto'
 import { SingletonPromiseDeviceReset } from './device'
@@ -57,6 +59,19 @@ function healDuplicateAuth() {
 
   return duplicateAuthHealer()
 }
+
+/**
+ * 40101/40120 刷新重放 + 40112/40113 签名重放的策略处理器（每请求最多一次）。
+ * 重放仍命中同类错误时返回 `handled: false` 落到底部终态错误路径（提示 + reject）。
+ */
+const authRetryHandler = createAuthRetryHandler({
+  refreshToken: (config) => SingletonPromiseRefreshToken(config),
+  refreshSignKey: async () => {
+    useAppStoreSecurity().clearSignAesKey()
+    await SingletonPromiseSign()
+  },
+  replay: (config) => replayAppRequest(config),
+})
 
 export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id: string }>, any>) {
   // code below is custom code in `axios.response.data`
@@ -124,22 +139,10 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
     console.warn('[cap] silent refresh failed, original request is not replayed')
   }
 
-  // when access token is expired OR the authz version is stale, refresh and replay.
-  //40120 是「授权输入已变更（角色/禁用/改密/全端登出）」的独立码 —— 与 40101
-  // 共用同一条刷新路径，但保留独立语义便于观测（服务端日志/指标按码区分）。
-  if (
-    code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED ||
-    code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_AUTHZ_VERSION_STALE
-  ) {
-    await SingletonPromiseRefreshToken(config)
-    return await replayAppRequest(config)
-  }
-
-  // when signature is expired, call session key api to get new aes key
-  if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE) {
-    await SingletonPromiseSign()
-    return await replayAppRequest(config)
-  }
+  // 40101/40120 刷新重放；40112/40113 重取 signKey 后重放（40113 = 服务端 aes key 缓存缺失）；
+  // 每请求每类最多一次，持久失败落到底部终态错误路径 reject。
+  const authRetry = await authRetryHandler(code, config)
+  if (authRetry.handled) return authRetry.value
 
   // refresh token is expired, so this user need to signout and re-signin
   if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED) {

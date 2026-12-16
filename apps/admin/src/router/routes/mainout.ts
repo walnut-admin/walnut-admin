@@ -132,7 +132,9 @@ const mainoutNotAllowedRoute: RouteRecordSingleView = {
   component: () => import('../../views/error/NotAllowed/index.vue'),
   meta: {
     title: 'app.base.notAllowed',
-    _auth: true,
+    // 错误页本身是公开页面：登录前被风控 / IP 黑名单拒绝也要能看到原因，
+    // 因此显式 `_auth: false`（不再靠白名单绕过 `_auth: true`）。
+    _auth: false,
   },
 }
 
@@ -143,6 +145,8 @@ export const mainoutLockRoute: RouteRecordSingleView = {
   meta: {
     title: 'app.intro.lock',
     _auth: true,
+    // 需要 AT，但必须跳过 profile/menu 请求（锁定态 getProfile 会被 40118 拦住）。
+    _authFlow: true,
   },
 }
 
@@ -153,6 +157,7 @@ export const mainoutMfaRequiredRoute: RouteRecordSingleView = {
   meta: {
     title: 'sys.menu.mfaRequired',
     _auth: true,
+    _authFlow: true,
   },
 }
 
@@ -163,6 +168,7 @@ export const mainoutMfaVerifiedRoute: RouteRecordSingleView = {
   meta: {
     title: 'sys.menu.mfaVerified',
     _auth: true,
+    _authFlow: true,
   },
 }
 
@@ -189,6 +195,8 @@ export const mainoutMissingPermissionsRoute: RouteRecordSingleView = {
   meta: {
     title: 'sys.menu.missingPermissions',
     _auth: true,
+    // 无权限态下的终端页：已有 AT 时直接进入，避免菜单为空反复触发 AppCoreFn1。
+    _authFlow: true,
   },
 }
 

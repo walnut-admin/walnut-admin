@@ -37,6 +37,8 @@ export namespace IStoreApp {
    */
   export interface Route {
     whiteListPath: string[]
+    /** 动态注册的认证流程路由名（锁屏 / MFA），登出/切角色时统一移除 */
+    dynamicAuthRouteNames: string[]
   }
 
   /**

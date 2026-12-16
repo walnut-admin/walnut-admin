@@ -30,5 +30,15 @@ declare module 'axios' {
     _sensitiveVerifyRetried?: boolean
     /** 40109 自愈（signout 撤 RT + 清本地）只做一次的标记，防 signout 也返回 40109 时递归 */
     _duplicateAuthRetried?: boolean
+    /**
+     * 40101 AT 过期 / 40120 授权版本落后：刷新 + 重放只做一次（与 miniapp `__authRetried` 同口径）。
+     * 第二次仍失败必须走终态 reject，不能无限刷新重放。
+     */
+    _refreshTokenRetried?: boolean
+    /**
+     * 40112 签名无效 / 40113 签名过期：重建签名 + 重放只做一次（与 miniapp `__signRetried`
+     * 同口径）。40112 会先清旧 signKey 再重取，40113 只需重放让请求拦截器用新时间戳重签。
+     */
+    _signRetried?: boolean
   }
 }

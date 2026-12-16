@@ -159,6 +159,12 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
       this.sessionKey = ''
     },
 
+    /** 40112 签名无效：丢掉旧 signKey/HKDF 材料，下一次 `getSignAesKey()` 会重新签发。 */
+    clearSignAesKey() {
+      this.signAesSecretKey = ''
+      this.signHKDFInfo = ''
+    },
+
     setSessionKey(payload: string) {
       this.sessionKey = payload
     },

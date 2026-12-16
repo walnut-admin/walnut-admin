@@ -151,6 +151,8 @@ async function performWebAuthnVerification() {
     })
 
     await userStoreAuth.ExecuteCoreFnAfterAuth(accessToken)
+    // 与 TOTP 路径保持一致：验证成功后移除动态注册的 /mfa-verified 认证路由
+    appStoreRoute.removeDynamicAuthRoute(mainoutMfaVerifiedRoute)
   } catch (error: any) {
     console.error('WebAuthn verification failed:', error)
     errorMessage.value = getWebAuthnErrorMessage(error)
