@@ -134,6 +134,10 @@ export const SystemRoutes = {
 export const SystemEndpointRoutes = {
   USER_ME_PROFILE: '/system/user/me/profile',
   USER_ME_SWITCH_ROLE: '/system/user/me/role/switch',
+  USER_ME_SWITCH_ROLE_MODE: '/system/user/me/roleMode/switch/{roleMode}',
+  // 端级认证策略单条 / 启停（`{realm}` `{clientType}` 中间参数模板，与 OpenAPI paths 同源）
+  AUTH_POLICY_ITEM: '/system/auth/policy/{realm}/{clientType}',
+  AUTH_POLICY_STATUS: '/system/auth/policy/{realm}/{clientType}/status',
   // 当前用户的 MFA 因子总状态（totp / webauthn 两种因子的启用与绑定状态）
   USER_ME_MFA_STATUS: '/system/user/me/mfa-status',
   USER_LOCK: '/system/user/lock',

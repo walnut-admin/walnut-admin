@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   isWalnutAdminRootActor,
+  isWalnutAdminVisitorReadOnlyPermission,
   matchesWalnutAdminPermission,
   matchesWalnutAdminPermissionList,
   matchesWalnutAdminPermissionRequirement,
+  WalnutAdminConstVisitorReadOnlyPermissionSuffixes,
 } from './permission-match'
 import { Role } from './role'
 
@@ -168,5 +170,84 @@ describe('isWalnutAdminRootActor：与 permission.guard 的 root 短路同口径
   it('sWITCH 只看 currentRoleName', () => {
     expect(isWalnutAdminRootActor('switchable', [Role.ROOT], Role.ADMIN)).toBe(false)
     expect(isWalnutAdminRootActor('switchable', [Role.ADMIN], Role.ROOT)).toBe(true)
+  })
+})
+
+/**
+ * visitor 只读后缀白名单（跨端唯一真源：server 权限派生 / guard 与 admin visitor-only 判定共用）。
+ * 钉住「哪些后缀算只读」，防止把写 / 清 / 重置 / 锁定 / 设备隐私反查误并入 visitor 权限串。
+ */
+describe('visitor 只读权限后缀', () => {
+  it('规范后缀集合固定，且不含写动作', () => {
+    expect([...WalnutAdminConstVisitorReadOnlyPermissionSuffixes].sort()).toEqual(
+      [
+        'battery',
+        'cpu',
+        'detail',
+        'disk',
+        'download',
+        'export',
+        'getDevice',
+        'getSnapshot',
+        'list',
+        'memory',
+        'memory-heap',
+        'memory-rss',
+        'network',
+        'os',
+        'postgres',
+        'read',
+        'system',
+        'time',
+        'tree',
+      ].sort(),
+    )
+  })
+
+  it.each([
+    'system:user:list',
+    'system:user:read',
+    'system:menu:tree',
+    'system:user:detail',
+    'system:user:export',
+    'system:user:download',
+    'system:log:operate:getDevice',
+    'system:log:operate:getSnapshot',
+    'app:monitor:server:cpu',
+    'app:monitor:server:memory',
+    'app:health:postgres',
+    'app:shared:ali:sts',
+  ])('%s 属于 visitor 只读', (permission) => {
+    expect(isWalnutAdminVisitorReadOnlyPermission(permission)).toBe(true)
+  })
+
+  it.each([
+    'system:user:create',
+    'system:user:update',
+    'system:user:delete',
+    'system:user:deleteMany',
+    'system:user:updateProfile',
+    'system:deleted:recover',
+    'system:deleted:recover:mine',
+    'system:user:pass:clear',
+    'system:device:getCurrentUser',
+    'system:device:getHistoryUsers',
+    'system:device:ban',
+    'system:device:unban',
+    'system:device:unlock',
+    'system:user:device:unlock',
+    'app:monitor:cache:clear',
+    'system:locale:refresh',
+    'system:user:reset',
+    'system:user:lock',
+    'system:dict:type:update',
+    'system:setting:create',
+  ])('%s 不属于 visitor 只读（写/清/重置/锁定/设备隐私反查）', (permission) => {
+    expect(isWalnutAdminVisitorReadOnlyPermission(permission)).toBe(false)
+  })
+
+  it('无冒号分隔的权限串按整串后缀判定', () => {
+    expect(isWalnutAdminVisitorReadOnlyPermission('list')).toBe(true)
+    expect(isWalnutAdminVisitorReadOnlyPermission('create')).toBe(false)
   })
 })

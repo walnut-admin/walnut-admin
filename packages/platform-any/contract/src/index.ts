@@ -177,12 +177,14 @@ export {
 
 export {
   isWalnutAdminRootActor,
+  isWalnutAdminVisitorReadOnlyPermission,
   type IWalnutAdminPermissionGrant,
   type IWalnutAdminPermissionMatchMode,
   type IWalnutAdminPermissionRequirement,
   matchesWalnutAdminPermission,
   matchesWalnutAdminPermissionList,
   matchesWalnutAdminPermissionRequirement,
+  WalnutAdminConstVisitorReadOnlyPermissionSuffixes,
 } from './permission-match'
 
 export {

@@ -34,8 +34,8 @@ export interface IWalnutAdminAccessTokenPayload {
   currentRoleName: string
   /**
    * 账号域：admin / app。可选是为了滚动发布窗口里的旧 AT（按 admin 处理）。
-   * JWT strategy 会与服务端会话记录（登录时写入）比对，`AUTH_CLIENT_ENFORCE` 开启后
-   * 不一致直接 40121。
+   * JWT strategy 会把 AT 的 realm claim 与服务端会话记录（登录时写入）比对，
+   * 不一致无条件直接 40121 —— K6 已删除 `AUTH_CLIENT_ENFORCE` 开关，不再有观察模式。
    */
   realm?: IWalnutAdminRealm
   /**
