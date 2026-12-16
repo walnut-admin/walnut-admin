@@ -1,5 +1,6 @@
 import type { components } from '@walnut/api-types'
 import type { BaseAPIHttpClient } from '@walnut/client/api/base'
+import type { CapTokenSolver } from './cap'
 import type { AuthTokenResponseLike, SessionStore, SignCredentials } from '@/session/session'
 import {
   AuthRoutes,
@@ -48,6 +49,8 @@ export interface FetchHttpClientOptions {
   nonce?: () => string
   /** `Accept-Language` 来源；缺省按 navigator.language 归一。 */
   language?: () => string
+  /** CAP 求解器（app 单例注入；未注入时不发送 / 不求解 CAP） */
+  capSolver?: CapTokenSolver | null
   /** 会话被清空时的回调（UI 用来回登录页）；错误本身仍会抛出。 */
   onSessionCleared?: (reason: 'duplicate' | 'client-mismatch' | 'expired') => void
 }
@@ -76,17 +79,32 @@ export class SignChannelUnavailableError extends Error {
   }
 }
 
-/** 刷新 / 登出 / 设备登记 / 登录入口：不参与 native 签名。 */
+/** 刷新 / 登出 / 设备登记 / 登录入口 / CAP 自助端点：不参与 native 签名。 */
 const UNSIGNED_PATHS: ReadonlySet<string> = new Set([
   AuthRoutes.OTP_SEND,
   AuthRoutes.OTP_VERIFY,
   AuthRoutes.REFRESH,
   AuthRoutes.SIGNOUT,
   AuthRoutes.APP_CAPABILITIES,
+  SecurityRoutes.CAP_CHALLENGE,
+  SecurityRoutes.CAP_REDEEM,
   SecurityRoutes.SIGN_MINIAPP_KEY,
   SecurityRoutes.SIGN_INITIAL,
   SecurityRoutes.SIGN_AES_KEY,
   SystemEndpointRoutes.DEVICE_INITIAL,
+])
+
+/** CAP challenge / redeem 自身不参与 CAP 重试（避免求解递归） */
+const CAP_BYPASS_PATHS: ReadonlySet<string> = new Set([
+  SecurityRoutes.CAP_CHALLENGE,
+  SecurityRoutes.CAP_REDEEM,
+])
+
+/** 需要 CAP 求解并重放一次的服务端错误码（40111 / 40116 / 40117） */
+const CAP_RETRY_ERROR_CODES: ReadonlySet<number> = new Set([
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_BOT_VERIFY_FAILED,
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_INTERACTION_REQUIRED,
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_REFRESH_REQUIRED,
 ])
 
 const REFRESHABLE_AUTH_CODES: ReadonlySet<number> = new Set([
@@ -108,6 +126,26 @@ const TERMINAL_AUTH_CODES: ReadonlySet<number> = new Set([
 
 function isUnsignedPath(path: string): boolean {
   return UNSIGNED_PATHS.has(splitPathAndQuery(path).path)
+}
+
+function isCapBypassPath(path: string): boolean {
+  return CAP_BYPASS_PATHS.has(splitPathAndQuery(path).path)
+}
+
+/**
+ * 401 CAP 错误后的单飞刷新：若别的并发请求已换到新 token 就直接重试；
+ * 否则失效旧 token 并等待 solver.solve()（solver 内部单飞，多次并发只求解一次）。
+ */
+async function ensureFreshCapToken(
+  solver: CapTokenSolver,
+  usedToken: string | null,
+): Promise<void> {
+  const current = solver.getToken()
+  if (current !== null && current !== '' && current !== usedToken) {
+    return
+  }
+  solver.invalidate(usedToken)
+  await solver.solve()
 }
 
 function detectLanguage(): string {
@@ -136,6 +174,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
   const fetchImpl = options.fetch ?? ((input, init) => globalThis.fetch(input, init))
   const now = options.now ?? (() => Date.now())
   const language = options.language ?? detectLanguage
+  const capSolver = options.capSolver ?? null
   const onSessionCleared = options.onSessionCleared
 
   let pendingSignKey: Promise<SignCredentials> | null = null
@@ -177,53 +216,82 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     // 单载体 + 会话 realm：绝对 URL / 跨 realm 端点直接拒绝，绝不带出去。
     assertRealmAllowsRequest(getSessionRealm(store.getSession()), path)
 
-    const headers = buildBaseHeaders(flags.skipAuth === true)
-    const session = store.getSession()
+    const capBypass = isCapBypassPath(path)
+    let retriedCap = false
 
-    if (data !== undefined) {
-      headers['Content-Type'] = 'application/json'
-    }
+    for (;;) {
+      const headers = buildBaseHeaders(flags.skipAuth === true)
+      const capTokenUsed = capBypass ? null : (capSolver?.getToken() ?? null)
+      if (capTokenUsed !== null && capTokenUsed !== '') {
+        headers[WalnutAdminConstAuthHeaderKeys.CAP_TOKEN] = capTokenUsed
+      }
 
-    const shouldSign =
-      flags.skipSign !== true &&
-      session !== null &&
-      session.accessToken !== '' &&
-      !isUnsignedPath(path)
+      const session = store.getSession()
 
-    if (shouldSign) {
-      const credentials = await ensureSignKey()
-      const { path: signPath, query } = splitPathAndQuery(path)
-      const signHeaders = await buildNativeSignHeaders({
+      if (data !== undefined) {
+        headers['Content-Type'] = 'application/json'
+      }
+
+      const shouldSign =
+        flags.skipSign !== true &&
+        session !== null &&
+        session.accessToken !== '' &&
+        !isUnsignedPath(path)
+
+      if (shouldSign) {
+        const credentials = await ensureSignKey()
+        const { path: signPath, query } = splitPathAndQuery(path)
+        const signHeaders = await buildNativeSignHeaders({
+          method,
+          path: signPath,
+          ...(query === undefined ? {} : { query }),
+          body: data,
+          signKey: credentials.signKey,
+          signKeyId: credentials.signKeyId,
+          ua: MOBILE_APP_SIGN_UA,
+          timestamp: now(),
+          ...(options.nonce === undefined ? {} : { nonce: options.nonce() }),
+        })
+        Object.assign(headers, signHeaders)
+      }
+
+      const response = await fetchImpl(joinApiUrl(baseURL, path), {
         method,
-        path: signPath,
-        ...(query === undefined ? {} : { query }),
-        body: data,
-        signKey: credentials.signKey,
-        signKeyId: credentials.signKeyId,
-        ua: MOBILE_APP_SIGN_UA,
-        timestamp: now(),
-        ...(options.nonce === undefined ? {} : { nonce: options.nonce() }),
+        headers,
+        ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+        // 原生端没有 cookie jar：不读、不写、不发送任何 cookie。
+        credentials: 'omit',
+        cache: 'no-store',
       })
-      Object.assign(headers, signHeaders)
+
+      const json: unknown = await response.json().catch(() => undefined)
+      const result = parseResponseEnvelope<T>(response.status, json)
+
+      if (!result.ok) {
+        const error = new FetchHttpError(result.code, result.message)
+
+        // CAP 凭据缺失 / 过期 / 形态异常：求解一次并重放；无 solver 或已重试仍失败则抛出。
+        if (
+          !retriedCap &&
+          !capBypass &&
+          capSolver !== null &&
+          CAP_RETRY_ERROR_CODES.has(result.code)
+        ) {
+          retriedCap = true
+          try {
+            await ensureFreshCapToken(capSolver, capTokenUsed)
+          } catch {
+            // 求解失败（WASM/CSP/网络）：保留原始 CAP 错误码与会话，由上层展示 / 重试
+            throw error
+          }
+          continue
+        }
+
+        throw error
+      }
+
+      return result.data
     }
-
-    const response = await fetchImpl(joinApiUrl(baseURL, path), {
-      method,
-      headers,
-      ...(data === undefined ? {} : { body: JSON.stringify(data) }),
-      // 原生端没有 cookie jar：不读、不写、不发送任何 cookie。
-      credentials: 'omit',
-      cache: 'no-store',
-    })
-
-    const json: unknown = await response.json().catch(() => undefined)
-    const result = parseResponseEnvelope<T>(response.status, json)
-
-    if (!result.ok) {
-      throw new FetchHttpError(result.code, result.message)
-    }
-
-    return result.data
   }
 
   async function request<T>(method: string, path: string, data?: unknown): Promise<T> {
@@ -433,6 +501,8 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
           if (error instanceof FetchHttpError) {
             if (error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED) {
               // 40122：服务端拒绝该载体的能力 / 通道，会话本身仍有效，不能清态。
+            } else if (CAP_RETRY_ERROR_CODES.has(error.code)) {
+              // CAP 求解后仍被拒：属于守卫侧人机凭据问题，不是会话终态，不能清态。
             } else if (
               TERMINAL_AUTH_CODES.has(error.code) ||
               error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH

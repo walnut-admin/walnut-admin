@@ -57,11 +57,11 @@ describe('载体画像 CLIENT_PROFILES：四端矩阵', () => {
     })
   })
 
-  it('admin-desktop：cookie RT + 无 CAP + browser 签名 + 可 MFA / QR，静态上限 admin + app', () => {
+  it('admin-desktop：cookie RT + cap-js + browser 签名 + 可 MFA / QR，静态上限 admin + app', () => {
     expect(CLIENT_PROFILES[ClientType.ADMIN_DESKTOP]).toEqual({
       clientType: ClientType.ADMIN_DESKTOP,
       refreshToken: 'cookie',
-      cap: null,
+      cap: 'cap-js',
       sign: 'browser',
       mfaVerify: true,
       qrConfirm: true,
@@ -69,18 +69,28 @@ describe('载体画像 CLIENT_PROFILES：四端矩阵', () => {
     })
   })
 
-  it('miniapp / mobile-app：body RT + 无 CAP + session 签名 + 可 MFA / QR，静态上限 admin + app', () => {
-    for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
-      expect(CLIENT_PROFILES[clientType]).toEqual({
-        clientType,
-        refreshToken: 'body',
-        cap: null,
-        sign: 'session',
-        mfaVerify: true,
-        qrConfirm: true,
-        allowedRealms: [Realm.ADMIN, Realm.APP],
-      })
-    }
+  it('miniapp：body RT + 无 CAP + session 签名 + 可 MFA / QR，静态上限 admin + app', () => {
+    expect(CLIENT_PROFILES[ClientType.MINIAPP]).toEqual({
+      clientType: ClientType.MINIAPP,
+      refreshToken: 'body',
+      cap: null,
+      sign: 'session',
+      mfaVerify: true,
+      qrConfirm: true,
+      allowedRealms: [Realm.ADMIN, Realm.APP],
+    })
+  })
+
+  it('mobile-app：body RT + cap-js + session 签名 + 可 MFA / QR，静态上限 admin + app', () => {
+    expect(CLIENT_PROFILES[ClientType.MOBILE_APP]).toEqual({
+      clientType: ClientType.MOBILE_APP,
+      refreshToken: 'body',
+      cap: 'cap-js',
+      sign: 'session',
+      mfaVerify: true,
+      qrConfirm: true,
+      allowedRealms: [Realm.ADMIN, Realm.APP],
+    })
   })
 
   it('getClientProfile：已知端返回画像，非法端回落默认端（admin-web）', () => {
@@ -207,7 +217,7 @@ describe('realm 安全下限 REALM_SECURITY_FLOOR：realm 安全下限（K7b/K7c
     })
   })
 
-  it('admin native（miniapp / mobile-app）默认 MFA / device / sign 为真；CAP 只随载体的 cap 通道', () => {
+  it('admin native（miniapp / mobile-app）默认 MFA / device / sign 为真；CAP 随 capSolver 能力', () => {
     for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
       expect(createDefaultClientPolicy(Realm.ADMIN, clientType)).toMatchObject({
         realm: Realm.ADMIN,
@@ -215,14 +225,14 @@ describe('realm 安全下限 REALM_SECURITY_FLOOR：realm 安全下限（K7b/K7c
         requireDevice: true,
         requireSign: true,
         requireMfa: true,
-        requireCap: false,
+        requireCap: clientType === ClientType.MOBILE_APP,
         requireMfaSetup: true,
         maxSessions: 5,
       })
     }
   })
 
-  it('admin-web / admin-desktop 保留既有档位（对二者零变化）', () => {
+  it('admin-web / admin-desktop 都要求标准 CAP（ADR 0044）；admin-desktop 不再无 CAP', () => {
     expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)).toMatchObject({
       requireDevice: true,
       requireSign: true,
@@ -232,14 +242,16 @@ describe('realm 安全下限 REALM_SECURITY_FLOOR：realm 安全下限（K7b/K7c
       maxSessions: 5,
     })
     expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP)).toMatchObject({
+      requireDevice: true,
+      requireSign: true,
       requireMfa: false,
-      requireCap: false,
+      requireCap: true,
       requireMfaSetup: true,
       maxSessions: 5,
     })
   })
 
-  it('app realm 保持基线：miniapp / mobile-app 不要求 MFA / CAP，也不要求 MFA setup', () => {
+  it('app realm 保持 MFA 基线；CAP 随 capSolver：miniapp 不要求、mobile-app 要求', () => {
     for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
       expect(createDefaultClientPolicy(Realm.APP, clientType)).toMatchObject({
         realm: Realm.APP,
@@ -247,7 +259,7 @@ describe('realm 安全下限 REALM_SECURITY_FLOOR：realm 安全下限（K7b/K7c
         requireDevice: true,
         requireSign: true,
         requireMfa: false,
-        requireCap: false,
+        requireCap: clientType === ClientType.MOBILE_APP,
         requireMfaSetup: false,
       })
     }

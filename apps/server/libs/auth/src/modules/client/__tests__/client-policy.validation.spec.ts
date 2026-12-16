@@ -118,4 +118,17 @@ describe('validateClientPolicyCandidate：单字段边界', () => {
       validateClientPolicyCandidate(candidate({ status: false, requireMfaSetup: false })),
     ).toEqual([])
   })
+
+  it('requireCap=false 允许（标准 CAP 灰度 / 回滚）：desktop / mobile-app 启用态也合法', () => {
+    for (const [realm, clientType] of [
+      ['admin', ClientType.ADMIN_DESKTOP],
+      ['app', ClientType.ADMIN_DESKTOP],
+      ['admin', ClientType.MOBILE_APP],
+      ['app', ClientType.MOBILE_APP],
+    ] as const) {
+      const base = createDefaultClientPolicy(realm, clientType)
+      expect(base.requireCap, `${realm}:${clientType}`).toBe(true)
+      expect(validateClientPolicyCandidate({ ...base, requireCap: false })).toEqual([])
+    }
+  })
 })

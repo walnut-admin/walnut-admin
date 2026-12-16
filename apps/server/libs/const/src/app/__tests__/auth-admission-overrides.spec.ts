@@ -6,14 +6,15 @@ import {
   resolveWalnutAdminAuthAdmissionOverrides,
   shouldSkipWalnutAdminAuthCapForOverride,
   WALNUT_ADMIN_AUTH_ADMISSION_OVERRIDES,
+  WALNUT_ADMIN_MINIAPP_CAP_EQUIVALENCE_GATE_UNTIL,
 } from '../auth-admission-overrides'
 
 /**
  * K3 / K7b / K7c · 静态准入 override 契约：signout 的 native CAP 例外只按
- * 「端点 + 显式声明端」收窄；miniapp / mobile-app 的 admin native 登录入口
- * （OTP send/verify、MFA verify、refresh）用 `adminNativeOnly + requiresSignAndMfa`
- * 登记等价门禁 —— **声明本身不降档**：设备已验证 + admin 策略读取成功 + status=true +
- * require_cap=false + 策略仍要求 sign/MFA 才跳过。
+ * 「端点 + 显式声明端」收窄；admin native 登录入口仅 miniapp（ADR 0044 过渡期，
+ * owner = auth 后端 owner，到期日由门禁常量约束）用 `adminNativeOnly + requiresSignAndMfa`
+ * 登记等价门禁 —— 声明本身不降档：设备已验证 + admin 策略读取成功 + status=true +
+ * require_cap=false + 策略仍要求 sign/MFA 才跳过；mobile-app 已接标准 cap.js。
  */
 
 const SIGNOUT_ENTRY = resolveWalnutAdminAuthAdmissionOverride('POST', '/w/v1/auth/signout')!
@@ -23,6 +24,13 @@ const MFA_VERIFY_ENTRY = resolveWalnutAdminAuthAdmissionOverride('POST', '/auth/
 const REFRESH_ENTRY = resolveWalnutAdminAuthAdmissionOverride('POST', '/auth/refresh')!
 
 const NATIVE_CLIENT_TYPES = [ClientType.MINIAPP, ClientType.MOBILE_APP] as const
+const MINIAPP_CLIENT_TYPES = [ClientType.MINIAPP] as const
+const ADMIN_NATIVE_ENTRIES = [
+  OTP_SEND_ENTRY,
+  OTP_VERIFY_ENTRY,
+  MFA_VERIFY_ENTRY,
+  REFRESH_ENTRY,
+] as const
 
 function skipInput(
   overrides: Partial<Parameters<typeof shouldSkipWalnutAdminAuthCapForOverride>[0]> = {},
@@ -77,7 +85,7 @@ describe('auth admission overrides：解析 / 有效期', () => {
     expect(resolveWalnutAdminAuthAdmissionOverride('GET', '/auth/signout')).toBeUndefined()
   })
 
-  it('admin native 登录端点逐条登记（OTP send/verify + MFA verify + refresh）', () => {
+  it('admin native 登录端点逐条登记（仅 miniapp；owner = auth 后端 owner，2027-12-31 到期）', () => {
     for (const [entry, path] of [
       [OTP_SEND_ENTRY, '/auth/otp/send'],
       [OTP_VERIFY_ENTRY, '/auth/otp/verify'],
@@ -87,15 +95,15 @@ describe('auth admission overrides：解析 / 有效期', () => {
       expect(entry).toMatchObject({
         method: 'POST',
         path,
-        clientTypes: [...NATIVE_CLIENT_TYPES],
+        clientTypes: [...MINIAPP_CLIENT_TYPES],
         realmAny: true,
         nativeCapExempt: true,
         allowWithoutVerifiedDevice: false,
         adminNativeOnly: true,
         requiresSignAndMfa: true,
-        owner: 'auth-realm/K7b',
+        owner: 'auth-backend-owner',
+        expiresAt: '2027-12-31',
       })
-      expect(entry.expiresAt).toBeTruthy()
       expect(entry.reason).toBeTruthy()
 
       expect(
@@ -104,6 +112,26 @@ describe('auth admission overrides：解析 / 有效期', () => {
       expect(
         isWalnutAdminAuthAdmissionOverrideActive(entry, new Date('2028-01-01T00:00:00Z')),
       ).toBe(false)
+    }
+  })
+
+  it('aDR 0044：mobile-app 不在任何 adminNativeOnly CAP 例外里；miniapp 到期日等于门禁常量且不得静默续期', () => {
+    for (const entry of WALNUT_ADMIN_AUTH_ADMISSION_OVERRIDES) {
+      if (entry.adminNativeOnly === true) {
+        expect(entry.clientTypes, `${entry.method} ${entry.path}`).not.toContain(
+          ClientType.MOBILE_APP,
+        )
+        expect(entry.clientTypes, `${entry.method} ${entry.path}`).not.toContain(
+          ClientType.ADMIN_DESKTOP,
+        )
+      }
+    }
+
+    expect(WALNUT_ADMIN_MINIAPP_CAP_EQUIVALENCE_GATE_UNTIL).toBe('2027-12-31')
+    for (const entry of ADMIN_NATIVE_ENTRIES) {
+      expect(entry.owner).toBe('auth-backend-owner')
+      expect(entry.expiresAt).toBe(WALNUT_ADMIN_MINIAPP_CAP_EQUIVALENCE_GATE_UNTIL)
+      expect(entry.expiresAt).toBe('2027-12-31')
     }
   })
 
@@ -117,9 +145,10 @@ describe('auth admission overrides：解析 / 有效期', () => {
     }
   })
 
-  it('otp/send 只有一条 admin native 条目（admin-mobile 已移除）', () => {
+  it('otp/send 只有一条 admin native 条目（admin-mobile 已移除；mobile-app 已接标准 CAP）', () => {
     expect(resolveWalnutAdminAuthAdmissionOverrides('POST', '/auth/otp/send')).toHaveLength(1)
-    expect(OTP_SEND_ENTRY?.clientTypes).toEqual([...NATIVE_CLIENT_TYPES])
+    expect(OTP_SEND_ENTRY?.clientTypes).toEqual([...MINIAPP_CLIENT_TYPES])
+    expect(OTP_SEND_ENTRY?.clientTypes).not.toContain(ClientType.MOBILE_APP)
     expect(OTP_SEND_ENTRY?.adminNativeOnly).toBe(true)
   })
 
@@ -162,16 +191,17 @@ describe('auth admission overrides：CAP 跳过条件', () => {
     ).toBe(false)
   })
 
-  it('admin native 登录条目：设备 + 策略 + sign/MFA 全部满足才跳过', () => {
-    for (const entry of [OTP_SEND_ENTRY, OTP_VERIFY_ENTRY, MFA_VERIFY_ENTRY, REFRESH_ENTRY]) {
+  it('admin native 登录条目：设备 + 策略 + sign/MFA 全部满足才跳过（仅 miniapp）', () => {
+    for (const entry of ADMIN_NATIVE_ENTRIES) {
       expect(shouldSkipWalnutAdminAuthCapForOverride(adminNativeInput(entry))).toBe(true)
     }
 
+    // mobile-app 已不在 miniapp 例外条目内 → 声明 mobile-app 不跳过
     expect(
       shouldSkipWalnutAdminAuthCapForOverride(
         adminNativeInput(OTP_VERIFY_ENTRY, { declaredClientType: ClientType.MOBILE_APP }),
       ),
-    ).toBe(true)
+    ).toBe(false)
 
     // 设备未验证（非 DeviceFree 登录端点）→ 不跳过
     expect(
@@ -271,13 +301,19 @@ describe('auth admission overrides：CAP 跳过条件', () => {
     ).toBe(false)
   })
 
-  it('策略读失败 / require_cap=true / 声明非法 / 浏览器端 → 一律不跳过（signout）', () => {
+  it('signout：策略读失败 / 声明非法 / 浏览器端不跳过；默认 require_cap=true 仍可登出', () => {
     expect(shouldSkipWalnutAdminAuthCapForOverride(skipInput({ policyReadFailed: true }))).toBe(
       false,
     )
+    // signout 只撤 RT、不签发凭据：mobile-app 默认 require_cap=true 不能让登出变成死路
     expect(shouldSkipWalnutAdminAuthCapForOverride(skipInput({ policyRequiresCap: true }))).toBe(
-      false,
+      true,
     )
+    expect(
+      shouldSkipWalnutAdminAuthCapForOverride(
+        skipInput({ policyRequiresCap: true, declaredClientType: ClientType.MOBILE_APP }),
+      ),
+    ).toBe(true)
     expect(shouldSkipWalnutAdminAuthCapForOverride(skipInput({ declarationValid: false }))).toBe(
       false,
     )

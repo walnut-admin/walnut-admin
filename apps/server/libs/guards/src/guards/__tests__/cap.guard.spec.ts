@@ -636,3 +636,248 @@ describe('cap guard：设备来源（统一 helper · 浏览器 cookie-only / �
     expect(validateTokenMock).toHaveBeenCalledWith(WELL_FORMED_TOKEN)
   })
 })
+
+describe('cap guard：cookie-first + X-Cap-Token header 回落（ADR 0044）', () => {
+  function mobileAuth(declarationClientType: IWalnutAdminClientType = ClientType.MOBILE_APP) {
+    return {
+      declaration: { clientType: declarationClientType, valid: true },
+      device: { deviceId: HEADER_DEVICE, source: 'header', verified: true },
+    }
+  }
+
+  function contextFor(options: {
+    capToken?: unknown
+    headerToken?: string
+    headersExtra?: Record<string, unknown>
+    user?: Record<string, unknown>
+    auth?: Record<string, unknown> | null
+    shouldChallenge?: boolean
+    headers?: Record<string, unknown>
+  }): ExecutionContext {
+    const signedCookies: Record<string, unknown> = {}
+    if ('capToken' in options) {
+      signedCookies[WalnutAdminConstCookieKeys.CAPJS_TOKEN] = options.capToken
+    }
+    const request: Record<string, unknown> = {
+      isPostman: false,
+      method: 'GET',
+      path: '/v1/auth/permissions',
+      signedCookies,
+      headers: options.headers ?? {
+        'x-device-id': HEADER_DEVICE,
+        ...(options.headerToken === undefined ? {} : { 'x-cap-token': options.headerToken }),
+        ...options.headersExtra,
+      },
+      user: options.user,
+      risk: {
+        comprehensive: {
+          recommendation: {
+            shouldChallenge: options.shouldChallenge ?? true,
+            criticalFactors: [],
+          },
+        },
+      },
+    }
+    if (options.auth !== undefined) {
+      request.auth = options.auth
+    }
+    return {
+      switchToHttp: () => ({ getRequest: () => request }),
+      getHandler: () => function capGuardHeaderSpecHandler() {},
+      getClass: () => class capGuardHeaderSpecController {},
+    } as unknown as ExecutionContext
+  }
+
+  function headerContext(options: {
+    capToken?: unknown
+    headerToken?: string
+    headersExtra?: Record<string, unknown>
+    user?: Record<string, unknown>
+    declarationClientType?: IWalnutAdminClientType
+    auth?: Record<string, unknown> | null
+  }): ExecutionContext {
+    return contextFor({
+      capToken: options.capToken,
+      headers: {
+        'x-device-id': HEADER_DEVICE,
+        ...(options.headerToken === undefined ? {} : { 'x-cap-token': options.headerToken }),
+        ...options.headersExtra,
+      },
+      user: options.user,
+      auth:
+        options.auth === undefined
+          ? mobileAuth(options.declarationClientType ?? ClientType.MOBILE_APP)
+          : options.auth,
+    })
+  }
+
+  it('post-auth mobile-app：无 cookie 时回落 X-Cap-Token，仍走真验 / 设备缓存', async () => {
+    validateTokenMock.mockResolvedValue({ success: true })
+    const { guard, mocks } = createGuard()
+
+    await expect(
+      guard.canActivate(
+        headerContext({
+          capToken: undefined,
+          headerToken: WELL_FORMED_TOKEN,
+          user: { userId: 'u1', ct: ClientType.MOBILE_APP },
+        }),
+      ),
+    ).resolves.toBe(true)
+
+    expect(validateTokenMock).toHaveBeenCalledWith(WELL_FORMED_TOKEN)
+    expect(mocks.getCapTokenCache).toHaveBeenCalledWith(HEADER_DEVICE, WELL_FORMED_TOKEN)
+    expect(mocks.setCapTokenCache).toHaveBeenCalledWith(HEADER_DEVICE, WELL_FORMED_TOKEN)
+  })
+
+  it('pre-auth mobile-app（无 AT）：@NativePreAuth + verified header 设备接受 X-Cap-Token', async () => {
+    validateTokenMock.mockResolvedValue({ success: true })
+    const { guard, mocks } = createGuard({ nativePreAuth: true })
+
+    await expect(
+      guard.canActivate(headerContext({ capToken: undefined, headerToken: WELL_FORMED_TOKEN })),
+    ).resolves.toBe(true)
+
+    expect(mocks.setCapTokenCache).toHaveBeenCalledWith(HEADER_DEVICE, WELL_FORMED_TOKEN)
+  })
+
+  it('cookie 优先：cookie 与 header 同时提供时只用 cookie（即使 header 畸形）', async () => {
+    validateTokenMock.mockResolvedValue({ success: true })
+    const { guard, mocks } = createGuard()
+
+    await expect(
+      guard.canActivate(
+        headerContext({
+          capToken: WELL_FORMED_TOKEN,
+          headerToken: 'not-a-capjs-token',
+          user: { userId: 'u1', ct: ClientType.MOBILE_APP },
+        }),
+      ),
+    ).resolves.toBe(true)
+
+    expect(validateTokenMock).toHaveBeenCalledWith(WELL_FORMED_TOKEN)
+    expect(mocks.getCapTokenCache).toHaveBeenCalledWith(HEADER_DEVICE, WELL_FORMED_TOKEN)
+  })
+
+  it('坏签名 cookie（false）视同缺失 → 回落 X-Cap-Token', async () => {
+    validateTokenMock.mockResolvedValue({ success: true })
+    const { guard, mocks } = createGuard()
+
+    await expect(
+      guard.canActivate(
+        headerContext({
+          capToken: false,
+          headerToken: WELL_FORMED_TOKEN,
+          user: { userId: 'u1', ct: ClientType.MOBILE_APP },
+        }),
+      ),
+    ).resolves.toBe(true)
+
+    expect(mocks.setCapTokenCache).toHaveBeenCalledWith(HEADER_DEVICE, WELL_FORMED_TOKEN)
+  })
+
+  it('畸形 X-Cap-Token → 40111（本地可证；不打 cap.js）', async () => {
+    const { guard } = createGuard()
+
+    const error = await caught(
+      guard.canActivate(
+        headerContext({
+          capToken: undefined,
+          headerToken: 'not-a-capjs-token',
+          user: { userId: 'u1', ct: ClientType.MOBILE_APP },
+        }),
+      ),
+    )
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionYouAreBot)
+    expect(validateTokenMock).not.toHaveBeenCalled()
+  })
+
+  it('cookie / header 都缺失 → 40116 / 40117 语义不变', async () => {
+    const { guard } = createGuard()
+
+    await expect(
+      guard.canActivate(
+        headerContext({
+          capToken: undefined,
+          headerToken: undefined,
+          user: { userId: 'u1', ct: ClientType.MOBILE_APP },
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionCapInteractionRequired)
+
+    const noChallenge = createGuard()
+    await expect(
+      noChallenge.guard.canActivate(
+        contextFor({
+          capToken: undefined,
+          shouldChallenge: false,
+          headers: { 'x-device-id': HEADER_DEVICE },
+          user: { userId: 'u1', ct: ClientType.MOBILE_APP },
+          auth: mobileAuth(),
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionCapRefreshRequired)
+  })
+
+  it('设备门控：pre-auth 缺 @NativePreAuth / 设备未验证 → header 回落不生效（40116）', async () => {
+    const noEndpointFact = createGuard()
+    await expect(
+      noEndpointFact.guard.canActivate(
+        headerContext({
+          capToken: undefined,
+          headerToken: WELL_FORMED_TOKEN,
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionCapInteractionRequired)
+
+    const unverifiedDevice = createGuard({ nativePreAuth: true })
+    await expect(
+      unverifiedDevice.guard.canActivate(
+        contextFor({
+          capToken: undefined,
+          shouldChallenge: true,
+          headers: { 'x-device-id': HEADER_DEVICE, 'x-cap-token': WELL_FORMED_TOKEN },
+          auth: {
+            declaration: { clientType: ClientType.MOBILE_APP, valid: true },
+            device: { deviceId: HEADER_DEVICE, source: 'header', verified: false },
+          },
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionCapInteractionRequired)
+    expect(validateTokenMock).not.toHaveBeenCalled()
+  })
+
+  it('设备门控：post-auth mobile-app 无可信设备 → 忽略 header（40116）', async () => {
+    const { guard } = createGuard()
+
+    await expect(
+      guard.canActivate(
+        contextFor({
+          capToken: undefined,
+          shouldChallenge: true,
+          headers: { 'x-cap-token': WELL_FORMED_TOKEN },
+          user: { userId: 'u1', ct: ClientType.MOBILE_APP },
+          // 无 auth 上下文 → resolveGuardDeviceId fail-closed
+          auth: null,
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionCapInteractionRequired)
+    expect(validateTokenMock).not.toHaveBeenCalled()
+  })
+
+  it('载体能力门控：miniapp（无 cap.js）即使声明 + 设备可信也不接受 header 回落', async () => {
+    const { guard } = createGuard({ nativePreAuth: true })
+
+    await expect(
+      guard.canActivate(
+        headerContext({
+          capToken: undefined,
+          headerToken: WELL_FORMED_TOKEN,
+          declarationClientType: ClientType.MINIAPP,
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionCapInteractionRequired)
+    expect(validateTokenMock).not.toHaveBeenCalled()
+  })
+})

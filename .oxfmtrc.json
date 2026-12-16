@@ -83,6 +83,7 @@
     // 第三方 / 静态运行时资产：原样分发，改一行都会在下次升级时被覆盖
     // （ESLint 侧的 admin 与 nest 预设同样忽略它们，理由见 apps/admin/eslint.config.ts 顶部）。
     "apps/admin/public/vendor/**",
+    "apps/mobile-app/public/vendor/**",
     "apps/server/apps/api/src/public/**"
   ]
 }

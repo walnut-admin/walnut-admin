@@ -404,6 +404,35 @@ describe('authSharedService.generateAuthTokens：端策略签发拒绝（40122�
     expect(mocks.createAuthSession).toHaveBeenCalledOnce()
   })
 
+  it.each(['admin-desktop', 'mobile-app'] as const)(
+    '%s require_cap=true → 正常签发（ADR 0044 标准 cap.js 能力可满足）',
+    async (clientType) => {
+      const mocks = makeService({
+        policyClientType: clientType,
+        policyRequireCap: true,
+        policyStatus: true,
+      })
+
+      await expect(
+        mocks.service.generateAuthTokens(
+          { ...PAYLOAD, realm: 'admin' } as never,
+          DEVICE_ID,
+          EM,
+          undefined,
+          {
+            clientType,
+            realm: 'admin',
+            isBrowser: clientType === 'admin-desktop',
+            declared: true,
+          } as never,
+        ),
+      ).resolves.toMatchObject({ clientType })
+
+      expect(mocks.applyNewLoginPolicy).toHaveBeenCalledOnce()
+      expect(mocks.createAuthSession).toHaveBeenCalledOnce()
+    },
+  )
+
   it('admin native（miniapp）status=true + require_cap=false → 正常签发', async () => {
     const mocks = makeService({
       policyClientType: 'miniapp',

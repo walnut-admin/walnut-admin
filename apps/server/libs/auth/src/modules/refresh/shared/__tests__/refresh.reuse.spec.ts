@@ -563,7 +563,7 @@ describe('authRefreshSharedService.getNewAccessToken：P1 端策略停用', () =
     }
   })
 
-  it('native 行 require_cap=true → 40122，且不轮换 / 不撤销旧 RT', async () => {
+  it('miniapp 行 require_cap=true（无 CAP 通道）→ 40122，且不轮换 / 不撤销旧 RT', async () => {
     const { service, saves, creates, updates, revocations } = makeService({
       record: row({ realm: 'admin', clientType: 'miniapp' }),
       policyRequireCap: true,
@@ -583,6 +583,23 @@ describe('authRefreshSharedService.getNewAccessToken：P1 端策略停用', () =
     expect(updates).toEqual([])
     expect(revocations).toEqual([])
   })
+
+  it.each(['admin-desktop', 'mobile-app'] as const)(
+    '%s 行 require_cap=true（标准 cap.js）→ 继续轮换',
+    async (clientType) => {
+      const { service, saves, creates } = makeService({
+        record: row({ realm: clientType === 'mobile-app' ? 'app' : 'admin', clientType }),
+        policyRequireCap: true,
+      })
+
+      await expect(
+        service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager),
+      ).resolves.toMatchObject({ jti: 'jti-new', clientType })
+
+      expect(saves).toHaveLength(1)
+      expect(creates).toHaveLength(1)
+    },
+  )
 
   it('admin-web 行 require_cap=true → 继续轮换（浏览器有 CAP 通道）', async () => {
     const { service, saves, creates } = makeService({

@@ -35,15 +35,17 @@ describe('cLIENT_CAPABILITIES / CARRIER_REALM_CEILING：载体能力与静态上
     }
   })
 
-  it('cAP 能力值本批保持不变：只有 admin-web 是 cap-js', () => {
-    expect(carrierSupportsCap(ClientType.ADMIN_WEB)).toBe(true)
+  it('cAP 能力值（ADR 0044）：admin-web / admin-desktop / mobile-app 是 cap-js；miniapp 仍无 cap', () => {
     for (const clientType of [
+      ClientType.ADMIN_WEB,
       ClientType.ADMIN_DESKTOP,
-      ClientType.MINIAPP,
       ClientType.MOBILE_APP,
     ] as const) {
-      expect(carrierSupportsCap(clientType), clientType).toBe(false)
+      expect(carrierSupportsCap(clientType), clientType).toBe(true)
+      expect(CLIENT_CAPABILITIES[clientType].capSolver).toBe('cap-js')
     }
+    expect(carrierSupportsCap(ClientType.MINIAPP)).toBe(false)
+    expect(CLIENT_CAPABILITIES[ClientType.MINIAPP].capSolver).toBeNull()
   })
 
   it('oPAQUE / QR / MFA UI 能力与静态上限矩阵', () => {
@@ -57,18 +59,20 @@ describe('cLIENT_CAPABILITIES / CARRIER_REALM_CEILING：载体能力与静态上
     })
     expect(CLIENT_CAPABILITIES[ClientType.ADMIN_DESKTOP]).toMatchObject({
       refreshToken: 'cookie',
-      capSolver: null,
+      capSolver: 'cap-js',
       sign: 'browser',
       opaqueClient: true,
     })
     expect(CLIENT_CAPABILITIES[ClientType.MINIAPP]).toMatchObject({
       refreshToken: 'body',
+      capSolver: null,
       sign: 'session',
       opaqueClient: false,
       qrConfirmUi: true,
     })
     expect(CLIENT_CAPABILITIES[ClientType.MOBILE_APP]).toMatchObject({
       refreshToken: 'body',
+      capSolver: 'cap-js',
       sign: 'session',
       opaqueClient: true,
     })

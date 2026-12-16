@@ -36,8 +36,8 @@ function clientPolicy(clientType: string): IWalnutAdminClientPolicy {
     absoluteTtlSeconds: null,
     requireDevice: true,
     requireSign: true,
-    // 与 contract 默认一致：只有 admin-web 要求 CAP；admin native 的 MFA floor 为真
-    requireCap: clientType === ClientType.ADMIN_WEB,
+    // 与 contract 默认一致（ADR 0044）：带 capSolver 的端要求 CAP；miniapp 例外
+    requireCap: clientType !== ClientType.MINIAPP,
     requireMfa: clientType === ClientType.MINIAPP || clientType === ClientType.MOBILE_APP,
     allowedLoginChannels: [],
     requireMfaSetup: true,
@@ -240,7 +240,7 @@ describe('cap guard · K3 policy decision', () => {
     )
   })
 
-  it('k7c：mobile-app 登录入口 + 设备已验证 + 策略 ok → 跳过 CAP', async () => {
+  it('aDR 0044：mobile-app 登录入口 + 设备已验证 + 策略 ok → 标准 CAP 要求 token（无 token 40117）', async () => {
     const guard = createGuard({})
     const { context } = createContext({
       declaration: ClientType.MOBILE_APP,
@@ -249,7 +249,25 @@ describe('cap guard · K3 policy decision', () => {
       deviceVerified: true,
     })
 
-    await expect(guard.canActivate(context)).resolves.toBe(true)
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapRefreshRequired,
+    )
+  })
+
+  it('aDR 0044：mobile-app 登录入口 + 设备已验证 + 携带 header CAP token 进入校验', async () => {
+    const guard = createGuard({})
+    const { context, request } = createContext({
+      declaration: ClientType.MOBILE_APP,
+      method: 'POST',
+      path: '/w/v1/auth/otp/send',
+      deviceVerified: true,
+    })
+    request.headers = { 'x-cap-token': CAP_TOKEN }
+
+    // 假 cap.js 服务未命中缓存 → 真验失败返回受控 40117；证明 header token 被读取并进入校验
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapRefreshRequired,
+    )
   })
 
   it('k7c：mobile-app 登录入口 + 设备未验证 → 仍要求 CAP（40117）', async () => {

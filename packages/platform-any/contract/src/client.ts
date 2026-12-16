@@ -245,8 +245,9 @@ export function createDefaultClientPolicy(
   const capabilities = getCarrierCapabilities(clientType)
   const native = !isBrowserClientType(clientType)
   /**
-   * CAP 由载体能力决定：只有带 cap.js 通道的载体（当前仅 admin-web）默认要求。
-   * 本批保持 CAP 能力值不变（CAP 标准接入另批），避免登录 / CAP 回归。
+   * CAP 由载体能力决定：带 cap.js 通道的载体（admin-web / admin-desktop / mobile-app）
+   * 默认要求；miniapp 在 WXWebAssembly 真机验证前保持 `capSolver=null`，走带期限的
+   * CAP 等价门禁，不按 app 档位免 CAP。
    */
   const requireCap = capabilities.capSolver === 'cap-js'
   const requireMfa = native ? floor.requireMfa : false

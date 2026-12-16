@@ -5,7 +5,11 @@ import { randomUUID } from 'node:crypto'
 import { AuthClientPolicyService } from '@walnut-server/auth'
 import { AppTechCacheVerifyCodeService } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { ClientType, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import {
+  ClientType,
+  WalnutAdminConstAppResponseCode,
+  WalnutAdminConstAuthHeaderKeys,
+} from '@walnut/contract'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
@@ -171,6 +175,10 @@ describe('R2-C：端策略 live-session 运行时矩阵（真实 HTTP 全链）'
       client.unsigned('POST', client.apiPath(path), body, {
         'x-client-type': clientType,
         'x-device-id': client.deviceId,
+        // ADR 0044：mobile-app 标准 cap.js，无 cookie 走 X-Cap-Token header 回落
+        ...(clientType === ClientType.MOBILE_APP
+          ? { [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: client.capToken }
+          : {}),
         ...extraHeaders,
       }),
     )

@@ -279,6 +279,46 @@ describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）
     expect(state.rows[0]?.requireDevice).toBe(true)
   })
 
+  it('标准 CAP 灰度 / 回滚：desktop / mobile-app 可显式 requireCap=false，null 恢复继承 true', async () => {
+    for (const [realm, clientType] of [
+      ['admin', 'admin-desktop'],
+      ['app', 'admin-desktop'],
+      ['admin', 'mobile-app'],
+      ['app', 'mobile-app'],
+    ] as const) {
+      const { service, state } = createHarness({
+        rows: [row({ realm, clientType })],
+      })
+
+      const off = await service.update(
+        realm,
+        clientType,
+        { requireCap: false },
+        1,
+        'cap grey rollback',
+        adminActor(),
+      )
+      expect(off, `${realm}:${clientType}`).toMatchObject({
+        requireCap: false,
+        sources: { requireCap: 'row' },
+      })
+      expect(state.rows[0]?.requireCap, `${realm}:${clientType}`).toBe(false)
+
+      const inherited = await service.update(
+        realm,
+        clientType,
+        { requireCap: null },
+        2,
+        'cap back to default',
+        adminActor(),
+      )
+      expect(inherited, `${realm}:${clientType}`).toMatchObject({
+        requireCap: true,
+        sources: { requireCap: 'default' },
+      })
+    }
+  })
+
   it('只有 reason（没有任何配置字段）→ 40099', async () => {
     const { service } = createHarness()
     await expect(

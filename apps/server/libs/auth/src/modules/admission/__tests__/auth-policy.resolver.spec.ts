@@ -543,16 +543,25 @@ describe('resolver · CAP / Sign / Device 义务与能力', () => {
     }
   })
 
-  it('cAP 能力可满足性：admin-web 有 cap-js；miniapp/mobile-app/admin-desktop 暂无可拒签', () => {
-    expect(resolveCapabilityObligation(ClientType.ADMIN_WEB, true).satisfiable).toBe(true)
+  it('cAP 能力可满足性（ADR 0044）：admin-web / admin-desktop / mobile-app 有 cap-js；仅 miniapp 不可满足', () => {
     for (const clientType of [
+      ClientType.ADMIN_WEB,
       ClientType.ADMIN_DESKTOP,
-      ClientType.MINIAPP,
       ClientType.MOBILE_APP,
     ] as const) {
-      expect(resolveCapabilityObligation(clientType, true).satisfiable, clientType).toBe(false)
+      expect(resolveCapabilityObligation(clientType, true).satisfiable, clientType).toBe(true)
+      expect(resolveCapabilityObligation(clientType, true).carrierSupportsCap, clientType).toBe(
+        true,
+      )
       expect(resolveCapabilityObligation(clientType, false).satisfiable, clientType).toBe(true)
     }
+
+    expect(resolveCapabilityObligation(ClientType.MINIAPP, true)).toEqual({
+      satisfiable: false,
+      carrierSupportsCap: false,
+      required: true,
+    })
+    expect(resolveCapabilityObligation(ClientType.MINIAPP, false).satisfiable).toBe(true)
   })
 })
 

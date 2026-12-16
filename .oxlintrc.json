@@ -80,6 +80,7 @@
     // （apps/admin 与 nest 预设同样忽略它们；路径是实测的真实位置，
     // 执行计划 §7.2 写的 apps/server/public/js 在本仓已不存在）。
     "**/apps/admin/public/vendor/**",
+    "**/apps/mobile-app/public/vendor/**",
     "**/apps/server/apps/api/src/public/**",
     // VitePress 的运行期产物（docs 的 ESLint 配置同样忽略）
     "**/.vitepress/cache/**",

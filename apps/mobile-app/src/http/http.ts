@@ -1,6 +1,7 @@
 import type { SecureStorageMode, SecureStorageStatus } from '@/session/secure-storage'
 import { createSecureSessionStorage } from '@/session/secure-storage'
 import { createSessionStore } from '@/session/session'
+import { createCapSolver } from './cap'
 import { createFetchHttpClient } from './fetch-client'
 
 /**
@@ -27,7 +28,12 @@ export const flushSessionStorage = (): Promise<void> => secureSessionStorage.flu
 
 export const sessionStore = createSessionStore(secureSessionStorage)
 
+const apiBaseURL = import.meta.env.VITE_API_BASE_URL ?? ''
+
+export const capSolver = createCapSolver({ baseURL: apiBaseURL })
+
 export const http = createFetchHttpClient({
-  baseURL: import.meta.env.VITE_API_BASE_URL,
+  baseURL: apiBaseURL,
   sessionStore,
+  capSolver,
 })

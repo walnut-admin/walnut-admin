@@ -21,7 +21,8 @@ import { describe, expect, it } from 'vitest'
  * 端策略种子 parity：`// -- row:` 是 seed 可机读真源；最终形态 = 179350/179352 历史行
  * + 179349（微信批次）对 app×miniapp 的 replace 生效行 + 179355 realm 化
  * + 179356（K7c）删除 admin-mobile、启用 admin native
- * + 179357 新增 app×Web 占位行 + 179358 启用 app×Web 双端。
+ * + 179357 新增 app×Web 占位行 + 179358 启用 app×Web 双端
+ * + 179359 归一 desktop / mobile-app 的 require_cap=NULL（标准 CAP 默认）。
  * 默认值只在 contract 定义一份；本 spec 在内存里应用全链，任何一侧漂移即红。
  */
 
@@ -32,6 +33,7 @@ const REALM_SEED_PREFIX = '1793550000000-'
 const K7C_SEED_PREFIX = '1793560000000-'
 const CHANNELS_SEED_PREFIX = '1793570000000-'
 const ENABLE_APP_WEB_PREFIX = '1793580000000-'
+const STANDARD_CAP_PREFIX = '1793590000000-'
 
 /** K7c 删除的种子键：admin-mobile 载体不再存在（历史迁移仍有它的行，最终状态没有） */
 const K7C_DELETED_KEYS = new Set(['admin:admin-mobile'])
@@ -138,6 +140,11 @@ function readSeedRows(): SeedPolicyRow[] {
     byKey.set(`${row.realm}:${row.clientType}`, row)
   }
 
+  // ADR 0044：desktop / mobile-app 四行 require_cap 归一为 NULL（其余配置仍 NULL）
+  for (const row of readRowsFromMigration(STANDARD_CAP_PREFIX)) {
+    byKey.set(`${row.realm}:${row.clientType}`, row)
+  }
+
   // 179349 的生效行在 179350 归一之后仍保留（on_new_login='replace'）；纳入最终矩阵
   applyWechatMiniappEffect(byKey)
 
@@ -148,7 +155,7 @@ function seedKey(row: SeedPolicyRow): string {
   return `${row.realm}:${row.clientType}`
 }
 
-describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356 + 179357 + 179358）↔ contract 默认策略', () => {
+describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356 + 179357 + 179358 + 179359）↔ contract 默认策略', () => {
   it('八行矩阵：四端 × 双域；admin-mobile 随 K7c 删除；app×Web 随 P1 启用', () => {
     const rows = readSeedRows()
 
@@ -199,52 +206,54 @@ describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356
     expect(adminMiniapp).toMatchObject({ onNewLogin: null, replaceScope: null })
   })
 
-  it('contract 默认按 realm 区分：admin native 有 MFA floor，app 保持基线', () => {
+  it('contract 默认按 realm 区分：admin native 有 MFA floor，标准 CAP 随 capSolver 能力', () => {
     for (const clientType of [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const) {
       const defaults = createDefaultClientPolicy(Realm.ADMIN, clientType)
       expect(defaults.realm).toBe(Realm.ADMIN)
       expect(defaults.clientType).toBe(clientType)
       expect(defaults.requireDevice).toBe(true)
       expect(defaults.requireSign).toBe(true)
+      expect(defaults.requireCap).toBe(true)
       expect(defaults.absoluteTtlSeconds).toBeNull()
       expect(defaults.status).toBe(true)
     }
 
-    for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
-      const admin = createDefaultClientPolicy(Realm.ADMIN, clientType)
-      expect(admin).toMatchObject({
-        realm: Realm.ADMIN,
-        requireMfa: true,
+    // miniapp 无 cap.js：admin / app 默认都不要求标准 CAP（等价门禁在静态 override）
+    for (const realm of [Realm.ADMIN, Realm.APP] as const) {
+      const miniapp = createDefaultClientPolicy(realm, ClientType.MINIAPP)
+      expect(miniapp).toMatchObject({
+        realm,
         requireDevice: true,
         requireSign: true,
         requireCap: false,
+        requireMfa: realm === Realm.ADMIN,
       })
+    }
 
-      const app = createDefaultClientPolicy(Realm.APP, clientType)
-      expect(app).toMatchObject({
-        realm: Realm.APP,
-        requireMfa: false,
+    // mobile-app 接入标准 cap.js：admin / app 默认都要求 CAP（admin 额外有 MFA floor）
+    for (const realm of [Realm.ADMIN, Realm.APP] as const) {
+      const mobileApp = createDefaultClientPolicy(realm, ClientType.MOBILE_APP)
+      expect(mobileApp).toMatchObject({
+        realm,
         requireDevice: true,
         requireSign: true,
-        requireCap: false,
+        requireCap: true,
+        requireMfa: realm === Realm.ADMIN,
       })
     }
   })
 
-  it('admin-web / admin-desktop 保持既有档位（K7b/K7c 对二者零变化）', () => {
-    expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_WEB)).toMatchObject({
-      requireCap: true,
-      requireMfa: false,
-      maxSessions: 5,
-    })
-    expect(createDefaultClientPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP)).toMatchObject({
-      requireCap: false,
-      requireMfa: false,
-      maxSessions: 5,
-    })
+  it('admin-web / admin-desktop 都走标准 cap.js：requireCap=true', () => {
+    for (const clientType of [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const) {
+      expect(createDefaultClientPolicy(Realm.ADMIN, clientType)).toMatchObject({
+        requireCap: true,
+        requireMfa: false,
+        maxSessions: 5,
+      })
+    }
   })
 
-  it('admin native 默认与启用的种子行同源（maxSessions=5 / reject）', () => {
+  it('admin native 默认与启用的种子行同源（maxSessions=5 / reject；mobile-app 默认 CAP）', () => {
     for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
       expect(createDefaultClientPolicy(Realm.ADMIN, clientType)).toEqual({
         realm: Realm.ADMIN,
@@ -261,7 +270,7 @@ describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356
             : [LoginChannel.OTP, LoginChannel.OPAQUE, LoginChannel.QR],
         requireDevice: true,
         requireSign: true,
-        requireCap: false,
+        requireCap: clientType === ClientType.MOBILE_APP,
         requireMfa: true,
         requireMfaSetup: true,
         status: true,
@@ -319,5 +328,20 @@ describe('auth_client_policy 迁移 / entity drift（K7b/K7c）', () => {
     expect(sql).toMatch(/STATUS|status = false/)
     // DOWN 不允许静默丢配置：显式配置列任一非 NULL 即失败
     expect(sql).toMatch(/RAISE EXCEPTION '179358 down:[\s\S]*显式配置/)
+  })
+
+  it('179359 迁移：desktop / mobile-app 四行 require_cap=NULL（标准 CAP），保留其它配置；DOWN 还原 NULL 并护栏显式配置', () => {
+    const sql = readMigrationText(STANDARD_CAP_PREFIX)
+
+    expect(sql).toMatch(/require_cap = NULL/)
+    expect(sql).toMatch(/\(realm = 'admin' AND client_type = 'admin-desktop'\)/)
+    expect(sql).toMatch(/\(realm = 'app' AND client_type = 'admin-desktop'\)/)
+    expect(sql).toMatch(/\(realm = 'admin' AND client_type = 'mobile-app'\)/)
+    expect(sql).toMatch(/\(realm = 'app' AND client_type = 'mobile-app'\)/)
+    expect(sql).not.toMatch(/require_cap = NULL[\s\S]*admin-web/)
+    expect(sql).not.toMatch(/require_cap = NULL[\s\S]*miniapp/)
+    expect(sql).toMatch(/require_cap IS NOT NULL/)
+    expect(sql).not.toMatch(/SET require_cap = false/)
+    expect(sql).toMatch(/RAISE EXCEPTION '179359 down:[\s\S]*显式/)
   })
 })

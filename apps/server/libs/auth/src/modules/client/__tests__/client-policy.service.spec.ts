@@ -308,12 +308,14 @@ describe('authClientPolicyService：逐字段优先级（row > env > default）'
     expect(disabled.sources.status).toBe('row')
   })
 
-  it('requireCap 默认按端：admin-web=true，其余 false', async () => {
+  it('requireCap 默认随 capSolver 能力（ADR 0044）：admin-web / desktop / mobile-app=true；miniapp=false', async () => {
     const service = makeService()
-    expect((await service.resolve('admin', 'admin-web')).requireCap).toBe(true)
-    expect((await service.resolve('admin', 'admin-desktop')).requireCap).toBe(false)
-    expect((await service.resolve('app', 'miniapp')).requireCap).toBe(false)
-    expect((await service.resolve('app', 'mobile-app')).requireCap).toBe(false)
+    for (const realm of ['admin', 'app'] as const) {
+      expect((await service.resolve(realm, 'admin-web')).requireCap).toBe(true)
+      expect((await service.resolve(realm, 'admin-desktop')).requireCap).toBe(true)
+      expect((await service.resolve(realm, 'mobile-app')).requireCap).toBe(true)
+      expect((await service.resolve(realm, 'miniapp')).requireCap).toBe(false)
+    }
   })
 })
 

@@ -29,6 +29,7 @@ import {
   DefaultClientType,
   getCarrierCapabilities,
   getRealmByClientType,
+  isBrowserCapability,
   isWalnutAdminClientType,
   isWalnutAdminRealm,
   LoginChannel,
@@ -966,8 +967,8 @@ export class AuthPolicyService {
     }
 
     // 3. native 预认证四条件。声明端能承载 admin 时先看 admin native 例外；
-    // 只按「条目存在」判定：过期 override 仍阻止 app-native 分支（否则 admin 账号
-    // 会静默降级到 app 档免 CAP），过期由 overrides spec 的未过期断言在 CI 先红。
+    // 仅 miniapp 保留该例外（ADR 0044：mobile-app 已接入标准 cap.js）。只按「条目
+    // 存在」判定：过期 override 仍阻止 app-native 分支（否则 admin 会静默降档到 app 免 CAP）。
     const hasAdminNativeException =
       declaredClientType !== null &&
       isWalnutAdminClientType(declaredClientType) &&
@@ -1016,27 +1017,36 @@ export class AuthPolicyService {
       return this.capDecision(true, 'policy-failure', 'policy_read_failed')
     }
 
-    // 4. 其余声明按 admin-web 最严档位（原生端不得靠 realm floor 降档）。
-    const adminWeb = await this.readPolicyMeta(Realm.ADMIN, DefaultClientType)
+    // 4. 其余声明：浏览器声明（admin-web / admin-desktop）按自身 `(admin, clientType)`
+    // 档位判定（admin-desktop 不再被 admin-web 行覆盖）；未声明 / 无法确认的声明
+    // 以及仍落入兜底的 native 声明保持 admin-web 最严档位（原生端不得靠 realm floor 降档）。
+    const fallbackClientType =
+      declarationValid &&
+      declaredClientType !== null &&
+      isWalnutAdminClientType(declaredClientType) &&
+      isBrowserCapability(declaredClientType)
+        ? declaredClientType
+        : DefaultClientType
+    const adminTier = await this.readPolicyMeta(Realm.ADMIN, fallbackClientType)
 
-    if (adminWeb !== null && adminWeb.meta.readFailed === false) {
+    if (adminTier !== null && adminTier.meta.readFailed === false) {
       const obligation = resolveObligationDecision({
         realm: Realm.ADMIN,
-        clientType: DefaultClientType,
+        clientType: fallbackClientType,
         occurrence: 'cap',
-        policy: this.toResolverPolicy(adminWeb),
+        policy: this.toResolverPolicy(adminTier),
       })
 
       if (!obligation.policyDisabled && !obligation.required) {
-        // 运维显式把 admin-web 的 require_cap 关掉时，admin 档位本身就不要求 CAP。
-        return this.capDecision(false, 'admin-tier', 'admin_tier', policyVersionOf(adminWeb.meta))
+        // 运维显式把该浏览器端的 require_cap 关掉时，admin 档位本身就不要求 CAP。
+        return this.capDecision(false, 'admin-tier', 'admin_tier', policyVersionOf(adminTier.meta))
       }
 
       return this.capDecision(
         true,
         'admin-tier',
         obligation.policyDisabled ? 'client_policy_disabled' : 'admin_tier',
-        policyVersionOf(adminWeb.meta),
+        policyVersionOf(adminTier.meta),
       )
     }
 

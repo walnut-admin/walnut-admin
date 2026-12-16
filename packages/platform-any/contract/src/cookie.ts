@@ -29,6 +29,8 @@ export const WalnutAdminConstAuthHeaderKeys = {
   REFRESH_TOKEN: 'x-refresh-token',
   /** 客户端形态声明（admin-web / admin-desktop / miniapp / mobile-app） */
   CLIENT_TYPE: 'x-client-type',
+  /** CAP.js token 的无 cookie transport（浏览器 / 桌面仍优先用签名 cookie CAPJS_TOKEN） */
+  CAP_TOKEN: 'x-cap-token',
 } as const
 
 /** 刷新令牌的 body 字段（非浏览器端可用 body 替代 header） */

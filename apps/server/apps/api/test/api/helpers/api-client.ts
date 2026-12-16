@@ -72,6 +72,7 @@ export class WalnutApiClient {
   private aesKey = ''
   private hkdfInfo = ''
   private _deviceId = ''
+  private _capToken = ''
 
   private constructor(
     private readonly app: NestExpressApplication,
@@ -84,6 +85,11 @@ export class WalnutApiClient {
 
   get deviceId(): string {
     return this._deviceId
+  }
+
+  /** 握手期 redeem 得到的原始 CAP token（无 cookie jar 的原生客户端走 X-Cap-Token header 用） */
+  get capToken(): string {
+    return this._capToken
   }
 
   /**
@@ -162,10 +168,11 @@ export class WalnutApiClient {
       body: { token: challengeBody.token, solutions },
     })
     // redeem 是 FreeResponse（无统一响应壳），body 即 cap.js 的 { success, token?, expires? }
-    const redeemBody = redeemRes.body as { success?: boolean; message?: string }
+    const redeemBody = redeemRes.body as { success?: boolean; message?: string; token?: string }
     if (redeemBody.success !== true) {
       throw new Error(`[api-client] cap redeem failed: ${JSON.stringify(redeemBody)}`)
     }
+    client._capToken = typeof redeemBody.token === 'string' ? redeemBody.token : ''
 
     // 3. 签名握手
     const initialRes = await client.execute({

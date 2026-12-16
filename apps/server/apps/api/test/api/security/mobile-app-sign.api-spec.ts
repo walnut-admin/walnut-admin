@@ -7,7 +7,7 @@ import {
   AppTechRedisService,
 } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
-import { ClientType } from '@walnut/contract'
+import { ClientType, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -116,6 +116,8 @@ describe('mobile-app native 签名通道（M1：与 miniapp 共用 UA / signKey�
       client.unsigned(method, client.apiPath(path), body, {
         'x-client-type': ClientType.MOBILE_APP,
         'x-device-id': client.deviceId,
+        // ADR 0044：无 cookie jar 的 mobile-app 走 X-Cap-Token 回落（标准 cap.js）
+        [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: client.capToken,
         ...headers,
       }),
     )

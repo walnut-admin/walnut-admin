@@ -72,9 +72,9 @@ export type IWalnutAdminCarrierCapabilityKey =
 
 /**
  * 载体能力（只描述技术上能做什么，不描述它服务哪个 realm）。
- *
  * - `refreshToken`：RT 交付通道（cookie / body）；
- * - `capSolver`：人机验证求解能力（当前只有 admin-web 是 `cap-js`；CAP 标准接入另批）；
+ * - `capSolver`：人机验证求解能力（ADR 0044：admin-web / admin-desktop / mobile-app 为 `cap-js`；
+ *   miniapp 在 WXWebAssembly 真机验证前保持 `null` 并沿用带期限的等价门禁）；
  * - `sign`：请求签名通道（浏览器匿名 / 原生 per-session signKey）；
  * - `mfaFactorUi`：载体是否具备 MFA 因子 UI（能力与是否被要求 MFA 正交）；
  * - `qrConfirmUi`：载体是否具备 QR 确认 UI；
@@ -112,7 +112,7 @@ export const CLIENT_CAPABILITIES: Readonly<
   [ClientType.ADMIN_DESKTOP]: freezeCarrierCapabilities({
     clientType: ClientType.ADMIN_DESKTOP,
     refreshToken: 'cookie',
-    capSolver: null,
+    capSolver: 'cap-js',
     sign: 'browser',
     mfaFactorUi: true,
     qrConfirmUi: true,
@@ -131,7 +131,7 @@ export const CLIENT_CAPABILITIES: Readonly<
   [ClientType.MOBILE_APP]: freezeCarrierCapabilities({
     clientType: ClientType.MOBILE_APP,
     refreshToken: 'body',
-    capSolver: null,
+    capSolver: 'cap-js',
     sign: 'session',
     mfaFactorUi: true,
     qrConfirmUi: true,
@@ -141,9 +141,7 @@ export const CLIENT_CAPABILITIES: Readonly<
 
 /**
  * 载体静态允许域上限（安全天花板）：策略行 / env 只能收窄，不能扩大。
- * admin-web 与 admin-desktop 都同时支持 admin + app；
- * 当前用 `(app, admin-web)` / `(app, admin-desktop)` 的 status=false 占位行保持关闭，
- * 后续批次再启用。
+ * admin-web 与 admin-desktop 都同时支持 admin + app（双域启用）。
  */
 export const CARRIER_REALM_CEILING: Readonly<
   Record<IWalnutAdminClientType, readonly IWalnutAdminRealm[]>

@@ -472,6 +472,8 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         'admin:admin-desktop',
         'admin:miniapp',
         'admin:mobile-app',
+        'app:admin-web',
+        'app:admin-desktop',
         'app:miniapp',
         'app:mobile-app',
       ])
@@ -488,7 +490,8 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         expect(item.replaceScope, key).toBe('same_client')
         expect(item.requireDevice, key).toBe(true)
         expect(item.requireSign, key).toBe(true)
-        expect(item.requireCap, key).toBe(item.clientType === ClientType.ADMIN_WEB)
+        // ADR 0044：admin-web / admin-desktop / mobile-app 都走标准 cap.js；miniapp 例外
+        expect(item.requireCap, key).toBe(item.clientType !== ClientType.MINIAPP)
         // admin 原生载体受 realm floor 约束必须要求 MFA；其余默认不要求
         expect(item.requireMfa, key).toBe(isAdminNative)
         expect(item.absoluteTtlSeconds, key).toBe(item.realm === Realm.ADMIN ? 604800 : 2592000)
@@ -1232,28 +1235,28 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
           'app miniapp after requireMfa restored',
         )
 
-        // requireCap on app:mobile-app：原生端不可满足 → refresh 40122，恢复后可刷新
-        const mobile = await loginNative(matrix.appUser.email, 'mobile-app')
-        const capOn = await matrix.patchPolicy(Realm.APP, ClientType.MOBILE_APP, {
+        // requireCap on app:miniapp：无 cap.js 不可满足 → refresh 40122，恢复后可刷新
+        const capMini = await loginNative(matrix.appUser.email, 'miniapp')
+        const capOn = await matrix.patchPolicy(Realm.APP, ClientType.MINIAPP, {
           requireCap: true,
         })
-        expect(
-          expectOk<ScenarioPolicyView>(capOn, 'app mobile-app requireCap=true').requireCap,
-        ).toBe(true)
+        expect(expectOk<ScenarioPolicyView>(capOn, 'app miniapp requireCap=true').requireCap).toBe(
+          true,
+        )
         const beforeRows = await activeRtCount(matrix.appUser.userId, {
-          clientType: ClientType.MOBILE_APP,
+          clientType: ClientType.MINIAPP,
         })
-        const deniedRefresh = await mobile.client.anon('POST', '/auth/refresh', {
-          refreshToken: mobile.session.refreshToken,
-          clientType: ClientType.MOBILE_APP,
+        const deniedRefresh = await capMini.client.anon('POST', '/auth/refresh', {
+          refreshToken: capMini.session.refreshToken,
+          clientType: ClientType.MINIAPP,
         })
         expectNativeCode(deniedRefresh, CODE.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 'requireCap refresh')
-        expect(
-          await activeRtCount(matrix.appUser.userId, { clientType: ClientType.MOBILE_APP }),
-        ).toBe(beforeRows)
-        await matrix.resetPolicy(Realm.APP, ClientType.MOBILE_APP)
-        const rotated = await mobile.client.refresh()
-        expect(decodeAt(rotated.accessToken).ct).toBe(ClientType.MOBILE_APP)
+        expect(await activeRtCount(matrix.appUser.userId, { clientType: ClientType.MINIAPP })).toBe(
+          beforeRows,
+        )
+        await matrix.resetPolicy(Realm.APP, ClientType.MINIAPP)
+        const rotated = await capMini.client.refresh()
+        expect(decodeAt(rotated.accessToken).ct).toBe(ClientType.MINIAPP)
 
         // absoluteTtlSeconds=60：会话 absolute_expires_at 按策略落库；模拟到点后 refresh 40123
         const ttlOn = await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP, {

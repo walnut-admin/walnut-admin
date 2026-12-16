@@ -42,6 +42,7 @@ import {
   isBrowserClientType,
 } from '@walnut/contract'
 import { QueryFailedError } from 'typeorm'
+import { resolveCapabilityObligation } from '../../admission/auth-policy.resolver'
 import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../../audit/auth-audit.service'
 import { AuthClientPolicyService } from '../../client/client-policy.service'
@@ -1098,10 +1099,10 @@ export class AuthRefreshSharedService {
     if (!policy.status) {
       throw new WalnutAdminExceptionClientNotAllowed()
     }
-    // native 端 require_cap=true 是「不可满足」策略：该载体没有 CAP 通道，
-    // 轮换只会续出一个永远过不了 access guard 的会话。拒绝发生在任何轮换 /
-    // 撤销写腿之前 —— 配置修好后旧 RT 仍可继续。
-    if (!isBrowserClientType(rowClientType) && policy.requireCap) {
+    // 载体无 CAP 能力但策略 require_cap=true 时，轮换只会续出永远过不了
+    // access guard 的会话；能力声明是唯一判据（ADR 0044：mobile-app /
+    // admin-desktop 已具备 cap-js，不再按 isBrowserClientType 拒绝）。
+    if (!resolveCapabilityObligation(rowClientType, policy.requireCap).satisfiable) {
       throw new WalnutAdminExceptionClientNotAllowed()
     }
 

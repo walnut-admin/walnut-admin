@@ -16,7 +16,12 @@ import {
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AppCapJS } from '@walnut-server/security/cap/cap.service'
 import { SecurityRiskChallengeStateService } from '@walnut-server/security/risk/modules/challenge.service'
-import { Realm } from '@walnut/contract'
+import {
+  carrierSupportsCap,
+  isWalnutAdminClientType,
+  Realm,
+  WalnutAdminConstAuthHeaderKeys,
+} from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
 
 import { isWellFormedCapJsToken, WalnutAdminConstDecoratorCapFreeKey } from './cap.decorator'
@@ -25,14 +30,70 @@ import { resolveGuardDeviceId } from './device-id'
 import { isWalnutAdminRiskFailClose, walnutAdminRiskRouteKey } from './risk.sensitivity'
 
 /**
- * CAP Guard —— 人机验证执行入口：读 Risk Guard 的 recommendation，
- * `shouldChallenge=true` 时执行验证，成功后标记 critical factors。
- * 三种错误语义都真实可达：
- * - 40111：cookie 值不是 cap.js token（伪造/损坏），本地唯一可证信号；
- * - 40116：需要用户显式交互（新设备、高风险）或凭据缺失 + 策略要求挑战；
- * - 40117：凭据缺失/已被 cap.js 判过期（一次性 token 已消费），客户端无感刷新后重放。
- * Risk guard 没留下 decision 时按端点分级：敏感端点 40667 fail-close，其余 fail-open +
- * `request.riskDegraded` 留痕。同一个类在认证前后各执行一次，只读 recommendation 并执行。
+ * 读取 `X-Cap-Token` header（无 cookie jar 载体的 CAP token transport）。
+ * 请求头名大小写不敏感；空串 / 非字符串 / 空数组视同缺失。
+ */
+function readCapTokenHeader(request: IWalnutAdminExpressRequest): string | undefined {
+  const headers = request.headers
+  if (headers === undefined || headers === null) {
+    return undefined
+  }
+
+  const expected = WalnutAdminConstAuthHeaderKeys.CAP_TOKEN
+  for (const [name, value] of Object.entries(headers)) {
+    if (name.toLowerCase() !== expected) {
+      continue
+    }
+    if (typeof value === 'string' && value.length > 0) {
+      return value
+    }
+    if (Array.isArray(value)) {
+      const first = value.find(
+        (item): item is string => typeof item === 'string' && item.length > 0,
+      )
+      if (first !== undefined) {
+        return first
+      }
+    }
+  }
+
+  return undefined
+}
+
+/**
+ * `X-Cap-Token` 回落只在载体能力 / 声明端匹配且设备身份可信时接受（ADR 0044），
+ * 不把裸 header 变成绕过签名 cookie 的通用通道：已登录看 AT `ct`；预认证看合法
+ * 声明 + 可信设备（签名 cookie 或 `@NativePreAuth` + DeviceGuard verified header）。
+ */
+function canAcceptCapTokenHeader(
+  request: IWalnutAdminExpressRequest,
+  deviceId: string | undefined,
+): boolean {
+  if (deviceId === undefined) {
+    return false
+  }
+
+  if (request.user !== undefined && request.user !== null) {
+    return carrierSupportsCap(resolveGuardRequestClientType(request))
+  }
+
+  const declaration = request.auth?.declaration
+  if (declaration === undefined || declaration === null || declaration.valid !== true) {
+    return false
+  }
+
+  const clientType = declaration.clientType
+  return (
+    clientType !== null && isWalnutAdminClientType(clientType) && carrierSupportsCap(clientType)
+  )
+}
+
+/**
+ * CAP Guard —— 人机验证执行入口：`shouldChallenge=true` 时校验 CAP token 并标记
+ * critical factors。40111 = 非 cap.js token；40116 = 需交互或缺凭据 + 策略要求挑战；
+ * 40117 = 缺凭据/已过期，客户端无感刷新后重放。token transport：cookie CAPJS_TOKEN
+ * 优先，缺失/签名错/空串时回落 X-Cap-Token（仅能力/声明匹配且设备可解析，ADR 0044）。
+ * Risk 缺 decision 时敏感端点 40667，其余 fail-open + riskDegraded；认证前后各执行一次。
  */
 @Injectable()
 export class WalnutAdminGuardCap implements CanActivate {
@@ -141,10 +202,27 @@ export class WalnutAdminGuardCap implements CanActivate {
     // Step 3: CAP token 硬校验（必须先于 shouldChallenge）
     // ============================================================
 
-    // `cookie-parser` 对「带 s: 前缀但签名错」的值返回 **false**（不是 undefined），
-    // 所以「存在性」必须按**可用字符串**判，不能只判 isNil —— 否则 false 会一路走到
-    // `createHash.update(false)` 抛 ERR_INVALID_ARG_TYPE，变成 HTTP 200 + body.code 50000。
-    const capToken = getWalnutAdminCookieString(request, WalnutAdminConstCookieKeys.CAPJS_TOKEN)
+    // 统一设备解析（浏览器只认签名 cookie；原生端仅在服务端权威通道事实上回落
+    // x-device-id；`@NativePreAuth` 是服务端端点元数据）。缺失保持 undefined，
+    // 缓存层使用显式 no-device 命名空间，不再把 undefined 强转成字面量 "undefined"。
+    const nativePreAuth =
+      this.reflector.getAllAndOverride<boolean>(
+        WalnutAdminConstDecoratorAuthMetadataKey.NATIVE_PREAUTH,
+        [context.getHandler(), context.getClass()],
+      ) === true
+    const deviceId = resolveGuardDeviceId(request, { nativePreAuthEndpoint: nativePreAuth })
+
+    // CAP token transport：cookie 优先，无可用 cookie 时回落 X-Cap-Token（ADR 0044）；
+    // cookie-parser 坏签名返回 false（不是 undefined），存在性按可用字符串判，
+    // 否则 false 会走到 createHash.update(false) 变成 50000。
+    const cookieCapToken = getWalnutAdminCookieString(
+      request,
+      WalnutAdminConstCookieKeys.CAPJS_TOKEN,
+    )
+    const headerCapToken = canAcceptCapTokenHeader(request, deviceId)
+      ? readCapTokenHeader(request)
+      : undefined
+    const capToken = cookieCapToken ?? headerCapToken
 
     // --- Token 缺失（含签名错 / 空串的畸形 cookie）---
     if (isNil(capToken)) {
@@ -160,16 +238,6 @@ export class WalnutAdminGuardCap implements CanActivate {
       // 策略降级场景：允许无感刷新，但不能直接放行
       throw new WalnutAdminExceptionCapRefreshRequired() // 40117
     }
-
-    // 统一设备解析（浏览器只认签名 cookie；原生端仅在服务端权威通道事实上回落
-    // x-device-id；`@NativePreAuth` 是服务端端点元数据）。缺失保持 undefined，
-    // 缓存层使用显式 no-device 命名空间，不再把 undefined 强转成字面量 "undefined"。
-    const nativePreAuth =
-      this.reflector.getAllAndOverride<boolean>(
-        WalnutAdminConstDecoratorAuthMetadataKey.NATIVE_PREAUTH,
-        [context.getHandler(), context.getClass()],
-      ) === true
-    const deviceId = resolveGuardDeviceId(request, { nativePreAuthEndpoint: nativePreAuth })
 
     // --- Token 存在，校验有效性 ---
     const isValid = await this.validateCapToken(capToken, deviceId)
