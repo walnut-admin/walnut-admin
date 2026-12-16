@@ -5,19 +5,27 @@
 > 并可作为 **admin-web 的扫码确认端**（K7c 已放开）。共享前置与 realm / clientType 口径见
 > [路线图总览](./index.md)，设计与批次见 [账号定 realm（K7）计划](../plans/auth-realm-from-account-plan.md)。
 >
-> **状态**：进行中（2026-12-16 最终同步）。weapp-vite / wevu 迁移、登录（OTP / 可选 openid 等）、页面
-> registry 与守卫已落地；**MFA 与扫码确认客户端 UI 已完成**（TOTP / 备用码、登录后分流、PageShell
-> 入口、相册兜底、40122 失败态）；**服务端 K7c 已完成（自动化）**：admin realm、MFA / QR
-> 允许集已放开，`admin-mobile` 已删除。DevTools automator 已修（2026-12-14 快照 10/10，
+> **状态**：进行中（2026-12-16 最终同步 + 新波次）。weapp-vite / wevu 迁移、登录（OTP / 可选 openid /
+> **统一 OPAQUE**）、页面 registry 与守卫已落地；**MFA 与扫码确认客户端 UI 已完成**（TOTP / 备用码、
+> 登录后分流、PageShell 入口、相册兜底、40122 失败态）；**服务端 K7c 已完成（自动化）**：admin realm、
+> MFA / QR 允许集已放开，`admin-mobile` 已删除。DevTools automator 已修（2026-12-14 快照 10/10，
 > 含扫码 mock）；真机相机 / 相册选择 / 原生扫码 UI / 权限弹窗仍待人工补齐。
-> **2026-12-16 已实现**：旧 app 密码登录 / 页面 / API 已移除，小程序保持 **OTP-only**；
-> 扫码入口消费统一 `GET /auth/capabilities` 的 qr 门控，app 会话可确认 app 域票（严格同域）；CAP
-> 等价门禁保留至 **2027-12-31**（owner = auth 后端 owner，硬门禁常量），WXWebAssembly 真机待验
-> （ADR 0044）；小程序端侧存储加密由 Round 2 本地提交 `4770ca32` 实现（AES-256-GCM + 独立密钥文件，未 push）。
+> **2026-12-16 新波次（工作区未提交）**：**WXWebAssembly 全量上线** —— miniapp 能力切为
+> `capSolver:'cap-wx'`、`opaqueClient:true`，标准 CAP WASM 与 OPAQUE WASM / glue 经
+> `apps/miniapp/scripts/extract-wasm-assets.ts` 抽取；密码登录 / 设置 / 修改 UI + 强度检查落地；统一 OPAQUE 登录 /
+> 用户端点接受 miniapp；**CAP 等价例外、2027 门禁常量 / env / overrides 移除（例外登记表为空）**；
+> 迁移 `179360`；`auth-request-origin.guard.ts` 为原生载体增加 `servicewechat.com` Referer 豁免；旧
+> app 密码登录 / 页面 / API 已移除；扫码入口消费统一 `GET /auth/capabilities` 的 qr 门控，app 会话可
+> 确认 app 域票（严格同域）；端侧存储加密由 Round 2 本地提交 `4770ca32` 实现。
+> **验证（DevTools 闭环）**：unit 512/51 files、production build 主包 1688.4 KB / 2048.0 KB、automator
+> 既有 e2e 10/10、真实后端 `MINIAPP_REAL_AUTH_E2E=1` auth-wasm e2e 1/1（cap-wx 能力、CAP token 缓存
+> 命中、OTP 登录、OTP 重认证设密、OPAQUE 登录、refresh 轮换、旧口令拒绝、改密、新口令登录；console
+> 0 error）；DevTools 当前构建无 `selectComponent('.page-shell')`，QR 入口以能力声明 + 既有 mock 扫码页
+> automator 覆盖。**未验证**：iOS / Android 真机、低版本基础库、性能 / 内存，人工兼容性清单保留。
 >
-> **一句话判断**：小程序已具备「管理员 OTP + MFA 前置 / app OTP + 同域扫码确认」的完整链路（客户端 UI 与
-> 服务端允许集都已就绪）；接下来是**真机验收**与 **WXWebAssembly 真机验证**（未通过前保持 OTP-only +
-> CAP 等价门禁）；`admin-mobile` 已完全移除，无兼容层。
+> **一句话判断**：小程序已具备「管理员 OTP + MFA 前置 / app 与 admin 统一 OPAQUE / 同域扫码确认 / 标准
+> CAP（cap-wx）」的完整链路；接下来是**真机兼容性验收（iOS / Android）**与运营观察；`admin-mobile` 已
+> 完全移除，无兼容层。
 
 ## 0. 定位与边界
 
@@ -25,10 +33,10 @@
   也不复制 admin 的业务面。
 - **clientType 是 `miniapp`**：它是载体传输形态；realm 由账号决定。K7c 起管理员账号可登录
   （OTP + MFA），app 账号仍走 app realm；登录页不提供 realm 选择器。
-- **管理员账号路径**：管理员账号在小程序走「OTP → TOTP / 备用码 MFA → admin realm 会话」；
-  未完成 MFA 时业务端点 40115，不进入业务页。**小程序没有 TOTP 首绑 UI**：尚未绑定 MFA
-  （`mfaSetup=false`）的管理员登录后会提示先去 admin-web 完成绑定，不进入业务页。管理员不能用
-  OPAQUE（`opaqueClient:false`，WXWebAssembly 真机验证前 capability 受控拒绝）；旧 app 密码已移除。
+- **管理员账号路径**：管理员账号在小程序可走「OTP → TOTP / 备用码 MFA → admin realm 会话」或
+  统一 OPAQUE（`opaqueClient:true`，同样须满足 MFA 义务）；未完成 MFA 时业务端点 40115，不进入业务页。
+  **小程序没有 TOTP 首绑 UI**：尚未绑定 MFA（`mfaSetup=false`）的管理员登录后会提示先去 admin-web
+  完成绑定，不进入业务页。旧 app 密码已移除；仅 `opaque-v1` 可按 OPAQUE 读取。
 - **MFA 页**：MFA 页与服务端允许集都已落地（K7c），只负责已绑定后的第二因子验证；
   TOTP 首绑仍需在 admin-web 完成。登录页的「管理端账号请使用 admin 端登录」阻断提示
   已随管理员登录放开删除。
@@ -39,21 +47,21 @@
 - **不做**：微信高级生态（开放平台网站应用 / Web OAuth / 手机号快速验证 / 微信扫码登录）；
   app realm 会话确认 admin realm 票（跨 realm 不打开；中立票 + 同域确认允许 app 会话确认
   app 域票，不改变跨 realm 禁止）；用小程序绕过服务端 CAP / Sign / 设备链；登录页让用户选 realm；
-  在 WXWebAssembly 真机验证前开放密码登录 / 设置入口或取消 CAP 等价门禁。
+  用纯 JS OPAQUE 兜底或免 CAP 代替 WXWebAssembly 标准链路（真机兼容性问题按策略回滚处置）。
 
 ## 1. 现状基线（代码证据）
 
-| 能力         | 现状                                                                                                                                                                                                                                                                                                                                          | 主要证据                                                                                                                                          |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 框架         | weapp-vite 7 + wevu + Vue SFC（无 vDOM）；Wot UI + Tailwind 4；Taro 已退场                                                                                                                                                                                                                                                                    | `apps/miniapp`、`apps/miniapp/AGENTS.md`                                                                                                          |
-| 页面与 tab   | `src/app-page-registry.ts` 是构建期页面真源：tab 成员、普通页与隐藏登录页；`defineAppJson` 由 registry 生成                                                                                                                                                                                                                                   | `apps/miniapp/src/app-page-registry.ts`                                                                                                           |
-| 登录方式     | 手机 / 邮箱 OTP 主卡片；基础 openid 登录仅在能力探测开启 + 本地开关允许时渲染，默认不显示；协议勾选；**2026-12-16 实现**：小程序旧 app 密码登录 / 页面 / API 已移除，WXWebAssembly 真机验证前保持 **OTP-only**（统一 OPAQUE 不对外开放）                                                                                                      | `apps/miniapp/src/pages/login/index.vue`、`apps/miniapp/src/api/otp.ts`                                                                           |
-| 当前登录边界 | 管理员账号经 OTP + MFA 登录后拿到 admin realm 会话；app 账号仍走 OTP 进 app realm。未完成 MFA 时业务端点 40115；未绑定 MFA 的管理员会被引导先去 admin-web 首绑；登录页不再有「管理员端请用 admin」阻断提示；**旧 app 密码登录 / 页面 / API 已移除；OPAQUE / 密码入口在 WXWebAssembly 真机验证前不开放，服务端 `opaqueClient:false` 受控拒绝** | `apps/miniapp/src/pages/login/index.vue`、[登录账号口径](../backend/permissions/login-account.md)                                                 |
-| MFA          | **已落地**：TOTP / 备用码验证页，登录成功后按 AT realm 分流；40114 / 40115 / 40122 有明确失败态。服务端允许集随 K7c 放开                                                                                                                                                                                                                      | `apps/miniapp/src/pages/mfa`、`apps/miniapp/src/pages/login/post-login.ts`                                                                        |
-| 会话与守卫   | token store 走 `storage-crypto` 加密适配层（Round 2 本地提交 `4770ca32`：AT/RT/signKey AES-256-GCM、独立密钥文件、sessionKey 只内存、fail-closed；未 push）；三层路由守卫；请求层复用 `@walnut/http`（ADR 0041）                                                                                                                              | `apps/miniapp/src/utils/storage-crypto.ts`、`apps/miniapp/src/api/auth-token.ts`、`apps/miniapp/src/pages/login/guard.ts`                         |
-| 扫码         | **已落地**：registry 含扫码页，PageShell 入口按统一 `GET /auth/capabilities` 的 `qr` 门控，相册兜底、确认页默认拒绝且不持 token；admin / app 会话按中立票 + 同域矩阵确认（app 会话可确认 app 票、跨域 40054）；DevTools automator 已覆盖 mock 扫码 → 确认页                                                                                   | `apps/miniapp/src/app-page-registry.ts`、`apps/miniapp/src/pages/scan/entry.ts`、[全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md) |
-| 工程门禁     | lint / types / unit / `test:runtime` / `test:weapp`（automator）/ build / size / boundaries                                                                                                                                                                                                                                                   | `apps/miniapp/package.json`、`apps/miniapp/AGENTS.md`                                                                                             |
-| 验收现状     | 框架迁移与 L1 联调已完成（DevTools / 真实后端取数）；MFA / 扫码客户端 UI 自动化已绿，DevTools automator 已修（2026-12-14 快照 10/10，含扫码 mock）；真机相机 / 相册 / 原生扫码 UI / 权限弹窗仍待人工；服务端 K7c 已放开                                                                                                                       | [小程序路线图（计划口径）](../plans/miniapp-roadmap.md)                                                                                           |
+| 能力         | 现状                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 主要证据                                                                                                                                               |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 框架         | weapp-vite 7 + wevu + Vue SFC（无 vDOM）；Wot UI + Tailwind 4；Taro 已退场                                                                                                                                                                                                                                                                                                                                                                                                      | `apps/miniapp`、`apps/miniapp/AGENTS.md`                                                                                                               |
+| 页面与 tab   | `src/app-page-registry.ts` 是构建期页面真源：tab 成员、普通页与隐藏登录页；`defineAppJson` 由 registry 生成                                                                                                                                                                                                                                                                                                                                                                     | `apps/miniapp/src/app-page-registry.ts`                                                                                                                |
+| 登录方式     | 手机 / 邮箱 OTP 主卡片 + **统一 OPAQUE 密码登录 / 设置 / 修改**（`opaqueClient:true`，WXWebAssembly 全量上线）；基础 openid 登录仅在能力探测开启 + 本地开关允许时渲染，默认不显示；协议勾选；旧 app 密码登录 / 页面 / API 已移除；**标准 CAP 采用 `capSolver:'cap-wx'`**                                                                                                                                                                                                        | `apps/miniapp/src/pages/login/index.vue`、`apps/miniapp/src/api/otp.ts`、`apps/miniapp/src/assets/wasm`、`apps/miniapp/scripts/extract-wasm-assets.ts` |
+| 当前登录边界 | 管理员账号经 OTP + MFA 或统一 OPAQUE（仍需 MFA 义务）登录后拿到 admin realm 会话；app 账号走 OTP / OPAQUE 进 app realm。未完成 MFA 时业务端点 40115；未绑定 MFA 的管理员会被引导先去 admin-web 首绑；登录页不再有「管理员端请用 admin」阻断提示；**miniapp CAP 等价例外与 2027 门禁已移除（例外登记表为空）；auth-request-origin guard 对原生载体豁免 servicewechat.com Referer**                                                                                               | `apps/miniapp/src/pages/login/index.vue`、[登录账号口径](../backend/permissions/login-account.md)、ADR 0044                                            |
+| MFA          | **已落地**：TOTP / 备用码验证页，登录成功后按 AT realm 分流；40114 / 40115 / 40122 有明确失败态。服务端允许集随 K7c 放开                                                                                                                                                                                                                                                                                                                                                        | `apps/miniapp/src/pages/mfa`、`apps/miniapp/src/pages/login/post-login.ts`                                                                             |
+| 会话与守卫   | token store 走 `storage-crypto` 加密适配层（Round 2 本地提交 `4770ca32`：AT/RT/signKey AES-256-GCM、独立密钥文件、sessionKey 只内存、fail-closed；未 push）；三层路由守卫；请求层复用 `@walnut/http`（ADR 0041）                                                                                                                                                                                                                                                                | `apps/miniapp/src/utils/storage-crypto.ts`、`apps/miniapp/src/api/auth-token.ts`、`apps/miniapp/src/pages/login/guard.ts`                              |
+| 扫码         | **已落地**：registry 含扫码页，PageShell 入口按统一 `GET /auth/capabilities` 的 `qr` 门控，相册兜底、确认页默认拒绝且不持 token；admin / app 会话按中立票 + 同域矩阵确认（app 会话可确认 app 票、跨域 40054）；DevTools automator 已覆盖 mock 扫码 → 确认页                                                                                                                                                                                                                     | `apps/miniapp/src/app-page-registry.ts`、`apps/miniapp/src/pages/scan/entry.ts`、[全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)      |
+| 工程门禁     | lint / types / unit / `test:runtime` / `test:weapp`（automator）/ build / size / boundaries                                                                                                                                                                                                                                                                                                                                                                                     | `apps/miniapp/package.json`、`apps/miniapp/AGENTS.md`                                                                                                  |
+| 验收现状     | 框架迁移与 L1 联调已完成（DevTools / 真实后端取数）；MFA / 扫码客户端 UI 自动化已绿，DevTools automator 已修（2026-12-14 快照 10/10，含扫码 mock）；**2026-12-16 WXWebAssembly 闭环**：unit 512/51 files、production build 主包 1688.4 KB/2048.0 KB、automator 既有 e2e 10/10、真实后端 `MINIAPP_REAL_AUTH_E2E=1` auth-wasm e2e 1/1（cap-wx / OTP / OPAQUE / 密码 / 刷新 / 改密）通过，console 0 error；真机相机 / 相册 / 原生扫码 UI / 权限弹窗与 iOS / Android 兼容性仍待人工 | [小程序路线图（计划口径）](../plans/miniapp-roadmap.md)、[spike 记录](../plans/miniapp-wxwebassembly-cap-opaque-spike.md)                              |
 
 ## 2. 阶段
 
@@ -84,9 +92,10 @@
   - **管理员登录（已完成）**：管理员账号走 OTP + MFA → admin realm；app 账号仍走 OTP / 密码 → app realm。
     登录页不出现 realm 选择器；「管理端账号请使用 admin 端」的阻断提示已删除。
     首绑 MFA 需在 admin-web 完成，小程序只做已绑定后的第二因子验证。
-  - **管理员密码边界**：当前只做 OTP + MFA；**2026-12-16 实现（ADR 0043 / 0044）**：旧 app 密码入口
-    已移除，统一 OPAQUE 与标准 CAP 均等 WXWebAssembly 真机验证；验证前小程序保持 OTP-only，
-    服务端 `opaqueClient:false` 受控拒绝，不取消 CAP 等价门禁；失败回退 OTP-only + 现有等价门禁。
+  - **管理员密码边界**：**2026-12-16 新波次已全量上线（ADR 0043 / 0044）**：旧 app 密码入口已移除；
+    小程序经 WXWebAssembly 适配接入统一 OPAQUE（`opaqueClient:true`，密码登录 / 设置 / 修改 UI + 强度
+    检查）与标准 CAP（`capSolver:'cap-wx'`）；CAP 等价例外 / 2027 门禁已移除（例外登记表为空）；
+    DevTools 闭环通过，iOS / Android 真机兼容性清单仍待人工。
   - **扫码页（已完成）**：registry 已增加扫码页（非 tab），从首页 / 我的进入；
     优先相机扫码，**相册选图兜底**（相机不可用 / 无障碍场景）；相册来源只用于链路可用性，
     不作为安全判据。服务端允许集与 admin realm 已放开。
@@ -114,38 +123,42 @@
 
 ## 3. 暂缓与触发条件
 
-| 项                             | 处置                           | 触发条件 / 说明                                                                                                                                                                                                        |
-| ------------------------------ | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 管理员账号登录后确认 admin-web | 已完成（K7c）                  | 服务端允许集已放开；admin 会话可确认 admin 票，app 会话按同域矩阵确认 app 票 / 拒绝跨域                                                                                                                                |
-| 管理员 OPAQUE / 密码入口       | OPAQUE 已实现但小程序不开放    | 旧 app 密码已完成硬切移除；WXWebAssembly 真机验证通过并完成小程序适配后才开放 OPAQUE；当前保持 OTP-only，服务端 `opaqueClient:false` 拒绝 OPAQUE                                                                       |
-| 标准 CAP（miniapp）            | 待 WXWebAssembly 真机验证      | 当前保留 admin-native 等价门禁至 2027-12-31（owner = auth 后端 owner 复核，硬门禁常量），不得按 app 档位免 CAP；失败回退 OTP-only + 等价门禁（ADR 0044 / [spike](../plans/miniapp-wxwebassembly-cap-opaque-spike.md)） |
-| Q-App（app realm Web 扫码）    | 已由中立 QR 覆盖（2026-12-16） | 不新建 app 专属 Web 站点；admin-web 双 realm + 中立票 + 同域确认已落地，app 会话可确认 app 域票，跨 realm 仍拒绝；旧 v1 票 admin-only fail-safe                                                                        |
-| 相册扫码作为安全依据           | 不做                           | 相册来源是弱信号，只能做无障碍 / 相机不可用兜底；安全仍靠 ticket 绑定、短 TTL、一次性与显式确认                                                                                                                        |
-| 微信高级生态                   | 已取消                         | 不恢复；基础 openid 保留，默认开关控制                                                                                                                                                                                 |
-| 小程序后端独立 module          | 登记                           | 现有菜单投影与 registry 无法满足配置需求时                                                                                                                                                                             |
-| 端侧安全存储                   | 已提交（本地分支，未 push）    | AES-256-GCM + 独立密钥文件 + fail-closed（Round 2 本地提交 `4770ca32`，AU-12）；残余风险为防 storage 快照的纵深防御，不是 OS Keystore                                                                                  |
-| 生产 app realm Web 站点        | 暂缓                           | 产品明确 C 端 Web 需求；ADR 0043 复用 admin-web 承载 app realm，不建独立 app Web 站点                                                                                                                                  |
-| admin-mobile 作为管理员载体    | 已移除（K7c）                  | 统一 `mobile-app`；admin-mobile 完全删除，不做兼容层 / 老会话兼容                                                                                                                                                      |
-| 登录页选择 realm               | 不做                           | realm 由账号决定；客户端不得按本地开关或页面选项改 realm                                                                                                                                                               |
+| 项                             | 处置                             | 触发条件 / 说明                                                                                                                                                                                                                                                                             |
+| ------------------------------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 管理员账号登录后确认 admin-web | 已完成（K7c）                    | 服务端允许集已放开；admin 会话可确认 admin 票，app 会话按同域矩阵确认 app 票 / 拒绝跨域                                                                                                                                                                                                     |
+| 管理员 OPAQUE / 密码入口       | 已全量上线（WXWebAssembly 适配） | 旧 app 密码已完成硬切移除；miniapp 具备 `opaqueClient:true`，统一 OPAQUE 登录 / 密码设置与修改 UI 已落地；仅 `opaque-v1` 可按 OPAQUE 读取，旧格式识别已移除；iOS / Android 真机兼容性待人工                                                                                                 |
+| 标准 CAP（miniapp）            | 已全量上线（`cap-wx`）           | WXWebAssembly 适配标准 CAP（`capSolver:'cap-wx'`）与统一 OPAQUE；CAP 等价例外、2027-12-31 硬门禁 / env / overrides 已移除，例外登记表为空；迁移 179360；DevTools 闭环通过，iOS / Android 真机与低版本基础库待人工（ADR 0044 / [spike](../plans/miniapp-wxwebassembly-cap-opaque-spike.md)） |
+| Q-App（app realm Web 扫码）    | 已由中立 QR 覆盖（2026-12-16）   | 不新建 app 专属 Web 站点；admin-web 双 realm + 中立票 + 同域确认已落地，app 会话可确认 app 域票，跨 realm 仍拒绝；旧 v1 票 admin-only fail-safe                                                                                                                                             |
+| 相册扫码作为安全依据           | 不做                             | 相册来源是弱信号，只能做无障碍 / 相机不可用兜底；安全仍靠 ticket 绑定、短 TTL、一次性与显式确认                                                                                                                                                                                             |
+| 微信高级生态                   | 已取消                           | 不恢复；基础 openid 保留，默认开关控制                                                                                                                                                                                                                                                      |
+| 小程序后端独立 module          | 登记                             | 现有菜单投影与 registry 无法满足配置需求时                                                                                                                                                                                                                                                  |
+| 端侧安全存储                   | 已提交（本地分支，未 push）      | AES-256-GCM + 独立密钥文件 + fail-closed（Round 2 本地提交 `4770ca32`，AU-12）；残余风险为防 storage 快照的纵深防御，不是 OS Keystore                                                                                                                                                       |
+| 生产 app realm Web 站点        | 暂缓                             | 产品明确 C 端 Web 需求；ADR 0043 复用 admin-web 承载 app realm，不建独立 app Web 站点                                                                                                                                                                                                       |
+| admin-mobile 作为管理员载体    | 已移除（K7c）                    | 统一 `mobile-app`；admin-mobile 完全删除，不做兼容层 / 老会话兼容                                                                                                                                                                                                                           |
+| 登录页选择 realm               | 不做                             | realm 由账号决定；客户端不得按本地开关或页面选项改 realm                                                                                                                                                                                                                                    |
 
 ## 4. 未决决策
 
 1. **K7c 的设备可信度 / 审计口径（已落地，待真机复核）**：管理员账号登录小程序后，设备已验证、
-   CAP 等价门禁、签名通道与审计标签与 admin-web / mobile-app 对齐；MFA 前置是硬条件。
-   **2026-12-16 追记**：CAP 等价门禁保留至 2027-12-31（owner = auth 后端 owner 复核）；WXWebAssembly
-   真机验证通过后再评估兼容 CAP（ADR 0044）。
-2. **管理员账号在小程序的密码边界（已决并已实现，2026-12-16）**：旧 app 密码入口已移除；统一 OPAQUE
-   已实现但 WXWebAssembly 真机验证完成前小程序保持 **OTP-only**、服务端 `opaqueClient:false`；验证
-   失败回退 OTP-only + 现有等价门禁，不硬推纯 JS OPAQUE / 取消门禁（ADR 0043 / 0044）。
+   标准 CAP（`cap-wx`）、签名通道与审计标签与 admin-web / mobile-app 对齐；MFA 前置是硬条件。
+   **2026-12-16 最终**：CAP 等价门禁与 2027 门禁已随 WXWebAssembly 全量上线移除（例外登记表为空），
+   DevTools 闭环通过；iOS / Android 真机兼容性仍待人工复核（ADR 0044）。
+2. **管理员账号在小程序的密码边界（已决并已全量上线，2026-12-16）**：旧 app 密码入口已移除；
+   统一 OPAQUE（`opaqueClient:true`）与标准 CAP（`cap-wx`）已全量上线，密码登录 / 设置 / 修改 UI +
+   强度检查落地；仅 `opaque-v1` 可按 OPAQUE 读取；真机兼容性问题按策略回滚处置，不恢复纯 JS 兜底 /
+   免 CAP（ADR 0043 / 0044）。
 3. **扫码来源策略**：`wx.scanCode` 是否限制仅相机；相册兜底是否按风险策略关闭（无障碍与安全的取舍）。
 4. **Q-App 的生产入口（已决并已实现，2026-12-16）**：不新建 app 专属 Web 站点；中立票 + 同域确认
    已在 admin-web 双 realm 下覆盖 app 域扫码，app 会话可确认 app 域票，跨 realm 仍拒绝。
 5. **小程序后端 module 的时点**：R2 扫码页先用现有接口，独立 module 另立计划。
 6. **MFA 页的产品形态（客户端已落地）**：TOTP 输入、备用码切换、错误重试与限流提示已实现；
    DevTools automator 交互自动化已绿（2026-12-14 快照 10/10），真机的交互与无障碍证据待补。
-7. **WXWebAssembly 真机验证（待执行）**：DevTools 已通过 CAP `solve_pow` / OPAQUE 基础协议，真机
-   （iOS / Android、低版本基础库、65 MiB 内存、耗时 / ANR、真实 HTTP）待验；结论更新
-   [spike 记录](../plans/miniapp-wxwebassembly-cap-opaque-spike.md) 与 ADR 0044。
+7. **WXWebAssembly 真机验证（待人工）**：DevTools 闭环已通过（unit 512/51 files、production build
+   主包 1688.4 KB/2048.0 KB、automator 10/10、真实后端 auth-wasm e2e 1/1，console 0 error）；真机
+   （iOS / Android、低版本基础库、65 MiB 内存、耗时 / ANR、真实 HTTP）仍待人工兼容性检查；DevTools
+   当前构建无 `selectComponent('.page-shell')`，QR 入口由能力声明 + 既有 mock 扫码页 automator 覆盖。
+   结论保留在 [spike 记录](../plans/miniapp-wxwebassembly-cap-opaque-spike.md) 与 ADR 0044，不把
+   DevTools 结果当作真机通过。
 8. **记住我（已决，2026-12-16，O-10）**：保留既有加密保存口令行为，所有用户一致（admin realm 与后续在 admin-web / admin-desktop 登录的 app realm 普通用户），所有者明确接受残余风险；小程序仍只记用户名、不保存密码。不再称调研中 / 不定案。
 
 ## 5. 与其他文档的关系

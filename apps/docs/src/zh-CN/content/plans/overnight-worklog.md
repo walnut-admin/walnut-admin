@@ -1240,6 +1240,93 @@ Web / Desktop 行）、`1793590000000-EnableStandardCapForDesktopMobile`（deskt
 - **未执行 / 未声称**：无 push；未执行生产部署；未运行全量代码测试 / integration；
   未产生真机 / WXWebAssembly 人工证据（AU-22）。
 
+## 2026-12-16 · 最终新波次：miniapp WXWebAssembly / 严格 opaque-v1 / Policy Center v1 / env 治理 / 文档收口
+
+### 范围与前置
+
+- 基线：分支 `feat/auth-module-audit` 工作区（既有实现批次 `55c65056..cef6ef77` 已提交本地，未 push；
+  新波次实现与文档收口在工作区，未提交）。
+- 范围：miniapp WXWebAssembly 全量上线（`cap-wx` + 统一 OPAQUE、移除 CAP 等价例外 / 2027 门禁）；
+  严格 `opaque-v1`（仅 `opaque-v1` 可读、旧格式识别分支删除）；Policy Center v1 后端 + **Admin UI**
+  - `app_setting` 迁移 16 键；env / config 治理 Phase 0（单一 `env-registry`、旧开关与 env 兜底移除）；
+    文档收口（ADR 0043—0046、两个新计划、权限手册 / 模块 / 路线图 / 调研 / 台账 / 决策 / 报告 / 评审 /
+    工作日志，含 Admin UI 落地后的同步与 `apps/server/db/seed/README.md`）。
+- 约束：只改 `apps/docs/**` 文档（含 plans 留痕）与 `apps/server/db/seed/README.md`，不改代码 / seed JSON /
+  包文件 / 生成物 / OpenAPI / schema / auth manifest；不 commit。
+
+### 阶段表
+
+| 阶段 | 内容                                                                                                   | 状态             |
+| ---- | ------------------------------------------------------------------------------------------------------ | ---------------- |
+| A    | 文档结构与实现事实核对（env-registry、policy-center、app_setting、miniapp 能力 / 路径、迁移）          | 已完成           |
+| B    | 新计划登记 sidebar / plans index；更新两个计划的当前边界与交接                                         | 已完成           |
+| C    | 更新 ADR 0043 / 0044 / 0045 实施状态，新增 ADR 0046 与 ADR index                                       | 已完成           |
+| D    | 更新权限手册 / 配置 / 模块 / shared / 路线图 / 调研中与实现矛盾的描述                                  | 已完成           |
+| E    | 更新审计台账 / 决策 / 报告 / 评审 / 工作日志（高层面，准确区分未验证 / 未提交）                        | 已完成           |
+| F    | 文档门禁与死链构建（`lint:docs-refs` / `lint:adr` / `lint:doc-ts` / `lint:doc-budget` / `build:docs`） | 见下（门禁记录） |
+| G    | Admin UI 落地后的文档同步（移除 pending 声明、补 UI / seed / locale / 测试证据与 AU-29/AU-31 状态）    | 已完成           |
+
+### 时间线
+
+| 时间 | 事件                                                                                                                                                                                                                                                                                                                                             |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| —    | 核对实现事实：`env-registry.ts`（2026-12-16 快照 99 活跃 + 16 retired）、`policy-center.controller.ts` 路由与权限 seed、`app_setting.json` 5 前端键、迁移 `179360` / `179361`、`auth-capabilities.ts` `cap-wx` / `opaqueClient:true`、`opaque-format.ts` 仅 `opaque-v1`、`extract-wasm-assets.ts` 实际资产路径 `apps/miniapp/src/assets/wasm`    |
+| —    | 登记两个新计划到 `.vitepress/config/zh.ts` sidebar 与 `plans/index.md`                                                                                                                                                                                                                                                                           |
+| —    | 更新 ADR 0043 / 0044 / 0045 与 index；新增 ADR 0046（env 治理）                                                                                                                                                                                                                                                                                  |
+| —    | 更新 `backend/**`、`shared/opaque.md`、`monorepo/env-management.md`、`roadmap/**`、`industry-research/**`、`adr/**`、计划与审计留痕                                                                                                                                                                                                              |
+| —    | 修复 `lint:docs-refs` 首次发现的 miniapp wasm 资产路径引用（`src/assets/wasm` 而非 `src/wasm/src/assets`；脚本补全 `apps/miniapp/` 前缀）                                                                                                                                                                                                        |
+| —    | Policy Center Admin UI 落地（`/system/policy-center`、五 tab、FamilyEditor、CodeMirrorMerge diff、回滚 / 模式 / 例外 / simulate、System 菜单 + developer/admin 授权 + locale keys；admin 32 文件 / 287 用例、typecheck/build、定向 eslint/oxfmt、`lint:seed`、seed drift specs 16 用例通过），同步全部相关文档与 seed README 并移除 pending 声明 |
+
+### 决策记录
+
+1. **miniapp 全量上线口径**：`miniapp` 能力切为 `capSolver:'cap-wx'` / `opaqueClient:true`，密码登录 /
+   设置 / 修改 UI + 强度检查落地；统一 OPAQUE 登录 / 用户端点接受 miniapp；CAP 等价例外与 2027-12-31
+   门禁 / env / overrides 移除（例外登记表为空）；`auth-request-origin.guard.ts` 对原生载体豁免
+   servicewechat.com Referer；迁移 `179360`。**DevTools 闭环通过，但不把 DevTools 结果当作 iOS /
+   Android 真机通过；人工兼容性清单保留。**
+2. **严格 `opaque-v1`**：仅 `metadata.format === 'opaque-v1'` 可按 OPAQUE 读取；缺失 metadata /
+   旧 `app-password-v1` / 未知显式格式一律 `resetRequired`（40103 假计算、OTP 重置覆盖）；旧格式识别
+   分支删除，历史 migration / audit 保留。
+3. **Policy Center v1 边界**：后端已落地（三表 179361、四类边界、不变量只读、revision append-only +
+   CAS + 审计 + rollback、admin API + 权限 seed、16 键迁移、HKDF 常量、general setting 禁写 + 缓存
+   投影）；**Admin UI 已落地（同日后续）**：`/system/policy-center` 五 tab（Catalog & Effective Values /
+   History & Rollback / Modes / Exceptions / Simulate）、schema 驱动 FamilyEditor（表单 + JSON、CAS
+   expectedVersion + reason、invariant / dedicated-endpoint 只读禁用）、CodeMirrorMerge diff + 回滚、
+   mode observe/enforce 到期校验、exceptions 视图、simulate 多 section 干跑、权限门控与 zh/en 文案；
+   seed 补 System 菜单 `PolicyCenter` + developer/admin 角色授权 + `sys_locale` locale keys；**observe /
+   enforce 仅记录 / 审计 / 到期 / effective / simulate，消费方决策分支当前仍按 enforce 语义读取（无
+   fail-open）**；cleanup / 观察 / 风险阈值消费接线与旧库遗留行清理待后续。
+4. **env 治理**：单一 `env-registry.ts`；Phase 0 移除旧开关与 `AUTH_CLIENT_*` / 默认 TTL / reuse grace /
+   device trust 公开 env 与 `client-policy.env.ts`；cleanup 三内部过渡 env 保留待 Policy Center 接读；
+   Phase 1–2 交接。
+5. **验证口径**：不扩大既有已引用证据——miniapp DevTools 闭环（unit 512/51 files、production build
+   主包 1688.4 KB / 2048.0 KB、automator 10/10、真实后端 `MINIAPP_REAL_AUTH_E2E=1` auth-wasm e2e 1/1、
+   console 0 error）；Policy Center / app_setting / env 治理引用实现批次单测与定向 PG/Redis 规格；
+   **Admin UI**：admin 32 文件 / 287 用例（新增 34 用例 / 3 文件）、admin typecheck/build、定向
+   eslint/oxfmt、`lint:seed`、后端 seed drift specs 16 用例通过；文档收口批次只跑文档门禁，不重跑
+   完整服务端测试 / integration。
+
+### 遗留登记
+
+| ID    | 来源               | 级别 | ROI | 处理     | 说明                                                                                                                                                                                            |
+| ----- | ------------------ | ---- | --- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AU-31 | Policy Center 后续 | P2   | 中  | 下批     | observe 决策分支语义与接线、cleanup / 观察 / 风险阈值消费接线、旧 `app_setting` 迁移键行清理与 legacy 回读移除（Admin UI 已落地）                                                               |
+| AU-32 | env 治理           | P2   | 中  | 下批     | Phase 1 `auth.cleanup.retention` 消费接线并下线 cleanup 三内部过渡 env；Phase 2 event-bus / 会话运行期调参策略族与 `AUTH_EVENT_BUS_CHANNEL` / `INSTANCE_ID` / `APP_INSTANCE_ROLE` 派生下线      |
+| AU-33 | 集成生成物         | P1   | 高  | 集成批次 | `auth:manifest` / OpenAPI / api-types 待集成批次统一重生成（当前 `sourceDigest` 过期属预期）                                                                                                    |
+| AU-22 | 人工验收           | P2   | 中  | 人工排期 | miniapp iOS / Android 真机、低版本基础库、性能 / 内存及真实设备 mobile CAP / OPAQUE 仍未验证；DevTools 无 `selectComponent('.page-shell')`，QR 入口由能力声明 + 既有 mock 扫码页 automator 覆盖 |
+| —     | 过程               | —    | —   | 已登记   | 旧行宽限期清理、30 天观察执行、生产看板 / 告警外部接线、多实例均保持原台账状态                                                                                                                  |
+
+### 门禁记录
+
+- `pnpm walnut lint:docs-refs`：通过（384 篇活文档、0 失效引用；首次跑出 2 处 miniapp wasm 资产路径引用，修正后复跑通过）。
+- `pnpm walnut lint:adr`：通过（46 篇 ADR；编号连续、状态枚举、必需小节与 index 双向对齐）。
+- `pnpm walnut lint:doc-ts`：通过（275 篇活文档、129 个 ts 块 + 5 个 json 块）。
+- `pnpm walnut lint:doc-budget`：通过（7 个常驻文件均在预算内）。
+- `pnpm walnut build:docs`：通过（VitePress 死链门禁 + pagefind；321 个 HTML 文件、索引 319 页；首次 283.5s，最终复跑 113.8s）。
+- `pnpm exec oxfmt --check apps/docs/src/zh-CN/content apps/docs/.vitepress/config/zh.ts apps/server/db/seed/README.md`：格式化修复后通过。
+- **Admin UI 落地同步后复跑**：`lint:docs-refs` / `lint:adr` / `lint:doc-ts` / `lint:doc-budget` / `build:docs` / `oxfmt --check` 全部通过（读数同上；Admin UI 代码测试证据为 admin 32 文件 / 287 用例、typecheck/build、定向 eslint/oxfmt、`lint:seed`、后端 seed drift specs 16 用例，由 Admin UI 批次执行，非文档批次重跑）。
+- **未执行 / 未声称**：无 commit / push；未运行完整代码测试 / integration；未生成真机 / WXWebAssembly 人工证据；未重生成 OpenAPI / api-types / auth manifest。
+
 ## 模板（后续夜间任务复制）
 
 ```text

@@ -1,6 +1,6 @@
 # Auth 权限模块全量审计与复审快照（2026-12-15）
 
-> **状态**：历史评审快照（as-of 2026-12-16 03:10 +08:00；执行跨 2026-12-15 夜间至 2026-12-16 凌晨）。本文按该快照保留，不随代码追改；**快照后补记**：2026-12-16 凌晨真实环境验证发现并修复的问题（monitor 心跳幽灵行、seed 缺失文案、i18n 生成类型）与最终门禁读数见 §5，后续进展以 [夜间任务留痕](../../plans/overnight-worklog.md) 与 [总计划](../../plans/auth-module-audit-plan.md) 为准。
+> **状态**：历史评审快照（as-of 2026-12-16 03:10 +08:00；执行跨 2026-12-15 夜间至 2026-12-16 凌晨）。本文按该快照保留，不随代码追改；**快照后补记**：2026-12-16 凌晨真实环境验证发现并修复的问题（monitor 心跳幽灵行、seed 缺失文案、i18n 生成类型）与最终门禁读数见 §5，后续进展以 [夜间任务留痕](../../plans/overnight-worklog.md) 与 [总计划](../../plans/auth-module-audit-plan.md) 为准；2026-12-16 最终新波次（miniapp WXWebAssembly 全量上线 / 严格 `opaque-v1` / Policy Center v1 后端 + Admin UI / env 治理）见文末 §7 追记。
 > **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；快照时工作区包含本轮全部改动，**快照时未 commit / 未 push**；快照后历史批次已提交（`95719150..d05fafc2`），Round 2 审计项已本地提交（`5bb3cba5..65936b1d`），后续实现、清理与文档同步已提交（实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log；均未 push），详见 [夜间任务留痕](../../plans/overnight-worklog.md)。
 > **方法**：四路只读探索审计（静态 + 仓库对账）+ 实施 + 独立复审 + 真实 HTTP/PG/Redis 验证；运行期测试使用隔离测试 PG/Redis 与真实 NestJS 子进程，不 mock 认证链（仅替换短信/邮件/OAuth 供应商 HTTP 边界）。
 > **边界**：未做生产部署；未使用真实微信/OAuth 供应商凭证；未对在用 `env-local` 执行 `setup-env`；未 FLUSH 开发 Redis DB0、未触碰开发库；未做真机/人工 UI 验收（缺口见 ledger AU-22）。
@@ -110,3 +110,38 @@
 | 测试资产           | `apps/server/apps/api/test/api/auth/**`、`apps/server/apps/api/test/architecture/seed-permission-parity.drift.spec.ts`、`apps/server/apps/api/test/server-e2e/auth-permission-real-scenario.server-e2e.spec.ts`                                 |
 | seed / 契约 / 生成 | `apps/server/db/seed/**`、`packages/platform-any/contract/src/**`、`apps/server/openapi.json`、`packages/generated/api-types/src/schema.d.ts`、`tooling/scripts/src/ci/check-seed.ts`                                                           |
 | 过程留痕           | `apps/docs/src/zh-CN/content/plans/overnight-worklog.md`（`2026-12-15` 节）                                                                                                                                                                     |
+
+## 7. 2026-12-16 最终新波次追记（非原快照）
+
+> 以下为快照后的实施进展摘要，不追改 §0–§6 的历史评审结论；新波次工作区未提交，详见
+> [决策 O-12](../../plans/auth-module-audit-2026-12-15-decisions.md#o-12)、
+> [realm 计划 §12.4](../../plans/auth-realm-capability-unification-plan.md#implementation-status)、
+> [app_setting 迁移计划](../../plans/auth-config-policy-center-migration-plan.md)、
+> [env 治理计划](../../plans/backend-env-config-governance-plan.md) 与
+> [夜间任务留痕](../../plans/overnight-worklog.md)。
+
+- **miniapp WXWebAssembly 全量上线**：`capSolver:'cap-wx'` + `opaqueClient:true`，标准 CAP / OPAQUE
+  WASM 抽取、密码登录 / 设置 / 修改 UI、统一端点接受 miniapp、迁移 179360；CAP 等价例外与 2027 门禁
+  移除（例外登记表为空）、auth-request-origin 原生载体豁免；DevTools 闭环通过（unit 512/51 files、
+  production build 主包 1688.4 KB / 2048.0 KB、automator 10/10、真实后端 auth-wasm e2e 1/1、console
+  0 errors）；**iOS / Android 真机仍待人工**（人工兼容性清单保留，DevTools 无
+  `selectComponent('.page-shell')`、QR 入口由能力声明 + 既有 mock 扫码页 automator 覆盖）。
+- **严格 `opaque-v1`**：仅 `metadata.format === 'opaque-v1'` 可按 OPAQUE 读取；缺失 / 旧
+  `app-password-v1` / 未知格式一律 `resetRequired`；旧格式识别分支删除，历史 migration / audit 保留。
+- **Policy Center v1 后端 + Admin UI + `app_setting` 迁移**：三表 179361、四类边界、不变量只读、
+  revision append-only + CAS + 审计 + rollback、admin API `/system/policy-center/*` 与权限 seed、
+  16 个 `app_setting` 安全策略键迁移、HKDF 代码不变量、seed 仅 5 前端键、通用 setting 禁写 + 缓存
+  投影。**Admin UI 已落地**：`/system/policy-center` 五 tab（Catalog & Effective Values / History &
+  Rollback / Modes / Exceptions / Simulate）、schema 驱动 FamilyEditor（表单 + JSON、CAS +
+  reason、invariant / dedicated-endpoint 只读禁用）、CodeMirrorMerge diff + 回滚、mode 到期校验、
+  simulate 多 section 干跑、权限门控与 zh/en 文案；seed 补 System 菜单 `PolicyCenter` + developer /
+  admin 角色授权 + locale keys；admin 32 文件 / 287 用例（新增 34 用例 / 3 文件）、typecheck/build、
+  定向 eslint/oxfmt、`lint:seed`、后端 seed drift specs 16 用例通过。**仍待**：observe 决策分支语义
+  与接线（当前模式记录 / 审计 / effective / simulate 已落库，但消费方决策仍 enforce-only，无
+  fail-open）、cleanup / 观察 / 风险阈值消费接线、旧库遗留行清理与 legacy 回读移除、OpenAPI / schema /
+  auth manifest 由集成批次重生成。
+- **env / config 治理 Phase 0**：单一 `env-registry.ts`（99 活跃 + 16 retired，2026-12-16 快照）、
+  parity / drift 门禁、allowlist 外禁裸读 `process.env`；移除旧开关与 `AUTH_CLIENT_*` / 默认 TTL /
+  reuse grace / device trust 公开 env；cleanup 保留内部过渡 env，Phase 1–2 交接。
+- **未验证 / 未执行**：miniapp iOS / Android 真机、真机 mobile CAP / OPAQUE、旧行宽限期清理、生产看板 /
+  告警接线、30 天观察、全量 integration 最终复跑与 `prepush` / push；不声称已完成。

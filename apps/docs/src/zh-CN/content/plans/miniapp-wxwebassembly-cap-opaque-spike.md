@@ -1,13 +1,22 @@
 # 小程序 WXWebAssembly 承载标准 CAP / OPAQUE 的可行性 spike（2026-12-16）
 
-> **状态：spike 记录（as-of 2026-12-16，不随代码维护）**。只回答「WXWebAssembly 能不能跑
-> cap.js 求解器与 OPAQUE」，不改变当前小程序登录路线（OTP-only；密码入口隐藏）。
+> **状态：spike 记录（as-of 2026-12-16）；结论已落地为全量上线（见下方“最终实现”）。**
+> 正文保留 spike 时点证据与适配判断，不随代码维护。
 >
-> **2026-12-16 所有者决策（见 [ADR 0044](../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)）**：
-> 采纳本 spike 结论作为过渡依据——DevTools 已通过 CAP `solve_pow` / OPAQUE 基础协议验证，**真机
-> 仍待验收**；验证完成前 miniapp 隐藏密码 tab、保持 OTP-only（+ legacy 微信默认关闭），并保留
-> CAP 等价门禁（owner = auth 后端 owner，expiresAt = 2027-12-31，到期前复核）；若真机验证失败，
-> 回退为 OTP-only + 现有等价门禁，不硬推纯 JS OPAQUE / 取消门禁。
+> **2026-12-16 最终实现（新波次，工作区未提交；取代原过渡门禁安排）**：miniapp 已全量接入标准 CAP
+> （`capSolver:'cap-wx'`）与统一 OPAQUE（`opaqueClient:true`，密码登录 / 设置 / 修改 UI + 强度检查）；
+> 标准 CAP WASM + OPAQUE WASM / glue 经 `apps/miniapp/scripts/extract-wasm-assets.ts` 抽取到
+> `src/assets/wasm`；统一 OPAQUE 登录 / 用户端点接受 miniapp；迁移 `179360`；**CAP 等价例外与
+> 2027-12-31 门禁 / env / overrides 已移除（例外登记表为空）**；`auth-request-origin.guard.ts` 对原生
+> 载体豁免 `servicewechat.com` Referer。DevTools 闭环验证通过：unit 512/51 files、production build 主包
+> 1688.4 KB / 2048.0 KB、automator 既有 e2e 10/10、真实后端 `MINIAPP_REAL_AUTH_E2E=1` auth-wasm e2e
+> 1/1（cap-wx 能力、CAP token 缓存命中、OTP 登录、OTP 重认证设密、OPAQUE 登录、refresh 轮换、旧口令
+> 拒绝、改密、新口令登录；console 0 error）；DevTools 当前构建无 `selectComponent('.page-shell')`，QR
+> 入口由能力声明 + 既有 mock 扫码页 automator 覆盖。**仍未验证**：iOS / Android 真机、低版本基础库、
+> 真实设备性能 / 内存，人工兼容性检查清单保留（不把 DevTools 结果当作真机通过）。
+>
+> **spike 时点记录（历史）**：原所有者决策曾以本 spike 作为过渡依据（隐藏密码 tab、保持 OTP-only、保留
+> CAP 等价门禁至 2027-12-31）。该过渡安排已被上述全量上线取代。
 >
 > **证据口径**：
 >

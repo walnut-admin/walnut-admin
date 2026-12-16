@@ -5,8 +5,14 @@
 > **2026-12-16 所有者决策**：采纳「内部有类型策略 / 能力中心，外部 PDP 按触发条件后置」的方向，
 > 详见 [ADR 0045](../adr/0045-internal-typed-policy-center-evolution.md)；**实施追记**：Policy
 > Center-lite（contract 类型化声明 + 纯函数 resolver + `AuthPolicyService` 委托 + 策略页新字段 +
-> 统一 `GET /auth/capabilities`）已落地；完整策略中心（revision / simulate / observe-enforce 等）
-> 与多实例实施延后。本文其余调研内容保持原始记录。
+> 统一 `GET /auth/capabilities`）已落地；**2026-12-16 新波次已完成 Policy Center v1 后端 + Admin UI**
+> （`sys_policy_value` / `sys_policy_revision` / `sys_policy_mode`、迁移 179361、目录 / effective /
+> exceptions / revisions / diff / simulate / mode / rollback、`system:policy-center:*` 权限 / 菜单 /
+> locale seed、`/system/policy-center` 五 tab / FamilyEditor / CodeMirrorMerge diff / 回滚 / 模式 / 例外 /
+> simulate / 权限门控、16 个 `app_setting` 安全策略键迁移、HKDF 代码不变量；见
+> [app_setting 迁移计划](../plans/auth-config-policy-center-migration-plan.md)）。仍需后续批次：observe
+> 决策分支语义与接线（当前模式记录 / 审计 / 展示已落库，决策分支仍按 enforce 读取，无 fail-open）、
+> cleanup / 观察 / 风险阈值消费接线；多实例实施延后。本文其余调研内容保持原始记录。
 >
 > **方法**：Walnut 仓库代码、迁移、schema、测试与文档对账 + 公开资料检索（OPA、Cedar、Cerbos、Casbin、OpenFGA、SpiceDB、OpenID AuthZEN 等）；检索与核对日期为 2026-12-16。外部产品能力按「官方文档可核对」为准；价格、公司归属等易变事实只作风险提示，不在本文展开。
 >

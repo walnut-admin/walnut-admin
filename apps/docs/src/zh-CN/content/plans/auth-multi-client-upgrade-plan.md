@@ -3,7 +3,10 @@
 > **状态：P0 / P1 / P2 已完成（工作区；P2-5 明确不做、P2-7 部分遗留）；P3 端接入进行中；P5 触发式未启动**（2026-12-14 更新；2026-12-10 立项）。
 > 后续演进：K0–K6 已完成、K7a / K7b / K7c 均已完成（K7c 为自动化完成，真机 / DevTools 证据待补；见
 > [Auth 路由图](../roadmap/auth.md) 与 [账号定 realm（K7）计划](./auth-realm-from-account-plan.md)）；
-> app realm 登录 B2–B4 已落地（自动化）。
+> app realm 登录 B2–B4 已落地（自动化）；**2026-12-16 最终新波次（工作区）**：miniapp WXWebAssembly
+> 全量上线（`cap-wx` + `opaqueClient:true`）、严格 `opaque-v1`、Policy Center v1 后端 + `app_setting`
+> 迁移 16 键、env / config 治理（`AUTH_CLIENT_*` / 默认 TTL / reuse grace / device trust 与旧开关 env
+> 已移除，见 ADR 0046）。本文旧 env 名与历史开关仅作设计记录，现状以代码 / ADR 0043—0046 为准。
 >
 > **定位**：把 [Sa-Token 与多端认证权限体系调研](../industry-research/sa-token-auth-system-research.md)
 > 的结论落成批次、判据与迁移路径。本篇只写「做什么、怎么验、怎么退」，不重复调研篇的对比论证。

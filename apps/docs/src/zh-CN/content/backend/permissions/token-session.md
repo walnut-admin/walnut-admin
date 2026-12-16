@@ -188,7 +188,7 @@ sequenceDiagram
 
 为什么能防重放：
 
-- 旧行在轮换事务提交后永久 `revoked=true`。同一 `(user, device, clientType)` 的并发/多标签竞争在宽限期内（`AUTH_RT_REUSE_GRACE_SECONDS`，默认 10 秒）仍按 40102 处理；超过宽限期仍拿旧 jti 来换，视为 reuse detection：当前实现会撤销**该设备全部端**的会话、打印 `[AuthMetrics] rt_reuse_detected`、返回 40124。
+- 旧行在轮换事务提交后永久 `revoked=true`。同一 `(user, device, clientType)` 的并发/多标签竞争在宽限期内（代码常量 `AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10` 秒，原公开 env 已移除，见 ADR 0046）仍按 40102 处理；超过宽限期仍拿旧 jti 来换，视为 reuse detection：当前实现会撤销该设备全部端的会话、打印 `[AuthMetrics] rt_reuse_detected`、返回 40124。
 - 行锁把「读校验 + 撤销 + 插入」串行化，保证同 `(user, device, client_type)` 不会出现两条未撤销行；**恰一路成功由行级撤销保证**，不依赖两个请求同时到达的时序假设。`179345` 迁移把现役行唯一索引从 `(user_id, device_id)` 改为三列，同设备可并存 web / 桌面 / 小程序 / App 会话。
 - 绝对上限（`auth_refresh_token.absolute_expires_at`）在轮换中**不重置**：滑动 TTL 可以续，绝对上限到点后 refresh 返回 40123、JWT 层也会撤销会话并拒绝。默认 admin realm 7 天、app realm 30 天，按 `auth_client_policy` 可配。
 - 跨端混用：请求声明的 `clientType` 与 RT 行不一致时，只有 `auth_client_policy.share_token=true` 且 realm 一致才放行；否则**无条件** 40121（K6 起不再有观察模式开关）。
@@ -255,10 +255,10 @@ sequenceDiagram
 | 40109         | 重复认证           | `on_new_login=reject` 且同 `(userId, deviceId, clientType)` 已有**未过期**现役 RT；`expired_at <= now` 的未 purge 行不再阻断登录（登录写腿会先撤销它们）。客户端 admin/miniapp/mobile-app 收到 40109 会先 best-effort signout 撤当前设备 RT，再清本地回登录并提示「已结束本设备旧会话，请重新登录」 |
 | 40120         | 授权版本落后       | 角色/状态/改密/全端登出变更后旧 AT 的 `av` 落后；强制刷新后重拉权限                                                                                                                                                                                                                                 |
 | 40121         | 端/域不匹配        | AT/RT 的 `realm` / `ct` 与会话/RT 行不一致；或 RT 行 `(realm, client_type)` 不被载体画像允许（`assertCarrierAllowsRealm`；登录 / AT 校验 / refresh 三处都拦，**始终 enforce**；owner = JWT 内核 / admission policy / refresh policy）                                                               |
-| 40122         | 端不被允许         | 登录入口白名单 / 载体能力不允许该 `clientType`（如 OPAQUE 收到 `miniapp`，因 `opaqueClient:false`）；或策略 `status=false` / `allowed_login_channels` 不允许 / 读失败 fail-closed；或 `default-deny` 下缺准入元数据（owner = RealmGuard / admission policy）                                        |
+| 40122         | 端不被允许         | 登录入口白名单 / 载体能力不允许该 `clientType`（OPAQUE / OTP 放行四端；OAuth 仅 Web / 桌面）；或策略 `status=false` / `allowed_login_channels` 不允许 / 读失败 fail-closed；或 `default-deny` 下缺准入元数据（owner = RealmGuard / admission policy）                                               |
 | 40137         | 跨 realm 身份冲突  | 登录通道 / 载体静态允许域不允许账号 realm（OPAQUE / OTP 双域后仅未匹配通道 / 载体时触发；owner = `AuthPolicyService` 入口策略；不是 40121）                                                                                                                                                         |
 | 40123         | 会话绝对过期       | `absolute_expires_at` 到点；滑动 TTL 仍有效也不能续，撤销该设备该端 RT + 当前 sid 会话                                                                                                                                                                                                              |
-| 40124         | RT 重用            | 旧 jti 超过 `AUTH_RT_REUSE_GRACE_SECONDS`（默认 10 秒）被重放；撤销该设备全部端会话并打 `[AuthMetrics] rt_reuse_detected`                                                                                                                                                                           |
+| 40124         | RT 重用            | 旧 jti 超过宽限（代码常量 `AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10` 秒）被重放；撤销该设备全部端会话并打 `[AuthMetrics] rt_reuse_detected`                                                                                                                                                         |
 | 40606 / 40607 | 设备锁定/封禁      | 刷新链不再 DeviceFree；封禁设备不能续 AT                                                                                                                                                                                                                                                            |
 
 ### 5.1 登出与踢人的撤销范围 {#revocation-matrix}
@@ -291,13 +291,19 @@ sequenceDiagram
   跨域 `40054`，旧 v1 票 fail-safe admin-only）。确认端用自己的 AT，永远不持有 Web 发起端的 AT / RT；
   `ticket` / `status` / `cancel` / `exchange` 仍只允许 Web 载体；exchange 预检 `40109` 双域，审计
   `sys_log_auth(type='qrcode')` 写实际账号 realm。
-- **原生端档位现状（2026-12-16 最终）**：Sign / MFA / Device / Risk 已走统一 `getWalnutAdminDeviceId`
+- **原生端档位现状（2026-12-16 最终 + 新波次）**：Sign / MFA / Device / Risk 已走统一 `getWalnutAdminDeviceId`
   helper（cookie 优先、非浏览器支持 `x-device-id`）；CAP / Lock 已由 Round 2 本地提交 `5bb3cba5`
-  改走 `resolveGuardDeviceId`；标准 CAP（`admin-desktop` / `mobile-app` `capSolver='cap-js'`）与
-  `CapGuard` cookie 优先 + `X-Cap-Token` header 回落已实现，两端 native CAP 例外已删除；`miniapp`
-  保留 CAP 等价门禁至 2027-12-31（硬门禁常量、owner `auth-backend-owner`）。统一 OPAQUE 双域已实现
-  （admin-web / desktop / mobile-app；旧 `/auth/app/password/*` 与 `app-password-v1` 登录已移除，
-  `miniapp` 保持 OTP-only）；管理员在 `miniapp` / `mobile-app` 走 OTP + MFA 获得 admin realm 会话（K7c）；
-  `admin-mobile` 已完全移除，不再签发。微信 `/auth/wechat/*` 代码存在但 `app.auth.wechat.authEnable=0`
-  默认关闭，属 legacy；当前登录方式不含微信。`AUTH:PERMISSIONS` / `AUTH:USER:LIVE` 不再是现役键。
-  真机 CAP / OPAQUE、WXWebAssembly 真机与旧行宽限期清理仍未验证 / 未执行。
+  改走 `resolveGuardDeviceId`；标准 CAP 覆盖四端（`admin-desktop` / `mobile-app` `capSolver='cap-js'`，
+  `miniapp` `capSolver='cap-wx'` 经 WXWebAssembly 适配），`CapGuard` cookie 优先 + `X-Cap-Token`
+  header 回落已实现；miniapp CAP 等价例外与 2027-12-31 门禁移除（例外登记表为空）。统一 OPAQUE 双域
+  覆盖四端（admin-web / desktop / mobile-app / miniapp；**仅 `opaque-v1` 可读**，旧
+  `/auth/app/password/*` 与非 `opaque-v1` 登录已移除 / `resetRequired`）；miniapp 密码登录 / 设置 /
+  修改 UI 已落地，不再 OTP-only。管理员在 `miniapp` / `mobile-app` 走 OTP + MFA 获得 admin realm
+  会话（K7c）；`admin-mobile` 已完全移除，不再签发。微信 `/auth/wechat/*` 代码存在但
+  `app.auth.wechat.authEnable=0` 默认关闭，属 legacy；当前登录方式不含微信。`AUTH:PERMISSIONS` /
+  `AUTH:USER:LIVE` 不再是现役键。Policy Center v1 后端 + Admin UI 与 `app_setting` 迁移已落地
+  （`auth.client-policy` 等策略族由 Policy Center 登记，决策分支当前仍 enforce-only；
+  `/system/policy-center` 五 tab / FamilyEditor / diff / 回滚 / 模式 / 例外 / simulate 已可用）；env 治理移除
+  `AUTH_RT_REUSE_GRACE_SECONDS` / `AUTH_DEVICE_TRUST_DAYS` / `AUTH_CLIENT_*` / 默认 TTL 等公开 env
+  （改为代码常量 / contract 默认，见 ADR 0046）。miniapp iOS / Android 真机（DevTools 闭环已过）、
+  真机 mobile CAP / OPAQUE 与旧行宽限期清理仍未验证 / 未执行。

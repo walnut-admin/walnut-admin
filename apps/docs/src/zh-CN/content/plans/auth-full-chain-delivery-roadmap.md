@@ -18,6 +18,16 @@
 >
 > **边界**：本文不改代码、不改其他计划正文、不 commit / push；不打印 secret / token / 设备标识全值；
 > 需要数量时以对应门禁或扫描结果为准，不写会腐烂的计数。
+>
+> **2026-12-16 最终新波次追记（工作区未提交）**：miniapp WXWebAssembly 全量上线（`cap-wx` +
+> `opaqueClient:true`，CAP 等价例外 / 2027 门禁移除；DevTools 闭环通过，iOS / Android 真机待人工）；
+> 严格 `opaque-v1`；Policy Center v1 后端 + Admin UI（`/system/policy-center` 五 tab / FamilyEditor /
+> CodeMirrorMerge diff / 回滚 / 模式 / 例外 / simulate / 菜单 + locale seed）+ `app_setting` 迁移 16 键
+> （observe 决策分支仍 enforce-only）；env / config 治理 Phase 0（`env-registry`、旧开关与 `AUTH_CLIENT_*` / TTL /
+> reuse grace / device trust env 移除）；详见 [ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)—
+> [ADR 0046](../adr/0046-backend-env-config-governance.md)、[realm 计划 §12.4](./auth-realm-capability-unification-plan.md#implementation-status)、
+> [app_setting 迁移计划](./auth-config-policy-center-migration-plan.md)、[env 治理计划](./backend-env-config-governance-plan.md)
+> 与 [夜间任务留痕](./overnight-worklog.md)。
 
 ## 0. 2026-12-12 口径（先读）
 

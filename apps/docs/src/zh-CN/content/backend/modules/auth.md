@@ -10,6 +10,20 @@
 > **2026-12-16 注**：2026-12-15 夜间全量审计的变更已同步到本页对应小节（生产准入
 > fail-closed、OAuth / Google 服务自管事务、OTP `adminSignup` 与失败补偿、seed 最小权限矩阵、
 > MFA verified 按 sid）；历史修复注记保留。剩余项见 [评审快照](../../review/backend/auth-module-audit-2026-12-15.md) 与 [遗留台账](../../plans/auth-module-audit-2026-12-15-ledger.md)。
+>
+> **2026-12-16 最终实现新波次**：miniapp 经 WXWebAssembly 全量接入标准 CAP（`capSolver:'cap-wx'`）与
+> 统一 OPAQUE（`opaqueClient:true`，密码登录 / 设置 / 修改 UI + 强度检查），移除 CAP 等价例外与
+> 2027 门禁；严格 `opaque-v1`（仅 `opaque-v1` 可按 OPAQUE 读取，旧格式识别分支删除，历史迁移 /
+> 审计保留）；Policy Center v1 后端 + Admin UI（`/system/policy-center` 五 tab / FamilyEditor / diff /
+> 回滚 / 模式 / 例外 / simulate / 菜单 + locale seed）与 `app_setting` 迁移（`sys_policy_value` / revision / mode /
+> simulate / rollback，16 个安全策略键迁移，`app.crypto.hkdfInfo` 改代码常量）；env 治理（单一
+> env registry、移除 `AUTH_CLIENT_*` / TTL / reuse grace / device trust 公开 env 与旧开关）。详见
+> [ADR 0043](../../adr/0043-auth-realm-capability-unification-and-unified-opaque.md) /
+> [ADR 0044](../../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md) /
+> [ADR 0045](../../adr/0045-internal-typed-policy-center-evolution.md) /
+> [ADR 0046](../../adr/0046-backend-env-config-governance.md) 与
+> [app_setting ↔ Policy Center 迁移计划](../../plans/auth-config-policy-center-migration-plan.md) /
+> [env 治理计划](../../plans/backend-env-config-governance-plan.md)。
 
 源码入口：数据面在 `apps/server/libs/auth/src/`（service / strategy / module），HTTP 面在
 `apps/server/apps/api/src/modules/auth/`（controller + passport mixin guard；controller 清单以
@@ -49,10 +63,11 @@
 > `/auth/wechat/{login,phone,bind,unbind,phone/change,status}`，迁移 `179349` 建了
 > `sys_user_wechat` / `app-user` / `app.auth.wechat`。这些代码与端点**保留但默认关闭**
 > （`authEnable=0`，关闭时 50301），当前支持的登录方式不含微信；app realm 的登录方式为
-> 手机/邮箱 OTP 与统一 OPAQUE（`admin-web` / `admin-desktop` / `mobile-app`；`miniapp` OTP-only）；
-> 旧 app 账号密码 `/auth/app/password/*`、模块与 `app.auth.password` 已移除（旧 `app-password-v1`
-> 行仅惰性残留，`resetRequired`）。不要把这组微信端点展开成当前登录能力，也不要用 `40131-40136`
-> 写新的客户端主流程分支。
+> 手机/邮箱 OTP 与统一 OPAQUE（`admin-web` / `admin-desktop` / `mobile-app` / `miniapp`，
+> miniapp 经 WXWebAssembly 适配具备 `opaqueClient:true`）；旧 app 账号密码 `/auth/app/password/*`、
+> 模块与 `app.auth.password` 已移除，仅 `opaque-v1` 可按 OPAQUE 读取（旧 `app-password-v1` / 未知
+> 格式行仅惰性残留，`resetRequired`；旧格式识别分支已删除，历史 migration / audit 保留）。不要把
+> 这组微信端点展开成当前登录能力，也不要用 `40131-40136` 写新的客户端主流程分支。
 
 ## 2. 未登录链
 
@@ -83,9 +98,10 @@ cookie / 缓存，后一步缺前置一律受控失败，不会「自动补做�
 
 - 两个端点都挂 SignFree / CapFree / JwtFree / DeviceFree / LockFree，并共用
   `SecurityCapSettingService` 的动态限流（默认 4 次 / 60 秒）。
-- 挑战参数来自 `APP:SETTING` 的 `app.global.capjs.config`；缺省
+- 挑战参数来自 `APP:SETTING` 的 `app.global.capjs.config`（2026-12-16 起权威值是 Policy Center
+  `sys_policy_value`，经缓存投影供既有 getter 读取）；缺省
   `{ count: 10, size: 16, difficulty: 4, ttl: 3600, throttleLimit: 4, throttleTtl: 60 }`。
-- `ttl` 的单位是**秒**（与种子 `app_setting.json` 一致）；换算只走
+- `ttl` 的单位是**秒**（与 descriptor 默认一致）；换算只走
   `libs/const/src/app/cap.ts` 的 `resolve*`，不要在消费方自己乘除。
 - `redeem` 成功时 `SecurityCapService.redeem` 用配置里的 `ttl`（秒）设置
   `CAPJS_TOKEN` cookie（`maxAge = ttl * 1000`，Express 的 maxAge 是毫秒），body 同时回 `success: true` 与可选 token。
@@ -95,8 +111,9 @@ cookie / 缓存，后一步缺前置一律受控失败，不会「自动补做�
   回落 `X-Cap-Token` header；回落仅在载体具备 CAP 能力（`capSolver !== null`）/ 声明端有效且设备可解析时
   接受（预认证还需可信设备或 `@NativePreAuth` + verified device），共用同一缓存 / 锁 / `deviceId`
   绑定。`admin-desktop` 经 loopback 使用 admin dist 的 cap.js 与 cookie；`mobile-app` 自托管 cap.js
-  widget / WASM、内存 token、单飞求解与 40111/40116/40117 重试；`miniapp` 保留带到期日（2027-12-31）
-  的等价门禁。
+  widget / WASM、内存 token、单飞求解与 40111/40116/40117 重试；**2026-12-16 新波次**：`miniapp`
+  经 WXWebAssembly 适配层接入标准 CAP（`capSolver='cap-wx'`，cap_wasm + 路径加载 glue）与统一
+  OPAQUE（`opaqueClient:true`），CAP 等价例外与 2027-12-31 门禁常量已移除（例外登记表为空）。
 
 CAP 的**强制时点**不在这里，而在全局 `cap.guard`：风险守卫给出评估结果后，请求必须带
 可校验的 CAP token，否则 40111（非合法 token）/ 40116（要求交互）/ 40117（要求刷新），详见
@@ -104,10 +121,10 @@ CAP 的**强制时点**不在这里，而在全局 `cap.guard`：风险守卫给
 
 ### 2.3 签名握手：RSA 信封 + AES 会话密钥
 
-| 步骤   | 端点                          | 关键行为                                                                                                                                                                                                                                  |
-| ------ | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 第一步 | `POST /security/sign/initial` | body `{ rsaPubKey, force? }`；把**客户端** RSA 公钥按设备缓存（`SECURITY:RSA:PUB_KEY:<deviceId>`）。缓存已存在且 `force !== true` 时原样返回缓存值，否则覆盖                                                                              |
-| 第二步 | `POST /security/sign/aes-key` | 生成/复用设备级 AES 密钥（`SECURITY:SIGN:AES_KEY:<deviceId>`，TTL = AT 有效期），响应里的 `aesKey` 经 `@EncryptResponse` 用第一步登记的客户端公钥加密；同时返回 `hkdfInfo`（默认 `walnut-admin-api-sign-v1`，取自 `app.crypto.hkdfInfo`） |
+| 步骤   | 端点                          | 关键行为                                                                                                                                                                                                                                                                                |
+| ------ | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 第一步 | `POST /security/sign/initial` | body `{ rsaPubKey, force? }`；把**客户端** RSA 公钥按设备缓存（`SECURITY:RSA:PUB_KEY:<deviceId>`）。缓存已存在且 `force !== true` 时原样返回缓存值，否则覆盖                                                                                                                            |
+| 第二步 | `POST /security/sign/aes-key` | 生成/复用设备级 AES 密钥（`SECURITY:SIGN:AES_KEY:<deviceId>`，TTL = AT 有效期），响应里的 `aesKey` 经 `@EncryptResponse` 用第一步登记的客户端公钥加密；同时返回 `hkdfInfo`（代码 / 契约不变量 `WalnutAdminConstCryptoHKDFInfo`，默认 `walnut-admin-api-sign-v1`，不再读 `app_setting`） |
 
 - 两个端点 SignFree / CapFree / JwtFree / DeviceFree / LockFree，但**仍读 `DEVICE_ID`
   cookie** 取设备键；没有设备 cookie 时缓存键退化成 `undefined`，不是受控失败（实践上必须先做
@@ -130,17 +147,17 @@ CAP 的**强制时点**不在这里，而在全局 `cap.guard`：风险守卫给
 端点与守卫（`2026-12-16` 统一 OPAQUE；旧 `/auth/opaque/user/login/*` 保留为 admin-web / admin-desktop
 兼容别名）：
 
-| 端点                                   | 守卫                                                                                                                   | 说明                                                                                                                                                                                                   |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `POST /auth/opaque/login/start`        | JwtFree + Functional(`app.auth.opaque.authEnable`) + 签名 + 入口白名单（`admin-web` / `admin-desktop` / `mobile-app`） | body `{ identifier, identifierType?, start }` → `{ start, identifier }`；identifier 可为 userName / 已验证邮箱 / 已验证手机号，服务端解析到账号并返回 canonical userName；省略 identifierType 自动识别 |
-| `POST /auth/opaque/login/finish`       | JwtFree + Functional + `AuthOpaqueUserGuard`（字段 `userName` / `finish`）+ 入口白名单                                 | 校验 finish、入口策略（40137 / 40122）、签发 AT/RT；mobile-app 非浏览器行回 `refreshToken`                                                                                                             |
-| `POST /auth/opaque/login/client-error` | JwtFree + 入口白名单                                                                                                   | body `{ userName, clientError }`；落一条失败 `log_auth` 并抛 **40103**（旧别名同语义）                                                                                                                 |
-| `GET /auth/opaque/user/status`         | JWT + 入口白名单 + MFAFree                                                                                             | 返回 `{ set, usable, resetRequired }`；legacy / 未知格式 / 停用 / 未验证 → `resetRequired=true`                                                                                                        |
+| 端点                                   | 守卫                                                                                                                               | 说明                                                                                                                                                                                                   |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /auth/opaque/login/start`        | JwtFree + Functional(`app.auth.opaque.authEnable`) + 签名 + 入口白名单（`admin-web` / `admin-desktop` / `mobile-app` / `miniapp`） | body `{ identifier, identifierType?, start }` → `{ start, identifier }`；identifier 可为 userName / 已验证邮箱 / 已验证手机号，服务端解析到账号并返回 canonical userName；省略 identifierType 自动识别 |
+| `POST /auth/opaque/login/finish`       | JwtFree + Functional + `AuthOpaqueUserGuard`（字段 `userName` / `finish`）+ 入口白名单                                             | 校验 finish、入口策略（40137 / 40122）、签发 AT/RT；mobile-app / miniapp 非浏览器行回 `refreshToken`                                                                                                   |
+| `POST /auth/opaque/login/client-error` | JwtFree + 入口白名单                                                                                                               | body `{ userName, clientError }`；落一条失败 `log_auth` 并抛 **40103**（旧别名同语义）                                                                                                                 |
+| `GET /auth/opaque/user/status`         | JWT + 入口白名单 + MFAFree                                                                                                         | 返回 `{ set, usable, resetRequired }`；非 `opaque-v1`（缺失 / legacy / 未知）/ 停用 / 未验证 → `resetRequired=true`                                                                                    |
 
 `login/start`（`AuthOpaqueLoginService.startLogin` → `AuthOpaqueCoreService`）：
 
 1. 按 identifierType / 自动识别解析账号：userName 查 `sys_user`；邮箱 / 手机号走已验证登录身份；
-   任一缺失、停用、无有效 OPAQUE 兼容口令行（legacy `app-password-v1` / 未知格式不可用）→ 等时假计算后 **40103**
+   任一缺失、停用、无 `opaque-v1` 口令行（缺失 metadata / legacy `app-password-v1` / 未知格式均不可读）→ 等时假计算后 **40103**
    （不区分「用户不存在」与「未设置口令」）。
 2. `opaque.server.startLogin` 生成 `loginResponse` 与 `serverLoginState`；后者写入
    `AUTH:OPAQUE_STATE:<canonical userName>:<deviceId>:SERVER_STATE`，TTL **30 秒**。
@@ -149,7 +166,7 @@ CAP 的**强制时点**不在这里，而在全局 `cap.guard`：风险守卫给
 `login/finish`（strategy → `AuthOpaqueLoginService.finishLogin` → controller）：
 
 1. 从 cookie / 可信设备事实取 `deviceId`，读回 30 秒窗口内的 `serverLoginState`；缺失/过期 → 40103；
-   纵深再做一次口令行格式 / 可用性门禁（legacy / 未知格式 / 停用 → 40103，不按 OPAQUE 读取）。
+   纵深再做一次口令行格式 / 可用性门禁（非 `opaque-v1` / 停用 / 未验证 → 40103，不按 OPAQUE 读取）。
 2. `opaque.server.finishLogin` 校验客户端 finish 并派生 `sessionKey`；失败 → 40103。
    `finally` 里删除 server state（无论成败，状态不可复用）。
 3. 口令证明后才做登录入口判定（`AuthPolicyService.assertLoginEntryAllowed`：静态载体 / 通道 → 40137；
@@ -170,12 +187,13 @@ CAP 的**强制时点**不在这里，而在全局 `cap.guard`：风险守卫给
    `{ accessToken, sessionKey, clientType }`（`sessionKey` 为 base64；`clientType` 取 RT 行的
    `client_type`）；客户端必须自行保存 `sessionKey`：登录后的双因子签名靠它派生，服务端不存明文。
    新写入 / 注册 / 改密 / 重置的口令身份 metadata 为 `{format:'opaque-v1',algo:'opaque',version:1}`；
-   存量 admin 空 metadata 兼容。
+   仅 `metadata.format === 'opaque-v1'` 可按 OPAQUE 读取（缺失 / 空 metadata / 旧格式 / 未知格式均
+   不再兼容，`resetRequired` 并经 OTP 重置覆盖）。
 
 ### 2.5 OTP 注册 / 登录链
 
 OTP 既是登录通道，也是受控的**新用户注册 HTTP 通道**（OPAQUE register 不是，见 §6 的 P1-14；
-微信链默认关闭：`app.auth.wechat.authEnable=0`、`newUserSignup` 仍为 1，见 §1）。**2026-12-16 注**：seed 的 email / phone `newUserSignup` 默认为 0，且 admin realm 自助注册还必须显式 `adminSignup: 1`（默认 0，见下）；app realm 自动建号仍看 `newUserSignup`。
+微信链默认关闭：`app.auth.wechat.authEnable=0`、`newUserSignup` 仍为 1，见 §1）。**2026-12-16 注**：这些 `app.auth.*` 键权威存储在 Policy Center `sys_policy_value`（seed 仅保留 5 个前端键）；descriptor 中 email / phone `newUserSignup` 默认 0，admin realm 自助注册还必须显式 `adminSignup: 1`（默认 0，见下），app realm 自动建号仍看 `newUserSignup`。
 
 | 端点                    | 守卫                                                                                           | 请求                                     |
 | ----------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -189,7 +207,8 @@ OTP 既是登录通道，也是受控的**新用户注册 HTTP 通道**（OPAQUE
   （realm 声明 `admin` + `app`）；声明外 40122。原生端 pre-auth 免签由 `@NativePreAuth` 表达。
 - 两个端点挂类级 `@WalnutAdminGuardJwtFree()`，签名仍生效（未登录态按单因子验）。
   类级 `OtpFunctionalGuard` 对两者都生效（读 `app.auth.email` / `app.auth.phone` 的
-  `authEnable`）；`send` 另加 `OtpSendFunctionalGuard`（同组的 `sendEnable`）。
+  `authEnable`，经 Policy Center → `APP:SETTING` 缓存投影）；`send` 另加
+  `OtpSendFunctionalGuard`（同组的 `sendEnable`）。
   配置缺失时 `functional.guard` 的「缓存无此键」分支放行，显式 `sendEnable/authEnable != 1`
   时才 **50301 EndPointUnavailable**。
 - 发送：`OtpService.sendVerifyCode`（P1-9 起先查登录身份）→ `OtpSharedService.sendVerifyCode`
@@ -199,14 +218,15 @@ OTP 既是登录通道，也是受控的**新用户注册 HTTP 通道**（OPAQUE
     （响应形状不区分「已发」与「按策略不发送」，避免匿名 OTP send 变成账号枚举器；频率
     限制仍由 handler 之前的 throttle 执行）。身份存在时不判账号状态 —— 状态留给 verify 的
     `checkUserAndRoleStatus`，不在发送阶段泄露「账号已停用」。
-  - **P0-B 默认关闭自助注册（2026-12-11）**：seed 的 email / phone / github / gitee / google
-    各通道的 `newUserSignup` 统一为 `"0"`（`authEnable` 保持 `"1"`）。默认部署下匿名
-    OTP / OAuth 只能登录已有账号；建号走管理端或显式开启该开关。
+  - **P0-B 默认关闭自助注册（2026-12-11；2026-12-16 迁移）**：email / phone / github / gitee / google
+    各通道的 `newUserSignup` 默认 `"0"`、`authEnable` 保持 `"1"`；这些键已迁入 Policy Center
+    `sys_policy_value`（descriptor 默认保持该口径，seed 只留 5 个前端键，`lint:seed` 禁止迁移键回流）。
+    默认部署下匿名 OTP / OAuth 只能登录已有账号；建号走管理端或显式开启该开关。
   - **BE-02 admin realm 自助注册二次闸（2026-12-16）**：OTP 自动建号目标域由服务端可信载体
     解析（native 恒 `app`；admin 载体才可能是 `admin`），admin realm 必须同时满足
     `newUserSignup=1`、`adminSignup=1` 与端策略/载体允许（`evaluateRealmEntry`，读失败
-    fail-closed）；seed 显式写 `adminSignup: 0` 并由 `lint:seed` 强制。发送端与验证端共用同一
-    注册判据；被禁用的 identity 不发码 / 登录拒 40104。
+    fail-closed）；`adminSignup` 默认 0（Policy Center descriptor / 旧 seed 显式值；`lint:seed`
+    禁入迁移键）。发送端与验证端共用同一注册判据；被禁用的 identity 不发码 / 登录拒 40104。
   - **布尔解析统一（P0-B）**：设置值可能是 `1` / `"1"` / `true`，历史实现 `!!value`
     （字符串 `"0"` 为真）与 `value === 0`（字符串 `"0"` 为假）语义相反。现在 OTP 的
     `newUserSignup` / `authEnable` / `sendEnable` 与 GitHub/Gitee/Google 的
@@ -415,7 +435,7 @@ P2-32 修复后（2026-10-29）：`security-policy`（改密/敏感操作）在 
 - 登录入口不再推导 realm：身份校验通过后取 `sys_user.realm` 作为会话 / AT / RT 的权威域
   （K7a 已落地）。登录前只做载体与登录通道的**允许域**校验：四端静态上限均为 `[admin, app]`
   （K7c 起 miniapp / mobile-app，2026-12-16 起 admin-web / admin-desktop 双域）；统一 OPAQUE
-  双域但 `miniapp` 因 `opaqueClient:false` 被能力闸拒绝；OAuth admin-only，OTP 双域，legacy 微信 app-only；
+  双域且四端均具备 `opaqueClient`（miniapp 经 WXWebAssembly 适配）；OAuth admin-only，OTP 双域，legacy 微信 app-only；
   策略行 `status` / `allowed_login_channels` 只可收窄（读失败 fail-closed 40122）。不一致在身份解析点返回
   **40137**；token / 会话 / RT 行 / 端点声明之间的不一致仍是 **40121**（K6 起没有观察模式开关）。
 - **身份一致性覆盖存量会话**：`validateAccessPayload`（HTTP / WS 共用）与 `getNewAccessToken`
@@ -431,7 +451,7 @@ P2-32 修复后（2026-10-29）：`security-policy`（改密/敏感操作）在 
   `defaultRealm=app`、`adminSelfSignup=false`）；已有账号始终保留 `user.realm`。OTP / Google / Gitee /
   GitHub / 微信（legacy）的新用户自动建号只在对应通道 `newUserSignup=0` 时受控拒绝 **40108**；开关打开时
   正常建号（Google/OAuth 仍 admin-only）。OTP 入口同时放行 `admin-web` / `admin-desktop` / `miniapp` /
-  `mobile-app`；统一 OPAQUE 服务 `admin-web` / `admin-desktop` / `mobile-app`（`miniapp` OTP-only）；
+  `mobile-app`；统一 OPAQUE 服务四端（`admin-web` / `admin-desktop` / `mobile-app` / `miniapp`）；
   管理面 app 自助页 `AppSelfService` 与菜单已落地（admin-web 双域承载）。
 
 #### 3.6.2 clientType 与请求声明
@@ -471,11 +491,11 @@ admin-web（审计是旁路写，不反向影响登录响应）。
 `allowed_login_channels`、`require_device/sign/cap/mfa`、`require_mfa_setup`、`status`。
 迁移内置各端初始行（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`，
 以 contract `ClientType` 为准；四端），有效默认 `on_new_login=reject`
-（与 P1 之前的 40109 语义一致；179350 起行内配置列可为 `NULL`，表示继承 env/默认）。
+（与 P1 之前的 40109 语义一致；179350 起行内配置列可为 `NULL`，表示继承 contract / Policy Center 默认）。
 
-读取顺序：进程内缓存（60s）→ DB 行 → 内置默认 + env 兜底
-（`AUTH_CLIENT_MAX_SESSIONS` / `AUTH_CLIENT_ON_NEW_LOGIN` / `AUTH_CLIENT_REPLACE_SCOPE`）。
-表缺失 / 查询失败回落默认，不阻断登录。**地板（第二轮复审）**：clientType 由客户端自报，未配置端会落到内置默认；因此同 realm 只要有任一策略行，未配置端也会被拉到已配置行的最严值（`max_sessions` / `absolute_ttl_seconds` 取最小，`on_new_login` 取最严，`require_*` 取或；`replace_scope` / `share_token` 不参与地板）。**地板只作用于未配置端**：已配置端保留自己的档位，`absolute_ttl_seconds=null` 也保留 null 让 env 兜底生效。语义：
+读取顺序：进程内缓存（60s）→ DB 行 → 内置契约 / Policy Center 默认（**`AUTH_CLIENT_*` /
+`AUTH_DEFAULT_ABSOLUTE_TTL_*` 与 `client-policy.env.ts` 的 env 兜底层已随 ADR 0046 移除**；旧 env 按
+未知键忽略）。表缺失 / 查询失败回落默认，不阻断登录。**地板（第二轮复审）**：clientType 由客户端自报，未配置端会落到内置默认；因此同 realm 只要有任一策略行，未配置端也会被拉到已配置行的最严值（`max_sessions` / `absolute_ttl_seconds` 取最小，`on_new_login` 取最严，`require_*` 取或；`replace_scope` / `share_token` 不参与地板）。**地板只作用于未配置端**：已配置端保留自己的档位，`absolute_ttl_seconds=null` 继续按 `REALM_POLICY` 默认（admin 7 天 / app 30 天）解析。语义：
 
 - `reject`：同设备已有现役 RT → 40109；超过 `max_sessions` 或 `allow_concurrent=false`
   且其他设备有会话 → 40109。
@@ -498,7 +518,7 @@ P1-7 的初始完成范围是 **admin-web / admin-desktop**；K7c 起四端都�
 | `allowed_login_channels` | 入口策略 / 能力探测    | `NULL` 继承静态通道策略；显式数组与默认取交集（只能收窄，空数组禁用全部通道）                                                                                                                   |
 | `require_device`         | `DeviceGuard`          | `false` 且请求**未提供**合法 deviceId 时跳过；已提供的 deviceId 仍走封禁/锁定/IP 漂移校验                                                                                                       |
 | `require_sign`           | `SignGuard`            | `false` 直接跳过签名校验（端点级 `SignFree` 语义不变）                                                                                                                                          |
-| `require_cap`            | `CapGuard`（前后两次） | `false` 不执行人机验证（Risk 仍评估，只是不消费 challenge）；`NULL` 时按 `capSolver='cap-js'` 默认 true（miniapp false）                                                                        |
+| `require_cap`            | `CapGuard`（前后两次） | `false` 不执行人机验证（Risk 仍评估，只是不消费 challenge）；`NULL` 时四端均具备 CAP 求解能力（`cap-js` / miniapp `cap-wx`）默认 true                                                           |
 | `require_mfa`            | `MFA Guard`            | `true` 取消 visitor 豁免；`false`（默认）保持账号级基线：非 visitor 仍按 `mfa_setup` 判定，但原生端（`miniapp` / `mobile-app`）对 `mfaSetup=false` 放行，浏览器端或 `require_mfa=true` 才 40114 |
 | `require_mfa_setup`      | MFA Guard / 策略       | `NULL` 继承 `REALM_POLICY.mfaSetupRequired`（admin true / app false）；显式覆盖，`require_mfa=true` 时强制                                                                                      |
 
@@ -517,8 +537,9 @@ Device / Sign / CAP 按默认最严档位执行，MFA 回落 `require_mfa=false`
 已能被四端的 Guard / 入口策略消费（含 K7c 的 admin 原生会话与 2026-12-16 双域 Web / Desktop 行）；
 `DeviceGuard` / `SignGuard` / `MFA Guard` / `RiskGuard` 与 `CapGuard` / `LockGuard` 的 deviceId 均走统一
 helper（签名 cookie 优先、`x-device-id` 仅可信通道回落）。`admin-web` / `admin-desktop` / `mobile-app`
-的 `capSolver='cap-js'` 默认要求 CAP（`require_cap=NULL` 继承 true），`miniapp` `capSolver=null`
-保留带 owner / expiresAt 2027-12-31 的等价门禁；`CapGuard` 支持 cookie 优先 + `X-Cap-Token` 回落。
+的 `capSolver='cap-js'`、`miniapp` 的 `capSolver='cap-wx'` 均默认要求 CAP（`require_cap=NULL` 继承 true）；
+2026-12-16 全量上线后 miniapp 的 CAP 等价例外与 2027-12-31 门禁已删除（例外登记表为空），
+`CapGuard` 支持 cookie 优先 + `X-Cap-Token` 回落。
 接入时**不得**用 `SignFree` 或放宽 `require_sign` 来降级。
 
 #### 3.6.4 RT 交付通道
@@ -562,7 +583,7 @@ socket 主动断开已落地：`AuthSessionService.revokeSession` 发 `AUTH_SESS
   的较小值。到点 → **只撤该设备该端 RT + 该 sid 会话键** + **40123**（`getTokenByJti`
   与 `getNewAccessToken` 双闸；同设备其他端不受影响）。
 - reuse detection：旧 jti（`revoked` 且 `revoke_reason='rotate'`）被再次使用时，比较后继
-  现役行年龄与宽限期（`AUTH_RT_REUSE_GRACE_SECONDS`，默认 10s）：
+  现役行年龄与宽限期（代码常量 `AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10` 秒，原公开 env 已移除）：
   - 宽限内 = 并发刷新/多标签竞争 → **40102**（既有语义，不撤销其他会话）；
   - 宽限外 = 疑似盗用 → 只撤销该用户该设备该端该会话（`clientType` + `sessionId`）范围 +
     `[AuthMetrics] rt_reuse_detected` 日志 + **40124**。撤销由事务外的入口闸门执行
@@ -589,10 +610,11 @@ K6 起准入只有一个开关 `AUTH_ADMISSION_MODE`（`observe/entry/all/defaul
 切换顺序、判据与回滚见 [认证运维 Runbook](../permissions/runbook.md)。
 身份一致性（登录入口 / AT 校验 / refresh 轮换）与 CAP / Sign / MFA / Device / Risk 义务
 已无第二套开关：前者始终 enforce，后者只由 `AuthPolicyService` 裁决。
-`AUTH_RT_REUSE_GRACE_SECONDS`、
-`AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN` / `AUTH_DEFAULT_ABSOLUTE_TTL_APP`、
-`AUTH_CLIENT_MAX_SESSIONS` / `AUTH_CLIENT_ON_NEW_LOGIN` / `AUTH_CLIENT_REPLACE_SCOPE`
-是策略兜底与调参面。JWT key ring 的 `JWT_*_KID` / `JWT_*_PREVIOUS_KEYS` 默认零配置（kid=`default`），轮换前先显式设置阶段一 kid。
+`AUTH_RT_REUSE_GRACE_SECONDS`、`AUTH_DEFAULT_ABSOLUTE_TTL_*` 与 `AUTH_CLIENT_*`
+的公开 env 兜底层已随 [ADR 0046](../../adr/0046-backend-env-config-governance.md) 移除：reuse grace 内嵌为
+`AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10` 代码常量，绝对 TTL 默认由 contract `REALM_POLICY` 派生（admin
+7 天 / app 30 天），client policy 走「策略行 > contract / Policy Center 默认」；旧 env 按未知键忽略。
+JWT key ring 的 `JWT_*_KID` / `JWT_*_PREVIOUS_KEYS` 默认零配置（kid=`default`），轮换前先显式设置阶段一 kid。
 
 #### 3.6.8 认证领域事件（P2-6）
 
@@ -641,7 +663,8 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 
 ### 4.1 functional 开关
 
-各 OAuth provider 的开关都读 `APP:SETTING` 的 `app.auth.{google,gitee,github}.authEnable`，
+各 OAuth provider 的开关都读 `APP:SETTING` 的 `app.auth.{google,gitee,github}.authEnable`
+（2026-12-16 起权威值是 Policy Center `sys_policy_value`，经缓存投影供既有 getter 读取），
 经 `@WalnutAdminDecoratorFunctionalGuard` 在业务前拦截：
 
 - 缓存里没有该键 → 放行（零配置可用的既有语义；P1-10 起 Google 已与 gitee/github
@@ -722,8 +745,8 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 | GET `/auth/permissions`                          | 全链                                                                                                                                           | 无                        | — → `AuthCorePermissionsDTO`（菜单树/路由树/权限串/keepAlive/indexMenuName/affixedTabs/internalIframeList；顶层是首个根节点的 children，P3-4）                                                        |
 | POST `/auth/signout`                             | SignFree + DeviceFree + JwtFree + `AuthRequestOriginGuard` + `JwtRefreshGuard`（RT cookie）                                                    | 无                        | — → `true`（清 RT 行 + `RT_JTI` cookie）；跨站 Origin 在 guard 层 40000                                                                                                                               |
 | GET `/auth/keys`                                 | 全链 + `@WalnutAdminDecoratorHasRole([root, developer], OR)`                                                                                   | 角色限制（P0-3）          | — → `{ B: <EncryptResponse 信封> }`（vendor.baidu；visitor / 普通角色 40106）                                                                                                                         |
-| POST `/auth/opaque/login/start`                  | JwtFree + Functional(`authEnable`) + 入口白名单（`admin-web` / `admin-desktop` / `mobile-app`）                                                | 无                        | `{ identifier, identifierType?, start }` → `{ start, identifier }`（canonical userName）；旧 `/auth/opaque/user/login/start` 兼容别名                                                                 |
-| POST `/auth/opaque/login/finish`                 | JwtFree + Functional + `AuthOpaqueUserGuard` + 入口白名单                                                                                      | 无                        | `{ userName, finish }` → `{ accessToken, sessionKey, clientType }` + RT cookie（mobile-app 回 `refreshToken`）；`miniapp` 40122                                                                       |
+| POST `/auth/opaque/login/start`                  | JwtFree + Functional(`authEnable`) + 入口白名单（`admin-web` / `admin-desktop` / `mobile-app` / `miniapp`）                                    | 无                        | `{ identifier, identifierType?, start }` → `{ start, identifier }`（canonical userName）；旧 `/auth/opaque/user/login/start` 兼容别名                                                                 |
+| POST `/auth/opaque/login/finish`                 | JwtFree + Functional + `AuthOpaqueUserGuard` + 入口白名单                                                                                      | 无                        | `{ userName, finish }` → `{ accessToken, sessionKey, clientType }` + RT cookie（mobile-app / miniapp 回 `refreshToken`）                                                                              |
 | POST `/auth/opaque/login/client-error`           | JwtFree + 入口白名单                                                                                                                           | 无                        | `{ userName, clientError }` → 恒 40103；旧 `/auth/opaque/user/login/client-error` 兼容别名                                                                                                            |
 | GET `/auth/opaque/user/status`                   | JWT + 入口白名单 + MFAFree                                                                                                                     | 无                        | — → `{ set, usable, resetRequired }`                                                                                                                                                                  |
 | POST `/auth/password/strength/check`             | 公开只读（SignFree / CapFree / DeviceFree）                                                                                                    | 无                        | `{ prefix }` → `{ prefix, entries: [{suffix,count}] }`；k-anonymity SHA-1 前缀；本地语料 + 可选远端 range；fail-open                                                                                  |
@@ -825,15 +848,25 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
   P1-10 Google 补全均已落地，P2 授权抽象（`AuthorizationProvider` + `PermissionMatcher`）
   也已落地，细节见 §3.6 与计划 §3.2/§3.3。Device / Sign / MFA / Risk 与 CAP / Lock 的 deviceId
   均走统一 helper / `resolveGuardDeviceId`（`5bb3cba5`，未 push，`AU-05` 关闭）。
-  **2026-12-16 已实现（本地分支已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，
-  详见 git log）**：双域 admin-web / admin-desktop、
-  统一 OPAQUE（`/auth/opaque/login/*`，旧 `/auth/opaque/user/login/*` 兼容别名，`opaque-v1`，
-  legacy `app-password-v1` 不读 / `resetRequired`）、中立 QR + 同域确认、标准 CAP + `X-Cap-Token`
-  回落（仅 `miniapp` 保留等价门禁至 2027-12-31）、Policy Center-lite 与统一能力探测；详见
-  ADR 0043 / 0044 / 0045 与 [realm 计划 §12](../../plans/auth-realm-capability-unification-plan.md)。
+  **2026-12-16 已实现（本地分支已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，其后含清理、文档与
+  新波次工作区改动，详见 git log）**：双域 admin-web / admin-desktop、
+  统一 OPAQUE（`/auth/opaque/login/*`，旧 `/auth/opaque/user/login/*` 兼容别名，**仅 `opaque-v1`
+  可读**，非 `opaque-v1` 不读 / `resetRequired`，旧格式识别分支删除、历史迁移 / 审计保留）、
+  中立 QR + 同域确认、标准 CAP + `X-Cap-Token` 回落（**miniapp 已全量接入 `cap-wx` + OPAQUE，
+  等价例外 / 2027 门禁移除**）、Policy Center v1 后端 + Admin UI（`/system/policy-center` 五 tab /
+  FamilyEditor / CodeMirrorMerge diff / 回滚 / 模式 / 例外 / simulate / 菜单 + 权限 + locale seed；目录 /
+  effective / revision / diff /
+  simulate / mode / rollback，当前决策分支仍按 enforce 语义读取）+ `app_setting` 迁移（16 键迁入
+  `sys_policy_value`、HKDF 代码不变量、seed 仅 5 前端键）、env 治理（单一 `env-registry`、移除
+  `AUTH_CLIENT_*` / TTL / reuse grace / device trust 公开 env 与旧开关）、统一能力探测；详见
+  ADR 0043 / 0044 / 0045 / 0046、
+  [realm 计划 §12](../../plans/auth-realm-capability-unification-plan.md)、
+  [app_setting 迁移计划](../../plans/auth-config-policy-center-migration-plan.md) 与
+  [env 治理计划](../../plans/backend-env-config-governance-plan.md)。
   app 默认角色 `app-user` 已在 179349 落地；旧 app-password 模块 / 路由 / 设置 / `@node-rs/argon2`
   已移除（旧行仅惰性残留）；微信入口是 legacy / 默认关闭，不是当前登录方式。
-  `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` 已删除（K6）；身份一致性始终 enforce。
+  `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 已删除（K6 及 env 治理）；
+  身份一致性始终 enforce。
 - **2026-12-11 安全复审修复**：
   - **P0-C（已修复）**：响应体是否回 RT jti 改按 **RT 行 `client_type`**（`shouldExposeRefreshTokenInBody`）；
     浏览器自报 `x-client-type: miniapp` 只触发观察日志，body 里不会出现 jti。

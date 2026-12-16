@@ -94,7 +94,7 @@ flowchart LR
 
 - **授权指标**：`AppTechCacheAuthzService` 在进程内累计 `versionChecks`、`versionCurrent`、`versionStale`、`liveSnapshotHits`、`liveSnapshotMisses`；每 500 次版本检查打一行 `[AuthzMetrics]`，含 `staleRate`。单测/诊断可调 `getMetricsSnapshot()`。
 - **认证领域事件**：`AuthAuditService` 发 `[AuthAudit] { type, outcome, userId, actorId, targetUserId, realm, clientType, deviceId, sessionId, reason, meta }` 结构化日志，并在进程内按 `type` / `outcome` 计数（`getMetricsSnapshot()` / `resetMetrics()`）。事件覆盖登录、登出、用户自助踢人、管理员踢人、全端登出/安全策略、设备踢/封禁、顶号替换、按 sid 踢、step-up、RT 重用；不写 token、验证码、口令或 PII，也不新增表。
-- **RT 重用指标**：refresh 链检测到旧 jti 超过 `AUTH_RT_REUSE_GRACE_SECONDS`（默认 10 秒）被重放时打 `[AuthMetrics] rt_reuse_detected`（带 userId / deviceId / jti / 后继行创建时间）+ `[AuthAudit] rt_reuse_detected`，随后撤销该设备全部端会话并返回 40124。
+- **RT 重用指标**：refresh 链检测到旧 jti 超过宽限（代码常量 `AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10` 秒，原公开 env 已移除）被重放时打 `[AuthMetrics] rt_reuse_detected`（带 userId / deviceId / jti / 后继行创建时间）+ `[AuthAudit] rt_reuse_detected`，随后撤销该设备全部端会话并返回 40124。
 - **风控降级**：非敏感端点风控不可用时放行，但响应壳带 `meta.riskDegraded`（`no-device-id` / `risk-evaluation-failed` / `risk-recommendation-missing`）；敏感端点直接 40667，不进入响应壳。
 - **在线监控**：服务端权威会话列表走 `GET /auth/sessions`（`auth_refresh_token` 现役行）；`app_monitor_user` 仍由心跳维护，`auth` 字段是客户端自报，只影响监控页「已登录」标记，不参与数据关联。真正的用户关联只看验签 AT 的 `userId`。
 - **Prometheus 指标**：R3-B0 起有 opt-in 的 `/internal/metrics`（独立 Registry + `walnut_auth_*` 业务指标 + `walnut_process_*` / `walnut_nodejs_*` 默认进程指标）。日志型指标（`[AuthzMetrics]` / `[AuthAudit]` / `[AuthMetrics]`）继续保留：抓取失败或未启用端点时仍可按日志检索，二者不是替代关系。
@@ -199,3 +199,4 @@ scrape_configs:
 - [数据域与 techniques](../modules/system-data.md) §2 —— 双日志体系的表结构、软删快照与恢复。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-6（重用检测指标）、P1-2（审计按 clientType 筛选）、可运维目标（在线会话列表/按会话踢人）。
 - **R3-B0 已接线**：`/internal/metrics` 端点、`walnut_auth_*` 业务指标与标签白名单见 §4.3.2。`sys_log_auth` 已有 `client_type` / `realm`；`sys_log_operate` 还没有这两列（权限变更审计目前只能按操作人/设备归因）。多副本聚合仍由 Prometheus 抓取侧完成（每实例一个 Registry），本页不承诺集中式告警规则。
+- **2026-12-16 Policy Center 审计**：策略值 / 模式 / rollback 写入在 `sys_policy_revision` 留 append-only 记录（policyKey / scope / before / after / actor / reason / mode / effectiveAt / expiresAt / version），并同步 `sys_log_operate`；策略变更目前尚无独立 Prometheus 指标家族，按 `[AuthAudit]` / 操作日志与 revision 表排查。**决策分支仍按 enforce 语义读取**（observe 只是已持久化 / 审计 / effective 展示的模式，不是决策旁路）。

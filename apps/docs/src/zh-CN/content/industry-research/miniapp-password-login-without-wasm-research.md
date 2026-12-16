@@ -2,6 +2,13 @@
 
 > **状态：调研 · 2026-12-12 定版（as-of 快照，不随代码维护）。**
 >
+> **2026-12-16 现状追记（优先于下文）**：WXWebAssembly 路径已验证并**全量上线**——miniapp 采用
+> 标准 CAP（`capSolver:'cap-wx'`）+ 统一 OPAQUE（`opaqueClient:true`，密码登录 / 设置 / 修改 UI +
+> 强度检查），构建期抽取 cap/opaque WASM 与 glue（`apps/miniapp/scripts/extract-wasm-assets.ts`）；
+> 原「传统口令 + Argon2id」与纯 JS OPAQUE 路线均未采用；CAP 等价例外 / 2027 门禁已移除（例外登记表
+> 为空）；DevTools 闭环通过（unit 512/51 files、build 主包 1688.4 KB/2048.0 KB、automator 10/10、
+> 真实后端 auth-wasm e2e 1/1），iOS / Android 真机兼容性待人工。全文保留调研时点判断与威胁模型。
+>
 > **范围**：小程序运行期没有标准 `WebAssembly` 的前提下，如何落地「账号密码 + 手机验证码 +
 > 邮箱验证码」登录；重点评估**纯 JS OPAQUE**、**SRP/PAKE**、**传统口令 over TLS**、
 > **OTP 优先**四条路线，并回答「是否值得为小程序做纯 JS OPAQUE」。

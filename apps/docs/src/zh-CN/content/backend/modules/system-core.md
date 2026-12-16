@@ -131,12 +131,14 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 | `global`（缺省） | 恒返回 `globalValue`                                        | 用户行上的 `role_mode` 不参与权限计算 |
 | `local`          | 读用户行 `roleMode`（`localKey`），缺失时回退 `globalValue` | SWITCH / COMBINE 由每个用户自己决定   |
 
-**零配置默认（P2-9 已修，2026-10-28）**：`app_setting` 无该行时，
-`appSettings.cache.ts` 的 `defaultFunctionalRole` 是
-`{ scope: global, globalValue: combinable, localKey: 'roleMode' }` —— 即默认部署下
-**所有用户的全部角色菜单与权限串都被合并**，用户行上的 `role_mode` 被权限计算忽略。
-把 setting 改成 `scope: local` 后，用户自身 `role_mode` 才生效（`permission-chain.api-spec.ts`
-的 SWITCH/COMBINE 对照用例即按这个手法切换）。
+**零配置默认（P2-9 已修，2026-10-28；2026-12-16 迁移）**：`app.functional.role` 现权威存储在 Policy
+Center `sys_policy_value`（经 `APP:SETTING` 缓存投影供既有 getter 读取；descriptor 默认默认
+`{ scope: global, globalValue: combinable, localKey: 'roleMode' }`）；缺行 / 零配置时
+`appSettings.cache.ts` 的 `defaultFunctionalRole` 同样回该值 —— 即默认部署下**所有用户的全部角色菜单
+与权限串都被合并**，用户行上的 `role_mode` 被权限计算忽略。把角色配置改成 `scope: local` 后，用户
+自身 `role_mode` 才生效（`permission-chain.api-spec.ts` 的 SWITCH/COMBINE 对照用例即按这个手法切换）；
+更新 `app.functional.role` 须经 Policy Center（通用 `/app/setting` 写迁移键返回 40000），写后保持
+epoch bump + 授权快照失效语义且不强制重登。
 
 > 注意 effective roleMode 与用户行 `role_mode` 是**两层判据**：权限守卫（root / visitor 短路、
 > MFA 豁免、数据权限合并）与菜单 / 权限串计算读 effective 值；`me/role/switch` 的准入写的是

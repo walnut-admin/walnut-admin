@@ -216,8 +216,10 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态body排序串|timestamp=<ms>|n
 | 未登录（`req.user` 为空） | 设备握手得到的 `aesKey`（base64url 字符串的 UTF-8 字节）                          | `HMAC-SHA256(raw, aesKey)`     |
 | 已登录                    | `HKDF-SHA256(ikm = SHA256(sessionKey), salt = aesKey, info = hkdfInfo, len = 32)` | `HMAC-SHA256(raw, derivedKey)` |
 
-- `hkdfInfo` 来自 `APP:SETTING` 的 `app.crypto.hkdfInfo`，缺省 `walnut-admin-api-sign-v1`；
-  握手第二步的响应会把它一起返回，客户端据此派生。
+- `hkdfInfo` 是代码 / 契约不变量 `WalnutAdminConstCryptoHKDFInfo`（`API_SIGN: 'walnut-admin-api-sign-v1'`，
+  位于 `apps/server/libs/const/src/app/setting.ts`），**不再从 `APP:SETTING` / `app_setting` 读取**
+  （Policy Center 目录只读投影为 invariant；不可通过 DB / env / 管理端放宽）；握手第二步的响应
+  会把它一起返回，客户端据此派生。
 - 服务端只存 `SHA256(sessionKey)`（`AUTH:SESSIONS` 的 `authSessionKeyHash`），HKDF 直接以
   该 hash 作为 ikm（等价于 `SHA256(sessionKey)` 再派生）；客户端持有原始 sessionKey。
 - 已登录请求的双因子派生失败**不再降级单因子**（P0-2 修复）：直接 40112。未登录请求仍走
@@ -245,9 +247,10 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态body排序串|timestamp=<ms>|n
 cap.js 本身的接入方式、前端 widget 的挑战/兑换两段、以及 40116（要交互）/ 40117（无感刷新）两条
 重试路的完整时序见 [cap.js 人机校验](../../shared/capjs.md)；本节只写**守卫侧**的口径。
 
-- 挑战参数来自 `app.global.capjs.config`，缺省
+- 挑战参数来自 `app.global.capjs.config`（2026-12-16 起权威存储在 Policy Center `sys_policy_value`，
+  经 `APP:SETTING` 缓存投影供既有 getter 读取），缺省
   `{ count: 10, size: 16, difficulty: 4, ttl: 3600, throttleLimit: 4, throttleTtl: 60 }`。
-- **`ttl` 的权威单位是「秒」**（与 `apps/server/db/seed/app_setting.json` 的 `"ttl":3600` 一致）。
+- **`ttl` 的权威单位是「秒」**（与 descriptor 默认 `"ttl":3600` 一致）。
   三个消费方的换算**只允许**走 `apps/server/libs/const/src/app/cap.ts` 的 `resolve*`：
   `expiresMs = ttl * 1000`（cap.js 要毫秒）、cookie `maxAge = ttl * 1000`（Express 要毫秒）、
   校验缓存 `ttl = min(ttl, 20min)`（Redis 要秒）。
@@ -391,9 +394,12 @@ User 0.2、UserDevice 0.3。
   `/socket/` 与静态 `location /` 全部为覆盖式（`$remote_addr`）并带 `X-Real-IP`；新增任何
   后端入口都必须照此写。
 
-- 永久黑名单存在 `APP:SETTING` 的 `app.global.ipBlackList`（JSON 数组），写入走 setting
-  repo 并触发配置缓存刷新；临时黑名单是 Redis `risk:ip_blacklist:<normalizedIp>`，
-  TTL 1800 秒，IPv6 的冒号会替换为下划线，本地 IP 统一 `127.0.0.1`。
+- 永久黑名单键 `app.global.ipBlackList`（JSON 数组）**2026-12-16 起权威存储在 Policy Center
+  `sys_policy_value`**，经 `APP:SETTING` 缓存投影供 `getAppSettings()` / IP Guard 读取；运行时写入经
+  `IWalnutAdminBlacklistRepository` 端口走 `PolicyCenterService.updateFamilyValueSystem`（系统 actor +
+  revision + 缓存投影），不再写 `app_setting`；旧库遗留 `app_setting` 行只作兼容回读。临时黑名单是
+  Redis `risk:ip_blacklist:<normalizedIp>`，TTL 1800 秒，IPv6 的冒号会替换为下划线，本地 IP 统一
+  `127.0.0.1`。
 - 黑名单路径：`WALNUT_ADMIN_PERMANENT_BLACKLIST_PATHS`（`/admin`、`/wp-admin`、`/.env` 等）。
   `security.guard` 只覆盖已路由请求；未命中路由的扫描路径由 `BlacklistPathMiddleware`
   （`forRoutes('*')`，用 `originalUrl`）兜底：命中即把 `realIp` 写入永久黑名单并回 **40610**
@@ -439,9 +445,10 @@ User 0.2、UserDevice 0.3。
   自此真实生效。
 - **P2-11（已修复，2026-10-29）**：nonce 去重改为单命令 `SET NX EX`，并发同 nonce 恰一通过
   （guard-matrix 新增 `Promise.all` 双请求用例）。
-- **P2-15（已修复，2026-10-28）**：永久 IP 黑名单的锚点行 `app.global.ipBlackList` 由 seed
-  显式落盘（`apps/server/db/seed/app_setting.json`，值与读腿同为 JSON 字符串数组），
-  `check-seed` 新增机械判据防止未来再导出时丢行。
+- **P2-15（已修复，2026-10-28；2026-12-16 迁移）**：永久 IP 黑名单键 `app.global.ipBlackList`
+  已随 `app_setting` 迁移迁入 Policy Center `sys_policy_value`（seed 仅保留 5 个前端配置键，
+  `lint:seed` 禁止迁移键回流入 seed）；运行时写入经端口走 `PolicyCenterService.updateFamilyValueSystem`。
+  旧库遗留 `app_setting` 行仅作兼容回读来源。
 - **P2-12（已修复，2026-10-28）**：踢下线（force-quit / admin-kick）在撤 RT 之外，事务
   提交后按设备清 `AUTH:SESSIONS` / `AUTH:MFA:VERIFIED`（P2-3 后设备维度权限缓存已无读写方，
   不再清）；配合 JWT 会话键校验，旧 AT 立即失效。

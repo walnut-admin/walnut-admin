@@ -10,7 +10,7 @@ MFA 解决「第一因子（AT）之外，再来一个只有本人才有的证�
 
 - **TOTP**：绑定成功后服务端保存加密 secret 与备用码；验证时校验 6 位码或一次性备用码。
 - **WebAuthn**：注册后保存凭证公钥；验证时校验断言（origin / rpID / counter）。
-- **设备可信**：第二因子验证成功后可把当前设备标记为 `trusted`（30 天），影响后续 AT 的 `mfaVerified`。
+- **设备可信**：第二因子验证成功后可把当前设备标记为 `trusted`（30 天，代码常量 `AUTH_DEVICE_TRUST_DAYS_DEFAULT = 30`，原公开 env 已移除），影响后续 AT 的 `mfaVerified`。
 - **全局 MFA 守卫**：已登录非 visitor 用户必须 `mfaSetup=true`；否则 40114。未在本设备证明过第二因子则 40115。
 - **visitor 豁免按 effective 口径**：只有 effective 角色集合**恰好只有 visitor** 才跳过 MFA（SWITCH 当前 visitor / COMBINE 只绑定 visitor）。`visitor + 业务角色 COMBINE` 不豁免；`auth_client_policy.require_mfa=true` 时该端取消 visitor 豁免，所有账号都要完成 MFA。授权端口异常时 fail-closed（不跳过 MFA）。
 - **ticket**：只有**首次开启** MFA 成功后签发的一次性短时凭证，用于 `/auth/mfa/verify` 收尾；换绑不签发。
@@ -129,9 +129,11 @@ flowchart LR
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-7（按 clientType 声明是否需要 MFA）与 P0-A 的安全复审背景。
 - [认证全链](../modules/auth.md) §3.4 —— `auth/mfa/verify` 与 system 两个验证通道的现行口径。
 - **P1-7 现状**：`require_mfa` 已由 `mfa.guard` 按 `(realm, client_type)` 消费（`true` 取消 visitor 豁免，`false` 保持账号级基线），四端都已接线（K7c 起 `(admin, miniapp)` / `(admin, mobile-app)` 也走现役策略行）。MFA Guard 读 deviceId 已走统一 helper（签名 cookie 优先、`x-device-id` 回落）；CAP / Lock 的 deviceId 已由 Round 2 本地提交 `5bb3cba5` 统一走 `resolveGuardDeviceId`（未 push，`AU-05` 关闭）。管理员在 `miniapp` / `mobile-app` 的 OTP 登录后必须先完成 MFA verify（否则业务端点 40115）。`auth/mfa/verify` 若被会话管理 API 取代，§3 与 §4 的收尾路径也要同步。
-- **2026-12-16 实现**：admin native 登录观察期的 **MFA verify 失败率**指标已落地为
+- **2026-12-16 实现 + 新波次**：admin native 登录观察期的 **MFA verify 失败率**指标已落地为
   `walnut_auth_mfa_verify_total{realm, client_type, factor, result}`（阈值 > 5% 或 2× 基线；
-  失败率 = `failure / (success + failure)`）；`mobile-app` / `admin-desktop` 标准 CAP 已实现，MFA 前置不变
-  （ADR 0043 / 0044）；`miniapp` 保留 CAP 等价门禁至 2027-12-31；30 天观察执行与外部看板 / 告警接线仍待
-  上线；见 [Runbook](./runbook.md#native-observation)。新增策略字段 `require_mfa_setup` 可显式覆盖
-  realm 默认的 MFA 绑定要求（`allowed_login_channels` / `require_mfa_setup` 在 admin 策略页可编辑）。
+  失败率 = `failure / (success + failure)`）；标准 CAP 已覆盖四端（`admin-desktop` / `mobile-app`
+  `cap-js`，`miniapp` `cap-wx` 经 WXWebAssembly），miniapp 的 CAP 等价例外与 2027-12-31 门禁已移除，
+  MFA 前置不变（ADR 0043 / 0044）；30 天观察执行与外部看板 / 告警接线仍待上线；见
+  [Runbook](./runbook.md#native-observation)。新增策略字段 `require_mfa_setup` 可显式覆盖 realm
+  默认的 MFA 绑定要求（`allowed_login_channels` / `require_mfa_setup` 在 admin 策略页可编辑）；Policy
+  Center v1 后端 + Admin UI 已落地（策略键迁入 `sys_policy_value`；admin `/system/policy-center` 五 tab / FamilyEditor / diff / 回滚 / 模式 / 例外 / simulate 已可用；当前决策分支仍 enforce-only，见 ADR 0045 / 0046 与 [app_setting 迁移计划](../../plans/auth-config-policy-center-migration-plan.md)）。

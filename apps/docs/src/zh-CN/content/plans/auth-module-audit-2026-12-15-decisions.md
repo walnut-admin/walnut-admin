@@ -6,7 +6,9 @@
 > 记住我等）追加在文末「2026-12-16 所有者决策记录」节，原 D-01..D-13 正文保留为历史记录。
 > **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；历史批次已提交 `95719150..d05fafc2`；
 > Round 2 代码已本地提交 `5bb3cba5..65936b1d`；后续 P0–P3 / CAP / P2 客户端实现（`55c65056..cef6ef77`）、
-> 最终清理与文档同步均已提交本地分支（未 push；详见 git log）。
+> 最终清理与文档同步均已提交本地分支（未 push；详见 git log）；**2026-12-16 最终新波次**（miniapp
+> WXWebAssembly 全量上线 / 严格 `opaque-v1` / Policy Center v1 后端 + Admin UI + `app_setting` 迁移 / env 治理 /
+> 文档收口）在工作区（未提交），见文末 O-12。
 > **定位**：记录本轮审计—修复—复审中做出的难逆、产品与安全姿态决策：背景、选项、推荐与选择、理由、影响、可逆性；不复制 [总计划](./auth-module-audit-plan.md)、[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md) 与 [遗留台账](./auth-module-audit-2026-12-15-ledger.md) 的正文。
 > **读者**：次日复核的仓库所有者、Auth/安全/架构负责人。
 > **口径**：每条决策都标记「夜间默认执行」与可逆性；涉及所有者拍板的条目以本文为唯一记录入口，不散落在代码注释或聊天记录里。
@@ -394,6 +396,72 @@
 - **详细记录**：[realm 能力矩阵统一计划](./auth-realm-capability-unification-plan.md) §12、
   [遗留台账](./auth-module-audit-2026-12-15-ledger.md)（AU-15/16/26/27/28 关闭；AU-29/30 部分交付）、
   [夜间任务留痕](./overnight-worklog.md) 最终节。
+
+### O-12 · 2026-12-16 最终新波次：miniapp 全量上线 / 严格 `opaque-v1` / Policy Center v1 后端 / env 治理 {#o-12}
+
+- **范围（工作区未提交）**：
+  - **miniapp WXWebAssembly 全量上线**：contract `CLIENT_CAPABILITIES` 将 `miniapp` 设为
+    `capSolver:'cap-wx'`、`opaqueClient:true`；标准 CAP WASM 与 OPAQUE WASM / glue 经
+    `apps/miniapp/scripts/extract-wasm-assets.ts` 抽取到 `src/assets/wasm`；统一 OPAQUE 登录 /
+    用户端点接受 miniapp；密码登录 / 设置 / 修改 UI + 强度检查落地；迁移
+    `1793600000000-EnableMiniappWasmCapOpaque`；删除 miniapp CAP 等价例外、2027-12-31 门禁常量 /
+    env / overrides（例外登记表为空）；`auth-request-origin.guard.ts` 新增原生载体
+    servicewechat.com Referer 豁免。
+  - **严格 `opaque-v1`**：`apps/server/libs/identity/src/user_identity/opaque-format.ts` 仅接受
+    `metadata.format === 'opaque-v1'`；缺失 metadata / 旧 `app-password-v1` / 未知显式格式一律不按
+    OPAQUE 读取（`resetRequired`、40103 等时假计算、OTP 重置覆盖为 `opaque-v1`）；旧格式识别分支
+    删除，历史 migration / audit 保留；旧 app-password 模块 / 路由 / 设置 / 依赖不再存在。
+  - **Policy Center v1 后端 + Admin UI + `app_setting` 迁移**：新领域模块
+    `apps/server/libs/auth/src/modules/policy-center/**`；迁移 `1793610000000-PolicyCenter` 建
+    `sys_policy_value` / `sys_policy_revision` / `sys_policy_mode`；四类边界（invariant /
+    bounded-tunable / time-bound-exception / bootstrap-kill-switch）、不变量只读、revision
+    append-only + CAS + reason / actor + 审计 + rollback；admin API `/system/policy-center/*` 与权限
+    `system:policy-center:{list,read,update,simulate,rollback}` seed（developer 全授、admin
+    list/read/simulate、visitor/root 不授）；seed 同步落 System catalog 下可见菜单 `PolicyCenter`
+    （path `policy-center`，component `system/policy-center/index`，title `sys.menu.system.policyCenter`）
+    - developer/admin 角色菜单授权 + `sys_locale.json` 的 `sys.menu.system.policyCenter` /
+      `sys.policyCenter.*` zh/en 文案；16 个 `app_setting` 安全策略键迁入 `sys_policy_value`
+      （`app.auth.*` 10、`app.global.{capjs.config,forceQuit.config,ipBlackList,osWhiteList,
+      browserWhiteList}` 5、`app.functional.role` 1 并吸收 `app.default.role`）；`app.crypto.hkdfInfo`
+      改代码 / 契约不变量 `WalnutAdminConstCryptoHKDFInfo`；seed 仅 5 个前端键 + `lint:seed` 禁入；
+      通用 `/app/setting` 写迁移 / 退役键 40000 并委托 Policy Center；`APP:SETTING` 缓存投影合并策略值；
+      角色默认校验共享并保持 epoch / 授权快照失效语义。
+  - **Policy Center Admin UI（同日后续落地）**：`/system/policy-center` 页面（System 菜单
+    `PolicyCenter`）五 tab —— Catalog & Effective Values、History & Rollback、Modes、Exceptions、
+    Simulate；schema 驱动 `FamilyEditor`（表单 + JSON 模式、CAS `expectedVersion` + `reason`、
+    invariant / dedicated-endpoint 行只读禁用）；revision 详情字段 diff + CodeMirrorMerge
+    before/after 对比 + 回滚 modal；mode observe / enforce + 到期校验；exceptions 只读视图；simulate
+    多 section dry-run 编辑器与结果表 / 摘要；按 `system:policy-center:{list,read,update,simulate,
+    rollback}` 权限门控并含 visitor 只读提示；zh/en 文案来自 seed + 页面 fallback；测试 32 文件 /
+    287 用例（新增 34 用例 / 3 文件）、typecheck/build、定向 eslint/oxfmt、`lint:seed`、后端 seed
+    drift specs 16 用例通过。
+  - **env / config 治理 Phase 0**：`env-registry.ts`（单一分类 / 生命周期 / 模板期望 / retired 账本；
+    2026-12-16 快照 99 活跃 = 79 validated + 14 内部 / 运行期 + 6 test-only，16 retired）+ parity /
+    drift 门禁 + 禁止 allowlist 外裸读 `process.env`；移除 `AUTH_REALM_ENFORCE` /
+    `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 与 `AUTH_CLIENT_*` /
+    `AUTH_DEFAULT_ABSOLUTE_TTL_*` / `client-policy.env.ts` 兜底层；`AUTH_RT_REUSE_GRACE_SECONDS`（10）
+    与 `AUTH_DEVICE_TRUST_DAYS`（30）改代码常量；cleanup 保留三内部过渡 env（待 Policy Center
+    `auth.cleanup.retention` 消费接线）。
+- **验证（已知口径，不扩大）**：miniapp DevTools 闭环通过——unit 512/51 files、production build 主包
+  1688.4 KB / 2048.0 KB、automator 既有 e2e 10/10、真实后端 `MINIAPP_REAL_AUTH_E2E=1` auth-wasm
+  e2e 1/1（cap-wx 能力、CAP token 缓存命中、OTP 登录、OTP 重认证设密、OPAQUE 登录、refresh 轮换、
+  旧口令拒绝、改密、新口令登录；console 0 error）；DevTools 当前构建无 `selectComponent('.page-shell')`，
+  QR 入口由能力声明 + 既有 mock 扫码页 automator 覆盖。Policy Center 后端 / Admin UI / env 治理有
+  实现批次的单测与定向 PG/Redis 规格；**Admin UI**：admin 32 文件 / 287 用例（新增 34 用例 / 3 文件：
+  `apps/admin/src/api/system/__tests__/policy-center.test.ts`、
+  `apps/admin/src/views/system/policy-center/__tests__/{policy-center,messages}.test.ts`）、admin
+  typecheck/build、定向 eslint/oxfmt、`lint:seed`、后端 seed drift specs 16 用例通过；**文档收口批次
+  只跑文档门禁，不重跑完整服务端测试 / integration**。
+- **未验证 / 后续交接**：miniapp iOS / Android 真机、低版本基础库、性能 / 内存（人工兼容性清单
+  保留）；observe 决策分支语义与接线（模式已持久化 / 审计 / 到期 / effective / simulate，但**消费方
+  决策分支当前仍按 enforce 语义读取**，无 fail-open）、cleanup / 观察 / 风险阈值消费接线；旧库遗留
+  `app_setting` 行清理与 legacy 回读移除；OpenAPI / schema / auth manifest 由集成批次统一重生成；
+  多实例仍延后；旧行宽限期清理与真机 mobile CAP / OPAQUE 未执行；无 commit / push。
+- **详细记录**：[realm 计划 §12.4](./auth-realm-capability-unification-plan.md#implementation-status)、
+  [app_setting ↔ Policy Center 迁移计划](./auth-config-policy-center-migration-plan.md)、
+  [后端 env / config 治理计划](./backend-env-config-governance-plan.md)、
+  [遗留台账](./auth-module-audit-2026-12-15-ledger.md)（AU-28/AU-29 关闭；AU-31 保留 observe 分支 / 消费接线 / legacy 清理；AU-32/33 交接）、
+  ADR 0043 / 0044 / 0045 / 0046 与 [夜间任务留痕](./overnight-worklog.md)。
 
 ## 相关文档
 

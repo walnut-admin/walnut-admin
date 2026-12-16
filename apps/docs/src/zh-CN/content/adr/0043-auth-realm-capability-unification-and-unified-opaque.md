@@ -70,9 +70,11 @@ Auth 模块在 2026-12 已落地 K7「账号定 realm」、app realm OTP / 账�
   `admin-desktop` 使用 OPAQUE。
 - 登录标识支持 `userName` / 已验证邮箱 / 已验证手机号解析到账号；realm 从账号读取，登录请求
   不携带 realm；OPAQUE 的 canonical identifier 使用账号 `userName`。
-- 旧 app Argon2id（`app-password-v1`）**硬切**：不转换、不双写、不双读、不保留先旧口令登录再
-  升级的窗口；旧行视为「需重置口令」，用户经 OTP 证明后重新设置 OPAQUE 口令；随后移除
-  `/auth/app/password/*` 与 Argon2 旧路径。回滚以 OTP 登录 / 重置为兜底，不承诺恢复旧口令。
+- 旧 app Argon2id（`app-password-v1`）及任何非 `opaque-v1` 的遗留 / 未知口令格式**硬切**：不转换、
+  不双写、不双读、不保留先旧口令登录再升级的窗口；旧行视为「需重置口令」
+  （`resetRequired`），用户经 OTP 证明后重新设置 OPAQUE 口令；`/auth/app/password/*` 与 Argon2
+  旧路径已移除。历史迁移与审计保留，但新 OPAQUE 登录路径只接受
+  `metadata.format='opaque-v1'`。回滚以 OTP 登录 / 重置为兜底，不承诺恢复旧口令。
 - 开关口径：保留全局 `app.auth.opaque` 开关，并通过 `auth_client_policy` 的
   `allowed_login_channels` 按 `(realm, clientType)` 收窄 / 灰度；不新增按 realm 独立的第二套
   口令开关。
@@ -80,8 +82,10 @@ Auth 模块在 2026-12 已落地 K7「账号定 realm」、app realm OTP / 账�
   （弱口令 / 已泄露口令集）：客户端只发送 SHA-1 前缀，不在前端内置弱口令列表，也不上送明文
   或完整哈希。OPAQUE 服务端不见明文，因此强度校验与后端 k-anonymity 检查共同构成口令策略，
   不能把客户端校验声称为服务端已见明文的强制。
-- 小程序在 `WXWebAssembly` 验证通过前隐藏密码登录 / 设置入口、只开放 OTP（+ legacy 微信默认
-  关闭）；失败回退与 CAP 过渡见 [ADR 0044](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)。
+- 小程序经 `WXWebAssembly` 适配后已接入统一 OPAQUE 与标准 CAP（`capSolver:'cap-wx'`、
+  `opaqueClient:true`，密码登录 / 设置 / 修改 UI 已落地），不再保持 OTP-only；原过渡门禁与
+  2027 例外已移除，见 [ADR 0044](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)。
+  iOS / Android 真机兼容性仍待人工验收，不以 DevTools 结果冒充实机通过。
 - 「记住我」**保留既有加密保存口令行为，对所有用户一致**（admin realm 与后续在 admin-web /
   admin-desktop 登录的 app realm 普通用户）；小程序保持只记用户名、不保存密码。所有者 2026-12-16
   明确保留该行为并**接受残余风险**（同源 XSS / 本地解锁用户等可解密，OPAQUE 不阻止重放），不改为
@@ -117,8 +121,9 @@ Auth 模块在 2026-12 已落地 K7「账号定 realm」、app realm OTP / 账�
 - 服务端提供默认拒绝、无 DB / Redis 依赖的纯函数 resolver，统一产出登录入口、注册、QR 确认、
   访问与义务决策（含 `reason` / `policyVersion` / `readFailed`）；`AuthPolicyService`、guard
   与业务服务逐步委托它，不在业务代码新增 realm 特判。
-- 策略读取失败按 fail-closed 处理（入口拒绝、不缓存失败结果）；策略行 / env 只能收窄静态
-  声明上限，不能放宽 realm 安全下限。
+- 策略读取失败按 fail-closed 处理（入口拒绝、不缓存失败结果）；策略行只能收窄静态
+  声明上限（`AUTH_CLIENT_*` / 默认 TTL 的 env 兜底层已随 [ADR 0046](./0046-backend-env-config-governance.md)
+  移除），不能放宽 realm 安全下限。
 - 策略字段通过 seed / 配置与 admin 策略页生效；admin 策略页已可编辑 `allowed_login_channels` /
   `require_mfa_setup`（2026-12-16 实现）；声明层与 resolver 的版本 / 审计 / dry-run /
   observe-enforce 与外部 PDP 触发条件见 [ADR 0045](./0045-internal-typed-policy-center-evolution.md)。
@@ -168,9 +173,10 @@ Auth 模块在 2026-12 已落地 K7「账号定 realm」、app realm OTP / 账�
   策略行运行时收窄；登录页保留按方式独立的表单；策略字段通过 seed / 配置与 admin 策略页生效；
   「记住我」按所有者 2026-12-16 决定保留既有加密保存口令（所有用户一致，接受残余风险，
   不阻塞本决策实施；见 O-10）。
-- 约束：管理面 API 恒为 admin-only；app 用户只能拿 realm 隔离菜单与双域自助接口；策略 / env
-  不得突破静态声明上限或 realm 安全下限；任何入口不得信任客户端自报 realm；旧 app-password
-  不得被新 OPAQUE 登录路径读取；miniapp 在验证前不得开放密码入口。
+- 约束：管理面 API 恒为 admin-only；app 用户只能拿 realm 隔离菜单与双域自助接口；策略不得
+  突破静态声明上限或 realm 安全下限；任何入口不得信任客户端自报 realm；非 `opaque-v1`
+  （含旧 app-password / 未知格式）不得被新 OPAQUE 登录路径读取；miniapp 已具备 `opaqueClient:true`
+  与 `cap-wx` 能力，密码入口不再受过渡门禁隐藏。
 - 实施状态（2026-12-16，最终实现记录）：**P0–P3 主路径已实施并提交到本地分支**
   （`feat/auth-module-audit` 已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，
   详见 git log）：
@@ -194,24 +200,34 @@ Auth 模块在 2026-12 已落地 K7「账号定 realm」、app realm OTP / 账�
     router / clientType 同步放开，miniapp 消费 `auth-capabilities` qr 门控）。
   - P2：统一 OPAQUE 登录 `POST /auth/opaque/login/{start,finish,client-error}`（userName / 已验证
     邮箱 / 已验证手机号解析到账号并返回 canonical `userName`；omitted `identifierType` 自动识别；
-    旧 `/auth/opaque/user/login/*` 作为 admin-web / admin-desktop 兼容别名；客户端 admin-web /
-    admin-desktop / mobile-app，miniapp 因 `opaqueClient:false` 受控拒绝）；新写入
-    `metadata={format:'opaque-v1',algo:'opaque',version:1}`，兼容存量 admin 空 metadata，
-    legacy `app-password-v1` / 未知格式不按 OPAQUE 读取（`resetRequired`、40103 等时假计算、
-    OTP 重置 / 注册覆盖为 `opaque-v1`）；`GET /auth/opaque/user/status` 返回
+    旧 `/auth/opaque/user/login/*` 作为 admin-web / admin-desktop 兼容别名；客户端覆盖
+    admin-web / admin-desktop / mobile-app / miniapp）；新写入
+    `metadata={format:'opaque-v1',algo:'opaque',version:1}`；**仅 `opaque-v1` 可按 OPAQUE 读取**
+    （`apps/server/libs/identity/src/user_identity/opaque-format.ts`）——缺失 metadata、旧
+    `app-password-v1` 与任何未知显式格式一律不按 OPAQUE 读取（`resetRequired`、40103 等时假计算、
+    OTP 重置 / 注册覆盖为 `opaque-v1`，历史迁移 / 审计保留）；`GET /auth/opaque/user/status` 返回
     `{set,usable,resetRequired}`；旧 app-password 模块 / controller / strategy / hash / DTO /
     路由与 `app.auth.password` 设置移除，`@node-rs/argon2` 移除，旧行保留为惰性残留（宽限期后
-    清理为运营动作，尚未执行）；miniapp 密码登录 / 页面 / API 移除（OTP + legacy 微信）；共享
-    OPAQUE / 口令策略 / 强度原语落在 `@walnut/client`，admin / mobile-app 共用；口令强度
-    `POST /auth/password/strength/check`（公开 k-anonymity SHA-1 前缀 5 hex → suffix/count，
-    本地常见弱口令语料 + 可选 `AUTH_PASSWORD_BREACH_API_BASE` 远端 range、1.8s 超时、10 分钟
-    缓存、fail-open），客户端只发送前缀，admin / mobile-app 在设密 / 改密 / 重置时执行策略与
-    泄露检查（检查器故障 fail-open）；「记住我」维持既有行为（O-10）。
+    清理为运营动作，尚未执行）；共享 OPAQUE / 口令策略 / 强度原语落在 `@walnut/client`；
+    口令强度 `POST /auth/password/strength/check`（公开 k-anonymity SHA-1 前缀 5 hex →
+    suffix/count，本地常见弱口令语料 + 可选 `AUTH_PASSWORD_BREACH_API_BASE` 远端 range、1.8s
+    超时、10 分钟缓存、fail-open），客户端只发送前缀，admin / mobile-app / miniapp 在设密 /
+    改密 / 重置时执行策略与泄露检查（检查器故障 fail-open）；「记住我」维持既有行为（O-10）。
+  - 2026-12-16 新波次（miniapp WXWebAssembly 全量上线 + 严格 `opaque-v1`）：`CLIENT_CAPABILITIES`
+    中 `miniapp` 升为 `capSolver:'cap-wx'` / `opaqueClient:true`；统一 OPAQUE 登录 / 用户端点
+    接受 miniapp；miniapp 密码登录 / 设置 / 修改 UI 与强度检查已落地；迁移 `1793600000000-EnableMiniappWasmCapOpaque`
+    完成策略与能力切换；移除 miniapp CAP 等价例外与 2027 门禁 / env / overrides（例外登记表为空）；
+    新增 auth-request-origin guard 对原生载体的豁免（服务端按声明载体识别，处理 servicewechat.com
+    Referer 误伤）；旧 `app-password-v1` 专用识别分支删除，历史 migration / audit 保留。
   - CAP（ADR 0044）见对应 ADR 实现状态。
   - 验证口径：合同 / 客户端 / 服务端自动化与定向 PG/Redis 规格结果见
-    [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md) §12 与
-    [夜间任务留痕](../plans/overnight-worklog.md) 最终节；真机 mobile CAP/OPAQUE、WXWebAssembly
-    真机、宽限期后旧行清理、生产看板 / 告警接线与全量 integration 最终复跑仍未完成，不声称已验证。
+    [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md) §12、
+    [小程序 WXWebAssembly spike](../plans/miniapp-wxwebassembly-cap-opaque-spike.md) 与
+    [夜间任务留痕](../plans/overnight-worklog.md) 最终节；miniapp DevTools 闭环已验证（unit
+    512/51 files、production build 主包 1688.4 KB / 2048.0 KB、automator 10/10 既有 e2e、真实后端
+    `MINIAPP_REAL_AUTH_E2E=1` auth-wasm e2e 1/1，控制台 0 error），但 iOS / Android 真机、低版本
+    基础库与性能 / 内存仍未有证据，人工兼容性清单保留；真机 mobile CAP/OPAQUE、宽限期后旧行清理、
+    生产看板 / 告警接线与全量 integration 最终复跑仍未完成，不声称已验证。
   - 分阶段实施、验收矩阵与回滚开关以
     [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md) 为准。
 

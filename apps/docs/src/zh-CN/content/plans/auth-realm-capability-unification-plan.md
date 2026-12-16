@@ -1,18 +1,22 @@
 # Auth realm 隔离与能力矩阵统一设计（2026-12）
 
-> **状态：已实施（P0–P3 主路径 + 标准 CAP + P2 客户端；残余人工 / 运营项见 §12）** · 分支
-> `feat/auth-module-audit` · 本地分支已分多批提交（未 push；实现批次 `55c65056..cef6ef77`，其后含清理与
-> 文档提交，详见 git log）·
+> **状态：已实施（P0–P3 主路径 + 标准 CAP + P2 客户端 + miniapp 全量上线 + Policy Center v1 后端 + Admin UI / env 治理；残余人工 / 运营项见 §12）** · 分支
+> `feat/auth-module-audit` · 本地分支已分多批提交（未 push；实现批次 `55c65056..cef6ef77`，其后含清理、
+> 文档与新波次工作区改动，详见 git log）·
 > 已登记 sidebar 与 [plans index](./index.md)；决策记录见
 > [ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)、
 > [ADR 0044](../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)、
-> [ADR 0045](../adr/0045-internal-typed-policy-center-evolution.md)。
+> [ADR 0045](../adr/0045-internal-typed-policy-center-evolution.md)、
+> [ADR 0046](../adr/0046-backend-env-config-governance.md)。
 >
 > **实施记录（2026-12-16）**：本页先行记录所有者批准的目标模型与分批设计（§1 为实施前基线）；
 > P0 Policy Center-lite / 能力矩阵、P1 双域 / 自助 / 中立 QR、P2 统一 OPAQUE 与旧 app 口令硬切、
-> CAP 标准接入与 P2 客户端实现均已提交到本地分支；提交分组、迁移、验证读数与仍待人工 / 运营的
-> 事项统一见末节 §12。正文中「待实施 / 尚未实现 / 下一批」等表述保留为设计时点记录，实施结论以
-> §12、ADR 实施状态与当前代码为准。
+> CAP 标准接入与 P2 客户端实现均已提交到本地分支；**2026-12-16 最终新波次**（miniapp WXWebAssembly
+> 全量上线 `cap-wx` + 统一 OPAQUE、严格 `opaque-v1`、Policy Center v1 后端 + Admin UI + `app_setting` 迁移 16 键、
+> env / config 治理 Phase 0）在工作区落地（未提交）。提交分组、迁移、验证读数与仍待人工 / 运营的
+> 事项统一见末节 §12；另有 [app_setting 迁移计划](./auth-config-policy-center-migration-plan.md) 与
+> [env 治理计划](./backend-env-config-governance-plan.md)。正文中「待实施 / 尚未实现 / 下一批」等表述
+> 保留为设计时点记录，实施结论以 §12、ADR 实施状态与当前代码为准。
 >
 > **2026-12-16 所有者确认（与下文待决项 / 草案差异以此为准）**：
 >
@@ -22,9 +26,10 @@
 > - **`admin-web` 与 `admin-desktop` 都同时支持 `admin` + `app` 两个 realm**（§9.2 Q2 已裁决为
 >   开放，不再是「桌面端先保持 admin 先推荐」）；统一登录页、不选 realm，但**保留按登录方式
 >   独立的既有表单**（§9.2 Q13：不重构成单一自动识别输入框）。
-> - **统一 OPAQUE 口令**：admin 与普通用户均走 OPAQUE；旧 app Argon2id **硬切**、不转换 / 不双写、
->   经 OTP 重置；admin-web / mobile-app / admin-desktop OPAQUE；miniapp 在 WXWebAssembly 验证前
->   隐藏密码 tab / OTP-only；回退 = OTP-only + 既有等价门禁。
+> - **统一 OPAQUE 口令**：admin 与普通用户均走 OPAQUE；旧 app Argon2id 及非 `opaque-v1` 格式 **硬切**、
+>   不转换 / 不双写、经 OTP 重置；admin-web / mobile-app / admin-desktop OPAQUE；miniapp 原计划在
+>   WXWebAssembly 验证前隐藏密码 tab / OTP-only，**2026-12-16 新波次已全量上线 `opaqueClient:true` +
+>   `cap-wx` 与密码 UI**（详见 §12.4；真机兼容性清单保留）。
 > - **口令强度检查**：由后端口令强度模块提供 k-anonymity 哈希前缀（弱口令 / 泄露集）查询 API；
 >   客户端只发送 SHA-1 前缀，不在前端内置弱口令列表（§9.2 Q5 已裁决，替代「仅客户端规则」的
 >   待决口径）。
@@ -36,9 +41,9 @@
 >   权限复用既有 realm 隔离角色 / 菜单；app 用户默认进入个人中心自助面（账号信息 / 口令 /
 >   会话 / 退出 / 偏好；MFA / 身份 / 设备 / 锁屏先隐藏，§9.2 Q7 已裁决）。
 > - **原生 CAP**：admin-desktop + mobile-app 标准 cap.js；CAP token 采用 cookie 优先 +
->   `X-Cap-Token` header 回落；miniapp 保持等价门禁至 2027-12-31（owner = auth 后端 owner 复核），
->   待 WXWebAssembly 真机验证；§9.2 Q9 已裁决，详见 ADR 0044 与
->   [spike 记录](./miniapp-wxwebassembly-cap-opaque-spike.md)。
+>   `X-Cap-Token` header 回落；miniapp 原计划保留等价门禁至 2027-12-31，**2026-12-16 新波次已改为
+>   `cap-wx` 标准 CAP 全量上线并移除等价例外 / 2027 门禁（例外登记表为空）**；§9.2 Q9 已裁决，详见
+>   ADR 0044、§12.4 与 [spike 记录](./miniapp-wxwebassembly-cap-opaque-spike.md)。
 > - **记住我**：所有者 2026-12-16 决定（O-10）**保留既有加密保存口令行为，所有用户一致**
 >   （admin realm 与后续在 admin-web / admin-desktop 登录的 app realm 普通用户；小程序仍只记
 >   用户名、不保存密码），接受残余风险（同源 XSS / 本地解锁用户等可解密；OPAQUE 不阻止重放），
@@ -79,18 +84,18 @@
 
 ## 0. 结论速查
 
-| #   | 问题                                    | 结论                                                                                                                                                                                                                                                                                                  | 详见       |
-| --- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1   | realm 还要不要保留                      | **保留**。realm 继续是账号域 / 权限域 / 数据隔离边界：`sys_user.realm`、角色与菜单的 realm 过滤、`DataScope` 的角色域过滤、默认安全下限、默认角色都按 realm 分。**不**做跨 realm 账号桥接、**不**合并 `admin` / `app` 数据面。                                                                        | §2         |
-| 2   | 什么要统一                              | 口令只保留 **OPAQUE 一种**（admin + app 共用同一套协议、端点、存储格式与客户端实现）；admin-web 成为唯一 Web 应用，同时承载 admin / app 两个账号域；登录入口、能力探测、扫码规则、注册 / MFA / CAP / Sign / Device 义务由统一策略层按 `(realm, carrier, channel)` 声明推导。                          | §2、§4、§5 |
-| 3   | 口令怎么统一                            | 统一走 OPAQUE。登录输入支持 `userName` / 已验证邮箱 / 已验证手机号，解析到账号后以账号 `userName` 作为 OPAQUE identifier；realm 由账号决定，没有 realm 入参。现有 app Argon2id `app-password-v1` **不转换、不双写、不兼容登录**，通过 OTP → OPAQUE 重置 / 首设迁移；`/auth/app/password/*` 最终删除。 | §4         |
-| 4   | 小程序为什么暂时只用 OTP                | 小程序运行期无标准 `WebAssembly`，`WXWebAssembly` 承载 OPAQUE 尚待真机验证。验证通过前 `opaqueClient: false`：隐藏密码入口、不开放 OPAQUE 登录 / 设置 / 修改；保留 OTP。验证为独立批次（其他 agent 负责）。                                                                                           | §4.8、§6   |
-| 5   | admin-web 如何同时服务普通用户          | `admin-web` 的载体能力允许域扩为 `[admin, app]`，但默认审批 / 注册域仍是 `app`。登录页不要求用户选 realm：OPAQUE / OTP 由账号决定；扫码票支持目标 realm 与确认端矩阵。登录后菜单 / 权限 / 数据范围仍按角色与菜单、且已按 realm 隔离。                                                                 | §5         |
-| 6   | 扫码怎么覆盖两域                        | admin-web 仍是唯一 Web 发起端。票新增 `targetRealm`（可空 = 中立）与 `allowedRealms` 快照；确认端严格同域：admin 会话只能确认 admin 票，app 会话只能确认 app 票；`miniapp` / `mobile-app` 的 app 会话可确认 app 域的 admin-web 票；兑换按确认账号 realm 签发会话与 cookie。                           | §5.3       |
-| 7   | 要不要先做通用 Policy Center / 策略引擎 | **现阶段不做独立策略引擎**。现有 `auth_client_policy` + `AuthPolicyService` + `AuthorizationProvider` 已接近 PDP/PEP 分工，真正缺的是**统一声明与决策解析**，不是通用 DSL。先落一个纯函数、强类型、默认拒绝的 auth 策略解析层；保留未来替换为 Policy Center 的端口与触发条件。                        | §3         |
-| 8   | 原生端 CAP                              | `mobile-app` 优先接入标准 cap.js（WebView / WASM + CAP token 传输）；接入后删除其 CAP 例外。`miniapp` 等 `WXWebAssembly` 验证后再定，期间保留显式、带 owner/expiresAt 的等价门禁，不得按 app 档位直接免 CAP。                                                                                         | §6         |
-| 9   | 多实例、账号互联、app MFA、昵称         | 均**不在本计划**。多实例明确延后；账号互联 / app MFA / 昵称 / 资料扩展暂停，等 realm 与口令模型收口后再立项。                                                                                                                                                                                         | §2.4、§9   |
-| 10  | 迁移代价与顺序                          | 先策略收敛（无用户可见变化）→ admin-web 双 realm 与扫码 → 统一 OPAQUE 与旧口令切换 → 清理旧端点 / 依赖 / 策略行。每阶段带策略行 kill switch、迁移 DOWN 与回滚说明。                                                                                                                                   | §7         |
+| #   | 问题                                    | 结论                                                                                                                                                                                                                                                                                                  | 详见            |
+| --- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| 1   | realm 还要不要保留                      | **保留**。realm 继续是账号域 / 权限域 / 数据隔离边界：`sys_user.realm`、角色与菜单的 realm 过滤、`DataScope` 的角色域过滤、默认安全下限、默认角色都按 realm 分。**不**做跨 realm 账号桥接、**不**合并 `admin` / `app` 数据面。                                                                        | §2              |
+| 2   | 什么要统一                              | 口令只保留 **OPAQUE 一种**（admin + app 共用同一套协议、端点、存储格式与客户端实现）；admin-web 成为唯一 Web 应用，同时承载 admin / app 两个账号域；登录入口、能力探测、扫码规则、注册 / MFA / CAP / Sign / Device 义务由统一策略层按 `(realm, carrier, channel)` 声明推导。                          | §2、§4、§5      |
+| 3   | 口令怎么统一                            | 统一走 OPAQUE。登录输入支持 `userName` / 已验证邮箱 / 已验证手机号，解析到账号后以账号 `userName` 作为 OPAQUE identifier；realm 由账号决定，没有 realm 入参。现有 app Argon2id `app-password-v1` **不转换、不双写、不兼容登录**，通过 OTP → OPAQUE 重置 / 首设迁移；`/auth/app/password/*` 最终删除。 | §4              |
+| 4   | 小程序 OTP-only 过渡是否保留            | **设计时点**：无标准 `WebAssembly` 时先 OTP-only。**2026-12-16 新波次已全量上线** `opaqueClient:true` + `capSolver:'cap-wx'`（密码登录 / 设置 / 修改 UI + 强度检查，CAP 等价例外 / 2027 门禁移除）；iOS / Android 真机兼容性待人工，见 §12.4 与 ADR 0044。                                            | §4.8、§6、§12.4 |
+| 5   | admin-web 如何同时服务普通用户          | `admin-web` 的载体能力允许域扩为 `[admin, app]`，但默认审批 / 注册域仍是 `app`。登录页不要求用户选 realm：OPAQUE / OTP 由账号决定；扫码票支持目标 realm 与确认端矩阵。登录后菜单 / 权限 / 数据范围仍按角色与菜单、且已按 realm 隔离。                                                                 | §5              |
+| 6   | 扫码怎么覆盖两域                        | admin-web 仍是唯一 Web 发起端。票新增 `targetRealm`（可空 = 中立）与 `allowedRealms` 快照；确认端严格同域：admin 会话只能确认 admin 票，app 会话只能确认 app 票；`miniapp` / `mobile-app` 的 app 会话可确认 app 域的 admin-web 票；兑换按确认账号 realm 签发会话与 cookie。                           | §5.3            |
+| 7   | 要不要先做通用 Policy Center / 策略引擎 | **现阶段不做独立策略引擎**。现有 `auth_client_policy` + `AuthPolicyService` + `AuthorizationProvider` 已接近 PDP/PEP 分工，真正缺的是**统一声明与决策解析**，不是通用 DSL。先落一个纯函数、强类型、默认拒绝的 auth 策略解析层；保留未来替换为 Policy Center 的端口与触发条件。                        | §3              |
+| 8   | 原生端 CAP                              | `mobile-app` / `admin-desktop` 接入标准 cap.js 并删除 native 例外；**2026-12-16 新波次**：`miniapp` 经 WXWebAssembly 接入标准 CAP（`capSolver:'cap-wx'`）与统一 OPAQUE，原 2027 等价门禁 / 例外已移除（例外登记表为空）；DevTools 闭环通过，真机兼容性待人工。                                        | §6、§12.4       |
+| 9   | 多实例、账号互联、app MFA、昵称         | 均**不在本计划**。多实例明确延后；账号互联 / app MFA / 昵称 / 资料扩展暂停，等 realm 与口令模型收口后再立项。                                                                                                                                                                                         | §2.4、§9        |
+| 10  | 迁移代价与顺序                          | 先策略收敛（无用户可见变化）→ admin-web 双 realm 与扫码 → 统一 OPAQUE 与旧口令切换 → 清理旧端点 / 依赖 / 策略行。每阶段带策略行 kill switch、迁移 DOWN 与回滚说明。                                                                                                                                   | §7              |
 
 ## 1. 实施前现状盘点（代码事实，2026-12-16；历史基线）
 
@@ -1134,12 +1139,59 @@ OTP；旧 app-password 登录全部 `40103` / 受控关闭；无口令明文 / A
 
 - **人工验收**：移动端真实设备 CAP / OPAQUE / Keystore / QR（见
   [移动端真机验收清单](./mobile-app-real-device-acceptance-checklist.md)，`AU-22`）；`miniapp`
-  WXWebAssembly 真机验证（验证前保持 OTP-only + CAP 等价门禁至 2027-12-31）。
+  iOS / Android 真机与低版本基础库兼容性（DevTools 闭环已通过；人工兼容性清单保留，不再有 OTP-only +
+  2027 等价门禁）。
 - **运营动作**：`app-password-v1` 旧行在宽限期（计划建议至少 30 天，按所有者决定）后的清理；
   生产 Prometheus 抓取 / 看板 / 告警规则接线（`walnut_auth_mfa_verify_total` 已暴露，外部看板未建）；
   admin native 30 天观察期（30-day observation）尚未上线执行。
-- **策略中心后续批次**：策略目录 / 版本历史 / rollback / simulate / observe-enforce 仍按
-  [ADR 0045](../adr/0045-internal-typed-policy-center-evolution.md) 后置；多实例仍按
+- **策略中心后续批次**：**Policy Center v1 后端 + Admin UI 已落地**（目录 / effective / revision / diff /
+  simulate / mode / rollback、`/system/policy-center` 五 tab / FamilyEditor / CodeMirrorMerge diff /
+  回滚 / 模式 / 例外 / simulate / 权限门控 + 菜单 / 角色授权 / locale seed、`app_setting` 16 键迁移）；
+  **observe 决策分支仍 enforce-only、cleanup / 观察 / 风险阈值消费接线与旧库遗留行清理待后续**（见
+  §12.4 与 [ADR 0045](../adr/0045-internal-typed-policy-center-evolution.md)）；多实例仍按
   [多实例就绪评估](./auth-multi-instance-readiness.md) 延后。
-- **旧台账项**：`AU-09`（TOTP 重显）等既有登记保持；`AU-29` 仅 Policy Center-lite 落地，
-  `AU-30` 指标与 Runbook 落地但观察未执行（见 [遗留台账](./auth-module-audit-2026-12-15-ledger.md)）。
+- **旧台账项**：`AU-09`（TOTP 重显）等既有登记保持；`AU-29` 已关闭（Policy Center v1 后端 + Admin UI），
+  `AU-31` 保留 observe 决策分支 / 消费接线 / legacy 清理；`AU-30` 指标与 Runbook 落地但观察未执行
+  （见 [遗留台账](./auth-module-audit-2026-12-15-ledger.md)）。
+
+### 12.4 2026-12-16 最终新波次（工作区未提交）
+
+- **miniapp WXWebAssembly 全量上线**：contract `CLIENT_CAPABILITIES` 将 `miniapp` 切为
+  `capSolver:'cap-wx'`、`opaqueClient:true`；标准 CAP WASM 与 OPAQUE WASM / glue 经
+  `apps/miniapp/scripts/extract-wasm-assets.ts` 抽取到 `src/assets/wasm`；统一 OPAQUE 登录 / 用户
+  端点接受 miniapp；密码登录 / 设置 / 修改 UI + 强度检查落地；迁移 `1793600000000-EnableMiniappWasmCapOpaque`；
+  移除 miniapp CAP 等价例外、`2027-12-31` 门禁常量 / env / overrides（例外登记表为空）；
+  `auth-request-origin.guard.ts` 新增原生载体 servicewechat.com Referer 豁免。**证据**：unit 512/51
+  files、production build 主包 1688.4 KB/2048.0 KB、automator 既有 e2e 10/10、真实后端
+  `MINIAPP_REAL_AUTH_E2E=1` auth-wasm e2e 1/1（cap-wx 能力 / CAP token 缓存命中 / OTP 登录 / OTP
+  重认证设密 / OPAQUE 登录 / refresh 轮换 / 旧口令拒绝 / 改密 / 新口令登录；console 0 error）；
+  DevTools 无 `selectComponent('.page-shell')`，QR 入口由能力声明 + 既有 mock 扫码页 automator 覆盖。
+  **未验证**：iOS / Android 真机、低版本基础库、性能 / 内存，人工兼容性清单保留。
+- **严格 `opaque-v1`**：`libs/identity/src/user_identity/opaque-format.ts` 仅接受
+  `metadata.format === 'opaque-v1'`；缺失 metadata / 旧 `app-password-v1` / 未知显式格式一律不按
+  OPAQUE 读取（`resetRequired`、40103 等时假计算、OTP 重置覆盖）；旧格式识别分支删除，历史 migration /
+  audit 保留；旧 app-password 模块 / 路由 / 设置 / 依赖已移除。
+- **Policy Center v1 后端 + Admin UI + `app_setting` 迁移**：新领域模块
+  `apps/server/libs/auth/src/modules/policy-center/**`；迁移 `1793610000000-PolicyCenter` 建
+  `sys_policy_value` / `sys_policy_revision` / `sys_policy_mode`；四类边界（invariant /
+  bounded-tunable / time-bound-exception / bootstrap-kill-switch），不变量只读、revision append-only +
+  CAS + reason / actor + 审计 + rollback；admin API `/system/policy-center/*` 与权限点
+  `system:policy-center:{list,read,update,simulate,rollback}` seed（developer 全授、admin
+  list/read/simulate、visitor/root 不授）；seed 同步落 System 菜单 `PolicyCenter` + developer/admin
+  角色授权 + zh/en locale keys；**Admin UI** `/system/policy-center` 五 tab / schema FamilyEditor /
+  CodeMirrorMerge diff + 回滚 / 模式到期校验 / 例外视图 / simulate 多 section 干跑 / 权限门控与
+  zh/en 文案已落地，admin 32 文件 / 287 用例（新增 34 用例 / 3 文件）、typecheck/build、定向
+  eslint/oxfmt、`lint:seed`、seed drift specs 16 用例通过；16 个 `app_setting` 安全策略键迁入
+  `sys_policy_value`，`app.crypto.hkdfInfo` 改 `WalnutAdminConstCryptoHKDFInfo`，`app.default.role` 并入
+  `app.functional.role`，seed 仅 5 前端键 + `lint:seed` 禁入，通用 setting 写迁移 / 退役键 40000 并委托
+  Policy Center，`APP:SETTING` 投影合并策略值。**边界**：observe / enforce 模式记录 / 审计 / 到期 /
+  effective / simulate 已落库，但**决策分支当前仍按 enforce 语义读取**（无 fail-open）；cleanup
+  `auth.cleanup.retention` 消费仍保留内部过渡 env；旧库遗留行清理待后续；OpenAPI / schema / auth
+  manifest 由集成批次重生成。
+- **env / config 治理 Phase 0**：`env-registry.ts`（2026-12-16 快照 99 活跃 = 79 validated + 14 内部 /
+  运行期 + 6 test-only，16 retired）+ parity / drift 门禁 + 禁止 allowlist 外裸读 `process.env`；移除
+  `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS`、
+  `AUTH_CLIENT_*` / `AUTH_DEFAULT_ABSOLUTE_TTL_*` / `client-policy.env.ts` 与
+  `AUTH_RT_REUSE_GRACE_SECONDS` / `AUTH_DEVICE_TRUST_DAYS` 公开 env；嵌入 reuse grace 10 秒 / device
+  trust 30 天常量；cleanup 三内部过渡 env 保留待策略族接读；见 [ADR 0046](../adr/0046-backend-env-config-governance.md) 与
+  [env 治理计划](./backend-env-config-governance-plan.md)。

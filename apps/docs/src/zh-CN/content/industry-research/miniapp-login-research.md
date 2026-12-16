@@ -5,6 +5,11 @@
 > （B2–B4 已落地，见 [App realm 登录计划](../plans/auth-app-realm-otp-plan.md) 与
 > [无 WASM 密码登录调研](./miniapp-password-login-without-wasm-research.md)）。
 > 文内关于 OPAQUE / WXWebAssembly / 微信手机号组件的比较保留为历史技术证据，不再是当前路线。
+>
+> **2026-12-16 最终追记**：账号密码最终统一为 **OPAQUE（仅 `opaque-v1`）而非 Argon2id**；WXWebAssembly
+> 路径经 spike 验证后已**全量上线**（cap `cap-wx` + OPAQUE WASM / glue 构建期抽取，密码登录 / 设置 /
+> 修改 UI 落地，CAP 等价例外与 2027 门禁移除）；DevTools 闭环通过，iOS / Android 真机兼容性待人工；
+> 见 ADR 0043 / 0044 与 [小程序路线图](../roadmap/miniapp.md)。
 
 > **状态：调研 · 2026-12-10 定版（as-of 快照，不随代码维护）**
 >

@@ -20,19 +20,22 @@ SRP 的核心思想是：密码始终只保存在客户端，登录过程中不�
 
 下文将提供相关参考链接，便于进一步了解 OPAQUE 协议的设计与原理。同时，也会给出当前系统中已实现部分的流程图，用以直观展示前后端在认证过程中的整体交互与数据流转。
 
-> **2026-12-16 统一 OPAQUE 现状**：
+> **2026-12-16 统一 OPAQUE 现状（含 miniapp 全量上线与严格 `opaque-v1`）**：
 >
 > - 登录端点为 `POST /auth/opaque/login/start` / `POST /auth/opaque/login/finish` /
 >   `POST /auth/opaque/login/client-error`；旧 `/auth/opaque/user/login/*` 仅保留为
->   admin-web / admin-desktop 兼容别名。客户端覆盖 admin-web / admin-desktop / mobile-app；
->   `miniapp` 不具备 OPAQUE 客户端能力（`opaqueClient:false`），保持 OTP-only。
+>   admin-web / admin-desktop 兼容别名。客户端覆盖 **admin-web / admin-desktop / mobile-app /
+>   miniapp**：miniapp 经 WXWebAssembly 适配具备 `opaqueClient:true` 与 `capSolver:'cap-wx'`，
+>   密码登录 / 设置 / 修改 UI 已落地，不再 OTP-only。
 > - start 接受 `identifier`（userName / 已验证邮箱 / 已验证手机号，`identifierType` 可省略自动识别），
 >   服务端解析到账号后返回 canonical `userName`，finish 用 canonical `userName` 完成握手；realm 由账号
 >   `user.realm` 决定，登录不带 realm。
 > - 新写入 / 注册 / 改密 / 重置的口令身份 metadata 为
->   `{ format: 'opaque-v1', algo: 'opaque', version: 1 }`；存量 admin 空 metadata 兼容可读；
->   legacy `app-password-v1` 与未知显式格式**不按 OPAQUE 读取**，`GET /auth/opaque/user/status`
->   返回 `{ set, usable, resetRequired }`，需经 OTP 重置 / 首设覆盖为 `opaque-v1`。
+>   `{ format: 'opaque-v1', algo: 'opaque', version: 1 }`；**只有 `metadata.format === 'opaque-v1'`
+>   可按 OPAQUE 读取**（`apps/server/libs/identity/src/user_identity/opaque-format.ts`）——缺失
+>   metadata、旧 `app-password-v1` 与任何未知显式格式一律不按 OPAQUE 读取，`GET /auth/opaque/user/status`
+>   返回 `{ set, usable, resetRequired }`，需经 OTP 重置 / 首设覆盖为 `opaque-v1`（旧格式识别分支已
+>   移除；历史 migration / audit 保留）。
 > - 旧 app 账号密码（`/auth/app/password/*`、旧模块 / 设置 / `@node-rs/argon2`）已移除；口令强度由
 >   `POST /auth/password/strength/check`（k-anonymity SHA-1 前缀；本地语料 + 可选远端 range、1.8s
 >   超时 / TTL 缓存 / fail-open）提供，客户端只发送前缀。
@@ -229,8 +232,9 @@ sequenceDiagram
 ```
 
 > `GET /auth/opaque/user/status` 可在客户端渲染「已设置 / 可用 / 需重置口令」；
-> legacy `app-password-v1` 行返回 `resetRequired=true`，经 OTP 证明后再走
-> register / forget 重置写入 `opaque-v1`，旧 Argon2 口令不会被验证。
+> 仅 `opaque-v1` 行可按 OPAQUE 使用；缺失 / 旧 `app-password-v1` / 未知格式行返回
+> `resetRequired=true`，经 OTP 证明后再走 register / forget 重置写入 `opaque-v1`，旧 Argon2
+> 口令不会被验证（旧格式识别与历史遗留兼容分支已移除，历史 migration / audit 行保留）。
 :::
 
 ## 补充说明

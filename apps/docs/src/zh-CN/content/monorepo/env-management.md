@@ -157,7 +157,7 @@ production / stage 此前缺失 `USER_ID_ENCRYPTION_KEY` 与 `USER_ID_HASH_SALT`
 :::
 
 ::: info Auth R1 的开关与 key ring 键
-`AUTH_ADMISSION_MODE` / `AUTH_ADMISSION_COVERAGE_MANIFEST`、`JWT_*_KID` / `JWT_*_PREVIOUS_KEYS`、`AUTH_RT_REUSE_GRACE_SECONDS` 等键的默认值、生产口径与回滚方式见 [认证与会话](../backend/configuration.md) 与 [认证运维 Runbook](../backend/permissions/runbook.md)。生产值写在服务器挂载的 `deploy/env/.env.production`，**不要**为改这些值重建仓库 `env-encrypted/`。K6 已删除 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS`；部署 env 里残留它们只会打 warn。
+`AUTH_ADMISSION_MODE` / `AUTH_ADMISSION_COVERAGE_MANIFEST`、`JWT_*_KID` / `JWT_*_PREVIOUS_KEYS` 等键的默认值、生产口径与回滚方式见 [认证与会话](../backend/configuration.md) 与 [认证运维 Runbook](../backend/permissions/runbook.md)。生产值写在服务器挂载的 `deploy/env/.env.production`，**不要**为改这些值重建仓库 `env-encrypted/`。后端 env 的单一注册表（分类 / 模板期望 / retired 账本）是 `apps/server/libs/config/src/env-registry.ts`，见 [ADR 0046](../adr/0046-backend-env-config-governance.md)。`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 及 `AUTH_CLIENT_*` / `AUTH_DEFAULT_ABSOLUTE_TTL_*` / `AUTH_RT_REUSE_GRACE_SECONDS` / `AUTH_DEVICE_TRUST_DAYS` 已从代码、schema 与模板移除（`AUTH_RT_REUSE_GRACE_SECONDS` / `AUTH_DEVICE_TRUST_DAYS` 改为代码常量，其余按未知 env 忽略且不再打 warn）。
 :::
 
 ---

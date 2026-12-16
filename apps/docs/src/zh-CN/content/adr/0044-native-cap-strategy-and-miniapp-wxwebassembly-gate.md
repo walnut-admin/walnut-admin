@@ -3,6 +3,11 @@
 **Date:** 2026-12-16
 **Status:** Accepted
 
+> **2026-12-16 最终实现追记**：Decision 3 的 2027 过渡门禁与 CAP 等价例外已随 miniapp
+> WXWebAssembly 全量上线**移除**，例外登记表当前为空；`miniapp` 已具备 `capSolver:'cap-wx'` /
+> `opaqueClient:true` 并使用标准 CAP 与统一 OPAQUE。标题保留历史命名；真机 iOS / Android 兼容性
+> 仍未验证，保留人工检查清单。
+
 ## Context
 
 当前 CAP 只有 `admin-web` 具备标准 cap.js 求解能力：`CLIENT_PROFILES` 中 `admin-desktop`、
@@ -51,31 +56,44 @@ owner / expiresAt 登记），不是「按 app 档位免 CAP」。
 - 配套的 `CapGuard` 设备解析与原生端 `x-device-id` 回落按统一 helper 处理（见 2026-12-16
   Round 2 本地提交 `5bb3cba5`，未 push；CAP / Lock 的原生 deviceId 读取已不再只认 cookie）。
 
-## Decision 3: miniapp 保留带 owner / expiry 的 CAP 等价门禁，直至真机验证完成
+## Decision 3: miniapp 经 WXWebAssembly 全量接入标准 CAP 与 OPAQUE（原过渡门禁已移除）
 
-- 在 `WXWebAssembly` 真机验证通过并完成小程序 CAP 适配前，`miniapp` 保持
-  `capSolver = null`：不要求也不会完成标准 CAP，但**不得免门禁**——保留现有 admin-native
-  等价门禁（设备已验证 + 风险评分 + 请求签名 + MFA / admin 策略要求），以显式例外登记在
-  `auth-admission-overrides.ts`。
-- 该例外的 owner 为 **auth 后端 owner**，`expiresAt` 为 **2027-12-31**；到期前必须由 owner
-  复核：若真机验证通过则接入兼容 CAP 并清理例外；若未通过则按决策记录续期 / 调整为明确的
-  过渡期限，不得静默续期或删除门禁。
-- 小程序在验证完成前隐藏密码登录 / 设置入口，保持 OTP-only（+ legacy 微信默认关闭）；其
-  CAP / OPAQUE 的开启都以真机验收为前置，不由其他端的能力提升自动推断。
+> 2026-12-16 最终实现更新：原决策要求 miniapp 在真机验证前保持 `capSolver=null`、OTP-only 并保留
+> `owner=auth-backend-owner` / `expiresAt=2027-12-31` 的等价例外；该过渡安排已被全量上线取代。
 
-## Decision 4: WXWebAssembly spike 结论与真机验收门槛
+- miniapp 通过 WXWebAssembly 适配层接入**标准 CAP**（`capSolver:'cap-wx'`，cap-wasm 二进制 + 路径
+  加载 glue）与**统一 OPAQUE**（`opaqueClient:true`，OPAQUE WASM / glue 经
+  `apps/miniapp/scripts/extract-wasm-assets.ts` 构建期抽取到 `src/assets/wasm`，不内联 base64）；
+  统一 OPAQUE 登录 / 用户端点接受 miniapp，密码登录 / 设置 / 修改 UI 与强度检查已落地。
+- `auth-admission-overrides.ts` 中 miniapp CAP 等价例外、`WALNUT_ADMIN_MINIAPP_CAP_EQUIVALENCE_GATE_UNTIL`
+  硬门禁常量与相关 env / overrides 已删除；例外登记表为空；迁移
+  `1793600000000-EnableMiniappWasmCapOpaque` 完成能力 / 策略切换；不再保留 2027-12-31 到期门禁。
+- `auth-request-origin.guard.ts` 新增对原生载体的豁免：小程序请求的 `Referer` 固定为
+  `servicewechat.com`，不能按浏览器 Origin/Referer 语义误拒；豁免按服务端声明的载体识别，
+  不开放浏览器跨站面。
+- legacy 微信入口保持默认关闭（`app.auth.wechat.authEnable=0`）；OTP 仍是 miniapp 可用通道。
+- 真机 iOS / Android、低版本基础库与真实内存 / 耗时压力尚未验证；DevTools 闭环与自动化通过不等同
+  真机通过，发布前仍按人工兼容性清单验收。
+
+## Decision 4: WXWebAssembly spike 结论与上线验证门槛
 
 - 已确认的事实（DevTools + Node 模拟）：cap.js widget 原样不可行；`cap_wasm_bg.wasm` 可通过
   路径加载并正确求解 `solve_pow`（与 Node 向量一致）；`@serenity-kit/opaque` 的注册 / 登录
   基础协议、`externref` 表与参数、内存增长到 1043 页（65.2 MiB）在 DevTools 上可运行；
   两者都需要小程序适配层（路径加载、`{instance,module}` 归一化、同步随机数池、构建期提取
   wasm / 剥离内联 base64、包体门禁）。
-- 尚未验证：iOS / Android 真机上的 `reference-types` / `externref`、低版本基础库、Argon2
-  65 MiB 内存与耗时 / ANR 风险、真实后端 HTTP 联调、冷启动 / 前后台切换与随机池耗尽恢复。
-  真机验证通过前，不把 DevTools 结果当作线上验收，也不把小程序纳入标准 CAP / OPAQUE 的
-  必需路径。
-- 若真机验证失败或风险不可接受：**回退为小程序 OTP-only + 现有 CAP 等价门禁**（owner /
-  expiry 按决策执行），不硬推小程序原生 OPAQUE / 纯 JS 实现；后续是否改走其他方案另立评估。
+- **上线验证口径（2026-12-16 最终实现）**：以 DevTools 闭环与自动化作为全量上线门槛 —— 已通过
+  unit 512/51 files、production build（主包 1688.4 KB / 2048.0 KB）、automator 既有 e2e 10/10、
+  真实后端 `MINIAPP_REAL_AUTH_E2E=1` auth-wasm e2e 1/1（覆盖 cap-wx 能力、CAP token 缓存命中、
+  OTP 登录、OTP 重认证后设置密码、OPAQUE 登录、refresh 轮换、旧口令拒绝、改密与新口令登录），
+  控制台 0 error。DevTools 当前构建无 `selectComponent('.page-shell')`，QR 入口以能力声明 +
+  既有 mock 扫码页 automator 验证。
+- **仍未验证 / 不声称**：iOS / Android 真机上的 `reference-types` / `externref`、低版本基础库、
+  Argon2 65 MiB 内存与耗时 / ANR 风险、真实设备冷启动 / 前后台切换与随机池耗尽恢复；真机
+  兼容性人工检查清单保留。真机失败或风险不可接受时按既定策略回退（策略行停用 / 通道收窄 /
+  必要时恢复 OTP-only），不把 DevTools 结果当作线上真机验收。
+- 原「回退为 OTP-only + 现有 CAP 等价门禁」的过渡兜底已随例外拆除而不再现役；若真机出现阻断性
+  兼容问题，需由所有者重新决策过渡方案，不得用纯 JS OPAQUE / 免 CAP 作为捷径。
 
 ## Alternatives considered
 
@@ -99,17 +117,17 @@ owner / expiresAt 登记），不是「按 app 档位免 CAP」。
 ## Consequences
 
 - 正面：`mobile-app` 与 `admin-desktop` 可接入与浏览器一致的标准 CAP，管理员 / 普通用户
-  不再依赖长期例外；CAP token 传输对浏览器与非浏览器载体都有受控路径；小程序有明确的过渡
-  门禁、owner、到期复核与失败回退，不把未验证能力写成已验收。
+  不再依赖长期例外；CAP token 传输对浏览器与非浏览器载体都有受控路径；miniapp 经 WXWebAssembly
+  全量接入标准 CAP 与 OPAQUE，四端能力统一，过渡例外表清空。
 - 负面：移动端与桌面端需要集成 cap.js 求解器、处理 WebView / Chromium 兼容与性能；
-  `X-Cap-Token` 回落增加 Guard 读取分支与防伪装测试；小程序在真机验证前仍只支持 OTP，
-  CAP / OPAQUE 相关能力受限；真机验证（性能、内存、低版本基础库）可能推翻小程序路线。
+  `X-Cap-Token` 回落增加 Guard 读取分支与防伪装测试；miniapp 引入 WASM / 包体与适配层维护成本；
+  真机验证（性能、内存、低版本基础库）仍可能暴露 DevTools 未覆盖的问题，人工兼容性检查未完成。
 - 中性：`capSolver` 能力声明进入 contract 与策略解析，与 `requireCap` 解耦；客户端可将
   CAP 求解成功 / 失败纳入既有 40111 / 40116 / 40117 处理；`cap.js` token 服务端存储当前仍为
   单实例（多实例按所有者决策延后，见多实例就绪评估）。
 - 约束：无 CAP 能力且策略 `requireCap=true` 时必须 fail-closed 拒签；`X-Cap-Token` 回落
-  不得绕过声明端 / deviceId 校验；小程序等价门禁必须登记 owner / expiresAt 并由 CI 检查
-  过期；不得用纯 JS 方案或免 CAP 作为未通过真机验证的捷径。
+  不得绕过声明端 / deviceId 校验；miniapp 不再享有 CAP 等价例外，其 CAP / OPAQUE 与其它端
+  走同一标准链路；不得用纯 JS 方案或免 CAP 作为真机问题的捷径。
 - 实施状态（2026-12-16，最终实现记录）：**标准 CAP 与 `X-Cap-Token` header 回落已落地**
   （本地分支 `feat/auth-module-audit` 已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，
   其后含清理与文档提交，详见 git log）：
@@ -122,11 +140,20 @@ owner / expiresAt 登记），不是「按 app 档位免 CAP」。
     校验共用同一缓存 / 锁 / deviceId 绑定；畸形 token `40111`、缺凭据 / 需交互 `40116` / `40117`。
   - `mobile-app` 自托管 cap.js widget / WASM 资产、内存 token、单飞求解与 40111/40116/40117
     重试；`admin-desktop` 通过 loopback 加载 admin dist 的 cap.js 并使用 cookie；两端原有
-    admin-native CAP 等价例外已删除；`miniapp` 仅保留带硬门禁常量
-    `WALNUT_ADMIN_MINIAPP_CAP_EQUIVALENCE_GATE_UNTIL = '2027-12-31'`、owner `auth-backend-owner`
-    的等价门禁，不静默续期。
-  - 验证：定向规格覆盖 `cap-guard-header` 等；仍未完成 `miniapp` WXWebAssembly 真机（iOS / Android、
-    低版本基础库、性能 / 内存）与真实设备 mobile CAP 验收；`miniapp` 在验证前保持 OTP-only。
+    admin-native CAP 等价例外已删除。
+  - **miniapp 全量上线（2026-12-16 新波次，工作区未提交）**：contract `CLIENT_CAPABILITIES` 将
+    `miniapp` 设为 `capSolver:'cap-wx'`、`opaqueClient:true`；标准 CAP WASM 与 OPAQUE WASM / glue
+    经 `apps/miniapp/scripts/extract-wasm-assets.ts` 资产抽取落地（`src/assets/wasm`）；
+    `CapGuard` 支持 cap-wx 求解 token 与缓存命中；统一 OPAQUE 登录 / 用户端点接受 miniapp；
+    miniapp 密码登录 / 设置 / 修改 UI 与强度检查落地；迁移 `1793600000000-EnableMiniappWasmCapOpaque`；
+    删除 miniapp CAP 等价例外、`2027-12-31` 门禁常量 / env / overrides，例外登记表为空；
+    `auth-request-origin.guard.ts` 为原生载体增加 servicewechat.com Referer 豁免。
+  - 验证：DevTools 闭环通过（unit 512/51 files、production build 主包 1688.4 KB / 2048.0 KB、
+    automator 既有 e2e 10/10、真实后端 `MINIAPP_REAL_AUTH_E2E=1` auth-wasm e2e 1/1 覆盖 cap-wx
+    能力 / CAP token 缓存命中 / OTP 登录 / OTP 重认证设密 / OPAQUE 登录 / refresh 轮换 / 旧口令拒绝 /
+    改密 / 新口令登录；console 0 error；DevTools 无 `selectComponent('.page-shell')`，QR 入口由能力
+    声明 + 既有 mock 扫码页 automator 覆盖）；仍未完成 miniapp iOS / Android 真机兼容性 /
+    低版本基础库 / 性能内存与真实设备 mobile CAP 验收。
   - 其余多实例 / 发布边界以 [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md)
     与 [Auth 多实例就绪评估](../plans/auth-multi-instance-readiness.md) 为准。
 

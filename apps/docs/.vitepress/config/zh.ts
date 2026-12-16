@@ -570,6 +570,14 @@ const sidebar: DefaultTheme.Sidebar = {
           link: '/content/plans/auth-realm-capability-unification-plan',
         },
         {
+          text: 'app_setting ↔ Policy Center 配置迁移计划（2026-12-16）',
+          link: '/content/plans/auth-config-policy-center-migration-plan',
+        },
+        {
+          text: '后端 env / config 治理专项计划（2026-12-16）',
+          link: '/content/plans/backend-env-config-governance-plan',
+        },
+        {
           text: '小程序 WXWebAssembly CAP / OPAQUE spike（2026-12-16）',
           link: '/content/plans/miniapp-wxwebassembly-cap-opaque-spike',
         },

@@ -141,27 +141,27 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 
 `auth_client_policy` 每个 `(realm, client_type)` 一行（K7b 已落地；迁移 179355），Guards 按端消费。K7c（迁移 179356）把 `(admin, miniapp)` / `(admin, mobile-app)` 两行从 `status=false` 占位启用为 `status=true`（其余配置列仍为 NULL，按 realm floor / 默认），并删除 `(admin, admin-mobile)` 行；`admin-mobile` 不再是合法 `client_type`。
 
-| 字段                     | 消费方                | 语义                                                                                                                                  |
-| ------------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `allowed_login_channels` | 登录链 / 能力探测     | `NULL` 继承静态 `LOGIN_CHANNEL_POLICY`；显式数组与静态默认取交集（只能收窄，空数组 = 禁用全部通道）                                   |
-| `require_device`         | Device Guard          | `false` 且未提供合法 deviceId 时跳过；**已提供**的 deviceId 仍走完整校验（封禁 / 锁定 / 形态）                                        |
-| `require_sign`           | Sign Guard            | `false` 时跳过签名；原生端仍受 cookie deviceId 限制                                                                                   |
-| `require_cap`            | CAP Guard（前后两次） | `false` 时跳过人机挑战；`NULL` 时按载体能力默认（`capSolver='cap-js'` 的 admin-web / desktop / mobile-app 为 true，miniapp 为 false） |
-| `require_mfa`            | MFA Guard             | `true` 取消 visitor 豁免；`false` 保持账号级基线（visitor 豁免仍以 effective 集合恰好只有 visitor 为判据）                            |
-| `require_mfa_setup`      | MFA Guard / 策略      | `NULL` 继承 `REALM_POLICY.mfaSetupRequired`（admin 默认 true，app 默认 false）；显式值覆盖，`require_mfa=true` 时强制                 |
-| `status`                 | 登录链 / 刷新链       | `false` 时新登录与旧 RT 刷新都 40122                                                                                                  |
+| 字段                     | 消费方                | 语义                                                                                                                                                     |
+| ------------------------ | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `allowed_login_channels` | 登录链 / 能力探测     | `NULL` 继承静态 `LOGIN_CHANNEL_POLICY`；显式数组与静态默认取交集（只能收窄，空数组 = 禁用全部通道）                                                      |
+| `require_device`         | Device Guard          | `false` 且未提供合法 deviceId 时跳过；**已提供**的 deviceId 仍走完整校验（封禁 / 锁定 / 形态）                                                           |
+| `require_sign`           | Sign Guard            | `false` 时跳过签名；原生端仍受 cookie deviceId 限制                                                                                                      |
+| `require_cap`            | CAP Guard（前后两次） | `false` 时跳过人机挑战；`NULL` 时按载体能力默认（`capSolver='cap-js'` 的 admin-web / desktop / mobile-app 与 `capSolver='cap-wx'` 的 miniapp 均为 true） |
+| `require_mfa`            | MFA Guard             | `true` 取消 visitor 豁免；`false` 保持账号级基线（visitor 豁免仍以 effective 集合恰好只有 visitor 为判据）                                               |
+| `require_mfa_setup`      | MFA Guard / 策略      | `NULL` 继承 `REALM_POLICY.mfaSetupRequired`（admin 默认 true，app 默认 false）；显式值覆盖，`require_mfa=true` 时强制                                    |
+| `status`                 | 登录链 / 刷新链       | `false` 时新登录与旧 RT 刷新都 40122                                                                                                                     |
 
-- 策略读取顺序：进程内缓存（60 秒）→ DB 行 → 内置默认 + env 兜底；表缺失或读失败回落默认并记 error，认证可用性优先于策略新鲜度。
-- **未配置端的地板**：`clientType` 是客户端自报的，声明一个没有配置行的端会落到内置默认（可能更宽松）。只要同 realm 已有策略行，未配置端会被拉到同 realm 最严值（`allowConcurrent` / `maxSessions` / `onNewLogin` / `absoluteTtl` / 四个 `require_*`）；已配置端保留自己的档位（含 `admin-desktop` 的 `require_cap=false`，以及 K7c 启用的 `(admin, miniapp)` / `(admin, mobile-app)` 全 NULL 行）。`replace_scope` 与 `share_token` 不作为地板维度。
-- **admin native 不是免 CAP（2026-12-16 已实现）**：`mobile-app` 与 `admin-desktop` 已接入标准 cap.js（`capSolver='cap-js'`，迁移 `1793590000000-EnableStandardCapForDesktopMobile` 将 desktop / mobile 四行 `require_cap` 归一为 NULL 继承默认 true），对应 native CAP 等价例外已删除；`miniapp` 无标准 CAP（`capSolver=null`），保留带硬门禁常量 `WALNUT_ADMIN_MINIAPP_CAP_EQUIVALENCE_GATE_UNTIL='2027-12-31'`、owner `auth-backend-owner` 的等价门禁（设备已验证 + admin 策略 + sign/MFA，不得静默续期），待 `WXWebAssembly` 真机验证；失败回退 OTP-only + 现有等价门禁。
-- **部分边界（2026-12-16 实现）**：Risk / Lock 没有端级档位；策略表 CRUD API 与 admin 配置页 `/system/auth-policy` 均已落地（列表 / 详情 / 编辑 / 启停、`reason`、`expectedVersion` 乐观锁、visitor 只读门禁，并可编辑 `allowed_login_channels` / `require_mfa_setup`；见 [权限与安全总览](./index.md) §6）。Policy Center-lite 已实现（contract 类型化声明 + 纯函数 resolver）；完整策略中心（目录 / revision / simulate / observe-enforce）按 ADR 0045 后置；双域 / 统一 OPAQUE / 中立 QR 已实现（ADR 0043）。
+- 策略读取顺序：进程内缓存（60 秒）→ DB 行 → contract / Policy Center 默认；表缺失或读失败回落默认并记 error，认证可用性优先于策略新鲜度。`AUTH_CLIENT_*` / `AUTH_DEFAULT_ABSOLUTE_TTL_*` 与 `client-policy.env.ts` 的 env 兜底层已随 [ADR 0046](../../adr/0046-backend-env-config-governance.md) 移除，旧 env 按未知键忽略。
+- **未配置端的地板**：`clientType` 是客户端自报的，声明一个没有配置行的端会落到内置默认（可能更宽松）。只要同 realm 已有策略行，未配置端会被拉到同 realm 最严值（`allowConcurrent` / `maxSessions` / `onNewLogin` / `absoluteTtl` / 四个 `require_*`）；已配置端保留自己的档位（含 `admin-desktop` 的 `require_cap` 继承默认，以及 K7c 启用的 `(admin, miniapp)` / `(admin, mobile-app)` 全 NULL 行）。`replace_scope` 与 `share_token` 不作为地板维度。
+- **admin native / miniapp 不是免 CAP（2026-12-16 全量上线）**：四端均具备标准 CAP 求解能力——`admin-desktop` / `mobile-app` 为 `capSolver='cap-js'`（迁移 `1793590000000-EnableStandardCapForDesktopMobile` 将 desktop / mobile 四行 `require_cap` 归一 NULL 继承默认 true），`miniapp` 为 `capSolver='cap-wx'`（WXWebAssembly 适配层，迁移 `1793600000000-EnableMiniappWasmCapOpaque`）；miniapp CAP 等价例外、`WALNUT_ADMIN_MINIAPP_CAP_EQUIVALENCE_GATE_UNTIL='2027-12-31'` 硬门禁常量与相关 env / overrides 已删除，例外登记表为空；`CapGuard` cookie 优先 + `X-Cap-Token` 回落对四端统一消费。miniapp DevTools 闭环已通过（见 ADR 0044），iOS / Android 真机与低版本基础库仍待人工兼容性验收。
+- **部分边界（2026-12-16 实现）**：Risk / Lock 没有端级档位；策略表 CRUD API 与 admin 配置页 `/system/auth-policy` 均已落地（列表 / 详情 / 编辑 / 启停、`reason`、`expectedVersion` 乐观锁、visitor 只读门禁，并可编辑 `allowed_login_channels` / `require_mfa_setup`；见 [权限与安全总览](./index.md) §6）。**Policy Center v1 后端 + Admin UI 已落地**（`sys_policy_value` / revision / mode / simulate / rollback、Admin API 与权限 / 菜单 / locale seed、`/system/policy-center` 五 tab / FamilyEditor / CodeMirrorMerge diff / 回滚 / 模式 / 例外 / simulate、16 个 `app_setting` 键迁移；当前决策分支仍按 enforce 语义读取）；双域 / 统一 OPAQUE / 中立 QR 已实现（ADR 0043）。
 
 ### 5.3 Risk 与 CAP {#risk-cap}
 
 - 风险分只用于**推荐是否挑战**，不直接阻塞（40666 当前没有受控抛出路径）；受控异常原样交给全局异常过滤器。
 - 风控不可用时按端点敏感度分级：`/auth/**` 与 `/security/**` 的每个路由都在 `apps/server/libs/guards/src/guards/risk.sensitivity.ts` 显式归类；凭据面 fail-close → 40667，其余 fail-open 并在响应壳 `meta.riskDegraded` 留痕。
 - CAP 只有单实例能力：cap.js token 存在进程内 `.data/tokensList.json`；多副本部署前必须把 token 存储换成 Redis 或共享持久卷。**2026-12-16 所有者决策**：多实例延后实施，先见 [多实例就绪评估](../../plans/auth-multi-instance-readiness.md)（CAP token 文件存储仍是阻塞项）。
-- CAP token 传输（ADR 0044 已实现）：浏览器 / 桌面继续使用签名 cookie `CAPJS_TOKEN`；无 cookie jar 的 `mobile-app` 保存 token（仅内存）并在请求头 `X-Cap-Token` 携带，`CapGuard` 按 **cookie 优先 → `X-Cap-Token` 回落**读取，回落仅在载体具备 CAP 能力（`capSolver !== null`）/ 声明端有效且设备可解析时接受（预认证还需可信设备或 `@NativePreAuth` + verified device），不作为绕过签名 cookie 的通用通道；校验共用同一缓存 / 锁 / `deviceId` 绑定；畸形 token 40111、缺凭据 / 需交互 40116、需刷新 40117。`admin-desktop` 通过 loopback 使用 admin dist 的 cap.js 与 cookie；`mobile-app` 自托管 cap.js widget / WASM、内存 token、单飞求解与 40111 / 40116 / 40117 重试；`miniapp` 在 WXWebAssembly 真机验证前保留带 owner / expiry（2027-12-31）的等价门禁，不得按 app 档位免 CAP（[spike](../../plans/miniapp-wxwebassembly-cap-opaque-spike.md)）。
+- CAP token 传输（ADR 0044 已实现）：浏览器 / 桌面继续使用签名 cookie `CAPJS_TOKEN`；无 cookie jar 的 `mobile-app` / `miniapp` 保存 token 并在请求头 `X-Cap-Token` 携带，`CapGuard` 按 **cookie 优先 → `X-Cap-Token` 回落**读取，回落仅在载体具备 CAP 能力（`capSolver !== null`）/ 声明端有效且设备可解析时接受（预认证还需可信设备或 `@NativePreAuth` + verified device），不作为绕过签名 cookie 的通用通道；校验共用同一缓存 / 锁 / `deviceId` 绑定；畸形 token 40111、缺凭据 / 需交互 40116、需刷新 40117。`admin-desktop` 通过 loopback 使用 admin dist 的 cap.js 与 cookie；`mobile-app` 自托管 cap.js widget / WASM、内存 token、单飞求解与 40111 / 40116 / 40117 重试；**miniapp 已全量接入 `cap-wx`（WXWebAssembly 适配层 + 构建期 wasm/glue 抽取），原 CAP 等价门禁与 2027 到期常量已移除**；真机兼容性清单仍待人工（[spike](../../plans/miniapp-wxwebassembly-cap-opaque-spike.md)）。
 - CAP 的三种出口都真实可达：40111（cookie 不是合法 cap.js token）、40116（需交互）、40117（需无感刷新）；`validateToken` 抛设施异常按 40116/40117 处理，不冤枉用户是机器人。
 
 ### 5.4 签名 {#signing}
@@ -192,7 +192,7 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 ### 5.6 CSRF：SameSite + Origin 校验 {#csrf}
 
 - 生产 cookie 默认 `SameSite=Lax`（`secure` + `Domain=.<domain>` 保留）：OAuth 回调是顶层 GET 导航，Lax 仍会带上 `DEVICE_ID`；跨站 POST / iframe / XHR 不再携带认证 cookie。
-- `POST /auth/refresh` 与 `POST /auth/signout` 另挂 `AuthRequestOriginGuard`：`Origin` 优先、缺失回落 `Referer`；两者都缺失（CLI / 原生）放行；命中同源或 `middleware.cors.allowOrigin`（`APP_CORS_ALLOW_ORIGINS` / 生产单源）才放行；`Origin: null` / 非法 URL → 40000。校验发生在 RT 轮换 / 撤销之前，跨站请求不产生副作用。
+- `POST /auth/refresh` 与 `POST /auth/signout` 另挂 `AuthRequestOriginGuard`：`Origin` 优先、缺失回落 `Referer`；两者都缺失（CLI / 原生）放行；命中同源或 `middleware.cors.allowOrigin`（`APP_CORS_ALLOW_ORIGINS` / 生产单源）才放行；`Origin: null` / 非法 URL → 40000。校验发生在 RT 轮换 / 撤销之前，跨站请求不产生副作用。**2026-12-16**：新增对原生载体的豁免——小程序请求的 `Referer` 固定为 `servicewechat.com`，按服务端声明的载体识别后放行，不开放浏览器跨站面（修复小程序 refresh / signout 被 Origin 字段误伤）。
 
 **覆盖面核查（2026-12-12，3B）**：判定口径是「只凭浏览器自动携带的 cookie 就能产生副作用，且不要求请求方额外证明持有 AT」的端点。
 
@@ -216,21 +216,21 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 
 ### 5.7 限流 / 锁定阈值速查 {#thresholds}
 
-> 表里的「值」是**内置默认值**；OTP / 登录限流 / 风控的生效值以 DB 设置（`app_settings`，经 `AppTechCacheAppSettingsService` 读取）为准。改阈值改一处真源，不要在部署文档里抄第二份。
+> 表里的「值」是**内置默认值**；OTP / 登录限流 / 风控和迁移到 Policy Center 的配置生效值以 `sys_policy_value`（经 `AppTechCacheAppSettingsService` 缓存投影读取）为准；仅 `app_setting` 保留的前端配置键仍走通用设置。改阈值改一处真源，不要在部署文档里抄第二份。
 
-| 面                 | 默认值 / 键                                                                     | 真源（实现位置）                                                                                                                      |
-| ------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| OTP 发码           | `sendLimit` / `sendTtl`（每 `identifier:ip`）                                   | `apps/server/libs/cache/src/service/appSettings.cache.ts` 默认值 → `apps/server/libs/auth/src/modules/otp/otp.setting.service.ts`     |
-| OTP 验码           | `verifyFigure` / `verifyTtl`                                                    | 同上；`otp.service.ts` 消费                                                                                                           |
-| 登录入口动态限流   | `loginLimit` / `loginTtl`（每 IP）                                              | `apps/server/libs/const/src/app/setting.ts` 键类型 + `appSettings.cache.ts` 默认值；`ThrottlerGuard` 消费                             |
-| 失败登录临时封 IP  | `thresholds.failedLogin.threshold` / `ttl.failedLogin` / `ttl.ipTempBan`        | `apps/server/libs/security/src/risk/risk.config.service.ts`；写入 `apps/server/libs/security/src/risk/modules/failedLogin.service.ts` |
-| RT 重用宽限        | `AUTH_RT_REUSE_GRACE_SECONDS`（默认 10 秒）                                     | `apps/server/libs/config/src/modules/auth.config.ts`；`refresh` 链消费                                                                |
-| 会话绝对上限       | `AUTH_DEFAULT_ABSOLUTE_TTL_ADMIN` / `AUTH_DEFAULT_ABSOLUTE_TTL_APP`             | 同上；DB `auth_client_policy.absolute_ttl` 优先                                                                                       |
-| 设备信任期         | `AUTH_DEVICE_TRUST_DAYS`（默认 30 天）                                          | 同上；`sys_user_device.trusted_expired_at`                                                                                            |
-| 敏感操作授权       | `EXPIRY_SECONDS`（15 分钟，设备级）                                             | `apps/server/libs/security/src/sensitive/sensitive.service.ts`                                                                        |
-| 签名时间窗 / nonce | 5 分钟 / 一次性（`SET NX EX`）                                                  | `apps/server/libs/guards/src/guards/sign.guard.ts` + `apps/server/libs/security/src/sign`                                             |
-| CAP 凭据缓存       | `min(ttl, 20min)`                                                               | `apps/server/libs/guards/src/guards/cap.guard.ts`                                                                                     |
-| 全端 / 按 sid 撤销 | 无固定上限；受 `AUTH_CLIENT_MAX_SESSIONS` / `AUTH_CLIENT_ON_NEW_LOGIN` 策略约束 | `apps/server/libs/auth/src/modules/session/**` + `auth_client_policy`                                                                 |
+| 面                 | 默认值 / 键                                                                       | 真源（实现位置）                                                                                                                      |
+| ------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| OTP 发码           | `sendLimit` / `sendTtl`（每 `identifier:ip`）                                     | Policy Center `app.auth.{email,phone}`（经缓存投影）→ `apps/server/libs/auth/src/modules/otp/otp.setting.service.ts`                  |
+| OTP 验码           | `verifyFigure` / `verifyTtl`                                                      | 同上；`otp.service.ts` 消费                                                                                                           |
+| 登录入口动态限流   | `loginLimit` / `loginTtl`（每 IP）                                                | Policy Center `app.auth.*` / `appSettings.cache.ts` 默认值；`ThrottlerGuard` 消费                                                     |
+| 失败登录临时封 IP  | `thresholds.failedLogin.threshold` / `ttl.failedLogin` / `ttl.ipTempBan`          | `apps/server/libs/security/src/risk/risk.config.service.ts`；写入 `apps/server/libs/security/src/risk/modules/failedLogin.service.ts` |
+| RT 重用宽限        | 代码常量 `AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10`（非 env）                     | `apps/server/libs/const/src/app/auth.ts` + `auth.config.ts`；`refresh` 链消费                                                         |
+| 会话绝对上限       | `auth_client_policy.absolute_ttl` > `REALM_POLICY` 默认（admin 7 天 / app 30 天） | `apps/server/libs/config/src/modules/auth.config.ts` + contract `REALM_POLICY`；env 兜底已移除（ADR 0046）                            |
+| 设备信任期         | 代码常量 `AUTH_DEVICE_TRUST_DAYS_DEFAULT = 30`（天）                              | `apps/server/libs/const/src/app/auth.ts` + `auth.config.ts`；`sys_user_device.trusted_expired_at`                                     |
+| 敏感操作授权       | `EXPIRY_SECONDS`（15 分钟，设备级）                                               | `apps/server/libs/security/src/sensitive/sensitive.service.ts`                                                                        |
+| 签名时间窗 / nonce | 5 分钟 / 一次性（`SET NX EX`）                                                    | `apps/server/libs/guards/src/guards/sign.guard.ts` + `apps/server/libs/security/src/sign`                                             |
+| CAP 凭据缓存       | `min(ttl, 20min)`                                                                 | `apps/server/libs/guards/src/guards/cap.guard.ts`                                                                                     |
+| 全端 / 按 sid 撤销 | 无固定上限；受策略 `max_sessions` / `on_new_login` 约束                           | `apps/server/libs/auth/src/modules/session/**` + `auth_client_policy`（env 兜底已移除）                                               |
 
 ## 6. 失败模式与错误码 {#errors}
 
@@ -271,4 +271,4 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 - [安全与 guard 链](../modules/security.md) —— 逐 Guard 细节、CAP 单实例前提、IP 转发头部署约束。
 - [接口签名安全防护](../../shared/sign.md)、[Cap.js 简易人机验证](../../shared/capjs.md)、[设备追踪](../../shared/device.md)。
 - **端级档位现状**：`require_device` / `require_sign` / `require_cap` / `require_mfa` 已由对应 Guard 对四端消费（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`；K7c 起后两端的 admin 会话也走现役策略行）。认证层已按 AT `ct` 限制 `x-device-id` 只服务原生端；CAP / Lock 的原生 deviceId 读取已由 Round 2 本地提交 `5bb3cba5` 统一（`resolveGuardDeviceId`，未 push，`AU-05` 关闭）。本页 §4 的通用链不变。
-- **2026-12-16 实现**：[ADR 0043 realm 能力矩阵与统一 OPAQUE](../../adr/0043-auth-realm-capability-unification-and-unified-opaque.md) ｜ [ADR 0044 原生 CAP 与小程序 WX 门禁](../../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md) ｜ [ADR 0045 内部策略中心](../../adr/0045-internal-typed-policy-center-evolution.md) ｜ [决策记录](../../plans/auth-module-audit-2026-12-15-decisions.md) ｜ [Runbook](./runbook.md)。实现与残余验证边界见 [realm 计划 §12](../../plans/auth-realm-capability-unification-plan.md)；**未验证**：真机 mobile CAP、WXWebAssembly 真机、旧行宽限期清理。
+- **2026-12-16 实现**：[ADR 0043 realm 能力矩阵与统一 OPAQUE](../../adr/0043-auth-realm-capability-unification-and-unified-opaque.md) ｜ [ADR 0044 原生 CAP 与小程序 WXWebAssembly](../../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md) ｜ [ADR 0045 内部策略中心](../../adr/0045-internal-typed-policy-center-evolution.md) ｜ [ADR 0046 env / config 治理](../../adr/0046-backend-env-config-governance.md) ｜ [决策记录](../../plans/auth-module-audit-2026-12-15-decisions.md) ｜ [Runbook](./runbook.md)。实现与残余验证边界见 [realm 计划 §12](../../plans/auth-realm-capability-unification-plan.md)、[app_setting 迁移计划](../../plans/auth-config-policy-center-migration-plan.md) 与 [env 治理计划](../../plans/backend-env-config-governance-plan.md)；**未验证**：miniapp iOS / Android 真机（DevTools 闭环已过）、真机 mobile CAP / OPAQUE、旧行宽限期清理；Policy Center observe 决策分支接线与 cleanup / 观察 / 风险阈值消费接线仍待后续（Admin UI 已落地）。

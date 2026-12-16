@@ -1,12 +1,14 @@
 # App realm 登录：账号密码 + 手机/邮箱验证码（2026-12）
 
 > **状态：历史计划（B2 / B3 已落地；B4 app 账号密码已被 ADR 0043 硬切取代并移除）** ·
-> **2026-12-16 最终口径**：统一 OPAQUE 已落地，旧 app Argon2id（`app-password-v1`）不转换 / 不双读，
-> `/auth/app/password/*`、旧 app-password 模块 / 设置 / 依赖与小程序密码入口已移除；普通用户经
-> 统一 OPAQUE（`/auth/opaque/login/{start,finish,client-error}`）或 OTP 登录，旧行经 OTP 重置；
-> `miniapp` 在 WXWebAssembly 真机验证前保持 OTP-only。本文 B4 设计、旧路由常量、旧文件路径与旧
+> **2026-12-16 最终口径**：统一 OPAQUE 已落地，**仅 `opaque-v1` 可按 OPAQUE 读取**；旧 app Argon2id /
+> 缺失 / 未知格式不转换 / 不双读（`resetRequired` 经 OTP 重置），`/auth/app/password/*`、旧 app-password
+> 模块 / 设置 / 依赖与旧密码入口已移除；普通用户经统一 OPAQUE
+> （`/auth/opaque/login/{start,finish,client-error}`）或 OTP 登录；**miniapp 已随 WXWebAssembly 全量上线
+> 接入 `opaqueClient:true` + 标准 CAP（`cap-wx`）与密码登录 / 设置 / 修改 UI**（原 OTP-only / 2027 门禁
+> 已被取代；DevTools 闭环通过，iOS / Android 真机兼容性待人工）。本文 B4 设计、旧路由常量、旧文件路径与旧
 > 命令仅作历史实施记录，不再代表现状；现状见 [登录与账号域](../backend/permissions/login-account.md)、
-> [realm 能力矩阵统一计划](./auth-realm-capability-unification-plan.md) 与 [Auth 路线图](../roadmap/auth.md)。
+> [realm 能力矩阵统一计划](./auth-realm-capability-unification-plan.md)、[spike 记录](./miniapp-wxwebassembly-cap-opaque-spike.md) 与 [Auth 路线图](../roadmap/auth.md)。
 >
 > **原状态（历史）**：B2 / B3 / B4 在 2026-12-13 已完成（自动化；真机 / runtime 证据待补），B5 未开始。
 > 本文只写现状、决策、接口、数据流、错误码、测试矩阵、批次与风险；不改业务代码、不 commit、不 push。

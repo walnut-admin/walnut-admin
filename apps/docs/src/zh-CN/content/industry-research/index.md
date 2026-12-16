@@ -4,6 +4,11 @@
 > 两篇仅作历史调研与失败记录保留；当前方向是**账号密码 + 手机/邮箱验证码 + 自建扫码 +
 > Web 发现本机桌面端**，新调研见后续 `self-built-qr-login-research` /
 > `nearby-device-one-click-login-research` / `miniapp-password-login-without-wasm-research`。
+>
+> **2026-12-16 现状追记**：账号密码最终统一为 OPAQUE（仅 `opaque-v1`）；WXWebAssembly 承载标准 CAP
+> （`cap-wx`）与 OPAQUE 已在 miniapp **全量上线**（迁移 179360，CAP 等价例外 / 2027 门禁移除；
+> DevTools 闭环通过，iOS / Android 真机兼容性待人工）；Policy Center v1 后端与 `app_setting` 迁移、
+> 后端 env / config 治理已落地工作区；调研结论以 ADR 0043—0046 与对应计划为准。
 
 ## 概述
 

@@ -18,14 +18,14 @@ guard 链与方法级权限守卫见 [安全与 guard 链](./security.md)；已�
 
 `AppAppModule` 只做装配，六个子模块彼此独立：
 
-| 子模块  | 源码目录                       | 职责                                           | 主表                                      | 访问门槛                                                 |
-| ------- | ------------------------------ | ---------------------------------------------- | ----------------------------------------- | -------------------------------------------------------- |
-| demo    | `libs/app-domain/src/demo/`    | 标准 CRUD 教学模板，全仓 CRUD 的参照实现       | `app_demo`                                | 全链 + `app:demo:*`                                      |
-| error   | `libs/app-domain/src/error/`   | 按错误码抛受控异常，联调错误通道               | `app_error`（错误落库由全局过滤器走队列） | DevOnly + root/developer + `app:error:test`              |
-| key     | `libs/app-domain/src/key/`     | RSA / AES 密钥的初始化、查询、轮转             | `app_key`                                 | current 仅全链；init / rotate 另需 root                  |
-| setting | `libs/app-domain/src/setting/` | 应用配置的公开面 / 私有面、CRUD、缓存刷新      | `app_setting`                             | public 五 Free；private LockFree；写路径 `app:setting:*` |
-| monitor | `libs/app-domain/src/monitor/` | Redis 缓存管理、服务器指标、在线用户监控与踢人 | 无 / 无 / `app_monitor_user`              | 各 controller 自定（见 §1.5）                            |
-| logger  | `libs/app-domain/src/logger/`  | 读取运行日志文件（分页 / 类型过滤）            | 无（文件系统）                            | admin/developer + `app:logger:*`                         |
+| 子模块  | 源码目录                       | 职责                                                                                                                                              | 主表                                              | 访问门槛                                                                           |
+| ------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| demo    | `libs/app-domain/src/demo/`    | 标准 CRUD 教学模板，全仓 CRUD 的参照实现                                                                                                          | `app_demo`                                        | 全链 + `app:demo:*`                                                                |
+| error   | `libs/app-domain/src/error/`   | 按错误码抛受控异常，联调错误通道                                                                                                                  | `app_error`（错误落库由全局过滤器走队列）         | DevOnly + root/developer + `app:error:test`                                        |
+| key     | `libs/app-domain/src/key/`     | RSA / AES 密钥的初始化、查询、轮转                                                                                                                | `app_key`                                         | current 仅全链；init / rotate 另需 root                                            |
+| setting | `libs/app-domain/src/setting/` | 应用配置的公开面 / 私有面、CRUD、缓存刷新；**2026-12-16 起安全 / 策略键权威存储迁至 Policy Center `sys_policy_value`，通用写迁移 / 退役键 40000** | `app_setting`（仅前端配置键）+ `sys_policy_value` | public 五 Free；private LockFree；写路径 `app:setting:*`（策略键经 Policy Center） |
+| monitor | `libs/app-domain/src/monitor/` | Redis 缓存管理、服务器指标、在线用户监控与踢人                                                                                                    | 无 / 无 / `app_monitor_user`                      | 各 controller 自定（见 §1.5）                                                      |
+| logger  | `libs/app-domain/src/logger/`  | 读取运行日志文件（分页 / 类型过滤）                                                                                                               | 无（文件系统）                                    | admin/developer + `app:logger:*`                                                   |
 
 ### 1.1 demo：CRUD 装饰器形态的参照实现
 
@@ -118,6 +118,18 @@ init / rotate 挂 `@WalnutAdminDecoratorHasRole(Role.ROOT)`；rotate 还挂 `@Wa
 `setting_type`（`auth` / `global` / `functional`，CHECK）、`remark`、`created_by`（松引用）与公共列。
 配置值是 JSON 字符串，读取侧统一 `JSON.parse` + 缺省值兜底。
 
+> **2026-12-16 Policy Center 迁移（工作区未提交）**：`app_setting` 的 16 个安全 / 策略键（`app.auth.*`
+> 10、`app.global.{capjs.config,forceQuit.config,ipBlackList,osWhiteList,browserWhiteList}` 5、
+> `app.functional.role` 1 并吸收 `app.default.role`）权威存储改为 `sys_policy_value`（Policy Center
+> 目录 / revision / mode / simulate / rollback）；`app.crypto.hkdfInfo` 退出为代码常量
+> `WalnutAdminConstCryptoHKDFInfo`；seed 仅保留 5 个 `app.functional.front*` 前端键并由 `lint:seed`
+> 禁止迁移键回流。通用 `POST /app/setting` / `PUT /app/setting/:id` 对迁移 / 退役键返回 40000；
+> `AppSettingRepositoryService.findAppSettingByKey` / `updateAppSettingByKey` 对迁移键委托
+> `PolicyCenterService`；`extractAppSettingIntoCache()` 与 Policy Center 写后投影把迁移键的
+> `sys_policy_value` 合并进 `APP:SETTING`（覆盖 legacy 行），存量 `app_setting` 遗留行只作兼容回读。
+> 读取面（所有 `get*Config` getter、guard、socket、角色 / 数据权限消费方）不变，经缓存投影拿到策略值；
+> 角色默认校验共享并保持 epoch / 授权快照失效。详见 [app_setting 迁移计划](../../plans/auth-config-policy-center-migration-plan.md)。
+
 **两个只读面**：
 
 | 端点                       | 守卫                                     | 形状                                                                                                                                                       |
@@ -136,19 +148,25 @@ opaque 默认全 0，frontend 全 0）。
 缓存刷新链：
 
 ```text
-create / update
-  -> AppSettingService 调 extractAppSettingIntoCache()
-  -> 全表 find() 组装 { settingKey: settingValue }
+create / update（仅前端 / 非迁移键）
+  -> AppSettingService 校验非迁移 / 退役键（迁移键 40000）
+  -> extractAppSettingIntoCache()
+  -> 读取 app_setting 全表 + 查询 sys_policy_value 中迁移键并覆盖投影（2026-12-16 起）
   -> cache.set('APP:SETTING', map, { t: BUILT_IN })
   -> setAppSettings() 清空进程内 memo（appSettingsMemo / settingMemo）
   -> 响应返回时缓存已是新值
+
+Policy Center 写入（updateFamilyValue / rollback / mode 等）
+  -> refreshAppSettingsProjection()：合并 legacy 行 + 仅迁移键策略值
+  -> cache.set('APP:SETTING', ...) + 清 memo
 
 POST /app/setting/cache/refresh
   -> 同一个 extractAppSettingIntoCache()（手动作业面）
 
 updateAppSettingByKey(key, value)
-  -> 行存在才 save（缺行静默 no-op，P2-15）
-  -> runAfterCommit(extractAppSettingIntoCache())：事务内推迟到提交后，事务外就地执行
+  -> 迁移键委托 PolicyCenterService.updateFamilyValueSystem（系统 actor + revision）
+  -> 退役键拒绝；缺 Policy Center 服务 fail-closed
+  -> 前端键：行存在才 save（缺行静默 no-op，P2-15）+ runAfterCommit 刷新投影
 
 AppTechTasksService.extractAppSetting
   -> 每天 02:00 定时全量重算
@@ -157,13 +175,14 @@ AppTechTasksService.extractAppSetting
 
 覆盖面要按「谁写库」判断：
 
-| 写入路径                                             | 是否刷新 `APP:SETTING`                           |
-| ---------------------------------------------------- | ------------------------------------------------ |
-| setting create / update                              | 是（同步，响应前完成）                           |
-| `updateAppSettingByKey`（IP 永久黑名单等内部消费方） | 是（after-commit；缺行时什么都没写）             |
-| `POST /app/setting/cache/refresh`                    | 是                                               |
-| cron 02:00 / 启动预热                                | 是                                               |
-| 直接 SQL / `db:seed:pg` / ETL 写 `app_setting`       | **否**，直到下一次刷新（进程内 memo 也不会失效） |
+| 写入路径                                                                           | 是否刷新 `APP:SETTING`                                                                                                                              |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| setting create / update（仅前端 / 非迁移键）                                       | 是（同步，响应前完成）                                                                                                                              |
+| `updateAppSettingByKey`（迁移键走 Policy Center；IP 永久黑名单等内部消费方亦委托） | 是（after-commit / 策略写后投影；缺行时什么都没写）                                                                                                 |
+| Policy Center family update / rollback / mode                                      | 是（`refreshAppSettingsProjection`，合并 legacy + 策略值）                                                                                          |
+| `POST /app/setting/cache/refresh`                                                  | 是                                                                                                                                                  |
+| cron 02:00 / 启动预热                                                              | 是                                                                                                                                                  |
+| 直接 SQL / `db:seed:pg` / ETL 写 `app_setting`                                     | **否**，直到下一次刷新（进程内 memo 也不会失效）；迁移键权威值应写 `sys_policy_value` / 经 Policy Center API，直接写 `app_setting` 仅作 legacy 回读 |
 
 进程内 memo 是 L3 优化：`getAppSettings()` 命中后不再每次 Redis GET，`getSetting()` 命中后不再
 重复 JSON.parse。失效点只有 `setAppSettings`（所有缓存写路径收口）与监控台按 key 删缓存的
