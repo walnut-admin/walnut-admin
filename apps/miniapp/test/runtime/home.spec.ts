@@ -78,9 +78,9 @@ describe('首页 headless 渲染（weapp-vite/test）', () => {
       expect(summary.textContent.trim()).toBe('共 2 条消息')
       expect(result.screen.getByText(/^示例 key：menu\.title、menu\.profile$/)).toBeDefined()
 
-      // 菜单投影的二级入口（R1 fixture）：MiniAppAbout 渲染成入口卡片，navigateTo 可达。
-      expect(result.screen.getByText('动态入口（菜单投影）')).toBeDefined()
-      expect(result.screen.getByText('关于')).toBeDefined()
+      // 未登录没有权限投影数据：回落 registry 默认 tab（无动态二级入口），页面不崩。
+      // 真实 /auth/permissions → 入口投影的路径由纯逻辑单测覆盖。
+      expect(() => result.screen.getByText('动态入口（菜单投影）')).toThrow()
     } finally {
       await result.close()
     }

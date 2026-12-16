@@ -6,7 +6,7 @@ import { getAccessToken } from '@/api/auth-token'
 import { initI18n } from '@/i18n'
 import { applyTabBarTexts } from '@/i18n/app-chrome'
 import { handleSystemThemeChange, initTheme } from '@/i18n/theme'
-import { initNavigation, syncCustomTabBar } from '@/navigation/navigation'
+import { initNavigation, refreshNavigationIfStale, syncCustomTabBar } from '@/navigation/navigation'
 import { getCurrentRoute, reLaunchToLogin, shouldRedirectToLogin } from '@/pages/login/guard'
 // 构建期页面真源（方案 C）：**必须用相对路径** —— defineAppJson 的宏求值阶段由 Node
 // 直接执行 registry，`@/` 别名会 UNRESOLVED_IMPORT（调研 §2.7 实测）。
@@ -65,11 +65,11 @@ defineAppJson({
 onLaunch(() => {
   // 偏好恢复：主题是同步的（先应用 chrome），i18n 异步拉语言包（不阻塞启动渲染）。
   initTheme()
-  // 菜单投影（R1 用 fixture，M4 换真实 /auth/permissions）：投影成功后注入页面过渡
-  // 配置；custom-tab-bar 的数据由各 tab 页 onShow 通过 syncCustomTabBar 推送。
+  // 菜单投影：已登录时拉取真实 /auth/permissions（未登录 / 失败回落 registry 默认）；
+  // 投影成功后注入页面过渡配置，custom-tab-bar 数据由各 tab 页 onShow 推同步。
   void initNavigation()
   // tabBar 文案在语言包到达后覆盖 app.json 的静态占位（custom 模式下刷新自定义组件）。
-  void initI18n().then(applyTabBarTexts)
+  void initI18n().then(() => applyTabBarTexts())
 })
 
 onShow(() => {
@@ -78,6 +78,9 @@ onShow(() => {
   // 语言 / 主题推给当前页的 custom-tab-bar。
   initTheme()
   applyTabBarTexts()
+  // 回前台时若投影已超过最小刷新间隔则重拉一次（`refresh` 事件本身也按同一间隔
+  // 节流，避免每次 AT 续期都打 /auth/permissions）。
+  void refreshNavigationIfStale()
 
   // 路由拦截：无 token 且不在登录页 ⇒ 去登录。这里覆盖冷启动 / 回前台；
   // **切 tab 不会触发 App.onShow**，已打开页面的兜底在页面级 onShow

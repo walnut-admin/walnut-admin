@@ -20,6 +20,7 @@ import PageShell from '@/components/PageShell/index.vue'
 import { t } from '@/i18n'
 import { usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
+import { refreshNavigation } from '@/navigation/navigation'
 import { HOME_ROUTE, shouldLeaveLogin } from './guard'
 import { describeOtpError } from './otp-error'
 import {
@@ -211,6 +212,9 @@ function stopCountdown() {
  */
 function finishLogin(accessToken: string) {
   const payload = decodeAccessTokenPayload(accessToken)
+
+  // 登录换会话：立即重拉权限投影（失败自动回落 registry 默认，不阻塞跳转）。
+  void refreshNavigation()
 
   if (needsMfaSetupNotice(payload)) {
     wx.showModal({

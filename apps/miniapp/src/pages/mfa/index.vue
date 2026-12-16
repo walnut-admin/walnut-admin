@@ -9,6 +9,7 @@ import PageShell from '@/components/PageShell/index.vue'
 import { t } from '@/i18n'
 import { usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
+import { refreshNavigation } from '@/navigation/navigation'
 import { guardProtectedPageOnShow, reLaunchToLogin } from '@/pages/login/guard'
 import { HOME_ROUTE, resolveMfaRedirect } from '@/pages/login/post-login'
 import { createMfaController } from './mfa-controller'
@@ -53,6 +54,8 @@ const controller = createMfaController({
       resolveUserNameFromAccessToken(rotation.accessToken ?? '') || current?.userName || '',
       current?.sessionKey || '',
     )
+    // MFA 通过后授权输入可能变化（管理员 MFA 已验证 / 角色权限），重拉导航投影。
+    void refreshNavigation()
   },
   onVerified: () => {
     setTimeout(goBackAfterVerify, 600)

@@ -4,10 +4,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
 
 /**
- * 动态菜单 R1 的 headless 验收（真实编译产物 + `@mpcore/test` 模拟器）：
- *   · about 页（菜单投影的二级入口目的地）能渲染并从 fixture 拿到投影摘要；
+ * 动态菜单的 headless 验收（真实编译产物 + `@mpcore/test` 模拟器）：
+ *   · 未登录（无权限数据）时 about 页渲染安全回落后的投影摘要（registry 默认 3 tab）；
  *   · custom-tab-bar 组件能按投影渲染三个固定 tab（文案 / 图标 / 选中态数据）。
  *
+ * 真实 `GET /auth/permissions` → 投影路径由 `src/navigation/navigation.test.ts` 与
+ * `src/api/permissions.test.ts` 覆盖；这里验证无权限数据时的降级不崩。
  * 与 home.spec 同一套理由用 `renderComponent`：页面 onShow 的登录守卫在无 token 时
  * 会 reLaunch（模拟器里是 no-op），`renderPage` 会被重定向；组件渲染仍来自真实产物。
  */
@@ -33,7 +35,7 @@ afterAll(async () => {
 })
 
 describe('动态菜单投影（headless）', () => {
-  it('about 页渲染投影摘要（3 个可见 tab / 默认首页 / 权限串）', async () => {
+  it('about 页渲染投影摘要（无权限数据时回落 3 个默认 tab / 默认首页）', async () => {
     const result = await project!.renderComponent('/pages/about/index')
 
     try {
@@ -41,9 +43,10 @@ describe('动态菜单投影（headless）', () => {
       expect(result.screen.getByText('由菜单投影到达的二级页面')).toBeDefined()
       expect(result.screen.getByText('miniapp/about')).toBeDefined()
       expect(result.screen.getByText('pages/about/index')).toBeDefined()
+      expect(result.screen.getByText('GET /auth/permissions 实时投影')).toBeDefined()
       expect(result.screen.getByText('3')).toBeDefined()
       expect(result.screen.getByText('pages/home/index')).toBeDefined()
-      expect(result.screen.getByText('system:locale:list')).toBeDefined()
+      expect(result.screen.getByText('—')).toBeDefined()
     } finally {
       await result.close()
     }

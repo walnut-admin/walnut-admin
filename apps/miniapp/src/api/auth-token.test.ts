@@ -13,11 +13,14 @@ import {
   getDeviceId,
   getRefreshToken,
   getSignCredentials,
+  isCurrentSessionRoot,
+  isRootAccessToken,
   setAuthSession,
   setDeviceId,
   setRefreshToken,
   setSignCredentials,
   SIGN_KEY_STORAGE_KEY,
+  updateAccessToken,
 } from './auth-token'
 
 function createMemoryStorage(initial: Record<string, string> = {}) {
@@ -239,5 +242,42 @@ describe('decodeAccessTokenPayload（只解码不验签）', () => {
     expect(decodeAccessTokenPayload('')).toBeNull()
     expect(decodeAccessTokenPayload('only-one-segment')).toBeNull()
     expect(decodeAccessTokenPayload('a.!!!.c')).toBeNull()
+  })
+})
+
+describe('isRootAccessToken / isCurrentSessionRoot（AT payload 角色快照）', () => {
+  const rootCombineToken =
+    'header.eyJ1c2VyTmFtZSI6InJvb3QiLCJ1c2VySWQiOiJyMSIsInJvbGVJZHMiOlsiMSJdLCJyb2xlTmFtZXMiOlsicm9vdCJdLCJjdXJyZW50Um9sZSI6IjEiLCJjdXJyZW50Um9sZU5hbWUiOiJyb290Iiwicm9sZU1vZGUiOiJjb21iaW5hYmxlIiwicmVhbG0iOiJhZG1pbiIsImF2IjoxfQ.signature'
+  const adminCombineToken =
+    'header.eyJ1c2VyTmFtZSI6InUiLCJ1c2VySWQiOiJ1MSIsInJvbGVJZHMiOlsiMiJdLCJyb2xlTmFtZXMiOlsiYWRtaW4iXSwiY3VycmVudFJvbGUiOiIyIiwiY3VycmVudFJvbGVOYW1lIjoiYWRtaW4iLCJyb2xlTW9kZSI6ImNvbWJpbmFibGUiLCJyZWFsbSI6ImFkbWluIiwiYXYiOjF9.signature'
+  const rootSwitchToken =
+    'header.eyJ1c2VyTmFtZSI6InUiLCJ1c2VySWQiOiJ1MSIsInJvbGVJZHMiOlsiMSIsIjIiXSwicm9sZU5hbWVzIjpbInJvb3QiLCJhZG1pbiJdLCJjdXJyZW50Um9sZSI6IjEiLCJjdXJyZW50Um9sZU5hbWUiOiJyb290Iiwicm9sZU1vZGUiOiJzd2l0Y2hhYmxlIiwicmVhbG0iOiJhZG1pbiIsImF2IjoxfQ.signature'
+  const adminSwitchWithRootBoundToken =
+    'header.eyJ1c2VyTmFtZSI6InUiLCJ1c2VySWQiOiJ1MSIsInJvbGVJZHMiOlsiMSIsIjIiXSwicm9sZU5hbWVzIjpbInJvb3QiLCJhZG1pbiJdLCJjdXJyZW50Um9sZSI6IjIiLCJjdXJyZW50Um9sZU5hbWUiOiJhZG1pbiIsInJvbGVNb2RlIjoic3dpdGNoYWJsZSIsInJlYWxtIjoiYWRtaW4iLCJhdiI6MX0.signature'
+
+  it('组合模式 COMBINE 看 roleNames 是否含 root；SWITCH 只看 currentRoleName（与共享 helper 同口径）', () => {
+    expect(isRootAccessToken(rootCombineToken)).toBe(true)
+    expect(isRootAccessToken(adminCombineToken)).toBe(false)
+    expect(isRootAccessToken(rootSwitchToken)).toBe(true)
+    // SWITCH 下即使绑定了 root，只要当前角色不是 root 就不算 root。
+    expect(isRootAccessToken(adminSwitchWithRootBoundToken)).toBe(false)
+    expect(isRootAccessToken('not-a-jwt')).toBe(false)
+    expect(isRootAccessToken('')).toBe(false)
+  })
+
+  it('当前会话刷新 / 登出后 isRoot 同步变化（storage 唯一真源）', () => {
+    expect(isCurrentSessionRoot()).toBe(false)
+
+    setAuthSession({ accessToken: rootCombineToken, sessionKey: '', userName: 'root' })
+    expect(isCurrentSessionRoot()).toBe(true)
+
+    updateAccessToken(adminCombineToken)
+    expect(isCurrentSessionRoot()).toBe(false)
+
+    updateAccessToken(rootSwitchToken)
+    expect(isCurrentSessionRoot()).toBe(true)
+
+    clearAuthSession()
+    expect(isCurrentSessionRoot()).toBe(false)
   })
 })

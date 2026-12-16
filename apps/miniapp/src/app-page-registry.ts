@@ -36,8 +36,15 @@ export interface MiniAppPageEntry {
   titleKey?: string
   /** 仅 kind='tab'：tab 候选默认值。 */
   tab?: MiniAppTabConfig
-  /** 页面级权限码；v1 只登记不驱动（R2 allowlist），真正的安全仍由服务端接口保证。 */
-  permission?: string
+  /**
+   * 页面级权限需求（与导航菜单的 `meta.permission` 同口径）：字符串 / 字符串数组（缺省
+   * and）/ `{ permissions, mode }`；由页面 onShow 守卫按共享 matcher 判定，真正的安全
+   * 仍由服务端接口保证。结构内联声明，避免构建期 registry（Node 宏求值）引运行期模块。
+   */
+  permission?:
+    | string
+    | readonly string[]
+    | { permissions?: string | readonly string[] | null; mode?: 'and' | 'or' }
   /** 页面级 keep-alive 提示；v1 只登记，不驱动（tab 页实例本来常驻）。 */
   keepAlive?: 'instance' | 'storage' | false
   /** 预留：菜单 `meta.transition` 下发时的映射键；v1 直接取这里的值。 */

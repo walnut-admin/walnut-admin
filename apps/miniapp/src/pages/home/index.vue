@@ -5,7 +5,7 @@ import type { ProjectedEntry } from '@/navigation/menu-projection'
 import { Locale } from '@walnut/contract'
 import { stripApiPrefix } from '@walnut/utils/sign-raw'
 import { definePageJson } from 'weapp-vite/json'
-import { computed, onShow } from 'wevu'
+import { computed, onShow, onUnload, ref } from 'wevu'
 import { getLocaleMessages } from '@/api/locale'
 import { TAB_PAGE_SHELL_CLASS } from '@/app-page-registry'
 import PageShell from '@/components/PageShell/index.vue'
@@ -14,7 +14,11 @@ import { useKeepAliveData } from '@/composables/useKeepAlive'
 import { t } from '@/i18n'
 import { usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
-import { getNavigationProjection, syncCustomTabBar } from '@/navigation/navigation'
+import {
+  getNavigationProjection,
+  subscribeNavigationProjection,
+  syncCustomTabBar,
+} from '@/navigation/navigation'
 import { guardProtectedPageOnShow } from '@/pages/login/guard'
 
 definePageJson({
@@ -35,9 +39,24 @@ const shellClass = computed(() =>
 // 导航栏 / 页面标题与 tabBar 同 key：语言包暂无 miniapp.tab.* 时走 fallback。
 const pageTitle = usePageTitle('miniapp.tab.home', '首页')
 
-// 菜单投影的二级入口（R1 fixture；M4 换成真实 /auth/permissions 后如果要在页面里
-// 响应式刷新，应把 projection 换成 wevu ref / store —— 当前启动期一次投影即固定）。
-const menuEntries = getNavigationProjection().entries
+// 菜单投影的二级入口：真实 /auth/permissions 在登录 / 刷新 / 角色变化后会重拉，
+// 页面用 wevu ref + 投影订阅响应式刷新（不再 setup 时读一次固定）。
+const menuEntries = ref<ProjectedEntry[]>([])
+
+function syncMenuEntries(): void {
+  menuEntries.value = getNavigationProjection().entries
+}
+
+syncMenuEntries()
+
+const unsubscribeProjection = subscribeNavigationProjection(() => {
+  syncMenuEntries()
+  syncCustomTabBar()
+})
+
+onUnload(() => {
+  unsubscribeProjection()
+})
 
 function entryTitle(entry: ProjectedEntry): string {
   return entry.titleKey ? t(entry.titleKey, entry.fallbackTitle) : entry.fallbackTitle
@@ -51,9 +70,10 @@ function groupTitle(entry: ProjectedEntry): string {
 
 /** 入口已按 group 排序：只在组的第一项前渲染组标题。 */
 function showGroupTitle(index: number): boolean {
-  const entry = menuEntries[index]
+  const entries = menuEntries.value
+  const entry = entries[index]
   if (!entry?.groupKey) return false
-  return index === 0 || menuEntries[index - 1]?.groupKey !== entry.groupKey
+  return index === 0 || entries[index - 1]?.groupKey !== entry.groupKey
 }
 
 function openEntry(entry: ProjectedEntry): void {
@@ -74,7 +94,7 @@ const labels = computed(() => ({
   dynamicEntries: t('miniapp.home.dynamicEntries', '动态入口（菜单投影）'),
   dynamicEntriesHint: t(
     'miniapp.home.dynamicEntriesHint',
-    '来自 sys_menu demo 行；点击用 navigateTo 打开已注册的非 tab 页。',
+    '来自 GET /auth/permissions 菜单投影；点击用 navigateTo 打开已注册的非 tab 页。',
   ),
 }))
 
@@ -125,6 +145,8 @@ function reloadLocaleMessages() {
 // token 在运行期被清（退出 / 40102 / 外部清 storage）后立即弹回登录页（见 guard.ts）。
 onShow(() => {
   guardProtectedPageOnShow()
+  // 投影可能在后台刷新（登录 / 刷新 / 角色变化）：每次显示重新对齐入口列表。
+  syncMenuEntries()
   // custom-tab-bar 每个 tab 页各一个实例：用当前路由同步选中态（方案 C）。
   syncCustomTabBar()
 })

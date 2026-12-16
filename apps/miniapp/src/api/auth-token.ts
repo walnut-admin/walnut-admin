@@ -1,6 +1,7 @@
 import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
-import { WalnutAdminConstAppTokenKey } from '@walnut/contract'
+import { isWalnutAdminRootActor, WalnutAdminConstAppTokenKey } from '@walnut/contract'
 import { clearKeepAlive } from '@/composables/keep-alive'
+import { emitAuthSessionChange } from './session-events'
 
 /**
  * 登录会话的本地存储（access token + sessionKey + 用户名）。
@@ -290,10 +291,53 @@ export function getAccessToken(): string {
 
 export function setAuthSession(session: AuthSession): void {
   authTokenStore.set(session)
+  emitAuthSessionChange('login')
 }
 
 export function updateAccessToken(accessToken: string): void {
+  const current = authTokenStore.get()
+  if (!current) return
+
+  const previousRole = roleSignatureFromToken(current.accessToken)
   authTokenStore.updateAccessToken(accessToken)
+  const nextRole = roleSignatureFromToken(accessToken)
+  // 刷新可能顺带更新角色 / 授权版本（roleNames / currentRole / av）；导航投影据此重拉权限。
+  emitAuthSessionChange(previousRole !== nextRole ? 'role-change' : 'refresh')
+}
+
+function roleSignatureFromToken(accessToken: string): string {
+  const payload = decodeAccessTokenPayload(accessToken)
+  if (!payload) return ''
+  return [
+    payload.realm ?? '',
+    payload.roleMode ?? '',
+    payload.currentRole ?? '',
+    payload.currentRoleName ?? '',
+    (payload.roleNames ?? []).join(','),
+    String(payload.av ?? ''),
+  ].join('|')
+}
+
+/**
+ * 从服务端签发的 AT payload 推导 root 身份（不从 granted 权限串的 `*` 推断）。
+ * 语义同 `@walnut/contract` 的 `isWalnutAdminRootActor`：COMBINE 看 `roleNames` 是否含
+ * root，SWITCH 只看 `currentRoleName`；刷新 / 登出后重新读当前 AT 即最新身份。
+ */
+export function isRootAccessToken(accessToken: string): boolean {
+  const payload = decodeAccessTokenPayload(accessToken)
+  if (!payload) return false
+
+  const roleNames = Array.isArray(payload.roleNames)
+    ? payload.roleNames.filter((name): name is string => typeof name === 'string')
+    : []
+  const currentRoleName = typeof payload.currentRoleName === 'string' ? payload.currentRoleName : ''
+
+  return isWalnutAdminRootActor(payload.roleMode, roleNames, currentRoleName)
+}
+
+/** 当前会话是否为 root（storage 唯一真源，每次读当前 AT；登出 / 刷新后自动反映）。 */
+export function isCurrentSessionRoot(): boolean {
+  return isRootAccessToken(getAccessToken())
 }
 
 /**
@@ -306,6 +350,7 @@ export function clearAuthSession(): void {
   authTokenStore.clear()
   authCredentialStore.clearRefreshToken()
   authCredentialStore.clearSignCredentials()
+  emitAuthSessionChange('logout')
 }
 
 /** 「记住我」只存用户名（不存密码）；登出时保留，方便下次登录。 */

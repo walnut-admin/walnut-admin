@@ -1,15 +1,15 @@
 /**
- * 小程序**菜单投影**（方案 C 的纯函数层；不读写 wx / storage / 网络）。
- *
- * 输入：web 侧 `GET /auth/permissions` 的菜单响应形状（fixture / M4 真实响应）+ 构建期
- * page registry；输出：tab 投影（顺序 / 文案 / 图标 / 徽标 / 可见性）、二级入口列表、
- * 权限串、默认首页，以及**不抛异常**的 warnings（未知 pageKey、fallback、截断、未知图标）。
- *
- * 规则来自 `apps/docs` 的 miniapp-dynamic-menu-research.md §4.3：
- *  - registry 是 tab 成员权威；菜单行只能覆盖，不决定成员；
+ * 小程序菜单投影（方案 C 纯函数层；不读写 wx / storage / 网络）。
+ * 输入 `GET /auth/permissions` 菜单树 + 构建期 registry；输出 tab 投影 / 二级入口 /
+ * 权限串 / 默认首页与不抛异常的 warnings。规则见 docs miniapp-dynamic-menu-research §4.3：
+ *  - registry 是 tab 成员权威，菜单只覆盖顺序 / 文案 / 图标 / 徽标 / 可见性；
+ *  - 权限判定复用 `@walnut/contract` 共享 matcher（精确 / 授予侧通配 / AND/OR）；
+ *  - 隐藏 tab 保留 `visible=false`，隐藏普通页记入 `blockedPageKeys`（W-01 守卫）。
  */
 
+import type { NavigationPermissionRequirement } from './permission-match'
 import type { MiniAppPageEntry, MiniAppTabPageEntry } from '@/app-page-registry'
+import { isPermissionSatisfied } from './permission-match'
 
 /** 投影只消费其中几项；仍收全 19 字段（entity 可空列按 null 放宽），便于真实 wire 直喂。 */
 export interface NavigationMenuMeta {
@@ -20,7 +20,8 @@ export interface NavigationMenuMeta {
   cache?: boolean | null
   status?: boolean | null
   affix?: boolean | null
-  permission?: string | null
+  /** 真实 wire 是字符串；数组 / `{ permissions, mode }` 由安全转换层归一，供 AND/OR。 */
+  permission?: NavigationPermissionRequirement | null
   menuActiveName?: string | null
   menuActiveSameTab?: boolean | null
   badge?: string | null
@@ -60,6 +61,8 @@ export interface ProjectionInput {
   registry: readonly MiniAppPageEntry[]
   /** 服务端 `indexMenuName`：命中某个 tab 菜单行的 name 时作为默认首页。 */
   indexMenuName?: string | null
+  /** root 身份只来自服务端权威快照；缺省 false（`*` 不因授予串里有 `*` 而通过）。 */
+  isRoot?: boolean
 }
 
 export interface ProjectedTab {
@@ -110,6 +113,8 @@ export interface ProjectionResult {
   tabs: ProjectedTab[]
   entries: ProjectedEntry[]
   permissionStrings: string[] | null
+  /** 菜单行存在但被 show / 权限隐藏的非 tab 页（深链守卫用，与 entries 互斥）。 */
+  blockedPageKeys: string[]
   /** 默认首页（`indexMenuName` 命中的可见 tab；否则第一个可见 tab）。 */
   indexRoute: string
   warnings: ProjectionWarning[]
@@ -135,20 +140,21 @@ function textOrUndefined(value: string | null | undefined): string | undefined {
 }
 
 function permissionSatisfied(
-  permission: string | null | undefined,
+  permission: NavigationPermissionRequirement | null | undefined,
   permissionStrings: string[] | null,
+  isRoot: boolean,
 ): boolean {
-  if (!permission) return true
+  // 唯一判定走共享 matcher（精确 / 授予侧通配 / AND/OR / `*` 仅 root）。
   // null = 数据未到：只做 requiresAuth（页面守卫），不因缺数据隐藏导航。
-  if (permissionStrings === null) return true
-  return permissionStrings.includes(permission)
+  return isPermissionSatisfied(permission, permissionStrings, { isRoot })
 }
 
 function rowVisible(
   meta: NavigationMenuMeta | null | undefined,
   permissionStrings: string[] | null,
+  isRoot: boolean,
 ) {
-  return meta?.show !== false && permissionSatisfied(meta?.permission, permissionStrings)
+  return meta?.show !== false && permissionSatisfied(meta?.permission, permissionStrings, isRoot)
 }
 
 /** iconify / 短名 → 本地 tab 图标的匹配候选（只认 registry tab 的 pageKey 尾段）。 */
@@ -195,13 +201,27 @@ export function projectMenu(input: ProjectionInput): ProjectionResult {
   const tabPages = input.registry.filter((page): page is MiniAppTabPageEntry => page.kind === 'tab')
   const tabOverrides = new Map<string, NavigationMenuNode>()
   const entries: ProjectedEntry[] = []
+  const blockedPageKeys = new Set<string>()
   const warnings: ProjectionWarning[] = []
   const warnedUnknown = new Set<string>()
   const warnedMissing = new Set<string>()
   const warnedIcon = new Set<string>()
+  const isRoot = input.isRoot === true
 
   function pushWarning(warning: ProjectionWarning): void {
     warnings.push(warning)
+  }
+
+  /** 隐藏 catalog 的子树同样不可达：收集其中登记为普通页面的 pageKey 供守卫拦截。 */
+  function markBlockedPageKeys(nodes: readonly NavigationMenuNode[] | null | undefined): void {
+    for (const node of nodes ?? []) {
+      if (node.type === 'menu') {
+        const component = textOrUndefined(node.component)
+        const page = component ? registryByKey.get(component) : undefined
+        if (page?.kind === 'page') blockedPageKeys.add(page.pageKey)
+      }
+      if (node.children?.length) markBlockedPageKeys(node.children)
+    }
   }
 
   function walk(
@@ -217,7 +237,10 @@ export function projectMenu(input: ProjectionInput): ProjectionResult {
       if (type === 'catalog') {
         // 与 admin 侧栏同口径：隐藏的 catalog 连子项一起隐藏（naive-ui 的 submenu
         // `show: false` 语义）。catalog 本身不生成页面，隐藏它只影响分组可见性。
-        if (node.meta?.show === false) continue
+        if (node.meta?.show === false) {
+          markBlockedPageKeys(node.children)
+          continue
+        }
 
         const groupKey = textOrUndefined(node.name) ?? textOrUndefined(node.path)
         walk(node.children, {
@@ -269,8 +292,14 @@ export function projectMenu(input: ProjectionInput): ProjectionResult {
       if (page.kind === 'hidden') continue
 
       const meta = node.meta ?? {}
-      if (!rowVisible(meta, input.permissionStrings)) continue
-      if (!permissionSatisfied(page.permission, input.permissionStrings)) continue
+      if (
+        !rowVisible(meta, input.permissionStrings, isRoot) ||
+        !permissionSatisfied(page.permission, input.permissionStrings, isRoot)
+      ) {
+        // 菜单行存在但当前用户不可见：守卫拒绝深链直达（W-01）。
+        blockedPageKeys.add(page.pageKey)
+        continue
+      }
 
       entries.push({
         pageKey: page.pageKey,
@@ -315,8 +344,8 @@ export function projectMenu(input: ProjectionInput): ProjectionResult {
       badge: textOrUndefined(meta.badge) ?? '',
       order: metaOrder(node) ?? page.tab.order,
       visible:
-        rowVisible(meta, input.permissionStrings) &&
-        permissionSatisfied(page.permission, input.permissionStrings),
+        rowVisible(meta, input.permissionStrings, isRoot) &&
+        permissionSatisfied(page.permission, input.permissionStrings, isRoot),
       transition: page.transition,
     }
   })
@@ -359,10 +388,13 @@ export function projectMenu(input: ProjectionInput): ProjectionResult {
   const indexRoute =
     indexTab?.route ?? truncatedTabs.find((tab) => tab.visible)?.route ?? tabPages[0]?.route ?? ''
 
+  const visibleEntryKeys = new Set(entries.map((entry) => entry.pageKey))
+
   return {
     tabs: truncatedTabs,
     entries,
     permissionStrings: input.permissionStrings,
+    blockedPageKeys: [...blockedPageKeys].filter((pageKey) => !visibleEntryKeys.has(pageKey)),
     indexRoute,
     warnings,
   }

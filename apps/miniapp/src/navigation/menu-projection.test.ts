@@ -272,4 +272,134 @@ describe('projectMenu（方案 C 纯函数）', () => {
     })
     expect(fallback.indexRoute).toBe('pages/home/index')
   })
+
+  it('权限判定走共享 matcher：授予侧通配 / 反向不匹配 / 需求串 * 仅 root', () => {
+    const wildcard = [
+      menuNode('miniapp/about', { order: 10, meta: { permission: 'system:about:read' } }),
+    ]
+
+    expect(
+      projectMenu({
+        menuTree: wildcard,
+        permissionStrings: ['system:about:*'],
+        registry: APP_PAGE_REGISTRY,
+      }).entries,
+    ).toHaveLength(1)
+
+    // 反向不匹配：需求串带通配不会被具体授予串命中。
+    expect(
+      projectMenu({
+        menuTree: [
+          menuNode('miniapp/about', { order: 10, meta: { permission: 'system:about:*' } }),
+        ],
+        permissionStrings: ['system:about:read'],
+        registry: APP_PAGE_REGISTRY,
+      }).entries,
+    ).toHaveLength(0)
+
+    const rootOnly = [menuNode('miniapp/about', { order: 10, meta: { permission: '*' } })]
+    expect(
+      projectMenu({
+        menuTree: rootOnly,
+        permissionStrings: ['*'],
+        registry: APP_PAGE_REGISTRY,
+      }).entries,
+    ).toHaveLength(0)
+    expect(
+      projectMenu({
+        menuTree: rootOnly,
+        permissionStrings: [],
+        registry: APP_PAGE_REGISTRY,
+        isRoot: true,
+      }).entries,
+    ).toHaveLength(1)
+  })
+
+  it('权限需求支持 AND（数组缺省）/ OR（显式 mode）', () => {
+    const andTree = [
+      menuNode('miniapp/about', {
+        order: 10,
+        meta: { permission: ['system:about:read', 'system:about:list'] },
+      }),
+    ]
+    expect(
+      projectMenu({
+        menuTree: andTree,
+        permissionStrings: ['system:about:read'],
+        registry: APP_PAGE_REGISTRY,
+      }).entries,
+    ).toHaveLength(0)
+    expect(
+      projectMenu({
+        menuTree: andTree,
+        permissionStrings: ['system:about:read', 'system:about:list'],
+        registry: APP_PAGE_REGISTRY,
+      }).entries,
+    ).toHaveLength(1)
+
+    const orTree = [
+      menuNode('miniapp/about', {
+        order: 10,
+        meta: {
+          permission: { permissions: ['system:about:read', 'system:about:list'], mode: 'or' },
+        },
+      }),
+    ]
+    expect(
+      projectMenu({
+        menuTree: orTree,
+        permissionStrings: ['system:about:list'],
+        registry: APP_PAGE_REGISTRY,
+      }).entries,
+    ).toHaveLength(1)
+  })
+
+  it('被 show / 权限 / 隐藏 catalog 隐藏的菜单页写入 blockedPageKeys（深链守卫用）', () => {
+    const hiddenByShow = projectMenu({
+      menuTree: [menuNode('miniapp/about', { order: 10, meta: { show: false } })],
+      permissionStrings: null,
+      registry: APP_PAGE_REGISTRY,
+    })
+    expect(hiddenByShow.entries).toEqual([])
+    expect(hiddenByShow.blockedPageKeys).toEqual(['miniapp/about'])
+
+    const hiddenByPermission = projectMenu({
+      menuTree: [
+        menuNode('miniapp/about', {
+          order: 10,
+          meta: { permission: 'system:about:read' },
+        }),
+      ],
+      permissionStrings: [],
+      registry: APP_PAGE_REGISTRY,
+    })
+    expect(hiddenByPermission.blockedPageKeys).toEqual(['miniapp/about'])
+
+    const hiddenCatalog = projectMenu({
+      menuTree: [
+        {
+          type: 'catalog',
+          name: 'HiddenGroup',
+          meta: { order: 1, show: false },
+          children: [menuNode('miniapp/about', { order: 1 })],
+        },
+      ],
+      permissionStrings: null,
+      registry: APP_PAGE_REGISTRY,
+    })
+    expect(hiddenCatalog.entries).toEqual([])
+    expect(hiddenCatalog.blockedPageKeys).toEqual(['miniapp/about'])
+
+    // 同一 pageKey 有可见行时以可见为准（blocked 只保留最终不可达页）。
+    const mixed = projectMenu({
+      menuTree: [
+        menuNode('miniapp/about', { order: 10, meta: { show: false } }),
+        menuNode('miniapp/about', { order: 11, meta: { show: true } }),
+      ],
+      permissionStrings: null,
+      registry: APP_PAGE_REGISTRY,
+    })
+    expect(mixed.entries.map((entry) => entry.pageKey)).toEqual(['miniapp/about'])
+    expect(mixed.blockedPageKeys).toEqual([])
+  })
 })
