@@ -24,7 +24,7 @@ function declarationOf(
 }
 
 describe('resolveClientTransportFacts', () => {
-  it('未声明 → admin-web / browser（既有客户端零回归；K7a 不再携带 realm）', () => {
+  it('未声明 → admin-web / browser（既有客户端零回归； 不再携带 realm）', () => {
     const context = resolveClientTransportFacts({})
 
     expect(context).toEqual({

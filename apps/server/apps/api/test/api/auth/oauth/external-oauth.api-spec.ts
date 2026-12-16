@@ -77,7 +77,7 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     await app.close()
   })
 
-  it('P1-10 零配置不再默认关闭：APP:SETTING 无 app.auth.google → 放行到策略层 40107（不发外网）', async () => {
+  it('零配置不再默认关闭：APP:SETTING 无 app.auth.google → 放行到策略层 40107（不发外网）', async () => {
     // defaultClosed 已移除，Google 与 gitee/github 同口径 ——
     // settings 缺失时 functional guard 放行；garbage credential 由本地 JWKS/issuer 校验拒绝。
     // 「显式 authEnable=0 → 50301」由下一条用例覆盖。
@@ -230,7 +230,7 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     expect(stateRaw).not.toContain(anonClient.deviceId)
   })
 
-  it('P2-13 合法 state 签发-消费闭环：service 层一次成功、二次重放返回 null', async () => {
+  it('合法 state 签发-消费闭环：service 层一次成功、二次重放返回 null', async () => {
     const service = app.get(OAuthStateService)
     const state = await service.issueState('zh_CN', anonClient.deviceId)
 
@@ -243,7 +243,7 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     expect(await service.consumeState(state, anonClient.deviceId)).toBeNull()
   })
 
-  it('P2-14 /url 声明的端进 state 绑定：callback 不带 header 仍按 admin-desktop 消费', async () => {
+  it('url 声明的端进 state 绑定：callback 不带 header 仍按 admin-desktop 消费', async () => {
     await restoreSettings!()
     restoreSettings = await overrideAppSettings(app, {
       'app.auth.gitee': JSON.stringify({ authEnable: 1 }),
@@ -295,7 +295,7 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     expect(await service.consumeState(state, '')).toBeNull()
   })
 
-  it('P2-13 篡改 state 签名 → callback 受控 40000（不进入 token 交换）', async () => {
+  it('篡改 state 签名 → callback 受控 40000（不进入 token 交换）', async () => {
     await restoreSettings!()
     restoreSettings = await overrideAppSettings(app, {
       'app.auth.gitee': JSON.stringify({ authEnable: 1 }),
@@ -319,7 +319,7 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     expect(await service.consumeState(stateRaw, anonClient.deviceId)).not.toBeNull()
   })
 
-  it('P2-13 重放已消费 state → callback 受控 40000', async () => {
+  it('重放已消费 state → callback 受控 40000', async () => {
     await restoreSettings!()
     restoreSettings = await overrideAppSettings(app, {
       'app.auth.gitee': JSON.stringify({ authEnable: 1 }),
@@ -340,7 +340,7 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
   })
 
-  it('P2-13 跨设备完成授权（登录 CSRF）→ callback 受控 40000', async () => {
+  it('跨设备完成授权（登录 CSRF）→ callback 受控 40000', async () => {
     await restoreSettings!()
     restoreSettings = await overrideAppSettings(app, {
       'app.auth.gitee': JSON.stringify({ authEnable: 1 }),
@@ -358,7 +358,7 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
   })
 
-  it('P2-13 github 同构：篡改 state → 受控 40000', async () => {
+  it('github 同构：篡改 state → 受控 40000', async () => {
     await restoreSettings!()
     restoreSettings = await overrideAppSettings(app, {
       'app.auth.github': JSON.stringify({ authEnable: 1 }),
@@ -389,7 +389,7 @@ describe('D 段：外部 OAuth 错误路径专项 google/gitee/github（真实 H
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_OAUTH_FAILED)
   })
 
-  it('callback 缺 code：gitee → 受控 40000（P3-3：guard 前置校验，不再 302）', async () => {
+  it('callback 缺 code：gitee → 受控 40000（guard 前置校验，不再 302）', async () => {
     await restoreSettings!()
     restoreSettings = await overrideAppSettings(app, {
       'app.auth.gitee': JSON.stringify({ authEnable: 1 }),

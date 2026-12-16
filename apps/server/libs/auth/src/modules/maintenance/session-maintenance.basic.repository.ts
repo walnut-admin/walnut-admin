@@ -1,4 +1,4 @@
-import type { EntityManager } from 'typeorm'
+import type { DataSourceOptions, EntityManager } from 'typeorm'
 import type {
   ISessionMaintenanceFilter,
   ISessionMaintenanceRawRow,
@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { WalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
 import { WalnutPGConnectionName } from '@walnut-server/db'
+import { ClientTypeList } from '@walnut/contract'
 import { DataSource } from 'typeorm'
 
 /**
@@ -55,29 +56,30 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
       )
     }
 
-    const options = this.appDataSource.options as {
-      host?: string
-      port?: number
-      database?: string
-    }
-
-    const dataSource = new DataSource({
-      type: 'postgres',
-      host: options.host,
-      port: options.port,
-      database: options.database,
-      username: adminUser,
-      password: adminPass,
-      entities: [],
-      synchronize: false,
-      migrations: [],
-      logging: ['error'],
-    })
+    const dataSource = this.createAdminDataSource(adminUser, adminPass)
 
     await dataSource.initialize()
+    try {
+      // 误配成运行时 RLS 角色时 `sys_user` 会被 FORCE RLS 过滤成空集，dry-run 假报 total=0；
+      // 启动即查 current_user 的 BYPASSRLS / SUPERUSER，非管理角色受控报错。
+      await assertMaintenanceDataSourcePrivileges(dataSource)
+    } catch (error) {
+      await dataSource.destroy().catch(() => undefined)
+      throw error
+    }
     this.adminDataSource = dataSource
 
     return dataSource
+  }
+
+  /** 测试接缝：子类可替换为假 DataSource（不连 PG 验证启动 preflight） */
+  protected createAdminDataSource(adminUser: string, adminPass: string): DataSource {
+    const options = buildMaintenanceAdminDataSourceOptions(
+      this.appDataSource.options as unknown as IMaintenanceRuntimeDataSourceOptions,
+      adminUser,
+      adminPass,
+    )
+    return new DataSource(options)
   }
 
   private async getManager(em?: EntityManager): Promise<EntityManager> {
@@ -90,15 +92,18 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
     em?: EntityManager,
     options?: { lock?: boolean },
   ): Promise<ISessionMaintenanceRawRow[]> {
+    // 合法端集合从 contract `ClientTypeList` 生成占位符，禁止在 SQL 里硬编码四端，
+    // 否则 contract 新增端类型时维护任务会把它判成 unknown 并批量撤销。
+    const params: unknown[] = [...ClientTypeList]
+    const clientTypePlaceholders = ClientTypeList.map((_, index) => `$${index + 1}`).join(', ')
     const conditions = [
       'rt.revoked = false',
       'rt.expired_at > now()',
       `(
          rt.realm <> u.realm
-         OR rt.client_type NOT IN ('admin-web', 'admin-desktop', 'miniapp', 'mobile-app')
+         OR rt.client_type NOT IN (${clientTypePlaceholders})
        )`,
     ]
-    const params: unknown[] = []
 
     if (filter.userId !== undefined && filter.userId !== '') {
       params.push(normalizeMaintenanceUserId(filter.userId))
@@ -164,6 +169,52 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
     })
   }
 
+  /**
+   * 幂等重跑：历史上由维护任务撤销（`forceQuitOnline`）但会话键可能因 Redis 抖动未删的行。
+   * 仅含 `session_id IS NOT NULL` 的现成行；按创建时间倒序取最近 1000 条，避免历史全表扫。
+   */
+  async listRevokedForSessionKeyRetry(
+    filter: ISessionMaintenanceFilter,
+  ): Promise<ISessionMaintenanceRawRow[]> {
+    const params: unknown[] = [WalnutAdminConstRevokeRTType.forceQuitOnline]
+    const conditions = [
+      'rt.revoked = true',
+      'rt.revoke_reason = $1',
+      // session_id 是 uuid 列：非 NULL 即非空，不能拿 '' 比较（PG 会把 '' 转入 uuid 报错）
+      'rt.session_id IS NOT NULL',
+    ]
+
+    if (filter.userId !== undefined && filter.userId !== '') {
+      params.push(normalizeMaintenanceUserId(filter.userId))
+      conditions.push(`replace(lower(rt.user_id::text), '-', '') = $${params.length}`)
+    }
+
+    if (filter.deviceId !== undefined && filter.deviceId !== '') {
+      params.push(filter.deviceId)
+      conditions.push(`rt.device_id = $${params.length}`)
+    }
+
+    const manager = await this.getManager()
+
+    return manager.query(
+      `SELECT rt.id,
+              rt.user_id AS "userId",
+              rt.device_id AS "deviceId",
+              rt.client_type AS "clientType",
+              rt.realm,
+              u.realm AS "userRealm",
+              rt.session_id AS "sessionId",
+              rt.expired_at AS "expiredAt",
+              rt.created_at AS "createdAt"
+         FROM auth_refresh_token rt
+         JOIN sys_user u ON u.id = rt.user_id
+        WHERE ${conditions.join(' AND ')}
+        ORDER BY rt.created_at DESC
+        LIMIT 1000`,
+      params,
+    )
+  }
+
   /** 清理目标（host / port / database / role，不含密码）：--expect-db / --expect-host 的断言源 */
   async getTargetInfo(): Promise<{
     host: string
@@ -221,4 +272,89 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
 /** UUID 归一：去连字符 + 小写（与 `AuthSessionService` 的 sid 归一同口径） */
 export function normalizeMaintenanceUserId(value: string): string {
   return value.trim().replaceAll('-', '').toLowerCase()
+}
+
+/** 运行时 DataSource.options 里与连接相关的子集（兼容不同 TypeORM 选项形态） */
+export interface IMaintenanceRuntimeDataSourceOptions {
+  host?: string
+  port?: number
+  database?: string
+  ssl?: boolean | object
+  extra?: Record<string, unknown>
+  connectTimeoutMS?: number
+  applicationName?: string
+  poolSize?: number
+}
+
+/**
+ * 管理通道与运行时连接保持连接选项 parity（SSL / statement_timeout / 超时 / 应用名等）。
+ * 只继承连接参数，不继承实体 / 迁移 / 同步配置；凭据固定用 `DATABASE_PG_USER/PASS`（管理角色）。
+ */
+export function buildMaintenanceAdminDataSourceOptions(
+  runtimeOptions: IMaintenanceRuntimeDataSourceOptions,
+  adminUser: string,
+  adminPass: string,
+): DataSourceOptions {
+  const options: DataSourceOptions = {
+    type: 'postgres',
+    host: runtimeOptions.host,
+    port: runtimeOptions.port,
+    database: runtimeOptions.database,
+    username: adminUser,
+    password: adminPass,
+    entities: [],
+    synchronize: false,
+    migrations: [],
+    logging: ['error'],
+    ...(runtimeOptions.ssl !== undefined ? { ssl: runtimeOptions.ssl as never } : {}),
+    ...(runtimeOptions.extra !== undefined ? { extra: { ...runtimeOptions.extra } } : {}),
+    ...(runtimeOptions.connectTimeoutMS !== undefined
+      ? { connectTimeoutMS: runtimeOptions.connectTimeoutMS }
+      : {}),
+    ...(runtimeOptions.applicationName !== undefined
+      ? { applicationName: runtimeOptions.applicationName }
+      : {}),
+    ...(runtimeOptions.poolSize !== undefined ? { poolSize: runtimeOptions.poolSize } : {}),
+  }
+
+  return options
+}
+
+interface IMaintenanceRolePrivileges {
+  role: string
+  rolbypassrls: boolean
+  rolsuper: boolean
+}
+
+/**
+ * 管理通道 preflight —— 当前角色必须 superuser 或 BYPASSRLS，否则 `sys_user` 的
+ * FORCE RLS 会把存量候选过滤成空集（dry-run 看起来「没事」）。失败时抛出带角色名的受控错误。
+ */
+export async function assertMaintenanceDataSourcePrivileges(
+  dataSource: Pick<DataSource, 'manager'>,
+): Promise<IMaintenanceRolePrivileges> {
+  const rows = await dataSource.manager.query<IMaintenanceRolePrivileges[]>(
+    `SELECT current_user AS role,
+            r.rolbypassrls,
+            r.rolsuper
+       FROM pg_roles r
+      WHERE r.rolname = current_user`,
+  )
+  const privileges = rows[0]
+
+  if (
+    privileges === undefined ||
+    (privileges.rolbypassrls !== true && privileges.rolsuper !== true)
+  ) {
+    throw new Error(
+      `[SessionMaintenance] 管理通道角色 ${privileges?.role ?? 'unknown'} 缺少 BYPASSRLS/SUPERUSER：` +
+        '请把 DATABASE_PG_USER 配成迁移 / db:export 同源的管理角色，不能用受 FORCE RLS 约束的运行时角色。',
+    )
+  }
+
+  return {
+    role: privileges.role,
+    rolbypassrls: privileges.rolbypassrls === true,
+    rolsuper: privileges.rolsuper === true,
+  }
 }

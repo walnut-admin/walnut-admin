@@ -237,7 +237,7 @@ describe('applyNewLoginPolicy：replace', () => {
   })
 })
 
-describe('applyNewLoginPolicy：legacy 会话清理按 clientType 精确（问题 2）', () => {
+describe('applyNewLoginPolicy：legacy 会话清理按 clientType 精确', () => {
   it('legacy admin-web 行清理时同设备现役 miniapp 会话仍存活（不再整设备清）', async () => {
     const legacyWeb = row({ deviceId: 'dev-1', sessionId: null, clientType: 'admin-web' })
     const liveMini = row({ deviceId: 'dev-1', sessionId: 'cc', clientType: 'miniapp' })
@@ -296,7 +296,7 @@ describe('applyNewLoginPolicy：allow / maxSessions', () => {
     ])
   })
 
-  it('allow + maxSessions=2：同设备旧行不占新名额，不误驱逐异设备（BE-11）', async () => {
+  it('allow + maxSessions=2：同设备旧行不占新名额，不误驱逐异设备', async () => {
     const same = row({ deviceId: 'dev-1', sessionId: 'aa' })
     const other = row({ deviceId: 'dev-2', sessionId: 'bb' })
     const { service, updates, sessionRevs } = makeService([same, other])
@@ -313,7 +313,7 @@ describe('applyNewLoginPolicy：allow / maxSessions', () => {
     expect(sessionRevs).toEqual([[USER_ID, 'dev-1', 'aa']])
   })
 
-  it('allow + allowConcurrent=false 且异设备有会话：拒绝且先于同设备撤销副作用（BE-11）', async () => {
+  it('allow + allowConcurrent=false 且异设备有会话：拒绝且先于同设备撤销副作用', async () => {
     const same = row({ deviceId: 'dev-1', sessionId: 'aa' })
     const other = row({ deviceId: 'dev-2', sessionId: 'bb' })
     const { service, updates, sessionRevs } = makeService([same, other])
@@ -350,7 +350,7 @@ describe('applyNewLoginPolicy：allow / maxSessions', () => {
   })
 })
 
-describe('revokeRTForUser：会话清理所有权（REV-ARCH-05）', () => {
+describe('revokeRTForUser：会话清理所有权', () => {
   it('事务内先取用户级会话锁，再读行并撤销（与 refresh 轮换串行化）', async () => {
     const web = row({ deviceId: 'dev-1', sessionId: 'aa' })
     const { service, calls } = makeService([web])

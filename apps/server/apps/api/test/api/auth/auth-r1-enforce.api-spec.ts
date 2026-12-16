@@ -33,6 +33,9 @@ interface LegacyRow {
 describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', () => {
   let app: NestExpressApplication
   let fixture: WalnutRootUserFixture
+  /** 另一用户：用于证明 userId 过滤 / apply 不误伤其他用户的存量行 */
+  let otherFixture: WalnutRootUserFixture
+  let otherLegacyRowId = ''
 
   /** legacy 行：登录后由 SQL 改成跨域旧行 */
   let legacyClient: WalnutApiClient
@@ -59,6 +62,14 @@ describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', ()
     const tokens = await performHttpOpaqueLoginWithClient(client, app, fixture)
     client.setAuth(tokens)
     await client.seedMfaVerifiedCache(fixture.userId)
+  }
+
+  async function insertSyntheticDevice(deviceId: string): Promise<void> {
+    await controlClient.pgDataSource.query(
+      'INSERT INTO sys_device (device_name, device_id, device_info, ip_history) VALUES ($1, $2, $3::jsonb, ARRAY[]::text[])',
+      [`device-${deviceId.slice(-8)}`, deviceId, '{}'],
+    )
+    deviceIds.push(deviceId)
   }
 
   /**
@@ -105,18 +116,43 @@ describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', ()
     deviceIds.push(legacyClient.deviceId, controlClient.deviceId, reloginClient.deviceId)
 
     fixture = await registerRootUserFixture(app, controlClient.pgDataSource, `auth-r1-${seed8}`)
+    otherFixture = await registerRootUserFixture(
+      app,
+      controlClient.pgDataSource,
+      `auth-r1-other-${seed8}`,
+    )
 
     await loginClient(legacyClient)
     await loginClient(controlClient)
+
+    // 另一用户的跨域 legacy 行（userId 过滤 / apply 必须不碰它）
+    otherLegacyRowId = randomUUID()
+    const otherDeviceId = `d1_${randomUUID().replaceAll('-', '')}`
+    await insertSyntheticDevice(otherDeviceId)
+    await controlClient.pgDataSource.query(
+      `INSERT INTO auth_refresh_token
+         (id, jti, user_id, device_id, encrypted_token, expired_at, session_id, client_type, realm, absolute_expires_at)
+       VALUES ($1, $2, $3, $4, 'other-legacy-encrypted', now() + interval '1 hour', $5, 'admin-web', 'app', now() + interval '7 days')`,
+      [
+        otherLegacyRowId,
+        `other-legacy-${randomUUID()}`,
+        otherFixture.userId,
+        otherDeviceId,
+        randomUUID(),
+      ],
+    )
   })
 
   afterAll(async () => {
     if (app !== undefined) {
       const admin = controlClient.pgDataSource
-      await admin.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
+      const userIds = [fixture.userId, otherFixture.userId]
+      await admin.query('DELETE FROM auth_refresh_token WHERE user_id = ANY($1::uuid[])', [userIds])
+      await admin.query('DELETE FROM sys_user WHERE id = ANY($1::uuid[])', [userIds])
       await cleanupRootUserFixture(admin, fixture)
+      await cleanupRootUserFixture(admin, otherFixture)
       await admin.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [deviceIds])
-      await controlClient.cleanupWalnutCacheKeys(seed8, fixture.userId, ...deviceIds)
+      await controlClient.cleanupWalnutCacheKeys(seed8, ...userIds, ...deviceIds)
     }
 
     await app?.close()
@@ -162,7 +198,9 @@ describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', ()
     expect(report.total).toBeGreaterThanOrEqual(1)
     expect(report.rows.some((row) => row.id === legacy.id)).toBe(true)
     expect(report.rows.some((row) => row.id === validCrossCarrier.id)).toBe(false)
+    expect(report.rows.some((row) => row.id === otherLegacyRowId)).toBe(false)
     expect(report.userIds).toContain(fixture.userId)
+    expect(report.userIds).not.toContain(otherFixture.userId)
 
     const serialized = JSON.stringify(report)
     expect(serialized).not.toContain(legacy.jti)
@@ -210,6 +248,13 @@ describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', ()
     const afterControl = (await rowsOf(controlClient)).find((row) => row.id === control.id)
     expect(afterControl?.revoked).toBe(false)
 
+    // 另一用户的 legacy 行不被动（userId 过滤隔离）
+    const [otherRow] = await legacyClient.pgDataSource.query<Array<{ revoked: boolean }>>(
+      'SELECT revoked FROM auth_refresh_token WHERE id = $1',
+      [otherLegacyRowId],
+    )
+    expect(otherRow?.revoked).toBe(false)
+
     // Redis 会话键已删除
     expect(
       await sessionService.getAuthSessionRecord(
@@ -238,6 +283,9 @@ describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', ()
 
     expect(result.revoked).toBe(0)
     expect(result.sessionKeysRevoked).toBe(0)
+    // 幂等重跑：历史 forceQuitOnline 行重试删会话键（已删则 no-op 成功），不重复审计
+    expect(result.sessionKeysRetried).toBeGreaterThanOrEqual(1)
+    expect(result.sessionKeyDeleteFailures).toBe(0)
     expect(audit.getMetricsSnapshot().byType.security_policy ?? 0).toBe(before)
   })
 
@@ -255,5 +303,91 @@ describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', ()
     expect(stats.total).toBeGreaterThanOrEqual(1)
     expect(stats.byClientType).toHaveProperty('admin-web')
     expect(stats.byRealm).toHaveProperty('admin')
+  })
+
+  it('设备过滤：preview / apply --device 只命中该设备的存量行，其他设备保留', async () => {
+    const service = app.get(SessionMaintenanceService)
+    const admin = controlClient.pgDataSource
+    const deviceA = `d1_${randomUUID().replaceAll('-', '')}`
+    const deviceB = `d1_${randomUUID().replaceAll('-', '')}`
+    const rowA = randomUUID()
+    const rowB = randomUUID()
+    await insertSyntheticDevice(deviceA)
+    await insertSyntheticDevice(deviceB)
+
+    await admin.query(
+      `INSERT INTO auth_refresh_token
+         (id, jti, user_id, device_id, encrypted_token, expired_at, session_id, client_type, realm, absolute_expires_at)
+       VALUES
+         ($1, $2, $3, $4, 'filter-encrypted', now() + interval '1 hour', $5, 'admin-web', 'app', now() + interval '7 days'),
+         ($6, $7, $3, $8, 'filter-encrypted', now() + interval '1 hour', $9, 'admin-web', 'app', now() + interval '7 days')`,
+      [
+        rowA,
+        `filter-a-${randomUUID()}`,
+        fixture.userId,
+        deviceA,
+        randomUUID(),
+        rowB,
+        `filter-b-${randomUUID()}`,
+        deviceB,
+        randomUUID(),
+      ],
+    )
+
+    try {
+      const preview = await service.preview({ userId: fixture.userId, deviceId: deviceA })
+      expect(preview.rows.map((row) => row.id)).toEqual([rowA])
+      expect(preview.deviceIds).toEqual([deviceA])
+
+      const result = await service.apply({ userId: fixture.userId, deviceId: deviceA })
+      expect(result.revoked).toBe(1)
+      expect(result.rows[0]?.id).toBe(rowA)
+
+      const rows = await admin.query<Array<{ id: string; revoked: boolean }>>(
+        'SELECT id, revoked FROM auth_refresh_token WHERE id = ANY($1::uuid[])',
+        [[rowA, rowB]],
+      )
+      expect(rows.find((row) => row.id === rowA)?.revoked).toBe(true)
+      expect(rows.find((row) => row.id === rowB)?.revoked).toBe(false)
+    } finally {
+      await admin.query('DELETE FROM auth_refresh_token WHERE id = ANY($1::uuid[])', [[rowA, rowB]])
+    }
+  })
+
+  it('活跃会话基线：过期 / 已撤销行不计入 getStats', async () => {
+    const service = app.get(SessionMaintenanceService)
+    const admin = controlClient.pgDataSource
+    const before = await service.getStats()
+    const expiredId = randomUUID()
+    const revokedId = randomUUID()
+    const statsDeviceId = `d1_${randomUUID().replaceAll('-', '')}`
+    await insertSyntheticDevice(statsDeviceId)
+
+    await admin.query(
+      `INSERT INTO auth_refresh_token
+         (id, jti, user_id, device_id, encrypted_token, expired_at, session_id, client_type, realm, revoked, revoke_reason, absolute_expires_at)
+       VALUES
+         ($1, $2, $3, $4, 'stats-encrypted', now() - interval '1 day', $5, 'admin-web', 'admin', false, NULL, now() - interval '1 day'),
+         ($6, $7, $3, $4, 'stats-encrypted', now() + interval '1 hour', $8, 'admin-web', 'admin', true, 'rotate', now() + interval '7 days')`,
+      [
+        expiredId,
+        `stats-expired-${randomUUID()}`,
+        fixture.userId,
+        statsDeviceId,
+        randomUUID(),
+        revokedId,
+        `stats-revoked-${randomUUID()}`,
+        randomUUID(),
+      ],
+    )
+
+    try {
+      const after = await service.getStats()
+      expect(after).toEqual(before)
+    } finally {
+      await admin.query('DELETE FROM auth_refresh_token WHERE id = ANY($1::uuid[])', [
+        [expiredId, revokedId],
+      ])
+    }
   })
 })

@@ -29,7 +29,7 @@ const DEMO_LIST_ROUTE = '/app/demo/list'
  */
 const PROBE_IP = '127.0.0.1'
 
-describe('K5 · Throttler → Authorization：未授权请求消耗配额，429 优先于 40105', () => {
+describe('Throttler → Authorization：未授权请求消耗配额，429 优先于 40105', () => {
   let app: NestExpressApplication
   let client: WalnutApiClient
   let fixture: WalnutRootUserFixture | null = null

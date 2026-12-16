@@ -133,12 +133,12 @@ const ADMIN_ONLY_NATIVE_METADATA = {
 } as const
 
 describe('auth policy · AUTH_ADMISSION_MODE 解析', () => {
-  it('未装配 / 未配置 → observe（K2 硬默认）', () => {
+  it('未装配 / 未配置 → observe（硬默认）', () => {
     expect(new AuthPolicyService().getAdmissionMode()).toBe('observe')
     expect(createPolicy().getAdmissionMode()).toBe('observe')
   })
 
-  it('显式 entry / all / default-deny 原样返回（all/default-deny 由 K4/K5 消费）', () => {
+  it('显式 entry / all / default-deny 原样返回（由准入策略消费）', () => {
     expect(createPolicy({ mode: 'entry' }).getAdmissionMode()).toBe('entry')
     expect(createPolicy({ mode: 'all' }).getAdmissionMode()).toBe('all')
     expect(createPolicy({ mode: 'default-deny' }).getAdmissionMode()).toBe('default-deny')
@@ -432,7 +432,7 @@ describe('auth policy · evaluateEntry 矩阵', () => {
   })
 })
 
-describe('auth policy · K4 access / identity / refresh 决策', () => {
+describe('auth policy · access / identity / refresh 决策', () => {
   const ACCESS_ADMIN = {
     realms: [Realm.ADMIN],
     clientTypes: [],

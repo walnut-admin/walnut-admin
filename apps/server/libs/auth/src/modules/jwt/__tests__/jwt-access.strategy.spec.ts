@@ -167,7 +167,7 @@ const BASE_PAYLOAD = {
   mfaVerified: false,
 }
 
-describe('jwt-access.strategy：验签算法钉死 HS256（F-42）', () => {
+describe('jwt-access.strategy：验签算法钉死 HS256', () => {
   it('_verifOpts：algorithms 只有 HS256，ignoreExpiration 仍为 false', () => {
     const { strategy } = createStrategy()
     const opts = strategy as unknown as { _verifOpts: Record<string, unknown> }
@@ -198,7 +198,7 @@ describe('jwt-access.strategy：验签算法钉死 HS256（F-42）', () => {
   })
 })
 
-describe('jwt-access.strategy：P0-2 授权版本（撤销窗口）', () => {
+describe('jwt-access.strategy：授权版本（撤销窗口）', () => {
   it('会话命中但 av 落后 → 40120 AUTHZ_VERSION_STALE（rejects-stale-authz-version）', async () => {
     const { strategy, versionChecks } = createStrategy({
       sessionHash: true,
@@ -229,7 +229,7 @@ describe('jwt-access.strategy：P0-2 授权版本（撤销窗口）', () => {
     expect(outcome.kind).toBe('success')
   })
 
-  it('会话键缺失 → 40101，且不进入版本检查（P0-4 仍先于 P0-2）', async () => {
+  it('会话键缺失 → 40101，且版本检查先于会话判定', async () => {
     const { strategy, versionChecks } = createStrategy({ sessionHash: false })
 
     const outcome = await authenticate(strategy, { ...BASE_PAYLOAD, av: 1 })
@@ -240,7 +240,7 @@ describe('jwt-access.strategy：P0-2 授权版本（撤销窗口）', () => {
   })
 })
 
-describe('jwt-access.strategy：身份一致性（K7a：realm / ct 相等 + 载体矩阵）', () => {
+describe('jwt-access.strategy：身份一致性（realm / ct 相等 + 载体矩阵）', () => {
   it('k7c：admin realm × miniapp / mobile-app 会话 → 放行（载体双域）', async () => {
     for (const clientType of ['miniapp', 'mobile-app'] as const) {
       const { strategy } = createStrategy({
@@ -315,7 +315,7 @@ describe('jwt-access.strategy：身份一致性（K7a：realm / ct 相等 + 载�
   })
 })
 
-describe('jwt-access.strategy：端策略停用作用于已签发 AT（问题 5）', () => {
+describe('jwt-access.strategy：端策略停用作用于已签发 AT', () => {
   it('policy.status=false → 旧 AT 下一次请求即 40122 CLIENT_NOT_ALLOWED（不等待 AT 过期）', async () => {
     const { strategy, policyChecks } = createStrategy({
       sessionHash: true,
@@ -352,7 +352,7 @@ describe('jwt-access.strategy：端策略停用作用于已签发 AT（问题 5�
   })
 })
 
-describe('jwt-access.strategy：P1-7 浏览器端只认签名 DEVICE_ID cookie', () => {
+describe('jwt-access.strategy：浏览器端只认签名 DEVICE_ID cookie', () => {
   const HEADER_DEVICE = `d1_${'a'.repeat(32)}`
 
   it('admin-web AT + 仅 x-device-id header（无 cookie）→ 40101', async () => {
@@ -430,7 +430,7 @@ describe('jwt-access.strategy：P1-7 浏览器端只认签名 DEVICE_ID cookie',
   })
 })
 
-describe('jwt-access.strategy：P0-5 实时授权快照覆盖', () => {
+describe('jwt-access.strategy：实时授权快照覆盖', () => {
   it('快照存在 → request.user 的角色/角色模式/当前角色/mfaSetup 全部来自快照（live membership）', async () => {
     const { strategy } = createStrategy({
       sessionHash: true,
@@ -711,7 +711,7 @@ describe('认证事实层：JWT 成功后写 AuthContext facts', () => {
     expect(auth.subject).not.toHaveProperty('effectiveRoleNames')
   })
 
-  it('会话端不一致 → 40121（K6 起无条件），认证事实不写入', async () => {
+  it('会话端不一致 → 40121（无条件），认证事实不写入', async () => {
     const auth = createAuthContext({ requestId: 'req-3', method: 'GET', path: '/spec' })
     const { strategy } = createStrategy({
       sessionHash: true,

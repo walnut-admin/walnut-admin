@@ -132,7 +132,7 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
     expect(oldRow).toEqual([{ revoked: true, revoke_reason: 'rotate' }])
   })
 
-  it('P1-8 CSRF：跨站 Origin 的 refresh / signout → 40000，RT 行保持现役', async () => {
+  it('CSRF：跨站 Origin 的 refresh / signout → 40000，RT 行保持现役', async () => {
     const [before] = await activeRows()
     if (before === undefined) throw new Error('active RT row missing')
 
@@ -178,7 +178,7 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
     expect(await activeRows()).toEqual([before])
   })
 
-  it('P0-C：浏览器自报 miniapp —— K6 起按 40121 拒绝，不轮换也不回 token', async () => {
+  it('浏览器自报 miniapp 按 40121 拒绝，不轮换也不回 token', async () => {
     const [before] = await activeRows()
     if (before === undefined) throw new Error('active RT row missing')
 
@@ -267,7 +267,7 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
     }
   })
 
-  it('P1-5：signout 后同设备重登 —— 必须新 jti，旧 jti 不复活', async () => {
+  it('signout 后同设备重登 —— 必须新 jti，旧 jti 不复活', async () => {
     const [before] = await activeRows()
     if (before === undefined) throw new Error('active RT row missing')
 

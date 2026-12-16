@@ -38,7 +38,7 @@ class K5MissingMetadataController {
 @Module({ controllers: [K5MissingMetadataController] })
 class K5FixtureModule {}
 
-describe('K5 · default-deny：缺元数据 40122 / 资源权限 40105 / AppKeyCurrent 双分支', () => {
+describe('default-deny：缺元数据 40122 / 资源权限 40105 / AppKeyCurrent 双分支', () => {
   let app: NestExpressApplication
   let client: WalnutApiClient
   let fixture: WalnutRootUserFixture | null = null

@@ -35,7 +35,7 @@ interface SessionItem {
   absoluteExpiresAt: string | null
 }
 
-describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
+describe('会话管理：list / revoke-all（真实 HTTP 全链）', () => {
   let app: NestExpressApplication
   let api: WalnutApiClient
   let fixture: WalnutRootUserFixture | null = null
@@ -100,7 +100,7 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
     expect(bodyOf<{ items: SessionItem[] }>(res).data.items).toEqual([])
   })
 
-  it('同设备跨端：miniapp + admin-web 并存；按 sid 踢 miniapp 不影响 admin-web（P1-5）', async () => {
+  it('同设备跨端：miniapp + admin-web 并存；按 sid 踢 miniapp 不影响 admin-web', async () => {
     // 端侧登录尚未提供第二个 HTTP 登录入口 —— 这里直接落一条同设备 miniapp
     // RT 行（admin realm 合法原生端，等价于 miniapp 登录的存储形态），验证
     // 唯一索引 / 会话列表 / 按 sid 精确踢。

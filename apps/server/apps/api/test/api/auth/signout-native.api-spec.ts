@@ -18,7 +18,7 @@ import { createApiApp } from '../helpers/create-api-app'
  * LINK: apps/docs/src/zh-CN/content/plans/auth-kernel-refactor-plan.md K3
  */
 
-describe('K3 无 cookie signout（policy 唯一形态）', () => {
+describe('无 cookie signout（policy 唯一形态）', () => {
   let app: NestExpressApplication
   let api: WalnutApiClient
   let fixture: WalnutRootUserFixture | null = null
@@ -113,7 +113,7 @@ describe('K3 无 cookie signout（policy 唯一形态）', () => {
     expect(await revokedOf(jti)).toBe(true)
   })
 
-  it('mobile-app 声明 + RT header + x-device-id，无 cookie / CAP token → 200 且 RT 行 revoked（K7c）', async () => {
+  it('mobile-app 声明 + RT header + x-device-id，无 cookie / CAP token → 200 且 RT 行 revoked', async () => {
     const jti = await createNativeRtRow(ClientType.MOBILE_APP)
     expect(await revokedOf(jti)).toBe(false)
 

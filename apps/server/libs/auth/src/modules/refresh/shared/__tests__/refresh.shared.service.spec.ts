@@ -178,7 +178,7 @@ function createService(repo: FakeRefreshRepo = new FakeRefreshRepo()) {
   return { service, repo, generateJTI, generateJwtRefreshToken }
 }
 
-describe('refresh generateRefreshToken：duplicate-signin 竞态（F-26）', () => {
+describe('refresh generateRefreshToken：duplicate-signin 竞态', () => {
   it('事务内先取用户级会话锁，再读取现役行（与 revoke-all/撤销串行化）', async () => {
     const { service, repo } = createService()
 
@@ -371,7 +371,7 @@ class ExpiredUnpurgedRowRepo extends FakeRefreshRepo {
   }
 }
 
-describe('refresh generateRefreshToken：过期未 purge 行不阻断重登（P1-4）', () => {
+describe('refresh generateRefreshToken：过期未 purge 行不阻断重登', () => {
   it('已过期但未撤销的同设备行：先撤销过期行，再签发新行（不抛 40109）', async () => {
     const repo = new ExpiredUnpurgedRowRepo()
     const { service } = createService(repo)

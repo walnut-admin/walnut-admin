@@ -15,6 +15,7 @@ import {
   authResponseMetrics,
   AuthResponseMetricsCounter,
   formatAuthMetricLine,
+  normalizeAuthMetricPath,
   resetAuthResponseMetrics,
 } from '../auth-response-metrics'
 import { WalnutAdminFilterExceptionAll } from '../exception.filter'
@@ -113,6 +114,71 @@ describe('formatAuthMetricLine：结构化行与敏感字段过滤', () => {
 
     expect(line).not.toContain('abc')
     expect(line).toContain('[omitted]')
+  })
+})
+
+describe('normalizeAuthMetricPath：路径标签低基数（P2-3）', () => {
+  it('命中路由时优先用路由模板（带 :sid），不暴露真实 ID', () => {
+    expect(
+      normalizeAuthMetricPath({
+        path: '/w/v1/auth/sessions/11111111-1111-4111-8111-111111111111',
+        url: '/w/v1/auth/sessions/11111111-1111-4111-8111-111111111111?x=1',
+        route: { path: '/auth/sessions/:sid' },
+      }),
+    ).toBe('/auth/sessions/:sid')
+
+    expect(
+      normalizeAuthMetricPath({
+        baseUrl: '/w/v1',
+        path: '/w/v1/auth/sessions/aa',
+        route: { path: '/auth/sessions/:sid' },
+      }),
+    ).toBe('/w/v1/auth/sessions/:sid')
+  })
+
+  it('未命中路由时归一 UUID / 32 位 hex / 纯数字 / 长随机段为 :id，并剥离 query', () => {
+    expect(
+      normalizeAuthMetricPath({
+        path: '/w/v1/auth/sessions/11111111-1111-4111-8111-111111111111',
+      }),
+    ).toBe('/w/v1/auth/sessions/:id')
+    expect(
+      normalizeAuthMetricPath({
+        url: '/w/v1/auth/sessions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?foo=bar',
+      }),
+    ).toBe('/w/v1/auth/sessions/:id')
+    expect(normalizeAuthMetricPath({ path: '/w/v1/system/user/42/detail' })).toBe(
+      '/w/v1/system/user/:id/detail',
+    )
+    expect(normalizeAuthMetricPath({ path: '/w/v1/auth/refresh?token=secret' })).toBe(
+      '/w/v1/auth/refresh',
+    )
+  })
+
+  it('过滤器日志行写归一后的 path（不含原始 sid / query）', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+    vi.spyOn(I18nContext, 'current').mockReturnValue({ t: (key: string) => key } as never)
+
+    try {
+      const request = {
+        ...createRequest(),
+        path: '/w/v1/auth/sessions/11111111-1111-4111-8111-111111111111',
+        url: '/w/v1/auth/sessions/11111111-1111-4111-8111-111111111111?token=raw-secret',
+        route: { path: '/auth/sessions/:sid' },
+      }
+      const { host } = createHost(request)
+      const filter = createFilter()
+
+      await filter.catch(new WalnutAdminExceptionClientMismatch(), host)
+
+      const line = String(warn.mock.calls.at(-1)?.[0] ?? '')
+      expect(line).toContain('"path":"/auth/sessions/:sid"')
+      expect(line).not.toContain('11111111-1111-4111-8111-111111111111')
+      expect(line).not.toContain('raw-secret')
+    } finally {
+      vi.restoreAllMocks()
+    }
   })
 })
 

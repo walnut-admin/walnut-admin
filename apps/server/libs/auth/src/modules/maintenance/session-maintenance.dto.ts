@@ -61,13 +61,24 @@ export interface ISessionMaintenanceReport {
   rows: ISessionMaintenanceRow[]
 }
 
+/** 会话键删除失败的定向重试信息（白名单字段，不含 jti / token） */
+export interface ISessionMaintenanceFailedSessionKey {
+  userId: string
+  deviceId: string
+  sessionId: string
+}
+
 export interface ISessionMaintenanceApplyResult extends ISessionMaintenanceReport {
   /** 本次实际从 `revoked=false` 翻成 `true` 的行数 */
   revoked: number
-  /** 成功调用 Redis 会话撤销的行数（sessionId 非空且未抛错） */
+  /** 本次新撤销行中成功调用 Redis 会话撤销的行数（sessionId 非空且未抛错） */
   sessionKeysRevoked: number
-  /** Redis 删除失败的行数（只 warn，不回滚 PG 撤销） */
+  /** 幂等重跑时对历史 `forceQuitOnline` 行重试删除会话键成功的行数 */
+  sessionKeysRetried: number
+  /** Redis 删除失败的行数（有限重试后仍失败；只 warn，不回滚 PG 撤销） */
   sessionKeyDeleteFailures: number
+  /** 有限重试后仍失败的会话键（供运维定位；下次 --apply 会按 forceQuitOnline 自动重试） */
+  failedSessionKeys: ISessionMaintenanceFailedSessionKey[]
 }
 
 export interface ISessionMaintenanceStats {

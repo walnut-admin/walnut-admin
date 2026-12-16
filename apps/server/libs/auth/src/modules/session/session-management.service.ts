@@ -115,7 +115,17 @@ export class AuthSessionManagementService {
 
     const target = normalizeSid(sid)
     const rows = await this.authRefreshRepo.findActiveByUserId(userId, em)
-    const row = rows.find((item) => normalizeSid(item.sessionId ?? '') === target)
+    // legacy 行（session_id=NULL）没有 sid 可寻址：空 sid 也不能通配命中它们（受控拒绝 40401）。
+    // 按设备自助撤销 legacy 行不在当前契约里（设备维度清理走 revoke-all / 管理员通道）。
+    const row =
+      target === ''
+        ? undefined
+        : rows.find(
+            (item) =>
+              item.sessionId !== null &&
+              item.sessionId !== '' &&
+              normalizeSid(item.sessionId) === target,
+          )
 
     if (!row) {
       throw new WalnutAdminExceptionDataNotFound()

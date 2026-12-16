@@ -44,7 +44,7 @@ function abuseDigestOf(canonicalIdentifier: string): string {
   return createHash('sha256').update(canonicalIdentifier, 'utf8').digest('hex').slice(0, 16)
 }
 
-describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 全链）', () => {
+describe('身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 全链）', () => {
   let app: NestExpressApplication
   /** 主客户端（admin-web 声明 / OPAQUE / OTP 冒烟） */
   let api: WalnutApiClient
@@ -313,7 +313,7 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
     await app?.close()
   })
 
-  it('OTP 注册域与 spoof（BE-02）：共享入口恒建 app 域（P1 Web 载体双域），header 优先于 body/query', async () => {
+  it('OTP 注册域与 spoof：共享入口恒建 app 域（Web 载体双域），header 优先于 body/query', async () => {
     // body 声明 admin-web 的 app 新账号 → 允许注册，仍落 app 域（不建 admin）
     const bodySpoofEmail = `id-body-spoof-${seed8}@example.com`
     emails.add(bodySpoofEmail)
@@ -466,7 +466,7 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
     })
   })
 
-  it('OTP 滥用冷却跨 realm 统一（BE-02）：miniapp 发码后自报 admin-web 仍 42901 cooldown', async () => {
+  it('OTP 滥用冷却跨 realm 统一：miniapp 发码后自报 admin-web 仍 42901 cooldown', async () => {
     const email = `id-abuse-${seed8}@example.com`
     emails.add(email)
     await clearOtpAbuseKeys(email)
@@ -490,7 +490,7 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
     await verifyCodeService().delVerifyCodeForVisitorCache(email)
   })
 
-  it('OTP 身份状态（BE-06）：status=false 拒绝 40104；verified=false 可由 OTP 证明并回写 true', async () => {
+  it('OTP 身份状态：status=false 拒绝 40104；verified=false 可由 OTP 证明并回写 true', async () => {
     await setIdentityFlags(otpFixtureEmail, { status: false, verified: true })
     await setOtpCode(otpFixtureEmail, '314159')
     const blocked = await nativePost(native, 'miniapp', '/auth/otp/verify', {
@@ -519,7 +519,7 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
     expect(rows[0]).toMatchObject({ verified: true, status: true })
   })
 
-  it('OPAQUE password 身份（BE-06）：status=false / verified=false 均 40103 且不签发会话', async () => {
+  it('OPAQUE password 身份：status=false / verified=false 均 40103 且不签发会话', async () => {
     // 基线身份行
     const before: Array<{ status: boolean; verified: boolean }> = await pg().query(
       `SELECT status, verified FROM sys_user_identity
@@ -589,7 +589,7 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
     expect(await activeRtCount(user.id, native.deviceId)).toBe(0)
   })
 
-  it('password reset 身份状态（BE-06）：identity 停用/未验证静默不发码、start 40000、finish 复核 40103', async () => {
+  it('password reset 身份状态：identity 停用/未验证静默不发码、start 40000、finish 复核 40103', async () => {
     const forgotSend = async (identifier: string) =>
       api.anon('POST', api.apiPath('/auth/opaque/user/password/forget/send'), {
         type: 'email',

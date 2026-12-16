@@ -139,7 +139,7 @@ describe('authClientPolicyAdminService：读', () => {
       rows: [row({ maxSessions: 8, version: 3 })],
     })
 
-    const list = await service.list()
+    const list = await service.list(adminActor())
     // K7b：矩阵是 (realm, clientType)；同一 ct 在两个域下各一行。
     // K7c：四端 × 两域 = 8 行（admin-mobile 已移除）。
     expect(list.map((item) => `${item.realm}:${item.clientType}`)).toEqual([
@@ -172,9 +172,21 @@ describe('authClientPolicyAdminService：读', () => {
       updatedAt: null,
     })
 
-    const read = await service.read('admin', 'admin-web')
+    const read = await service.read('admin', 'admin-web', adminActor())
     expect(read).toMatchObject({ clientType: 'admin-web', version: 3 })
     expect(read.absoluteTtlSeconds).toBe(7 * 24 * 60 * 60)
+  })
+
+  it('app realm actor 读 list / read → 40105（service 层纵深）', async () => {
+    const { service } = createHarness({ rows: [row()] })
+    const appActor = adminActor({ realm: 'app', ct: 'miniapp' })
+
+    await expect(service.list(appActor)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
+    await expect(service.read('admin', 'admin-web', appActor)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionNoAccessPermission,
+    )
   })
 })
 
@@ -431,7 +443,7 @@ describe('authClientPolicyAdminService：updateStatus（启停 / 自锁）', () 
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
   })
 
-  it('缺行端按默认启用计入：其他 admin 端未配置时允许停用显式行（BE-15）', async () => {
+  it('缺行端按默认启用计入：其他 admin 端未配置时允许停用显式行', async () => {
     const { service, state } = createHarness({
       rows: [row({ clientType: 'admin-desktop', version: 1 })],
     })
@@ -449,7 +461,7 @@ describe('authClientPolicyAdminService：updateStatus（启停 / 自锁）', () 
     expect(state.rows[0]?.version).toBe(2)
   })
 
-  it('显式停用全部其他 admin 端后才能判定最后一个 admin 端 → 40099（BE-15）', async () => {
+  it('显式停用全部其他 admin 端后才能判定最后一个 admin 端 → 40099', async () => {
     const { service } = createHarness({
       rows: [
         row({ clientType: 'admin-web', status: false, version: 1 }),

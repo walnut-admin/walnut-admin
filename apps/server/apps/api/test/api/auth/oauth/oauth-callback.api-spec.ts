@@ -210,7 +210,7 @@ describe('OAuth 回调事务边界：失败回滚 + HTML 结果页 + Redis 会�
     ).toBe(0)
   })
 
-  it('Redis 会话创建后设备绑定失败：PG 全回滚 + Redis 会话补偿删除（BE-18）', async () => {
+  it('Redis 会话创建后设备绑定失败：PG 全回滚 + Redis 会话补偿删除', async () => {
     const providerId = `oauth-github-bind-fail-${seed8}`
     const email = `oauth-github-bind-fail-${seed8}@example.com`
     const state = await issueState('github')

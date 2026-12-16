@@ -201,7 +201,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     return rows[0] ?? null
   }
 
-  it('P1-9：change-password/start 无再认证 ticket → 40099；伪票 → 40103（不产生口令材料）', async () => {
+  it('change-password/start 无再认证 ticket → 40099；伪票 → 40103（不产生口令材料）', async () => {
     const noTicket = await apiTarget.root(
       'POST',
       apiTarget.apiPath('/auth/opaque/user/change-password/start'),
@@ -527,7 +527,7 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     expect(bodyOf(badRes).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
   })
 
-  it('P1-14 / P1-9：register/{start,finish} 为已登录补挂口令，且必须带再认证证明（无票/伪票拒绝）；匿名仍 40101', async () => {
+  it('register/{start,finish} 为已登录补挂口令，且必须带再认证证明（无票/伪票拒绝）；匿名仍 40101', async () => {
     // 前序用例做过 setAuth(null)（匿名负路径）—— 恢复主 fixture 的登录态（会话未撤销）
     api.setAuth(mainTokens)
 

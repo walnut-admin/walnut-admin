@@ -300,13 +300,75 @@ describe('authSessionManagementService.revokeAllSessions', () => {
   })
 
   /**
-   * 问题 8 的未决部分：legacy 行（`session_id = NULL`）没有 sid，`DELETE /auth/sessions/:sid`
-   * 无法定位它；当前可用的降级只有「revoke-all 全端下线」或管理员按设备踢（monitor/device
-   * 通道），没有「用户自助按 device 撤销」的显式端点。做它需要新的路由 + 契约 + 端侧入口
-   * （产品决策），本批不硬造 —— 先以 skip 用例固定缺口。
+   * legacy 行（`session_id = NULL`）没有 sid，`DELETE /auth/sessions/:sid` 无法定位它。
+   * 决议（受控拒绝）：不新增「用户自助按 device 撤销」端点（需要新路由 + 契约 + 端侧入口，
+   * 属于产品决策）；按 sid 踢必须稳定返回 40401，且不能因空 sid 通配命中 legacy 行。
+   * 可用的降级通道是 `revoke-all`（按 clientType 精确清同设备会话）与管理员设备通道。
    */
-  it.skip('legacy 行（session_id=NULL）应可按 device 显式撤销（待产品/契约拍板）', async () => {
-    // 期望形态（未实现）：`DELETE /auth/sessions/device/:deviceId` 只撤该设备现役行 +
-    // 按 clientType 清该设备会话键；SELF 作用域（只能操作自己的设备）。
+  it('legacy 行（session_id=NULL）不可按 sid 寻址：任意 sid → 40401 且不撤任何行', async () => {
+    const em = { marker: 'em' } as never
+    const { service, calls, sessionRevs, sessionClientTypeRevs } = makeService([
+      row({ id: 'rt-legacy', sessionId: null, deviceId: 'dev-legacy' }),
+    ])
+
+    await expect(
+      service.revokeSessionBySid(USER_ID, 'ffffffffffffffffffffffffffffffff', em),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionDataNotFound)
+
+    expect(calls.map((call) => call.method)).toEqual(['lockUserSessionScope', 'findActiveByUserId'])
+    expect(sessionRevs).toEqual([])
+    expect(sessionClientTypeRevs).toEqual([])
+  })
+
+  it('空 / 空白 sid 受控拒绝（不能通配命中 legacy 行并退化成按设备撤销）', async () => {
+    const { service, calls, sessionRevs, sessionClientTypeRevs } = makeService([
+      row({ id: 'rt-legacy', sessionId: null, deviceId: 'dev-legacy' }),
+    ])
+
+    for (const sid of ['', '   ']) {
+      await expect(service.revokeSessionBySid(USER_ID, sid)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionDataNotFound,
+      )
+    }
+
+    expect(calls.some((call) => call.method === 'updateRevokedAndReason')).toBe(false)
+    expect(sessionRevs).toEqual([])
+    expect(sessionClientTypeRevs).toEqual([])
+  })
+})
+
+describe('authSessionManagementService：legacy 行列表与降级清理语义', () => {
+  it('legacy 行列表回显 sid=null、current=false（无法证明是当前会话）', async () => {
+    const { service } = makeService([
+      row({ id: 'rt-legacy', sessionId: null, deviceId: 'dev-legacy' }),
+      row({ id: 'rt-live', sessionId: 'aa', deviceId: 'dev-live' }),
+    ])
+
+    const items = await service.listSessions(USER_ID, { currentSid: 'aa' })
+
+    expect(items.find((item) => item.deviceId === 'dev-legacy')).toMatchObject({
+      sid: null,
+      current: false,
+    })
+    expect(items.find((item) => item.deviceId === 'dev-live')).toMatchObject({
+      sid: 'aa',
+      current: true,
+    })
+  })
+
+  it('revoke-all keepCurrent=false：legacy 行按 clientType 精确清，不整设备误伤同设备另一端', async () => {
+    const { service, sessionRevs, sessionClientTypeRevs } = makeService([
+      row({ sessionId: null, deviceId: 'dev-shared', clientType: 'admin-web' }),
+      row({ sessionId: 'bb', deviceId: 'dev-shared', clientType: 'miniapp', realm: 'app' }),
+    ])
+
+    const result = await service.revokeAllSessions(USER_ID, { keepCurrent: false })
+
+    expect(result.revoked).toBe(2)
+    // legacy 行没有 sid：按 (device, clientType) 清 Redis 键，而不是 revokeSession(device)
+    expect(sessionClientTypeRevs).toEqual([
+      { userId: USER_ID, deviceId: 'dev-shared', clientType: 'admin-web' },
+    ])
+    expect(sessionRevs).toEqual([{ userId: USER_ID, deviceId: 'dev-shared', sessionId: 'bb' }])
   })
 })

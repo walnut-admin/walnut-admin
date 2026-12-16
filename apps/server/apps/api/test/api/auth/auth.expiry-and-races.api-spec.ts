@@ -41,7 +41,7 @@ import { createApiApp } from '../helpers/create-api-app'
  * 策略停用、并发 switchRole + switchRoleMode、并发 role 菜单更新。
  */
 
-describe('R2-C：过期边界与并发竞态（真实 HTTP 全链）', () => {
+describe('过期边界与并发竞态（真实 HTTP 全链）', () => {
   let app: NestExpressApplication
   let apiA: WalnutApiClient
   let apiB: WalnutApiClient

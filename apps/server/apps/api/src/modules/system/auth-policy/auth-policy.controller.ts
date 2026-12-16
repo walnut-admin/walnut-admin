@@ -52,8 +52,8 @@ export class AuthClientPolicyController {
     DTO: AuthClientPolicyDTOListResponse,
   })
   @WalnutAdminDecoratorVisitorDeny()
-  async list() {
-    const views = await this.policyAdminService.list()
+  async list(@WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload) {
+    const views = await this.policyAdminService.list(user)
 
     return plainToInstance(AuthClientPolicyDTOListResponse, {
       data: views,
@@ -82,6 +82,7 @@ export class AuthClientPolicyController {
   })
   @WalnutAdminDecoratorVisitorDeny()
   async read(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Param('realm', new WalnutAdminPipeParamEnum(Realm))
     realm: IWalnutAdminRealm,
     @Param('clientType', new WalnutAdminPipeParamEnum(ClientType))
@@ -89,7 +90,7 @@ export class AuthClientPolicyController {
   ) {
     return plainToInstance(
       AuthClientPolicyDTOView,
-      await this.policyAdminService.read(realm, clientType),
+      await this.policyAdminService.read(realm, clientType, user),
     )
   }
 

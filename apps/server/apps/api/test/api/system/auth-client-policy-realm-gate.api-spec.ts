@@ -84,7 +84,7 @@ const BASELINE_POLICY_ROWS = `INSERT INTO auth_client_policy
   ('app',   'miniapp',     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
   ('app',   'mobile-app',  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`
 
-describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 HTTP 全链）', () => {
+describe('auth client policy × 原生登录 / 刷新收口（真实 HTTP 全链）', () => {
   let app: NestExpressApplication
   let miniapp: WalnutApiClient
   let mobileApp: WalnutApiClient

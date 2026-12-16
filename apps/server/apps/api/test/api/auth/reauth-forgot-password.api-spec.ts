@@ -195,7 +195,7 @@ describe('F 段：再认证功能开关 / OTP 通道 / 设备绑定 / 限流', (
     expect(typeof bodyOf<string>(registerStart).data).toBe('string')
   })
 
-  it('OPAQUE 关闭 + OTP-only 登录 → reauth/otp 取票 → MFA 首绑成功（P2-4 不死锁）', async () => {
+  it('OPAQUE 关闭 + OTP-only 登录 → reauth/otp 取票 → MFA 首绑成功（不死锁）', async () => {
     const otpApi = await WalnutApiClient.create(app)
     deviceIds.push(otpApi.deviceId)
 

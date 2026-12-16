@@ -49,7 +49,7 @@ interface CustomUserFixture {
   userId: string
 }
 
-describe('R2-C：角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTTP 全链）', () => {
+describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTTP 全链）', () => {
   let app: NestExpressApplication
   let matrix: AccountMatrix
   let rootClient: WalnutApiClient
@@ -468,7 +468,7 @@ describe('R2-C：角色模式 / 有效角色 / 会话中授权变更矩阵（真
     expect(permissions).toContain(SystemPermissions.ROLE.LIST)
   })
 
-  it('effective roleMode 矩阵：LOCAL/GLOBAL × 行值 × SWITCH-bound-root-current-low 不绕过 root 判据（BE-04）', async () => {
+  it('effective roleMode 矩阵：LOCAL/GLOBAL × 行值 × SWITCH-bound-root-current-low 不绕过 root 判据', async () => {
     const user = await createUser('root-low-current')
     // REV-ARCH-01：目标绑定 root 但处于 SWITCH + 当前低权角色，仍必须受保护
     const switchedRootTarget = await createUser('root-low-target')
@@ -835,7 +835,7 @@ describe('R2-C：角色模式 / 有效角色 / 会话中授权变更矩阵（真
     expect(permissions).toContain(AppPermissions.LOGGER.LIST)
   })
 
-  it('停用菜单 mid-session：旧 AT 保持有效（无 40120），/auth/permissions 与 guard 实时按新菜单（BE-09）', async () => {
+  it('停用菜单 mid-session：旧 AT 保持有效（无 40120），/auth/permissions 与 guard 实时按新菜单', async () => {
     const menuId = await createElementMenu(AppPermissions.SETTING.READ, 'disable-menu')
     const roleId = await createRole({
       name: `it-rolemode-menu-role-${seed8}`,
@@ -892,7 +892,7 @@ describe('R2-C：角色模式 / 有效角色 / 会话中授权变更矩阵（真
     expect(bodyOf(readRestored).code).toBe(WalnutAdminConstAppResponseCode.NOT_FOUND_DATA_NOT_FOUND)
   })
 
-  it('删除菜单 mid-session：权限即时撤销、软删快照落库，guard 40105（BE-09）', async () => {
+  it('删除菜单 mid-session：权限即时撤销、软删快照落库，guard 40105', async () => {
     const menuId = await createElementMenu(AppPermissions.LOGGER.LIST, 'delete-menu')
     const roleId = await createRole({
       name: `it-rolemode-delete-menu-role-${seed8}`,

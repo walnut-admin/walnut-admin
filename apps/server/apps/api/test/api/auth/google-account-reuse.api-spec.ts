@@ -393,7 +393,7 @@ describe('F 段：Google 同邮箱复用与注册门槛（真实 HTTP + PG）', 
     ).toBe(0)
   })
 
-  it('Redis 会话创建后设备绑定失败：PG 全回滚 + Redis 会话补偿删除（BE-18）', async () => {
+  it('Redis 会话创建后设备绑定失败：PG 全回滚 + Redis 会话补偿删除', async () => {
     const email = `google-session-fail-${seed8}@example.com`
     const sub = `google-sub-session-fail-${seed8}`
     const authSession = app.get(AuthSessionService)

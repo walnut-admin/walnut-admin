@@ -4,7 +4,12 @@ import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import type { SeedPermissionChainFixture } from '../helpers/seed-permissions'
 import { randomUUID } from 'node:crypto'
 import { AuthAuditService, AuthClientPolicyService } from '@walnut-server/auth'
-import { ClientType, SystemPermissions, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import {
+  ClientType,
+  SystemPermissions,
+  WalnutAdminConstAppResponseCode,
+  WalnutAdminConstAuthHeaderKeys,
+} from '@walnut/contract'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import {
@@ -12,6 +17,7 @@ import {
   performHttpOpaqueLogin,
   registerRootUserFixture,
 } from '../helpers/auth-login'
+import { performHttpOpaqueLoginWithClient } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../helpers/seed-permissions'
 
@@ -86,8 +92,9 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     client: WalnutApiClient,
     realm: string,
     clientType: string,
+    headers: Record<string, string> = {},
   ): Promise<PolicyView> {
-    const res = await client.root('GET', policyUrl(realm, clientType))
+    const res = await client.root('GET', policyUrl(realm, clientType), undefined, headers)
     expectOk(res, `read policy ${realm}:${clientType}`)
     return bodyOf<PolicyView>(res).data
   }
@@ -97,8 +104,9 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     realm: string,
     clientType: string,
     body: Record<string, unknown>,
+    headers: Record<string, string> = {},
   ) {
-    return client.root('PATCH', policyUrl(realm, clientType), body)
+    return client.root('PATCH', policyUrl(realm, clientType), body, headers)
   }
 
   async function resetPolicies(): Promise<void> {
@@ -547,6 +555,81 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
       expect(bodyOf<Record<string, unknown>>(res).code, label).toBe(
         WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
       )
+    }
+  })
+
+  it('只有 reason / 空 PATCH → 40099 且不落版本（HTTP）', async () => {
+    const before = await readPolicy(as(developerAuth), 'admin', 'admin-desktop')
+    const cases = [
+      ['only reason', { expectedVersion: before.version, reason: 'reason only body' }],
+      ['empty patch', { expectedVersion: before.version, reason: 'empty patch body' }],
+    ] as const
+
+    for (const [label, body] of cases) {
+      const res = await patchPolicy(as(developerAuth), 'admin', 'admin-desktop', body)
+      expect(bodyOf<Record<string, unknown>>(res).code, label).toBe(
+        WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
+      )
+    }
+
+    const after = await readPolicy(as(developerAuth), 'admin', 'admin-desktop')
+    expect(after.version).toBe(before.version)
+  })
+
+  it('admin-desktop AT 夹具：停用其它 admin 端后停用最后端 → 40099', async () => {
+    if (rootFixture === null) throw new Error('rootFixture missing')
+    const previousAuth = api.getAuth()
+    const desktopHeaders = {
+      [WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]: ClientType.ADMIN_DESKTOP,
+    }
+
+    api.setAuth(null)
+    const desktopAuth = await performHttpOpaqueLoginWithClient(
+      api,
+      app,
+      rootFixture,
+      desktopHeaders,
+    )
+    api.setAuth(desktopAuth)
+    await api.seedMfaVerifiedCache(rootFixture.userId)
+
+    try {
+      for (const clientType of [ClientType.ADMIN_WEB, ClientType.MINIAPP, ClientType.MOBILE_APP]) {
+        const before = await readPolicy(api, 'admin', clientType, desktopHeaders)
+        const res = await patchPolicy(
+          api,
+          'admin',
+          `${clientType}/status`,
+          {
+            status: false,
+            expectedVersion: before.version,
+            reason: `disable ${clientType} leaving desktop`,
+          },
+          desktopHeaders,
+        )
+        expectOk(res, `disable ${clientType}`)
+      }
+
+      const beforeLast = await readPolicy(api, 'admin', ClientType.ADMIN_DESKTOP, desktopHeaders)
+      const lastRes = await patchPolicy(
+        api,
+        'admin',
+        `${ClientType.ADMIN_DESKTOP}/status`,
+        {
+          status: false,
+          expectedVersion: beforeLast.version,
+          reason: 'disable last admin endpoint',
+        },
+        desktopHeaders,
+      )
+      expect(bodyOf<Record<string, unknown>>(lastRes).code).toBe(
+        WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
+      )
+
+      const after = await readPolicy(api, 'admin', ClientType.ADMIN_DESKTOP, desktopHeaders)
+      expect(after.status).toBe(true)
+    } finally {
+      api.setAuth(previousAuth)
     }
   })
 

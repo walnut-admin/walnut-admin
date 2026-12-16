@@ -155,7 +155,7 @@ function makeService(
   }
 }
 
-describe('authPasswordService：MFA_ENROLL 操作绑定（P1-1）', () => {
+describe('authPasswordService：MFA_ENROLL 操作绑定', () => {
   it('未绑定票首次 assert 迁移到 mfa-enroll，consume 后可验一次、二次 40103', async () => {
     const { service } = makeService()
     const { reauthToken } = await service.issueReauthTicket(USER_ID, DEVICE_ID, SESSION_ID)

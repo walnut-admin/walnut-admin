@@ -205,7 +205,7 @@ describe('authContextWriter：字段写入', () => {
     )
   })
 
-  it('subject 的类型形状只含原始事实（P0：不含 isRoot / isVisitorOnly / effective*）', () => {
+  it('subject 的类型形状只含原始事实（不含 isRoot / isVisitorOnly / effective*）', () => {
     expectTypeOf<keyof IWalnutAdminAuthSubjectFacts>().toEqualTypeOf<
       | 'userId'
       | 'sessionId'

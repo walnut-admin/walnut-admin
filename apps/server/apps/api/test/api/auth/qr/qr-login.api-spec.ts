@@ -446,7 +446,7 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
     )
   })
 
-  it('P1 双域矩阵：中立票 app 确认 → exchange 签发 app 会话（审计 realm=app）；跨域 / legacy 票 40054', async () => {
+  it('双域矩阵：中立票 app 确认 → exchange 签发 app 会话（审计 realm=app）；跨域 / legacy 票 40054', async () => {
     const userShared = app.get(SysUserSharedService)
     const authShared = app.get(AuthSharedService)
 

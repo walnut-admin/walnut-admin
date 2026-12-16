@@ -178,7 +178,7 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
     expect(rows[0]?.c).toBe(0)
   })
 
-  it('P1：admin-web 登录 app realm 用户 → 20000，AT/RT/session realm=app（不再被占位行拦）', async () => {
+  it('admin-web 登录 app realm 用户 → 20000，AT/RT/session realm=app（不再被占位行拦）', async () => {
     // 旧 `/auth/opaque/user/login/*` 别名只保留给 admin realm 兼容；app realm 的
     // admin-web 登录走统一 OPAQUE `/auth/opaque/login/*`（双域 + userName 解析）。
     const attempt = await attemptHttpOpaqueLoginWithClient(

@@ -34,6 +34,7 @@ function rawRow(patch: Partial<ISessionMaintenanceRawRow>): ISessionMaintenanceR
 
 class FakeRepository {
   rows: ISessionMaintenanceRawRow[] = []
+  retryRows: ISessionMaintenanceRawRow[] = []
   revoked = false
   revokeCalls = 0
   stats: ISessionMaintenanceStats = { total: 0, byClientType: {}, byRealm: {} }
@@ -49,6 +50,12 @@ class FakeRepository {
     return this.rows
   }
 
+  async listRevokedForSessionKeyRetry(
+    _filter: ISessionMaintenanceFilter,
+  ): Promise<ISessionMaintenanceRawRow[]> {
+    return this.retryRows
+  }
+
   async getActiveStats(): Promise<ISessionMaintenanceStats> {
     return this.stats
   }
@@ -61,10 +68,18 @@ class FakeRepository {
 class FakeSessionService {
   calls: Array<{ userId: string; deviceId: string; sessionId: string }> = []
   fail = false
+  /** 前 N 次调用抛错，之后成功（验证有限重试） */
+  failuresRemaining = 0
+  attempts = 0
 
   async revokeSession(userId: string, deviceId: string, sessionId: string): Promise<void> {
+    this.attempts += 1
     if (this.fail) {
       throw new Error('redis unavailable')
+    }
+    if (this.failuresRemaining > 0) {
+      this.failuresRemaining -= 1
+      throw new Error('transient redis error')
     }
     this.calls.push({ userId, deviceId, sessionId })
   }
@@ -199,21 +214,76 @@ describe('service apply（只撤目标 + 幂等 + Redis 失败不阻断）', () 
     expect(audit.events).toHaveLength(1)
   })
 
-  it('redis 删除失败只 warn：apply 正常返回、审计照发', async () => {
+  it('redis 删除失败：有限重试后仍失败只 warn，apply 正常返回、审计照发并报告失败行', async () => {
     const repo = new FakeRepository()
     repo.rows = [rawRow({ id: 'r1', userId: 'u1', deviceId: 'd1', sessionId: 's1', realm: 'app' })]
     const session = new FakeSessionService()
     session.fail = true
     const { service, audit } = createService(repo, session)
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+
+    try {
+      const result = await service.apply({})
+
+      expect(result.revoked).toBe(1)
+      expect(result.sessionKeysRevoked).toBe(0)
+      expect(result.sessionKeysRetried).toBe(0)
+      expect(result.sessionKeyDeleteFailures).toBe(1)
+      expect(result.failedSessionKeys).toEqual([{ userId: 'u1', deviceId: 'd1', sessionId: 's1' }])
+      expect(session.attempts).toBe(3)
+      expect(audit.events).toHaveLength(1)
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('after 3 attempts'))
+      expect(
+        log.mock.calls.some((call) =>
+          String(call[0]).includes('[AuthMetrics] legacy_session_key_cleanup'),
+        ),
+      ).toBe(true)
+    } finally {
+      warn.mockRestore()
+      log.mockRestore()
+    }
+  })
+
+  it('redis 瞬时失败：有限重试内成功，不记失败行', async () => {
+    const repo = new FakeRepository()
+    repo.rows = [rawRow({ id: 'r1', userId: 'u1', deviceId: 'd1', sessionId: 's1', realm: 'app' })]
+    const session = new FakeSessionService()
+    session.failuresRemaining = 2
+    const { service, audit } = createService(repo, session)
 
     const result = await service.apply({})
 
-    expect(result.revoked).toBe(1)
-    expect(result.sessionKeysRevoked).toBe(0)
-    expect(result.sessionKeyDeleteFailures).toBe(1)
+    expect(session.attempts).toBe(3)
+    expect(session.calls).toEqual([{ userId: 'u1', deviceId: 'd1', sessionId: 's1' }])
+    expect(result.sessionKeysRevoked).toBe(1)
+    expect(result.sessionKeyDeleteFailures).toBe(0)
+    expect(result.failedSessionKeys).toEqual([])
     expect(audit.events).toHaveLength(1)
-    expect(warn).toHaveBeenCalled()
+  })
+
+  it('幂等重跑：历史 forceQuitOnline 行重试删除会话键，不重复撤销 / 审计', async () => {
+    const repo = new FakeRepository()
+    repo.revoked = true
+    repo.rows = [rawRow({ id: 'r-done', userId: 'u1', deviceId: 'd1', sessionId: 's1' })]
+    repo.retryRows = [
+      rawRow({ id: 'r-done', userId: 'u1', deviceId: 'd1', sessionId: 's1' }),
+      rawRow({ id: 'r-old', userId: 'u2', deviceId: 'd2', sessionId: 's2' }),
+    ]
+    const { service, audit, session } = createService(repo)
+
+    const result = await service.apply({})
+
+    // 历史 forceQuitOnline 行全部幂等重试删除会话键（两次调用均成功）；不重复撤销 / 审计
+    expect(result.revoked).toBe(0)
+    expect(result.sessionKeysRevoked).toBe(0)
+    expect(result.sessionKeysRetried).toBe(2)
+    expect(result.sessionKeyDeleteFailures).toBe(0)
+    expect(session.calls).toEqual([
+      { userId: 'u1', deviceId: 'd1', sessionId: 's1' },
+      { userId: 'u2', deviceId: 'd2', sessionId: 's2' },
+    ])
+    expect(audit.events).toEqual([])
   })
 })
 

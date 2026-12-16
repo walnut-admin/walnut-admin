@@ -43,6 +43,11 @@ import { AuthClientPolicyRepositoryService } from './repo/client-policy.repo.ser
 
 type IWalnutAdminClientPolicyRealm = IWalnutAdminRealm
 
+/** 读/写 actor 的最小结构（只需 realm；完整 AT payload 与 Policy Center actor 都兼容） */
+interface IClientPolicyRealmActor {
+  realm?: string | null
+}
+
 /** PATCH 可写的配置字段（`status` 走独立启停端点） */
 export const CLIENT_POLICY_CONFIG_FIELDS = [
   'allowConcurrent',
@@ -110,7 +115,9 @@ export class AuthClientPolicyAdminService {
     @Optional() private readonly policyCenterRepo?: PolicyCenterRepositoryService,
   ) {}
 
-  async list(): Promise<IWalnutAdminClientPolicyAdminView[]> {
+  /** 读双腿同样在 service 层做 admin realm 校验（controller 已有 @RequireRealm，纵深防御） */
+  async list(actor: IClientPolicyRealmActor): Promise<IWalnutAdminClientPolicyAdminView[]> {
+    this.assertAdminRealmActor(actor)
     const resolved = await this.policyService.listEffectivePolicies()
     return resolved.map((entry) => this.toAdminView(entry))
   }
@@ -118,7 +125,9 @@ export class AuthClientPolicyAdminService {
   async read(
     realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
+    actor: IClientPolicyRealmActor,
   ): Promise<IWalnutAdminClientPolicyAdminView> {
+    this.assertAdminRealmActor(actor)
     this.assertRealm(realm)
     this.assertClientType(clientType)
     return this.toAdminView(await this.resolveOrThrow(realm, clientType))
@@ -278,7 +287,7 @@ export class AuthClientPolicyAdminService {
     }
   }
 
-  private assertAdminRealmActor(actor: IWalnutAdminAccessTokenPayload) {
+  private assertAdminRealmActor(actor: IClientPolicyRealmActor) {
     if ((actor.realm ?? 'admin') !== 'admin') {
       throw new WalnutAdminExceptionNoAccessPermission()
     }

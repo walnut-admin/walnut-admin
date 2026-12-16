@@ -95,16 +95,16 @@ function readRowsFromMigration(prefix: string): SeedPolicyRow[] {
  * 179349 用 UPDATE 把当时唯一的 miniapp 行配成 on_new_login='replace'（D-MP-6）。
  * 该迁移在 realm 列出现前执行，179355 的 legacy 回填把它归入 app；179350 又把
  * replace_scope 归一为 NULL，但 'replace' 不是默认值，最终保留 —— 纳入 parity。
+ * 迁移在最终 schema 重放时必须只作用于 `realm='app'`（不能改 admin:miniapp）。
  */
 function applyWechatMiniappEffect(byKey: Map<string, SeedPolicyRow>): void {
   const sql = readMigrationText(WECHAT_MINIAPP_PREFIX)
   const targetsMiniapp =
-    /UPDATE auth_client_policy[\s\S]*?SET on_new_login = 'replace'[\s\S]*?WHERE client_type = 'miniapp'/.test(
-      sql,
-    )
+    /miniappPolicyUpdateSql\('replace'\)/.test(sql) &&
+    /realm = 'app' AND client_type = 'miniapp'/.test(sql)
   if (!targetsMiniapp) {
     throw new Error(
-      "179349 的 miniapp 策略 UPDATE（on_new_login='replace'）不存在：parity 无法还原最终形态",
+      "179349 的 app×miniapp 策略 UPDATE（on_new_login='replace'）不存在：parity 无法还原最终形态",
     )
   }
 

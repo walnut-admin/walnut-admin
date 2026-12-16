@@ -210,7 +210,7 @@ function makeService(
   }
 }
 
-describe('authRefreshSharedService.getTokenByJti：P1-6 重用检测', () => {
+describe('authRefreshSharedService.getTokenByJti：重用检测', () => {
   it('轮换旧 jti 在宽限期外重放 → 撤销该设备全部会话 + 40124 + 指标日志', async () => {
     const { service, updates, revocations } = makeService({
       record: row({
@@ -368,8 +368,8 @@ describe('authRefreshSharedService.getNewAccessToken：事务内用户级会话�
   })
 })
 
-describe('authRefreshSharedService.getNewAccessToken：P1-2 跨端混用 / P1-6 绝对上限', () => {
-  it('请求声明 clientType 与 RT 行不一致 → 40121（K6 起无条件）', async () => {
+describe('authRefreshSharedService.getNewAccessToken：跨端混用 / 绝对上限', () => {
+  it('请求声明 clientType 与 RT 行不一致 → 40121（无条件）', async () => {
     const { service } = makeService({
       record: row({ clientType: 'admin-web' }),
     })
@@ -547,7 +547,7 @@ describe('authRefreshSharedService.getNewAccessToken：RT-01 MFA 调用者绑定
   })
 })
 
-describe('authRefreshSharedService.getNewAccessToken：P1 端策略停用', () => {
+describe('authRefreshSharedService.getNewAccessToken：端策略停用', () => {
   it('policy.status=false → 40122（旧 RT 不能刷到绝对上限）', async () => {
     const { service } = makeService({
       record: row({ realm: 'app', clientType: 'miniapp' }),
@@ -663,7 +663,7 @@ describe('authRefreshSharedService：墓碑语义（40102 + meta.revokeReason）
  * 同设备另一 clientType 的现役行/会话一起踢掉。用状态化的 fake 仓储验证真实语义
  * （行被置撤销 + 对应会话键被删），同时用精确 args 钉住调用形状。
  */
-describe('authRefreshSharedService：reuse detection 撤销范围跨端（问题 1）', () => {
+describe('authRefreshSharedService：reuse detection 撤销范围跨端', () => {
   const OTHER_SESSION_UUID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
 
   interface IRigRow {
@@ -1051,7 +1051,7 @@ describe('r3-b0：refresh 链指标（40123 / 40124 / rt reuse）', () => {
   })
 })
 
-describe('authRefreshSharedService.getNewAccessToken：BE-10 Redis 会话必须存在且匹配', () => {
+describe('authRefreshSharedService.getNewAccessToken：Redis 会话必须存在且匹配', () => {
   it('会话键缺失：撤销现役 RT / 会话并 40101，不轮换、不建新行', async () => {
     const { service, updates, revocations, saves, creates } = makeService({
       record: row(),
@@ -1088,7 +1088,7 @@ describe('authRefreshSharedService.getNewAccessToken：BE-10 Redis 会话必须�
     expect(creates).toEqual([])
   })
 
-  it('回归（REV-ARCH-02）：Redis 会话读取失败 → 受控 40101，不撤销 RT / 不删会话 / 不轮换', async () => {
+  it('回归：Redis 会话读取失败 → 受控 40101，不撤销 RT / 不删会话 / 不轮换', async () => {
     const { service, updates, revocations, saves, creates } = makeService({
       record: row(),
       sessionReadError: true,

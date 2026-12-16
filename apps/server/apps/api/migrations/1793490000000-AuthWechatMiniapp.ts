@@ -17,6 +17,33 @@ const APP_USER_ROLE_ID = '929c8e52-b0f6-5971-ad1b-39b3ff548d50'
 const LOG_AUTH_TYPES_WITH_WECHAT = `type IN ('opaque', 'qrcode', 'otp', 'emailAddress', 'phoneNumber', 'github', 'gitee', 'googleFedCM', 'wechat')`
 const LOG_AUTH_TYPES_ORIGINAL = `type IN ('opaque', 'qrcode', 'otp', 'emailAddress', 'phoneNumber', 'github', 'gitee', 'googleFedCM')`
 
+/**
+ * miniapp 策略行更新（D-MP-6）：历史执行点没有 realm 列（只有一条 miniapp 行），
+ * 最终 schema 是 `(realm, client_type)` 两行 —— 按列存在性只更新 app:miniapp，
+ * 并跳过已处于目标值的行（重放不覆盖 179350 的 replace_scope=NULL 归一）。
+ */
+function miniappPolicyUpdateSql(onNewLogin: 'replace' | 'reject'): string {
+  const update = (where: string) => `EXECUTE $policy_sql$UPDATE auth_client_policy
+    SET on_new_login = '${onNewLogin}',
+        replace_scope = 'same_client',
+        updated_at = now()
+  WHERE ${where}
+    AND on_new_login IS DISTINCT FROM '${onNewLogin}'$policy_sql$;`
+  return `DO $migration$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = current_schema()
+       AND table_name = 'auth_client_policy'
+       AND column_name = 'realm'
+  ) THEN
+    ${update("realm = 'app' AND client_type = 'miniapp'")}
+  ELSE
+    ${update("client_type = 'miniapp'")}
+  END IF;
+END $migration$`
+}
+
 const UP_SQL = [
   // ── 1. 微信绑定表 ──────────────────────────────────────────────────────────
   `CREATE TABLE IF NOT EXISTS sys_user_wechat (
@@ -48,11 +75,7 @@ const UP_SQL = [
    ON CONFLICT (realm, role_name) DO NOTHING`,
 
   // ── 4. miniapp 端策略（D-MP-6）────────────────────────────────────────────
-  `UPDATE auth_client_policy
-      SET on_new_login = 'replace',
-          replace_scope = 'same_client',
-          updated_at = now()
-    WHERE client_type = 'miniapp'`,
+  miniappPolicyUpdateSql('replace'),
 
   // ── 5. 登录身份唯一性兜底 ──────────────────────────────────────────────────
   // 审计：同一 (type='phoneNumber'/'emailAddress', purpose='login', value_hash) 若挂了
@@ -86,12 +109,8 @@ const DOWN_SQL = [
   // 删除登录身份唯一性兜底（先删索引再动其他数据）
   `DROP INDEX IF EXISTS uq_identity_login_hash`,
 
-  // 恢复 miniapp 端策略（回到 179347 的 reject / same_client）
-  `UPDATE auth_client_policy
-      SET on_new_login = 'reject',
-          replace_scope = 'same_client',
-          updated_at = now()
-    WHERE client_type = 'miniapp'`,
+  // 恢复 miniapp 端策略（回到 179347 的 reject / same_client；仅 app:miniapp）
+  miniappPolicyUpdateSql('reject'),
 
   // 角色：仅在无用户绑定时删除（有绑定则保留，避免静默清空 sys_user_role）
   `DELETE FROM sys_role

@@ -94,7 +94,7 @@ describe('authSignoutService.admin-kick：审计 actorId', () => {
   })
 })
 
-describe('authSignoutService.security-policy：BE-05 提交后清理 + 保留新会话 sid', () => {
+describe('authSignoutService.security-policy：提交后清理 + 保留新会话 sid', () => {
   function createPolicyService() {
     const revokeRTForUser = vi.fn(async () => undefined)
     const revokeSession = vi.fn(async () => undefined)

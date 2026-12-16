@@ -43,7 +43,7 @@ interface NativeTokens {
   sessionKey: string
 }
 
-describe('R2-C：端策略 live-session 运行时矩阵（真实 HTTP 全链）', () => {
+describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () => {
   let app: NestExpressApplication
   /** 设备 A / B：多设备新登录与刷新并发/顺序场景 */
   let clientA: WalnutApiClient

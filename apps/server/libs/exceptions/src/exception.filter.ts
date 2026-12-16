@@ -10,6 +10,7 @@ import {
   authMetricForResponseCode,
   authResponseMetrics,
   formatAuthMetricLine,
+  normalizeAuthMetricPath,
 } from './auth-response-metrics'
 import { WALNUT_ADMIN_ERROR_REPORTER } from './error-reporter.port'
 import { WalnutAdminExceptionHandler } from './handler'
@@ -68,7 +69,8 @@ export class WalnutAdminFilterExceptionAll implements ExceptionFilter {
           formatAuthMetricLine(authMetric, {
             code: walnutErrorResponse.code,
             method: request.method,
-            path: request.path,
+            // 低基数：路由模板优先；兜底剥 query 并把 UUID / 数字 / 长随机段归一为 :id
+            path: normalizeAuthMetricPath(request),
           }),
         )
       }
