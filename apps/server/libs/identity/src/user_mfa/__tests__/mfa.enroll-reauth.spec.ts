@@ -187,6 +187,10 @@ describe('tOTP / WebAuthn 首次绑定：无 ticket 时不得触达 MFA 材料',
           throw new WalnutAdminExceptionInvalidCredential()
         }),
       } as never,
+      {
+        assertEnrollTicket: async () => undefined,
+        consumeEnrollTicket: async () => undefined,
+      },
     )
 
     await expect(
@@ -210,6 +214,10 @@ describe('tOTP / WebAuthn 首次绑定：无 ticket 时不得触达 MFA 材料',
           throw new WalnutAdminExceptionInvalidCredential()
         }),
       } as never,
+      {
+        assertEnrollTicket: async () => undefined,
+        consumeEnrollTicket: async () => undefined,
+      },
     )
 
     await expect(

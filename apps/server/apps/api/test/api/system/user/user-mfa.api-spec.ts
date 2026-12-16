@@ -56,6 +56,10 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
     return obtainOpaqueReauthTicket(api, app, fixture)
   }
 
+  async function clearTotpReplayGuard() {
+    await api.cleanupWalnutCacheKeys('AUTH:MFA:TOTP_STEP')
+  }
+
   beforeAll(async () => {
     app = await createApiApp()
     api = await WalnutApiClient.create(app)
@@ -223,7 +227,8 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
     })
     expect(bodyOf(replay).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
 
-    // TOTP 码仍优先成功
+    // TOTP 码仍优先成功（独立用例复用同一 30s 时间步前清掉防重放键）
+    await clearTotpReplayGuard()
     const totpToken = await generate({ strategy: 'totp', secret: totpSecret })
     const totpVerify = await api.root('POST', api.apiPath('/system/user/mfa/totp/verify'), {
       code: totpToken,

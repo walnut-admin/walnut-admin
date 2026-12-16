@@ -350,6 +350,37 @@ return 'mismatch'`,
   }
 
   /**
+   * 原子认领单调递增计数（Lua）—— TOTP 时间步防重放的 Redis 侧 CAS。
+   * 语义：键不存在 → 写入 `value` + TTL → 成功；键存在且 `value > 当前值` → 覆盖 + 刷新 TTL → 成功；
+   * `value <= 当前值` → 拒绝（重放 / 乱序旧步）且不刷新 TTL；存量值损坏（非数字）同样拒绝（fail-closed）。
+   * 异常**不吞**：调用方必须把 Redis 不可用当成验证失败（不能放行未经防重放校验的验证码）。
+   */
+  public async claimIncreasingCounter(
+    key: string,
+    value: number,
+    ttlSeconds: number,
+  ): Promise<boolean> {
+    if (!Number.isSafeInteger(value) || !Number.isFinite(ttlSeconds) || ttlSeconds <= 0) {
+      throw new RangeError('[CacheClaimIncreasingCounter] invalid value or ttl')
+    }
+
+    const cacheKey = getWalnutAdminCacheKey(key)
+    const claimed = await this.redis.eval(
+      `local current = redis.call('GET', KEYS[1])
+if current then
+  local parsed = tonumber(current)
+  if not parsed or tonumber(ARGV[1]) <= parsed then return 0 end
+end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+return 1`,
+      { keys: [cacheKey], arguments: [String(value), String(ttlSeconds)] },
+    )
+
+    this.logger.debug(`[CacheClaimIncreasingCounter] | Key: ${cacheKey}, claimed: ${claimed === 1}`)
+    return claimed === 1
+  }
+
+  /**
    * 读一个纯整数键（不包 JSON）。缺失返回 0 —— 授权版本号「未写过」即初始版本 0。
    */
   public async getNumber(key: string): Promise<number> {

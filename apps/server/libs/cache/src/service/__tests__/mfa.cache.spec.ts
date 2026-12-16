@@ -40,6 +40,7 @@ function makeService() {
       patternCalls.push(pattern)
       return [...store.keys()]
     }),
+    claimIncreasingCounter: vi.fn(async () => true),
   }
 
   const service = new AppTechCacheMfaService(cacheService as never, {
@@ -98,6 +99,32 @@ describe('appTechCacheMfaService：verified 缓存按 sid 分键', () => {
     await rig.service.delVerifiedCache(USER_ID, DEVICE_ID)
     expect(rig.patternCalls).toContain(
       `${WalnutAdminConstAppCacheKeys.AUTH_MFA_VERIFIED}:${USER_ID}:${DEVICE_ID}:*`,
+    )
+  })
+})
+
+describe('appTechCacheMfaService：TOTP 时间步防重放认领', () => {
+  it('键按 user + mfa 行 id 分键，透传 timeStep / TTL，返回底层 CAS 结果', async () => {
+    const rig = makeService()
+    rig.cacheService.claimIncreasingCounter.mockResolvedValueOnce(false)
+
+    await expect(rig.service.claimTotpTimeStep(USER_ID, 'mfa-row-1', 12345, 180)).resolves.toBe(
+      false,
+    )
+
+    expect(rig.cacheService.claimIncreasingCounter).toHaveBeenCalledExactlyOnceWith(
+      `${WalnutAdminConstAppCacheKeys.AUTH_MFA_TOTP_STEP}:${USER_ID}:mfa-row-1`,
+      12345,
+      180,
+    )
+  })
+
+  it('底层 Redis 异常向上抛出（调用方按 fail-closed 转 50302）', async () => {
+    const rig = makeService()
+    rig.cacheService.claimIncreasingCounter.mockRejectedValueOnce(new Error('redis down'))
+
+    await expect(rig.service.claimTotpTimeStep(USER_ID, 'mfa-row-1', 1, 180)).rejects.toThrow(
+      'redis down',
     )
   })
 })

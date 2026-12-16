@@ -26,6 +26,10 @@ function createService(deleteCount: number) {
     {} as never,
     { findUserByIdAndUpdate } as never,
     { assertCanManageFactors: async () => ({ firstSetup: true }) } as never,
+    {
+      assertEnrollTicket: async () => undefined,
+      consumeEnrollTicket: async () => undefined,
+    },
   )
 
   return { service, deleteByUserIdAndType, findUserByIdAndUpdate }
@@ -50,6 +54,10 @@ describe('isTotpEnabled：status=true 且 secret 非空才算启用（P3-3）', 
       {} as never,
       {} as never,
       { assertCanManageFactors: async () => ({ firstSetup: true }) } as never,
+      {
+        assertEnrollTicket: async () => undefined,
+        consumeEnrollTicket: async () => undefined,
+      },
     )
 
     return { service, findTotpWithSecretByUserId }
@@ -125,6 +133,10 @@ describe('备用码耗尽 / 停用最后一个因子：同步 mfa_setup ', () =>
       {} as never,
       { findUserByIdAndUpdate } as never,
       { assertCanManageFactors: async () => ({ firstSetup: false }) } as never,
+      {
+        assertEnrollTicket: async () => undefined,
+        consumeEnrollTicket: async () => undefined,
+      },
     )
 
     return {
@@ -175,6 +187,10 @@ describe('备用码耗尽 / 停用最后一个因子：同步 mfa_setup ', () =>
       {} as never,
       { findUserByIdAndUpdate } as never,
       { assertCanManageFactors: async () => ({ firstSetup: false }) } as never,
+      {
+        assertEnrollTicket: async () => undefined,
+        consumeEnrollTicket: async () => undefined,
+      },
     )
 
     await expect(service.updateStatus(USER_ID, 'device-1', 'sid-1', false, EM)).resolves.toBe(true)
@@ -198,6 +214,10 @@ describe('备用码耗尽 / 停用最后一个因子：同步 mfa_setup ', () =>
       {} as never,
       { findUserByIdAndUpdate } as never,
       { assertCanManageFactors: async () => ({ firstSetup: false }) } as never,
+      {
+        assertEnrollTicket: async () => undefined,
+        consumeEnrollTicket: async () => undefined,
+      },
     )
 
     await service.updateStatus(USER_ID, 'device-1', 'sid-1', true, EM)

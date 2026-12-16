@@ -1,5 +1,6 @@
 export * from './dto/user_mfa.dto'
 export * from './entity/user-mfa.entity'
+export * from './mfa.setting.service'
 export * from './mfa.shared.service'
 export * from './repo/user_mfa.repo.module'
 export * from './repo/user_mfa.repo.service'

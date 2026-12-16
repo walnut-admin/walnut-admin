@@ -1,4 +1,5 @@
 import type { WalnutTxContext } from '@walnut-server/db'
+import { WalnutAdminAuthAuditEvent } from '@walnut-server/auth'
 import { describe, expect, it, vi } from 'vitest'
 import { SysUserMfaTotpController } from '../totp.controller'
 import { SysUserMfaWebauthnController } from '../webauthn.controller'
@@ -36,16 +37,20 @@ interface IMetricsStub {
 function makeTotp(clientType = 'admin-web', metrics?: IMetricsStub) {
   const userMfaTotpService = {
     verifyTotp: vi.fn(async () => ({ accessToken: 'at-totp', jti: 'jti-totp', clientType })),
+    regenerateBackupCodes: vi.fn(async () => ({ backupCodes: ['NEW-CODE-0001'] })),
   }
   const authCookieService = { setRTJtiCookie: vi.fn() }
+  const authAuditService = { emit: vi.fn() }
   return {
     controller: new SysUserMfaTotpController(
       userMfaTotpService as never,
       authCookieService as never,
+      authAuditService as never,
       metrics as never,
     ),
     userMfaTotpService,
     authCookieService,
+    authAuditService,
     metrics,
   }
 }
@@ -258,6 +263,44 @@ describe('totp / webauthn verify：MFA verify 指标', () => {
       success: false,
     })
     expect(authCookieService.setRTJtiCookie).not.toHaveBeenCalled()
+  })
+})
+
+describe('totp 备份码重新生成：controller 委托 / 审计无敏感值', () => {
+  it('把 userId/deviceId/sid/body/em 传给 service，发审计事件且不记录验证码 / 备用码', async () => {
+    const { controller, userMfaTotpService, authAuditService } = makeTotp('admin-web')
+    const dto = { reauthToken: 'reauth-ticket-token', code: '654321' } as never
+
+    const res = await controller.regenerateBackupCodes(
+      USER_WITH_CONTEXT,
+      'dev-1',
+      { em: EM } as unknown as WalnutTxContext,
+      dto,
+    )
+
+    expect(userMfaTotpService.regenerateBackupCodes).toHaveBeenCalledExactlyOnceWith(
+      USER_WITH_CONTEXT.userId,
+      'dev-1',
+      'sid-1',
+      dto,
+      EM,
+    )
+    expect(res).toMatchObject({ backupCodes: ['NEW-CODE-0001'] })
+    expect(authAuditService.emit).toHaveBeenCalledExactlyOnceWith({
+      type: WalnutAdminAuthAuditEvent.MFA_BACKUP_CODES_REGENERATE,
+      outcome: 'success',
+      userId: USER_WITH_CONTEXT.userId,
+      realm: 'admin',
+      clientType: 'miniapp',
+      deviceId: 'dev-1',
+      sessionId: 'sid-1',
+      reason: 'totp',
+      meta: { factor: 'totp' },
+    })
+    const serializedAudit = JSON.stringify(authAuditService.emit.mock.calls)
+    expect(serializedAudit).not.toContain('654321')
+    expect(serializedAudit).not.toContain('NEW-CODE-0001')
+    expect(serializedAudit).not.toContain('reauth-ticket-token')
   })
 })
 

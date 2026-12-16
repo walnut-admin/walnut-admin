@@ -164,6 +164,28 @@ export class AppTechCacheMfaService {
     return this.cacheService.get<string>(cacheKey)
   }
 
+  private readonly getTotpStepCacheKey = (userId: string, factorId: string) =>
+    `${WalnutAdminConstAppCacheKeys.AUTH_MFA_TOTP_STEP}:${userId}:${factorId}`
+
+  /**
+   * @description 认领一次 TOTP 时间步（原子 CAS：只允许比已接受时间步更大的 timeStep）。
+   * `factorId` 取 `sys_user_mfa.id` —— 换绑生成新行即新键空间，不会因旧 secret 的最后步锁死新因子。
+   * Redis 异常向上抛（调用方 fail-closed：验证码不通过）。
+   */
+  async claimTotpTimeStep(
+    userId: string,
+    factorId: string,
+    timeStep: number,
+    ttlSeconds: number,
+  ): Promise<boolean> {
+    const cacheKey = this.getTotpStepCacheKey(userId, factorId)
+    const claimed = await this.cacheService.claimIncreasingCounter(cacheKey, timeStep, ttlSeconds)
+    this.logger.debug(
+      `Claim TOTP timeStep: userId=${userId}, factorId=${factorId}, claimed=${claimed}`,
+    )
+    return claimed
+  }
+
   private readonly getWebauthnCacheKey = (
     userId: string,
     deviceId: string,

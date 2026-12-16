@@ -121,3 +121,42 @@ export class SysUserMfaDeviceVerifyTotpDTO extends RealPickType(SysUserDeviceDTO
   code: string
 }
 export class SysUserMfaUpdateStatusDTO extends RealPickType(SysUserMfaDTO, ['status'] as const) {}
+
+/**
+ * 重新生成备用码：需要一枚 MFA_ENROLL 再认证 ticket + 现有因子证明（当前 TOTP 或备用码）。
+ * 字段可选/约束与 verify 同口径，缺失票由 service 抛 40103；错误码由 service 抛 40000。
+ */
+export class SysUserMfaRegenerateBackupCodesDTO {
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { optional: true },
+    swaggerOptions: {
+      title: 'one-time re-auth ticket (MFA_ENROLL)',
+    },
+  })
+  reauthToken?: string
+
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: {
+      maxLen: BACKUP_CODE_MAX_LENGTH,
+      minLen: VERIFY_CODE_LENGTH,
+    },
+    swaggerOptions: {
+      title: 'current TOTP code or one backup code (existing factor proof)',
+    },
+  })
+  code: string
+}
+
+export class SysUserMfaRegenerateBackupCodesResponseDTO {
+  constructor(partial?: Partial<SysUserMfaRegenerateBackupCodesResponseDTO>) {
+    Object.assign(this, partial)
+  }
+
+  @WalnutAdminDecoratorFieldString({
+    isArray: true,
+    swaggerOptions: {
+      title: 'new backup codes (shown once; old codes are invalid immediately)',
+    },
+  })
+  backupCodes: string[]
+}
