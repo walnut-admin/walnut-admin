@@ -116,6 +116,19 @@ describe('buildPasswordIdentity（--admin 注册侧）', () => {
     })
   })
 
+  it('metadata 写规范 opaque-v1（与服务端格式门禁一致）', () => {
+    const identity = api.buildPasswordIdentity(
+      'u1',
+      'visitor',
+      'pw-123456',
+      'server-setup',
+      ENC_KEY,
+      HASH_SALT,
+    )
+
+    expect(identity.metadata).toEqual({ format: 'opaque-v1', algo: 'opaque', version: 1 })
+  })
+
   it('用户名进入 client identifier（换账号就换 client，server 恒定）', () => {
     api.buildPasswordIdentity('u1', 'admin', 'pw-123456', 'server-setup', ENC_KEY, HASH_SALT)
     api.buildPasswordIdentity('u2', 'tron97', 'pw-123456', 'server-setup', ENC_KEY, HASH_SALT)

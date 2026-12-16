@@ -15,6 +15,13 @@ import { client, server } from '@serenity-kit/opaque'
 /** 口令身份的固定形状（与服务端 `finishRegister` 一致） */
 export const PASSWORD_IDENTITY = { type: 'password', purpose: 'login' } as const
 
+/** 唯一合法的口令身份格式 metadata（与服务端 `OPAQUE_PASSWORD_IDENTITY_METADATA` 逐字一致） */
+export const PASSWORD_IDENTITY_METADATA = Object.freeze({
+  format: 'opaque-v1',
+  algo: 'opaque',
+  version: 1,
+})
+
 /**
  * 身份值的加密/哈希口径 —— 与服务端 `SysUserIdentitySharedService` / `AppTechCryptoService`
  * 逐字对齐（真源：`libs/identity/src/user_identity/shared/user_identity.shared.service.ts`）。
@@ -154,7 +161,7 @@ export function buildPasswordIdentity(
     verifiedAt: now,
     isPrimary: true,
     status: true,
-    metadata: {},
+    metadata: { ...PASSWORD_IDENTITY_METADATA },
     registrationRecord,
   }
 }

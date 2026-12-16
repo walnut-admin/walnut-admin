@@ -76,12 +76,13 @@ export function readIdentityCryptoKeys(envFile: string): IdentityCryptoKeys {
 
 export type CredentialFormat = 'ok' | 'stale-format' | 'missing-identity'
 
-/** 与 `sys_user_identity` 的物理列同名（只取探针需要的四列） */
+/** 与 `sys_user_identity` 的物理列同名（只取探针需要的列） */
 export interface PasswordIdentityRow {
   userName: string | null
   userId: string
   value: string | null
   valueHash: string | null
+  metadata?: Record<string, unknown> | null
 }
 
 export interface CredentialCheckRow {
@@ -133,6 +134,18 @@ export function analyzePasswordIdentity(
       format: 'missing-identity',
       hashMatch: null,
       detail: 'value 列为空（没有可用的口令记录）',
+      suggestion: seedSuggestion(userName),
+    }
+  }
+
+  const rawFormat = row.metadata?.format
+  if (rawFormat !== 'opaque-v1') {
+    const actualFormat = typeof rawFormat === 'string' && rawFormat !== '' ? rawFormat : '缺失'
+    return {
+      ...base,
+      format: 'stale-format',
+      hashMatch: null,
+      detail: `metadata.format 不是 opaque-v1（实际：${actualFormat}）—— 仅 opaque-v1 可按 OPAQUE 读取`,
       suggestion: seedSuggestion(userName),
     }
   }
@@ -227,8 +240,9 @@ export async function main(): Promise<void> {
       user_name: string | null
       value: string | null
       value_hash: string | null
+      metadata: Record<string, unknown> | null
     }>(
-      `SELECT i.user_id, u.user_name, i.value, i.value_hash
+      `SELECT i.user_id, u.user_name, i.value, i.value_hash, i.metadata
        FROM sys_user_identity i
        LEFT JOIN sys_user u ON u.id = i.user_id
        WHERE i.type = 'password'
@@ -241,6 +255,7 @@ export async function main(): Promise<void> {
           userId: row.user_id,
           value: row.value,
           valueHash: row.value_hash,
+          metadata: row.metadata,
         },
         keys,
       ),
