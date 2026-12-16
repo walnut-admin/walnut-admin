@@ -70137,12 +70137,6 @@
       "SysUserMeDTOUpdateProfileRequest": {
         "type": "object",
         "properties": {
-          "userName": {
-            "type": "string",
-            "default": null,
-            "title": "user name",
-            "description": "should be unique, used for normal password sign in"
-          },
           "nickName": {
             "type": "string",
             "default": null,
@@ -70177,7 +70171,6 @@
           }
         },
         "required": [
-          "userName",
           "nickName"
         ]
       },

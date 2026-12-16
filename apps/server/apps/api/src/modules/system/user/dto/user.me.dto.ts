@@ -4,8 +4,15 @@ import { WalnutAdminDecoratorFieldObject } from '@walnut-server/decorators/field
 import { RealPartialType, RealPickType } from '@walnut-server/utils/dto'
 import { SysUserDTOSafe } from './user.dto'
 
+/**
+ * 自助资料更新入参。**不含 `userName`**（BE-07）：userName 是登录标识
+ * （OPAQUE 注册记录以 userName 作为 identifier 绑定），也是授权输入（改名必须
+ * bump av）；自助修改需走管理员 / 再认证流程，不能由 `/me` 静默改写。
+ * 全局 ValidationPipe（whitelist + forbidNonWhitelisted）会把提交的 userName
+ * 直接判为 40099。
+ */
 export class SysUserMeDTOUpdateProfileRequest extends IntersectionType(
-  RealPickType(SysUserDTOSafe, ['userName', 'nickName'] as const),
+  RealPickType(SysUserDTOSafe, ['nickName'] as const),
   RealPartialType(RealPickType(SysUserDTOSafe, ['avatar', 'description', 'gender'] as const)),
 ) {}
 

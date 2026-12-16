@@ -19,7 +19,23 @@ function genderConstraints(body: Record<string, unknown>) {
   return Object.keys(error?.constraints ?? {})
 }
 
-const required = { userName: 'me-user', nickName: 'nick' }
+const required = { nickName: 'nick' }
+
+describe('me profile DTO / userName 不可自助修改（BE-07）', () => {
+  it('提交 userName → whitelist + forbidNonWhitelisted 拒绝（40099）', () => {
+    const errors = validateSync(parse({ ...required, userName: 'renamed-self' }) as never, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    }) as Array<{ property?: string }>
+
+    expect(errors.some((error) => error.property === 'userName')).toBe(true)
+  })
+
+  it('nickName 仍是必填（新 DTO 只 pick nickName）', () => {
+    const errors = validateSync(parse({}) as never)
+    expect(errors.some((error) => error.property === 'nickName')).toBe(true)
+  })
+})
 
 describe('me profile DTO / gender：字符串数字宽进、数值枚举严收', () => {
   it(`字符串 '1' 转换为数值 1 并放行（字典 gbt_sex 的实际提交形态）`, () => {
