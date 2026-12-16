@@ -39,7 +39,6 @@ function makeService(options: {
   const otpShared = { sendVerifyCode: vi.fn(async () => true) }
   const settingService = {
     getNewUserSignup: vi.fn(async () => options.signup),
-    getAdminSignupEnabled: vi.fn(async () => options.adminSignup ?? false),
     getDailyLimit: vi.fn(async () => 0),
   }
   const identityShared = {

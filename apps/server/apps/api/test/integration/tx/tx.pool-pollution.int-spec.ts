@@ -2,6 +2,7 @@ import type { CallHandler, ExecutionContext, INestApplication } from '@nestjs/co
 import type { WalnutTxContext } from '@walnut-server/db'
 import type { DataSource, QueryRunner } from 'typeorm'
 import {
+  runAfterCommit,
   WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
   WalnutTxInterceptor,
   withQueryRunnerTransaction,
@@ -214,6 +215,56 @@ describe('连接池污染：WalnutTxInterceptor 失败路径「先 rollback 再 
     expect(await backendState(backendPid())).toBe('idle')
     expect(runner.isTransactionActive).toBe(false)
     expect(releases()).toBe(1)
+  })
+
+  it('afterCommitHooks：真实 PG 提交后钩子读到 committed 事务；回滚丢弃钩子且事务为 aborted', async () => {
+    const hookRuns: string[] = []
+    let committedXid = ''
+
+    await withWalnutRlsTransaction(
+      pgDataSource,
+      WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
+      async (manager) => {
+        const rows = await manager.query<Array<{ xid: string }>>('SELECT txid_current() AS xid')
+        committedXid = String(rows[0]?.xid)
+        await runAfterCommit(async () => {
+          const status = await pgDataSource.manager.query<Array<{ status: string }>>(
+            'SELECT txid_status($1::bigint) AS status',
+            [committedXid],
+          )
+          hookRuns.push(`committed:${status[0]?.status ?? 'unknown'}`)
+        })
+      },
+      { afterCommitHooks: true },
+    )
+
+    expect(hookRuns).toEqual(['committed:committed'])
+
+    let rolledBackXid = ''
+    let rollbackHookRuns = 0
+
+    await expect(
+      withWalnutRlsTransaction(
+        pgDataSource,
+        WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
+        async (manager) => {
+          const rows = await manager.query<Array<{ xid: string }>>('SELECT txid_current() AS xid')
+          rolledBackXid = String(rows[0]?.xid)
+          await runAfterCommit(async () => {
+            rollbackHookRuns += 1
+          })
+          throw new Error('rollback after hook')
+        },
+        { afterCommitHooks: true },
+      ),
+    ).rejects.toThrow('rollback after hook')
+
+    expect(rollbackHookRuns).toBe(0)
+    const rollbackStatus = await adminPgDataSource.query<Array<{ status: string }>>(
+      'SELECT txid_status($1::bigint) AS status',
+      [rolledBackXid],
+    )
+    expect(rollbackStatus[0]?.status).toBe('aborted')
   })
 
   // 顺序是判据的一部分：本用例把一条连接弄成 idle in transaction 后 `pg_terminate_backend`

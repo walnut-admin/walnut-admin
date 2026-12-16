@@ -5,6 +5,7 @@ import type { IOtpType } from './const/otp.const'
 import { Injectable, Logger } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import {
+  runAfterCommit,
   WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
   WalnutPGConnectionName,
   withWalnutRlsTransaction,
@@ -259,16 +260,18 @@ export class OtpService {
           throw new OtpIdentityRaceError()
         }
 
-        // Send welcome message
-        fireAndForget(
-          this.welcomeService.sendWelcomeByType(type, normalized, language),
-          this.logger,
-          'welcome message after otp signup',
-        )
+        // Send welcome message（只在事务提交后投递；回滚 / 并发重试丢弃）
+        await runAfterCommit(async () => {
+          fireAndForget(
+            this.welcomeService.sendWelcomeByType(type, normalized, language),
+            this.logger,
+            'welcome message after otp signup',
+          )
+        })
 
         return result
       },
-      { logger: this.logger },
+      { logger: this.logger, afterCommitHooks: true },
     )
   }
 
