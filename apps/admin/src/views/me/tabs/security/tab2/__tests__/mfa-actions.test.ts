@@ -2,12 +2,15 @@ import type { MeMfaStatus } from '@walnut/api-types'
 import { describe, expect, it, vi } from 'vitest'
 import {
   canBindWebauthn,
+  canSubmitBackupCodesProof,
   canUnbindWebauthnCredential,
   formatMfaCredentialTime,
   getTotpActions,
   isReadOnlyMfaUser,
   loadMfaTabData,
+  normalizeBackupCodesProof,
   runConfirmedMfaAction,
+  runRegenerateBackupCodesSubmit,
   runUnbindWebauthnAction,
 } from '../mfa-actions'
 
@@ -98,15 +101,25 @@ describe('mfa 动作可用性', () => {
     expect(canUnbindWebauthnCredential(context)).toBe(false)
   })
 
-  it('未绑定 TOTP：只给 bind，不出现 toggle/rebind/unbind', () => {
+  it('未绑定 TOTP：只给 bind，不出现 toggle/rebind/regenerate/unbind', () => {
     expect(getTotpActions(ctx())).toEqual(['bind'])
   })
 
-  it('已绑定 TOTP + 有 updateStatus 权限：toggle/rebind/unbind；无权限时隐藏 toggle', () => {
+  it('已绑定 TOTP + 有 updateStatus 权限：toggle/regenerateBackupCodes/rebind/unbind；无权限时隐藏 toggle', () => {
     const context = ctx({ status: status({ totp: { status: true, verified: true } }) })
 
+    expect(getTotpActions(context)).toEqual(['toggle', 'regenerateBackupCodes', 'rebind', 'unbind'])
+    expect(getTotpActions({ ...context, canUpdateTotpStatus: false })).toEqual([
+      'regenerateBackupCodes',
+      'rebind',
+      'unbind',
+    ])
+  })
+
+  it('停用的 TOTP 行不能完成因子证明：隐藏 regenerateBackupCodes，保留 rebind/unbind', () => {
+    const context = ctx({ status: status({ totp: { status: false, verified: true } }) })
+
     expect(getTotpActions(context)).toEqual(['toggle', 'rebind', 'unbind'])
-    expect(getTotpActions({ ...context, canUpdateTotpStatus: false })).toEqual(['rebind', 'unbind'])
   })
 
   it('webAuthn 支持多凭据：未绑定与已绑定均可继续绑定；解绑仅非 visitor 可用', () => {
@@ -207,6 +220,78 @@ describe('webAuthn 凭证展示与解绑动作', () => {
       }),
     ).rejects.toThrow('unbind failed')
     expect(onErrorSuccess).not.toHaveBeenCalled()
+  })
+})
+
+describe('重新生成备用码的因子证明与提交闸', () => {
+  it('接受 6 位 TOTP / 12 位备用码（可带分隔符 / 空白裁剪），拒绝过短 / 非法字符', () => {
+    expect(normalizeBackupCodesProof('  123456  ')).toBe('123456')
+    expect(canSubmitBackupCodesProof('123456')).toBe(true)
+    expect(canSubmitBackupCodesProof(' ABCD-EFGH-JKLM ')).toBe(true)
+    expect(canSubmitBackupCodesProof('12345')).toBe(false)
+    expect(canSubmitBackupCodesProof('abc_def')).toBe(false)
+    expect(canSubmitBackupCodesProof('A'.repeat(21))).toBe(false)
+  })
+
+  it('visitor-only / 缺票据 / 格式非法时不调用 API', async () => {
+    const regenerate = vi.fn(async () => ({ backupCodes: ['NEW'] }))
+
+    await expect(
+      runRegenerateBackupCodesSubmit({
+        visitorOnly: true,
+        reauthToken: 'ticket',
+        code: '123456',
+        regenerate,
+      }),
+    ).resolves.toEqual({ status: 'skipped' })
+    await expect(
+      runRegenerateBackupCodesSubmit({
+        visitorOnly: false,
+        reauthToken: '  ',
+        code: '123456',
+        regenerate,
+      }),
+    ).resolves.toEqual({ status: 'invalid' })
+    await expect(
+      runRegenerateBackupCodesSubmit({
+        visitorOnly: false,
+        reauthToken: 'ticket',
+        code: '12',
+        regenerate,
+      }),
+    ).resolves.toEqual({ status: 'invalid' })
+    expect(regenerate).not.toHaveBeenCalled()
+  })
+
+  it('成功：透传票据与裁剪后的因子证明，返回一次性新备用码', async () => {
+    const regenerate = vi.fn(async () => ({ backupCodes: ['AAAA-BBBB-CCCC', 'DDDD-EEEE-FFFF'] }))
+
+    await expect(
+      runRegenerateBackupCodesSubmit({
+        visitorOnly: false,
+        reauthToken: ' ticket-1 ',
+        code: ' 123456 ',
+        regenerate,
+      }),
+    ).resolves.toEqual({
+      status: 'done',
+      backupCodes: ['AAAA-BBBB-CCCC', 'DDDD-EEEE-FFFF'],
+    })
+    expect(regenerate).toHaveBeenCalledExactlyOnceWith({
+      reauthToken: 'ticket-1',
+      code: '123456',
+    })
+  })
+
+  it('aPI 返回缺 backupCodes 时收敛为空数组（不抛）', async () => {
+    await expect(
+      runRegenerateBackupCodesSubmit({
+        visitorOnly: false,
+        reauthToken: 'ticket',
+        code: '123456',
+        regenerate: async () => ({}),
+      }),
+    ).resolves.toEqual({ status: 'done', backupCodes: [] })
   })
 })
 

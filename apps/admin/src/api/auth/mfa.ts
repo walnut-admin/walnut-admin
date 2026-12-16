@@ -1,9 +1,11 @@
 import type {
   ApiPath,
   AuthMfaAvailableMethod,
+  AuthMfaTotpBackupCodes,
   AuthMfaTotpBind,
   AuthMfaTotpBindRequest,
   AuthMfaTotpGenerate,
+  AuthMfaTotpRegenerateBackupCodesRequest,
   AuthMfaTotpVerifyRequest,
   AuthMfaWebauthnAuthenticateOptions,
   AuthMfaWebauthnList,
@@ -66,6 +68,21 @@ export function authMfaTotpVerifyAPI(data: AuthMfaTotpVerifyRequest) {
 export function authMfaTotpBindAPI(data: AuthMfaTotpBindRequest & { reauthToken: string }) {
   return getAppAxios().post<AuthMfaTotpBind>({
     url: SystemEndpointRoutes.USER_MFA_TOTP_BIND satisfies ApiPath,
+    data,
+  })
+}
+
+/**
+ * @description regenerate TOTP backup codes (one-time display; old codes invalid immediately)
+ *
+ * 需要 `MFA_ENROLL` 再认证 ticket + 当前 TOTP 动态码或一枚未使用的备用码作为因子证明；
+ * 响应 `Cache-Control: no-store`，新码只返回一次，旧 TOTP secret / 二维码永不重显。
+ */
+export function authMfaTotpRegenerateBackupCodesAPI(
+  data: AuthMfaTotpRegenerateBackupCodesRequest & { reauthToken: string },
+) {
+  return getAppAxios().post<AuthMfaTotpBackupCodes>({
+    url: SystemEndpointRoutes.USER_MFA_TOTP_REGENERATE_BACKUP_CODES satisfies ApiPath,
     data,
   })
 }

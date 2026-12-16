@@ -30,6 +30,7 @@ import {
   runConfirmedMfaAction,
   runUnbindWebauthnAction,
 } from './mfa-actions'
+import RegenerateBackupCodesModal from './RegenerateBackupCodesModal.vue'
 
 defineOptions({
   name: 'WMeTabSecurityTab2',
@@ -42,6 +43,9 @@ const userStorePermission = useAppStoreUserPermission()
 
 const totpModalRef = useTemplateRef('totpModalRef')
 const webauthnModalRef = useTemplateRef('webauthnModalRef')
+const regenerateBackupCodesModalRef = useTemplateRef<
+  InstanceType<typeof RegenerateBackupCodesModal>
+>('regenerateBackupCodesModalRef')
 
 const loading = ref(true)
 const actionLoading = ref(false)
@@ -84,6 +88,14 @@ const totpDropdownOptions = computed<DropdownOption[]>(() => {
           }
         ></WIcon>
       ),
+    })
+  }
+
+  if (totpActions.value.includes('regenerateBackupCodes')) {
+    options.push({
+      label: tr('mfa.totp.regenerate.action', '重新生成备用码', 'Regenerate backup codes'),
+      key: 'regenerateBackupCodes',
+      icon: () => <WIcon icon="mdi:key-change"></WIcon>,
     })
   }
 
@@ -148,6 +160,10 @@ async function onRefresh() {
 
 const onBindTotp = withErrorBoundary('onBindTotp', async () => {
   await totpModalRef.value?.onBind()
+})
+
+const onRegenerateBackupCodes = withErrorBoundary('onRegenerateBackupCodes', async () => {
+  await regenerateBackupCodesModalRef.value?.onOpen()
 })
 
 const onBindWebauthn = withErrorBoundary('onBindWebauthn', async () => {
@@ -229,6 +245,11 @@ const onTotpSelect = withErrorBoundary('onTotpSelect', async (key: string | numb
     return
   }
 
+  if (key === 'regenerateBackupCodes') {
+    await onRegenerateBackupCodes()
+    return
+  }
+
   if (key === 'rebind') {
     await runTotpAction(
       () => authMfaTotpUnbindAPI(),
@@ -306,6 +327,20 @@ onBeforeMount(onInit)
             {{ status.totp.status ? $t('app.base.enabled') : $t('app.base.disabled') }}
           </n-tag>
         </template>
+        <div
+          v-if="status.totp.verified"
+          class="mt-2 text-xs"
+          style="color: rgba(128, 128, 128, 0.9)"
+          data-testid="mfa-totp-recovery-hint"
+        >
+          {{
+            tr(
+              'mfa.totp.recovery.hint',
+              '身份验证器丢失？请通过“换绑”重新绑定（解绑 + 再认证 + 绑定）；系统不会再次显示旧密钥或二维码。',
+              'Lost your authenticator? Use Rebind (unbind + reauth + bind); the old secret and QR code are never shown again.',
+            )
+          }}
+        </div>
       </n-thing>
     </n-list-item>
 
@@ -415,5 +450,6 @@ onBeforeMount(onInit)
   </n-list>
 
   <TotpModal ref="totpModalRef" @success="onInit" />
+  <RegenerateBackupCodesModal ref="regenerateBackupCodesModalRef" @success="onInit" />
   <WebauthnModal ref="webauthnModalRef" @success="onInit" />
 </template>

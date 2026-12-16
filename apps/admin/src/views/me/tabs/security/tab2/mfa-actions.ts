@@ -1,4 +1,5 @@
 import type { AuthMfaWebauthnCredential, MeMfaStatus } from '@walnut/api-types'
+import { BACKUP_CODE_MAX_LENGTH, VERIFY_CODE_LENGTH } from '@walnut/contract'
 
 export interface IMfaTabLoadDeps {
   getStatus: () => Promise<MeMfaStatus>
@@ -36,15 +37,15 @@ export async function loadMfaTabData(deps: IMfaTabLoadDeps): Promise<IMfaTabLoad
 }
 
 /**
- * TOTP 自助动作键。服务端现有能力：
+ * TOTP 自助动作键。服务端能力：
  * - generate/bind：首绑/换绑（需 MFA_ENROLL 再认证 ticket；已有启用 TOTP 行时 generate 40001）
  * - PUT status：启用/停用（挂权限点 `system:user:mfa:totp:updateStatus`）
  * - DELETE unbind：解绑（策略要求已有因子证明 40115 或 trusted）
- *
- * 没有「重新展示二维码 / 查看或重新生成备用码」端点：generate 只发一次性 secret，
- * 备用码仅在 bind 响应里返回一次 —— 因此不在菜单里留假入口（见 ledger）。
+ * - POST backup-codes/regenerate：重新生成备用码（MFA_ENROLL 再认证 + 当前因子证明；
+ *   新码只展示一次、旧码立即失效、no-store）
+ * 旧 TOTP secret/二维码永不重显：丢失验证器只能换绑（解绑 + 再认证 + 绑定）。
  */
-export type TotpActionKey = 'bind' | 'toggle' | 'rebind' | 'unbind'
+export type TotpActionKey = 'bind' | 'toggle' | 'regenerateBackupCodes' | 'rebind' | 'unbind'
 
 export interface IMfaActionContext {
   status: MeMfaStatus
@@ -58,7 +59,7 @@ export function isReadOnlyMfaUser(visitorOnly: boolean): boolean {
   return visitorOnly
 }
 
-/** 按当前状态/权限推导 TOTP 菜单项；不含后端不支持的 showQr / backupCodes。 */
+/** 按当前状态/权限推导 TOTP 菜单项；不提供旧 QR/secret 重显入口。 */
 export function getTotpActions(ctx: IMfaActionContext): TotpActionKey[] {
   if (isReadOnlyMfaUser(ctx.visitorOnly)) return []
 
@@ -67,9 +68,60 @@ export function getTotpActions(ctx: IMfaActionContext): TotpActionKey[] {
   const actions: TotpActionKey[] = []
 
   if (ctx.canUpdateTotpStatus) actions.push('toggle')
+  // 停用的 TOTP 行无法完成因子证明：不提供不可用的「重新生成备用码」入口
+  if (ctx.status.totp.status) actions.push('regenerateBackupCodes')
   actions.push('rebind', 'unbind')
 
   return actions
+}
+
+/** 备用码重新生成的因子证明输入：当前 6 位 TOTP 或 12 位备用码（可带分隔符，6..20 字符）。 */
+export function normalizeBackupCodesProof(raw: string): string {
+  return raw.trim()
+}
+
+export function canSubmitBackupCodesProof(raw: string): boolean {
+  const code = normalizeBackupCodesProof(raw)
+  return (
+    code.length >= VERIFY_CODE_LENGTH &&
+    code.length <= BACKUP_CODE_MAX_LENGTH &&
+    /^[A-Z0-9-]+$/i.test(code)
+  )
+}
+
+export interface IRegenerateBackupCodesSubmitDeps {
+  visitorOnly: boolean
+  reauthToken: string
+  code: string
+  regenerate: (input: { reauthToken: string; code: string }) => Promise<{ backupCodes?: string[] }>
+}
+
+export type RegenerateBackupCodesSubmitResult =
+  | { status: 'skipped' }
+  | { status: 'invalid' }
+  | { status: 'done'; backupCodes: string[] }
+
+/**
+ * 重新生成备用码的提交闸（可单测）：visitor 只读跳过；缺再认证票据或因子证明格式非法
+ * 时不发请求；成功只返回一次性新码数组，交给页面展示（页面关闭即清空）。
+ */
+export async function runRegenerateBackupCodesSubmit(
+  deps: IRegenerateBackupCodesSubmitDeps,
+): Promise<RegenerateBackupCodesSubmitResult> {
+  if (isReadOnlyMfaUser(deps.visitorOnly)) return { status: 'skipped' }
+
+  const reauthToken = deps.reauthToken.trim()
+  if (reauthToken === '' || !canSubmitBackupCodesProof(deps.code)) return { status: 'invalid' }
+
+  const res = await deps.regenerate({
+    reauthToken,
+    code: normalizeBackupCodesProof(deps.code),
+  })
+
+  return {
+    status: 'done',
+    backupCodes: Array.isArray(res?.backupCodes) ? res.backupCodes : [],
+  }
 }
 
 /**
