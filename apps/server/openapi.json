@@ -4225,7 +4225,7 @@
           "jwt": "free",
           "device": "free",
           "sign": "free",
-          "cap": "required",
+          "cap": "free",
           "mfa": "required",
           "lock": "required"
         }
@@ -29721,6 +29721,2273 @@
           "lock": "required"
         },
         "x-walnut-permission": "system:auth:policy:update"
+      }
+    },
+    "/system/policy-center/catalog": {
+      "get": {
+        "operationId": "PolicyCenterController_catalog",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "policy family catalog (descriptors / boundary classes / owners / constraints)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PolicyCenterDTOCatalogResponse"
+                        },
+                        "code": {
+                          "type": "number",
+                          "allOf": [
+                            {
+                              "enum": [
+                                20000,
+                                40000,
+                                40001,
+                                40002,
+                                40003,
+                                40011,
+                                40012,
+                                40050,
+                                40051,
+                                40052,
+                                40053,
+                                40054,
+                                40055,
+                                40056,
+                                40057,
+                                40060,
+                                40061,
+                                40062,
+                                40063,
+                                40064,
+                                40065,
+                                40066,
+                                40099,
+                                40100,
+                                40101,
+                                40102,
+                                40103,
+                                40104,
+                                40105,
+                                40106,
+                                40107,
+                                40108,
+                                40109,
+                                40110,
+                                40111,
+                                40112,
+                                40113,
+                                40114,
+                                40115,
+                                40116,
+                                40117,
+                                40118,
+                                40119,
+                                40120,
+                                40121,
+                                40122,
+                                40123,
+                                40124,
+                                40131,
+                                40132,
+                                40133,
+                                40134,
+                                40135,
+                                40136,
+                                40137,
+                                40300,
+                                40400,
+                                40401,
+                                40402,
+                                40600,
+                                40601,
+                                40602,
+                                40603,
+                                40604,
+                                40605,
+                                40606,
+                                40607,
+                                40608,
+                                40609,
+                                40610,
+                                40666,
+                                40667,
+                                40800,
+                                42900,
+                                42901,
+                                50000,
+                                50001,
+                                50002,
+                                50003,
+                                50300,
+                                50301,
+                                50302,
+                                50303,
+                                50400,
+                                50500
+                              ]
+                            }
+                          ],
+                          "x-extensible-enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "policy family catalog (descriptors / boundary classes / owners / constraints)",
+        "tags": [
+          "system/policy-center"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "required",
+          "lock": "required"
+        },
+        "x-walnut-permission": "system:policy-center:list"
+      }
+    },
+    "/system/policy-center/effective": {
+      "get": {
+        "operationId": "PolicyCenterController_effective",
+        "parameters": [
+          {
+            "name": "key",
+            "required": false,
+            "in": "query",
+            "description": "filter by policy key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "realm",
+            "required": false,
+            "in": "query",
+            "description": "filter client-policy by realm",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientType",
+            "required": false,
+            "in": "query",
+            "description": "filter client-policy by clientType",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "unified effective values with source / version / readFailed / mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PolicyCenterDTOEffectiveResponse"
+                        },
+                        "code": {
+                          "type": "number",
+                          "allOf": [
+                            {
+                              "enum": [
+                                20000,
+                                40000,
+                                40001,
+                                40002,
+                                40003,
+                                40011,
+                                40012,
+                                40050,
+                                40051,
+                                40052,
+                                40053,
+                                40054,
+                                40055,
+                                40056,
+                                40057,
+                                40060,
+                                40061,
+                                40062,
+                                40063,
+                                40064,
+                                40065,
+                                40066,
+                                40099,
+                                40100,
+                                40101,
+                                40102,
+                                40103,
+                                40104,
+                                40105,
+                                40106,
+                                40107,
+                                40108,
+                                40109,
+                                40110,
+                                40111,
+                                40112,
+                                40113,
+                                40114,
+                                40115,
+                                40116,
+                                40117,
+                                40118,
+                                40119,
+                                40120,
+                                40121,
+                                40122,
+                                40123,
+                                40124,
+                                40131,
+                                40132,
+                                40133,
+                                40134,
+                                40135,
+                                40136,
+                                40137,
+                                40300,
+                                40400,
+                                40401,
+                                40402,
+                                40600,
+                                40601,
+                                40602,
+                                40603,
+                                40604,
+                                40605,
+                                40606,
+                                40607,
+                                40608,
+                                40609,
+                                40610,
+                                40666,
+                                40667,
+                                40800,
+                                42900,
+                                42901,
+                                50000,
+                                50001,
+                                50002,
+                                50003,
+                                50300,
+                                50301,
+                                50302,
+                                50303,
+                                50400,
+                                50500
+                              ]
+                            }
+                          ],
+                          "x-extensible-enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "unified effective values with source / version / readFailed / mode",
+        "tags": [
+          "system/policy-center"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "required",
+          "lock": "required"
+        },
+        "x-walnut-permission": "system:policy-center:list"
+      }
+    },
+    "/system/policy-center/exceptions": {
+      "get": {
+        "operationId": "PolicyCenterController_exceptions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "read-only time-bound exceptions with active / expired status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PolicyCenterDTOExceptionsResponse"
+                        },
+                        "code": {
+                          "type": "number",
+                          "allOf": [
+                            {
+                              "enum": [
+                                20000,
+                                40000,
+                                40001,
+                                40002,
+                                40003,
+                                40011,
+                                40012,
+                                40050,
+                                40051,
+                                40052,
+                                40053,
+                                40054,
+                                40055,
+                                40056,
+                                40057,
+                                40060,
+                                40061,
+                                40062,
+                                40063,
+                                40064,
+                                40065,
+                                40066,
+                                40099,
+                                40100,
+                                40101,
+                                40102,
+                                40103,
+                                40104,
+                                40105,
+                                40106,
+                                40107,
+                                40108,
+                                40109,
+                                40110,
+                                40111,
+                                40112,
+                                40113,
+                                40114,
+                                40115,
+                                40116,
+                                40117,
+                                40118,
+                                40119,
+                                40120,
+                                40121,
+                                40122,
+                                40123,
+                                40124,
+                                40131,
+                                40132,
+                                40133,
+                                40134,
+                                40135,
+                                40136,
+                                40137,
+                                40300,
+                                40400,
+                                40401,
+                                40402,
+                                40600,
+                                40601,
+                                40602,
+                                40603,
+                                40604,
+                                40605,
+                                40606,
+                                40607,
+                                40608,
+                                40609,
+                                40610,
+                                40666,
+                                40667,
+                                40800,
+                                42900,
+                                42901,
+                                50000,
+                                50001,
+                                50002,
+                                50003,
+                                50300,
+                                50301,
+                                50302,
+                                50303,
+                                50400,
+                                50500
+                              ]
+                            }
+                          ],
+                          "x-extensible-enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "read-only time-bound exceptions with active / expired status",
+        "tags": [
+          "system/policy-center"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "required",
+          "lock": "required"
+        },
+        "x-walnut-permission": "system:policy-center:list"
+      }
+    },
+    "/system/policy-center/revisions": {
+      "get": {
+        "operationId": "PolicyCenterController_revisions",
+        "parameters": [
+          {
+            "name": "policyKey",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeKey",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "actorId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "append-only policy revisions (paged, bounded)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PolicyCenterDTORevisionListResponse"
+                        },
+                        "code": {
+                          "type": "number",
+                          "allOf": [
+                            {
+                              "enum": [
+                                20000,
+                                40000,
+                                40001,
+                                40002,
+                                40003,
+                                40011,
+                                40012,
+                                40050,
+                                40051,
+                                40052,
+                                40053,
+                                40054,
+                                40055,
+                                40056,
+                                40057,
+                                40060,
+                                40061,
+                                40062,
+                                40063,
+                                40064,
+                                40065,
+                                40066,
+                                40099,
+                                40100,
+                                40101,
+                                40102,
+                                40103,
+                                40104,
+                                40105,
+                                40106,
+                                40107,
+                                40108,
+                                40109,
+                                40110,
+                                40111,
+                                40112,
+                                40113,
+                                40114,
+                                40115,
+                                40116,
+                                40117,
+                                40118,
+                                40119,
+                                40120,
+                                40121,
+                                40122,
+                                40123,
+                                40124,
+                                40131,
+                                40132,
+                                40133,
+                                40134,
+                                40135,
+                                40136,
+                                40137,
+                                40300,
+                                40400,
+                                40401,
+                                40402,
+                                40600,
+                                40601,
+                                40602,
+                                40603,
+                                40604,
+                                40605,
+                                40606,
+                                40607,
+                                40608,
+                                40609,
+                                40610,
+                                40666,
+                                40667,
+                                40800,
+                                42900,
+                                42901,
+                                50000,
+                                50001,
+                                50002,
+                                50003,
+                                50300,
+                                50301,
+                                50302,
+                                50303,
+                                50400,
+                                50500
+                              ]
+                            }
+                          ],
+                          "x-extensible-enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "append-only policy revisions (paged, bounded)",
+        "tags": [
+          "system/policy-center"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "required",
+          "lock": "required"
+        },
+        "x-walnut-permission": "system:policy-center:list"
+      }
+    },
+    "/system/policy-center/revisions/{id}": {
+      "get": {
+        "operationId": "PolicyCenterController_revision",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "revision uuid",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "single revision with computed before/after diff",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PolicyCenterDTORevisionView"
+                        },
+                        "code": {
+                          "type": "number",
+                          "allOf": [
+                            {
+                              "enum": [
+                                20000,
+                                40000,
+                                40001,
+                                40002,
+                                40003,
+                                40011,
+                                40012,
+                                40050,
+                                40051,
+                                40052,
+                                40053,
+                                40054,
+                                40055,
+                                40056,
+                                40057,
+                                40060,
+                                40061,
+                                40062,
+                                40063,
+                                40064,
+                                40065,
+                                40066,
+                                40099,
+                                40100,
+                                40101,
+                                40102,
+                                40103,
+                                40104,
+                                40105,
+                                40106,
+                                40107,
+                                40108,
+                                40109,
+                                40110,
+                                40111,
+                                40112,
+                                40113,
+                                40114,
+                                40115,
+                                40116,
+                                40117,
+                                40118,
+                                40119,
+                                40120,
+                                40121,
+                                40122,
+                                40123,
+                                40124,
+                                40131,
+                                40132,
+                                40133,
+                                40134,
+                                40135,
+                                40136,
+                                40137,
+                                40300,
+                                40400,
+                                40401,
+                                40402,
+                                40600,
+                                40601,
+                                40602,
+                                40603,
+                                40604,
+                                40605,
+                                40606,
+                                40607,
+                                40608,
+                                40609,
+                                40610,
+                                40666,
+                                40667,
+                                40800,
+                                42900,
+                                42901,
+                                50000,
+                                50001,
+                                50002,
+                                50003,
+                                50300,
+                                50301,
+                                50302,
+                                50303,
+                                50400,
+                                50500
+                              ]
+                            }
+                          ],
+                          "x-extensible-enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "single revision with computed before/after diff",
+        "tags": [
+          "system/policy-center"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "required",
+          "lock": "required"
+        },
+        "x-walnut-permission": "system:policy-center:read"
+      }
+    },
+    "/system/policy-center/simulate": {
+      "post": {
+        "operationId": "PolicyCenterController_simulate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyCenterDTOSimulateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "dry-run draft policies against matrix / samples (no DB or cache writes)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PolicyCenterDTOSimulationResponse"
+                        },
+                        "code": {
+                          "type": "number",
+                          "allOf": [
+                            {
+                              "enum": [
+                                20000,
+                                40000,
+                                40001,
+                                40002,
+                                40003,
+                                40011,
+                                40012,
+                                40050,
+                                40051,
+                                40052,
+                                40053,
+                                40054,
+                                40055,
+                                40056,
+                                40057,
+                                40060,
+                                40061,
+                                40062,
+                                40063,
+                                40064,
+                                40065,
+                                40066,
+                                40099,
+                                40100,
+                                40101,
+                                40102,
+                                40103,
+                                40104,
+                                40105,
+                                40106,
+                                40107,
+                                40108,
+                                40109,
+                                40110,
+                                40111,
+                                40112,
+                                40113,
+                                40114,
+                                40115,
+                                40116,
+                                40117,
+                                40118,
+                                40119,
+                                40120,
+                                40121,
+                                40122,
+                                40123,
+                                40124,
+                                40131,
+                                40132,
+                                40133,
+                                40134,
+                                40135,
+                                40136,
+                                40137,
+                                40300,
+                                40400,
+                                40401,
+                                40402,
+                                40600,
+                                40601,
+                                40602,
+                                40603,
+                                40604,
+                                40605,
+                                40606,
+                                40607,
+                                40608,
+                                40609,
+                                40610,
+                                40666,
+                                40667,
+                                40800,
+                                42900,
+                                42901,
+                                50000,
+                                50001,
+                                50002,
+                                50003,
+                                50300,
+                                50301,
+                                50302,
+                                50303,
+                                50400,
+                                50500
+                              ]
+                            }
+                          ],
+                          "x-extensible-enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "dry-run draft policies against matrix / samples (no DB or cache writes)",
+        "tags": [
+          "system/policy-center"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "required",
+          "lock": "required"
+        },
+        "x-walnut-permission": "system:policy-center:simulate"
+      }
+    },
+    "/system/policy-center/app-settings": {
+      "patch": {
+        "operationId": "PolicyCenterController_updateFamilyValue",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyCenterDTOFamilyUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "update a bounded policy family value (schema validated + CAS + revision + audit)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PolicyCenterDTORevisionMutationResponse"
+                        },
+                        "code": {
+                          "type": "number",
+                          "allOf": [
+                            {
+                              "enum": [
+                                20000,
+                                40000,
+                                40001,
+                                40002,
+                                40003,
+                                40011,
+                                40012,
+                                40050,
+                                40051,
+                                40052,
+                                40053,
+                                40054,
+                                40055,
+                                40056,
+                                40057,
+                                40060,
+                                40061,
+                                40062,
+                                40063,
+                                40064,
+                                40065,
+                                40066,
+                                40099,
+                                40100,
+                                40101,
+                                40102,
+                                40103,
+                                40104,
+                                40105,
+                                40106,
+                                40107,
+                                40108,
+                                40109,
+                                40110,
+                                40111,
+                                40112,
+                                40113,
+                                40114,
+                                40115,
+                                40116,
+                                40117,
+                                40118,
+                                40119,
+                                40120,
+                                40121,
+                                40122,
+                                40123,
+                                40124,
+                                40131,
+                                40132,
+                                40133,
+                                40134,
+                                40135,
+                                40136,
+                                40137,
+                                40300,
+                                40400,
+                                40401,
+                                40402,
+                                40600,
+                                40601,
+                                40602,
+                                40603,
+                                40604,
+                                40605,
+                                40606,
+                                40607,
+                                40608,
+                                40609,
+                                40610,
+                                40666,
+                                40667,
+                                40800,
+                                42900,
+                                42901,
+                                50000,
+                                50001,
+                                50002,
+                                50003,
+                                50300,
+                                50301,
+                                50302,
+                                50303,
+                                50400,
+                                50500
+                              ]
+                            }
+                          ],
+                          "x-extensible-enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "update a bounded policy family value (schema validated + CAS + revision + audit)",
+        "tags": [
+          "system/policy-center"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "required",
+          "lock": "required"
+        },
+        "x-walnut-permission": "system:policy-center:update"
+      }
+    },
+    "/system/policy-center/modes": {
+      "patch": {
+        "operationId": "PolicyCenterController_updateMode",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyCenterDTOModeUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "update observe / enforce mode for a policy family (observe requires expiresAt)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PolicyCenterDTORevisionMutationResponse"
+                        },
+                        "code": {
+                          "type": "number",
+                          "allOf": [
+                            {
+                              "enum": [
+                                20000,
+                                40000,
+                                40001,
+                                40002,
+                                40003,
+                                40011,
+                                40012,
+                                40050,
+                                40051,
+                                40052,
+                                40053,
+                                40054,
+                                40055,
+                                40056,
+                                40057,
+                                40060,
+                                40061,
+                                40062,
+                                40063,
+                                40064,
+                                40065,
+                                40066,
+                                40099,
+                                40100,
+                                40101,
+                                40102,
+                                40103,
+                                40104,
+                                40105,
+                                40106,
+                                40107,
+                                40108,
+                                40109,
+                                40110,
+                                40111,
+                                40112,
+                                40113,
+                                40114,
+                                40115,
+                                40116,
+                                40117,
+                                40118,
+                                40119,
+                                40120,
+                                40121,
+                                40122,
+                                40123,
+                                40124,
+                                40131,
+                                40132,
+                                40133,
+                                40134,
+                                40135,
+                                40136,
+                                40137,
+                                40300,
+                                40400,
+                                40401,
+                                40402,
+                                40600,
+                                40601,
+                                40602,
+                                40603,
+                                40604,
+                                40605,
+                                40606,
+                                40607,
+                                40608,
+                                40609,
+                                40610,
+                                40666,
+                                40667,
+                                40800,
+                                42900,
+                                42901,
+                                50000,
+                                50001,
+                                50002,
+                                50003,
+                                50300,
+                                50301,
+                                50302,
+                                50303,
+                                50400,
+                                50500
+                              ]
+                            }
+                          ],
+                          "x-extensible-enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "update observe / enforce mode for a policy family (observe requires expiresAt)",
+        "tags": [
+          "system/policy-center"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "required",
+          "lock": "required"
+        },
+        "x-walnut-permission": "system:policy-center:update"
+      }
+    },
+    "/system/policy-center/rollback": {
+      "post": {
+        "operationId": "PolicyCenterController_rollback",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyCenterDTORollbackRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "roll back a revision (same validation / audit / cache invalidation as update)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PolicyCenterDTORevisionMutationResponse"
+                        },
+                        "code": {
+                          "type": "number",
+                          "allOf": [
+                            {
+                              "enum": [
+                                20000,
+                                40000,
+                                40001,
+                                40002,
+                                40003,
+                                40011,
+                                40012,
+                                40050,
+                                40051,
+                                40052,
+                                40053,
+                                40054,
+                                40055,
+                                40056,
+                                40057,
+                                40060,
+                                40061,
+                                40062,
+                                40063,
+                                40064,
+                                40065,
+                                40066,
+                                40099,
+                                40100,
+                                40101,
+                                40102,
+                                40103,
+                                40104,
+                                40105,
+                                40106,
+                                40107,
+                                40108,
+                                40109,
+                                40110,
+                                40111,
+                                40112,
+                                40113,
+                                40114,
+                                40115,
+                                40116,
+                                40117,
+                                40118,
+                                40119,
+                                40120,
+                                40121,
+                                40122,
+                                40123,
+                                40124,
+                                40131,
+                                40132,
+                                40133,
+                                40134,
+                                40135,
+                                40136,
+                                40137,
+                                40300,
+                                40400,
+                                40401,
+                                40402,
+                                40600,
+                                40601,
+                                40602,
+                                40603,
+                                40604,
+                                40605,
+                                40606,
+                                40607,
+                                40608,
+                                40609,
+                                40610,
+                                40666,
+                                40667,
+                                40800,
+                                42900,
+                                42901,
+                                50000,
+                                50001,
+                                50002,
+                                50003,
+                                50300,
+                                50301,
+                                50302,
+                                50303,
+                                50400,
+                                50500
+                              ]
+                            }
+                          ],
+                          "x-extensible-enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "roll back a revision (same validation / audit / cache invalidation as update)",
+        "tags": [
+          "system/policy-center"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "required",
+          "lock": "required"
+        },
+        "x-walnut-permission": "system:policy-center:rollback"
       }
     },
     "/system/device/initial": {
@@ -66157,6 +68424,910 @@
           "reason"
         ]
       },
+      "PolicyCenterDTOCatalogResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "catalog version"
+          },
+          "hash": {
+            "type": "string",
+            "title": "stable catalog hash"
+          },
+          "descriptors": {
+            "type": "array",
+            "title": "policy family descriptors",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "nullable": true
+          }
+        },
+        "required": [
+          "version",
+          "hash",
+          "descriptors"
+        ]
+      },
+      "PolicyCenterDTOEffectiveResponse": {
+        "type": "object",
+        "properties": {
+          "catalogVersion": {
+            "type": "string",
+            "title": "catalog version"
+          },
+          "catalogHash": {
+            "type": "string",
+            "title": "catalog hash"
+          },
+          "readFailed": {
+            "type": "boolean",
+            "title": "any read failed (fail-closed)"
+          },
+          "items": {
+            "type": "array",
+            "title": "effective values / sources / versions",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "nullable": true
+          }
+        },
+        "required": [
+          "catalogVersion",
+          "catalogHash",
+          "readFailed",
+          "items"
+        ]
+      },
+      "PolicyCenterDTOExceptionsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "title": "time-bound exception entries",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "nullable": true
+          },
+          "expiredCount": {
+            "type": "number",
+            "title": "expired count"
+          },
+          "activeCount": {
+            "type": "number",
+            "title": "active count"
+          }
+        },
+        "required": [
+          "items",
+          "expiredCount",
+          "activeCount"
+        ]
+      },
+      "PolicyCenterDTORevisionListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "title": "revisions",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "nullable": true
+          },
+          "total": {
+            "type": "number",
+            "title": "total"
+          }
+        },
+        "required": [
+          "data",
+          "total"
+        ]
+      },
+      "PolicyCenterDTORevisionView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "revision id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "revision kind"
+          },
+          "policyKey": {
+            "type": "string",
+            "title": "policy key"
+          },
+          "scope": {
+            "title": "scope",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ],
+            "nullable": true
+          },
+          "before": {
+            "title": "before snapshot",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ],
+            "nullable": true
+          },
+          "after": {
+            "title": "after snapshot",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ],
+            "nullable": true
+          },
+          "actorId": {
+            "title": "actor id",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ],
+            "nullable": true
+          },
+          "actorName": {
+            "title": "actor name",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ],
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "title": "reason"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "enforce",
+              "observe"
+            ],
+            "title": "mode"
+          },
+          "effectiveAt": {
+            "type": "string",
+            "title": "effective at"
+          },
+          "expiresAt": {
+            "title": "expires at",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ],
+            "nullable": true
+          },
+          "version": {
+            "type": "number",
+            "title": "version"
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "created at"
+          },
+          "diff": {
+            "title": "diff summary",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "policyKey",
+          "scope",
+          "before",
+          "after",
+          "actorId",
+          "actorName",
+          "reason",
+          "mode",
+          "effectiveAt",
+          "expiresAt",
+          "version",
+          "createdAt",
+          "diff"
+        ]
+      },
+      "PolicyCenterDTOSimulationResponse": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "title": "simulation summary",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ],
+            "nullable": true
+          },
+          "samples": {
+            "type": "array",
+            "title": "per-sample before/after",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "nullable": true
+          },
+          "validationErrors": {
+            "title": "validation errors",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "samples",
+          "validationErrors"
+        ]
+      },
+      "PolicyCenterDTOSimulateRequest": {
+        "type": "object",
+        "properties": {
+          "matrix": {
+            "type": "boolean",
+            "default": true,
+            "title": "enumerate full matrix (default true)"
+          },
+          "clientPolicies": {
+            "type": "array",
+            "title": "draft client policy patches: { realm, clientType, patch }[]",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "nullable": true
+          },
+          "appSettings": {
+            "type": "array",
+            "title": "draft app setting / family values: { key, value }[]",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "nullable": true
+          },
+          "loginEntries": {
+            "type": "array",
+            "title": "login entry samples",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "nullable": true
+          },
+          "registrations": {
+            "type": "array",
+            "title": "registration samples",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "nullable": true
+          },
+          "obligations": {
+            "type": "array",
+            "title": "obligation samples",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "nullable": true
+          },
+          "mfa": {
+            "type": "array",
+            "title": "MFA samples",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "nullable": true
+          },
+          "qrConfirmations": {
+            "type": "array",
+            "title": "QR confirmation samples",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {}
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              ]
+            },
+            "nullable": true
+          },
+          "capabilities": {
+            "type": "boolean",
+            "default": false,
+            "title": "include capabilities view comparison"
+          }
+        },
+        "required": [
+          "clientPolicies",
+          "appSettings",
+          "loginEntries",
+          "registrations",
+          "obligations",
+          "mfa",
+          "qrConfirmations"
+        ]
+      },
+      "PolicyCenterDTORevisionMutationResponse": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "title": "new revision",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ],
+            "nullable": true
+          },
+          "effective": {
+            "title": "effective item",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ],
+            "nullable": true
+          },
+          "mode": {
+            "title": "mode view",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "revision",
+          "effective",
+          "mode"
+        ]
+      },
+      "PolicyCenterDTOFamilyUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S",
+            "title": "policy family key"
+          },
+          "value": {
+            "title": "next value (schema validated)",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ],
+            "nullable": true
+          },
+          "expectedVersion": {
+            "type": "number",
+            "minimum": 0,
+            "title": "expected current version (0 = no stored row)"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 200,
+            "pattern": "\\S",
+            "title": "why this policy changes"
+          }
+        },
+        "required": [
+          "key",
+          "value",
+          "expectedVersion",
+          "reason"
+        ]
+      },
+      "PolicyCenterDTOModeUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "policyKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S",
+            "title": "policy family key"
+          },
+          "scope": {
+            "title": "scope (auth.client-policy requires realm + clientType)",
+            "additionalProperties": true,
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ],
+            "nullable": true
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "enforce",
+              "observe"
+            ],
+            "title": "desired mode"
+          },
+          "expiresAt": {
+            "type": "string",
+            "pattern": "\\S",
+            "title": "observe expiry (ISO; required for observe)",
+            "nullable": true
+          },
+          "expectedVersion": {
+            "type": "number",
+            "minimum": 0,
+            "title": "expected current mode version (0 = absent)"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 200,
+            "pattern": "\\S",
+            "title": "why this mode changes"
+          }
+        },
+        "required": [
+          "policyKey",
+          "scope",
+          "mode",
+          "expectedVersion",
+          "reason"
+        ]
+      },
+      "PolicyCenterDTORollbackRequest": {
+        "type": "object",
+        "properties": {
+          "revisionId": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "revision id to roll back"
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "before",
+              "after"
+            ],
+            "title": "target state (default before = undo)"
+          },
+          "expectedVersion": {
+            "type": "number",
+            "minimum": 0,
+            "title": "expected current version"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 200,
+            "pattern": "\\S",
+            "title": "why this rollback"
+          }
+        },
+        "required": [
+          "revisionId",
+          "expectedVersion",
+          "reason"
+        ]
+      },
       "SysDeviceDTOInitialResponse": {
         "type": "object",
         "properties": {
@@ -71419,7 +74590,7 @@
         "properties": {
           "set": {
             "type": "boolean",
-            "description": "Whether a password identity row exists (including legacy app-password rows)"
+            "description": "Whether a password identity row exists (regardless of format or status)"
           },
           "usable": {
             "type": "boolean",

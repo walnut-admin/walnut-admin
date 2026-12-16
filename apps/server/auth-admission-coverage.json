@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-16T07:56:02.494Z",
-  "sourceDigest": "sha256:500f61dd38b12bb3cc9ca0a69485676a4e373df2ede936cfee6671bb5cf94dbd",
+  "generatedAt": "2026-12-16T10:56:00.947Z",
+  "sourceDigest": "sha256:6742fd7f1b8b4a734645316c1d777397c90926aaaf7a8d23a28e2507ab7083d1",
   "totals": {
-    "handlers": 246,
-    "controllers": 57,
+    "handlers": 255,
+    "controllers": 58,
     "missingRealm": 0,
     "missingCategory": 0,
     "missingPublicReason": 0,
