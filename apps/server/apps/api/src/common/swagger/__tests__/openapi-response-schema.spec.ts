@@ -27,8 +27,8 @@ import {
   AuthPasswordService,
   AuthPolicyService,
   AuthSessionService,
-  AuthSharedService,
   AuthSignoutService,
+  OAuthGitHubService,
   OAuthStateService,
   OtpSettingService,
 } from '@walnut-server/auth'
@@ -40,7 +40,6 @@ import {
 import { WALNUT_ADMIN_OPERATE_LOG_WRITER } from '@walnut-server/crud'
 import { WalnutPGConnectionName } from '@walnut-server/db'
 import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '@walnut-server/guards'
-import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { WALNUT_ADMIN_IP_LOCATION_RESOLVER } from '@walnut-server/ip'
 import { SecurityRsaService } from '@walnut-server/rsa'
 import { SecurityCapService, SecuritySignService } from '@walnut-server/security'
@@ -105,14 +104,14 @@ describe('补齐的 200 schema 端点（f-18 / DOC-07）', () => {
         { provide: SecuritySignService, useValue: {} },
         { provide: ConfigService, useValue: {} },
         { provide: AuthCookieService, useValue: {} },
-        { provide: AuthSharedService, useValue: {} },
         // opaque user controller（DOC-20 的 client-error 端点）
         { provide: AuthOpaqueCoreService, useValue: {} },
         { provide: AuthSignoutService, useValue: {} },
         { provide: AppTechSseService, useValue: {} },
         { provide: SecurityRiskFailedLoginService, useValue: {} },
-        { provide: SysUserIdentitySharedService, useValue: {} },
         { provide: OAuthStateService, useValue: {} },
+        // OAuth GitHub controller：账号解析/建号/绑定 + 令牌签发已迁入 service
+        { provide: OAuthGitHubService, useValue: {} },
         // 4B 的 F-47：monitor user controller 注入了 AppTokenService（可选验签 AT）
         { provide: AppTokenService, useValue: { verifyAccessToken: async () => null } },
         // 心跳的完整 AT 校验依赖（文档形状用不到实现，只需能解析依赖）

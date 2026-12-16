@@ -77,21 +77,21 @@ export const DATA_SCOPE_SYSTEM_CHANNEL_EXEMPTIONS: IDataScopeSystemChannelExempt
     kind: 'with-walnut-rls-transaction',
     owner: 'auth/google',
     reason:
-      'Google 登录前置：validateGoogle 在 guard 阶段（早于请求事务拦截器）执行，没有 ALS 描述符；必须用独立 system RLS 事务查/建用户与 OAuth 绑定',
+      'Google 登录链（loginWithGoogle / validateGoogle）由 auth 服务自有显式 system RLS 事务完成账号解析/建号/绑定与令牌签发；strategy guard 阶段只验签不落库，不在请求事务拦截器内（无 ALS 描述符）',
   },
   {
     file: 'libs/auth/src/modules/oauth/gitee/gitee.service.ts',
     kind: 'with-walnut-rls-transaction',
     owner: 'auth/oauth/gitee',
     reason:
-      'Gitee 登录前置：guard 阶段无 ALS 描述符，按 provider 身份查/建用户必须走独立 system RLS 事务',
+      'Gitee 登录链（loginWithOAuth / validateIdentity）由 auth 服务自有显式 system RLS 事务完成解析/建号/绑定/签发；strategy guard 阶段只解析外部 profile，不在请求事务拦截器内（无 ALS 描述符）',
   },
   {
     file: 'libs/auth/src/modules/oauth/github/github.service.ts',
     kind: 'with-walnut-rls-transaction',
     owner: 'auth/oauth/github',
     reason:
-      'GitHub 登录前置：guard 阶段无 ALS 描述符，按 provider 身份查/建用户必须走独立 system RLS 事务',
+      'GitHub 登录链（loginWithOAuth / validateIdentity）由 auth 服务自有显式 system RLS 事务完成解析/建号/绑定/签发；strategy guard 阶段只解析外部 profile，不在请求事务拦截器内（无 ALS 描述符）',
   },
   {
     file: 'libs/auth/src/modules/otp/otp.service.ts',

@@ -18,12 +18,9 @@ let privateKey: Awaited<ReturnType<typeof generateKeyPair>>['privateKey']
 let publicJwk: Awaited<ReturnType<typeof exportJWK>>
 
 function createStrategy() {
-  const strategy = new AuthGoogleStrategy(
-    {
-      get: (key: string) => (key === 'auth.google.clientId' ? CLIENT_ID : undefined),
-    } as never,
-    {} as never,
-  )
+  const strategy = new AuthGoogleStrategy({
+    get: (key: string) => (key === 'auth.google.clientId' ? CLIENT_ID : undefined),
+  } as never)
 
   // 只替换 JWKS 来源；jwtVerify 与算法/claims 校验全部走真实实现
   ;(strategy as unknown as { jwks: unknown }).jwks = publicJwk

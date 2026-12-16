@@ -1,14 +1,20 @@
 import type { EntityManager } from 'typeorm'
+import type {
+  IWalnutAdminOAuthLoginInput,
+  IWalnutAdminOAuthLoginResult,
+} from '../shared/oauth-login.types'
 import { Injectable, Logger } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
 import { toSettingBoolean } from '@walnut-server/const/app/setting'
 import {
+  runAfterCommit,
   WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
   WalnutPGConnectionName,
   withWalnutRlsTransaction,
 } from '@walnut-server/db'
 
+import type { IWalnutAdminClientType } from '@walnut/contract'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionSignupBanned } from '@walnut-server/exceptions/business/auth'
 import {
@@ -21,10 +27,19 @@ import {
   WalnutAdminConstSysUserIdentityType,
 } from '@walnut-server/identity'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
-import { LocaleType } from '@walnut/contract'
+import { DefaultClientType, DefaultRealm, LocaleType, LoginChannel } from '@walnut/contract'
 import { DataSource } from 'typeorm'
+import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { digestLogIdentifier } from '../../shared/log-privacy'
+import { AuthSharedService } from '../../shared/shared.service'
 import { SharedWelcomeService } from '../../shared/welcome/welcome.service'
+import { runWithAfterCommitHooks } from '../shared/oauth-login-transaction'
+
+export type {
+  IWalnutAdminOAuthLoginInput,
+  IWalnutAdminOAuthLoginResult,
+  IWalnutAdminOAuthProfileResolution,
+} from '../shared/oauth-login.types'
 
 @Injectable()
 export class OAuthGiteeService {
@@ -40,13 +55,69 @@ export class OAuthGiteeService {
     private readonly sysUserOAuthRepoService: SysUserOAuthRepositoryService,
     private readonly welcomeService: SharedWelcomeService,
     private readonly cacheAppSettingsService: AppTechCacheAppSettingsService,
+    private readonly authSharedService: AuthSharedService,
+    private readonly authPolicyService: AuthPolicyService,
   ) {}
+
+  /**
+   * OAuth 回调登录：**账号解析/建号/绑定 + 邮箱身份校验 + 令牌签发**在同一请求事务内完成。
+   * 失败时 PG 整体回滚，随后补偿删除已创建的 Redis 会话（generateAuthTokens 内部失败已自带补偿，
+   * 这里覆盖事务提交失败等签发之后才暴露的错误），调用方在事务外投递 SSE / 返回结果页。
+   */
+  async loginWithOAuth(input: IWalnutAdminOAuthLoginInput): Promise<IWalnutAdminOAuthLoginResult> {
+    let issued: { userId: string; sessionId: string } | null = null
+
+    try {
+      return await runWithAfterCommitHooks(
+        async () =>
+          withWalnutRlsTransaction(
+            this.pgDataSource,
+            WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
+            async (manager) => {
+              const payload = await this.resolveIdentityInTransaction(input, manager)
+
+              // Mark email identity as verified after successful OAuth validation
+              await this.userIdentitySharedService.verifyIdentity(
+                payload.userId,
+                WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
+                'login',
+                manager,
+              )
+
+              const tokens = await this.authSharedService.generateAuthTokens(
+                payload,
+                input.deviceId,
+                manager,
+                undefined,
+                input.clientContext,
+              )
+
+              issued = { userId: payload.userId, sessionId: tokens.sessionId }
+
+              return { userId: payload.userId, ...tokens, accessPayload: payload }
+            },
+            { logger: this.logger },
+          ),
+        this.logger,
+      )
+    } catch (error) {
+      // TS 不跟踪回调内的赋值控制流：显式收窄，避免把 issued 误判为恒 null
+      const issuedSnapshot = issued as { userId: string; sessionId: string } | null
+      if (issuedSnapshot !== null) {
+        await this.authSharedService.compensateIssuedSession(
+          issuedSnapshot.userId,
+          input.deviceId,
+          issuedSnapshot.sessionId,
+        )
+      }
+      throw error
+    }
+  }
 
   /**
    * Validate user identity from gitee：已绑定 → 复用；否则查邮箱身份，邮箱已存在则拒绝
    * （email already used），无邮箱身份且允许自动注册时建号并绑定。
-   * 本流程在 passport strategy（guard 阶段）发起，早于请求事务 —— 自管 PG 事务：
-   * `withWalnutRlsTransaction` 负责 connect / start / RLS(system) / 回滚与释放。
+   * 保留为独立解析入口（非 HTTP 调用方 / 集成用例）；HTTP 登录走 `loginWithOAuth` 的单事务链路。
    */
   async validateIdentity(
     giteeUserId: string,
@@ -55,76 +126,109 @@ export class OAuthGiteeService {
     avatar: string,
     language: LocaleType,
     deviceId: string,
+    clientType: IWalnutAdminClientType = DefaultClientType,
   ): Promise<IWalnutAdminAccessTokenPayload> {
-    return withWalnutRlsTransaction(
-      this.pgDataSource,
-      WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
-      async (manager) => {
-        // Step 1: Check if this gitee account is already bound
-        const existingBinding = await this.sysUserOAuthRepoService.findByProviderAndProviderId(
-          'gitee',
-          giteeUserId,
-          manager,
-        )
+    return runWithAfterCommitHooks(
+      async () =>
+        withWalnutRlsTransaction(
+          this.pgDataSource,
+          WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
+          async (manager) =>
+            this.resolveIdentityInTransaction(
+              {
+                provider: 'gitee',
+                providerUserId: giteeUserId,
+                userName,
+                email,
+                avatar,
+                language,
+                deviceId,
+                clientContext: {
+                  clientType,
+                  isBrowser: true,
+                  declared: false,
+                },
+              },
+              manager,
+            ),
+          { logger: this.logger },
+        ),
+      this.logger,
+    )
+  }
 
-        if (existingBinding) {
-          this.logger.log(
-            `Gitee user ${digestLogIdentifier(giteeUserId)} login with existing binding`,
-          )
+  private async resolveIdentityInTransaction(
+    input: IWalnutAdminOAuthLoginInput,
+    manager: EntityManager,
+  ): Promise<IWalnutAdminAccessTokenPayload> {
+    const { providerUserId, userName, email, avatar, language, deviceId } = input
+    const clientType = input.clientContext.clientType
 
-          // Gitee account already bound, return the associated user
-          const user = await this.sysUserRepoService.findUserByUserId(
-            existingBinding.userId,
-            manager,
-          )
-          if (!user) {
-            this.logger.error(`OAuth binding exists but user not found: ${existingBinding.userId}`)
-            throw new WalnutAdminExceptionSignupBanned()
-          }
-          return this.sysUserSharedService.getAccessTokenPayloadWhenUserExisted(
-            user,
-            deviceId,
-            manager,
-          )
-        }
+    // Step 1: Check if this gitee account is already bound
+    const existingBinding = await this.sysUserOAuthRepoService.findByProviderAndProviderId(
+      'gitee',
+      providerUserId,
+      manager,
+    )
 
-        // Step 2: Not bound - check if new user signup is allowed early
-        const giteeConfig = await this.cacheAppSettingsService.getAuthOAuthGiteeConfig()
+    if (existingBinding) {
+      this.logger.log(
+        `Gitee user ${digestLogIdentifier(providerUserId)} login with existing binding`,
+      )
 
-        if (!toSettingBoolean(giteeConfig.newUserSignup)) {
-          throw new WalnutAdminExceptionSignupBanned()
-        }
+      // Gitee account already bound, return the associated user
+      const user = await this.sysUserRepoService.findUserByUserId(existingBinding.userId, manager)
+      if (!user) {
+        this.logger.error(`OAuth binding exists but user not found: ${existingBinding.userId}`)
+        throw new WalnutAdminExceptionSignupBanned()
+      }
 
-        // Step 3: Check email
-        const emailHash = this.userIdentitySharedService.generateValueHash(email)
+      // realm 主判定先于任何绑定 / 会话动作；OAuth 通道只服务 admin 账号域。
+      this.authPolicyService.assertLoginEntryRealm({
+        userRealm: user.realm ?? DefaultRealm,
+        clientType,
+        channel: LoginChannel.OAUTH,
+        userId: user.id,
+      })
 
-        const emailIdentity = await this.userIdentityRepoService.findByValueHash(
-          WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
-          WalnutAdminConstSysUserIdentityPurpose.LOGIN,
-          emailHash,
-          manager,
-        )
+      return this.sysUserSharedService.getAccessTokenPayloadWhenUserExisted(user, deviceId, manager)
+    }
 
-        if (emailIdentity) {
-          // Email identity exists - this email is already used by another user
-          // Reject with specific error to inform frontend
-          throw new WalnutAdminExceptionBadRequest({
-            errMsg: 'business.auth.emailAlreadyBound',
-          })
-        }
+    // Step 2: Not bound - check if new user signup is allowed early
+    const giteeConfig = await this.cacheAppSettingsService.getAuthOAuthGiteeConfig()
 
-        // Email identity not exists - new user signup
-        return this.createNewUserWithOAuth(
-          giteeUserId,
-          userName,
-          email,
-          avatar,
-          language,
-          deviceId,
-          manager,
-        )
-      },
-      { logger: this.logger },
+    if (!toSettingBoolean(giteeConfig.newUserSignup)) {
+      throw new WalnutAdminExceptionSignupBanned()
+    }
+
+    // Step 3: Check email
+    const emailHash = this.userIdentitySharedService.generateValueHash(email)
+
+    const emailIdentity = await this.userIdentityRepoService.findByValueHash(
+      WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS,
+      WalnutAdminConstSysUserIdentityPurpose.LOGIN,
+      emailHash,
+      manager,
+    )
+
+    if (emailIdentity) {
+      // Email identity exists - this email is already used by another user
+      // Reject with specific error to inform frontend
+      throw new WalnutAdminExceptionBadRequest({
+        errMsg: 'business.auth.emailAlreadyBound',
+      })
+    }
+
+    // Email identity not exists - new user signup
+    return this.createNewUserWithOAuth(
+      providerUserId,
+      userName,
+      email,
+      avatar,
+      language,
+      deviceId,
+      manager,
+      clientType,
     )
   }
 
@@ -139,6 +243,7 @@ export class OAuthGiteeService {
     language: LocaleType,
     deviceId: string,
     em: EntityManager,
+    clientType: IWalnutAdminClientType = DefaultClientType,
   ): Promise<IWalnutAdminAccessTokenPayload> {
     this.logger.log(`Creating new user from Gitee: ${digestLogIdentifier(email)}`)
 
@@ -149,6 +254,14 @@ export class OAuthGiteeService {
         deviceId,
         em,
       )
+
+    // 新账号同样过入口 realm 判定（失败随事务回滚，不留下孤儿账号 / identity / 绑定）
+    this.authPolicyService.assertLoginEntryRealm({
+      userRealm: result.realm ?? DefaultRealm,
+      clientType,
+      channel: LoginChannel.OAUTH,
+      userId: result.userId,
+    })
 
     // Create email identity in user_identity table
     await this.userIdentitySharedService.createIdentity(
@@ -162,12 +275,14 @@ export class OAuthGiteeService {
     // Bind gitee OAuth info
     await this.sysUserOAuthRepoService.bindOAuthForUser(result.userId, 'gitee', giteeUserId, em)
 
-    // Send welcome email
-    fireAndForget(
-      this.welcomeService.sendWelcomeByType('email', email, language),
-      this.logger,
-      'welcome message after oauth signup (gitee)',
-    )
+    // Send welcome email only after the login transaction commits
+    await runAfterCommit(async () => {
+      fireAndForget(
+        this.welcomeService.sendWelcomeByType('email', email, language),
+        this.logger,
+        'welcome message after oauth signup (gitee)',
+      )
+    })
 
     return result
   }

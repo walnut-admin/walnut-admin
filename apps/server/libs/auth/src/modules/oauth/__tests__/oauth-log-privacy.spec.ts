@@ -33,14 +33,20 @@ function createGitHubHarness() {
     {
       getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser: vi.fn(async () => ({
         userId: 'user-1',
+        realm: 'admin',
       })),
     } as never,
     {} as never,
     {} as never,
-    { createIdentity: vi.fn(async () => undefined) } as never,
+    {
+      createIdentity: vi.fn(async () => undefined),
+      generateValueHash: vi.fn((value: string) => `hash:${value}`),
+    } as never,
     { bindOAuthForUser: vi.fn(async () => undefined) } as never,
     { sendWelcomeByType: vi.fn(async () => true) } as never,
     {} as never,
+    { generateAuthTokens: vi.fn(async () => ({})) } as never,
+    { assertLoginEntryRealm: vi.fn() } as never,
   )
 
   return service
@@ -52,14 +58,20 @@ function createGiteeHarness() {
     {
       getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser: vi.fn(async () => ({
         userId: 'user-1',
+        realm: 'admin',
       })),
     } as never,
     {} as never,
     {} as never,
-    { createIdentity: vi.fn(async () => undefined) } as never,
+    {
+      createIdentity: vi.fn(async () => undefined),
+      generateValueHash: vi.fn((value: string) => `hash:${value}`),
+    } as never,
     { bindOAuthForUser: vi.fn(async () => undefined) } as never,
     { sendWelcomeByType: vi.fn(async () => true) } as never,
     {} as never,
+    { generateAuthTokens: vi.fn(async () => ({})) } as never,
+    { assertLoginEntryRealm: vi.fn() } as never,
   )
 
   return service
@@ -73,21 +85,11 @@ function createStrategyConfig() {
 }
 
 function createGitHubStrategy() {
-  return new OAuthGitHubStrategy(
-    createStrategyConfig() as never,
-    {
-      validateIdentity: vi.fn(async () => ({ userId: 'user-1' })),
-    } as never,
-  )
+  return new OAuthGitHubStrategy(createStrategyConfig() as never)
 }
 
 function createGiteeStrategy() {
-  return new OAuthGiteeStrategy(
-    createStrategyConfig() as never,
-    {
-      validateIdentity: vi.fn(async () => ({ userId: 'user-1' })),
-    } as never,
-  )
+  return new OAuthGiteeStrategy(createStrategyConfig() as never)
 }
 
 function strategyRequest(): IWalnutAdminExpressRequest {
@@ -135,11 +137,11 @@ describe('oAuth 自动注册日志：email 只留摘要 ', () => {
 })
 
 describe('oAuth strategy 日志：email 只留摘要', () => {
-  it('gitHub strategy 的 validate 日志不含 email 原文', async () => {
+  it('gitHub strategy 的 validate 日志不含 email 原文，且只返回解析数据', async () => {
     const logSpy = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
     const strategy = createGitHubStrategy()
 
-    await strategy.validate(strategyRequest(), 'access-token', 'refresh-token', {
+    const resolution = await strategy.validate(strategyRequest(), 'access-token', 'refresh-token', {
       id: 'gh-1',
       login: 'alice',
       email: EMAIL,
@@ -147,6 +149,13 @@ describe('oAuth strategy 日志：email 只留摘要', () => {
       provider: 'github',
     })
 
+    expect(resolution).toEqual({
+      provider: 'github',
+      providerUserId: 'gh-1',
+      userName: 'alice',
+      email: EMAIL,
+      avatar: '',
+    })
     const logs = logSpy.mock.calls
       .flat()
       .map((arg) => String(arg))
@@ -156,11 +165,11 @@ describe('oAuth strategy 日志：email 只留摘要', () => {
     expect(logs).toContain(digestLogIdentifier(EMAIL))
   })
 
-  it('gitee strategy 的 validate 日志不含 email 原文', async () => {
+  it('gitee strategy 的 validate 日志不含 email 原文，且只返回解析数据', async () => {
     const logSpy = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
     const strategy = createGiteeStrategy()
 
-    await strategy.validate(strategyRequest(), 'access-token', 'refresh-token', {
+    const resolution = await strategy.validate(strategyRequest(), 'access-token', 'refresh-token', {
       id: 'gitee-1',
       name: 'Alice',
       email: EMAIL,
@@ -168,6 +177,13 @@ describe('oAuth strategy 日志：email 只留摘要', () => {
       provider: 'gitee',
     })
 
+    expect(resolution).toEqual({
+      provider: 'gitee',
+      providerUserId: 'gitee-1',
+      userName: 'Alice',
+      email: EMAIL,
+      avatar: '',
+    })
     const logs = logSpy.mock.calls
       .flat()
       .map((arg) => String(arg))
