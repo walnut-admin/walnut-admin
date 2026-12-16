@@ -7,7 +7,7 @@ import { homepage, urls } from '@/const/package-info'
 import { useAppConfirm } from '@/hooks/component/useConfirm'
 import { useAppFallbackI18n } from '@/locales/fallback'
 import { useAppI18n } from '@/locales/index'
-import { useAppRouterPush } from '@/router/index'
+import { AppRouter, useAppRoute, useAppRouterPush } from '@/router/index'
 
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 
@@ -19,15 +19,25 @@ import { openExternalLink } from '@/utils/window/open'
 import WAvatar from '@/views/me/components/avatar.vue'
 import SwitchRole from './switchRole.vue'
 import SwitchRoleMode from './switchRoleMode.vue'
+import { isUserCenterRouteName, resolveUserCenterRouteName } from './user-center-route'
 
 const { t } = useAppI18n()
 const { tr } = useAppFallbackI18n()
 const userStoreProfile = useAppStoreUserProfile()
 const userStorePermission = useAppStoreUserPermission()
 const userStoreAuth = useAppStoreUserAuth()
+const route = useAppRoute()
 
 const switchRoleRef = useTemplateRef('switchRoleRef')
 const switchRoleModeRef = useTemplateRef('switchRoleModeRef')
+
+/** 权限路由在登录后动态注册：读取当前路由名让目标在路由变化后重新解析。 */
+const userCenterRouteName = computed(() => {
+  void route.name
+  return resolveUserCenterRouteName((name) => AppRouter.hasRoute(name))
+})
+
+const onUserCenterRoute = computed(() => isUserCenterRouteName(route.name))
 
 const readOnlyVisitor = computed(() =>
   isVisitorOnlyUser(userStoreProfile.profile, userStorePermission.permissions),
@@ -73,6 +83,7 @@ const dropdownOptions = computed<DropdownMixedOption[]>(() => [
     key: '98',
     label: t('app.user.center'),
     icon: () => <WIcon icon="ant-design:profile-outlined"></WIcon>,
+    show: userCenterRouteName.value !== null,
   },
   {
     key: '99',
@@ -91,7 +102,10 @@ const onSelect = withErrorBoundary('onSelect', async (val: string) => {
 
   if (val === '4') switchRoleModeRef.value?.onOpen()
 
-  if (val === '98') await useAppRouterPush({ name: 'Me' })
+  if (val === '98') {
+    const target = userCenterRouteName.value
+    if (target !== null) await useAppRouterPush({ name: target })
+  }
 
   if (val === '99') {
     const { confirmed } = await useAppConfirm(t('app.user.signout.warning'))
@@ -104,7 +118,7 @@ const onSelect = withErrorBoundary('onSelect', async (val: string) => {
 <template>
   <n-dropdown trigger="hover" size="medium" :options="dropdownOptions" @select="onSelect">
     <div class="hstack items-center justify-center" data-testid="header-user-dropdown">
-      <WAvatar v-if="$route.name !== 'Me'" :size="2" />
+      <WAvatar v-if="!onUserCenterRoute" :size="2" />
 
       <div class="my-auto pl-1 text-base font-semibold">
         {{ userStoreProfile.getDisplayName }}

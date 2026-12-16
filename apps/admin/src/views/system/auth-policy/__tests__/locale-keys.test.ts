@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { SELF_SERVICE_TEXTS } from '@/views/app/self-service/messages'
 import { POLICY_TEXTS, translatePolicyFallback } from '../messages'
 
 /**
@@ -110,6 +111,37 @@ describe('新增 UI 文案 key × sys_locale seed（REV-CLIENT-06）', () => {
         expect(entry?.zh, `${i18nKey} 缺中文 seed`).toBeTruthy()
         expect(entry?.en, `${i18nKey} 缺英文 seed`).toBeTruthy()
       }
+    }
+  })
+
+  it('app 自助页 / 策略新字段 / QR 账号域文案 key 在 seed 中同时有 zh 与 en', () => {
+    const extraKeys = [
+      ...Object.values(SELF_SERVICE_TEXTS).map(([i18nKey]) => i18nKey),
+      'sys.authPolicy.col.allowedLoginChannels',
+      'sys.authPolicy.col.requireMfaSetup',
+      'sys.authPolicy.field.allowedLoginChannels',
+      'sys.authPolicy.field.requireMfaSetup',
+      'sys.authPolicy.channel.otp',
+      'sys.authPolicy.channel.opaque',
+      'sys.authPolicy.channel.appPassword',
+      'sys.authPolicy.channel.wechat',
+      'sys.authPolicy.channel.oauth',
+      'sys.authPolicy.channel.qr',
+      'sys.authPolicy.channels.empty',
+      'sys.authPolicy.channels.hint',
+      'sys.authPolicy.validation.allowedLoginChannelsInvalid',
+      'qr.confirm.realm',
+      'qr.confirm.realm.admin',
+      'qr.confirm.realm.app',
+      'qr.confirm.realm.unknown',
+      'qr.confirm.realmHint',
+    ]
+
+    for (const key of new Set(extraKeys)) {
+      if (key.startsWith('sys.authPolicy.validation.')) continue
+      const entry = seeded.get(key)
+      expect(entry?.zh, `${key} 缺中文 seed`).toBeTruthy()
+      expect(entry?.en, `${key} 缺英文 seed`).toBeTruthy()
     }
   })
 })

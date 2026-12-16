@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { onBeforeMount } from 'vue'
+import { useAppStoreAuthCapabilities } from '@/store/modules/app/app-auth-capabilities'
 import { useAppStoreSettingBackend } from '@/store/modules/app/app-setting-backend'
 import GlobalComponents from './compoent/global.vue'
 import { useAppHooks } from './hooks'
@@ -12,11 +13,13 @@ import { RuntimeErrorOverlay } from './RuntimeErrorOverlay'
 // app hooks
 useAppHooks()
 
-// get public setting first
+// get public setting / unified auth capabilities first
 const appStoreBackendSettings = useAppStoreSettingBackend()
+const appStoreAuthCapabilities = useAppStoreAuthCapabilities()
 
 onBeforeMount(() => {
   appStoreBackendSettings.onInitPublicSettings()
+  void appStoreAuthCapabilities.onInitAuthCapabilities()
 })
 </script>
 

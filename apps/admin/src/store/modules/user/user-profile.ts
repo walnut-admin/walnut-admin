@@ -8,6 +8,10 @@ import { getUserProfileAPI } from '@/api/system/user_me'
 import { setupSocket } from '@/socket/index'
 import { useAppStoreLock } from '@/store/modules/app/app-lock'
 import { useAppStoreSettingScope } from '@/store/modules/setting/setting-scope'
+import {
+  getCurrentSessionRealm,
+  shouldInitAdminSessionCapabilities,
+} from '@/utils/auth/session-realm'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
 
@@ -61,8 +65,16 @@ const useAppStoreUserProfileInside = defineStore(StoreKeys.USER_PROFILE, {
       const data = await getUserProfileAPI()
       this.setProfile(data)
 
-      // set locked preference
       const appStoreLock = useAppStoreLock()
+
+      // app realm 会话只走自助面：锁屏 / 私有前端设置 / admin socket 仍是 admin-only 端点，
+      // 调用会被 40122 拒绝并触发终态登出。缺 realm claim 的历史 token 按 admin 处理。
+      if (!shouldInitAdminSessionCapabilities(getCurrentSessionRealm())) {
+        appStoreLock.$patch({ enable: false, locked: false, lockRoute: {} })
+        return
+      }
+
+      // set locked preference
       await appStoreLock.onInitLockState()
 
       // get private settings

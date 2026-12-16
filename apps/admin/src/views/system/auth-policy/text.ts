@@ -3,6 +3,7 @@ import type {
   IWalnutAdminClientPolicyReplaceScope,
   IWalnutAdminClientPolicySource,
   IWalnutAdminClientType,
+  IWalnutAdminLoginChannel,
   IWalnutAdminRealm,
 } from '@walnut/contract'
 import type { PolicyTextKey } from './messages'
@@ -10,6 +11,7 @@ import {
   ClientPolicyOnNewLogin,
   ClientPolicyReplaceScope,
   ClientType,
+  LoginChannel,
   Realm,
 } from '@walnut/contract'
 import { useAppFallbackI18n } from '@/locales/fallback'
@@ -86,6 +88,30 @@ export function usePolicyText() {
       : tr('replaceScopeSameClient')
   }
 
+  function channelLabel(channel: IWalnutAdminLoginChannel): string {
+    switch (channel) {
+      case LoginChannel.OTP:
+        return tr('channelOtp')
+      case LoginChannel.OPAQUE:
+        return tr('channelOpaque')
+      case LoginChannel.APP_PASSWORD:
+        return tr('channelAppPassword')
+      case LoginChannel.WECHAT:
+        return tr('channelWechat')
+      case LoginChannel.OAUTH:
+        return tr('channelOauth')
+      case LoginChannel.QR:
+        return tr('channelQr')
+      default:
+        return channel
+    }
+  }
+
+  function loginChannelsLabel(channels: readonly IWalnutAdminLoginChannel[]): string {
+    if (channels.length === 0) return tr('channelsEmpty')
+    return channels.map((channel) => channelLabel(channel)).join(' / ')
+  }
+
   return {
     tr,
     locale,
@@ -96,5 +122,7 @@ export function usePolicyText() {
     clientTypeLabel,
     onNewLoginLabel,
     replaceScopeLabel,
+    channelLabel,
+    loginChannelsLabel,
   }
 }

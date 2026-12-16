@@ -1,5 +1,7 @@
+import type { IWalnutAdminRealm } from '@walnut/contract'
 import type { ComputedRef, Ref } from 'vue'
 import type { QrConfirmResponse, QrScanResponse } from '@/api/auth/qr'
+import { Realm } from '@walnut/contract'
 import { computed, ref } from 'vue'
 import { getQrErrorCode } from '@/api/auth/qr'
 
@@ -37,6 +39,20 @@ const CONFIRM_ERROR_MESSAGE_KEYS: Readonly<Record<number, string>> = {
 }
 
 export const QR_CONFIRM_GENERIC_ERROR_KEY = 'qr.confirm.genericError'
+
+/** 确认页展示当前账号域：admin / app / 未知（AT 缺 claim）文案 key */
+export type QrConfirmRealmLabelKey =
+  | 'qr.confirm.realm.admin'
+  | 'qr.confirm.realm.app'
+  | 'qr.confirm.realm.unknown'
+
+export function resolveQrConfirmRealmLabelKey(
+  realm: IWalnutAdminRealm | null | undefined,
+): QrConfirmRealmLabelKey {
+  if (realm === Realm.ADMIN) return 'qr.confirm.realm.admin'
+  if (realm === Realm.APP) return 'qr.confirm.realm.app'
+  return 'qr.confirm.realm.unknown'
+}
 
 export function getQrConfirmErrorMessageKey(errorOrCode: unknown): string {
   const code = typeof errorOrCode === 'number' ? errorOrCode : getQrErrorCode(errorOrCode)

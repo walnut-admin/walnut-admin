@@ -9,6 +9,7 @@ import {
   parseQrConfirmTicket,
   QR_CONFIRM_DEFAULT_FOCUS,
   QR_CONFIRM_DENY_BUTTON_ID,
+  resolveQrConfirmRealmLabelKey,
 } from '../qr-confirm'
 
 /**
@@ -292,6 +293,13 @@ describe('确认页焦点与错误映射', () => {
 
   it('找不到拒绝按钮时返回 false，不抛', () => {
     expect(focusDenyButton(document)).toBe(false)
+  })
+
+  it('resolveQrConfirmRealmLabelKey 区分 admin / app / 未知账号域', () => {
+    expect(resolveQrConfirmRealmLabelKey('admin')).toBe('qr.confirm.realm.admin')
+    expect(resolveQrConfirmRealmLabelKey('app')).toBe('qr.confirm.realm.app')
+    expect(resolveQrConfirmRealmLabelKey(null)).toBe('qr.confirm.realm.unknown')
+    expect(resolveQrConfirmRealmLabelKey(undefined)).toBe('qr.confirm.realm.unknown')
   })
 
   it('getQrConfirmErrorMessageKey 覆盖 40050-40057 / 40109 / 50301', () => {

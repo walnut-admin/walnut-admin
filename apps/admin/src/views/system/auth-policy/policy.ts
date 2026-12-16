@@ -3,6 +3,7 @@ import type {
   IWalnutAdminClientPolicyReplaceScope,
   IWalnutAdminClientPolicySource,
   IWalnutAdminClientType,
+  IWalnutAdminLoginChannel,
   IWalnutAdminRealm,
 } from '@walnut/contract'
 import type { PolicyTranslator } from './messages'
@@ -21,6 +22,8 @@ import {
   CLIENT_POLICY_REASON_MIN_LENGTH,
   ClientPolicySource,
   ClientTypeList,
+  isValidAllowedLoginChannels,
+  LoginChannel,
   RealmList,
   WalnutAdminConstAppResponseCode,
 } from '@walnut/contract'
@@ -34,10 +37,12 @@ export const POLICY_CONFIG_FIELDS = [
   'onNewLogin',
   'replaceScope',
   'absoluteTtlSeconds',
+  'allowedLoginChannels',
   'requireDevice',
   'requireSign',
   'requireCap',
   'requireMfa',
+  'requireMfaSetup',
 ] as const
 
 export type PolicyConfigField = (typeof POLICY_CONFIG_FIELDS)[number]
@@ -60,6 +65,11 @@ export interface PolicyEnumEditorField<TValue extends string> {
   value: TValue
 }
 
+export interface PolicyChannelsEditorField {
+  override: boolean
+  value: IWalnutAdminLoginChannel[]
+}
+
 export interface PolicyEditorState {
   allowConcurrent: PolicyBooleanEditorField
   shareToken: PolicyBooleanEditorField
@@ -67,10 +77,27 @@ export interface PolicyEditorState {
   onNewLogin: PolicyEnumEditorField<IWalnutAdminClientPolicyOnNewLogin>
   replaceScope: PolicyEnumEditorField<IWalnutAdminClientPolicyReplaceScope>
   absoluteTtlSeconds: PolicyNumberEditorField
+  allowedLoginChannels: PolicyChannelsEditorField
   requireDevice: PolicyBooleanEditorField
   requireSign: PolicyBooleanEditorField
   requireCap: PolicyBooleanEditorField
   requireMfa: PolicyBooleanEditorField
+  requireMfaSetup: PolicyBooleanEditorField
+}
+
+const LOGIN_CHANNEL_ORDER: readonly IWalnutAdminLoginChannel[] = Object.values(LoginChannel)
+
+/** 按 contract LoginChannel 顺序规范化通道数组，便于稳定展示 / 比较 */
+export function orderLoginChannels(
+  channels: readonly IWalnutAdminLoginChannel[],
+): IWalnutAdminLoginChannel[] {
+  return [...channels].sort(
+    (left, right) => LOGIN_CHANNEL_ORDER.indexOf(left) - LOGIN_CHANNEL_ORDER.indexOf(right),
+  )
+}
+
+function sameStringArray(left: readonly unknown[], right: readonly unknown[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index])
 }
 
 export type PolicyUpdateConfigFields = Omit<
@@ -99,10 +126,15 @@ export function createPolicyEditorState(view: AuthClientPolicyView): PolicyEdito
       override: explicit('absoluteTtlSeconds'),
       value: view.absoluteTtlSeconds,
     },
+    allowedLoginChannels: {
+      override: explicit('allowedLoginChannels'),
+      value: orderLoginChannels(view.allowedLoginChannels),
+    },
     requireDevice: { override: explicit('requireDevice'), value: view.requireDevice },
     requireSign: { override: explicit('requireSign'), value: view.requireSign },
     requireCap: { override: explicit('requireCap'), value: view.requireCap },
     requireMfa: { override: explicit('requireMfa'), value: view.requireMfa },
+    requireMfaSetup: { override: explicit('requireMfaSetup'), value: view.requireMfaSetup },
   }
 }
 
@@ -184,6 +216,18 @@ export function validateNumberFieldValue(
   return null
 }
 
+/** 校验显式 allowedLoginChannels：合法通道枚举数组且无重复；空数组合法（禁用全部通道） */
+export function validateLoginChannelsValue(
+  value: unknown,
+  t: PolicyTranslator = defaultPolicyTranslator,
+): string | null {
+  if (!Array.isArray(value) || !isValidAllowedLoginChannels(value)) {
+    return t('validationAllowedLoginChannelsInvalid')
+  }
+
+  return null
+}
+
 /** 校验编辑态中显式配置字段的值域（继承字段的值不参与校验） */
 export function validatePolicyEditorValues(
   state: PolicyEditorState,
@@ -198,6 +242,11 @@ export function validatePolicyEditorValues(
 
   if (state.absoluteTtlSeconds.override) {
     const error = validateNumberFieldValue('absoluteTtlSeconds', state.absoluteTtlSeconds.value, t)
+    if (error) errors.push(error)
+  }
+
+  if (state.allowedLoginChannels.override) {
+    const error = validateLoginChannelsValue(state.allowedLoginChannels.value, t)
     if (error) errors.push(error)
   }
 
@@ -225,9 +274,23 @@ export function collectPolicyChanges(
       continue
     }
 
-    if (explicitBefore && fieldState.value === view[field]) continue
+    const nextValue =
+      field === 'allowedLoginChannels'
+        ? orderLoginChannels(
+            Array.isArray(fieldState.value) ? (fieldState.value as IWalnutAdminLoginChannel[]) : [],
+          )
+        : fieldState.value
+    const previousValue = view[field]
 
-    changes[field] = fieldState.value
+    const unchanged =
+      explicitBefore &&
+      (Array.isArray(nextValue) && Array.isArray(previousValue)
+        ? sameStringArray(nextValue, previousValue)
+        : nextValue === previousValue)
+
+    if (unchanged) continue
+
+    changes[field] = nextValue
   }
 
   return changes as PolicyUpdateConfigFields

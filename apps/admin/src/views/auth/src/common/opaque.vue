@@ -5,8 +5,8 @@ import { computed, onMounted, ref } from 'vue'
 import { useForm } from '@/components/UI/Form'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreNaive } from '@/store/modules/app/app-naive'
-import { useAppStoreSettingBackend } from '@/store/modules/app/app-setting-backend'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
+import { useAuthLoginCapabilityView } from '../useAuthLoginCapabilityView'
 import AuthForgetPassword from './forget-password.vue'
 
 defineOptions({
@@ -17,7 +17,7 @@ defineOptions({
 const { t } = useAppI18n()
 const userStoreAuth = useAppStoreUserAuth()
 const appStoreNaive = useAppStoreNaive()
-const appStoreBackendSettings = useAppStoreSettingBackend()
+const { view: loginCapabilities } = useAuthLoginCapabilityView()
 
 const accountFormData = ref<LoginFormModel>({
   userName: '',
@@ -105,7 +105,7 @@ const [register, { validate }] = useForm<typeof accountFormData.value>({
               {t('form.app.auth.remember')}
             </NCheckbox>
 
-            {appStoreBackendSettings.getOpaqueForgetEnabled && (
+            {loginCapabilities.value.forgetPassword && (
               <NButton
                 text
                 size="small"

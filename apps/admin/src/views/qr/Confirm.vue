@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { confirmQrTicketAPI, scanQrTicketAPI } from '@/api/auth/qr'
 import { useAppI18n } from '@/locales/index'
 import { mainoutConst } from '@/router/routes/mainout'
+import { getCurrentSessionRealm } from '@/utils/auth/session-realm'
 import {
   subscribePendingQrDeepLinkTicket,
   takePendingQrDeepLinkTicket,
@@ -13,13 +14,15 @@ import {
   focusDenyButton,
   parseQrConfirmTicket,
   QR_CONFIRM_DENY_BUTTON_ID,
+  resolveQrConfirmRealmLabelKey,
 } from './qr-confirm'
 
 /**
- * QR 确认页（计划 §3.4 / §7.3 Q2）：需要 admin 登录（`_auth: true`），只消费服务端
- * `QrScanResponse`，不持有发起端 AT / RT / sessionKey。ticket 来自桌面壳深链内存槽（优先，
- * 不进 URL / 存储 / 日志）或直接打开的 `#t=<ticket>` fragment；深链绝不自动 approve / 登录，
- * 默认焦点在「拒绝」，approve / deny 都由用户显式点击。
+ * QR 确认页（计划 §3.4 / §7.3 Q2）：需要已登录会话（`_auth: true`，admin / app 双域；
+ * 同域确认矩阵由服务端按票校验），只消费服务端 `QrScanResponse`，不持有发起端
+ * AT / RT / sessionKey。ticket 来自桌面壳深链内存槽（优先，不进 URL / 存储 / 日志）
+ * 或直接打开的 `#t=<ticket>` fragment；深链绝不自动 approve / 登录，默认焦点在
+ * 「拒绝」，approve / deny 都由用户显式点击。
  */
 defineOptions({
   name: 'QrConfirm',
@@ -38,6 +41,7 @@ const { phase, scan, errorKey, busy, secondsLeft, load, approve, deny, dispose }
   })
 
 const localeTag = computed(() => locale.value.replace('_', '-'))
+const currentRealmLabelKey = computed(() => resolveQrConfirmRealmLabelKey(getCurrentSessionRealm()))
 
 function formatTime(value: number): string {
   return value > 0 ? new Date(value).toLocaleString(localeTag.value) : '-'
@@ -124,7 +128,14 @@ onBeforeUnmount(() => {
 
             <dt class="text-gray-400">{{ t('qr.confirm.account') }}</dt>
             <dd>{{ scan?.account.userNameMasked || t('qr.confirm.unknown') }}</dd>
+
+            <dt class="text-gray-400">{{ t('qr.confirm.realm') }}</dt>
+            <dd data-testid="qr-confirm-realm">{{ t(currentRealmLabelKey) }}</dd>
           </dl>
+
+          <n-text depth="3" class="text-xs">
+            {{ t('qr.confirm.realmHint') }}
+          </n-text>
 
           <n-divider class="!my-2" />
 

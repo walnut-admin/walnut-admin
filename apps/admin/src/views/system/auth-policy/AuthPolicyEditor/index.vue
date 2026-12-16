@@ -9,6 +9,7 @@ import {
   CLIENT_POLICY_REASON_MAX_LENGTH,
   ClientPolicyOnNewLogin,
   ClientPolicyReplaceScope,
+  LoginChannel,
 } from '@walnut/contract'
 import { computed, reactive, ref, watch } from 'vue'
 import {
@@ -59,6 +60,8 @@ const {
   clientTypeLabel,
   onNewLoginLabel,
   replaceScopeLabel,
+  channelLabel,
+  loginChannelsLabel,
 } = usePolicyText()
 
 const state = reactive<PolicyEditorState>({
@@ -68,10 +71,12 @@ const state = reactive<PolicyEditorState>({
   onNewLogin: { override: false, value: ClientPolicyOnNewLogin.REJECT },
   replaceScope: { override: false, value: ClientPolicyReplaceScope.SAME_CLIENT },
   absoluteTtlSeconds: { override: false, value: null },
+  allowedLoginChannels: { override: false, value: [] },
   requireDevice: { override: false, value: true },
   requireSign: { override: false, value: true },
   requireCap: { override: false, value: false },
   requireMfa: { override: false, value: false },
+  requireMfaSetup: { override: false, value: false },
 })
 
 const reason = ref('')
@@ -92,6 +97,13 @@ const replaceScopeOptions = computed(() =>
   Object.values(ClientPolicyReplaceScope).map((value) => ({
     value,
     label: replaceScopeLabel(value),
+  })),
+)
+
+const loginChannelOptions = computed(() =>
+  Object.values(LoginChannel).map((value) => ({
+    value,
+    label: channelLabel(value),
   })),
 )
 
@@ -401,6 +413,53 @@ function onSave() {
           </div>
         </div>
 
+        <div class="border border-gray-3 rounded-md border-solid p-3 lg:col-span-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="font-medium">{{ tr('fieldAllowedLoginChannels') }}</span>
+              <n-tag
+                size="tiny"
+                :bordered="false"
+                :type="sourceTagType(policy.sources.allowedLoginChannels)"
+              >
+                {{ sourceLabel(policy.sources.allowedLoginChannels) }}
+              </n-tag>
+            </div>
+            <n-switch
+              v-model:value="state.allowedLoginChannels.override"
+              size="small"
+              :disabled="disabled"
+            />
+          </div>
+          <div class="mt-2 flex flex-col gap-2">
+            <n-checkbox-group
+              v-model:value="state.allowedLoginChannels.value"
+              :disabled="disabled || !state.allowedLoginChannels.override"
+            >
+              <n-space>
+                <n-checkbox
+                  v-for="option in loginChannelOptions"
+                  :key="option.value"
+                  :value="option.value"
+                  :label="option.label"
+                />
+              </n-space>
+            </n-checkbox-group>
+            <n-text depth="3" class="text-xs">
+              {{
+                state.allowedLoginChannels.override
+                  ? tr('editorExplicitValue', {
+                      value: loginChannelsLabel(state.allowedLoginChannels.value),
+                    })
+                  : tr('editorInheritValue', {
+                      value: loginChannelsLabel(policy.allowedLoginChannels),
+                    })
+              }}
+            </n-text>
+            <n-text depth="3" class="text-xs">{{ tr('channelsHint') }}</n-text>
+          </div>
+        </div>
+
         <div class="border border-gray-3 rounded-md border-solid p-3">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
@@ -512,6 +571,39 @@ function onSave() {
                 state.requireMfa.override
                   ? tr('editorExplicit')
                   : tr('editorInheritValue', { value: yesNo(policy.requireMfa) })
+              }}
+            </n-text>
+          </div>
+        </div>
+
+        <div class="border border-gray-3 rounded-md border-solid p-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="font-medium">{{ tr('fieldRequireMfaSetup') }}</span>
+              <n-tag
+                size="tiny"
+                :bordered="false"
+                :type="sourceTagType(policy.sources.requireMfaSetup)"
+              >
+                {{ sourceLabel(policy.sources.requireMfaSetup) }}
+              </n-tag>
+            </div>
+            <n-switch
+              v-model:value="state.requireMfaSetup.override"
+              size="small"
+              :disabled="disabled"
+            />
+          </div>
+          <div class="mt-2 flex items-center gap-3">
+            <n-switch
+              v-model:value="state.requireMfaSetup.value"
+              :disabled="disabled || !state.requireMfaSetup.override"
+            />
+            <n-text depth="3" class="text-xs">
+              {{
+                state.requireMfaSetup.override
+                  ? tr('editorExplicit')
+                  : tr('editorInheritValue', { value: yesNo(policy.requireMfaSetup) })
               }}
             </n-text>
           </div>

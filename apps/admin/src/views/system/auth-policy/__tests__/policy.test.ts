@@ -23,12 +23,14 @@ import {
   formatTtlSeconds,
   getPolicyErrorMessage,
   isPolicyConflictError,
+  orderLoginChannels,
   resolvePolicyAccess,
   sortPolicyRows,
   sourceTagType,
   syncPolicyEditorState,
   upsertPolicyInList,
   validateExpectedVersion,
+  validateLoginChannelsValue,
   validateNumberFieldValue,
   validateReason,
 } from '../policy'
@@ -275,6 +277,107 @@ describe('认证策略：编辑态与部分更新载荷', () => {
     const result = buildPolicyUpdateRequest(view, state, 'no')
     expect(result.payload).toBeNull()
     expect(result.errors.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('allowedLoginChannels / requireMfaSetup 按 row 来源初始化，数组浅拷贝且通道按 contract 顺序', () => {
+    const view = makeView({
+      allowedLoginChannels: ['qr', 'otp'],
+      requireMfaSetup: false,
+      sources: {
+        ...defaultSources(),
+        allowedLoginChannels: ClientPolicySource.ROW,
+        requireMfaSetup: ClientPolicySource.ROW,
+      },
+    })
+    const state = createPolicyEditorState(view)
+
+    expect(state.allowedLoginChannels).toEqual({ override: true, value: ['otp', 'qr'] })
+    expect(state.requireMfaSetup).toEqual({ override: true, value: false })
+
+    // 编辑态数组与响应视图隔离，避免未保存编辑污染原对象
+    state.allowedLoginChannels.value.push('wechat')
+    expect(view.allowedLoginChannels).toEqual(['qr', 'otp'])
+  })
+
+  it('allowedLoginChannels：继承/显式/空数组（全禁用）的下发语义正确', () => {
+    const inheritedView = makeView({
+      allowedLoginChannels: ['otp', 'opaque', 'qr'],
+      sources: { ...defaultSources(), allowedLoginChannels: ClientPolicySource.DEFAULT },
+    })
+    const state = createPolicyEditorState(inheritedView)
+
+    // 未改动不下发；显式选择空数组 = 禁用全部通道
+    state.allowedLoginChannels.override = true
+    state.allowedLoginChannels.value = []
+    expect(collectPolicyChanges(inheritedView, state)).toEqual({ allowedLoginChannels: [] })
+
+    const explicitView = makeView({
+      allowedLoginChannels: ['otp', 'qr'],
+      sources: { ...defaultSources(), allowedLoginChannels: ClientPolicySource.ROW },
+    })
+    const explicitState = createPolicyEditorState(explicitView)
+    expect(collectPolicyChanges(explicitView, explicitState)).toEqual({})
+
+    // 显式值等价但顺序不同 → 规范化后视为未变化
+    explicitState.allowedLoginChannels.value = ['qr', 'otp']
+    expect(collectPolicyChanges(explicitView, explicitState)).toEqual({})
+
+    explicitState.allowedLoginChannels.value = ['opaque']
+    expect(collectPolicyChanges(explicitView, explicitState)).toEqual({
+      allowedLoginChannels: ['opaque'],
+    })
+
+    explicitState.allowedLoginChannels.override = false
+    expect(collectPolicyChanges(explicitView, explicitState)).toEqual({
+      allowedLoginChannels: null,
+    })
+  })
+
+  it('requireMfaSetup 与其它布尔字段同样支持继承 / 显式 / 恢复继承', () => {
+    const view = makeView({
+      requireMfaSetup: true,
+      sources: { ...defaultSources(), requireMfaSetup: ClientPolicySource.ROW },
+    })
+    const state = createPolicyEditorState(view)
+
+    expect(collectPolicyChanges(view, state)).toEqual({})
+
+    state.requireMfaSetup.value = false
+    expect(collectPolicyChanges(view, state)).toEqual({ requireMfaSetup: false })
+
+    const inheritedView = makeView({
+      requireMfaSetup: false,
+      sources: { ...defaultSources(), requireMfaSetup: ClientPolicySource.DEFAULT },
+    })
+    const inheritedState = createPolicyEditorState(inheritedView)
+    inheritedState.requireMfaSetup.override = true
+    inheritedState.requireMfaSetup.value = false
+    expect(collectPolicyChanges(inheritedView, inheritedState)).toEqual({ requireMfaSetup: false })
+  })
+
+  it('validateLoginChannelsValue 只接受合法且不重复的通道数组（空数组合法）', () => {
+    expect(validateLoginChannelsValue([])).toBeNull()
+    expect(validateLoginChannelsValue(['otp', 'qr'])).toBeNull()
+    expect(validateLoginChannelsValue(['otp', 'otp'])).not.toBeNull()
+    expect(validateLoginChannelsValue(['unknown'])).not.toBeNull()
+    expect(validateLoginChannelsValue('otp')).not.toBeNull()
+    expect(validateLoginChannelsValue(null)).not.toBeNull()
+
+    expect(orderLoginChannels(['qr', 'otp', 'app-password'])).toEqual(['otp', 'app-password', 'qr'])
+  })
+
+  it('buildPolicyUpdateRequest 拒绝非法显式 allowedLoginChannels', () => {
+    const view = makeView({
+      version: 1,
+      sources: { ...defaultSources(), allowedLoginChannels: ClientPolicySource.ROW },
+    })
+    const state = createPolicyEditorState(view)
+
+    // 绕过 UI 直接写入重复通道：校验必须拦截
+    state.allowedLoginChannels.value = ['otp', 'otp'] as never
+    const result = buildPolicyUpdateRequest(view, state, '调整登录通道')
+    expect(result.payload).toBeNull()
+    expect(result.errors).toContain('登录通道必须是有效值且不能重复')
   })
 
   it('buildPolicyStatusRequest 组装启停请求并拒绝未变化/非法输入', () => {

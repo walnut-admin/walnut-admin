@@ -45,6 +45,7 @@ const {
   clientTypeLabel,
   onNewLoginLabel,
   replaceScopeLabel,
+  loginChannelsLabel,
 } = usePolicyText()
 
 const userStorePermission = useAppStoreUserPermission()
@@ -410,10 +411,26 @@ const columns = computed<DataTableColumns<AuthClientPolicyView>>(() => [
       ),
   },
   {
+    title: tr('colAllowedLoginChannels'),
+    key: 'allowedLoginChannels',
+    width: 240,
+    render: (row) =>
+      renderValueWithSource(
+        loginChannelsLabel(row.allowedLoginChannels),
+        row.sources.allowedLoginChannels,
+      ),
+  },
+  {
     title: tr('colSecurity'),
     key: 'security',
     width: 240,
     render: (row) => renderSecurityCell(row),
+  },
+  {
+    title: tr('colRequireMfaSetup'),
+    key: 'requireMfaSetup',
+    width: 160,
+    render: (row) => renderValueWithSource(yesNo(row.requireMfaSetup), row.sources.requireMfaSetup),
   },
   {
     title: tr('colVersion'),
@@ -505,7 +522,7 @@ const columns = computed<DataTableColumns<AuthClientPolicyView>>(() => [
         :bordered="true"
         :striped="true"
         :single-line="false"
-        :scroll-x="1900"
+        :scroll-x="2300"
       />
     </template>
 

@@ -349,13 +349,21 @@ describe('seed 权限对账（BE-03）：contract / controller ↔ sys_menu ↔ 
     const appUserRole = roles.find((role) => role.role_name === BUILT_IN_ROLES.appUser)
     expect(appUserRole?.realm).toBe('app')
     const appUserGrants = roleMenuIdsByRoleName(BUILT_IN_ROLES.appUser)
-    expect(appUserGrants.size, 'app-user 只应拿最小自助权限集合').toBe(1)
+    // 最小自助集合：默认自助页菜单 + updateProfile 权限 element（app-user 仅能进入自助页并更新本人资料）
+    expect(appUserGrants.size, 'app-user 只应拿最小自助集合（自助页菜单 + updateProfile）').toBe(2)
 
     const appUserGrantedMenu = [...appUserGrants].map((menuId) => menuById.get(menuId))
-    expect(appUserGrantedMenu.map((menu) => menu?.realm)).toEqual(['app'])
-    expect(appUserGrantedMenu.map((menu) => menu?.permission)).toEqual([
-      SystemPermissions.USER.UPDATE_PROFILE,
-    ])
+    expect(appUserGrantedMenu.map((menu) => menu?.realm)).toEqual(['app', 'app'])
+    expect(
+      appUserGrantedMenu.filter((menu) => menu?.type === 'menu').map((menu) => menu?.name),
+      'app-user 必须有权进入 app realm 默认自助页',
+    ).toEqual(['AppSelfService'])
+    expect(
+      appUserGrantedMenu
+        .map((menu) => menu?.permission)
+        .filter((permission) => permission !== null),
+      'app-user 仍需 profile 更新权限点',
+    ).toEqual([SystemPermissions.USER.UPDATE_PROFILE])
   })
 
   it('visitor 显式授权（若有）只能是只读白名单；root 不写 junction（守卫短路）', () => {
