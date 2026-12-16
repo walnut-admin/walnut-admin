@@ -11,6 +11,7 @@ import {
   AuthOpaqueCoreService,
   AuthOpaqueUserService,
   AuthRefreshSharedService,
+  AuthSessionService,
   AuthSharedService,
   AuthSignoutService,
   OAuthGiteeService,
@@ -48,6 +49,7 @@ import {
   SecuritySensitiveService,
 } from '@walnut-server/security'
 import { AppTokenService } from '@walnut-server/token'
+import { digestLogIdentifier } from '@walnut-server/utils'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createIntegrationApp, getWalnutPgAdminDataSource } from '../helpers/create-integration-app'
 
@@ -535,6 +537,7 @@ describe('B7c auth login chain (on real PG)', () => {
       sendLimit: 5,
       sendTtl: 600,
       newUserSignup: 1,
+      adminSignup: 1,
     })
     const emailDisabled = JSON.stringify({
       authEnable: 1,
@@ -971,7 +974,9 @@ describe('B7c auth login chain (on real PG)', () => {
         [userId, type, deviceId, `${type}-mfa`, credentialId],
       )
 
-      const sessionId = randomUUID()
+      const { sessionId } = await app
+        .get(AuthSessionService)
+        .createAuthSession(userId, deviceId, undefined, { realm: 'admin', clientType: 'admin-web' })
       const jti = await refreshShared.generateRefreshToken(
         userId,
         deviceId,
@@ -1049,7 +1054,9 @@ describe('B7c auth login chain (on real PG)', () => {
       await seedUserRole(userId)
       const deviceId = devId('b7c-mfa-neg-dev')
       await seedDevice(deviceId)
-      const sessionId = randomUUID()
+      const { sessionId } = await app
+        .get(AuthSessionService)
+        .createAuthSession(userId, deviceId, undefined, { realm: 'admin', clientType: 'admin-web' })
       const jti = await refreshShared.generateRefreshToken(
         userId,
         deviceId,
@@ -1316,7 +1323,7 @@ describe('B7c auth login chain (on real PG)', () => {
       const ip = `192.0.2.${(Number.parseInt(seed.slice(4, 6), 16) % 200) + 10}`
       redisKeysToClean.push(
         await sharedIpService.getTempBlackListRedisKey(ip),
-        `risk:failed_login:${identifier}:${deviceId}`,
+        `risk:failed_login:${digestLogIdentifier(identifier)}:${deviceId}`,
       )
 
       let count = 0

@@ -29,6 +29,7 @@ import {
   SysLogOperateEntity,
   SysLogOperateRepoService,
 } from '@walnut-server/system'
+import { digestLogIdentifier } from '@walnut-server/utils'
 import { I18nContext, I18nService } from 'nestjs-i18n'
 import { from, lastValueFrom, throwError } from 'rxjs'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -314,7 +315,7 @@ describe('log bypass (fire-and-forget) on real PG', () => {
     await runSpec(async () => {
       const { deviceId, identifier, request } = makeFakeRequest()
 
-      collectedRiskKeys.push(`risk:failed_login:${identifier}:${deviceId}`)
+      collectedRiskKeys.push(`risk:failed_login:${digestLogIdentifier(identifier)}:${deviceId}`)
 
       const GuardMixin = WalnutAdminGuardAuth('local')
       const guard = new GuardMixin()
@@ -351,7 +352,7 @@ describe('log bypass (fire-and-forget) on real PG', () => {
       const risk = await app
         .get(AppTechRedisService)
         .getClient()
-        .hGetAll(`risk:failed_login:${identifier}:${deviceId}`)
+        .hGetAll(`risk:failed_login:${digestLogIdentifier(identifier)}:${deviceId}`)
       expect(risk.count).toBe('1')
       expect(risk.identifier).toBe(identifier)
     })
