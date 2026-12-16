@@ -61,6 +61,11 @@ export const SCENARIO_PREFIX = 'se2e-scn'
 const SCENARIO_EMAIL_SETTING_KEY = 'app.auth.email'
 const SCENARIO_FUNCTIONAL_ROLE_KEY = 'app.functional.role'
 const SCENARIO_EMAIL_SETTING_NAME = '邮箱验证码 (scenario)'
+/** 场景用到的两个设置键已迁移 Policy Center（权威值在 sys_policy_value） */
+const SCENARIO_POLICY_SETTING_KEYS = new Set([
+  SCENARIO_EMAIL_SETTING_KEY,
+  SCENARIO_FUNCTIONAL_ROLE_KEY,
+])
 
 /** 自定义权限点（全部来自 contract，不自造未登记权限串） */
 export const SCENARIO_PERMISSIONS = {
@@ -534,6 +539,16 @@ export async function seedAuthScenario(
       WHERE setting_key = ANY($1::text[])`,
     [[SCENARIO_EMAIL_SETTING_KEY, SCENARIO_FUNCTIONAL_ROLE_KEY]],
   )
+  // Policy Center 权威值基线优先于 app_setting legacy 行（迁移后真源在 sys_policy_value）
+  const baselinePolicyRows = await pg.query<{
+    policyKey: string
+    value: unknown
+  }>(
+    `SELECT policy_key AS "policyKey", value
+       FROM sys_policy_value
+      WHERE policy_key = ANY($1::text[])`,
+    [[SCENARIO_EMAIL_SETTING_KEY, SCENARIO_FUNCTIONAL_ROLE_KEY]],
+  )
   const baselineSettings: Record<string, ScenarioSettingBaselineRow | null> = {
     [SCENARIO_EMAIL_SETTING_KEY]: null,
     [SCENARIO_FUNCTIONAL_ROLE_KEY]: null,
@@ -546,6 +561,16 @@ export async function seedAuthScenario(
       settingType: row.settingType,
       settingValue: row.settingValue,
       remark: row.remark,
+    }
+  }
+  for (const row of baselinePolicyRows.rows) {
+    baselineSettings[row.policyKey] = {
+      id: `policy:${row.policyKey}`,
+      settingKey: row.policyKey,
+      settingName: row.policyKey,
+      settingType: row.policyKey === SCENARIO_EMAIL_SETTING_KEY ? 'auth' : 'functional',
+      settingValue: JSON.stringify(row.value),
+      remark: null,
     }
   }
   const baseline: ScenarioBaseline = {
@@ -641,45 +666,24 @@ export async function seedAuthScenario(
     }
   }
 
+  /** 重置策略键到「无行」：连 revision / mode 一起清，避免下次 version=1 撞历史唯一键 */
+  const resetPolicySettingRow = async (key: string): Promise<void> => {
+    await pg.query('DELETE FROM sys_policy_revision WHERE policy_key = $1', [key])
+    await pg.query('DELETE FROM sys_policy_mode WHERE policy_key = $1', [key])
+    await pg.query('DELETE FROM sys_policy_value WHERE policy_key = $1', [key])
+    await pg.query('DELETE FROM app_setting WHERE setting_key = $1', [key])
+  }
+
   const restoreSettingsBaselineDirect = async (): Promise<void> => {
     for (const key of [SCENARIO_FUNCTIONAL_ROLE_KEY, SCENARIO_EMAIL_SETTING_KEY]) {
+      // 迁移键：清掉 Policy Center 权威值 / 历史与 legacy 影子行；有基线则回填 sys_policy_value
+      await resetPolicySettingRow(key)
       const baselineRow = baseline.settings[key]
-      if (baselineRow === null || baselineRow === undefined) {
-        await pg.query('DELETE FROM app_setting WHERE setting_key = $1', [key])
-        continue
-      }
-      const updated = await pg.query(
-        `UPDATE app_setting
-            SET setting_key = $2,
-                setting_name = $3,
-                setting_type = $4,
-                setting_value = $5,
-                remark = $6,
-                updated_at = now()
-          WHERE setting_key = $1 OR id = $7`,
-        [
-          key,
-          baselineRow.settingKey,
-          baselineRow.settingName,
-          baselineRow.settingType,
-          baselineRow.settingValue,
-          baselineRow.remark,
-          baselineRow.id,
-        ],
-      )
-      if ((updated.rowCount ?? 0) === 0) {
+      if (baselineRow !== null && baselineRow !== undefined) {
         await pg.query(
-          `INSERT INTO app_setting
-             (id, setting_key, setting_name, setting_type, setting_value, remark)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
-          [
-            baselineRow.id,
-            baselineRow.settingKey,
-            baselineRow.settingName,
-            baselineRow.settingType,
-            baselineRow.settingValue,
-            baselineRow.remark,
-          ],
+          `INSERT INTO sys_policy_value (policy_key, value, version)
+           VALUES ($1, $2::jsonb, 1)`,
+          [key, baselineRow.settingValue],
         )
       }
     }
@@ -804,6 +808,30 @@ export async function seedAuthScenario(
       remark?: string | null,
     ): Promise<string> {
       settingsMutated = true
+      if (SCENARIO_POLICY_SETTING_KEYS.has(key)) {
+        // 迁移键：经 Policy Center API 写（schema/校验/CAS/revision/缓存投影/角色 epoch 失效）
+        const value = JSON.parse(settingValue) as unknown
+        const versionRows = await pg.query<{ version: number }>(
+          'SELECT version FROM sys_policy_value WHERE policy_key = $1 LIMIT 1',
+          [key],
+        )
+        const expectedVersion = versionRows.rows[0]?.version ?? 0
+        const response = await activeRootClient.root(
+          'PATCH',
+          '/system/policy-center/app-settings',
+          {
+            key,
+            value,
+            expectedVersion,
+            reason: `auth scenario seed: ${settingName}`,
+          },
+        )
+        const data = dataOf<{ revision?: { id?: string } }>(response, `policy center update ${key}`)
+        const id = typeof data.revision?.id === 'string' ? data.revision.id : `policy:${key}`
+        settingRowIds.set(key, id)
+        return id
+      }
+
       const existing = await pg.query<{ id: string }>(
         'SELECT id FROM app_setting WHERE setting_key = $1',
         [key],
@@ -838,12 +866,33 @@ export async function seedAuthScenario(
 
     async function deleteSettingRow(key: string): Promise<void> {
       settingsMutated = true
-      await pg.query('DELETE FROM app_setting WHERE setting_key = $1', [key])
+      if (SCENARIO_POLICY_SETTING_KEYS.has(key)) {
+        await resetPolicySettingRow(key)
+      } else {
+        await pg.query('DELETE FROM app_setting WHERE setting_key = $1', [key])
+      }
       settingRowIds.delete(key)
       await refreshSettingCache()
     }
 
     async function readSettingRow(key: string): Promise<ScenarioSettingBaselineRow | undefined> {
+      if (SCENARIO_POLICY_SETTING_KEYS.has(key)) {
+        const policyRows = await pg.query<{ value: unknown }>(
+          'SELECT value FROM sys_policy_value WHERE policy_key = $1 LIMIT 1',
+          [key],
+        )
+        const policyRow = policyRows.rows[0]
+        if (policyRow !== undefined) {
+          return {
+            id: `policy:${key}`,
+            settingKey: key,
+            settingName: key,
+            settingType: key === SCENARIO_EMAIL_SETTING_KEY ? 'auth' : 'functional',
+            settingValue: JSON.stringify(policyRow.value),
+            remark: null,
+          }
+        }
+      }
       const rows = await pg.query<ScenarioSettingBaselineRow>(
         `SELECT id,
               setting_key AS "settingKey",
@@ -876,6 +925,43 @@ export async function seedAuthScenario(
       key: string,
       targetRow: ScenarioSettingBaselineRow | null,
     ): Promise<void> {
+      if (SCENARIO_POLICY_SETTING_KEYS.has(key)) {
+        const current = await readSettingRow(key)
+        if (targetRow === null) {
+          if (current !== undefined) {
+            // 先经 API 回写默认语义（触发角色 epoch / 授权快照失效），再删行并刷新缓存
+            if (key === SCENARIO_FUNCTIONAL_ROLE_KEY) {
+              await upsertSetting(
+                key,
+                'functional role (scenario restore)',
+                'functional',
+                JSON.stringify({
+                  scope: 'global',
+                  globalValue: RoleMode.COMBINE,
+                  localKey: 'roleMode',
+                  defaultRole: visitorRoleId,
+                }),
+              )
+            }
+            await deleteSettingRow(key)
+          }
+          return
+        }
+
+        if (current !== undefined && current.settingValue === targetRow.settingValue) {
+          return
+        }
+        // 基线存在：经 Policy Center API 写回（schema 会收敛 legacy 字段）
+        await upsertSetting(
+          targetRow.settingKey,
+          targetRow.settingName,
+          targetRow.settingType,
+          targetRow.settingValue,
+          targetRow.remark,
+        )
+        return
+      }
+
       if (targetRow === null) {
         // 目标无该行：先经 API 回写默认语义（触发授权快照/世代失效），再删行并刷新缓存
         if (key === SCENARIO_FUNCTIONAL_ROLE_KEY && settingRowIds.has(key)) {

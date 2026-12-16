@@ -12,6 +12,7 @@ import {
   DESKTOP_APPROVE_SIGN_CONTEXT,
   DESKTOP_SUMMARY_SIGN_CONTEXT,
   DESKTOP_SUMMARY_VERSION,
+  Realm,
 } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -26,7 +27,7 @@ import { createHarnessPgClient, createHarnessRedisClient } from './helpers/setup
 
 /**
  * 真实全链路矩阵（真实子进程 + 真实 TCP/HTTP + 真实 PG/Redis）：QR / 桌面设备密钥 /
- * 本机一键登录 / app realm OTP 与 legacy app-password 硬切断言。全部走真实 OPAQUE / OTP 登录与
+ * 本机一键登录 / app realm OTP 与旧 app 口令通道移除断言。全部走真实 OPAQUE / OTP 登录与
  * 真实设备密钥签名，不手搓 JWT、不 mock 认证链；断言 HTTP status + body.code。
  *
  * 端点准入 40122 只在 `AUTH_ADMISSION_MODE=all` 下 enforce；其余链路在 observe 下同样
@@ -726,13 +727,20 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
     })
 
     it.skipIf(!IS_ALL)(
-      'app realm token 打 scan / confirm → 40122（准入层拒绝，票保持 PENDING）',
+      'app realm token 打 admin 目标票 scan / confirm → 40054（同域矩阵，票保持 PENDING）',
       async () => {
-        const created = await createQrTicket(qrWeb)
+        await clearIntentRateKeys()
+        const created = expectOk(
+          await qrWeb.anon('POST', AuthRoutes.QR_TICKET, {
+            replace: true,
+            targetRealm: Realm.ADMIN,
+          }),
+          'qr admin-target ticket',
+        ).data as IQrTicketData
 
         expectCode(
           await appSession.client.signed('POST', AuthRoutes.QR_SCAN, { ticket: created.ticket }),
-          WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+          WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH,
           'app realm scan',
         )
         expectCode(
@@ -740,7 +748,7 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
             ticket: created.ticket,
             decision: 'approve',
           }),
-          WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+          WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH,
           'app realm confirm',
         )
 
@@ -1264,7 +1272,7 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
       expect(usersAfter).toEqual(usersBefore)
     })
 
-    it('legacy app-password 硬切：旧 /auth/app/password/* 路由已移除（40400）且 capability password=false', async () => {
+    it('旧 /auth/app/password/* 路由已移除（40400）且 capability password=false', async () => {
       // 旧能力探测形状兼容：`password.enabled` 恒 false（不再读 app.auth.password）
       const caps = await appSession.client.anon('GET', '/auth/app/capabilities')
       const capsBody = caps.body as Envelope<{
@@ -1276,7 +1284,7 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
       const removed = await appSession.client.anon('POST', '/auth/app/password/login', {
         type: 'email',
         identifier: appSession.identifier,
-        password: 'legacy-password-should-not-work',
+        password: 'removed-route-password-should-not-work',
       })
       expect((removed.body as Envelope).code).toBe(WalnutAdminConstAppResponseCode.NOT_FOUND)
     })

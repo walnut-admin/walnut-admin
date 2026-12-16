@@ -14,7 +14,6 @@ import {
   IWalnutAdminConstAppSettingAuthSmsKeys,
   IWalnutAdminConstAppSettingAuthWechatKeys,
   IWalnutAdminConstAppSettingCapJSKeys,
-  IWalnutAdminConstAppSettingCryptoHKDFKeys,
   IWalnutAdminConstAppSettingForceQuit,
   IWalnutAdminConstAppSettingFunctionalFrontendKeys,
   IWalnutAdminConstAppSettingFunctionalFrontendScopeKeys,
@@ -98,17 +97,6 @@ export class AppTechCacheAppSettingsService {
     }
   }
 
-  private readonly defaultCryptoHKDFConfig: IWalnutAdminConstAppSettingCryptoHKDFKeys = {
-    API_SIGN: 'walnut-admin-api-sign-v1',
-  }
-
-  async getCryptoHKDFInfo(): Promise<IWalnutAdminConstAppSettingCryptoHKDFKeys> {
-    return this.getSetting(
-      WalnutAdminConstAppSettingKeys.APP_GLOBAL_CRYPTO_HKDF,
-      this.defaultCryptoHKDFConfig,
-    )
-  }
-
   private readonly defaultOSWhiteList: string[] = [
     'Mobile',
     'Mac OS',
@@ -150,8 +138,8 @@ export class AppTechCacheAppSettingsService {
     count: 10,
     size: 16,
     difficulty: 4,
-    // 单位**秒**：与 db/seed/app_setting.json 的 "ttl":3600 逐字对齐（旧值 60*60*1000 是毫秒，
-    // 与种子差 1000 倍 —— review CAP-1）
+    // 单位**秒**：与 Policy Center `app.global.capjs.config` descriptor 默认值 "ttl":3600 对齐
+    // （旧值 60*60*1000 是毫秒，差 1000 倍 —— review CAP-1）
     ttl: WalnutAdminConstCapTtlDefaultSeconds,
     throttleLimit: 4,
     throttleTtl: 60, // 1 minute
@@ -202,7 +190,6 @@ export class AppTechCacheAppSettingsService {
     sendLimit: 5,
     sendTtl: 600,
     newUserSignup: 0,
-    adminSignup: 0,
     dailyLimit: 0,
   }
 
@@ -218,7 +205,6 @@ export class AppTechCacheAppSettingsService {
     sendLimit: 5,
     sendTtl: 600,
     newUserSignup: 0,
-    adminSignup: 0,
     dailyLimit: 0,
   }
 

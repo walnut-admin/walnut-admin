@@ -20,16 +20,10 @@ function makeService() {
     delByPattern: vi.fn(async () => undefined),
   }
   const tokenService = { getRefreshTokenExpireSeconds: () => 3600 }
-  const settings = {}
   const eventEmitter = { emit: vi.fn() }
 
   return {
-    service: new AuthSessionService(
-      cache as never,
-      tokenService as never,
-      settings as never,
-      eventEmitter as never,
-    ),
+    service: new AuthSessionService(cache as never, tokenService as never, eventEmitter as never),
     cache,
     eventEmitter,
   }
@@ -87,7 +81,6 @@ describe('authSessionService：会话键 sid 归一', () => {
     const service = new AuthSessionService(
       cache as never,
       { getRefreshTokenExpireSeconds: () => 3600 } as never,
-      {} as never,
     )
 
     await expect(service.revokeSession('u1')).resolves.toBeUndefined()
@@ -113,7 +106,6 @@ describe('authSessionService：会话键 sid 归一', () => {
     const service = new AuthSessionService(
       cache as never,
       { getRefreshTokenExpireSeconds: () => 3600 } as never,
-      {} as never,
       eventEmitter as never,
     )
 
@@ -141,7 +133,6 @@ describe('authSessionService：会话键 sid 归一', () => {
     const service = new AuthSessionService(
       cache as never,
       { getRefreshTokenExpireSeconds: () => 3600 } as never,
-      {} as never,
     )
 
     // 精确区分「键缺失」（null）与「读失败」（error）
@@ -156,7 +147,6 @@ describe('authSessionService：会话键 sid 归一', () => {
     const service = new AuthSessionService(
       cache as never,
       { getRefreshTokenExpireSeconds: () => 3600 } as never,
-      {} as never,
     )
 
     await expect(service.getAuthSessionRecordOrError('u1', 'd1', 'sid-1')).resolves.toBeNull()
@@ -178,7 +168,6 @@ describe('authSessionService：会话键 sid 归一', () => {
     const service = new AuthSessionService(
       cache as never,
       { getRefreshTokenExpireSeconds: () => 3600 } as never,
-      {} as never,
     )
 
     await expect(service.touchAuthSessionTTL('u1', 'd1', 'sid-1')).rejects.toBeInstanceOf(

@@ -24,7 +24,7 @@ const DEVICE_B = `d1_${'b'.repeat(32)}`
 const DEVICE_C = `d1_${'c'.repeat(32)}`
 const DEVICE_D = `d1_${'d'.repeat(32)}`
 
-/** `apps/server/db/seed/app_setting.json:46` 的 cap ttl（秒） */
+/** Policy Center `app.global.capjs.config` descriptor 默认 cap ttl（秒） */
 const SEED_TTL_SECONDS = 3600
 
 interface ISetCall {

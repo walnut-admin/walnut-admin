@@ -1,43 +1,43 @@
 import type { IWalnutAdminBlacklistRepository } from '@walnut-server/ip'
 import type { EntityManager } from 'typeorm'
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger, Optional } from '@nestjs/common'
 import { InjectDataSource } from '@nestjs/typeorm'
-import { AppTechCacheAppSettingsService, AppTechCacheAuthzService } from '@walnut-server/cache'
+import { PolicyCenterService } from '@walnut-server/auth'
+import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
+import { WalnutAdminConstAppCacheType } from '@walnut-server/const/app/cache'
 import {
-  WalnutAdminConstAppCacheType,
-  WalnutAdminConstAppSettingKeys,
-} from '@walnut-server/const/app/cache'
+  isWalnutAdminMigratedAppSettingKey,
+  isWalnutAdminPolicyManagedSettingKey,
+  WalnutAdminConstMigratedAppSettingKeys,
+  WalnutAdminConstMigratedAppSettingKeySet,
+} from '@walnut-server/const/app/policy-setting'
 import { runAfterCommit, WalnutPGConnectionName } from '@walnut-server/db'
-
-import {
-  DataScopeService,
-  isWalnutDataScopeSettingKey,
-  SysRoleRepoService,
-} from '@walnut-server/system'
+import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { DataSource } from 'typeorm'
 import { AppSettingEntity } from '../entity/setting.entity'
-import { assertDefaultRoleAssignable } from '../setting.role-validation'
 
 /**
- * B4 迁移：数据源从 Mongo model 换成 PG 命名连接的 DataSource（B2 lang.repo.service 同款形态 —— 跨模块消费的仓库服务直持 DataSource）。三个方法的语义逐一对齐 Mongo 版：
- * extractAppSettingIntoCache：全表拉取（app_setting 是配置小表，数十行，顺序扫描即正确路径），组装 { settingKey → settingValue } 后整体写缓存 —— 缓存 key（APP_SETTING）与刷新触发点不动，只换数据源。
- * findAppSettingByKey：uq_setting_key 唯一索引点查；value 仍 JSON.parse（Q4 定案 setting_value 保持 text，内嵌 id 订正在 B5/B7 ETL 专项）。
- * updateAppSettingByKey： findOne + save（撞 uq_setting_key 语义同 Mongo 版 findOneAndUpdate：查无此 key 时静默无操作，不抛 NotFound）；缓存刷新经 runAfterCommit —— 事务内调用则推迟到提交后（PG commit 后触发，链路不断），事务外调用就地执行。
- * `implements IWalnutAdminBlacklistRepository` 是 libs/ip 端口绑定的编译期守护 ——SharedIpService 的永久 IP 黑名单读写只依赖 findAppSettingByKey / updateAppSettingByKey 两个方法。绑定在 AppSettingsRepositoryModule（@Global）。
+ * app_setting 仓库（ADR 0045）：通用配置走原 PG findOne/save；迁移键（IP 黑名单端口等）
+ * 委托 `PolicyCenterService`（唯一策略存储 / revision / 投影 / epoch 失效），不再写
+ * app_setting 形成第二真源；`extractAppSettingIntoCache` 合并 `sys_policy_value` 迁移键
+ * 权威值进 `APP:SETTING` 缓存，现有 getter / guard 消费者无需改读法。
+ * `implements IWalnutAdminBlacklistRepository` 是 libs/ip 端口的编译期守护；绑定在
+ * AppSettingsRepositoryModule（@Global）。
  */
 @Injectable()
 export class AppSettingRepositoryService implements IWalnutAdminBlacklistRepository {
+  private readonly logger = new Logger(AppSettingRepositoryService.name)
+
   constructor(
     @InjectDataSource(WalnutPGConnectionName)
     private readonly dataSource: DataSource,
 
     private readonly cacheAppSettingsService: AppTechCacheAppSettingsService,
 
-    private readonly cacheAuthzService: AppTechCacheAuthzService,
-
-    private readonly dataScopeService: DataScopeService,
-
-    private readonly roleRepoService: SysRoleRepoService,
+    // AppSettingsRepositoryModule 显式 import AuthPolicyCenterModule；单测可缺省
+    // （缺省时迁移键写通道 fail-closed，绝不回落 app_setting 影子写）。
+    @Optional()
+    private readonly policyCenterService?: PolicyCenterService,
   ) {}
 
   private getManager(em?: EntityManager): EntityManager {
@@ -48,11 +48,38 @@ export class AppSettingRepositoryService implements IWalnutAdminBlacklistReposit
   async extractAppSettingIntoCache() {
     // 数据权限：app_setting 在注册表豁免清单（全局配置，所有用户同一份），
     // 这里直连 repository 不构成 scope 绕过 —— 故不触发 no-restricted-syntax。
-    const allAppSettings = await this.getManager().getRepository(AppSettingEntity).find()
+    const manager = this.getManager()
+    const allAppSettings = await manager.getRepository(AppSettingEntity).find()
 
-    const dataToCache = Object.fromEntries(
+    const dataToCache: Record<string, string> = Object.fromEntries(
       allAppSettings.map((i) => [i.settingKey, i.settingValue]),
     )
+
+    // 合并 Policy Center 权威值（只投影迁移自 app_setting 的键；policy-center 覆盖 legacy）
+    try {
+      if (typeof (manager as { query?: unknown }).query === 'function') {
+        const rows = await manager.query<Array<{ policy_key?: unknown; value?: unknown }>>(
+          'SELECT policy_key, value FROM sys_policy_value WHERE policy_key = ANY($1::text[])',
+          [WalnutAdminConstMigratedAppSettingKeys],
+        )
+        for (const row of Array.isArray(rows) ? rows : []) {
+          if (
+            typeof row.policy_key === 'string' &&
+            WalnutAdminConstMigratedAppSettingKeySet.has(row.policy_key)
+          ) {
+            dataToCache[row.policy_key] = JSON.stringify(row.value)
+          }
+        }
+      }
+    } catch (error) {
+      // 旧库 / 单测 mock 没有 sys_policy_value（或查询失败）时保持 legacy 投影，
+      // 不阻断通用设置刷新；缺失迁移键由 cache getter 默认值兜底（多数为 fail-closed）。
+      this.logger.warn(
+        `[AppSetting] failed to project sys_policy_value into APP:SETTING cache: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+    }
 
     await this.cacheAppSettingsService.setAppSettings(dataToCache, {
       t: WalnutAdminConstAppCacheType.BUILT_IN,
@@ -65,6 +92,21 @@ export class AppSettingRepositoryService implements IWalnutAdminBlacklistReposit
    * @description find app setting by key
    */
   async findAppSettingByKey<T>(key: string, em?: EntityManager): Promise<T | null> {
+    if (isWalnutAdminMigratedAppSettingKey(key)) {
+      if (this.policyCenterService === undefined) {
+        throw new WalnutAdminExceptionBadRequest({
+          _devMsg: `Policy Center service unavailable for migrated setting key ${key}`,
+        })
+      }
+      const effective = await this.policyCenterService.getEffective({ key }, em)
+      const item = effective.items.find((entry) => entry.key === key)
+      if (item === undefined) return null
+      if (item.readFailed) {
+        throw new Error(`Policy Center effective read failed for migrated setting key ${key}`)
+      }
+      return item.value as T
+    }
+
     const doc = await this.getManager(em)
       .getRepository(AppSettingEntity)
       .findOne({ where: { settingKey: key } })
@@ -75,10 +117,21 @@ export class AppSettingRepositoryService implements IWalnutAdminBlacklistReposit
    * @description update app setting by key
    */
   async updateAppSettingByKey(key: string, value: string, em?: EntityManager) {
-    // 与 AppSettingService.create/update 同判据：即使当前调用方只写 IP 黑名单，
-    // 也不允许将来有人经此把 defaultRole 改成 safe role。
-    if (key === WalnutAdminConstAppSettingKeys.APP_FUNCTIONAL_ROLE) {
-      await assertDefaultRoleAssignable(value, this.roleRepoService)
+    if (isWalnutAdminPolicyManagedSettingKey(key)) {
+      if (!isWalnutAdminMigratedAppSettingKey(key) || this.policyCenterService === undefined) {
+        throw new WalnutAdminExceptionBadRequest({
+          _devMsg: `settingKey ${key} 由 Policy Center / 代码不变量管理，不能经通用设置写通道更新`,
+        })
+      }
+      // 统一走 Policy Center 写路径：schema 校验（含 defaultRole 完整判据）/ CAS /
+      // revision / 投影刷新 / 角色 epoch + 授权快照失效
+      await this.policyCenterService.updateFamilyValueSystem({
+        key,
+        value,
+        reason: 'system:app-setting-write',
+        em,
+      })
+      return
     }
 
     const repository = this.getManager(em).getRepository(AppSettingEntity)
@@ -89,17 +142,9 @@ export class AppSettingRepositoryService implements IWalnutAdminBlacklistReposit
       await repository.save(doc)
     }
 
-    // extract app setting into cache after transaction commit；写的是
-    // `app.functional.role`（effective roleMode 来源）时同步 bump 数据权限 epoch ——
-    // 与 AppSettingService 的 create/update 共用同一判定（/ L2）。
+    // extract app setting into cache after transaction commit
     await runAfterCommit(async () => {
       await this.extractAppSettingIntoCache()
-
-      if (doc && isWalnutDataScopeSettingKey(key)) {
-        await this.dataScopeService.bumpEpoch()
-        // 配置变更不强制重登 —— 只清用户授权快照（下一请求重算）
-        await this.cacheAuthzService.invalidateAllAuthzSnapshots()
-      }
     })
   }
 }

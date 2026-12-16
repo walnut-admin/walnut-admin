@@ -102,19 +102,15 @@ describe('appSettings cache service：L3 进程内 memo', () => {
     await expect(service.getAuthMfaConfig()).resolves.toEqual({ methodsRequiredCount: 2 })
   })
 
-  it('app.auth.email / phone 默认配置带 adminSignup=0（BE-02 默认关闭）', async () => {
+  it('app.auth.email / phone 默认配置关闭通道与匿名注册，且不再声明已废弃的 adminSignup', async () => {
     const redisMap = new Map<string, unknown>()
     const { service } = createService(redisMap)
 
-    await expect(service.getAuthEmailConfig()).resolves.toMatchObject({
-      authEnable: 0,
-      newUserSignup: 0,
-      adminSignup: 0,
-    })
-    await expect(service.getAuthSmsConfig()).resolves.toMatchObject({
-      authEnable: 0,
-      newUserSignup: 0,
-      adminSignup: 0,
-    })
+    const email = await service.getAuthEmailConfig()
+    expect(email).toMatchObject({ authEnable: 0, newUserSignup: 0 })
+    expect(email).not.toHaveProperty('adminSignup')
+    const sms = await service.getAuthSmsConfig()
+    expect(sms).toMatchObject({ authEnable: 0, newUserSignup: 0 })
+    expect(sms).not.toHaveProperty('adminSignup')
   })
 })

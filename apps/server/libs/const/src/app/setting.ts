@@ -51,6 +51,16 @@ export interface IWalnutAdminConstAppSettingCryptoHKDFKeys {
   API_SIGN: string
 }
 
+/**
+ * HKDF 派生 info 参数属于签名 / 加密不变量（ADR 0045：不变量留在代码 / 契约，
+ * 不能被 DB / env / 管理端配置放宽）。迁移自 `app_setting` 的 `app.crypto.hkdfInfo`；
+ * Policy Center 目录只读投影该常量，键名见同目录 `policy-setting.ts`。
+ */
+export const WalnutAdminConstCryptoHKDFInfo: Readonly<IWalnutAdminConstAppSettingCryptoHKDFKeys> =
+  Object.freeze({
+    API_SIGN: 'walnut-admin-api-sign-v1',
+  })
+
 // mfa setting keys
 export interface IWalnutAdminConstAppSettingMfaKeys {
   methodsRequiredCount: number
@@ -71,12 +81,8 @@ export interface IWalnutAdminConstAppSettingCapJSKeys {
 export interface IWalnutAdminConstAppSettingAuthEmailKeys {
   authEnable: number
   newUserSignup: number
-  /**
-   * admin realm 经邮箱 OTP 自助注册开关（BE-02，默认关闭）。
-   * `newUserSignup` 只开放 app realm 自助注册；admin 新账号必须由运营显式打开本开关，
-   * 且仍受端策略约束。旧 JSON 行缺该字段时按 `0`（关闭）读。
-   */
-  adminSignup: number
+  // adminSignup 已随共享注册统一到 app-only（ADR 0043）废弃；旧配置行里的残留字段
+  // 被 Policy Center schema 丢弃，OtpSettingService.getAdminSignupEnabled 仅作历史读兼容。
   sendEnable: number
   verifyFigure: number
   verifyTtl: number
@@ -90,12 +96,8 @@ export interface IWalnutAdminConstAppSettingAuthEmailKeys {
 export interface IWalnutAdminConstAppSettingAuthSmsKeys {
   authEnable: number
   newUserSignup: number
-  /**
-   * admin realm 经短信 OTP 自助注册开关（BE-02，默认关闭）。
-   * `newUserSignup` 只开放 app realm 自助注册；admin 新账号必须由运营显式打开本开关，
-   * 且仍受端策略约束。旧 JSON 行缺该字段时按 `0`（关闭）读。
-   */
-  adminSignup: number
+  // adminSignup 已随共享注册统一到 app-only（ADR 0043）废弃；旧配置行里的残留字段
+  // 被 Policy Center schema 丢弃，OtpSettingService.getAdminSignupEnabled 仅作历史读兼容。
   sendEnable: number
   verifyFigure: number
   verifyTtl: number

@@ -3,7 +3,7 @@ import type { DataSource } from 'typeorm'
 import { createHmac, randomBytes } from 'node:crypto'
 import * as http from 'node:http'
 import * as process from 'node:process'
-import { AppSettingRepositoryService } from '@walnut-server/app-domain'
+import { PolicyCenterService } from '@walnut-server/auth'
 import { AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstAppRealmDefaultRole } from '@walnut-server/const/role'
 import {
@@ -196,18 +196,17 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
   const runSuffix = String(randomBytes(3).readUIntBE(0, 3)).padStart(8, '0')
 
   async function enableWechat(options: { newUserSignup?: number } = {}): Promise<void> {
-    await dataSource.query(
-      `UPDATE app_setting SET setting_value = $1 WHERE setting_key = 'app.auth.wechat'`,
-      [
-        JSON.stringify({
-          authEnable: 1,
-          newUserSignup: options.newUserSignup ?? 1,
-          loginLimit: 10_000,
-          loginTtl: 60,
-        }),
-      ],
-    )
-    await app.get(AppSettingRepositoryService).extractAppSettingIntoCache()
+    // app.auth.wechat 已迁移 Policy Center：经统一策略写通道更新（schema/校验/投影）
+    await app.get(PolicyCenterService).updateFamilyValueSystem({
+      key: 'app.auth.wechat',
+      value: {
+        authEnable: 1,
+        newUserSignup: options.newUserSignup ?? 1,
+        loginLimit: 10_000,
+        loginTtl: 60,
+      },
+      reason: 'wechat api spec enable',
+    })
   }
 
   function miniClientHeaders(client: WalnutApiClient): Record<string, string> {
@@ -639,7 +638,7 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
       )
       expect(recreated[0].name).toBe('sys_user_wechat')
 
-      // down 删掉了 app.auth.wechat 行，up 以默认 authEnable=0 重建 —— 把测试通道重新打开
+      // 迁移已不写 app_setting 的 app.auth.wechat（Policy Center 族）；把测试通道重新打开
       await enableWechat({ newUserSignup: 1 })
     } finally {
       await runner.release()

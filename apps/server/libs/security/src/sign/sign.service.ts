@@ -1,10 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { Injectable } from '@nestjs/common'
-import {
-  AppTechCacheAppSettingsService,
-  AppTechCacheRsaService,
-  AppTechCacheSignService,
-} from '@walnut-server/cache'
+import { AppTechCacheRsaService, AppTechCacheSignService } from '@walnut-server/cache'
+import { WalnutAdminConstCryptoHKDFInfo } from '@walnut-server/const/app/setting'
 import isNil from 'lodash/isNil.js'
 import { SecuritySignHandShakeRequestDTO } from './sign.dto'
 
@@ -13,7 +10,6 @@ export class SecuritySignService {
   constructor(
     private readonly cacheSignService: AppTechCacheSignService,
     private readonly cacheRsaService: AppTechCacheRsaService,
-    private readonly appSettingCacheService: AppTechCacheAppSettingsService,
   ) {}
 
   /**
@@ -37,8 +33,8 @@ export class SecuritySignService {
     // 1. should have rsa pubkey in cache
     await this.cacheRsaService.getRsaPubKeyCache(deviceId)
 
-    const hkdfInfo = await this.appSettingCacheService.getCryptoHKDFInfo()
-    const API_SIGN = hkdfInfo.API_SIGN
+    // HKDF info 属于签名 / 加密不变量（ADR 0045），由代码常量拥有，不再读 app_setting
+    const API_SIGN = WalnutAdminConstCryptoHKDFInfo.API_SIGN
 
     const cached = await this.cacheSignService.getAesKeyCache(deviceId)
     if (!isNil(cached)) {

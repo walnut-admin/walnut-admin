@@ -6,14 +6,13 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
  * 小程序微信 Auth 基座（Batch A）。
  * 1. `sys_user_wechat`（`(app_id, openid)` 唯一、optional unionid、status、last_login_at；**不建 session_key 列**）。
  * 2. `sys_log_auth` 的 type CHECK 增加 `'wechat'`（DOWN 恢复原值集）。
- * 3. app 默认角色 `app-user`（固定 uuid，与常量 / seed 逐字一致；SELF / 零菜单）+ 设置
- *    `app.auth.wechat`（authEnable=0、newUserSignup=1、每分钟 20 次限流）。
+ * 3. app 默认角色 `app-user`（固定 uuid，与常量 / seed 逐字一致；SELF / 零菜单）；
+ *    `app.auth.wechat` 已迁 Policy Center 族，本迁移不再写 app_setting 迁移键。
  * 4. miniapp 端策略 `on_new_login=replace`（D-MP-6，避免同设备重登 40109）。
  * 5. 登录手机号/邮箱身份 `(type, purpose, value_hash)` 部分唯一兜底（有重复先审计失败）。
  * UP 幂等；DOWN 不自动删用户 / identity / 绑定数据（与 179344/179347 回滚口径一致）。
  */
 const APP_USER_ROLE_ID = '929c8e52-b0f6-5971-ad1b-39b3ff548d50'
-const APP_WECHAT_SETTING_ID = 'fc935c57-47e3-5a6b-ba53-24d9c080d923'
 
 const LOG_AUTH_TYPES_WITH_WECHAT = `type IN ('opaque', 'qrcode', 'otp', 'emailAddress', 'phoneNumber', 'github', 'gitee', 'googleFedCM', 'wechat')`
 const LOG_AUTH_TYPES_ORIGINAL = `type IN ('opaque', 'qrcode', 'otp', 'emailAddress', 'phoneNumber', 'github', 'gitee', 'googleFedCM')`
@@ -48,28 +47,14 @@ const UP_SQL = [
    VALUES ('${APP_USER_ROLE_ID}', 'app-user', 'app', '小程序默认用户', 0, true, 5)
    ON CONFLICT (realm, role_name) DO NOTHING`,
 
-  // ── 4. app.auth.wechat 设置 ────────────────────────────────────────────────
-  // 与 AppTechCacheAppSettingsService 的 defaultWechatConfig 逐字段一致。
-  `INSERT INTO app_setting
-     (id, setting_name, setting_key, setting_value, setting_type, remark)
-   VALUES (
-     '${APP_WECHAT_SETTING_ID}',
-     '小程序微信登录',
-     'app.auth.wechat',
-     '{"authEnable":0,"newUserSignup":1,"loginLimit":20,"loginTtl":60}',
-     'auth',
-     'authEnable: 1/0 微信小程序登录开关（默认关闭）；newUserSignup: 1/0 允许/禁止手机号验证后建号；loginLimit/loginTtl: 每 IP 每 TTL 秒的登录限流'
-   )
-   ON CONFLICT (setting_key) DO NOTHING`,
-
-  // ── 5. miniapp 端策略（D-MP-6）────────────────────────────────────────────
+  // ── 4. miniapp 端策略（D-MP-6）────────────────────────────────────────────
   `UPDATE auth_client_policy
       SET on_new_login = 'replace',
           replace_scope = 'same_client',
           updated_at = now()
     WHERE client_type = 'miniapp'`,
 
-  // ── 6. 登录身份唯一性兜底 ──────────────────────────────────────────────────
+  // ── 5. 登录身份唯一性兜底 ──────────────────────────────────────────────────
   // 审计：同一 (type='phoneNumber'/'emailAddress', purpose='login', value_hash) 若挂了
   // 多个用户，先让运维清理再重跑 —— 不在脏库上强加唯一索引（计划 §2.4 的风险登记）。
   `DO $$
@@ -107,9 +92,6 @@ const DOWN_SQL = [
           replace_scope = 'same_client',
           updated_at = now()
     WHERE client_type = 'miniapp'`,
-
-  // 设置行（只删本迁移的固定 id，避免误删运营改过的同键行）
-  `DELETE FROM app_setting WHERE id = '${APP_WECHAT_SETTING_ID}'`,
 
   // 角色：仅在无用户绑定时删除（有绑定则保留，避免静默清空 sys_user_role）
   `DELETE FROM sys_role

@@ -1,13 +1,10 @@
 import { Injectable } from '@nestjs/common'
-import { AppTechCacheAppSettingsService, AppTechCacheAuthzService } from '@walnut-server/cache'
+import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
+import { isWalnutAdminPolicyManagedSettingKey } from '@walnut-server/const/app/policy-setting'
 
 import { runAfterCommit } from '@walnut-server/db'
-import {
-  DataScopeService,
-  isWalnutDataScopeSettingKey,
-  SysRoleRepoService,
-} from '@walnut-server/system'
+import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { omitUndefined } from '@walnut-server/utils'
 
 import {
@@ -17,53 +14,52 @@ import {
 } from './dto/setting.dto'
 import { AppSettingRepositoryService } from './repo/setting.repo.service'
 import { AppSettingBasicRepository } from './setting.basic.repository'
-import { assertDefaultRoleAssignable } from './setting.role-validation'
+
+/**
+ * 通用 `app_setting` 写接口禁入策略 / 安全 / 访问配置键：
+ * 这些键已迁移到 Policy Center（schema / 校验 / CAS / revision / reason / observe-enforce）
+ * 或退化为代码不变量 / 去重合并；通用设置页不得绕过策略中心（ADR 0045）。
+ */
+function assertGenericSettingKeyWritable(key: string | null | undefined): void {
+  if (isWalnutAdminPolicyManagedSettingKey(key)) {
+    throw new WalnutAdminExceptionBadRequest({
+      _devMsg: `settingKey ${String(key)} 已迁移到 Policy Center / 代码不变量，不能通过通用 app_setting 接口写入；请使用策略中心 API（带 expectedVersion 与 reason）`,
+    })
+  }
+}
 
 /**
  * B4 迁移（service 层）：除 Mongo model 注入摘除（原本就未使用）外零逻辑改动；
  * 缓存刷新链路（create/update → extractAppSettingIntoCache）原样保留。
+ *
+ * 角色策略（app.functional.role）已迁移 Policy Center：其写入校验 / 版本 / epoch bump /
+ * 授权快照失效都在 PolicyCenterService.afterFamilyMutation 收口，本服务只处理通用设置。
  */
 @Injectable()
 export class AppSettingService {
   constructor(
     private readonly settingBasicRepo: AppSettingBasicRepository,
     private readonly cacheAppSettingsService: AppTechCacheAppSettingsService,
-    private readonly cacheAuthzService: AppTechCacheAuthzService,
     private readonly settingRepoService: AppSettingRepositoryService,
-    private readonly dataScopeService: DataScopeService,
-    private readonly roleRepoService: SysRoleRepoService,
   ) {}
 
   /**
-   * 写通道收口（/ L2，关闭 DESIGN-ISSUES）：重提取 APP:SETTING + 按需 bump 数据权限 epoch，两者同包在 `runAfterCommit` 里 —— 事务内推迟到提交后（无事务时就地执行），且 bump 一定发生在新设置进缓存之后（新世代的首个描述符计算必须读到新设置；同进程 APP:SETTING memo 已在 setAppSettings 里清掉）。
-   * `app.functional.role` 判定吃 before/after 两个 key：改名**离开**该键同样要 bump（effective roleMode 会回落到默认值）。方向只会失效，多 bump 无害。
+   * 写通道收口：重提取 APP:SETTING 投影（含 Policy Center 迁移键）在 `runAfterCommit` 里 ——
+   * 事务内推迟到提交后（无事务时就地执行），同进程 APP:SETTING memo 会在 setAppSettings 清掉。
    */
-  private async refreshSettingsAndBumpEpochIfNeeded(
-    ...settingKeys: Array<string | null | undefined>
-  ): Promise<void> {
+  private async refreshSettingsAfterWrite(): Promise<void> {
     await runAfterCommit(async () => {
       await this.settingRepoService.extractAppSettingIntoCache()
-
-      if (settingKeys.some(isWalnutDataScopeSettingKey)) {
-        await this.dataScopeService.bumpEpoch()
-        // 配置收紧/放宽不强制重登 —— 只清用户授权快照，下一请求按新
-        // roleMode 重算（不 INCR 版本）。
-        await this.cacheAuthzService.invalidateAllAuthzSnapshots()
-      }
     })
   }
 
   // base CRUD
   async create(dto: AppSettingDTOCreateRequest) {
-    // 写通道收口：defaultRole 不能是 safe role / root / developer / 停用 /
-    // 跨 realm 角色；非法值在落库前拒绝（40000/40099）。
-    if (dto.settingKey === WalnutAdminConstAppSettingKeys.APP_FUNCTIONAL_ROLE) {
-      await assertDefaultRoleAssignable(dto.settingValue, this.roleRepoService)
-    }
+    assertGenericSettingKeyWritable(dto.settingKey)
 
     const created = await this.settingBasicRepo.create(dto)
 
-    await this.refreshSettingsAndBumpEpochIfNeeded(dto.settingKey)
+    await this.refreshSettingsAfterWrite()
 
     return created
   }
@@ -73,24 +69,16 @@ export class AppSettingService {
   }
 
   async update(id: string, dto: AppSettingDTOUpdateRequest) {
-    // 改名离开 app.functional.role 也要 bump —— 更新前读旧 key（app_setting 是低写小表，
-    // 多一次点查可接受；repo 的 update 内部读不回传 before）
     const before = await this.settingBasicRepo.readById(id)
 
-    // 真 PATCH 语义下按「更新后的有效值」校验：只改 settingName 时
-    // dto.settingValue 是 undefined，必须回落到库内旧值，不能跳过校验。
-    const effectiveKey = dto.settingKey ?? before.settingKey
-    if (effectiveKey === WalnutAdminConstAppSettingKeys.APP_FUNCTIONAL_ROLE) {
-      await assertDefaultRoleAssignable(
-        dto.settingValue ?? before.settingValue,
-        this.roleRepoService,
-      )
-    }
+    // 迁移键的 legacy 行也不允许经通用接口改写（改名离开 / 改名进入都拒绝）
+    assertGenericSettingKeyWritable(before.settingKey)
+    assertGenericSettingKeyWritable(dto.settingKey)
 
     // 真 PATCH（F2）：未提供的键保持 undefined 且不进 UPDATE
     const updated = await this.settingBasicRepo.update(id, omitUndefined(dto))
 
-    await this.refreshSettingsAndBumpEpochIfNeeded(before.settingKey, dto.settingKey)
+    await this.refreshSettingsAfterWrite()
 
     return updated
   }

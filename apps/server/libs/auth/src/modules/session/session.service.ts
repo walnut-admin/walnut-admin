@@ -4,12 +4,13 @@ import { Buffer } from 'node:buffer'
 import { createHash, hkdfSync, randomBytes } from 'node:crypto'
 import { Injectable, Logger, Optional } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
-import { AppTechCacheAppSettingsService, AppTechCacheService } from '@walnut-server/cache'
+import { AppTechCacheService } from '@walnut-server/cache'
 import {
   WalnutAdminConstAppCacheKeys,
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
+import { WalnutAdminConstCryptoHKDFInfo } from '@walnut-server/const/app/setting'
 import { WalnutAdminExceptionSessionAbsoluteExpired } from '@walnut-server/exceptions/business/auth'
 import { AuthEventBusService } from '@walnut-server/observability'
 import { AppTokenService } from '@walnut-server/token'
@@ -62,10 +63,9 @@ export class AuthSessionService {
   constructor(
     private readonly cacheService: AppTechCacheService,
     private readonly tokenService: AppTokenService,
-    private readonly appSettingCahceService: AppTechCacheAppSettingsService,
     // 会话撤销事件 → socket 层主动断开已建立连接。
     // 可选注入：EventEmitterModule 在 api / worker 都由 AppTechCoreModule 带上；
-    // 纯单测可只构造前三个参数（不装 emitter 时事件面静默跳过）。
+    // 纯单测可只构造前两个参数（不装 emitter 时事件面静默跳过）。
     @Optional() private readonly eventEmitter?: EventEmitter2,
     // R3-B1：跨实例事件总线。注入后由它统一「本地 emit + Redis publish」；
     // 未注入（旧单测 / 无观测组合）时回落 eventEmitter，语义不变。
@@ -291,15 +291,15 @@ export class AuthSessionService {
         return null
       }
 
-      // 1.1 从 Cache 获取 Crypto HKDF 配置
-      const cryptoHKDFConfig = await this.appSettingCahceService.getCryptoHKDFInfo()
+      // 1.1 HKDF info 是签名 / 加密不变量（ADR 0045），代码常量唯一真源
+      const hkdfInfo = WalnutAdminConstCryptoHKDFInfo.API_SIGN
 
       // 2. 使用 HKDF 派生签名密钥
       const derivedKey = hkdfSync(
         'sha256',
         Buffer.from(authSessionKeyHash), // IKM: session root 密钥的前 2 字节
         Buffer.from(aesKey, 'utf8'), // salt: 设备握手密钥
-        Buffer.from(cryptoHKDFConfig.API_SIGN, 'utf8'), // info: 用途标识
+        Buffer.from(hkdfInfo, 'utf8'), // info: 用途标识
         32, // length: 输出 32 字节
       )
 
