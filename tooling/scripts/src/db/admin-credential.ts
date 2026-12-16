@@ -76,9 +76,8 @@ export function hashIdentityValue(plain: string, salt: string): string {
 /**
  * OPAQUE 的 `server` identifier —— 必须与 UI 登录**逐字一致**。
  *
- * 真源是 `apps/admin/src/store/modules/user/user-auth.ts` 的 `opaqueServerIdentifier`
- * （那行注释是 JUST DO NOT CHANGE THIS）；后端登录链路（`opaque.core.service.ts` /
- * `opaque.user.service.ts`）传的 `app.name` 也是同一个值。
+ * 真源是 `apps/admin/src/const/auth.ts` 的 `OPAQUE_SERVER_IDENTIFIER`；后端登录链路
+ * （`opaque.core.service.ts` / `opaque.user.service.ts`）传的 `app.name` 也是同一个值。
  */
 export const OPAQUE_SERVER_IDENTIFIER = 'walnut-admin'
 
@@ -134,9 +133,9 @@ export function buildPasswordIdentity(
     userIdentifier: userName,
     registrationRequest,
   })
-  // identifiers 必须与 UI 登录（`user-auth.ts` 的 AuthWithOpaque）逐字一致，否则 --admin 造出的
-  // 口令登不进 UI（复核发现：注册时不带 identifiers、登录时带，client.finishLogin
-  // 会直接返回 undefined）。注意这只修**新生成**的凭证：已经存在的旧凭证行仍绑着旧口径，
+  // identifiers 必须与 UI 登录（`apps/admin/src/const/auth.ts` 的 OPAQUE_SERVER_IDENTIFIER，
+  // AuthWithOpaque 消费）逐字一致，否则 --admin 造出的口令登不进 UI（注册不带 / 登录带，
+  // client.finishLogin 返回 undefined）；只修新凭证，已有旧凭证行仍绑旧口径。
   const { registrationRecord } = client.finishRegistration({
     clientRegistrationState,
     registrationResponse,
