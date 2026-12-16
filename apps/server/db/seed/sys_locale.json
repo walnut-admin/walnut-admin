@@ -19059,7 +19059,7 @@
     "id": "5d1cecd7-1512-47be-8f90-c9c01edf1c77",
     "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
     "key": "app.selfService.security.password.statusResetRequired",
-    "value": "当前口令为旧格式，需通过验证码重新设置。",
+    "value": "当前口令格式不受支持，需通过验证码重新设置。",
     "created_at": "2026-12-16T00:00:00.000Z",
     "updated_at": "2026-12-16T00:00:00.000Z"
   },
@@ -19067,7 +19067,7 @@
     "id": "e5339171-015e-421b-bdc8-5c934069b512",
     "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
     "key": "app.selfService.security.password.statusResetRequired",
-    "value": "Your current password uses a legacy format and must be reset with a verification code.",
+    "value": "Your current password uses an unsupported format and must be reset with a verification code.",
     "created_at": "2026-12-16T00:00:00.000Z",
     "updated_at": "2026-12-16T00:00:00.000Z"
   },
@@ -19459,7 +19459,7 @@
     "id": "5307103c-113c-48a4-8fea-822a17827cbe",
     "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
     "key": "security.opaque.desc.resetRequired",
-    "value": "当前口令为旧格式，请通过「忘记密码」用验证码重新设置。",
+    "value": "当前口令格式不受支持，请通过「忘记密码」用验证码重新设置。",
     "created_at": "2026-12-16T00:00:00.000Z",
     "updated_at": "2026-12-16T00:00:00.000Z"
   },
@@ -19467,7 +19467,4423 @@
     "id": "874e5147-e0f3-42c2-a2b4-1847aad245ab",
     "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
     "key": "security.opaque.desc.resetRequired",
-    "value": "Your current password uses a legacy format. Reset it via Forgot Password with a verification code.",
+    "value": "Your current password uses an unsupported format. Reset it via Forgot Password with a verification code.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7d9c8808-4e56-4c15-b3ce-df674c09ca55",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.menu.system.policyCenter",
+    "value": "策略中心",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d423bfcc-b512-4f58-be1d-7a72cb26c02d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.menu.system.policyCenter",
+    "value": "Policy Center",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "68868ff6-91a1-48b4-b4b2-ff167b5fed1e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.title",
+    "value": "策略中心",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e23920ed-1488-48c9-ba78-68ea765343ab",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.title",
+    "value": "Policy Center",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2a1d1d16-4c89-4cc1-9d64-34f658f8ecbc",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.description",
+    "value": "统一查看有类型策略族的目录、有效值、模式、限时例外与历史回滚，并提供不写库的干跑仿真。所有写操作都需要填写原因并写入审计日志。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5bf985f0-ef39-4c31-9b0f-33e00ccdad7f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.description",
+    "value": "Inspect the typed policy catalog, effective values, modes, time-bound exceptions and revision history, and dry-run simulations without writing. Every write requires a reason and is written to the audit log.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9fbeea95-2963-42f4-b358-850ef7d76da9",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.visitorReadonly",
+    "value": "当前为访客账号（只读）。策略中心管理接口不对访客开放。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5b93adbc-e70a-4b64-8e23-a311d5da81e1",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.visitorReadonly",
+    "value": "You are signed in as a read-only visitor. Policy Center management APIs are not available to visitors.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f4d5dbdf-19f5-4c56-a9f4-3bddc123aebc",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.noListPermission",
+    "value": "当前账号缺少查看策略中心的权限（system:policy-center:list）。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7d1a052a-01a1-451b-97aa-434780e9d970",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.noListPermission",
+    "value": "This account lacks permission to view the Policy Center (system:policy-center:list).",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "fd6e2007-52eb-4312-a3ea-e110d523a114",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.noReadPermission",
+    "value": "当前账号缺少读取策略中心详情的权限（system:policy-center:read）。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cad906e5-0488-4a0f-ae36-329f7dbda154",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.noReadPermission",
+    "value": "This account lacks permission to read Policy Center details (system:policy-center:read).",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e5981d7d-0490-45c7-bbd5-7cfa812e7be0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.noUpdatePermission",
+    "value": "当前账号缺少更新策略值的权限（system:policy-center:update）。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "bcd32641-729d-41ca-bfa2-f116f697f7d9",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.noUpdatePermission",
+    "value": "This account lacks permission to update policy values (system:policy-center:update).",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "044e5ec0-890b-4d3c-997d-454d6fb9b034",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.noSimulatePermission",
+    "value": "当前账号缺少运行策略仿真的权限（system:policy-center:simulate）。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "bf898a82-5482-4299-8f38-2a4ecbc70925",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.noSimulatePermission",
+    "value": "This account lacks permission to run policy simulations (system:policy-center:simulate).",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a6e346f3-aecf-46e0-94e3-ab089eb1a58c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.noRollbackPermission",
+    "value": "当前账号缺少回滚策略历史的权限（system:policy-center:rollback）。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "edb69ad2-cd39-445b-bebe-99bf8dd4cbf6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.noRollbackPermission",
+    "value": "This account lacks permission to roll back policy revisions (system:policy-center:rollback).",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b31fc5a3-0478-4585-9b46-8ebef386fa95",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.readOnly",
+    "value": "只读",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "365aded2-9ed9-474f-a7f3-0a9c5e30ac91",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.readOnly",
+    "value": "Read-only",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c3cfd686-286b-4736-9688-72a67fdb0fd2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.refresh",
+    "value": "刷新",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "58c1e72b-5ce3-445d-8a3e-594c9ca3a63c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.refresh",
+    "value": "Refresh",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "68fa28f6-59d6-4dac-bd57-6852c7e8b7f4",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.retry",
+    "value": "重试",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3ee9f333-403c-4a51-9b05-5873fba1c8a0",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.retry",
+    "value": "Retry",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cfcc991d-6aa2-4c1d-a7ad-8e32fbaa5801",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.loadError",
+    "value": "加载策略中心数据失败",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9ddfd800-4af7-4d53-8d92-ddce241e2522",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.loadError",
+    "value": "Failed to load Policy Center data",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4bc4b7c7-7a29-4e09-b1af-76e7d8a4a44a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.empty",
+    "value": "暂无数据",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d45762bf-e405-4496-8c86-97864c65d690",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.empty",
+    "value": "No data",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "20521dd4-7f9a-4c14-89b9-ca6ee385136c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.requestError",
+    "value": "操作失败",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9c71d0ef-e1d9-4a90-a180-623f1e7f7164",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.requestError",
+    "value": "Operation failed",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8cb8482f-4783-421f-b2d7-600785d79b27",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.message.saveSuccess",
+    "value": "策略已更新",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8ce23d7f-750a-483a-8aa4-69c515d22f75",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.message.saveSuccess",
+    "value": "Policy updated",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "59b5ba15-34a6-4112-af26-1c531a64c8ac",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.detailError",
+    "value": "读取策略详情失败",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b0baf528-e931-45e4-b3db-43d53599307a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.detailError",
+    "value": "Failed to load policy details",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2bbf3ba2-19de-4315-a59d-2f90b4549ec5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.conflictMessage",
+    "value": "策略已被其他管理员更新，已为你刷新最新数据，请核对后重新提交。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b8417899-c042-4856-9d9a-3834d94db669",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.conflictMessage",
+    "value": "The policy was updated by another administrator. The latest data has been refreshed; please review and submit again.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "126b5f41-4f38-4f1b-8392-ac3ec3f9d2f7",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.catalogVersion",
+    "value": "目录版本 v{version}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7aa497d3-52ea-4ea4-b3eb-9f9f08038c50",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.catalogVersion",
+    "value": "Catalog v{version}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1a52354e-04ac-4f4e-96c3-372de67ec4e5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.catalogHash",
+    "value": "目录哈希",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "853aae99-5e18-45a8-b7dc-5c375b9006b4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.catalogHash",
+    "value": "Catalog hash",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5605403a-bd21-49a9-b8c1-133d9f0f794b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.readFailedAlert",
+    "value": "部分策略读取失败，已按 fail-closed 回落值展示；请检查存储与缓存状态。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c6f367be-ee73-421f-818f-8eea3aa8adcb",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.readFailedAlert",
+    "value": "Some policies failed to read and are showing fail-closed fallback values; check storage and cache health.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c2205730-1657-490a-9f29-915da7af068f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.tab.catalog",
+    "value": "策略目录与有效值",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "43a8c26e-9b34-40c6-ab06-2f2ca8a7a6e2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.tab.catalog",
+    "value": "Catalog & Effective Values",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "05af6e88-4fbc-4fd9-b0cc-4932f943e9bd",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.tab.revisions",
+    "value": "历史与回滚",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f2843796-cc23-4a89-a7d5-7e46f993ad92",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.tab.revisions",
+    "value": "History & Rollback",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1ebc221c-cb53-4a95-884f-4951a8981dd5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.tab.modes",
+    "value": "模式",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0cc1a218-2c95-489a-808a-621f30465fae",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.tab.modes",
+    "value": "Modes",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6559ceb0-9a41-4ffb-af7b-ca2ee9d6c964",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.tab.exceptions",
+    "value": "限时例外",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5a178063-86cf-4834-ac8b-29e4b25ba424",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.tab.exceptions",
+    "value": "Exceptions",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a9c1e2d3-0188-4488-8e3e-3e6ed4b53768",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.tab.simulate",
+    "value": "仿真干跑",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "07f1509d-76a1-44e7-9b71-4a3e65e376e6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.tab.simulate",
+    "value": "Simulate",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e3004155-0e8c-46ea-bda0-e0cb5dea757f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.action.view",
+    "value": "查看",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1587bfb9-2fed-4802-a176-afb47d7ef87b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.action.view",
+    "value": "View",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "96d33221-7cad-4f99-b1e6-0831b21d726d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.action.edit",
+    "value": "编辑",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c55f2ddf-bf29-4526-b08b-ea5e023fe37f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.action.edit",
+    "value": "Edit",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b63cfec9-ac48-4f91-8e69-00a1291b6690",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.action.cancel",
+    "value": "取消",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4c3250f0-8dfc-48ac-8ac5-900d7a31b10a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.action.cancel",
+    "value": "Cancel",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5fa12304-e3b8-40df-8161-79fd9a1c478a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.action.close",
+    "value": "关闭",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f5cc518c-276c-4e59-a55d-a27ea01d361b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.action.close",
+    "value": "Close",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "455580f3-ade0-4ea4-bf14-9438527d1e1b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.action.save",
+    "value": "保存",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "adf9fed5-c67e-481c-a5a6-2f28ba8252d6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.action.save",
+    "value": "Save",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9198332d-d294-4a9f-915b-2f45c7e5fc63",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.action.apply",
+    "value": "应用筛选",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "34b69a0b-736a-478e-9aec-d696353e9907",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.action.apply",
+    "value": "Apply",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f33ce802-8e9f-4f03-a92a-229b7eb40707",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.action.reset",
+    "value": "重置",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0b1d11f2-94ba-4f26-9a65-f778d838b001",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.action.reset",
+    "value": "Reset",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "045f005b-b55e-40ad-93cc-b330f27cbb30",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.action.rollback",
+    "value": "回滚",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "84a589d0-3fd6-4b5d-b9fc-ac7411b2e56c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.action.rollback",
+    "value": "Roll back",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "359275df-3b17-4467-9a38-8115d32c3bb1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.action.changeMode",
+    "value": "调整模式",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "83e98060-55a8-4c72-b85d-db0a506949c5",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.action.changeMode",
+    "value": "Change mode",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c0464447-f653-45a5-88b4-c41752c5063f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.action.simulate",
+    "value": "运行仿真",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c536e33b-5a84-46fd-b4be-e6922937df6f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.action.simulate",
+    "value": "Run simulation",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a6b0da25-c19f-4734-9814-adf16170b9f5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.action.running",
+    "value": "运行中…",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c589e806-e507-4902-96b4-024317b5b0f7",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.action.running",
+    "value": "Running…",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8537b543-33dd-4fab-85de-0fbb773c4f89",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.action.clear",
+    "value": "清空",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ffddeab3-6c50-4b66-8880-6a87f7a98b15",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.action.clear",
+    "value": "Clear",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "aa43571a-acd8-41c7-a42e-e5f9d4fdea9e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.action.detail",
+    "value": "详情",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "88d190ad-dcfd-4b78-aae4-df4088366cc4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.action.detail",
+    "value": "Details",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a737e217-79d4-4e6d-851a-3accdc3856ae",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.loading",
+    "value": "加载中…",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "be46baf4-01ee-4941-bbdc-270c4ef817af",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.loading",
+    "value": "Loading…",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c31030c2-ba2b-40a0-84aa-2b79e47880f1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.total",
+    "value": "共 {total} 条",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0621f82c-7416-4cc7-82bd-979151538463",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.total",
+    "value": "{total} total",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f4fd00b6-dc80-47ba-8d61-f7c4f6290f68",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.scopeGlobal",
+    "value": "全局",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "47ed8281-68c6-4e63-8335-60d5cab77404",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.scopeGlobal",
+    "value": "Global",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "59edcee8-31c9-4d0a-b398-68e3de277d6b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.unknown",
+    "value": "未知",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "de633186-c3b4-4eac-b12d-e7c7d1c28643",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.unknown",
+    "value": "Unknown",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "63b86270-a415-47f7-b108-05334b684b22",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.filter.key",
+    "value": "策略族",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "63caf562-f023-4cba-9988-ba99428373e5",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.filter.key",
+    "value": "Policy family",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2883fb54-b0eb-4e8c-a7c2-5e3bdcd69cd9",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.filter.realm",
+    "value": "账号域",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2e0720a1-c6b3-42a9-befe-4a7865e6f3d8",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.filter.realm",
+    "value": "Realm",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1abd6934-de57-4d79-8929-c9c7077f6866",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.filter.clientType",
+    "value": "客户端类型",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b349248e-e4c0-4b00-9f14-0df2cf9b9aee",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.filter.clientType",
+    "value": "Client type",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6ca85f59-c0c9-4272-b40c-b59d92f1c934",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.filter.groupBy",
+    "value": "分组方式",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "78a106a6-9263-4c21-83b7-68823ced419e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.filter.groupBy",
+    "value": "Group by",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4f2fa78b-d480-477a-9110-03f704641998",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.filter.groupByBoundary",
+    "value": "边界类别",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "96762d3f-dc47-4faa-bf1e-c689ba11d57a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.filter.groupByBoundary",
+    "value": "Boundary class",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4f0e5ee0-bc74-44c3-a0b9-d251311b9888",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.filter.groupBySource",
+    "value": "有效值来源",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b67d01ec-1953-4480-92ad-2a4c27bf4331",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.filter.groupBySource",
+    "value": "Value source",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3dfbdf96-4241-4486-bc68-0092fa36b6f8",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.filter.all",
+    "value": "全部",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "35ad7341-b9e5-47f4-9916-42dc511e0cbb",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.filter.all",
+    "value": "All",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "08b969fd-3b6e-486e-9bf7-326adad17ece",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.col.key",
+    "value": "策略族",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9ae60456-7d7f-4304-959b-9e68d978e474",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.col.key",
+    "value": "Policy family",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9612ba8e-e8f6-4cfd-b193-de57ee452977",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.col.group",
+    "value": "分组",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0de9ebe9-eae4-4cf9-81dd-2d4771be2f9f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.col.group",
+    "value": "Group",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0a8d77fc-d174-4e51-abc0-50e47ff272d2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.col.boundary",
+    "value": "边界类别",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7b6e3539-96db-4433-957e-e01273e689d7",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.col.boundary",
+    "value": "Boundary class",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "63c2bd65-9c95-40e1-9281-064742f683ba",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.col.source",
+    "value": "来源",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "95e574ae-4577-4dec-84e4-d1263774151e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.col.source",
+    "value": "Source",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "fe43df87-756b-42a3-b872-de9eceea5b96",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.col.value",
+    "value": "有效值",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6c6fe3a2-3572-4a7a-8493-9ebcc37b6505",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.col.value",
+    "value": "Effective value",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b2fe5a90-4841-440c-aaa2-42d96f5b3105",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.col.version",
+    "value": "版本",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "011ac00a-591b-4342-a9cf-120fefdb5a17",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.col.version",
+    "value": "Version",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "896bd69d-e367-48d3-a28e-a8029349a039",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.col.mode",
+    "value": "模式",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "306837c3-f3bf-4eaa-ba83-c927afa6745d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.col.mode",
+    "value": "Mode",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "964a1b29-fe06-4bc0-8696-49b018b6128b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.col.expiresAt",
+    "value": "到期时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "02bd0a34-ed98-4540-a939-2989375d71eb",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.col.expiresAt",
+    "value": "Expires at",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4854a8b6-e6f5-4837-9623-5a1cbc0572fd",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.col.updatedAt",
+    "value": "更新时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0948c23c-87b1-48d3-985c-3ddb144e2a6c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.col.updatedAt",
+    "value": "Updated at",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f0abc75e-1599-4f10-88ed-e4b693034d74",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.col.state",
+    "value": "状态",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0f6b0ac9-79a9-43aa-92f7-7e07412bb9be",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.col.state",
+    "value": "State",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "671cfa3d-d9d6-462f-8ba6-4f499b518e05",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.col.note",
+    "value": "备注",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c1d8c444-4c0f-4e46-b49e-ebb45b5bce24",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.col.note",
+    "value": "Note",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "644b4baa-f9b3-4f6a-bcf4-f3bbf2064695",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.col.actions",
+    "value": "操作",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ebca1576-d70a-46a8-9992-5ee95ab021d7",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.col.actions",
+    "value": "Actions",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ba330558-36af-4fe3-991a-cfb542239639",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.boundary.invariant",
+    "value": "不变量 / 只读",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dbbae7b4-52e8-42ba-a3fd-7113ec2464c0",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.boundary.invariant",
+    "value": "Invariant",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "86b6dbaf-066a-46db-84a1-815b4645507b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.boundary.boundedTunable",
+    "value": "有界可调",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b963189d-201b-41ee-a52c-22e4f357be35",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.boundary.boundedTunable",
+    "value": "Bounded tunable",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "23427ed9-5418-42ac-b35a-090a88afdc6f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.boundary.timeBoundException",
+    "value": "限时例外",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ff0d4b8a-04c2-44e3-a017-5166f2a8c3b6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.boundary.timeBoundException",
+    "value": "Time-bound exception",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a66dc2c6-b842-454c-afaa-327c4740d422",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.boundary.bootstrapKillSwitch",
+    "value": "启动 / 应急开关",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2478c524-383d-4a6a-9c21-cac8ce5bd195",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.boundary.bootstrapKillSwitch",
+    "value": "Bootstrap / kill switch",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7e49bb48-9b56-4774-abff-df95a8b8cd45",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.source.clientPolicy",
+    "value": "端策略行",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "33fdbd74-b0b2-40f4-a398-7baf1889ac7a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.source.clientPolicy",
+    "value": "Client policy",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "918b1ed3-94e8-4e12-a695-1dc185e5eb1c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.source.policyCenter",
+    "value": "策略中心",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e53217b3-5e99-42a5-bfa3-c2c53de31bc7",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.source.policyCenter",
+    "value": "Policy Center",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6d7523d0-9248-475f-8939-d1f25b456374",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.source.legacyAppSetting",
+    "value": "旧 app_setting",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1739b823-2231-458c-be95-3fd7dc4936f1",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.source.legacyAppSetting",
+    "value": "Legacy app_setting",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3bd6a68b-e2f8-4c3b-92cd-92db6d6f0ebc",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.source.contract",
+    "value": "契约不变量",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b2584c2a-58ac-452e-a9c2-33f4ffb8d1f7",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.source.contract",
+    "value": "Contract invariant",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "64d087e9-35a0-4e13-aa85-a01845688d22",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.source.env",
+    "value": "环境变量",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ac028792-9ad2-43b0-8717-4250402dd904",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.source.env",
+    "value": "Environment",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e9a111be-5246-4c71-97ca-74da73b12071",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.source.default",
+    "value": "默认值",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "95e1732d-d40f-4993-b2c5-83e11dc5ea34",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.source.default",
+    "value": "Default",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "daf67c39-0421-44f8-8d93-5eea793c15d5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.source.invalid",
+    "value": "非法值",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ece76468-6ea2-4ff8-8b8d-40f674c58c61",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.source.invalid",
+    "value": "Invalid",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d1101d35-d0dd-41e7-98c1-3adf4394e319",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.source.readFailed",
+    "value": "读取失败",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8589803b-f7f7-4477-a9a2-39b7261db444",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.source.readFailed",
+    "value": "Read failed",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "faf447d1-7c1c-4190-9709-a0209731b6ae",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.source.unknown",
+    "value": "未知来源",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b786c07f-4ccc-4bc1-8aa4-fafae8bea3ce",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.source.unknown",
+    "value": "Unknown source",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0fe4e17c-258d-4162-8bbd-114ddf8502bf",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.mode.enforce",
+    "value": "强制",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "988d350e-a4cf-490c-8467-70090646e190",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.mode.enforce",
+    "value": "Enforce",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2aafa4c0-675d-4195-b3c6-16e5d7ced9de",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.mode.observe",
+    "value": "观察",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d5d2b01e-a3ba-468e-b317-947deadefc16",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.mode.observe",
+    "value": "Observe",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "60dfcef7-3827-4fa3-83a8-f3824f928e1a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.mode.expired",
+    "value": "观察已到期（按 enforce）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "af3776cb-e0e0-449a-8825-91999b43bcbf",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.mode.expired",
+    "value": "Observe expired (enforce)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ddb61dd7-754d-42a6-9365-4438a1cc76b6",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.mode.alwaysEnforce",
+    "value": "恒 enforce",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5ba14aa1-afc1-4f5b-93bf-e6512f3f3e39",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.mode.alwaysEnforce",
+    "value": "Always enforce",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "95d5406a-b007-44ac-af19-216cb01f986b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.mode.observeUntil",
+    "value": "观察至 {time}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f0c57f73-a1cf-4015-8a4d-2af2e3d8fdf0",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.mode.observeUntil",
+    "value": "Observe until {time}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2d1dd000-5335-46ec-9e5e-b6c85a8d14c6",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.state.editable",
+    "value": "可编辑",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "447d78dd-61f7-4af1-bc44-e03ba6cf39e3",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.state.editable",
+    "value": "Editable",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f8a57bac-071b-4b8d-85ad-e46cd6d40825",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.state.readOnly",
+    "value": "只读",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "915248bc-291e-40bd-b8e7-5e42708aeca4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.state.readOnly",
+    "value": "Read-only",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "458892c3-fc84-4f2b-8fe2-84b1f32da19c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.state.readOnlyInvariant",
+    "value": "不变量只读，不可由策略中心修改",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "020b7c80-5531-44ff-b279-dd09bece84f4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.state.readOnlyInvariant",
+    "value": "Invariant is read-only and cannot be edited in Policy Center",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c7f7102c-4042-43f5-ac35-2bd35f0f6e6d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.state.readOnlyNonEditable",
+    "value": "该策略族只读（由代码 / 专用通道管理）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dc7801c9-d938-407e-bc34-36ea38d9f2af",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.state.readOnlyNonEditable",
+    "value": "This policy family is read-only (managed by code or a dedicated channel)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d3972cbd-9a5d-4a6d-b8fd-6b03f548d578",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.state.readOnlyDedicated",
+    "value": "端策略行由「认证策略」页专用端点维护",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "66acba8a-1a46-41f4-a433-df3ea80cfbee",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.state.readOnlyDedicated",
+    "value": "Client policies are managed by the dedicated Auth Policy page",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b0a13688-126b-42df-99ff-533fa30b0581",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.state.readOnlyMissingDescriptor",
+    "value": "目录缺少该策略族描述符",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "84b913cc-9ac5-4154-b41f-cd1b73fc3822",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.state.readOnlyMissingDescriptor",
+    "value": "Catalog descriptor is missing for this policy family",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "26a07020-b2a1-4d23-bcca-7e4f74b39811",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.state.readOnlyNoPermission",
+    "value": "当前账号只读，缺少更新权限",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0631ffb4-1b47-491d-9064-89489b28264b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.state.readOnlyNoPermission",
+    "value": "Read-only account: update permission is required",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0bfce8e9-351a-4188-a5b1-b25bc2e05d68",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.titleEdit",
+    "value": "编辑策略族值",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "71f98c66-8781-4185-b1ae-28954ce9f171",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.titleEdit",
+    "value": "Edit Policy Family Value",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9ea7efa8-e4bf-483d-9fe4-4d95bf5ccff3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.titleRead",
+    "value": "策略族详情",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "00da41a1-1d0a-4ebb-ac8b-19d3cb930cca",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.titleRead",
+    "value": "Policy Family Details",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "aedf2b3e-c7e1-406f-97a1-f048d2e4205b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.readOnlyNotice",
+    "value": "当前为只读模式，不能修改该策略族值。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "85bfb6e1-f1bc-4a6b-a544-35a41b1f9ff3",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.readOnlyNotice",
+    "value": "Read-only mode: this policy family value cannot be edited.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2225acb8-18a5-4ec1-b689-9e2587b73397",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.description",
+    "value": "说明",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f3793dd0-3f6f-4886-843a-64d9aa084268",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.description",
+    "value": "Description",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "020cba8d-92da-45b6-884b-ee26bdd12f3e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.metadata",
+    "value": "元数据",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "89c3b2f2-d2f9-40bd-873d-b20d1d7885a8",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.metadata",
+    "value": "Metadata",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "63b34720-e383-484b-bfab-917f000f8c12",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.currentValue",
+    "value": "当前有效值",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "136a0fcb-4412-4062-b104-75e181d41e6f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.currentValue",
+    "value": "Current effective value",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "706c90c1-5c56-41a3-8a8b-8586f2a9153d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.draft",
+    "value": "待提交值",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "131e01af-5564-42a2-ad8c-a847191229b2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.draft",
+    "value": "Draft value",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4dc1cec7-0ff2-4ad4-8651-670ff3452e5e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.schema",
+    "value": "Schema",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f3a12e65-8626-45c5-a496-81b226d5a48b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.schema",
+    "value": "Schema",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5b7a4046-ca31-453d-bc61-980c51fdd9c1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.constraints",
+    "value": "约束",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d96f7e38-b6b4-4985-9121-8e25eab4eb17",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.constraints",
+    "value": "Constraints",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ff38a478-57bc-4597-ad5f-2ff524fbb7e1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.priority",
+    "value": "优先级",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2c2e9593-ee81-49c1-941d-9f63621d3f21",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.priority",
+    "value": "Priority",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "53e313bd-6950-4726-9140-0505406566da",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.owner",
+    "value": "责任方",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d71ab614-1991-4660-aa19-cf77c67775c4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.owner",
+    "value": "Owner",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "59b08e3a-09e3-4f56-98df-7d46842e463a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.consumers",
+    "value": "消费方",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a321f3fb-7d3e-46e1-a6bd-e9791af8ad97",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.consumers",
+    "value": "Consumers",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4adde274-bb6a-4fb0-858e-eba4f314eefd",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.source",
+    "value": "来源",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ce1bc6a0-f021-4b19-8df5-b1200553fa99",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.source",
+    "value": "Source",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "61e3c190-7083-484e-a381-cd63a9d3c006",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.valueHash",
+    "value": "值哈希",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "407ad335-332e-433c-99c1-c2930a679164",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.valueHash",
+    "value": "Value hash",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d53b494a-9496-450e-8af1-010f30bdcd43",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.updatedAt",
+    "value": "更新时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "42640927-810b-4966-99e9-4ecb15694a8b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.updatedAt",
+    "value": "Updated at",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f0641005-5074-4879-8955-a6e79b3a0955",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.note",
+    "value": "备注",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6d4dbaf5-e579-46ed-ab14-1d653a4d7d38",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.note",
+    "value": "Note",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "12eed569-f47f-4b61-978a-7498d9efe621",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.modeForm",
+    "value": "结构化表单",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2baf40ca-b120-40ce-a96a-74ed1f48ec14",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.modeForm",
+    "value": "Structured form",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7607b7f2-8013-44f0-98cf-210353a975d5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.modeJson",
+    "value": "JSON",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2099b6d2-d62b-4948-9cf3-602446e28716",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.modeJson",
+    "value": "JSON",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "020a315b-91a3-4ebd-a68e-7edb8f0107a4",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.jsonLabel",
+    "value": "JSON 值",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "67c2bd00-f505-40ef-8032-9dd03c2bb8a6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.jsonLabel",
+    "value": "JSON value",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e92708e4-1788-4c9f-87b0-92a669ebb0b0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.jsonPlaceholder",
+    "value": "输入合法 JSON（对象 / 数组 / 标量），保存前会按 schema 校验",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "51f4bbe2-1fca-489e-b80a-232e631666c0",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.jsonPlaceholder",
+    "value": "Enter valid JSON (object / array / scalar); it will be validated against the schema before saving",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "17426980-66b5-4747-ae12-a3786f6479f2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.reason",
+    "value": "变更原因",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "03f9c03d-b331-443f-a8c2-9c83a0fbd1b6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.reason",
+    "value": "Change reason",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dad2f99b-001a-4d74-b472-d0f1bb90a430",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.reasonPlaceholder",
+    "value": "说明本次策略变更原因（{min}-{max} 字符，写入审计日志）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8988d2d6-e448-4029-bd07-af44d02536e1",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.reasonPlaceholder",
+    "value": "Describe why this policy is changing ({min}-{max} characters, written to the audit log)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f0a0722a-704c-496a-b02e-f95b536c9b12",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.noChanges",
+    "value": "没有可提交的变更",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b12bc828-4a12-4981-86c4-a134ee97c037",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.noChanges",
+    "value": "No changes to submit",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d170eb77-957a-47c6-a887-8a247f786447",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.draftInvalid",
+    "value": "当前草稿不合法，请先修正校验错误",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "95d0986e-e2bc-4859-abdf-5a7953e78b07",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.draftInvalid",
+    "value": "The current draft is invalid; fix validation errors first",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5dbd2df8-4dba-49ba-87a2-e4892ea42e89",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.saveHint",
+    "value": "保存将带上当前版本号（v{version}）执行乐观锁校验，并写入 append-only 历史与审计日志。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4df1f351-b0a4-443f-87d9-755b3f4f90f4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.saveHint",
+    "value": "Saving uses current version (v{version}) for optimistic locking and appends revision history and audit logs.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "78bf308a-906e-40f9-9159-741f8e8ba31d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.arrayLinesHint",
+    "value": "每行一项（自动去除首尾空白与空行）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b7f7502d-2c46-4bbb-b9f4-d8f68524ab4f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.arrayLinesHint",
+    "value": "One item per line (leading/trailing whitespace and blank lines are trimmed)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2613ceb5-4269-4869-8cb8-7321654502c3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.fieldRequired",
+    "value": "必填",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "485f51ca-c2f6-4448-b814-a0145f3654ff",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.fieldRequired",
+    "value": "Required",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e189b553-b799-4df5-b61e-e50917921b42",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.fieldRange",
+    "value": "范围 {min}..{max}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "815a5bef-ce14-4847-a5fc-7edbcdae5ba8",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.fieldRange",
+    "value": "Range {min}..{max}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "19f70697-e929-4c80-a239-bee015f9712f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.fieldMin",
+    "value": "最小 {min}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ef6fe18c-966c-4f1b-abd8-84fcf71730cb",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.fieldMin",
+    "value": "Min {min}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "af5d5ad3-cbe9-47b5-a411-7d3549633526",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.fieldMax",
+    "value": "最大 {max}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "734cd62c-6676-4a5a-ba98-d51732dcb6c2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.fieldMax",
+    "value": "Max {max}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0e271b0c-ba45-4f0d-ac0d-24e574a06011",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.fieldEnum",
+    "value": "可选值：{values}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f734e5b1-c6e8-473f-8ade-95a856ca2816",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.fieldEnum",
+    "value": "Options: {values}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7a6a2a28-50f3-4440-9de1-8e8488fcd406",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.fieldArrayRange",
+    "value": "数组长度 {min}..{max}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d37e9586-4d96-48dd-bb49-e32eb4c1b918",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.fieldArrayRange",
+    "value": "Array length {min}..{max}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d223fad2-6821-4b0c-bced-b3bbab38b421",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.editor.scalarLabel",
+    "value": "值",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2ff87546-ce29-4b5d-9d83-fd20508d3af4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.editor.scalarLabel",
+    "value": "Value",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e3af7cf7-96bd-4cfd-9707-dc8ca4cf0df5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.reasonMin",
+    "value": "变更原因至少需要 {min} 个非空白字符",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "012db9c8-ba3a-4ae4-9d80-e6732213b8ca",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.reasonMin",
+    "value": "Change reason requires at least {min} non-whitespace characters",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ae816c1c-0a8f-4fc7-af0f-6f6f648004e7",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.reasonMax",
+    "value": "变更原因不能超过 {max} 个字符",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c4bfacaf-57fb-4de0-a51f-a57b49e38891",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.reasonMax",
+    "value": "Change reason cannot exceed {max} characters",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7e7bc255-71a7-475e-b19d-46c0adfeaa8c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.versionInvalid",
+    "value": "版本号无效，请刷新后重试",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d488d6e3-da3d-43b0-865c-b41ab42ad894",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.versionInvalid",
+    "value": "Invalid policy version; please refresh and try again",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "167056c5-2836-4cf3-b423-2b1075a35788",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.noChanges",
+    "value": "没有可提交的策略变更",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ba22f6bf-561f-4734-9176-f74165c4c45f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.noChanges",
+    "value": "No policy changes to submit",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6f3857e8-b33f-42b4-8772-e8c45e1c085e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.notEditable",
+    "value": "该策略族不可通过策略中心修改",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "603cd220-9345-4101-b949-71ad213c1f3d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.notEditable",
+    "value": "This policy family cannot be modified through Policy Center",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3f60e8de-1c66-46a8-be16-50c94128371a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.policyKeyRequired",
+    "value": "策略族 key 不能为空",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7dab6b06-d51e-41bc-a216-b05633b81d08",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.policyKeyRequired",
+    "value": "Policy family key is required",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a3dad507-e1a7-4a92-9a90-89dd843c35ef",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.revisionIdRequired",
+    "value": "历史 revisionId 不能为空",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0fb0b707-017a-47cc-96e2-a96574027b98",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.revisionIdRequired",
+    "value": "Revision ID is required",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dccb57ef-6cf5-4834-aa8e-98381d2a045f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.valueObject",
+    "value": "{field} 必须是对象",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "900aa248-2f8b-45b1-9504-df1424423f96",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.valueObject",
+    "value": "{field} must be an object",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a010cddb-b79b-44bd-92d9-3d1266856c43",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.valueArray",
+    "value": "{field} 必须是数组",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e9b23c89-3d9a-423f-a9bc-8feafbd5f216",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.valueArray",
+    "value": "{field} must be an array",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "be947088-aa9c-4e31-8edd-44ce53bf15c5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.valueBoolean",
+    "value": "{field} 必须是布尔值",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8764c4e6-2ea4-40ec-ac75-224fc584f3b5",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.valueBoolean",
+    "value": "{field} must be a boolean",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "751fed34-a3e6-489a-bd70-8e1e28350ba3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.valueNumber",
+    "value": "{field} 必须是数字",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7d7799ed-e6a0-455f-96b0-e3367ef8e004",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.valueNumber",
+    "value": "{field} must be a number",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5bcf563e-b9bb-45f8-9f25-e1b5b4e077a1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.valueInteger",
+    "value": "{field} 必须是整数",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "77b003c5-b4fe-4d48-96d9-a02b2c36e1a3",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.valueInteger",
+    "value": "{field} must be an integer",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2642e47f-36ee-4cd5-b77e-43e8e9ec8594",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.valueMin",
+    "value": "{field} 必须 >= {min}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2adbd8c2-8530-41ee-bdf1-9e8a3a46313f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.valueMin",
+    "value": "{field} must be >= {min}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "24d412ae-4ae5-4bd3-939a-bd81441979d8",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.valueMax",
+    "value": "{field} 必须 <= {max}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e0913bc0-7e7f-4c2c-8293-46200e8ba1fe",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.valueMax",
+    "value": "{field} must be <= {max}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "228eadfc-8e8f-47d0-9292-ee54ca2791e9",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.valueString",
+    "value": "{field} 必须是字符串",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "83424f3d-6e57-483b-8d94-a90644b68a9a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.valueString",
+    "value": "{field} must be a string",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5e03ebcb-a5cd-4e5d-8c63-ea7974fa224b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.valueEnum",
+    "value": "{field} 必须是 {values} 之一",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7fc4f6a6-d58d-47c4-be72-170cce98a351",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.valueEnum",
+    "value": "{field} must be one of {values}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7a3ae488-0854-4696-bf2f-42dee66cf697",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.valueArrayItem",
+    "value": "{field} 的数组元素必须是字符串",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "40113be4-6643-49b7-8dae-1f1faa13df22",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.valueArrayItem",
+    "value": "{field} array items must be strings",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "871aa8fc-9601-40e4-a969-fb40ebe269de",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.valueMinItems",
+    "value": "{field} 至少需要 {min} 项",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "05b6b523-56ec-47a7-8914-f0eb3932ca65",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.valueMinItems",
+    "value": "{field} requires at least {min} item(s)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "795b429f-f0e0-4bf8-a5cb-1ef3ca1bfb0c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.valueMaxItems",
+    "value": "{field} 最多允许 {max} 项",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "fd363012-e26a-4c9b-b638-6edc83ed6b22",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.valueMaxItems",
+    "value": "{field} allows at most {max} item(s)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a18c2586-057d-4df3-8361-388e2c7f1d47",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.valueRequired",
+    "value": "{field} 为必填字段",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "af9ca793-aed4-48e7-abf6-d01f8702d231",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.valueRequired",
+    "value": "{field} is required",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "32b6cd9a-9ac3-4864-a4e8-90f33ede09a5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.valueUnknownField",
+    "value": "未知字段：{field}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "afdb7227-359c-4033-a863-3f50f205b118",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.valueUnknownField",
+    "value": "Unknown field: {field}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "05f8942a-80a6-4d37-91e4-f3092ffb07f5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.invalidJson",
+    "value": "JSON 格式非法：{detail}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1ab75c1d-0d6d-4b66-ac1e-b34f3341f60f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.invalidJson",
+    "value": "Invalid JSON: {detail}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "440275e2-a82b-4039-8f97-d62c597a5a9b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.modeRequired",
+    "value": "模式必须是 enforce / observe",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1a370b31-51c3-4574-8c80-f6cf242414ca",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.modeRequired",
+    "value": "Mode must be enforce or observe",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b53eacbc-33d2-4fcd-a112-10bb8585f38e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.modeObserveExpiryRequired",
+    "value": "observe 模式必须提供到期时间（expiresAt）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6b3ac147-4420-42c5-902a-b39e911c9393",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.modeObserveExpiryRequired",
+    "value": "Observe mode requires an expiry time (expiresAt)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1364cc27-99a6-4404-92d7-457efce0accf",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.modeObserveExpiryInvalid",
+    "value": "到期时间不是合法的 ISO 时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "04da4412-f160-4697-a9f5-cc9bb7bd043e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.modeObserveExpiryInvalid",
+    "value": "Expiry is not a valid ISO datetime",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f76c04f0-874b-4bb4-8faf-85fd17a0bb37",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.modeObserveExpiryFuture",
+    "value": "observe 到期时间必须晚于当前时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cf001027-0075-435b-86aa-d86a230c1660",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.modeObserveExpiryFuture",
+    "value": "Observe expiry must be in the future",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f7709be3-00af-4e67-bd9f-ace175e81e20",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.modeScopeRequired",
+    "value": "auth.client-policy 的 scope 必须包含合法 realm + clientType",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cf7242b2-e6fd-4bc6-ab7f-b51a0b37e86d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.modeScopeRequired",
+    "value": "auth.client-policy scope requires a valid realm + clientType",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a3897df3-75e5-4d8e-bdc8-573458d28d4a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.modeScopeGlobal",
+    "value": "该策略族仅支持 global 作用域（scope 必须为空）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "734db323-d258-4082-8e56-1cfc31606bdb",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.modeScopeGlobal",
+    "value": "This policy family only supports global scope (scope must be empty)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "20669222-e03a-4517-b133-91095a9acd53",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.validation.rollbackTarget",
+    "value": "回滚目标必须是 before / after",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6cd164a4-f50e-4806-9c9f-f7886e763327",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.validation.rollbackTarget",
+    "value": "Rollback target must be before or after",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "bf9a56d8-9d68-4e0f-98f4-bcb5be251634",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.filter.policyKey",
+    "value": "策略族",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e316cdbe-2fe0-4aca-aa20-0c40f40455e4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.filter.policyKey",
+    "value": "Policy family",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "84b87df4-cef8-4690-91a2-58b907b8d7f5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.filter.kind",
+    "value": "历史类型",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "169fa9a4-fb7f-435d-acc0-8dd2f07d394b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.filter.kind",
+    "value": "Kind",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6d4d0874-9149-4e58-aadd-b2029cba67df",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.filter.scopeKey",
+    "value": "作用域键",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "174783cf-d1bd-4f38-b532-16166b361e14",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.filter.scopeKey",
+    "value": "Scope key",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "bcb76d49-3b24-4ac4-a213-919f4b18a135",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.filter.actorId",
+    "value": "操作人 ID",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b1f45bb2-53df-4409-99b6-4e488f45cc3a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.filter.actorId",
+    "value": "Actor ID",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2f503ec0-cedd-41ba-aa0f-03ace282cd10",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.filter.from",
+    "value": "起始时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0064b77b-aae8-4b93-af1a-fb42d9c8198c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.filter.from",
+    "value": "From",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9e395057-b10d-435b-862e-2465b2ae05a9",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.filter.to",
+    "value": "结束时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "fa731dc4-a5c6-449e-ba8a-b23cd5698ae9",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.filter.to",
+    "value": "To",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2f0ff7af-4122-460a-b931-4b1ac5a05431",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.filter.allKinds",
+    "value": "全部类型",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "423c3453-8a02-4851-a442-61fb296ef537",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.filter.allKinds",
+    "value": "All kinds",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a407750a-1b21-4ab2-8e2c-fd77af8bd818",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.kind.clientPolicy",
+    "value": "端策略",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1d465f49-204c-45dd-8fef-85f010d5cb0f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.kind.clientPolicy",
+    "value": "Client policy",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3279d341-f0f9-417f-bff1-4f81914ce9f6",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.kind.familyValue",
+    "value": "策略族值",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "486e0f93-d978-4a48-9edc-a9fa2ae5825e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.kind.familyValue",
+    "value": "Family value",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d8e2ca61-023d-4c53-82d8-d52bbcd37e8b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.kind.mode",
+    "value": "模式",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "462ccae5-9fcb-4efb-acb9-9c4d5e8eb5b1",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.kind.mode",
+    "value": "Mode",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f697f55e-c80d-4abb-95c3-51e3cfa4edcd",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.col.id",
+    "value": "历史 ID",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d11c2e45-f794-4d39-b4e0-3dd3b697a01f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.col.id",
+    "value": "Revision ID",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "fc0dfa57-d11b-457f-ae5c-4afe3e7d8825",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.col.kind",
+    "value": "类型",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ace94b05-1a31-410f-bd27-f1a6acddd28e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.col.kind",
+    "value": "Kind",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a5ae6d29-ff63-4987-9764-228962aa96a6",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.col.policy",
+    "value": "策略族",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "87c9c3e7-dfde-495c-aa32-f409a9d23ea3",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.col.policy",
+    "value": "Policy",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "97a8ef51-c930-4fed-b292-a375df59efc5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.col.scope",
+    "value": "作用域",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "48eb0015-a60e-4214-a85c-5251737e91f2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.col.scope",
+    "value": "Scope",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ad72aac9-a75d-4369-a79b-315b13d9d86e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.col.reason",
+    "value": "原因",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "18fdceed-156a-4269-b79d-21945f6442a8",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.col.reason",
+    "value": "Reason",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "04ec4439-ab8e-4847-be2e-b1163180f2be",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.col.actor",
+    "value": "操作人",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "04ec08b5-361f-4967-86e1-ee675c7b51a9",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.col.actor",
+    "value": "Actor",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "65ed03ab-85d2-4feb-a19c-6786eaa2199e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.col.mode",
+    "value": "模式",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "038bbddc-6cec-486c-a64b-d2be512a5916",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.col.mode",
+    "value": "Mode",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ebd06d55-d877-4b2c-8a3b-22fe8aae59bd",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.col.version",
+    "value": "版本",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c2bd0fef-bb3f-4758-9e2d-784108dbf412",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.col.version",
+    "value": "Version",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0bc4071a-1416-4d62-b308-347317cbe1be",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.col.createdAt",
+    "value": "创建时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "132cc9c6-433c-4b81-ba35-b4810d58adf8",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.col.createdAt",
+    "value": "Created at",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3080130b-ad2b-46c0-9a9c-90c1f1b15183",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.col.diff",
+    "value": "差异",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "eb1b9cf5-bd98-4e56-b109-efe901ef526c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.col.diff",
+    "value": "Diff",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d45e0dff-52fe-46c3-b7dd-cd8649496296",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.col.actions",
+    "value": "操作",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "09f12f64-ab85-472c-9015-51b0f3c2a995",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.col.actions",
+    "value": "Actions",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2aafac5d-b4e7-48f7-b536-f13aae1a89fd",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.diff.changed",
+    "value": "修改 {count}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ca47d811-f810-48e2-8c5f-74f45ca19aa9",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.diff.changed",
+    "value": "{count} changed",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "32d65681-93c2-43e2-805e-0f00ea53572e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.diff.added",
+    "value": "新增 {count}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1ea74aa5-94e2-4926-aef4-1156c8f65b46",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.diff.added",
+    "value": "{count} added",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "50f890cf-0283-460e-8d8a-527aa522f61b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.diff.removed",
+    "value": "删除 {count}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "740233b5-5cbd-448f-b432-94983180170c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.diff.removed",
+    "value": "{count} removed",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a3563087-d97f-4f6c-a2f2-14a0e52e63e1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.diff.none",
+    "value": "无差异",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ce9eb9e5-095e-46eb-a2ca-3a4833555496",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.diff.none",
+    "value": "No diff",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8ac1cdc9-ee22-47b6-b1dc-b7e0a03e8a2d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.detail.title",
+    "value": "历史详情",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f4775197-2476-405b-8b96-f0ab4d8b23ec",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.detail.title",
+    "value": "Revision Details",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2f72dad0-8ccf-4e22-90e4-ed3400069899",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.detail.meta",
+    "value": "元数据",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5fd81176-f5ab-4dd3-827e-182e584763c0",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.detail.meta",
+    "value": "Metadata",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "75b21719-4c98-4361-83a4-34760d20efcd",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.detail.before",
+    "value": "变更前",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "82febd68-248a-4975-89e7-f896e78b08d7",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.detail.before",
+    "value": "Before",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "99ff07e4-4c22-4d28-be16-949981fb164a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.detail.after",
+    "value": "变更后",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "32960571-2ce1-425a-aa5d-0b6e9db32527",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.detail.after",
+    "value": "After",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9394804a-55ba-4609-a729-b6a1c7650b76",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.detail.diff",
+    "value": "字段差异",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d0023a4a-2961-4dd9-8f33-14e5cd067f56",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.detail.diff",
+    "value": "Field diff",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "01d82505-93aa-4440-9c6b-3b68130ae49e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.detail.loading",
+    "value": "正在读取历史详情…",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "435f70d6-0d55-4c5d-b694-e83b5f6a658e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.detail.loading",
+    "value": "Loading revision details…",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d22c478c-7df9-42ed-9982-f5e438ac5980",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.detail.noDiff",
+    "value": "变更前后一致，无字段差异",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "bda26afd-2b0e-46db-b721-25ff1ea0c4ab",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.detail.noDiff",
+    "value": "No differences between before and after",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8dc2e392-a3ca-4805-9ba0-ef0260768048",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.rollback.title",
+    "value": "回滚策略历史",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3501923b-5ddc-421c-8592-69ce129bee58",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.rollback.title",
+    "value": "Roll Back Revision",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "19f4c9b8-89a6-41b0-b8a4-c9f6bacaebef",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.rollback.hint",
+    "value": "回滚会以目标状态执行同样的 schema 校验、CAS、审计与缓存失效；默认回滚到变更前（撤销该次变更）。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "04e7323a-6a0f-4b18-b385-95d3a2aee253",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.rollback.hint",
+    "value": "Rollback applies the target state with the same schema validation, CAS, audit and cache invalidation; the default is the before state (undo this change).",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9cedfc17-fe78-488a-9fef-7b8459c9949c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.rollback.target",
+    "value": "回滚目标状态",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "876cd651-2334-4424-a220-a8b6b0f82368",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.rollback.target",
+    "value": "Target state",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d4b6927f-f4b5-4082-b1de-a15695d18343",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.rollback.targetBefore",
+    "value": "变更前（撤销该次变更）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dfa7ee96-630b-49eb-a2f4-1da9e24a735b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.rollback.targetBefore",
+    "value": "Before (undo this change)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "de7850d8-fdd9-47c2-bb8b-f5fa3b059566",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.rollback.targetAfter",
+    "value": "变更后（重新应用该次变更）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e4c204d5-5f9e-4a86-b0d5-06e8195ca32a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.rollback.targetAfter",
+    "value": "After (re-apply this change)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "63ac9d81-573a-47b8-80e4-7fbe77c2b33f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.rollback.expectedVersion",
+    "value": "期望当前版本（CAS）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ffe6a255-0da3-42fe-9b35-506fe358cf48",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.rollback.expectedVersion",
+    "value": "Expected current version (CAS)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "01d28e0e-a7d1-4763-a1c4-d9c5ec722ceb",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.rollback.expectedVersionHint",
+    "value": "已按当前有效值/模式自动填充；若被其他管理员修改会返回冲突并刷新。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0b53f20b-b0fa-4a28-9237-cf9ee143b9f1",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.rollback.expectedVersionHint",
+    "value": "Auto-filled from the current effective value/mode; conflicts refresh the latest data.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "75e1dc7a-ca67-417c-80e2-085a62b56681",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.rollback.loadingVersion",
+    "value": "正在读取当前版本…",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "24e2b4d1-0b9a-4f59-879e-69ca7f4a1e5a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.rollback.loadingVersion",
+    "value": "Loading current version…",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0ac2af61-4191-4afe-8b95-0001de2c3c28",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.rollback.reason",
+    "value": "回滚原因",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "25c25fcd-1f9b-4309-9e60-401acc323644",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.rollback.reason",
+    "value": "Rollback reason",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "513395a3-fd28-43fd-8b98-7e236abda241",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.rollback.reasonPlaceholder",
+    "value": "说明本次回滚原因（{min}-{max} 字符，写入审计日志）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b0c29976-6b31-4661-9252-dc61f3be2035",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.rollback.reasonPlaceholder",
+    "value": "Describe why this rollback is needed ({min}-{max} characters, written to the audit log)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4b0f1900-2da4-47f8-b282-807323a227eb",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.rollback.confirm",
+    "value": "确认回滚",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "53eb4496-fadf-4f39-b95d-24f1aa6efb00",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.rollback.confirm",
+    "value": "Confirm rollback",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2aa41f49-a721-44c0-aace-b947c6fee4a7",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.rollback.success",
+    "value": "策略已回滚",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0ac41609-f3af-404e-bcc4-0b59383ce623",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.rollback.success",
+    "value": "Revision rolled back",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3d95ed10-c115-48fe-a272-f712ac9fd809",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.effectiveAt",
+    "value": "生效时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "055302f5-8cc7-4577-8558-e1be02e38c52",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.effectiveAt",
+    "value": "Effective at",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dde8f947-8040-46c3-bac7-54cc0d2e050d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.expiresAt",
+    "value": "到期时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5bf3e922-ae04-4d6c-899e-fb52060b8d6e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.expiresAt",
+    "value": "Expires at",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f953d1a9-34f5-4a7f-8252-133d9f60a687",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.actorSystem",
+    "value": "系统",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e64766d4-d44e-4823-8ca3-2edf87a78bb1",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.actorSystem",
+    "value": "System",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f80bacd9-8ac1-4a65-9743-542762d872e3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.revision.pageSize",
+    "value": "每页条数",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f042c209-f9e1-49ba-88d7-02500af3567d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.revision.pageSize",
+    "value": "Page size",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3fcc7e91-8685-4546-91db-eba1762da5d2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.title",
+    "value": "策略模式（observe / enforce）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "28783e89-2e90-409d-8717-2b66db2df407",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.title",
+    "value": "Policy Modes (observe / enforce)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "333e3e50-a737-4995-8bfc-663c9cbe81ab",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.description",
+    "value": "只展示允许 observe 的策略族；observe 必须带未来到期时间，到期后自动按 enforce 生效。不变量 / 只读策略族恒为 enforce。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6bac12c9-e2b7-42d9-b281-ca39658338b7",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.description",
+    "value": "Only families that allow observe are listed; observe requires a future expiry and falls back to enforce after expiry. Invariants and read-only families are always enforce.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "538f90e4-0cd1-4c5c-b4d3-29ee563ceb91",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.alwaysEnforceHint",
+    "value": "不变量、限时例外与启动开关类策略族不允许 observe，恒为 enforce。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9d63f2e9-5916-47f9-864b-2baa82195a55",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.alwaysEnforceHint",
+    "value": "Invariant, time-bound exception and bootstrap families do not allow observe and are always enforce.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f17230bc-7ae7-4ac3-a52e-a46fde00af51",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.col.policy",
+    "value": "策略族",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "42da56ba-701d-4531-8dd8-12247ee48a31",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.col.policy",
+    "value": "Policy family",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b02afa6e-4f37-4bec-ae45-4ede73357909",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.col.scope",
+    "value": "作用域",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e392589b-fe6f-44df-aff5-5d08549c3d0c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.col.scope",
+    "value": "Scope",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5326c8a0-8f09-4add-8cc7-40d13d4939fd",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.col.configured",
+    "value": "配置模式",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e5b5a358-9fac-45c8-80f9-7f7395e7e573",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.col.configured",
+    "value": "Configured mode",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c708633c-c560-4e34-9ee1-7d83392c58bf",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.col.effective",
+    "value": "生效模式",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "41a051a4-eca8-4c7d-94d5-c1784a5f934e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.col.effective",
+    "value": "Effective mode",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c7534be1-1d48-4783-bf01-8189adaddc73",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.col.expiresAt",
+    "value": "到期时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "256aa868-ae4f-452c-b536-f0e27d198d94",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.col.expiresAt",
+    "value": "Expires at",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6cc67c19-88b4-4379-a5a4-87e10add3844",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.col.expired",
+    "value": "状态",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dfdb244f-bc4f-4699-92d6-cdc793d92d29",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.col.expired",
+    "value": "Status",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ee3675e6-6fb9-489b-9e9f-1cfd25a4611b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.col.actions",
+    "value": "操作",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c5d6fd47-60f4-4ef7-bb46-7425c996fc2b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.col.actions",
+    "value": "Actions",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "468068bd-087b-4462-97df-695f184cbf6c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.empty",
+    "value": "暂无可配置模式的策略族",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "361fe94e-e546-430b-81a6-6775ee08e84c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.empty",
+    "value": "No mode-configurable families",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0199fde4-4d0e-4619-ad24-fa8de2841c82",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.editor.title",
+    "value": "调整策略模式",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9c08a81e-17b5-4c74-9569-55537e8cd756",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.editor.title",
+    "value": "Change Policy Mode",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6cdd7fcb-a827-40d1-8103-878d6134adc0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.editor.policy",
+    "value": "策略族",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "29920ed8-3783-4b5e-9428-7730377bbd3f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.editor.policy",
+    "value": "Policy family",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a361d7f6-6771-4ead-aedf-f21f3799f145",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.editor.scope",
+    "value": "作用域",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "07681caa-7a1e-40ed-a389-84bf37f5fe07",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.editor.scope",
+    "value": "Scope",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0bf75b8f-45c8-4892-91e2-a5c0a627ece3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.editor.mode",
+    "value": "目标模式",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4a8dbc5b-a2f9-43b2-9e99-73c089027556",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.editor.mode",
+    "value": "Target mode",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "68855625-3508-4ca9-9c1f-5150fe66ab59",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.editor.expiresAt",
+    "value": "observe 到期时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4113440e-f75b-47fc-8c70-9405b0f0e550",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.editor.expiresAt",
+    "value": "Observe expiry",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c8c88b4d-d8a5-43f5-9764-91851a39b90d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.editor.expiresHint",
+    "value": "observe 模式必须选择晚于当前时间的到期时间；切换 enforce 时会清空到期时间。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dd160e87-cdc6-4e9b-9807-5c05facd2094",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.editor.expiresHint",
+    "value": "Observe mode requires an expiry in the future; switching to enforce clears the expiry.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e9be7bc9-ad28-4702-ad07-2afc4f50067a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.editor.expectedVersion",
+    "value": "期望当前模式版本（CAS）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e5e0755b-a5f5-4395-b4d8-71b5836759c7",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.editor.expectedVersion",
+    "value": "Expected current mode version (CAS)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a7d1a98b-cd0a-49bf-bbd2-85e50429b9a4",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.editor.expectedVersionHint",
+    "value": "已按该作用域最近一次模式历史自动填充（无历史时为 0）。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3ce05375-31ab-4dda-9070-ca8cf403d85d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.editor.expectedVersionHint",
+    "value": "Auto-filled from the latest mode revision for this scope (0 when none exists).",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "451cba04-fe2b-47ae-aac7-d08df9ff067a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.editor.reason",
+    "value": "变更原因",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6f6d02c2-f76a-4136-a741-e218f4fa529c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.editor.reason",
+    "value": "Change reason",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "fe0051be-cdfd-4735-9e75-42b8275a5dd7",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.editor.reasonPlaceholder",
+    "value": "说明本次模式变更原因（{min}-{max} 字符，写入审计日志）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "af96d739-f19c-40f2-af21-e98dd3f2701e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.editor.reasonPlaceholder",
+    "value": "Describe why this mode is changing ({min}-{max} characters, written to the audit log)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "26c43482-8603-4e01-b267-61136825c083",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.success",
+    "value": "策略模式已更新",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "82ad9f0a-6b2c-46dd-89ad-67a96ef934ef",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.success",
+    "value": "Policy mode updated",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "549dfbd9-485d-4eaf-8392-b7d4a31b0eb0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.expiredTag",
+    "value": "观察已过期",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "abe4f127-6b59-4f25-b630-ee3239f3f119",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.expiredTag",
+    "value": "Observe expired",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "866aa058-629b-417c-b7c4-cc7ab03cdea7",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.configuredTag",
+    "value": "已配置",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "34b901b3-4312-49a9-a823-ca8e6d84b996",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.configuredTag",
+    "value": "Configured",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0df387ed-61c3-4596-bd55-d28c899a9a99",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.modes.defaultTag",
+    "value": "默认 enforce",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "321b416c-15c7-432d-8c22-53fbf10e9a2a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.modes.defaultTag",
+    "value": "Default enforce",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b394ab9e-298d-4022-a55c-4f44f9dd52d8",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.exceptions.title",
+    "value": "限时例外",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c2e44ba7-0861-4008-9bc3-0afe3778c45d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.exceptions.title",
+    "value": "Time-Bound Exceptions",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "01fbd878-255c-40a2-ab5a-3a09ffe98c23",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.exceptions.description",
+    "value": "只读展示限时准入例外与 override 登记（owner / reason / expiresAt）；到期即失效，不得静默续期。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b1a307fd-ec57-4c6a-9d1a-46ddc2c0558b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.exceptions.description",
+    "value": "Read-only view of time-bound admission exceptions and override registrations (owner / reason / expiresAt); entries expire fail-closed and must not be silently renewed.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "34b58b8f-0132-4b2d-a002-7c4e79778398",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.exceptions.activeCount",
+    "value": "生效中",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "80d3a582-78bd-4e1a-91d9-08df25d4f978",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.exceptions.activeCount",
+    "value": "Active",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d7dcefc8-989d-4af8-9be8-4810b58f99ba",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.exceptions.expiredCount",
+    "value": "已过期",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ed026c84-e26f-4702-a683-de703409f547",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.exceptions.expiredCount",
+    "value": "Expired",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "591ba5dd-484c-47c2-a146-c3b5d675d0a4",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.exceptions.readonlyHint",
+    "value": "例外登记为只读视图；新增 / 续期需要修改代码中的静态登记表并通过评审。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "560d81e9-6e42-4746-998f-ce85af476e56",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.exceptions.readonlyHint",
+    "value": "Exceptions are read-only here; adding or renewing entries requires a reviewed change to the static registry.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "10c54d1f-11b6-4449-877f-ce0b049f43de",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.exceptions.col.kind",
+    "value": "类型",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4286a847-52eb-46df-be1e-971c5261275d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.exceptions.col.kind",
+    "value": "Kind",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d7afefd5-84d4-4770-a1fa-b5e0fccb0fbb",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.exceptions.col.id",
+    "value": "标识",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ecaac6d0-e430-4a15-bb7f-7d4a4c4b1fa4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.exceptions.col.id",
+    "value": "ID",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1adc87b6-409d-4702-81f2-aad591882f3b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.exceptions.col.owner",
+    "value": "Owner",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2cbfcdbc-a2f4-4536-8bff-3048948aab0a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.exceptions.col.owner",
+    "value": "Owner",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "afa70c3c-b119-4212-b52c-2611203b2aa4",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.exceptions.col.reason",
+    "value": "原因",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1d82962b-d2b8-49d5-b622-b652c01f2fad",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.exceptions.col.reason",
+    "value": "Reason",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "defd9892-ec75-42e3-b227-0e441643725a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.exceptions.col.expiresAt",
+    "value": "到期时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "194bc000-ef93-48e7-a591-57f3522a6b67",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.exceptions.col.expiresAt",
+    "value": "Expires at",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "642f1652-89d0-4704-8e54-1a4c41781289",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.exceptions.col.status",
+    "value": "状态",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2b282def-2063-4e35-94c4-76282f83d819",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.exceptions.col.status",
+    "value": "Status",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e29d33ef-6a99-4505-810a-1fec7aa9a601",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.exceptions.col.details",
+    "value": "明细",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "88f76284-1495-4b4b-a47a-b566e40b0355",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.exceptions.col.details",
+    "value": "Details",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c071560c-1e5f-42b6-b08b-d3f334cdc127",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.exceptions.empty",
+    "value": "当前没有登记的限时例外",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5551d826-409c-4313-ac54-1ce19b0c1f85",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.exceptions.empty",
+    "value": "No registered time-bound exceptions",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c110925f-ab28-404d-aa73-a15f164c53c1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.exceptions.status.active",
+    "value": "生效中",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "45418044-0a58-4579-af00-a4a379000d65",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.exceptions.status.active",
+    "value": "Active",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c51bce9a-bbb5-480a-9b92-fa9c0d2119a8",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.exceptions.status.expired",
+    "value": "已过期",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6d995610-bb9c-4c44-bf7b-a2d09d6aa399",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.exceptions.status.expired",
+    "value": "Expired",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "fdbc3785-7b5a-4c4d-bba7-6955cce844ef",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.title",
+    "value": "策略仿真 / 干跑",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3193261a-b936-490f-8915-369878b85e0f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.title",
+    "value": "Policy Simulation / Dry Run",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8bf4408c-6a30-4ceb-84b9-568e34ba1593",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.description",
+    "value": "用草稿策略与事实样本评估决策差异。仿真完全只读：不写数据库、不改缓存、不产生 revision。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d1af1019-0ff3-4bc2-91de-ebe76a143106",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.description",
+    "value": "Evaluate decision differences with draft policies and fact samples. Simulation is read-only: no database writes, cache changes or revisions.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ae44a42d-c602-4476-8da5-c428b4be78bf",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.noWrite",
+    "value": "干跑模式：不会写入任何策略 / 历史 / 缓存，可放心试验。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d41f44e5-a240-4c82-84ee-eab81bc47ece",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.noWrite",
+    "value": "Dry-run mode: no policy, revision or cache writes occur; experiment safely.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8f13eacb-1138-4629-b2e7-92b15244d226",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.noPermission",
+    "value": "当前账号缺少运行策略仿真的权限（system:policy-center:simulate）。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "862be351-2346-48a9-acf0-de9ce33cdb20",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.noPermission",
+    "value": "This account lacks permission to run simulations (system:policy-center:simulate).",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3b68592e-41de-4a99-939b-16a7f6baa543",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.matrix",
+    "value": "枚举完整矩阵（matrix）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "406973c5-0546-45af-b94a-d6d15fa16ddc",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.matrix",
+    "value": "Enumerate full matrix (matrix)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "88fb65a1-56ff-42ef-9d8c-5d0211d77c4f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.capabilities",
+    "value": "输出能力视图对比（capabilities）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cfeb3d9a-ef2f-4cc7-a49e-16c15c1cbbb1",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.capabilities",
+    "value": "Include capabilities comparison (capabilities)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "db7a2676-508c-428d-92f2-442a7b1d10c9",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.section.clientPolicies",
+    "value": "端策略草稿（clientPolicies）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9f787a90-72dc-4331-b761-9dcac5e9ec79",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.section.clientPolicies",
+    "value": "Client policy drafts (clientPolicies)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "01b57c48-f51a-4494-a5b5-15801ac6ddb1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.section.appSettings",
+    "value": "策略族值草稿（appSettings）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "be67934f-51c4-419c-8853-e1a42e2cb396",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.section.appSettings",
+    "value": "Family value drafts (appSettings)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ae07b9bd-e3d8-45b4-9d89-6af2128749f4",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.section.loginEntries",
+    "value": "登录入口样本（loginEntries）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0bb4e4b3-3952-42fc-aa71-e9561080f966",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.section.loginEntries",
+    "value": "Login entry samples (loginEntries)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f963defe-7b0d-48ec-ac17-fd176ae147a0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.section.registrations",
+    "value": "注册样本（registrations）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f365df93-e3f6-4def-9c2c-2ee4b01ff1e0",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.section.registrations",
+    "value": "Registration samples (registrations)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "aadbe257-7783-4818-873e-2fa48e923640",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.section.obligations",
+    "value": "义务样本（obligations）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7b856747-ed03-4ea4-876f-78412d6b042d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.section.obligations",
+    "value": "Obligation samples (obligations)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5bcf8a35-38e1-4ac7-bf42-7778c3bae763",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.section.mfa",
+    "value": "MFA 样本（mfa）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c16421de-3c34-4b77-a469-44b28e0d6cbe",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.section.mfa",
+    "value": "MFA samples (mfa)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cfc23d34-cf80-40a0-ae14-b94d022ece58",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.section.qrConfirmations",
+    "value": "QR 确认样本（qrConfirmations）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "61c15e40-1792-4bed-9d41-d85a26d1be7e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.section.qrConfirmations",
+    "value": "QR confirmation samples (qrConfirmations)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "77b445e1-dafd-41ff-aa62-b3591aa956f4",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.section.hint",
+    "value": "留空表示不提交该段（使用后端默认行为 / 矩阵）；非空必须是 JSON 数组。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8cc6f739-d743-4e85-a33f-029732280c87",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.section.hint",
+    "value": "Leave blank to omit this section (backend defaults / matrix); non-empty values must be JSON arrays.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2d8ac4a3-f570-4615-89ec-4f528c427d39",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.section.arrayHint",
+    "value": "JSON 数组",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a6e11a37-2ed5-48e1-ae28-037c1d413b48",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.section.arrayHint",
+    "value": "JSON array",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5b783657-04cf-49a9-b7cf-fe3928bdafee",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.run",
+    "value": "运行仿真",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ec268857-bcf6-41e5-82ab-8f475b7dcc76",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.run",
+    "value": "Run simulation",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "80627ff8-6091-43df-8613-26bc24f3565a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.running",
+    "value": "仿真运行中…",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6c9da4b6-f43f-4eda-af0b-dc2d8d3497e3",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.running",
+    "value": "Running simulation…",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3c839f1b-e3e8-41da-be76-5b9b07ef50ac",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.clear",
+    "value": "清空",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4ef8790b-0f8f-4e9c-933d-b71328ebf863",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.clear",
+    "value": "Clear",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "97c3b753-d238-4b63-9de7-a06dba019072",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.result.title",
+    "value": "仿真结果",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d756b3f4-5305-4ed4-be8f-c04b6f21468f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.result.title",
+    "value": "Simulation Result",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "19959fdd-48a2-45b6-a5d3-265df4e69fca",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.summary.total",
+    "value": "样本总数",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "eec8c92c-feb3-4e7a-a42c-f9d640696516",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.summary.total",
+    "value": "Total samples",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "360ecda6-4a51-4396-8967-f8f384a378fb",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.summary.changed",
+    "value": "发生变化",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3fc55cd0-e83c-4deb-99da-72678d74117b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.summary.changed",
+    "value": "Changed",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5680083f-5e5b-4afc-8811-a3956da9b126",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.summary.allowedBefore",
+    "value": "变更前允许",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ae246435-b54d-494e-9aee-ddaa01b11ffe",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.summary.allowedBefore",
+    "value": "Allowed before",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "554b08f0-d902-4d27-a381-133faba77a67",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.summary.allowedAfter",
+    "value": "变更后允许",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "bd384901-5ee0-4345-944f-559b5f7b0117",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.summary.allowedAfter",
+    "value": "Allowed after",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7eeadfeb-1f56-4b5d-854f-8f4da60f23f6",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.summary.deniedDelta",
+    "value": "拒绝变化（before - after）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1cf3e641-8fd4-4fee-9dc9-74eecab18915",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.summary.deniedDelta",
+    "value": "Denied delta (before - after)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a59e7ca0-c0c4-4e88-9d27-f729947aca69",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.validationErrors",
+    "value": "校验错误",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "bc7bdfc0-1ff2-446f-9562-da01c8175055",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.validationErrors",
+    "value": "Validation errors",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7cb6a2f1-a072-4672-b0d5-07d910e433ae",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.samplesEmpty",
+    "value": "没有匹配的仿真样本",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "317a1954-8f51-4a22-83eb-3b1b19b3bd29",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.samplesEmpty",
+    "value": "No simulation samples",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "334ebe2b-7f2c-4860-8df6-274ad5ca6d1a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.resultEmpty",
+    "value": "尚未运行仿真",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3e06e246-963f-4e27-bbd5-e6e749d48f37",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.resultEmpty",
+    "value": "No simulation run yet",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "99fc57ee-66ba-4ea6-a9b0-1413fda94fa9",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.changedOnly",
+    "value": "仅看有变化的样本",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8c53630e-0578-499d-8ced-b6d75d5ce529",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.changedOnly",
+    "value": "Changed only",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "edad1293-6fe6-4945-b128-4bc0ab6f0d70",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.col.kind",
+    "value": "类型",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b288c58e-154e-4f32-a779-268161d3a14b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.col.kind",
+    "value": "Kind",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1dc4a84a-ddd5-4a04-a8cc-70af573b7a2c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.col.id",
+    "value": "样本",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "97f1ed2a-3a8d-4972-8ba4-1b50641148d0",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.col.id",
+    "value": "Sample",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8e8b189a-367f-446a-92a3-6a4881abc5bd",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.col.input",
+    "value": "输入",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0389d16c-fa4f-4c7c-960b-29835ed2c45d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.col.input",
+    "value": "Input",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3516ed73-34de-44c6-9141-d86ec782af88",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.col.before",
+    "value": "变更前决策",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "97a022b2-3962-4ff5-8588-c624f7c4cec6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.col.before",
+    "value": "Before",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b5c85395-dd93-4dd7-a72e-f19be4234151",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.col.after",
+    "value": "变更后决策",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "81a1d61d-5beb-4f27-9433-937930d18004",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.col.after",
+    "value": "After",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e893eeb6-84c3-4396-95b3-0b86c41934ab",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.col.changed",
+    "value": "变化",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d3548744-0178-43a8-b06f-7a8c0e5d06b5",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.col.changed",
+    "value": "Changed",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "157837e3-0588-449c-ac2c-0592cc1e8cd5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.col.policy",
+    "value": "策略 / 版本 / 模式",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5c5eb323-12a1-4ed2-a709-ee9a2156b59a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.col.policy",
+    "value": "Policy / version / mode",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dcff423f-31ef-4858-9e3d-e64ecb9a5a9c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.invalidSectionJson",
+    "value": "{section} 不是合法 JSON：{detail}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ff62d0c2-2639-467d-ab05-32d7a8d0a545",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.invalidSectionJson",
+    "value": "{section} is not valid JSON: {detail}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e5e4e571-e3d0-4fd3-95c6-5839a4b7dae5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.sectionMustBeArray",
+    "value": "{section} 必须是 JSON 数组",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8828bc03-850b-4edf-a084-4cf6b51bb534",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.sectionMustBeArray",
+    "value": "{section} must be a JSON array",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9914b8d7-8d79-468b-b08a-de694f01a884",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.changedTag",
+    "value": "有变化",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2d6be388-97c8-4157-b8b2-d92ae30556d8",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.changedTag",
+    "value": "Changed",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8dd8552d-d9ea-4cdb-9b79-c5f42ecd73b5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.policyCenter.simulate.unchangedTag",
+    "value": "无变化",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "bcee3445-7372-4c4c-aabe-a2b0f6c40e2d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.policyCenter.simulate.unchangedTag",
+    "value": "Unchanged",
     "created_at": "2026-12-16T00:00:00.000Z",
     "updated_at": "2026-12-16T00:00:00.000Z"
   }

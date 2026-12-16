@@ -882,5 +882,45 @@
   {
     "role_id": "929c8e52-b0f6-5971-ad1b-39b3ff548d50",
     "menu_id": "2748aa73-db6f-454e-a527-b0fd7d6f70dc"
+  },
+  {
+    "role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
+    "menu_id": "8f0c2a10-6b1d-4a3e-9c7f-3a0d9e5b1e01"
+  },
+  {
+    "role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
+    "menu_id": "8f0c2a10-6b1d-4a3e-9c7f-3a0d9e5b1e02"
+  },
+  {
+    "role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
+    "menu_id": "8f0c2a10-6b1d-4a3e-9c7f-3a0d9e5b1e03"
+  },
+  {
+    "role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
+    "menu_id": "8f0c2a10-6b1d-4a3e-9c7f-3a0d9e5b1e04"
+  },
+  {
+    "role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
+    "menu_id": "8f0c2a10-6b1d-4a3e-9c7f-3a0d9e5b1e05"
+  },
+  {
+    "role_id": "09240451-323b-5349-9d58-7635f638a24d",
+    "menu_id": "8f0c2a10-6b1d-4a3e-9c7f-3a0d9e5b1e01"
+  },
+  {
+    "role_id": "09240451-323b-5349-9d58-7635f638a24d",
+    "menu_id": "8f0c2a10-6b1d-4a3e-9c7f-3a0d9e5b1e02"
+  },
+  {
+    "role_id": "09240451-323b-5349-9d58-7635f638a24d",
+    "menu_id": "8f0c2a10-6b1d-4a3e-9c7f-3a0d9e5b1e03"
+  },
+  {
+    "role_id": "eeb5619e-48ef-52a9-860a-c3d90dc5b97c",
+    "menu_id": "8f0c2a10-6b1d-4a3e-9c7f-3a0d9e5b1d01"
+  },
+  {
+    "role_id": "09240451-323b-5349-9d58-7635f638a24d",
+    "menu_id": "8f0c2a10-6b1d-4a3e-9c7f-3a0d9e5b1d01"
   }
 ]
