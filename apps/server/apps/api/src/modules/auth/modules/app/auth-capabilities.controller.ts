@@ -22,12 +22,12 @@ import { AuthRoutes } from '@walnut/contract'
  * 策略摘要（布尔 / 枚举）。客户端形态取自请求声明头，未声明按 admin-web。
  * 旧 `/auth/app/capabilities` 保持兼容并由同一 service 提供。
  */
-@Controller(AuthRoutes.BASE)
+@Controller(AuthRoutes.CAPABILITIES)
 @ApiTags('auth/capabilities')
 export class AuthCapabilitiesController {
   constructor(private readonly capabilitiesService: AppAuthCapabilitiesService) {}
 
-  @Get('capabilities')
+  @Get()
   @WalnutAdminGuardSignFree()
   @WalnutAdminGuardCapFree()
   @WalnutAdminGuardDeviceFree()
