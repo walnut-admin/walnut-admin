@@ -68,11 +68,11 @@ function errorI18nMsg(error: unknown): string {
 }
 
 /**
- * 统一 OPAQUE 登录（admin + app 双域；admin-web / admin-desktop / mobile-app）。
+ * 统一 OPAQUE 登录（admin + app 双域；admin-web / admin-desktop / miniapp / mobile-app）。
  * - `/start`：按 userName / 已验证邮箱 / 已验证手机号解析账号，返回 canonical userName；
  * - `/finish`：用 canonical userName 完成口令证明 → 入口策略 → 签发 AT/RT；
  * - `/client-error`：客户端协议失败上报，恒 40103。
- * miniapp 不具备 OPAQUE 客户端能力（opaqueClient:false），由 `@RequireClientType` 排除。
+ * miniapp 经 WXWebAssembly 适配具备 OPAQUE 客户端能力（opaqueClient:true），与其它原生端同权。
  * 旧 `/auth/opaque/user/login/*` 保留为 admin-web / admin-desktop 过渡兼容别名。
  */
 @Controller(AuthRoutes.OPAQUE_LOGIN)
@@ -105,7 +105,12 @@ export class AuthOpaqueLoginController {
   @Public({ reason: 'Unified OPAQUE login start: anonymous password handshake entry' })
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN, Realm.APP)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   @WalnutAdminDecoratorNativePreAuth()
   async startLogin(
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -165,7 +170,12 @@ export class AuthOpaqueLoginController {
   @Public({ reason: 'Unified OPAQUE login finish: anonymous login entry (issues AT/RT)' })
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN, Realm.APP)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   @WalnutAdminDecoratorNativePreAuth()
   async finishLogin(
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -244,7 +254,12 @@ export class AuthOpaqueLoginController {
   @Public({ reason: 'Unified OPAQUE client-error report: anonymous diagnostic logging only' })
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN, Realm.APP)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   @WalnutAdminDecoratorNativePreAuth()
   async reportClientError(
     @WalnutAdminDecoratorDeviceId() deviceId: string,

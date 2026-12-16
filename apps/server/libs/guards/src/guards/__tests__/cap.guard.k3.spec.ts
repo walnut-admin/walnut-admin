@@ -17,8 +17,9 @@ import { WalnutAdminGuardCap } from '../cap.guard'
 
 /**
  * K3 · CapGuard 只读 `AuthPolicyService.evaluateCap` 的 decision：`@CapFree` 仍跳过；
- * admin-web 缺 token → 40116/40117；native 四条件跳过；读失败不跳过；
- * `@DeviceFree` 不写 verified；signout override 只收 native 声明端。
+ * admin-web 缺 token → 40116/40117；四端默认标准 CAP（含 miniapp cap-wx），仅显式
+ * app require_cap=false 才跳过；读失败不跳过；`@DeviceFree` 不写 verified；
+ * signout 由端点 `@CapFree` 声明（无静态 override）。
  */
 
 const CAP_TOKEN = 'deadbeefcafe1234:cafebabedead5678'
@@ -36,8 +37,8 @@ function clientPolicy(clientType: string): IWalnutAdminClientPolicy {
     absoluteTtlSeconds: null,
     requireDevice: true,
     requireSign: true,
-    // 与 contract 默认一致（ADR 0044）：带 capSolver 的端要求 CAP；miniapp 例外
-    requireCap: clientType !== ClientType.MINIAPP,
+    // 与 contract 默认一致：四端（含 miniapp cap-wx）都具备 capSolver → 默认要求 CAP
+    requireCap: true,
     requireMfa: clientType === ClientType.MINIAPP || clientType === ClientType.MOBILE_APP,
     allowedLoginChannels: [],
     requireMfaSetup: true,
@@ -170,14 +171,16 @@ describe('cap guard · K3 policy decision', () => {
     )
   })
 
-  it('native（miniapp）+ 设备已验证 + require_cap=false ⇒ 跳过 CAP', async () => {
+  it('native（miniapp）+ 设备已验证 + 默认 require_cap=true ⇒ 要求标准 CAP（40117）', async () => {
     const guard = createGuard({})
     const { context, request } = createContext({
       declaration: ClientType.MINIAPP,
       deviceVerified: true,
     })
 
-    await expect(guard.canActivate(context)).resolves.toBe(true)
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapRefreshRequired,
+    )
     expect(request.auth).toMatchObject({ device: { verified: true } })
   })
 
@@ -202,31 +205,21 @@ describe('cap guard · K3 policy decision', () => {
     )
   })
 
-  it('pOST /auth/signout + miniapp 声明 + 无设备事实（DeviceFree）⇒ 静态 override 跳过', async () => {
-    const guard = createGuard({})
-    const { context } = createContext({
-      declaration: ClientType.MINIAPP,
-      method: 'POST',
-      path: '/w/v1/auth/signout',
-      deviceVerified: false,
-    })
+  it('post /auth/signout 以 @CapFree 跳过（miniapp / mobile-app 声明 + 无设备事实）', async () => {
+    for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
+      const guard = createGuard({ capFree: true })
+      const { context } = createContext({
+        declaration: clientType,
+        method: 'POST',
+        path: '/w/v1/auth/signout',
+        deviceVerified: false,
+      })
 
-    await expect(guard.canActivate(context)).resolves.toBe(true)
+      await expect(guard.canActivate(context), clientType).resolves.toBe(true)
+    }
   })
 
-  it('pOST /auth/signout + mobile-app 声明 ⇒ 静态 override 跳过（K7c）', async () => {
-    const guard = createGuard({})
-    const { context } = createContext({
-      declaration: ClientType.MOBILE_APP,
-      method: 'POST',
-      path: '/w/v1/auth/signout',
-      deviceVerified: false,
-    })
-
-    await expect(guard.canActivate(context)).resolves.toBe(true)
-  })
-
-  it('signout 的 override 不外溢：miniapp 在普通端点仍要求 CAP', async () => {
+  it('@CapFree 不外溢：miniapp 在普通端点仍要求 CAP', async () => {
     const guard = createGuard({})
     const { context } = createContext({
       declaration: ClientType.MINIAPP,
@@ -312,10 +305,10 @@ describe('cap guard · K3 policy decision', () => {
     )
   })
 
-  it('@DeviceFree 不写 verified：signout 跳过只来自静态 override，不是「设备已验证」', async () => {
+  it('@DeviceFree 不写 verified：signout 跳过只来自 @CapFree，不是「设备已验证」', async () => {
     // guard 侧：DeviceFree 由 DeviceGuard 处理（见 device.guard.spec「不写 device facts」）。
     // 这里用「无 device facts」的请求直证 CapGuard 不会把缺失当已验证。
-    const guard = createGuard({})
+    const guard = createGuard({ capFree: true })
     const { context } = createContext({
       declaration: ClientType.MINIAPP,
       method: 'POST',
@@ -325,6 +318,22 @@ describe('cap guard · K3 policy decision', () => {
 
     await expect(guard.canActivate(context)).resolves.toBe(true)
     expect(context.switchToHttp().getRequest()).toMatchObject({ auth: { device: null } })
+  })
+
+  it('miniapp 登录入口 + 设备已验证 + 携带 header CAP token 进入校验', async () => {
+    const guard = createGuard({})
+    const { context, request } = createContext({
+      declaration: ClientType.MINIAPP,
+      method: 'POST',
+      path: '/w/v1/auth/otp/send',
+      deviceVerified: true,
+    })
+    request.headers = { 'x-cap-token': CAP_TOKEN }
+
+    // 假 cap.js 服务未命中缓存 → 真验失败返回受控 40117；证明标准 CAP 路径可进入
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapRefreshRequired,
+    )
   })
 
   it('合法 CAP token 路径仍工作：native 跳过不消费 token、admin-web 验证后放行', async () => {

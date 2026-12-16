@@ -563,25 +563,18 @@ describe('authRefreshSharedService.getNewAccessToken：P1 端策略停用', () =
     }
   })
 
-  it('miniapp 行 require_cap=true（无 CAP 通道）→ 40122，且不轮换 / 不撤销旧 RT', async () => {
-    const { service, saves, creates, updates, revocations } = makeService({
+  it('miniapp 行 require_cap=true（cap-wx 标准 CAP）→ 继续轮换', async () => {
+    const { service, saves, creates } = makeService({
       record: row({ realm: 'admin', clientType: 'miniapp' }),
       policyRequireCap: true,
     })
 
-    try {
-      await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager)
-      throw new Error('expected throw')
-    } catch (error) {
-      expect(error).toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
-      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
-    }
+    await expect(
+      service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager),
+    ).resolves.toMatchObject({ jti: 'jti-new', clientType: 'miniapp' })
 
-    // 拒绝发生在轮换写腿之前：旧 RT 仍可继续用（配置修好后客户端能恢复）
-    expect(saves).toEqual([])
-    expect(creates).toEqual([])
-    expect(updates).toEqual([])
-    expect(revocations).toEqual([])
+    expect(saves).toHaveLength(1)
+    expect(creates).toHaveLength(1)
   })
 
   it.each(['admin-desktop', 'mobile-app'] as const)(

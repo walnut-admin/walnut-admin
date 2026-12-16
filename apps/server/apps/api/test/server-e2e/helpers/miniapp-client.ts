@@ -1,10 +1,12 @@
 import { createHmac } from 'node:crypto'
 
 import type { ServerE2eHttpResponse } from './client'
+import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import {
   buildSignRaw,
   generateNonce,
+  solveCapChallenge,
   WALNUT_TEST_USER_AGENT,
 } from '../../api/helpers/sign-handshake'
 
@@ -13,6 +15,7 @@ import {
  *
  * 与 native-client（无 cookie 原生客户端）同形但独立：`x-client-type: miniapp`、
  * per-session signKey 走 `/security/sign/miniapp/key`，签名 UA 用 `MINIAPP_SIGN_UA`。
+ * miniapp 经 WXWebAssembly（cap-wx）走标准 CAP：CAP 错误时求解一次并以 X-Cap-Token 重试。
  * 刻意不共享 M0b helper，避免两个并行批次互相改同一个测试夹具。
  */
 export interface ServerE2eMiniAppClientOptions {
@@ -43,11 +46,18 @@ interface Envelope<T = unknown> {
   msg?: string
 }
 
+const CAP_RETRY_CODES: ReadonlySet<number> = new Set([
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_BOT_VERIFY_FAILED,
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_INTERACTION_REQUIRED,
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_REFRESH_REQUIRED,
+])
+
 export class ServerE2eMiniAppClient {
   private readonly deviceId: string
   private session: ServerE2eMiniAppSession | null = null
   private signKey = ''
   private signKeyId = ''
+  private capToken = ''
 
   private constructor(
     private readonly baseUrl: string,
@@ -111,69 +121,116 @@ export class ServerE2eMiniAppClient {
     return path.startsWith(prefix) ? path.slice(prefix.length) || '/' : path
   }
 
-  async request(options: MiniAppRequestOptions): Promise<ServerE2eHttpResponse> {
-    const headers: Record<string, string> = {
+  private baseHeaders(): Record<string, string> {
+    return {
       'user-agent': this.options.userAgent ?? WALNUT_TEST_USER_AGENT,
       'x-client-type': 'miniapp',
-      'x-device-id': this.deviceId,
       ...(this.options.forwardedFor === undefined
         ? {}
         : { 'x-forwarded-for': this.options.forwardedFor }),
-      ...options.headers,
     }
+  }
 
-    if (options.body !== undefined) {
-      headers['content-type'] = 'application/json'
+  private async solveCapToken(): Promise<void> {
+    const challengeRes = await fetch(
+      new URL(`${this.apiPath('/security/cap/challenge')}`, this.baseUrl),
+      { method: 'POST', headers: this.baseHeaders() },
+    )
+    const challenge = (await challengeRes.json()) as {
+      challenge?: { c: number; s: number; d: number }
+      token?: string
     }
+    if (challenge.challenge === undefined || typeof challenge.token !== 'string') {
+      throw new Error('[miniapp-client] cap challenge 响应异常')
+    }
+    const solutions = solveCapChallenge(challenge.challenge, challenge.token)
+    const redeemRes = await fetch(new URL(this.apiPath('/security/cap/redeem'), this.baseUrl), {
+      method: 'POST',
+      headers: { ...this.baseHeaders(), 'content-type': 'application/json' },
+      body: JSON.stringify({ token: challenge.token, solutions }),
+    })
+    const redeemed = (await redeemRes.json()) as { success?: boolean; token?: string }
+    if (redeemed.success !== true || typeof redeemed.token !== 'string') {
+      throw new Error('[miniapp-client] cap redeem 失败')
+    }
+    this.capToken = redeemed.token
+  }
 
-    if (options.auth === true) {
-      if (this.session === null) {
-        throw new Error('[miniapp-client] auth request 需要先登录')
+  async request(options: MiniAppRequestOptions): Promise<ServerE2eHttpResponse> {
+    const capBypass = options.path.startsWith('/security/cap')
+    let retriedCap = false
+
+    for (;;) {
+      const headers: Record<string, string> = {
+        ...this.baseHeaders(),
+        'x-device-id': this.deviceId,
+        ...options.headers,
       }
-      headers.authorization = `Bearer ${this.session.accessToken}`
-    }
 
-    if (options.sign === true) {
-      if (this.session === null || this.signKey === '' || this.signKeyId === '') {
-        throw new Error('[miniapp-client] sign request 需要先登录并取得 signKey')
+      if (this.capToken !== '' && !capBypass) {
+        headers['x-cap-token'] = this.capToken
       }
 
-      const timestamp = Date.now()
-      const nonce = generateNonce()
-      const raw = buildSignRaw({
+      if (options.body !== undefined) {
+        headers['content-type'] = 'application/json'
+      }
+
+      if (options.auth === true) {
+        if (this.session === null) {
+          throw new Error('[miniapp-client] auth request 需要先登录')
+        }
+        headers.authorization = `Bearer ${this.session.accessToken}`
+      }
+
+      if (options.sign === true) {
+        if (this.session === null || this.signKey === '' || this.signKeyId === '') {
+          throw new Error('[miniapp-client] sign request 需要先登录并取得 signKey')
+        }
+
+        const timestamp = Date.now()
+        const nonce = generateNonce()
+        const raw = buildSignRaw({
+          method: options.method,
+          routePath: this.stripApiPrefix(this.apiPath(options.path)),
+          body: options.body,
+          timestamp,
+          nonce,
+          ua: MINIAPP_SIGN_UA,
+        })
+
+        headers['x-sign-mode'] = 'native'
+        headers['x-sign-key-id'] = this.signKeyId
+        headers['x-sign'] = createHmac('sha256', this.signKey).update(raw, 'utf8').digest('hex')
+        headers['x-nonce'] = nonce
+        headers['x-timestamp'] = String(timestamp)
+      }
+
+      const response = await fetch(new URL(this.apiPath(options.path), this.baseUrl), {
         method: options.method,
-        routePath: this.stripApiPrefix(this.apiPath(options.path)),
-        body: options.body,
-        timestamp,
-        nonce,
-        ua: MINIAPP_SIGN_UA,
+        headers,
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        redirect: 'manual',
       })
 
-      headers['x-sign-mode'] = 'native'
-      headers['x-sign-key-id'] = this.signKeyId
-      headers['x-sign'] = createHmac('sha256', this.signKey).update(raw, 'utf8').digest('hex')
-      headers['x-nonce'] = nonce
-      headers['x-timestamp'] = String(timestamp)
-    }
-
-    const response = await fetch(new URL(this.apiPath(options.path), this.baseUrl), {
-      method: options.method,
-      headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      redirect: 'manual',
-    })
-
-    const text = await response.text()
-    let body: unknown = null
-    if (text !== '') {
-      try {
-        body = JSON.parse(text)
-      } catch {
-        body = text
+      const text = await response.text()
+      let body: unknown = null
+      if (text !== '') {
+        try {
+          body = JSON.parse(text)
+        } catch {
+          body = text
+        }
       }
-    }
 
-    return { status: response.status, body, headers: response.headers }
+      const code = (body as { code?: unknown } | null)?.code
+      if (!retriedCap && !capBypass && typeof code === 'number' && CAP_RETRY_CODES.has(code)) {
+        retriedCap = true
+        await this.solveCapToken()
+        continue
+      }
+
+      return { status: response.status, body, headers: response.headers }
+    }
   }
 
   async anon(

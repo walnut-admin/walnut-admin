@@ -18,6 +18,8 @@ export interface IWalnutAdminRequestOriginInput {
   referer?: string
   host?: string
   protocol?: string
+  /** 声明端（x-client-type）；原生载体无 cookie jar，不走浏览器 CSRF 威胁模型 */
+  clientType?: string
   allowOrigins?: readonly string[]
   /**
    * 桌面壳 loopback 反代注入的页面 origin（必须与 Origin/Referer 归一值完全相等）。
@@ -69,6 +71,13 @@ function isLoopbackOrigin(origin: string): boolean {
 
 /** 纯函数：请求是否来自同源 / 白名单源（无 Origin/Referer 视为非浏览器请求，放行）。 */
 export function isAllowedAuthRequestOrigin(input: IWalnutAdminRequestOriginInput): boolean {
+  // 原生载体（miniapp / mobile-app）没有 cookie jar：refresh/signout 凭据走 body RT +
+  // 设备/CAP 头，微信客户端自动带 servicewechat.com Referer/Origin 属正常流量；
+  // CSRF 的「浏览器自动带 cookie」前提不成立，不在本闸拦截范围。
+  if (input.clientType === 'miniapp' || input.clientType === 'mobile-app') {
+    return true
+  }
+
   const originHeader = input.origin?.trim()
   const refererHeader = input.referer?.trim()
 
@@ -149,6 +158,7 @@ export class AuthRequestOriginGuard implements CanActivate {
       referer: readHeaderValue(req, 'referer'),
       host: readHeaderValue(req, 'host'),
       protocol: req.protocol,
+      clientType: readHeaderValue(req, 'x-client-type'),
       allowOrigins,
       loopbackOrigin: readHeaderValue(req, LOOPBACK_ORIGIN_HEADER),
     })

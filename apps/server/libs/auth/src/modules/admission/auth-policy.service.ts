@@ -14,11 +14,6 @@ import { Injectable, Logger, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { isWalnutAdminAuthAdmissionMode } from '@walnut-server/const/app/auth'
 import {
-  isWalnutAdminAuthAdmissionOverrideActive,
-  resolveWalnutAdminAuthAdmissionOverrides,
-  shouldSkipWalnutAdminAuthCapForOverride,
-} from '@walnut-server/const/app/auth-admission-overrides'
-import {
   WalnutAdminExceptionClientMismatch,
   WalnutAdminExceptionClientNotAllowed,
   WalnutAdminExceptionIdentityRealmConflict,
@@ -192,9 +187,6 @@ export type WalnutAdminAuthObligationReason =
   | 'device_unverified'
   | 'native_pre_auth'
   | 'native_pre_auth_defer'
-  | 'native_pre_auth_override'
-  | 'native_pre_auth_app_fallback'
-  | 'native_override_not_matched'
   | 'visitor_exempt'
   | 'anonymous'
   | 'risk_fail_close'
@@ -225,7 +217,6 @@ export interface IWalnutAdminAuthCapDecision extends IWalnutAdminAuthObligationD
     | 'client-policy'
     | 'native-pre-auth'
     | 'native-pre-auth-defer'
-    | 'native-override'
     | 'admin-tier'
     | 'policy-failure'
 }
@@ -788,8 +779,8 @@ export class AuthPolicyService {
 
   /**
    * CAP 义务（pre-auth 按声明 / post-auth 按 AT ct）。
-   * 追加 native 四条件 + 静态 override；其余（admin / 未声明 / 读失败）
-   * 一律按 admin-web 最严档位。
+   * 原生端四端（含 miniapp 的 `cap-wx`）都具备标准 CAP 求解能力，不再有 CAP 等价例外；
+   * 其余（admin / 未声明 / 读失败）一律按 admin-web 最严档位判定。
    * LINK: apps/docs/src/zh-CN/content/plans/auth-kernel-refactor-plan.md §1.5.3
    */
   async evaluateCap(input: IWalnutAdminAuthCapPolicyInput): Promise<IWalnutAdminAuthCapDecision> {
@@ -814,105 +805,6 @@ export class AuthPolicyService {
       declaredCapabilities.sign === 'session'
     const declaredRealm =
       declaredClientType === null ? null : getRealmByClientType(declaredClientType)
-
-    // 2. 静态 override：端点 + 声明端 + 设备 + 策略四组条件（admin native 只有被
-    //    显式列进 clientTypes 才可能通过）。同一端点可以有多条按 clientTypes 收窄的
-    //    例外，按声明端选第一条匹配。
-    const overrides = resolveWalnutAdminAuthAdmissionOverrides(
-      input.endpoint.method,
-      input.endpoint.path,
-    )
-    const override =
-      declaredClientType === null
-        ? undefined
-        : overrides.find((entry) => entry.clientTypes.includes(declaredClientType))
-
-    if (
-      nativeDeclared &&
-      declaredClientType !== null &&
-      override !== undefined &&
-      override.nativeCapExempt &&
-      isWalnutAdminAuthAdmissionOverrideActive(override)
-    ) {
-      // admin native 例外必须读 **admin 档位**：app 行的 require_cap=false 不能
-      // 作为 admin 用户免 CAP 的依据（K7b）。
-      const policyRealm = override.adminNativeOnly ? Realm.ADMIN : (declaredRealm ?? Realm.ADMIN)
-      const meta = await this.readPolicyMeta(policyRealm, declaredClientType)
-      const skipped =
-        meta !== null &&
-        shouldSkipWalnutAdminAuthCapForOverride({
-          entry: override,
-          declaredClientType,
-          declarationValid,
-          declaredRealm: declaredRealm ?? Realm.ADMIN,
-          deviceVerified: input.deviceVerified,
-          policyStatus: meta.meta.policy.status,
-          policyRequiresCap: meta.meta.policy.requireCap,
-          policyRequiresSign: meta.meta.policy.requireSign,
-          policyRequiresMfa: meta.meta.policy.requireMfa,
-          carrierAllowedRealms: isWalnutAdminClientType(declaredClientType)
-            ? CARRIER_REALM_CEILING[declaredClientType]
-            : [],
-          policyReadFailed: meta.meta.readFailed,
-        })
-
-      if (skipped && meta !== null) {
-        return this.capDecision(
-          false,
-          'native-override',
-          'native_pre_auth_override',
-          policyVersionOf(meta.meta),
-        )
-      }
-
-      // 窄回退：admin 行停用 / require_cap=true 时，app 账号仍按 **app 档位**完成
-      // 原生 OTP / 刷新；admin 行读取失败 / sign 或 MFA floor 不满足 / app 行不可用
-      // 一律不回退（CAP fail-closed）。回退不套用 admin 的 requiresSignAndMfa。
-      if (
-        !skipped &&
-        meta !== null &&
-        meta.meta.readFailed === false &&
-        override.adminNativeOnly === true &&
-        (!meta.meta.policy.status || meta.meta.policy.requireCap) &&
-        meta.meta.policy.requireSign === true &&
-        meta.meta.policy.requireMfa === true
-      ) {
-        const appMeta = await this.readPolicyMeta(Realm.APP, declaredClientType)
-
-        if (
-          appMeta !== null &&
-          appMeta.meta.readFailed === false &&
-          shouldSkipWalnutAdminAuthCapForOverride({
-            entry: override,
-            declaredClientType,
-            declarationValid,
-            declaredRealm: declaredRealm ?? Realm.ADMIN,
-            deviceVerified: input.deviceVerified,
-            policyStatus: appMeta.meta.policy.status,
-            policyRequiresCap: appMeta.meta.policy.requireCap,
-            policyRequiresSign: appMeta.meta.policy.requireSign,
-            policyRequiresMfa: appMeta.meta.policy.requireMfa,
-            carrierAllowedRealms: isWalnutAdminClientType(declaredClientType)
-              ? CARRIER_REALM_CEILING[declaredClientType]
-              : [],
-            policyRealm: Realm.APP,
-            policyReadFailed: appMeta.meta.readFailed,
-          })
-        ) {
-          this.logger.debug(
-            `[AuthAdmission] CAP override fell back to app policy ` +
-              `(realm=${Realm.APP}, clientType=${declaredClientType})`,
-          )
-
-          return this.capDecision(
-            false,
-            'native-override',
-            'native_pre_auth_app_fallback',
-            policyVersionOf(appMeta.meta),
-          )
-        }
-      }
-    }
 
     // 2'. 已带 AT 的原生请求（非 Public）：pre-auth 读不到账号 realm，推迟到 post-auth。
     // CAP 认证后用 AT `(realm, ct)` 判定（admin 仍 admin 档、app 仍 app 档，不是免 CAP）。
@@ -966,23 +858,9 @@ export class AuthPolicyService {
       )
     }
 
-    // 3. native 预认证四条件。声明端能承载 admin 时先看 admin native 例外；
-    // 仅 miniapp 保留该例外（ADR 0044：mobile-app 已接入标准 cap.js）。只按「条目
-    // 存在」判定：过期 override 仍阻止 app-native 分支（否则 admin 会静默降档到 app 免 CAP）。
-    const hasAdminNativeException =
-      declaredClientType !== null &&
-      isWalnutAdminClientType(declaredClientType) &&
-      CARRIER_REALM_CEILING[declaredClientType].includes(Realm.ADMIN) &&
-      overrides.some(
-        (entry) => entry.adminNativeOnly === true && entry.clientTypes.includes(declaredClientType),
-      )
-
-    if (
-      !hasAdminNativeException &&
-      nativeDeclared &&
-      declaredClientType !== null &&
-      declaredRealm === Realm.APP
-    ) {
+    // 3. native 预认证四条件：所有原生载体（miniapp / mobile-app）都要求设备已验证，
+    // 并按自身声明档位读 `(app, clientType)` 策略（默认 requireCap=true 走标准 CAP）。
+    if (nativeDeclared && declaredClientType !== null && declaredRealm === Realm.APP) {
       if (!input.deviceVerified) {
         return this.capDecision(true, 'admin-tier', 'device_unverified')
       }

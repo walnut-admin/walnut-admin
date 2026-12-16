@@ -443,8 +443,8 @@ describe('179346 auth schema dedup (on real PG)', () => {
           realm,
           maxSessions: 5,
           onNewLogin: isAppMiniapp ? 'replace' : 'reject',
-          // ADR 0044：admin-web / admin-desktop / mobile-app 都走标准 cap.js；miniapp 例外
-          requireCap: clientType !== ClientType.MINIAPP,
+          // 四端都走标准 CAP（miniapp 经 WXWebAssembly 适配 cap-wx）
+          requireCap: true,
           requireMfa: isAdminNative,
           requireMfaSetup: realm === Realm.ADMIN,
           status: true,

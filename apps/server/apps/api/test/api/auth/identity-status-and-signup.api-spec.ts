@@ -11,7 +11,7 @@ import {
   SysUserIdentitySharedService,
   SysUserSharedService,
 } from '@walnut-server/identity'
-import { ClientType, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
+import { WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient, walnutCacheKey } from '../helpers/api-client'
@@ -35,7 +35,7 @@ import { clearOtpSendQuota } from '../helpers/otp-abuse'
  * R2-C · 身份状态/verified 强制与 OTP 注册域/滥用（BE-02 / BE-06 / TS-04）。
  * OTP：adminSignup 默认关闭、header 优先 body/query、native 注册域恒 app、显式开启；
  * 滥用冷却跨 realm/声明统一（miniapp 发码后 admin-web 自报仍 42901）；
- * identity 状态：OTP / OPAQUE / legacy app-password 硬切 / password-reset 的判据。
+ * identity 状态：OTP / OPAQUE / 非 opaque 格式门禁 / password-reset 的判据。
  */
 
 const PASSWORD = 'App-Password-2026!'
@@ -109,10 +109,8 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
       client.unsigned('POST', client.apiPath(path), body, {
         'x-client-type': clientType,
         'x-device-id': client.deviceId,
-        // ADR 0044：mobile-app 标准 cap.js（无 cookie → X-Cap-Token header）
-        ...(clientType === ClientType.MOBILE_APP
-          ? { [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: client.capToken }
-          : {}),
+        // 四端（含 miniapp cap-wx）都走标准 CAP：无 cookie jar 走 X-Cap-Token header
+        [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: client.capToken,
       }),
     )
   }
@@ -369,12 +367,13 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
       identifier: headerSpoofEmail,
       verifyCode: '246812',
     })
-    // 原生端无 CAP 通道：自报 admin-web 先被 CAP 义务拦（40116/40117），或到达注册/策略闸；均不建号
+    // 原生 transport 自报 admin-web：即使携带 CAP header 也会在签名 / 策略闸被拒；均不建号
     expect([
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_INTERACTION_REQUIRED,
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_REFRESH_REQUIRED,
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_SIGNUP_BANNED,
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
     ]).toContain(bodyOf(headerSpoof).code)
     expect(await findUserIdByIdentity(headerSpoofEmail)).toBeUndefined()
 
@@ -546,7 +545,7 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
     expect(typeof ok.accessToken).toBe('string')
   })
 
-  it('legacy app-password 行（硬切）：统一 OPAQUE 登录不读取、不按口令校验，统一 40103；旧路由已移除', async () => {
+  it('非 opaque-v1 行（未知格式）：统一 OPAQUE 登录不读取、不按口令校验，统一 40103；旧路由已移除', async () => {
     const email = `id-app-pw-${seed8}@example.com`
     const user = await createAppUser('id-app-pw-user', email)
     const repo = app.get(SysUserIdentityRepositoryService)
@@ -554,17 +553,17 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
       userId: user.id,
       type: 'password',
       purpose: 'login',
-      // 旧 Argon2id JSON 形态：绝不能被当作 OPAQUE registration record 解析
+      // 合成未知格式 JSON 形态：绝不能被当作 OPAQUE registration record 解析
       value: identityShared().encryptValue(
-        JSON.stringify({ algorithm: 'argon2id', hash: 'legacy-app-password-hash' }),
+        JSON.stringify({ algorithm: 'futureFormat', value: 'unknown-format-password-hash' }),
       ),
-      valueHash: identityShared().generateValueHash(`app-password:${user.id}`),
+      valueHash: identityShared().generateValueHash(`future-format:${user.id}`),
       maskedValue: '********',
       verified: true,
       verifiedAt: new Date(),
       isPrimary: true,
       status: true,
-      metadata: { format: 'app-password-v1', algo: 'argon2id' },
+      metadata: { format: 'future-format-v9' },
     })
 
     api.setAuth(null)

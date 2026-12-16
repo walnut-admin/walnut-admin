@@ -120,8 +120,7 @@ export class AuthOpaqueUserController {
   @UseGuards(AuthOpaqueLoginThrottleGuard)
   @AuthOpaqueLoginThrottle(AuthOpaqueLoginStartSettingService)
   @WalnutAdminDecoratorDataScopeSystemChannel()
-  // K2 登录入口元数据：口令登录只服务 admin realm 的浏览器 / 桌面壳。
-  // 原生载体（miniapp / mobile-app）的 OPAQUE 登录不在 K7c 承诺内（另立批次）。
+  // K2 登录入口元数据：旧别名只服务 admin realm 的浏览器 / 桌面壳（新客户端走统一端点）。
   @Public({ reason: 'OPAQUE login start: anonymous password handshake entry' })
   @AuthFlow('login')
   @RequireRealm('admin')
@@ -217,7 +216,7 @@ export class AuthOpaqueUserController {
   @AuthOpaqueLoginThrottle(AuthOpaqueLoginSettingService)
   @WalnutAdminDecoratorDataScopeSystemChannel()
   // K2 登录入口元数据：entry 模式下 RealmGuard 在换发 AT/RT 前拒绝错误端。
-  // OPAQUE 只在浏览器 / 桌面壳；CAP 按 admin 档位判定。
+  // 旧别名只服务 admin realm 的浏览器 / 桌面壳；CAP 按 admin 档位判定。
   @Public({ reason: 'OPAQUE login finish: anonymous login entry (issues AT/RT)' })
   @AuthFlow('login')
   @RequireRealm('admin')
@@ -269,7 +268,12 @@ export class AuthOpaqueUserController {
     primitive: 'string',
   })
   @RequireRealm(Realm.ADMIN, Realm.APP)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async startRegister(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -303,7 +307,12 @@ export class AuthOpaqueUserController {
     primitive: 'boolean',
   })
   @RequireRealm(Realm.ADMIN, Realm.APP)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async finishRegister(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -345,7 +354,12 @@ export class AuthOpaqueUserController {
     primitive: 'string',
   })
   @RequireRealm(Realm.ADMIN, Realm.APP)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async changePasswordStart(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -382,7 +396,12 @@ export class AuthOpaqueUserController {
     operateType: WalnutAdminConstDecoratorLogOperateType.AUTH_OPAQUE_CHANGE_PASSWORD,
   })
   @RequireRealm(Realm.ADMIN, Realm.APP)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async changePasswordFinish(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -424,7 +443,12 @@ export class AuthOpaqueUserController {
   })
   @WalnutAdminDecoratorThrottle(AuthOpaqueReauthSettingService)
   @RequireRealm(Realm.ADMIN, Realm.APP)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async reauthStart(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -449,7 +473,12 @@ export class AuthOpaqueUserController {
   })
   @WalnutAdminDecoratorThrottle(AuthOpaqueReauthSettingService)
   @RequireRealm(Realm.ADMIN, Realm.APP)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async reauthFinish(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -480,7 +509,12 @@ export class AuthOpaqueUserController {
   @OtpDecoratorSendFunctionalGuard()
   @OtpDecoratorThrottle(OtpSettingService)
   @RequireRealm(Realm.ADMIN, Realm.APP)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async reauthOtpSend(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Req() req: IWalnutAdminExpressRequest,
@@ -500,7 +534,12 @@ export class AuthOpaqueUserController {
   @OtpDecoratorFunctionalGuard()
   @OtpDecoratorThrottle(OtpSettingService)
   @RequireRealm(Realm.ADMIN, Realm.APP)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async reauthOtpVerify(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -531,10 +570,15 @@ export class AuthOpaqueUserController {
   })
   @Public({ reason: 'password reset code send: anonymous recovery entry (admin + app accounts)' })
   // 找回口令是 admin 登录链的匿名恢复入口：@AuthFlow('login') 让端白名单在入口执行。
-  // 原生载体（miniapp / mobile-app）未提供找回 UI / OPAQUE 重置链路，找回走 Web / 桌面。
+  // 四端均具备 OPAQUE 客户端能力（miniapp 经 WXWebAssembly 适配）。
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN, Realm.APP)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   @WalnutAdminDecoratorNativePreAuth()
   @OtpDecoratorSendFunctionalGuard()
   @OtpDecoratorThrottle(OtpSettingService)
@@ -562,7 +606,12 @@ export class AuthOpaqueUserController {
   })
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN, Realm.APP)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   @WalnutAdminDecoratorNativePreAuth()
   @WalnutAdminDecoratorDataScopeSystemChannel()
   async passwordForgetStart(@Body() dto: AuthPasswordForgetStartDTO) {
@@ -586,7 +635,12 @@ export class AuthOpaqueUserController {
   })
   @AuthFlow('login')
   @RequireRealm(Realm.ADMIN, Realm.APP)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   @WalnutAdminDecoratorNativePreAuth()
   @WalnutAdminDecoratorDataScopeSystemChannel()
   async passwordForgetFinish(
@@ -597,8 +651,8 @@ export class AuthOpaqueUserController {
   }
 
   /**
-   * 当前登录用户口令状态：区分可用 OPAQUE 口令与 legacy 残留（需 OTP 重置）。
-   * 双域自助只读；miniapp 不具备 OPAQUE 客户端能力，由 clientType 白名单排除。
+   * 当前登录用户口令状态：区分可用 OPAQUE 口令与不可用行（需 OTP 重置）。
+   * 双域自助只读；四端均具备 OPAQUE 客户端能力（含 miniapp）。
    */
   @Get('status')
   @HttpCode(HttpStatus.OK)
@@ -609,7 +663,12 @@ export class AuthOpaqueUserController {
     DTO: AuthOpaquePasswordStatusDTO,
   })
   @RequireRealm(Realm.ADMIN, Realm.APP)
-  @RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP)
+  @RequireClientType(
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  )
   async getPasswordStatus(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,

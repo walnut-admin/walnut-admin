@@ -25,8 +25,8 @@ import { clearOtpSendQuota } from '../../helpers/otp-abuse'
 /**
  * 统一 OPAQUE 登录（真实 HTTP + PG/Redis）：
  * - admin / app 双域：userName / 已验证邮箱 / 已验证短信手机号解析到 canonical userName；
- * - admin-web / admin-desktop / mobile-app 三种载体；miniapp 被拒绝（无 OPAQUE 客户端能力）；
- * - legacy app-password-v1 行不按 OPAQUE 读取（40103）+ 状态 resetRequired + OTP 重置覆盖为 opaque-v1；
+ * - admin-web / admin-desktop / miniapp / mobile-app 四端（miniapp 经 WXWebAssembly 适配）；
+ * - 非 opaque-v1（未知格式）行不按 OPAQUE 读取（40103）+ 状态 resetRequired + OTP 重置覆盖为 opaque-v1；
  * - 双域 OTP reauth → register / change-password（写 opaque-v1 + 全端下线）；
  * - 口令强度 k-anonymity API；旧 /auth/app/password/* 路由移除；审计 realm/脱敏；
  * - 旧 /auth/opaque/user/login/* 保持 admin 回归且不接受 app realm。
@@ -60,14 +60,14 @@ function decodeJwt(token: string): Record<string, unknown> {
   >
 }
 
-describe('统一 OPAQUE 登录 / legacy app-password 硬切 / 口令强度 API（真实 HTTP 全链）', () => {
+describe('统一 OPAQUE 登录 / 非 opaque 格式门禁 / 口令强度 API（真实 HTTP 全链）', () => {
   let app: NestExpressApplication
   let api: WalnutApiClient
   let adminWebClient: WalnutApiClient
   let desktopClient: WalnutApiClient
   let mobileNativeClient: WalnutApiClient
   let appWebClient: WalnutApiClient
-  let legacyWebClient: WalnutApiClient
+  let nonOpaqueWebClient: WalnutApiClient
   let registerClient: WalnutApiClient
   let anonClient: WalnutApiClient
 
@@ -80,7 +80,7 @@ describe('统一 OPAQUE 登录 / legacy app-password 硬切 / 口令强度 API�
 
   let adminFixture: WalnutRootUserFixture | null = null
   let appUser: IAppUserFixture | null = null
-  let legacyUser: IAppUserFixture | null = null
+  let nonOpaqueUser: IAppUserFixture | null = null
   let registerUser: IAppUserFixture | null = null
   let restoreSettings: (() => Promise<void>) | null = null
 
@@ -148,7 +148,7 @@ describe('统一 OPAQUE 登录 / legacy app-password 硬切 / 口令强度 API�
     email: string,
     phone: string,
     password: string,
-    legacyPassword: string | null = null,
+    nonOpaquePassword: string | null = null,
   ): Promise<{ userId: string; userName: string }> {
     const user = await userShared.createForAuthUser({ userName }, pg().manager, 'app')
     createdUserIds.push(user.id)
@@ -167,21 +167,22 @@ describe('统一 OPAQUE 登录 / legacy app-password 硬切 / 口令强度 API�
       [user.id],
     )
 
-    if (legacyPassword !== null) {
+    if (nonOpaquePassword !== null) {
+      // 合成的未知格式行：绝不能被当作 OPAQUE registration record 解析
       await identityRepo.upsertIdentity({
         userId: user.id,
         type: 'password',
         purpose: 'login',
         value: identityShared.encryptValue(
-          JSON.stringify({ algo: 'argon2id', legacy: legacyPassword }),
+          JSON.stringify({ algo: 'futureFormat', value: nonOpaquePassword }),
         ),
-        valueHash: identityShared.generateValueHash(`app-password:${user.id}`),
+        valueHash: identityShared.generateValueHash(`future-format:${user.id}`),
         maskedValue: '********',
         verified: true,
         verifiedAt: new Date(),
         isPrimary: true,
         status: true,
-        metadata: { format: 'app-password-v1', algo: 'argon2id' },
+        metadata: { format: 'future-format-v9' },
       })
     } else if (password !== '') {
       const { clientRegistrationState, registrationRequest } = opaque.client.startRegistration({
@@ -202,7 +203,7 @@ describe('统一 OPAQUE 登录 / legacy app-password 硬切 / 口令强度 API�
 
   async function createAppUser(
     prefix: string,
-    options: { password?: string; legacyPassword?: string } = {},
+    options: { password?: string; nonOpaquePassword?: string } = {},
   ): Promise<IAppUserFixture> {
     const suffix = randomUUID().slice(0, 8)
     const userName = `${prefix}-${SEED}-${suffix}`
@@ -217,7 +218,7 @@ describe('统一 OPAQUE 登录 / legacy app-password 硬切 / 口令强度 API�
       email,
       phone,
       password,
-      options.legacyPassword ?? null,
+      options.nonOpaquePassword ?? null,
     )
 
     return { userId, userName, email, phone, password }
@@ -304,7 +305,7 @@ describe('统一 OPAQUE 登录 / legacy app-password 硬切 / 口令强度 API�
     desktopClient = await createClient()
     mobileNativeClient = await createClient()
     appWebClient = await createClient()
-    legacyWebClient = await createClient()
+    nonOpaqueWebClient = await createClient()
     registerClient = await createClient()
     anonClient = await createClient()
     trackDevice(api)
@@ -327,8 +328,8 @@ describe('统一 OPAQUE 登录 / legacy app-password 硬切 / 口令强度 API�
     )
 
     appUser = await createAppUser('unified-app', { password: PASSWORD })
-    legacyUser = await createAppUser('unified-legacy', {
-      legacyPassword: 'LegacyAppPassword2026!',
+    nonOpaqueUser = await createAppUser('unified-non-opaque', {
+      nonOpaquePassword: 'NonOpaquePassword2026!',
     })
     registerUser = await createAppUser('unified-register')
 
@@ -410,7 +411,7 @@ describe('统一 OPAQUE 登录 / legacy app-password 硬切 / 口令强度 API�
     expect(bodyOf(invalid).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
   })
 
-  it('legacy app-password 硬切：旧路由移除（404）且 /auth/app/capabilities password=false', async () => {
+  it('旧 /auth/app/password 路由移除：404 且 /auth/app/capabilities password=false', async () => {
     const caps = await adminWebClient.anon('GET', adminWebClient.apiPath('/auth/app/capabilities'))
     expectOk(caps, 'app capabilities')
     expect(bodyOf<{ password?: { enabled?: boolean } }>(caps).data.password?.enabled).toBe(false)
@@ -513,25 +514,25 @@ describe('统一 OPAQUE 登录 / legacy app-password 硬切 / 口令强度 API�
     expect(typeof mobileAttempt.finishBody.data?.refreshToken).toBe('string')
   })
 
-  it('miniapp 调用统一 OPAQUE 被拒绝（无 OPAQUE 客户端能力 → 40122）', async () => {
+  it('miniapp 调用统一 OPAQUE 被放行（opaqueClient=true，cap-wx CAP 通过）', async () => {
     const { startLoginRequest } = opaque.client.startLogin({ password: PASSWORD })
     const res = await nativeTransport(mobileNativeClient, 'miniapp')('/auth/opaque/login/start', {
       identifier: appUser!.email,
       identifierType: 'email',
       start: startLoginRequest,
     })
-    const body = bodyOf(res)
-    expect([WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 40137]).toContain(
-      body.code,
-    )
+    const body = bodyOf<{ start: string; identifier: string }>(res)
+    expect(body.code).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+    expect(body.data.identifier).toBe(appUser!.userName)
+    expect(typeof body.data.start).toBe('string')
   })
 
-  it('legacy app-password 行：OPAQUE 40103 / 状态 resetRequired / OTP 重置覆盖为 opaque-v1 后可登录', async () => {
-    // 1) 统一 OPAQUE 登录拒绝 legacy 行（不按 OPAQUE 读取）
-    const rejected = await opaqueLogin(browserTransport(legacyWebClient), '/auth/opaque/login', {
-      identifier: legacyUser!.email,
+  it('非 opaque-v1（未知格式）行：OPAQUE 40103 / 状态 resetRequired / OTP 重置覆盖为 opaque-v1 后可登录', async () => {
+    // 1) 统一 OPAQUE 登录拒绝未知格式行（不按 OPAQUE 读取）
+    const rejected = await opaqueLogin(browserTransport(nonOpaqueWebClient), '/auth/opaque/login', {
+      identifier: nonOpaqueUser!.email,
       identifierType: 'email',
-      password: 'LegacyAppPassword2026!',
+      password: 'NonOpaquePassword2026!',
     })
     expect(rejected.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS)
 
@@ -541,21 +542,21 @@ describe('统一 OPAQUE 登录 / legacy app-password 硬切 / 口令强度 API�
         `SELECT realm, identifier, success FROM sys_log_auth
           WHERE device_id = $1 AND type = 'opaque'
           ORDER BY authenticated_at DESC LIMIT 1`,
-        [legacyWebClient.deviceId],
+        [nonOpaqueWebClient.deviceId],
       )
     expect(failedAudit[0]?.realm).toBe('app')
     expect(failedAudit[0]?.success).toBe(false)
-    expect(failedAudit[0]?.identifier).not.toContain(legacyUser!.email)
+    expect(failedAudit[0]?.identifier).not.toContain(nonOpaqueUser!.email)
 
     // 2) OTP 登录 app 用户（旧用户仍可走 OTP）
-    await otpLoginWithAdminWeb(legacyWebClient, legacyUser!)
+    await otpLoginWithAdminWeb(nonOpaqueWebClient, nonOpaqueUser!)
 
     // 3) 口令状态：set=true / usable=false / resetRequired=true
-    const statusRes = await legacyWebClient.root(
+    const statusRes = await nonOpaqueWebClient.root(
       'GET',
-      legacyWebClient.apiPath('/auth/opaque/user/status'),
+      nonOpaqueWebClient.apiPath('/auth/opaque/user/status'),
     )
-    expectOk(statusRes, 'opaque user status legacy')
+    expectOk(statusRes, 'opaque user status non-opaque format')
     expect(
       bodyOf<{ set: boolean; usable: boolean; resetRequired: boolean }>(statusRes).data,
     ).toEqual({
@@ -568,13 +569,13 @@ describe('统一 OPAQUE 登录 / legacy app-password 硬切 / 口令强度 API�
     const forgotSend = await anonClient.anon(
       'POST',
       anonClient.apiPath('/auth/opaque/user/password/forget/send'),
-      { type: 'email', identifier: legacyUser!.email },
+      { type: 'email', identifier: nonOpaqueUser!.email },
     )
-    expectOk(forgotSend, 'forget send legacy')
+    expectOk(forgotSend, 'forget send non-opaque format')
 
     const resetCode = await verifyCodeService.getVerifyCodeForAuthUserCache(
-      legacyUser!.userId,
-      legacyUser!.email,
+      nonOpaqueUser!.userId,
+      nonOpaqueUser!.email,
       'password-reset',
     )
     expect(resetCode).not.toBeNull()
@@ -587,18 +588,18 @@ describe('统一 OPAQUE 登录 / legacy app-password 硬切 / 口令强度 API�
       anonClient.apiPath('/auth/opaque/user/password/forget/start'),
       {
         type: 'email',
-        identifier: legacyUser!.email,
+        identifier: nonOpaqueUser!.email,
         verifyCode: String(resetCode),
         start: registrationRequest,
       },
     )
-    expectOk(startRes, 'forget start legacy')
+    expectOk(startRes, 'forget start non-opaque format')
     const startData = bodyOf<{
       start: string
       resetToken: string
       userName: string
     }>(startRes).data
-    expect(startData.userName).toBe(legacyUser!.userName)
+    expect(startData.userName).toBe(nonOpaqueUser!.userName)
 
     const { registrationRecord } = opaque.client.finishRegistration({
       clientRegistrationState,
@@ -611,27 +612,30 @@ describe('统一 OPAQUE 登录 / legacy app-password 硬切 / 口令强度 API�
       anonClient.apiPath('/auth/opaque/user/password/forget/finish'),
       { resetToken: startData.resetToken, finish: registrationRecord },
     )
-    expectOk(finishRes, 'forget finish legacy')
+    expectOk(finishRes, 'forget finish non-opaque format')
 
     // 5) 行被覆盖为 opaque-v1（值可解密回本次 record）
     const rows: Array<{ value: string; metadata: { format?: string } }> = await pg().query(
       `SELECT value, metadata FROM sys_user_identity
         WHERE user_id = $1 AND type = 'password' AND purpose = 'login'`,
-      [legacyUser!.userId],
+      [nonOpaqueUser!.userId],
     )
     expect(rows).toHaveLength(1)
     expect(rows[0]?.metadata?.format).toBe('opaque-v1')
     expect(identityShared.decryptValue(rows[0]!.value)).toBe(registrationRecord)
 
     // 6) 重置后全端下线：旧 AT 40101；统一 OPAQUE 用新口令登录成功
-    const stale = await legacyWebClient.root('GET', legacyWebClient.apiPath('/auth/permissions'))
+    const stale = await nonOpaqueWebClient.root(
+      'GET',
+      nonOpaqueWebClient.apiPath('/auth/permissions'),
+    )
     expect(bodyOf(stale).code).toBe(
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
     )
-    legacyWebClient.setAuth(null)
-    legacyWebClient.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
-    const relogin = await opaqueLogin(browserTransport(legacyWebClient), '/auth/opaque/login', {
-      identifier: legacyUser!.email,
+    nonOpaqueWebClient.setAuth(null)
+    nonOpaqueWebClient.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+    const relogin = await opaqueLogin(browserTransport(nonOpaqueWebClient), '/auth/opaque/login', {
+      identifier: nonOpaqueUser!.email,
       identifierType: 'email',
       password: NEW_PASSWORD,
     })
@@ -639,15 +643,15 @@ describe('统一 OPAQUE 登录 / legacy app-password 硬切 / 口令强度 API�
     expect(decodeJwt(String(relogin.finishBody.data?.accessToken)).realm).toBe('app')
 
     // 新会话状态 usable=true / resetRequired=false
-    legacyWebClient.setAuth({
-      userId: legacyUser!.userId,
-      userName: legacyUser!.userName,
+    nonOpaqueWebClient.setAuth({
+      userId: nonOpaqueUser!.userId,
+      userName: nonOpaqueUser!.userName,
       accessToken: String(relogin.finishBody.data?.accessToken),
       sessionKey: String(relogin.finishBody.data?.sessionKey),
     })
-    const okStatus = await legacyWebClient.root(
+    const okStatus = await nonOpaqueWebClient.root(
       'GET',
-      legacyWebClient.apiPath('/auth/opaque/user/status'),
+      nonOpaqueWebClient.apiPath('/auth/opaque/user/status'),
     )
     expect(
       bodyOf<{ set: boolean; usable: boolean; resetRequired: boolean }>(okStatus).data,

@@ -7,13 +7,14 @@ import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-serv
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppRealmDefaultRole } from '@walnut-server/const/role'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
-import { ClientType } from '@walnut/contract'
+import { ClientType, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient, walnutCacheKey } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/auth-login'
+import { OPAQUE_SETTING_KEY, opaqueSetting } from '../../helpers/auth-policy-fixtures'
 import { createApiApp } from '../../helpers/create-api-app'
 import { clearOtpSendQuota } from '../../helpers/otp-abuse'
 import { generateNonce } from '../../helpers/sign-handshake'
@@ -178,7 +179,7 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     }
   }
 
-  /** 无 cookie 的 miniapp 请求（只带声明端 + 设备头） */
+  /** 无 cookie 的 miniapp 请求（声明端 + 设备头 + 标准 CAP token header） */
   async function nativeRequest(
     method: 'GET' | 'POST',
     path: string,
@@ -188,6 +189,8 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
       native.unsigned(method, native.apiPath(path), body, {
         'x-client-type': ClientType.MINIAPP,
         'x-device-id': native.deviceId,
+        // miniapp 经 WXWebAssembly 适配标准 CAP：无 cookie jar 走 X-Cap-Token header
+        [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: native.capToken,
       }),
     )
   }
@@ -224,6 +227,7 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
         'x-sign': sign,
         'x-nonce': nonce,
         'x-timestamp': String(timestamp),
+        [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: native.capToken,
       }),
     )
   }
@@ -764,6 +768,10 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
   })
 
   it('统一能力探测：公开只读（GET /auth/capabilities），返回载体能力 + 通道 + 注册摘要', async () => {
+    // OPAQUE 通道开关由 app.auth.opaque 设置驱动：测试内显式开启并最后恢复。
+    const restoreOpaque = await overrideAppSettings(app, {
+      [OPAQUE_SETTING_KEY]: opaqueSetting(),
+    })
     const mini = await nativeRequest('GET', '/auth/capabilities')
     expectOk(mini, 'unified capabilities (miniapp)')
     const miniData = bodyOf<{
@@ -792,11 +800,11 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     expect(miniData.carrier).toMatchObject({
       clientType: 'miniapp',
       refreshToken: 'body',
-      capSolver: null,
+      capSolver: 'cap-wx',
       sign: 'session',
-      opaqueClient: false,
+      opaqueClient: true,
     })
-    expect(miniData.channels.opaque.enabled).toBe(false)
+    expect(miniData.channels.opaque.enabled).toBe(true)
     expect(miniData.channels.otp.email.enabled).toBe(true)
     expect(miniData.channels.wechat.legacy).toBe(true)
     expect(miniData.registration).toEqual({
@@ -816,6 +824,8 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
       channels: { oauth: { enabled: boolean; providers: Record<string, boolean> } }
       registration: { allowed: boolean; targetRealm: string; allowedRealms: string[] }
     }>(web).data
+
+    await restoreOpaque()
 
     expect(webData.carrier).toMatchObject({
       clientType: 'admin-web',

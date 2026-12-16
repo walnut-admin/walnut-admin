@@ -18,6 +18,7 @@ import {
   WalnutAdminDecoratorHasRole,
   WalnutAdminDecoratorJti,
   WalnutAdminDecoratorUser,
+  WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
@@ -52,6 +53,7 @@ export class AuthController {
   @Post('signout')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardSignFree()
+  @WalnutAdminGuardCapFree()
   @WalnutAdminGuardDeviceFree()
   @WalnutTx()
   @ApiWalnutOkResponse({

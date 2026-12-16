@@ -866,8 +866,9 @@ describe('cap guard：cookie-first + X-Cap-Token header 回落（ADR 0044）', (
     expect(validateTokenMock).not.toHaveBeenCalled()
   })
 
-  it('载体能力门控：miniapp（无 cap.js）即使声明 + 设备可信也不接受 header 回落', async () => {
-    const { guard } = createGuard({ nativePreAuth: true })
+  it('载体能力门控：miniapp（cap-wx）pre-auth 声明 + 设备可信时接受 X-Cap-Token', async () => {
+    validateTokenMock.mockResolvedValue({ success: true })
+    const { guard, mocks } = createGuard({ nativePreAuth: true })
 
     await expect(
       guard.canActivate(
@@ -877,7 +878,28 @@ describe('cap guard：cookie-first + X-Cap-Token header 回落（ADR 0044）', (
           declarationClientType: ClientType.MINIAPP,
         }),
       ),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionCapInteractionRequired)
-    expect(validateTokenMock).not.toHaveBeenCalled()
+    ).resolves.toBe(true)
+
+    expect(validateTokenMock).toHaveBeenCalledWith(WELL_FORMED_TOKEN)
+    expect(mocks.setCapTokenCache).toHaveBeenCalledWith(HEADER_DEVICE, WELL_FORMED_TOKEN)
+  })
+
+  it('载体能力门控：miniapp（cap-wx）post-auth AT ct + 设备可信时接受 X-Cap-Token', async () => {
+    validateTokenMock.mockResolvedValue({ success: true })
+    const { guard, mocks } = createGuard()
+
+    await expect(
+      guard.canActivate(
+        headerContext({
+          capToken: undefined,
+          headerToken: WELL_FORMED_TOKEN,
+          user: { userId: 'u1', ct: ClientType.MINIAPP },
+          declarationClientType: ClientType.MINIAPP,
+        }),
+      ),
+    ).resolves.toBe(true)
+
+    expect(validateTokenMock).toHaveBeenCalledWith(WELL_FORMED_TOKEN)
+    expect(mocks.setCapTokenCache).toHaveBeenCalledWith(HEADER_DEVICE, WELL_FORMED_TOKEN)
   })
 })

@@ -573,23 +573,17 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
       }),
     ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
 
-    // OPAQUE 双域但 miniapp 无 OPAQUE 客户端能力 → 40137；mobile-app 有 → 放行
+    // OPAQUE 双域且四端均具备 opaqueClient 能力（miniapp 经 WXWebAssembly 适配）→ 全部放行
     for (const userRealm of [Realm.ADMIN, Realm.APP] as const) {
-      expect(() =>
-        createPolicy().assertLoginEntryRealm({
-          userRealm,
-          clientType: ClientType.MINIAPP,
-          channel: LoginChannel.OPAQUE,
-        }),
-      ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
-
-      expect(() =>
-        createPolicy().assertLoginEntryRealm({
-          userRealm,
-          clientType: ClientType.MOBILE_APP,
-          channel: LoginChannel.OPAQUE,
-        }),
-      ).not.toThrow()
+      for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
+        expect(() =>
+          createPolicy().assertLoginEntryRealm({
+            userRealm,
+            clientType,
+            channel: LoginChannel.OPAQUE,
+          }),
+        ).not.toThrow()
+      }
     }
 
     // OAuth admin only

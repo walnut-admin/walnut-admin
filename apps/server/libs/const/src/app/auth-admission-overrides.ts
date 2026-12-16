@@ -1,11 +1,12 @@
 import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
-import { CARRIER_REALM_CEILING, ClientType, isBrowserClientType, Realm } from '@walnut/contract'
+import { CARRIER_REALM_CEILING, isBrowserClientType, Realm } from '@walnut/contract'
 
 /**
  * 静态准入 override 登记表（K3）：按端点 + 按声明端收窄的显式例外，每条带
  * owner / reason / expiresAt（过期即判红）。只对非浏览器声明端生效；DeviceFree 不作为设备已验证。
- * ADR 0044：admin-desktop / mobile-app 已接标准 cap.js，不再列入 admin native CAP
- * 等价门禁；仅 miniapp 保留带 owner / expiresAt 的等价门禁（adminNativeOnly + requiresSignAndMfa）。
+ * 当前四端（admin-web / admin-desktop / miniapp / mobile-app）都具备标准 CAP 求解能力
+ * （miniapp 经 WXWebAssembly 适配 `cap-wx`，含 OPAQUE 客户端），因此 miniapp 的 CAP
+ * 等价门禁与带期限例外已全部移除；signout 改由端点 `@CapFree` 声明，登记表保持为空。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-kernel-refactor-plan.md §1.5.3
  */
 export interface IWalnutAdminAuthAdmissionOverride {
@@ -47,95 +48,13 @@ export interface IWalnutAdminAuthAdmissionOverride {
 }
 
 /**
- * miniapp CAP 等价门禁的硬到期日（ADR 0044，owner = auth 后端 owner）。
- * 测试按字面值钉住：修改常量必须同步修改测试并经 owner 复核，防止静默续期。
+ * 静态准入 override 表（当前为空）。
+ * 四端都已具备标准 CAP 求解能力（miniapp 经 WXWebAssembly 适配 `cap-wx`），
+ * 不再有任何按端点/声明端收窄的 CAP 例外；signout 的 `@CapFree` 由端点装饰器表达。
+ * 保留空登记表与判定函数的面，供未来确有需要时按 owner / reason / expiresAt 登记。
  */
-export const WALNUT_ADMIN_MINIAPP_CAP_EQUIVALENCE_GATE_UNTIL = '2027-12-31'
-
-/**
- * 静态准入 override 表（signout + K7b admin native 登录入口）。
- * signout：原生载体无 cookie 且 @DeviceFree；不签发凭据，必须始终可用
- *（requiresPolicyRequireCapOff=false，不因默认 require_cap=true 阻断登出）。
- * K7b：仅 miniapp 的 OTP send / verify、MFA verify 与 refresh（adminNativeOnly +
- * requiresSignAndMfa；mobile-app 已接标准 cap.js）；owner = auth 后端 owner，
- * expiresAt 由门禁常量约束，到期前由 owner 复核，不得静默续期。
- * owner / reason / expiresAt 是评审与到期清理的唯一依据；过期即门禁失败。
- * LINK: apps/docs/src/zh-CN/content/adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md
- */
-export const WALNUT_ADMIN_AUTH_ADMISSION_OVERRIDES: readonly IWalnutAdminAuthAdmissionOverride[] = [
-  {
-    method: 'POST',
-    path: '/auth/signout',
-    clientTypes: [ClientType.MINIAPP, ClientType.MOBILE_APP],
-    realmAny: true,
-    nativeCapExempt: true,
-    allowWithoutVerifiedDevice: true,
-    requiresPolicyRequireCapOff: false,
-    owner: 'auth-kernel/M0b',
-    reason: '原生载体无 cookie；signout 是 @DeviceFree 且只撤销 RT、不签发凭据，必须始终可用',
-    expiresAt: '2027-12-31',
-  },
-
-  // ── K7b · admin realm × miniapp 登录 CAP 等价门禁（ADR 0044 过渡期）────────
-  // 条件：设备已验证 + admin 策略 ok + sign/MFA + require_cap=false；仅 miniapp，
-  // mobile-app / admin-desktop 已接入标准 cap.js，不再享受 native CAP 例外。
-  {
-    method: 'POST',
-    path: '/auth/otp/send',
-    clientTypes: [ClientType.MINIAPP],
-    realmAny: true,
-    nativeCapExempt: true,
-    allowWithoutVerifiedDevice: false,
-    adminNativeOnly: true,
-    requiresSignAndMfa: true,
-    owner: 'auth-backend-owner',
-    reason:
-      'miniapp 无 cap.js（WXWebAssembly 真机验证前）：管理员在 miniapp 走 OTP 的等价门禁 = 设备已验证 + admin 策略 require_cap=false + admin floor 的 sign/MFA（2027-12-31 前复核）',
-    expiresAt: WALNUT_ADMIN_MINIAPP_CAP_EQUIVALENCE_GATE_UNTIL,
-  },
-  {
-    method: 'POST',
-    path: '/auth/otp/verify',
-    clientTypes: [ClientType.MINIAPP],
-    realmAny: true,
-    nativeCapExempt: true,
-    allowWithoutVerifiedDevice: false,
-    adminNativeOnly: true,
-    requiresSignAndMfa: true,
-    owner: 'auth-backend-owner',
-    reason:
-      'miniapp OTP verify 与 send 同条件；签发前仍由 MFA 前置拦截未完成 MFA 的管理员，CAP 例外不降低该义务（2027-12-31 前复核）',
-    expiresAt: WALNUT_ADMIN_MINIAPP_CAP_EQUIVALENCE_GATE_UNTIL,
-  },
-  {
-    method: 'POST',
-    path: '/auth/mfa/verify',
-    clientTypes: [ClientType.MINIAPP],
-    realmAny: true,
-    nativeCapExempt: true,
-    allowWithoutVerifiedDevice: false,
-    adminNativeOnly: true,
-    requiresSignAndMfa: true,
-    owner: 'auth-backend-owner',
-    reason:
-      'MFA 入口本身不签发会话；管理员在 miniapp 完成 TOTP/备用码时无 cap.js 通道，等价门禁同上（2027-12-31 前复核）',
-    expiresAt: WALNUT_ADMIN_MINIAPP_CAP_EQUIVALENCE_GATE_UNTIL,
-  },
-  {
-    method: 'POST',
-    path: '/auth/refresh',
-    clientTypes: [ClientType.MINIAPP],
-    realmAny: true,
-    nativeCapExempt: true,
-    allowWithoutVerifiedDevice: false,
-    adminNativeOnly: true,
-    requiresSignAndMfa: true,
-    owner: 'auth-backend-owner',
-    reason:
-      'miniapp 的刷新走 body RT，无 cookie / cap.js；RT 归属与轮换由刷新服务独立校验，CAP 只在设备已验证 + admin 策略 ok + require_cap=false 时跳过（2027-12-31 前复核）',
-    expiresAt: WALNUT_ADMIN_MINIAPP_CAP_EQUIVALENCE_GATE_UNTIL,
-  },
-]
+export const WALNUT_ADMIN_AUTH_ADMISSION_OVERRIDES: readonly IWalnutAdminAuthAdmissionOverride[] =
+  Object.freeze([])
 
 /** 必填字段（启动期与单测的机械判据；空串视同缺失） */
 export const WALNUT_ADMIN_AUTH_ADMISSION_OVERRIDE_REQUIRED_FIELDS = [

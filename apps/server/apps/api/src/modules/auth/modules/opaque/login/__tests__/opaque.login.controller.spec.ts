@@ -34,7 +34,7 @@ function request(): IWalnutAdminExpressRequest {
 
 describe('unified opaque login controller：metadata 契约', () => {
   it.each(['startLogin', 'finishLogin', 'reportClientError'] as const)(
-    '%s：Public + AuthFlow(login) + dual realm + admin-web/admin-desktop/mobile-app + NativePreAuth',
+    '%s：Public + AuthFlow(login) + dual realm + admin-web/admin-desktop/miniapp/mobile-app + NativePreAuth',
     (name) => {
       const handler = handlerOf(name)
       expect(
@@ -49,7 +49,12 @@ describe('unified opaque login controller：metadata 契约', () => {
       ])
       expect(
         Reflect.getMetadata(WalnutAdminConstDecoratorAuthMetadataKey.CLIENT_TYPE, handler),
-      ).toEqual([ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP, ClientType.MOBILE_APP])
+      ).toEqual([
+        ClientType.ADMIN_WEB,
+        ClientType.ADMIN_DESKTOP,
+        ClientType.MINIAPP,
+        ClientType.MOBILE_APP,
+      ])
       expect(
         Reflect.getMetadata(WalnutAdminConstDecoratorAuthMetadataKey.NATIVE_PREAUTH, handler),
       ).toBe(true)

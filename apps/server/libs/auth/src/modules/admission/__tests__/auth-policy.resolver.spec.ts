@@ -63,7 +63,7 @@ describe('resolver · 登录入口全矩阵', () => {
               (clientType === ClientType.ADMIN_WEB || clientType === ClientType.ADMIN_DESKTOP)
           else if (channel === LoginChannel.WECHAT)
             expected = realm === Realm.APP && clientType === ClientType.MINIAPP
-          else if (channel === LoginChannel.OPAQUE) expected = clientType !== ClientType.MINIAPP
+          // OPAQUE：四端均具备 opaqueClient（miniapp 经 WXWebAssembly 适配）→ 双域全载体
 
           expect(decision.allow, `${realm}:${clientType}:${channel}`).toBe(expected)
 
@@ -197,17 +197,19 @@ describe('resolver · 登录入口全矩阵', () => {
     }
   })
 
-  it('miniapp × OPAQUE 被载体能力闸拒绝（即使策略允许）', () => {
-    expect(
-      resolveLoginEntry({
-        realm: Realm.APP,
-        clientType: ClientType.MINIAPP,
-        channel: LoginChannel.OPAQUE,
-        policy: policyInput(Realm.APP, ClientType.MINIAPP, {
-          allowedLoginChannels: [LoginChannel.OPAQUE],
+  it('miniapp × OPAQUE 允许（WXWebAssembly 适配后具备 opaqueClient 能力）', () => {
+    for (const realm of [Realm.ADMIN, Realm.APP] as const) {
+      expect(
+        resolveLoginEntry({
+          realm,
+          clientType: ClientType.MINIAPP,
+          channel: LoginChannel.OPAQUE,
+          policy: policyInput(realm, ClientType.MINIAPP, {
+            allowedLoginChannels: [LoginChannel.OPAQUE],
+          }),
         }),
-      }),
-    ).toMatchObject({ allow: false, code: 40137, reason: 'carrier_unsupported' })
+      ).toEqual({ allow: true, reason: 'allowed' })
+    }
   })
 })
 
@@ -531,25 +533,21 @@ describe('resolver · CAP / Sign / Device 义务与能力', () => {
     }
   })
 
-  it('cAP 能力可满足性（ADR 0044）：admin-web / admin-desktop / mobile-app 有 cap-js；仅 miniapp 不可满足', () => {
-    for (const clientType of [
-      ClientType.ADMIN_WEB,
-      ClientType.ADMIN_DESKTOP,
-      ClientType.MOBILE_APP,
-    ] as const) {
-      expect(resolveCapabilityObligation(clientType, true).satisfiable, clientType).toBe(true)
-      expect(resolveCapabilityObligation(clientType, true).carrierSupportsCap, clientType).toBe(
-        true,
-      )
+  it('cAP 能力可满足性：四端都有 capSolver（miniapp 为 cap-wx）→ 恒可满足；未知载体不可满足', () => {
+    for (const clientType of ALL_CLIENTS) {
+      expect(resolveCapabilityObligation(clientType, true), clientType).toEqual({
+        satisfiable: true,
+        carrierSupportsCap: true,
+        required: true,
+      })
       expect(resolveCapabilityObligation(clientType, false).satisfiable, clientType).toBe(true)
     }
 
-    expect(resolveCapabilityObligation(ClientType.MINIAPP, true)).toEqual({
+    expect(resolveCapabilityObligation('bogus' as never, true)).toEqual({
       satisfiable: false,
       carrierSupportsCap: false,
       required: true,
     })
-    expect(resolveCapabilityObligation(ClientType.MINIAPP, false).satisfiable).toBe(true)
   })
 })
 
@@ -620,7 +618,7 @@ describe('resolver · 统一能力视图（公开、布尔 / 枚举）', () => {
     expect(caps.registration.allowed).toBe(true)
   })
 
-  it('miniapp：opaqueClient=false → opaque 恒不可用；wechat 可用；不暴露 password 字段', () => {
+  it('miniapp：carrier capSolver=cap-wx / opaqueClient=true → opaque 可用；wechat 可用；不暴露 password 字段', () => {
     const caps = resolveAuthCapabilities({
       clientType: ClientType.MINIAPP,
       settings,
@@ -630,8 +628,12 @@ describe('resolver · 统一能力视图（公开、布尔 / 枚举）', () => {
       },
     })
 
-    expect(caps.carrier.opaqueClient).toBe(false)
-    expect(caps.channels.opaque.enabled).toBe(false)
+    expect(caps.carrier).toMatchObject({
+      clientType: 'miniapp',
+      capSolver: 'cap-wx',
+      opaqueClient: true,
+    })
+    expect(caps.channels.opaque.enabled).toBe(true)
     expect(caps.channels.wechat.enabled).toBe(true)
     expect(caps.channels.oauth.enabled).toBe(false)
     expect(caps.registration.allowed).toBe(true)

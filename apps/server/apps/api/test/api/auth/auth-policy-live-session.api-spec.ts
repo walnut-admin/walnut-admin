@@ -175,10 +175,8 @@ describe('R2-C：端策略 live-session 运行时矩阵（真实 HTTP 全链）'
       client.unsigned('POST', client.apiPath(path), body, {
         'x-client-type': clientType,
         'x-device-id': client.deviceId,
-        // ADR 0044：mobile-app 标准 cap.js，无 cookie 走 X-Cap-Token header 回落
-        ...(clientType === ClientType.MOBILE_APP
-          ? { [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: client.capToken }
-          : {}),
+        // 四端（含 miniapp cap-wx）都走标准 CAP：无 cookie jar 走 X-Cap-Token header
+        [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: client.capToken,
         ...extraHeaders,
       }),
     )
@@ -656,27 +654,19 @@ describe('R2-C：端策略 live-session 运行时矩阵（真实 HTTP 全链）'
     expect(active[0]?.client_type).toBe('miniapp')
   })
 
-  it('app 原生 require_cap=true：既有用户新登录 40122 且不落 RT/会话；重置后恢复', async () => {
+  it('app 原生 require_cap=true：miniapp 具备 cap-wx 标准 CAP，新登录可满足并落 RT/会话', async () => {
     const email = `policy-app-${seed8}-cap@example.com`
     const baseline = await loginAppViaOtp(clientA, 'miniapp', email)
     expect(baseline).not.toBeNull()
 
     await setPolicyColumns('app', 'miniapp', { require_cap: true })
-    const denied = await loginAppViaOtp(
-      clientB,
-      'miniapp',
-      email,
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
-    )
-    expect(denied).toBeNull()
-    expect(await activeRows(baseline!.userId, clientB.deviceId, 'miniapp')).toEqual([])
-
-    await setPolicyColumns('app', 'miniapp', { require_cap: false })
-    const restored = await loginAppViaOtp(clientB, 'miniapp', email)
-    expect(restored).not.toBeNull()
+    const allowed = await loginAppViaOtp(clientB, 'miniapp', email)
+    expect(allowed).not.toBeNull()
     expect(
       (await activeRows(baseline!.userId, clientB.deviceId, 'miniapp')).filter((r) => !r.revoked),
     ).toHaveLength(1)
+
+    await setPolicyColumns('app', 'miniapp', { require_cap: false })
   })
 
   it('端停用 mid-session：API 停用 admin-desktop 旧 AT 40122；重启后同 AT 20000（版本 +1）', async () => {

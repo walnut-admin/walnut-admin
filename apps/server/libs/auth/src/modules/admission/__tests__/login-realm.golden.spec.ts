@@ -10,8 +10,8 @@ import { AuthPolicyService } from '../auth-policy.service'
 /**
  * 登录 golden 矩阵（四端）：realm 权威是账号 `user.realm`。
  * 静态矩阵（载体上限 × 通道 allowedRealms × 载体能力 / 端类型）：
- * - OTP / QR 双域（四端）；OPAQUE 双域但 miniapp 无 opaqueClient；
- * - OAuth admin 仅 Web/桌面；WeChat app 仅 miniapp；历史 app-password 通道已移除；
+ * - OTP / OPAQUE / QR 双域（四端，miniapp 经 WXWebAssembly 适配）；
+ * - OAuth admin 仅 Web/桌面；WeChat app 仅 miniapp；旧 app 口令通道已移除；
  * - 交叉拒绝统一 40137（错误码 / 文案不变）；策略行收窄（status / allowed_login_channels）由
  *   AuthPolicyService 的决议层在 token 签发处返回 40122。
  */
@@ -57,7 +57,7 @@ const MATRIX: Array<{
   {
     realm: Realm.ADMIN,
     clientType: ClientType.MINIAPP,
-    allowed: [LoginChannel.OTP, LoginChannel.QR],
+    allowed: [LoginChannel.OTP, LoginChannel.OPAQUE, LoginChannel.QR],
   },
   {
     realm: Realm.ADMIN,
@@ -77,7 +77,7 @@ const MATRIX: Array<{
   {
     realm: Realm.APP,
     clientType: ClientType.MINIAPP,
-    allowed: [LoginChannel.OTP, LoginChannel.WECHAT, LoginChannel.QR],
+    allowed: [LoginChannel.OTP, LoginChannel.OPAQUE, LoginChannel.WECHAT, LoginChannel.QR],
   },
   {
     realm: Realm.APP,

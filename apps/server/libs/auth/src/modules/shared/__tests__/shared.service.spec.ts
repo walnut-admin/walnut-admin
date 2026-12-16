@@ -338,8 +338,9 @@ describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
 
 /**
  * 登录签发必须拒绝「不可满足」的端策略：status=false 的端签出去的会话在
- * access / refresh 都会被 40122 拦下，不能先建 session / RT；native 端
- * require_cap=true 表示该端没有可用于满足 CAP 的通道，同样在签发前拒绝。
+ * access / refresh 都会被 40122 拦下，不能先建 session / RT；require_cap=true
+ * 且载体无 capSolver 时同样在签发前拒绝。四端目前都有 CAP 通道（miniapp 经
+ * WXWebAssembly 适配 cap-wx），require_cap=true 均可满足。
  */
 describe('authSharedService.generateAuthTokens：端策略签发拒绝（40122）', () => {
   it('policy.status=false → 40122，且不写策略 / 不建会话 / 不签 AT/RT', async () => {
@@ -361,7 +362,7 @@ describe('authSharedService.generateAuthTokens：端策略签发拒绝（40122�
     expect(mocks.generateRefreshToken).not.toHaveBeenCalled()
   })
 
-  it('native 端 require_cap=true → 40122（签发前拒绝，不留半成品会话）', async () => {
+  it('native 端（miniapp）require_cap=true → 正常签发（WXWebAssembly cap-wx 能力可满足）', async () => {
     const mocks = makeService({
       policyClientType: 'miniapp',
       policyRequireCap: true,
@@ -381,12 +382,10 @@ describe('authSharedService.generateAuthTokens：端策略签发拒绝（40122�
           declared: true,
         } as never,
       ),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+    ).resolves.toMatchObject({ clientType: 'miniapp' })
 
-    expect(mocks.applyNewLoginPolicy).not.toHaveBeenCalled()
-    expect(mocks.createAuthSession).not.toHaveBeenCalled()
-    expect(mocks.generateJwtAccessToken).not.toHaveBeenCalled()
-    expect(mocks.generateRefreshToken).not.toHaveBeenCalled()
+    expect(mocks.applyNewLoginPolicy).toHaveBeenCalledOnce()
+    expect(mocks.createAuthSession).toHaveBeenCalledOnce()
   })
 
   it('admin-web require_cap=true → 正常签发（浏览器有 CAP 通道）', async () => {

@@ -16,8 +16,8 @@ import { loadOpaqueClient } from './client'
  *
  * 刻意不复用 ServerE2eApiClient：原生端没有 cookie jar；登录入口按
  * `@NativePreAuth` 免签，登录后只走 `x-device-id` + body RT + per-session signKey。
- * ADR 0044：mobile-app 走标准 cap.js（CAP 错误时本地求解一次并以 X-Cap-Token 重试）；
- * miniapp 仍靠带期限的 admin native 等价门禁（不跑 cap.js）。
+ * 四端（含 miniapp 的 cap-wx / mobile-app 的 cap-js）走标准 CAP：
+ * CAP 错误时本地求解一次并以 X-Cap-Token 重试。
  */
 
 const CAP_RETRY_CODES: ReadonlySet<number> = new Set([
@@ -186,7 +186,7 @@ export class ServerE2eNativeClient {
         ...options.headers,
       }
 
-      if (this.options.clientType === 'mobile-app' && this.capToken !== '' && !capBypass) {
+      if (this.capToken !== '' && !capBypass) {
         headers['x-cap-token'] = this.capToken
       }
 
@@ -242,13 +242,7 @@ export class ServerE2eNativeClient {
       }
 
       const code = (body as { code?: unknown } | null)?.code
-      if (
-        !retriedCap &&
-        !capBypass &&
-        this.options.clientType === 'mobile-app' &&
-        typeof code === 'number' &&
-        CAP_RETRY_CODES.has(code)
-      ) {
+      if (!retriedCap && !capBypass && typeof code === 'number' && CAP_RETRY_CODES.has(code)) {
         retriedCap = true
         await this.solveCapToken()
         continue

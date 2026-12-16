@@ -1261,7 +1261,7 @@ describe('B7c auth login chain (on real PG)', () => {
         value: 'enc',
         valueHash: unique('b7c-risk-hash'),
         maskedValue: 'b7c***',
-        metadata: {},
+        metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
       })
       await pgDataSource.query('UPDATE sys_user SET mfa_setup = true WHERE id = $1', [fullUser])
       redisKeysToClean.push(`risk:user:${fullUser}`)

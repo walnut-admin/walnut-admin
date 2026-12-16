@@ -15,6 +15,32 @@ describe('isAllowedAuthRequestOrigin', () => {
     expect(isAllowedAuthRequestOrigin({ protocol: 'https', host: 'api.example.com' })).toBe(true)
   })
 
+  it('原生载体（miniapp / mobile-app）带 servicewechat Referer → 放行（无 cookie jar）', () => {
+    for (const clientType of ['miniapp', 'mobile-app']) {
+      expect(
+        isAllowedAuthRequestOrigin({
+          clientType,
+          referer: 'https://servicewechat.com/wx9028775f9f42e6aa/devtools/page-frame.html',
+          protocol: 'https',
+          host: 'api.example.com',
+        }),
+        clientType,
+      ).toBe(true)
+    }
+  })
+
+  it('浏览器端（admin-web）带跨站 Referer 仍拒绝', () => {
+    expect(
+      isAllowedAuthRequestOrigin({
+        clientType: 'admin-web',
+        referer: 'https://servicewechat.com/wx9028775f9f42e6aa/page-frame.html',
+        protocol: 'https',
+        host: 'api.example.com',
+        allowOrigins: ALLOW_ORIGINS,
+      }),
+    ).toBe(false)
+  })
+
   it('同源 Origin 与请求 Host → 放行', () => {
     expect(
       isAllowedAuthRequestOrigin({
@@ -149,6 +175,7 @@ describe('authRequestOriginGuard', () => {
     referer?: string
     host?: string
     protocol?: string
+    clientType?: string
     loopbackOrigin?: string
   }) {
     return {
@@ -158,6 +185,7 @@ describe('authRequestOriginGuard', () => {
             ...(request.origin === undefined ? {} : { origin: request.origin }),
             ...(request.referer === undefined ? {} : { referer: request.referer }),
             ...(request.host === undefined ? {} : { host: request.host }),
+            ...(request.clientType === undefined ? {} : { 'x-client-type': request.clientType }),
             ...(request.loopbackOrigin === undefined
               ? {}
               : { 'x-walnut-loopback-origin': request.loopbackOrigin }),
@@ -196,6 +224,32 @@ describe('authRequestOriginGuard', () => {
     const guard = createGuard(ALLOW_ORIGINS)
 
     expect(guard.canActivate(contextOf({}))).toBe(true)
+  })
+
+  it('miniapp 带 servicewechat Referer → 放行；admin-web 跨站 Referer → 40000', () => {
+    const guard = createGuard(ALLOW_ORIGINS)
+
+    expect(
+      guard.canActivate(
+        contextOf({
+          clientType: 'miniapp',
+          referer: 'https://servicewechat.com/wx9028775f9f42e6aa/devtools/page-frame.html',
+          host: 'api.example.com',
+          protocol: 'https',
+        }),
+      ),
+    ).toBe(true)
+
+    expect(() =>
+      guard.canActivate(
+        contextOf({
+          clientType: 'admin-web',
+          referer: 'https://servicewechat.com/wx9028775f9f42e6aa/page-frame.html',
+          host: 'api.example.com',
+          protocol: 'https',
+        }),
+      ),
+    ).toThrow(WalnutAdminExceptionBadRequest)
   })
 
   it('带 loopback 信任信号的桌面请求 → 放行（守卫读取该头）', () => {
