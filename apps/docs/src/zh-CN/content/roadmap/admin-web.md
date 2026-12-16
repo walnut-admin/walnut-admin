@@ -26,17 +26,17 @@
 
 ## 1. 现状基线（代码证据）
 
-| 能力         | 现状                                                                                                                                | 主要证据                                                                                                   |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| 框架与形态   | Vue 3 + Vite 8 + Naive UI，浏览器 SPA，默认端口 3100                                                                                | `apps/admin`                                                                                               |
-| 登录 tab     | 账号密码（OPAQUE）、短信 OTP、邮箱 OTP、扫码等 tab；按后端公开设置挑选可用 tab，异步设置到达后纠正                                  | `apps/admin/src/views/auth/src/index.vue`                                                                  |
-| OAuth / 三方 | GitHub / Gitee OAuth（SSE 通道）、Google One Tap                                                                                    | `apps/admin/src/views/auth/src/shared/other.vue`、`apps/admin/src/views/auth/src/hooks/useGoogleOneTap.ts` |
-| 桌面一键登录 | 登录 tabs 之外的独立入口；失败 / 放弃后回落密码 / 验证码，不二次弹扫码                                                              | `apps/admin/src/views/auth/src/common/DesktopLoginButton.vue`                                              |
-| 扫码登录     | 创建 ticket → 轮询状态 → 显式 exchange；ticket 只在控制器内存，不写 storage / URL；40109 只撤当前设备 RT 后重建票；只认更大 version | `apps/admin/src/views/auth/src/common/QR.vue`、`apps/admin/src/views/auth/src/common/qr-login.ts`          |
-| 扫码确认页   | `/qr/confirm` 路由与确认控制器；只消费 `QrScanResponse` 白名单字段，不持有 Web AT / RT，默认焦点在「拒绝」                          | `apps/admin/src/router/routes/mainout.ts`、`apps/admin/src/views/qr/qr-confirm.ts`                         |
-| 会话         | AT 内存化 + 刷新恢复；RT 走 HttpOnly cookie；CSRF / Origin / Referer 校验；跨端 token 混用拒绝                                      | Auth R1 记录与 `apps/server/libs/auth/src/modules/**`                                                      |
+| 能力         | 现状                                                                                                                                                                                                                           | 主要证据                                                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 框架与形态   | Vue 3 + Vite 8 + Naive UI，浏览器 SPA，默认端口 3100                                                                                                                                                                           | `apps/admin`                                                                                                                                                            |
+| 登录 tab     | 账号密码（OPAQUE）、短信 OTP、邮箱 OTP、扫码等 tab；按后端公开设置挑选可用 tab，异步设置到达后纠正                                                                                                                             | `apps/admin/src/views/auth/src/index.vue`                                                                                                                               |
+| OAuth / 三方 | GitHub / Gitee OAuth（SSE 通道）、Google One Tap                                                                                                                                                                               | `apps/admin/src/views/auth/src/shared/other.vue`、`apps/admin/src/views/auth/src/hooks/useGoogleOneTap.ts`                                                              |
+| 桌面一键登录 | 登录 tabs 之外的独立入口；失败 / 放弃后回落密码 / 验证码，不二次弹扫码                                                                                                                                                         | `apps/admin/src/views/auth/src/common/DesktopLoginButton.vue`                                                                                                           |
+| 扫码登录     | 创建 ticket → 轮询状态 → 显式 exchange；ticket 只在控制器内存，不写 storage / URL；40109 只撤当前设备 RT 后重建票；只认更大 version                                                                                            | `apps/admin/src/views/auth/src/common/QR.vue`、`apps/admin/src/views/auth/src/common/qr-login.ts`                                                                       |
+| 扫码确认页   | `/qr/confirm` 路由与确认控制器；只消费 `QrScanResponse` 白名单字段，不持有 Web AT / RT，默认焦点在「拒绝」                                                                                                                     | `apps/admin/src/router/routes/mainout.ts`、`apps/admin/src/views/qr/qr-confirm.ts`                                                                                      |
+| 会话         | AT 内存化 + 刷新恢复；RT 走 HttpOnly cookie；CSRF / Origin / Referer 校验；跨端 token 混用拒绝                                                                                                                                 | Auth R1 记录与 `apps/server/libs/auth/src/modules/**`                                                                                                                   |
 | 策略管理 UI  | **已落地（2026-12-16，CL-01）**：`/system/auth-policy`（System 菜单下可见 `AuthPolicy`），列表 / 详情 / 编辑 / 启停、`reason`、`expectedVersion`（冲突 40003）、显式 / 继承切换、visitor 只读；会话管理 / MFA 管理 UI 亦已补齐 | `apps/admin/src/views/system/auth-policy/`、`apps/admin/src/views/me/tabs/security/{tab2,tab3}/`；[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md) |
-| 生产化       | 强制开关、key ring / kid、高角色 step-up、日志脱敏、`test:security`、runbook                                                        | [R1 计划](../plans/auth-r1-production-hardening-plan.md)                                                   |
+| 生产化       | 强制开关、key ring / kid、高角色 step-up、日志脱敏、`test:security`、runbook                                                                                                                                                   | [R1 计划](../plans/auth-r1-production-hardening-plan.md)                                                                                                                |
 
 ## 2. 阶段
 
@@ -77,14 +77,14 @@
 
 ## 3. 暂缓与触发条件
 
-| 项                             | 处置               | 触发条件 / 说明                                                             |
-| ------------------------------ | ------------------ | --------------------------------------------------------------------------- |
-| C 端 Web（app realm 独立站点） | 暂缓               | app realm 出现真实 Web 产品入口需求；当前不在 admin-web 内做双 realm        |
+| 项                             | 处置                 | 触发条件 / 说明                                                                                                       |
+| ------------------------------ | -------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| C 端 Web（app realm 独立站点） | 暂缓                 | app realm 出现真实 Web 产品入口需求；当前不在 admin-web 内做双 realm                                                  |
 | 策略管理 UI                    | 已落地（2026-12-16） | 原「计划（时点未定）」条目已关闭：`/system/auth-policy` 与策略 / 会话 / MFA UI 随 2026-12-15 审计交付（待所有者复核） |
-| Q4 SSE 扫码状态推送            | 暂缓（非关键路径） | 轮询体验不足且事件总线已就绪；当前轮询是 P0                                 |
-| D4b loopback 探测 UI           | 条件批准 / blocked | 见 [桌面端路线图](./desktop.md)；admin-web 只提供入口，不自行探测端口       |
-| 扫码抗截图 / 抗翻拍（Q5）      | 登记（backlog）    | 生产出现扫码劫持、截图传播或冒充确认的真实风险；不把截屏检测当安全边界      |
-| 跨 realm 登录 / 自动桥接       | 不做               | 会破坏 realm 隔离；K7 只解决账号自动定 realm，不打开 app 用户确认 admin-web |
+| Q4 SSE 扫码状态推送            | 暂缓（非关键路径）   | 轮询体验不足且事件总线已就绪；当前轮询是 P0                                                                           |
+| D4b loopback 探测 UI           | 条件批准 / blocked   | 见 [桌面端路线图](./desktop.md)；admin-web 只提供入口，不自行探测端口                                                 |
+| 扫码抗截图 / 抗翻拍（Q5）      | 登记（backlog）      | 生产出现扫码劫持、截图传播或冒充确认的真实风险；不把截屏检测当安全边界                                                |
+| 跨 realm 登录 / 自动桥接       | 不做                 | 会破坏 realm 隔离；K7 只解决账号自动定 realm，不打开 app 用户确认 admin-web                                           |
 
 ## 4. 未决决策
 

@@ -58,13 +58,13 @@ pnpm walnut db:seed:reshape --from apps/server/.tmp/pg-export  # ② 快照 → 
 
 内置角色的最小权限矩阵由 `sys_role_menu.json` 表达；改授权时以判据为准（实际行数以 JSON 数组长度为准，别在这里抄会腐烂的计数）：
 
-| 内置角色   | realm | seed 授权口径                                                                                                                                                      | 判据 / 说明                                                                                  |
-| ---------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `admin`    | admin | admin realm 读写权限 + 自助权限（`system:user:updateProfile`、偏好、MFA TOTP 状态、设备自助等）；策略面**只读**（`system:auth:policy:list` / `read`）                  | `sys_role_menu.json`；策略写权限只给 developer / root                                         |
-| `developer`| admin | app / ops 权限（`app:setting:*`、健康 / 监控 / 日志 / 缓存等）+ 策略 `list` / `read` / `update`                                                                    | 用于运营与排障；不含 admin realm 的用户 / 角色写权限                                          |
-| `app-user` | app   | 仅 app realm 的 `system:user:updateProfile`（最小自助权限）                                                                                                        | app 自助注册 / 建号默认角色；零后台菜单                                                       |
-| `visitor`  | admin | **不写**显式 `sys_role_menu` 行；只读权限由可见菜单派生（`@walnut/contract` 的只读后缀白名单 + ALI STS）                                                            | 派生语义不靠 junction；写权限只能来自其他角色                                                 |
-| `root`     | admin | **不写**显式 `sys_role_menu` 行；权限由 `PermissionGuard` 短路到本 realm 全部菜单                                                                                  | 不要为 root 补 junction（写了也会被 drift spec 判红）                                         |
+| 内置角色    | realm | seed 授权口径                                                                                                                                         | 判据 / 说明                                           |
+| ----------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `admin`     | admin | admin realm 读写权限 + 自助权限（`system:user:updateProfile`、偏好、MFA TOTP 状态、设备自助等）；策略面**只读**（`system:auth:policy:list` / `read`） | `sys_role_menu.json`；策略写权限只给 developer / root |
+| `developer` | admin | app / ops 权限（`app:setting:*`、健康 / 监控 / 日志 / 缓存等）+ 策略 `list` / `read` / `update`                                                       | 用于运营与排障；不含 admin realm 的用户 / 角色写权限  |
+| `app-user`  | app   | 仅 app realm 的 `system:user:updateProfile`（最小自助权限）                                                                                           | app 自助注册 / 建号默认角色；零后台菜单               |
+| `visitor`   | admin | **不写**显式 `sys_role_menu` 行；只读权限由可见菜单派生（`@walnut/contract` 的只读后缀白名单 + ALI STS）                                              | 派生语义不靠 junction；写权限只能来自其他角色         |
+| `root`      | admin | **不写**显式 `sys_role_menu` 行；权限由 `PermissionGuard` 短路到本 realm 全部菜单                                                                     | 不要为 root 补 junction（写了也会被 drift spec 判红） |
 
 其它默认与门禁：
 

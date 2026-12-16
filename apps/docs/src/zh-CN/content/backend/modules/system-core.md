@@ -14,7 +14,7 @@ dict / lang / locale 是三组互相独立的配置数据。
 > 角色集合 + `realm` 过滤（不再看 `roleNames[0]`）；菜单缓存失效覆盖 create 与
 > `permission` / `status` / `show` / `realm` 列；`PUT /system/user/me/profile` 不再接受
 > `userName`；角色 / 菜单写路径增加 realm 写权限（BE-09）。历史缺陷注记（P?-?）保留原文。
-表设计依据 `apps/docs/src/zh-CN/content/plans/postgres-migration-phase2.md` §4.1 ~ §4.7。
+> 表设计依据 `apps/docs/src/zh-CN/content/plans/postgres-migration-phase2.md` §4.1 ~ §4.7。
 
 源码入口：`apps/server/libs/system/src/`（role / menu / dict / lang / locale）与
 `apps/server/apps/api/src/modules/system/`（controller 与 user 的 wire DTO）。接口矩阵的原始测绘在
@@ -52,17 +52,17 @@ sys_lang      1 ── N sys_locale              （FK ON DELETE CASCADE；UNIQU
 
 关键列与约束（详见 phase2 §4.1 ~ §4.7）：
 
-| 表            | 关键列 / 约束                                                                                                                                           |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| sys_user      | `user_name` 部分唯一（`WHERE user_name IS NOT NULL`）；`role_mode` CHECK IN (`switchable`,`combinable`)；`current_role_id` 可空；`status` / `mfa_setup`；`realm` NOT NULL DEFAULT `admin` + `ck_sys_user_realm` |
-| sys_user_role | PK `(user_id, role_id)`；双 FK CASCADE；`idx_role_id` 供角色反查用户数                                                                                  |
-| sys_role      | `(realm, role_name)` UNIQUE（`uq_sys_role_realm_name`，取代 `role_name` 单列唯一）；`realm` NOT NULL DEFAULT `admin` + `ck_sys_role_realm`；`status`；`sort_order` |
-| sys_role_menu | PK `(role_id, menu_id)`；双 FK CASCADE；`idx_menu_id`                                                                                                   |
+| 表            | 关键列 / 约束                                                                                                                                                                                                                     |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| sys_user      | `user_name` 部分唯一（`WHERE user_name IS NOT NULL`）；`role_mode` CHECK IN (`switchable`,`combinable`)；`current_role_id` 可空；`status` / `mfa_setup`；`realm` NOT NULL DEFAULT `admin` + `ck_sys_user_realm`                   |
+| sys_user_role | PK `(user_id, role_id)`；双 FK CASCADE；`idx_role_id` 供角色反查用户数                                                                                                                                                            |
+| sys_role      | `(realm, role_name)` UNIQUE（`uq_sys_role_realm_name`，取代 `role_name` 单列唯一）；`realm` NOT NULL DEFAULT `admin` + `ck_sys_role_realm`；`status`；`sort_order`                                                                |
+| sys_role_menu | PK `(role_id, menu_id)`；双 FK CASCADE；`idx_menu_id`                                                                                                                                                                             |
 | sys_menu      | `pid` 自引用 FK **RESTRICT**（根节点 pid=NULL）；`name` 部分唯一 / `(realm, name)` 唯一（179347）；`realm` NOT NULL DEFAULT `admin` + `ck_sys_menu_realm`；19 个 meta 字段拍平为列（`sort_order` / `is_show` 等，phase2 Q1 定案） |
-| sys_dict_type | `type` UNIQUE；`name` 是 i18n key                                                                                                                       |
-| sys_dict_data | `type_id` FK CASCADE；`label` 是 i18n key；`tag_type` CHECK 枚举                                                                                        |
-| sys_lang      | `lang` UNIQUE（取值域 = `@walnut/contract` 的 `Locale`）                                                                                                |
-| sys_locale    | `value` 可空（NULL = 未翻译）；`uq_locale_lang_key (lang_id, key)`；`key` 另有 B-tree + pg_trgm GIN 索引                                                |
+| sys_dict_type | `type` UNIQUE；`name` 是 i18n key                                                                                                                                                                                                 |
+| sys_dict_data | `type_id` FK CASCADE；`label` 是 i18n key；`tag_type` CHECK 枚举                                                                                                                                                                  |
+| sys_lang      | `lang` UNIQUE（取值域 = `@walnut/contract` 的 `Locale`）                                                                                                                                                                          |
+| sys_locale    | `value` 可空（NULL = 未翻译）；`uq_locale_lang_key (lang_id, key)`；`key` 另有 B-tree + pg_trgm GIN 索引                                                                                                                          |
 
 两张 junction 表没有独立主键之外的列，也没有软删快照：原行被硬删时 junction 由 FK
 CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
@@ -98,7 +98,7 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
    - 集合含 `visitor`（effective 集合）→ 页面用 `findVisibleMenusByRealm(realm)`（`status=true && show=true`），
      权限串在业务角色权限之外只并入只读后缀白名单 + ALI STS（从可见菜单派生，不并入写权限）；
    - 其余 → `findAllRootMenusByRealm(realm)` 加上角色授予的同 realm 菜单。
-   旧口径「首个 roleName 是 root/visitor」与「全表不筛 status」已过期（AUTHZ-01 / visitor 语义收口）。
+     旧口径「首个 roleName 是 root/visitor」与「全表不筛 status」已过期（AUTHZ-01 / visitor 语义收口）。
 5. **产出四类结果**。`getStrings` 取 `meta.permission` 为真值的行（权限串原样，不做通配展开）；
    `getMenuTree` / `getRouteTree` 过滤掉 `type=element` 的行后按 `id/pid` 建树、按
    `meta.order` 排序；`keepAliveNames` 取 `type=menu` 且非 external 且 `meta.cache=true`
@@ -164,17 +164,17 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 > 流程图以 [授权 §失效通道](../permissions/authorization.md#cache-invalidation) 为准。这里只列
 > **与 system 写路径相关的触发点**：
 
-| 事件                                                  | 授权缓存动作                                                                                                                   | 依据 / 说明                                    |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
-| 角色 `update`（menus / status / 改名 / dataScope）    | after-commit：受影响成员 `bumpVersion` + 清成员 `AUTH:USER:AUTHZ:<user>:*` + 清角色 / realm 派生缓存；数据权限变更另失效描述符 | `authorization.md` §6；P1-3 / P2-16 演进后口径 |
-| 菜单 create                                           | **全量失效**（bump 世代 + 清角色 / realm / 用户快照）：新菜单可能立即进入 visitor 可见菜单派生或 root realm 全量权限串           | 2026-12-16 修正（REV-SEC-04；旧「create 不清」已过期） |
-| 菜单 update                                           | **仅 `permission` / `status` / `show` / `realm` 真变化时** `delAllPermissions()`：bump 世代 + 清角色 / realm / 用户快照          | 2026-12-16 扩列（旧「仅 permission/status」已过期） |
-| 菜单 delete                                           | 同菜单 update 的全量清（bump 世代 + 清三类派生键）                                                                             | 影响面覆盖所有用户，明确取舍                   |
-| 用户 `update`（roles / status / roleMode / userName） | after-commit：`bumpVersion` + 清本人快照；目标保护判据见授权页                                                                 | P1-18 / P1-3                                   |
-| 用户 `me/role/switch`、`me/roleMode/switch`           | `bumpVersion`；客户端按 40120 刷新重建 AT 与快照（切换后需重新拉权限）                                                         | 授权页 §6                                      |
-| `app.functional.role` 配置变更                        | `invalidateAllAuthzSnapshots()`（bump 世代 + SCAN/UNLINK 用户快照）+ 数据权限 `bumpEpoch()`；**不 INCR 版本**                  | AUTHZ-02                                       |
-| `POST /auth/signout`                                  | 清当前 sid 会话键 + 本设备 MFA verified + 风险结果；授权快照按 TTL 回收（角色未变）                                            | signout 语义                                   |
-| 自然过期                                              | 用户快照 TTL = AT 有效期；旧 `av` 键版本变化后不可达，交 TTL 回收                                                              | —                                              |
+| 事件                                                  | 授权缓存动作                                                                                                                   | 依据 / 说明                                            |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| 角色 `update`（menus / status / 改名 / dataScope）    | after-commit：受影响成员 `bumpVersion` + 清成员 `AUTH:USER:AUTHZ:<user>:*` + 清角色 / realm 派生缓存；数据权限变更另失效描述符 | `authorization.md` §6；P1-3 / P2-16 演进后口径         |
+| 菜单 create                                           | **全量失效**（bump 世代 + 清角色 / realm / 用户快照）：新菜单可能立即进入 visitor 可见菜单派生或 root realm 全量权限串         | 2026-12-16 修正（REV-SEC-04；旧「create 不清」已过期） |
+| 菜单 update                                           | **仅 `permission` / `status` / `show` / `realm` 真变化时** `delAllPermissions()`：bump 世代 + 清角色 / realm / 用户快照        | 2026-12-16 扩列（旧「仅 permission/status」已过期）    |
+| 菜单 delete                                           | 同菜单 update 的全量清（bump 世代 + 清三类派生键）                                                                             | 影响面覆盖所有用户，明确取舍                           |
+| 用户 `update`（roles / status / roleMode / userName） | after-commit：`bumpVersion` + 清本人快照；目标保护判据见授权页                                                                 | P1-18 / P1-3                                           |
+| 用户 `me/role/switch`、`me/roleMode/switch`           | `bumpVersion`；客户端按 40120 刷新重建 AT 与快照（切换后需重新拉权限）                                                         | 授权页 §6                                              |
+| `app.functional.role` 配置变更                        | `invalidateAllAuthzSnapshots()`（bump 世代 + SCAN/UNLINK 用户快照）+ 数据权限 `bumpEpoch()`；**不 INCR 版本**                  | AUTHZ-02                                               |
+| `POST /auth/signout`                                  | 清当前 sid 会话键 + 本设备 MFA verified + 风险结果；授权快照按 TTL 回收（角色未变）                                            | signout 语义                                           |
+| 自然过期                                              | 用户快照 TTL = AT 有效期；旧 `av` 键版本变化后不可达，交 TTL 回收                                                              | —                                                      |
 
 写在前面：撤销一个权限/角色不再依赖「guard 读不到缓存就 40105」；授权版本 `av` 与世代号共同
 保证旧 AT / 旧派生值不可用，下一请求由 Provider 回源 DB 重建快照（缓存缺失**不是**拒绝理由）。
@@ -246,13 +246,13 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 
 ### 3.5 自助资料与角色切换
 
-| 端点                                              | 行为                                                                                                                  |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `GET /system/user/me/profile`                     | 当前用户行 + `roles_list`                                                                                             |
+| 端点                                              | 行为                                                                                                                                                             |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /system/user/me/profile`                     | 当前用户行 + `roles_list`                                                                                                                                        |
 | `PUT /system/user/me/profile`                     | 白名单 `nickName` 必填，`avatar` / `description` / `gender` 可选；**`userName` 已移除（BE-07，2026-12-16）：登录标识不可自助修改，提交即 40099**；持久化到用户行 |
-| `GET /system/user/me/mfa-status`                  | 当前用户 TOTP / WebAuthn 两通道的 `{ status, verified }` 形状（原 `security-tab2` 已收敛，drift spec 禁止旧命名回归） |
-| `PATCH /system/user/me/role/switch/:roleId`       | 行值 `role_mode` 必须为 switchable，否则 40000（P2-19）；`roleId` 必须在用户 junction 中；写 `current_role_id`        |
-| `PATCH /system/user/me/roleMode/switch/:roleMode` | 枚举管道只收 `switchable` / `combinable`；写 `sys_user.role_mode`                                                     |
+| `GET /system/user/me/mfa-status`                  | 当前用户 TOTP / WebAuthn 两通道的 `{ status, verified }` 形状（原 `security-tab2` 已收敛，drift spec 禁止旧命名回归）                                            |
+| `PATCH /system/user/me/role/switch/:roleId`       | 行值 `role_mode` 必须为 switchable，否则 40000（P2-19）；`roleId` 必须在用户 junction 中；写 `current_role_id`                                                   |
+| `PATCH /system/user/me/roleMode/switch/:roleMode` | 枚举管道只收 `switchable` / `combinable`；写 `sys_user.role_mode`                                                                                                |
 
 两个 switch 端点都只改库，不回发新 AT；前端需按响应注释重新获取访问令牌并重拉权限。
 **2026-12-16 注**：admin 顶栏已提供 roleMode 切换入口（`switchRoleMode.vue`），切换前断 socket、失败时按仍持有 AT 重连；会话管理 / MFA 管理 / auth-policy 页面分别在 `/me/tabs/security/tab3`、`/me/tabs/security/tab2`、`/system/auth-policy`。
@@ -356,11 +356,11 @@ const shouldReplace = menus !== undefined
 
 ### 5.3 root 守卫
 
-| 端点   | 判据                                                                                                  | 结果                               |
-| ------ | ----------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| create | `dto.roleName === 'root' \|\| 'developer'`                                                            | 40000                              |
+| 端点   | 判据                                                                                                                     | 结果                               |
+| ------ | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| create | `dto.roleName === 'root' \|\| 'developer'`                                                                               | 40000                              |
 | update | `dto.roleName === 'root' \|\| 'developer'`，或按 id 读出的行 `roleName === 'root' \|\| 'developer'`（含 safe role UUID） | 40000                              |
-| update | 按 id 查无行                                                                                          | 交给 repo 抛 40401（不在服务层拦） |
+| update | 按 id 查无行                                                                                                             | 交给 repo 抛 40401（不在服务层拦） |
 
 root 角色的识别不再依赖固定 ObjectId：PG 侧是按 ETL 规则派生的 v5 uuid，服务层改用
 「root 角色名全库唯一」这一判据。safe role id 常量（root / developer 的 v5 uuid）用于
