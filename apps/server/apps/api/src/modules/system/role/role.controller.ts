@@ -80,13 +80,14 @@ export class SysRoleController {
   @WalnutAdminDecoratorUpdate()
   @WalnutTx()
   async update(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() payload: SysRoleDTOUpdateRequest,
     @WalnutAdminDecoratorParamUuid() id: string,
   ) {
     return plainToInstance(
       SysRoleDTOUpdateResponse,
-      await this.roleService.update(id, payload, ctx.em),
+      await this.roleService.update(id, payload, ctx.em, user),
     )
   }
 

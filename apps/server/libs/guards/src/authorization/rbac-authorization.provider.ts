@@ -17,6 +17,7 @@ import { SysUserRepositoryService } from '@walnut-server/identity'
 import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
 import {
   DataScopeService,
+  selectWalnutAdminEffectiveRoleIds,
   SysMenuRepositoryService,
   SysRoleRepoService,
   WALNUT_DATA_SCOPE_DENY,
@@ -139,21 +140,15 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
       }
     }
 
-    // SWITCH：currentRole 仍在绑定集 → 只保留它
-    const index =
-      snapshot.currentRole !== null ? snapshot.roleIds.indexOf(snapshot.currentRole) : -1
-    if (index >= 0) {
-      return {
-        roleIds: [snapshot.roleIds[index]!],
-        roleNames: [snapshot.roleNames[index] ?? snapshot.currentRoleName],
-        currentRole: snapshot.currentRole,
-        currentRoleName: snapshot.roleNames[index] ?? snapshot.currentRoleName,
-      }
-    }
+    // SWITCH：currentRole 仍在绑定集 → 只保留它；已失效 → 回退绑定集首角色
+    // （快照按 junction 顺序写入，roleIds/roleNames 对齐；选择口径与数据权限共用同一纯函数）
+    const selection = selectWalnutAdminEffectiveRoleIds(
+      effectiveRoleMode,
+      snapshot.currentRole,
+      snapshot.roleIds,
+    )
 
-    // 当前角色已失效 → 回退绑定集首角色（快照按 junction 顺序写入，roleIds/roleNames 对齐）
-    const firstRoleId = snapshot.roleIds[0]
-    if (firstRoleId === undefined) {
+    if (selection.roleIds.length === 0) {
       return {
         roleIds: [],
         roleNames: [],
@@ -162,11 +157,14 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
       }
     }
 
+    const currentRoleName =
+      snapshot.roleNames[selection.currentRoleIndex] ?? snapshot.currentRoleName
+
     return {
-      roleIds: [firstRoleId],
-      roleNames: [snapshot.roleNames[0] ?? snapshot.currentRoleName],
-      currentRole: firstRoleId,
-      currentRoleName: snapshot.roleNames[0] ?? snapshot.currentRoleName,
+      roleIds: selection.roleIds,
+      roleNames: [currentRoleName],
+      currentRole: selection.currentRole,
+      currentRoleName,
     }
   }
 
@@ -387,14 +385,11 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     const enabledById = new Map(enabledRoles.map((role) => [role.id, role]))
     const orderedEnabledIds = boundRoleIds.filter((roleId) => enabledById.has(roleId))
 
-    let effectiveRoleIds: string[]
-    if (effectiveRoleMode === WalnutAdminConstRoleMode.COMBINE) {
-      effectiveRoleIds = orderedEnabledIds
-    } else if (user.currentRole !== null && enabledById.has(user.currentRole)) {
-      effectiveRoleIds = [user.currentRole]
-    } else {
-      effectiveRoleIds = orderedEnabledIds.slice(0, 1)
-    }
+    const effectiveRoleIds = selectWalnutAdminEffectiveRoleIds(
+      effectiveRoleMode,
+      user.currentRole ?? null,
+      orderedEnabledIds,
+    ).roleIds
 
     const effectiveRoles = effectiveRoleIds
       .map((roleId) => enabledById.get(roleId))

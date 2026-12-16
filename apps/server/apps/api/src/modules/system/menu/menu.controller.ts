@@ -103,12 +103,13 @@ export class SysMenuController {
   @WalnutAdminDecoratorHasPermission(SystemPermissions.MENU.UPDATE)
   @WalnutAdminDecoratorUpdate()
   async update(
+    @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Body() payload: SysMenuDTOUpdateRequest,
     @WalnutAdminDecoratorParamUuid() id: string,
   ) {
     return plainToInstance(
       SysMenuDTOUpdateResponse,
-      assembleSysMenu(await this.menuService.update(id, payload)),
+      assembleSysMenu(await this.menuService.update(id, payload, user)),
     )
   }
 
@@ -134,7 +135,7 @@ export class SysMenuController {
   ) {
     return plainToInstance(
       SysMenuDTODeleteResponse,
-      assembleSysMenu(await this.menuService.delete(id, user.userId, cascade, ctx.em)),
+      assembleSysMenu(await this.menuService.delete(id, user.userId, cascade, ctx.em, user)),
     )
   }
 

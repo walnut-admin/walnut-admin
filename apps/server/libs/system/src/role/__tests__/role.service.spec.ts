@@ -1,4 +1,6 @@
+import type { WalnutRealmWriteActor } from '../../realm-write'
 import { DBTransactionHooksStore } from '@walnut-server/db'
+import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { describe, expect, it, vi } from 'vitest'
 import { SysRoleService } from '../role.service'
 
@@ -16,13 +18,14 @@ const ROLE_ID = '11111111-1111-4111-8111-111111111111'
 const MEMBER_A = '22222222-2222-4222-8222-222222222222'
 const MEMBER_B = '33333333-3333-4333-8333-333333333333'
 
-function makeService() {
+function makeService(roleOverrides: Record<string, unknown> = {}) {
   const role = {
     id: ROLE_ID,
     roleName: 'business',
     realm: 'admin',
     status: true,
     dataScope: 1,
+    ...roleOverrides,
   }
 
   const update = vi.fn(async () => ({ ...role, status: false }))
@@ -35,6 +38,7 @@ function makeService() {
   const bumpVersionAfterCommit = vi.fn(async () => undefined)
   const bumpVersion = vi.fn(async () => 1)
   const invalidateForUsers = vi.fn(async () => undefined)
+  const isRootActor = vi.fn(async () => false)
 
   const service = new SysRoleService(
     { update } as never,
@@ -46,7 +50,7 @@ function makeService() {
     } as never,
     { delRolePermissions, delRealmPermissions, delPermissionsForUser } as never,
     { bumpVersion, bumpVersionAfterCommit } as never,
-    { invalidateForUsers } as never,
+    { invalidateForUsers, isRootActor } as never,
     { hasActiveContext: () => false } as never,
   )
 
@@ -59,6 +63,7 @@ function makeService() {
     bumpVersion,
     bumpVersionAfterCommit,
     invalidateForUsers,
+    isRootActor,
   }
 }
 
@@ -134,5 +139,73 @@ describe('roleService.update：after-commit 失效', () => {
     expect(mocks.bumpVersionAfterCommit).not.toHaveBeenCalled()
     expect(mocks.delPermissionsForUser).toHaveBeenCalledTimes(2)
     expect(mocks.invalidateForUsers).toHaveBeenCalledExactlyOnceWith([MEMBER_A, MEMBER_B])
+  })
+})
+
+describe('roleService.update：realm-write 判据（BE-09）', () => {
+  const nonRootActor: WalnutRealmWriteActor = {
+    roleMode: 'switchable',
+    roleNames: ['admin'],
+    currentRoleName: 'admin',
+  }
+  const rootActor: WalnutRealmWriteActor = {
+    roleMode: 'switchable',
+    roleNames: ['root'],
+    currentRoleName: 'root',
+  }
+
+  it('非 root 更新 app realm 角色 → 40000；root / 系统通道放行', async () => {
+    const appMocks = makeService({ realm: 'app' })
+    const dto = { description: 'updated' }
+
+    await expect(
+      appMocks.service.update(ROLE_ID, dto, undefined, nonRootActor),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionBadRequest)
+    expect(appMocks.update).not.toHaveBeenCalled()
+
+    await expect(appMocks.service.update(ROLE_ID, dto, undefined, rootActor)).resolves.toBeDefined()
+
+    const systemMocks = makeService({ realm: 'app' })
+    await expect(systemMocks.service.update(ROLE_ID, dto)).resolves.toBeDefined()
+  })
+
+  it('非 root 更新 admin realm 角色保持放行（默认域不收紧）', async () => {
+    const mocks = makeService({ realm: 'admin' })
+
+    await expect(
+      mocks.service.update(ROLE_ID, { description: 'updated' }, undefined, nonRootActor),
+    ).resolves.toBeDefined()
+  })
+
+  it('有 userId 时按 effective 角色解析 root（不信任 AT 快照的 root 字段）', async () => {
+    const appMocks = makeService({ realm: 'app' })
+    // 快照看起来是 root（roleMode combinable + roleNames 含 root），effective 解析为 false → 拒绝
+    const staleRootActor: WalnutRealmWriteActor = {
+      userId: 'actor-1',
+      roleMode: 'combinable',
+      roleNames: ['root'],
+      currentRoleName: 'root',
+    }
+    await expect(
+      appMocks.service.update(ROLE_ID, { description: 'nope' }, undefined, staleRootActor),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionBadRequest)
+    expect(appMocks.isRootActor).toHaveBeenCalledWith('actor-1', undefined)
+
+    // 快照看起来不是 root，但 effective 解析为 true → 放行
+    appMocks.isRootActor.mockResolvedValueOnce(true)
+    const lowSnapshotRootActor: WalnutRealmWriteActor = {
+      userId: 'actor-2',
+      roleMode: 'switchable',
+      roleNames: ['business'],
+      currentRoleName: 'business',
+    }
+    await expect(
+      appMocks.service.update(
+        ROLE_ID,
+        { description: 'root effective' },
+        undefined,
+        lowSnapshotRootActor,
+      ),
+    ).resolves.toBeDefined()
   })
 })

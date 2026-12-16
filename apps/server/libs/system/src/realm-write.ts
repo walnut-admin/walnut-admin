@@ -9,7 +9,10 @@ import { Realm, Role, RoleMode } from '@walnut/contract'
  * 不复用 guards 的 isWalnutAdminRootActor：guards → system 有依赖，反向 import 会成环。
  */
 export type WalnutRealmWriteActor =
-  | Pick<IWalnutAdminAccessTokenPayload, 'roleMode' | 'roleNames' | 'currentRoleName'>
+  | (Pick<IWalnutAdminAccessTokenPayload, 'roleMode' | 'roleNames' | 'currentRoleName'> & {
+      /** 请求身份：有 userId 时调用方可解析 effective root（覆盖 AT payload 快照口径） */
+      userId?: string
+    })
   | undefined
 
 export function isWalnutAdminRootActorForRealmWrite(
@@ -25,13 +28,17 @@ export function isWalnutAdminRootActorForRealmWrite(
 /**
  * `actor === undefined` = 系统通道（内部调用，无请求身份）：允许写任意 realm。
  * 有身份时：admin 域直接放行；非 admin 域仅 root。
+ * `effectiveIsRoot` 由调用方按 effective 角色解析结果传入（见 DataScopeService.isRootActor，
+ * 与 RBAC / RolesGuard 同口径）；缺省回退 AT payload 快照判据（纯函数单测 / 无 userId 路径）。
  */
 export function assertRealmWriteAllowed(
   actor: WalnutRealmWriteActor,
   realm: IWalnutAdminRealm,
+  effectiveIsRoot?: boolean,
 ): void {
   if (realm === Realm.ADMIN || actor === undefined) return
-  if (isWalnutAdminRootActorForRealmWrite(actor)) return
+  const isRoot = effectiveIsRoot ?? isWalnutAdminRootActorForRealmWrite(actor)
+  if (isRoot) return
 
   throw new WalnutAdminExceptionBadRequest({
     _devMsg: `realm '${realm}' 只允许 root 或系统通道写入（当前角色 ${actor.currentRoleName}）`,
