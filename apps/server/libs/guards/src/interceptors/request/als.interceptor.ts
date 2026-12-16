@@ -7,6 +7,7 @@ import { ALSRequestService } from '@walnut-server/als'
 import { buildWalnutDataScopeRlsSettings, DataScopeService } from '@walnut-server/system'
 import { Observable } from 'rxjs'
 import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../../authorization/authorization.port'
+import { getWalnutAdminAuthContextMemo } from '../../context/auth-context.memo'
 import { WALNUT_DATA_SCOPE_SYSTEM_CHANNEL_METADATA_KEY } from '../../decorators/dataScope.decorator'
 
 /**
@@ -40,21 +41,32 @@ export class ALSRequestInterceptor implements NestInterceptor {
     const userId = request?.user?.userId
     const hasUser = typeof userId === 'string' && userId !== ''
 
+    const authMemo =
+      hasUser && request !== undefined
+        ? getWalnutAdminAuthContextMemo(request, this.authorizationProvider)
+        : null
+
     const [dataScope, userDeptId]: [
       IWalnutAdminDataScopeDescriptor | undefined,
       string | null | undefined,
     ] = hasUser
       ? await Promise.all([
-          // 端口失败 → anonymous（build 设置拿 undefined 时按 anonymous），不静默 ALL
-          this.authorizationProvider
-            .getDataScope(userId, request?.user?.realm, request?.user?.ct)
-            .catch((error: unknown) => {
-              this.logger.warn(
-                `authorization provider getDataScope failed for ${userId}; falling back to anonymous`,
-                error,
+          // 端口失败 → anonymous（build 设置拿 undefined 时按 anonymous），不静默 ALL。
+          // 与 guard 共用请求级 AuthContextMemo（同一请求内 getDataScope 单次计算）。
+          (authMemo === null
+            ? this.authorizationProvider.getDataScope(
+                userId,
+                request?.user?.realm,
+                request?.user?.ct,
               )
-              return undefined
-            }),
+            : authMemo.getDataScope()
+          ).catch((error: unknown) => {
+            this.logger.warn(
+              `authorization provider getDataScope failed for ${userId}; falling back to anonymous`,
+              error,
+            )
+            return undefined
+          }),
           this.dataScopeService.resolveUserDeptId(userId),
         ])
       : [undefined, undefined]

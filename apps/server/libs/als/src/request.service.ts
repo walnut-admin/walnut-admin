@@ -25,6 +25,11 @@ interface RequestContext {
   rlsSettings?: IWalnutAdminDataScopeRlsSettings
   /** 系统通道标记（runAsSystem；仅用于调试/审计，不影响谓词） */
   systemTask?: boolean
+  /**
+   * 请求级通用记忆化表（如有效角色解析的 load/memo）。只在请求 ALS 生命周期内存在，
+   * 请求结束即随 store 回收；写入/清除由调用方负责键空间，不污染 `req.auth`。
+   */
+  memo?: Map<string, unknown>
 }
 
 @Injectable()
@@ -59,6 +64,31 @@ export class ALSRequestService {
   /** 当前异步链路上是否有 ALS store（区分「请求内缺上下文」与「非请求通道」） */
   hasActiveContext(): boolean {
     return this.als.getStore() !== undefined
+  }
+
+  /** 读取请求级 memo（无上下文返回 undefined；不产生告警，供可选优化路径使用） */
+  getRequestMemo<T>(key: string): T | undefined {
+    return this.als.getStore()?.memo?.get(key) as T | undefined
+  }
+
+  /** 写入请求级 memo（无上下文时 no-op） */
+  setRequestMemo<T>(key: string, value: T): void {
+    const store = this.als.getStore()
+    if (store === undefined) {
+      return
+    }
+    store.memo ??= new Map<string, unknown>()
+    store.memo.set(key, value)
+  }
+
+  /** 删除单个请求级 memo（无上下文时 no-op） */
+  deleteRequestMemo(key: string): void {
+    this.als.getStore()?.memo?.delete(key)
+  }
+
+  /** 清空请求级 memo（写路径失效 / 测试隔离用；无上下文时 no-op） */
+  clearRequestMemo(): void {
+    this.als.getStore()?.memo?.clear()
   }
 
   /**

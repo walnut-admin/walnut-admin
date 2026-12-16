@@ -3,9 +3,11 @@ import type { IWalnutAdminDataScopeDescriptor } from '@walnut-server/db'
 import { Reflector } from '@nestjs/core'
 import { ALSRequestService } from '@walnut-server/als'
 import { WALNUT_DATA_SCOPE_RLS_MODE } from '@walnut-server/db'
+import { Role } from '@walnut/contract'
 import { firstValueFrom, of } from 'rxjs'
 import { describe, expect, it, vi } from 'vitest'
 import { WALNUT_DATA_SCOPE_SYSTEM_CHANNEL_METADATA_KEY } from '../../../decorators/dataScope.decorator'
+import { WalnutAdminGuardVisitorDeny } from '../../../guards/visitor.guard'
 import { ALSRequestInterceptor } from '../als.interceptor'
 // 系统通道 metadata 走 Reflector（单测自带 reflect-metadata，app 侧由 main.ts 引入）
 import 'reflect-metadata'
@@ -198,5 +200,30 @@ describe('alsRequestInterceptor：getDataScope 端口消费', () => {
     expect((request.dataScopeRls as { mode: string }).mode).toBe(
       WALNUT_DATA_SCOPE_RLS_MODE.ANONYMOUS,
     )
+  })
+
+  it('与 visitor guard 共用同一请求 AuthContextMemo：getRoles / getDataScope 各只调一次', async () => {
+    const descriptor: IWalnutAdminDataScopeDescriptor = { mode: 'ALL' }
+    const provider = {
+      getRoles: vi.fn(async () => ({ roleNames: [Role.ADMIN] })),
+      getDataScope: vi.fn(async () => descriptor),
+    }
+    const { interceptor } = createHarness(provider)
+    const request: Record<string, unknown> = {
+      user: { userId: USER_ID, realm: 'admin', ct: 'admin-web' },
+    }
+
+    const guard = new WalnutAdminGuardVisitorDeny(provider as never)
+    await expect(guard.canActivate(createContext(request))).resolves.toBe(true)
+    await firstValueFrom(
+      await interceptor.intercept(createContext(request), { handle: () => of('ok') }),
+    )
+    // 同一 request 再走一次拦截器：memo 命中，端口不再重复调用
+    await firstValueFrom(
+      await interceptor.intercept(createContext(request), { handle: () => of('ok') }),
+    )
+
+    expect(provider.getRoles).toHaveBeenCalledTimes(1)
+    expect(provider.getDataScope).toHaveBeenCalledTimes(1)
   })
 })

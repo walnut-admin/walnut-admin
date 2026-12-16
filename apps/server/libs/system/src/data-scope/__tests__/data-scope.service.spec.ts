@@ -10,6 +10,7 @@ import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exception
 import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { DataScopeService } from '../data-scope.service'
+import { EffectiveRoleLoaderService } from '../effective-role-loader.service'
 
 /**
  * DataScopeService 的缓存/失效纪律（无 Nest、无 DB —— 全部替身）。
@@ -167,14 +168,19 @@ function createService(roleMode: IWalnutAdminConstRoleMode = WalnutAdminConstRol
     defaultRole: 'default-role',
   }
 
-  const service = new DataScopeService(
-    cache as never,
+  const effectiveRoleLoader = new EffectiveRoleLoaderService(
+    userRepo as never,
+    roleRepo as never,
     { getFunctionalRole: async () => functionalRole } as never,
     new SharedScopeResolverService(),
+  )
+  const service = new DataScopeService(
+    cache as never,
     { getAccessTokenExpireSeconds: () => 1800 } as never,
     userRepo as never,
     roleRepo as never,
     deptRepo as never,
+    effectiveRoleLoader,
   )
 
   userRepo.users.set(USER, {

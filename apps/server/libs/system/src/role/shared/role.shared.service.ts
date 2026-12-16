@@ -1,10 +1,9 @@
 import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
-import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
-import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
 
 import uniqBy from 'lodash/uniqBy.js'
+import { EffectiveRoleLoaderService } from '../../data-scope/effective-role-loader.service'
 import { SysRoleRepoService } from '../repo/role.repo.service'
 
 /**
@@ -17,8 +16,7 @@ import { SysRoleRepoService } from '../repo/role.repo.service'
 export class SysRoleSharedService {
   constructor(
     private readonly roleRepoService: SysRoleRepoService,
-    private readonly cacheAppSettingsService: AppTechCacheAppSettingsService,
-    private readonly scopeResolverService: SharedScopeResolverService,
+    private readonly effectiveRoleLoader: EffectiveRoleLoaderService,
   ) {}
 
   /**
@@ -35,12 +33,12 @@ export class SysRoleSharedService {
    * 这样旧 AT 重拉 `/auth/permissions` 不会复活被移除的角色，恢复用户的权限为空/受控。root/visitor 的 guard 短路读 payload，不受这里影响。
    */
   async getCoreMenus(user: IWalnutAdminAccessTokenPayload, em?: EntityManager) {
-    const functionalRole = await this.cacheAppSettingsService.getFunctionalRole()
-
-    const effectiveRoleMode = this.scopeResolverService.resolve(functionalRole, user)
+    const effectiveRoleMode = await this.effectiveRoleLoader.resolveEffectiveRoleModeForTarget(
+      user as unknown as Record<string, unknown>,
+    )
 
     // 实时 membership（junction 是唯一真源）
-    const boundRoleIds = await this.roleRepoService.findRoleIdsByUserId(user.userId, em)
+    const boundRoleIds = await this.effectiveRoleLoader.loadBoundRoleIds(user.userId, { em })
     const boundRoleIdSet = new Set(boundRoleIds)
 
     let payload: string[]

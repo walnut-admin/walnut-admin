@@ -6,6 +6,7 @@ import {
 import { SharedScopeResolverModule } from '@walnut-server/scope-resolver'
 import { SysDeptRepoModule } from '../dept/dept.repo.module'
 import { DataScopeService } from './data-scope.service'
+import { EffectiveRoleLoaderService } from './effective-role-loader.service'
 
 /**
  * 数据权限模块（一期解析 + 二期部门维度； 随 system 域下沉 libs/system）。
@@ -18,6 +19,7 @@ import { DataScopeService } from './data-scope.service'
 @Module({
   imports: [SharedScopeResolverModule, SysDeptRepoModule],
   providers: [
+    EffectiveRoleLoaderService,
     DataScopeService, // 身份内核的 user 写路径只认此端口（libs/identity 不 import 本服务）
     {
       provide: WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR,
@@ -29,6 +31,7 @@ import { DataScopeService } from './data-scope.service'
     },
   ],
   exports: [
+    EffectiveRoleLoaderService,
     DataScopeService,
     WALNUT_ADMIN_IDENTITY_DATA_SCOPE_INVALIDATOR,
     WALNUT_ADMIN_IDENTITY_TARGET_USER_GUARD,
