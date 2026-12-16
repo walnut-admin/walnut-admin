@@ -46,7 +46,7 @@ function createRedisFake() {
       }
       return 1
     }),
-    expire: vi.fn(async () => 1),
+    expire: vi.fn(async (..._args: unknown[]) => 1),
     hGetAll: vi.fn(async (key: string) => Object.fromEntries(get(key))),
     hGet: vi.fn(async (key: string, field: string) => get(key).get(field) ?? null),
     sAdd: vi.fn(async (key: string, member: string) => {
@@ -71,16 +71,20 @@ function createRedisFake() {
 function createService() {
   const redis = createRedisFake()
   const sharedIpService = { addToTemporaryBlacklist: vi.fn(async () => undefined) }
+  const lockKeys: string[] = []
   const service = new SecurityRiskFailedLoginService(
     { getClient: () => redis } as never,
     new SecurityRiskConfigService(),
     sharedIpService as never,
     {
-      runWithLock: async (_key: string, _ttl: number, fn: () => Promise<unknown>) => fn(),
+      runWithLock: async (key: string, _ttl: number, fn: () => Promise<unknown>) => {
+        lockKeys.push(key)
+        return fn()
+      },
     } as never,
   )
 
-  return { service, redis, sharedIpService }
+  return { service, redis, sharedIpService, lockKeys }
 }
 
 function assertPayload(
@@ -248,5 +252,58 @@ describe('securityRiskFailedLoginService：日志脱敏', () => {
     expect(logs).toContain(digestLogIdentifier(IDENTIFIER))
     // IP 可保留（排障需要，且不是账号标识）
     expect(logs).toContain(IP)
+  })
+})
+
+describe('securityRiskFailedLoginService：Redis 键隐私（BE-17）', () => {
+  it('所有键 builder（device/identifier/ip/lock）只含摘要，不含标识原文', async () => {
+    const { service, redis, lockKeys } = createService()
+
+    await service.collect(assertPayload('device-1'))
+    await service.getFailedLoginAttempts('device-1', IDENTIFIER)
+    await service.clearFailedLoginAttempts('device-1', IDENTIFIER)
+    await service.assertIdentifierNotLocked(IDENTIFIER, IP)
+    await service.clearIdentifierFailures(IDENTIFIER)
+
+    const keys = [
+      ...lockKeys,
+      ...redis.hIncrBy.mock.calls.map((call) => String(call[0])),
+      ...redis.hSet.mock.calls.map((call) => String(call[0])),
+      ...redis.expire.mock.calls.map((call) => String(call[0])),
+      ...redis.hGet.mock.calls.map((call) => String(call[0])),
+      ...redis.sAdd.mock.calls.map((call) => String(call[0])),
+      ...redis.del.mock.calls.flat(),
+    ]
+
+    expect(keys.length).toBeGreaterThan(0)
+
+    for (const key of keys) {
+      expect(key).not.toContain(IDENTIFIER)
+      expect(key).not.toContain('victim-sentinel')
+    }
+
+    expect(keys.some((key) => key.includes(digestLogIdentifier(IDENTIFIER)))).toBe(true)
+    // OPAQUE 锁定键（identifier + IP）同样只含摘要
+    expect(
+      keys.some(
+        (key) =>
+          key.includes(`identifier:${digestLogIdentifier(IDENTIFIER)}`) &&
+          key.includes(`:ip:${IP}`),
+      ),
+    ).toBe(true)
+  })
+
+  it('无标识（undefined/空串）的键也不含 undefined / 空片段', async () => {
+    const { service, redis } = createService()
+
+    await service.collect({ ...assertPayload('device-anon'), identifier: undefined })
+    const keys = [
+      ...redis.hIncrBy.mock.calls.map((call) => String(call[0])),
+      ...redis.hSet.mock.calls.map((call) => String(call[0])),
+    ]
+
+    for (const key of keys) {
+      expect(key).not.toContain('undefined')
+    }
   })
 })
