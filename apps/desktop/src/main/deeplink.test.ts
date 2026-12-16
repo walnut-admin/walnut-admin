@@ -19,7 +19,8 @@ import {
  * H1 深链地基的纯逻辑测试。
  *
  * 覆盖：三条白名单路径、未知 host/path、参数长度与格式、fragment 提取、冷启动排队、
- * renderer ready 后按序投递、投递失败重试、队列满丢最旧，以及日志 / IPC 载荷不含 ticket。
+ * renderer ready 后按序投递、投递失败重试、队列满丢最旧、QR 深链重复入队去重，
+ * 以及**日志不含 ticket**、QR IPC 事件只带白名单字段（ticket + ref，不含原始 URL）。
  * 不测真实 Electron：`DeepLinkReceiver` 用替身 sink，解析器不依赖 Electron 运行时。
  */
 
@@ -225,8 +226,11 @@ describe('parseDeepLink 参数校验', () => {
 })
 
 describe('findDeepLink / registerProtocolClient（保留既有协议行为）', () => {
-  it('从 argv 找第一个协议参数，忽略其它参数', () => {
+  it('从 argv 找第一个协议参数（scheme 大小写不敏感），忽略其它参数', () => {
     expect(findDeepLink(['electron.exe', '/app', DEVICE_URL, QR_URL])).toBe(DEVICE_URL)
+    expect(findDeepLink(['electron.exe', `WALNUT-ADMIN://auth/qr#t=${TICKET}`])).toBe(
+      `WALNUT-ADMIN://auth/qr#t=${TICKET}`,
+    )
     expect(findDeepLink(['electron.exe', '--flag'])).toBeNull()
   })
 
@@ -366,7 +370,7 @@ describe('深链接收器：冷启动排队与 ready 握手', () => {
 })
 
 describe('日志与 IPC 载荷脱敏', () => {
-  it('accepted / queued / delivered 日志只含 path + ref，不含 ticket', () => {
+  it('accepted / queued / delivered 日志只含 path + ref，不含 ticket；IPC 只带白名单字段', () => {
     const { receiver, logs, delivered } = createReceiver()
     receiver.receive(QR_URL)
     receiver.markRendererReady()
@@ -375,9 +379,18 @@ describe('日志与 IPC 载荷脱敏', () => {
     expect(joined).toContain('path=auth/qr')
     expect(joined).toMatch(/ref=[0-9a-f]{16}/)
     expect(joined).not.toContain(TICKET)
+    expect(joined).not.toContain('walnut-admin://')
 
-    expect(delivered).toEqual([{ route: 'auth/qr', ref: expect.stringMatching(/^[0-9a-f]{16}$/) }])
-    expect(JSON.stringify(delivered)).not.toContain(TICKET)
+    expect(delivered).toEqual([
+      {
+        route: 'auth/qr',
+        ticket: TICKET,
+        ref: expect.stringMatching(/^[0-9a-f]{16}$/),
+      },
+    ])
+    const serialized = JSON.parse(JSON.stringify(delivered)) as Array<Record<string, unknown>>
+    expect(Object.keys(serialized[0] ?? {}).sort()).toEqual(['ref', 'route', 'ticket'])
+    expect(JSON.stringify(delivered)).not.toContain('walnut-admin://')
   })
 
   it('auth/device 日志不出现 intent / challenge 原文', () => {
@@ -401,13 +414,56 @@ describe('日志与 IPC 载荷脱敏', () => {
     expect(joined).not.toContain('SECRET_INTENT_CANARY')
   })
 
-  it('qr/confirm 的 IPC 事件同样只带 ref', () => {
-    const { receiver, delivered } = createReceiver()
+  it('qr/confirm 的 IPC 事件同样只带 route + ticket + ref', () => {
+    const { receiver, logs, delivered } = createReceiver()
     receiver.markRendererReady()
     receiver.receive(CONFIRM_URL)
     expect(delivered).toEqual([
-      { route: 'qr/confirm', ref: expect.stringMatching(/^[0-9a-f]{16}$/) },
+      { route: 'qr/confirm', ticket: TICKET, ref: expect.stringMatching(/^[0-9a-f]{16}$/) },
     ])
-    expect(JSON.stringify(delivered)).not.toContain(TICKET)
+    expect(logs.join('\n')).not.toContain(TICKET)
+  })
+
+  it('相同 QR 深链重复入队只保留一条，重复日志同样不含 ticket', () => {
+    const { receiver, logs, delivered } = createReceiver()
+    receiver.receive(QR_URL)
+    receiver.receive(QR_URL)
+    receiver.receive(CONFIRM_URL)
+
+    expect(logs.some((line) => line.includes('duplicate path=auth/qr'))).toBe(true)
+    expect(logs.join('\n')).not.toContain(TICKET)
+
+    receiver.markRendererReady()
+    expect(delivered.map((link) => link.route)).toEqual(['auth/qr', 'qr/confirm'])
+  })
+
+  it('renderer ready 后相同 QR 深链只投递一次；reload 后允许重新投递给新页面', () => {
+    const { receiver, logs, delivered } = createReceiver()
+    receiver.markRendererReady()
+
+    receiver.receive(QR_URL)
+    receiver.receive(QR_URL)
+    expect(delivered).toHaveLength(1)
+    expect(logs.some((line) => line.includes('duplicate path=auth/qr'))).toBe(true)
+    expect(logs.join('\n')).not.toContain(TICKET)
+
+    receiver.markRendererNotReady()
+    receiver.receive(QR_URL)
+    receiver.markRendererReady()
+    expect(delivered).toHaveLength(2)
+  })
+
+  it('queue-full 丢最旧时日志不含被丢弃票的 ticket', () => {
+    const { receiver, logs, delivered } = createReceiver(1)
+    receiver.receive(QR_URL)
+    receiver.receive(CONFIRM_URL)
+
+    expect(logs.some((line) => line.includes('dropped reason=queue-full'))).toBe(true)
+    expect(logs.join('\n')).not.toContain(TICKET)
+
+    receiver.markRendererReady()
+    expect(delivered).toEqual([
+      { route: 'qr/confirm', ticket: TICKET, ref: expect.stringMatching(/^[0-9a-f]{16}$/) },
+    ])
   })
 })

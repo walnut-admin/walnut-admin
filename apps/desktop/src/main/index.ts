@@ -115,6 +115,11 @@ function registerAppProtocol(): void {
 
 let mainWindow: BrowserWindow | null = null
 let loopback: LoopbackServer | null = null
+/** bootstrap 完成（loopback / 窗口 / 深链 sink 就绪）前不创建窗口、不投递深链。 */
+let bootstrapReady = false
+/** second-instance / open-url 可能早于 bootstrap 完成：先排队，就绪后按到达顺序投递。 */
+const pendingIncomingDeepLinks: string[] = []
+const MAX_PENDING_INCOMING_DEEP_LINKS = 20
 /** 当前窗口应加载的地址（托盘重建窗口时复用）。 */
 let windowEntryUrl = `${APP_SCHEME}://${APP_HOST}/index.html`
 /** 允许导航 / IPC 的壳 origin（loopback 服务不可用时退化为内置协议 origin）。 */
@@ -194,6 +199,15 @@ function routeDeviceWakeup(input: DeviceWakeupInput): void {
 
 /** 所有深链入口（argv / second-instance / open-url）都走这里：聚焦 + 投递 + 设备确认。 */
 function handleIncomingDeepLink(url: string): void {
+  if (!bootstrapReady) {
+    if (pendingIncomingDeepLinks.length >= MAX_PENDING_INCOMING_DEEP_LINKS) {
+      pendingIncomingDeepLinks.shift()
+      console.warn('[desktop/deeplink] dropped reason=queue-full stage=bootstrap')
+    }
+    pendingIncomingDeepLinks.push(url)
+    return
+  }
+
   handleDeepLink(url, focusMainWindow, deepLinkReceiver, {
     onDeviceIntent: (link) => {
       routeDeviceWakeup({
@@ -215,6 +229,9 @@ function assertTrustedIpcSender(event: Electron.IpcMainInvokeEvent, action: stri
 }
 
 function focusMainWindow(): void {
+  // bootstrap 未完成时不要提前建窗（loopback / 安全策略尚未就绪）。
+  if (!bootstrapReady) return
+
   if (!mainWindow) {
     createMainWindow()
     return
@@ -502,6 +519,14 @@ async function bootstrap(): Promise<void> {
   })
 
   createMainWindow()
+  bootstrapReady = true
+
+  // Windows 直接带协议 URL 启动时（未运行实例），URL 在 process.argv 里；
+  // 同时补投 bootstrap 完成前由 second-instance / open-url 排队的深链（按到达顺序）。
+  const initialLink = findDeepLink(process.argv)
+  if (initialLink) handleIncomingDeepLink(initialLink)
+  const deferredLinks = pendingIncomingDeepLinks.splice(0)
+  for (const deferredLink of deferredLinks) handleIncomingDeepLink(deferredLink)
 
   // 测试 / e2e 显式注入凭据时才做注册对账；生产由壳内 renderer 持 AT 注册。
   void syncDeviceRegistration()
@@ -530,14 +555,10 @@ async function bootstrap(): Promise<void> {
     tray ? '[desktop] 托盘已创建（菜单：打开主窗 / 检查更新 / 退出）' : '[desktop] 托盘未创建',
   )
 
-  // Windows 直接带协议 URL 启动时（未运行实例），URL 在 process.argv 里。
-  const initialLink = findDeepLink(process.argv)
-  if (initialLink) handleIncomingDeepLink(initialLink)
-
   console.log(`[desktop] 壳就绪：version=${app.getVersion()}，origin=${shellOrigin}`)
 }
 
-// 单实例锁：第二次启动不建新窗口，聚焦已有窗口；带 deep link 时记录 URL（只做聚焦）。
+// 单实例锁：第二次启动不建新窗口，聚焦已有窗口；带 deep link 时统一走解析 / 投递入口。
 const gotTheLock = app.requestSingleInstanceLock()
 if (!gotTheLock) {
   app.quit()
@@ -545,7 +566,8 @@ if (!gotTheLock) {
   app.on('second-instance', (_event, argv) => {
     const link = findDeepLink(argv)
     if (link) handleIncomingDeepLink(link)
-    else focusMainWindow()
+    // bootstrap 完成前不提前建窗；主窗会在 bootstrap 里创建并显示。
+    else if (bootstrapReady) focusMainWindow()
   })
 
   // macOS 的协议入口（不做 macOS 分发，但事件注册是无害的）。

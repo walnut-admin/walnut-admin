@@ -38,10 +38,13 @@ export interface DesktopAuthDeviceDeepLink {
 /**
  * ticket 类深链（`auth/qr` / `qr/confirm`）投递给 renderer 的形状。
  *
- * **ticket 不进 renderer**：这里只有摘要 `ref`。raw URL / query / fragment 一律不过 IPC。
+ * **ticket 只经 IPC 交给壳内 renderer 的 QR 处理逻辑**：主进程只投递给主窗、不落盘、
+ * 不打日志（日志只打 `path + ref`）；renderer 必须只在内存里保存 ticket，使用 / 出错后清除，
+ * 不得写进 URL / localStorage / 日志 / 埋点。raw URL 与 query 永远不过 IPC。
  */
 export interface DesktopTicketDeepLink {
   route: 'auth/qr' | 'qr/confirm'
+  ticket: string
   ref: string
 }
 
