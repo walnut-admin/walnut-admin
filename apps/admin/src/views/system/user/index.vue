@@ -11,6 +11,7 @@ import { computed } from 'vue'
 import { clearPasswordAPI, userAPI } from '@/api/system/user'
 import { resetUserLockAPI } from '@/api/system/user_lock'
 import { useCRUD } from '@/components/Advanced/CRUD'
+import VisitorReadonlyNotice from '@/components/Business/VisitorReadonlyNotice'
 import { useForm } from '@/components/UI/Form'
 import {
   WTablePresetCreatedAtColumn,
@@ -21,6 +22,7 @@ import { AppConstRoles } from '@/const/app'
 import { useAppConfirm } from '@/hooks/component/useConfirm'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
 import { useDeptTree } from '@/hooks/core/useDeptTree'
+import { useVisitorReadonly } from '@/hooks/useVisitorReadonly'
 import { useAppI18n } from '@/locales/index'
 
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
@@ -31,6 +33,7 @@ defineOptions({
 
 const { t } = useAppI18n()
 const userStoreAuth = useAppStoreUserAuth()
+const { visitorOnly } = useVisitorReadonly()
 
 // 数据权限二期批 2：用户所属部门（sys_user.dept_id）
 const { getDeptTree } = useDeptTree()
@@ -421,9 +424,12 @@ async function onYes(_: any, done: () => void) {
 
 <template>
   <div>
-    <!-- @vue-generic {SystemUser} -->
-    <WCRUD @hook="register" />
+    <VisitorReadonlyNotice v-if="visitorOnly" />
+    <template v-else>
+      <!-- @vue-generic {SystemUser} -->
+      <WCRUD @hook="register" />
 
-    <WForm :model="updatePasswordFormData" @hook="registerUpdatePassword" />
+      <WForm :model="updatePasswordFormData" @hook="registerUpdatePassword" />
+    </template>
   </div>
 </template>

@@ -4,6 +4,8 @@ import { DictTypeNameConst, SystemPermissions } from '@walnut/contract'
 import { logAuthAPI } from '@/api/system/log'
 
 import { useCRUD } from '@/components/Advanced/CRUD'
+import VisitorReadonlyNotice from '@/components/Business/VisitorReadonlyNotice'
+import { useVisitorReadonly } from '@/hooks/useVisitorReadonly'
 
 defineOptions({
   name: 'LogAuth',
@@ -12,6 +14,8 @@ defineOptions({
 // locale unique key
 const localeKey = 'log.auth'
 const keyField = 'id'
+
+const { visitorOnly } = useVisitorReadonly()
 
 const [register, { onDeleteManyConfirm, onDeleteConfirm, onApiList, onGetApiListParams }] =
   useCRUD<SystemLogAuth>({
@@ -240,7 +244,10 @@ const [register, { onDeleteManyConfirm, onDeleteConfirm, onApiList, onGetApiList
 
 <template>
   <div>
-    <!-- @vue-generic {SystemLogAuth} -->
-    <WCRUD @hook="register" />
+    <VisitorReadonlyNotice v-if="visitorOnly" />
+    <template v-else>
+      <!-- @vue-generic {SystemLogAuth} -->
+      <WCRUD @hook="register" />
+    </template>
   </div>
 </template>

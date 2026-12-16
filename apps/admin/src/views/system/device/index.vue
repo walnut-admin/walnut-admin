@@ -17,10 +17,12 @@ import {
   unbanDeviceAPI,
   unlockDeviceAPI,
 } from '@/api/system/device'
+import VisitorReadonlyNotice from '@/components/Business/VisitorReadonlyNotice'
 import { useForm } from '@/components/UI/Form'
 import { extractDefaultFormDataFromSchemas } from '@/components/UI/Form/src/utils'
 import { useAppConfirm } from '@/hooks/component/useConfirm'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
+import { useVisitorReadonly } from '@/hooks/useVisitorReadonly'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreAdapter } from '@/store/modules/app/app-adapter'
 
@@ -42,6 +44,7 @@ const auths = {
 
 const { t } = useAppI18n()
 const appStoreAdapter = useAppStoreAdapter()
+const { visitorOnly } = useVisitorReadonly()
 
 const data = ref<SystemDevice[]>([])
 const total = ref(0)
@@ -107,6 +110,9 @@ const [register] = useForm<SystemDevice>({
 })
 
 async function onApiList() {
+  // visitor-only：设备列表端点在服务端挂 @VisitorDeny，跳过请求避免 40105
+  if (visitorOnly.value) return
+
   loading.value = true
 
   try {
@@ -467,18 +473,22 @@ const [registerDetailForm, { onOpen: onOpenDetailModal, onClose: onCloseDetailMo
     ],
   })
 async function onDetail(id?: string) {
+  if (visitorOnly.value) return
+
   const res = await deviceAPI.read(id!)
   detailFormData.value = res
   onOpenDetailModal()
 }
 
 onMounted(() => {
+  if (visitorOnly.value) return
   onApiList()
 })
 </script>
 
 <template>
-  <div class="grid grid-cols-24 m-2 gap-y-2">
+  <VisitorReadonlyNotice v-if="visitorOnly" />
+  <div v-else class="grid grid-cols-24 m-2 gap-y-2">
     <div class="col-span-24">
       <WForm
         :disabled="loading"
