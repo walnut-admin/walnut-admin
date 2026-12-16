@@ -250,6 +250,10 @@ export type AuthMfaTotpGenerate = components['schemas']['SysUserMfaGenerateTotpR
 /** totp 绑定响应（backupCodes）。 */
 export type AuthMfaTotpBind = components['schemas']['SysUserMfaBindTotpResponseDTO']
 
+/** totp 备用码重新生成响应（新 backupCodes 仅展示一次，旧码立即失效）。 */
+export type AuthMfaTotpBackupCodes =
+  components['schemas']['SysUserMfaRegenerateBackupCodesResponseDTO']
+
 /**
  * `GET /system/user/identity/status/{purpose}` 响应（password/phoneNumber/emailAddress 三段状态）。
  * 注意 server 字段名是 `lastChanged`（旧手写镜像曾写 `lastChangedAt`，属镜像漂移，已纠正）。
@@ -306,6 +310,9 @@ export type AuthOtpVerifyRequest = components['schemas']['OtpVerifyDTO']
 export type AuthMfaTotpBindRequest = components['schemas']['SysUserMfaBindTotpDTO']
 
 export type AuthMfaTotpVerifyRequest = components['schemas']['SysUserMfaDeviceVerifyTotpDTO']
+
+export type AuthMfaTotpRegenerateBackupCodesRequest =
+  components['schemas']['SysUserMfaRegenerateBackupCodesDTO']
 
 export type AuthMfaWebauthnRegisterOptionsRequest =
   components['schemas']['SysUserMfaWebauthnRegisterOptionsDTO']

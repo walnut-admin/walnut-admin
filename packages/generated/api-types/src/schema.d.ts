@@ -3535,6 +3535,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/user/identity/oauth/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List current user linked OAuth identities (providerId masked) */
+        get: operations["SysUserIdentityController_listOAuth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/user/identity/oauth/unbind/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Unlink one current user OAuth identity */
+        delete: operations["SysUserIdentityController_unbindOAuth"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/user/lock/read": {
         parameters: {
             query?: never;
@@ -3716,6 +3750,23 @@ export interface paths {
         put?: never;
         /** verify TOTP */
         post: operations["SysUserMfaTotpController_verifyTotp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/user/mfa/totp/backup-codes/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** regenerate TOTP backup codes once (requires MFA_ENROLL reauth + existing factor proof; old codes invalid immediately) */
+        post: operations["SysUserMfaTotpController_regenerateBackupCodes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7298,67 +7349,67 @@ export interface components {
              * allowConcurrent source
              * @enum {string}
              */
-            allowConcurrent: "row" | "env" | "default" | "invalid";
+            allowConcurrent: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * shareToken source
              * @enum {string}
              */
-            shareToken: "row" | "env" | "default" | "invalid";
+            shareToken: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * maxSessions source
              * @enum {string}
              */
-            maxSessions: "row" | "env" | "default" | "invalid";
+            maxSessions: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * onNewLogin source
              * @enum {string}
              */
-            onNewLogin: "row" | "env" | "default" | "invalid";
+            onNewLogin: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * replaceScope source
              * @enum {string}
              */
-            replaceScope: "row" | "env" | "default" | "invalid";
+            replaceScope: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * absoluteTtlSeconds source
              * @enum {string}
              */
-            absoluteTtlSeconds: "row" | "env" | "default" | "invalid";
+            absoluteTtlSeconds: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * allowedLoginChannels source
              * @enum {string}
              */
-            allowedLoginChannels: "row" | "env" | "default" | "invalid";
+            allowedLoginChannels: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * requireDevice source
              * @enum {string}
              */
-            requireDevice: "row" | "env" | "default" | "invalid";
+            requireDevice: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * requireSign source
              * @enum {string}
              */
-            requireSign: "row" | "env" | "default" | "invalid";
+            requireSign: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * requireCap source
              * @enum {string}
              */
-            requireCap: "row" | "env" | "default" | "invalid";
+            requireCap: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * requireMfa source
              * @enum {string}
              */
-            requireMfa: "row" | "env" | "default" | "invalid";
+            requireMfa: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * requireMfaSetup source
              * @enum {string}
              */
-            requireMfaSetup: "row" | "env" | "default" | "invalid";
+            requireMfaSetup: "row" | "realm-floor" | "env" | "default" | "invalid";
             /**
              * status source
              * @enum {string}
              */
-            status: "row" | "env" | "default" | "invalid";
+            status: "row" | "realm-floor" | "env" | "default" | "invalid";
         };
         AuthClientPolicyDTOView: {
             /**
@@ -7603,6 +7654,10 @@ export interface components {
              * @default false
              */
             capabilities?: boolean;
+            /** observation window facts (read-only evaluation) */
+            observation: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
         };
         PolicyCenterDTORevisionMutationResponse: {
             /** new revision */
@@ -10814,30 +10869,35 @@ export interface components {
         SysUserMeDTOUpdateProfileRequest: {
             /**
              * user nick name
-             * @description feel free to change
+             * @description display name; required key, may be null
              * @default null
              */
             nickName: string | null;
             /**
+             * description
+             * @description self introduction / bio
+             * @default null
+             */
+            description?: string | null;
+            /**
+             * avatar
+             * @description avatar URL (https/http or site-relative)
+             * @default null
+             */
+            avatar?: string | null;
+            /**
+             * age
+             * @description integer 1..150; null clears the value
+             * @default null
+             */
+            age?: number | null;
+            /**
              * gender
-             * @description follow GB standard, go internet it
-             * @default 9
+             * @description GB standard numeric enum; null clears to undescribed
              * @example 9
              * @enum {number}
              */
             gender?: 0 | 1 | 2 | 9;
-            /**
-             * avatar
-             * @description maybe a transform in the future
-             * @default null
-             */
-            avatar?: string;
-            /**
-             * description
-             * @description feel free to change
-             * @default null
-             */
-            description?: string;
         };
         SysUserMeMfaStatusMethodDTO: {
             /** whether the mfa method is enabled */
@@ -11104,6 +11164,24 @@ export interface components {
              */
             status: boolean;
         };
+        SysUserIdentityOAuthItemDTO: {
+            id: string;
+            /** @enum {string} */
+            provider: "google-one-tap" | "gitee" | "github";
+            /** @description masked provider id (never raw) */
+            providerIdMasked: string;
+            status: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        SysUserIdentityOAuthListResponseDTO: {
+            /** list response data */
+            data: components["schemas"]["SysUserIdentityOAuthItemDTO"][];
+            /** list total count */
+            total: number;
+        };
         SysUserLockRouteType: {
             /** lock route name */
             name?: string;
@@ -11226,6 +11304,16 @@ export interface components {
              */
             trusted: boolean;
             /** code */
+            code: string;
+        };
+        SysUserMfaRegenerateBackupCodesResponseDTO: {
+            /** new backup codes (shown once; old codes are invalid immediately) */
+            backupCodes: string[];
+        };
+        SysUserMfaRegenerateBackupCodesDTO: {
+            /** one-time re-auth ticket (MFA_ENROLL) */
+            reauthToken?: string;
+            /** current TOTP code or one backup code (existing factor proof) */
             code: string;
         };
         SysUserMfaUpdateStatusDTO: {
@@ -19584,6 +19672,70 @@ export interface operations {
             };
         };
     };
+    SysUserIdentityController_listOAuth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List current user linked OAuth identities (providerId masked) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["SysUserIdentityOAuthListResponseDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    SysUserIdentityController_unbindOAuth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unlink one current user OAuth identity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: boolean;
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
     SysUserLockController_get: {
         parameters: {
             query?: never;
@@ -19957,6 +20109,42 @@ export interface operations {
                 content: {
                     "application/json": {
                         data?: components["schemas"]["AuthTokenRotationDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    SysUserMfaTotpController_regenerateBackupCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SysUserMfaRegenerateBackupCodesDTO"];
+            };
+        };
+        responses: {
+            /** @description regenerate TOTP backup codes once (requires MFA_ENROLL reauth + existing factor proof; old codes invalid immediately) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["SysUserMfaRegenerateBackupCodesResponseDTO"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
