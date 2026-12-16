@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, LocaleType } from '@walnut/contract'
+import type { IWalnutAdminClientType, IWalnutAdminRealm, LocaleType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IWalnutAdminClientContext } from '../client/client-context'
 import type { IOtpType } from './const/otp.const'
@@ -10,8 +10,12 @@ import {
   withWalnutRlsTransaction,
 } from '@walnut-server/db'
 import { WalnutAdminExceptionDatabaseError } from '@walnut-server/exceptions/app/database'
-import { WalnutAdminExceptionSignupBanned } from '@walnut-server/exceptions/business/auth'
 import {
+  WalnutAdminExceptionSignupBanned,
+  WalnutAdminExceptionUserBannedToSignin,
+} from '@walnut-server/exceptions/business/auth'
+import {
+  isLoginIdentityUsable,
   SysUserIdentitySharedService,
   SysUserRepositoryService,
   SysUserSharedService,
@@ -20,7 +24,7 @@ import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
 import {
   DefaultClientType,
   DefaultRealm,
-  getRegistrationRealm,
+  getClientProfile,
   LoginChannel,
   Realm,
 } from '@walnut/contract'
@@ -81,6 +85,47 @@ export class OtpService {
   }
 
   /**
+   * 自动注册目标域（BE-02）：`clientType` 自报不可信，不能直接切高权限域。
+   * 原生载体新账号恒为 app；admin 载体须显式 `adminSignup` 且端策略允许。
+   */
+  private resolveRegistrationRealm(clientType: IWalnutAdminClientType): IWalnutAdminRealm {
+    const profile = getClientProfile(clientType)
+    return profile.registrationRealm === Realm.APP ? Realm.APP : Realm.ADMIN
+  }
+
+  /** 入口策略是否允许该端承载 admin 登录（用于 admin realm 自动注册前的策略闸） */
+  private async isAdminSignupPolicyAllowed(clientType: IWalnutAdminClientType) {
+    // 走单 realm 入口策略闸：载体允许 admin 域 + admin 端策略启用（读失败 fail-closed），
+    // 不再伪造一份 evaluateEntry 的端点 metadata。
+    const decision = await this.authPolicyService.evaluateRealmEntry({
+      realm: Realm.ADMIN,
+      clientType,
+    })
+
+    return decision.allow
+  }
+
+  /** 发送端 / 验证端共用的「是否允许新账号自动注册」判据 */
+  private async isRegistrationAllowed(
+    type: IOtpType,
+    clientType: IWalnutAdminClientType,
+  ): Promise<boolean> {
+    if (!(await this.settingService.getNewUserSignup(type))) {
+      return false
+    }
+
+    if (this.resolveRegistrationRealm(clientType) !== Realm.ADMIN) {
+      return true
+    }
+
+    if (!(await this.settingService.getAdminSignupEnabled(type))) {
+      return false
+    }
+
+    return this.isAdminSignupPolicyAllowed(clientType)
+  }
+
+  /**
    * 登录身份解析（guard 阶段，自管 system 事务）：realm 判定 / 自动注册 / 并发收口。
    * 同一标识首登取 advisory xact lock 串行化；identity 用 `ON CONFLICT DO NOTHING`，
    * 自动注册分支 0 行 = 并发抢先 → 回滚（不留孤儿 user）后新事务重试一次。
@@ -132,10 +177,10 @@ export class OtpService {
       WALNUT_DATA_SCOPE_RLS_SYSTEM_SETTINGS,
       async (manager) => {
         const identityType = OtpIdentityTypeMap[type]
-        // K7a：载体只决定「新账号默认域」与「能否承载该域」，
-        // 已有账号的 realm 权威是 user.realm。
+        // K7a：已有账号的 realm 权威是 user.realm；新账号的注册域来自服务端
+        // profile + 显式 adminSignup 开关（不能由自报 clientType 直接切到 admin）。
         const carrierClientType = clientType ?? DefaultClientType
-        const registrationRealm = getRegistrationRealm(carrierClientType)
+        const registrationRealm = this.resolveRegistrationRealm(carrierClientType)
         const { canonicalHash } = this.userIdentitySharedService.generateLoginValueHashes(
           identityType,
           normalized,
@@ -155,6 +200,16 @@ export class OtpService {
         )
 
         if (found !== null) {
+          // BE-06：`status=true` 是所有登录通道的统一硬条件；OTP 通道由验证码本身
+          // 再次证明标识控制权（成功登录后 verifyIdentity 回写 verified=true），
+          // 因此允许 verified=false 的存量 identity 在此通道完成首次验证。
+          if (!isLoginIdentityUsable(found.identity, { requireVerified: false })) {
+            this.logger.warn(
+              `OTP login blocked: identity disabled (type=${identityType}, identityId=${found.identity.id})`,
+            )
+            throw new WalnutAdminExceptionUserBannedToSignin()
+          }
+
           const user = await this.sysUserRepoService.findUserByUserId(
             found.identity.userId,
             manager,
@@ -185,17 +240,18 @@ export class OtpService {
           )
         }
 
-        // New user：先确认允许自动注册，再落 user + identity（同一事务）
-        const allowNewUserSignUp = await this.settingService.getNewUserSignup(type)
-
-        if (!allowNewUserSignUp) {
+        // New user：先确认允许自动注册，再落 user + identity（同一事务）。
+        // 发送端 / 验证端共用 isRegistrationAllowed：app 域看 `newUserSignup`；
+        // admin 域须显式 `adminSignup` 且端策略允许（BE-02 防自报端切域）。
+        if (!(await this.isRegistrationAllowed(type, carrierClientType))) {
           throw new WalnutAdminExceptionSignupBanned()
         }
 
-        // Auto signup for new user (sensitive fields stored in user_identity, not user table)
+        // Admin signup for new user (sensitive fields stored in user_identity, not user table)
+        // 显式传 realm，避免依赖 user.shared 再按自报 clientType 二次推导。
         const result =
           await this.sysUserSharedService.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
-            {},
+            { realm: registrationRealm },
             deviceId,
             manager,
             clientType,
@@ -239,9 +295,8 @@ export class OtpService {
   }
 
   /**
-   * 发送前先查登录身份：未知标识 + 关闭注册 → 静默返回 true、不发码（响应形状不区分
-   * 「已发」与「按策略不发送」，避免匿名端点变成账号枚举器）；app realm 先过多维限流
-   * （静默 no-op 也计入），真正发码前扣日预算；发送端**不做 realm 比较**（不泄露）。
+   * 发送前注册校验：未知标识且不允许注册 → 静默 true 不发码（防枚举）；限流全 realm
+   * 统一生效（静默 no-op 也计入，BE-02）；真正发码前扣日预算。
    * LINK: apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md §7
    */
   async sendVerifyCode(
@@ -255,9 +310,9 @@ export class OtpService {
     },
   ) {
     const normalized = this.normalizeIdentifier(type, identifier)
-    // 限流按载体域（不是请求自报的 realm）：K7a 之后 context 不再携带 realm，
-    // 载体域 = 该载体注册新账号时的默认域。
-    const realm = getRegistrationRealm(context?.clientContext?.clientType ?? DefaultClientType)
+    const carrierClientType = context?.clientContext?.clientType ?? DefaultClientType
+    // 仅用于限流输入元数据 / 审计，不再作为「是否限流」的门控。
+    const realm = this.resolveRegistrationRealm(carrierClientType)
 
     await this.otpAbuseService.assertSendAllowed({
       type,
@@ -272,15 +327,17 @@ export class OtpService {
       normalized,
     )
 
-    if (identity === null) {
-      const allowNewUserSignUp = await this.settingService.getNewUserSignup(type)
-
-      if (!allowNewUserSignUp) {
-        this.logger.warn(
-          `OTP send skipped: identifier is not registered and newUserSignup is off (type: ${type})`,
-        )
+    if (identity !== null) {
+      // 被禁用的 identity 不发码（静默 no-op；响应形状不变）
+      if (!isLoginIdentityUsable(identity.identity, { requireVerified: false })) {
+        this.logger.warn(`OTP send skipped: identifier identity is disabled (type: ${type})`)
         return true
       }
+    } else if (!(await this.isRegistrationAllowed(type, carrierClientType))) {
+      this.logger.warn(
+        `OTP send skipped: identifier is not registered and signup is not allowed in this carrier (type: ${type})`,
+      )
+      return true
     }
 
     // 只在真正发码时消耗预算（静默 no-op 不产生通道成本）
@@ -311,5 +368,10 @@ export class OtpService {
       // Remove verify code（同时清 visitor 与 user 作用域、全部 purpose）
       await this.otpSharedService.removeVerifyCode(identifier, payload.userId)
     }
+  }
+
+  /** BE-18：登录事务后续写腿失败（如 verifyIdentity）时的 Redis 会话补偿删除 */
+  async compensateIssuedSession(userId: string, deviceId: string, sessionId: string) {
+    await this.authSharedService.compensateIssuedSession(userId, deviceId, sessionId)
   }
 }

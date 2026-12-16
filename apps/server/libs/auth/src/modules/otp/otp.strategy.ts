@@ -46,7 +46,7 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
     // 端只作为传输事实（realm / clientType 由身份与端点 metadata 决定）；
     // 入口白名单由 RealmGuard 在验码/自动注册之前执行，这里不再手写准入。
     const clientContext = resolveClientTransportFacts(request)
-    // 限流 / 审计只按载体域（K7a：载体不再自报 realm）；OTP 通道本身服务 admin + app。
+    // 限流 / 审计只按载体域（K7a：载体不再自报 realm）；限流对全 realm 统一生效。
     const carrierRealm = getRegistrationRealm(clientContext.clientType)
 
     // 验证码永不进日志（只打通道 + 标识摘要 —— 邮箱/手机号原文不得落盘）
@@ -60,7 +60,7 @@ export class OtpStrategy extends PassportStrategy(Strategy, WALNUT_ADMIN_OTP_STR
     // 非法标识 → 40099（不落缓存、不查库、不建号）。
     const normalized = this.otpService.normalizeIdentifier(type, identifier)
 
-    // app realm 每标识小时级失败锁：重发 → 再猜也绕不过（admin 不新增限制）
+    // 每标识小时级失败锁（全 realm 统一；重发 → 再猜也绕不过）
     await this.otpAbuseService.assertVerifyAllowed({
       type,
       canonicalIdentifier: normalized,

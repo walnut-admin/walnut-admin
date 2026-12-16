@@ -61,6 +61,19 @@ export class OtpSettingService {
   }
 
   /**
+   * admin realm 自动注册开关（`app.auth.<email|phone>.adminSignup`）。
+   * 缺省 / 未配置一律视为 `false`：通道通用开关 `newUserSignup` 只开放 app realm
+   * 自助注册；admin 新账号必须由运营显式打开本开关才允许经 OTP 建号（BE-02），
+   * 且仍受端策略约束。
+   */
+  async getAdminSignupEnabled(type: IOtpType): Promise<boolean> {
+    const config = (await this.getConfig(type)) as { adminSignup?: unknown }
+    const value = toSettingBoolean(config.adminSignup)
+    this.logger.log(`${type} admin signup: ${value}`)
+    return value
+  }
+
+  /**
    * Get auth enabled based on OTP type
    */
   async getAuthEnabled(type: IOtpType): Promise<boolean> {
