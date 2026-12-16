@@ -1190,7 +1190,7 @@ P2 共 13 项，见下表（含与 R2 policy env 的 split-brain、指标 cardin
 > 范围：2B step-up 落地后，既有 integration spec 里「root 操作者 + root 目标」的旧夹具。**只改测试夹具，未改 `sensitive-target.guard` 与 40105/40119 语义，未 commit / 未 push。**
 
 - **`user-lock-password.api-spec.ts` Q6**：目标原由 `registerRootUserFixture` 创建（root）。2B 后 root→root 命中受保护目标，本 spec 的 root actor 又未绑定任何验证方式，先撞 P2-11 的 40000。目标改为普通用户（`seedPermissionChainUser`），钉的是 §11「root 操作普通目标 → 不触发 step-up」；step-up 矩阵继续由 `admin-target-protection.api-spec.ts` 覆盖。
-- **同源收口**：`opaque-admin.api-spec.ts` 的管理端改密/清密目标、`user.api-spec.ts` 的 clearPassword 目标同样从 root fixture 换成普通用户；前者给目标补 `MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD` 以保留 me 通道改密用例。管理员权限判定与 40105 硬闸均未放松。
+- **同源收口**：`opaque-admin.api-spec.ts` 的管理端改密/清密目标、`user.api-spec.ts` 的 clearPassword 目标同样从 root fixture 换成普通用户；前者给目标补 `MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD` 以保留 me 通道改密用例。管理员权限判定与 40105 硬闸均未放松。（**2026-12-16 追记**：`MePermissions.AUTH.OPAQUE.CHANGE_PASSWORD` 权限点已随自服务去权限点移除，OPAQUE 改密现为无权限点双域自助；本条测试夹具记录保留为历史。）
 - **复跑**：全量 integration 命令（auth / system / app-monitor / integration-auth / integration-db）→ 62 files / 571 tests 全绿；`pnpm -C apps/server test` → 228 files / 1998 passed + 1 skipped；`types:check` 0 error；`lint:docs-refs` / `lint:doc-ts` 与本批文件 `oxfmt --check` 全绿。**未 commit / 未 push。**
 
 ## 批次 3 实施记录

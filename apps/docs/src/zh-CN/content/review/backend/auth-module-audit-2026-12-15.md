@@ -1,7 +1,7 @@
 # Auth 权限模块全量审计与复审快照（2026-12-15）
 
 > **状态**：历史评审快照（as-of 2026-12-16 03:10 +08:00；执行跨 2026-12-15 夜间至 2026-12-16 凌晨）。本文按该快照保留，不随代码追改；**快照后补记**：2026-12-16 凌晨真实环境验证发现并修复的问题（monitor 心跳幽灵行、seed 缺失文案、i18n 生成类型）与最终门禁读数见 §5，后续进展以 [夜间任务留痕](../../plans/overnight-worklog.md) 与 [总计划](../../plans/auth-module-audit-plan.md) 为准。
-> **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；快照时工作区包含本轮全部改动，**未 commit / 未 push**；后续历史批次已分 34 个 commit 提交（`95719150..d05fafc2`），Round 2 审计项已分 7 个本地提交（`5bb3cba5..65936b1d`），文档跟进为本地提交（均未 push），详见 [夜间任务留痕](../../plans/overnight-worklog.md)。
+> **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；快照时工作区包含本轮全部改动，**快照时未 commit / 未 push**；快照后历史批次已提交（`95719150..d05fafc2`），Round 2 审计项已本地提交（`5bb3cba5..65936b1d`），后续实现、清理与文档同步已提交（实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log；均未 push），详见 [夜间任务留痕](../../plans/overnight-worklog.md)。
 > **方法**：四路只读探索审计（静态 + 仓库对账）+ 实施 + 独立复审 + 真实 HTTP/PG/Redis 验证；运行期测试使用隔离测试 PG/Redis 与真实 NestJS 子进程，不 mock 认证链（仅替换短信/邮件/OAuth 供应商 HTTP 边界）。
 > **边界**：未做生产部署；未使用真实微信/OAuth 供应商凭证；未对在用 `env-local` 执行 `setup-env`；未 FLUSH 开发 Redis DB0、未触碰开发库；未做真机/人工 UI 验收（缺口见 ledger AU-22）。
 > **定位**：记录本轮四路初始发现摘要、独立复审 `REV-*` 发现与处置、已确认安全项、证据路径与未核实边界；逐条修复细节见 [实施报告](../../reports/auth-module-audit-2026-12-15-implementation.md)，未做项见 [遗留台账](../../plans/auth-module-audit-2026-12-15-ledger.md)，决策见 [决策记录](../../plans/auth-module-audit-2026-12-15-decisions.md)。
@@ -11,7 +11,7 @@
 - **无未处理的复审 P0/P1**：复审提出的 P1（目标保护按绑定角色、40113 重发 signKey 等）与入口/Refresh 关键 fail-closed 项均已修复并有回归测试；架构类非阻断项（REV-ARCH-03/04/07/15）按触发条件登记 ledger。
 - **四路初始审计的 P0/P1 主体关闭**：`BE-01`–`BE-13`、`BE-15`–`BE-18`、`CL-01`–`CL-08`、`CL-11`、`CL-14`、`TS-01`、`TS-03`、`TS-04` 已修复；`BE-14`、`CL-09`、`CL-10`、`CL-12`、`CL-13`、`TS-02`、`TS-05`–`TS-07` 登记不静默遗漏。
 - **真实链路与并发收口**：新增 4 个边界 API spec 进入 `test:security`；真实子进程 + 真实 HTTP + 隔离 PG/Redis 的 23 项场景矩阵连续两次通过；用户级事务 advisory 锁修复 revoke-all / 按 sid 踢与并发 refresh 竞态，3 轮并发用例通过。
-- **未声称（快照时点）**：全量 `test:integration` 在快照时仍在后台运行（不记为通过）；真机/人工证据、最终 `prepush` / `build:docs` 与提交由所有者复核后的收口流程完成。**快照后已复核**：全量 integration 已通过（123 文件 / 1143 通过 + 1 跳过）、文档门禁已跑绿，见 §5；真机验收仍未做，**无 commit / 无 push**。
+- **未声称（快照时点）**：全量 `test:integration` 在快照时仍在后台运行（不记为通过）；真机/人工证据、最终 `prepush` / `build:docs` 与提交由所有者复核后的收口流程完成。**快照后已复核**：全量 integration 已通过（123 文件 / 1143 通过 + 1 跳过）、文档门禁已跑绿，见 §5；快照后代码、清理与文档已分多批提交本地分支（未 push），真机验收仍未做。
 
 ## 1. 初始探索发现摘要（`BE` / `CL` / `TS`）
 
@@ -96,7 +96,7 @@
 - **miniapp 验证**：`pnpm --filter @walnut/miniapp dev` 编译通过（首次约 87.7s）后停止；微信开发者工具 CLI 已登录，`test:weapp` 10/10（含 8 个真实 DevTools automator 测试）通过；DevTools 退出、端口释放。
 - **测试基础设施**：新增 `apps/server/apps/api/test/api/helpers/otp-abuse.ts`（`clearOtpSendQuota` 清当前前缀 IP/设备配额）并接入 OTP 相关 specs；`wechat-login.api-spec.ts` 旧迁移回放前清理旧 CHECK 值集之外的 `sys_log_auth` 行；之后全量 integration 收口通过。
 - **最终门禁读数**：`test:integration` 123 文件 / 1143 通过 + 1 跳过 / 1144 总计，exit 0，约 1091s（隔离库 drop、Redis 941 键清理残留 0、dev DB0 858→858）；server unit 307+1 跳过 / 2927+2 跳过；`auth:manifest` 最新 `handlers=243` / `controllers=55` / `missing=0` / `allZero=true` / `generatedAt=2026-12-15T19:55:49.208Z` / `sourceDigest=sha256:b429063aabfb0ef1b0cf8fbf80da8d3c48066659354f122aaa920e5314de37ea`；seed `sys_menu=187` / `sys_role_menu=230` / `sys_locale=2286`；`contract:permissions` 119、`contract:routes` 55 controllers/243 routes/190 constants、`contract:coverage` 220=220、`contract:i18n`、`lint:seed` 均通过；admin 24 文件/198 用例 + types/build、miniapp 37 文件/403 用例 + runtime 5/10 + types/lint/build（主包 1260.3 KB/2048 KB）、contract 7 文件/132 用例。
-- **文档与提交**：D2 旧活文档清理完成；最终文档门禁（`lint:docs-refs` / `lint:doc-ts` / `lint:doc-budget` / `lint:adr` / `build:docs`）已复跑（结果见 worklog）；**无 commit / 无 push**，待次日 Owner 复核后提交。
+- **文档与提交**：D2 旧活文档清理完成；最终文档门禁（`lint:docs-refs` / `lint:doc-ts` / `lint:doc-budget` / `lint:adr` / `build:docs`）已复跑（结果见 worklog）；快照后所有代码、清理与文档同步已分多批提交本地分支（未 push），详见 worklog 最终节。
 
 ## 6. 证据路径
 

@@ -172,7 +172,8 @@ Auth 模块在 2026-12 已落地 K7「账号定 realm」、app realm OTP / 账�
   不得突破静态声明上限或 realm 安全下限；任何入口不得信任客户端自报 realm；旧 app-password
   不得被新 OPAQUE 登录路径读取；miniapp 在验证前不得开放密码入口。
 - 实施状态（2026-12-16，最终实现记录）：**P0–P3 主路径已实施并提交到本地分支**
-  （`feat/auth-module-audit`，HEAD `cef6ef77`；自起点 `95719150` 起 62 个提交，未 push）：
+  （`feat/auth-module-audit` 已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，
+  详见 git log）：
   - P0：contract `packages/platform-any/contract/src/auth-policy.ts` 增加 `CLIENT_CAPABILITIES` /
     `CARRIER_REALM_CEILING` / `REALM_POLICY` / `LOGIN_CHANNEL_POLICY` / `REGISTRATION_POLICY` /
     `QR_CONFIRM_MATRIX`；服务端纯 resolver `apps/server/libs/auth/src/modules/admission/auth-policy.resolver.ts`
@@ -184,7 +185,8 @@ Auth 模块在 2026-12 已落地 K7「账号定 realm」、app realm OTP / 账�
     `password=false`），admin 登录 tab / OAuth / 忘记口令显隐消费能力探测并保留独立表单。
   - P1：admin-web 与 admin-desktop 均承载 admin / app；app 自助页 `AppSelfService`（菜单 seed
     `app/self-service/index`，授予 `app-user`；账号资料、会话 / 撤销、偏好、退出、OPAQUE 口令卡），
-    header 用户中心 `Me → AppSelfService → hidden`；`/system/user/preference` PATCH 双域自助；
+    header 用户中心 `Me → AppSelfService → hidden`；`/system/user/preference` PATCH 双域自助（无权限点；
+    自服务权限点与 seed 授权已清理）；
     QR 中立票（默认 `targetRealm=null` + `allowedRealms` 快照，可选 `targetRealm` 受载体 / 策略
     校验）、严格同域确认（`QR_CONFIRM_MATRIX`，旧 v1 票 fail-safe admin-only，跨域 `40054`，
     exchange 预检 `40109` 双域，审计 `sys_log_auth(type='qrcode')` 写实际 realm）；QR controller

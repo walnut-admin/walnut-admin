@@ -10,13 +10,15 @@
 > 新写入 `metadata={format:'opaque-v1',algo:'opaque',version:1}`，存量 admin 空 metadata 兼容）、
 > 旧 app Argon2id（`app-password-v1`）**硬切**（不转换 / 不双写 / 不读，`GET /auth/opaque/user/status`
 > 返回 `{set,usable,resetRequired}`，经 OTP 重置 / 注册覆盖为 `opaque-v1`；旧 `/auth/app/password/*`
-> 模块 / 路由 / `app.auth.password` 设置 / `@node-rs/argon2` 已移除）、口令强度
+> 模块 / 路由 / `app.auth.password` 设置 / `@node-rs/argon2` / `LoginChannel.APP_PASSWORD` 已移除
+> （`sys_log_auth` 历史 `password` 值仅为存量审计行保留）；偏好 PATCH 与 OPAQUE 改密均为无权限点的
+> 双域自助）、口令强度
 > `POST /auth/password/strength/check`（k-anonymity SHA-1 前缀；本地语料 + 可选远端 range，1.8s 超时
 > / TTL 缓存 / fail-open；客户端只发送前缀）、小程序 `opaqueClient:false` 保持 OTP-only（legacy 微信
 > 默认关闭）、公共注册仅 app realm（admin 自助注册关闭，管理端创建 / 邀请）、`admin-web` /
 > `admin-desktop` 双域且保留按登录方式独立的表单、统一 `GET /auth/capabilities` 能力探测、扫码中立票 +
 > 严格同域确认、「记住我」保留既有加密保存口令行为（所有用户一致，O-10）均已落地
-> （本地分支 `55c65056..cef6ef77`，未 push）。真机 / WXWebAssembly / 旧行宽限期清理与全量 integration
+> （本地分支已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log）。真机 / WXWebAssembly / 旧行宽限期清理与全量 integration
 > 最终复跑仍未完成，详见 [ADR 0043](../../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)、
 > [ADR 0044](../../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)、
 > [决策 O-11](../../plans/auth-module-audit-2026-12-15-decisions.md) 与
@@ -86,8 +88,8 @@
 | GET `/auth/opaque/user/status`                   | JWT + 入口白名单（`admin-web` / `admin-desktop` / `mobile-app`）+ MFAFree | 返回 `{ set, usable, resetRequired }`；旧 `app-password-v1` / 未知格式 / 停用 / 未验证 → `resetRequired=true` |
 | POST `/auth/opaque/user/register/start`          | JWT 生效（无 Free）+ reauth ticket（新增写入 `opaque-v1`）                | 已登录用户补挂口令；P1-9 起必须带 `reauthToken`（旧口令或 OTP 证明）；双域自助                                |
 | POST `/auth/opaque/user/register/finish`         | JWT 生效 + `@WalnutTx()` + 票消费                                         | 按 `userId` upsert password identity（`opaque-v1`）；成功后**全端下线** + 授权版本 INCR                       |
-| POST `/auth/opaque/user/change-password/start`   | Functional(`app.auth.opaque`, `change`) + reauth ticket                   | `me:auth:opaque:changePassword`；双域自助                                                                     |
-| POST `/auth/opaque/user/change-password/finish`  | Functional + `@WalnutTx()` + 操作日志 + 票消费                            | 同上；改密后全设备撤 RT + 授权版本 INCR                                                                       |
+| POST `/auth/opaque/user/change-password/start`   | Functional(`app.auth.opaque`, `change`) + reauth ticket                   | 无权限点；双域自助（admin / app，仅当前 `userId`）                                                            |
+| POST `/auth/opaque/user/change-password/finish`  | Functional + `@WalnutTx()` + 操作日志 + 票消费                            | 无权限点；同上（改密后全设备撤 RT + 授权版本 INCR）                                                           |
 | POST `/auth/opaque/user/reauth/start`            | JWT + `@WalnutTx()`                                                       | 旧口令 OPAQUE 交换第一腿（`scope=reauth`，不签发 token）                                                      |
 | POST `/auth/opaque/user/reauth/finish`           | JWT + `@WalnutTx()`                                                       | 验证旧口令 → 一次性 `{ reauthToken, expiresIn }`（300s）                                                      |
 | POST `/auth/opaque/user/reauth/otp/send`         | JWT + OTP `sendEnable` + 动态限流                                         | 向本人已验证登录身份发码（purpose=`reauth`；含 legacy 行重置路径）                                            |

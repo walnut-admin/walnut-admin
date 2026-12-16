@@ -140,13 +140,13 @@ admin 的路由生成是三步：
 
 ### 1.3 权限模型
 
-| 层级        | web 做法                                                                                                                    | 证据                                                                                           |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| 路由级      | 服务端只返回当前角色有权的菜单/路由；无权的路由根本不会被 `addRoute`，按 name 导航会 404                                    | `menu.shared.service.ts:129-198`；`apps/admin/src/core/index.ts:59-66`                         |
-| 菜单级      | 菜单树直接按 `meta.order` 渲染；`meta.show` 控制是否出现在侧栏；`meta.permission` 是菜单行自己的权限串（通常 catalog 为空） | `menu.vue:47-69`                                                                               |
-| 按钮/元素级 | `element` 行不进菜单树，只把 `meta.permission` 汇总进 `permissionStrings`；前端 `hasPermission(code)` 判断                  | `menu.shared.service.ts:200-203`；`apps/admin/src/store/modules/user/user-permission.ts:33-37` |
-| 组件级      | `<AppAuthorize :value="code">` 内部就是 `hasPermission(value)`                                                              | `apps/admin/src/components/App/AppAuthorize/index.vue:38`                                      |
-| 权限码      | `SystemPermissions` / `AppPermissions` / `MePermissions` 是封闭联合类型，contract 侧有「每个值都被真实装饰器锚定」的门禁    | `packages/platform-any/contract/src/permissions.ts:28-250`                                     |
+| 层级        | web 做法                                                                                                                                                                                                                                             | 证据                                                                                           |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| 路由级      | 服务端只返回当前角色有权的菜单/路由；无权的路由根本不会被 `addRoute`，按 name 导航会 404                                                                                                                                                             | `menu.shared.service.ts:129-198`；`apps/admin/src/core/index.ts:59-66`                         |
+| 菜单级      | 菜单树直接按 `meta.order` 渲染；`meta.show` 控制是否出现在侧栏；`meta.permission` 是菜单行自己的权限串（通常 catalog 为空）                                                                                                                          | `menu.vue:47-69`                                                                               |
+| 按钮/元素级 | `element` 行不进菜单树，只把 `meta.permission` 汇总进 `permissionStrings`；前端 `hasPermission(code)` 判断                                                                                                                                           | `menu.shared.service.ts:200-203`；`apps/admin/src/store/modules/user/user-permission.ts:33-37` |
+| 组件级      | `<AppAuthorize :value="code">` 内部就是 `hasPermission(value)`                                                                                                                                                                                       | `apps/admin/src/components/App/AppAuthorize/index.vue:38`                                      |
+| 权限码      | `SystemPermissions` / `AppPermissions` / `MePermissions` 是封闭联合类型，contract 侧有「每个值都被真实装饰器锚定」的门禁（**2026-12-16 追记**：自服务权限 `MePermissions` 已随偏好 / 改密去权限点移除，现仅 `SystemPermissions` / `AppPermissions`） | `packages/platform-any/contract/src/permissions.ts:28-250`                                     |
 
 **对小程序的意义**：web 的路由级权限是「路由不存在」；小程序所有页面都已编译进包，不能
 靠「不存在」拦人。必须把「菜单树 → 允许访问的 pageKey 集合」投影出来，在每个页面的

@@ -120,7 +120,7 @@
 - **观察与回滚**：mobile-app 与 miniapp 分别监控 / 回滚；30 天观察期、阈值与周报见
   [Runbook](../backend/permissions/runbook.md) 与 [决策记录](../plans/auth-module-audit-2026-12-15-decisions.md)；
   `walnut_auth_mfa_verify_total` 已上线，外部看板 / 告警接线与 30 天观察未执行。
-- **状态**：代码 / 自动化已实现（本地分支 `55c65056..cef6ef77`，未 push）；真机验收清单已建、待执行。
+- **状态**：代码 / 自动化已实现（本地分支已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log）；真机验收清单已建、待执行。
 
 ## 3. 暂缓与触发条件
 

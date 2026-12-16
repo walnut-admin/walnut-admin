@@ -4,6 +4,7 @@
 > **读者**：评审与执行批次的仓库所有者与 agent。各批独立可交付，按序号推进但允许并行（openapi 有意 diff 的批次除外，见 §3 串行约束）。
 > **权威边界**：批次拆解、验收标准与已拍板决策以本篇为真源；路线判定以评估篇为真源；[ADR 0016](/content/adr/0016-validation-strategy) / [ADR 0023](/content/adr/0023-contract-uplift-and-route-parity-gates) 的决策不因本篇改变 —— 本篇是 0023 模式的延续收尾。盘点证据（file:line 级）以附录为准，与代码冲突时以代码为准并回改本篇。
 > **状态**：**已完成（C0–C12）**。v2 于 2026-11-30 评审后扩写，此后按批次推进；批次表的状态列与提交号为准，未完成项在表内单独标注。
+> **2026-12-16 追记**：本文记录 2026-11-30 C0–C12 收口；自服务权限 `MePermissions`（`me:auth:opaque:changePassword` 及偏好 PATCH 的 4 个权限点）随后已在 auth 收口批次移除，seed 菜单 / 角色授权同步清理；contract 权限分组现仅 `SystemPermissions` / `AppPermissions`，权限码与 seed 以当前代码 / 门禁为准。
 
 ## 0. 已拍板决策（2026-11-30 评审）
 

@@ -1,11 +1,11 @@
 # Auth 权限模块夜间全量审计与修复计划（2026-12-15）
 
-> **状态**：**已完成（历史批次已分 34 个细粒度 commit 提交到本分支 `95719150..d05fafc2`；Round 2 审计项已分 7 个本地提交 `5bb3cba5..65936b1d`；均未 push。2026-12-16 所有者已确认 D-01..D-13 并批准 O-01..O-10）** · 2026-12-15 夜间启动，执行跨 2026-12-16 凌晨；批次结果见 §1.4，证据见[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)、[遗留台账](./auth-module-audit-2026-12-15-ledger.md)、[决策记录](./auth-module-audit-2026-12-15-decisions.md)、[评审快照](../review/backend/auth-module-audit-2026-12-15.md)。
-> **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；历史审计批次已分 34 个细粒度 commit 提交到本分支 `95719150..d05fafc2`，**未 push**；2026-12-16 Round 2 审计项已分 7 个本地提交（`5bb3cba5..65936b1d`），文档跟进为本地提交（均未 push）。
+> **状态**：**已完成（历史批次已提交到本分支 `95719150..d05fafc2`；Round 2 审计项已本地提交 `5bb3cba5..65936b1d`；P0–P3 / CAP / P2 客户端实现、最终清理与文档同步已提交本地分支（未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log）。2026-12-16 所有者已确认 D-01..D-13 并批准 O-01..O-10）** · 2026-12-15 夜间启动，执行跨 2026-12-16 凌晨；批次结果见 §1.4，证据见[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)、[遗留台账](./auth-module-audit-2026-12-15-ledger.md)、[决策记录](./auth-module-audit-2026-12-15-decisions.md)、[评审快照](../review/backend/auth-module-audit-2026-12-15.md)。
+> **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；历史审计批次已提交到本分支 `95719150..d05fafc2`，**未 push**；2026-12-16 Round 2 审计项已本地提交（`5bb3cba5..65936b1d`），P0–P3 / CAP / P2 客户端实现、最终清理与文档同步已提交本地分支（实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log；均未 push）。
 > **定位**：本轮夜间全自主 Auth 权限模块全量审计与修复任务的**总计划真源**：固定四路审计的 finding 编号、批次顺序、验收判据、决策方式与文档留痕路径；不复制路线图/专项计划正文。
 > **读者**：本轮调度者、实现/测试/文档/评审 Agent、次日复核的仓库所有者。
-> **边界**：不改对外契约（OpenAPI / 错误码 / wire 形状）除非在对应批次明确列出并同步生成物与兼容说明；全自主决策按“现代、架构正确、长期最优”的推荐执行，难逆或产品决策写入决策文档；**不 commit / 不 push**，所有改动留在工作区待次日所有者确认。
-> **2026-12-16 追记**：所有者已确认 D-01..D-13（D-01 按新注册策略修订）并批准 2026-12-16 决策 O-01..O-10（见决策记录）；后续大方向以 [ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)、[ADR 0044](../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)、[ADR 0045](../adr/0045-internal-typed-policy-center-evolution.md) 与 [realm 能力矩阵统一计划](./auth-realm-capability-unification-plan.md) 为真源。
+> **边界**：不改对外契约（OpenAPI / 错误码 / wire 形状）除非在对应批次明确列出并同步生成物与兼容说明；全自主决策按“现代、架构正确、长期最优”的推荐执行，难逆或产品决策写入决策文档；**实施期不 commit / 不 push**（历史规则；后续本地提交见 2026-12-16 追记与 git log），所有改动当时留在工作区待次日所有者确认。
+> **2026-12-16 追记**：所有者已确认 D-01..D-13（D-01 按新注册策略修订）并批准 2026-12-16 决策 O-01..O-10（见决策记录）；所有实现、清理与文档已分多批提交到本地分支（未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log）；后续大方向以 [ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)、[ADR 0044](../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)、[ADR 0045](../adr/0045-internal-typed-policy-center-evolution.md) 与 [realm 能力矩阵统一计划](./auth-realm-capability-unification-plan.md) 为真源。
 > **上游**：[Auth 路线图](../roadmap/auth.md) · [计划总览](./index.md) · [Auth 全链路交付路线图](./auth-full-chain-delivery-roadmap.md) · [Auth 内核重构计划](./auth-kernel-refactor-plan.md) · [Auth 全链路执行清单](./auth-full-chain-execution-plan.md) · [后端多端认证与权限升级计划](./auth-multi-client-upgrade-plan.md) · [Auth R1](./auth-r1-production-hardening-plan.md) · [Auth R2](./auth-r2-policy-management-plan.md) · [Auth R3](./auth-r3-multi-instance-observability-plan.md) · [账号定 realm（K7）](./auth-realm-from-account-plan.md) · [自建扫码与桌面快捷登录](./self-built-qr-device-login-plan.md) · [权限与安全手册](../backend/permissions/index.md)
 > **本轮行业调研**：[Auth 权限模块架构与加固行业调研（2026-12-15）](../industry-research/auth-module-architecture-research-2026-12-15.md)
 
@@ -16,7 +16,7 @@
 - **输入**：四路只读审计（服务端认证内核、服务端授权与系统域、OAuth/Google 事务、客户端/测试/文档），finding 编号沿用 `BE-01..BE-18`（server）、`CL-01..CL-14`（clients）、`TS-01..TS-07`（tests）与 docs debt。
 - **执行分两轮**：Round 1 先修 P0/P1（安全与正确性止血 + 根因修复）；Round 2 做 P1/P2 收口（seed 权限对账、admin 策略/会话/MFA UI、边界与真实场景测试、文档清理与复审）。
 - **证据口径**：各 finding 的证据、修法与验证输出写入本轮 implementation 报告与 ledger；本计划只固定批次归属、验收判据与决策/文档路径，不复述逐条证据。
-- **明确不在本轮**：新登录方式、新外部 IdP/授权引擎、微信高级生态恢复、认证协议重写、前端整体视觉改版；不 commit / 不 push。
+- **明确不在本轮**：新登录方式、新外部 IdP/授权引擎、微信高级生态恢复、认证协议重写、前端整体视觉改版；实施期不 commit / 不 push（后续本地提交见追记）。
 
 ## 1. 审计基线、四路发现与 finding 归属
 
@@ -51,7 +51,7 @@
 
 ### 1.4 批次收口结果（2026-12-16 快照）
 
-> 本轮改动已分 34 个细粒度 commit 提交到本分支（`95719150..d05fafc2`），未 push，待 Owner 复核；随后的 Round 2 审计项（AU-05/06/07/08/12/14）已分 7 个本地提交 `5bb3cba5..65936b1d`（未 push，见决策 O-09）；**P0–P3 / CAP / P2 客户端实现已提交到同一本地分支（`55c65056..cef6ef77`，HEAD `cef6ef77`，自起点共 62 个提交，未 push，见决策 O-11）**。逐条 finding 处置见[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)，未做项与 owner/触发条件见[遗留台账](./auth-module-audit-2026-12-15-ledger.md)。
+> 本轮改动已提交到本分支（`95719150..d05fafc2`），未 push，待 Owner 复核；随后的 Round 2 审计项（AU-05/06/07/08/12/14）已本地提交 `5bb3cba5..65936b1d`（未 push，见决策 O-09）；**P0–P3 / CAP / P2 客户端实现、最终清理与文档同步已提交到同一本地分支（未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log，见决策 O-11）**。逐条 finding 处置见[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)，未做项与 owner/触发条件见[遗留台账](./auth-module-audit-2026-12-15-ledger.md)。
 
 | 轮次 / 批次                   | 状态                                                              | 结果摘要                                                                                                                                 | 证据定位                                                                                                          |
 | ----------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -77,7 +77,7 @@
 4. **数据与迁移**：避免破坏性迁移；确需 schema/seed 变更时必须有可逆 migration、UP/DOWN 回放、seed parity、真实 PostgreSQL 验证；不得删除或伪造历史审计数据。
 5. **难逆 / 产品决策**：涉及安全姿态、兼容窗口、协议/加密算法、数据保留、UI 产品形态等难逆或产品决策，写入 `plans/auth-module-audit-2026-12-15-decisions.md`（背景、选项、推荐、夜间默认执行项、影响/回滚、待所有者确认点）；夜间按推荐默认执行并明确标记，次日由所有者确认或调整。
 6. **真实链验证**：认证链不用 mock 代替；允许替换的只有短信/邮件/OAuth 供应商 HTTP 边界；必须真实 NestJS 进程、真实 HTTP、测试 PostgreSQL、测试 Redis、真实 cookie/AT/RT/签名。测试库/Redis 按轮隔离，只清理本轮资源；**绝不 FLUSH 开发 Redis DB0、不碰 dev 库、不对在用 `env-local` 运行 `setup-env`**。
-7. **不 commit / 不 push**：所有改动留工作区；提交与合并由次日所有者确认后执行。
+7. **实施期不 commit / 不 push**：所有改动留工作区；提交与合并由次日所有者确认后执行（后续提交见 2026-12-16 追记与 git log）。
 
 ## 3. Round 1：P0/P1 修复批次
 
@@ -211,7 +211,7 @@
 - **工作包**：
   - 独立 review（安全 / 架构 / 正确性 / 测试 / 文档）逐批或合并复审；检查 finding 是否真正修复、是否存在新增越权/泄漏/契约漂移/测试盲区；必要时派修复回合并复验。
   - 产出并回填本轮文档留痕：implementation/batches 报告、ledger、decisions、review、overnight worklog 追加节；所有 P0/P1 必须关闭或有明确接受的 owner/reason/到期条件；P2 进 ledger。
-  - 最终跑本轮适用门禁并记录真实输出（含未执行/跳过原因）；不 commit / 不 push。
+  - 最终跑本轮适用门禁并记录真实输出（含未执行/跳过原因）；实施期不 commit / 不 push（后续本地提交见追记）。
 - **验收判据**：
   - review 结论无未处理的 P0/P1；所有批次验收证据可追溯（命令、结果、日期/环境）；ledger 覆盖所有 `BE/CL/TS` 编号与 docs debt。
   - 决策文档覆盖所有难逆/产品决策；计划状态与实现结果一致（本计划只回填状态与链接，不复制报告正文）。
@@ -308,7 +308,7 @@ pnpm walnut prepush
 - 本计划是**总计划真源**；路径/编号不变，状态变化通过回填批次状态与链接体现，不另起重复计划。
 - 实施证据、逐条 finding 明细与命令输出以 `reports/auth-module-audit-2026-12-15-implementation.md` 与 `plans/auth-module-audit-2026-12-15-ledger.md` 为准；`decisions` 与 `review` 各有单一真源；`overnight-worklog` 只追加过程留痕，不复制正文。
 - 任何新发现若超出原 finding 编号，必须在 ledger 新增编号（带来源、级别、owner、触发条件），并评估是否升级进本轮批次；不得无记录地扩面或缩小验收。
-- 收口后本页状态已回填为「已完成（已分 34 个细粒度 commit 提交到本分支 `95719150..d05fafc2`，未 push；待次日 Owner 复核）」；未完成项与 owner/触发条件以 [遗留台账](./auth-module-audit-2026-12-15-ledger.md) 为准，索引页与 sidebar 登记已由文档 Agent 同步。
+- 收口后本页状态已回填为「已完成（历史批次已提交到本分支 `95719150..d05fafc2`；后续实现、清理与文档已提交本地分支，均未 push；待次日 Owner 复核）」；未完成项与 owner/触发条件以 [遗留台账](./auth-module-audit-2026-12-15-ledger.md) 为准，索引页与 sidebar 登记已由文档 Agent 同步。
 
 ## 8. 与既有路线图/计划的关系
 

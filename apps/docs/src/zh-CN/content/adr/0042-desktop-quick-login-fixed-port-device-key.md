@@ -11,8 +11,8 @@
 > **2026-12-16 追记**：所有者批准 [ADR 0043](./0043-auth-realm-capability-unification-and-unified-opaque.md)
 > 与 [ADR 0044](./0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)：`admin-desktop`
 > 允许域扩为 `admin + app` 并接入标准 cap.js；扫码深链 `auth/qr` / `qr/confirm` 的原始
-> ticket 仅经内存交给 admin renderer 显式确认（不落盘 / 不进日志 / 不经 URL），当前工作区
-> 已补齐去重、bootstrap 前排队与登录后接续确认页；设备一键登录的 admin 语义、固定端口、
+> ticket 仅经内存交给 admin renderer 显式确认（不落盘 / 不进日志 / 不经 URL），本地分支
+> 已补齐去重、bootstrap 前排队与登录后接续确认页（未 push）；设备一键登录的 admin 语义、固定端口、
 > 设备密钥与签名 summary 结论保持不变。
 
 ## Context

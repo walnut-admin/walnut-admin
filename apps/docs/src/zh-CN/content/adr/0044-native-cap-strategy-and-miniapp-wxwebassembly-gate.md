@@ -111,7 +111,8 @@ owner / expiresAt 登记），不是「按 app 档位免 CAP」。
   不得绕过声明端 / deviceId 校验；小程序等价门禁必须登记 owner / expiresAt 并由 CI 检查
   过期；不得用纯 JS 方案或免 CAP 作为未通过真机验证的捷径。
 - 实施状态（2026-12-16，最终实现记录）：**标准 CAP 与 `X-Cap-Token` header 回落已落地**
-  （本地分支 `feat/auth-module-audit`，HEAD `cef6ef77`，未 push）：
+  （本地分支 `feat/auth-module-audit` 已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，
+  其后含清理与文档提交，详见 git log）：
   - contract `CLIENT_CAPABILITIES` 中 `admin-desktop` / `mobile-app` 的 `capSolver` 为 `'cap-js'`，
     `miniapp` 为 `null`；迁移 `1793590000000-EnableStandardCapForDesktopMobile` 将 desktop / mobile
     的 admin / app 四行 `require_cap` 归一为 `NULL`（继承 `capSolver='cap-js'` 默认 `require_cap=true`），

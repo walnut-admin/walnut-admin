@@ -5,7 +5,8 @@
 > 2026-12-16 的所有者决策（realm / OPAQUE / CAP / 观察回滚 / active 语义 / 保留期 / 多实例 / 移动端验收 /
 > 记住我等）追加在文末「2026-12-16 所有者决策记录」节，原 D-01..D-13 正文保留为历史记录。
 > **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；历史批次已提交 `95719150..d05fafc2`；
-> Round 2 代码已拆为 7 个本地提交 `5bb3cba5..65936b1d`，文档跟进为本地提交（均未 push）。
+> Round 2 代码已本地提交 `5bb3cba5..65936b1d`；后续 P0–P3 / CAP / P2 客户端实现（`55c65056..cef6ef77`）、
+> 最终清理与文档同步均已提交本地分支（未 push；详见 git log）。
 > **定位**：记录本轮审计—修复—复审中做出的难逆、产品与安全姿态决策：背景、选项、推荐与选择、理由、影响、可逆性；不复制 [总计划](./auth-module-audit-plan.md)、[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md) 与 [遗留台账](./auth-module-audit-2026-12-15-ledger.md) 的正文。
 > **读者**：次日复核的仓库所有者、Auth/安全/架构负责人。
 > **口径**：每条决策都标记「夜间默认执行」与可逆性；涉及所有者拍板的条目以本文为唯一记录入口，不散落在代码注释或聊天记录里。
@@ -152,9 +153,9 @@
   - B. 所有改动留在工作区（分支 `feat/auth-module-audit`），文档/决策/台账/评审留痕完整，待所有者复核后再决定拆分提交与合并；全量 integration 与文档构建已在收口前跑绿，最终 `prepush` 由 Owner 复核后的提交流程执行。
 - **推荐与选择**：**B**（夜间默认执行）。
 - **理由**：尊重所有者对难逆/产品决策的确认权；保留可审阅的完整工作区与证据链；避免在并行文档清理（D2）与最终门禁完成前固化历史。
-- **影响**：当前无 commit / 无 push；上述决策与遗留项待确认；提交时需按包/主题拆分并确保 `auth:manifest`/dist/OpenAPI 与 contract 快照一致（AU-21）。
+- **影响**：决策时无 commit / 无 push（后续已按所有者确认分多批本地提交，见状态行）；上述决策与遗留项待确认；提交时需按包/主题拆分并确保 `auth:manifest`/dist/OpenAPI 与 contract 快照一致（AU-21）。
 - **可逆性**：高（复核后可随时提交或回退工作区）。
-- **状态**：夜间默认执行；待所有者复核后解除。**2026-12-16 所有者确认：D-01..D-13 获批；历史批次已按 34 个 commit 提交到本分支（未 push）；Round 2 代码已按所有者要求拆为 7 个本地 commit 提交（`5bb3cba5..65936b1d`，未 push），文档跟进为本地提交（未 push）。D-12 的「不 push」继续执行。**
+- **状态**：夜间默认执行；待所有者复核后解除。**2026-12-16 所有者确认：D-01..D-13 获批；历史批次已按 34 个 commit 提交到本分支（未 push）；Round 2 代码已按所有者要求拆为 7 个本地 commit 提交（`5bb3cba5..65936b1d`，未 push），后续实现、清理与文档同步亦已提交本地分支（未 push）。D-12 的「不 push」继续执行。**
 
 ## D-13 · 真实环境验证发现：monitor 心跳幽灵行与缺失文案/i18n 类型修复
 
@@ -192,7 +193,7 @@
 - **影响**：修订 2026-12-15 `D-01`；`admin-web` / `admin-desktop` 静态允许域、QR 状态机、注册
   策略、审计 realm 与菜单 / 自助页均按计划 P0–P3 分批实施；策略字段经 seed / 配置与 admin 策略页
   生效（`allowed_login_channels` / `require_mfa_setup` 已在策略页可编辑）。
-- **状态**：已实施（2026-12-16，本地分支 `feat/auth-module-audit`，HEAD `cef6ef77`，未 push）；
+- **状态**：已实施（2026-12-16，本地分支 `feat/auth-module-audit`，实现批次 `55c65056..cef6ef77`，未 push）；
   P0 Policy Center-lite / 能力矩阵与 P1 双域 / 自助 / 中立 QR 已落地，实现记录见 [O-11](#o-11)。
 
 ### O-02 · 统一 OPAQUE 口令、旧 app Argon2id 硬切与强度检查
@@ -310,7 +311,7 @@
   格式检查，不声称重跑完整代码测试 / 全量 integration。
 - **后续实现（O-11，2026-12-16）**：Round 2 之后 P0 Policy Center-lite / 能力矩阵、P1 双域 /
   自助 / 中立 QR、CAP 标准、P2 统一 OPAQUE / 旧口令硬切与各客户端接入已作为 `55c65056..cef6ef77`
-  提交到同一本地分支；HEAD `cef6ef77`、自 `95719150` 起 62 个提交，未 push。迁移
+  提交到同一本地分支（其后含清理与文档提交，详见 git log；未 push）。迁移
   `179357/179358/179359` 与验证读数见 O-11。
 
 ### O-10 · 「记住我」保留既有加密保存口令（所有用户，残余风险接受）
@@ -341,9 +342,11 @@
 ### O-11 · 实现完成记录（2026-12-16） {#o-11}
 
 - **范围**：O-01..O-08 对应的 P0–P3 主路径、标准 CAP 与 P2 客户端实现已提交本地分支
-  `feat/auth-module-audit`（起点 `95719150`，HEAD `cef6ef77`，共 62 个提交，未 push）；
-  `LoginChannel.APP_PASSWORD` 枚举残留与 `apps/mobile-app/README.md` 的并行清理属于最终同步时的
-  独立工作区改动，不并入本记录。
+  `feat/auth-module-audit`（起点 `95719150`；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，
+  详见 git log；未 push）。最终清理已提交本地分支：`LoginChannel.APP_PASSWORD` 移除（`sys_log_auth`
+  历史 `password` 值保留）、`MePermissions` / 偏好与 OPAQUE 改密权限点移除（seed 菜单元素与角色授权
+  同步清理）、CI app-password e2e step 移除、`AuthCapabilitiesController` 使用精确 `/auth/capabilities`
+  前缀。
 - **P0**：contract `auth-policy.ts` 类型化声明（`CLIENT_CAPABILITIES` / `CARRIER_REALM_CEILING` /
   `REALM_POLICY` / `LOGIN_CHANNEL_POLICY` / `REGISTRATION_POLICY` / `QR_CONFIRM_MATRIX` /
   `resolveQrConfirmation`）；服务端纯 resolver `auth-policy.resolver.ts`，`AuthPolicyService`
@@ -354,7 +357,7 @@
   `/auth/app/capabilities` 保留 `password=false`）。
 - **P1**：admin-web / admin-desktop 双域；app 自助页 `AppSelfService`（账号资料 / 会话撤销 /
   偏好 / 退出 / OPAQUE 口令卡）+ 菜单 seed 与 `app-user` 授权；header 用户中心
-  `Me → AppSelfService → hidden`；双域 `PATCH /system/user/preference`；中立 QR 票（默认
+  `Me → AppSelfService → hidden`；双域 `PATCH /system/user/preference`（无权限点自助）；中立 QR 票（默认
   `targetRealm=null` + `allowedRealms` 快照、可选 targetRealm 受载体 / 策略校验）、严格同域确认
   （旧 v1 票 fail-safe admin-only、跨域 `40054`、exchange 预检 `40109` 双域、审计写实际 realm）；
   miniapp / mobile-app app 会话可扫 / 确认（admin 确认页按 realm 感知、miniapp 消费
@@ -381,13 +384,13 @@
 - **可观测**：`walnut_auth_mfa_verify_total{realm,client_type,factor,result}` 接线
   `/auth/mfa/verify`、TOTP / WebAuthn verify 与 `/security/sensitive/verify` MFA step-up；无 PII
   标签；30 天观察阈值不变。
-- **验证（提交时代理记录）**：服务端 unit / architecture 313 文件 / 3113 通过 + 2 跳过；定向
-  PG/Redis API / integration 规格通过（unified-opaque、qr-login / qr-q3、otp 双域、cap-guard-header、
-  mobile-app-sign、policy / migration 规格）；contract 153；`@walnut/client` 93；admin 254；
-  mobile-app 205；miniapp 431；desktop 早先 185；`pnpm types:check` 25/25 通过；admin / mobile-app /
-  miniapp 构建通过。**未验证 / 未执行**：真机 mobile CAP / OPAQUE 验收、`miniapp` WXWebAssembly
-  iOS / Android 真机、宽限期后旧行清理、生产看板 / 告警外部接线、最终提交步骤的全量服务端
-  integration 复跑（仅定向规格）、`prepush` 与 push。
+- **验证（最终门禁）**：服务端 unit / architecture 313 文件 / 3113 通过 + 2 跳过；contract 153；
+  `@walnut/client` 93；admin 254；mobile-app 205；miniapp 431；desktop 185；`pnpm types:check` 25/25
+  通过；admin / mobile-app / miniapp 构建通过；选定 PG/Redis API 规格通过（含 `cap-guard-header` 5/5）；
+  OpenAPI 校验、contract routes / permissions / i18n、boundaries、`lint:seed` / lockfile / syncpack /
+  secrets 与文档门禁均通过。**未验证 / 未执行**：真机 mobile CAP / OPAQUE 验收、`miniapp` WXWebAssembly
+  iOS / Android 真机、宽限期后旧行清理、生产看板 / 告警外部接线、30 天观察、全量服务端 integration
+  最终复跑（仅定向规格）、`prepush` 与 push。
 - **详细记录**：[realm 能力矩阵统一计划](./auth-realm-capability-unification-plan.md) §12、
   [遗留台账](./auth-module-audit-2026-12-15-ledger.md)（AU-15/16/26/27/28 关闭；AU-29/30 部分交付）、
   [夜间任务留痕](./overnight-worklog.md) 最终节。

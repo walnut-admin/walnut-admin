@@ -1,16 +1,19 @@
 # Auth 权限模块全量审计与夜间加固实施报告（2026-12-15）
 
-> **状态**：实施、复审、真实环境验证与留痕完成（已分 34 个细粒度 commit 提交到本分支 `95719150..d05fafc2`，工作区干净、未 push；**待次日 Owner 复核**）· 快照时间 2026-12-16 凌晨收口（+08:00）；执行跨 2026-12-15 夜间至 2026-12-16 凌晨。
+> **状态**：实施、复审、真实环境验证与留痕完成（历史批次已提交到本分支 `95719150..d05fafc2`，工作区干净、未 push；所有者已确认 D-01..D-13 / O-01..O-10，后续实现、清理与文档已提交本地分支，见决策记录与追记）· 快照时间 2026-12-16 凌晨收口（+08:00）；执行跨 2026-12-15 夜间至 2026-12-16 凌晨。
 >
 > **2026-12-16 最终实现追记**：本报告记录的 2026-12-15 审计范围截至 `d05fafc2`；后续 Round 2 本地提交
-> （`5bb3cba5..65936b1d`）与 2026-12-16 决策对应的 P0–P3 / CAP / P2 客户端实现（`55c65056..cef6ef77`，
-> 分支 HEAD `cef6ef77`，自 `95719150` 起 62 个提交，未 push）见
+> （`5bb3cba5..65936b1d`）、2026-12-16 决策对应的 P0–P3 / CAP / P2 客户端实现（`55c65056..cef6ef77`）
+> 以及最终清理与文档同步均已提交本地分支（未 push；实现批次 `55c65056..cef6ef77` 其后含清理与文档
+> 提交，详见 git log），见
 > [决策 O-11](../plans/auth-module-audit-2026-12-15-decisions.md#o-11)、
 > [realm 计划 §12](../plans/auth-realm-capability-unification-plan.md) 与
-> [夜间任务留痕](../plans/overnight-worklog.md) 最终节。报告中 `app-password` 模块 / 路由 / 专属
-> e2e suite 的引用属于历史审计证据，均已在 P2 硬切中移除；旧身份行仅作惰性残留（宽限期后清理
-> 为运营动作，尚未执行）。
-> **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；本轮改动已分 34 个细粒度 commit 提交到本分支，未 push（提交批次见 §2.3）。
+> [夜间任务留痕](../plans/overnight-worklog.md) 最终节。最终清理移除了 `LoginChannel.APP_PASSWORD`
+> （历史审计 `password` 值保留）、`MePermissions` / 偏好与 OPAQUE 改密权限点并清理 seed 授权、CI
+> app-password e2e step，并修正 `AuthCapabilitiesController` 精确 `/auth/capabilities` 前缀。报告中
+> `app-password` 模块 / 路由 / 专属 e2e suite 的引用属于历史审计证据，均已在 P2 硬切中移除；旧身份行
+> 仅作惰性残留（宽限期后清理为运营动作，尚未执行）。
+> **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；历史批次已提交到本分支（`95719150..d05fafc2`），后续实现、清理与文档已提交本地分支，未 push（提交批次见 §2.3）。
 > **定位**：本轮四路只读审计、Round 1 / Round 2 实施、独立 Review 修复与并发竞态修复的批次记录、finding 处置、关键设计变更、文件规模与门禁读数；不复制 [总计划](../plans/auth-module-audit-plan.md)、[遗留台账](../plans/auth-module-audit-2026-12-15-ledger.md)、[决策记录](../plans/auth-module-audit-2026-12-15-decisions.md) 与 [评审快照](../review/backend/auth-module-audit-2026-12-15.md) 的正文。
 > **读者**：次日复核的仓库所有者、独立评审者、后续 Auth 维护者。
 > **证据口径**：文中的文件数、用例数与门禁输出均为 2026-12-15/16 工作区快照；数字会随代码变化，判据与命令为准。本文不记录任何 secret、token、cookie、OTP 或身份标识原文。
@@ -31,7 +34,7 @@
 
 ### 1.2 基线与安全边界
 
-- **代码基线**：`95719150`（`main` 合并提交）；分支 `feat/auth-module-audit` 已含本轮全部改动并拆分为 34 个细粒度 commit（`95719150..d05fafc2`），工作区干净，**未 push**，待所有者次日复核。
+- **代码基线**：`95719150`（`main` 合并提交）；历史批次已提交到本分支（`95719150..d05fafc2`），后续 Round 2 / 实现 / 清理 / 文档提交见 §2.3 与 git log；工作区干净，**未 push**，后续按所有者复核与推送流程处理。
 - **真实链路边界**：静态审计 + 隔离测试 PostgreSQL / Redis + 真实 NestJS 子进程 + 真实 HTTP（`apps/server/apps/api/test/server-e2e/**`）与真实 API/集成长链路；仅第三方短信 / 邮件 / OAuth 供应商 HTTP 边界在测试中替换，认证与落库/Redis/审计链保持真实。
 - **未做 / 未触碰**：未做生产部署；未使用真实微信 / OAuth 供应商凭证；未对在用 `env-local` 执行 `setup-env`；未 FLUSH 开发 Redis DB0、未触碰开发库；测试库与 Redis 按轮隔离清理。
 - **文档基线**：本轮新增/更新文档均登记 sidebar 与对应 index；既有历史评审快照与冻结调研语料不改写。
@@ -65,11 +68,11 @@
 - **并发竞态收口**：用户级事务 advisory 锁 `lockUserSessionScope` 串行化 refresh 与 revoke-all / 按 sid 踢 / signout 写链，锁序固定为「advisory 用户锁 → RT 行锁」，3 轮并发测试通过。
 - **未收口但已登记**：架构类延后项（事务 helper 集中、OAuth orchestrator 去重、有效角色 loader、真实场景夹具拆分）与产品/端侧能力项（小程序安全存储、桌面深链决策、mobile-app 密码 tab、Q-App、D4b、R3-B3/B4、B5 等）均进入 [ledger](../plans/auth-module-audit-2026-12-15-ledger.md)，各带 owner、原因与触发条件。
 - **真实环境验证（2026-12-16 凌晨）**：在隔离 PG（`walnut_admin_overnight_ui_*`）+ Redis DB14 上跑通构建后的 server + admin dev（Playwright chromium 经 OPAQUE + 真实 TOTP MFA 登录）与 visitor 只读路径；小程序 `test:weapp` 10/10（含 8 个真实 DevTools automator 测试）通过。发现并修复 monitor 心跳幽灵行 40000、3 组缺失 seed 文案与 `profileFieldNotEditable` 生成类型缺失（见 §3.7、§6.4、决策 D-13）；启动期 settings-cache null 告警登记 AU-25。
-- **已分 34 个细粒度 commit 提交到本分支（`95719150..d05fafc2`），工作区干净、未 push**；`prepush` 与 `openapi:check` 等最终门禁由 **次日 Owner 复核后**的推送/合并流程执行；全量 `test:integration` 已在收口前跑绿（§6.3），文档门禁已由最终文档补丁复跑（§6.3）。
+- **历史批次已提交到本分支（`95719150..d05fafc2`），后续实现、清理与文档已分多批提交本地分支（未 push；实现批次 `55c65056..cef6ef77`，详见 git log）**；`prepush` 与 `openapi:check` 等最终门禁由 **次日 Owner 复核后**的推送/合并流程执行；全量 `test:integration` 已在收口前跑绿（§6.3），文档门禁已由最终文档补丁复跑（§6.3）。
 
 ### 2.3 提交批次（2026-12-16）
 
-> 按依赖顺序拆分提交到 `feat/auth-module-audit` 分支：起点 `95719150`、终点 `d05fafc2`，共 34 个 commit；提交时间 2026-12-16 09:33–10:05（+08:00）。工作区干净，**未 push**，待次日 Owner 复核。
+> 按依赖顺序拆分提交到 `feat/auth-module-audit` 分支：起点 `95719150`、终点 `d05fafc2`；提交时间 2026-12-16 09:33–10:05（+08:00）。工作区干净，**未 push**；后续实现、清理与文档提交见追记与 git log。
 
 | 区域                                             | 提交（旧 → 新）                                                                                                                       |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -316,7 +319,7 @@
   - `wechat-login.api-spec.ts` 的旧迁移（`AuthWechatMiniapp1793490000000`）回放用例在执行前清理旧 CHECK 值集之外的 `sys_log_auth` 行，避免串行全量跑时存量 `password`/`device` 等审计行使旧迁移报 `ck_log_auth_type`（仅测试库隔离清理，不改业务或迁移语义）。
   - 以上接线后全量 `test:integration` 收口通过（见上）。
 - **文档门禁**（D1 收口时实测）：`pnpm walnut lint:docs-refs` 通过（372 篇活文档、0 失效引用）；`lint:doc-ts` 通过（265 篇活文档、129 个 ts 块 + 5 个 json 块）；`lint:doc-budget` 通过（7 个常驻文件均在预算内）；`lint:adr` 通过（42 篇 ADR）；`oxfmt --check` 对 10 个触碰文件通过；`pnpm walnut build:docs` 通过（VitePress 死链门禁 + pagefind，309 个 HTML 文件 / 307 页索引，总约 120s）。**最终文档补丁后复跑**：`lint:docs-refs` / `lint:doc-ts` / `lint:doc-budget` / `lint:adr` 全部通过（计数同上）；6 个触碰文档 `oxfmt --check` 通过；`pnpm --filter @walnut/docs build` 通过（309 个 HTML 文件 / 307 页索引，77.53s，末次复跑 79.59s）。结果同时记入 [worklog](../plans/overnight-worklog.md) `2026-12-15` 节。
-- **未执行/未声称**：未做外部供应商真机/真实凭证测试；未做生产部署；本分支已提交 34 个 commit（`95719150..d05fafc2`）、**未 push**；`prepush` / `openapi:check` 等最终门禁由 Owner 复核后的推送/合并流程执行。
+- **未执行/未声称**：未做外部供应商真机/真实凭证测试；未做生产部署；历史批次已提交（`95719150..d05fafc2`），后续实现、清理与文档已提交本地分支、**未 push**；`prepush` / `openapi:check` 等最终门禁由 Owner 复核后的推送/合并流程执行。
 - **`auth:manifest` / dist 重生成**：已在 monitor 修复后重生成（§6.1 最新读数），并随 `17e6a145` 提交；其后至 `d05fafc2` 无 controller/DTO 改动，AU-21 已关闭；若后续再改 controller/DTO，仍按 [ledger](../plans/auth-module-audit-2026-12-15-ledger.md) AU-21 重跑并复核。
 
 ### 6.4 真实环境验证（2026-12-16 凌晨）
@@ -347,12 +350,16 @@
 
 ### 7.2 后续动作
 
-1. 所有者复核本分支 34 个 commit（`95719150..d05fafc2`）、[决策记录](../plans/auth-module-audit-2026-12-15-decisions.md) 的待确认项（含 D-13）与 [ledger](../plans/auth-module-audit-2026-12-15-ledger.md) 的遗留项后，决定推送与合并；**当前已提交本分支、未 push**。
+1. 所有者复核本分支历史批次（`95719150..d05fafc2`）与后续实现 / 清理 / 文档提交、[决策记录](../plans/auth-module-audit-2026-12-15-decisions.md) 的待确认项（含 D-13）与 [ledger](../plans/auth-module-audit-2026-12-15-ledger.md) 的遗留项后，决定推送与合并；**当前已提交本分支、未 push**。
 2. 推送/合并前按 Owner 复核结果跑 `prepush`、`openapi:check` 与必要的生成物检查；若再改 controller/DTO，按 AU-21 重生成 `auth:manifest` / 重建 contract dist（本轮 monitor 修复后已重生成最新读数并随 `17e6a145` 提交，§6.1）。
 3. 旧活文档清理（D2）与最终文档补丁已完成；收口流程复核死链与文档门禁（本次补丁已跑，结果见 worklog）。
 4. 遗留项按 owner 与触发条件排期（新增 AU-25 启动期 settings-cache null 告警）；新增 `TODO` / `FIXME` 必须携带 ledger ID 或 issue 指针。
-5. **2026-12-16 最终实现追记**：P0–P3 / CAP / P2 客户端实现已提交本地分支到 `cef6ef77`（未 push）；
+5. **2026-12-16 最终实现追记**：P0–P3 / CAP / P2 客户端实现、最终清理与文档同步已提交本地分支
+   （未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log）；
    旧 `app-password` 模块 / `/auth/app/password/*` / `@node-rs/argon2` / `test:server:e2e:app-password`
-   已移除；旧 `app-password-v1` 身份行仅保留为惰性残留，宽限期后清理为运营动作（尚未执行）；
+   已移除（CI 中对应 e2e step 同步移除）；`LoginChannel.APP_PASSWORD` 已移除，旧身份行仅保留为惰性残留
+   （宽限期后清理为运营动作，尚未执行）；自服务权限 `MePermissions` / 偏好与 OPAQUE 改密权限点已移除
+   （seed 授权同步清理）；`AuthCapabilitiesController` 使用精确 `/auth/capabilities` 前缀；
+   最终门禁读数见 worklog 最终节与 [realm 计划 §12](../plans/auth-realm-capability-unification-plan.md)；
    真机 CAP / OPAQUE、WXWebAssembly 真机、生产看板 / 告警接线与全量 integration 最终复跑仍未完成，
    详见 [决策 O-11](../plans/auth-module-audit-2026-12-15-decisions.md) 与 worklog 最终节。

@@ -487,7 +487,9 @@ webauthn 只算一种。`getCurrentUserMfaSetupStatus` 仍是「当前设备可�
   一份带 header/tabs/breadcrumb/menu/footer 的默认 layout）。
 - `PATCH /basic` / `accessibility` / `theme` / `layout`：分别 pick `[locale]`、
   `[fontSize, reducedMotion, CVD, colorMode]`、`[dark]`、`[layoutMode, layout]`；
-  权限点 `system:user:preference:updateBasic|updateAccessibility|updateTheme|updateLayout`。
+  均为**登录态双域自助**（`@AuthenticatedOnly()`，admin / app 双 realm，仅作用于当前 `userId`），
+  **不挂管理权限点**；`MePermissions` 与 `system:user:preference:update*` 权限点已移除，
+  seed 菜单元素与角色授权同步清理。
 - 四段共用同一条 upsert：`INSERT ... ON CONFLICT (user_id) DO UPDATE`，
   只回写本次 payload 携带的列；未给列首次插入走 DB 默认值，冲突路径保留旧值。
   因此四段 PATCH 可以并发（G4 实测：行锁自然串行，四段齐落、无丢段）。
@@ -570,13 +572,13 @@ read / lock / unlock 三个端点是 LockFree，因此**不能**用它们验证 
 
 ### 7.6 user_preference
 
-| 方法 / 路径                                   | 守卫链                                     | 权限点                                       | 请求 → 响应                                            |
-| --------------------------------------------- | ------------------------------------------ | -------------------------------------------- | ------------------------------------------------------ |
-| GET `/system/user/preference/read`            | JwtOptional + Lock/Sign/MFA/Device/Ip Free | 无                                           | — → `{ basic, accessibility, theme, layout }`          |
-| PATCH `/system/user/preference/basic`         | 全链                                       | `system:user:preference:updateBasic`         | `{ locale }` → `true`                                  |
-| PATCH `/system/user/preference/accessibility` | 全链                                       | `system:user:preference:updateAccessibility` | `{ fontSize, reducedMotion, CVD, colorMode }` → `true` |
-| PATCH `/system/user/preference/theme`         | 全链                                       | `system:user:preference:updateTheme`         | `{ dark }` → `true`                                    |
-| PATCH `/system/user/preference/layout`        | 全链                                       | `system:user:preference:updateLayout`        | `{ layoutMode, layout }` → `true`                      |
+| 方法 / 路径                                   | 守卫链                                     | 权限点 | 请求 → 响应                                            |
+| --------------------------------------------- | ------------------------------------------ | ------ | ------------------------------------------------------ |
+| GET `/system/user/preference/read`            | JwtOptional + Lock/Sign/MFA/Device/Ip Free | 无     | — → `{ basic, accessibility, theme, layout }`          |
+| PATCH `/system/user/preference/basic`         | 登录态（双域自助，无权限点）               | 无     | `{ locale }` → `true`                                  |
+| PATCH `/system/user/preference/accessibility` | 登录态（双域自助，无权限点）               | 无     | `{ fontSize, reducedMotion, CVD, colorMode }` → `true` |
+| PATCH `/system/user/preference/theme`         | 登录态（双域自助，无权限点）               | 无     | `{ dark }` → `true`                                    |
+| PATCH `/system/user/preference/layout`        | 登录态（双域自助，无权限点）               | 无     | `{ layoutMode, layout }` → `true`                      |
 
 ## 8. 已知行为注记
 

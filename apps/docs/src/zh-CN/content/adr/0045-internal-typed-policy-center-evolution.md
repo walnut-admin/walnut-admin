@@ -145,7 +145,8 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
   不做动态代码执行；不让 observe 模式在安全拒绝路径静默 fail-open；策略历史 / 决策日志不得
   泄露密钥 / PII 且必须有保留期与访问控制；外部 PDP 仅在触发条件满足后立项。
 - 实施状态（2026-12-16，最终实现记录）：**Policy Center-lite 已落地**（本地分支
-  `feat/auth-module-audit`，HEAD `cef6ef77`，未 push）：
+  `feat/auth-module-audit` 已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，
+  详见 git log）：
   - 强类型策略声明集中到 `packages/platform-any/contract/src/auth-policy.ts`（载体能力、静态允许域
     上限、realm 安全下限 / 默认、登录通道策略、注册策略、QR 确认矩阵）；
   - 服务端纯函数 resolver `apps/server/libs/auth/src/modules/admission/auth-policy.resolver.ts`

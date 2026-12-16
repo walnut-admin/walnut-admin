@@ -1,7 +1,8 @@
 # Auth realm 隔离与能力矩阵统一设计（2026-12）
 
 > **状态：已实施（P0–P3 主路径 + 标准 CAP + P2 客户端；残余人工 / 运营项见 §12）** · 分支
-> `feat/auth-module-audit` · HEAD `cef6ef77`（自起点 `95719150` 起 62 个提交，未 push）·
+> `feat/auth-module-audit` · 本地分支已分多批提交（未 push；实现批次 `55c65056..cef6ef77`，其后含清理与
+> 文档提交，详见 git log）·
 > 已登记 sidebar 与 [plans index](./index.md)；决策记录见
 > [ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)、
 > [ADR 0044](../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)、
@@ -1094,10 +1095,13 @@ OTP；旧 app-password 登录全部 `40103` / 受控关闭；无口令明文 / A
 ## 12. 实施状态（2026-12-16，最终记录） {#implementation-status}
 
 > 本节由最终文档同步补充，用于替代 header 与正文中「待排期 / 尚未实现」的实施前表述。
-> 提交口径：分支 `feat/auth-module-audit`，从 `95719150` 到 `cef6ef77` 共 62 个提交（含历史审计批次、
-> Round 2 提交、决策 / 计划 / ADR 文档提交与 P0–P3 / CAP / P2 客户端实现提交），**未 push**。代码
-> 工作区在最终同步时仍有并行 agent 的清理改动（`LoginChannel.APP_PASSWORD` 残留与
-> `apps/mobile-app/README.md`），不在本记录范围；本文不宣称那些工作区改动已提交。
+> 提交口径：分支 `feat/auth-module-audit` 从 `95719150` 起已分多批提交，**未 push**（实现批次
+> `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log）；含历史审计批次、Round 2 提交、决策 /
+> 计划 / ADR 文档提交、P0–P3 / CAP / P2 客户端实现提交，以及最终清理与文档同步提交。最终清理移除了
+> `LoginChannel.APP_PASSWORD`（`sys_log_auth` 历史 `password` 值仅为存量行保留）、`MePermissions` /
+> 偏好与 OPAQUE 改密权限点（seed 菜单元素与角色授权同步清理）、CI app-password e2e step，并修正
+> `AuthCapabilitiesController` 使用精确 `/auth/capabilities` 前缀。偏好 PATCH 与 OPAQUE 改密现为无权限点
+> 双域自助。
 
 ### 12.1 交付分组与提交
 
@@ -1116,14 +1120,14 @@ OTP；旧 app-password 登录全部 `40103` / 受控关闭；无口令明文 / A
 
 ### 12.2 验证读数（汇总自实现提交时的代理记录）
 
-- 服务端 unit / architecture：**313 文件 / 3113 通过 + 2 跳过**（提交时快照）；定向 PG/Redis
-  API / integration 规格通过（统一 OPAQUE、QR 登录 / Q3、OTP 双域、CAP header、mobile-app 签名、
-  策略 / 迁移规格）。
-- 契约 / 客户端：contract **153** 通过；`@walnut/client` **93**；admin **254**；mobile-app **205**；
-  miniapp **431**；desktop 早先读数 **185**；`pnpm types:check` **25/25** 通过；admin / mobile-app /
-  miniapp 构建通过。
+- 服务端 unit / architecture：**313 文件 / 3113 通过 + 2 跳过**；定向 PG/Redis API 规格通过
+  （统一 OPAQUE、QR 登录 / Q3、OTP 双域、`cap-guard-header` 5/5、mobile-app 签名、策略 / 迁移规格）。
+- 契约 / 客户端：contract **153**；`@walnut/client` **93**；admin **254**；mobile-app **205**；
+  miniapp **431**；desktop **185**；`pnpm types:check` **25/25** 通过；admin / mobile-app / miniapp
+  构建通过；OpenAPI 校验、contract routes / permissions / i18n、boundaries、`lint:seed` / lockfile /
+  syncpack / secrets 与文档门禁均通过。
 - 诚实边界：最终提交步骤**未重跑全量服务端 integration**（仅定向规格）；真机 mobile CAP / OPAQUE、
-  `miniapp` WXWebAssembly iOS / Android 真机、宽限期后的旧行清理、生产看板 / 告警接线与
+  `miniapp` WXWebAssembly iOS / Android 真机、宽限期后的旧行清理、生产看板 / 告警接线、30 天观察、
   `prepush` / push 均未完成。上述读数不作「全部已验证」口径。
 
 ### 12.3 残余与后续

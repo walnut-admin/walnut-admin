@@ -1145,12 +1145,14 @@
 
 ### 范围与前置
 
-- 分支 `feat/auth-module-audit`，起点 `95719150`；截至代码 HEAD `cef6ef77` 共 **62 个提交**（未 push）：
-  历史审计批次 `95719150..d05fafc2`、Round 2 本地提交 7 个（`5bb3cba5..65936b1d`）、2026-12-16 决策 /
-  ADR / 计划文档批次（`3bedef74`..`51f50bb3`）以及 P0–P3 / CAP / P2 客户端实现提交
-  （`55c65056..cef6ef77`）。
-- 本批只做最终文档同步（`apps/docs/**`），不改业务代码、不 commit；另一并行 agent 正在清理
-  `LoginChannel.APP_PASSWORD` 残留并更新 `apps/mobile-app/README.md`，其工作区改动不并入本记录。
+- 分支 `feat/auth-module-audit`，起点 `95719150`；本地分支已分多批提交（未 push；实现批次
+  `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log）：历史审计批次 `95719150..d05fafc2`、
+  Round 2 本地提交（`5bb3cba5..65936b1d`）、2026-12-16 决策 / ADR / 计划文档批次
+  （`3bedef74`..`51f50bb3`）、P0–P3 / CAP / P2 客户端实现提交（`55c65056..cef6ef77`）以及最终清理与
+  文档同步提交（清理 `LoginChannel.APP_PASSWORD` / `MePermissions` 权限点与 seed 授权 / CI
+  app-password e2e step，`AuthCapabilitiesController` 精确 `/auth/capabilities` 前缀）。
+- 最终文档同步已提交本地分支（未 push）；另一并行 agent 清理 `LoginChannel.APP_PASSWORD` 残留与
+  `apps/mobile-app/README.md` 的改动已并入同一分支提交。
 
 ### 阶段 / 提交分组
 
@@ -1177,7 +1179,7 @@ Web / Desktop 行）、`1793590000000-EnableStandardCapForDesktopMobile`（deskt
   新字段（`/system/auth-policy`）。
 - **P1**：admin-web / admin-desktop 双域；app 自助页 `AppSelfService`（`apps/admin/src/views/app/self-service/index.vue`，
   seed 菜单 `AppSelfService` 授予 `app-user`；资料 / 会话撤销 / 偏好 / 退出 / OPAQUE 口令卡），header
-  用户中心 `Me → AppSelfService → hidden`；`PATCH /system/user/preference` 双域自助；管理面 API
+  用户中心 `Me → AppSelfService → hidden`；`PATCH /system/user/preference` 双域自助（无权限点）；管理面 API
   仍 admin-only。QR 中立票默认 `targetRealm=null` + `allowedRealms` 快照、可选 targetRealm 校验；
   `QR_CONFIRM_MATRIX` 严格同域，旧 v1 票 admin-only fail-safe、跨域 `40054`、exchange 预检
   `40109` 双域、审计 `sys_log_auth(type='qrcode')` 写实际 realm；QR controller 元数据双域，
@@ -1207,16 +1209,20 @@ Web / Desktop 行）、`1793590000000-EnableStandardCapForDesktopMobile`（deskt
   失败率 = `failure / (success + failure)`），接线 `/auth/mfa/verify`、TOTP verify、WebAuthn
   authenticate verify 与 `/security/sensitive/verify` MFA step-up；30 天观察阈值不变。
 
-### 验证读数与诚实边界
+### 最终清理与验证门禁
 
-- 服务端 unit / architecture：**313 文件 / 3113 通过 + 2 跳过**（实现提交时快照）；定向 PG/Redis
-  API / integration 规格通过（unified-opaque、qr-login / qr-q3、otp 双域、cap-guard-header、
-  mobile-app-sign、策略 / 迁移规格）；contract **153**；`@walnut/client` **93**；admin **254**；
-  mobile-app **205**；miniapp **431**；desktop 早先 **185**；`pnpm types:check` **25/25** 通过；
-  admin / mobile-app / miniapp 构建通过。
-- **未验证 / 未执行（不声称完成）**：真实设备 mobile CAP / OPAQUE 验收、WXWebAssembly 真机
-  iOS / Android 验证、宽限期后的 legacy DB 行清理、生产看板 / 告警外部接线、最终提交步骤未重跑
-  全量服务端 integration（仅定向规格）、`prepush` / push。
+- **最终清理事实**：`LoginChannel.APP_PASSWORD` 已移除（`sys_log_auth` 历史 `password` 值仅为存量行
+  保留）；`MePermissions` / 偏好 PATCH 4 项 / `me:auth:opaque:changePassword` 权限点已移除，contract
+  权限分组现仅 `SystemPermissions` / `AppPermissions`，seed 菜单元素与角色授权同步清理；偏好 PATCH
+  与 OPAQUE 改密现为无权限点双域自助；CI 的 app-password e2e step 已移除；`AuthCapabilitiesController`
+  使用精确 `/auth/capabilities` 前缀。
+- **最终门禁（通过）**：服务端 unit 313 文件 / 3113 通过 + 2 跳过；contract 153；`@walnut/client` 93；
+  admin 254；mobile-app 205；miniapp 431；desktop 185；全仓 `types:check` 25/25；选定 PG/Redis API 规格
+  （含 `cap-guard-header` 5/5）；OpenAPI 校验；contract routes / permissions / i18n；boundaries；
+  `lint:seed` / lockfile / syncpack / secrets；文档门禁与 `build:docs`。
+- **未验证 / 未执行（不声称完成）**：全量服务端 integration 最终复跑（仅定向规格）、真实设备 mobile
+  CAP / OPAQUE 验收、WXWebAssembly 真机 iOS / Android 验证、宽限期后的 legacy DB 行清理、生产看板 /
+  告警外部接线、30 天观察、`prepush` / push。
 
 ### 文档同步与门禁
 
@@ -1231,7 +1237,7 @@ Web / Desktop 行）、`1793590000000-EnableStandardCapForDesktopMobile`（deskt
   5 个 json 块）；`pnpm walnut lint:doc-budget` 通过（7 个常驻文件均在预算内）；
   `pnpm walnut format:check` 通过（oxfmt，3766 个文件）；`pnpm walnut build:docs` 通过（VitePress 死链
   门禁 + pagefind，318 个 HTML 文件 / 316 页索引）。
-- **未执行 / 未声称**：无 commit / 无 push；未执行生产部署；未运行全量代码测试 / integration；
+- **未执行 / 未声称**：无 push；未执行生产部署；未运行全量代码测试 / integration；
   未产生真机 / WXWebAssembly 人工证据（AU-22）。
 
 ## 模板（后续夜间任务复制）
