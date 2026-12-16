@@ -40,6 +40,7 @@ describe('login intent audit：AuthAuditService 事件', () => {
       intentRef: INTENT_REF,
       webDeviceId: 'web-device-1',
       clientType: 'admin-web',
+      realm: Realm.APP,
     })
     service.attach({
       outcome: 'success',
@@ -48,6 +49,7 @@ describe('login intent audit：AuthAuditService 事件', () => {
       userId: 'user-1',
       deviceId: 'phone-device-1',
       clientType: 'mobile-app',
+      realm: Realm.APP,
     })
     service.approve({
       outcome: 'success',
@@ -57,6 +59,7 @@ describe('login intent audit：AuthAuditService 事件', () => {
       deviceId: 'phone-device-1',
       clientType: 'mobile-app',
       method: 'confirm',
+      realm: Realm.APP,
     })
     service.deny({
       outcome: 'success',
@@ -65,6 +68,7 @@ describe('login intent audit：AuthAuditService 事件', () => {
       userId: 'user-1',
       deviceId: 'phone-device-1',
       clientType: 'mobile-app',
+      realm: Realm.APP,
     })
     service.consume({
       outcome: 'success',
@@ -73,20 +77,28 @@ describe('login intent audit：AuthAuditService 事件', () => {
       webDeviceId: 'web-device-1',
       clientType: 'admin-web',
       userId: 'user-1',
+      realm: Realm.APP,
     })
-    service.cancel({ intentRef: INTENT_REF, webDeviceId: 'web-device-1', clientType: 'admin-web' })
+    service.cancel({
+      intentRef: INTENT_REF,
+      webDeviceId: 'web-device-1',
+      clientType: 'admin-web',
+      realm: null,
+    })
     service.expire({
       intentRef: INTENT_REF,
       kind: 'qr',
       state: 'EXPIRED',
       deviceId: 'web-device-1',
       clientType: 'admin-web',
+      realm: Realm.APP,
     })
     service.reuse({
       intentRef: INTENT_REF,
       webDeviceId: 'web-device-1',
       clientType: 'admin-web',
       reason: 'consumed',
+      realm: Realm.APP,
     })
 
     expect(events.map((event) => event.type)).toEqual([
@@ -103,14 +115,16 @@ describe('login intent audit：AuthAuditService 事件', () => {
     for (const event of events) {
       expect(event.kind).toBe('qr')
       expect(event.intentRef).toBe(INTENT_REF)
-      expect(event.realm).toBe(Realm.ADMIN)
+      expect(event.realm).not.toBe(Realm.ADMIN)
     }
-
+    expect(events[0]?.realm).toBe(Realm.APP)
+    expect(events[5]?.realm).toBeNull()
     expect(events[1]).toMatchObject({
       outcome: 'success',
       userId: 'user-1',
       deviceId: 'phone-device-1',
       clientType: 'mobile-app',
+      realm: Realm.APP,
     })
     expect(events[2]?.meta).toEqual({ method: 'confirm' })
     expect(events[3]).toMatchObject({ outcome: 'success', reason: 'user_denied' })
@@ -134,6 +148,7 @@ describe('login intent audit：sys_log_auth（仅 exchange）', () => {
       clientType: 'admin-desktop',
       webDeviceId: 'web-device-1',
       userId: 'user-1',
+      realm: Realm.APP,
       ip: '127.0.0.1',
       os: 'macOS',
       browser: 'Chrome',
@@ -145,7 +160,7 @@ describe('login intent audit：sys_log_auth（仅 exchange）', () => {
       identifier: `qr:${INTENT_REF}`,
       success: true,
       clientType: 'admin-desktop',
-      realm: 'admin',
+      realm: 'app',
       deviceId: 'web-device-1',
       userId: 'user-1',
       userName: null,
@@ -156,7 +171,7 @@ describe('login intent audit：sys_log_auth（仅 exchange）', () => {
     expect(JSON.stringify(created[0])).not.toContain('verifier')
   })
 
-  it('失败行：msg 用业务码 key，不含 ticket / 账号原文', async () => {
+  it('失败行：msg 用业务码 key，realm 按调用方实际值（不硬编码 admin）', async () => {
     const { created, service } = makeService()
 
     await service.recordQrExchange({
@@ -165,6 +180,7 @@ describe('login intent audit：sys_log_auth（仅 exchange）', () => {
       intentRef: null,
       clientType: 'admin-web',
       webDeviceId: 'web-device-1',
+      realm: Realm.APP,
     })
 
     expect(created[0]).toMatchObject({
@@ -172,7 +188,7 @@ describe('login intent audit：sys_log_auth（仅 exchange）', () => {
       identifier: 'qr:unknown',
       success: false,
       clientType: 'admin-web',
-      realm: 'admin',
+      realm: 'app',
     })
     expect(created[0]!.msg).toContain('40109')
   })

@@ -98,7 +98,10 @@ const MANAGEMENT_PATH_PREFIXES = [
  * userId 自助操作，app realm（miniapp / mobile-app）登录后必须可用（B2）；每个 handler 仍必须
  * 在 authenticated-only 账本登记。新增自助类必须同时改这里 + 账本，不允许放宽整段路径。
  */
-const MANAGEMENT_SELF_SERVICE_CONTROLLERS = new Set(['SysUserMeController'])
+const MANAGEMENT_SELF_SERVICE_CONTROLLERS = new Set([
+  'SysUserMeController',
+  'SysUserPreferenceController',
+])
 const authenticatedOnlyOnManagement = authenticatedOnlyHandlers.filter(
   (handler) =>
     MANAGEMENT_PATH_PREFIXES.some((prefix) => handler.file.startsWith(prefix)) &&

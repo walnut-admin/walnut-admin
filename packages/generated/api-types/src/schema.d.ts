@@ -5460,10 +5460,20 @@ export interface components {
             qrPayload?: string | null;
             reused: boolean;
             version: number;
+            /**
+             * target account realm (null = neutral)
+             * @enum {string|null}
+             */
+            targetRealm?: "admin" | "app" | null;
         };
         QrTicketRequestDTO: {
             /** replace active ticket for this web device */
             replace?: boolean;
+            /**
+             * target account realm (admin / app); omitted = neutral ticket
+             * @enum {string|null}
+             */
+            targetRealm?: "admin" | "app" | null;
         };
         QrStatusApprovedDTO: {
             userNameMasked: string;
@@ -5475,6 +5485,11 @@ export interface components {
              */
             state: "PENDING" | "ATTACHED" | "APPROVED" | "CONSUMING" | "CONSUMED" | "DENIED" | "CANCELLED" | "EXPIRED";
             version: number;
+            /**
+             * target account realm (null = neutral)
+             * @enum {string|null}
+             */
+            targetRealm?: "admin" | "app" | null;
             approved?: components["schemas"]["QrStatusApprovedDTO"] | null;
         };
         QrTicketRefRequestDTO: {
@@ -5500,6 +5515,11 @@ export interface components {
             region?: string | null;
             createdAt: number;
             expiresAt: number;
+            /**
+             * target account realm (null = neutral)
+             * @enum {string|null}
+             */
+            targetRealm?: "admin" | "app" | null;
             account: components["schemas"]["QrScanAccountDTO"];
         };
         QrScanRequestDTO: {

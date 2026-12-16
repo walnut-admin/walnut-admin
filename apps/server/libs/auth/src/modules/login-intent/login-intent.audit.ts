@@ -1,9 +1,9 @@
-import type { IWalnutAdminClientType } from '@walnut/contract'
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type { ILoginIntentKind, ILoginIntentState } from './login-intent.types'
 import { Injectable, Logger } from '@nestjs/common'
 import { WalnutAdminConstDecoratorLogAuthType } from '@walnut-server/const/decorator/logAuth'
 import { SysLogAuthRepoService } from '@walnut-server/system'
-import { Realm, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { I18nContext } from 'nestjs-i18n'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 
@@ -11,8 +11,9 @@ import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit
  * Login intent 审计出口（计划 §2.11 / §3.7 / Q3）。
  *
  * 两条腿：`AuthAuditService` 结构化事件 `login_intent_*`（只写 kind / intentRef /
- * clientType / outcome / reason 与确认端 id）；`sys_log_auth` 只在 exchange 写
+ * clientType / realm / outcome / reason 与确认端 id）；`sys_log_auth` 只在 exchange 写
  * （成功 / 失败各一条，`type='qrcode'`、`identifier='qr:<intentRef>'`）。
+ * realm 来自审计调用方看到的实际账号域（确认端 / 票目标），不硬编码 admin。
  * 绝不写 ticket / verifier / AT / RT / sessionKey / 手机号 / 邮箱；中间态不落库。
  * 审计是旁路：任何写失败都吞掉 warn，不能影响登录主流程。
  */
@@ -32,6 +33,7 @@ export class LoginIntentAuditService {
     intentRef?: string | null
     webDeviceId: string
     clientType: IWalnutAdminClientType
+    realm?: IWalnutAdminRealm | null
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_CREATE, {
       outcome: input.outcome,
@@ -39,6 +41,7 @@ export class LoginIntentAuditService {
       intentRef: input.intentRef ?? null,
       deviceId: input.webDeviceId,
       clientType: input.clientType,
+      realm: input.realm ?? null,
     })
   }
 
@@ -50,6 +53,7 @@ export class LoginIntentAuditService {
     userId: string
     deviceId: string
     clientType: IWalnutAdminClientType
+    realm?: IWalnutAdminRealm | null
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_ATTACH, {
       outcome: input.outcome,
@@ -58,6 +62,7 @@ export class LoginIntentAuditService {
       userId: input.userId,
       deviceId: input.deviceId,
       clientType: input.clientType,
+      realm: input.realm ?? null,
     })
   }
 
@@ -70,6 +75,7 @@ export class LoginIntentAuditService {
     deviceId: string
     clientType: IWalnutAdminClientType
     method?: string | null
+    realm?: IWalnutAdminRealm | null
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_APPROVE, {
       outcome: input.outcome,
@@ -78,6 +84,7 @@ export class LoginIntentAuditService {
       userId: input.userId,
       deviceId: input.deviceId,
       clientType: input.clientType,
+      realm: input.realm ?? null,
       meta: { method: input.method ?? 'confirm' },
     })
   }
@@ -90,6 +97,7 @@ export class LoginIntentAuditService {
     userId: string
     deviceId: string
     clientType: IWalnutAdminClientType
+    realm?: IWalnutAdminRealm | null
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_DENY, {
       outcome: input.outcome,
@@ -98,6 +106,7 @@ export class LoginIntentAuditService {
       userId: input.userId,
       deviceId: input.deviceId,
       clientType: input.clientType,
+      realm: input.realm ?? null,
     })
   }
 
@@ -109,6 +118,7 @@ export class LoginIntentAuditService {
     webDeviceId: string
     clientType: IWalnutAdminClientType
     userId?: string | null
+    realm?: IWalnutAdminRealm | null
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_CONSUME, {
       outcome: input.outcome,
@@ -117,6 +127,7 @@ export class LoginIntentAuditService {
       userId: input.userId ?? null,
       deviceId: input.webDeviceId,
       clientType: input.clientType,
+      realm: input.realm ?? null,
     })
   }
 
@@ -127,6 +138,7 @@ export class LoginIntentAuditService {
     intentRef: string
     webDeviceId: string
     clientType: IWalnutAdminClientType
+    realm?: IWalnutAdminRealm | null
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_CANCEL, {
       outcome: input.outcome ?? 'success',
@@ -134,6 +146,7 @@ export class LoginIntentAuditService {
       intentRef: input.intentRef,
       deviceId: input.webDeviceId,
       clientType: input.clientType,
+      realm: input.realm ?? null,
     })
   }
 
@@ -144,6 +157,7 @@ export class LoginIntentAuditService {
     state?: ILoginIntentState | null
     deviceId?: string | null
     clientType?: IWalnutAdminClientType | null
+    realm?: IWalnutAdminRealm | null
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_EXPIRE, {
       outcome: 'failure',
@@ -152,6 +166,7 @@ export class LoginIntentAuditService {
       kind: input.kind,
       deviceId: input.deviceId ?? null,
       clientType: input.clientType ?? null,
+      realm: input.realm ?? null,
       meta: { state: input.state ?? 'EXPIRED' },
     })
   }
@@ -162,6 +177,7 @@ export class LoginIntentAuditService {
     webDeviceId: string
     clientType: IWalnutAdminClientType
     reason?: string | null
+    realm?: IWalnutAdminRealm | null
   }): void {
     this.emit(WalnutAdminAuthAuditEvent.LOGIN_INTENT_REUSE, {
       outcome: 'failure',
@@ -169,12 +185,14 @@ export class LoginIntentAuditService {
       intentRef: input.intentRef,
       deviceId: input.webDeviceId,
       clientType: input.clientType,
+      realm: input.realm ?? null,
     })
   }
 
   /**
    * exchange 的 `sys_log_auth` 落点（计划 §3.7）：成功 / 失败各一条。
    * `msg` 只放 i18n 文案；`user_name` / `location` 留空（不写账号 / 地点原文）。
+   * `realm` 是本次兑换实际账号域（成功取确认端；失败按票据 / 声明兜底）。
    */
   async recordQrExchange(input: {
     success: boolean
@@ -184,6 +202,7 @@ export class LoginIntentAuditService {
     clientType: IWalnutAdminClientType
     webDeviceId: string
     userId?: string | null
+    realm: IWalnutAdminRealm
     ip?: string | null
     os?: string | null
     browser?: string | null
@@ -203,7 +222,7 @@ export class LoginIntentAuditService {
         type: WalnutAdminConstDecoratorLogAuthType.QR,
         deviceId: input.webDeviceId,
         clientType: input.clientType,
-        realm: Realm.ADMIN,
+        realm: input.realm,
       })
     } catch {
       // 旁路写：错误信息里也不带 SQL / 参数 / ticket；只记一条通用 warn。
@@ -220,6 +239,7 @@ export class LoginIntentAuditService {
       userId?: string | null
       deviceId: string | null
       clientType: IWalnutAdminClientType | null
+      realm: IWalnutAdminRealm | null
       kind?: ILoginIntentKind
       meta?: Record<string, unknown>
     },
@@ -232,7 +252,7 @@ export class LoginIntentAuditService {
       userId: fields.userId ?? null,
       deviceId: fields.deviceId,
       clientType: fields.clientType,
-      realm: Realm.ADMIN,
+      realm: fields.realm,
       reason: fields.reason,
       ...(fields.meta === undefined ? {} : { meta: fields.meta }),
     })

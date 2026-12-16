@@ -43,11 +43,13 @@ interface IQrTicketData {
   qrPayload: string | null
   reused: boolean
   version: number
+  targetRealm: string | null
 }
 
 interface IQrStatusData {
   state: string
   version: number
+  targetRealm: string | null
   approved?: { userNameMasked: string } | null
 }
 
@@ -60,6 +62,7 @@ interface IQrScanData {
   region: string | null
   createdAt: number
   expiresAt: number
+  targetRealm: string | null
   account: { userNameMasked: string }
 }
 
@@ -154,6 +157,10 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
       await web.pgDataSource.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [
         [web.deviceId, confirmer.deviceId, appClient.deviceId],
       ])
+      await web.pgDataSource.query(
+        `DELETE FROM sys_log_auth WHERE type = 'qrcode' AND device_id = ANY($1::text[])`,
+        [[web.deviceId, confirmer.deviceId, appClient.deviceId]],
+      )
 
       await app.close()
     }
@@ -165,11 +172,18 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
     }
   })
 
-  async function createTicket(client: WalnutApiClient, replace = true): Promise<IQrTicketData> {
+  async function createTicket(
+    client: WalnutApiClient,
+    replace = true,
+    targetRealm?: 'admin' | 'app',
+  ): Promise<IQrTicketData> {
     // Q3 起 create 有 5 次/分钟的设备维度限流；本套用例是功能回归，不重复测限流
     // （42901 / Retry-After 由 qr-q3.api-spec 覆盖），每次建票前清掉本设备的计数窗口。
     await client.cleanupWalnutCacheKeys('AUTH:INTENT:RATE')
-    const res = await client.anon('POST', client.apiPath(AuthRoutes.QR_TICKET), { replace })
+    const res = await client.anon('POST', client.apiPath(AuthRoutes.QR_TICKET), {
+      replace,
+      ...(targetRealm === undefined ? {} : { targetRealm }),
+    })
     expectOk(res, 'qr ticket')
     return bodyOf<IQrTicketData>(res).data
   }
@@ -432,7 +446,7 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
     )
   })
 
-  it('跨 realm 确认端：app 会话在 scan 的准入层就被拒绝（40122），拿不到会话', async () => {
+  it('P1 双域矩阵：中立票 app 确认 → exchange 签发 app 会话（审计 realm=app）；跨域 / legacy 票 40054', async () => {
     const userShared = app.get(SysUserSharedService)
     const authShared = app.get(AuthSharedService)
 
@@ -461,7 +475,7 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
       },
     )
 
-    // 先用 SignFree 端点拿 per-session signKey，再把 scan 请求签成真实 miniapp 形态
+    // 先用 SignFree 端点拿 per-session signKey，再把 scan / confirm 签成真实 miniapp 形态
     const keyRes = await appClient.unsigned(
       'POST',
       appClient.apiPath('/security/sign/miniapp/key'),
@@ -475,24 +489,20 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
     expectOk(keyRes, 'miniapp signKey')
     const keyData = bodyOf<{ signKey: string; signKeyId: string }>(keyRes).data
 
-    const created = await createTicket(web)
-    const timestamp = Date.now()
-    const nonce = generateNonce()
-    const raw = buildSignRaw({
-      method: 'POST',
-      path: AuthRoutes.QR_SCAN,
-      body: { ticket: created.ticket },
-      timestamp,
-      nonce,
-      ua: MINIAPP_SIGN_UA,
-    })
-    const sign = createHmac('sha256', keyData.signKey).update(raw, 'utf8').digest('hex')
+    async function miniappSignedPost(path: string, body: unknown) {
+      const timestamp = Date.now()
+      const nonce = generateNonce()
+      const raw = buildSignRaw({
+        method: 'POST',
+        path,
+        body,
+        timestamp,
+        nonce,
+        ua: MINIAPP_SIGN_UA,
+      })
+      const sign = createHmac('sha256', keyData.signKey).update(raw, 'utf8').digest('hex')
 
-    const scanRes = await appClient.unsigned(
-      'POST',
-      appClient.apiPath(AuthRoutes.QR_SCAN),
-      { ticket: created.ticket },
-      {
+      return appClient.unsigned('POST', appClient.apiPath(path), body, {
         authorization: `Bearer ${appTokens.accessToken}`,
         'x-client-type': ClientType.MINIAPP,
         'x-device-id': appClient.deviceId,
@@ -501,21 +511,117 @@ describe('Q1 · auth/qr 扫码登录（真实 HTTP + PG + Redis）', () => {
         'x-sign': sign,
         'x-nonce': nonce,
         'x-timestamp': String(timestamp),
-      },
-    )
+      })
+    }
+
+    // 1) 显式 target=admin：app 会话 scan → 40054，票仍 PENDING
+    const adminTarget = await createTicket(web, true, Realm.ADMIN)
+    expect(adminTarget.targetRealm).toBe(Realm.ADMIN)
     await expectCode(
-      scanRes,
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
-      'app realm scan',
+      await miniappSignedPost(AuthRoutes.QR_SCAN, { ticket: adminTarget.ticket }),
+      WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH,
+      'app scan admin-target ticket',
+    )
+    expect(bodyOf<IQrStatusData>(await status(web, adminTarget.ticket!)).data.state).toBe('PENDING')
+    expectOk(
+      await web.anon('POST', web.apiPath(AuthRoutes.QR_CANCEL), { ticket: adminTarget.ticket }),
+      'cleanup admin-target cancel',
     )
 
-    // 票没有被 attach（跨 realm 请求在准入层失败，状态仍是 PENDING）
-    const current = bodyOf<IQrStatusData>(await status(web, created.ticket!)).data
-    expect(current.state).toBe('PENDING')
-
+    // 2) 显式 target=app：admin 会话 scan → 40054
+    const appTarget = await createTicket(web, true, Realm.APP)
+    expect(appTarget.targetRealm).toBe(Realm.APP)
+    await expectCode(
+      await scan(confirmer, appTarget.ticket!),
+      WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH,
+      'admin scan app-target ticket',
+    )
+    expect(bodyOf<IQrStatusData>(await status(web, appTarget.ticket!)).data.state).toBe('PENDING')
     expectOk(
-      await web.anon('POST', web.apiPath(AuthRoutes.QR_CANCEL), { ticket: created.ticket }),
-      'cleanup cancel',
+      await web.anon('POST', web.apiPath(AuthRoutes.QR_CANCEL), { ticket: appTarget.ticket }),
+      'cleanup app-target cancel',
+    )
+
+    // 3) 中立票（缺省 targetRealm=null）：app 会话 scan + confirm + exchange → app 会话
+    const neutral = await createTicket(web)
+    expect(neutral.targetRealm).toBeNull()
+
+    const scanRes = await miniappSignedPost(AuthRoutes.QR_SCAN, { ticket: neutral.ticket })
+    expectOk(scanRes, 'app scan neutral ticket')
+    const scanData = bodyOf<IQrScanData>(scanRes).data
+    expect(scanData.targetRealm).toBeNull()
+    expect(scanData.state).toBe('ATTACHED')
+    expectNoSessionMaterial(scanData, 'app scan')
+
+    const confirmRes = await miniappSignedPost(AuthRoutes.QR_CONFIRM, {
+      ticket: neutral.ticket,
+      decision: 'approve',
+    })
+    expectOk(confirmRes, 'app confirm neutral ticket')
+    expectNoSessionMaterial(bodyOf(confirmRes), 'app confirm')
+
+    const approvedStatus = bodyOf<IQrStatusData>(await status(web, neutral.ticket!)).data
+    expect(approvedStatus.state).toBe('APPROVED')
+    expect(approvedStatus.targetRealm).toBeNull()
+
+    const exchangeRes = await exchange(web, neutral.ticket!)
+    expectOk(exchangeRes, 'app session exchange')
+    const exchanged = bodyOf<IQrExchangeData>(exchangeRes).data
+    expect(exchanged.clientType).toBe(ClientType.ADMIN_WEB)
+    expect(exchanged.refreshToken).toBeUndefined()
+    expect(web.getCookie(WalnutAdminConstCookieKeys.RT_JTI)).toBeDefined()
+
+    const claims = decodeJwtPayload(exchanged.accessToken)
+    expect(claims.realm).toBe(Realm.APP)
+    expect(claims.ct).toBe(ClientType.ADMIN_WEB)
+
+    const rtRows: Array<{ client_type: string; realm: string; revoked: boolean }> =
+      await web.pgDataSource.query(
+        `SELECT client_type, realm, revoked FROM auth_refresh_token
+          WHERE user_id = $1 AND device_id = $2 AND client_type = $3
+          ORDER BY created_at DESC LIMIT 1`,
+        [appUser.id, web.deviceId, ClientType.ADMIN_WEB],
+      )
+    expect(rtRows).toEqual([{ client_type: ClientType.ADMIN_WEB, realm: 'app', revoked: false }])
+
+    const intentRef = hashLoginIntentHandle(neutral.ticket!).slice(0, 12)
+    const logRows: Array<{ realm: string; user_id: string | null; success: boolean }> =
+      await web.pgDataSource.query(
+        `SELECT realm, user_id, success FROM sys_log_auth
+          WHERE type = 'qrcode' AND identifier = $1`,
+        [`qr:${intentRef}`],
+      )
+    expect(logRows).toEqual([{ realm: Realm.APP, user_id: appUser.id, success: true }])
+
+    // 清理此次 app 会话
+    web.setAuth({
+      userId: appUser.id,
+      userName: appUser.userName ?? '',
+      accessToken: exchanged.accessToken,
+      sessionKey: exchanged.sessionKey,
+    })
+    expectOk(await web.root('POST', web.apiPath(AuthRoutes.SIGNOUT)), 'app qr signout')
+    web.setAuth(null)
+    web.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+
+    // 4) legacy v1 票（缺 targetRealm / allowedRealms）：app 会话 scan → 40054（fail-safe admin-only）
+    const legacy = await createTicket(web)
+    const redis = app.get(AppTechCacheService).redis
+    const legacyKey = stateKeyOf(legacy.ticket!)
+    const legacyRaw = JSON.parse((await redis.get(legacyKey)) ?? '{}') as Record<string, unknown>
+    delete legacyRaw.targetRealm
+    delete legacyRaw.allowedRealms
+    await redis.set(legacyKey, JSON.stringify(legacyRaw))
+
+    await expectCode(
+      await miniappSignedPost(AuthRoutes.QR_SCAN, { ticket: legacy.ticket }),
+      WalnutAdminConstAppResponseCode.QR_TICKET_SCANNER_MISMATCH,
+      'app scan legacy ticket',
+    )
+    expect(bodyOf<IQrStatusData>(await status(web, legacy.ticket!)).data.state).toBe('PENDING')
+    expectOk(
+      await web.anon('POST', web.apiPath(AuthRoutes.QR_CANCEL), { ticket: legacy.ticket }),
+      'cleanup legacy cancel',
     )
   })
 

@@ -57873,8 +57873,7 @@
           "cap": "required",
           "mfa": "required",
           "lock": "required"
-        },
-        "x-walnut-permission": "system:user:preference:updateBasic"
+        }
       }
     },
     "/system/user/preference/accessibility": {
@@ -58119,8 +58118,7 @@
           "cap": "required",
           "mfa": "required",
           "lock": "required"
-        },
-        "x-walnut-permission": "system:user:preference:updateAccessibility"
+        }
       }
     },
     "/system/user/preference/theme": {
@@ -58365,8 +58363,7 @@
           "cap": "required",
           "mfa": "required",
           "lock": "required"
-        },
-        "x-walnut-permission": "system:user:preference:updateTheme"
+        }
       }
     },
     "/system/user/preference/layout": {
@@ -58611,8 +58608,7 @@
           "cap": "required",
           "mfa": "required",
           "lock": "required"
-        },
-        "x-walnut-permission": "system:user:preference:updateLayout"
+        }
       }
     },
     "/shared/ali/sts": {
@@ -62380,6 +62376,15 @@
           },
           "version": {
             "type": "number"
+          },
+          "targetRealm": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "app"
+            ],
+            "nullable": true,
+            "title": "target account realm (null = neutral)"
           }
         },
         "required": [
@@ -62395,6 +62400,15 @@
           "replace": {
             "type": "boolean",
             "title": "replace active ticket for this web device"
+          },
+          "targetRealm": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "app"
+            ],
+            "nullable": true,
+            "title": "target account realm (admin / app); omitted = neutral ticket"
           }
         }
       },
@@ -62428,6 +62442,15 @@
           },
           "version": {
             "type": "number"
+          },
+          "targetRealm": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "app"
+            ],
+            "nullable": true,
+            "title": "target account realm (null = neutral)"
           },
           "approved": {
             "nullable": true,
@@ -62510,6 +62533,15 @@
           },
           "expiresAt": {
             "type": "number"
+          },
+          "targetRealm": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "app"
+            ],
+            "nullable": true,
+            "title": "target account realm (null = neutral)"
           },
           "account": {
             "$ref": "#/components/schemas/QrScanAccountDTO"

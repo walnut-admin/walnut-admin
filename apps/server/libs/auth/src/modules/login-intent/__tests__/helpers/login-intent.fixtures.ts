@@ -78,7 +78,11 @@ export function loginIntentCachePrefix(): string {
 
 export async function createQr(
   service: LoginIntentTicketService,
-  options: { replace?: boolean; webDeviceId?: string } = {},
+  options: {
+    replace?: boolean
+    webDeviceId?: string
+    targetRealm?: 'admin' | 'app' | null
+  } = {},
 ) {
   const result = await service.create({
     kind: LoginIntentKind.QR,
@@ -87,6 +91,7 @@ export async function createQr(
       deviceId: options.webDeviceId ?? WEB_CONTEXT.deviceId,
     },
     replace: options.replace,
+    targetRealm: options.targetRealm,
   })
   if (!result.ok) {
     throw new Error(`createQr failed: ${result.error.reason}`)

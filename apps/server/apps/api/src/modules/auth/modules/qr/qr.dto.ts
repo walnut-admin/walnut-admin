@@ -1,3 +1,4 @@
+import type { IWalnutAdminRealm } from '@walnut/contract'
 import { LoginIntentState } from '@walnut-server/auth'
 import {
   WalnutAdminDecoratorFieldBoolean,
@@ -6,6 +7,7 @@ import {
   WalnutAdminDecoratorFieldObject,
   WalnutAdminDecoratorFieldString,
 } from '@walnut-server/decorators/field'
+import { Realm } from '@walnut/contract'
 
 /**
  * QR 登录的 wire DTO（Q1）。
@@ -36,6 +38,16 @@ export class QrTicketRequestDTO {
     swaggerOptions: { title: 'replace active ticket for this web device' },
   })
   replace?: boolean
+
+  /** 可选目标账号域；缺省为中立票（确认端 realm 须落在 allowedRealms） */
+  @WalnutAdminDecoratorFieldEnum(() => Realm, {
+    validateOptions: { optional: true },
+    swaggerOptions: {
+      nullable: true,
+      title: 'target account realm (admin / app); omitted = neutral ticket',
+    },
+  })
+  targetRealm?: IWalnutAdminRealm | null
 }
 
 export class QrTicketRefRequestDTO {
@@ -91,6 +103,12 @@ export class QrTicketResponseDTO {
 
   @WalnutAdminDecoratorFieldNumber({})
   version: number
+
+  @WalnutAdminDecoratorFieldEnum(() => Realm, {
+    validateOptions: { optional: true },
+    swaggerOptions: { nullable: true, title: 'target account realm (null = neutral)' },
+  })
+  targetRealm: IWalnutAdminRealm | null
 }
 
 export class QrStatusApprovedDTO {
@@ -114,6 +132,12 @@ export class QrStatusResponseDTO {
 
   @WalnutAdminDecoratorFieldNumber({})
   version: number
+
+  @WalnutAdminDecoratorFieldEnum(() => Realm, {
+    validateOptions: { optional: true },
+    swaggerOptions: { nullable: true, title: 'target account realm (null = neutral)' },
+  })
+  targetRealm: IWalnutAdminRealm | null
 
   /** APPROVED 后出现；只含掩码账号，不含 userId / 原始用户名 / token */
   @WalnutAdminDecoratorFieldObject(QrStatusApprovedDTO, {
@@ -165,6 +189,12 @@ export class QrScanResponseDTO {
 
   @WalnutAdminDecoratorFieldNumber({})
   expiresAt: number
+
+  @WalnutAdminDecoratorFieldEnum(() => Realm, {
+    validateOptions: { optional: true },
+    swaggerOptions: { nullable: true, title: 'target account realm (null = neutral)' },
+  })
+  targetRealm: IWalnutAdminRealm | null
 
   @WalnutAdminDecoratorFieldObject(QrScanAccountDTO, {})
   account: QrScanAccountDTO
