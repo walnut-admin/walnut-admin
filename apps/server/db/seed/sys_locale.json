@@ -19022,5 +19022,469 @@
     "value": "This confirmation will sign in using the realm of the current account; make sure it matches the requesting side.",
     "created_at": "2026-12-16T00:00:00.000Z",
     "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3f72c6b0-f7be-408d-b9dd-1408d284f38f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.title",
+    "value": "登录口令",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "62588ee7-5d46-4653-9fd3-afc38fe10257",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.title",
+    "value": "Login password",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f4b542b6-3fc4-4c2b-bbda-44f84eefe316",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.statusUsable",
+    "value": "已设置可用口令",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "61b52a50-1c08-45ac-8de2-cbda37657eae",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.statusUsable",
+    "value": "Password is set and usable",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b75d7efe-a7ff-4277-bc9d-aed8d2fa1be2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.statusUnset",
+    "value": "尚未设置口令，可通过验证码设置。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "22f77ae8-3f0b-4af8-a43a-c8064d1ca7c8",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.statusUnset",
+    "value": "No password is set. Set one with a verification code.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5d1cecd7-1512-47be-8f90-c9c01edf1c77",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.statusResetRequired",
+    "value": "当前口令为旧格式，需通过验证码重新设置。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e5339171-015e-421b-bdc8-5c934069b512",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.statusResetRequired",
+    "value": "Your current password uses a legacy format and must be reset with a verification code.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "452453a2-33d4-435d-b602-7eeaf738c1ca",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.loadFailed",
+    "value": "加载口令状态失败，请稍后重试。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e0ebb890-6336-45a0-8800-6d4c5528f091",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.loadFailed",
+    "value": "Failed to load password status. Please try again.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7b313af3-a213-4141-aa61-f02f15b96be4",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.changeHint",
+    "value": "修改口令后所有设备上的会话将失效，需要重新登录。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e68a3fe3-1408-408c-b44c-73615fa99aa4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.changeHint",
+    "value": "Changing the password signs out all sessions; you will need to sign in again.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8f58cec2-5321-408b-9c33-78ba2af12695",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.setupHint",
+    "value": "设置口令后所有设备上的会话将失效，需要重新登录。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3837db31-2d0b-4a9c-ab10-e6d1d3565884",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.setupHint",
+    "value": "Setting the password signs out all sessions; you will need to sign in again.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "fa22bf20-7e70-4b52-a398-59513df4a63b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.currentPassword",
+    "value": "当前密码",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6d48f323-816c-4f07-aae0-4dfce44fd043",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.currentPassword",
+    "value": "Current password",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "72a37e48-06a1-4560-8b04-7a91fe135523",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.channel",
+    "value": "验证方式",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0e4374f7-a188-4ee4-b7ac-e7fedfb7de58",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.channel",
+    "value": "Verification method",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ac348e94-42f2-42f0-9b24-4349fa69559d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.code",
+    "value": "验证码",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6c735cff-cc55-4d8b-916d-73c9e16746dc",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.code",
+    "value": "Verification code",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3ec95ac5-2de1-468b-abe0-917259237438",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.sendCode",
+    "value": "获取验证码",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c6470825-cd55-4b4c-9dfc-bafdb9d99d89",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.sendCode",
+    "value": "Send code",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4f8fa2b9-51ed-4e3c-a7e6-70d78e9a7e21",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.codeSent",
+    "value": "验证码已发送，请查收。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "48aa9950-c731-41a0-bcc5-811335c25cee",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.codeSent",
+    "value": "Verification code sent.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "11f44d6e-968f-4785-9c9c-9b94be0fff54",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.codeRequired",
+    "value": "请输入验证码。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c23ec01c-289c-46ad-ba68-958457e1ea77",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.codeRequired",
+    "value": "Please enter the verification code.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4a89b315-b9dc-4eb3-915f-e5670ec0fef5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.changeSubmit",
+    "value": "修改口令",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b178825a-373c-49e5-89fb-913fdadb9ae7",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.changeSubmit",
+    "value": "Change password",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "43cdd247-e026-44b2-844b-c84bc15622ab",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.setSubmit",
+    "value": "设置口令",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e2022efb-7b11-4e0b-bede-a963827825a2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.setSubmit",
+    "value": "Set password",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "775171ff-c6fa-4835-9d8c-d1a9d8b70a5f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.changed",
+    "value": "口令已更新，请重新登录。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "de55b676-0b8c-4621-9c83-3d60acd903e2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.changed",
+    "value": "Password updated. Please sign in again.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5d516fda-0fb9-43fe-90e1-3905898610e5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.set",
+    "value": "口令已设置，请重新登录。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "be2af9d6-d0dd-47a3-9467-a2167c7dc517",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.set",
+    "value": "Password set. Please sign in again.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9172c667-9923-4899-b715-4c166fde0206",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.security.password.saveFailed",
+    "value": "口令更新失败，请稍后重试。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b5163c78-d77e-4915-a30a-8d63f2dfe3d9",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.security.password.saveFailed",
+    "value": "Failed to update password. Please try again.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d62669d5-0f30-4c74-8706-1f47fcc5f75b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.auth.password.empty",
+    "value": "请输入密码。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "bf918bd6-3349-4fad-9ebe-e3a8f46f9ae5",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.auth.password.empty",
+    "value": "Please enter a password.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6917ef4f-f584-4330-8db8-256a1a53cc06",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.auth.password.currentRequired",
+    "value": "请输入当前密码。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "541b77fa-8ad6-4d53-ba31-aac9c87eadc5",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.auth.password.currentRequired",
+    "value": "Please enter your current password.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a745d5b1-f359-4f60-89dd-aa69e524e135",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.auth.password.newRequired",
+    "value": "请输入新密码。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2a62ead8-903a-4667-ace4-5b68ce2934c2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.auth.password.newRequired",
+    "value": "Please enter a new password.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "bf51a81a-3e6e-4434-b65c-351b0cd5485f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.auth.password.confirmRequired",
+    "value": "请再次输入新密码。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e0cee1a1-6f7b-46ed-8984-06714627e84a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.auth.password.confirmRequired",
+    "value": "Please confirm your new password.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5efd7164-6ce6-40c6-adaf-23ebb247e765",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.auth.password.notMatch",
+    "value": "两次输入的密码不一致。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "68ff0a82-0d86-478a-8827-8cb1f9801651",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.auth.password.notMatch",
+    "value": "Passwords do not match.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d6042b8d-284f-4d9f-9a26-e618db672267",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.auth.password.tooShort",
+    "value": "密码长度不能少于 {min} 位。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a98af1bf-e281-46ce-87dc-7b6ff1bd5d66",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.auth.password.tooShort",
+    "value": "Password must be at least {min} characters.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7157474b-38a1-4d5e-981e-bfc8408649ba",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.auth.password.tooLong",
+    "value": "密码长度不能超过 {max} 位。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "feb14571-df58-4505-a47d-7e790d8f8a8d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.auth.password.tooLong",
+    "value": "Password must be at most {max} characters.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "62a0e10f-209d-4ac0-9a78-e8a6be8b4014",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.auth.password.matchesIdentifier",
+    "value": "密码不能与账号相同。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "fd9080bb-969b-43dc-8a65-8ba4b1e164f3",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.auth.password.matchesIdentifier",
+    "value": "Password must not match your account identifier.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "87aa1651-c30c-4207-a018-f83c781b387e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.auth.password.leaked",
+    "value": "该密码已出现在已泄露密码列表中，请更换其他密码。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c087a912-924a-47ed-9503-c2a8f8df7c47",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.auth.password.leaked",
+    "value": "This password appears in a known data breach. Please choose another.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cfb9638a-d696-4f2b-b619-0f2ae1199d8c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "form.app.auth.identifier",
+    "value": "用户名 / 邮箱 / 手机号",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "97b1e752-a46e-444e-9bb8-b2fd53380481",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "form.app.auth.identifier",
+    "value": "Username / Email / Phone",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5307103c-113c-48a4-8fea-822a17827cbe",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "security.opaque.desc.resetRequired",
+    "value": "当前口令为旧格式，请通过「忘记密码」用验证码重新设置。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "874e5147-e0f3-42c2-a2b4-1847aad245ab",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "security.opaque.desc.resetRequired",
+    "value": "Your current password uses a legacy format. Reset it via Forgot Password with a verification code.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
   }
 ]

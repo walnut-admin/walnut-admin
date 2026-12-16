@@ -53,7 +53,6 @@
     "@fontsource/dm-mono": "catalog:",
     "@sentry/replay": "catalog:",
     "@sentry/vue": "catalog:",
-    "@serenity-kit/opaque": "catalog:",
     "@simplewebauthn/browser": "catalog:",
     "@tanstack/vue-virtual": "catalog:",
     "@tinymce/tinymce-vue": "catalog:",

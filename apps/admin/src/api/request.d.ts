@@ -9,11 +9,13 @@ import type {
  * 客户端**登录表单模型** —— 不是 wire 类型，因此不在 `IRequestPayload` 里。
  *
  * OPAQUE 链路里明文 `password` 只用于本地派生 `startLoginRequest` / `finishLoginRequest`：
- * server 永远收不到它（`AuthOpaqueStartSignInDTO` 只有 `userName` + `start`，
- * `AuthOpaqueFinishSignInDTO` 只有 `userName` + `finish`）。早先放在
+ * server 永远收不到它（`AuthOpaqueUnifiedStartLoginDTO` 收 identifier + start，
+ * `AuthOpaqueFinishSignInDTO` 收 canonical userName + finish）。早先放在
  * `IRequestPayload.Auth.Password` 里会让人误以为服务端有 password 入参 —— 移到顶层并改名。
  *
- * `rememberMe` 是纯前端「记住我」开关，不参与任何请求。
+ * 统一 OPAQUE 之后 `userName` 字段承载用户输入的登录标识（账号名 / 已验证邮箱 / 已验证手机号，
+ * 兼容既有表单模型 / 记住我存储）；服务端 start 返回 canonical userName 后才用于协议 finish。
+ * 「记住我」保存的也是用户输入的标识（下次可直接用邮箱 / 手机号登录）。
  */
 export interface LoginFormModel {
   userName: string

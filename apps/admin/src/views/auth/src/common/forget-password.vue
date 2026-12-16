@@ -17,6 +17,10 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { passwordForgetSendAPI } from '@/api/auth/password'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
+import {
+  assertAdminNewPasswordAcceptable,
+  resolveAdminPasswordErrorMessage,
+} from '@/utils/auth/password'
 
 /**
  * 忘记口令：匿名 OTP → OPAQUE 重置。
@@ -134,6 +138,19 @@ async function onSubmit() {
     return
   }
 
+  try {
+    await assertAdminNewPasswordAcceptable(form.value.newPassword, identifier)
+  } catch (error) {
+    const resolved = resolveAdminPasswordErrorMessage(error)
+    const warning = resolved
+      ? resolved.params
+        ? t(resolved.key, resolved.params)
+        : t(resolved.key)
+      : t('app.base.failure')
+    message.warning(warning)
+    return
+  }
+
   loading.value = true
   try {
     await userStoreAuth.ForgetPasswordWithOtp({
@@ -144,6 +161,13 @@ async function onSubmit() {
     })
     message.success(t('app.base.success'))
     close()
+  } catch (error) {
+    const resolved = resolveAdminPasswordErrorMessage(error)
+    if (resolved) {
+      message.warning(resolved.params ? t(resolved.key, resolved.params) : t(resolved.key))
+    } else {
+      console.error(error)
+    }
   } finally {
     loading.value = false
   }

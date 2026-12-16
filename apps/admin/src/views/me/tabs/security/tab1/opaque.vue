@@ -3,10 +3,11 @@ import { useState } from '@walnut/client/hooks/core/useState'
 import { LOGIN_MAX_LENGTH, LOGIN_MIN_LENGTH } from '@walnut/contract'
 import { computed, ref } from 'vue'
 import { useForm } from '@/components/UI/Form'
-import { useAppMsgSuccess } from '@/hooks/component/useMessage'
+import { useAppMsgSuccess, useAppMsgWarning } from '@/hooks/component/useMessage'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreAdapter } from '@/store/modules/app/app-adapter'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
+import { resolveAdminPasswordErrorMessage } from '@/utils/auth/password'
 
 defineOptions({
   name: 'WMeTabSecurityTab1Opaque',
@@ -53,13 +54,16 @@ const [register, { onOpen, onClose }] = useForm<typeof formData.value>({
         )
         useAppMsgSuccess()
         resetFormData()
-      } finally {
+        done()
+      } catch (error) {
+        const resolved = resolveAdminPasswordErrorMessage(error)
+        if (resolved) {
+          useAppMsgWarning(resolved.params ? t(resolved.key, resolved.params) : t(resolved.key))
+          done({ closeModal: false })
+          return
+        }
         done()
       }
-
-      //   const { confirmed, inst } = await useAppConfirm(t('app.base.switchRole.confirm', { roleName: getCurrentRoleName.value }), { maskClosable: false })
-      //   if (confirmed) {
-      //     try {
     },
     onNo: (close) => {
       close()

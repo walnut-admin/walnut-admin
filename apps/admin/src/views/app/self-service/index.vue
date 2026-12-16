@@ -1,19 +1,31 @@
 <script lang="ts" setup>
+import type { IOtpType, IWalnutAdminOpaquePasswordStatus } from '@walnut/contract'
+import type { SelfServicePasswordValidationCode } from './self-service-password'
 import type { AuthSessionItem } from '@/api/auth/session'
 import type { ISessionRow } from '@/views/me/tabs/security/tab3/session-model'
-import { SystemPermissions } from '@walnut/contract'
+import { LOGIN_MAX_LENGTH, LOGIN_MIN_LENGTH, OtpType, SystemPermissions } from '@walnut/contract'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import {
+  opaquePasswordStatusAPI,
+  opaqueReauthOtpSendAPI,
+  opaqueReauthOtpVerifyAPI,
+} from '@/api/auth/opaque'
 import { listSessionsAPI, revokeAllSessionsAPI, revokeSessionAPI } from '@/api/auth/session'
 import { updateProfileAPI } from '@/api/system/user_me'
 import { updatePreferenceBasicAPI, updateThemePreferenceAPI } from '@/api/system/user_preference'
 import { useAppConfirm } from '@/hooks/component/useConfirm'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
+import { useAppI18n } from '@/locales/index'
 import { useAppStoreLocale } from '@/store/modules/app/app-locale'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
+import {
+  assertAdminNewPasswordAcceptable,
+  resolveAdminPasswordErrorMessage,
+} from '@/utils/auth/password'
 import { isVisitorOnlyUser } from '@/utils/auth/visitor'
 import {
   listSessionRows,
@@ -22,16 +34,22 @@ import {
 } from '@/views/me/tabs/security/tab3/session-model'
 import { useSelfServiceText } from './messages'
 import { buildProfileUpdatePayload, createSelfServiceProfileForm } from './self-service'
+import {
+  resolveSelfServicePasswordMode,
+  resolveSelfServicePasswordStatusKey,
+  validateSelfServicePasswordForm,
+} from './self-service-password'
 
 /**
- * app realm 最小自助页（计划 §5.4）：账号信息 + 会话管理 + 偏好（基础/主题）+ 退出；
- * 不调用任何 admin-only MFA / 设备 / 身份绑定 / 锁屏接口；口令区暂为统一 OPAQUE 接入占位。
+ * app realm 最小自助页（计划 §5.4）：账号信息 + 口令（统一 OPAQUE）+ 会话管理 + 偏好 + 退出；
+ * 不调用任何 admin-only MFA / 设备 / 身份绑定 / 锁屏接口。
  */
 defineOptions({
   name: 'AppSelfService',
 })
 
 const { t } = useSelfServiceText()
+const { t: tGlobal } = useAppI18n()
 
 const userStoreProfile = useAppStoreUserProfile()
 const userStorePermission = useAppStoreUserPermission()
@@ -69,6 +87,186 @@ const onSaveProfile = withErrorBoundary('AppSelfService.onSaveProfile', async ()
     profileError.value = t('profileSaveFailed')
   } finally {
     profileSaving.value = false
+  }
+})
+
+const passwordStatus = ref<IWalnutAdminOpaquePasswordStatus | null>(null)
+const passwordStatusLoading = ref(false)
+const passwordStatusError = ref('')
+const passwordSubmitting = ref(false)
+const passwordError = ref('')
+const passwordNotice = ref('')
+const passwordForm = reactive({
+  currentPassword: '',
+  newPassword: '',
+  confirmPassword: '',
+})
+const reauthChannel = ref<IOtpType>(OtpType.EMAIL)
+const reauthCode = ref('')
+const reauthSending = ref(false)
+const reauthCountdown = ref(0)
+let reauthTimer: ReturnType<typeof setInterval> | null = null
+
+const passwordMode = computed(() => resolveSelfServicePasswordMode(passwordStatus.value))
+const passwordStatusKey = computed(() => resolveSelfServicePasswordStatusKey(passwordStatus.value))
+const passwordStatusText = computed(() => {
+  if (passwordStatusKey.value === 'usable') return t('passwordStatusUsable')
+  if (passwordStatusKey.value === 'resetRequired') return t('passwordStatusResetRequired')
+  return t('passwordStatusUnset')
+})
+
+function describePasswordValidation(code: SelfServicePasswordValidationCode): string {
+  switch (code) {
+    case 'currentRequired':
+      return t('passwordCurrentRequired')
+    case 'newRequired':
+      return t('passwordNewRequired')
+    case 'confirmRequired':
+      return t('passwordConfirmRequired')
+    case 'notMatch':
+      return t('passwordNotMatch')
+    case 'empty':
+    case 'whitespace':
+      return t('passwordEmpty')
+    case 'tooShort':
+      return t('passwordTooShort', { min: LOGIN_MIN_LENGTH })
+    case 'tooLong':
+      return t('passwordTooLong', { max: LOGIN_MAX_LENGTH })
+    case 'matchesIdentifier':
+      return t('passwordMatchesIdentifier')
+  }
+}
+
+function describePasswordActionError(error: unknown): string {
+  const resolved = resolveAdminPasswordErrorMessage(error)
+  if (resolved) {
+    return resolved.params ? tGlobal(resolved.key, resolved.params) : tGlobal(resolved.key)
+  }
+
+  if (error !== null && typeof error === 'object') {
+    const msg = (error as { msg?: unknown }).msg ?? (error as { message?: unknown }).message
+    if (typeof msg === 'string' && msg !== '') return msg
+  }
+
+  return t('passwordSaveFailed')
+}
+
+function stopReauthCountdown() {
+  if (reauthTimer !== null) {
+    clearInterval(reauthTimer)
+    reauthTimer = null
+  }
+}
+
+function startReauthCountdown() {
+  stopReauthCountdown()
+  reauthCountdown.value = 60
+  reauthTimer = setInterval(() => {
+    reauthCountdown.value -= 1
+    if (reauthCountdown.value <= 0) {
+      reauthCountdown.value = 0
+      stopReauthCountdown()
+    }
+  }, 1000)
+}
+
+async function loadPasswordStatus() {
+  if (passwordStatusLoading.value) return
+
+  passwordStatusLoading.value = true
+  passwordStatusError.value = ''
+
+  try {
+    passwordStatus.value = await opaquePasswordStatusAPI()
+  } catch {
+    passwordStatusError.value = t('passwordLoadFailed')
+  } finally {
+    passwordStatusLoading.value = false
+  }
+}
+
+const onSendReauthCode = withErrorBoundary('AppSelfService.onSendReauthCode', async () => {
+  if (reauthSending.value || reauthCountdown.value > 0) return
+
+  passwordError.value = ''
+  passwordNotice.value = ''
+  reauthSending.value = true
+
+  try {
+    await opaqueReauthOtpSendAPI({ type: reauthChannel.value })
+    passwordNotice.value = t('codeSent')
+    startReauthCountdown()
+  } catch (error) {
+    passwordError.value = describePasswordActionError(error)
+  } finally {
+    reauthSending.value = false
+  }
+})
+
+const onSubmitPassword = withErrorBoundary('AppSelfService.onSubmitPassword', async () => {
+  if (passwordSubmitting.value || passwordStatus.value === null) return
+
+  passwordError.value = ''
+  passwordNotice.value = ''
+  const identifier = userStoreProfile.getUserName ?? ''
+  const mode = passwordMode.value
+
+  if (mode === 'setup' && reauthCode.value.trim() === '') {
+    passwordError.value = t('codeRequired')
+    return
+  }
+
+  const validation = validateSelfServicePasswordForm({
+    mode,
+    currentPassword: passwordForm.currentPassword,
+    newPassword: passwordForm.newPassword,
+    confirmPassword: passwordForm.confirmPassword,
+    identifier,
+  })
+
+  if (!validation.ok && validation.code !== null) {
+    passwordError.value = describePasswordValidation(validation.code)
+    return
+  }
+
+  passwordSubmitting.value = true
+
+  try {
+    if (mode === 'change') {
+      await userStoreAuth.changePasswordWithOpaque(
+        passwordForm.currentPassword,
+        passwordForm.newPassword,
+      )
+      useAppMsgSuccess(t('passwordChanged'))
+    } else {
+      // 先做策略 + 泄露检查再消费 OTP：不合规 / 命中泄露时保留验证码可立即重试
+      try {
+        await assertAdminNewPasswordAcceptable(passwordForm.newPassword, identifier)
+      } catch (error) {
+        passwordError.value = describePasswordActionError(error)
+        return
+      }
+
+      const ticket = await opaqueReauthOtpVerifyAPI({
+        type: reauthChannel.value,
+        verifyCode: reauthCode.value.trim(),
+      })
+      await userStoreAuth.registerPasswordWithOpaque(passwordForm.newPassword, ticket.reauthToken, {
+        passwordChecked: true,
+      })
+      useAppMsgSuccess(t('passwordSet'))
+    }
+
+    passwordForm.currentPassword = ''
+    passwordForm.newPassword = ''
+    passwordForm.confirmPassword = ''
+    reauthCode.value = ''
+    // 服务端改密 / 设置成功后已撤销全部会话：本地清态并回登录页
+    await userStoreAuth.Signout(false)
+  } catch (error) {
+    passwordError.value = describePasswordActionError(error)
+  } finally {
+    passwordSubmitting.value = false
   }
 })
 
@@ -194,9 +392,12 @@ const onSignout = withErrorBoundary('AppSelfService.onSignout', async () => {
 
 onMounted(() => {
   void loadSessions()
+  void loadPasswordStatus()
   // 语言列表为公共只读接口；失败不影响自助页其余功能
   void appStoreLocale.onGetLangListPublic().catch(() => {})
 })
+
+onBeforeUnmount(stopReauthCountdown)
 </script>
 
 <template>
@@ -246,9 +447,117 @@ onMounted(() => {
       </n-card>
 
       <n-card :title="t('securityTitle')" size="small">
-        <n-alert type="info" :show-icon="false">
-          {{ t('passwordPlaceholder') }}
-        </n-alert>
+        <div class="flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-sm font-medium">{{ t('passwordTitle') }}</span>
+            <n-button size="small" :loading="passwordStatusLoading" @click="loadPasswordStatus">
+              {{ t('refresh') }}
+            </n-button>
+          </div>
+
+          <n-alert v-if="passwordStatusError" type="error">
+            <div class="flex items-center justify-between gap-3">
+              <span>{{ passwordStatusError }}</span>
+              <n-button size="small" @click="loadPasswordStatus">{{ t('refresh') }}</n-button>
+            </div>
+          </n-alert>
+
+          <div
+            v-else-if="passwordStatusLoading && passwordStatus === null"
+            class="flex justify-center py-6"
+          >
+            <n-spin size="large" />
+          </div>
+
+          <template v-else-if="passwordStatus">
+            <n-alert :type="passwordStatusKey === 'usable' ? 'success' : 'info'" :show-icon="false">
+              {{ passwordStatusText }}
+            </n-alert>
+
+            <n-text depth="3" class="text-sm">
+              {{ passwordMode === 'change' ? t('passwordChangeHint') : t('passwordSetupHint') }}
+            </n-text>
+
+            <n-form label-placement="left" label-width="120" :disabled="passwordSubmitting">
+              <n-form-item v-if="passwordMode === 'change'" :label="t('currentPassword')">
+                <n-input
+                  v-model:value="passwordForm.currentPassword"
+                  type="password"
+                  show-password-on="click"
+                  autocomplete="current-password"
+                />
+              </n-form-item>
+
+              <template v-else>
+                <n-form-item :label="t('reauthChannel')">
+                  <n-radio-group
+                    v-model:value="reauthChannel"
+                    :disabled="reauthSending || passwordSubmitting"
+                  >
+                    <n-radio-button :value="OtpType.EMAIL">
+                      {{ t('emailAddress') }}
+                    </n-radio-button>
+                    <n-radio-button :value="OtpType.SMS">
+                      {{ t('phoneNumber') }}
+                    </n-radio-button>
+                  </n-radio-group>
+                </n-form-item>
+
+                <n-form-item :label="t('codeLabel')">
+                  <n-space :wrap="false" class="w-full">
+                    <n-input
+                      v-model:value="reauthCode"
+                      class="flex-1"
+                      autocomplete="one-time-code"
+                    />
+                    <n-button
+                      :disabled="reauthSending || reauthCountdown > 0 || passwordSubmitting"
+                      :loading="reauthSending"
+                      @click="onSendReauthCode"
+                    >
+                      {{ reauthCountdown > 0 ? `${reauthCountdown}s` : t('sendCode') }}
+                    </n-button>
+                  </n-space>
+                </n-form-item>
+              </template>
+
+              <n-form-item :label="t('newPassword')">
+                <n-input
+                  v-model:value="passwordForm.newPassword"
+                  type="password"
+                  show-password-on="click"
+                  :minlength="LOGIN_MIN_LENGTH"
+                  :maxlength="LOGIN_MAX_LENGTH"
+                  autocomplete="new-password"
+                />
+              </n-form-item>
+
+              <n-form-item :label="t('confirmPassword')">
+                <n-input
+                  v-model:value="passwordForm.confirmPassword"
+                  type="password"
+                  show-password-on="click"
+                  :minlength="LOGIN_MIN_LENGTH"
+                  :maxlength="LOGIN_MAX_LENGTH"
+                  autocomplete="new-password"
+                />
+              </n-form-item>
+            </n-form>
+
+            <n-alert v-if="passwordNotice" type="success" :show-icon="false">
+              {{ passwordNotice }}
+            </n-alert>
+            <n-alert v-if="passwordError" type="error" :show-icon="true">
+              {{ passwordError }}
+            </n-alert>
+
+            <div>
+              <n-button type="primary" :loading="passwordSubmitting" @click="onSubmitPassword">
+                {{ passwordMode === 'change' ? t('changePasswordSubmit') : t('setPasswordSubmit') }}
+              </n-button>
+            </div>
+          </template>
+        </div>
       </n-card>
 
       <n-card :title="t('sessionsTitle')" size="small">

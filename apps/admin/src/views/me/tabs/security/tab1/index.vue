@@ -34,6 +34,16 @@ function onSetPassword() {
   opaqueRef.value?.onOpen()
 }
 
+function getOpaqueDescription() {
+  const password = status.value.password
+  if (password?.set && password?.usable === false) {
+    return t('security.opaque.desc.resetRequired')
+  }
+  return password?.set
+    ? t('security.opaque.desc', { userName: userStoreProfile.getUserName })
+    : t('security.opaque.desc.unset')
+}
+
 function getIconType(item?: MeSecurityTab1Status['phoneNumber']) {
   if (item?.bound && item?.verified) return 'info'
   if (item?.bound && !item?.verified) return 'warning'
@@ -166,7 +176,13 @@ onBeforeMount(onInit)
       </template>
       <template #suffix>
         <n-button
-          :type="status.password?.set ? 'primary' : 'warning'"
+          :type="
+            status.password?.set
+              ? status.password?.usable === false
+                ? 'warning'
+                : 'primary'
+              : 'warning'
+          "
           size="small"
           @click="onSetPassword"
         >
@@ -175,11 +191,7 @@ onBeforeMount(onInit)
       </template>
       <n-thing
         :title="$t('app.security.opaque')"
-        :description="
-          status.password?.set
-            ? $t('security.opaque.desc', { userName: userStoreProfile.getUserName })
-            : $t('security.opaque.desc.unset')
-        "
+        :description="getOpaqueDescription()"
         description-class="text-sm text-gray-400"
       />
       <WMeTabSecurityTab1Opaque ref="opaqueRef" />

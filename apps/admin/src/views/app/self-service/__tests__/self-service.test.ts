@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { SELF_SERVICE_TEXTS } from '../messages'
 import { buildProfileUpdatePayload, createSelfServiceProfileForm } from '../self-service'
+import {
+  resolveSelfServicePasswordMode,
+  resolveSelfServicePasswordStatusKey,
+  validateSelfServicePasswordForm,
+} from '../self-service-password'
 
 describe('app self-service pure helpers', () => {
   it('creates a profile form from partial profile fields', () => {
@@ -32,5 +37,86 @@ describe('app self-service pure helpers', () => {
       expect(zh, `${key} zh`).toBeTruthy()
       expect(en, `${key} en`).toBeTruthy()
     }
+  })
+})
+
+describe('app self-service password card helpers', () => {
+  it('usable → change mode；未设置 / legacy 需重置 → setup 模式', () => {
+    expect(resolveSelfServicePasswordMode({ set: true, usable: true, resetRequired: false })).toBe(
+      'change',
+    )
+    expect(
+      resolveSelfServicePasswordMode({ set: false, usable: false, resetRequired: false }),
+    ).toBe('setup')
+    expect(resolveSelfServicePasswordMode({ set: true, usable: false, resetRequired: true })).toBe(
+      'setup',
+    )
+    expect(resolveSelfServicePasswordMode(null)).toBe('setup')
+  })
+
+  it('状态文案 key 区分可用 / legacy 需重置 / 未设置', () => {
+    expect(
+      resolveSelfServicePasswordStatusKey({ set: true, usable: true, resetRequired: false }),
+    ).toBe('usable')
+    expect(
+      resolveSelfServicePasswordStatusKey({ set: true, usable: false, resetRequired: true }),
+    ).toBe('resetRequired')
+    expect(
+      resolveSelfServicePasswordStatusKey({ set: false, usable: false, resetRequired: false }),
+    ).toBe('unset')
+  })
+
+  it('改密表单：当前密码必填，两次新密码一致且满足策略', () => {
+    const base = {
+      mode: 'change' as const,
+      currentPassword: 'old-password',
+      newPassword: 'new-password-1',
+      confirmPassword: 'new-password-1',
+      identifier: 'alice',
+    }
+
+    expect(validateSelfServicePasswordForm(base)).toEqual({ ok: true, code: null })
+    expect(validateSelfServicePasswordForm({ ...base, currentPassword: '  ' })).toEqual({
+      ok: false,
+      code: 'currentRequired',
+    })
+    expect(validateSelfServicePasswordForm({ ...base, newPassword: '' })).toEqual({
+      ok: false,
+      code: 'newRequired',
+    })
+    expect(validateSelfServicePasswordForm({ ...base, confirmPassword: '' })).toEqual({
+      ok: false,
+      code: 'confirmRequired',
+    })
+    expect(validateSelfServicePasswordForm({ ...base, confirmPassword: 'other-password' })).toEqual(
+      { ok: false, code: 'notMatch' },
+    )
+    expect(
+      validateSelfServicePasswordForm({ ...base, newPassword: 'short', confirmPassword: 'short' }),
+    ).toEqual({ ok: false, code: 'tooShort' })
+    expect(
+      validateSelfServicePasswordForm({
+        ...base,
+        newPassword: 'alice-account',
+        confirmPassword: 'alice-account',
+        identifier: 'alice-account',
+      }),
+    ).toEqual({ ok: false, code: 'matchesIdentifier' })
+  })
+
+  it('设置表单：不要求当前密码，但仍校验新密码与确认', () => {
+    const base = {
+      mode: 'setup' as const,
+      currentPassword: '',
+      newPassword: 'new-password-1',
+      confirmPassword: 'new-password-1',
+      identifier: 'alice',
+    }
+
+    expect(validateSelfServicePasswordForm(base)).toEqual({ ok: true, code: null })
+    expect(validateSelfServicePasswordForm({ ...base, confirmPassword: 'different' })).toEqual({
+      ok: false,
+      code: 'notMatch',
+    })
   })
 })

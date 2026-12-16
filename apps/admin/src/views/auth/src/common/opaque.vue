@@ -64,9 +64,12 @@ const [register, { validate }] = useForm<typeof accountFormData.value>({
       },
       componentProp: {
         clearable: true,
+        placeholder: t('form.app.auth.identifier'),
         inputProps: {
           autocomplete: 'username',
-          // E2E 稳定选择器：登录用户名输入框（真实 <input> 上；文案与 CSS 类都可能变）
+          placeholder: t('form.app.auth.identifier'),
+          'aria-label': t('form.app.auth.identifier'),
+          // E2E 稳定选择器：登录用户名/邮箱/手机号输入框（真实 <input> 上；文案与 CSS 类都可能变）
           'data-testid': 'login-username',
         },
       },
