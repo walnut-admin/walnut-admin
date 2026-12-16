@@ -179,6 +179,39 @@ function validCollections(): Record<string, unknown> {
         setting_value: '[]',
         setting_type: 'functional',
       }),
+      // BE-02：OTP 通道的 admin realm 自助注册开关必须显式默认关闭
+      row('22222222-2222-5222-8222-222222222223', {
+        setting_name: '邮箱验证码',
+        setting_key: 'app.auth.email',
+        setting_value: JSON.stringify({
+          authEnable: 0,
+          newUserSignup: 0,
+          adminSignup: 0,
+          sendEnable: 0,
+          verifyFigure: 6,
+          verifyTtl: 300,
+          sendLimit: 5,
+          sendTtl: 600,
+          dailyLimit: 0,
+        }),
+        setting_type: 'auth',
+      }),
+      row('22222222-2222-5222-8222-222222222224', {
+        setting_name: '短信验证码',
+        setting_key: 'app.auth.phone',
+        setting_value: JSON.stringify({
+          authEnable: 0,
+          newUserSignup: 0,
+          adminSignup: 0,
+          sendEnable: 0,
+          verifyFigure: 6,
+          verifyTtl: 300,
+          sendLimit: 5,
+          sendTtl: 600,
+          dailyLimit: 0,
+        }),
+        setting_type: 'auth',
+      }),
     ],
     sys_dict_data: dict.sys_dict_data,
     sys_dict_type: dict.sys_dict_type,
@@ -385,6 +418,27 @@ describe('collectFindings —— 反例（每条判据都要能红）', () => {
       }),
     ]
     expect(details(makeRepo(notArray))).toContain('value 必须是 JSON 字符串数组')
+  })
+
+  it('be-02：app.auth.email / app.auth.phone 必须显式带 adminSignup=0（默认关闭）', () => {
+    for (const key of ['app.auth.email', 'app.auth.phone'] as const) {
+      const missing = validCollections()
+      missing.app_setting = (missing.app_setting as Array<Record<string, unknown>>).filter(
+        (item) => item.setting_key !== key,
+      )
+      expect(details(makeRepo(missing)), key).toContain(`缺少显式默认行 ${key}`)
+
+      const enabled = validCollections()
+      const rows = enabled.app_setting as Array<Record<string, unknown>>
+      const target = rows.find((item) => item.setting_key === key)
+      if (target === undefined) throw new Error(`夹具缺少 ${key}`)
+      target.setting_value = JSON.stringify({
+        authEnable: 0,
+        newUserSignup: 0,
+        adminSignup: 1,
+      })
+      expect(details(makeRepo(enabled)), key).toContain(`${key} 形态不对`)
+    }
   })
 
   it('引用完整性：菜单的 pid 指向不存在的菜单', () => {

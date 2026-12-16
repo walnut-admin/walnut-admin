@@ -99,6 +99,28 @@ export const FORBIDDEN_COLLECTIONS = [
 ]
 
 /**
+ * OTP 通道配置（`app.auth.email` / `app.auth.phone`）的 `adminSignup` 默认行：
+ * BE-02 把 admin realm 自助注册收紧为显式开关；seed 必须显式写 0（关闭），不能靠
+ * 旧配置行缺字段时的「undefined ⇒ false」兜底 —— 那样无法机械区分「显式关闭」与
+ * 「忘记配置」，运营开启前没有可改的锚点。
+ */
+function validateAdminSignupDefault(key: string): (value: string) => string | null {
+  return (value) => {
+    try {
+      const parsed = JSON.parse(value) as unknown
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
+        return 'value 必须是 JSON 对象（如 {"authEnable":0,"adminSignup":0}）'
+      const adminSignup = (parsed as { adminSignup?: unknown }).adminSignup
+      if (adminSignup !== 0)
+        return `${key} 的 adminSignup 必须是显式 0（BE-02：admin realm 自助注册默认关闭；收到 ${JSON.stringify(adminSignup)}）`
+      return null
+    } catch {
+      return 'value 不是合法 JSON（getAuthEmailConfig / getAuthSmsConfig 会回落默认值，seed 配置不生效）'
+    }
+  }
+}
+
+/**
  * `app_setting` 里必须存在的显式默认行。
  *
  * 为什么进机械门禁：`app.global.ipBlackList` 是永久 IP 黑名单的**唯一写回锚点** ——
@@ -106,7 +128,7 @@ export const FORBIDDEN_COLLECTIONS = [
  * 不存在的 key 静默 no-op（对齐 Mongo findOneAndUpdate 语义）。零配置部署只跑 migration 时，
  * 黑名单永远不会真正积累，扫描器每次只拿到 40610、IP 不被记住，读取腿还会把缺失键兜底成
  * `[]` —— 问题完全静默。seed 是唯一能补上这一行的通道，所以「这一行在 seed 里」本身必须是
- * 可机械核对的判据，不能靠人记得。
+ * 可机械核对的判据，不能靠人记得。OTP 的 `adminSignup` 默认 0 同属「必须显式锚定」的决策。
  */
 export const REQUIRED_APP_SETTING_KEYS: ReadonlyArray<{
   key: string
@@ -124,6 +146,14 @@ export const REQUIRED_APP_SETTING_KEYS: ReadonlyArray<{
         return 'value 不是合法 JSON（读腿 JSON.parse 会兜底成 []，黑名单静默失效）'
       }
     },
+  },
+  {
+    key: 'app.auth.email',
+    validate: validateAdminSignupDefault('app.auth.email'),
+  },
+  {
+    key: 'app.auth.phone',
+    validate: validateAdminSignupDefault('app.auth.phone'),
   },
 ]
 
@@ -982,7 +1012,7 @@ function appSettingFindings(rows: Row[] | undefined, seedDir: string): SeedFindi
     if (row === undefined) {
       findings.push({
         file: `${seedDir}/app_setting.json`,
-        detail: `缺少显式默认行 ${requirement.key}（写腿对缺失键静默 no-op，永久黑名单永远不会积累）`,
+        detail: `缺少显式默认行 ${requirement.key}（seed 必须显式给出该默认值，缺行会退回代码兜底或静默失效）`,
       })
       continue
     }
