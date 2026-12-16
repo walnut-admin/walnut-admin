@@ -1,5 +1,15 @@
 import type { WalnutTxContext } from '@walnut-server/db'
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query, Request } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Optional,
+  Post,
+  Query,
+  Request,
+} from '@nestjs/common'
 import { ApiQuery, ApiTags } from '@nestjs/swagger'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { getWalnutAdminCookie } from '@walnut-server/cookie'
@@ -12,6 +22,7 @@ import type {
 } from '@walnut-server/security'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { RequireRealm, WalnutAdminDecoratorUser } from '@walnut-server/guards'
+import { AuthMetricsService } from '@walnut-server/observability'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
 import {
   getOperationStrategy,
@@ -20,14 +31,27 @@ import {
   SecuritySensitiveVerifyRequestDTO,
   WalnutAdminConstSecurityLevel,
   WalnutAdminConstSecuritySensitiveType,
+  WalnutAdminConstVerifyMethod,
 } from '@walnut-server/security'
-import { Realm, SecurityRoutes } from '@walnut/contract'
+import { Realm, SecurityRoutes, VERIFY_CODE_LENGTH } from '@walnut/contract'
+
+/** TOTP 是 6 位纯数字，其余长度/字符按备用码尝试计（与服务内先 TOTP 后备用码回落同口径） */
+function resolveMfaVerifyFactor(code: string | undefined): string {
+  if (typeof code !== 'string' || code.length === 0) {
+    return 'unknown'
+  }
+  return code.length === VERIFY_CODE_LENGTH && /^\d+$/.test(code) ? 'totp' : 'backup_code'
+}
 
 @Controller(SecurityRoutes.SENSITIVE)
 @ApiTags('security/sensitive')
 @RequireRealm(Realm.ADMIN)
 export class SecuritySensitiveController {
-  constructor(private readonly sensitiveService: SecuritySensitiveService) {}
+  constructor(
+    private readonly sensitiveService: SecuritySensitiveService,
+    // @Optional：纯单测只构造前一个参数，不装观测模块时静默跳过。
+    @Optional() private readonly authMetrics?: AuthMetricsService,
+  ) {}
 
   /**
    * Check verification status for a security level
@@ -109,19 +133,44 @@ export class SecuritySensitiveController {
     }
 
     const strategy = getOperationStrategy(dto.level, operationType)
+    const isMfaVerify = dto.method === WalnutAdminConstVerifyMethod.MFA
+    const metricRealm = req.auth?.subject?.realm ?? user.realm ?? 'unknown'
+    const metricClientType = req.auth?.subject?.clientType ?? user.ct ?? 'unknown'
+    const metricFactor = resolveMfaVerifyFactor(dto.credential)
 
-    await this.sensitiveService.verifyAndGrantPermission(
-      user.userId,
-      deviceId,
-      dto.level,
-      operationType,
-      dto.method,
-      dto.credential,
-      strategy.supportedMethods,
-      // B7c 归一：security/sensitive 收口 —— 传 ctx.em（写腿全在 Redis / 已迁 PG 的
-      // identity 读腿，事务句柄签名随批次迁 em；上游 em 形参未接线，见 service 注释）
-      ctx.em,
-    )
+    try {
+      await this.sensitiveService.verifyAndGrantPermission(
+        user.userId,
+        deviceId,
+        dto.level,
+        operationType,
+        dto.method,
+        dto.credential,
+        strategy.supportedMethods,
+        // B7c 归一：security/sensitive 收口 —— 传 ctx.em（写腿全在 Redis / 已迁 PG 的
+        // identity 读腿，事务句柄签名随批次迁 em；上游 em 形参未接线，见 service 注释）
+        ctx.em,
+      )
+    } catch (error) {
+      if (isMfaVerify) {
+        this.authMetrics?.recordMfaVerify({
+          realm: metricRealm,
+          clientType: metricClientType,
+          factor: metricFactor,
+          success: false,
+        })
+      }
+      throw error
+    }
+
+    if (isMfaVerify) {
+      this.authMetrics?.recordMfaVerify({
+        realm: metricRealm,
+        clientType: metricClientType,
+        factor: metricFactor,
+        success: true,
+      })
+    }
 
     return true
   }

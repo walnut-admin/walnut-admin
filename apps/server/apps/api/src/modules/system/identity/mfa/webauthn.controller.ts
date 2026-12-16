@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Post,
   Req,
   UseGuards,
@@ -42,6 +43,7 @@ import {
   SysUserMfaWebauthnRegisterVerifyDTO,
   SysUserMfaWebauthnService,
 } from '@walnut-server/identity'
+import { AuthMetricsService } from '@walnut-server/observability'
 import { ClientType, Realm, SystemRoutes } from '@walnut/contract'
 
 @Controller(SystemRoutes.USER_MFA_WEBAUTHN)
@@ -62,6 +64,8 @@ export class SysUserMfaWebauthnController {
     private readonly userMfaWebauthnService: SysUserMfaWebauthnService,
     private readonly authCookieService: AuthCookieService,
     private readonly authAuditService: AuthAuditService,
+    // @Optional：纯单测只构造前三个参数，不装观测模块时静默跳过。
+    @Optional() private readonly authMetrics?: AuthMetricsService,
   ) {}
 
   @Get('list')
@@ -204,11 +208,36 @@ export class SysUserMfaWebauthnController {
     // B7b 归一：mfa 表写腿迁 PG —— 双句柄收成单 em
     // revoke-and-insert：verify 轮换 RT —— 新 jti 回种 cookie，
     // 否则客户端旧 jti 已撤销、下次 refresh 必 40102
-    const {
-      accessToken,
-      jti: newJti,
-      clientType: rowClientType,
-    } = await this.userMfaWebauthnService.verifyAuthentication(jti, deviceId, user, dto, ctx.em)
+    const metricRealm = req.auth?.subject?.realm ?? user.realm ?? 'unknown'
+    const metricClientType = req.auth?.subject?.clientType ?? user.ct ?? 'unknown'
+
+    let verification: Awaited<ReturnType<SysUserMfaWebauthnService['verifyAuthentication']>>
+    try {
+      verification = await this.userMfaWebauthnService.verifyAuthentication(
+        jti,
+        deviceId,
+        user,
+        dto,
+        ctx.em,
+      )
+    } catch (error) {
+      this.authMetrics?.recordMfaVerify({
+        realm: metricRealm,
+        clientType: metricClientType,
+        factor: 'webauthn',
+        success: false,
+      })
+      throw error
+    }
+
+    this.authMetrics?.recordMfaVerify({
+      realm: metricRealm,
+      clientType: metricClientType,
+      factor: 'webauthn',
+      success: true,
+    })
+
+    const { accessToken, jti: newJti, clientType: rowClientType } = verification
     this.authCookieService.setRTJtiCookie(req, newJti)
 
     return new AuthTokenRotationDTO({

@@ -6,7 +6,7 @@ import { AUTH_BUS_EVENT_TYPES } from '../event-bus/event-bus.types'
  * Auth 指标名与标签白名单 —— R3-B0 的基数约束真源。
  *
  * 只有枚举 / 受控值可以进标签：realm、client_type、method、result、code、scope、source、
- * stage、decision、reason、job；
+ * stage、decision、reason、job、factor；
  * 禁止 userId / jti / sessionId / deviceId / IP / 邮箱 / 手机号 / 原始 URL / 异常消息。
  * 每个指标显式声明标签集合，新增标签必须同时改本文件（单测会红）。
  * 指标名统一 `walnut_auth_`；默认进程指标由 `MetricsService` 用 `walnut_` 前缀注册。
@@ -17,6 +17,11 @@ export const AUTH_METRIC_NAMES = {
   sessionsActive: 'walnut_auth_sessions_active',
   /** 登录尝试（成功 / 失败统一入口：SysLogAuthSharedService.recordAuth） */
   loginAttempts: 'walnut_auth_login_attempts_total',
+  /**
+   * MFA 第二因子校验结果（成功 / 失败）：按 realm、client_type、factor 分桶。
+   * 失败率 = failure / (success + failure)，供 30 天观察 runbook 使用。
+   */
+  mfaVerify: 'walnut_auth_mfa_verify_total',
   /** 40120-40124 受控拒绝 */
   securityErrors: 'walnut_auth_security_errors_total',
   /** RT 重用检测（宽限期外） */
@@ -68,6 +73,7 @@ export const AUTH_METRIC_LABELS: Readonly<
 > = {
   sessionsActive: ['realm', 'client_type'],
   loginAttempts: ['method', 'realm', 'client_type', 'result'],
+  mfaVerify: ['realm', 'client_type', 'factor', 'result'],
   securityErrors: ['code', 'scope'],
   rtReuse: ['client_type'],
   authzVersionMismatch: ['source'],
@@ -94,6 +100,7 @@ export const ALLOWED_AUTH_LABEL_NAMES = [
   'realm',
   'client_type',
   'method',
+  'factor',
   'result',
   'code',
   'scope',
@@ -134,6 +141,10 @@ export type IAuthSecurityErrorCode = (typeof AUTH_SECURITY_ERROR_CODES)[number] 
 export type IAuthMetricSource = 'http' | 'ws'
 
 export type IAuthPolicyCacheResult = 'hit' | 'miss' | 'error'
+
+/** MFA 第二因子因子类型白名单（非法值归一 unknown，绝不把用户输入带进标签） */
+export const AUTH_MFA_VERIFY_FACTORS = ['totp', 'webauthn', 'backup_code'] as const
+export type IAuthMfaVerifyFactor = (typeof AUTH_MFA_VERIFY_FACTORS)[number] | 'unknown'
 
 /** K1 准入 observe 的受控标签值（只允许枚举；非法值归一为 unknown） */
 export const AUTH_ADMISSION_STAGES = ['entry', 'access'] as const

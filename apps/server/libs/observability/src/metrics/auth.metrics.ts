@@ -4,6 +4,7 @@ import type {
   IAuthEventBusReceiveResult,
   IAuthEventBusType,
   IAuthMetricSource,
+  IAuthMfaVerifyFactor,
   IAuthPolicyCacheResult,
   IAuthSocketReconcileReason,
 } from './metrics.const'
@@ -29,6 +30,7 @@ import {
   AUTH_EVENT_BUS_TYPES,
   AUTH_METRIC_LABELS,
   AUTH_METRIC_NAMES,
+  AUTH_MFA_VERIFY_FACTORS,
   AUTH_SECURITY_ERROR_CODES,
   AUTH_SOCKET_RECONCILE_REASONS,
 } from './metrics.const'
@@ -43,6 +45,7 @@ type IAuthAdmissionReason = (typeof AUTH_ADMISSION_REASONS)[number] | 'unknown'
 type IAuthAdmissionCode = (typeof AUTH_ADMISSION_CODES)[number] | 'unknown'
 
 const LOGIN_METHODS = new Set<string>(Object.values(WalnutAdminConstDecoratorLogAuthType))
+const MFA_VERIFY_FACTORS = new Set<string>(AUTH_MFA_VERIFY_FACTORS)
 const SECURITY_ERROR_CODES = new Set<string>(AUTH_SECURITY_ERROR_CODES)
 const ADMISSION_STAGES = new Set<string>(AUTH_ADMISSION_STAGES)
 const ADMISSION_DECISIONS = new Set<string>(AUTH_ADMISSION_DECISIONS)
@@ -62,6 +65,11 @@ export function normalizeClientType(value: string): string {
 /** method：只接受 contract 的登录类型枚举 */
 export function normalizeLoginMethod(value: string): string {
   return LOGIN_METHODS.has(value) ? value : UNKNOWN
+}
+
+/** MFA 因子：totp / webauthn / backup_code，非法值归一 unknown */
+export function normalizeMfaVerifyFactor(value: string): IAuthMfaVerifyFactor {
+  return MFA_VERIFY_FACTORS.has(value) ? (value as IAuthMfaVerifyFactor) : UNKNOWN
 }
 
 /** code：数字 / 字符串都归一为 40120-40124 的字符串标签 */
@@ -136,6 +144,7 @@ export function normalizeSocketReconcileReason(
 }
 
 type LoginLabel = 'method' | 'realm' | 'client_type' | 'result'
+type MfaVerifyLabel = 'realm' | 'client_type' | 'factor' | 'result'
 type SecurityErrorLabel = 'code' | 'scope'
 type RtReuseLabel = 'client_type'
 type MismatchLabel = 'source'
@@ -160,6 +169,7 @@ type SocketReconcileLabel = 'reason'
 @Injectable()
 export class AuthMetricsService {
   private readonly loginAttempts: Counter<LoginLabel>
+  private readonly mfaVerify: Counter<MfaVerifyLabel>
   private readonly securityErrors: Counter<SecurityErrorLabel>
   private readonly rtReuse: Counter<RtReuseLabel>
   private readonly authzVersionMismatch: Counter<MismatchLabel>
@@ -186,6 +196,13 @@ export class AuthMetricsService {
       name: AUTH_METRIC_NAMES.loginAttempts,
       help: 'Authentication attempts (success / failure) by login method, realm and client type',
       labelNames: [...AUTH_METRIC_LABELS.loginAttempts] as LoginLabel[],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.mfaVerify = new Counter({
+      name: AUTH_METRIC_NAMES.mfaVerify,
+      help: 'MFA second-factor verifications (success / failure) by realm, client type and factor',
+      labelNames: [...AUTH_METRIC_LABELS.mfaVerify] as MfaVerifyLabel[],
       registers: [this.metrics.getRegistry()],
     })
 
@@ -353,6 +370,24 @@ export class AuthMetricsService {
       method: normalizeLoginMethod(input.method),
       realm: normalizeRealm(input.realm),
       client_type: normalizeClientType(input.clientType),
+      result: input.success ? 'success' : 'failure',
+    })
+  }
+
+  /**
+   * MFA 第二因子校验：成功 / 失败都必计。
+   * realm / client_type / factor 都走受控枚举；非法值归一 unknown。
+   */
+  recordMfaVerify(input: {
+    realm: string
+    clientType: string
+    factor: string
+    success: boolean
+  }): void {
+    this.mfaVerify.inc({
+      realm: normalizeRealm(input.realm),
+      client_type: normalizeClientType(input.clientType),
+      factor: normalizeMfaVerifyFactor(input.factor),
       result: input.success ? 'success' : 'failure',
     })
   }

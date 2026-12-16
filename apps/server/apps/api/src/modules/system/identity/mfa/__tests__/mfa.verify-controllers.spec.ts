@@ -14,6 +14,12 @@ const USER = {
   sid: 'sid-1',
 } as IWalnutAdminAccessTokenPayload
 
+const USER_WITH_CONTEXT = {
+  ...USER,
+  realm: 'admin',
+  ct: 'miniapp',
+} as IWalnutAdminAccessTokenPayload
+
 const EM = { __em: true }
 
 function requestWith(clientType?: string): IWalnutAdminExpressRequest {
@@ -23,7 +29,11 @@ function requestWith(clientType?: string): IWalnutAdminExpressRequest {
   } as unknown as IWalnutAdminExpressRequest
 }
 
-function makeTotp(clientType = 'admin-web') {
+interface IMetricsStub {
+  recordMfaVerify: ReturnType<typeof vi.fn>
+}
+
+function makeTotp(clientType = 'admin-web', metrics?: IMetricsStub) {
   const userMfaTotpService = {
     verifyTotp: vi.fn(async () => ({ accessToken: 'at-totp', jti: 'jti-totp', clientType })),
   }
@@ -32,13 +42,15 @@ function makeTotp(clientType = 'admin-web') {
     controller: new SysUserMfaTotpController(
       userMfaTotpService as never,
       authCookieService as never,
+      metrics as never,
     ),
     userMfaTotpService,
     authCookieService,
+    metrics,
   }
 }
 
-function makeWebauthn(clientType = 'admin-web') {
+function makeWebauthn(clientType = 'admin-web', metrics?: IMetricsStub) {
   const userMfaWebauthnService = {
     verifyAuthentication: vi.fn(async () => ({
       accessToken: 'at-wa',
@@ -66,10 +78,12 @@ function makeWebauthn(clientType = 'admin-web') {
       userMfaWebauthnService as never,
       authCookieService as never,
       authAuditService as never,
+      metrics as never,
     ),
     userMfaWebauthnService,
     authCookieService,
     authAuditService,
+    metrics,
   }
 }
 
@@ -120,6 +134,130 @@ describe('totp / webauthn verify：轮换写腿', () => {
     expect(authCookieService.setRTJtiCookie).toHaveBeenCalledExactlyOnceWith(req, 'jti-wa')
     expect(res).toMatchObject({ accessToken: 'at-wa', clientType: 'admin-web' })
     expect(res.refreshToken).toBeUndefined()
+  })
+})
+
+describe('totp / webauthn verify：MFA verify 指标', () => {
+  it('totp 6 位码成功 → factor=totp / success', async () => {
+    const metrics: IMetricsStub = { recordMfaVerify: vi.fn() }
+    const { controller } = makeTotp('miniapp', metrics)
+
+    await controller.verifyTotp(
+      'jti-old',
+      USER_WITH_CONTEXT,
+      'dev-1',
+      { em: EM } as unknown as WalnutTxContext,
+      requestWith('miniapp'),
+      { code: '123456', trusted: false },
+    )
+
+    expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
+      realm: 'admin',
+      clientType: 'miniapp',
+      factor: 'totp',
+      success: true,
+    })
+  })
+
+  it('备用码成功 → factor=backup_code / success', async () => {
+    const metrics: IMetricsStub = { recordMfaVerify: vi.fn() }
+    const { controller } = makeTotp('admin-web', metrics)
+
+    await controller.verifyTotp(
+      'jti-old',
+      USER_WITH_CONTEXT,
+      'dev-1',
+      { em: EM } as unknown as WalnutTxContext,
+      requestWith('admin-web'),
+      { code: 'ABCD-EFGH-IJKL', trusted: false },
+    )
+
+    expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
+      realm: 'admin',
+      clientType: 'miniapp',
+      factor: 'backup_code',
+      success: true,
+    })
+  })
+
+  it('totp 失败 → 记 failure 并原样抛回异常、不轮换 cookie', async () => {
+    const metrics: IMetricsStub = { recordMfaVerify: vi.fn() }
+    const { controller, userMfaTotpService, authCookieService } = makeTotp('miniapp', metrics)
+    const boom = new Error('bad totp code')
+    userMfaTotpService.verifyTotp.mockRejectedValueOnce(boom)
+
+    await expect(
+      controller.verifyTotp(
+        'jti-old',
+        USER_WITH_CONTEXT,
+        'dev-1',
+        { em: EM } as unknown as WalnutTxContext,
+        requestWith('miniapp'),
+        { code: '123456', trusted: false },
+      ),
+    ).rejects.toBe(boom)
+
+    expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
+      realm: 'admin',
+      clientType: 'miniapp',
+      factor: 'totp',
+      success: false,
+    })
+    expect(authCookieService.setRTJtiCookie).not.toHaveBeenCalled()
+  })
+
+  it('webauthn 成功 → factor=webauthn / success（realm/clientType 可回落请求 AuthContext）', async () => {
+    const metrics: IMetricsStub = { recordMfaVerify: vi.fn() }
+    const { controller } = makeWebauthn('miniapp', metrics)
+    const req = {
+      ...requestWith('miniapp'),
+      auth: { subject: { realm: 'admin', clientType: 'miniapp' } },
+    } as unknown as IWalnutAdminExpressRequest
+
+    await controller.verifyAuthentication(
+      'jti-old',
+      USER,
+      'dev-1',
+      { em: EM } as unknown as WalnutTxContext,
+      req,
+      { trusted: false, response: {} } as never,
+    )
+
+    expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
+      realm: 'admin',
+      clientType: 'miniapp',
+      factor: 'webauthn',
+      success: true,
+    })
+  })
+
+  it('webauthn 失败 → 记 failure 并原样抛回异常、不轮换 cookie', async () => {
+    const metrics: IMetricsStub = { recordMfaVerify: vi.fn() }
+    const { controller, userMfaWebauthnService, authCookieService } = makeWebauthn(
+      'admin-web',
+      metrics,
+    )
+    const boom = new Error('webauthn verification failed')
+    userMfaWebauthnService.verifyAuthentication.mockRejectedValueOnce(boom)
+
+    await expect(
+      controller.verifyAuthentication(
+        'jti-old',
+        USER,
+        'dev-1',
+        { em: EM } as unknown as WalnutTxContext,
+        requestWith('admin-web'),
+        { trusted: false, response: {} } as never,
+      ),
+    ).rejects.toBe(boom)
+
+    expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
+      realm: 'unknown',
+      clientType: 'unknown',
+      factor: 'webauthn',
+      success: false,
+    })
+    expect(authCookieService.setRTJtiCookie).not.toHaveBeenCalled()
   })
 })
 

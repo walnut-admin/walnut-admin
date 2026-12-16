@@ -4,6 +4,7 @@ import {
   Delete,
   HttpCode,
   HttpStatus,
+  Optional,
   Post,
   Put,
   Req,
@@ -39,7 +40,22 @@ import {
   SysUserMfaTotpService,
   SysUserMfaUpdateStatusDTO,
 } from '@walnut-server/identity'
-import { ClientType, Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
+import { AuthMetricsService } from '@walnut-server/observability'
+import {
+  ClientType,
+  Realm,
+  SystemPermissions,
+  SystemRoutes,
+  VERIFY_CODE_LENGTH,
+} from '@walnut/contract'
+
+/** TOTP 是 6 位纯数字，其余长度/字符按备用码尝试计（与服务内先 TOTP 后备用码回落同口径） */
+function resolveMfaVerifyFactor(code: string | undefined): string {
+  if (typeof code !== 'string' || code.length === 0) {
+    return 'unknown'
+  }
+  return code.length === VERIFY_CODE_LENGTH && /^\d+$/.test(code) ? 'totp' : 'backup_code'
+}
 
 // 该 controller 目前只有 updateStatus 一个受权限门禁的端点；generate / bind / unbind /
 // verify 是登录态自助流程（MFAFree / LockFree 放行），不挂权限点。历史遗留的
@@ -60,6 +76,8 @@ export class SysUserMfaTotpController {
   constructor(
     private readonly userMfaTotpService: SysUserMfaTotpService,
     private readonly authCookieService: AuthCookieService,
+    // @Optional：纯单测只构造前两个参数，不装观测模块时静默跳过。
+    @Optional() private readonly authMetrics?: AuthMetricsService,
   ) {}
 
   @Post('generate')
@@ -148,11 +166,31 @@ export class SysUserMfaTotpController {
     // B7b 归一：mfa 表写腿迁 PG —— 双句柄收成单 em
     // revoke-and-insert：verify 轮换 RT —— 新 jti 回种 cookie，
     // 否则客户端旧 jti 已撤销、下次 refresh 必 40102
-    const {
-      accessToken,
-      jti: newJti,
-      clientType: rowClientType,
-    } = await this.userMfaTotpService.verifyTotp(jti, deviceId, user, dto, ctx.em)
+    const metricRealm = req.auth?.subject?.realm ?? user.realm ?? 'unknown'
+    const metricClientType = req.auth?.subject?.clientType ?? user.ct ?? 'unknown'
+    const factor = resolveMfaVerifyFactor(dto?.code)
+
+    let verification: Awaited<ReturnType<SysUserMfaTotpService['verifyTotp']>>
+    try {
+      verification = await this.userMfaTotpService.verifyTotp(jti, deviceId, user, dto, ctx.em)
+    } catch (error) {
+      this.authMetrics?.recordMfaVerify({
+        realm: metricRealm,
+        clientType: metricClientType,
+        factor,
+        success: false,
+      })
+      throw error
+    }
+
+    this.authMetrics?.recordMfaVerify({
+      realm: metricRealm,
+      clientType: metricClientType,
+      factor,
+      success: true,
+    })
+
+    const { accessToken, jti: newJti, clientType: rowClientType } = verification
     this.authCookieService.setRTJtiCookie(req, newJti)
 
     return new AuthTokenRotationDTO({

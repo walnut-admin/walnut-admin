@@ -22,11 +22,16 @@ function makeController(
     jti: 'jti-new',
     clientType: 'admin-web',
   },
+  metrics?: { recordMfaVerify: ReturnType<typeof vi.fn> },
 ) {
   const authMfaService = { verifyMfaStatus: vi.fn(async () => result) }
   const authCookieService = { setRTJtiCookie: vi.fn() }
-  const controller = new AuthMfaController(authMfaService as never, authCookieService as never)
-  return { controller, authMfaService, authCookieService }
+  const controller = new AuthMfaController(
+    authMfaService as never,
+    authCookieService as never,
+    metrics as never,
+  )
+  return { controller, authMfaService, authCookieService, metrics }
 }
 
 function requestWith(clientType?: string): IWalnutAdminExpressRequest {
@@ -103,6 +108,57 @@ describe('authMfaController.verify：轮换写腿与 sid 门控', () => {
     })
 
     expect(authMfaService.verifyMfaStatus).not.toHaveBeenCalled()
+    expect(authCookieService.setRTJtiCookie).not.toHaveBeenCalled()
+  })
+})
+
+describe('authMfaController.verify：MFA verify 指标', () => {
+  it('成功路径记一条 success（realm / clientType 来自认证主体，factor=unknown）', async () => {
+    const metrics = { recordMfaVerify: vi.fn() }
+    const { controller } = makeController(
+      { accessToken: 'at-new', jti: 'jti-new', clientType: 'miniapp' },
+      metrics,
+    )
+
+    await controller.verify(
+      'jti-old',
+      { ...USER, realm: 'admin', ct: 'miniapp' },
+      'dev-1',
+      { em: EM } as unknown as WalnutTxContext,
+      requestWith('miniapp'),
+      { trusted: false },
+    )
+
+    expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
+      realm: 'admin',
+      clientType: 'miniapp',
+      factor: 'unknown',
+      success: true,
+    })
+  })
+
+  it('失败路径记一条 failure 并原样抛回异常；AT 缺少 realm/ct 时回落请求 AuthContext', async () => {
+    const metrics = { recordMfaVerify: vi.fn() }
+    const { controller, authMfaService, authCookieService } = makeController(undefined, metrics)
+    const boom = new Error('mfa ticket expired')
+    authMfaService.verifyMfaStatus.mockRejectedValueOnce(boom)
+    const req = {
+      ...requestWith('admin-web'),
+      auth: { subject: { realm: 'admin', clientType: 'admin-web' } },
+    } as unknown as IWalnutAdminExpressRequest
+
+    await expect(
+      controller.verify('jti-old', USER, 'dev-1', { em: EM } as unknown as WalnutTxContext, req, {
+        trusted: false,
+      }),
+    ).rejects.toBe(boom)
+
+    expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
+      realm: 'admin',
+      clientType: 'admin-web',
+      factor: 'unknown',
+      success: false,
+    })
     expect(authCookieService.setRTJtiCookie).not.toHaveBeenCalled()
   })
 })
