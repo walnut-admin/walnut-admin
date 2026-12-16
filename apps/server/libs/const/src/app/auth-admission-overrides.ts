@@ -1,5 +1,5 @@
 import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
-import { ClientType, getClientProfile, isBrowserClientType, Realm } from '@walnut/contract'
+import { CARRIER_REALM_CEILING, ClientType, isBrowserClientType, Realm } from '@walnut/contract'
 
 /**
  * 静态准入 override 登记表（K3）：**按端点 + 按声明端收窄的显式例外**，
@@ -257,8 +257,7 @@ export function shouldSkipWalnutAdminAuthCapForOverride(input: {
 
   // admin native 例外：只有载体画像允许 admin 才可达（K7b 仍单域 → 不可达）
   if (entry.adminNativeOnly) {
-    const allowedRealms =
-      input.carrierAllowedRealms ?? getClientProfile(declaredClientType).allowedRealms
+    const allowedRealms = input.carrierAllowedRealms ?? CARRIER_REALM_CEILING[declaredClientType]
     if (!allowedRealms.includes(Realm.ADMIN)) {
       return false
     }

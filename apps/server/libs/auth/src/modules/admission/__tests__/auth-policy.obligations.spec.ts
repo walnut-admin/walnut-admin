@@ -45,7 +45,9 @@ function basePolicy(realm: string, clientType: string): IWalnutAdminClientPolicy
     requireDevice: true,
     requireSign: true,
     // K7b floor：admin native 默认 MFA=true；app 基线 false
+    allowedLoginChannels: [],
     requireMfa: adminNative,
+    requireMfaSetup: realm === 'admin',
     // 与 contract 默认一致：只有 admin-web 要求 CAP；mobile-app / native 默认 false
     requireCap: clientType === ClientType.ADMIN_WEB,
     status: true,

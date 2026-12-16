@@ -195,14 +195,14 @@ describe('auth policy · evaluateEntry 矩阵', () => {
     ).resolves.toEqual({ allow: false, code: 40122, reason: 'client_not_allowed' })
   })
 
-  it('载体允许域与端点 realms 无交集 → 40122(realm_not_allowed)', async () => {
+  it('端点 realms 含未知域 → 40122(realm_not_allowed)（默认拒绝）', async () => {
     const policy = createPolicy()
 
     await expect(
       policy.evaluateEntry({
         declaration: ADMIN_DECLARATION,
         metadata: {
-          realms: [Realm.APP],
+          realms: ['bogus' as never],
           clientTypes: [ClientType.ADMIN_WEB],
           authenticatedOnly: false,
           authFlow: 'login',
@@ -511,7 +511,7 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
     }
   })
 
-  it('assertLoginEntryRealm：K7c admin 账号走 miniapp 放行 / app 账号走 admin-web → 40137', () => {
+  it('assertLoginEntryRealm：上限放开后 app 账号走 admin-web / admin-desktop OTP 静态放行（由策略行收窄）', () => {
     expect(() =>
       createPolicy().assertLoginEntryRealm({
         userRealm: Realm.ADMIN,
@@ -521,17 +521,19 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
       }),
     ).not.toThrow()
 
-    expect(() =>
-      createPolicy().assertLoginEntryRealm({
-        userRealm: Realm.APP,
-        clientType: ClientType.ADMIN_WEB,
-        channel: LoginChannel.OTP,
-        userId: 'u1',
-      }),
-    ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
+    for (const clientType of [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const) {
+      expect(() =>
+        createPolicy().assertLoginEntryRealm({
+          userRealm: Realm.APP,
+          clientType,
+          channel: LoginChannel.OTP,
+          userId: 'u1',
+        }),
+      ).not.toThrow()
+    }
   })
 
-  it('assertLoginEntryRealm：通道矩阵 —— APP_PASSWORD / WECHAT 只服务 app，OPAQUE / OAUTH / QR 只服务 admin', () => {
+  it('assertLoginEntryRealm：最终通道矩阵（OPAQUE/QR 双域 + 载体能力；OAuth admin；WeChat/app-password app）', () => {
     expect(() =>
       createPolicy().assertLoginEntryRealm({
         userRealm: Realm.APP,
@@ -556,21 +558,50 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
       }),
     ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
 
-    for (const channel of [LoginChannel.OPAQUE, LoginChannel.OAUTH, LoginChannel.QR] as const) {
+    // OPAQUE 双域但 miniapp 无 OPAQUE 客户端能力 → 40137；mobile-app 有 → 放行
+    for (const userRealm of [Realm.ADMIN, Realm.APP] as const) {
       expect(() =>
         createPolicy().assertLoginEntryRealm({
-          userRealm: Realm.APP,
+          userRealm,
           clientType: ClientType.MINIAPP,
-          channel,
+          channel: LoginChannel.OPAQUE,
         }),
       ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
+
+      expect(() =>
+        createPolicy().assertLoginEntryRealm({
+          userRealm,
+          clientType: ClientType.MOBILE_APP,
+          channel: LoginChannel.OPAQUE,
+        }),
+      ).not.toThrow()
+    }
+
+    // OAuth admin only
+    expect(() =>
+      createPolicy().assertLoginEntryRealm({
+        userRealm: Realm.APP,
+        clientType: ClientType.ADMIN_WEB,
+        channel: LoginChannel.OAUTH,
+      }),
+    ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
+
+    // QR 双域
+    for (const userRealm of [Realm.ADMIN, Realm.APP] as const) {
+      expect(() =>
+        createPolicy().assertLoginEntryRealm({
+          userRealm,
+          clientType: ClientType.MINIAPP,
+          channel: LoginChannel.QR,
+        }),
+      ).not.toThrow()
     }
   })
 
-  it('assertCarrierRealm：纵深断言仍是 40121（登录入口主判定是 40137）', () => {
+  it('assertCarrierRealm：纵深断言仍是 40121（未知载体 / realm 默认拒绝）', () => {
     expect(() =>
       createPolicy().assertCarrierRealm({
-        userRealm: Realm.APP,
+        userRealm: 'bogus' as never,
         clientType: ClientType.ADMIN_WEB,
         userId: 'u1',
       }),
@@ -623,7 +654,7 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
     })
     expect(adminMini).toEqual({ consistent: true, clientMismatch: false })
 
-    // 载体不允许该域同样算不一致（app 账号不能出现在 admin-web 载体）
+    // 上限放开：app 账号可出现在 admin-web 载体（策略行负责收窄），静态一致
     const appAdminWeb = createPolicy().evaluateIdentityConsistency({
       tokenRealm: Realm.APP,
       tokenClientType: ClientType.ADMIN_WEB,
@@ -631,7 +662,17 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
       sessionClientType: ClientType.ADMIN_WEB,
       shareAllowed: false,
     })
-    expect(appAdminWeb).toEqual({ consistent: false, clientMismatch: true })
+    expect(appAdminWeb).toEqual({ consistent: true, clientMismatch: false })
+
+    // 未知载体仍算不一致（默认拒绝）
+    const unknownCarrier = createPolicy().evaluateIdentityConsistency({
+      tokenRealm: Realm.APP,
+      tokenClientType: 'bogus' as never,
+      sessionRealm: Realm.APP,
+      sessionClientType: ClientType.MINIAPP,
+      shareAllowed: true,
+    })
+    expect(unknownCarrier).toEqual({ consistent: false, clientMismatch: true })
 
     const appMini = createPolicy().evaluateIdentityConsistency({
       tokenRealm: Realm.APP,
@@ -642,10 +683,10 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
     })
     expect(appMini).toEqual({ consistent: true, clientMismatch: false })
 
-    // shareToken 只放宽 ct 不一致，不放宽「载体不能承载该域」
+    // shareToken 只放宽 ct 不一致，不放宽未知载体 / 非法 realm
     const sharedButInvalidCarrier = createPolicy().evaluateIdentityConsistency({
       tokenRealm: Realm.APP,
-      tokenClientType: ClientType.ADMIN_WEB,
+      tokenClientType: 'bogus' as never,
       sessionRealm: Realm.APP,
       sessionClientType: ClientType.MINIAPP,
       shareAllowed: true,
@@ -663,11 +704,19 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
       }),
     ).toEqual({ allow: false, code: 40121, clientMismatch: true })
 
-    // admin-web 只承载 admin；app 行必须 40121
+    // 上限放开：app 行在 admin-web 静态允许；未知载体仍 40121
     expect(
       createPolicy().evaluateRefresh({
         rowRealm: Realm.APP,
         rowClientType: ClientType.ADMIN_WEB,
+        shareAllowed: false,
+      }),
+    ).toEqual({ allow: true, clientMismatch: false })
+
+    expect(
+      createPolicy().evaluateRefresh({
+        rowRealm: Realm.APP,
+        rowClientType: 'bogus' as never,
         shareAllowed: false,
       }),
     ).toEqual({ allow: false, code: 40121, clientMismatch: true })

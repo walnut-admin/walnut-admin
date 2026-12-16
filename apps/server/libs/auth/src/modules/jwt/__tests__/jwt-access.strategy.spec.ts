@@ -258,18 +258,27 @@ describe('jwt-access.strategy：身份一致性（K7a：realm / ct 相等 + 载�
     }
   })
 
-  it('app realm × admin-web 会话（载体只承载 admin）→ 40121 CLIENT_MISMATCH', async () => {
-    const { strategy } = createStrategy({
+  it('载体上限放开后：app realm × admin-web 会话静态放行；未知载体仍 40121', async () => {
+    const allowed = createStrategy({
       sessionHash: true,
       session: { realm: 'app', clientType: 'admin-web' },
     })
-
-    const outcome = await authenticate(strategy, {
+    const allowedOutcome = await authenticate(allowed.strategy, {
       ...BASE_PAYLOAD,
       realm: 'app',
       ct: 'admin-web',
     })
+    expect(allowedOutcome.kind).toBe('success')
 
+    const invalid = createStrategy({
+      sessionHash: true,
+      session: { realm: 'app', clientType: 'bogus' },
+    })
+    const outcome = await authenticate(invalid.strategy, {
+      ...BASE_PAYLOAD,
+      realm: 'app',
+      ct: 'bogus' as never,
+    })
     expect(outcome.kind).toBe('error')
     expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientMismatch)
   })

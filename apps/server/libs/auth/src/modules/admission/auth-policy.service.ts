@@ -6,6 +6,10 @@ import type {
   IWalnutAdminRealm,
 } from '@walnut/contract'
 import type { IWalnutAdminClientPolicyMeta } from '../client/client-policy.service'
+import type {
+  IWalnutAdminAuthRegistrationDecision,
+  IWalnutAdminAuthResolverPolicyInput,
+} from './auth-policy.resolver'
 import { Injectable, Logger, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { isWalnutAdminAuthAdmissionMode } from '@walnut-server/const/app/auth'
@@ -20,16 +24,26 @@ import {
 } from '@walnut-server/exceptions/business/auth'
 import {
   assertCarrierAllowsRealm,
-  assertChannelAllowsRealm,
+  CARRIER_REALM_CEILING,
   DefaultClientType,
-  getClientProfile,
+  getCarrierCapabilities,
   getRealmByClientType,
-  isBrowserClientType,
+  isWalnutAdminClientType,
+  isWalnutAdminRealm,
+  LoginChannel,
   Realm,
-  Role,
   WalnutAdminRealmNotAllowedError,
 } from '@walnut/contract'
 import { AuthClientPolicyService } from '../client/client-policy.service'
+import {
+  resolveEntryRealmPolicyDecision,
+  resolveLoginEntry,
+  resolveMfaDecision,
+  resolveObligationDecision,
+  resolveRegistration,
+  resolveSignChannelMode,
+  toPolicySnapshot,
+} from './auth-policy.resolver'
 
 /**
  * 准入决策阶段（与 IWalnutAdminAuthDecisionStage 对齐）。
@@ -224,6 +238,8 @@ export interface IWalnutAdminAuthSignDecision extends IWalnutAdminAuthObligation
 /** MFA 义务决策：visitor 豁免只看 effective 集合（且 `requireMfa=false`） */
 export interface IWalnutAdminAuthMfaDecision extends IWalnutAdminAuthObligationDecisionBase {
   requireMfa: boolean
+  /** 未绑定 MFA 的用户是否被拦（realm 默认 + 策略字段；guard 不再写 realm 特判） */
+  requireMfaSetup: boolean
   visitorExempt: boolean
 }
 
@@ -333,15 +349,6 @@ function policyVersionOf(meta: {
   return `${meta.source}:${meta.version}`
 }
 
-/** effective 角色集合是否**恰好只有** visitor（空集合不算 —— fail-closed） */
-function isVisitorOnlyRoleSet(roleNames: readonly string[] | null): boolean {
-  if (roleNames === null || roleNames.length === 0) {
-    return false
-  }
-
-  return roleNames.every((roleName) => roleName === Role.VISITOR)
-}
-
 function allow(reason: WalnutAdminAuthAdmissionReason): IWalnutAdminAuthPolicyDecision {
   return { allow: true, reason }
 }
@@ -402,22 +409,29 @@ export class AuthPolicyService {
     channel: IWalnutAdminLoginChannel
     userId?: string
   }): void {
-    try {
-      assertCarrierAllowsRealm(input.userRealm, input.clientType)
-      assertChannelAllowsRealm(input.userRealm, input.channel)
-    } catch (error) {
-      if (!(error instanceof WalnutAdminRealmNotAllowedError)) {
-        throw error
-      }
+    const decision = resolveLoginEntry({
+      realm: input.userRealm,
+      clientType: input.clientType,
+      channel: input.channel,
+    })
 
-      this.logger.warn(
-        `[AuthIdentityRealm] login denied: userId=${input.userId ?? 'unknown'}, ` +
-          `userRealm=${input.userRealm}, clientType=${input.clientType}, ` +
-          `channel=${input.channel}, gate=${error.gate}`,
-      )
-
-      throw new WalnutAdminExceptionIdentityRealmConflict()
+    if (decision.allow) {
+      return
     }
+
+    const gate = decision.gate === 'carrier' ? 'carrier' : 'channel'
+    const error = new WalnutAdminRealmNotAllowedError(gate, input.userRealm, {
+      clientType: input.clientType,
+      channel: input.channel,
+    })
+
+    this.logger.warn(
+      `[AuthIdentityRealm] login denied: userId=${input.userId ?? 'unknown'}, ` +
+        `userRealm=${input.userRealm}, clientType=${input.clientType}, ` +
+        `channel=${input.channel}, gate=${error.gate}, reason=${decision.reason}`,
+    )
+
+    throw new WalnutAdminExceptionIdentityRealmConflict()
   }
 
   /**
@@ -453,12 +467,8 @@ export class AuthPolicyService {
   evaluateIdentityConsistency(
     input: IWalnutAdminAuthIdentityConsistencyInput,
   ): IWalnutAdminAuthIdentityConsistencyDecision {
-    const tokenCarrierAllowed = getClientProfile(input.tokenClientType).allowedRealms.includes(
-      input.tokenRealm,
-    )
-    const sessionCarrierAllowed = getClientProfile(input.sessionClientType).allowedRealms.includes(
-      input.sessionRealm,
-    )
+    const tokenCarrierAllowed = this.carrierAllows(input.tokenRealm, input.tokenClientType)
+    const sessionCarrierAllowed = this.carrierAllows(input.sessionRealm, input.sessionClientType)
 
     const clientMismatch =
       input.tokenRealm !== input.sessionRealm ||
@@ -485,9 +495,7 @@ export class AuthPolicyService {
       input.requestClientType !== undefined &&
       input.requestClientType !== input.rowClientType &&
       !input.shareAllowed
-    const carrierMismatch = !getClientProfile(input.rowClientType).allowedRealms.includes(
-      input.rowRealm,
-    )
+    const carrierMismatch = !this.carrierAllows(input.rowRealm, input.rowClientType)
     const clientMismatch = requestMismatch || carrierMismatch
 
     if (clientMismatch) {
@@ -528,9 +536,10 @@ export class AuthPolicyService {
       return deny(40122, 'client_not_allowed')
     }
 
-    // 入口 realm 准入 = 载体画像允许域 ∩ 端点 @RequireRealm。
-    // K7c 起 miniapp / mobile-app 是 dual-realm，不能再用 legacy 单值推导。
-    const carrierRealms = getClientProfile(declaredClientType).allowedRealms
+    // 入口 realm 准入 = 载体静态上限 ∩ 端点 @RequireRealm（realm 来自账号，不由载体推导）。
+    const carrierRealms = isWalnutAdminClientType(declaredClientType)
+      ? CARRIER_REALM_CEILING[declaredClientType]
+      : []
     const eligibleRealms =
       metadata.realms.length === 0
         ? [...carrierRealms]
@@ -574,11 +583,56 @@ export class AuthPolicyService {
     clientType: IWalnutAdminClientType
     policyStatus?: boolean | null
   }): Promise<IWalnutAdminAuthPolicyDecision> {
-    if (!getClientProfile(input.clientType).allowedRealms.includes(input.realm)) {
-      return deny(40122, 'realm_not_allowed')
+    const pre = resolveEntryRealmPolicyDecision({
+      realm: input.realm,
+      clientType: input.clientType,
+      policyStatus: input.policyStatus,
+    })
+
+    if (!pre.allow) {
+      return deny(
+        40122,
+        pre.reason === 'realm_not_allowed' ? 'realm_not_allowed' : 'policy_disabled',
+      )
     }
 
     return this.decideEntryRealm(input.realm, input.clientType, input.policyStatus)
+  }
+
+  /**
+   * 注册策略决策：共享 OTP 登录入口只注册 app 账号；adminSignup 不再创建 admin。
+   * 读取 `(targetRealm=app, clientType)` 策略行，读取失败按 40122 fail-closed。
+   */
+  async evaluateRegistration(input: {
+    clientType: IWalnutAdminClientType
+    newUserSignup: boolean
+    adminSignup?: boolean
+    channel?: IWalnutAdminLoginChannel
+  }): Promise<IWalnutAdminAuthRegistrationDecision> {
+    const channel = input.channel ?? LoginChannel.OTP
+    const staticDecision = resolveRegistration({
+      channel,
+      clientType: input.clientType,
+      newUserSignup: input.newUserSignup,
+      adminSignup: input.adminSignup,
+    })
+
+    if (!staticDecision.allow || staticDecision.targetRealm === null) {
+      return staticDecision
+    }
+
+    const meta = await this.readPolicyMeta(staticDecision.targetRealm, input.clientType)
+
+    return resolveRegistration({
+      channel,
+      clientType: input.clientType,
+      newUserSignup: input.newUserSignup,
+      adminSignup: input.adminSignup,
+      policy: {
+        policy: meta === null ? null : toPolicySnapshot(meta.meta.policy),
+        readFailed: meta === null || meta.meta.readFailed === true,
+      },
+    })
   }
 
   /** 单 realm 入口决策：显式 policyStatus（K1 覆盖）优先，否则按读取结果 fail-closed */
@@ -588,20 +642,39 @@ export class AuthPolicyService {
     policyStatus?: boolean | null,
   ): Promise<IWalnutAdminAuthPolicyDecision> {
     if (policyStatus === false) {
-      return deny(40122, 'policy_disabled')
+      const decision = resolveEntryRealmPolicyDecision({
+        realm,
+        clientType,
+        policyStatus,
+      })
+      return decision.allow ? allow('allowed') : deny(40122, 'policy_disabled')
     }
 
     if (policyStatus === true || policyStatus === null) {
-      return allow('allowed')
+      const decision = resolveEntryRealmPolicyDecision({
+        realm,
+        clientType,
+        policyStatus,
+      })
+      return decision.allow ? allow('allowed') : deny(40122, 'realm_not_allowed')
     }
 
     const resolution = await this.resolveEntryPolicyStatus(realm, clientType)
+    const decision = resolveEntryRealmPolicyDecision({
+      realm,
+      clientType,
+      status: resolution.status,
+      readFailed: resolution.readFailed,
+    })
 
-    if (resolution.readFailed) {
-      return deny(40122, 'policy_read_failed')
+    if (decision.allow) {
+      return allow('allowed')
     }
 
-    return resolution.status === false ? deny(40122, 'policy_disabled') : allow('allowed')
+    return deny(
+      40122,
+      decision.reason === 'policy_read_failed' ? 'policy_read_failed' : 'policy_disabled',
+    )
   }
 
   /**
@@ -662,8 +735,15 @@ export class AuthPolicyService {
 
     const declaredClientType = input.declaration?.clientType ?? null
     const declarationValid = input.declaration?.valid ?? true
+    const declaredCapabilities =
+      declaredClientType !== null && isWalnutAdminClientType(declaredClientType)
+        ? getCarrierCapabilities(declaredClientType)
+        : null
     const nativeDeclared =
-      declaredClientType !== null && declarationValid && !isBrowserClientType(declaredClientType)
+      declaredClientType !== null &&
+      declarationValid &&
+      declaredCapabilities !== null &&
+      declaredCapabilities.sign === 'session'
     const declaredRealm =
       declaredClientType === null ? null : getRealmByClientType(declaredClientType)
 
@@ -702,7 +782,9 @@ export class AuthPolicyService {
           policyRequiresCap: meta.meta.policy.requireCap,
           policyRequiresSign: meta.meta.policy.requireSign,
           policyRequiresMfa: meta.meta.policy.requireMfa,
-          carrierAllowedRealms: getClientProfile(declaredClientType).allowedRealms,
+          carrierAllowedRealms: isWalnutAdminClientType(declaredClientType)
+            ? CARRIER_REALM_CEILING[declaredClientType]
+            : [],
           policyReadFailed: meta.meta.readFailed,
         })
 
@@ -742,7 +824,9 @@ export class AuthPolicyService {
             policyRequiresCap: appMeta.meta.policy.requireCap,
             policyRequiresSign: appMeta.meta.policy.requireSign,
             policyRequiresMfa: appMeta.meta.policy.requireMfa,
-            carrierAllowedRealms: getClientProfile(declaredClientType).allowedRealms,
+            carrierAllowedRealms: isWalnutAdminClientType(declaredClientType)
+              ? CARRIER_REALM_CEILING[declaredClientType]
+              : [],
             policyRealm: Realm.APP,
             policyReadFailed: appMeta.meta.readFailed,
           })
@@ -771,7 +855,8 @@ export class AuthPolicyService {
       input.endpoint.isPublic === false &&
       nativeDeclared &&
       declaredClientType !== null &&
-      getClientProfile(declaredClientType).allowedRealms.includes(Realm.ADMIN) &&
+      isWalnutAdminClientType(declaredClientType) &&
+      CARRIER_REALM_CEILING[declaredClientType].includes(Realm.ADMIN) &&
       input.deviceVerified
     ) {
       return this.capDecision(false, 'native-pre-auth-defer', 'native_pre_auth_defer')
@@ -780,24 +865,35 @@ export class AuthPolicyService {
     // 3'. post-auth：AT 的 `(realm, ct)` 都是服务端签发值，按账号域 + 载体读策略。
     if (input.stage === 'post-auth' && input.subject !== null) {
       const meta = await this.readPolicyMeta(input.subject.realm, input.subject.clientType)
+      const obligation = resolveObligationDecision({
+        realm: input.subject.realm,
+        clientType: input.subject.clientType,
+        occurrence: 'cap',
+        policy: this.toResolverPolicy(meta),
+      })
 
-      if (
-        meta !== null &&
-        meta.meta.readFailed === false &&
-        meta.meta.policy.status &&
-        !meta.meta.policy.requireCap
-      ) {
-        return this.capDecision(false, 'client-policy', 'client_policy', policyVersionOf(meta.meta))
+      if (obligation.source === 'policy-failure') {
+        return this.capDecision(
+          obligation.required,
+          'policy-failure',
+          'policy_read_failed',
+          meta === null ? undefined : policyVersionOf(meta.meta),
+        )
+      }
+
+      if (obligation.policyDisabled) {
+        return this.capDecision(
+          true,
+          'client-policy',
+          'client_policy_disabled',
+          meta === null ? undefined : policyVersionOf(meta.meta),
+        )
       }
 
       return this.capDecision(
-        true,
-        meta !== null && meta.meta.readFailed ? 'policy-failure' : 'client-policy',
-        meta !== null && meta.meta.readFailed
-          ? 'policy_read_failed'
-          : meta !== null && !meta.meta.policy.status
-            ? 'client_policy_disabled'
-            : 'client_policy',
+        obligation.required,
+        'client-policy',
+        obligation.required ? 'client_policy' : 'client_policy',
         meta === null ? undefined : policyVersionOf(meta.meta),
       )
     }
@@ -807,7 +903,8 @@ export class AuthPolicyService {
     // 会静默降级到 app 档免 CAP），过期由 overrides spec 的未过期断言在 CI 先红。
     const hasAdminNativeException =
       declaredClientType !== null &&
-      getClientProfile(declaredClientType).allowedRealms.includes(Realm.ADMIN) &&
+      isWalnutAdminClientType(declaredClientType) &&
+      CARRIER_REALM_CEILING[declaredClientType].includes(Realm.ADMIN) &&
       overrides.some(
         (entry) => entry.adminNativeOnly === true && entry.clientTypes.includes(declaredClientType),
       )
@@ -825,7 +922,14 @@ export class AuthPolicyService {
       const meta = await this.readPolicyMeta(Realm.APP, declaredClientType)
 
       if (meta !== null && meta.meta.readFailed === false) {
-        if (meta.meta.policy.status && !meta.meta.policy.requireCap) {
+        const obligation = resolveObligationDecision({
+          realm: Realm.APP,
+          clientType: declaredClientType,
+          occurrence: 'cap',
+          policy: this.toResolverPolicy(meta),
+        })
+
+        if (!obligation.policyDisabled && !obligation.required) {
           return this.capDecision(
             false,
             'native-pre-auth',
@@ -836,8 +940,8 @@ export class AuthPolicyService {
 
         return this.capDecision(
           true,
-          meta.meta.policy.status ? 'client-policy' : 'admin-tier',
-          meta.meta.policy.status ? 'client_policy' : 'client_policy_disabled',
+          obligation.policyDisabled ? 'admin-tier' : 'client-policy',
+          obligation.policyDisabled ? 'client_policy_disabled' : 'client_policy',
           policyVersionOf(meta.meta),
         )
       }
@@ -849,7 +953,14 @@ export class AuthPolicyService {
     const adminWeb = await this.readPolicyMeta(Realm.ADMIN, DefaultClientType)
 
     if (adminWeb !== null && adminWeb.meta.readFailed === false) {
-      if (adminWeb.meta.policy.status && !adminWeb.meta.policy.requireCap) {
+      const obligation = resolveObligationDecision({
+        realm: Realm.ADMIN,
+        clientType: DefaultClientType,
+        occurrence: 'cap',
+        policy: this.toResolverPolicy(adminWeb),
+      })
+
+      if (!obligation.policyDisabled && !obligation.required) {
         // 运维显式把 admin-web 的 require_cap 关掉时，admin 档位本身就不要求 CAP。
         return this.capDecision(false, 'admin-tier', 'admin_tier', policyVersionOf(adminWeb.meta))
       }
@@ -857,7 +968,7 @@ export class AuthPolicyService {
       return this.capDecision(
         true,
         'admin-tier',
-        adminWeb.meta.policy.status ? 'admin_tier' : 'client_policy_disabled',
+        obligation.policyDisabled ? 'client_policy_disabled' : 'admin_tier',
         policyVersionOf(adminWeb.meta),
       )
     }
@@ -881,14 +992,14 @@ export class AuthPolicyService {
       return this.signDecision(false, 'postman', 'postman')
     }
 
-    // native 登录入口按 @NativePreAuth 免签（只对非浏览器声明端）。
+    // native 登录入口按 @NativePreAuth 免签（只对有 per-session 签名通道的声明端）。
     if (
       input.stage === 'pre-auth' &&
       input.endpoint.nativePreAuth &&
       input.declaration !== null &&
       input.declaration.valid &&
       input.declaration.clientType !== null &&
-      !isBrowserClientType(input.declaration.clientType)
+      resolveSignChannelMode(input.declaration.clientType) === 'session'
     ) {
       return this.signDecision(false, 'native-pre-auth', 'native_pre_auth')
     }
@@ -897,29 +1008,28 @@ export class AuthPolicyService {
     const clientType = subject?.clientType ?? DefaultClientType
     const realm = subject?.realm ?? Realm.ADMIN
     const meta = await this.readPolicyMeta(realm, clientType)
-    const signMode: 'anonymous' | 'session' = isBrowserClientType(clientType)
-      ? 'anonymous'
-      : 'session'
+    const signMode = resolveSignChannelMode(clientType)
+    const obligation = resolveObligationDecision({
+      realm,
+      clientType,
+      occurrence: 'sign',
+      policy: this.toResolverPolicy(meta),
+    })
 
-    if (
-      meta !== null &&
-      meta.meta.readFailed === false &&
-      meta.meta.policy.status &&
-      !meta.meta.policy.requireSign
-    ) {
+    if (obligation.source === 'policy-failure' || obligation.required) {
       return this.signDecision(
-        false,
+        obligation.required,
         'client-policy',
-        'client_policy',
+        obligation.source === 'policy-failure' ? 'policy_read_failed' : 'allowed',
         signMode,
-        policyVersionOf(meta.meta),
+        meta === null ? undefined : policyVersionOf(meta.meta),
       )
     }
 
     return this.signDecision(
-      true,
+      false,
       'client-policy',
-      meta !== null && meta.meta.readFailed ? 'policy_read_failed' : 'allowed',
+      'client_policy',
       signMode,
       meta === null ? undefined : policyVersionOf(meta.meta),
     )
@@ -933,33 +1043,27 @@ export class AuthPolicyService {
    */
   async evaluateMfa(input: IWalnutAdminAuthMfaPolicyInput): Promise<IWalnutAdminAuthMfaDecision> {
     if (input.endpoint.mfaFree) {
-      return this.mfaDecision(false, false, 'endpoint_free')
+      return this.mfaDecision(false, false, false, 'endpoint_free')
     }
 
     if (input.subject === null) {
-      return this.mfaDecision(false, false, 'anonymous')
+      return this.mfaDecision(false, false, false, 'anonymous')
     }
 
     const { realm, clientType } = input.subject
     const meta = await this.readPolicyMeta(realm, clientType)
-    const policyUnavailable = meta === null || meta.meta.readFailed === true
-    // realm 是账号事实（AT / AuthContext），不再由 clientType 推导：
-    // admin×miniapp 必须命中 admin 档位，不能因 ct 的 legacy 映射掉到 app 基线。
-    const adminRealm = realm === Realm.ADMIN
-
-    // admin realm：策略不可用（readFailed / meta=null）或行 status=false 都按最严
-    // 档位处理 —— 与 CAP / Device / Sign 的 status=false 口径一致，不能因停用行
-    // 把 MFA 降成「不要求」。app realm 语义不变（无 MFA 因子通道，保持既有基线）。
-    const requireMfa = adminRealm
-      ? policyUnavailable || !meta.meta.policy.status || meta.meta.policy.requireMfa
-      : !policyUnavailable && meta.meta.policy.status && meta.meta.policy.requireMfa
-
-    const visitorExempt = !requireMfa && isVisitorOnlyRoleSet(input.effectiveRoleNames)
+    const decision = resolveMfaDecision({
+      realm,
+      clientType,
+      effectiveRoleNames: input.effectiveRoleNames,
+      policy: this.toResolverPolicy(meta),
+    })
 
     return this.mfaDecision(
-      requireMfa,
-      visitorExempt,
-      visitorExempt ? 'visitor_exempt' : 'allowed',
+      decision.requireMfa,
+      decision.requireMfaSetup,
+      decision.visitorExempt,
+      decision.visitorExempt ? 'visitor_exempt' : 'allowed',
       meta === null ? undefined : policyVersionOf(meta.meta),
     )
   }
@@ -976,20 +1080,30 @@ export class AuthPolicyService {
     const clientType = subject?.clientType ?? DefaultClientType
     const realm = subject?.realm ?? Realm.ADMIN
     const meta = await this.readPolicyMeta(realm, clientType)
+    const obligation = resolveObligationDecision({
+      realm,
+      clientType,
+      occurrence: 'device',
+      policy: this.toResolverPolicy(meta),
+    })
 
-    if (meta !== null && meta.meta.readFailed === false) {
-      if (meta.meta.policy.status && !meta.meta.policy.requireDevice) {
-        return this.deviceDecision(false, 'client_policy', policyVersionOf(meta.meta))
-      }
+    if (obligation.source === 'policy-failure') {
+      return this.deviceDecision(true, 'policy_read_failed')
+    }
 
+    if (obligation.policyDisabled) {
       return this.deviceDecision(
         true,
-        meta.meta.policy.status ? 'client_policy' : 'client_policy_disabled',
-        policyVersionOf(meta.meta),
+        'client_policy_disabled',
+        meta === null ? undefined : policyVersionOf(meta.meta),
       )
     }
 
-    return this.deviceDecision(true, 'policy_read_failed')
+    return this.deviceDecision(
+      obligation.required,
+      'client_policy',
+      meta === null ? undefined : policyVersionOf(meta.meta),
+    )
   }
 
   /**
@@ -1089,6 +1203,7 @@ export class AuthPolicyService {
 
   private mfaDecision(
     requireMfa: boolean,
+    requireMfaSetup: boolean,
     visitorExempt: boolean,
     reason: WalnutAdminAuthObligationReason,
     policyVersion = 'n/a',
@@ -1096,7 +1211,31 @@ export class AuthPolicyService {
     return {
       ...obligationBase(reason, requireMfa ? [{ type: 'mfa' }] : [], policyVersion),
       requireMfa,
+      requireMfaSetup,
       visitorExempt,
+    }
+  }
+
+  /** 载体静态上限校验（未知输入默认拒绝） */
+  private carrierAllows(realm: IWalnutAdminRealm, clientType: IWalnutAdminClientType): boolean {
+    return (
+      isWalnutAdminRealm(realm) &&
+      isWalnutAdminClientType(clientType) &&
+      CARRIER_REALM_CEILING[clientType].includes(realm)
+    )
+  }
+
+  /** 策略 meta → 纯解析器输入（未装配 / 抛错记为 readFailed） */
+  private toResolverPolicy(
+    meta: { meta: IWalnutAdminClientPolicyMeta } | null,
+  ): IWalnutAdminAuthResolverPolicyInput | null {
+    if (meta === null) {
+      return null
+    }
+
+    return {
+      policy: toPolicySnapshot(meta.meta.policy),
+      readFailed: meta.meta.readFailed,
     }
   }
 

@@ -27,7 +27,7 @@ import {
   WalnutAdminConstSysUserIdentityType,
 } from '@walnut-server/identity'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
-import { DefaultClientType, DefaultRealm, LocaleType, LoginChannel } from '@walnut/contract'
+import { DefaultClientType, DefaultRealm, LocaleType, LoginChannel, Realm } from '@walnut/contract'
 import { DataSource } from 'typeorm'
 import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { digestLogIdentifier } from '../../shared/log-privacy'
@@ -250,7 +250,7 @@ export class OAuthGiteeService {
     // Create new user
     const result =
       await this.sysUserSharedService.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser(
-        { userName, avatar },
+        { realm: Realm.ADMIN, userName, avatar },
         deviceId,
         em,
       )

@@ -405,9 +405,9 @@ describe('authRefreshSharedService.getNewAccessToken：P1-2 跨端混用 / P1-6 
  * 不再有 derivedRealm 推导；非法组合一律 40121 且不轮换。
  */
 describe('authRefreshSharedService.getNewAccessToken：行 (realm, clientType) 载体矩阵', () => {
-  it('app realm × admin-web 行 → 40121，不轮换', async () => {
+  it('未知 clientType（旧 admin-mobile）行 → 40121，不轮换', async () => {
     const { service, saves, creates } = makeService({
-      record: row({ realm: 'app', clientType: 'admin-web' }),
+      record: row({ realm: 'app', clientType: 'admin-mobile' as never }),
     })
 
     try {

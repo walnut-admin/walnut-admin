@@ -9,7 +9,8 @@ import {
 import { SysUserDeviceSharedService, SysUserLockService } from '@walnut-server/identity'
 import { AppTokenService } from '@walnut-server/token'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
-import { DefaultClientType, DefaultRealm, isBrowserClientType } from '@walnut/contract'
+import { DefaultClientType, DefaultRealm } from '@walnut/contract'
+import { resolveCapabilityObligation } from '../admission/auth-policy.resolver'
 import { AuthPolicyService } from '../admission/auth-policy.service'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 import { AuthClientPolicyService } from '../client/client-policy.service'
@@ -79,7 +80,7 @@ export class AuthSharedService {
     if (!policy.status) {
       throw new WalnutAdminExceptionClientNotAllowed()
     }
-    if (!isBrowserClientType(policy.clientType) && policy.requireCap) {
+    if (!resolveCapabilityObligation(policy.clientType, policy.requireCap).satisfiable) {
       throw new WalnutAdminExceptionClientNotAllowed()
     }
 

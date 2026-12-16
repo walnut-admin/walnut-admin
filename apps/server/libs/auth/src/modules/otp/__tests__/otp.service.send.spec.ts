@@ -1,12 +1,16 @@
-import { WalnutAdminExceptionSignupBanned } from '@walnut-server/exceptions/business/auth'
+import {
+  WalnutAdminExceptionClientNotAllowed,
+  WalnutAdminExceptionSignupBanned,
+} from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { OtpService } from '../otp.service'
 
 /**
- * OTP 发送前注册校验（BE-02 / BE-06）：禁用身份静默不发码；未知标识受
- * newUserSignup（app）与显式 adminSignup（admin 载体）双重门控；全 realm 统一限流。
- * 发送端与验证端共用同一个 isRegistrationAllowed 判据（REV-ARCH-06 回归）。
+ * OTP 注册决策：
+ * - 共享登录入口只注册 app 账号（REGISTRATION_POLICY）；adminSignup 不再创建 admin；
+ * - 未知标识受 newUserSignup + (app, clientType) 端策略门控；
+ * - 策略读取失败 fail-closed 40122；全 realm 统一限流（realm 仅审计元数据 = app）。
  */
 
 function createFakeDataSource() {
@@ -55,10 +59,12 @@ function makeService(options: {
   }
   const userShared = {
     getAccessTokenPayloadWhenUserExisted: vi.fn(async () => ({ userId: 'user-1', realm: 'admin' })),
-    getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser: vi.fn(async () => ({
-      userId: 'user-new',
-      realm: 'admin',
-    })),
+    getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser: vi.fn(
+      async (payload: { realm?: string }) => ({
+        userId: 'user-new',
+        realm: payload?.realm ?? 'app',
+      }),
+    ),
   }
   const userRepo = { findUserByUserId: vi.fn(async () => null) }
   const welcomeService = { sendWelcomeByType: vi.fn(async () => undefined) }
@@ -102,6 +108,7 @@ function makeService(options: {
 }
 
 const usableIdentity = { id: 'identity-1', userId: 'user-1', status: true, verified: true }
+const DEVICE_ID = 'd1_0123456789abcdef0123456789abcdef'
 
 describe('otpService.sendVerifyCode：发送前注册校验', () => {
   it('身份存在且可用 → 照常发码（发送前不判断 verified 语义）', async () => {
@@ -148,21 +155,8 @@ describe('otpService.sendVerifyCode：发送前注册校验', () => {
     expect(mocks.otpAbuse.consumeDailyBudget).toHaveBeenCalledWith('sms')
   })
 
-  it('admin 载体：newUserSignup=1 但未显式 adminSignup → 静默 no-op（不能自报 admin-web 切域注册）', async () => {
+  it('p0：admin-web 新账号允许注册 app（adminSignup 不参与建 admin；策略启用时发码）', async () => {
     const mocks = makeService({ identity: null, signup: true, adminSignup: false })
-
-    await expect(
-      mocks.service.sendVerifyCode('email', 'a@b.c', 'zh_CN', {
-        clientContext: { clientType: 'admin-web', isBrowser: true, declared: true },
-      }),
-    ).resolves.toBe(true)
-
-    expect(mocks.otpShared.sendVerifyCode).not.toHaveBeenCalled()
-    expect(mocks.otpAbuse.consumeDailyBudget).not.toHaveBeenCalled()
-  })
-
-  it('admin 载体：显式 adminSignup=true → 允许发码（但仍先过统一限流）', async () => {
-    const mocks = makeService({ identity: null, signup: true, adminSignup: true })
 
     await expect(
       mocks.service.sendVerifyCode('email', 'a@b.c', 'zh_CN', {
@@ -172,17 +166,30 @@ describe('otpService.sendVerifyCode：发送前注册校验', () => {
 
     expect(mocks.otpShared.sendVerifyCode).toHaveBeenCalledWith('email', 'a@b.c', 'zh_CN')
     expect(mocks.otpAbuse.assertSendAllowed).toHaveBeenCalledWith(
-      expect.objectContaining({ realm: 'admin' }),
+      expect.objectContaining({ realm: 'app' }),
     )
   })
 
-  it('app / admin 上下文都会调用多维限流（不能靠声明 admin-web 跳过）', async () => {
+  it('p0：(app, admin-web) 策略行停用（占位行）→ send 仍发码（不枚举），verify 由注册决策 40122', async () => {
+    const mocks = makeService({ identity: null, signup: true, policyStatus: false })
+
+    await expect(
+      mocks.service.sendVerifyCode('email', 'a@b.c', 'zh_CN', {
+        clientContext: { clientType: 'admin-web', isBrowser: true, declared: true },
+      }),
+    ).resolves.toBe(true)
+
+    expect(mocks.otpShared.sendVerifyCode).toHaveBeenCalledWith('email', 'a@b.c', 'zh_CN')
+    expect(mocks.otpAbuse.consumeDailyBudget).toHaveBeenCalledWith('email')
+  })
+
+  it('app / admin 上下文都会调用多维限流（不能靠声明 admin-web 跳过），realm 元数据恒 app', async () => {
     const mocks = makeService({ identity: usableIdentity, signup: true })
 
     await mocks.service.sendVerifyCode('email', 'a@b.c', 'zh_CN', {
       clientContext: { clientType: 'miniapp', isBrowser: false, declared: true },
       ip: '203.0.113.9',
-      deviceId: 'd1_0123456789abcdef0123456789abcdef',
+      deviceId: DEVICE_ID,
     })
 
     expect(mocks.otpAbuse.assertSendAllowed).toHaveBeenCalledWith(
@@ -199,16 +206,16 @@ describe('otpService.sendVerifyCode：发送前注册校验', () => {
     })
 
     expect(mocks.otpAbuse.assertSendAllowed).toHaveBeenLastCalledWith(
-      expect.objectContaining({ realm: 'admin' }),
+      expect.objectContaining({ realm: 'app' }),
     )
     expect(mocks.otpAbuse.assertSendAllowed).toHaveBeenCalledTimes(2)
   })
 })
 
-describe('otpService 注册判据：send / verify 共用同一谓词（REV-ARCH-06 / REV-SEC-01）', () => {
+describe('otpService 注册判据：send / verify 共用同一 resolver 决策', () => {
   const ADMIN_CONTEXT = { clientType: 'admin-web', isBrowser: true, declared: true } as const
 
-  it('adminSignup=1 + 策略读取失败：send 静默不发码，verify 同样拒绝注册（40108）', async () => {
+  it('策略读取失败：verify 40122（ClientNotAllowed，fail-closed）；send 仍按通道开关', async () => {
     const mocks = makeService({
       identity: null,
       signup: true,
@@ -221,25 +228,18 @@ describe('otpService 注册判据：send / verify 共用同一谓词（REV-ARCH-
         clientContext: ADMIN_CONTEXT,
       }),
     ).resolves.toBe(true)
-    expect(mocks.otpShared.sendVerifyCode).not.toHaveBeenCalled()
-    expect(mocks.otpAbuse.consumeDailyBudget).not.toHaveBeenCalled()
+    expect(mocks.otpShared.sendVerifyCode).toHaveBeenCalledWith('email', 'a@b.c', 'zh_CN')
 
     await expect(
-      mocks.service.validateIdentity(
-        'email',
-        'a@b.c',
-        'zh_CN',
-        'd1_0123456789abcdef0123456789abcdef',
-        'admin-web',
-      ),
-    ).rejects.toBeInstanceOf(WalnutAdminExceptionSignupBanned)
+      mocks.service.validateIdentity('email', 'a@b.c', 'zh_CN', DEVICE_ID, 'admin-web'),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
     expect(
       mocks.userShared.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser,
     ).not.toHaveBeenCalled()
-    expect(mocks.resolveWithMeta).toHaveBeenCalledWith('admin', 'admin-web')
+    expect(mocks.resolveWithMeta).toHaveBeenCalledWith('app', 'admin-web')
   })
 
-  it('adminSignup=1 + 策略启用：send 发码，verify 建 admin 域账号（两侧判据一致）', async () => {
+  it('策略启用：即使 adminSignup=1，verify 也只建 app 域账号（不自动建 admin）', async () => {
     const mocks = makeService({
       identity: null,
       signup: true,
@@ -254,30 +254,38 @@ describe('otpService 注册判据：send / verify 共用同一谓词（REV-ARCH-
     expect(mocks.otpShared.sendVerifyCode).toHaveBeenCalledWith('email', 'a@b.c', 'zh_CN')
 
     await expect(
-      mocks.service.validateIdentity(
-        'email',
-        'a@b.c',
-        'zh_CN',
-        'd1_0123456789abcdef0123456789abcdef',
-        'admin-web',
-      ),
-    ).resolves.toMatchObject({ userId: 'user-new', realm: 'admin' })
+      mocks.service.validateIdentity('email', 'a@b.c', 'zh_CN', DEVICE_ID, 'admin-web'),
+    ).resolves.toMatchObject({ userId: 'user-new', realm: 'app' })
     expect(
       mocks.userShared.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser,
-    ).toHaveBeenCalledWith(
-      { realm: 'admin' },
-      'd1_0123456789abcdef0123456789abcdef',
-      expect.anything(),
-      'admin-web',
-    )
+    ).toHaveBeenCalledWith({ realm: 'app' }, DEVICE_ID, expect.anything(), 'admin-web')
   })
 
-  it('adminSignup 未开启：send 与 verify 均拒绝新建 admin 账号', async () => {
+  it('(app, admin-web) 策略停用：verify 40122（端策略关闭），即使 adminSignup=1', async () => {
     const mocks = makeService({
       identity: null,
       signup: true,
-      adminSignup: false,
+      adminSignup: true,
+      policyStatus: false,
     })
+
+    await expect(
+      mocks.service.sendVerifyCode('email', 'a@b.c', 'zh_CN', {
+        clientContext: ADMIN_CONTEXT,
+      }),
+    ).resolves.toBe(true)
+    expect(mocks.otpShared.sendVerifyCode).toHaveBeenCalledWith('email', 'a@b.c', 'zh_CN')
+
+    await expect(
+      mocks.service.validateIdentity('email', 'a@b.c', 'zh_CN', DEVICE_ID, 'admin-web'),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+    expect(
+      mocks.userShared.getAccessTokenPayloadAfterAutomaticSignUpForNonExistUser,
+    ).not.toHaveBeenCalled()
+  })
+
+  it('newUserSignup=0：send / verify 均拒绝新建账号（40108）', async () => {
+    const mocks = makeService({ identity: null, signup: false })
 
     await expect(
       mocks.service.sendVerifyCode('email', 'a@b.c', 'zh_CN', {
@@ -287,14 +295,7 @@ describe('otpService 注册判据：send / verify 共用同一谓词（REV-ARCH-
     expect(mocks.otpShared.sendVerifyCode).not.toHaveBeenCalled()
 
     await expect(
-      mocks.service.validateIdentity(
-        'email',
-        'a@b.c',
-        'zh_CN',
-        'd1_0123456789abcdef0123456789abcdef',
-        'admin-web',
-      ),
+      mocks.service.validateIdentity('email', 'a@b.c', 'zh_CN', DEVICE_ID, 'mobile-app'),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionSignupBanned)
-    expect(mocks.resolveWithMeta).not.toHaveBeenCalled()
   })
 })

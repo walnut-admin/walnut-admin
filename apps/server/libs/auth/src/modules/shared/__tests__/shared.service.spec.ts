@@ -250,7 +250,7 @@ describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
         DEVICE_ID,
         EM,
         undefined,
-        { ...nativeContext, clientType: 'admin-web', isBrowser: true } as never,
+        { ...nativeContext, clientType: 'bogus' as never, isBrowser: true },
       ),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionClientMismatch)
 

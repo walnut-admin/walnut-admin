@@ -254,16 +254,24 @@ describe('access-payload.validator facts：shareToken 只放宽 ct（I6）', () 
     }
   })
 
-  it('k7c：app realm × admin-web 会话（载体只承载 admin）→ 40121，无 facts', async () => {
-    const { deps, facts } = createDeps({
+  it('载体上限放开后：app realm × admin-web 会话静态放行；未知载体仍 40121', async () => {
+    const allowed = createDeps({
       session: { realm: 'app', clientType: 'admin-web' },
     })
-
     const payload = { ...BASE_PAYLOAD, realm: 'app' as const, ct: 'admin-web' as const }
-    await expect(validateAccessPayload(payload, DEVICE, deps)).rejects.toBeInstanceOf(
-      WalnutAdminExceptionClientMismatch,
-    )
-    expect(facts).toEqual([])
+    await expect(validateAccessPayload(payload, DEVICE, allowed.deps)).resolves.toBe(payload)
+
+    const invalid = createDeps({
+      session: { realm: 'app', clientType: 'bogus' },
+    })
+    await expect(
+      validateAccessPayload(
+        { ...BASE_PAYLOAD, realm: 'app' as const, ct: 'bogus' as never },
+        DEVICE,
+        invalid.deps,
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientMismatch)
+    expect(invalid.facts).toEqual([])
   })
 
   it('跨 realm / shareToken=true → 40121，且不读 shareToken 策略（跨域不放宽）', async () => {

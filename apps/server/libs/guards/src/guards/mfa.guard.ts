@@ -16,7 +16,7 @@ import {
   WalnutAdminExceptionMfaRequired,
   WalnutAdminExceptionMfaVerifyFailed,
 } from '@walnut-server/exceptions/business/auth'
-import { isBrowserClientType, Realm, Role } from '@walnut/contract'
+import { Realm, Role } from '@walnut/contract'
 import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '../authorization/authorization.port'
 import { getWalnutAdminAuthContextMemo } from '../context/auth-context.memo'
 import { resolveGuardRequestClientType } from './client-profile'
@@ -107,6 +107,7 @@ export class WalnutAdminGuardMFA implements CanActivate {
       this.authPolicyService === undefined
         ? {
             requireMfa: adminRealm,
+            requireMfaSetup: adminRealm,
             visitorExempt:
               !adminRealm &&
               effectiveRoleNames !== null &&
@@ -121,26 +122,15 @@ export class WalnutAdminGuardMFA implements CanActivate {
             endpoint: { mfaFree: false },
           })
 
-    const requireMfa = decision.requireMfa
-
     if (decision.visitorExempt) {
       this.logger.debug('MFA check skipped: visitor role (effective set is visitor-only)')
       return true
     }
 
-    // check mfa setup status
+    // check mfa setup status（是否要求 setup 由 policy 决策字段给出，不再按 realm/载体特判）
     if (!user.mfaSetup) {
-      /**
-       * 原生端（miniapp / mobile-app）在小程序上没有 MFA 因子通道（Batch A 不提供
-       * TOTP / WebAuthn / 短信 step-up）。端策略 `require_mfa=false`（默认）时，
-       * **未配置 MFA** 的 app 用户放行；已配置 MFA 的账号仍走账号级基线（下方
-       * mfaVerified 校验），与计划 §4.1「按账号级基线处理」一致。
-       * 浏览器端与 `require_mfa=true` 的端保持原有 40114 语义（零放宽）。
-       */
-      // native 的「未配置 MFA 跳过」只对 **app realm** 生效：admin×miniapp 即使
-      // requireMfa 因策略异常读成 false，也必须走 40114（fail-closed）。
-      if (!requireMfa && realm === Realm.APP && !isBrowserClientType(clientType)) {
-        this.logger.debug(`MFA not set up, skipped for app-realm native client: ${clientType}`)
+      if (!decision.requireMfaSetup) {
+        this.logger.debug(`MFA not set up, skipped by policy for client: ${clientType}`)
         return true
       }
 

@@ -39,6 +39,8 @@ function clientPolicy(clientType: string): IWalnutAdminClientPolicy {
     // 与 contract 默认一致：只有 admin-web 要求 CAP；admin native 的 MFA floor 为真
     requireCap: clientType === ClientType.ADMIN_WEB,
     requireMfa: clientType === ClientType.MINIAPP || clientType === ClientType.MOBILE_APP,
+    allowedLoginChannels: [],
+    requireMfaSetup: true,
     status: true,
   }
 }

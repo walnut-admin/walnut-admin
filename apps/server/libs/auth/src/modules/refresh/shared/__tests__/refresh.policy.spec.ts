@@ -51,6 +51,8 @@ function policy(patch: Partial<IWalnutAdminClientPolicy> = {}): IWalnutAdminClie
     requireSign: true,
     requireCap: true,
     requireMfa: false,
+    allowedLoginChannels: [],
+    requireMfaSetup: true,
     status: true,
     ...patch,
   }
