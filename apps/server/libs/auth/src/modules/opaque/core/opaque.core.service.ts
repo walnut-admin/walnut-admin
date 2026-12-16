@@ -34,7 +34,7 @@ import { attachOpaqueAuditMeta, opaqueAuditIdentifier } from '../shared/opaque.a
  */
 const OPAQUE_DUMMY_USER_ID = '00000000-0000-0000-0000-000000000000'
 
-/** 统一写入口令身份行的规范 metadata（所有写腿共用；旧 admin 行 `{}` 仍兼容读） */
+/** 统一写入口令身份行的规范 metadata（所有写腿共用；唯一合法格式 opaque-v1） */
 export const OPAQUE_PASSWORD_IDENTITY_METADATA = Object.freeze({
   format: OPAQUE_IDENTITY_FORMAT,
   algo: 'opaque',
@@ -76,7 +76,7 @@ export interface IAuthOpaqueResolvedStartLoginInput {
  */
 const OPAQUE_LOGIN_FAILURE = {
   CREDENTIAL_FORMAT_STALE: 'credential-format-stale',
-  /** password identity 是 legacy app-password-v1 / 未知显式格式：视为需重置，不按 OPAQUE 读 */
+  /** password identity 不是 opaque-v1（缺失 / 未知格式）：视为需重置，不按 OPAQUE 读 */
   CREDENTIAL_FORMAT_UNSUPPORTED: 'credential-format-unsupported',
   CREDENTIAL_HANDSHAKE_UNDEFINED: 'credential-handshake-undefined',
   CREDENTIAL_OPAQUE_INCOMPATIBLE: 'credential-opaque-incompatible',
@@ -293,7 +293,7 @@ export class AuthOpaqueCoreService implements OnModuleInit {
             ? OPAQUE_LOGIN_FAILURE.USER_NOT_FOUND
             : OPAQUE_LOGIN_FAILURE.CREDENTIAL_MISSING
       } else if (!isOpaquePasswordMetadataCompatible(passwordIdentityRow?.metadata)) {
-        // legacy app-password-v1 / 未知显式 format：绝不按 OPAQUE 解析/读取；
+        // 非 opaque-v1（缺失 / 未知格式）：绝不按 OPAQUE 解析/读取；
         // 仍走 fake 等时计算 + 等量 state 写，最后统一 40103（视为需重置口令）。
         credentialFailure = OPAQUE_LOGIN_FAILURE.CREDENTIAL_FORMAT_UNSUPPORTED
       } else {
@@ -406,7 +406,7 @@ export class AuthOpaqueCoreService implements OnModuleInit {
   ): void {
     const fix =
       reason === OPAQUE_LOGIN_FAILURE.CREDENTIAL_FORMAT_UNSUPPORTED
-        ? '旧格式口令已硬切，请通过 OTP 重置 / 设置口令'
+        ? '口令凭据格式不是 opaque-v1，请通过 OTP 重置 / 设置口令'
         : 'pnpm walnut db:seed:pg --admin <userName> --password <新口令>'
     const detailPart = detail === undefined || detail === '' ? '' : `, detail: ${detail}`
     this.logger.warn(
@@ -435,7 +435,7 @@ export class AuthOpaqueCoreService implements OnModuleInit {
       [OPAQUE_LOGIN_FAILURE.CREDENTIAL_FORMAT_STALE]:
         '口令凭据格式陈旧（旧明文行或换过 USER_ID_ENCRYPTION_KEY），当前登录链无法解密',
       [OPAQUE_LOGIN_FAILURE.CREDENTIAL_FORMAT_UNSUPPORTED]:
-        '该账号的口令凭据是已停用的旧格式（如 app-password-v1），不再按 OPAQUE 读取；请通过 OTP 重置 / 设置口令',
+        '该账号的口令凭据格式不是当前支持的 opaque-v1（缺失或未知格式），不再按 OPAQUE 读取；请通过 OTP 重置 / 设置口令',
       [OPAQUE_LOGIN_FAILURE.CREDENTIAL_HANDSHAKE_UNDEFINED]:
         '口令凭据与当前 OPAQUE 协议参数不兼容（identifiers / AUTH_OPAQUE_SECRET 口径变化）',
       [OPAQUE_LOGIN_FAILURE.CREDENTIAL_OPAQUE_INCOMPATIBLE]:
@@ -538,7 +538,7 @@ export class AuthOpaqueCoreService implements OnModuleInit {
     }
 
     // BE-06：再认证 / 锁屏兜底同样遵守统一身份状态判据（禁用 / 未验证口令行不可用）；
-    // legacy app-password / 未知显式 format 也一律不可用（不尝试按 OPAQUE 读取）。
+    // 非 opaque-v1 格式也一律不可用（不尝试按 OPAQUE 读取）。
     const passwordRow = await this.userIdentityRepo.findByUserIdTypeAndPurpose(
       user.id,
       'password',

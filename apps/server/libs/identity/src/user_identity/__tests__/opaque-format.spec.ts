@@ -1,19 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import {
-  isOpaquePasswordMetadataCompatible,
-  LEGACY_APP_PASSWORD_IDENTITY_FORMAT,
-  resolveOpaquePasswordStatus,
-} from '../opaque-format'
+import { isOpaquePasswordMetadataCompatible, resolveOpaquePasswordStatus } from '../opaque-format'
 
-describe('opaque 口令身份 format 兼容门禁', () => {
+describe('opaque 口令身份 format 门禁', () => {
   it.each([
-    ['无 metadata', undefined, true],
-    ['null', null, true],
-    ['空对象（存量 admin OPAQUE）', {}, true],
-    ['空 format 字符串', { format: '' }, true],
+    ['无 metadata', undefined, false],
+    ['null', null, false],
+    ['空对象（缺 format）', {}, false],
+    ['空 format 字符串', { format: '' }, false],
     ['opaque-v1', { format: 'opaque-v1', algo: 'opaque', version: 1 }, true],
-    ['legacy app-password-v1', { format: LEGACY_APP_PASSWORD_IDENTITY_FORMAT }, false],
-    ['未知显式 format', { format: 'future-v9' }, false],
+    ['未知显式 format', { format: 'future-format-v9' }, false],
   ] as const)('%s → %s', (_label, metadata, expected) => {
     expect(isOpaquePasswordMetadataCompatible(metadata)).toBe(expected)
   })
@@ -38,18 +33,16 @@ describe('resolveOpaquePasswordStatus', () => {
     ).toEqual({ set: true, usable: true, resetRequired: false })
   })
 
-  it('存量 admin OPAQUE（metadata={}）：同样可用', () => {
+  it('缺 format / 未知 format 行：set=true / usable=false / resetRequired=true', () => {
     expect(resolveOpaquePasswordStatus({ metadata: {}, status: true, verified: true })).toEqual({
       set: true,
-      usable: true,
-      resetRequired: false,
+      usable: false,
+      resetRequired: true,
     })
-  })
 
-  it('legacy app-password-v1 行：set=true / usable=false / resetRequired=true', () => {
     expect(
       resolveOpaquePasswordStatus({
-        metadata: { format: 'app-password-v1', algo: 'argon2id' },
+        metadata: { format: 'future-format-v9' },
         status: true,
         verified: true,
       }),

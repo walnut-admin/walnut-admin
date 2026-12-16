@@ -398,11 +398,11 @@ describe('authOpaqueLoginService.finishLogin：口令证明 → 入口策略 →
     )
   })
 
-  it('finish 纵深格式门禁：password 行是 legacy app-password-v1 → 40103，不进入协议核', async () => {
+  it('finish 纵深格式门禁：password 行是未知格式（非 opaque-v1）→ 40103，不进入协议核', async () => {
     const ctx = createHarness({
       user: { id: USER_ID, userName: USER_NAME, status: true, realm: 'app' },
       passwordStatusRow: {
-        metadata: { format: 'app-password-v1', algo: 'argon2id' },
+        metadata: { format: 'future-format-v9' },
         status: true,
         verified: true,
       },
@@ -423,18 +423,24 @@ describe('authOpaqueLoginService.finishLogin：口令证明 → 入口策略 →
     expect(ctx.cache.delOpaqueServerStateCache).toHaveBeenCalledWith(USER_NAME, DEVICE_ID)
   })
 
-  it('getPasswordStatus：legacy app-password-v1 行 → set=true / usable=false / resetRequired=true', async () => {
-    const ctx = createHarness({
-      passwordStatusRow: {
-        metadata: { format: 'app-password-v1', algo: 'argon2id' },
-        status: true,
-        verified: true,
-      },
-    })
-    await expect(ctx.service.getPasswordStatus(USER_ID)).resolves.toEqual({
-      set: true,
-      usable: false,
-      resetRequired: true,
-    })
-  })
+  it.each([
+    ['缺 format', {}],
+    ['未知格式（非 opaque-v1）', { format: 'future-format-v9' }],
+  ])(
+    'getPasswordStatus：%s 行 → set=true / usable=false / resetRequired=true',
+    async (_label, metadata) => {
+      const ctx = createHarness({
+        passwordStatusRow: {
+          metadata,
+          status: true,
+          verified: true,
+        },
+      })
+      await expect(ctx.service.getPasswordStatus(USER_ID)).resolves.toEqual({
+        set: true,
+        usable: false,
+        resetRequired: true,
+      })
+    },
+  )
 })

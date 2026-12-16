@@ -41,8 +41,8 @@ export const SELF_SERVICE_TEXTS = {
   ],
   passwordStatusResetRequired: [
     'app.selfService.security.password.statusResetRequired',
-    '当前口令为旧格式，需通过验证码重新设置。',
-    'Your current password uses a legacy format and must be reset with a verification code.',
+    '当前口令格式不受支持，需通过验证码重新设置。',
+    'Your current password uses an unsupported format and must be reset with a verification code.',
   ],
   passwordLoadFailed: [
     'app.selfService.security.password.loadFailed',

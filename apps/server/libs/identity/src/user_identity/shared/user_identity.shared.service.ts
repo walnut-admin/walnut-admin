@@ -243,7 +243,7 @@ export class SysUserIdentitySharedService {
     for (const identity of identities) {
       const { type, purpose: identityPurpose, maskedValue, verified, createdAt, status } = identity
 
-      // Password has no purpose distinction；状态区分可用 OPAQUE 与 legacy 残留行
+      // Password has no purpose distinction；状态由 opaque-v1 格式 + status/verified 决定
       if (type === WalnutAdminConstSysUserIdentityType.PASSWORD) {
         result.password = {
           ...resolveOpaquePasswordStatus(identity),

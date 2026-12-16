@@ -61,6 +61,7 @@ function createService(nodeEnv: string) {
         value: 'enc:record',
         status: true,
         verified: true,
+        metadata: { format: 'opaque-v1' },
       })),
     } as never,
     {

@@ -123,7 +123,7 @@ function identityRowStub(value: string, patch: Partial<IIdentityRow> = {}): IIde
     verified: true,
     verifiedAt: new Date(),
     status: true,
-    metadata: {},
+    metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
     ...patch,
   }
 }
@@ -149,7 +149,7 @@ function createService(options: IServiceOptions) {
       verified: true,
       verifiedAt: new Date(),
       status: true,
-      metadata: {},
+      metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
     })
   }
   // 读腿返回**密文**（① 之后库里的真实形态；BE-06 单次查询带 status/verified）
@@ -758,20 +758,24 @@ describe('opaque.core.startRegister：日志脱敏', () => {
 })
 
 /**
- * 统一口令格式：旧 app-password-v1 / 未知显式格式绝不按 OPAQUE 读取；
- * 存量 admin OPAQUE 行 `{}` 与新写入 `opaque-v1` 兼容可读。
+ * 统一口令格式：仅 `opaque-v1` 可按 OPAQUE 读取；
+ * 缺失 format / 未知格式一律不可用（需 OTP 重置）。
  */
-describe('opaque.core：口令身份 format 兼容门禁', () => {
-  it.each(['app-password-v1', 'future-format-v9'])(
-    'startLogin：显式 format=%s → 不调用 decrypt、等时 fake 计算 + 写一次缓存、40103',
-    async (format) => {
+describe('opaque.core：口令身份 format 门禁', () => {
+  it.each([
+    ['缺失 format', {}],
+    ['空 format 字符串', { format: '' }],
+    ['未知显式 format', { format: 'future-format-v9' }],
+  ])(
+    'startLogin：%s → 不调用 decrypt、等时 fake 计算 + 写一次缓存、40103',
+    async (_label, metadata) => {
       const ctx = createService({
         user: { id: USER_ID, userName: USER_NAME },
         identity: registrationRecord,
         nodeEnv: 'development',
       })
       ctx.findByUserIdTypeAndPurposeWithValue.mockResolvedValueOnce(
-        identityRowStub(encryptStub(registrationRecord), { metadata: { format } }),
+        identityRowStub(encryptStub(registrationRecord), { metadata }),
       )
 
       const caught = await ctx.service
@@ -787,16 +791,15 @@ describe('opaque.core：口令身份 format 兼容门禁', () => {
     },
   )
 
-  it.each([
-    { label: '存量 admin OPAQUE（metadata={}）', metadata: {} },
-    { label: '新写入 opaque-v1', metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 } },
-  ])('startLogin：$label 兼容可读并返回 loginResponse', async ({ metadata }) => {
+  it('startLogin：opaque-v1 可读并返回 loginResponse', async () => {
     const ctx = createService({
       user: { id: USER_ID, userName: USER_NAME },
       identity: registrationRecord,
     })
     ctx.findByUserIdTypeAndPurposeWithValue.mockResolvedValueOnce(
-      identityRowStub(encryptStub(registrationRecord), { metadata }),
+      identityRowStub(encryptStub(registrationRecord), {
+        metadata: { format: 'opaque-v1', algo: 'opaque', version: 1 },
+      }),
     )
 
     await expect(
@@ -805,22 +808,22 @@ describe('opaque.core：口令身份 format 兼容门禁', () => {
     expect(ctx.identityCrypto.decryptValue).toHaveBeenCalledOnce()
   })
 
-  it.each(['app-password-v1', 'future-format-v9'])(
-    'verifyLoginProof（再认证 / 锁屏兜底）：format=%s → 40103',
-    async (format) => {
-      const ctx = createService({
-        user: { id: USER_ID, userName: USER_NAME },
-        identity: registrationRecord,
-      })
-      ctx.findByUserIdTypeAndPurpose.mockResolvedValueOnce(
-        identityRowStub(encryptStub(registrationRecord), { metadata: { format } }),
-      )
+  it.each([
+    ['缺失 format', {}],
+    ['未知显式 format', { format: 'future-format-v9' }],
+  ])('verifyLoginProof（再认证 / 锁屏兜底）：%s → 40103', async (_label, metadata) => {
+    const ctx = createService({
+      user: { id: USER_ID, userName: USER_NAME },
+      identity: registrationRecord,
+    })
+    ctx.findByUserIdTypeAndPurpose.mockResolvedValueOnce(
+      identityRowStub(encryptStub(registrationRecord), { metadata }),
+    )
 
-      await expect(
-        ctx.service.verifyLoginProof(USER_NAME, 'finish', DEVICE_ID, EM, 'reauth'),
-      ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
-    },
-  )
+    await expect(
+      ctx.service.verifyLoginProof(USER_NAME, 'finish', DEVICE_ID, EM, 'reauth'),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+  })
 
   it('writeOpaquePasswordIdentity：所有写腿落 metadata.format=opaque-v1', async () => {
     const { service, upsertIdentity } = createService({

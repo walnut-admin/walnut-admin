@@ -72,7 +72,7 @@ function fakeIdentifierOf(type: IOpaqueIdentifierType, identifier: string): stri
  * - finish 用 canonical userName 完成 OPAQUE 握手，口令证明通过后走统一准入策略
  *   （`assertLoginEntryAllowed`：载体 / 通道 → 40137；策略行关闭 / 读失败 → 40122）
  *   再签发 token；
- * - 未知标识 / 停用 / 无口令行 / legacy app-password / 未知格式一律等时假计算后 40103。
+ * - 未知标识 / 停用 / 无口令行 / 非 opaque-v1 格式一律等时假计算后 40103。
  */
 @Injectable()
 export class AuthOpaqueLoginService {
@@ -232,7 +232,7 @@ export class AuthOpaqueLoginService {
     const effectiveClientType = clientType ?? DefaultClientType
 
     try {
-      // 纵深格式门禁：即便 server state 在 start 后残留，legacy / 未知格式或不可用口令行
+      // 纵深格式门禁：即便 server state 在 start 后残留，非 opaque-v1 / 不可用口令行
       // 也不得完成 finish（不按 OPAQUE 读取）。
       const passwordRow = await this.userIdentityRepo.findByUserIdTypeAndPurpose(
         user.id,
@@ -311,7 +311,7 @@ export class AuthOpaqueLoginService {
     }
   }
 
-  /** 当前用户口令状态（set / usable / resetRequired）；legacy app-password 行 → resetRequired */
+  /** 当前用户口令状态（set / usable / resetRequired）；非 opaque-v1 / 不可用行 → resetRequired */
   async getPasswordStatus(userId: string, em?: EntityManager) {
     const row = await this.userIdentityRepo.findByUserIdTypeAndPurpose(
       userId,

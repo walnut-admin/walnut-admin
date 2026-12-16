@@ -173,7 +173,7 @@ class SysUserIdentityStatusOTPItemDTO extends RealPickType(SysUserIdentityDTO, [
 class SysUserIdentityStatusPasswordDTO {
   @WalnutAdminDecoratorFieldBoolean({
     swaggerOptions: {
-      description: 'Whether a password identity row exists (including legacy app-password rows)',
+      description: 'Whether a password identity row exists (regardless of format or status)',
     },
   })
   set: boolean

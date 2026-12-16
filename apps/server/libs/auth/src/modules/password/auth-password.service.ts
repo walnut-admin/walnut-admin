@@ -545,8 +545,8 @@ export class AuthPasswordService {
       throw this.invalidReauthTicket()
     }
 
-    // 找回链路对 admin / app 双域一致：app realm 旧 app-password-v1 行在账号经 OTP
-    // 证明后被 OPAQUE 格式覆盖（硬切语义），并全端下线。
+    // 找回链路对 admin / app 双域一致：任意非 opaque-v1 / 不可用口令行在账号经 OTP
+    // 证明后被 OPAQUE 格式覆盖，并全端下线。
     // BE-06：窗口期内 identity 被禁用 / 取消验证后也不得完成重置（与 start 同一判据）。
     const target = await this.findResetTarget(ticket.type, ticket.identifier, em)
     if (target === null || target.id !== ticket.userId) {
