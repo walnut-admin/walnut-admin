@@ -938,29 +938,29 @@
 ### 范围与前置
 
 - 输入：[总计划](./auth-module-audit-plan.md)、[行业调研](../industry-research/auth-module-architecture-research-2026-12-15.md)；输出：[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)、[遗留台账](./auth-module-audit-2026-12-15-ledger.md)、[决策记录](./auth-module-audit-2026-12-15-decisions.md)、[评审快照](../review/backend/auth-module-audit-2026-12-15.md)。
-- 基线：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；**工作区改动未 commit / 未 push**，待所有者复核。
+- 基线：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；**改动已分 34 个细粒度 commit 提交到本分支（`95719150..d05fafc2`）**，工作区干净、未 push，待所有者复核。
 - 范围：四路只读审计（服务端认证内核、服务端授权与系统域、OAuth/Google 事务、客户端/测试/文档）→ Round 1 / Round 2 修复 → 独立复审修复 → 并发竞态修复 → 文档留痕。
 - 边界：静态审计 + 隔离测试 PG/Redis + 真实 NestJS 子进程/HTTP；未做生产部署；未使用真实微信/OAuth 供应商凭证；未对在用 `env-local` 跑 `setup-env`；未 FLUSH 开发 Redis DB0。执行跨 2026-12-15 夜间至 2026-12-16 凌晨（文件名与本节日期按 2026-12-15 对齐）。
 
 ### 阶段表
 
-| 阶段        | 内容                                                                                                              | 执行           | 状态                        | commit |
-| ----------- | ----------------------------------------------------------------------------------------------------------------- | -------------- | --------------------------- | ------ |
-| R1-A        | 服务端认证内核：`BE-02/05/06/07/10/11/12/13/16/17` + duplicate provider                                           | Agent          | 已完成                      | 未提交 |
-| R1-B        | 服务端授权与系统域：`BE-01/04/09/15`                                                                              | Agent          | 已完成                      | 未提交 |
-| R1-C        | OAuth/Google 事务：`BE-08/18`                                                                                     | Agent          | 已完成                      | 未提交 |
-| R1-D        | admin 客户端：`CL-04/05/06/14` + `MfaVerified` cleanup                                                            | Agent          | 已完成                      | 未提交 |
-| R1-E        | 小程序客户端：`CL-07/08`（真实 `/auth/permissions`、页面守卫、40122 保留会话）                                    | Agent          | 已完成                      | 未提交 |
-| R2-A        | seed 权限对账：`BE-03`（最小权限矩阵、AuthPolicy 菜单、i18n、parity drift spec）                                  | Agent          | 已完成                      | 未提交 |
-| R2-B        | admin 策略 / 会话 / MFA UI + roleMode 切换：`CL-01/02/03/11`                                                      | Agent          | 已完成                      | 未提交 |
-| R2-C        | 边界与真实场景测试：`TS-01/03/04`；4 个边界 API spec 入 `test:security`；真实场景 23/23 两轮                      | Agent          | 已完成                      | 未提交 |
-| R2-D        | 文档过期清理（旧活文档）                                                                                          | D2 并行 Agent  | 已完成（含最终文档补记）    | 未提交 |
-| R2-E/Review | 独立复审 `REV-*` 修复与收口；延后架构项入 ledger                                                                  | Agent          | 复审修复完成；遗留入 ledger | 未提交 |
-| Concurrency | 并发竞态：用户级事务 advisory 锁 `lockUserSessionScope`；revoke-all / 按 sid 踢 vs refresh 3 轮并发通过           | Agent          | 已完成                      | 未提交 |
-| Docs D1     | implementation / ledger / decisions / review / plan 回填 / worklog / index / sidebar                              | Docs Agent D1  | 已完成                      | 未提交 |
-| Real-env    | 真实环境验证：隔离 PG/Redis + 构建 server/admin Playwright + miniapp DevTools；发现并修复 monitor 幽灵行/缺失文案 | Agent          | 已完成（2026-12-16 凌晨）   | 未提交 |
-| Test-infra  | OTP 配额隔离 helper `otp-abuse.ts` 接入 OTP specs；wechat 旧迁移回放前清理 `sys_log_auth`                         | Agent          | 已完成                      | 未提交 |
-| Docs Final  | 最终读数 / 真实环境 / 测试基础设施补记；docs 门禁复跑                                                             | 最终文档 Agent | 已完成                      | 未提交 |
+| 阶段        | 内容                                                                                                              | 执行           | 状态                        | commit                 |
+| ----------- | ----------------------------------------------------------------------------------------------------------------- | -------------- | --------------------------- | ---------------------- |
+| R1-A        | 服务端认证内核：`BE-02/05/06/07/10/11/12/13/16/17` + duplicate provider                                           | Agent          | 已完成                      | 已提交（分批见时间线） |
+| R1-B        | 服务端授权与系统域：`BE-01/04/09/15`                                                                              | Agent          | 已完成                      | 已提交（分批见时间线） |
+| R1-C        | OAuth/Google 事务：`BE-08/18`                                                                                     | Agent          | 已完成                      | 已提交（分批见时间线） |
+| R1-D        | admin 客户端：`CL-04/05/06/14` + `MfaVerified` cleanup                                                            | Agent          | 已完成                      | 已提交（分批见时间线） |
+| R1-E        | 小程序客户端：`CL-07/08`（真实 `/auth/permissions`、页面守卫、40122 保留会话）                                    | Agent          | 已完成                      | 已提交（分批见时间线） |
+| R2-A        | seed 权限对账：`BE-03`（最小权限矩阵、AuthPolicy 菜单、i18n、parity drift spec）                                  | Agent          | 已完成                      | 已提交（分批见时间线） |
+| R2-B        | admin 策略 / 会话 / MFA UI + roleMode 切换：`CL-01/02/03/11`                                                      | Agent          | 已完成                      | 已提交（分批见时间线） |
+| R2-C        | 边界与真实场景测试：`TS-01/03/04`；4 个边界 API spec 入 `test:security`；真实场景 23/23 两轮                      | Agent          | 已完成                      | 已提交（分批见时间线） |
+| R2-D        | 文档过期清理（旧活文档）                                                                                          | D2 并行 Agent  | 已完成（含最终文档补记）    | 已提交（分批见时间线） |
+| R2-E/Review | 独立复审 `REV-*` 修复与收口；延后架构项入 ledger                                                                  | Agent          | 复审修复完成；遗留入 ledger | 已提交（分批见时间线） |
+| Concurrency | 并发竞态：用户级事务 advisory 锁 `lockUserSessionScope`；revoke-all / 按 sid 踢 vs refresh 3 轮并发通过           | Agent          | 已完成                      | 已提交（分批见时间线） |
+| Docs D1     | implementation / ledger / decisions / review / plan 回填 / worklog / index / sidebar                              | Docs Agent D1  | 已完成                      | 已提交（分批见时间线） |
+| Real-env    | 真实环境验证：隔离 PG/Redis + 构建 server/admin Playwright + miniapp DevTools；发现并修复 monitor 幽灵行/缺失文案 | Agent          | 已完成（2026-12-16 凌晨）   | 已提交（分批见时间线） |
+| Test-infra  | OTP 配额隔离 helper `otp-abuse.ts` 接入 OTP specs；wechat 旧迁移回放前清理 `sys_log_auth`                         | Agent          | 已完成                      | 已提交（分批见时间线） |
+| Docs Final  | 最终读数 / 真实环境 / 测试基础设施补记；docs 门禁复跑                                                             | 最终文档 Agent | 已完成                      | 已提交（分批见时间线） |
 
 ### 时间线
 
@@ -976,6 +976,7 @@
 | 2026-12-16 凌晨        | 真实环境发现并修复：`POST /app/monitor/user/state` 新浏览器匿名心跳写入空白 `device_id` 幽灵行、真实设备心跳撞 `uq_monitor_visitor` 报 40000 → `AppMonitorUserService.updateState`/repo 空白 deviceId no-op + 按 visitorId 条件收养幽灵行 + 跨设备仍 40099（+10 单测，2917→2927）；seed `sys_locale` 补 `security.verify.title1`/`security.bind.title1`/`app.auth.other.google` zh/en（2280→2286）；`i18n.generated.d.ts` 补 `auth.profileFieldNotEditable`（`contract:i18n` 通）；`auth:manifest` 重生成（generatedAt `2026-12-15T19:55:49.208Z`，digest `b429063a…`）；决策 D-13，启动期 settings-cache null 告警登记 AU-25 |
 | 2026-12-16 凌晨        | 测试基础设施：新增 `test/api/helpers/otp-abuse.ts`（`clearOtpSendQuota`）接入 OTP 相关 specs；`wechat-login.api-spec.ts` 旧迁移回放前清理旧 CHECK 值集之外的 `sys_log_auth` 行；全量 `test:integration` 收口 **123 文件 / 1143 通过 + 1 跳过 / 1144 总计，exit 0，约 1091s**；隔离库 drop、Redis 941 键清理残留 0、dev DB0 858→858（未 FLUSHDB）                                                                                                                                                                                                                                                                              |
 | 2026-12-16 凌晨        | D2 旧活文档清理 + 最终文档补记（读数/真实环境/测试基础设施）落盘；docs 门禁复跑通过；**无 commit / 无 push**，待次日 Owner 复核后提交                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 2026-12-16 09:33–10:05 | 按依赖拆成 34 个细粒度 commit（`5e21fd4a`..`d05fafc2`）提交到本分支，工作区干净；未 push，待次日 Owner 复核；`17e6a145` 重生成 `auth:manifest`（AU-21 关闭），`5e21fd4a` 修正 contract `token.ts` 注释（AU-10 关闭）                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ### 决策记录
 
@@ -1024,7 +1025,7 @@
 - **测试基础设施**：新增 `apps/server/apps/api/test/api/helpers/otp-abuse.ts`（`clearOtpSendQuota`）接入 OTP 相关 specs（`otp.api-spec.ts`、`otp.app-realm.api-spec.ts`、`identity-status-and-signup.api-spec.ts`、`reauth-forgot-password.api-spec.ts`、`mobile-app-sign.api-spec.ts`、`auth-client-policy-realm-gate.api-spec.ts`、`device.miniapp-contract.int-spec.ts`）；`wechat-login.api-spec.ts` 旧迁移回放前清理旧 CHECK 值集之外的 `sys_log_auth` 行；此后全量 integration 收口通过。
 - **文档门禁**（D1 收口时实测）：`lint:docs-refs` 通过（372 篇活文档、0 失效引用）；`lint:doc-ts` 通过（129 ts 块 + 5 json 块）；`lint:doc-budget` 通过（7 个常驻文件均在预算内）；`lint:adr` 通过（42 篇 ADR）；触碰的 10 个文档/配置 `oxfmt --check` 通过；`build:docs` 通过（VitePress 死链门禁 + pagefind，309 个 HTML 文件 / 307 页索引，约 120s）。
 - **最终文档门禁（最终文档补丁后复跑）**：`lint:docs-refs` 通过（372 篇活文档、0 失效引用）；`lint:doc-ts` 通过（265 篇活文档、129 ts 块 + 5 json 块）；`lint:doc-budget` 通过（7 个常驻文件均在预算内）；`lint:adr` 通过（42 篇 ADR）；6 个触碰文档 `oxfmt --check` 通过；`pnpm --filter @walnut/docs build` 通过（VitePress 死链门禁 + pagefind，309 个 HTML 文件 / 307 页索引，77.53s，末次复跑 79.59s）。
-- **未执行 / 未声称**：无生产部署；无真实微信/OAuth 供应商凭证联调；无真机验收证据（admin 浏览器 Playwright 与 miniapp DevTools 已验证，真机仍未做，AU-22）；**无 commit / 无 push**；`prepush` / `openapi:check` 等最终门禁由次日 Owner 复核后的提交流程执行。
+- **未执行 / 未声称**：无生产部署；无真实微信/OAuth 供应商凭证联调；无真机验收证据（admin 浏览器 Playwright 与 miniapp DevTools 已验证，真机仍未做，AU-22）；本分支已提交 34 个 commit（`95719150..d05fafc2`）、**未 push**；`prepush` / `openapi:check` 等最终门禁由次日 Owner 复核后的推送/合并流程执行。
 
 ## 模板（后续夜间任务复制）
 
