@@ -6,11 +6,12 @@ import { AppTechCacheVerifyCodeService } from '@walnut-server/cache'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { generate } from 'otplib'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
 import { performHttpOpaqueLogin, registerRootUserFixture } from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
+import { clearOtpSendQuota } from '../helpers/otp-abuse'
 
 /**
  * F 段：再认证（reauth）与忘记口令的剩余矩阵。
@@ -56,8 +57,16 @@ describe('F 段：再认证功能开关 / OTP 通道 / 设备绑定 / 限流', (
         deviceIds,
       ])
       await api.cleanupWalnutCacheKeys(seed8, ...deviceIds, ...userIds, email)
+      if (app !== undefined) {
+        await clearOtpSendQuota(app)
+      }
     }
     await app?.close()
+  })
+
+  // 共享 supertest 源 IP：清掉 OTP 发送 IP / 设备配额维度，避免跨 spec 累积叠加
+  beforeEach(async () => {
+    await clearOtpSendQuota(app)
   })
 
   beforeAll(async () => {

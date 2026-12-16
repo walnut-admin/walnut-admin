@@ -2,7 +2,11 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutApiClient, WalnutAuthTokens } from '../helpers/api-client'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
-import { AuthClientPolicyService, AuthRefreshSharedService } from '@walnut-server/auth'
+import {
+  AuthClientPolicyService,
+  AuthRefreshSharedService,
+  AuthSessionService,
+} from '@walnut-server/auth'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
@@ -218,7 +222,12 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
   })
 
   it('原生 RT 行（miniapp）header / body 双通道照常，响应体回新 jti', async () => {
-    const miniappSid = randomUUID().replaceAll('-', '')
+    const { sessionId: miniappSid } = await app
+      .get(AuthSessionService)
+      .createAuthSession(fixture.userId, api.deviceId, undefined, {
+        clientType: 'miniapp',
+        realm: 'app',
+      })
     const nativeJti = await app
       .get(AuthRefreshSharedService)
       .generateRefreshToken(fixture.userId, api.deviceId, miniappSid, undefined, {
@@ -325,7 +334,12 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
   })
 
   it('设备不匹配：持 A 设备的原生行 jti 用 B 设备刷新 → 40102 且不撤销任何行', async () => {
-    const nativeSid = randomUUID().replaceAll('-', '')
+    const { sessionId: nativeSid } = await app
+      .get(AuthSessionService)
+      .createAuthSession(fixture.userId, api.deviceId, undefined, {
+        clientType: 'miniapp',
+        realm: 'app',
+      })
     const nativeJti = await app
       .get(AuthRefreshSharedService)
       .generateRefreshToken(fixture.userId, api.deviceId, nativeSid, undefined, {

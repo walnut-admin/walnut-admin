@@ -732,6 +732,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
         authEnable: 1,
         sendEnable: 1,
         newUserSignup: 1,
+        adminSignup: 1,
         verifyFigure: 6,
         verifyTtl: 300,
         sendLimit: 10,

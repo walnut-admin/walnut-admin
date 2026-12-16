@@ -12,11 +12,12 @@ import {
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { ClientType, WalnutAdminConstAppResponseCode } from '@walnut/contract'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
+import { clearOtpSendQuota } from '../helpers/otp-abuse'
 
 /**
  * K7c · 双 realm 策略 × 原生登录 / 刷新的收口（真实 HTTP + PG + Redis）。
@@ -318,6 +319,11 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
     await resetPolicies()
   })
 
+  // 共享 supertest 源 IP：矩阵内多次 OTP send 逐用例清掉 IP / 设备配额维度
+  beforeEach(async () => {
+    await clearOtpSendQuota(app)
+  })
+
   afterEach(async () => {
     for (const userId of [adminUserId, ...appUserIds]) {
       for (const deviceId of deviceIds) {
@@ -364,6 +370,7 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
         [...deviceIds],
       ])
       await miniapp.cleanupWalnutCacheKeys(seed8, adminUserId, ...deviceIds)
+      await clearOtpSendQuota(app)
       await app.close()
     }
   })

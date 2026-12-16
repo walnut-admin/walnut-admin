@@ -6,10 +6,11 @@ import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { ClientType } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient, walnutCacheKey } from '../helpers/api-client'
 import { overrideAppSettings } from '../helpers/app-settings'
 import { createApiApp } from '../helpers/create-api-app'
+import { clearOtpSendQuota } from '../helpers/otp-abuse'
 import { generateNonce } from '../helpers/sign-handshake'
 
 /**
@@ -124,6 +125,12 @@ describe('mobile-app native 签名通道（M1：与 miniapp 共用 UA / signKey�
     restoreSettings = await overrideAppSettings(app, { [EMAIL_SETTING_KEY]: emailSetting() })
   })
 
+  // 共享 supertest 源 IP：首个用例的 OTP send 可能被前面 spec 累积的 IP 配额挡成 42901，
+  // 逐用例清掉 IP / 设备维度（本文件不测 IP 限流，不会掩盖被测断言）。
+  beforeEach(async () => {
+    await clearOtpSendQuota(app)
+  })
+
   afterAll(async () => {
     if (restoreSettings !== null) {
       await restoreSettings()
@@ -155,6 +162,7 @@ describe('mobile-app native 签名通道（M1：与 miniapp 共用 UA / signKey�
 
       await verifyCodeService.delVerifyCodeForVisitorCache(email)
       await client.cleanupWalnutCacheKeys(seed8, client.deviceId, email)
+      await clearOtpSendQuota(app)
       await client.pgDataSource.query('DELETE FROM sys_device WHERE device_id = $1', [
         client.deviceId,
       ])

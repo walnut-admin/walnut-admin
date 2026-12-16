@@ -12,8 +12,8 @@ import {
 import { createApiApp } from '../../helpers/create-api-app'
 /**
  * C 段：`system/user/me` —— GET profile（populated roles 读腿）、PUT profile
- * （userName/nickName 必填 + avatar/description/gender 可选）、GET mfa-status
- * （getUserMfaTotalStatus：totp/webauthn 两个 MFA 因子的总状态形状）。
+ * （nickName 必填 + avatar/description/gender 可选；**不接受 userName**，BE-07）、
+ * GET mfa-status（getUserMfaTotalStatus：totp/webauthn 两个 MFA 因子的总状态形状）。
  *
  * me 系端点用 root 自己的身份即可；mfa-status 的「有 totp 行」分支用 PG 直插
  * sys_user_mfa 行制造（getUserMfaTotalStatus 只读 sys_user_mfa，无其他前置）。
@@ -77,7 +77,6 @@ describe('C 段：system/user/me profile + mfa-status（真实 HTTP 全链）', 
 
   it('PUT profile → 修改 nickName/description/gender 持久化；GET 回读一致', async () => {
     const updateRes = await api.root('PUT', api.apiPath('/system/user/me/profile'), {
-      userName: fixture!.userName,
       nickName: `nick-${seed8}`,
       description: `me-spec desc ${seed8}`,
       gender: 1,
@@ -95,7 +94,6 @@ describe('C 段：system/user/me profile + mfa-status（真实 HTTP 全链）', 
 
   it('PUT profile 提交字符串性别（字典 gbt_sex 的实际形态）→ 转换为数值并持久化', async () => {
     const updateRes = await api.root('PUT', api.apiPath('/system/user/me/profile'), {
-      userName: fixture!.userName,
       nickName: `nick-str-${seed8}`,
       gender: '2',
     })
@@ -106,14 +104,11 @@ describe('C 段：system/user/me profile + mfa-status（真实 HTTP 全链）', 
     expect(bodyOf<ProfileRow>(readRes).data.gender).toBe(2)
   })
 
-  it('PUT profile 缺必填 userName/nickName → 40099；gender 越枚举 → 40099', async () => {
-    const missing = await api.root('PUT', api.apiPath('/system/user/me/profile'), {
-      nickName: 'x',
-    })
+  it('PUT profile 缺必填 nickName → 40099；gender 越枚举 → 40099', async () => {
+    const missing = await api.root('PUT', api.apiPath('/system/user/me/profile'), {})
     expect(bodyOf(missing).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
 
     const badGender = await api.root('PUT', api.apiPath('/system/user/me/profile'), {
-      userName: fixture!.userName,
       nickName: 'x',
       gender: 5,
     })
@@ -121,13 +116,26 @@ describe('C 段：system/user/me profile + mfa-status（真实 HTTP 全链）', 
 
     // 宽进只认数字字符串：转换后仍越枚举一样 40099
     const badGenderString = await api.root('PUT', api.apiPath('/system/user/me/profile'), {
-      userName: fixture!.userName,
       nickName: 'x',
       gender: '3',
     })
     expect(bodyOf(badGenderString).code).toBe(
       WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
     )
+  })
+
+  it('PUT profile 提交 userName → 40099，且数据库 userName 不变（BE-07）', async () => {
+    const renamed = await api.root('PUT', api.apiPath('/system/user/me/profile'), {
+      userName: `hacked-${seed8}`,
+      nickName: 'x',
+    })
+    expect(bodyOf(renamed).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR)
+
+    const rows: Array<{ user_name: string }> = await api.pgDataSource.query(
+      'SELECT user_name FROM sys_user WHERE id = $1',
+      [fixture!.userId],
+    )
+    expect(rows[0]?.user_name).toBe(fixture!.userName)
   })
 
   it('GET mfa-status → 初始双因子全关的形状', async () => {

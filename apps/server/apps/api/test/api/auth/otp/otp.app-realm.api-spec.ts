@@ -9,11 +9,12 @@ import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { ClientType } from '@walnut/contract'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient, walnutCacheKey } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { clearOtpSendQuota } from '../../helpers/otp-abuse'
 import { generateNonce } from '../../helpers/sign-handshake'
 
 /**
@@ -100,6 +101,12 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     restoreSettings = await overrideAppSettings(app, { [EMAIL_SETTING_KEY]: emailSetting() })
   })
 
+  // 共享 supertest 源 IP：逐用例清掉 OTP 发送 IP / 设备配额维度，避免跨 spec 累积触碰
+  // 统一限流 20/600s；冷却 / 标识配额 / 日预算 / 失败锁仍由本文件用例自行管理。
+  beforeEach(async () => {
+    await clearOtpSendQuota(app)
+  })
+
   afterAll(async () => {
     if (restoreSettings !== null) {
       await restoreSettings()
@@ -133,6 +140,7 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
         [native.deviceId, adminClient.deviceId],
       ])
 
+      await clearOtpSendQuota(app)
       await app.close()
     }
   })
@@ -292,7 +300,7 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     expect(typeof claims.userId).toBe('string')
     createdUserIds.push(claims.userId!)
 
-    // 用户行 realm = app；默认角色 app-user（SELF、零菜单）
+    // 用户行 realm = app；默认角色 app-user（SELF、最小自助：仅 system:user:updateProfile）
     expect(await userRow(claims.userId!)).toEqual({ realm: 'app' })
     expect(await roleNamesOf(claims.userId!)).toEqual([WalnutAdminConstAppRealmDefaultRole.NAME])
 
@@ -620,6 +628,113 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     const raw = JSON.stringify(data)
     expect(raw).not.toContain('@')
     expect(raw).not.toMatch(/secret|password"\s*:\s*"/i)
+  })
+
+  it('BE-02 spoof：声明 admin-web 不能绕过 OTP 滥用冷却（全 realm 统一限流）', async () => {
+    await restoreSettings!()
+    restoreSettings = await overrideAppSettings(app, {
+      [EMAIL_SETTING_KEY]: emailSetting({ newUserSignup: 1 }),
+    })
+    await clearOtpAbuseKeys(newEmail)
+
+    const first = await adminClient.anon('POST', adminClient.apiPath('/auth/otp/send'), {
+      type: 'email',
+      identifier: newEmail,
+    })
+    expectOk(first, 'admin-web otp send #1')
+
+    const second = await adminClient.anon('POST', adminClient.apiPath('/auth/otp/send'), {
+      type: 'email',
+      identifier: newEmail,
+    })
+    expect(bodyOf(second).code).toBe(WalnutAdminConstAppResponseCode.TOO_MANY_REQUESTS_RATE_LIMITED)
+    expect((bodyOf<{ meta?: { dimension?: string } }>(second).meta ?? {}).dimension).toBe(
+      'cooldown',
+    )
+
+    await clearOtpAbuseKeys(newEmail)
+    await verifyCodeService.delVerifyCodeForVisitorCache(newEmail)
+  })
+
+  it('BE-02 spoof：admin-web 新账号在未显式开启 adminSignup 时 40108，不能自报端切到 admin 域', async () => {
+    await restoreSettings!()
+    restoreSettings = await overrideAppSettings(app, {
+      [EMAIL_SETTING_KEY]: emailSetting({ newUserSignup: 1 }),
+    })
+
+    const spoofEmail = `otp-admin-spoof-${seed8}@example.com`
+    const identityHash = identityShared.generateValueHash(spoofEmail)
+    await verifyCodeService.setVerifyCodeForVisitorCache(spoofEmail, 246810, 300, 'login')
+
+    const usersBefore: Array<{ c: number }> = await adminClient.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user',
+    )
+    const res = await adminClient.anon('POST', adminClient.apiPath('/auth/otp/verify'), {
+      type: 'email',
+      identifier: spoofEmail,
+      verifyCode: '246810',
+    })
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_SIGNUP_BANNED)
+
+    const identities: Array<{ c: number }> = await adminClient.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
+      [identityHash],
+    )
+    expect(identities[0]?.c).toBe(0)
+    const usersAfter: Array<{ c: number }> = await adminClient.pgDataSource.query(
+      'SELECT count(*)::int AS c FROM sys_user',
+    )
+    expect(usersAfter).toEqual(usersBefore)
+    await verifyCodeService.delVerifyCodeForVisitorCache(spoofEmail)
+  })
+
+  it('BE-06：OTP 登录身份被禁用（status=false）→ 40104，不签发会话', async () => {
+    await restoreSettings!()
+    restoreSettings = await overrideAppSettings(app, {
+      [EMAIL_SETTING_KEY]: emailSetting({ newUserSignup: 1 }),
+    })
+    await clearOtpAbuseKeys(newEmail)
+
+    const disabledHash = identityShared.generateValueHash(newEmail)
+    await native.pgDataSource.query(
+      `UPDATE sys_user_identity SET status = false
+        WHERE type = 'emailAddress' AND purpose = 'login' AND value_hash = $1`,
+      [disabledHash],
+    )
+
+    try {
+      const identityRows: Array<{ user_id: string }> = await native.pgDataSource.query(
+        'SELECT user_id FROM sys_user_identity WHERE value_hash = $1',
+        [disabledHash],
+      )
+      const disabledUserId = identityRows[0]?.user_id
+      const beforeRows: Array<{ c: number }> = await native.pgDataSource.query(
+        'SELECT count(*)::int AS c FROM auth_refresh_token WHERE user_id = $1 AND revoked = false',
+        [disabledUserId],
+      )
+
+      await verifyCodeService.setVerifyCodeForVisitorCache(newEmail, 135790, 300, 'login')
+      const res = await nativeRequest('POST', '/auth/otp/verify', {
+        type: 'email',
+        identifier: newEmail,
+        verifyCode: '135790',
+      })
+      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCOUNT_BANNED)
+
+      // 被拒请求不新增任何现役 RT 行（不签发会话）
+      const afterRows: Array<{ c: number }> = await native.pgDataSource.query(
+        'SELECT count(*)::int AS c FROM auth_refresh_token WHERE user_id = $1 AND revoked = false',
+        [disabledUserId],
+      )
+      expect(afterRows[0]?.c).toBe(beforeRows[0]?.c)
+    } finally {
+      await native.pgDataSource.query(
+        `UPDATE sys_user_identity SET status = true
+          WHERE type = 'emailAddress' AND purpose = 'login' AND value_hash = $1`,
+        [disabledHash],
+      )
+      await verifyCodeService.delVerifyCodeForVisitorCache(newEmail)
+    }
   })
 
   it('admin-web 负向对照：无 CAP cookie 的匿名 admin-web 发码仍被 CAP 拦（native 策略不误放行浏览器）', async () => {

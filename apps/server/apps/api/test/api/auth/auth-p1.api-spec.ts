@@ -1,7 +1,11 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
-import { AuthRefreshSharedService, AuthSharedService } from '@walnut-server/auth'
+import {
+  AuthRefreshSharedService,
+  AuthSessionService,
+  AuthSharedService,
+} from '@walnut-server/auth'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { SysUserRepositoryService, SysUserSharedService } from '@walnut-server/identity'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
@@ -133,7 +137,12 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
 
   it('N1 同设备重登只影响本端：不劫持 miniapp 行、B 仍可刷新（登录不 revive）', async () => {
     const refreshShared = app.get(AuthRefreshSharedService)
-    const nativeSid = randomUUID().replaceAll('-', '')
+    const { sessionId: nativeSid } = await app
+      .get(AuthSessionService)
+      .createAuthSession(fixture!.userId, api.deviceId, undefined, {
+        realm: 'admin',
+        clientType: 'miniapp',
+      })
 
     try {
       // 在同设备造一条 miniapp RT 行（admin realm 合法原生端；比 web 行更新）
@@ -220,7 +229,12 @@ describe('P1 会话管理：list / revoke-all（真实 HTTP 全链）', () => {
 
   it('N2 绝对过期只撤该端：miniapp 到点 → 40123，admin-web 仍可刷新', async () => {
     const refreshShared = app.get(AuthRefreshSharedService)
-    const nativeSid = randomUUID().replaceAll('-', '')
+    const { sessionId: nativeSid } = await app
+      .get(AuthSessionService)
+      .createAuthSession(fixture!.userId, api.deviceId, undefined, {
+        realm: 'admin',
+        clientType: 'miniapp',
+      })
 
     try {
       const nativeJti = await refreshShared.generateRefreshToken(

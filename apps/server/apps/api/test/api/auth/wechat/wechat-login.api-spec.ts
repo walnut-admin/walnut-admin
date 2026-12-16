@@ -565,11 +565,63 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     }
   })
 
+  it('手机号 identity 停用 / 未验证 → 40104，恢复后可登录（BE-06）', async () => {
+    const phone = `1399000${runSuffix.slice(0, 4)}`
+    const phoneCode = `phone-${phone}`
+    setPhone(phoneCode, phone)
+    const user = await createAppUserWithPhone('it-wechat-identity-status', phone)
+
+    const setPhoneFlags = async (flags: { status?: boolean; verified?: boolean }) => {
+      await dataSource.query(
+        `UPDATE sys_user_identity SET status = COALESCE($2, status), verified = COALESCE($3, verified)
+          WHERE user_id = $1 AND type = 'phoneNumber' AND purpose = 'login'`,
+        [user.id, flags.status ?? null, flags.verified ?? null],
+      )
+    }
+
+    const attempt = async (loginCode: string) => {
+      const ticket = await login(client, loginCode)
+      return phoneLogin(client, { phoneCode, bindTicket: ticket.bindTicket })
+    }
+
+    try {
+      await setPhoneFlags({ status: false })
+      const disabled = await attempt(`wechat-phone-disabled-${runSuffix}`)
+      expect(disabled.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCOUNT_BANNED)
+
+      await setPhoneFlags({ status: true, verified: false })
+      const unverified = await attempt(`wechat-phone-unverified-${runSuffix}`)
+      expect(unverified.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCOUNT_BANNED)
+
+      // 未建立任何 wechat 绑定
+      expect(
+        await dataSource.query(
+          `SELECT count(*)::int AS n FROM sys_user_wechat WHERE user_id = $1`,
+          [user.id],
+        ),
+      ).toEqual([{ n: 0 }])
+
+      await setPhoneFlags({ status: true, verified: true })
+      const restored = await attempt(`wechat-phone-restored-${runSuffix}`)
+      expect(restored.code).toBe(20000)
+      expect(restored.data.status).toBe('bound')
+    } finally {
+      await setPhoneFlags({ status: true, verified: true })
+    }
+  })
+
   it('迁移幂等 / 回滚：up → 重复 up → down → up', async () => {
     const migration = new AuthWechatMiniapp1793490000000()
     const runner = dataSource.createQueryRunner()
     await runner.connect()
     try {
+      // 串行全量跑时共享集成库已积累新登录类型的审计行（如 password / device），
+      // 而本用例重放的是旧迁移 1793490000000：其 CHECK 值集只到 wechat，ADD CONSTRAINT
+      // 会校验存量行并报 ck_log_auth_type 违约 —— 先清掉旧值集之外的行（测试库隔离，非业务问题）。
+      await dataSource.query(
+        `DELETE FROM sys_log_auth
+          WHERE type NOT IN ('opaque', 'qrcode', 'otp', 'emailAddress', 'phoneNumber', 'github', 'gitee', 'googleFedCM', 'wechat')`,
+      )
       await migration.up(runner)
       await migration.up(runner)
 

@@ -2,9 +2,9 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutApiClient } from '../helpers/api-client'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
-import { AuthGoogleStrategy } from '@walnut-server/auth'
+import { AuthGoogleStrategy, AuthSessionService, AuthSharedService } from '@walnut-server/auth'
 import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
-import { SysUserIdentitySharedService } from '@walnut-server/identity'
+import { SysUserDeviceSharedService, SysUserIdentitySharedService } from '@walnut-server/identity'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { bodyOf, expectOk, WalnutApiClient as WalnutApiClientClass } from '../helpers/api-client'
@@ -80,6 +80,25 @@ describe('F 段：Google 同邮箱复用与注册门槛（真实 HTTP + PG）', 
           AND value_hash = $2`,
       [userId, identityShared.generateValueHash(email), status],
     )
+  }
+
+  /** 直接种一个 app realm 用户（realm 拒绝发生在角色/状态校验之前，无需 junction） */
+  async function createAppRealmUser(label: string): Promise<string> {
+    const rows: Array<{ id: string }> = await client.pgDataSource.query(
+      `INSERT INTO sys_user (user_name, realm) VALUES ($1, 'app') RETURNING id`,
+      [`google-app-${label}-${seed8}`],
+    )
+    const userId = rows[0]!.id
+    createdUserIds.push(userId)
+    return userId
+  }
+
+  async function countRows(table: string, where: string, params: unknown[]): Promise<number> {
+    const rows: Array<{ c: number }> = await client.pgDataSource.query(
+      `SELECT count(*)::int AS c FROM ${table} WHERE ${where}`,
+      params,
+    )
+    return rows[0]?.c ?? 0
   }
 
   afterAll(async () => {
@@ -306,6 +325,122 @@ describe('F 段：Google 同邮箱复用与注册门槛（真实 HTTP + PG）', 
     } finally {
       await restoreSignup()
     }
+  })
+
+  it('app realm 同邮箱（verified）：realm 判定先于补绑 → 40137 且不写 oauth 绑定', async () => {
+    const userId = await createAppRealmUser('reuse')
+    const email = `google-app-reuse-${seed8}@example.com`
+    const sub = `google-sub-app-reuse-${seed8}`
+    await createVerifiedEmailIdentity(userId, email)
+
+    const res = await googleLogin(email, sub)
+    expect(bodyOf(res).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
+    )
+
+    expect(
+      await countRows('sys_user_oauth', 'provider = $1 AND provider_id = $2', [
+        GOOGLE_PROVIDER,
+        sub,
+      ]),
+    ).toBe(0)
+    expect(await countRows('sys_user_oauth', 'user_id = $1', [userId])).toBe(0)
+  })
+
+  it('app realm 已绑定 Google：登录先判 realm → 40137 且不签发会话 / 令牌', async () => {
+    const userId = await createAppRealmUser('bound')
+    const sub = `google-sub-app-bound-${seed8}`
+    await client.pgDataSource.query(
+      `INSERT INTO sys_user_oauth (user_id, provider, provider_id) VALUES ($1, $2, $3)`,
+      [userId, GOOGLE_PROVIDER, sub],
+    )
+    const createSpy = vi.spyOn(AuthSessionService.prototype, 'createAuthSession')
+
+    try {
+      const res = await googleLogin(`google-app-bound-${seed8}@example.com`, sub)
+      expect(bodyOf(res).code).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
+      )
+      expect(createSpy).not.toHaveBeenCalled()
+    } finally {
+      createSpy.mockRestore()
+    }
+  })
+
+  it('令牌签发失败：新账号 / 身份 / 绑定全部回滚（登录单事务）', async () => {
+    const email = `google-token-fail-${seed8}@example.com`
+    const sub = `google-sub-token-fail-${seed8}`
+    const identityHash = app.get(SysUserIdentitySharedService).generateValueHash(email)
+    const usersBefore = await countRows('sys_user', '1 = 1', [])
+    const spy = vi
+      .spyOn(AuthSharedService.prototype, 'generateAuthTokens')
+      .mockRejectedValueOnce(new Error('token issuance failed'))
+
+    try {
+      const res = await googleLogin(email, sub)
+      expect(bodyOf(res).code).not.toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(await countRows('sys_user', '1 = 1', [])).toBe(usersBefore)
+    expect(await countRows('sys_user_identity', 'value_hash = $1', [identityHash])).toBe(0)
+    expect(
+      await countRows('sys_user_oauth', 'provider = $1 AND provider_id = $2', [
+        GOOGLE_PROVIDER,
+        sub,
+      ]),
+    ).toBe(0)
+  })
+
+  it('Redis 会话创建后设备绑定失败：PG 全回滚 + Redis 会话补偿删除（BE-18）', async () => {
+    const email = `google-session-fail-${seed8}@example.com`
+    const sub = `google-sub-session-fail-${seed8}`
+    const authSession = app.get(AuthSessionService)
+    const originalCreate = authSession.createAuthSession.bind(authSession)
+    let captured: { userId: string; deviceId: string; sessionId: string } | null = null
+    const createSpy = vi
+      .spyOn(AuthSessionService.prototype, 'createAuthSession')
+      .mockImplementation(async (...args: Parameters<AuthSessionService['createAuthSession']>) => {
+        const result = await originalCreate(...args)
+        captured = {
+          userId: args[0],
+          deviceId: args[1],
+          sessionId: result.sessionId,
+        }
+        return result
+      })
+    const bindSpy = vi
+      .spyOn(SysUserDeviceSharedService.prototype, 'bindDeviceForUser')
+      .mockRejectedValueOnce(new Error('bind device failed'))
+    const identityHash = app.get(SysUserIdentitySharedService).generateValueHash(email)
+    const usersBefore = await countRows('sys_user', '1 = 1', [])
+
+    try {
+      const res = await googleLogin(email, sub)
+      expect(bodyOf(res).code).not.toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+    } finally {
+      createSpy.mockRestore()
+      bindSpy.mockRestore()
+    }
+
+    expect(captured).not.toBeNull()
+    const issued = captured as unknown as { userId: string; deviceId: string; sessionId: string }
+    // 新会话的 Redis 键已被补偿删除（不是孤儿）
+    expect(
+      await authSession.getAuthSessionState(issued.userId, issued.deviceId, issued.sessionId),
+    ).toBe('missing')
+    // PG 事务整体回滚：user / identity / oauth 绑定 / RT 行零残留
+    expect(await countRows('sys_user', '1 = 1', [])).toBe(usersBefore)
+    expect(await countRows('sys_user', 'id = $1', [issued.userId])).toBe(0)
+    expect(await countRows('sys_user_identity', 'value_hash = $1', [identityHash])).toBe(0)
+    expect(
+      await countRows('sys_user_oauth', 'provider = $1 AND provider_id = $2', [
+        GOOGLE_PROVIDER,
+        sub,
+      ]),
+    ).toBe(0)
+    expect(await countRows('auth_refresh_token', 'user_id = $1', [issued.userId])).toBe(0)
   })
 
   it('脏 defaultRole=root：全新 Google 账号 40000，建号前拒绝（不产出 root junction）', async () => {

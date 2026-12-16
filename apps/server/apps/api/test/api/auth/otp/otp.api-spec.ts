@@ -1,17 +1,18 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { Buffer } from 'node:buffer'
-import { randomUUID } from 'node:crypto'
-import { AppTechCacheVerifyCodeService } from '@walnut-server/cache'
+import { createHash, randomUUID } from 'node:crypto'
+import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { bodyOf, expectOk, WalnutApiClient, walnutCacheKey } from '../../helpers/api-client'
 import { overrideAppSettings } from '../../helpers/app-settings'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { clearOtpSendQuota } from '../../helpers/otp-abuse'
 
 /**
  * D 段：`auth/otp`（email 通道，真实 HTTP 全链）：
@@ -74,7 +75,16 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
         identifier,
       )
     }
-    await app.close()
+    if (app !== undefined) {
+      await clearOtpSendQuota(app)
+      await app.close()
+    }
+  })
+
+  // 共享 supertest 源 IP：逐用例清掉 IP / 设备配额维度，避免前面的发送（本文件或其他
+  // spec 已累积的计数）把后续 send 挡成 42901；冷却 / 标识配额仍由用例自行管理。
+  beforeEach(async () => {
+    await clearOtpSendQuota(app)
   })
 
   it('缺省配置（sendEnable=0）：send → 50301 EndPointUnavailable，验证码缓存不落', async () => {
@@ -133,8 +143,14 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
     })
 
     const limitedIdentifier = `otp-limit-${seed8}@example.com`
+    // BE-02 后 admin realm 同样受统一 OTP 滥用冷却（60s）约束；本用例只测动态限流
+    // （sendLimit=2 / sendTtl=600），每次发送前清掉冷却键以隔离两套限流。
+    const cooldownDigest = createHash('sha256').update(limitedIdentifier).digest('hex').slice(0, 16)
+    const cooldownKey = walnutCacheKey(`AUTH:OTP:COOLDOWN:email:${cooldownDigest}`)
+    const redis = app.get(AppTechRedisService).getClient()
 
     for (let i = 0; i < 2; i++) {
+      await redis.del(cooldownKey)
       const res = await anonClient.anon('POST', anonClient.apiPath('/auth/otp/send'), {
         type: 'email',
         identifier: limitedIdentifier,
@@ -142,6 +158,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
       expectOk(res, `otp send #${i + 1} under dynamic limit`)
     }
 
+    await redis.del(cooldownKey)
     const third = await anonClient.anon('POST', anonClient.apiPath('/auth/otp/send'), {
       type: 'email',
       identifier: limitedIdentifier,
@@ -219,6 +236,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
         sendLimit: 5,
         sendTtl: 600,
         newUserSignup: 1,
+        adminSignup: 1,
       }),
       // 绕过设置写通道直接种缓存：模拟「修复前已落库的脏 defaultRole」
       'app.functional.role': JSON.stringify({
