@@ -32,16 +32,15 @@ describe('assertRealmAllowsRequest（按会话 realm 的端点约束）', () => 
     )
   })
 
-  it('app realm 放行 app 自助端点，拒绝扫码 / MFA / 管理员口令', () => {
+  it('app realm 放行 app 自助端点与扫码确认，拒绝 MFA / 管理员口令', () => {
     expect(() => assertRealmAllowsRequest('app', '/auth/otp/send')).not.toThrow()
     expect(() => assertRealmAllowsRequest('app', '/auth/app/capabilities')).not.toThrow()
     expect(() => assertRealmAllowsRequest('app', '/auth/app/password/login')).not.toThrow()
     expect(() => assertRealmAllowsRequest('app', '/auth/opaque/user/login/start')).not.toThrow()
 
-    expect(() => assertRealmAllowsRequest('app', '/auth/qr/scan')).toThrow(MobileRealmEndpointError)
-    expect(() => assertRealmAllowsRequest('app', '/auth/qr/confirm')).toThrow(
-      MobileRealmEndpointError,
-    )
+    // 扫码确认是双域能力（app 会话扫 app 票；跨域由服务端按票拒绝）
+    expect(() => assertRealmAllowsRequest('app', '/auth/qr/scan')).not.toThrow()
+    expect(() => assertRealmAllowsRequest('app', '/auth/qr/confirm')).not.toThrow()
     expect(() => assertRealmAllowsRequest('app', '/auth/mfa/status')).toThrow(
       MobileRealmEndpointError,
     )
@@ -101,7 +100,11 @@ describe('assertRealmAllowsRequest（按会话 realm 的端点约束）', () => 
 
   it('同一路径只随会话 realm 变化，没有 header / target 逃生口', () => {
     expect(() => assertRealmAllowsRequest('admin', '/auth/qr/scan')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('app', '/auth/qr/scan')).toThrow(MobileRealmEndpointError)
+    expect(() => assertRealmAllowsRequest('app', '/auth/qr/scan')).not.toThrow()
+    // 登录前（null）仍拒绝双域扫码端点；没有 header / target 逃生口
     expect(() => assertRealmAllowsRequest(null, '/auth/qr/scan')).toThrow(MobileRealmEndpointError)
+    expect(() => assertRealmAllowsRequest('app', '/auth/mfa/status')).toThrow(
+      MobileRealmEndpointError,
+    )
   })
 })

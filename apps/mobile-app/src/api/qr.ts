@@ -8,8 +8,8 @@ import { FetchHttpError } from '@/http/fetch-client'
  * 只做两件事：把确认端 ticket 发给 `/auth/qr/scan` 换确认页事实，再把显式
  * approve / deny 发给 `/auth/qr/confirm`。两个响应都**不含** token：确认端不持有
  * 发起端（admin-web）的 AT / RT / sessionKey，兑换只在 Web 侧发生。
- * 鉴权 / 设备头 / native 签名由 `fetch-client` 统一附加；app realm 会话由会话 realm
- * 静态禁止 `/auth/qr`（服务端未放开时仍可能回 40122，由本模块映射为 UI 文案）。
+ * 鉴权 / 设备头 / native 签名由 `fetch-client` 统一附加；扫码确认是登录后双域能力，
+ * admin / app 会话都放行 `/auth/qr`，同域确认矩阵由服务端按票校验（40122 仍映射为 UI 文案）。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
  */
 

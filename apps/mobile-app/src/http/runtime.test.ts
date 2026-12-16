@@ -263,7 +263,7 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     expect(signoutCall.url).not.toContain('rt-rotated-from-rt-login-admin')
   })
 
-  it('app realm：OTP 登录固定 mobile-app 端，admin 端点被客户端拒绝，body RT 刷新可用', async () => {
+  it('app realm：OTP 登录固定 mobile-app 端，MFA 端点被客户端拒绝，body RT 刷新可用', async () => {
     requests.length = 0
     realmByRefreshToken.clear()
     const store = createSessionStore(createMemoryStorage())
@@ -291,9 +291,9 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     expect(store.getSession()?.userName).toBe('app-user')
 
     const requestCount = requests.length
-    await expect(
-      client.post({ url: '/auth/qr/scan', data: { ticket: 't'.repeat(43) } }),
-    ).rejects.toBeInstanceOf(MobileRealmEndpointError)
+    await expect(client.get({ url: '/auth/mfa/status' })).rejects.toBeInstanceOf(
+      MobileRealmEndpointError,
+    )
     expect(requests).toHaveLength(requestCount)
 
     await client.refresh()

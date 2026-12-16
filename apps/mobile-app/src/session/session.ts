@@ -353,9 +353,14 @@ export function getCurrentSessionRealm(store: SessionStore): IWalnutAdminRealm |
   return getSessionRealm(store.getSession())
 }
 
-/** 扫码 / MFA 等管理员能力只对 admin realm 会话开放。 */
+/** MFA / 管理员口令等管理员能力只对 admin realm 会话开放。 */
 export function canUseAdminCapabilities(realm: IWalnutAdminRealm | null): boolean {
   return realm === Realm.ADMIN
+}
+
+/** 扫码确认是登录后双域能力（admin / app 会话均可；服务端按票目标域校验同域）。 */
+export function canUseQrConfirm(realm: IWalnutAdminRealm | null): boolean {
+  return realm === Realm.ADMIN || realm === Realm.APP
 }
 
 export function isAdminRealmSession(store: SessionStore): boolean {

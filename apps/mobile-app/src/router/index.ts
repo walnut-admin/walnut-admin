@@ -1,14 +1,14 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { sessionStore } from '@/api'
-import { canUseAdminCapabilities, getSessionRealm } from '@/session/session'
+import { canUseQrConfirm, getSessionRealm } from '@/session/session'
 import HomeView from '@/views/home/index.vue'
 import LoginView from '@/views/login/index.vue'
 
 /**
  * 最小路由表：登录 / 首页 / 扫码确认。
  *
- * hash history 是 Capacitor 的稳妥默认。单载体：`/scan` 始终注册，但只有 admin realm
- * 会话能进入；app realm 会被重定向回首页，fetch-client 也在请求层按 realm 拒绝 `/auth/qr`。
+ * hash history 是 Capacitor 的稳妥默认。单载体：`/scan` 始终注册，登录后的 admin / app
+ * 会话都可进入（同域确认由服务端按票校验；未登录 / 非法 realm 重定向回首页/登录页）。
  */
 const routes = [
   { path: '/', redirect: '/login' },
@@ -39,7 +39,7 @@ router.beforeEach((to) => {
     return { name: 'home' }
   }
 
-  if (to.name === 'scan' && !canUseAdminCapabilities(getSessionRealm(session))) {
+  if (to.name === 'scan' && !canUseQrConfirm(getSessionRealm(session))) {
     return { name: 'home' }
   }
 

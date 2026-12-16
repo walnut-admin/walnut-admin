@@ -5,13 +5,13 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { http, sessionApi, sessionStore } from '@/api'
 import { decodeAccessTokenPayload } from '@/session/jwt'
-import { canUseAdminCapabilities, getSessionRealm } from '@/session/session'
+import { canUseQrConfirm, getSessionRealm } from '@/session/session'
 
 /**
  * 会话首页（M1 登录地基 + M2 扫码入口）。
  *
- * 单 APK：账号 realm 来自 AT。admin realm 才显示扫码确认入口；app realm 只展示
- * 普通用户会话事实。扫码确认成功后会带 `?qr=approved` 回到本页。
+ * 单 APK：账号 realm 来自 AT。admin / app 会话都显示扫码确认入口（服务端按票
+ * 同域校验）；扫码确认成功后会带 `?qr=approved` 回到本页。
  *
  * 杀进程恢复：`sessionApi.restore()` 在 AT 仍在窗口内时直接复用；过期则用 body RT
  * 刷新一次。服务端终态（RT 过期 / 重用 / 端不一致）清态回登录；网络错误保留会话。
@@ -37,7 +37,7 @@ const realmLabel = computed(() => {
 })
 
 const qrApproved = computed(() => route.query.qr === 'approved')
-const canScan = computed(() => canUseAdminCapabilities(realm.value))
+const canScan = computed(() => canUseQrConfirm(realm.value))
 
 const expiresAtText = computed(() => {
   const exp = payload.value?.exp

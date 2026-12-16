@@ -20,8 +20,6 @@ export const MOBILE_APP_SIGN_UA: string = MINIAPP_SIGN_UA
 
 /** 只有 admin realm 会话允许的管理员能力端点。 */
 const ADMIN_REALM_ONLY_PREFIXES: readonly string[] = Object.freeze([
-  // 扫码确认端（admin-web 登录的确认动作）
-  AuthRoutes.QR,
   // MFA 状态 / 第二因子
   AuthRoutes.MFA,
   SystemRoutes.USER_MFA_TOTP,
@@ -33,6 +31,12 @@ const ADMIN_REALM_ONLY_PREFIXES: readonly string[] = Object.freeze([
   AuthRoutes.GOOGLE,
   '/auth/oauth',
 ])
+
+/**
+ * 登录后才允许的双域端点（admin / app 会话都可用；匿名拒绝）。
+ * 扫码确认由服务端按票 targetRealm / 确认端 realm 严格校验（同域矩阵）。
+ */
+const AUTHENTICATED_DUAL_REALM_PREFIXES: readonly string[] = Object.freeze([AuthRoutes.QR])
 
 /** 只有 app realm 会话（或登录前的 app 入口）允许的 app 自助端点。 */
 const APP_REALM_ONLY_PREFIXES: readonly string[] = Object.freeze([
@@ -66,8 +70,8 @@ export class MobileRealmEndpointError extends Error {
 
 /**
  * 会话 realm × 端点的静态约束：admin realm 才能用管理员能力端点；app realm /
- * 登录前（null）拒绝它们；app 自助端点对 app realm 与登录前入口放行；小程序入口恒拒绝。
- * 只接收会话 realm 一个输入，不接收 header / target。
+ * 登录前（null）拒绝它们；app 自助端点对 app realm 与登录前入口放行；扫码确认（QR）
+ * 是登录后双域端点；小程序入口恒拒绝。只接收会话 realm 一个输入，不接收 header / target。
  */
 export function assertRealmAllowsRequest(realm: IWalnutAdminRealm | null, path: string): void {
   if (!path.startsWith('/')) {
@@ -83,6 +87,13 @@ export function assertRealmAllowsRequest(realm: IWalnutAdminRealm | null, path: 
       throw new MobileRealmEndpointError(realm, path)
     }
     return
+  }
+
+  if (
+    realm === null &&
+    AUTHENTICATED_DUAL_REALM_PREFIXES.some((prefix) => matchesPathPrefix(path, prefix))
+  ) {
+    throw new MobileRealmEndpointError(realm, path)
   }
 
   if (ADMIN_REALM_ONLY_PREFIXES.some((prefix) => matchesPathPrefix(path, prefix))) {

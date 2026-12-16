@@ -3,6 +3,7 @@ import { accessTokenFor, makeJwt, TEST_NOW } from '@/http/__tests__/test-utils'
 import {
   applyAuthResponse,
   canUseAdminCapabilities,
+  canUseQrConfirm,
   createSessionStore,
   getCurrentSessionRealm,
   getSessionRealm,
@@ -389,10 +390,14 @@ describe('会话 realm 驱动的能力', () => {
     ).toBeNull()
   })
 
-  it('扫码 / MFA 等管理员能力只对 admin realm 会话开放', () => {
+  it('mfa 等管理员能力只对 admin realm 会话开放；扫码确认对 admin / app 双域开放', () => {
     expect(canUseAdminCapabilities('admin')).toBe(true)
     expect(canUseAdminCapabilities('app')).toBe(false)
     expect(canUseAdminCapabilities(null)).toBe(false)
+
+    expect(canUseQrConfirm('admin')).toBe(true)
+    expect(canUseQrConfirm('app')).toBe(true)
+    expect(canUseQrConfirm(null)).toBe(false)
 
     const store = createSessionStore(createMemoryStorage())
     expect(getCurrentSessionRealm(store)).toBeNull()

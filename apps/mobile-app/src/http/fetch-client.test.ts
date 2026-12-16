@@ -170,12 +170,12 @@ describe('fetch-client：单载体固定头与无 cookie', () => {
       fetch: fetchMock,
     })
 
-    await expect(client.post({ url: '/auth/qr/scan', data: {} })).rejects.toBeInstanceOf(
-      MobileRealmEndpointError,
-    )
     await expect(client.post({ url: '/auth/mfa/verify', data: {} })).rejects.toBeInstanceOf(
       MobileRealmEndpointError,
     )
+    await expect(
+      client.post({ url: '/auth/opaque/admin/password/update/start', data: {} }),
+    ).rejects.toBeInstanceOf(MobileRealmEndpointError)
     await expect(client.get({ url: 'https://evil.example/steal' })).rejects.toBeInstanceOf(
       MobileRealmEndpointError,
     )
@@ -185,7 +185,7 @@ describe('fetch-client：单载体固定头与无 cookie', () => {
 })
 
 describe('fetch-client：会话 realm 驱动端点准入', () => {
-  it('admin realm 可用扫码 / MFA，app realm 的能力端点被拒绝', async () => {
+  it('admin realm 可用扫码 / MFA；app realm 可用扫码确认但 MFA 被拒绝', async () => {
     const admin = createTestStore({ realm: 'admin', withSession: true })
     const adminRecording = createRecordingFetch(({ url }) =>
       url.includes('/security/sign/miniapp/key')
@@ -212,20 +212,30 @@ describe('fetch-client：会话 realm 驱动端点准入', () => {
     ).toHaveLength(2)
 
     const app = createTestStore({ realm: 'app', withSession: true })
-    const appFetch = vi.fn()
+    const appRecording = createRecordingFetch(({ url }) =>
+      url.includes('/security/sign/miniapp/key')
+        ? jsonResponse(success(signKeyPayload()))
+        : jsonResponse(success([])),
+    )
     const appClient = createFetchHttpClient({
       baseURL: BASE_URL,
       sessionStore: app.store,
-      fetch: appFetch,
+      fetch: appRecording.fetch,
+      now: () => TEST_NOW,
+      nonce: () => FIXED_NONCE,
+      language: () => 'zh_CN',
     })
 
+    await expect(
+      appClient.post({ url: AuthRoutes.QR_SCAN, data: { ticket: 't'.repeat(43) } }),
+    ).resolves.toEqual([])
     await expect(appClient.get({ url: AuthRoutes.MFA_STATUS })).rejects.toBeInstanceOf(
       MobileRealmEndpointError,
     )
-    await expect(appClient.post({ url: AuthRoutes.QR_SCAN, data: {} })).rejects.toBeInstanceOf(
-      MobileRealmEndpointError,
-    )
-    expect(appFetch).not.toHaveBeenCalled()
+    expect(
+      appRecording.calls.filter((call) => call.url.endsWith(AuthRoutes.MFA_STATUS)),
+    ).toHaveLength(0)
+    expect(appRecording.calls.some((call) => call.url.endsWith(AuthRoutes.QR_SCAN))).toBe(true)
     expect(app.store.getSession()).not.toBeNull()
   })
 
