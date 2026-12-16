@@ -13,6 +13,12 @@
 > **K0–K6 落地**修正（`AuthContext` / `RealmGuard` / `AuthPolicyService` / 声明式元数据 /
 > `EnforceAll` / default-deny）；**K7a（账号定 realm）/ K7b（策略 / 守卫 / 义务）/ K7c 均已完成（自动化）**，
 > 复审修复见 [账号定 realm（K7）计划](../../plans/auth-realm-from-account-plan.md)。本文保留为根因分析的历史证据，具体缺陷状态以代码与 [Auth 路线图](../../roadmap/auth.md) 为准。
+>
+> **状态表时效说明（2026-12-16）**：下文 §1 的「当前状态」列是 **2026-12-12 的只读快照**（保留不改写）；
+> 其中「未修 / 部分修 / 在修」不代表 2026-12-16 现状。此后 K0–K6 / K7a–K7c 已完成，2026-12-15 夜间全量审计
+> 又关闭了 `BE-*` / `CL-*` / `TS-*` 主体 P0/P1（无未处理复审 P0/P1）。逐条当前状态以
+> [Auth 路线图](../../roadmap/auth.md)、[遗留台账](../../plans/auth-module-audit-2026-12-15-ledger.md) 与
+> [评审快照](./auth-module-audit-2026-12-15.md) 为准。
 
 ---
 

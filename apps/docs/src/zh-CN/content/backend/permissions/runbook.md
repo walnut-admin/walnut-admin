@@ -20,7 +20,7 @@ docker compose exec backend node dist/apps/cli/src/auth-session-maintenance.js -
 
 判据：
 
-- `[AuthConfig]` 必须出现，且 `admissionMode=` 的 `source=` 能区分「显式 env」与「默认 observe」；生产未显式设置会在启动阶段失败（`AUTH_ALLOW_OBSERVE_IN_PROD=1` 是唯一豁免）。
+- `[AuthConfig]` 必须出现，且 `admissionMode=` 的 `source=` 能区分「显式 env」与「默认 observe」；生产未显式设置或显式 `observe` 都会在启动阶段失败 —— 只有 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 是临时豁免（dev / test / stage 不受此闸影响，`entry` / `all` / `default-deny` 在生产始终放行）。
 - K6 后启动日志不再有 `realmEnforce` / `clientEnforce` / `obligations`；若部署 env 仍设置旧开关，只出现 `已废弃` warn，值被忽略。
 - `[AuthKeys]` 的 `access.currentKid` / `refresh.currentKid` 与变更单一致；`previousKids=-` 表示没有旧 key。
 - 清理 CLI 的 `target` 行与预期库一致；`--stats` 只读。
@@ -94,17 +94,24 @@ docker compose logs backend --since 10m | grep -E '\[AuthConfig\]|\[AuthAdmissio
 
 ### 1.4 回滚
 
+生产 `NODE_ENV=production` 下，只把 `AUTH_ADMISSION_MODE` 改回 `observe` **会启动失败**（fail-closed）；回滚到观察 / 回滚窗口必须同时显式接受观察模式，并且该豁免必须**限时**：
+
 ```bash
-# 全局缩回观察模式（一个发布周期内保留；K6 后唯一准入回滚手段）
+# 生产回滚到观察窗口：两个键必须一起设置，并在变更单记录到期日 / 窗口负责人
 AUTH_ADMISSION_MODE=observe
+AUTH_ALLOW_OBSERVE_IN_PROD=1
 docker compose up -d backend
 ```
+
+- 观察窗口结束前必须按 §1.2 重新收紧到 `entry` / `all` / `default-deny`（之后删除 `AUTH_ALLOW_OBSERVE_IN_PROD` 并滚动重启）；窗口内若只能继续观察，回滚负责人必须在变更单写明新的到期日，不能把豁免留成默认值。
+- dev / test / stage 回滚只需 `AUTH_ADMISSION_MODE=observe`，不需要 `AUTH_ALLOW_OBSERVE_IN_PROD=1`。
+- 若故障来自准入之外的变更（策略 / 配额），优先按对应段的回滚矩阵处理，不要把全员切回 observe 当作唯一手段。
 
 ### 1.5 不可逆面
 
 - mode 本身可逆；**已被 40121 / 40122 拒绝的旧 AT / RT 不会被恢复**，受影响用户需要按提示换正确端重新登录或重登。
 - 旧 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 不再生效；回滚它们不会改变行为，必须从部署 env 删除。
-- 不要把 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 当长期方案；它只用于观察窗口内的清理 CLI / 临时豁免。
+- 不要把 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 当长期方案；它只用于限时观察 / 回滚窗口（以及窗口内的清理 CLI 临时豁免），到期必须移除。
 
 ## 2. Runbook B：存量会话清理 {#cleanup}
 
@@ -221,7 +228,7 @@ docker compose up -d backend
 
 | 变更                              | 回滚动作                                            | 不可逆面                                                  |
 | --------------------------------- | --------------------------------------------------- | --------------------------------------------------------- |
-| 准入开关（`AUTH_ADMISSION_MODE`） | 改回 `observe` 并滚动重启                           | 已被 40121 / 40122 拒绝的旧会话不恢复；用户换端重登或重登 |
+| 准入开关（`AUTH_ADMISSION_MODE`） | 改回 `observe` 并滚动重启；**生产必须同时设置限时的 `AUTH_ALLOW_OBSERVE_IN_PROD=1`**（dev / test / stage 不需要） | 已被 40121 / 40122 拒绝的旧会话不恢复；用户换端重登或重登；观察豁免到期必须移除 |
 | 存量会话清理 `--apply`            | 无运行时回滚；恢复只能靠数据库备份                  | RT 行撤销 + Redis 会话键删除，用户需重登                  |
 | AT key ring 切 current            | 指回旧 key，新 key 放 `PREVIOUS_KEYS`，全量滚动重启 | 删除 previous 后旧 AT 40101                               |
 | RT key ring 切 current            | 同上（RT 独立 ring）                                | 删除 previous 后旧 RT 40102，用户需重登                   |

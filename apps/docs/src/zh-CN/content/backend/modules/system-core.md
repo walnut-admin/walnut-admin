@@ -8,6 +8,12 @@ dict / lang / locale 是三组互相独立的配置数据。
 本文写**当前实现**（PostgreSQL 迁移后）。认证与令牌的细节见 [认证全链](./auth.md)，
 全局守卫链与方法级权限守卫的通用语义见 [安全与 guard 链](./security.md)；
 已知缺陷的登记与裁决见 `apps/server/apps/api/test/api/DESIGN-ISSUES.md`（下文以 `P?-?` 引用）。
+
+> **2026-12-16 注（审计后同步）**：本页补记了以下已落地变化：`sys_user` / `sys_role` /
+> `sys_menu` 的 `realm` 列与 `(realm, role_name)` 唯一约束；root / visitor 短路改为 effective
+> 角色集合 + `realm` 过滤（不再看 `roleNames[0]`）；菜单缓存失效覆盖 create 与
+> `permission` / `status` / `show` / `realm` 列；`PUT /system/user/me/profile` 不再接受
+> `userName`；角色 / 菜单写路径增加 realm 写权限（BE-09）。历史缺陷注记（P?-?）保留原文。
 表设计依据 `apps/docs/src/zh-CN/content/plans/postgres-migration-phase2.md` §4.1 ~ §4.7。
 
 源码入口：`apps/server/libs/system/src/`（role / menu / dict / lang / locale）与
@@ -48,11 +54,11 @@ sys_lang      1 ── N sys_locale              （FK ON DELETE CASCADE；UNIQU
 
 | 表            | 关键列 / 约束                                                                                                                                           |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| sys_user      | `user_name` 部分唯一（`WHERE user_name IS NOT NULL`）；`role_mode` CHECK IN (`switchable`,`combinable`)；`current_role_id` 可空；`status` / `mfa_setup` |
+| sys_user      | `user_name` 部分唯一（`WHERE user_name IS NOT NULL`）；`role_mode` CHECK IN (`switchable`,`combinable`)；`current_role_id` 可空；`status` / `mfa_setup`；`realm` NOT NULL DEFAULT `admin` + `ck_sys_user_realm` |
 | sys_user_role | PK `(user_id, role_id)`；双 FK CASCADE；`idx_role_id` 供角色反查用户数                                                                                  |
-| sys_role      | `role_name` UNIQUE；`status`；`sort_order`                                                                                                              |
+| sys_role      | `(realm, role_name)` UNIQUE（`uq_sys_role_realm_name`，取代 `role_name` 单列唯一）；`realm` NOT NULL DEFAULT `admin` + `ck_sys_role_realm`；`status`；`sort_order` |
 | sys_role_menu | PK `(role_id, menu_id)`；双 FK CASCADE；`idx_menu_id`                                                                                                   |
-| sys_menu      | `pid` 自引用 FK **RESTRICT**（根节点 pid=NULL）；`name` 部分唯一；19 个 meta 字段拍平为列（`sort_order` / `is_show` 等，phase2 Q1 定案）                |
+| sys_menu      | `pid` 自引用 FK **RESTRICT**（根节点 pid=NULL）；`name` 部分唯一 / `(realm, name)` 唯一（179347）；`realm` NOT NULL DEFAULT `admin` + `ck_sys_menu_realm`；19 个 meta 字段拍平为列（`sort_order` / `is_show` 等，phase2 Q1 定案） |
 | sys_dict_type | `type` UNIQUE；`name` 是 i18n key                                                                                                                       |
 | sys_dict_data | `type_id` FK CASCADE；`label` 是 i18n key；`tag_type` CHECK 枚举                                                                                        |
 | sys_lang      | `lang` UNIQUE（取值域 = `@walnut/contract` 的 `Locale`）                                                                                                |
@@ -81,13 +87,18 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
      （`findRoleIdsByUserId`，按 role_id 排序），把 payload 过滤到 membership 内：
      COMBINE 取 `user.roleIds ∩ 实际绑定`；SWITCH 的 `currentRole` 仍在绑定集才用它，
      否则回退绑定集首角色，绑定为空 → 空 payload。旧 AT 重拉不会复活被移除角色，
-     恢复用户（junction 未恢复）后权限为空；
+     恢复用户（junction 未恢复）后权限为空；**2026-12-16 注**：有效角色选择已统一收口到
+     `selectWalnutAdminEffectiveRoleIds`（授权 Provider / 数据权限 / 目标保护共用），
+     `roleNames` 顺序不再承担语义；
    - `findRolesWithPopulatedMenus`：先按 id 批查、**过滤 role.status=true**，再逐个角色
      JOIN `sys_role_menu` 取菜单并**过滤 menu.status=true**，菜单行经 `assembleSysMenu`
      组装回 meta 对象；多角色菜单按 `id` 去重（`uniqBy`）。
-4. **root / visitor 短路**：若启用角色的**第一个** `roleName` 是 `root` 或 `visitor`，
-   改用 `findAllMenus()`（**全表，不筛 status**）；否则取 `findAllRootMenus()`
-   （`pid IS NULL`，按 `order` + `createdAt` 排序）加上角色授予的菜单。
+4. **root / visitor 短路（2026-12-16 更新）**：按 effective 角色集合判定，且只在本账号 `realm` 内取菜单：
+   - 集合含 `root`（`roleNames.includes('root')`，不再看首位）→ `findAllMenusByRealm(realm)`；
+   - 集合含 `visitor`（effective 集合）→ 页面用 `findVisibleMenusByRealm(realm)`（`status=true && show=true`），
+     权限串在业务角色权限之外只并入只读后缀白名单 + ALI STS（从可见菜单派生，不并入写权限）；
+   - 其余 → `findAllRootMenusByRealm(realm)` 加上角色授予的同 realm 菜单。
+   旧口径「首个 roleName 是 root/visitor」与「全表不筛 status」已过期（AUTHZ-01 / visitor 语义收口）。
 5. **产出四类结果**。`getStrings` 取 `meta.permission` 为真值的行（权限串原样，不做通配展开）；
    `getMenuTree` / `getRouteTree` 过滤掉 `type=element` 的行后按 `id/pid` 建树、按
    `meta.order` 排序；`keepAliveNames` 取 `type=menu` 且非 external 且 `meta.cache=true`
@@ -138,8 +149,9 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 | `switchable` | 只取 `currentRole` 一个角色（且先按 junction 实际绑定过滤） | 当前角色必须在 `roles_list` 里且 `status=true`；找不到当前角色只记日志、不拦截（权限计算侧已由 P1-18 根修按 membership 过滤，脱钩行不会沿用旧角色） |
 | `combinable` | 取 `roleIds` 全部角色并集                                   | `roles_list` 非空且至少一个角色 `status=true`                                                                                                       |
 
-- `roleIds` / `roleNames` 顺序来自 `findByIds`（`WHERE id IN (...)`，**无 ORDER BY**），
-  root/visitor 短路依赖 `roleNames[0]`，因此多角色用户是否命中短路取决于数据库返回顺序。
+- `roleIds` / `roleNames` 顺序来自 `findByIds`（`WHERE id IN (...)`，**无 ORDER BY**）。
+  **2026-12-16 注**：root / visitor 短路已改为按 effective 集合 `includes` 判定（`roleNames[0]`
+  不再决定短路；旧句「取决于数据库返回顺序」仅描述 P1-18 之前的历史实现）。
 - `switchRole` 的准入判据是用户行值 `sys_user.role_mode`（P2-19，2026-10-29 起）：行值为
   `combinable` 拒 40000，`switchable` 且目标角色在 junction 内即可切换 —— 与 AT payload、
   permission guard 的 root/visitor 短路同源。旧实现按 **effective** roleMode 判，零配置
@@ -155,8 +167,8 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 | 事件                                                  | 授权缓存动作                                                                                                                   | 依据 / 说明                                    |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
 | 角色 `update`（menus / status / 改名 / dataScope）    | after-commit：受影响成员 `bumpVersion` + 清成员 `AUTH:USER:AUTHZ:<user>:*` + 清角色 / realm 派生缓存；数据权限变更另失效描述符 | `authorization.md` §6；P1-3 / P2-16 演进后口径 |
-| 菜单 create                                           | **不清**（新菜单未挂角色，既有权限串不变）                                                                                     | F3 收窄                                        |
-| 菜单 update                                           | **仅 permission / status 真变化时** `delAllPermissions()`：bump 世代 + 清角色 / realm / 用户快照                               | F3 收窄                                        |
+| 菜单 create                                           | **全量失效**（bump 世代 + 清角色 / realm / 用户快照）：新菜单可能立即进入 visitor 可见菜单派生或 root realm 全量权限串           | 2026-12-16 修正（REV-SEC-04；旧「create 不清」已过期） |
+| 菜单 update                                           | **仅 `permission` / `status` / `show` / `realm` 真变化时** `delAllPermissions()`：bump 世代 + 清角色 / realm / 用户快照          | 2026-12-16 扩列（旧「仅 permission/status」已过期） |
 | 菜单 delete                                           | 同菜单 update 的全量清（bump 世代 + 清三类派生键）                                                                             | 影响面覆盖所有用户，明确取舍                   |
 | 用户 `update`（roles / status / roleMode / userName） | after-commit：`bumpVersion` + 清本人快照；目标保护判据见授权页                                                                 | P1-18 / P1-3                                   |
 | 用户 `me/role/switch`、`me/roleMode/switch`           | `bumpVersion`；客户端按 40120 刷新重建 AT 与快照（切换后需重新拉权限）                                                         | 授权页 §6                                      |
@@ -237,12 +249,13 @@ CASCADE 一并消失（这个边界的影响见 §9 的 P2-18）。
 | 端点                                              | 行为                                                                                                                  |
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `GET /system/user/me/profile`                     | 当前用户行 + `roles_list`                                                                                             |
-| `PUT /system/user/me/profile`                     | 白名单 `userName` / `nickName` 必填，`avatar` / `description` / `gender` 可选；持久化到用户行                         |
+| `PUT /system/user/me/profile`                     | 白名单 `nickName` 必填，`avatar` / `description` / `gender` 可选；**`userName` 已移除（BE-07，2026-12-16）：登录标识不可自助修改，提交即 40099**；持久化到用户行 |
 | `GET /system/user/me/mfa-status`                  | 当前用户 TOTP / WebAuthn 两通道的 `{ status, verified }` 形状（原 `security-tab2` 已收敛，drift spec 禁止旧命名回归） |
 | `PATCH /system/user/me/role/switch/:roleId`       | 行值 `role_mode` 必须为 switchable，否则 40000（P2-19）；`roleId` 必须在用户 junction 中；写 `current_role_id`        |
 | `PATCH /system/user/me/roleMode/switch/:roleMode` | 枚举管道只收 `switchable` / `combinable`；写 `sys_user.role_mode`                                                     |
 
 两个 switch 端点都只改库，不回发新 AT；前端需按响应注释重新获取访问令牌并重拉权限。
+**2026-12-16 注**：admin 顶栏已提供 roleMode 切换入口（`switchRoleMode.vue`），切换前断 socket、失败时按仍持有 AT 重连；会话管理 / MFA 管理 / auth-policy 页面分别在 `/me/tabs/security/tab3`、`/me/tabs/security/tab2`、`/system/auth-policy`。
 
 ### 3.6 管理端改密 / 清凭证
 
@@ -343,15 +356,24 @@ const shouldReplace = menus !== undefined
 
 ### 5.3 root 守卫
 
-| 端点   | 判据                                                              | 结果                               |
-| ------ | ----------------------------------------------------------------- | ---------------------------------- |
-| create | `dto.roleName === 'root' \|\| 'developer'`                        | 40000                              |
-| update | `dto.roleName === 'root'`，或按 id 读出的行 `roleName === 'root'` | 40000                              |
-| update | 按 id 查无行                                                      | 交给 repo 抛 40401（不在服务层拦） |
+| 端点   | 判据                                                                                                  | 结果                               |
+| ------ | ----------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| create | `dto.roleName === 'root' \|\| 'developer'`                                                            | 40000                              |
+| update | `dto.roleName === 'root' \|\| 'developer'`，或按 id 读出的行 `roleName === 'root' \|\| 'developer'`（含 safe role UUID） | 40000                              |
+| update | 按 id 查无行                                                                                          | 交给 repo 抛 40401（不在服务层拦） |
 
 root 角色的识别不再依赖固定 ObjectId：PG 侧是按 ETL 规则派生的 v5 uuid，服务层改用
 「root 角色名全库唯一」这一判据。safe role id 常量（root / developer 的 v5 uuid）用于
-user create 的拦截。
+user create 的拦截。**2026-12-16 注**：update 现在同时拦截 `developer`（旧表只写 root）；
+角色 / 菜单写路径新增 `assertRealmWrite`（BE-09）—— 非 root / 非系统通道不能创建、修改或
+删除 `app` realm 行（admin 默认域不额外收紧），root 判定走有效角色解析。
+
+> **内置角色 seed 授权矩阵（2026-12-16）**：`admin` 拥有 admin realm 读写 + 自助权限、策略只读
+> （`list` / `read`）；`developer` 拥有 app / ops 权限 + 策略 `list` / `read` / `update`；
+> `app-user` 仅有 app realm `system:user:updateProfile`；`visitor` 与 `root` 不写显式
+> `sys_role_menu` 行（visitor 由可见菜单派生只读，root 由权限短路）。授权矩阵细节与
+> `adminSignup: 0` 默认见 `apps/server/db/seed/README.md`；`seed-permission-parity.drift.spec.ts`
+> 与 `auth-client-policy.seed.drift.spec.ts` 机械对账。
 
 ### 5.4 读出形态
 
@@ -578,6 +600,8 @@ P2-23 起 dictData 的恢复器按 `label` 重放被级联软删的 locale 快�
   delete 全量清，update 仅 permission/status 真变化时清，create 不清（现落点为
   `delAllPermissions()`：bump 世代 + 清角色 / realm / 用户快照）。`me/role/switch`、
   `me/roleMode/switch` 让版本号前进、客户端刷新重建会话与权限。
+  **2026-12-16 注**：上面「create 不清」与「仅 permission/status」已被 §2.4 当前口径取代
+  （create 也全量失效；update 的权限相关列扩展为 `permission` / `status` / `show` / `realm`）。
 - **P2-17（B 段新登记）**：lang 与 locale 的缓存刷新不对称。`SYS_LANG_ID_LIST` 只在
   locale 变更触发的全量刷新里写入：新建 lang 后立即给它写翻译，会因白名单缓存里没有新
   langId 而 40099，直到某次 locale 变更/删除触发刷新；lang update 改语言代号也不重算

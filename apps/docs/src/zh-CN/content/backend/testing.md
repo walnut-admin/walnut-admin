@@ -217,7 +217,7 @@ APP_CACHE_PREFIX=WALNUT_CACHE_IT_RUN_ID
 | key               | 固定 UUID                              | 角色 / 状态                   | 预期                                                                     |
 | ----------------- | -------------------------------------- | ----------------------------- | ------------------------------------------------------------------------ |
 | `root`            | `10000000-0000-4000-8000-000000000001` | seed `root`（COMBINE）        | 全权限短路                                                               |
-| `developer`       | `10000000-0000-4000-8000-000000000002` | seed `developer`              | seed 授予的 app 配置权限                                                 |
+| `developer`       | `10000000-0000-4000-8000-000000000002` | seed `developer`              | seed 授予的 app / ops 权限 + 策略 `list`/`read`/`update`（授权矩阵见 `apps/server/db/seed/README.md`） |
 | `delegatedAdmin`  | `10000000-0000-4000-8000-000000000003` | 受限委派管理员                | 有 `system:user:update`，无 `system:role:update`（不能授安全角色）       |
 | `admin`           | `10000000-0000-4000-8000-000000000004` | 普通管理员                    | 用户增删改查 + 角色只读 + setting 读                                     |
 | `visitorOnly`     | `10000000-0000-4000-8000-000000000005` | seed `visitor`（SWITCH）      | 仅 visitor 白名单（`:list` / `:read`）                                   |

@@ -7,6 +7,10 @@ OPAQUE 口令登录、OTP 注册/登录、app 账号密码、AT/RT 双令牌、�
 已知缺陷的登记与裁决见
 `apps/server/apps/api/test/api/DESIGN-ISSUES.md`（下文以 `P?-?` 引用条目号）。
 
+> **2026-12-16 注**：2026-12-15 夜间全量审计的变更已同步到本页对应小节（生产准入
+> fail-closed、OAuth / Google 服务自管事务、OTP `adminSignup` 与失败补偿、seed 最小权限矩阵、
+> MFA verified 按 sid）；历史修复注记保留。剩余项见 [评审快照](../../review/backend/auth-module-audit-2026-12-15.md) 与 [遗留台账](../../plans/auth-module-audit-2026-12-15-ledger.md)。
+
 源码入口：数据面在 `apps/server/libs/auth/src/`（service / strategy / module），HTTP 面在
 `apps/server/apps/api/src/modules/auth/`（controller + passport mixin guard；controller 清单以
 `auth-http.module.ts` 的 `controllers` 数组为准，该文件是组合根）。接口矩阵的原始测绘在
@@ -153,8 +157,8 @@ CAP 的**强制时点**不在这里，而在全局 `cap.guard`：风险守卫给
 
 ### 2.5 OTP 注册 / 登录链
 
-OTP 既是登录通道，也是当前默认开启的**新用户注册 HTTP 通道**（OPAQUE register 不是，
-见 §6 的 P1-14；微信链默认关闭：`app.auth.wechat.authEnable=0`、`newUserSignup` 仍为 1，见 §1）。
+OTP 既是登录通道，也是受控的**新用户注册 HTTP 通道**（OPAQUE register 不是，见 §6 的 P1-14；
+微信链默认关闭：`app.auth.wechat.authEnable=0`、`newUserSignup` 仍为 1，见 §1）。**2026-12-16 注**：seed 的 email / phone `newUserSignup` 默认为 0，且 admin realm 自助注册还必须显式 `adminSignup: 1`（默认 0，见下）；app realm 自动建号仍看 `newUserSignup`。
 
 | 端点                    | 守卫                                                                                           | 请求                                     |
 | ----------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -181,6 +185,11 @@ OTP 既是登录通道，也是当前默认开启的**新用户注册 HTTP 通�
   - **P0-B 默认关闭自助注册（2026-12-11）**：seed 的 email / phone / github / gitee / google
     各通道的 `newUserSignup` 统一为 `"0"`（`authEnable` 保持 `"1"`）。默认部署下匿名
     OTP / OAuth 只能登录已有账号；建号走管理端或显式开启该开关。
+  - **BE-02 admin realm 自助注册二次闸（2026-12-16）**：OTP 自动建号目标域由服务端可信载体
+    解析（native 恒 `app`；admin 载体才可能是 `admin`），admin realm 必须同时满足
+    `newUserSignup=1`、`adminSignup=1` 与端策略/载体允许（`evaluateRealmEntry`，读失败
+    fail-closed）；seed 显式写 `adminSignup: 0` 并由 `lint:seed` 强制。发送端与验证端共用同一
+    注册判据；被禁用的 identity 不发码 / 登录拒 40104。
   - **布尔解析统一（P0-B）**：设置值可能是 `1` / `"1"` / `true`，历史实现 `!!value`
     （字符串 `"0"` 为真）与 `value === 0`（字符串 `"0"` 为假）语义相反。现在 OTP 的
     `newUserSignup` / `authEnable` / `sendEnable` 与 GitHub/Gitee/Google 的
@@ -201,10 +210,11 @@ OTP 既是登录通道，也是当前默认开启的**新用户注册 HTTP 通�
   - `user_identity` 已有该标识 → identity 存在但 user 缺失 → **50001**（数据完整性）；
     用户行 realm 与入口 realm 不一致 → **40137**（身份解析点主判定，先于自动注册；
     `generateAuthTokens` 的 40121 只是纵深）；一致则取 AT payload；
-  - 无标识且 `newUserSignup` 开启 → 自动建用户 + 建 `user_identity`，发欢迎消息；
-    关闭 → **40108 Signup Banned**。app realm 的自动建号授予 `app-user`（SELF、零菜单）；
-    app 用户身份行写 `metadata={source:'app-otp',channel}`；并发首登用 advisory lock +
-    `ON CONFLICT DO NOTHING` 串行化（不产生 23505）。
+  - 无标识且允许注册（app realm 看 `newUserSignup`；admin realm 还需显式 `adminSignup=1` +
+    端策略允许，BE-02）→ 自动建用户 + 建 `user_identity`，发欢迎消息；否则 → **40108 Signup Banned**。
+    app realm 的自动建号授予 `app-user`（SELF、零菜单）；app 用户身份行写
+    `metadata={source:'app-otp',channel}`；并发首登用 advisory lock + `ON CONFLICT DO NOTHING`
+    串行化（不产生 23505）。
   - **P0-A 脏 defaultRole 闸（2026-12-11）**：自动建号在 `createForAuthUser` /
     `SysUserRepositoryService.createUser` 的赋值点再次拒绝 safe role（root / developer，
     UUID 归一比较）。设置写通道已先拦（`app.functional.role.defaultRole` 必须是 active、
@@ -215,6 +225,8 @@ OTP 既是登录通道，也是当前默认开启的**新用户注册 HTTP 通�
   因为 OTP 没有 OPAQUE 的共享密钥）、把 identity 标记 `verified`、下发 `RT_JTI`，
   最后 `removeVerifyCode(identifier, userId)` 清 visitor + user 两种作用域、全部 purpose
   （P0-7；旧实现只删 visitor 键，auth-user 键没有删除调用方）。
+  **BE-18 补偿（2026-12-16）**：若 `verifyIdentity` 等事务内后续写腿失败导致 PG 回滚，
+  controller 会补偿删除本次新建的 Redis 会话（`compensateIssuedSession`），避免孤儿会话键。
 
 ## 3. 登录后链
 
@@ -226,9 +238,10 @@ OTP 既是登录通道，也是当前默认开启的**新用户注册 HTTP 通�
 | RT   | cookie `RT_JTI` / `x-refresh-token` / body.refreshToken（只存 **jti**） | `auth_refresh_token` 行（加密后的 RT JWT + 过期时间 + 绝对上限 + 撤销位 + `client_type`） | cookie 或 header 与设备绑定；RT JWT 只含 `{ jti, sid }`（179346 起不再带 realm/ct，旧 RT 多 claim 仍可验签），`ignoreExpiration: true` 由行过期时间兜底 |
 
 - AT payload（`AppTokenService.getJwtAccessTokenPayload`）：`userId`、`userName`、
-  `roleIds`、`roleNames`、`currentRole`、`currentRoleName`、`roleMode`、`mfaSetup`、
-  `mfaVerified`（= 设备 `trusted`）、`sid`、`av`（P0-2 授权版本号）、`realm`（账号域）、
-  `ct`（clientType）。`realm` 取用户实体（权威值），`ct` 取登录入口声明。
+  `roleIds`、`roleNames`、`currentRole`（`string | null`）、`currentRoleName`、`roleMode`、`mfaSetup`、
+  `mfaVerified`（= 设备 `trusted`）、`sid`（新签发必填，`IWalnutAdminIssuedAccessTokenPayload`）、
+  `av`（P0-2 授权版本号）、`realm`（账号域）、`ct`（clientType）。`realm` 取用户实体（权威值），
+  `ct` 取登录入口声明。
 - **P0-2 授权版本（authzVersion）**：Redis `AUTH:USER:VERSION:<userId>`（纯整数，
   `INCR` 失效）。角色整组替换 / 角色授权或停用 / 用户禁用或软删 / 改密（含清密、OPAQUE
   register）/ 全端登出 / 改名时 INCR；P2-3 后用户级快照是 `AUTH:USER:AUTHZ:<userId>:<av>`，
@@ -309,7 +322,7 @@ MFA / Lock 两个 guard 对「无 user」自跳过）：
 2. **清 cookie**：`AppTechCookieService.clearCookie` 把 `RT_JTI` 置为过期。
 3. **事务提交后清缓存**（`AuthSignoutService.clearDeviceCache`）：
    - `AUTH:SESSIONS:<userId>:<deviceId>:<sid>`（当前会话）
-   - `AUTH:MFA:VERIFIED:<userId>:<deviceId>`
+   - `AUTH:MFA:VERIFIED:<userId>:<deviceId>:*`（设备级清，含该设备全部会话的 verified 键）
    - 认证后的风险结果（`risk:user`、`risk:user_device` 与 challenge 标记）
    - P2-3 后不再清 `AUTH:PERMISSIONS`（无读写方）；`AUTH:USER:AUTHZ:<userId>:<av>` 由
      TTL 回收，旧 AT 的 `sid` 会话键已删，下一次请求直接 40101
@@ -323,7 +336,7 @@ guard 的 40115 首拦）。会话键删除会发 `AUTH_SESSION_REVOKED`，socke
 | 端点                    | 守卫                               | 行为                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ----------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GET /auth/mfa/status`  | MFAFree + LockFree                 | 返回 `[{ enabled, type }]`：当前用户/设备可用的 MFA 方法状态                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `POST /auth/mfa/verify` | MFAFree + LockFree + `@WalnutTx()` | body `{ trusted }`。**P0-1（2026-12-10）起必须先消费一次性 ticket**：只有**首次开启 MFA** 的 TOTP 绑定 / WebAuthn 注册成功后写 `AUTH:MFA:TICKET:<userId>:<deviceId>:<sessionId>`（120s，`GETDEL` 原子消费）；没有 ticket → **40115**（客户端转 MFA Verified 页输入码）。ticket 通过后再比较用户维度已启用类型数与 `methodsRequiredCount`（不足 → 40000）；随后置 `sys_user.mfa_setup=true`；`trusted=true` 才写设备信任（`trusted=false` 不写、也不清既有信任）；事务后写 `AUTH:MFA:VERIFIED`（TTL=AT），并轮换 RT |
+| `POST /auth/mfa/verify` | MFAFree + LockFree + `@WalnutTx()` | body `{ trusted }`。**P0-1（2026-12-10）起必须先消费一次性 ticket**：只有**首次开启 MFA** 的 TOTP 绑定 / WebAuthn 注册成功后写 `AUTH:MFA:TICKET:<userId>:<deviceId>:<sessionId>`（120s，`GETDEL` 原子消费）；没有 ticket → **40115**（客户端转 MFA Verified 页输入码）。ticket 通过后再比较用户维度已启用类型数与 `methodsRequiredCount`（不足 → 40000）；随后置 `sys_user.mfa_setup=true`；`trusted=true` 才写设备信任（`trusted=false` 不写、也不清既有信任）；事务后写会话级 `AUTH:MFA:VERIFIED:<userId>:<deviceId>:<sid>`（TTL=AT），并轮换 RT |
 
 真正的第二因子校验发生在系统模块的两个通道，它们同样挂 MFAFree + LockFree，并在成功后
 调用同一轮换（TOTP/WebAuthn 验证成功后不需要 ticket —— 证明就是本次请求本身）：
@@ -332,16 +345,19 @@ guard 的 40115 首拦）。会话键删除会发 `AUTH_SESSION_REVOKED`，socke
 - WebAuthn：`POST /system/user/mfa/webauthn/authenticate/verify`
 
 **P0-A（安全复审，2026-12-10）**：generate / bind / unbind / webauthn register 都是
-MFAFree 的自助端点 —— 对**已存在启用因子**的账号，必须先有既有因子证明（本设备
-`AUTH:MFA:VERIFIED` 缓存或 trusted 设备），否则 **40115**；这类换绑/新增**不再签发
+MFAFree 的自助端点 —— 对**已存在启用因子**的账号，必须先有既有因子证明（本会话
+`AUTH:MFA:VERIFIED:<userId>:<deviceId>:<sid>` 或 trusted 设备；因子管理策略兼容读仍可看
+设备级 `AUTH:MFA:VERIFIED:<userId>:<deviceId>:*`），否则 **40115**；这类换绑/新增**不再签发
 ticket**。只有首次开启（启用因子数 = 0）允许无证明注册，并在成功后签发一次 ticket
 用于 `/auth/mfa/verify` 收尾。`sys_user.mfa_setup` 是派生标志，不作为「已配置」的唯一
-判据（避免 true 但零因子的脏数据把用户锁死）。
+判据（避免 true 但零因子的脏数据把用户锁死）。**2026-12-16 注**：admin 端 `/me/tabs/security/tab2`
+已接 TOTP 首绑 / 启停 / 换绑 / 解绑与 WebAuthn 绑定；已绑定 TOTP 重显二维码 / 备用码与
+WebAuthn 列表 / 解绑仍无服务端端点（AU-08 / AU-09）。
 
 全局 `mfa.guard` 的判定顺序是：未登录放行 → **effective 角色集合恰好只有 visitor**
 （访客只读身份）放行 → `mfaSetup=false` 时：原生端（`miniapp` / `mobile-app`）在
 `require_mfa=false`（默认）放行，浏览器端或 `require_mfa=true` 才拒 **40114** → AT 的
-`mfaVerified=true` 放行 → 设备级 `AUTH:MFA:VERIFIED` 缓存命中放行 → 否则 **40115**。
+`mfaVerified=true` 放行 → 本会话 `AUTH:MFA:VERIFIED:<userId>:<deviceId>:<sid>` 缓存命中放行 → 否则 **40115**。
 visitor + 业务角色 COMBINE / SWITCH 当前业务角色都**不**豁免 MFA（effective 集合含非 visitor 角色）。`POST /auth/mfa/verify`
 不再是「登录后的设备可信声明」——它是绑定流程的收尾动作，且证明来自 ticket（由真实因子
 校验签发）。
@@ -394,9 +410,10 @@ P2-32 修复后（2026-10-29）：`security-policy`（改密/敏感操作）在 
 - app realm 自助注册**已有默认角色**：`createForAuthUser` 在 app realm 授予 `app-user`
   （SELF、零菜单；迁移 179349），admin realm 才用 `app.functional.role.defaultRole`。
   OTP / Google / Gitee / GitHub / 微信（legacy）的新用户自动建号只在对应通道
-  `newUserSignup=0` 时受控拒绝 **40108**；开关打开时正常建号。OTP 入口同时放行
-  `admin-web` / `admin-desktop` / `miniapp` / `mobile-app`（手机/邮箱 OTP 已落地）；
-  app 账号密码（B4）已落地，只服务 app realm。
+  `newUserSignup=0` 时受控拒绝 **40108**；开关打开时正常建号。**2026-12-16 注（BE-02）**：
+  admin realm 的 OTP 自助注册还需显式 `adminSignup=1` + 端策略允许（默认关闭，seed 显式 0）；
+  app realm 自动建号仍只看 `newUserSignup`。OTP 入口同时放行 `admin-web` / `admin-desktop` /
+  `miniapp` / `mobile-app`（手机/邮箱 OTP 已落地）；app 账号密码（B4）已落地，只服务 app realm。
 
 #### 3.6.2 clientType 与请求声明
 
@@ -502,7 +519,7 @@ cookie 侧另有 CSRF 两道闸：生产默认 `SameSite=Lax`（OAuth 回调是�
 
 | 端点                             | 行为                                                                                                                                                     |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /auth/sessions`             | 当前用户现役会话（`sid`/`deviceId`/`clientType`/`realm`/`createdAt`/`expiresAt`/`absoluteExpiresAt`/`current`）；可按 realm / clientType / deviceId 过滤 |
+| `GET /auth/sessions`             | 当前用户现役会话（`sid`/`deviceId`/`clientType`/`realm`/`createdAt`/`expiresAt`/`absoluteExpiresAt`/`revokeReason`/`current`）；可按 realm / clientType / deviceId 过滤；admin 端 `/me/tabs/security/tab3` 已有会话管理 UI（列表 / 按 sid 撤销 / revoke-all 保留当前 / visitor 只读） |
 | `DELETE /auth/sessions/:sid`     | 撤销该 sid 所属**设备+端**的 RT 行 + 精确删该 sid 会话键（同设备另一端不受影响）；旧 AT 下一次请求 40101；sid 支持 32 hex 与带连字符 uuid                |
 | `POST /auth/sessions/revoke-all` | 全端登出；`{ keepCurrent: true }` 保留当前 AT 的会话                                                                                                     |
 
@@ -511,7 +528,7 @@ P0-3 豁免登记表。`keepCurrent=true` 对没有 `session_id` 的 legacy 行�
 socket 主动断开已落地：`AuthSessionService.revokeSession` 发 `AUTH_SESSION_REVOKED`
 （userId / deviceId / sid 范围），`AppTechCacheAuthzService.bumpVersion` 发
 `AUTH_AUTHZ_VERSION_BUMPED`（userId），`socket.service` 监听后按范围 `disconnect(true)`。
-事件走进程内 EventEmitter（当前单实例部署）；跨实例广播不在本期口径内。
+**2026-12-16 更新（R3-B1）**：事件已接入跨实例 Redis pub/sub 总线（`AUTH_EVENT_BUS_ENABLED=false` 可退化为进程内），并补 60s `socket-reconcile` 兜底与 OAuth SSE 跨实例投递；「单实例部署」旧口径仅适用于 B1 之前或关闭总线时。
 
 #### 3.6.6 绝对上限与 RT 重用检测
 
@@ -539,10 +556,11 @@ socket 主动断开已落地：`AuthSessionService.revokeSession` 发 `AUTH_SESS
 「RT 重用」）；40123 不再出现「toast 但永不登出」。
 
 K6 起准入只有一个开关 `AUTH_ADMISSION_MODE`（`observe/entry/all/default-deny`）。
-**`NODE_ENV=production` 必须显式设置它，否则启动失败**（fail-closed；
-`AUTH_ALLOW_OBSERVE_IN_PROD=1` 是唯一临时豁免，需在发布检查清单登记）。生产 `all` /
-`default-deny` 还必须设置 `AUTH_ADMISSION_COVERAGE_MANIFEST`，指向 `pnpm walnut auth:manifest`
-生成、且 `sourceDigest` 匹配当前代码的零缺失清单，否则启动失败。
+**`NODE_ENV=production` 必须显式设置 `entry` / `all` / `default-deny`；未设置或显式 `observe`
+都会启动失败**（fail-closed；`AUTH_ALLOW_OBSERVE_IN_PROD=1` 是唯一临时豁免，必须限时并在发布
+检查清单登记到期日；dev / test / stage 保持默认 `observe` 不变）。生产 `all` / `default-deny`
+还必须设置 `AUTH_ADMISSION_COVERAGE_MANIFEST`，指向 `pnpm walnut auth:manifest` 生成、且
+`sourceDigest` 匹配当前代码的零缺失清单，否则启动失败。
 切换顺序、判据与回滚见 [认证运维 Runbook](../permissions/runbook.md)。
 身份一致性（登录入口 / AT 校验 / refresh 轮换）与 CAP / Sign / MFA / Device / Risk 义务
 已无第二套开关：前者始终 enforce，后者只由 `AuthPolicyService` 裁决。
@@ -630,6 +648,9 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
   5. **40108 分支**：同邮箱 identity 存在但 `verified !== true` 或 `status !== true`、
      identity 存在但用户不存在、绑定行存在但用户不存在，以及 `newUserSignup=0` 时，
      统一 **40108 Signup Banned**（不复用、不建第二行 identity）。
+  - **2026-12-16 事务边界修正**：controller 不再挂 `@WalnutTx()`；`loginWithGoogle` 在 service
+    自有事务里原子完成「账号解析 / 建号 / 绑定 + 令牌签发」（失败整体回滚并补偿会话），
+    事务提交后才回种 cookie / 写 `req.user` 供 AuthLog 审计。
 - 日志只留 `sub` 的 SHA-256 前 12 位；id_token 校验通过后，登录审计 `sys_log_auth.identifier`
   记录 email（审计标识），应用日志不写 id_token 原文 / name / picture。
 - 若将来决定**下线**：删除 `/auth/google` 端点、contract `AuthRoutes.GOOGLE`、
@@ -642,7 +663,7 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 | 端点                                      | 守卫                                                                                                                      | 行为                                                                                                                                                                                                                                                                                                                 |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /auth/oauth/{gitee,github}/url`      | JwtFree + Functional；签名生效                                                                                            | 返回 IdP 授权 URL：`state = base64url(JSON{lang,nonce}) + "." + HMAC-SHA256`（P2-13，签名密钥复用 `app.session.secret`；nonce + **发起 deviceId（只落 Redis，不外发给 IdP）** 存 `AUTH:OAUTH_STATE:<nonce>`，10 分钟 TTL）                                                                                           |
-| `GET /auth/oauth/{gitee,github}/callback` | JwtFree + SignFree + Functional + `OAuth{Gitee,GitHub}Guard` + `@WalnutTx()` + AuthLog + `@Render('template/oauth/done')` | guard 在换 code 前验 state：缺 `code` / 验签失败 / 重放 / 跨设备 → **40000**（受控壳，不进入外部 token 交换）；`consumeState` 返回 Redis 里签发时落下的 deviceId（已是「验签 + 一次性 + 与请求设备相等」三合一），handler 只从 `req.oauthState` 取，成功则签发令牌并投递到 `oauth/{provider}/device/<deviceId>` 频道 |
+| `GET /auth/oauth/{gitee,github}/callback` | JwtFree + SignFree + Functional + `OAuth{Gitee,GitHub}Guard` + AuthLog + `@Render('template/oauth/done')` | guard 在换 code 前验 state：缺 `code` / 验签失败 / 重放 / 跨设备 → **40000**（受控壳，不进入外部 token 交换）；`consumeState` 返回 Redis 里签发时落下的 deviceId（已是「验签 + 一次性 + 与请求设备相等」三合一），handler 只从 `req.oauthState` 取；**账号解析 / 建号 / 绑定 + 邮箱校验 + 令牌签发在 service 自有事务内原子完成（控制器不挂 `@WalnutTx()`）**，事务提交后才回种 cookie / 向 `oauth/{provider}/device/<deviceId>` 投递 SSE |
 | `GET /auth/oauth/{gitee,github}/sse/:fp`  | JwtFree + SignFree；Device 等其余全局守卫仍生效                                                                           | `@Sse` + `@Res()` 直写流，不属于统一响应壳（P3-8 豁免）；`:fp` 段**仅为前端兼容、不参与频道键**，频道键 = 服务端签名 device cookie 推导的 deviceId（F-04）                                                                                                                                                           |
 
 - **换码失败不映射 40000**：`state` 缺失/验签失败/重放/跨设备在 guard 层受控 **40000**；
@@ -651,11 +672,15 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
   `assertEndpointClientAllowed([admin-web, admin-desktop])`；guard 内的校验先于 state 消费与
   code 交换（非法声明 40099、miniapp/mobile-app 40122）。callback 的 `clientContext` 继续
   传给 `generateAuthTokens`，AT `ct` / RT 行 / 会话记录与入口声明一致。
-- 回调成功后先 `generateAuthTokens`（同 §2.4 的装配，事务内），再把回调用户（gitee/github
-  绑定或自动注册，见 `OAuthGiteeService.validateIdentity` / `OAuthGitHubService.validateIdentity`）
-  的 `emailAddress` 身份标记 `verified`，最后通过 `AppTechSseService.sendToClient` 向
-  `oauth/{provider}/device/<deviceId>` 频道发 `{ success, message, data }`：`event` 为 `token:gitee`
-  或 `token:github`，`data` 携带 `accessToken` 与 `sessionKey`。
+- **2026-12-16 事务边界修正（OAuth 事务收口）**：回调不再在 controller 上挂 `@WalnutTx()`。
+  `OAuthGiteeService.loginWithOAuth` / `OAuthGitHubService.loginWithOAuth` 在服务自有事务里
+  原子完成「账号解析 / gitee-或-github 绑定或自动注册 → `emailAddress` 身份标记 `verified` →
+  `generateAuthTokens`（同 §2.4 的装配） + 会话」；失败时 PG 整体回滚并补偿删除已创建的
+  Redis 会话，handler 在**事务外**返回同一个 HTML 结果页并通过跨实例 `OAuthSseBridgeService`
+  / `AppTechSseService.sendToClient` 向 `oauth/{provider}/device/<deviceId>` 频道发
+  `{ success, message, data }`：`event` 为 `token:gitee` 或 `token:github`，`data` 携带
+  `accessToken` 与 `sessionKey`。旧实现「controller `@WalnutTx()` 内先签发再标记」在异常时
+  可能提交部分写入；现在以 service 事务为准。
 - 失败同样走 SSE：`{ success: false, message: <i18n 文案>, data: {} }`，并异步记失败登录风险。
 - P2-13（2026-10-28）+ F-04（2026-11）：`state` 由服务端签发（HMAC 签名 + 一次性 nonce + deviceId 绑定），callback guard 先验签再换 code；deviceId 只落在 Redis（state 明文段只有 lang/nonce，避免把稳定设备标识经 302 外发给 IdP 并落进对方日志/Referer）；SSE 频道键 = 服务端签名 device cookie 推导的 deviceId（URL 的 :fp 不再参与），跨设备/重放/篡改的登录 CSRF 形态全部被拒。
 - 外部边界：真实 IdP 的 `code` 交换与回调需要外部网络与有效应用配置，API 回归覆盖
@@ -690,16 +715,16 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 | POST `/auth/opaque/admin/password/update/finish` | `@WalnutTx()` + 操作日志                                                                                                                       | `system:user:pass:update`       | `{ id, finish }` → boolean；目标用户 password identity **upsert**（无口令用户建行 ⇒ 管理端设初始口令）；目标用户全设备撤 RT/会话 + 版本 INCR；同一目标保护判据               |
 | POST `/auth/opaque/admin/password/clear`         | `@WalnutTx()` + 操作日志                                                                                                                       | `system:user:pass:clear`        | `{ id }` → boolean（幂等；删 password identity + **security-policy 全端下线**，P0-2）；同一目标保护判据                                                                      |
 | POST `/auth/otp/send`                            | JwtFree + Sign + Functional(`authEnable`) + Functional(`sendEnable`) + OTP 限流（P1-16 起动态 `sendLimit`/`sendTtl` 生效且同步 blockDuration） | 无                              | `{ type, identifier }` → boolean；关闭 50301；未知 identifier 且 `newUserSignup=0` 时**静默不发码**（P1-9）                                                                  |
-| POST `/auth/otp/verify`                          | JwtFree + Sign + Functional(`authEnable`) + `OtpGuard` + AuthLog + `@WalnutTx()`                                                               | 无                              | `{ type, identifier, verifyCode }` → `{ accessToken, sessionKey, clientType }` + RT cookie；码原子消费（一次性 + 5 次失败锁定，P0-7）                                        |
+| POST `/auth/otp/verify`                          | JwtFree + Sign + Functional(`authEnable`) + `OtpGuard` + AuthLog + `@WalnutTx()`                                                               | 无                              | `{ type, identifier, verifyCode }` → `{ accessToken, sessionKey, clientType }` + RT cookie；码原子消费（一次性 + 5 次失败锁定，P0-7）；事务内后续写腿失败时补偿删除本次新建 Redis 会话（BE-18） |
 | POST `/auth/refresh`                             | Lock/Sign/MFA/JWT Free + `AuthRequestOriginGuard` + `JwtRefreshGuard` + `@WalnutTx()`                                                          | 无                              | RT（cookie/header/body）→ `{ accessToken, refreshToken?, clientType }` + 新 RT cookie；行 `session_id` 与 RT JWT `sid` 一致；绝对上限 40123 / reuse 40124；跨站 Origin 40000 |
 | GET `/auth/sessions`                             | 全链（自助作用域）                                                                                                                             | 无（P0-3 豁免登记）             | query `realm?/clientType?/deviceId?` → `{ items: [...] }`（当前用户现役会话）                                                                                                |
 | DELETE `/auth/sessions/:sid`                     | 全链 + `@WalnutTx()`（自助作用域）                                                                                                             | 无（P0-3 豁免登记）             | — → `true`；撤该设备 RT + 删会话键，旧 AT 下一次 40101                                                                                                                       |
 | POST `/auth/sessions/revoke-all`                 | 全链 + `@WalnutTx()`（自助作用域）                                                                                                             | 无（P0-3 豁免登记）             | `{ keepCurrent? }` → `{ revoked: number }`                                                                                                                                   |
 | GET `/auth/mfa/status`                           | MFAFree + LockFree + `@WalnutTx()`                                                                                                             | 无                              | — → `[{ enabled, type }]`                                                                                                                                                    |
 | POST `/auth/mfa/verify`                          | MFAFree + LockFree + `@WalnutTx()`                                                                                                             | 无                              | `{ trusted }`（+ 服务端 ticket）→ `{ accessToken }` + 新 RT cookie；无 ticket → 40115（P0-1）                                                                                |
-| POST `/auth/google`                              | JwtFree + SignFree + Functional + `AuthGoogleGuard` + 端白名单 + `@WalnutTx()`                                                                 | 无                              | `{ credential }` → `{ accessToken, sessionKey }` + RT cookie；非法声明 40099 / 非 admin 端 40122                                                                             |
+| POST `/auth/google`                              | JwtFree + SignFree + Functional + `AuthGoogleGuard` + 端白名单                                                                                 | 无                              | `{ credential }` → `{ accessToken, sessionKey }` + RT cookie；非法声明 40099 / 非 admin 端 40122；账号解析 / 建号 / 绑定 + 签发在 `loginWithGoogle` 自有事务内原子完成（无 controller `@WalnutTx()`） |
 | GET `/auth/oauth/gitee/url`                      | JwtFree + Functional + 端白名单                                                                                                                | 无                              | — → 授权 URL 字符串；非法声明 40099 / 非 admin 端 40122                                                                                                                      |
-| GET `/auth/oauth/gitee/callback`                 | JwtFree + SignFree + Functional + `OAuthGiteeGuard`（端白名单先于 state/换码）+ `@WalnutTx()`                                                  | 无                              | `?code&state` → `@Render` 页面 + SSE 投递                                                                                                                                    |
+| GET `/auth/oauth/gitee/callback`                 | JwtFree + SignFree + Functional + `OAuthGiteeGuard`（端白名单先于 state/换码）                                                                  | 无                              | `?code&state` → `@Render` 页面 + SSE 投递；账号解析 / 绑定 / 令牌签发在 `loginWithOAuth` 自有事务内原子完成，失败回滚 PG + 补偿会话 |
 | GET `/auth/oauth/gitee/sse/:fp`                  | JwtFree + SignFree + Functional；Device 等其余全局守卫生效                                                                                     | 无                              | — → text/event-stream                                                                                                                                                        |
 | GET `/auth/oauth/github/url`                     | 同 gitee（`/auth/oauth/github/*`）                                                                                                             | 无                              | 同 gitee                                                                                                                                                                     |
 | GET `/auth/oauth/github/callback`                | 同 gitee                                                                                                                                       | 无                              | 同 gitee（`event: 'token:github'`）                                                                                                                                          |

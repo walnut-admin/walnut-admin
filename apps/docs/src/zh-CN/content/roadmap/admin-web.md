@@ -4,12 +4,13 @@
 > 不是 C 端 Web。共享前置、realm 与 clientType 的口径见 [路线图总览](./index.md)；
 > Auth 内核与批次见 [Auth 路线图](./auth.md)。
 >
-> **状态**：进行中。登录面（账号密码 / 短信 / 邮箱 / 扫码 / OAuth / 桌面一键登录）与 R1 生产化
-> 已在工作区落地；策略管理 UI 仍是计划项；C 端 Web 明确暂不做。K7a / K7b / K7c 已完成（K7c 自动化），
-> admin realm 链路零变化；新增 miniapp / mobile-app 作为 admin realm 确认端。
+> **状态**：进行中（2026-12-16 更新）。登录面（账号密码 / 短信 / 邮箱 / 扫码 / OAuth / 桌面一键登录）与 R1 生产化
+> 已在工作区落地；策略 / 会话 / MFA 管理 UI 也已由 2026-12-15 夜间审计补齐（`/system/auth-policy`、`/me/tabs/security/tab3`、`tab2`）；
+> C 端 Web 明确暂不做。K7a / K7b / K7c 已完成（K7c 自动化），admin realm 链路零变化；新增 miniapp / mobile-app
+> 作为 admin realm 确认端。
 >
-> **一句话判断**：admin-web 的「登录 + 会话 + 扫码登录」已经闭环，接下来不是再加登录方式，
-> 而是把运营面（策略管理、审计 / 会话运维）补齐，并守住「一个载体一份客户端」。
+> **一句话判断**：admin-web 的「登录 + 会话 + 扫码登录」已经闭环，运营面（策略 / 会话 / MFA 管理）已补齐第一版；
+> 接下来以所有者复核、真机 / 人工证据补齐与既有缺口收敛为主，并守住「一个载体一份客户端」。
 
 ## 0. 定位与边界
 
@@ -34,7 +35,7 @@
 | 扫码登录     | 创建 ticket → 轮询状态 → 显式 exchange；ticket 只在控制器内存，不写 storage / URL；40109 只撤当前设备 RT 后重建票；只认更大 version | `apps/admin/src/views/auth/src/common/QR.vue`、`apps/admin/src/views/auth/src/common/qr-login.ts`          |
 | 扫码确认页   | `/qr/confirm` 路由与确认控制器；只消费 `QrScanResponse` 白名单字段，不持有 Web AT / RT，默认焦点在「拒绝」                          | `apps/admin/src/router/routes/mainout.ts`、`apps/admin/src/views/qr/qr-confirm.ts`                         |
 | 会话         | AT 内存化 + 刷新恢复；RT 走 HttpOnly cookie；CSRF / Origin / Referer 校验；跨端 token 混用拒绝                                      | Auth R1 记录与 `apps/server/libs/auth/src/modules/**`                                                      |
-| 策略管理 UI  | **未做**：R2 的策略 CRUD / 契约 / 审计在后端已具备，admin 端没有策略管理视图                                                        | [R2 计划](../plans/auth-r2-policy-management-plan.md)                                                      |
+| 策略管理 UI  | **已落地（2026-12-16，CL-01）**：`/system/auth-policy`（System 菜单下可见 `AuthPolicy`），列表 / 详情 / 编辑 / 启停、`reason`、`expectedVersion`（冲突 40003）、显式 / 继承切换、visitor 只读；会话管理 / MFA 管理 UI 亦已补齐 | `apps/admin/src/views/system/auth-policy/`、`apps/admin/src/views/me/tabs/security/{tab2,tab3}/`；[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md) |
 | 生产化       | 强制开关、key ring / kid、高角色 step-up、日志脱敏、`test:security`、runbook                                                        | [R1 计划](../plans/auth-r1-production-hardening-plan.md)                                                   |
 
 ## 2. 阶段
@@ -79,7 +80,7 @@
 | 项                             | 处置               | 触发条件 / 说明                                                             |
 | ------------------------------ | ------------------ | --------------------------------------------------------------------------- |
 | C 端 Web（app realm 独立站点） | 暂缓               | app realm 出现真实 Web 产品入口需求；当前不在 admin-web 内做双 realm        |
-| 策略管理 UI                    | 计划（时点未定）   | 所有者确定是否在最终 Review 前补齐；后端已可用，不阻塞登录主链              |
+| 策略管理 UI                    | 已落地（2026-12-16） | 原「计划（时点未定）」条目已关闭：`/system/auth-policy` 与策略 / 会话 / MFA UI 随 2026-12-15 审计交付（待所有者复核） |
 | Q4 SSE 扫码状态推送            | 暂缓（非关键路径） | 轮询体验不足且事件总线已就绪；当前轮询是 P0                                 |
 | D4b loopback 探测 UI           | 条件批准 / blocked | 见 [桌面端路线图](./desktop.md)；admin-web 只提供入口，不自行探测端口       |
 | 扫码抗截图 / 抗翻拍（Q5）      | 登记（backlog）    | 生产出现扫码劫持、截图传播或冒充确认的真实风险；不把截屏检测当安全边界      |
@@ -87,7 +88,7 @@
 
 ## 4. 未决决策
 
-1. **策略管理 UI 的时点与范围**：只做策略 CRUD，还是把手机会话 / 设备密钥管理一并放进 admin-web。
+1. **策略管理 UI 的时点与范围（已落地第一版，2026-12-16）**：策略 CRUD、会话管理（列表 / 按 sid 撤销 / revoke-all）与 MFA 管理入口均已放入 admin-web；设备密钥管理入口仍待拍板。
 2. **设备密钥管理入口**：D1 的设备密钥端点只允许 admin-desktop；admin-web 是否展示只读列表，
    需要所有者与安全评审拍板。
 3. **C 端 Web 是否立项**：若立项，应新建载体页与独立客户端，不改造 admin-web。

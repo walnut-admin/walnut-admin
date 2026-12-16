@@ -14,16 +14,24 @@
 > [认证与权限复审](../review/backend/auth-audit-2026-12-11.md)，执行留痕在
 > [夜间任务留痕](../plans/overnight-worklog.md)。
 >
-> **状态**：进行中。服务端内核主路径已完成；R1 / R2 生产化与授权运营已在工作区收口；
+> **状态**：进行中（2026-12-16 更新）。服务端内核主路径已完成；R1 / R2 生产化与授权运营已在工作区收口
+> （R2 的策略 / 会话 / MFA admin UI 已由 2026-12-15 夜间审计补齐）；R3 的 **B0–B2 已完成、B3–B4 未开始**；
 > Auth 内核重构 **K0–K6 已完成**；app realm 登录 **B2–B4 已完成（自动化；真机 / runtime 证据待补）**；
 > 自建扫码 **Q0–Q3 已完成**、Q-App 未开始；桌面快捷登录 **H / D 主路径已完成**，D4b 条件批准；
 > **K7「账号定 realm」已完成：K7a / K7b / K7c 都已落地（K7c 为自动化完成，真机 / DevTools 证据待补）**，
-> `admin-mobile` 已完全移除（无兼容层）。
+> `admin-mobile` 已完全移除（无兼容层）。**2026-12-15 夜间全量审计 / 修复 / 独立复审已完成自动化部分**
+> （工作区未 commit，待所有者复核）。
 >
 > **一句话判断**：Auth 基座已能支撑 admin-web / admin-desktop 的既有链路，并完成 app realm 登录、
 > 自建扫码、桌面快捷登录与 K7 的账号定 realm / 策略义务 / admin native 放开；当前主线是
-> **T2 最终集成 / 复审与真机证据补齐**，不再把小程序 / 手机 APP 的管理员登录当作暂缓项；微信只保留
+> **T2 最终集成 / 复审、所有者复核与真机证据补齐**，不再把小程序 / 手机 APP 的管理员登录当作暂缓项；微信只保留
 > 基础 openid 能力，不再为高级生态保留新入口。
+>
+> **最新审计留痕**：[评审快照](../review/backend/auth-module-audit-2026-12-15.md)、
+> [实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)、
+> [遗留台账](../plans/auth-module-audit-2026-12-15-ledger.md)、
+> [决策记录](../plans/auth-module-audit-2026-12-15-decisions.md)、
+> [总计划](../plans/auth-module-audit-plan.md)。
 
 ## 0. 现状基线
 
@@ -46,26 +54,27 @@
 | 批次 / 领域       | 状态                                           | 说明                                                                                                                                                                                                                                            |
 | ----------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | R1 生产化收口     | 已完成（工作区）                               | 强制开关、key ring / kid、高角色 step-up、admin AT 内存化 + 刷新恢复、CSRF / 小程序存储边界结论、日志脱敏、`test:security`、runbook                                                                                                             |
-| R2 授权与策略管理 | 已完成批次 A / B（工作区）                     | 策略 CRUD + 契约 + 审计；权限匹配器下沉、执行级矩阵、数据权限边界、RLS 补强、Provider 扩展；**admin UI 未做**                                                                                                                                   |
-| R3 多实例与观测   | 已完成（工作区）                               | 指标地基、跨实例事件总线、清理任务、多副本前置与 runbook 已落地                                                                                                                                                                                 |
+| R2 授权与策略管理 | 已完成批次 A / B（工作区）                     | 策略 CRUD + 契约 + 审计；权限匹配器下沉、执行级矩阵、数据权限边界、RLS 补强、Provider 扩展；**策略 / 会话 / MFA admin UI 已由 2026-12-15 审计补齐（工作区，待所有者复核）**                                                                    |
+| R3 多实例与观测   | B0 / B1 / B2 已完成；B3–B4 未开始（工作区）     | 指标地基、跨实例事件总线（含 60s socket reconcile 与 OAuth SSE 跨实例投递）、清理任务已落地；**多副本前置（B3：CAP Redis / appSettings 失效 / socket transports）与 runbook 定稿 / 演练（B4）未开始**（见 [R3 计划](../plans/auth-r3-multi-instance-observability-plan.md)） |
 | B2–B4 app realm   | 已完成（自动化）                               | OTP 双通道、小程序登录 UI、app 账号密码、realm 隔离与 40137；真机 / runtime 人工证据待补                                                                                                                                                        |
 | Auth 内核 K0–K6   | 已完成（工作区）                               | `AuthContext`、JWT facts、`RealmGuard`、`AuthPolicyService`、元数据回填、EnforceAll、default-deny、旧开关清理                                                                                                                                   |
 | K7 账号定 realm   | 已完成（K7c 自动化；真机 / DevTools 证据待补） | K7a 契约 + 登录 / 会话权威（零可见、无 DB 迁移）；K7b `(realm, clientType)` 策略 / realm floor / CAP 等价门禁；K7c 放开 admin realm、补 MFA / 扫码允许集、移除 admin-mobile（无兼容层）；见 [K7 计划](../plans/auth-realm-from-account-plan.md) |
 | S1–S5 / T1 修复   | 已完成（工作区）                               | 设备 / visitor 越权、CRUD / 类级权限覆盖、MFA / OPAQUE 限流与日志、40109 自愈、OAuth 指标、auth api-spec 收集失败                                                                                                                               |
-| 测试基建          | 已完成 / 自动化部分完成                        | 集成测试按轮隔离 PG 库与 Redis 逻辑库 / 键前缀；e2e 有真实后端进程、独立 PG/Redis 栈与 baseline；T2 自动化矩阵已绿，真机 / 桌面人工证据待补                                                                                                     |
+| 测试基建          | 已完成 / 自动化部分完成                        | 集成测试按轮隔离 PG 库与 Redis 逻辑库 / 键前缀；e2e 有真实后端进程、独立 PG/Redis 栈与 baseline；T2 自动化矩阵已绿，2026-12-15 审计补充边界 API spec、seed parity drift spec 与真实场景 server-e2e；真机 / 桌面人工证据待补                                                                     |
+| 2026-12-15 夜间审计 | 已完成（自动化；工作区）                      | 四路审计 + 修复 + 独立复审 + 真实 HTTP/PG/Redis 验证；无未处理复审 P0/P1；剩余项见 [遗留台账](../plans/auth-module-audit-2026-12-15-ledger.md)（如 R3-B3/B4、真机证据等）；结果见 [评审快照](../review/backend/auth-module-audit-2026-12-15.md) |
 
 ### 0.3 未完成 / 明确边界
 
 | 项                 | 现状                                                                                                                                                             | 影响 / 下一步                                                                                            |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| K7 admin native    | K7a / K7b / K7c 已完成：miniapp / mobile-app 的管理员账号走 OTP + MFA；MFA / 扫码允许集已放开；`admin-mobile` 已删除                                             | T2 最终集成 / 复审；真机 / DevTools 证据待补                                                             |
+| K7 admin native    | K7a / K7b / K7c 已完成：miniapp / mobile-app 的管理员账号走 OTP + MFA；MFA / 扫码允许集已放开；`admin-mobile` 已删除                                             | 2026-12-15 夜间审计已覆盖自动化真实场景与边界；真机 / DevTools 证据仍待补                               |
 | 移动端             | 客户端单载体化：删除 `VITE_MOBILE_APP_TARGET` / admin-mobile 构建目标，统一 `mobile-app`；安全存储已完成（真机 Keystore 证据待补）；服务端 `admin-mobile` 已删除 | 管理员 OTP + MFA 与扫码已放开；OPAQUE 另立批次                                                           |
 | 自建扫码           | Q0–Q3 已完成（端点、Web UI、审计 / 限流 / 40109）；admin-web 二维码已是正式能力                                                                                  | Q-App（app realm Web 扫码）未开始；小程序 / mobile-app 扫 admin-web 已放开（admin 会话），app 会话仍拒绝 |
 | 桌面快捷登录       | H0–H4 / D0–D3 / D4a 已完成；D4b loopback 探测 UI 条件批准 / blocked                                                                                              | 真实安装包 / 真实更新 / 真机人工证据待补                                                                 |
 | 端侧凭据存储       | admin AT 已内存化 + 刷新恢复；移动端 AT / RT / signKey 已进 Android Keystore 安全存储（自动化；真机证据待补）；小程序 AT / RT 仍是本地 storage 明文              | 小程序端侧安全存储另立批次评估                                                                           |
-| 策略管理 UI        | R2 只做后端 CRUD + 契约 + 集成；admin 端设置页未做                                                                                                               | 运营改策略目前仍靠 API / SQL；UI 可后置                                                                  |
-| 多实例             | R3-B0–B2 已完成：指标、事件总线、清理任务                                                                                                                        | 多副本撤销 / 策略失效已可收敛；真实多实例运维证据仍待补                                                  |
-| OpenAPI 安全元数据 | 尚未表达权限 / 角色 / Device / Sign / CAP；`sid?` / `currentRole` 契约待收紧                                                                                     | 后续批次处理；不阻塞 K7                                                                                  |
+| 策略管理 UI        | **已落地（2026-12-16，CL-01）**：`/system/auth-policy`（列表 / 详情 / 编辑 / 启停、reason、expectedVersion 40003、显式 / 继承、visitor 只读）；会话与 MFA 管理 UI 亦已补齐                                                                            | 无（后续只按运营反馈微调）                                                                               |
+| 多实例             | R3-B0–B2 已完成：指标、跨实例事件总线、socket reconcile、OAuth SSE 跨实例投递、清理任务；**B3–B4 未开始**                                                                     | 多副本前置（CAP Redis / appSettings 失效 / socket transports）与 runbook 定稿 / 演练待排；见 [遗留台账](../plans/auth-module-audit-2026-12-15-ledger.md) AU-18 |
+| OpenAPI 安全元数据 | **已落地（2026-12-16）**：`x-walnut-guards` / `x-walnut-permission` / `x-walnut-role` / `x-walnut-role-mode` 自动注入；`currentRole` 为 `string \| null`，新签 AT 使用 `sid` 必填的 `IWalnutAdminIssuedAccessTokenPayload` | 无（生成物随代码重导）                                                                                   |
 | 微信高级生态       | 已取消（开放平台网站应用 / Web 微信 OAuth / 手机号快速验证 / 微信扫码登录）                                                                                      | 基础 openid 模块 / 表 / 绑定 / 小程序 openid 登录保留，默认开关控制；见 §4                               |
 
 ## 1. 设计原则
@@ -78,7 +87,9 @@
 3. **默认拒绝 + 可观察**：新安全档位先 observe 记录、再 enforce；所有强制开关有回滚路径；
    K3.5 元数据回填与 K4 enforce 分开评审，避免一个 PR 同时改语义与改声明。
 4. **契约先行**：realm / clientType / roleMode 用联合类型；端侧差异通过 policy / feature flag
-   表达，不靠散落 if；新 metadata 不进 contract / OpenAPI。
+   表达，不靠散落 if；声明式准入 / 权限 / 角色 metadata 与服务端同步投射进 OpenAPI 扩展
+   （`x-walnut-guards` / `x-walnut-permission` / `x-walnut-role` / `x-walnut-role-mode`），
+   生成物与契约同源（2026-12-16 更新：旧句「新 metadata 不进 contract / OpenAPI」已过期）。
 5. **真实链测试**：认证链不用 mock 代替；集成测试与 e2e 必须真实 server 进程 + 真实 HTTP +
    测试 PG / Redis；外部短信 / 邮件只在 provider 边界替换。
 6. **不做微信高级生态**：不再为微信开放平台、Web OAuth、手机号组件或微信扫码保留新入口；
@@ -106,8 +117,9 @@
 - **R1 已完成（工作区）**：强制开关、key ring / kid、高角色 step-up、admin AT 内存化、日志脱敏、
   `test:security` 与 runbook。
 - **R2 已完成批次 A / B（工作区）**：策略 CRUD、权限执行矩阵、数据权限边界、RLS 补强；
-  admin UI 未做。
-- **R3-B1 / R3-B2 已完成（工作区）**：跨实例事件总线、清理任务、保留窗口与 reconcile 兜底。
+  **策略 / 会话 / MFA admin UI 已由 2026-12-15 夜间审计补齐（工作区，待所有者复核）**。
+- **R3-B0 / R3-B1 / R3-B2 已完成（工作区）**：指标地基、跨实例事件总线、清理任务、保留窗口与 reconcile 兜底；
+  **R3-B3（多副本前置）与 R3-B4（runbook 定稿 / 演练）未开始**。
 
 ### 2.3 B · app realm 登录
 
@@ -226,7 +238,7 @@
    （`apps/server/libs/auth/src/modules/app-password/`）；scrypt 只保留为原生依赖构建失败时的
    回退预案，不再是未决项。
 7. **R3 事件总线与清理保留窗口**：Redis pub/sub、reconcile 兜底、RT / 会话 / 审计的保留周期。
-8. **admin 策略管理 UI 的时点**：R2 后端已可用，UI 是否在最终 Review 前补齐。
+8. **admin 策略管理 UI 的时点（已决 / 已落地，2026-12-16）**：R2 后端与 admin 配置页 `/system/auth-policy` 均已落地（CL-01，随 2026-12-15 审计交付；待所有者复核）；会话 / MFA UI 同步补齐。
 9. **小程序端侧安全存储**：另立批次，不在 K7c 内。
 10. **真实设备 / Electron 验收责任人**：移动端 M2/M3、D2/D4a/D4b、K7c 小程序 MFA / 扫码的人工证据由谁在什么环境执行。
 
@@ -236,15 +248,15 @@
 | --------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | M0 服务端内核         | 登录 / 刷新 / 会话 / MFA / 授权 / 数据权限主路径闭环；unit + integration 绿                 | 已完成                                                                |
 | M1 生产化收口（R1）   | 强制开关可切、AT / CSRF 加固、JWT kid、reuse 按端、CI 门禁                                  | 已完成（工作区）                                                      |
-| M2 授权运营（R2）     | 策略 CRUD、权限执行级测试、数据权限边界、OpenAPI 元数据                                     | 批次 A/B 完成；UI 未做                                                |
-| M3 多实例（R3）       | 跨实例撤销 / 策略生效、指标、清理任务                                                       | 已完成（工作区）                                                      |
+| M2 授权运营（R2）     | 策略 CRUD、权限执行级测试、数据权限边界、OpenAPI 元数据                                     | 批次 A/B + 策略 / 会话 / MFA UI 完成（工作区，待所有者复核）          |
+| M3 多实例（R3）       | 跨实例撤销 / 策略生效、指标、清理任务                                                       | B0–B2 已完成；B3–B4 未开始                                            |
 | M4 内核重构（K）      | `AuthContext` / `RealmGuard` / `AuthPolicyService` / 声明式元数据 / EnforceAll              | K0–K6 已完成                                                          |
 | M5 app realm 登录     | B2/B3/B4：手机 / 邮箱 OTP、账号密码、小程序 UI、刷新 / 踢人 / 绝对过期闭环                  | 已完成（自动化；真机待补）                                            |
 | M6 移动端             | mobile-app 登录（admin / app 账号）、扫码确认、真机矩阵                                     | 客户端单载体化与安全存储已完成；K7c 服务端放开已完成；M3 真机矩阵待做 |
 | M7 自建扫码           | Q0–Q3：QR 端点、Web UI、审计 / 限流 / 40109；小程序 app realm 扫码另列                      | Q0–Q3 已完成；admin 确认端已放开；Q-App 未开始                        |
 | M8 桌面快捷登录       | H0–H4 / D0–D4b：深链一键登录可用，loopback 探测为增强                                       | 主路径已完成；D4b blocked                                             |
 | M9 账号定 realm（K7） | K7a 权威 / K7b 策略义务 / K7c 放开 admin realm、MFA / 扫码、移除 admin-mobile、单客户端     | K7a / K7b / K7c 已完成（K7c 自动化；真机 / DevTools 证据待补）        |
-| M10 最终集成与 Review | 全端、全登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据的真实集成测试与独立 Review | 自动化部分完成（2026-12-14；真机 / 产品面待补）                       |
+| M10 最终集成与 Review | 全端、全登录方式、扫码、快捷登录、跨 realm、错误码、装饰器元数据的真实集成测试与独立 Review | 2026-12-15 夜间全量审计已交付自动化部分（真实场景矩阵 / 并发 / 独立复审）；真机 / 产品面待补；见[评审快照](../review/backend/auth-module-audit-2026-12-15.md) |
 
 ## 7. 与其他文档的关系
 
@@ -258,6 +270,11 @@
 - **生产化 / 授权 / 多实例**：[R1](../plans/auth-r1-production-hardening-plan.md)、
   [R2](../plans/auth-r2-policy-management-plan.md)、[R3](../plans/auth-r3-multi-instance-observability-plan.md)。
 - **现状审查**：[认证与权限复审（快照）](../review/backend/auth-audit-2026-12-11.md)（结论按当时保留）。
+- **最新审计**：[Auth 权限模块全量审计与复审快照（2026-12-15）](../review/backend/auth-module-audit-2026-12-15.md)、
+  [实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)、
+  [遗留台账](../plans/auth-module-audit-2026-12-15-ledger.md)、
+  [决策记录](../plans/auth-module-audit-2026-12-15-decisions.md)、
+  [总计划](../plans/auth-module-audit-plan.md)。
 - **实现细节**：[Auth 手册](../backend/permissions/index.md)（模块地图 / 真源 / 流程图 / 错误码）。
 - **留痕**：[夜间任务留痕](../plans/overnight-worklog.md)。
 - **历史微信文档**：[微信生态接入路线图](../plans/wechat-ecosystem-roadmap.md)、

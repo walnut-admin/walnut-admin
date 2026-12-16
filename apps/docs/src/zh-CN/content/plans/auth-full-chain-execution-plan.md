@@ -1,6 +1,6 @@
 # Auth 全链路执行清单（2026-12-12）
 
-> **状态**：执行清单 · 2026-12-12 · 进行中（2026-12-14：T2 自动化部分完成，真机 / 产品面待补）。
+> **状态**：执行清单 · 2026-12-12 · 进行中（2026-12-14：T2 自动化部分完成；**2026-12-16 状态刷新见 §0.1**，真机 / 产品面待补）。
 > **定位**：把 [Auth 全链路交付路线图](./auth-full-chain-delivery-roadmap.md) 的批次顺序落成
 > 可逐项勾选的执行清单；本文**不替代**路线图，也不复制各专项计划的接口、DTO、状态机与错误码。
 > **读者**：仓库所有者、调度 Agent、按批执行的实现 Agent、独立 Review Agent。
@@ -28,6 +28,17 @@
 | Q5 调研           | 已归档（backlog） | [扫码抗截图 / 抗翻拍调研](../industry-research/qr-screenshot-photo-protection-research.md)；不阻塞 Q0–Q3 与 M2                            |
 
 > 注：交付路线图与本清单的批次状态已同步；后续状态变化仍以本文 §0 与对应批次表为准。
+
+### 0.1 状态刷新指针（2026-12-16）
+
+> 下面是 2026-12-16 的状态刷新；§0 与下方批次表保留 2026-12-12 快照原文，不改写历史。
+
+- **2026-12-15 夜间全量审计**：四路审计 + 修复 + 独立复审 + 真实 HTTP/PG/Redis 验证已完成自动化部分（工作区未 commit，待所有者复核）；无未处理复审 P0/P1。见 [评审快照](../review/backend/auth-module-audit-2026-12-15.md)、[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)、[遗留台账](../plans/auth-module-audit-2026-12-15-ledger.md)、[决策记录](../plans/auth-module-audit-2026-12-15-decisions.md)。
+- **R2**：策略 CRUD + admin 配置页 `/system/auth-policy`、会话管理 UI、MFA 管理 UI、admin 通配匹配均已落地；AuthPolicy 菜单在 System 下可见。
+- **R3**：B0 / B1 / B2 已完成（指标、跨实例事件总线与 reconcile、清理任务）；**B3–B4 未开始**（多副本前置与 runbook 定稿 / 演练，见遗留台账 AU-18）。
+- **OpenAPI / 契约**：`x-walnut-guards` / `x-walnut-permission` / `x-walnut-role` / `x-walnut-role-mode` 已注入；`currentRole: string | null`，新签 AT 使用 `sid` 必填的 `IWalnutAdminIssuedAccessTokenPayload`。
+- **生产准入**：`NODE_ENV=production` 拒绝未设置或显式 `observe`（仅限时 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 豁免）；dev / test / stage 保持默认 `observe`。
+- **真机 / 产品面**：移动端、桌面壳、小程序与人工 UI 验收仍是待补证据（非自动化阻塞）；完整剩余项以 [遗留台账](../plans/auth-module-audit-2026-12-15-ledger.md) 为准。
 
 ## 1. 执行原则
 

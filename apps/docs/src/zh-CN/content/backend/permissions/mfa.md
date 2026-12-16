@@ -23,7 +23,7 @@ MFA 解决「第一因子（AT）之外，再来一个只有本人才有的证�
 | 表   | `sys_user`                                                              | `mfa_setup` 是派生标志；判「是否已配置」不看它，看启用中的因子行                                                                          |
 | 表   | `sys_user_device`                                                       | `trusted` 标记；只能由真实第二因子验证写入                                                                                                |
 | 缓存 | `AUTH:MFA:TICKET:<userId>:<deviceId>:<sessionId>`                       | 首次开启成功后的第二因子证明 ticket，TTL 120 秒，`GETDEL` 原子消费                                                                        |
-| 缓存 | `AUTH:MFA:VERIFIED:<userId>:<deviceId>`                                 | 本设备第二因子可信缓存，TTL = AT 有效期；刷新不延长                                                                                       |
+| 缓存 | `AUTH:MFA:VERIFIED:<userId>:<deviceId>:<sid>`                           | 本会话第二因子可信缓存，TTL = AT 有效期；刷新不延长。**必须带 sid**：同设备可并存多端，一次证明只属于完成证明的那个会话；省略 `sid` 的 `AUTH:MFA:VERIFIED:<userId>:<deviceId>` 只保留为**设备级兼容读**（因子管理策略「本设备任一会话验证过」），不是 Guard 的鉴权判据 |
 | 缓存 | `AUTH:MFA:TOTP:<userId>:<deviceId>`                                     | `generate` 后的待绑定 TOTP secret，TTL 30 秒                                                                                              |
 | 缓存 | `AUTH:MFA:WEBAUTN:<userId>:<deviceId>:<registration 或 authentication>` | WebAuthn challenge，TTL 30 秒                                                                                                             |
 
@@ -47,6 +47,11 @@ MFA 解决「第一因子（AT）之外，再来一个只有本人才有的证�
 
 > 三个 `verify` 端点（`/auth/mfa/verify`、TOTP verify、WebAuthn authenticate verify）都挂 `AuthRefreshEntryGuard`。它按 RT-01 校验 RT 行归属当前 AT 的 `(userId, deviceId)`：不一致 40102 且**不触发撤销副作用**；legacy 行（`session_id = NULL`）不接受 MFA 轮换（40101，先走一次 refresh 回填）。详见 [Token 与会话](./token-session.md#rt-01)。
 
+**admin 端 MFA 管理 UI（2026-12-16 现状，CL-03 / 审计复核）**：
+
+- 已接：`/me/tabs/security/tab2` 的 TOTP 首绑 / 启用停用 / 换绑（先 `unbind` 再绑定）/ 解绑（均带确认与权限/visitor 门控；停用动作要求 `system:user:mfa:totp:updateStatus`）与 WebAuthn 绑定（仅未绑定时显示入口）。
+- 明确限制（不放假入口，登记在 [遗留台账](../../plans/auth-module-audit-2026-12-15-ledger.md) AU-08 / AU-09）：**已绑定 TOTP 无法重新展示二维码 / 查看或重新生成备用码**（服务端没有对应端点，`generate` 只发一次性 secret、备用码只在 bind 响应返回一次）；**WebAuthn 没有列表 / 解绑端点**，已绑定后 UI 只显示状态。补齐这两项需要新增服务端端点与安全设计，不是纯前端缺口。
+
 ## 4. 流程图：首次开启 vs 换绑 {#first-setup-vs-rebind}
 
 ```mermaid
@@ -61,7 +66,7 @@ flowchart TD
   A5 -->|是| A6["置 mfa_setup<br/>按 trusted 写设备信任<br/>写 AUTH:MFA:VERIFIED<br/>轮换 RT"]
   A5 -->|否| X1["40115 MFA_VERIFY_FAILED"]
 
-  P -->|"是：换绑 / 新增 / 停用"| B1{"本设备 AUTH:MFA:VERIFIED<br/>或 trusted？"}
+  P -->|"是：换绑 / 新增 / 停用"| B1{"本会话 AUTH:MFA:VERIFIED<br/>（含 sid）或 trusted？"}
   B1 -->|否| X2["40115<br/>第一因子不能改因子"]
   B1 -->|是| B2["允许换绑 / 新增 / 停用<br/>不签发 ticket"]
   B2 --> B3["下一请求仍由 mfa.guard 判定"]
@@ -72,7 +77,7 @@ flowchart TD
 图里的两条「失败路径」是 P0-1 / P0-A 的核心：
 
 - **只有第一因子 AT 的攻击者不能直接调 `/auth/mfa/verify`**：没有 ticket 一律 40115。旧实现把「用户登记过 MFA 类型」当放行条件，等于第一因子即可声明第二因子已完成。
-- **只有第一因子 AT 的攻击者不能换绑**：`generate / bind / unbind / totp status / webauthn register` 在账号已有启用因子时，必须先有 `AUTH:MFA:VERIFIED` 或 trusted 设备证明；否则 40115。否则「解绑/停用旧 TOTP → 绑自己的验证器」就是一条完整的绕过链。
+- **只有第一因子 AT 的攻击者不能换绑**：`generate / bind / unbind / totp status / webauthn register` 在账号已有启用因子时，必须先有本会话 `AUTH:MFA:VERIFIED:<userId>:<deviceId>:<sid>` 或 trusted 设备证明（因子管理策略的兼容读仍按设备级 `AUTH:MFA:VERIFIED:<userId>:<deviceId>:*` 判「本设备任一会话验证过」）；否则 40115。否则「解绑/停用旧 TOTP → 绑自己的验证器」就是一条完整的绕过链。
 - **首次开启不需要既有证明**：此时没有可被绕过的因子；绑定成功后的 ticket 才是证明。
 - **`/auth/mfa/verify` 不是通用第二因子输入端点**：它只做首次开启的收尾。新设备登录后要输入 TOTP/WebAuthn 码，走的是 `/system/user/mfa/totp/verify` 或 `/system/user/mfa/webauthn/authenticate/verify`。
 
@@ -84,7 +89,7 @@ flowchart LR
   V["effective 集合恰好只有 visitor<br/>且 require_mfa=false"] -->|放行| OK
   U["mfaSetup = false"] -->|40114| X["拒绝"]
   T["AT.mfaVerified = true"] -->|放行| OK
-  C["AUTH:MFA:VERIFIED 命中"] -->|放行| OK
+  C["AUTH:MFA:VERIFIED:<userId>:<deviceId>:<sid> 命中"] -->|放行| OK
   O["以上都不满足"] -->|40115| X
 ```
 
@@ -108,6 +113,7 @@ flowchart LR
 | 集成（PG） | `apps/server/apps/api/test/integration/auth/user.mfa.pg.int-spec.ts`                                                                                                                                                                                                                                                                         |
 | 纯单测     | `apps/server/libs/identity/src/user_mfa/totp/__tests__/totp.service.spec.ts`、`apps/server/libs/identity/src/user_mfa/shared/__tests__/user_mfa.shared.service.spec.ts`、`apps/server/libs/auth/src/modules/mfa/__tests__/mfa.service.spec.ts`、`mfa.post.service.spec.ts`、`apps/server/libs/guards/src/guards/__tests__/mfa.guard.spec.ts` |
 | 策略       | `apps/server/libs/identity/src/user_mfa/mfa.policy.service.ts`（因子变更策略的实现与注释）                                                                                                                                                                                                                                                   |
+| 缓存键 / 前端 | `apps/server/libs/cache/src/service/__tests__/mfa.cache.spec.ts`（verified 按 sid 分键与设备级兼容读）、`apps/admin/src/views/me/tabs/security/tab2/__tests__/mfa-actions.test.ts`（TOTP/WebAuthn 动作与 visitor 只读）                                                                                                                                                                                     |
 
 ## 7. 关联 ADR 与计划 {#related}
 

@@ -99,15 +99,15 @@ flowchart TD
 - **root 短路**：COMBINE 下 `roleNames.includes('root')`；SWITCH 下 `currentRoleName === 'root'`。`isWalnutAdminRootActor` 与 `permission-matcher.ts` 统一口径，不依赖「首位角色」。
 - **visitor 特例（产品语义，2026-12-11）**：visitor = **所有页面可见 + 只读**，不能改数据库。
   - 页面可见性：`/auth/permissions` 在 effective 角色集合含 visitor 时返回本 realm 的 `status=true && show=true` 全量菜单（不靠 `sys_role_menu` 给 visitor 塞行）；SWITCH 当前业务角色（junction 含 visitor）不触发，不额外获得页面。
-  - 权限串：visitor 只贡献**只读后缀**（`list` / `read` / `tree` / `detail` / `export` / `download` / `getDevice` / `getSnapshot` / 监控只读指标 `cpu`、`memory`、`os`、`disk`、`network` 等）+ `app:shared:ali:sts`；白名单实现在 `apps/server/libs/const/src/app/permission.ts`（`isWalnutAdminVisitorReadOnlyPermission`）。`create` / `update` / `delete` / `recover:mine` / `clear` / `reset` / `lock` 等写动作永不并入（AUTHZ-06 不回归）。业务角色自己的写权限在 COMBINE 下照常保留。
+  - 权限串：visitor 只贡献**只读后缀**（`list` / `read` / `tree` / `detail` / `export` / `download` / `getDevice` / `getSnapshot` / 监控只读指标 `cpu`、`memory`、`os`、`disk`、`network` 等）+ `app:shared:ali:sts`；白名单规范真源在 `@walnut/contract` 的 `permission-match.ts`（`isWalnutAdminVisitorReadOnlyPermission` / `WalnutAdminConstVisitorReadOnlyPermissionSuffixes`，服务端 `libs/const/src/app/permission.ts` 只做同名 re-export，admin 同用一份）。`create` / `update` / `delete` / `recover:mine` / `clear` / `reset` / `lock` 等写动作永不并入（AUTHZ-06 不回归）。业务角色自己的写权限在 COMBINE 下照常保留。
   - **设备隐私反查不并入 visitor（P0-B，2026-12-11）**：`getCurrentUser` / `getHistoryUsers` 已从只读后缀白名单移除；`/system/device/list`、`/system/device/:id/current-active-user`、`/system/device/:id/history-users` 另挂 `@HasRole([root, developer, admin], OR)` + `VisitorDeny`（visitor-only 先 40105，其他非三角色 40106）。设备表在数据权限豁免清单里，不能靠 RLS 兜底。
   - PermissionGuard 的 visitor 快捷分支条件是 **effectiveRoleMode = SWITCH 且 currentRoleName = visitor**：此时 required 的每一条都必须命中只读后缀白名单，否则 40105。COMBINE 下 effective 集合只有 visitor 时不走快捷分支，但 Provider 派生的权限串同样只有只读集合，结果等价；`visitor + 业务角色 COMBINE` 走 provider 权限串（业务写 + visitor 只读的并集）。
   - `/system/menu/tree` 的 `VisitorDeny`（`apps/server/libs/guards/src/guards/visitor.guard.ts`）同口径：effective 集合只有 visitor 时 40105，含业务角色时放行（菜单树本身不再代表权限）。
 - 其余用户走 `PermissionMatcher`：精确匹配 + **授予侧**通配符（`art.*` 匹配 `art.add`，反向不匹配）；`*` 仅 root；数组默认 `and`（**fail-closed**），显式 `or` 用 `some`；`orRole` 提供角色替代腿。
 
-### 5.2 通配符与前端匹配缺口 {#wildcard}
+### 5.2 通配符与前后端同一匹配器 {#wildcard}
 
-服务端判定（`apps/server/libs/guards/src/authorization/permission-matcher.ts` 的纯函数）：
+服务端与 admin 前端共用 `@walnut/contract` 的 `permission-match.ts` 纯函数（服务端 `apps/server/libs/guards/src/authorization/permission-matcher.ts` 只是 thin re-export，由架构 drift spec 守护；admin `apps/admin/src/store/modules/user/user-permission.ts` 的 `hasPermission` 调用 `matchesWalnutAdminPermission`）：
 
 - **精确匹配优先**：`system:user:list` 只匹配同名串。
 - **授予侧前缀通配**只认末尾 `*` 且前缀以 `:` 或 `.` 结尾：`system:user:*` 匹配 `system:user:create`，`art.*` 匹配 `art.add` / `art.add.sub`；`system:user*` / `art*` 不猜边界。
@@ -115,7 +115,7 @@ flowchart TD
 - **`*` 仅 root**：非 root 的授予串里出现 `*` 不产生任何匹配；需求串为 `*` 时只有 root 通过。
 - 数组未显式 `mode` 时按 `and`（fail-closed）；`or` 用 `some`；`orRole` 与 `permissions` 是 OR 关系（任一角色命中即通过）。
 
-**已知缺口**：admin 前端 `apps/admin/src/store/modules/user/user-permission.ts` 的 `hasPermission` 仍是 `permissions.includes(payload)` 精确匹配，不认识服务端授予侧的 `system:user:*` / `art.*`。因此「后端放行、前端按钮不显示」只会在权限串本身是通配形式时出现；当前菜单 seed 的权限串是具体动作，缺口只在手工配置通配权限时暴露。修前端时不要改服务端语义（反向通配必须继续拒绝）。
+> **2026-12-16 更新**：此前「admin 前端 `hasPermission` 仍是精确匹配」的缺口已收口（R2 批次 B1 + 2026-12-15 审计复核）；前端现在与服务端同语义，手工配置 `system:user:*` / `art.*` 时「后端放行、前端按钮不显示」不再出现。不要改回精确 `includes`，也不要把服务端语义改成双向通配。
 
 ### 5.3 RoleGuard {#role-guard}
 
@@ -157,7 +157,7 @@ flowchart TD
 1. **授权版本通道**：角色成员 / 角色授权 / 角色启停 / 角色改名 / 用户启停 / 用户软删 / 改名 / 切角色 / 切 roleMode / 改密 / 全端登出 → **DB 提交后（after-commit）** INCR `AUTH:USER:VERSION:<userId>`；旧 AT 的 `av` 落后 → 40120，客户端强制刷新。刷新用数据库实时 membership 重建 AT 与快照，**不会复活旧角色**。
    - 为什么是 after-commit（P1-3）：事务内先 bump 会出现「新 av + 未提交旧数据」窗口 —— 并发请求在提交前用旧 membership 计算却写到新 av 键上，撤销可滞后一个 AT TTL。提交后 bump 的代价是 Redis 故障时旧 AT 可能继续有效，因此 bump 走 3 次重试并记录 error，**不静默吞掉**。
    - 角色变更（update）在 after-commit 对**所有受影响成员**显式清一次 `AUTH:USER:AUTHZ:<userId>:*`（卫生回收；正确性仍由 av 键不可达兜底），并保留角色 / realm 维度清理。
-2. **派生缓存通道**：角色授权 / 启停 / 改名 → 删除 `AUTH:ROLE:PERMISSIONS:<roleId>` 与 `AUTH:REALM:PERMISSIONS:<realm>`；菜单内容（`permission` / `status` 真变化 / 删除）→ `delAllPermissions()` 全清角色 / realm / 用户快照三类键，并先 INCR `AUTH:USER:AUTHZ_GEN`。Provider 下一请求回源 DB 重建（缓存缺失**不再是 40105**），客户端不需要重新登录。
+2. **派生缓存通道**：角色授权 / 启停 / 改名 → 删除 `AUTH:ROLE:PERMISSIONS:<roleId>` 与 `AUTH:REALM:PERMISSIONS:<realm>`；菜单内容（`permission` / `status` / `show` / `realm` 真变化、创建或删除）→ `delAllPermissions()` 全清角色 / realm / 用户快照三类键，并先 INCR `AUTH:USER:AUTHZ_GEN`。Provider 下一请求回源 DB 重建（缓存缺失**不再是 40105**），客户端不需要重新登录。
    - **世代语义**：Provider 在计算前读 `AUTH:USER:AUTHZ_GEN`，回写快照时带该世代；清理后并发回写的旧世代快照在 `getLiveSnapshot` 读侧比对失败、按 miss 处理 —— 全清不再可能被旧派生值写回。
    - 世代读失败（Redis 抖动）降级为旧行为（版本 + key 内嵌 av 仍保证撤销语义）；bump 失败重试并记录 error，不阻断全清。
 3. **AUTHZ-02 配置通道**：`app.functional.role` 这类只改 effectiveRoleMode、不改 membership 的配置变更 → `invalidateAllAuthzSnapshots()`（先 bump 世代，再 SCAN + UNLINK `AUTH:USER:AUTHZ:*`）+ 数据权限 `bumpEpoch()`；**不 INCR 用户版本**，旧 AT 继续有效，下一请求快照 miss 后按新 roleMode 重算，**不强制重登**。
@@ -173,7 +173,7 @@ flowchart TD
   B -->|"角色授权/停用/改名（派生缓存）"| G["删 ROLE:PERMISSIONS:<roleId><br/>+ REALM:PERMISSIONS:<realm>"]
   G --> H["下一请求 Provider 回源 DB 重建"]
 
-  B -->|"菜单 permission/status 变更或删除"| I["bump AUTH:USER:AUTHZ_GEN<br/>+ 清 role / realm / 用户快照"]
+  B -->|"菜单 permission/status/show/realm 变更、创建或删除"| I["bump AUTH:USER:AUTHZ_GEN<br/>+ 清 role / realm / 用户快照"]
   I --> I2["并发回写的旧世代快照<br/>读侧 generation 不匹配 → miss"]
   I2 --> H
 
@@ -193,22 +193,29 @@ flowchart TD
 | POST `/system/role`                               | 全链 + `@WalnutTx()` + `system:role:create`                                                                | 创建角色与 `menus` junction；写授权审计快照                                                                                                   |
 | PUT `/system/role/:id`                            | 全链 + `@WalnutTx()` + `system:role:update`                                                                | 角色授权/启停/改名 → **after-commit** 成员 `bumpVersion` + 清成员快照 + 清角色/realm 派生缓存；数据权限变更 → 失效描述符                      |
 | GET `/system/role/:id` / POST `/system/role/list` | 全链 + `system:role:read` / `system:role:list`                                                             | 读角色与 `menus` / `usersCount`                                                                                                               |
-| POST `/system/menu`                               | 全链 + `system:menu:create`                                                                                | 新菜单未挂角色，不清权限缓存                                                                                                                  |
-| PUT `/system/menu/:id`                            | 全链 + `system:menu:update`                                                                                | 仅 `permission` / `status` 真变化时 bump 快照世代 + 全清角色/realm/用户快照三类派生缓存                                                       |
+| POST `/system/menu`                               | 全链 + `system:menu:create`                                                                                | 权限相关列（含 visitor 可见菜单派生）可能立即变化，创建也全量失效派生缓存（2026-12-16 修正：此前「新菜单不清缓存」会让 visitor 只读/root 全量权限串滞后） |
+| PUT `/system/menu/:id`                            | 全链 + `system:menu:update`                                                                                | 仅权限相关列（`permission` / `status` / `show` / `realm`）真变化时 bump 快照世代 + 全清角色/realm/用户快照；标题/图标/排序等不改缓存             |
 | DELETE `/system/menu/:id`                         | 全链 + `@WalnutTx()` + `system:menu:delete`                                                                | bump `AUTH:USER:AUTHZ_GEN` + 全清 `AUTH:ROLE:PERMISSIONS:*` / `AUTH:REALM:PERMISSIONS:*` / `AUTH:USER:AUTHZ:*`                                |
 | GET `/system/menu/tree`                           | 全链 + `VisitorDeny`                                                                                       | 菜单树含隐藏行与权限串；effective 集合只有 visitor → 40105                                                                                    |
 | POST `/system/device/list`                        | 全链 + `system:device:list` + `@HasRole([root, developer, admin], OR)` + `VisitorDeny`                     | 设备清单含 IP/定位/硬件；visitor-only 40105，其他非三角色 40106（P0-B）                                                                       |
 | GET `/system/device/:id/current-active-user`      | 全链 + `system:device:read` + `getCurrentUser` + `@HasRole([root, developer, admin], OR)` + `VisitorDeny`  | 设备→当前用户映射；visitor-only 40105（P0-B）                                                                                                 |
 | GET `/system/device/:id/history-users`            | 全链 + `system:device:read` + `getHistoryUsers` + `@HasRole([root, developer, admin], OR)` + `VisitorDeny` | 设备→历史用户映射；visitor-only 40105（P0-B）                                                                                                 |
 | POST `/system/user` / PUT `/system/user/:id`      | 全链 + `system:user:create/update`                                                                         | 用户授权输入变化（roles/status/roleMode/userName）：after-commit INCR 版本 + 清本人快照；目标为 root/developer 时仅 root 操作者可通过（P1-2） |
+| GET `/system/auth/policy`                         | 全链 + `system:auth:policy:list` + `VisitorDeny`                                                            | 返回生效策略列表（含 `sources` 继承来源与 `version`）；visitor 被拒绝                                                                         |
+| GET `/system/auth/policy/:realm/:clientType`      | 全链 + `system:auth:policy:read` + `VisitorDeny`                                                           | 单个 `(realm, clientType)` 生效视图                                                                                                           |
+| PATCH `/system/auth/policy/:realm/:clientType`    | 全链 + `system:auth:policy:update` + `VisitorDeny`                                                         | 更新配置（可空字段 `null` = 继承）、`reason`（4..200）、`expectedVersion` 乐观锁；冲突 40003；after-commit 失效 + 跨实例总线广播            |
+| PATCH `/system/auth/policy/:realm/:clientType/status` | 全链 + `system:auth:policy:update` + `VisitorDeny`                                                      | 启停端策略；禁止停用当前请求端 / 停用 admin realm 最后一个生效端                                                                              |
 | PATCH `/system/user/me/role/switch/:roleId`       | 全链                                                                                                       | 切换当前角色；需重新登录 + 重拉权限                                                                                                           |
-| PATCH `/system/user/me/roleMode/switch/:roleMode` | 全链                                                                                                       | 切换 `switchable` / `combinable`；同样需重新登录                                                                                              |
+| PATCH `/system/user/me/roleMode/switch/:roleMode` | 全链                                                                                                       | 切换 `switchable` / `combinable`；同样需重新登录；admin 右上角已有切换入口（失败时重连 socket）                                               |
 
 ## 8. realm 隔离与授权抽象 {#realm-and-abstraction}
 
 - `sys_user` / `sys_role` / `sys_menu` 已加 `realm` 列（现有行回填 `admin`）；角色唯一约束改为 `(realm, role_name)`。
 - **AUTHZ-03（已修复）**：菜单/权限串按 `user.realm` 过滤，`RbacAuthorizationProvider.getRolePermissions` 只取同 realm 菜单；数据权限也在 `DataScopeService` 中按用户 realm 过滤绑定角色，跨 realm 残留 junction 不再授予权限或扩大可见行。
-- 菜单 DTO 已回显 `realm`；角色/用户 DTO 尚未回显（未接线）。登录入口的账号域校验已落地（K7a：realm 由账号决定，载体 / 通道只校验允许域，冲突 40137）；token / 会话 / 端点一致性（40121）**始终 enforce**，CAP / Sign / MFA / Device / Risk 义务只有 `AuthPolicyService` 一条 policy 路径（K6 删除旧开关）。
+- 菜单 DTO 与角色 DTO（`SysRoleDTOBase.realm`）已回显 `realm`；**用户 DTO 仍不回显 `realm`**（保留为已知缺口，补字段需同步 OpenAPI / api-types / 契约快照）。登录入口的账号域校验已落地（K7a：realm 由账号决定，载体 / 通道只校验允许域，冲突 40137）；token / 会话 / 端点一致性（40121）**始终 enforce**，CAP / Sign / MFA / Device / Risk 义务只有 `AuthPolicyService` 一条 policy 路径（K6 删除旧开关）。
+- **realm 写权限（BE-09，2026-12-16）**：角色 / 菜单写路径按目标行 `realm` 判权 —— 非 root 且非系统通道不能创建/修改/删除 `app` realm 行（40000/40105 受控拒绝）；`admin` 默认域不额外收紧。root 判定走有效角色（`effectiveRoleMode` + `currentRole`），不再只看 AT 快照。
+- **auth-policy 管理面（R2 + 2026-12-15 审计 CL-01）**：后端 CRUD 已落地，admin 前端配置页 `/system/auth-policy`（菜单 `AuthPolicy`，组件 `system/auth-policy/index`，挂在 System catalog 下且可见）已接线：列表 / 详情 / 编辑 / 启停，带 `reason`、`expectedVersion` 乐观锁（冲突 40003）、每个字段的显式 / 继承切换；visitor-only 被页面级只读门禁挡住（服务端策略端点亦全挂 `VisitorDeny`）。
+- **内置角色 seed 授权矩阵（BE-03，2026-12-16）**：`admin` 拥有 admin realm 的读写权限 + 自助权限（策略面只读 `list` / `read`）；`developer` 拥有 app / ops（`app:setting:*`、健康 / 监控 / 日志 / 缓存等）+ 策略 `list` / `read` / `update`；`app-user` 仅有 app realm 的 `system:user:updateProfile`；`visitor` 与 `root` 不写显式 `sys_role_menu` 行（visitor 只读由可见菜单派生，root 由权限短路）。OTP 通道 `app.auth.email` / `app.auth.phone` 的 seed 显式写 `adminSignup: 0`（默认关闭 admin realm 自助注册；`newUserSignup` 亦为 0），`pnpm walnut lint:seed` 强制要求该字段显式为 0；`seed-permission-parity.drift.spec.ts` 对账 contract 权限 / controller 装饰器 / seed 菜单与角色授权。
 - **AuthorizationProvider（P2-1）**：`getRoles` / `getPermissions` / `getDataScope` 三个端口的默认实现 `RbacAuthorizationProvider` 只读实时 membership；`@Global` 绑定在 `libs/guards` 的 `WalnutAdminAuthorizationModule`，app 组合根 import 一次。换 ABAC / OpenFGA / Casbin 只换绑定，Guard 零改动。
 - **PermissionMatcher（P2-2）**：纯函数（精确 / 授予侧通配符 / AND / OR / orRole / `*` 仅 root），完整单测。
 - **数据权限收口（P2-4 + P1-2）**：管理端按 id 操作用户的端点（改密 start/finish、清密、锁屏重置、`system/user` update）在写路径**之前**调用 `DataScopeService.assertUserInScope(actor, target)` / `assertTargetUserProtected(actor, target)`；目标角色含 root/developer 或目标就是 safe user id 时，**仅 root 操作者可通过**（数据权限 ALL 不是替代判据），非 root 一律 40105；`actor === target` 的自操作保留。系统通道（`withWalnutSystemManager` / `@DataScopeSystemChannel`）逐条登记在 `apps/server/apps/api/test/architecture/data-scope-system-channel.registry.ts`，drift spec 校验未登记 / 悬空 / 重复。
@@ -235,7 +242,8 @@ flowchart TD
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | API        | `apps/server/apps/api/test/api/platform/permission-chain.api-spec.ts`、`api/auth/authz-p0.api-spec.ts`、`api/auth/visitor-semantics.api-spec.ts`、`api/system/role/role.api-spec.ts`、`api/system/menu/menu.api-spec.ts`、`api/system/user/user.api-spec.ts`                                                                                                                                                                                                                                                                    |
 | 纯单测     | `apps/server/libs/guards/src/authorization/__tests__/{permission-matcher,rbac-authorization.provider}.spec.ts`、`libs/guards/src/guards/__tests__/{permission.guard,roles.guard,visitor.guard,client-security-profile}.spec.ts`、`libs/cache/src/service/__tests__/{authz.cache,permissions.layers}.spec.ts`、`libs/system/src/menu/shared/__tests__/menu.shared.service.spec.ts`、`libs/system/src/data-scope/__tests__/data-scope.service.spec.ts`、`libs/auth/src/modules/opaque/admin/__tests__/opaque.admin.scope.spec.ts` |
-| 架构漂移   | `apps/server/apps/api/test/architecture/permission-coverage.drift.spec.ts`、`data-scope-system-channel.drift.spec.ts`、`guard-order.drift.spec.ts`                                                                                                                                                                                                                                                                                                                                                                              |
+| 架构漂移   | `apps/server/apps/api/test/architecture/permission-coverage.drift.spec.ts`、`data-scope-system-channel.drift.spec.ts`、`guard-order.drift.spec.ts`、`seed-permission-parity.drift.spec.ts`、`auth-client-policy.seed.drift.spec.ts`                                                                                                                                                                                                                                                                                              |
+| API 回归补充 | `apps/server/apps/api/test/api/auth/auth-policy-live-session.api-spec.ts`（策略运行时矩阵）、`role-mode-matrix.api-spec.ts`（有效角色 / roleMode 边界）、`oauth/oauth-callback.api-spec.ts`（OAuth 事务边界）；admin 侧 `apps/admin/src/store/modules/user/__tests__/user-permission.test.ts`（与服务端同 matcher）                                                                                                                                                                                                        |
 | 集成（PG） | `apps/server/apps/api/test/integration/data/data-scope.rls.int-spec.ts`（角色/数据权限联动）                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 ## 11. 关联 ADR 与计划 {#related}
@@ -244,4 +252,4 @@ flowchart TD
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— D4（授权抽象节奏）、P2-1（AuthorizationProvider）、P1-1（realm 进入角色/菜单）。
 - [ADR 0027：数据权限行级设计](../../adr/0027-data-scope-row-level-six-tier-and-rls.md) —— 数据权限与功能权限的分界。
 - [认证与权限专项评审](../../review/backend/auth-permission-audit.md) —— AUTHZ 系列发现的背景快照。
-- **未接线 / 遗留**：角色/用户 DTO 尚未回显 `realm`；admin 前端 `hasPermission` 仍是精确匹配（服务端已支持授予侧前缀通配）；`P2-7` 里 `security-tab2` 已收敛为 `me/mfa-status`（drift spec 守卫），device trust TTL、TOTP unbind、`linkType`、欢迎短信仍按计划登记。
+- **未接线 / 遗留**：角色 DTO 已回显 `realm`，用户 DTO 仍不回显；admin 前端 `hasPermission` 已与后端同 matcher（不再缺通配）；CAP / Lock 的原生端 deviceId 读取仍待打通。2026-12-15 夜间审计与遗留台账见 [评审快照](../../review/backend/auth-module-audit-2026-12-15.md) / [遗留台账](../../plans/auth-module-audit-2026-12-15-ledger.md)。

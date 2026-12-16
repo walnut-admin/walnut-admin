@@ -150,7 +150,7 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 - 策略读取顺序：进程内缓存（60 秒）→ DB 行 → 内置默认 + env 兜底；表缺失或读失败回落默认并记 error，认证可用性优先于策略新鲜度。
 - **未配置端的地板**：`clientType` 是客户端自报的，声明一个没有配置行的端会落到内置默认（可能更宽松）。只要同 realm 已有策略行，未配置端会被拉到同 realm 最严值（`allowConcurrent` / `maxSessions` / `onNewLogin` / `absoluteTtl` / 四个 `require_*`）；已配置端保留自己的档位（含 `admin-desktop` 的 `require_cap=false`，以及 K7c 启用的 `(admin, miniapp)` / `(admin, mobile-app)` 全 NULL 行）。`replace_scope` 与 `share_token` 不作为地板维度。
 - **admin native 不是免 CAP**：`miniapp` / `mobile-app` 的 admin 会话按 `(admin, miniapp)` / `(admin, mobile-app)` 档位判定；CAP 义务仍按 K3 的原生等价门禁（设备已验证 + 风险评分 + 请求签名 + MFA，带 owner / expiresAt 的短期例外）。CAP / Lock 的 deviceId 仍只认 cookie，是原生端的已知缺口，不是放开策略。
-- **未接线**：Risk / Lock 没有端级档位；策略表的 CRUD API 已落地（`GET/PATCH /system/auth/policy/:realm/:clientType`），admin 前端配置页尚未接线。
+- **部分边界（2026-12-16 更新）**：Risk / Lock 没有端级档位；策略表 CRUD API 与 admin 配置页 `/system/auth-policy` 均已落地（列表 / 详情 / 编辑 / 启停、`reason`、`expectedVersion` 乐观锁、visitor 只读门禁；见 [权限与安全总览](./index.md) §6）。
 
 ### 5.3 Risk 与 CAP {#risk-cap}
 
