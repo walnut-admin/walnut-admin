@@ -1,18 +1,45 @@
 <script lang="ts" setup>
+import type {
+  AuthMfaWebauthnCredential,
+  MeMfaStatus,
+  MeSecurityTab1Status,
+} from '@walnut/api-types'
 import type { IOtpType, IWalnutAdminOpaquePasswordStatus } from '@walnut/contract'
 import type { SelfServicePasswordValidationCode } from './self-service-password'
 import type { AuthSessionItem } from '@/api/auth/session'
+import type { SystemUserIdentityOAuthItem } from '@/api/system/user_identity'
 import type { ISessionRow } from '@/views/me/tabs/security/tab3/session-model'
-import { LOGIN_MAX_LENGTH, LOGIN_MIN_LENGTH, OtpType, SystemPermissions } from '@walnut/contract'
+import {
+  LOGIN_MAX_LENGTH,
+  LOGIN_MIN_LENGTH,
+  OtpType,
+  SystemPermissions,
+  USER_AGE_MAX,
+  USER_AGE_MIN,
+} from '@walnut/contract'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
+import {
+  authMfaTotpUnbindAPI,
+  authMfaTotpUpdateStatusAPI,
+  authMfaWebauthnListAPI,
+  authMfaWebauthnUnbindAPI,
+} from '@/api/auth/mfa'
 import {
   opaquePasswordStatusAPI,
   opaqueReauthOtpSendAPI,
   opaqueReauthOtpVerifyAPI,
 } from '@/api/auth/opaque'
 import { listSessionsAPI, revokeAllSessionsAPI, revokeSessionAPI } from '@/api/auth/session'
-import { updateProfileAPI } from '@/api/system/user_me'
+import {
+  bindUserIdentityAPI,
+  checkUserIdentityAPI,
+  getSecurityTab1StatusAPI2,
+  listUserOAuthIdentitiesAPI,
+  unBindUserIdentityAPI,
+  unbindUserOAuthIdentityAPI,
+} from '@/api/system/user_identity'
+import { getMfaStatusAPI, updateProfileAPI } from '@/api/system/user_me'
 import { updatePreferenceBasicAPI, updateThemePreferenceAPI } from '@/api/system/user_preference'
 import { useAppConfirm } from '@/hooks/component/useConfirm'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
@@ -27,13 +54,19 @@ import {
   resolveAdminPasswordErrorMessage,
 } from '@/utils/auth/password'
 import { isVisitorOnlyUser } from '@/utils/auth/visitor'
+import TotpModal from '@/views/error/MfaRequired/totpModal.vue'
+import WebauthnModal from '@/views/error/MfaRequired/webauthnModal.vue'
 import {
   listSessionRows,
   runRevokeAllAction,
   runRevokeSessionAction,
 } from '@/views/me/tabs/security/tab3/session-model'
 import { useSelfServiceText } from './messages'
-import { buildProfileUpdatePayload, createSelfServiceProfileForm } from './self-service'
+import {
+  buildProfileUpdatePayload,
+  createSelfServiceProfileForm,
+  resolveSelfServiceTotpStatusControl,
+} from './self-service'
 import {
   resolveSelfServicePasswordMode,
   resolveSelfServicePasswordStatusKey,
@@ -41,8 +74,10 @@ import {
 } from './self-service-password'
 
 /**
- * app realm 最小自助页（计划 §5.4）：账号信息 + 口令（统一 OPAQUE）+ 会话管理 + 偏好 + 退出；
- * 不调用任何 admin-only MFA / 设备 / 身份绑定 / 锁屏接口。
+ * app realm 自助页（计划 §5.4 + AU-19）：账号信息（含 age）+
+ * 账号绑定（邮箱 / 手机号 OTP 绑定、第三方 OAuth 列表 / 解绑）+ MFA（TOTP / WebAuthn）+
+ * 口令（统一 OPAQUE）+ 会话管理 + 偏好 + 退出；
+ * 只调用双域自助端点（身份 / MFA / 敏感校验均已对 app realm 开放，由策略决定义务）。
  */
 defineOptions({
   name: 'AppSelfService',
@@ -61,6 +96,11 @@ const canUpdateProfile = computed(() =>
   userStorePermission.hasPermission(SystemPermissions.USER.UPDATE_PROFILE),
 )
 
+/** 只读访客（admin realm visitor-only）：资料 / 身份 / 第三方绑定 / MFA 均只读展示 */
+const readOnly = computed(() =>
+  isVisitorOnlyUser(userStoreProfile.profile, userStorePermission.permissions),
+)
+
 const profileForm = reactive(createSelfServiceProfileForm(userStoreProfile.profile))
 watch(
   () => userStoreProfile.profile,
@@ -74,7 +114,17 @@ const profileSaving = ref(false)
 const profileError = ref('')
 
 const onSaveProfile = withErrorBoundary('AppSelfService.onSaveProfile', async () => {
-  if (!canUpdateProfile.value || profileSaving.value) return
+  if (readOnly.value || !canUpdateProfile.value || profileSaving.value) return
+
+  if (
+    profileForm.age !== null &&
+    (!Number.isInteger(profileForm.age) ||
+      profileForm.age < USER_AGE_MIN ||
+      profileForm.age > USER_AGE_MAX)
+  ) {
+    profileError.value = t('ageRange', { min: USER_AGE_MIN, max: USER_AGE_MAX })
+    return
+  }
 
   profileSaving.value = true
   profileError.value = ''
@@ -89,6 +139,294 @@ const onSaveProfile = withErrorBoundary('AppSelfService.onSaveProfile', async ()
     profileSaving.value = false
   }
 })
+
+// ─── 账号绑定（邮箱 / 手机号 OTP + 第三方 OAuth 列表 / 解绑） ─────────────────
+
+type LinkableIdentityType = 'emailAddress' | 'phoneNumber'
+
+const identityStatus = ref<Partial<MeSecurityTab1Status>>({})
+const identityLoading = ref(false)
+const identityError = ref('')
+const identityModalShow = ref(false)
+const identityModalType = ref<LinkableIdentityType>('emailAddress')
+const identityIdentifier = ref('')
+const identityCode = ref('')
+const identityStep = ref<'identifier' | 'code'>('identifier')
+const identitySending = ref(false)
+const identityBinding = ref(false)
+const identityModalError = ref('')
+const oauthBindings = ref<SystemUserIdentityOAuthItem[]>([])
+const oauthLoading = ref(false)
+const oauthError = ref('')
+const oauthUnbinding = ref<string | null>(null)
+
+function readActionErrorMessage(error: unknown, fallback: string): string {
+  const value = error as
+    | {
+        msg?: unknown
+        message?: unknown
+        response?: { data?: { msg?: unknown; message?: unknown } }
+      }
+    | undefined
+  const candidate =
+    value?.msg ?? value?.response?.data?.msg ?? value?.message ?? value?.response?.data?.message
+  return typeof candidate === 'string' && candidate.trim() !== '' ? candidate : fallback
+}
+
+async function loadIdentityStatus() {
+  if (identityLoading.value) return
+  identityLoading.value = true
+  identityError.value = ''
+  try {
+    identityStatus.value = await getSecurityTab1StatusAPI2('login')
+  } catch {
+    identityError.value = t('identityLoadFailed')
+  } finally {
+    identityLoading.value = false
+  }
+}
+
+async function loadOAuthBindings() {
+  if (oauthLoading.value) return
+  oauthLoading.value = true
+  oauthError.value = ''
+  try {
+    const res = await listUserOAuthIdentitiesAPI()
+    oauthBindings.value = Array.isArray(res?.data) ? res.data : []
+  } catch {
+    oauthError.value = t('identityLoadFailed')
+  } finally {
+    oauthLoading.value = false
+  }
+}
+
+function openIdentityBind(type: LinkableIdentityType) {
+  if (readOnly.value) return
+  identityModalType.value = type
+  identityIdentifier.value = ''
+  identityCode.value = ''
+  identityStep.value = 'identifier'
+  identityModalError.value = ''
+  identityModalShow.value = true
+}
+
+async function onSendIdentityCode() {
+  if (readOnly.value || identitySending.value || identityBinding.value) return
+  const identifier = identityIdentifier.value.trim()
+  if (identifier === '') {
+    identityModalError.value = t('identityBindFailed')
+    return
+  }
+
+  identitySending.value = true
+  identityModalError.value = ''
+  try {
+    await checkUserIdentityAPI(identityModalType.value, 'login', { identifier })
+    identityStep.value = 'code'
+    useAppMsgSuccess(t('identityCodeSent'))
+  } catch (error) {
+    identityModalError.value = readActionErrorMessage(error, t('identityBindFailed'))
+  } finally {
+    identitySending.value = false
+  }
+}
+
+async function onConfirmIdentityBind() {
+  if (readOnly.value || identityBinding.value) return
+  const identifier = identityIdentifier.value.trim()
+  const verifyCode = identityCode.value.trim()
+  if (identifier === '' || verifyCode === '') {
+    identityModalError.value = t('identityBindFailed')
+    return
+  }
+
+  identityBinding.value = true
+  identityModalError.value = ''
+  try {
+    await bindUserIdentityAPI(identityModalType.value, 'login', {
+      identifier,
+      verifyCode,
+      // 默认同落 security 身份：后续敏感操作（解绑 / 改绑）可用该邮箱/手机完成二次验证。
+      setAsSecurity: true,
+    })
+    identityModalShow.value = false
+    useAppMsgSuccess(t('identityBindSuccess'))
+    await loadIdentityStatus()
+  } catch (error) {
+    identityModalError.value = readActionErrorMessage(error, t('identityBindFailed'))
+  } finally {
+    identityBinding.value = false
+  }
+}
+
+const onUnbindIdentity = withErrorBoundary(
+  'AppSelfService.onUnbindIdentity',
+  async (type: LinkableIdentityType) => {
+    if (readOnly.value) return
+    const { confirmed } = await useAppConfirm(t('identityUnbindConfirm'), {
+      maskClosable: false,
+    })
+    if (!confirmed) return
+
+    identityError.value = ''
+    try {
+      await unBindUserIdentityAPI(type, 'login')
+      useAppMsgSuccess(t('identityUnbindSuccess'))
+      await loadIdentityStatus()
+    } catch (error) {
+      identityError.value = readActionErrorMessage(error, t('identityUnbindFailed'))
+    }
+  },
+)
+
+const onUnbindOAuth = withErrorBoundary(
+  'AppSelfService.onUnbindOAuth',
+  async (provider: SystemUserIdentityOAuthItem['provider']) => {
+    if (readOnly.value) return
+    const { confirmed } = await useAppConfirm(t('oauthUnbindConfirm'), { maskClosable: false })
+    if (!confirmed || oauthUnbinding.value !== null) return
+
+    oauthUnbinding.value = provider
+    oauthError.value = ''
+    try {
+      await unbindUserOAuthIdentityAPI(provider)
+      useAppMsgSuccess(t('oauthUnbindSuccess'))
+      await loadOAuthBindings()
+    } catch (error) {
+      oauthError.value = readActionErrorMessage(error, t('oauthUnbindFailed'))
+    } finally {
+      oauthUnbinding.value = null
+    }
+  },
+)
+
+const identityItems = computed(() => [
+  {
+    type: 'emailAddress' as const,
+    label: t('identityEmail'),
+    state: identityStatus.value.emailAddress,
+  },
+  {
+    type: 'phoneNumber' as const,
+    label: t('identityPhone'),
+    state: identityStatus.value.phoneNumber,
+  },
+])
+
+function identityStateLabel(state?: { bound?: boolean; verified?: boolean }): string {
+  if (state?.bound !== true) return t('identityUnbound')
+  return state.verified === true ? t('identityBound') : t('identityUnverified')
+}
+
+function oauthProviderLabel(provider: SystemUserIdentityOAuthItem['provider']): string {
+  if (provider === 'google-one-tap') return t('oauthProviderGoogle')
+  if (provider === 'github') return t('oauthProviderGitHub')
+  return t('oauthProviderGitee')
+}
+
+// ─── MFA（TOTP / WebAuthn；双域自助，是否必须绑定由端策略决定） ───────────────
+
+const mfaStatus = ref<MeMfaStatus>({
+  totp: { status: false, verified: false },
+  webauthn: { status: false, verified: false },
+})
+const mfaLoading = ref(false)
+const mfaError = ref('')
+const togglingTotp = ref(false)
+const webauthnCredentials = ref<AuthMfaWebauthnCredential[]>([])
+const totpModalRef = useTemplateRef('totpModalRef')
+const webauthnModalRef = useTemplateRef('webauthnModalRef')
+const totpStatusControl = computed(() =>
+  resolveSelfServiceTotpStatusControl(mfaStatus.value.totp, readOnly.value),
+)
+
+async function loadMfa() {
+  if (mfaLoading.value) return
+  mfaLoading.value = true
+  mfaError.value = ''
+  try {
+    const [status, credentials] = await Promise.all([
+      getMfaStatusAPI(),
+      authMfaWebauthnListAPI().catch(() => ({ items: [] })),
+    ])
+    mfaStatus.value = status
+    webauthnCredentials.value = Array.isArray(credentials?.items) ? credentials.items : []
+  } catch {
+    mfaError.value = t('mfaLoadFailed')
+  } finally {
+    mfaLoading.value = false
+  }
+}
+
+const onBindTotp = withErrorBoundary('AppSelfService.onBindTotp', async () => {
+  if (readOnly.value) return
+  await totpModalRef.value?.onBind()
+})
+
+const onBindWebauthn = withErrorBoundary('AppSelfService.onBindWebauthn', async () => {
+  if (readOnly.value) return
+  await webauthnModalRef.value?.onBind()
+})
+
+const onUnbindTotp = withErrorBoundary('AppSelfService.onUnbindTotp', async () => {
+  if (readOnly.value) return
+  const { confirmed } = await useAppConfirm(t('mfaUnbindConfirm'), { maskClosable: false })
+  if (!confirmed) return
+
+  mfaError.value = ''
+  try {
+    await authMfaTotpUnbindAPI()
+    useAppMsgSuccess(t('mfaUnbindSuccess'))
+    await loadMfa()
+  } catch (error) {
+    mfaError.value = readActionErrorMessage(error, t('mfaUnbindFailed'))
+  }
+})
+
+const onToggleTotp = withErrorBoundary('AppSelfService.onToggleTotp', async () => {
+  if (readOnly.value || togglingTotp.value) return
+  const control = resolveSelfServiceTotpStatusControl(mfaStatus.value.totp, readOnly.value)
+  if (!control.canToggle) return
+
+  const { confirmed } = await useAppConfirm(
+    t(control.nextStatus ? 'mfaEnableConfirm' : 'mfaDisableConfirm'),
+    { maskClosable: false },
+  )
+  if (!confirmed) return
+
+  mfaError.value = ''
+  togglingTotp.value = true
+  try {
+    await authMfaTotpUpdateStatusAPI(control.nextStatus)
+    useAppMsgSuccess(t('mfaToggleSuccess'))
+    await loadMfa()
+  } catch (error) {
+    mfaError.value = readActionErrorMessage(error, t('mfaToggleFailed'))
+  } finally {
+    togglingTotp.value = false
+  }
+})
+
+const onUnbindWebauthn = withErrorBoundary(
+  'AppSelfService.onUnbindWebauthn',
+  async (credential: AuthMfaWebauthnCredential) => {
+    if (readOnly.value) return
+    const { confirmed } = await useAppConfirm(
+      t('mfaCredentialUnbindConfirm', { name: credential.name }),
+      { maskClosable: false },
+    )
+    if (!confirmed) return
+
+    mfaError.value = ''
+    try {
+      await authMfaWebauthnUnbindAPI(credential.id)
+      useAppMsgSuccess(t('mfaUnbindSuccess'))
+      await loadMfa()
+    } catch (error) {
+      mfaError.value = readActionErrorMessage(error, t('mfaUnbindFailed'))
+    }
+  },
+)
 
 const passwordStatus = ref<IWalnutAdminOpaquePasswordStatus | null>(null)
 const passwordStatusLoading = ref(false)
@@ -277,10 +615,6 @@ const revokingSid = ref<string | null>(null)
 const revokingAll = ref(false)
 const keepCurrent = ref(true)
 
-const readOnly = computed(() =>
-  isVisitorOnlyUser(userStoreProfile.profile, userStorePermission.permissions),
-)
-
 const sessionRows = computed<ISessionRow[]>(() =>
   listSessionRows(sessions.value, { visitorOnly: readOnly.value }),
 )
@@ -393,6 +727,9 @@ const onSignout = withErrorBoundary('AppSelfService.onSignout', async () => {
 onMounted(() => {
   void loadSessions()
   void loadPasswordStatus()
+  void loadIdentityStatus()
+  void loadOAuthBindings()
+  void loadMfa()
   // 语言列表为公共只读接口；失败不影响自助页其余功能
   void appStoreLocale.onGetLangListPublic().catch(() => {})
 })
@@ -416,7 +753,7 @@ onBeforeUnmount(stopReauthCountdown)
           <n-form-item :label="t('nickName')">
             <n-input
               v-model:value="profileForm.nickName"
-              :disabled="!canUpdateProfile || profileSaving"
+              :disabled="readOnly || !canUpdateProfile || profileSaving"
             />
           </n-form-item>
           <n-form-item :label="t('bio')">
@@ -424,12 +761,22 @@ onBeforeUnmount(stopReauthCountdown)
               v-model:value="profileForm.bio"
               type="textarea"
               :autosize="{ minRows: 2, maxRows: 4 }"
-              :disabled="!canUpdateProfile || profileSaving"
+              :disabled="readOnly || !canUpdateProfile || profileSaving"
+            />
+          </n-form-item>
+          <n-form-item :label="t('age')">
+            <n-input-number
+              v-model:value="profileForm.age"
+              :min="USER_AGE_MIN"
+              :max="USER_AGE_MAX"
+              :precision="0"
+              clearable
+              :disabled="readOnly || !canUpdateProfile || profileSaving"
             />
           </n-form-item>
         </n-form>
 
-        <n-alert v-if="!canUpdateProfile" type="info" :show-icon="false" class="mb-2">
+        <n-alert v-if="readOnly || !canUpdateProfile" type="info" :show-icon="false" class="mb-2">
           {{ t('profileReadonly') }}
         </n-alert>
         <n-alert v-if="profileError" type="error" :show-icon="true" class="mb-2">
@@ -437,13 +784,188 @@ onBeforeUnmount(stopReauthCountdown)
         </n-alert>
 
         <n-button
-          v-if="canUpdateProfile"
+          v-if="!readOnly && canUpdateProfile"
           type="primary"
           :loading="profileSaving"
           @click="onSaveProfile"
         >
           {{ t('saveProfile') }}
         </n-button>
+      </n-card>
+
+      <n-card :title="t('identityTitle')" size="small">
+        <n-text depth="3" class="mb-3 block text-sm">{{ t('identityDescription') }}</n-text>
+
+        <n-alert v-if="identityError" type="error" :show-icon="true" class="mb-2">
+          {{ identityError }}
+        </n-alert>
+
+        <n-spin :show="identityLoading">
+          <n-list bordered>
+            <n-list-item v-for="item in identityItems" :key="item.type">
+              <template #suffix>
+                <n-space align="center">
+                  <n-tag
+                    size="small"
+                    :type="
+                      item.state?.bound ? (item.state?.verified ? 'success' : 'warning') : 'default'
+                    "
+                  >
+                    {{ identityStateLabel(item.state) }}
+                  </n-tag>
+                  <n-button
+                    v-if="!readOnly && item.state?.bound"
+                    size="small"
+                    type="error"
+                    @click="onUnbindIdentity(item.type)"
+                  >
+                    {{ t('identityUnbind') }}
+                  </n-button>
+                  <n-button
+                    v-else-if="!readOnly"
+                    size="small"
+                    type="primary"
+                    @click="openIdentityBind(item.type)"
+                  >
+                    {{ t('identityBind') }}
+                  </n-button>
+                </n-space>
+              </template>
+              <n-thing
+                :title="item.label"
+                :description="
+                  item.state?.bound ? item.state.maskedValue || '******' : t('identityUnbound')
+                "
+              />
+            </n-list-item>
+          </n-list>
+        </n-spin>
+
+        <n-divider title-placement="left">{{ t('oauthTitle') }}</n-divider>
+        <n-text depth="3" class="mb-2 block text-sm">{{ t('oauthDescription') }}</n-text>
+        <n-alert v-if="oauthError" type="error" :show-icon="true" class="mb-2">
+          {{ oauthError }}
+        </n-alert>
+        <div v-if="oauthLoading" class="flex justify-center py-4">
+          <n-spin size="small" />
+        </div>
+        <n-empty
+          v-else-if="oauthBindings.length === 0"
+          size="small"
+          :description="t('oauthEmpty')"
+        />
+        <n-list v-else bordered>
+          <n-list-item v-for="binding in oauthBindings" :key="binding.id">
+            <template #suffix>
+              <n-button
+                v-if="!readOnly"
+                size="small"
+                type="error"
+                :loading="oauthUnbinding === binding.provider"
+                :disabled="oauthUnbinding !== null"
+                @click="onUnbindOAuth(binding.provider)"
+              >
+                {{ t('oauthUnbind') }}
+              </n-button>
+            </template>
+            <n-thing
+              :title="oauthProviderLabel(binding.provider)"
+              :description="binding.providerIdMasked"
+            />
+          </n-list-item>
+        </n-list>
+      </n-card>
+
+      <n-card :title="t('mfaTitle')" size="small">
+        <n-text depth="3" class="mb-3 block text-sm">{{ t('mfaDescription') }}</n-text>
+        <n-alert v-if="mfaError" type="error" :show-icon="true" class="mb-2">
+          {{ mfaError }}
+        </n-alert>
+        <n-spin :show="mfaLoading">
+          <n-list bordered>
+            <n-list-item>
+              <template #suffix>
+                <n-space align="center">
+                  <n-tag
+                    v-if="mfaStatus.totp.verified"
+                    size="small"
+                    :type="mfaStatus.totp.status ? 'success' : 'warning'"
+                  >
+                    {{ mfaStatus.totp.status ? t('mfaEnabled') : t('mfaDisabled') }}
+                  </n-tag>
+                  <n-button
+                    v-if="!readOnly && !mfaStatus.totp.verified"
+                    size="small"
+                    type="primary"
+                    @click="onBindTotp"
+                  >
+                    {{ t('mfaBind') }}
+                  </n-button>
+                  <template v-else-if="!readOnly">
+                    <n-button
+                      v-if="totpStatusControl.canToggle"
+                      size="small"
+                      :loading="togglingTotp"
+                      :disabled="togglingTotp"
+                      @click="onToggleTotp"
+                    >
+                      {{ totpStatusControl.isEnabled ? t('mfaDisable') : t('mfaEnable') }}
+                    </n-button>
+                    <n-button size="small" type="error" @click="onUnbindTotp">
+                      {{ t('mfaUnbind') }}
+                    </n-button>
+                  </template>
+                </n-space>
+              </template>
+              <n-thing :title="t('mfaTotp')" :description="t('mfaSetupHint')" />
+            </n-list-item>
+            <n-list-item>
+              <template #suffix>
+                <n-space align="center">
+                  <n-tag v-if="mfaStatus.webauthn.verified" size="small" type="success">
+                    {{ t('mfaBound') }}
+                  </n-tag>
+                  <n-button
+                    v-if="!readOnly && !mfaStatus.webauthn.verified"
+                    size="small"
+                    type="primary"
+                    @click="onBindWebauthn"
+                  >
+                    {{ t('mfaBind') }}
+                  </n-button>
+                </n-space>
+              </template>
+              <n-thing :title="t('mfaWebauthn')">
+                <div
+                  v-if="mfaStatus.webauthn.verified || webauthnCredentials.length > 0"
+                  class="mt-2 flex flex-col gap-2"
+                >
+                  <n-text v-if="webauthnCredentials.length === 0" depth="3" class="text-xs">
+                    {{ t('mfaCredentialEmpty') }}
+                  </n-text>
+                  <div
+                    v-for="credential in webauthnCredentials"
+                    :key="credential.id"
+                    class="flex items-center justify-between gap-2 rounded px-2 py-1"
+                    style="border: 1px solid rgba(128, 128, 128, 0.25)"
+                  >
+                    <span class="text-sm">{{ credential.name }}</span>
+                    <n-button
+                      v-if="!readOnly"
+                      size="tiny"
+                      type="error"
+                      @click="onUnbindWebauthn(credential)"
+                    >
+                      {{ t('mfaCredentialUnbind') }}
+                    </n-button>
+                  </div>
+                </div>
+              </n-thing>
+            </n-list-item>
+          </n-list>
+        </n-spin>
+        <TotpModal ref="totpModalRef" @success="loadMfa" />
+        <WebauthnModal ref="webauthnModalRef" @success="loadMfa" />
       </n-card>
 
       <n-card :title="t('securityTitle')" size="small">
@@ -670,5 +1192,55 @@ onBeforeUnmount(stopReauthCountdown)
         <n-button type="error" @click="onSignout">{{ t('signout') }}</n-button>
       </n-card>
     </n-space>
+
+    <n-modal
+      v-model:show="identityModalShow"
+      preset="card"
+      :title="
+        t('identityDialogTitle', {
+          type: identityModalType === 'emailAddress' ? t('identityEmail') : t('identityPhone'),
+        })
+      "
+      :style="{ width: '480px' }"
+      :mask-closable="false"
+    >
+      <n-form label-placement="left" label-width="100" :disabled="identityBinding">
+        <n-form-item :label="t('identityIdentifier')">
+          <n-input
+            v-model:value="identityIdentifier"
+            :disabled="identityStep === 'code' || identitySending || identityBinding"
+          />
+        </n-form-item>
+        <n-form-item v-if="identityStep === 'code'" :label="t('identityCode')">
+          <n-input
+            v-model:value="identityCode"
+            autocomplete="one-time-code"
+            :disabled="identityBinding"
+          />
+        </n-form-item>
+      </n-form>
+      <n-alert v-if="identityModalError" type="error" :show-icon="true" class="mb-2">
+        {{ identityModalError }}
+      </n-alert>
+      <template #footer>
+        <n-space justify="end">
+          <n-button :disabled="identityBinding" @click="identityModalShow = false">
+            {{ t('cancel') }}
+          </n-button>
+          <n-button
+            v-if="identityStep === 'identifier'"
+            type="primary"
+            :loading="identitySending"
+            :disabled="identityBinding"
+            @click="onSendIdentityCode"
+          >
+            {{ t('identitySendCode') }}
+          </n-button>
+          <n-button v-else type="primary" :loading="identityBinding" @click="onConfirmIdentityBind">
+            {{ t('identityBindSubmit') }}
+          </n-button>
+        </n-space>
+      </template>
+    </n-modal>
   </div>
 </template>
