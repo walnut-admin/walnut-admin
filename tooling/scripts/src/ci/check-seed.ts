@@ -99,63 +99,27 @@ export const FORBIDDEN_COLLECTIONS = [
 ]
 
 /**
- * OTP 通道配置（`app.auth.email` / `app.auth.phone`）的 `adminSignup` 默认行：
- * BE-02 把 admin realm 自助注册收紧为显式开关；seed 必须显式写 0（关闭），不能靠
- * 旧配置行缺字段时的「undefined ⇒ false」兜底 —— 那样无法机械区分「显式关闭」与
- * 「忘记配置」，运营开启前没有可改的锚点。
- */
-function validateAdminSignupDefault(key: string): (value: string) => string | null {
-  return (value) => {
-    try {
-      const parsed = JSON.parse(value) as unknown
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
-        return 'value 必须是 JSON 对象（如 {"authEnable":0,"adminSignup":0}）'
-      const adminSignup = (parsed as { adminSignup?: unknown }).adminSignup
-      if (adminSignup !== 0)
-        return `${key} 的 adminSignup 必须是显式 0（BE-02：admin realm 自助注册默认关闭；收到 ${JSON.stringify(adminSignup)}）`
-      return null
-    } catch {
-      return 'value 不是合法 JSON（getAuthEmailConfig / getAuthSmsConfig 会回落默认值，seed 配置不生效）'
-    }
-  }
-}
-
-/**
- * `app_setting` 里必须存在的显式默认行。
+ * `app_setting` seed 只应保留**通用产品 / UI / 业务配置**（如 `app.functional.front*`）。
  *
- * 为什么进机械门禁：`app.global.ipBlackList` 是永久 IP 黑名单的**唯一写回锚点** ——
- * `addToPermanentBlackList` 先 findAppSettingByKey 再 updateAppSettingByKey，后者对
- * 不存在的 key 静默 no-op（对齐 Mongo findOneAndUpdate 语义）。零配置部署只跑 migration 时，
- * 黑名单永远不会真正积累，扫描器每次只拿到 40610、IP 不被记住，读取腿还会把缺失键兜底成
- * `[]` —— 问题完全静默。seed 是唯一能补上这一行的通道，所以「这一行在 seed 里」本身必须是
- * 可机械核对的判据，不能靠人记得。OTP 的 `adminSignup` 默认 0 同属「必须显式锚定」的决策。
+ * 安全 / 认证 / 访问 / 会话 / 角色默认等策略键已迁移到 Policy Center（ADR 0045，
+ * 权威值在 `sys_policy_value`，缺省值来自 descriptor）或退化为代码 / 契约不变量
+ * （`app.crypto.hkdfInfo`）与去重合并（`app.default.role` → `app.functional.role`）。
+ * 规则：**不得再往 app_setting 新增 auth/security/access 策略键**——这类键必须进
+ * Policy Center（schema / version / revision / reason / observe-enforce）。
  */
-export const REQUIRED_APP_SETTING_KEYS: ReadonlyArray<{
-  key: string
-  validate: (value: string) => string | null
-}> = [
-  {
-    key: 'app.global.ipBlackList',
-    validate: (value) => {
-      try {
-        const parsed = JSON.parse(value) as unknown
-        return Array.isArray(parsed) && parsed.every((item) => typeof item === 'string')
-          ? null
-          : 'value 必须是 JSON 字符串数组（如 "[]"）'
-      } catch {
-        return 'value 不是合法 JSON（读腿 JSON.parse 会兜底成 []，黑名单静默失效）'
-      }
-    },
-  },
-  {
-    key: 'app.auth.email',
-    validate: validateAdminSignupDefault('app.auth.email'),
-  },
-  {
-    key: 'app.auth.phone',
-    validate: validateAdminSignupDefault('app.auth.phone'),
-  },
-]
+export const FORBIDDEN_APP_SETTING_KEY_PREFIXES = [
+  'app.auth.',
+  'app.global.',
+  'app.crypto.',
+] as const
+export const FORBIDDEN_APP_SETTING_KEYS = ['app.functional.role', 'app.default.role'] as const
+
+export function isForbiddenAppSettingKey(key: string): boolean {
+  return (
+    (FORBIDDEN_APP_SETTING_KEYS as readonly string[]).includes(key) ||
+    FORBIDDEN_APP_SETTING_KEY_PREFIXES.some((prefix) => key.startsWith(prefix))
+  )
+}
 
 /**
  * 凭据形状的键名：出现即说明有人把不该发的数据导进来了。
@@ -1000,38 +964,34 @@ function findRowShape(file: string, rel: string, rows: Row[]): SeedFinding[] {
 }
 
 /**
- * `app_setting` 显式默认行：键必须存在、值必须可被读腿原样解析。
- * 缺行 / 形态不对都点名到 setting_key，避免「seed 跑完看起来成功、黑名单写腿永远 no-op」。
+ * `app_setting` 禁入判据：策略 / 安全 / 认证键不得出现在 seed（已迁移 Policy Center /
+ * 代码不变量）；通用产品 / UI 配置（`app.functional.front*`）继续允许。
  */
 function appSettingFindings(rows: Row[] | undefined, seedDir: string): SeedFinding[] {
   if (rows === undefined) return []
 
   const findings: SeedFinding[] = []
-  for (const requirement of REQUIRED_APP_SETTING_KEYS) {
-    const row = rows.find((item) => item.setting_key === requirement.key)
-    if (row === undefined) {
+  for (const row of rows) {
+    const key = row.setting_key
+    if (typeof key !== 'string' || key.trim() === '') {
       findings.push({
         file: `${seedDir}/app_setting.json`,
-        detail: `缺少显式默认行 ${requirement.key}（seed 必须显式给出该默认值，缺行会退回代码兜底或静默失效）`,
+        detail: 'setting_key 必须是非空字符串',
       })
       continue
     }
-
-    const value = row.setting_value
-    if (typeof value !== 'string') {
+    if (isForbiddenAppSettingKey(key)) {
       findings.push({
         file: `${seedDir}/app_setting.json`,
-        detail: `${requirement.key} 的 setting_value 必须是 JSON 字符串`,
+        detail: `${key} 属于策略 / 安全 / 访问配置，不得出现在 app_setting seed（请迁移到 Policy Center 策略族或代码 / 契约不变量；通用设置只保留前端 / 产品配置）`,
       })
-      continue
     }
-
-    const error = requirement.validate(value)
-    if (error !== null)
+    if (typeof row.setting_value !== 'string') {
       findings.push({
         file: `${seedDir}/app_setting.json`,
-        detail: `${requirement.key} 形态不对：${error}`,
+        detail: `${key} 的 setting_value 必须是 JSON 字符串`,
       })
+    }
   }
 
   return findings
@@ -1138,15 +1098,8 @@ function referentialFindings(
       })
   }
 
-  const defaultRole = String(
-    (loaded.get('app_setting') ?? []).find((row) => row.setting_key === 'app.default.role')
-      ?.setting_value ?? '',
-  )
-  if (defaultRole !== '' && !roleIds.has(defaultRole))
-    findings.push({
-      file: `${seedDir}/app_setting.json`,
-      detail: `app.default.role 指向不存在的角色 ${defaultRole}（新用户注册会落到空角色）`,
-    })
+  // app.default.role 已去重并入 Policy Center 的 app.functional.role.defaultRole
+  // （seed 不再含该行；禁止出现在 app_setting 由 appSettingFindings 拦截）。
 
   for (const row of loaded.get('sys_menu') ?? []) {
     const pid = row.pid

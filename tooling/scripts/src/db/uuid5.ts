@@ -4,8 +4,8 @@
  * ## 为什么存在
  *
  * Phase 4 ETL 与 seed 重建共用同一条 v5 通道（phase2 §3.2/§3.3）：同输入恒得同输出，
- * 重跑 / 断点续跑 / 双跑对拍都不产生新 id；跨集合引用重写（如 `app.default.role` 里的
- * role hex）可直接函数求值，无需查映射表。phase2 勘误过：Mongo 的 `$type: string`
+ * 重跑 / 断点续跑 / 双跑对拍都不产生新 id；跨集合引用重写（如历史 `app.default.role` /
+ * `app.functional.role.defaultRole` 里的 role hex）可直接函数求值，无需查映射表。phase2 勘误过：Mongo 的 `$type: string`
  * partial unique 与「数组 multikey unique 误声明」不迁移，唯一性由各自的 PG 索引承接。
  */
 import { Buffer } from 'node:buffer'
