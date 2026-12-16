@@ -1,7 +1,8 @@
 import type { AuthStorage } from './auth-token'
 import { WalnutAdminConstAppTokenKey } from '@walnut/contract'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clearKeepAlive, readKeepAlive, writeKeepAlive } from '@/composables/keep-alive'
+import { ENCRYPTED_VALUE_PREFIX, prepareStorageVault } from '@/utils/storage-crypto'
 import {
   clearAuthSession,
   clearDeviceId,
@@ -12,12 +13,15 @@ import {
   getAccessToken,
   getDeviceId,
   getRefreshToken,
+  getRememberedUserName,
   getSignCredentials,
   isCurrentSessionRoot,
   isRootAccessToken,
+  REMEMBER_USERNAME_KEY,
   setAuthSession,
   setDeviceId,
   setRefreshToken,
+  setRememberedUserName,
   setSignCredentials,
   SIGN_KEY_STORAGE_KEY,
   updateAccessToken,
@@ -33,6 +37,20 @@ function createMemoryStorage(initial: Record<string, string> = {}) {
       map.set(key, value)
       return true
     },
+    removeItem: (key: string) => {
+      map.delete(key)
+    },
+  }
+}
+
+/** 写失败但保留旧 storage 值：验证内存兜底优先于 storage 残余会话。 */
+function createFailingWriteStorage(initial: Record<string, string> = {}) {
+  const map = new Map(Object.entries(initial))
+
+  return {
+    map,
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: () => false,
     removeItem: (key: string) => {
       map.delete(key)
     },
@@ -119,6 +137,141 @@ describe('authTokenStore（wx storage key 用 contract 常量）', () => {
     storage.map.delete(WalnutAdminConstAppTokenKey.ACCESS)
     expect(store.get()).toBeNull()
     expect(store.getAccessToken()).toBe('')
+  })
+
+  it('sessionKey 只放内存：落盘 JSON 不含密钥，同进程可读、冷启动回落为空', () => {
+    const storage = createMemoryStorage()
+    const store = createAuthTokenStore(storage)
+
+    store.set({ accessToken: 'at-1', sessionKey: 'root-session-key', userName: 'admin' })
+
+    const persisted = storage.map.get(WalnutAdminConstAppTokenKey.ACCESS) ?? ''
+    expect(persisted).not.toContain('root-session-key')
+    expect(JSON.parse(persisted)).toEqual({
+      accessToken: 'at-1',
+      sessionKey: '',
+      userName: 'admin',
+    })
+    expect(store.get()).toEqual({
+      accessToken: 'at-1',
+      sessionKey: 'root-session-key',
+      userName: 'admin',
+    })
+
+    // 模拟冷启动：新 store 读同一 storage，AT 仍在但 sessionKey 不再恢复。
+    expect(createAuthTokenStore(storage).get()).toEqual({
+      accessToken: 'at-1',
+      sessionKey: '',
+      userName: 'admin',
+    })
+  })
+
+  it('旧版本明文落盘的 sessionKey 读取时迁到内存并从 storage 抹掉', () => {
+    const storage = createMemoryStorage({
+      [WalnutAdminConstAppTokenKey.ACCESS]: JSON.stringify({
+        accessToken: 'at-legacy',
+        sessionKey: 'legacy-root-key',
+        userName: 'admin',
+      }),
+    })
+    const store = createAuthTokenStore(storage)
+
+    expect(store.get()).toEqual({
+      accessToken: 'at-legacy',
+      sessionKey: 'legacy-root-key',
+      userName: 'admin',
+    })
+    expect(storage.map.get(WalnutAdminConstAppTokenKey.ACCESS)).not.toContain('legacy-root-key')
+    expect(createAuthTokenStore(storage).get()?.sessionKey).toBe('')
+  })
+
+  it('clear 同时清掉内存 sessionKey 副本（外部再写同 AT 不会串回旧密钥）', () => {
+    const storage = createMemoryStorage()
+    const store = createAuthTokenStore(storage)
+    store.set({ accessToken: 'at', sessionKey: 'old-memory-key', userName: 'admin' })
+
+    store.clear()
+    storage.map.set(
+      WalnutAdminConstAppTokenKey.ACCESS,
+      JSON.stringify({ accessToken: 'at', sessionKey: '', userName: 'admin' }),
+    )
+
+    expect(store.get()?.sessionKey).toBe('')
+  })
+
+  it('写失败时内存态优先，且显式清掉旧持久化会话（重启后不复活旧账号）', () => {
+    const storage = createFailingWriteStorage({
+      [WalnutAdminConstAppTokenKey.ACCESS]: JSON.stringify({
+        accessToken: 'old-at',
+        sessionKey: '',
+        userName: 'old-user',
+      }),
+    })
+    const store = createAuthTokenStore(storage)
+
+    store.set({ accessToken: 'new-at', sessionKey: 'new-sk', userName: 'new-user' })
+
+    expect(store.get()).toEqual({
+      accessToken: 'new-at',
+      sessionKey: 'new-sk',
+      userName: 'new-user',
+    })
+    // 写失败没有物理覆盖新值，但旧持久化会话必须被显式清掉。
+    expect(storage.map.has(WalnutAdminConstAppTokenKey.ACCESS)).toBe(false)
+    expect(createAuthTokenStore(storage).get()).toBeNull()
+  })
+
+  it('login 模式 replacePersisted：写失败前先清旧 ACCESS / RT / signKey，模拟重启读不到旧会话', () => {
+    const storage = createFailingWriteStorage({
+      [WalnutAdminConstAppTokenKey.ACCESS]: JSON.stringify({
+        accessToken: 'old-at',
+        sessionKey: '',
+        userName: 'old-user',
+      }),
+      [WalnutAdminConstAppTokenKey.REFRESH]: 'old-rt',
+      [SIGN_KEY_STORAGE_KEY]: JSON.stringify({
+        signKey: 'old-key',
+        signKeyId: 'old-id',
+        expiresAt: 1,
+      }),
+    })
+    const tokenStore = createAuthTokenStore(storage)
+    const credentialStore = createAuthCredentialStore(storage)
+
+    credentialStore.clearRefreshToken()
+    credentialStore.clearSignCredentials()
+    tokenStore.set(
+      { accessToken: 'new-at', sessionKey: 'new-sk', userName: 'new-user' },
+      { replacePersisted: true },
+    )
+
+    expect(tokenStore.get()?.accessToken).toBe('new-at')
+    expect(storage.map.has(WalnutAdminConstAppTokenKey.ACCESS)).toBe(false)
+    expect(storage.map.has(WalnutAdminConstAppTokenKey.REFRESH)).toBe(false)
+    expect(storage.map.has(SIGN_KEY_STORAGE_KEY)).toBe(false)
+
+    // 模拟重启：内存态丢失，新 store 从同一 storage 读不到旧会话。
+    expect(createAuthTokenStore(storage).get()).toBeNull()
+    expect(createAuthCredentialStore(storage).getRefreshToken()).toBe('')
+    expect(createAuthCredentialStore(storage).getSignCredentials()).toBeNull()
+  })
+
+  it('脏条目（坏形状 / 控制字符 / 超长）视为未登录并清掉', () => {
+    const malformed = [
+      JSON.stringify({ accessToken: 'at\nbad', sessionKey: '', userName: 'u' }),
+      JSON.stringify({ accessToken: 'at', sessionKey: 'sk\r\n', userName: 'u' }),
+      JSON.stringify({ accessToken: 'at', sessionKey: 1, userName: 'u' }),
+      JSON.stringify({ accessToken: 'at', sessionKey: '', userName: 'u'.repeat(600) }),
+      JSON.stringify(['at', 'sk', 'u']),
+    ]
+
+    for (const raw of malformed) {
+      const storage = createMemoryStorage({ [WalnutAdminConstAppTokenKey.ACCESS]: raw })
+      const store = createAuthTokenStore(storage)
+
+      expect(store.get(), raw).toBeNull()
+      expect(storage.map.has(WalnutAdminConstAppTokenKey.ACCESS), raw).toBe(false)
+    }
   })
 
   it('外部写入 storage 后 get 立即可见（空值不被缓存，e2e 种 token 场景）', () => {
@@ -225,6 +378,182 @@ describe('authCredentialStore（RT / deviceId 独立于 AT）', () => {
 
     expect(getSignCredentials()).toBeNull()
     expect(getDeviceId()).toBe('d1_keep')
+  })
+
+  it('写失败时 RT / signKey 内存值优先，且旧持久化值被清除（重启不复活）', () => {
+    const storage = createFailingWriteStorage({
+      [WalnutAdminConstAppTokenKey.REFRESH]: 'old-rt',
+      [SIGN_KEY_STORAGE_KEY]: JSON.stringify({
+        signKey: 'old-key',
+        signKeyId: 'old-id',
+        expiresAt: 1,
+      }),
+    })
+    const store = createAuthCredentialStore(storage)
+
+    store.setRefreshToken('new-rt')
+    store.setSignCredentials({ signKey: 'new-key', signKeyId: 'new-id', expiresAt: 2 })
+
+    expect(store.getRefreshToken()).toBe('new-rt')
+    expect(store.getSignCredentials()).toEqual({
+      signKey: 'new-key',
+      signKeyId: 'new-id',
+      expiresAt: 2,
+    })
+    expect(storage.map.has(WalnutAdminConstAppTokenKey.REFRESH)).toBe(false)
+    expect(storage.map.has(SIGN_KEY_STORAGE_KEY)).toBe(false)
+
+    const restarted = createAuthCredentialStore(storage)
+    expect(restarted.getRefreshToken()).toBe('')
+    expect(restarted.getSignCredentials()).toBeNull()
+  })
+
+  it('坏 signKey / 控制字符凭据视为无值并清掉脏条目', () => {
+    const malformedSign = [
+      'not-json',
+      JSON.stringify({ signKey: '', signKeyId: 'id', expiresAt: 1 }),
+      JSON.stringify({ signKey: 'k\n', signKeyId: 'id', expiresAt: 1 }),
+      JSON.stringify({ signKey: 'k', signKeyId: 'id', expiresAt: Number.NaN }),
+      JSON.stringify(['k', 'id', 1]),
+    ]
+
+    for (const raw of malformedSign) {
+      const storage = createMemoryStorage({ [SIGN_KEY_STORAGE_KEY]: raw })
+      const store = createAuthCredentialStore(storage)
+
+      expect(store.getSignCredentials(), raw).toBeNull()
+      expect(storage.map.has(SIGN_KEY_STORAGE_KEY), raw).toBe(false)
+    }
+
+    for (const raw of ['rt\r\n', 'x'.repeat(5000)]) {
+      const storage = createMemoryStorage({ [WalnutAdminConstAppTokenKey.REFRESH]: raw })
+      const store = createAuthCredentialStore(storage)
+
+      expect(store.getRefreshToken(), raw).toBe('')
+      expect(storage.map.has(WalnutAdminConstAppTokenKey.REFRESH), raw).toBe(false)
+    }
+  })
+})
+
+describe('clearAuthSession 与 wx 适配层集成（fail-closed / 会话边界）', () => {
+  it('登出清 AT/RT/signKey（密文落盘），保留 deviceId 与记住的用户名', async () => {
+    const map = new Map<string, string>()
+    const files = new Map<string, string>()
+    vi.stubGlobal('wx', {
+      env: { USER_DATA_PATH: '/test-user' },
+      getFileSystemManager: () => ({
+        readFileSync: (path: string) => {
+          const value = files.get(path)
+          if (value === undefined) throw new Error('no such file')
+          return value
+        },
+        writeFileSync: (path: string, value: string) => {
+          files.set(path, value)
+        },
+      }),
+      getRandomValues: (options: {
+        length: number
+        success: (result: { randomValues: ArrayBuffer }) => void
+      }) => {
+        const bytes = new Uint8Array(options.length)
+        for (let index = 0; index < options.length; index += 1) bytes[index] = (index + 5) & 0xff
+        options.success({ randomValues: bytes.buffer })
+      },
+      getStorageSync: (key: string) => map.get(key) ?? '',
+      setStorageSync: (key: string, value: string) => {
+        map.set(key, value)
+      },
+      removeStorageSync: (key: string) => {
+        map.delete(key)
+      },
+    })
+
+    try {
+      await expect(prepareStorageVault()).resolves.toBe(true)
+
+      setAuthSession({ accessToken: 'at-logout', sessionKey: 'sk-only-memory', userName: 'admin' })
+      setRefreshToken('rt-logout')
+      setSignCredentials({ signKey: 'sign-key', signKeyId: 'kid', expiresAt: 2 })
+      setDeviceId('d1_keep')
+      setRememberedUserName('admin')
+
+      // 凭据落盘为加密信封，不含明文 / sessionKey；设备与偏好保持明文。
+      const accessRaw = map.get(WalnutAdminConstAppTokenKey.ACCESS) ?? ''
+      expect(accessRaw.startsWith(ENCRYPTED_VALUE_PREFIX)).toBe(true)
+      expect(accessRaw).not.toContain('at-logout')
+      expect(accessRaw).not.toContain('sk-only-memory')
+      expect(map.get(WalnutAdminConstAppTokenKey.REFRESH)?.startsWith(ENCRYPTED_VALUE_PREFIX)).toBe(
+        true,
+      )
+      expect(map.get(SIGN_KEY_STORAGE_KEY)?.startsWith(ENCRYPTED_VALUE_PREFIX)).toBe(true)
+      expect(map.has(WalnutAdminConstAppTokenKey.REFRESH)).toBe(true)
+      expect(map.has(SIGN_KEY_STORAGE_KEY)).toBe(true)
+      expect(getAccessToken()).toBe('at-logout')
+      expect(getRefreshToken()).toBe('rt-logout')
+      expect(getSignCredentials()?.signKey).toBe('sign-key')
+
+      clearAuthSession()
+
+      expect(map.has(WalnutAdminConstAppTokenKey.ACCESS)).toBe(false)
+      expect(map.has(WalnutAdminConstAppTokenKey.REFRESH)).toBe(false)
+      expect(map.has(SIGN_KEY_STORAGE_KEY)).toBe(false)
+      expect(getAccessToken()).toBe('')
+      expect(getRefreshToken()).toBe('')
+      expect(getSignCredentials()).toBeNull()
+      expect(map.get(DEVICE_ID_STORAGE_KEY)).toBe('d1_keep')
+      expect(getRememberedUserName()).toBe('admin')
+      expect(map.get(REMEMBER_USERNAME_KEY)).toBe('admin')
+    } finally {
+      clearAuthSession()
+      clearDeviceId()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('wx 删除 / 覆写都失败时，clearAuthSession 后旧凭据也不会从 storage 读回', () => {
+    const oldAccess = JSON.stringify({
+      accessToken: 'failclosed-old-at',
+      sessionKey: '',
+      userName: 'old',
+    })
+    const oldSign = JSON.stringify({
+      signKey: 'failclosed-old-sign-key',
+      signKeyId: 'failclosed-old-id',
+      expiresAt: 1,
+    })
+    const map = new Map<string, string>([
+      [WalnutAdminConstAppTokenKey.ACCESS, oldAccess],
+      [WalnutAdminConstAppTokenKey.REFRESH, 'failclosed-old-rt'],
+      [SIGN_KEY_STORAGE_KEY, oldSign],
+    ])
+    vi.stubGlobal('wx', {
+      getStorageSync: (key: string) => map.get(key) ?? '',
+      setStorageSync: () => {
+        throw new Error('readonly')
+      },
+      removeStorageSync: () => {
+        throw new Error('denied')
+      },
+    })
+
+    try {
+      expect(getAccessToken()).toBe('failclosed-old-at')
+      expect(getRefreshToken()).toBe('failclosed-old-rt')
+      expect(getSignCredentials()?.signKey).toBe('failclosed-old-sign-key')
+
+      clearAuthSession()
+
+      // 物理层仍留着旧值（宿主异常），但当前 AppService 必须 fail-closed 视为空。
+      expect(map.get(WalnutAdminConstAppTokenKey.ACCESS)).toBe(oldAccess)
+      expect(map.get(WalnutAdminConstAppTokenKey.REFRESH)).toBe('failclosed-old-rt')
+      expect(map.get(SIGN_KEY_STORAGE_KEY)).toBe(oldSign)
+      expect(getAccessToken()).toBe('')
+      expect(getRefreshToken()).toBe('')
+      expect(getSignCredentials()).toBeNull()
+    } finally {
+      clearAuthSession()
+      vi.unstubAllGlobals()
+    }
   })
 })
 

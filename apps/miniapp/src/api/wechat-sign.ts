@@ -4,6 +4,7 @@ import { RequestHeaders, WalnutAdminConstAppResponseCode } from '@walnut/contrac
 import { buildSignRaw, MINIAPP_SIGN_UA, splitPathAndQuery } from '@walnut/utils/sign-raw'
 import { MiniAppHttpError, MiniAppSignChannelUnavailableError } from '@/http/http-client'
 import { hmacSha256Hex } from '@/utils/hmac-sha256'
+import { prepareStorageVault } from '@/utils/storage-crypto'
 import { getSignCredentials, setSignCredentials } from './auth-token'
 
 /**
@@ -173,6 +174,7 @@ export async function ensureSignKey(
   pendingIssue ??= (async () => {
     try {
       const credentials = toSignCredentials(await requester())
+      await prepareStorageVault()
       setSignCredentials(credentials)
       return credentials
     } catch (error) {

@@ -8,6 +8,7 @@ import { applyTabBarTexts } from '@/i18n/app-chrome'
 import { handleSystemThemeChange, initTheme } from '@/i18n/theme'
 import { initNavigation, refreshNavigationIfStale, syncCustomTabBar } from '@/navigation/navigation'
 import { getCurrentRoute, reLaunchToLogin, shouldRedirectToLogin } from '@/pages/login/guard'
+import { prepareStorageVault } from '@/utils/storage-crypto'
 // 构建期页面真源（方案 C）：**必须用相对路径** —— defineAppJson 的宏求值阶段由 Node
 // 直接执行 registry，`@/` 别名会 UNRESOLVED_IMPORT（调研 §2.7 实测）。
 import { APP_PAGE_REGISTRY, APP_TAB_PAGES } from './app-page-registry'
@@ -63,6 +64,8 @@ defineAppJson({
 })
 
 onLaunch(() => {
+  // 预热凭据存储加密（密钥 / IV salt 异步就绪；失败时凭据写入 fail-closed 退化为内存态）。
+  void prepareStorageVault()
   // 偏好恢复：主题是同步的（先应用 chrome），i18n 异步拉语言包（不阻塞启动渲染）。
   initTheme()
   // 菜单投影：已登录时拉取真实 /auth/permissions（未登录 / 失败回落 registry 默认）；

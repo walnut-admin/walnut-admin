@@ -22,8 +22,8 @@ export type MfaUiErrorCode = 'EMPTY_CODE' | 'INVALID_FORMAT' | MiniAppMfaErrorCo
 export interface MfaControllerDeps {
   getStatus: () => Promise<MfaStatus[]>
   verify: (input: { code: string; trusted: boolean }) => Promise<MfaTokenRotation>
-  /** 把轮换后的 AT / RT 写回端侧会话（调用方负责 sessionKey / userName 兜底）。 */
-  applySession: (rotation: MfaTokenRotation) => void
+  /** 把轮换后的 AT / RT 写回端侧会话（可异步等待存储预热；失败按验证失败处理）。 */
+  applySession: (rotation: MfaTokenRotation) => void | Promise<void>
   /** 验证成功后的回调（页面用它回跳原页面 / 首页）。 */
   onVerified?: () => void
 }
@@ -147,7 +147,10 @@ export function createMfaController(deps: MfaControllerDeps): MfaController {
 
       if (disposed) return
 
-      deps.applySession(rotation)
+      await deps.applySession(rotation)
+
+      if (disposed) return
+
       phase.value = 'verified'
       deps.onVerified?.()
     } catch (reason) {

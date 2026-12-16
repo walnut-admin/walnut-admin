@@ -15,6 +15,7 @@ import {
 import { Axios } from '@walnut/http/instance'
 import {
   clearAuthSession,
+  clearPersistedAuthCredentials,
   clearSignCredentials,
   getAccessToken,
   getDeviceId,
@@ -25,6 +26,8 @@ import {
 import { buildMiniAppSignHeaders, ensureSignKey } from '@/api/wechat-sign'
 import { LOCALE_STORAGE_KEY } from '@/i18n/locale-key'
 import { getCurrentRoute, isLoginRoute, reLaunchToLogin } from '@/pages/login/guard'
+import { wxStorage } from '@/utils/storage'
+import { prepareStorageVault } from '@/utils/storage-crypto'
 import { MiniAppHttpError, MiniAppSignChannelUnavailableError, unwrapEnvelope } from './http-client'
 
 /**
@@ -118,12 +121,8 @@ const SIGN_FREE_URLS: ReadonlySet<string> = new Set([
 ])
 
 /** 当前语言偏好（storage 唯一真源；单测 / 非小程序环境回落 zh_CN）。 */
-function getStoredLocale(): unknown {
-  try {
-    return wx.getStorageSync(LOCALE_STORAGE_KEY)
-  } catch {
-    return ''
-  }
+function getStoredLocale(): string {
+  return wxStorage.getItem(LOCALE_STORAGE_KEY) ?? ''
 }
 
 /** `POST /security/sign/miniapp/key`（JWT + Device + SignFree）。 */
@@ -185,9 +184,15 @@ function refreshAccessToken(): Promise<AuthTokenPayload> {
 
     try {
       const res = await getAxiosInstance().post<AuthTokenPayload>({ url: AuthRoutes.REFRESH })
+      const vaultReady = await prepareStorageVault()
       if (getAccessToken() === accessTokenAtStart) {
         updateAccessToken(res.accessToken)
         if (res.refreshToken) setRefreshToken(res.refreshToken)
+        if (!vaultReady) {
+          // 轮换后的新凭据无法加密落盘：显式清掉旧持久化凭据，避免重启复活旧 AT/RT
+          // （不动内存兜底，本进程仍可继续用轮换后的新会话）。
+          clearPersistedAuthCredentials()
+        }
       }
       return res
     } catch (error) {

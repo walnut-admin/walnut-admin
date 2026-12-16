@@ -1,5 +1,7 @@
 import { ClientType } from '@walnut/contract'
 import {
+  clearRefreshToken,
+  clearSignCredentials,
   decodeAccessTokenPayload,
   getAuthSession,
   setAuthSession,
@@ -51,15 +53,26 @@ export class MiniAppAuthError extends Error {
   }
 }
 
+export interface ApplyAuthTokenPayloadOptions {
+  /**
+   * `login`（OTP / 密码 / 微信登录 / 换绑手机号）：换会话 —— 先清旧 RT / signKey，
+   * 响应缺 RT 时绝不继承上一个会话的 jti（旧账号 / 已撤销会话不能复活）。
+   * `rotate`（默认，MFA 第二因子等）：同一会话内轮换 AT / RT，响应缺 RT 时保留现有值。
+   */
+  mode?: 'login' | 'rotate'
+}
+
 /**
  * 把登录 / 刷新的 token 响应写进端侧凭证存储（纯函数，单测直接消费）。
- * 没有 refreshToken 时保留已有 RT；sessionKey 为空时用调用方兜底值。
- * 微信登录的 signKey 三件套齐全才写入；`clientType` 存在时必须是 miniapp（防通道串端）。
+ * `rotate` 模式响应没有 refreshToken 时保留已有 RT；`login` 模式先清旧 RT / signKey。
+ * sessionKey 为空时用调用方兜底值；微信登录的 signKey 三件套齐全才写入；
+ * `clientType` 存在时必须是 miniapp（防通道串端）。
  */
 export function applyAuthTokenPayload(
   payload: AuthTokenPayloadLike,
   userName: string,
   fallbackSessionKey = '',
+  options: ApplyAuthTokenPayloadOptions = {},
 ): AppLoginResult {
   if (!payload.accessToken) {
     throw new MiniAppAuthError('INVALID_TOKEN_PAYLOAD', 'login response is missing accessToken')
@@ -79,7 +92,14 @@ export function applyAuthTokenPayload(
     userName,
   }
 
-  setAuthSession(session)
+  if (options.mode === 'login') {
+    // 新会话不继承旧 RT / signKey：避免换号或重新登录后把上一会话的凭据留在端上。
+    clearRefreshToken()
+    clearSignCredentials()
+  }
+
+  // login 模式先显式清掉旧持久化 AT：即便新值加密写入失败退化为内存态，重启后也读不到旧会话。
+  setAuthSession(session, { replacePersisted: options.mode === 'login' })
   if (payload.refreshToken) setRefreshToken(payload.refreshToken)
 
   if (

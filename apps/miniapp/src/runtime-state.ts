@@ -6,7 +6,11 @@
  * `session-events.ts` 与 `navigation/projection-store.ts` 各自占用一个全局键；这里把
  * 它们收口到同一个命名空间下，按 slot 区分，仍保持零 wx / wevu / axios 依赖。
  */
-export type RuntimeStateSlot = 'sessionEvents' | 'navigationProjection'
+export type RuntimeStateSlot =
+  | 'sessionEvents'
+  | 'navigationProjection'
+  | 'storageTombstones'
+  | 'storageVault'
 
 interface RuntimeStateStore {
   version: number

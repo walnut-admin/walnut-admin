@@ -9,7 +9,9 @@ import {
 } from '@walnut/contract'
 import { httpClient } from '@/http/axios-client'
 import { MiniAppHttpError } from '@/http/http-client'
+import { prepareStorageVault } from '@/utils/storage-crypto'
 import { applyAuthTokenPayload, resolveUserNameFromAccessToken } from './app-session'
+import { clearPersistedAuthCredentials } from './auth-token'
 import { ensureDeviceRegistered } from './device'
 
 /**
@@ -134,7 +136,17 @@ export async function loginWithOtp(input: OtpLoginInput): Promise<AppLoginResult
       clientType: ClientType.MINIAPP,
     })
 
-    return applyAuthTokenPayload(response, resolveUserNameFromAccessToken(response.accessToken), '')
+    const vaultReady = await prepareStorageVault()
+    if (!vaultReady) {
+      // 加密存储不可用：先显式清掉旧持久化凭据，登录态 fail-closed 退化为内存态。
+      clearPersistedAuthCredentials()
+    }
+    return applyAuthTokenPayload(
+      response,
+      resolveUserNameFromAccessToken(response.accessToken),
+      '',
+      { mode: 'login' },
+    )
   } catch (error) {
     throw toMiniAppOtpError(error)
   }

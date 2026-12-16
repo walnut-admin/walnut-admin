@@ -12,6 +12,7 @@ import {
   getSignCredentials,
   setAuthSession,
   setRefreshToken,
+  setSignCredentials,
 } from './auth-token'
 
 /**
@@ -57,6 +58,29 @@ describe('applyAuthTokenPayload（登录响应落 AT + RT）', () => {
 
     expect(getAccessToken()).toBe('at-3')
     expect(getRefreshToken()).toBe('existing-jti')
+  })
+
+  it('login 模式换会话：响应缺 RT / signKey 时清掉旧凭据，不继承上一会话', () => {
+    setRefreshToken('old-rt')
+    setSignCredentials({ signKey: 'old-key', signKeyId: 'old-id', expiresAt: 1 })
+
+    applyAuthTokenPayload(
+      { accessToken: 'at-login', sessionKey: 'new-sk', refreshToken: 'new-rt' },
+      'new-user',
+      '',
+      { mode: 'login' },
+    )
+
+    expect(getAccessToken()).toBe('at-login')
+    expect(getRefreshToken()).toBe('new-rt')
+    // 响应不带 signKey 三件套 ⇒ 旧 signKey 必须清掉（下一笔业务请求重新签发）。
+    expect(getSignCredentials()).toBeNull()
+
+    // 响应也不带 refreshToken 的换会话（如换绑返回缺字段）：旧 RT 不复活。
+    applyAuthTokenPayload({ accessToken: 'at-login-2', sessionKey: 'sk' }, 'new-user', '', {
+      mode: 'login',
+    })
+    expect(getRefreshToken()).toBe('')
   })
 })
 

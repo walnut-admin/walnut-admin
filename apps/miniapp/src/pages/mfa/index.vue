@@ -3,7 +3,7 @@ import type { MfaMethod } from './mfa-flow'
 import { definePageJson } from 'weapp-vite/json'
 import { computed, onLoad, onShow, onUnload, ref } from 'wevu'
 import { applyAuthTokenPayload, resolveUserNameFromAccessToken } from '@/api/app-session'
-import { clearAuthSession, getAuthSession } from '@/api/auth-token'
+import { clearAuthSession, clearPersistedAuthCredentials, getAuthSession } from '@/api/auth-token'
 import { mfaApi } from '@/api/mfa'
 import PageShell from '@/components/PageShell/index.vue'
 import { t } from '@/i18n'
@@ -12,6 +12,7 @@ import { useTheme } from '@/i18n/theme'
 import { refreshNavigation } from '@/navigation/navigation'
 import { guardProtectedPageOnShow, reLaunchToLogin } from '@/pages/login/guard'
 import { HOME_ROUTE, resolveMfaRedirect } from '@/pages/login/post-login'
+import { prepareStorageVault } from '@/utils/storage-crypto'
 import { createMfaController } from './mfa-controller'
 
 /**
@@ -45,10 +46,16 @@ const inputValue = ref('')
 const controller = createMfaController({
   getStatus: () => mfaApi.getStatus(),
   verify: (input) => mfaApi.verifyTotp(input.code, input.trusted),
-  applySession: (rotation) => {
+  applySession: async (rotation) => {
     // 注意：新 AT 的 mfaVerified 反映「设备信任」（trusted 勾选），不是本次会话是否
     // 通过校验；服务端成功响应 + 已验证缓存才是权威。这里只校验 payload 可解析。
     const current = getAuthSession()
+    // MFA 轮换会写回 AT/RT（加密存储）：必须 await 并检查 vault 就绪，不能 fire-and-forget。
+    const vaultReady = await prepareStorageVault()
+    if (!vaultReady) {
+      // 无法加密写入旋转后的凭据：清掉旧持久化值，避免重启复活旧会话。
+      clearPersistedAuthCredentials()
+    }
     applyAuthTokenPayload(
       rotation,
       resolveUserNameFromAccessToken(rotation.accessToken ?? '') || current?.userName || '',

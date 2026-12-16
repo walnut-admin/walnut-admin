@@ -4,8 +4,9 @@ import type { AuthSession } from './auth-token'
 import { AuthRoutes, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { httpClient } from '@/http/axios-client'
 import { MiniAppHttpError } from '@/http/http-client'
+import { prepareStorageVault } from '@/utils/storage-crypto'
 import { applyAuthTokenPayload, resolveUserNameFromAccessToken } from './app-session'
-import { clearAuthSession, clearSignCredentials } from './auth-token'
+import { clearAuthSession, clearPersistedAuthCredentials } from './auth-token'
 import { ensureDeviceRegistered } from './device'
 
 /**
@@ -202,10 +203,12 @@ export function wechatStatusAPI() {
 
 function applyWechatLoginResponse(response: AuthWechatLoginResponse): AppLoginResult {
   // `status=bound` 的响应才有 token；缺 accessToken 说明服务端/网关异常，不伪造登录。
+  // 微信登录 / 换绑手机号都是换会话：清旧 RT 与 signKey，不继承上一会话凭据。
   return applyAuthTokenPayload(
     response,
     resolveUserNameFromAccessToken(response.accessToken ?? ''),
     '',
+    { mode: 'login' },
   )
 }
 
@@ -249,6 +252,8 @@ export async function loginWithWechat(
       }
     }
 
+    const vaultReady = await prepareStorageVault()
+    if (!vaultReady) clearPersistedAuthCredentials()
     return { status: 'bound', session: applyWechatLoginResponse(response) }
   } catch (error) {
     throw toMiniAppWechatError(error)
@@ -292,6 +297,8 @@ export async function loginWithWechatPhone(input: WechatPhoneLoginInput): Promis
       )
     }
 
+    const vaultReady = await prepareStorageVault()
+    if (!vaultReady) clearPersistedAuthCredentials()
     return applyWechatLoginResponse(response)
   } catch (error) {
     throw toMiniAppWechatError(error)
@@ -358,8 +365,9 @@ export async function changeWechatPhone(input: WechatPhoneChangeInput): Promise<
       )
     }
 
-    // 换绑会撤销该用户全部会话（含旧 signKey）；先清旧签名凭据，再落新三件套。
-    clearSignCredentials()
+    // 换绑会撤销该用户全部会话（含旧 AT/RT/signKey）；按 login 模式落新三件套。
+    const vaultReady = await prepareStorageVault()
+    if (!vaultReady) clearPersistedAuthCredentials()
     return applyWechatLoginResponse(response)
   } catch (error) {
     throw toMiniAppWechatError(error)
