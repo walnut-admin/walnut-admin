@@ -203,6 +203,7 @@ export class AppTechCacheAppSettingsService {
     sendLimit: 5,
     sendTtl: 600,
     newUserSignup: 0,
+    adminSignup: 0,
     dailyLimit: 0,
   }
 
@@ -218,6 +219,7 @@ export class AppTechCacheAppSettingsService {
     sendLimit: 5,
     sendTtl: 600,
     newUserSignup: 0,
+    adminSignup: 0,
     dailyLimit: 0,
   }
 

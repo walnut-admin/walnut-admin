@@ -7,12 +7,9 @@ import { describe, expect, it } from 'vitest'
 /**
  * `system:auth:policy:*` 的 seed 侧判据（R2 批次 A）。
  *
- * 权限码唯一真源仍是 `sys_menu.permission`；本 spec 钉住「菜单登记 + 角色授权」与
- * contract 一致：
- * - 三个权限点各一根 element 行，挂在隐藏 catalog（AuthPolicy）下；
- * - developer 全授（update 需要 list/read 才能操作）；
- * - admin 只读（list / read）；
- * - visitor 不授（端点另有 VisitorDeny）；root 不写 junction（permission guard 短路）。
+ * 权限码唯一真源仍是 `sys_menu.permission`；钉住菜单登记 + 角色授权：
+ * - 三个元素挂在 System 下的可见 AuthPolicy 菜单下（CL-01 后 UI 需从菜单树可达）；
+ * - developer 全授；admin 只读（list/read）；visitor 不授；root 不写 junction（短路）。
  */
 
 interface ISeedMenuRow {
@@ -21,6 +18,7 @@ interface ISeedMenuRow {
   type: string
   name: string | null
   path: string | null
+  component: string | null
   title: string | null
   is_show: boolean
   realm: string
@@ -65,7 +63,7 @@ function grantedMenuIds(roleName: string): Set<string> {
 }
 
 describe('auth_client_policy 权限 seed：菜单与角色授权', () => {
-  it('三个权限点各有一根 element 行，挂在隐藏 AuthPolicy catalog 下', () => {
+  it('三个权限点各有一根 element 行，挂在 System 下可见的 AuthPolicy 菜单下', () => {
     const policyMenus = menus.filter(
       (row) => row.permission !== null && POLICY_PERMISSIONS.includes(row.permission as never),
     )
@@ -80,12 +78,20 @@ describe('auth_client_policy 权限 seed：菜单与角色授权', () => {
       expect(menu.path).toBeNull()
 
       const parent = menus.find((row) => row.id === menu.pid)
-      expect(parent, `${menu.permission} 的 pid 必须指向 catalog`).toMatchObject({
-        type: 'catalog',
+      expect(parent, `${menu.permission} 的 pid 必须指向 AuthPolicy 菜单`).toMatchObject({
+        type: 'menu',
         name: 'AuthPolicy',
-        path: 'system/auth-policy',
-        is_show: false,
+        path: 'auth-policy',
+        component: 'system/auth-policy/index',
+        is_show: true,
         permission: null,
+        realm: 'admin',
+        status: true,
+      })
+      const systemCatalog = menus.find((row) => row.id === parent?.pid)
+      expect(systemCatalog, 'AuthPolicy 菜单必须挂在 System catalog 下').toMatchObject({
+        type: 'catalog',
+        name: 'System',
         realm: 'admin',
         status: true,
       })

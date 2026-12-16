@@ -54,6 +54,25 @@ pnpm walnut db:seed:reshape --from apps/server/.tmp/pg-export  # ② 快照 → 
 
 `sys_user` 是从导出里**裁剪**过的：只留演示账号，头像外链置空（原始导出里有开发者本人账号）。
 
+## 内置角色授权矩阵与登录默认（2026-12-16）
+
+内置角色的最小权限矩阵由 `sys_role_menu.json` 表达；改授权时以判据为准（实际行数以 JSON 数组长度为准，别在这里抄会腐烂的计数）：
+
+| 内置角色   | realm | seed 授权口径                                                                                                                                                      | 判据 / 说明                                                                                  |
+| ---------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `admin`    | admin | admin realm 读写权限 + 自助权限（`system:user:updateProfile`、偏好、MFA TOTP 状态、设备自助等）；策略面**只读**（`system:auth:policy:list` / `read`）                  | `sys_role_menu.json`；策略写权限只给 developer / root                                         |
+| `developer`| admin | app / ops 权限（`app:setting:*`、健康 / 监控 / 日志 / 缓存等）+ 策略 `list` / `read` / `update`                                                                    | 用于运营与排障；不含 admin realm 的用户 / 角色写权限                                          |
+| `app-user` | app   | 仅 app realm 的 `system:user:updateProfile`（最小自助权限）                                                                                                        | app 自助注册 / 建号默认角色；零后台菜单                                                       |
+| `visitor`  | admin | **不写**显式 `sys_role_menu` 行；只读权限由可见菜单派生（`@walnut/contract` 的只读后缀白名单 + ALI STS）                                                            | 派生语义不靠 junction；写权限只能来自其他角色                                                 |
+| `root`     | admin | **不写**显式 `sys_role_menu` 行；权限由 `PermissionGuard` 短路到本 realm 全部菜单                                                                                  | 不要为 root 补 junction（写了也会被 drift spec 判红）                                         |
+
+其它默认与门禁：
+
+- **`adminSignup: 0`（默认关闭 admin realm 自助注册）**：`app_setting` 的 `app.auth.email` / `app.auth.phone` 必须显式写 `adminSignup: 0`；各登录通道 `newUserSignup` 默认也是 `0`。`pnpm walnut lint:seed` 的 `REQUIRED_APP_SETTING_KEYS` 强制这两行存在且 `adminSignup === 0` —— 不能靠「缺字段当 false」兜底，运营要开启时必须显式改值。
+- **AuthPolicy 可见菜单**：`sys_menu` 在 System catalog 下登记可见菜单 `AuthPolicy`（path `auth-policy`，component `system/auth-policy/index`），其下三个 element 权限点 `system:auth:policy:{list,read,update}`；后端的 `system:auth:policy:*` 端点在 controller 装饰器里锚定，seed 必须让每个权限点有菜单行。
+- **UI 文案**：策略 / 会话 / MFA / visitor 只读提示等新增文案 key 已随 `sys_locale.json` 入库（`zh_CN` / `en_US` 双语；策略页与共享 `tr` 的 key 集由 admin 侧 `locale-keys.test.ts` 与 seed 双向约束）。
+- **机械门禁**：`pnpm walnut lint:seed` 校验必需 / 禁入集合、`app_setting` 显式默认（含 `adminSignup`）、`sys_menu.permission` ⊆ `@walnut/contract` 权限全集、菜单 component 与 admin 视图 / `defineOptions name` 一致、junction 无跨 realm / 悬空 / 重复；`apps/server/apps/api/test/architecture/seed-permission-parity.drift.spec.ts` 与 `auth-client-policy.seed.drift.spec.ts` 进一步对账 contract 权限 ↔ controller 装饰器 ↔ `sys_menu` ↔ `sys_role_menu`（admin 只读策略、developer 全授、visitor / root 不写显式授权）。新增权限点或改内置角色授权时，先改 seed 再跑 `pnpm walnut lint:seed` 与这两份 drift spec。
+
 ## 刻意**不**进本目录的东西（每一条都有理由，别当成漏了）
 
 | 没进的东西                        | 为什么                                                                                                                                                                       | 那谁来补                                                                      |

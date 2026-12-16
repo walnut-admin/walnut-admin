@@ -16510,5 +16510,1781 @@
     "value": "Desktop sign-in failed. Try again or use a verification code.",
     "created_at": "2026-12-12T00:00:00.000Z",
     "updated_at": "2026-12-12T00:00:00.000Z"
+  },
+  {
+    "id": "08f159c5-f593-557d-899f-70dba4b5dfef",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.menu.system.authPolicy",
+    "value": "认证策略",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "eb1d7c2a-0bdb-5345-9a7d-6e2ca5180c47",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.menu.system.authPolicy",
+    "value": "Auth Policy",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1d112a2c-a0d7-5c1d-acc3-f4532b427659",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.title",
+    "value": "认证策略",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1fb4e4c2-c9aa-55ab-880e-5f3a2ebe66c7",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.title",
+    "value": "Auth Policy",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "eb9ae317-fc76-57e7-aa6f-da5b8523d6e5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.description",
+    "value": "按账号域（realm）与客户端类型（clientType）管理端级认证策略。继承字段由环境变量或内置默认决定；修改需要填写原因并写入审计日志。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4a65857c-1fc0-509f-9714-c7208ffca34c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.description",
+    "value": "Manage client-level authentication policies by account realm and clientType. Inherited fields follow environment variables or built-in defaults; changes require a reason and are written to the audit log.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9f85c164-4b64-5010-b516-a9cb13c3eec1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.visitorReadonly",
+    "value": "当前为访客账号（只读）。认证策略管理接口不对访客开放。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5d3b9fb6-fcae-5eb7-994c-36b902a17e1a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.visitorReadonly",
+    "value": "You are signed in as a read-only visitor. Auth policy management APIs are not available to visitors.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5a7ea3bb-118b-50ec-bc43-e38860dc045e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.noListPermission",
+    "value": "当前账号缺少查看认证策略的权限（system:auth:policy:list）。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "90df99c2-7cd7-50d4-9473-fcddeaeb3a14",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.noListPermission",
+    "value": "This account lacks permission to view auth policies (system:auth:policy:list).",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cafa5025-268b-5147-8876-de15486b838b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.readOnly",
+    "value": "只读",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2e4c94a3-1fbe-5e05-af26-2678fb41c61b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.readOnly",
+    "value": "Read-only",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "69a2c399-4b80-5181-9ba3-2e4a9f9dec9d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.refresh",
+    "value": "刷新",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "13911172-150f-5723-be31-f1ff35249888",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.refresh",
+    "value": "Refresh",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "49e9c985-e843-53c6-b36e-a87fc068c6a3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.loadError",
+    "value": "加载认证策略失败",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "698b88f3-f033-52ce-8ff4-c7fc33a539a9",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.loadError",
+    "value": "Failed to load auth policies",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "95d3470c-c498-59e2-9cda-9a259f907757",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.retry",
+    "value": "重试",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6147f354-578f-5382-844e-a79d20b7a6f5",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.retry",
+    "value": "Retry",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "74007532-9358-5438-a6f0-63c902bdb38c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.empty",
+    "value": "暂无认证策略数据",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "157fa378-487e-5f3a-88b6-20baa4955f41",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.empty",
+    "value": "No auth policy data",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "46629de7-75f6-5140-b7a9-a5464fedbf59",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.conflictMessage",
+    "value": "策略已被其他管理员更新，已为你刷新最新数据，请核对后重新提交。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "50caee1f-4f62-5666-963e-e538b1c5a45f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.conflictMessage",
+    "value": "The policy was updated by another administrator. The latest data has been refreshed; please review and submit again.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4417f295-8631-50f6-b33a-998003777cb9",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.action.view",
+    "value": "查看",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4cf580c3-c680-5e5d-a85e-f93c82d1deda",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.action.view",
+    "value": "View",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9f2a2749-cf3c-53ac-ad33-2f18adb05ba4",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.action.edit",
+    "value": "编辑",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c52b942b-2ef0-5572-b3ed-8f8972a787bb",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.action.edit",
+    "value": "Edit",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3e41bb16-98d9-518e-92fb-a3682e664af2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.action.enable",
+    "value": "启用",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3e385814-ce1a-5f13-94ee-868f77c7a93e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.action.enable",
+    "value": "Enable",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "391faabc-74d1-53f7-86cc-b3431cf79169",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.action.disable",
+    "value": "停用",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b0ee2874-256d-5be9-a982-c09477e4ebe1",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.action.disable",
+    "value": "Disable",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "04a6fb44-aa3a-5449-974c-e1e6b0d7e636",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.action.cancel",
+    "value": "取消",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8ec5cf39-b4e5-5d4c-9344-5dbff59b9d97",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.action.cancel",
+    "value": "Cancel",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a4bded0a-f25c-5d77-9b7f-1a6e5cdb31c4",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.action.save",
+    "value": "保存",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ee34031a-ec1b-552a-a8d0-3921ff95ce58",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.action.save",
+    "value": "Save",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0d7d94cf-a541-5d99-ba3b-6d3d47d77427",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.action.close",
+    "value": "关闭",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7a5ec3c1-93dc-5fdf-93c4-654184cd39ce",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.action.close",
+    "value": "Close",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "eb5bb458-5246-5845-80ef-da901cf608c2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.col.realm",
+    "value": "账号域",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e1fc97a6-d284-5b70-814d-6adeaedf1362",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.col.realm",
+    "value": "Realm",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "91a009af-c0b3-5ee6-a35c-f4846cd016da",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.col.clientType",
+    "value": "客户端类型",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2bedd322-4611-552d-86f2-3a1444797514",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.col.clientType",
+    "value": "Client Type",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b872e614-5818-58db-a7c3-8a05de58388d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.col.status",
+    "value": "状态",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b421f706-9052-52b0-8aa2-4ff119e66625",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.col.status",
+    "value": "Status",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "34c70a04-a33a-520e-afc7-c1fb7f1c4042",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.col.allowConcurrent",
+    "value": "允许并发",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6236649e-bf0c-50c2-96a5-875afa3b83ad",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.col.allowConcurrent",
+    "value": "Allow concurrent",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ae2cf1cc-0a8b-5e50-9c0f-437baaec000d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.col.shareToken",
+    "value": "共享 Token",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7c1ee13c-a051-5c7c-b461-470f048c0d91",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.col.shareToken",
+    "value": "Share token",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "41fdedcc-a013-52fb-8a74-f7a8aff55622",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.col.maxSessions",
+    "value": "最大会话数",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4468184c-ed23-5d3b-9a13-a70d29c4f72b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.col.maxSessions",
+    "value": "Max sessions",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "bd8af13c-14f5-5fa3-9851-4bcf2e0feb32",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.col.onNewLogin",
+    "value": "新登录策略",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "659d8a39-3762-5bdb-ab23-686aaaefa306",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.col.onNewLogin",
+    "value": "On new login",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a1f5f6c2-9526-593a-baef-98af0646b350",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.col.replaceScope",
+    "value": "替换范围",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9e586f03-f663-59ce-96f3-ffc483cd6a64",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.col.replaceScope",
+    "value": "Replace scope",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c5e8c8cf-ae4f-5196-895b-587f4b12e19e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.col.absoluteTtlSeconds",
+    "value": "绝对 TTL",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ee3c0bd6-5da0-5f44-8328-d91e7134ea21",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.col.absoluteTtlSeconds",
+    "value": "Absolute TTL",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "74da9141-6b2f-587e-820c-b98e1ad0fa6d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.col.security",
+    "value": "安全要求",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "682b3577-1df0-5eab-8f33-d9c9e3f097f4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.col.security",
+    "value": "Security requirements",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2e37cce0-eea5-555c-8857-fd3888d29066",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.col.version",
+    "value": "版本",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "27704c23-9efa-5c3c-846f-2f04ccb51f39",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.col.version",
+    "value": "Version",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "da3b6b58-607a-54ca-8308-f59729c9bdd1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.col.updatedAt",
+    "value": "更新时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "897ffe67-a470-5955-9b4f-6522da9d9623",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.col.updatedAt",
+    "value": "Updated at",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1a5f69b9-a880-5f09-8a0f-8b14ea2f97e6",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.col.actions",
+    "value": "操作",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "bf989b62-b17a-5db6-8bb8-c99738fc1927",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.col.actions",
+    "value": "Actions",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "45ad7c15-22bd-5465-ab98-c94d3399ca01",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.source.row",
+    "value": "显式",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f9a3370c-a70d-5e46-ab33-65423ab819e8",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.source.row",
+    "value": "Explicit",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0908b844-32f8-5bd7-a8bc-3c0dde42e6eb",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.source.env",
+    "value": "环境变量",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "896b66dc-510d-5336-b47f-b05be243098c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.source.env",
+    "value": "Environment",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "594304fc-209f-50bb-87b0-b7ae69f18cc0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.source.default",
+    "value": "默认",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "42b77c60-3dd9-5d70-861e-b01c3732186a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.source.default",
+    "value": "Default",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2274a7ce-f513-537c-a457-e5495a58e971",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.source.invalid",
+    "value": "非法值",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "902298e1-2233-5c80-99b0-2b759a8ac952",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.source.invalid",
+    "value": "Invalid",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3f48a57c-3350-5294-ac3e-3c4591bbaa52",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.enabled",
+    "value": "启用",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "abd38a12-cfa0-555e-be0e-55b754d6ec57",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.enabled",
+    "value": "Enabled",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d408d3b2-c415-5546-af92-a49aeab36b3f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.disabled",
+    "value": "停用",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e5c9e2cc-dbb2-5282-99dc-34c2ca7dfe0e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.disabled",
+    "value": "Disabled",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7e709422-ddbf-55ad-8966-372a9a7be758",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.yes",
+    "value": "是",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d50c41b3-e3f5-5434-9ee6-734dd56330c8",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.yes",
+    "value": "Yes",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "40a0f504-84c4-5b6a-b361-0aaad2e61941",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.no",
+    "value": "否",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6c29b667-c6b1-52cf-9f3e-e31a1db7249f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.no",
+    "value": "No",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4858288d-e67e-54e5-b949-e6b028e7dfca",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.inherited",
+    "value": "继承",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b65bba6b-1cdb-5f48-9cd3-e73847c29e84",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.inherited",
+    "value": "Inherited",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f3bee6c8-92df-5545-a44e-01ec6424edc3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.configured",
+    "value": "已配置",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f5a26f22-af3e-5ae4-a0f2-fa28d685b08a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.configured",
+    "value": "Configured",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cda9f1f9-5c49-5002-bc04-433248b979a3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.realm.admin",
+    "value": "管理域 admin",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6d94c655-4829-5e46-85cd-a29f33018b63",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.realm.admin",
+    "value": "Admin realm",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d2839b2f-8fba-5c6c-988c-fc8641f51c5e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.realm.app",
+    "value": "应用域 app",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "14378ee3-7b8a-54d0-82b3-caecb97e43c3",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.realm.app",
+    "value": "App realm",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "54bad4b7-7cc9-5a79-8774-181e45fa09ed",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.clientType.adminWeb",
+    "value": "管理后台 Web",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "42795d59-c7a9-5ad2-a0b6-ff1d64dcdbb0",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.clientType.adminWeb",
+    "value": "Admin Web",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "47582d6c-c2c2-5096-a9cd-2a711baef0e6",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.clientType.adminDesktop",
+    "value": "管理后台桌面端",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "93f8e853-5ead-5399-a1db-83ea93be2109",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.clientType.adminDesktop",
+    "value": "Admin Desktop",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d10dac43-5725-57d2-874a-11c3d7edc768",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.clientType.miniapp",
+    "value": "微信小程序",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "faae9a7f-7aff-5fac-83ec-48eabf917c1e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.clientType.miniapp",
+    "value": "Mini Program",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "24601879-7f61-5773-89e7-1cbcbeda02a3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.clientType.mobileApp",
+    "value": "移动 App",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5952d8e2-ce3f-5df0-b955-a8268c25a4a5",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.clientType.mobileApp",
+    "value": "Mobile App",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "add2cf3a-eafc-58f9-8fcc-7b3b07e37bc8",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.onNewLogin.reject",
+    "value": "拒绝新登录",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "92a11924-55e9-5f4e-b0c7-3a2b994e8238",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.onNewLogin.reject",
+    "value": "Reject new login",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3ef7bb91-8f99-5473-ade8-d7b37f2fa27b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.onNewLogin.replace",
+    "value": "替换旧会话",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "734d7953-3e5d-5ad1-8391-459c0c42fcee",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.onNewLogin.replace",
+    "value": "Replace old session",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "bea3a1cd-311c-5a64-b35b-8c694c91157e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.onNewLogin.allow",
+    "value": "允许并存",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "27d051da-480e-55c4-a498-02b4de6d162a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.onNewLogin.allow",
+    "value": "Allow multiple",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "234f0d2d-514d-5cab-a806-1827ee619958",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.replaceScope.sameClient",
+    "value": "同客户端",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c114c7cf-5fbb-5c69-8797-3cf670548e82",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.replaceScope.sameClient",
+    "value": "Same client",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e5190482-e440-590c-8a40-24b1c11a03d2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.replaceScope.allClients",
+    "value": "全部客户端",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b4b94969-ef45-5d20-812f-3bfd83970d9a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.replaceScope.allClients",
+    "value": "All clients",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f9da79f1-0e45-504c-8bb0-2116c278f7f1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.field.allowConcurrent",
+    "value": "允许并发会话",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c3257b72-a0d3-56dd-8a42-ec2573ca48bf",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.field.allowConcurrent",
+    "value": "Allow concurrent sessions",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0bf132ae-6202-51ff-8210-26d7fea1843f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.field.shareToken",
+    "value": "跨端共享 Token",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dea09075-3c04-529e-a21f-9186812b5261",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.field.shareToken",
+    "value": "Share token across clients",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1f6a9377-6fd9-5eb1-be44-0bfae54fc92f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.field.maxSessions",
+    "value": "最大会话数",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "33e501aa-f8d8-54d1-b06f-85d4fbe08d4a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.field.maxSessions",
+    "value": "Max sessions",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "fd62d7f9-ad68-5c22-b130-a4bebf3b9644",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.field.onNewLogin",
+    "value": "新登录策略",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d3b4522a-516e-50dd-bdf9-686cf699f28f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.field.onNewLogin",
+    "value": "On new login",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9d7878fd-f8df-5855-a244-50f200ee59f9",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.field.replaceScope",
+    "value": "替换范围",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "60ffcbb6-b247-5590-8410-74af048fdf4a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.field.replaceScope",
+    "value": "Replace scope",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e9e3bd79-7e55-56a4-908b-1f72ef647492",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.field.absoluteTtlSeconds",
+    "value": "绝对会话 TTL（秒）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7eb86382-1a8b-5925-971f-94f39a1749a0",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.field.absoluteTtlSeconds",
+    "value": "Absolute session TTL (seconds)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dca86c72-f96b-5901-8685-04dc07f7a883",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.field.requireDevice",
+    "value": "要求设备证明",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "69339d0a-54e9-55d8-aa56-74f20dc67ab7",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.field.requireDevice",
+    "value": "Require device proof",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c1fea5ad-7a20-5a2b-b214-d116c6fc182e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.field.requireSign",
+    "value": "要求请求签名",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f20522b0-9c6f-5df1-8bdd-33b339728fe5",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.field.requireSign",
+    "value": "Require request signature",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4b78a987-b11b-505e-ab67-f193fe8c944a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.field.requireCap",
+    "value": "要求人机验证",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "38dd7bd3-090a-5d07-9d68-61a7e8dbf58c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.field.requireCap",
+    "value": "Require CAP challenge",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2a86c8e1-ffb5-5a4e-bcf9-91759ea5a5b3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.field.requireMfa",
+    "value": "要求 MFA",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2827a354-90df-5b5c-98c1-113c2149a0e6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.field.requireMfa",
+    "value": "Require MFA",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "47c98d6c-133b-5bff-bcc5-1dccbbea3bd4",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.security.device",
+    "value": "设备",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "bef7766e-fce5-527e-957f-976bde156380",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.security.device",
+    "value": "Device",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "31a1cc80-9264-5d0a-9a72-898c05e8667c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.security.sign",
+    "value": "签名",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d3df989e-d7fe-5544-8c88-385f67fda390",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.security.sign",
+    "value": "Sign",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6b15bc95-5b7c-5dae-ad53-4200b474b801",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.security.cap",
+    "value": "人机",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "98f1410f-5de4-5342-b835-92cb98f450da",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.security.cap",
+    "value": "CAP",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8e02e2d9-e97e-55f9-8927-3f4571cc4ff4",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.security.mfa",
+    "value": "MFA",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "31b26100-dc7d-50a9-9dcb-2414ae65aec7",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.security.mfa",
+    "value": "MFA",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8a661415-a32f-5ac7-95fe-082495218229",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.versionValue",
+    "value": "v{version}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "547ac610-8185-5f99-b48d-0a865c6c2750",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.versionValue",
+    "value": "v{version}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0c47af4f-8a5c-5bcb-b9f6-e82ea70350a0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.editor.titleEdit",
+    "value": "编辑认证策略",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "90484a92-58b0-5a2c-b27c-eaa2227d42d2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.editor.titleEdit",
+    "value": "Edit Auth Policy",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "957bac75-f9ba-51ca-9df0-44a22f610fe1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.editor.titleRead",
+    "value": "认证策略详情",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "66653b97-94c3-59be-b95f-e17d14ddf708",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.editor.titleRead",
+    "value": "Auth Policy Details",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "802bf1a4-0c1d-5bf8-9c3c-25445447ef8f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.editor.reason",
+    "value": "变更原因",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "53e2259c-35c2-56cc-9ca9-1d05ea3028b6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.editor.reason",
+    "value": "Change reason",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b225dab5-8272-5926-aef2-f71ac19a9647",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.editor.reasonPlaceholder",
+    "value": "说明本次策略变更原因（4-200 字符，写入审计日志）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ae40ed8e-966a-5a93-932f-d68019e32395",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.editor.reasonPlaceholder",
+    "value": "Describe why this policy is changing (4-200 characters, written to the audit log)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0ed87b91-2602-5554-94b7-edaf2d16c916",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.editor.explicit",
+    "value": "显式配置",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2e79c0ac-bdbb-5795-bcb3-f579b8866f5f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.editor.explicit",
+    "value": "Explicitly configured",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3f78af5e-6a59-5e22-ad34-3318ebc9fb92",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.editor.inherit",
+    "value": "继承",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f1d917b5-da9b-5d58-a012-b554e5812a62",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.editor.inherit",
+    "value": "Inherit",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f4ca32d5-c78e-5c05-be5c-1f8071b865f6",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.editor.inheritValue",
+    "value": "继承（当前生效：{value}）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "51a22d25-8fc1-5786-8f31-f8cd39cfe47e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.editor.inheritValue",
+    "value": "Inherited (effective: {value})",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dd612a08-5ff4-57e8-9ab3-60343a0ee81d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.editor.explicitValue",
+    "value": "显式配置（{value}）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "abcec544-772e-56cc-9e79-29f00611ff46",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.editor.explicitValue",
+    "value": "Explicit (configured: {value})",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "30cc5a85-c6a8-56d6-b850-ba3694e92e21",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.editor.version",
+    "value": "版本 v{version}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e4c266a6-c276-54b5-b734-ca872a39f1fe",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.editor.version",
+    "value": "Version v{version}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "67686ca7-c064-5263-9d24-4f7ffa0868d5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.editor.updatedAt",
+    "value": "最近更新：{time}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "eb365194-3425-5e57-a22d-4b97f92b1cc6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.editor.updatedAt",
+    "value": "Last updated: {time}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7f6039ff-38c6-5672-99ee-1d5f7a135bb3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.editor.readOnlyHint",
+    "value": "当前账号只有只读权限，不能修改策略。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d50fea6f-1420-5f27-843d-dcf0616a692a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.editor.readOnlyHint",
+    "value": "This account only has read-only permission and cannot modify policies.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3ccbba90-5f22-5045-975b-11af0d4fb421",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.editor.constraintsHint",
+    "value": "注意：启用状态下必须要求设备证明与请求签名；admin 域原生端启用时还必须要求 MFA；onNewLogin=allow 时 maxSessions 必须大于 1。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7ab088b3-ca02-5d16-9a09-9f14e1ccbf63",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.editor.constraintsHint",
+    "value": "Note: enabled clients must require device proof and request signature; enabled admin native clients must also require MFA; when onNewLogin=allow, maxSessions must be greater than 1.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "692003e2-b524-581c-8ee3-bb55aae0b9b6",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.editor.noChanges",
+    "value": "没有可提交的策略变更",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0dd70524-26fb-5048-b4bd-260802af3207",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.editor.noChanges",
+    "value": "No policy changes to submit",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "00caf98f-8bd6-5e5f-93e0-627f8b28179d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.statusModal.titleEnable",
+    "value": "启用认证策略",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dc0b1622-2ece-55a0-8242-c0596f21e660",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.statusModal.titleEnable",
+    "value": "Enable Auth Policy",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "591dfea4-7323-57fe-9075-0942fa637207",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.statusModal.titleDisable",
+    "value": "停用认证策略",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f615dae4-d8f2-5670-b1e6-c40c46127a4f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.statusModal.titleDisable",
+    "value": "Disable Auth Policy",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3efa8d23-a5f2-57b3-a1fb-e91fd0eaff93",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.statusModal.hintEnable",
+    "value": "启用后该端将按当前生效策略承载会话。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3db13820-ddd9-5037-83d6-dbe77d3222dd",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.statusModal.hintEnable",
+    "value": "Once enabled, this client will serve sessions according to the effective policy.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8170c1d2-6bed-5e4b-919b-0948680a7ac0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.statusModal.hintDisable",
+    "value": "停用后该端将不再接受登录与会话；不能停用当前请求端，且 admin 域至少保留一个可用端。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9075f87a-0ad9-5f52-a76b-41dd100bf5be",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.statusModal.hintDisable",
+    "value": "Once disabled, this client will no longer accept logins or sessions. You cannot disable the current requesting client, and the admin realm must keep at least one enabled client.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3697280b-7843-53b1-a6f2-bdd52cb70dee",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.statusModal.reason",
+    "value": "变更原因",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7c3eea4d-b8bb-5d1a-a5c5-27058b14f994",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.statusModal.reason",
+    "value": "Change reason",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a326821b-5eaf-5baf-aec7-e24a2f59e53d",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.message.saveSuccess",
+    "value": "认证策略已更新",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ba799268-7659-5a4f-bab5-2820b8191ec0",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.message.saveSuccess",
+    "value": "Auth policy updated",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "73322937-1bc2-5694-bb1a-df90d680b956",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.message.statusSuccess",
+    "value": "策略状态已更新",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5c25ad68-b1dc-5082-a398-89cf85d27280",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.message.statusSuccess",
+    "value": "Policy status updated",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e2556df1-ecd7-5a14-9694-5518704a9463",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.message.requestError",
+    "value": "操作失败",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8badb39e-1a3c-5f4a-b7d4-7c0af45c10b0",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.message.requestError",
+    "value": "Operation failed",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a2b07ef4-e3cb-573f-8cba-c48a7621d944",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.message.detailError",
+    "value": "读取策略详情失败",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "96ed4ad6-4439-56e7-b2de-05aa0b6fd4ce",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.message.detailError",
+    "value": "Failed to load policy details",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "699e6ee1-1074-51c1-b970-84106f6914c1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.base.roleMode.switchable",
+    "value": "单角色切换（一次只使用当前角色）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "50dfc81c-1ba2-5780-a516-d8449c379a49",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.base.roleMode.switchable",
+    "value": "Switchable (use current role only)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c2e3b724-27a3-5f6b-aa5b-c6066527406c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.base.roleMode.combinable",
+    "value": "多角色合并（合并所有角色的权限）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ae471b10-7c63-5a70-8809-a8e8c74cdc3c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.base.roleMode.combinable",
+    "value": "Combinable (combine permissions of all roles)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3614dcb2-4aeb-5d9f-9872-521605221a83",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.base.switchRoleMode",
+    "value": "切换角色模式",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7a0e4f43-446d-58a9-b453-0313ece3ff76",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.base.switchRoleMode",
+    "value": "Switch Role Mode",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d28e114c-9c3a-50b6-bf0c-f6a6c7c70c31",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.base.switchRoleMode.confirm",
+    "value": "确定要切换角色模式吗？切换后将刷新权限并重新连接。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "62f0f8a4-6bb5-51e9-9b4d-d4f8d0e80638",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.base.switchRoleMode.confirm",
+    "value": "Switch role mode? Permissions will be refreshed and the connection re-established.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "89a6bb83-5f59-5ea4-a9bd-cff35ed4b46e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.loadFailed",
+    "value": "加载会话失败，请稍后重试",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "60451fcb-7734-50e0-b52d-b2bf21213c51",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.loadFailed",
+    "value": "Failed to load sessions. Please try again.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dc50d010-32dc-5951-8e93-745d287af500",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.confirmRevoke",
+    "value": "确定要撤销该会话吗？",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3eccd1f2-6506-56d9-87ca-e182d6a71c19",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.confirmRevoke",
+    "value": "Are you sure you want to revoke this session?",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "aaa987f0-8693-50b5-b7a1-1a0ec89002ff",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.confirmRevokeOthers",
+    "value": "确定要撤销其他设备的会话吗？",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "28a345dd-fe5e-5cb4-91f5-158dd1863520",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.confirmRevokeOthers",
+    "value": "Revoke all other sessions?",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "aaef3fbd-47fb-50c4-ae70-f2f0e1fc24c3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.confirmRevokeAll",
+    "value": "确定要撤销全部会话（包括当前会话）吗？",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "700c9139-dbb3-57c8-ab8e-be5e29cf842a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.confirmRevokeAll",
+    "value": "Revoke all sessions, including the current one?",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6f67f7d2-9e62-5622-a69c-48b5d13261d0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.revoked",
+    "value": "已撤销 {revoked} 个会话",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "71ca23b2-fd82-5c32-8e47-a3e7e78eb561",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.revoked",
+    "value": "Revoked {revoked} session(s)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "43d5ad6c-59e8-5653-a41f-7962e8ca7a5c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.keepCurrent",
+    "value": "保留当前会话",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "fd4f754d-9467-5091-8b6f-669d5f704929",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.keepCurrent",
+    "value": "Keep current session",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d8afd733-be54-5cdf-a8ca-55eff3741850",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.revokeAll",
+    "value": "撤销全部会话",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0defacbe-5393-5b43-9c51-82548a4467c2",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.revokeAll",
+    "value": "Revoke all sessions",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "07d05af4-b66a-5b59-8d42-2b755f61c00f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.readOnly",
+    "value": "只读访客不可管理登录会话",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ed596339-06b4-588f-961f-2e11f15bd638",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.readOnly",
+    "value": "Read-only visitors cannot manage sessions.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8602491f-8cd3-583b-bb59-51a365258367",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.empty",
+    "value": "暂无活跃会话",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8cad4517-0adf-5b3b-9d56-4d855f1f323b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.empty",
+    "value": "No active sessions",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "fccf4113-9852-55ff-9104-ae477e6fac36",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.revoke",
+    "value": "撤销会话",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cc39b443-a688-5b57-bfcc-87411d63bde4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.revoke",
+    "value": "Revoke",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "fb72c00d-0532-5c91-b47d-84049828d55b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.current",
+    "value": "当前",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "72ecf89c-8536-573b-8768-be39d0b99884",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.current",
+    "value": "Current",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2b62d465-7b6b-5139-94cc-c88f922d6039",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.realmClient",
+    "value": "域 / 客户端",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4d40fa3c-c8ed-5038-8590-425c331a8c7d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.realmClient",
+    "value": "Realm / Client",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "57faedad-6c27-5ada-aebd-fa14374b7105",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.expiresAt",
+    "value": "过期时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "16848718-89bb-5372-8ac8-b0d76643c43a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.expiresAt",
+    "value": "Expires At",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6743c2a3-99fc-544e-9549-aecd0b5f4818",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.absoluteExpiresAt",
+    "value": "绝对过期时间",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2ea2113c-3a70-5794-b72b-ae3dfb29e2de",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.absoluteExpiresAt",
+    "value": "Absolute Expiry",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "41ae8910-ce78-5e8d-a521-f30bd9e174ca",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.loadFailed",
+    "value": "加载 MFA 状态失败，请稍后重试",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "420d824b-2533-5d36-8b41-3ddc4037c990",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.loadFailed",
+    "value": "Failed to load MFA status. Please try again.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f809a5a7-98eb-44d3-afc3-0f7f613c8ab0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "security.verify.title1",
+    "value": "安全验证",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5a371ab4-bd16-4cad-8126-2827a0ee88d3",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "security.verify.title1",
+    "value": "Security verification",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1de98a27-81f6-4195-bb26-aa281ec25915",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "security.bind.title1",
+    "value": "绑定验证",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "be4475d4-36c9-459f-9f5d-6491c1e83b1a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "security.bind.title1",
+    "value": "Bind verification",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e05ec80d-fdf7-4e7c-897d-5b91291bbfd3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.auth.other.google",
+    "value": "使用Google账号登录/注册",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7fddbf3c-be84-43ea-9d93-7c621e5691ad",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.auth.other.google",
+    "value": "Use Google account to auth",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
   }
 ]

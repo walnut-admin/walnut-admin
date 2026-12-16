@@ -71,6 +71,12 @@ export interface IWalnutAdminConstAppSettingCapJSKeys {
 export interface IWalnutAdminConstAppSettingAuthEmailKeys {
   authEnable: number
   newUserSignup: number
+  /**
+   * admin realm 经邮箱 OTP 自助注册开关（BE-02，默认关闭）。
+   * `newUserSignup` 只开放 app realm 自助注册；admin 新账号必须由运营显式打开本开关，
+   * 且仍受端策略约束。旧 JSON 行缺该字段时按 `0`（关闭）读。
+   */
+  adminSignup: number
   sendEnable: number
   verifyFigure: number
   verifyTtl: number
@@ -84,6 +90,12 @@ export interface IWalnutAdminConstAppSettingAuthEmailKeys {
 export interface IWalnutAdminConstAppSettingAuthSmsKeys {
   authEnable: number
   newUserSignup: number
+  /**
+   * admin realm 经短信 OTP 自助注册开关（BE-02，默认关闭）。
+   * `newUserSignup` 只开放 app realm 自助注册；admin 新账号必须由运营显式打开本开关，
+   * 且仍受端策略约束。旧 JSON 行缺该字段时按 `0`（关闭）读。
+   */
+  adminSignup: number
   sendEnable: number
   verifyFigure: number
   verifyTtl: number
