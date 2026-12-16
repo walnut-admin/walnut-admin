@@ -10320,12 +10320,6 @@ export interface components {
         };
         SysUserMeDTOUpdateProfileRequest: {
             /**
-             * user name
-             * @description should be unique, used for normal password sign in
-             * @default null
-             */
-            userName: string;
-            /**
              * user nick name
              * @description feel free to change
              * @default null
