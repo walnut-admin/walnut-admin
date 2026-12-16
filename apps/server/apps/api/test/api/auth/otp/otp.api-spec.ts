@@ -222,7 +222,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
     await verifyCodeService.delVerifyCodeForVisitorCache(blockedIdentifier)
   })
 
-  it('脏 defaultRole=root：OTP 自动注册在建号前拒绝（40000），不产出 root junction', async () => {
+  it('脏 defaultRole=root：共享 OTP 入口不消费 admin defaultRole（app×Web 停用 40122，不产出 root junction）', async () => {
     const safeRoleId = WalnutAdminConstSafeRoleId[0]
     if (safeRoleId === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
     const dirtyIdentifier = `otp-dirty-role-${seed8}@example.com`
@@ -257,7 +257,8 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
       verifyCode: '135790',
     })
 
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
+    // 共享入口不再经 admin defaultRole 建号：app×admin-web 占位行停用 → 40122，且不建号
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
     const identityHash = app.get(SysUserIdentitySharedService).generateValueHash(dirtyIdentifier)
     const identities: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',

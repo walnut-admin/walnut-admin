@@ -57,7 +57,7 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
       `UPDATE auth_client_policy
           SET share_token = COALESCE($2, share_token),
               status = COALESCE($3, status)
-        WHERE client_type = $1`,
+        WHERE realm = 'admin' AND client_type = $1`,
       [clientType, patch.shareToken ?? null, patch.status ?? null],
     )
     clientPolicy().invalidate()
@@ -181,14 +181,14 @@ describe('F 段：登录/账号域多端矩阵（admin-desktop / 40121 / 40122 /
     expect(rows[0]?.c).toBe(0)
   })
 
-  it('身份一致性：admin 入口登录 app realm 用户 → 40121，且不建会话/RT 行', async () => {
+  it('admin-web 登录 app realm 用户 → (app, admin-web) 占位行停用 → 40122，且不建会话/RT 行', async () => {
     const beforeSessions: Array<{ c: number }> = await probe.pgDataSource.query(
       "SELECT count(*)::int AS c FROM auth_refresh_token WHERE user_id = $1 AND realm = 'app'",
       [appRealmFixture.userId],
     )
 
     const attempt = await attemptHttpOpaqueLoginWithClient(probe, app, appRealmFixture)
-    expect(attempt.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH)
+    expect(attempt.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
 
     const afterSessions: Array<{ c: number }> = await probe.pgDataSource.query(
       "SELECT count(*)::int AS c FROM auth_refresh_token WHERE user_id = $1 AND realm = 'app'",

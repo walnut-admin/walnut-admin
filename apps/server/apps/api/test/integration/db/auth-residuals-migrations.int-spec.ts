@@ -11,6 +11,7 @@ import { AuthDataCanon1793470000000 } from '../../../migrations/1793470000000-Au
 import { AdminMobileClientType1793520000000 } from '../../../migrations/1793520000000-AdminMobileClientType'
 import { AuthClientPolicyRealm1793550000000 } from '../../../migrations/1793550000000-AuthClientPolicyRealm'
 import { DropAdminMobileClient1793560000000 } from '../../../migrations/1793560000000-DropAdminMobileClient'
+import { AuthClientPolicyChannels1793570000000 } from '../../../migrations/1793570000000-AuthClientPolicyChannels'
 
 /**
  * 迁移在**本轮集成库**上的可重放 / 收敛性（不碰 dev 库；库名由 integration globalSetup 生成）。
@@ -117,6 +118,7 @@ async function restorePolicyRealmSchema(): Promise<void> {
   await normalizePolicyTable()
   await new AuthClientPolicyRealm1793550000000().up(pg)
   await new DropAdminMobileClient1793560000000().up(pg)
+  await new AuthClientPolicyChannels1793570000000().up(pg)
 
   await pg.query(
     `UPDATE auth_client_policy
@@ -130,6 +132,8 @@ async function restorePolicyRealmSchema(): Promise<void> {
             require_sign = NULL,
             require_cap = NULL,
             require_mfa = NULL,
+            allowed_login_channels = NULL,
+            require_mfa_setup = NULL,
             status = true,
             updated_at = now()
       WHERE (realm, client_type) IN (
@@ -145,6 +149,24 @@ async function restorePolicyRealmSchema(): Promise<void> {
     `UPDATE auth_client_policy
         SET on_new_login = 'replace'
       WHERE realm = 'app' AND client_type = 'miniapp'`,
+  )
+  await pg.query(
+    `UPDATE auth_client_policy
+        SET allow_concurrent = NULL,
+            share_token = NULL,
+            max_sessions = NULL,
+            on_new_login = NULL,
+            replace_scope = NULL,
+            absolute_ttl_seconds = NULL,
+            require_device = NULL,
+            require_sign = NULL,
+            require_cap = NULL,
+            require_mfa = NULL,
+            allowed_login_channels = NULL,
+            require_mfa_setup = NULL,
+            status = false,
+            updated_at = now()
+      WHERE realm = 'app' AND client_type IN ('admin-web', 'admin-desktop')`,
   )
 }
 
@@ -408,6 +430,9 @@ describe('179355 K7b 策略表 realm 化', () => {
         `UPDATE auth_client_policy SET status = false
           WHERE realm = 'admin' AND client_type IN ('miniapp', 'mobile-app')`,
       )
+      // 当前 (app, admin-web/desktop) 占位行让 client_type 跨 realm 重复；真实 revert
+      // 顺序会先跑 179357 down（删占位行 + 列），这里同样先撤销再回退 179355。
+      await new AuthClientPolicyChannels1793570000000().down(runner)
       await new AuthClientPolicyRealm1793550000000().down(runner)
 
       const columns: Array<{ column_name: string }> = await runner.query(

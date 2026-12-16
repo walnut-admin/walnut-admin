@@ -75,8 +75,8 @@ describe('F 段：刷新/轮换三通道 + 40122/40123/40124（真实 HTTP 全�
 
   async function setAdminWebPolicy(patch: { status?: boolean }): Promise<void> {
     await api.pgDataSource.query(
-      'UPDATE auth_client_policy SET status = COALESCE($2, status) WHERE client_type = $1',
-      ['admin-web', patch.status ?? null],
+      'UPDATE auth_client_policy SET status = COALESCE($2, status) WHERE realm = $3 AND client_type = $1',
+      ['admin-web', patch.status ?? null, 'admin'],
     )
     policy().invalidate()
   }

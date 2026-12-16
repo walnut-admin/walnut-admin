@@ -558,6 +558,7 @@ describe('B7c auth login chain (on real PG)', () => {
         emailA,
         'zh_CN',
         devId('b7c-otp-dev'),
+        'miniapp',
       )
       createdUserIds.push(payload.userId)
 
@@ -573,12 +574,14 @@ describe('B7c auth login chain (on real PG)', () => {
         emailA,
         'zh_CN',
         devId('b7c-otp-dev'),
+        'miniapp',
       )
       const second = await otpService.validateIdentity(
         'email',
         emailA,
         'zh_CN',
         devId('b7c-otp-dev'),
+        'miniapp',
       )
       createdUserIds.push(first.userId)
       expect(second.userId).toBe(first.userId)
@@ -598,6 +601,7 @@ describe('B7c auth login chain (on real PG)', () => {
           `b7c-otp-b-${seed.slice(0, 8)}@walnut.local`,
           'zh_CN',
           devId('b7c-otp-dev'),
+          'miniapp',
         ),
       ).rejects.toThrow(WalnutAdminExceptionSignupBanned)
     })
@@ -623,6 +627,7 @@ describe('B7c auth login chain (on real PG)', () => {
         emailA,
         'zh_CN',
         devId('b7c-otp-dev'),
+        'miniapp',
       )
       createdUserIds.push(loginPayload.userId)
 
@@ -634,6 +639,7 @@ describe('B7c auth login chain (on real PG)', () => {
         loginPayload,
         deviceId,
         pgDataSource.manager,
+        { clientType: 'miniapp', isBrowser: false, declared: true },
       )
 
       const decoded = await tokenService.decodeAccessToken(accessToken)

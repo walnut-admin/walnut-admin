@@ -25,6 +25,10 @@ const AUTH_2X_OWNERS = new Set([
   'libs/app-domain/src/error/error.controller.ts',
   // 准入决策 / 守卫 / JWT 内核 / 刷新 policy / OAuth state / wechat 账号域
   'libs/auth/src/modules/admission/auth-policy.service.ts',
+  // 纯 resolver（决策码由 policy service / registration 映射为受控异常）
+  'libs/auth/src/modules/admission/auth-policy.resolver.ts',
+  // OTP 注册决策：只在策略读取失败时抛 40122（与 admission policy 同一 owner）
+  'libs/auth/src/modules/otp/otp.service.ts',
   'libs/auth/src/modules/jwt/access-payload.validator.ts',
   'libs/auth/src/modules/jwt/jwt-access.guard.ts',
   'libs/auth/src/modules/refresh/shared/refresh.shared.service.ts',

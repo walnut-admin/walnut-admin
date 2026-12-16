@@ -327,6 +327,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unified auth capabilities (public read-only probe) */
+        get: operations["AuthCapabilitiesController_getCapabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/app/password/login": {
         parameters: {
             query?: never;
@@ -4951,6 +4968,65 @@ export interface components {
             otp: components["schemas"]["AppAuthOtpCapabilityDTO"];
             wechat: components["schemas"]["AppAuthWechatCapabilityDTO"];
         };
+        AuthCapabilitiesCarrierDTO: {
+            /** @enum {string} */
+            clientType: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
+            /**
+             * refresh token transport
+             * @enum {string}
+             */
+            refreshToken: "cookie" | "body";
+            /**
+             * CAP solver capability
+             * @enum {string|null}
+             */
+            capSolver?: "cap-js" | "cap-wx" | null;
+            /**
+             * request signing channel
+             * @enum {string}
+             */
+            sign: "browser" | "session";
+            /** has MFA factor UI */
+            mfaFactorUi: boolean;
+            /** has QR confirm UI */
+            qrConfirmUi: boolean;
+            /** has OPAQUE client runtime */
+            opaqueClient: boolean;
+        };
+        AuthCapabilitiesOtpDTO: {
+            sms: components["schemas"]["AppAuthChannelCapabilityDTO"];
+            email: components["schemas"]["AppAuthChannelCapabilityDTO"];
+        };
+        AuthCapabilitiesChannelEnabledDTO: {
+            enabled: boolean;
+        };
+        AuthCapabilitiesOAuthProvidersDTO: {
+            google: boolean;
+            github: boolean;
+            gitee: boolean;
+        };
+        AuthCapabilitiesOAuthDTO: {
+            enabled: boolean;
+            providers: components["schemas"]["AuthCapabilitiesOAuthProvidersDTO"];
+        };
+        AuthCapabilitiesChannelsDTO: {
+            otp: components["schemas"]["AuthCapabilitiesOtpDTO"];
+            opaque: components["schemas"]["AuthCapabilitiesChannelEnabledDTO"];
+            qr: components["schemas"]["AuthCapabilitiesChannelEnabledDTO"];
+            oauth: components["schemas"]["AuthCapabilitiesOAuthDTO"];
+            wechat: components["schemas"]["AppAuthWechatCapabilityDTO"];
+        };
+        AuthCapabilitiesRegistrationDTO: {
+            allowed: boolean;
+            /** @enum {string|null} */
+            targetRealm?: "admin" | "app" | null;
+            allowedRealms: ("admin" | "app")[];
+        };
+        AuthCapabilitiesDTO: {
+            carrier: components["schemas"]["AuthCapabilitiesCarrierDTO"];
+            channels: components["schemas"]["AuthCapabilitiesChannelsDTO"];
+            registration: components["schemas"]["AuthCapabilitiesRegistrationDTO"];
+        };
         AuthSuccessDTO: {
             accessToken: string;
             /**
@@ -7088,6 +7164,11 @@ export interface components {
              */
             absoluteTtlSeconds: "row" | "env" | "default" | "invalid";
             /**
+             * allowedLoginChannels source
+             * @enum {string}
+             */
+            allowedLoginChannels: "row" | "env" | "default" | "invalid";
+            /**
              * requireDevice source
              * @enum {string}
              */
@@ -7107,6 +7188,11 @@ export interface components {
              * @enum {string}
              */
             requireMfa: "row" | "env" | "default" | "invalid";
+            /**
+             * requireMfaSetup source
+             * @enum {string}
+             */
+            requireMfaSetup: "row" | "env" | "default" | "invalid";
             /**
              * status source
              * @enum {string}
@@ -7142,6 +7228,8 @@ export interface components {
             replaceScope: "same_client" | "all_clients";
             /** effective absolute session TTL (seconds) */
             absoluteTtlSeconds: number;
+            /** effective allowed login channels */
+            allowedLoginChannels: ("otp" | "opaque" | "app-password" | "wechat" | "oauth" | "qr")[];
             /** require device proof */
             requireDevice: boolean;
             /** require request signature */
@@ -7150,6 +7238,8 @@ export interface components {
             requireCap: boolean;
             /** require MFA */
             requireMfa: boolean;
+            /** require MFA setup (unbound users blocked) */
+            requireMfaSetup: boolean;
             /** client policy enabled */
             status: boolean;
             /** optimistic lock version (0 = inherited, no row) */
@@ -7187,6 +7277,8 @@ export interface components {
             replaceScope?: "same_client" | "all_clients" | null;
             /** absolute TTL seconds (null = inherit) */
             absoluteTtlSeconds?: number | null;
+            /** allowed login channels whitelist (null = inherit; [] = all disabled) */
+            allowedLoginChannels?: ("otp" | "opaque" | "app-password" | "wechat" | "oauth" | "qr")[] | null;
             /** require device (null = inherit) */
             requireDevice?: boolean | null;
             /** require signature (null = inherit) */
@@ -7195,6 +7287,8 @@ export interface components {
             requireCap?: boolean | null;
             /** require MFA (null = inherit) */
             requireMfa?: boolean | null;
+            /** require MFA setup (null = inherit) */
+            requireMfaSetup?: boolean | null;
             /** expected optimistic lock version (0 = row absent, upsert) */
             expectedVersion: number;
             /** why this policy changes (audit only, not stored on the row) */
@@ -11715,6 +11809,38 @@ export interface operations {
                 content: {
                     "application/json": {
                         data?: components["schemas"]["AppAuthCapabilitiesDTO"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    AuthCapabilitiesController_getCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unified auth capabilities (public read-only probe) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["AuthCapabilitiesDTO"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000

@@ -56,6 +56,8 @@ export interface ClientPolicyBaselineRow {
   requireSign: boolean | null
   requireCap: boolean | null
   requireMfa: boolean | null
+  allowedLoginChannels: string[] | null
+  requireMfaSetup: boolean | null
   status: boolean
   version: number
 }
@@ -75,7 +77,7 @@ export interface AuthPolicyFixture {
   setColumns: (
     realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
-    columns: Record<string, boolean | number | string | null>,
+    columns: Record<string, boolean | number | string | null | string[]>,
   ) => Promise<void>
 }
 
@@ -95,6 +97,8 @@ function samePolicyRow(a: ClientPolicyBaselineRow, b: ClientPolicyBaselineRow): 
     a.requireSign === b.requireSign &&
     a.requireCap === b.requireCap &&
     a.requireMfa === b.requireMfa &&
+    JSON.stringify(a.allowedLoginChannels) === JSON.stringify(b.allowedLoginChannels) &&
+    a.requireMfaSetup === b.requireMfaSetup &&
     a.status === b.status
   )
 }
@@ -116,6 +120,8 @@ async function capturePolicyRows(
             require_sign AS "requireSign",
             require_cap AS "requireCap",
             require_mfa AS "requireMfa",
+            allowed_login_channels AS "allowedLoginChannels",
+            require_mfa_setup AS "requireMfaSetup",
             status,
             version
        FROM auth_client_policy
@@ -156,8 +162,9 @@ export async function createAuthPolicyFixture(
           `INSERT INTO auth_client_policy
              (id, realm, client_type, allow_concurrent, share_token, max_sessions,
               on_new_login, replace_scope, absolute_ttl_seconds, require_device,
-              require_sign, require_cap, require_mfa, status, version)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+              require_sign, require_cap, require_mfa, allowed_login_channels,
+              require_mfa_setup, status, version)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
           [
             base.id,
             base.realm,
@@ -172,6 +179,8 @@ export async function createAuthPolicyFixture(
             base.requireSign,
             base.requireCap,
             base.requireMfa,
+            base.allowedLoginChannels,
+            base.requireMfaSetup,
             base.status,
             base.version,
           ],
@@ -189,8 +198,10 @@ export async function createAuthPolicyFixture(
                   require_sign = $10,
                   require_cap = $11,
                   require_mfa = $12,
-                  status = $13,
-                  version = $14,
+                  allowed_login_channels = $13,
+                  require_mfa_setup = $14,
+                  status = $15,
+                  version = $16,
                   updated_at = now()
             WHERE realm = $1 AND client_type = $2`,
           [
@@ -206,6 +217,8 @@ export async function createAuthPolicyFixture(
             base.requireSign,
             base.requireCap,
             base.requireMfa,
+            base.allowedLoginChannels,
+            base.requireMfaSetup,
             base.status,
             base.version,
           ],
@@ -232,7 +245,7 @@ export async function createAuthPolicyFixture(
   async function setColumns(
     realm: IWalnutAdminRealm,
     clientType: IWalnutAdminClientType,
-    columns: Record<string, boolean | number | string | null>,
+    columns: Record<string, boolean | number | string | null | string[]>,
   ): Promise<void> {
     const entries = Object.entries(columns)
     if (entries.length === 0) return
@@ -241,7 +254,11 @@ export async function createAuthPolicyFixture(
       `UPDATE auth_client_policy
           SET ${setSql}, version = version + 1, updated_at = now()
         WHERE realm = $1 AND client_type = $2`,
-      [realm, clientType, ...entries.map(([, value]) => value)],
+      [
+        realm,
+        clientType,
+        ...entries.map(([, value]) => (Array.isArray(value) ? JSON.stringify(value) : value)),
+      ],
     )
     invalidate?.(realm, clientType)
   }

@@ -1258,9 +1258,8 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
       )
     })
 
-    it('跨 realm：app 用户标识走 admin-web OTP → 40137（不建新用户）', async () => {
-      // K7c：admin 账号走 miniapp OTP 已合法（见 admin-native 专用套件）；
-      // 这里保留 app 账号跨到 admin-web 载体的负向断言（载体只承载 admin）。
+    it('app 用户标识走 admin-web OTP → 40122（app×Web 占位行停用，不建新用户）', async () => {
+      // admin-web 静态上限扩为双域，但 (app, admin-web) 占位行 status=false。
       const usersBefore = (await pg.query<{ c: number }>('SELECT count(*)::int AS c FROM sys_user'))
         .rows
 
@@ -1284,7 +1283,7 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
       })
       expectCode(
         verify,
-        WalnutAdminConstAppResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
         'app account admin-web otp verify',
       )
 

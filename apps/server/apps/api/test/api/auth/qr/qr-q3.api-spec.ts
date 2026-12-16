@@ -275,7 +275,7 @@ describe('Q3 · auth/qr 审计 / 限流 / 40109 / 指标 / canary（真实 HTTP 
           SET on_new_login = $2,
               max_sessions = COALESCE($3, max_sessions),
               status = true
-        WHERE client_type = $1`,
+        WHERE realm = 'admin' AND client_type = $1`,
       ['admin-web', patch.onNewLogin, patch.maxSessions ?? null],
     )
     app.get(AuthClientPolicyService).invalidate()
@@ -286,7 +286,7 @@ describe('Q3 · auth/qr 审计 / 限流 / 40109 / 指标 / canary（真实 HTTP 
     await web.pgDataSource.query(
       `UPDATE auth_client_policy
           SET on_new_login = 'reject', max_sessions = 5, status = true
-        WHERE client_type = 'admin-web'`,
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
     )
     app.get(AuthClientPolicyService).invalidate()
   }

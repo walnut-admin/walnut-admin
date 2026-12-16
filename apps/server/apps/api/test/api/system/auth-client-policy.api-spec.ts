@@ -39,6 +39,8 @@ interface PolicyView {
   requireSign: boolean
   requireCap: boolean
   requireMfa: boolean
+  requireMfaSetup: boolean
+  allowedLoginChannels: string[]
   status: boolean
   version: number
   updatedAt: string | null
@@ -100,20 +102,22 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
   }
 
   async function resetPolicies(): Promise<void> {
-    // 策略表是全局配置：按 K7c 基线重种 6 行（admin native 已启用）
+    // 策略表是全局配置：按 当前基线重种 8 行（app×admin-web/desktop 为 status=false 占位）
     await api.pgDataSource.query('DELETE FROM auth_client_policy')
     await api.pgDataSource.query(
       `INSERT INTO auth_client_policy
          (realm, client_type, allow_concurrent, share_token, max_sessions, on_new_login,
           replace_scope, absolute_ttl_seconds, require_device, require_sign,
-          require_cap, require_mfa, status, version)
+          require_cap, require_mfa, allowed_login_channels, require_mfa_setup, status, version)
        VALUES
-         ('admin', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('app', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('app', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`,
+         ('admin', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
+         ('app', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
+         ('app', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`,
     )
     // 179349（小程序微信）的显式档位：本批不拥有、但要恢复成集成库基线
     await api.pgDataSource.query(
@@ -244,6 +248,8 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
       'admin:admin-desktop',
       'admin:miniapp',
       'admin:mobile-app',
+      'app:admin-web',
+      'app:admin-desktop',
       'app:miniapp',
       'app:mobile-app',
     ])
@@ -281,13 +287,26 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
       ).toMatchObject({ status: true, requireMfa: false })
     }
 
+    // app × Web 占位行 status=false；新字段生效值与 sources 齐全
+    for (const clientType of [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const) {
+      const placeholder = await readPolicy(as(rootAuth), 'app', clientType)
+      expect(placeholder.status).toBe(false)
+      expect(placeholder.sources.status).toBe('row')
+      expect(placeholder.sources.allowedLoginChannels).toBe('default')
+      expect(placeholder.sources.requireMfaSetup).toBe('default')
+      expect(placeholder.allowedLoginChannels).toEqual(['otp', 'opaque', 'qr'])
+      expect(placeholder.requireMfaSetup).toBe(false)
+    }
+
     const read = await readPolicy(as(rootAuth), 'admin', 'admin-web')
     expect(read).toMatchObject({
       clientType: 'admin-web',
       realm: 'admin',
       maxSessions: 5,
       status: true,
+      requireMfaSetup: true,
     })
+    expect(read.allowedLoginChannels).toEqual(['otp', 'opaque', 'oauth', 'qr'])
   })
 
   it('developer 可写：version+1、source=row、同实例 resolve 立即生效、审计可见', async () => {
@@ -665,7 +684,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
     await api.pgDataSource.query(
       `UPDATE auth_client_policy
           SET status = false, version = version + 1, updated_at = now()
-        WHERE client_type = 'admin-web'`,
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
     )
     app.get(AuthClientPolicyService).invalidate(undefined, 'admin-web')
 

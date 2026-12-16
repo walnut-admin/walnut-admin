@@ -26,7 +26,7 @@ import { clearOtpSendQuota } from '../helpers/otp-abuse'
  * admin 行 require_cap=true 时 app 账号照常、admin 签发与既有 RT 轮换 40122 且不撤销；
  * app 行停用时 admin 正常、app 签发 40122。签发拒绝必须在 RT/session/MFA 写入之前。
  *
- * 策略表是全局配置：每个用例后恢复 K7c 六行基线并清进程内缓存。
+ * 策略表是全局配置：每个用例后恢复 K7c 八行基线（含 app×admin-web/desktop 停用占位）并清进程内缓存。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-realm-from-account-plan.md
  */
 
@@ -65,18 +65,20 @@ function decodeAccessToken(token: string): IDecodedAccessToken {
   return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as IDecodedAccessToken
 }
 
-/** K7c 基线：六行、配置列全 NULL、status=true */
+/** 当前基线：八行、配置列全 NULL；app×admin-web/desktop 为 status=false 占位 */
 const BASELINE_POLICY_ROWS = `INSERT INTO auth_client_policy
   (realm, client_type, allow_concurrent, share_token, max_sessions, on_new_login,
    replace_scope, absolute_ttl_seconds, require_device, require_sign,
-   require_cap, require_mfa, status, version)
+   require_cap, require_mfa, allowed_login_channels, require_mfa_setup, status, version)
  VALUES
-  ('admin', 'admin-web',   NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-  ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-  ('admin', 'miniapp',     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-  ('admin', 'mobile-app',  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-  ('app',   'miniapp',     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-  ('app',   'mobile-app',  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`
+  ('admin', 'admin-web',   NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+  ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+  ('admin', 'miniapp',     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+  ('admin', 'mobile-app',  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+  ('app',   'admin-web',   NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
+  ('app',   'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
+  ('app',   'miniapp',     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+  ('app',   'mobile-app',  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`
 
 describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 HTTP 全链）', () => {
   let app: NestExpressApplication
@@ -487,23 +489,35 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
   }
 
   // 断言清理口径本身不依赖 seed 片段大小写（email 里带 seed8）
-  it('测试基线完整性：六行策略均存在且 app:miniapp on_new_login=replace', async () => {
-    const rows: Array<{ realm: string; client_type: string; on_new_login: string | null }> =
-      await miniapp.pgDataSource.query(
-        'SELECT realm, client_type, on_new_login FROM auth_client_policy ORDER BY realm, client_type',
-      )
+  it('测试基线完整性：八行策略均存在且 app:miniapp on_new_login=replace', async () => {
+    const rows: Array<{
+      realm: string
+      client_type: string
+      on_new_login: string | null
+      status: boolean
+    }> = await miniapp.pgDataSource.query(
+      'SELECT realm, client_type, on_new_login, status FROM auth_client_policy ORDER BY realm, client_type',
+    )
 
-    expect(rows).toHaveLength(6)
+    expect(rows).toHaveLength(8)
     expect(
       rows.find((row) => row.realm === 'app' && row.client_type === 'miniapp')?.on_new_login,
     ).toBe('replace')
+    expect(rows.find((row) => row.realm === 'app' && row.client_type === 'admin-web')?.status).toBe(
+      false,
+    )
+    expect(
+      rows.find((row) => row.realm === 'app' && row.client_type === 'admin-desktop')?.status,
+    ).toBe(false)
 
-    // 基线审计：不引入未登记的策略行（六行 key 与 K7c 一致）
+    // 基线审计：不引入未登记的策略行（八行 key 与 一致）
     const expected = new Set([
       'admin:admin-web',
       'admin:admin-desktop',
       'admin:miniapp',
       'admin:mobile-app',
+      'app:admin-web',
+      'app:admin-desktop',
       'app:miniapp',
       'app:mobile-app',
     ])

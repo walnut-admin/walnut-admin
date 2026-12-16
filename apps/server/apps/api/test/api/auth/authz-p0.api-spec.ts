@@ -740,6 +740,16 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
       }),
     })
 
+    // 共享 OTP 入口不再自动建 admin 账号；这里预置一个 admin realm 的 visitor 用户，
+    // 保留「同一码第二次使用 → 40000 / visitor 访问 /auth/keys → 40106」的回归断言。
+    const identityShared = app.get(SysUserIdentitySharedService)
+    const userShared = app.get(SysUserSharedService)
+    const otpUser = await userShared.createForAuthUser(
+      { userName: `otp-${seed8}` },
+      api.pgDataSource.manager,
+    )
+    await identityShared.createIdentity(otpUser.id, 'emailAddress', 'login', otpIdentifier)
+
     // 直接种码（邮件队列在测试环境无 worker，等价于用户已收到）
     await verifyCodeService.setVerifyCodeForVisitorCache(otpIdentifier, 654321, 300, 'login')
 

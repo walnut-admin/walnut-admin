@@ -20,6 +20,7 @@ import { AuthController } from './auth.controller'
 import { AppAuthCapabilitiesController } from './modules/app/app-capabilities.controller'
 import { AppPasswordController } from './modules/app/app-password.controller'
 import { AppPasswordGuard } from './modules/app/app-password.guard'
+import { AuthCapabilitiesController } from './modules/app/auth-capabilities.controller'
 import { DeviceModule } from './modules/device/device.module'
 import { AuthGoogleController } from './modules/google/google.controller'
 import { AuthGoogleGuard } from './modules/google/google.guard'
@@ -78,6 +79,7 @@ import { WechatController } from './modules/wechat/wechat.controller'
   controllers: [
     AuthController,
     AppAuthCapabilitiesController,
+    AuthCapabilitiesController,
     AppPasswordController,
     AuthRefreshController,
     AuthSessionController,

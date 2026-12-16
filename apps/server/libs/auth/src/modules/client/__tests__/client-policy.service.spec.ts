@@ -1,4 +1,5 @@
 import { AUTH_METRIC_NAMES, AuthMetricsService, MetricsService } from '@walnut-server/observability'
+import { LoginChannel } from '@walnut/contract'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthClientPolicyService } from '../client-policy.service'
 
@@ -69,6 +70,8 @@ function policyRow(patch: Record<string, unknown>) {
     requireSign: null,
     requireCap: null,
     requireMfa: null,
+    allowedLoginChannels: null,
+    requireMfaSetup: null,
     status: true,
     version: 1,
     updatedAt: new Date('2026-12-12T00:00:00.000Z'),
@@ -103,10 +106,12 @@ describe('authClientPolicyService：逐字段优先级（row > env > default）'
       onNewLogin: 'default',
       replaceScope: 'default',
       absoluteTtlSeconds: 'default',
+      allowedLoginChannels: 'default',
       requireDevice: 'default',
       requireSign: 'default',
       requireCap: 'default',
       requireMfa: 'default',
+      requireMfaSetup: 'default',
       status: 'default',
     })
     expect(resolved).toMatchObject({ version: 0, updatedAt: null, raw: null })
@@ -666,5 +671,95 @@ describe('authClientPolicyService：读失败不缓存（BE-15）', () => {
     expect(cached.policy.maxSessions).toBe(8)
     // 成功结果恢复 60s 缓存
     expect(lookups).toBe(3)
+  })
+})
+
+describe('authClientPolicyService：新字段（allowed_login_channels / require_mfa_setup）', () => {
+  it('缺行默认：allowedLoginChannels 由静态策略推导；requireMfaSetup 按 realm 默认', async () => {
+    const service = makeService()
+
+    const adminWeb = await service.resolveWithSources('admin', 'admin-web')
+    expect(adminWeb.policy.allowedLoginChannels).toEqual([
+      LoginChannel.OTP,
+      LoginChannel.OPAQUE,
+      LoginChannel.OAUTH,
+      LoginChannel.QR,
+    ])
+    expect(adminWeb.policy.requireMfaSetup).toBe(true)
+    expect(adminWeb.sources.allowedLoginChannels).toBe('default')
+    expect(adminWeb.sources.requireMfaSetup).toBe('default')
+
+    const appMini = await service.resolveWithSources('app', 'miniapp')
+    expect(appMini.policy.allowedLoginChannels).toEqual([
+      LoginChannel.OTP,
+      LoginChannel.APP_PASSWORD,
+      LoginChannel.WECHAT,
+      LoginChannel.QR,
+    ])
+    expect(appMini.policy.requireMfaSetup).toBe(false)
+  })
+
+  it('行值：allowedLoginChannels 白名单只与静态默认取交集；[] = 全部禁用；source=row', async () => {
+    const narrowed = makeService({
+      row: policyRow({
+        realm: 'admin',
+        clientType: 'admin-web',
+        allowedLoginChannels: [LoginChannel.OTP, LoginChannel.WECHAT],
+        requireMfaSetup: true,
+      }),
+    })
+    const resolved = await narrowed.resolveWithSources('admin', 'admin-web')
+    // WECHAT 不在 admin-web admin 的静态允许集中 → 收窄掉
+    expect(resolved.policy.allowedLoginChannels).toEqual([LoginChannel.OTP])
+    expect(resolved.sources.allowedLoginChannels).toBe('row')
+    expect(resolved.policy.requireMfaSetup).toBe(true)
+    expect(resolved.sources.requireMfaSetup).toBe('row')
+
+    const empty = await makeService({
+      row: policyRow({
+        realm: 'app',
+        clientType: 'miniapp',
+        allowedLoginChannels: [],
+      }),
+    }).resolveWithSources('app', 'miniapp')
+    expect(empty.policy.allowedLoginChannels).toEqual([])
+    expect(empty.sources.allowedLoginChannels).toBe('row')
+  })
+
+  it('非法行值：allowedLoginChannels / requireMfaSetup 回落默认并记 invalid', async () => {
+    const resolved = await makeService({
+      row: policyRow({
+        allowedLoginChannels: ['otp', 'otp'],
+        requireMfaSetup: 'yes',
+      }),
+    }).resolveWithSources('admin', 'admin-web')
+
+    expect(resolved.sources.allowedLoginChannels).toBe('invalid')
+    expect(resolved.policy.allowedLoginChannels).toEqual([
+      LoginChannel.OTP,
+      LoginChannel.OPAQUE,
+      LoginChannel.OAUTH,
+      LoginChannel.QR,
+    ])
+    expect(resolved.sources.requireMfaSetup).toBe('invalid')
+    expect(resolved.policy.requireMfaSetup).toBe(true)
+  })
+
+  it('admin realm floor：require_mfa_setup=false 不能跌破域下限；app realm 允许显式开启', async () => {
+    const admin = await makeService({
+      row: policyRow({ requireMfaSetup: false }),
+    }).resolveWithSources('admin', 'admin-web')
+    expect(admin.policy.requireMfaSetup).toBe(true)
+    expect(admin.sources.requireMfaSetup).toBe('default')
+
+    const app = await makeService({
+      row: policyRow({
+        realm: 'app',
+        clientType: 'miniapp',
+        requireMfaSetup: true,
+      }),
+    }).resolveWithSources('app', 'miniapp')
+    expect(app.policy.requireMfaSetup).toBe(true)
+    expect(app.sources.requireMfaSetup).toBe('row')
   })
 })

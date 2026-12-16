@@ -5,6 +5,7 @@ import type {
   IWalnutAdminClientPolicyOnNewLogin,
   IWalnutAdminClientPolicyReplaceScope,
   IWalnutAdminClientType,
+  IWalnutAdminLoginChannel,
   IWalnutAdminRealm,
 } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
@@ -17,6 +18,7 @@ import {
 } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import {
+  CARRIER_REALM_CEILING,
   CLIENT_POLICY_MAX_ABSOLUTE_TTL_SECONDS,
   CLIENT_POLICY_MAX_SESSIONS_MAX,
   CLIENT_POLICY_MAX_SESSIONS_MIN,
@@ -27,7 +29,7 @@ import {
   ClientPolicyReplaceScope,
   ClientTypeList,
   DefaultClientType,
-  getClientProfile,
+  isValidAllowedLoginChannels,
   isWalnutAdminClientType,
   isWalnutAdminRealm,
 } from '@walnut/contract'
@@ -45,10 +47,12 @@ export const CLIENT_POLICY_CONFIG_FIELDS = [
   'onNewLogin',
   'replaceScope',
   'absoluteTtlSeconds',
+  'allowedLoginChannels',
   'requireDevice',
   'requireSign',
   'requireCap',
   'requireMfa',
+  'requireMfaSetup',
 ] as const
 
 export type IClientPolicyConfigField = (typeof CLIENT_POLICY_CONFIG_FIELDS)[number]
@@ -61,10 +65,12 @@ export interface IAuthClientPolicyUpdatePayload {
   onNewLogin?: IWalnutAdminClientPolicyOnNewLogin | null
   replaceScope?: IWalnutAdminClientPolicyReplaceScope | null
   absoluteTtlSeconds?: number | null
+  allowedLoginChannels?: IWalnutAdminLoginChannel[] | null
   requireDevice?: boolean | null
   requireSign?: boolean | null
   requireCap?: boolean | null
   requireMfa?: boolean | null
+  requireMfaSetup?: boolean | null
 }
 
 interface IClientPolicyAuditInput {
@@ -298,8 +304,16 @@ export class AuthClientPolicyAdminService {
       case 'requireSign':
       case 'requireCap':
       case 'requireMfa':
+      case 'requireMfaSetup':
         if (typeof value !== 'boolean') {
           throw new WalnutAdminExceptionRequestDataError(`${field} 必须是布尔值或 null`)
+        }
+        return
+      case 'allowedLoginChannels':
+        if (!isValidAllowedLoginChannels(value)) {
+          throw new WalnutAdminExceptionRequestDataError(
+            'allowedLoginChannels 必须是去重的 LoginChannel 枚举数组或 null',
+          )
         }
         return
       case 'maxSessions':
@@ -378,7 +392,7 @@ export class AuthClientPolicyAdminService {
     // 最后一个 app 端被停用会被掩盖。
     const hasOtherEnabled = ClientTypeList.some((candidate) => {
       if (candidate === clientType) return false
-      if (!getClientProfile(candidate).allowedRealms.includes(realm)) return false
+      if (!CARRIER_REALM_CEILING[candidate]?.includes(realm)) return false
       return explicitStatus.get(candidate) ?? true
     })
 

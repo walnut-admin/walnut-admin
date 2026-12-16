@@ -28,6 +28,10 @@ const CODE_OWNERS: Record<string, readonly string[]> = {
   ],
   '40122': [
     'libs/auth/src/modules/admission/auth-policy.service.ts',
+    // 纯 resolver：只产出受控决策码（40122）供 policy service / registration 消费
+    'libs/auth/src/modules/admission/auth-policy.resolver.ts',
+    // OTP 注册策略读取失败：共享入口 fail-closed（由 evaluateRegistration 决策 40122 映射）
+    'libs/auth/src/modules/otp/otp.service.ts',
     'libs/auth/src/modules/jwt/access-payload.validator.ts',
     'libs/auth/src/modules/refresh/shared/refresh.shared.service.ts',
     'libs/auth/src/modules/oauth/shared/oauth-state.service.ts',

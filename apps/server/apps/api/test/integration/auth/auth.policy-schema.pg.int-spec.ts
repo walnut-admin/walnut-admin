@@ -67,6 +67,8 @@ describe('179346 auth schema dedup (on real PG)', () => {
         'admin:admin-desktop',
         'admin:miniapp',
         'admin:mobile-app',
+        'app:admin-web',
+        'app:admin-desktop',
         'app:miniapp',
         'app:mobile-app',
       ]),
@@ -95,7 +97,12 @@ describe('179346 auth schema dedup (on real PG)', () => {
 
     const appRows = await policyRepo.findByRealm(Realm.APP)
     expect(new Set(appRows.map((row) => row.clientType))).toEqual(
-      new Set([ClientType.MINIAPP, ClientType.MOBILE_APP]),
+      new Set([
+        ClientType.ADMIN_WEB,
+        ClientType.ADMIN_DESKTOP,
+        ClientType.MINIAPP,
+        ClientType.MOBILE_APP,
+      ]),
     )
   })
 
@@ -227,7 +234,10 @@ describe('179346 auth schema dedup (on real PG)', () => {
                require_sign = true,
                require_cap = (client_type = 'admin-web'),
                require_mfa = false,
-               status = true`)
+               allowed_login_channels = NULL,
+               require_mfa_setup = NULL,
+               status = true
+         WHERE NOT (realm = 'app' AND client_type IN ('admin-web', 'admin-desktop'))`)
 
       const migrationRunner = pgDataSource.createQueryRunner()
       await migrationRunner.connect()
@@ -247,8 +257,8 @@ describe('179346 auth schema dedup (on real PG)', () => {
     })
 
     afterAll(async () => {
-      // 本 describe 会把六行改成显式值并重放 179350；结束时恢复 K7c 基线，
-      // 避免污染后续 integration / api spec（全列回 NULL，只留 app×miniapp=replace）。
+      // 本 describe 会把八行改成显式值并重放 179350；结束时恢复 K7c 八行基线（占位行停用），
+      // 避免污染后续 integration / api spec（配置列回 NULL，只留 app×miniapp=replace）。
       await pgDataSource.query(
         `UPDATE auth_client_policy
             SET allow_concurrent = NULL,
@@ -261,7 +271,12 @@ describe('179346 auth schema dedup (on real PG)', () => {
                 require_sign = NULL,
                 require_cap = NULL,
                 require_mfa = NULL,
-                status = true,
+                allowed_login_channels = NULL,
+                require_mfa_setup = NULL,
+                status = CASE
+                  WHEN realm = 'app' AND client_type IN ('admin-web', 'admin-desktop') THEN false
+                  ELSE true
+                END,
                 updated_at = now()`,
       )
       await pgDataSource.query(
@@ -306,6 +321,8 @@ describe('179346 auth schema dedup (on real PG)', () => {
         'require_sign',
         'require_cap',
         'require_mfa',
+        'allowed_login_channels',
+        'require_mfa_setup',
       ]) {
         expect(nullable.get(column), column).toBe('YES')
       }
@@ -356,11 +373,12 @@ describe('179346 auth schema dedup (on real PG)', () => {
       })
     })
 
-    it('k7c 行矩阵保留（六行），配置列全部 NULL（继承）', async () => {
+    it('行矩阵保留（八行），配置列全部 NULL（继承）；app×Web 占位行停用', async () => {
       const rows: Array<Record<string, unknown>> = await pgDataSource.query(
         `SELECT realm, client_type, status, version,
                 allow_concurrent, share_token, max_sessions, on_new_login, replace_scope,
-                absolute_ttl_seconds, require_device, require_sign, require_cap, require_mfa
+                absolute_ttl_seconds, require_device, require_sign, require_cap, require_mfa,
+                allowed_login_channels, require_mfa_setup
            FROM auth_client_policy ORDER BY realm, client_type`,
       )
 
@@ -369,12 +387,19 @@ describe('179346 auth schema dedup (on real PG)', () => {
         'admin:admin-web',
         'admin:miniapp',
         'admin:mobile-app',
+        'app:admin-desktop',
+        'app:admin-web',
         'app:miniapp',
         'app:mobile-app',
       ])
 
       for (const row of rows) {
-        expect(row.status).toBe(true)
+        const isP0Placeholder =
+          row.realm === Realm.APP &&
+          (row.client_type === 'admin-web' || row.client_type === 'admin-desktop')
+        expect(row.status, `${String(row.realm)}:${String(row.client_type)}.status`).toBe(
+          !isP0Placeholder,
+        )
         expect(Number(row.version)).toBeGreaterThanOrEqual(1)
 
         // 179349（小程序微信）只把 app realm 的 miniapp 配成 replace；
@@ -395,6 +420,8 @@ describe('179346 auth schema dedup (on real PG)', () => {
           'require_sign',
           'require_cap',
           'require_mfa',
+          'allowed_login_channels',
+          'require_mfa_setup',
         ]) {
           const expected = allowedExplicit[column] ?? null
           expect(row[column], `${String(row.realm)}:${String(row.client_type)}.${column}`).toEqual(
@@ -419,6 +446,9 @@ describe('179346 auth schema dedup (on real PG)', () => {
         const isAdminNative =
           realm === Realm.ADMIN &&
           (clientType === ClientType.MINIAPP || clientType === ClientType.MOBILE_APP)
+        const isP0Placeholder =
+          realm === Realm.APP &&
+          (clientType === ClientType.ADMIN_WEB || clientType === ClientType.ADMIN_DESKTOP)
 
         expect(resolved.policy).toMatchObject({
           clientType,
@@ -427,7 +457,8 @@ describe('179346 auth schema dedup (on real PG)', () => {
           onNewLogin: isAppMiniapp ? 'replace' : 'reject',
           requireCap: clientType === ClientType.ADMIN_WEB,
           requireMfa: isAdminNative,
-          status: true,
+          requireMfaSetup: realm === Realm.ADMIN,
+          status: !isP0Placeholder,
         })
         expect(resolved.sources.maxSessions).toBe('default')
         expect(resolved.sources.onNewLogin).toBe(isAppMiniapp ? 'row' : 'default')

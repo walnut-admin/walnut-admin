@@ -1,5 +1,5 @@
 import type { IWalnutAdminClientPolicy } from '@walnut/contract'
-import { ClientType, createDefaultClientPolicy } from '@walnut/contract'
+import { ClientType, createDefaultClientPolicy, LoginChannel } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { validateClientPolicyCandidate } from '../client-policy.validation'
 
@@ -84,5 +84,38 @@ describe('validateClientPolicyCandidate：单字段边界', () => {
       }),
     )
     expect(issues.some((issue) => issue.field === 'onNewLogin')).toBe(true)
+  })
+
+  it('allowedLoginChannels：合法枚举数组通过；重复 / 非枚举 / 静态不允许的通道 → issue', () => {
+    expect(
+      validateClientPolicyCandidate(candidate({ allowedLoginChannels: [LoginChannel.OTP] })),
+    ).toEqual([])
+
+    const duplicate = validateClientPolicyCandidate(
+      candidate({
+        allowedLoginChannels: [LoginChannel.OTP, LoginChannel.OTP] as never,
+      }),
+    )
+    expect(duplicate.some((issue) => issue.field === 'allowedLoginChannels')).toBe(true)
+
+    const bogus = validateClientPolicyCandidate(
+      candidate({ allowedLoginChannels: ['bogus' as never] }),
+    )
+    expect(bogus.some((issue) => issue.field === 'allowedLoginChannels')).toBe(true)
+
+    // WECHAT 只允许 app realm / miniapp；admin-web admin 上声明应被拒
+    const notStatic = validateClientPolicyCandidate(
+      candidate({ allowedLoginChannels: [LoginChannel.WECHAT] }),
+    )
+    expect(notStatic.some((issue) => issue.field === 'allowedLoginChannels')).toBe(true)
+  })
+
+  it('admin realm requireMfaSetup：status=true 不许 false；停用端可豁免', () => {
+    const active = validateClientPolicyCandidate(candidate({ requireMfaSetup: false }))
+    expect(active.some((issue) => issue.field === 'requireMfaSetup')).toBe(true)
+
+    expect(
+      validateClientPolicyCandidate(candidate({ status: false, requireMfaSetup: false })),
+    ).toEqual([])
   })
 })

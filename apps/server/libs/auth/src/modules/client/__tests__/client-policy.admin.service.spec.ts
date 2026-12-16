@@ -62,6 +62,8 @@ function row(patch: Row = {}): Row {
     requireSign: null,
     requireCap: null,
     requireMfa: null,
+    allowedLoginChannels: null,
+    requireMfaSetup: null,
     status: true,
     version: 1,
     createdAt: new Date('2026-12-01T00:00:00.000Z'),
@@ -231,6 +233,8 @@ describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）
       requireSign: null,
       requireCap: null,
       requireMfa: null,
+      allowedLoginChannels: null,
+      requireMfaSetup: null,
       status: true,
       version: 1,
     })
@@ -460,11 +464,13 @@ describe('authClientPolicyAdminService：updateStatus（启停 / 自锁）', () 
     expect(appView.status).toBe(false)
   })
 
-  it('rev-arch-08：app realm 只计可承载 app 的端 —— admin-web/desktop 缺省启用不掩盖最后一个 app 端', async () => {
+  it('p0：四端都可承载 app —— 其余三端显式停用后最后停用 app 端才 warn', async () => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
     try {
       const { service } = createHarness({
         rows: [
+          row({ realm: 'app', clientType: 'admin-web', status: false, version: 1 }),
+          row({ realm: 'app', clientType: 'admin-desktop', status: false, version: 1 }),
           row({ realm: 'app', clientType: 'miniapp', status: false, version: 1 }),
           row({ realm: 'app', clientType: 'mobile-app', status: true, version: 1 }),
         ],

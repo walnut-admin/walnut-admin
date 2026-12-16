@@ -316,7 +316,7 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
   })
 
   it('OTP 注册域与 spoof（BE-02）：默认 adminSignup=0 拒 admin 自注册，header 优先于 body/query，native 恒 app', async () => {
-    // body 声明 admin-web（无 header）→ 40108；不建 user / identity
+    // body 声明 admin-web（无 header）→ 40122（app×Web 占位停用）；不建 user / identity
     const bodySpoofEmail = `id-body-spoof-${seed8}@example.com`
     emails.add(bodySpoofEmail)
     await setOtpCode(bodySpoofEmail, '246810')
@@ -326,10 +326,12 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
       verifyCode: '246810',
       clientType: 'admin-web',
     })
-    expect(bodyOf(bodySpoof).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_SIGNUP_BANNED)
+    expect(bodyOf(bodySpoof).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+    )
     expect(await findUserIdByIdentity(bodySpoofEmail)).toBeUndefined()
 
-    // query 声明 admin-web → 40108；不建号
+    // query 声明 admin-web → 40122；不建号
     const querySpoofEmail = `id-query-spoof-${seed8}@example.com`
     emails.add(querySpoofEmail)
     await setOtpCode(querySpoofEmail, '246811')
@@ -339,10 +341,12 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
       { type: 'email', identifier: querySpoofEmail, verifyCode: '246811' },
     )
     expect(querySpoof.status).toBe(200)
-    expect(bodyOf(querySpoof).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_SIGNUP_BANNED)
+    expect(bodyOf(querySpoof).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+    )
     expect(await findUserIdByIdentity(querySpoofEmail)).toBeUndefined()
 
-    // 原生请求自报 header admin-web → 同样 40108（不能靠自报切 admin 域）
+    // 原生请求自报 header admin-web → 拒（不能靠自报切 admin 域）
     const headerSpoofEmail = `id-header-spoof-${seed8}@example.com`
     emails.add(headerSpoofEmail)
     await setOtpCode(headerSpoofEmail, '246812')
@@ -351,11 +355,12 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
       identifier: headerSpoofEmail,
       verifyCode: '246812',
     })
-    // 原生端无 CAP 通道：自报 admin-web 先被 CAP 义务拦（40116/40117），或到达注册闸 40108；均不建号
+    // 原生端无 CAP 通道：自报 admin-web 先被 CAP 义务拦（40116/40117），或到达注册/策略闸；均不建号
     expect([
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_INTERACTION_REQUIRED,
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_REFRESH_REQUIRED,
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_SIGNUP_BANNED,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
     ]).toContain(bodyOf(headerSpoof).code)
     expect(await findUserIdByIdentity(headerSpoofEmail)).toBeUndefined()
 
@@ -405,7 +410,8 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
     )
     expect(mobileRealm[0]?.realm).toBe('app')
 
-    // 显式 adminSignup=1：admin-web 声明的新账号才允许建 admin 域账号
+    // 共享登录入口不再因 adminSignup=1 自动创建 admin；
+    // admin-web 的 app 策略行为占位行停用 → 40122 且不建号。
     await withEmailSettings({ adminSignup: 1 }, async () => {
       const adminSignupEmail = `id-admin-signup-${seed8}@example.com`
       emails.add(adminSignupEmail)
@@ -420,15 +426,8 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
         },
         { 'x-client-type': 'admin-web' },
       )
-      expectOk(res, 'admin signup with adminSignup=1')
-      const data = bodyOf<{ accessToken: string }>(res).data
-      const userId = String(decodeJwtPayload(data.accessToken).userId)
-      createdUserIds.push(userId)
-      const rows: Array<{ realm: string }> = await pg().query(
-        'SELECT realm FROM sys_user WHERE id = $1',
-        [userId],
-      )
-      expect(rows[0]?.realm).toBe('admin')
+      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
+      expect(await findUserIdByIdentity(adminSignupEmail)).toBeUndefined()
     })
 
     // newUserSignup=0：app 域新账号也被拒 40108

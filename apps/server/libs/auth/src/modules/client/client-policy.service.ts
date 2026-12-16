@@ -6,6 +6,7 @@ import type {
   IWalnutAdminClientPolicyReplaceScope,
   IWalnutAdminClientPolicySource,
   IWalnutAdminClientType,
+  IWalnutAdminLoginChannel,
   IWalnutAdminRealm,
 } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
@@ -26,11 +27,13 @@ import {
   DefaultAbsoluteTtlSeconds,
   getRealmByClientType,
   isBrowserClientType,
+  isValidAllowedLoginChannels,
   isWalnutAdminClientType,
   isWalnutAdminRealm,
   Realm,
-  REALM_SECURITY_FLOOR,
+  REALM_POLICY,
   RealmList,
+  resolveAllowedLoginChannelsForClient,
 } from '@walnut/contract'
 import { formatClientPolicyDiagnostics } from './client-policy.diagnostics'
 import { resolveClientPolicyEnv } from './client-policy.env'
@@ -69,10 +72,12 @@ interface IClientPolicyRealmFloor {
   maxSessions: number
   onNewLogin: IWalnutAdminClientPolicyOnNewLogin
   absoluteTtlSeconds: number
+  allowedLoginChannels: readonly IWalnutAdminLoginChannel[] | null
   requireDevice: boolean
   requireSign: boolean
   requireCap: boolean
   requireMfa: boolean
+  requireMfaSetup: boolean
 }
 
 /**
@@ -304,7 +309,7 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
 
     const env = resolveClientPolicyEnv()
     const envValue =
-      policy.realm === 'admin' ? env.absoluteTtlAdmin.value : env.absoluteTtlApp.value
+      policy.realm === Realm.ADMIN ? env.absoluteTtlAdmin.value : env.absoluteTtlApp.value
 
     if (typeof envValue === 'number' && Number.isInteger(envValue) && envValue > 0) {
       return envValue
@@ -514,10 +519,27 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       field: 'absoluteTtlSeconds',
       rowPresent,
       rowValue: row?.absoluteTtlSeconds ?? null,
-      env: realm === 'admin' ? env.absoluteTtlAdmin : env.absoluteTtlApp,
+      env: realm === Realm.ADMIN ? env.absoluteTtlAdmin : env.absoluteTtlApp,
       // 行值 NULL 是「继承」而不是非法；0 / 负数 / 非整数 = 非法
       isValid: (value) => Number.isInteger(value) && value > 0,
       fallback: DefaultAbsoluteTtlSeconds[realm],
+    })
+    const allowedLoginChannels = this.resolveAllowedLoginChannelsField({
+      realm,
+      clientType,
+      rowPresent,
+      rowValue: row?.allowedLoginChannels ?? null,
+      fallback: defaults.allowedLoginChannels,
+    })
+    const requireMfaSetup = this.resolveField<boolean>({
+      clientType,
+      field: 'requireMfaSetup',
+      rowPresent,
+      rowValue: row?.requireMfaSetup ?? null,
+      // 新字段暂无 env 兜底：行值 > 默认（来源只可能 row / default / invalid）
+      env: { value: undefined, invalid: false },
+      isValid: bool,
+      fallback: defaults.requireMfaSetup,
     })
 
     const sources: IWalnutAdminClientPolicyFieldSources = {
@@ -527,10 +549,12 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       onNewLogin: onNewLogin.source,
       replaceScope: replaceScope.source,
       absoluteTtlSeconds: absoluteTtl.source,
+      allowedLoginChannels: allowedLoginChannels.source,
       requireDevice: requireDevice.source,
       requireSign: requireSign.source,
       requireCap: requireCap.source,
       requireMfa: requireMfa.source,
+      requireMfaSetup: requireMfaSetup.source,
       status: rowPresent ? ClientPolicySource.ROW : ClientPolicySource.DEFAULT,
     }
 
@@ -546,14 +570,41 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
         // 运行时轻量类型保持「行值或 null」；生效 TTL 由 resolveEffectiveAbsoluteTtl 另算
         absoluteTtlSeconds:
           absoluteTtl.source === ClientPolicySource.ROW ? absoluteTtl.value : null,
+        allowedLoginChannels: allowedLoginChannels.value,
         requireDevice: requireDevice.value,
         requireSign: requireSign.value,
         requireCap: requireCap.value,
         requireMfa: requireMfa.value,
+        requireMfaSetup: requireMfaSetup.value,
         status: rowPresent ? row.status : defaults.status,
       },
       sources,
     }
+  }
+
+  /** allowed_login_channels：NULL 继承静态默认；显式数组只允许收窄；非法回落默认并记 invalid */
+  private resolveAllowedLoginChannelsField(params: {
+    realm: IWalnutAdminRealm
+    clientType: IWalnutAdminClientType
+    rowPresent: boolean
+    rowValue: unknown
+    fallback: readonly IWalnutAdminLoginChannel[]
+  }): IClientPolicyFieldResolution<readonly IWalnutAdminLoginChannel[]> {
+    const { realm, clientType, rowPresent, rowValue, fallback } = params
+
+    if (rowPresent && rowValue !== null && rowValue !== undefined) {
+      if (isValidAllowedLoginChannels(rowValue)) {
+        return {
+          value: resolveAllowedLoginChannelsForClient(realm, clientType, rowValue),
+          source: ClientPolicySource.ROW,
+        }
+      }
+
+      this.logInvalid(clientType, 'allowedLoginChannels', 'row', rowValue)
+      return { value: fallback, source: ClientPolicySource.INVALID }
+    }
+
+    return { value: fallback, source: ClientPolicySource.DEFAULT }
   }
 
   /**
@@ -654,22 +705,35 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     policy: IWalnutAdminClientPolicy
     sources: IWalnutAdminClientPolicyFieldSources
   } {
-    if (policy.realm !== Realm.ADMIN || isBrowserClientType(policy.clientType)) {
+    const realmPolicy = REALM_POLICY[policy.realm]
+
+    if (realmPolicy === undefined) {
       return { policy, sources }
     }
 
-    const floor = REALM_SECURITY_FLOOR[Realm.ADMIN]
     const secured = { ...policy }
     const nextSources = { ...sources }
     let changed = false
 
-    for (const field of ['requireDevice', 'requireSign', 'requireMfa'] as const) {
-      if (floor[field] && !secured[field]) {
-        secured[field] = true
-        // 生效值来自 contract floor，不是行值：source 记 default 提醒运维「行里的 false 没生效」
-        nextSources[field] = ClientPolicySource.DEFAULT
-        changed = true
+    // admin 原生载体：MFA / device / sign 不允许被行值或 env 降档（浏览器保持既有档位）
+    if (!isBrowserClientType(policy.clientType)) {
+      const floor = realmPolicy.securityFloor
+
+      for (const field of ['requireDevice', 'requireSign', 'requireMfa'] as const) {
+        if (floor[field] && !secured[field]) {
+          secured[field] = true
+          // 生效值来自 contract floor，不是行值：source 记 default 提醒运维「行里的 false 没生效」
+          nextSources[field] = ClientPolicySource.DEFAULT
+          changed = true
+        }
       }
+    }
+
+    // admin 域默认要求绑定 MFA（mfaSetupRequired=true 是域下限，行值不能降）
+    if (realmPolicy.mfaSetupRequired && !secured.requireMfaSetup) {
+      secured.requireMfaSetup = true
+      nextSources.requireMfaSetup = ClientPolicySource.DEFAULT
+      changed = true
     }
 
     if (!changed) {
@@ -677,8 +741,8 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     }
 
     this.logger.warn(
-      `[AuthClientPolicy] realm=admin native ${policy.clientType} below security floor; ` +
-        `requireDevice/requireSign/requireMfa forced true`,
+      `[AuthClientPolicy] realm=${policy.realm} ${policy.clientType} below security floor; ` +
+        `floor fields forced tighter`,
     )
 
     return { policy: secured, sources: nextSources }
@@ -726,20 +790,29 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
             acc.absoluteTtlSeconds,
             this.resolveEffectiveAbsoluteTtl(policy),
           ),
+          allowedLoginChannels:
+            acc.allowedLoginChannels === null
+              ? policy.allowedLoginChannels
+              : acc.allowedLoginChannels.filter((channel) =>
+                  policy.allowedLoginChannels.includes(channel),
+                ),
           requireDevice: acc.requireDevice || policy.requireDevice,
           requireSign: acc.requireSign || policy.requireSign,
           requireCap: acc.requireCap || policy.requireCap,
           requireMfa: acc.requireMfa || policy.requireMfa,
+          requireMfaSetup: acc.requireMfaSetup || policy.requireMfaSetup,
         }),
         {
           allowConcurrent: true,
           maxSessions: Number.POSITIVE_INFINITY,
           onNewLogin: ClientPolicyOnNewLogin.ALLOW,
           absoluteTtlSeconds: Number.POSITIVE_INFINITY,
+          allowedLoginChannels: null,
           requireDevice: false,
           requireSign: false,
           requireCap: false,
           requireMfa: false,
+          requireMfaSetup: false,
         },
       )
 
@@ -754,10 +827,17 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
       replaceScope: base.replaceScope,
       absoluteTtlSeconds:
         floor.absoluteTtlSeconds < baseTtl ? floor.absoluteTtlSeconds : base.absoluteTtlSeconds,
+      allowedLoginChannels:
+        floor.allowedLoginChannels === null
+          ? base.allowedLoginChannels
+          : base.allowedLoginChannels.filter((channel) =>
+              floor.allowedLoginChannels!.includes(channel),
+            ),
       requireDevice: base.requireDevice || floor.requireDevice,
       requireSign: base.requireSign || floor.requireSign,
       requireCap: base.requireCap || floor.requireCap,
       requireMfa: base.requireMfa || floor.requireMfa,
+      requireMfaSetup: base.requireMfaSetup || floor.requireMfaSetup,
     }
 
     // 地板把哪个字段收紧了，就把它的 source 标成 row（来自同 realm 的配置行）
@@ -768,10 +848,14 @@ export class AuthClientPolicyService implements OnApplicationBootstrap {
     if (policy.onNewLogin !== base.onNewLogin) sources.onNewLogin = ClientPolicySource.ROW
     if (policy.absoluteTtlSeconds !== base.absoluteTtlSeconds)
       sources.absoluteTtlSeconds = ClientPolicySource.ROW
+    if (policy.allowedLoginChannels.length !== base.allowedLoginChannels.length)
+      sources.allowedLoginChannels = ClientPolicySource.ROW
     if (policy.requireDevice !== base.requireDevice) sources.requireDevice = ClientPolicySource.ROW
     if (policy.requireSign !== base.requireSign) sources.requireSign = ClientPolicySource.ROW
     if (policy.requireCap !== base.requireCap) sources.requireCap = ClientPolicySource.ROW
     if (policy.requireMfa !== base.requireMfa) sources.requireMfa = ClientPolicySource.ROW
+    if (policy.requireMfaSetup !== base.requireMfaSetup)
+      sources.requireMfaSetup = ClientPolicySource.ROW
 
     return { policy, sources }
   }

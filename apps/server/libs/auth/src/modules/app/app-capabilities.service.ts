@@ -1,8 +1,17 @@
+import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type {
+  IWalnutAdminAuthCapabilitiesSettings,
+  IWalnutAdminAuthResolverPolicyInput,
+} from '../admission/auth-policy.resolver'
 import type { IOtpType } from '../otp/const/otp.const'
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
 import { toSettingBoolean } from '@walnut-server/const/app/setting'
+import { DefaultClientType, isWalnutAdminClientType, Realm } from '@walnut/contract'
+import { resolveAuthCapabilities, toPolicySnapshot } from '../admission/auth-policy.resolver'
+import { AuthClientPolicyService } from '../client/client-policy.service'
+import { LoginIntentSettingService } from '../login-intent/login-intent.setting.service'
 import { OtpSettingService } from '../otp/otp.setting.service'
 import {
   AppAuthCapabilitiesDTO,
@@ -10,6 +19,14 @@ import {
   AppAuthOtpCapabilityDTO,
   AppAuthPasswordCapabilityDTO,
   AppAuthWechatCapabilityDTO,
+  AuthCapabilitiesCarrierDTO,
+  AuthCapabilitiesChannelEnabledDTO,
+  AuthCapabilitiesChannelsDTO,
+  AuthCapabilitiesDTO,
+  AuthCapabilitiesOAuthDTO,
+  AuthCapabilitiesOAuthProvidersDTO,
+  AuthCapabilitiesOtpDTO,
+  AuthCapabilitiesRegistrationDTO,
 } from './app-capabilities.dto'
 
 /**
@@ -26,6 +43,8 @@ export class AppAuthCapabilitiesService implements OnModuleInit {
     private readonly otpSettingService: OtpSettingService,
     private readonly appSettingsService: AppTechCacheAppSettingsService,
     private readonly configService: ConfigService,
+    private readonly clientPolicyService: AuthClientPolicyService,
+    private readonly loginIntentSettingService: LoginIntentSettingService,
   ) {}
 
   /**
@@ -94,6 +113,156 @@ export class AppAuthCapabilitiesService implements OnModuleInit {
         legacy: true,
       }),
     })
+  }
+
+  /**
+   * 统一能力探测（`GET /auth/capabilities`）：载体能力 + 通道公开可用性 +
+   * 注册策略摘要；只消费开关 / 策略行的布尔与枚举，绝不返回账号 / 密钥 / 模板。
+   */
+  async getUnifiedCapabilities(clientTypeInput?: IWalnutAdminClientType) {
+    const clientType = isWalnutAdminClientType(clientTypeInput)
+      ? clientTypeInput
+      : DefaultClientType
+
+    const settings = await this.readCapabilitiesSettings()
+    const [adminPolicy, appPolicy] = await Promise.all([
+      this.readCapabilitiesPolicy(Realm.ADMIN, clientType),
+      this.readCapabilitiesPolicy(Realm.APP, clientType),
+    ])
+
+    const unified = resolveAuthCapabilities({
+      clientType,
+      settings,
+      policies: { admin: adminPolicy, app: appPolicy },
+    })
+
+    return new AuthCapabilitiesDTO({
+      carrier: new AuthCapabilitiesCarrierDTO(unified.carrier),
+      channels: new AuthCapabilitiesChannelsDTO({
+        otp: new AuthCapabilitiesOtpDTO({
+          sms: new AppAuthChannelCapabilityDTO(unified.channels.otp.sms),
+          email: new AppAuthChannelCapabilityDTO(unified.channels.otp.email),
+        }),
+        opaque: new AuthCapabilitiesChannelEnabledDTO(unified.channels.opaque),
+        qr: new AuthCapabilitiesChannelEnabledDTO(unified.channels.qr),
+        oauth: new AuthCapabilitiesOAuthDTO({
+          enabled: unified.channels.oauth.enabled,
+          providers: new AuthCapabilitiesOAuthProvidersDTO(unified.channels.oauth.providers),
+        }),
+        wechat: new AppAuthWechatCapabilityDTO(unified.channels.wechat),
+      }),
+      registration: new AuthCapabilitiesRegistrationDTO(unified.registration),
+    })
+  }
+
+  /** 汇总 app 设置（读取失败按通道关闭 fail-closed） */
+  private async readCapabilitiesSettings(): Promise<IWalnutAdminAuthCapabilitiesSettings> {
+    const fallback = <T>(value: T): T => value
+
+    const safe = async <T>(read: () => Promise<T>, defaultValue: T): Promise<T> => {
+      try {
+        return await read()
+      } catch (error) {
+        this.logger.warn(
+          `[AppAuthCapabilities] settings read failed (fail-closed): ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
+        return fallback(defaultValue)
+      }
+    }
+
+    const [
+      smsEnabled,
+      smsSendEnabled,
+      smsSignup,
+      emailEnabled,
+      emailSendEnabled,
+      emailSignup,
+      opaqueConfig,
+      qrEnabled,
+      wechatConfig,
+      googleConfig,
+      githubConfig,
+      giteeConfig,
+    ] = await Promise.all([
+      safe(async () => this.otpSettingService.getAuthEnabled('sms'), false),
+      safe(async () => this.otpSettingService.getSendEnabled('sms'), false),
+      safe(async () => this.otpSettingService.getNewUserSignup('sms'), false),
+      safe(async () => this.otpSettingService.getAuthEnabled('email'), false),
+      safe(async () => this.otpSettingService.getSendEnabled('email'), false),
+      safe(async () => this.otpSettingService.getNewUserSignup('email'), false),
+      safe(async () => this.appSettingsService.getAuthOpaqueConfig(), {
+        authEnable: 0,
+        register: 0,
+        forget: 0,
+        change: 0,
+      }),
+      safe(async () => this.loginIntentSettingService.isQrEnabled(), false),
+      safe(async () => this.appSettingsService.getAuthWechatConfig(), {
+        authEnable: 0,
+        newUserSignup: 1,
+        loginLimit: 20,
+        loginTtl: 60,
+      }),
+      safe(async () => this.appSettingsService.getAuthOAuthGoogleConfig(), {
+        authEnable: 0,
+        newUserSignup: 0,
+      }),
+      safe(async () => this.appSettingsService.getAuthOAuthGitHubConfig(), {
+        authEnable: 0,
+        newUserSignup: 0,
+      }),
+      safe(async () => this.appSettingsService.getAuthOAuthGiteeConfig(), {
+        authEnable: 0,
+        newUserSignup: 0,
+      }),
+    ])
+
+    return {
+      otp: {
+        sms: {
+          enabled: smsEnabled,
+          sendEnabled: smsSendEnabled,
+          configured: this.isConfigured('sms'),
+          newUserSignup: smsSignup,
+        },
+        email: {
+          enabled: emailEnabled,
+          sendEnabled: emailSendEnabled,
+          configured: this.isConfigured('email'),
+          newUserSignup: emailSignup,
+        },
+      },
+      opaque: { enabled: toSettingBoolean(opaqueConfig.authEnable) },
+      qr: { enabled: qrEnabled },
+      oauth: {
+        providers: {
+          google: toSettingBoolean(googleConfig.authEnable),
+          github: toSettingBoolean(githubConfig.authEnable),
+          gitee: toSettingBoolean(giteeConfig.authEnable),
+        },
+      },
+      wechat: { enabled: toSettingBoolean(wechatConfig.authEnable) },
+    }
+  }
+
+  /** 读 `(realm, clientType)` 策略行；未装配 / 抛错按 readFailed=true（fail-closed） */
+  private async readCapabilitiesPolicy(
+    realm: IWalnutAdminRealm,
+    clientType: IWalnutAdminClientType,
+  ): Promise<IWalnutAdminAuthResolverPolicyInput> {
+    try {
+      const meta = await this.clientPolicyService.resolveWithMeta(realm, clientType)
+      return { policy: toPolicySnapshot(meta.policy), readFailed: meta.readFailed }
+    } catch (error) {
+      this.logger.warn(
+        `[AppAuthCapabilities] client policy read failed for ${realm}:${clientType}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+      return { policy: null, readFailed: true }
+    }
   }
 
   /** 供应商凭据是否就绪（存在性判断，不回值、不读模板配置） */

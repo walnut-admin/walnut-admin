@@ -45,21 +45,23 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
   let adminService: AuthClientPolicyAdminService
 
   async function resetRows(): Promise<void> {
-    // 策略表是全局配置：删掉本 spec 可能改过的行，再按 K7c 基线重种 6 行
-    // （配置全 NULL 继承；admin native 已启用）。
+    // 策略表是全局配置：删掉本 spec 可能改过的行，再按 当前基线重种 8 行
+    // （配置全 NULL 继承；admin native 已启用；app×Web 占位行停用）。
     await pgDataSource.query('DELETE FROM auth_client_policy')
     await pgDataSource.query(
       `INSERT INTO auth_client_policy
          (realm, client_type, allow_concurrent, share_token, max_sessions, on_new_login,
           replace_scope, absolute_ttl_seconds, require_device, require_sign,
-          require_cap, require_mfa, status, version)
+          require_cap, require_mfa, allowed_login_channels, require_mfa_setup, status, version)
        VALUES
-         ('admin', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('app', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('app', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`,
+         ('admin', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
+         ('app', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
+         ('app', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`,
     )
     // 179349（小程序微信）的显式档位：本批不拥有、但要恢复成集成库基线
     await pgDataSource.query(
@@ -245,6 +247,8 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
       requireSign: null,
       requireCap: null,
       requireMfa: null,
+      allowedLoginChannels: null,
+      requireMfaSetup: null,
       status: true,
       version: 1,
     })

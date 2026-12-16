@@ -4701,6 +4701,236 @@
         }
       }
     },
+    "/auth/capabilities": {
+      "get": {
+        "operationId": "AuthCapabilitiesController_getCapabilities",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Unified auth capabilities (public read-only probe)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AuthCapabilitiesDTO"
+                        },
+                        "code": {
+                          "type": "number",
+                          "allOf": [
+                            {
+                              "enum": [
+                                20000,
+                                40000,
+                                40001,
+                                40002,
+                                40003,
+                                40011,
+                                40012,
+                                40050,
+                                40051,
+                                40052,
+                                40053,
+                                40054,
+                                40055,
+                                40056,
+                                40057,
+                                40060,
+                                40061,
+                                40062,
+                                40063,
+                                40064,
+                                40065,
+                                40066,
+                                40099,
+                                40100,
+                                40101,
+                                40102,
+                                40103,
+                                40104,
+                                40105,
+                                40106,
+                                40107,
+                                40108,
+                                40109,
+                                40110,
+                                40111,
+                                40112,
+                                40113,
+                                40114,
+                                40115,
+                                40116,
+                                40117,
+                                40118,
+                                40119,
+                                40120,
+                                40121,
+                                40122,
+                                40123,
+                                40124,
+                                40131,
+                                40132,
+                                40133,
+                                40134,
+                                40135,
+                                40136,
+                                40137,
+                                40300,
+                                40400,
+                                40401,
+                                40402,
+                                40600,
+                                40601,
+                                40602,
+                                40603,
+                                40604,
+                                40605,
+                                40606,
+                                40607,
+                                40608,
+                                40609,
+                                40610,
+                                40666,
+                                40667,
+                                40800,
+                                42900,
+                                42901,
+                                50000,
+                                50001,
+                                50002,
+                                50003,
+                                50300,
+                                50301,
+                                50302,
+                                50303,
+                                50400,
+                                50500
+                              ]
+                            }
+                          ],
+                          "x-extensible-enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "summary": "Unified auth capabilities (public read-only probe)",
+        "tags": [
+          "auth/capabilities"
+        ],
+        "x-walnut-guards": {
+          "jwt": "free",
+          "device": "free",
+          "sign": "free",
+          "cap": "free",
+          "mfa": "required",
+          "lock": "required"
+        }
+      }
+    },
     "/auth/app/password/login": {
       "post": {
         "operationId": "AppPasswordController_login",
@@ -60986,6 +61216,201 @@
           "wechat"
         ]
       },
+      "AuthCapabilitiesCarrierDTO": {
+        "type": "object",
+        "properties": {
+          "clientType": {
+            "type": "string",
+            "enum": [
+              "admin-web",
+              "admin-desktop",
+              "miniapp",
+              "mobile-app"
+            ]
+          },
+          "refreshToken": {
+            "type": "string",
+            "title": "refresh token transport",
+            "enum": [
+              "cookie",
+              "body"
+            ]
+          },
+          "capSolver": {
+            "type": "string",
+            "title": "CAP solver capability",
+            "enum": [
+              "cap-js",
+              "cap-wx"
+            ],
+            "nullable": true
+          },
+          "sign": {
+            "type": "string",
+            "title": "request signing channel",
+            "enum": [
+              "browser",
+              "session"
+            ]
+          },
+          "mfaFactorUi": {
+            "type": "boolean",
+            "title": "has MFA factor UI"
+          },
+          "qrConfirmUi": {
+            "type": "boolean",
+            "title": "has QR confirm UI"
+          },
+          "opaqueClient": {
+            "type": "boolean",
+            "title": "has OPAQUE client runtime"
+          }
+        },
+        "required": [
+          "clientType",
+          "refreshToken",
+          "sign",
+          "mfaFactorUi",
+          "qrConfirmUi",
+          "opaqueClient"
+        ]
+      },
+      "AuthCapabilitiesOtpDTO": {
+        "type": "object",
+        "properties": {
+          "sms": {
+            "$ref": "#/components/schemas/AppAuthChannelCapabilityDTO"
+          },
+          "email": {
+            "$ref": "#/components/schemas/AppAuthChannelCapabilityDTO"
+          }
+        },
+        "required": [
+          "sms",
+          "email"
+        ]
+      },
+      "AuthCapabilitiesChannelEnabledDTO": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "AuthCapabilitiesOAuthProvidersDTO": {
+        "type": "object",
+        "properties": {
+          "google": {
+            "type": "boolean"
+          },
+          "github": {
+            "type": "boolean"
+          },
+          "gitee": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "google",
+          "github",
+          "gitee"
+        ]
+      },
+      "AuthCapabilitiesOAuthDTO": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "providers": {
+            "$ref": "#/components/schemas/AuthCapabilitiesOAuthProvidersDTO"
+          }
+        },
+        "required": [
+          "enabled",
+          "providers"
+        ]
+      },
+      "AuthCapabilitiesChannelsDTO": {
+        "type": "object",
+        "properties": {
+          "otp": {
+            "$ref": "#/components/schemas/AuthCapabilitiesOtpDTO"
+          },
+          "opaque": {
+            "$ref": "#/components/schemas/AuthCapabilitiesChannelEnabledDTO"
+          },
+          "qr": {
+            "$ref": "#/components/schemas/AuthCapabilitiesChannelEnabledDTO"
+          },
+          "oauth": {
+            "$ref": "#/components/schemas/AuthCapabilitiesOAuthDTO"
+          },
+          "wechat": {
+            "$ref": "#/components/schemas/AppAuthWechatCapabilityDTO"
+          }
+        },
+        "required": [
+          "otp",
+          "opaque",
+          "qr",
+          "oauth",
+          "wechat"
+        ]
+      },
+      "AuthCapabilitiesRegistrationDTO": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "targetRealm": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "app"
+            ],
+            "nullable": true
+          },
+          "allowedRealms": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "admin",
+                "app"
+              ]
+            }
+          }
+        },
+        "required": [
+          "allowed",
+          "allowedRealms"
+        ]
+      },
+      "AuthCapabilitiesDTO": {
+        "type": "object",
+        "properties": {
+          "carrier": {
+            "$ref": "#/components/schemas/AuthCapabilitiesCarrierDTO"
+          },
+          "channels": {
+            "$ref": "#/components/schemas/AuthCapabilitiesChannelsDTO"
+          },
+          "registration": {
+            "$ref": "#/components/schemas/AuthCapabilitiesRegistrationDTO"
+          }
+        },
+        "required": [
+          "carrier",
+          "channels",
+          "registration"
+        ]
+      },
       "AuthSuccessDTO": {
         "type": "object",
         "properties": {
@@ -65352,6 +65777,16 @@
             ],
             "title": "absoluteTtlSeconds source"
           },
+          "allowedLoginChannels": {
+            "type": "string",
+            "enum": [
+              "row",
+              "env",
+              "default",
+              "invalid"
+            ],
+            "title": "allowedLoginChannels source"
+          },
           "requireDevice": {
             "type": "string",
             "enum": [
@@ -65392,6 +65827,16 @@
             ],
             "title": "requireMfa source"
           },
+          "requireMfaSetup": {
+            "type": "string",
+            "enum": [
+              "row",
+              "env",
+              "default",
+              "invalid"
+            ],
+            "title": "requireMfaSetup source"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -65410,10 +65855,12 @@
           "onNewLogin",
           "replaceScope",
           "absoluteTtlSeconds",
+          "allowedLoginChannels",
           "requireDevice",
           "requireSign",
           "requireCap",
           "requireMfa",
+          "requireMfaSetup",
           "status"
         ]
       },
@@ -65471,6 +65918,21 @@
             "type": "number",
             "title": "effective absolute session TTL (seconds)"
           },
+          "allowedLoginChannels": {
+            "type": "array",
+            "title": "effective allowed login channels",
+            "items": {
+              "type": "string",
+              "enum": [
+                "otp",
+                "opaque",
+                "app-password",
+                "wechat",
+                "oauth",
+                "qr"
+              ]
+            }
+          },
           "requireDevice": {
             "type": "boolean",
             "title": "require device proof"
@@ -65486,6 +65948,10 @@
           "requireMfa": {
             "type": "boolean",
             "title": "require MFA"
+          },
+          "requireMfaSetup": {
+            "type": "boolean",
+            "title": "require MFA setup (unbound users blocked)"
           },
           "status": {
             "type": "boolean",
@@ -65519,10 +65985,12 @@
           "onNewLogin",
           "replaceScope",
           "absoluteTtlSeconds",
+          "allowedLoginChannels",
           "requireDevice",
           "requireSign",
           "requireCap",
           "requireMfa",
+          "requireMfaSetup",
           "status",
           "version",
           "updatedAt",
@@ -65595,6 +66063,22 @@
             "title": "absolute TTL seconds (null = inherit)",
             "nullable": true
           },
+          "allowedLoginChannels": {
+            "type": "array",
+            "title": "allowed login channels whitelist (null = inherit; [] = all disabled)",
+            "nullable": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "otp",
+                "opaque",
+                "app-password",
+                "wechat",
+                "oauth",
+                "qr"
+              ]
+            }
+          },
           "requireDevice": {
             "type": "boolean",
             "title": "require device (null = inherit)",
@@ -65613,6 +66097,11 @@
           "requireMfa": {
             "type": "boolean",
             "title": "require MFA (null = inherit)",
+            "nullable": true
+          },
+          "requireMfaSetup": {
+            "type": "boolean",
+            "title": "require MFA setup (null = inherit)",
             "nullable": true
           },
           "expectedVersion": {

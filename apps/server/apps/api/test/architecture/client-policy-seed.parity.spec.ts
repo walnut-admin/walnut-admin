@@ -1,4 +1,8 @@
-import type { IWalnutAdminClientPolicy, IWalnutAdminRealm } from '@walnut/contract'
+import type {
+  IWalnutAdminClientPolicy,
+  IWalnutAdminLoginChannel,
+  IWalnutAdminRealm,
+} from '@walnut/contract'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -8,6 +12,7 @@ import {
   getRealmByClientType,
   isWalnutAdminClientType,
   isWalnutAdminRealm,
+  LoginChannel,
   Realm,
 } from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
@@ -24,11 +29,19 @@ const LEGACY_SEED_PREFIXES = ['1793500000000-', '1793520000000-'] as const
 const WECHAT_MINIAPP_PREFIX = '1793490000000-'
 const REALM_SEED_PREFIX = '1793550000000-'
 const K7C_SEED_PREFIX = '1793560000000-'
+const CHANNELS_SEED_PREFIX = '1793570000000-'
 
 /** K7c 删除的种子键：admin-mobile 载体不再存在（历史迁移仍有它的行，最终状态没有） */
 const K7C_DELETED_KEYS = new Set(['admin:admin-mobile'])
 
-type SeedPolicyRow = Omit<IWalnutAdminClientPolicy, 'realm'> & { realm?: IWalnutAdminRealm }
+type SeedPolicyRow = Omit<
+  IWalnutAdminClientPolicy,
+  'realm' | 'allowedLoginChannels' | 'requireMfaSetup'
+> & {
+  realm?: IWalnutAdminRealm
+  allowedLoginChannels?: readonly IWalnutAdminLoginChannel[] | null
+  requireMfaSetup?: boolean | null
+}
 
 const CONFIG_FIELDS = [
   'allowConcurrent',
@@ -41,6 +54,8 @@ const CONFIG_FIELDS = [
   'requireSign',
   'requireCap',
   'requireMfa',
+  'allowedLoginChannels',
+  'requireMfaSetup',
 ] as const
 
 function readMigrationText(prefix: string): string {
@@ -58,10 +73,12 @@ function readRowsFromMigration(prefix: string): SeedPolicyRow[] {
     const match = pattern.exec(line)
     if (match === null) continue
     const row = JSON.parse(match[1] ?? '') as SeedPolicyRow
-    // 历史行没有 realm：按迁移 179355 的 legacy 回填映射还原最终库内形态
+    // 历史行没有 realm / 新列：按迁移 179355 回填映射与 NULL 缺省归一最终库内形态
     rows.push({
       ...row,
       realm: row.realm ?? getRealmByClientType(row.clientType),
+      allowedLoginChannels: row.allowedLoginChannels ?? null,
+      requireMfaSetup: row.requireMfaSetup ?? null,
     })
   }
 
@@ -109,6 +126,11 @@ function readSeedRows(): SeedPolicyRow[] {
     byKey.set(`${row.realm}:${row.clientType}`, row)
   }
 
+  // 追加 (app, admin-web / admin-desktop) 占位行（全 NULL + status=false）
+  for (const row of readRowsFromMigration(CHANNELS_SEED_PREFIX)) {
+    byKey.set(`${row.realm}:${row.clientType}`, row)
+  }
+
   // 179349 的生效行在 179350 归一之后仍保留（on_new_login='replace'）；纳入最终矩阵
   applyWechatMiniappEffect(byKey)
 
@@ -119,8 +141,8 @@ function seedKey(row: SeedPolicyRow): string {
   return `${row.realm}:${row.clientType}`
 }
 
-describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356）↔ contract 默认策略', () => {
-  it('六行矩阵：四端 × 允许域；admin-mobile 随 K7c 删除', () => {
+describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356 + 179357）↔ contract 默认策略', () => {
+  it('八行矩阵：四端 × 双域；admin-mobile 随 K7c 删除；新增 app×Web 占位行', () => {
     const rows = readSeedRows()
 
     expect(rows.map(seedKey).sort()).toEqual(
@@ -129,6 +151,8 @@ describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356
         'admin:admin-desktop',
         'admin:miniapp',
         'admin:mobile-app',
+        'app:admin-web',
+        'app:admin-desktop',
         'app:miniapp',
         'app:mobile-app',
       ].sort(),
@@ -140,7 +164,7 @@ describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356
     }
   })
 
-  it('k7c 后 admin native 已启用：除 179349 的 app×miniapp replace 外配置列全 NULL，status=true', () => {
+  it('p0 后：除 179349 的 app×miniapp replace 外配置列全 NULL；仅 app×Web 占位行 status=false', () => {
     for (const row of readSeedRows()) {
       for (const field of CONFIG_FIELDS) {
         const explicitWechatMiniapp =
@@ -150,7 +174,10 @@ describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356
         )
       }
 
-      expect(row.status, `${row.realm}:${row.clientType}.status`).toBe(true)
+      const isP0Placeholder =
+        row.realm === Realm.APP &&
+        (row.clientType === ClientType.ADMIN_WEB || row.clientType === ClientType.ADMIN_DESKTOP)
+      expect(row.status, `${row.realm}:${row.clientType}.status`).toBe(!isP0Placeholder)
     }
   })
 
@@ -224,10 +251,15 @@ describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356
         onNewLogin: 'reject',
         replaceScope: 'same_client',
         absoluteTtlSeconds: null,
+        allowedLoginChannels:
+          clientType === ClientType.MINIAPP
+            ? [LoginChannel.OTP, LoginChannel.QR]
+            : [LoginChannel.OTP, LoginChannel.OPAQUE, LoginChannel.QR],
         requireDevice: true,
         requireSign: true,
         requireCap: false,
         requireMfa: true,
+        requireMfaSetup: true,
         status: true,
       })
     }

@@ -3,6 +3,7 @@ import type {
   IWalnutAdminClientPolicyReplaceScope,
   IWalnutAdminClientPolicySource,
   IWalnutAdminClientType,
+  IWalnutAdminLoginChannel,
   IWalnutAdminRealm,
 } from '@walnut/contract'
 import {
@@ -24,6 +25,7 @@ import {
   ClientPolicyReplaceScope,
   ClientPolicySource,
   ClientType,
+  LoginChannel,
   Realm,
 } from '@walnut/contract'
 
@@ -60,6 +62,11 @@ export class AuthClientPolicySourcesDTO {
   absoluteTtlSeconds: IWalnutAdminClientPolicySource
 
   @WalnutAdminDecoratorFieldEnum(() => ClientPolicySource, {
+    swaggerOptions: { title: 'allowedLoginChannels source' },
+  })
+  allowedLoginChannels: IWalnutAdminClientPolicySource
+
+  @WalnutAdminDecoratorFieldEnum(() => ClientPolicySource, {
     swaggerOptions: { title: 'requireDevice source' },
   })
   requireDevice: IWalnutAdminClientPolicySource
@@ -78,6 +85,11 @@ export class AuthClientPolicySourcesDTO {
     swaggerOptions: { title: 'requireMfa source' },
   })
   requireMfa: IWalnutAdminClientPolicySource
+
+  @WalnutAdminDecoratorFieldEnum(() => ClientPolicySource, {
+    swaggerOptions: { title: 'requireMfaSetup source' },
+  })
+  requireMfaSetup: IWalnutAdminClientPolicySource
 
   @WalnutAdminDecoratorFieldEnum(() => ClientPolicySource, {
     swaggerOptions: { title: 'status source' },
@@ -130,6 +142,12 @@ export class AuthClientPolicyDTOView {
   })
   absoluteTtlSeconds: number
 
+  @WalnutAdminDecoratorFieldEnum(() => LoginChannel, {
+    isArray: true,
+    swaggerOptions: { title: 'effective allowed login channels' },
+  })
+  allowedLoginChannels: readonly IWalnutAdminLoginChannel[]
+
   @WalnutAdminDecoratorFieldBoolean({
     swaggerOptions: { title: 'require device proof' },
   })
@@ -149,6 +167,11 @@ export class AuthClientPolicyDTOView {
     swaggerOptions: { title: 'require MFA' },
   })
   requireMfa: boolean
+
+  @WalnutAdminDecoratorFieldBoolean({
+    swaggerOptions: { title: 'require MFA setup (unbound users blocked)' },
+  })
+  requireMfaSetup: boolean
 
   @WalnutAdminDecoratorFieldBoolean({
     swaggerOptions: { title: 'client policy enabled' },
@@ -232,6 +255,16 @@ export class AuthClientPolicyDTOUpdateRequest {
   })
   absoluteTtlSeconds?: number | null
 
+  @WalnutAdminDecoratorFieldEnum(() => LoginChannel, {
+    isArray: true,
+    validateOptions: { optional: true },
+    swaggerOptions: {
+      title: 'allowed login channels whitelist (null = inherit; [] = all disabled)',
+      nullable: true,
+    },
+  })
+  allowedLoginChannels?: IWalnutAdminLoginChannel[] | null
+
   @WalnutAdminDecoratorFieldBoolean({
     validateOptions: { optional: true },
     swaggerOptions: { title: 'require device (null = inherit)', nullable: true },
@@ -255,6 +288,12 @@ export class AuthClientPolicyDTOUpdateRequest {
     swaggerOptions: { title: 'require MFA (null = inherit)', nullable: true },
   })
   requireMfa?: boolean | null
+
+  @WalnutAdminDecoratorFieldBoolean({
+    validateOptions: { optional: true },
+    swaggerOptions: { title: 'require MFA setup (null = inherit)', nullable: true },
+  })
+  requireMfaSetup?: boolean | null
 
   @WalnutAdminDecoratorFieldNumber({
     validateOptions: { int: true, min: 0 },

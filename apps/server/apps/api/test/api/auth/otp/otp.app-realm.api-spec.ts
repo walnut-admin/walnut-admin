@@ -451,7 +451,7 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     expect(rows[0]?.user_id).toBe(adminFixture!.userId)
   })
 
-  it('跨 realm：app 用户标识走 admin OTP（admin-web 无声明）→ 40137，不签发 admin AT', async () => {
+  it('(app, admin-web) 占位行停用 → app 用户标识走 admin-web OTP 40122（不签发 admin AT）', async () => {
     await verifyCodeService.setVerifyCodeForVisitorCache(newEmail, 271828, 300, 'login')
 
     const res = await adminClient.anon('POST', adminClient.apiPath('/auth/otp/verify'), {
@@ -460,9 +460,7 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
       verifyCode: '271828',
     })
 
-    expect(bodyOf(res).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
-    )
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
     expect(bodyOf<{ accessToken?: string }>(res).data?.accessToken).toBeUndefined()
   })
 
@@ -630,6 +628,78 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     expect(raw).not.toMatch(/secret|password"\s*:\s*"/i)
   })
 
+  it('统一能力探测：公开只读（GET /auth/capabilities），返回载体能力 + 通道 + 注册摘要', async () => {
+    const mini = await nativeRequest('GET', '/auth/capabilities')
+    expectOk(mini, 'unified capabilities (miniapp)')
+    const miniData = bodyOf<{
+      carrier: {
+        clientType: string
+        refreshToken: string
+        capSolver: string | null
+        sign: string
+        mfaFactorUi: boolean
+        qrConfirmUi: boolean
+        opaqueClient: boolean
+      }
+      channels: {
+        otp: {
+          sms: { enabled: boolean; sendEnabled: boolean; configured: boolean }
+          email: { enabled: boolean; sendEnabled: boolean; configured: boolean }
+        }
+        opaque: { enabled: boolean }
+        qr: { enabled: boolean }
+        oauth: { enabled: boolean; providers: Record<string, boolean> }
+        wechat: { enabled: boolean; legacy: boolean }
+      }
+      registration: { allowed: boolean; targetRealm: string | null; allowedRealms: string[] }
+    }>(mini).data
+
+    expect(miniData.carrier).toMatchObject({
+      clientType: 'miniapp',
+      refreshToken: 'body',
+      capSolver: null,
+      sign: 'session',
+      opaqueClient: false,
+    })
+    expect(miniData.channels.opaque.enabled).toBe(false)
+    expect(miniData.channels.otp.email.enabled).toBe(true)
+    expect(miniData.channels.wechat.legacy).toBe(true)
+    expect(miniData.registration).toEqual({
+      allowed: true,
+      targetRealm: 'app',
+      allowedRealms: ['app'],
+    })
+
+    const web = await withoutCookies(async () =>
+      adminClient.unsigned('GET', adminClient.apiPath('/auth/capabilities'), undefined, {
+        'x-client-type': ClientType.ADMIN_WEB,
+      }),
+    )
+    expectOk(web, 'unified capabilities (admin-web)')
+    const webData = bodyOf<{
+      carrier: { clientType: string; refreshToken: string; capSolver: string | null }
+      channels: { oauth: { enabled: boolean; providers: Record<string, boolean> } }
+      registration: { allowed: boolean; targetRealm: string; allowedRealms: string[] }
+    }>(web).data
+
+    expect(webData.carrier).toMatchObject({
+      clientType: 'admin-web',
+      refreshToken: 'cookie',
+      capSolver: 'cap-js',
+    })
+    expect(typeof webData.channels.oauth.enabled).toBe('boolean')
+    // (app, admin-web) 占位行 status=false → 公开注册摘要不可用
+    expect(webData.registration).toEqual({
+      allowed: false,
+      targetRealm: 'app',
+      allowedRealms: ['app'],
+    })
+
+    const rawWeb = JSON.stringify(webData)
+    expect(rawWeb).not.toContain('@')
+    expect(rawWeb).not.toMatch(/secret|password"\s*:\s*"/i)
+  })
+
   it('BE-02 spoof：声明 admin-web 不能绕过 OTP 滥用冷却（全 realm 统一限流）', async () => {
     await restoreSettings!()
     restoreSettings = await overrideAppSettings(app, {
@@ -674,7 +744,7 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
       identifier: spoofEmail,
       verifyCode: '246810',
     })
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_SIGNUP_BANNED)
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
 
     const identities: Array<{ c: number }> = await adminClient.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
