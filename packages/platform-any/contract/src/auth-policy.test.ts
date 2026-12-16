@@ -111,7 +111,8 @@ describe('rEALM_POLICY：安全下限 / MFA / 失败语义 / 默认值', () => {
 })
 
 describe('lOGIN_CHANNEL_POLICY：通道 × realm / 载体 × 能力', () => {
-  it('最终矩阵：OTP/OPAQUE/QR 双域；OAuth admin；WeChat/app-password app', () => {
+  it('最终矩阵：OTP/OPAQUE/QR 双域；OAuth admin；WeChat app', () => {
+    expect(Object.values(LoginChannel)).toEqual(['otp', 'opaque', 'wechat', 'oauth', 'qr'])
     expect(LOGIN_CHANNEL_POLICY[LoginChannel.OTP].allowedRealms).toEqual([Realm.ADMIN, Realm.APP])
     expect(LOGIN_CHANNEL_POLICY[LoginChannel.OPAQUE].allowedRealms).toEqual([
       Realm.ADMIN,
@@ -120,8 +121,6 @@ describe('lOGIN_CHANNEL_POLICY：通道 × realm / 载体 × 能力', () => {
     expect(LOGIN_CHANNEL_POLICY[LoginChannel.QR].allowedRealms).toEqual([Realm.ADMIN, Realm.APP])
     expect(LOGIN_CHANNEL_POLICY[LoginChannel.OAUTH].allowedRealms).toEqual([Realm.ADMIN])
     expect(LOGIN_CHANNEL_POLICY[LoginChannel.WECHAT].allowedRealms).toEqual([Realm.APP])
-    expect(LOGIN_CHANNEL_POLICY[LoginChannel.APP_PASSWORD].allowedRealms).toEqual([Realm.APP])
-    expect(LOGIN_CHANNEL_POLICY[LoginChannel.APP_PASSWORD].deprecated).toBe(true)
 
     expect(LOGIN_CHANNEL_ALLOWED_REALMS).toEqual(
       Object.fromEntries(
@@ -167,8 +166,8 @@ describe('lOGIN_CHANNEL_POLICY：通道 × realm / 载体 × 能力', () => {
       'admin:mobile-app': ['otp', 'opaque', 'qr'],
       'app:admin-web': ['otp', 'opaque', 'qr'],
       'app:admin-desktop': ['otp', 'opaque', 'qr'],
-      'app:miniapp': ['otp', 'app-password', 'wechat', 'qr'],
-      'app:mobile-app': ['otp', 'opaque', 'app-password', 'qr'],
+      'app:miniapp': ['otp', 'wechat', 'qr'],
+      'app:mobile-app': ['otp', 'opaque', 'qr'],
     }
 
     for (const realm of RealmList) {

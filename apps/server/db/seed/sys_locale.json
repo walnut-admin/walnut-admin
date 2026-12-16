@@ -18832,22 +18832,6 @@
     "updated_at": "2026-12-16T00:00:00.000Z"
   },
   {
-    "id": "470785ce-d52d-499f-8ba5-75d33246523e",
-    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
-    "key": "sys.authPolicy.channel.appPassword",
-    "value": "App 密码（已废弃）",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
-    "id": "9a241e01-34fb-407a-801e-fbecf8667af6",
-    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
-    "key": "sys.authPolicy.channel.appPassword",
-    "value": "App password (deprecated)",
-    "created_at": "2026-12-16T00:00:00.000Z",
-    "updated_at": "2026-12-16T00:00:00.000Z"
-  },
-  {
     "id": "1a1c453e-8182-4813-a5a3-b60510f15bb6",
     "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
     "key": "sys.authPolicy.channel.wechat",

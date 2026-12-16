@@ -189,11 +189,13 @@ export function isBrowserCapability(clientType: IWalnutAdminClientType): boolean
   )
 }
 
-/** 登录通道（与 clientType 正交：同一个通道可以被多个载体使用） */
+/**
+ * 登录通道（与 clientType 正交：同一个通道可以被多个载体使用）。
+ * 历史 app-password 通道已随旧 `/auth/app/password/*` 硬切移除，不属于登录通道矩阵。
+ */
 export const LoginChannel = {
   OTP: 'otp',
   OPAQUE: 'opaque',
-  APP_PASSWORD: 'app-password',
   WECHAT: 'wechat',
   OAUTH: 'oauth',
   QR: 'qr',
@@ -280,8 +282,6 @@ export interface IWalnutAdminLoginChannelPolicy {
   allowedClientTypes: readonly IWalnutAdminClientType[] | null
   requiredCarrierCapabilities: readonly IWalnutAdminCarrierCapabilityKey[]
   registration: IWalnutAdminChannelRegistrationPolicy
-  /** 已废弃但保留兼容的通道（后续清理） */
-  deprecated?: boolean
 }
 
 const NO_REGISTRATION: IWalnutAdminChannelRegistrationPolicy = Object.freeze({
@@ -296,7 +296,8 @@ const APP_REGISTRATION: IWalnutAdminChannelRegistrationPolicy = Object.freeze({
 
 /**
  * 登录通道策略（§2.3 目标矩阵，所有者确认）：
- * OTP / OPAQUE / QR 双域；OAuth admin；WeChat app；app-password 为 deprecated legacy。
+ * OTP / OPAQUE / QR 双域；OAuth admin；WeChat app。
+ * 历史 app-password 通道已移除，不在本矩阵内。
  */
 export const LOGIN_CHANNEL_POLICY: Readonly<
   Record<IWalnutAdminLoginChannel, IWalnutAdminLoginChannelPolicy>
@@ -314,14 +315,6 @@ export const LOGIN_CHANNEL_POLICY: Readonly<
     allowedClientTypes: null,
     requiredCarrierCapabilities: Object.freeze(['opaqueClient'] as const),
     registration: NO_REGISTRATION,
-  }),
-  [LoginChannel.APP_PASSWORD]: Object.freeze({
-    channel: LoginChannel.APP_PASSWORD,
-    allowedRealms: Object.freeze([Realm.APP]),
-    allowedClientTypes: Object.freeze([ClientType.MINIAPP, ClientType.MOBILE_APP]),
-    requiredCarrierCapabilities: Object.freeze([]),
-    registration: NO_REGISTRATION,
-    deprecated: true,
   }),
   [LoginChannel.WECHAT]: Object.freeze({
     channel: LoginChannel.WECHAT,

@@ -7237,7 +7237,7 @@ export interface components {
             /** effective absolute session TTL (seconds) */
             absoluteTtlSeconds: number;
             /** effective allowed login channels */
-            allowedLoginChannels: ("otp" | "opaque" | "app-password" | "wechat" | "oauth" | "qr")[];
+            allowedLoginChannels: ("otp" | "opaque" | "wechat" | "oauth" | "qr")[];
             /** require device proof */
             requireDevice: boolean;
             /** require request signature */
@@ -7286,7 +7286,7 @@ export interface components {
             /** absolute TTL seconds (null = inherit) */
             absoluteTtlSeconds?: number | null;
             /** allowed login channels whitelist (null = inherit; [] = all disabled) */
-            allowedLoginChannels?: ("otp" | "opaque" | "app-password" | "wechat" | "oauth" | "qr")[] | null;
+            allowedLoginChannels?: ("otp" | "opaque" | "wechat" | "oauth" | "qr")[] | null;
             /** require device (null = inherit) */
             requireDevice?: boolean | null;
             /** require signature (null = inherit) */

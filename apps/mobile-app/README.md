@@ -2,10 +2,10 @@
 
 Vue 3 + Vite 的 web 内核 + Capacitor Android 壳。客户端只有一个载体：
 `x-client-type=mobile-app`，不再按构建期 target 产出 admin-mobile / app 两个包。
-完成设备登记、OTP 登录、native per-session 签名、body RT 与会话持久化；登录成功后由
-AT 的 realm 决定能力：admin realm 可走 MFA / 扫码确认，app realm 只有普通自助能力。
-密码 tab 仍只占位（B4）。AT/RT/sessionKey 与 signKey 在 Android Keystore 安全存储
-（AES-256-GCM，见「安全存储与备份」）。
+完成设备登记、OTP 登录、统一 OPAQUE 口令登录、native per-session 签名、body RT 与会话持久化；
+登录成功后由 AT 的 realm 决定能力：admin realm 可走 MFA / 扫码确认，app realm 只有普通自助能力。
+密码 tab 由 `GET /auth/capabilities` 的 `channels.opaque.enabled` 控制显隐（探测失败 fail-closed 隐藏）。
+AT/RT/sessionKey 与 signKey 在 Android Keystore 安全存储（AES-256-GCM，见「安全存储与备份」）。
 
 **服务端现状（K7c 已完成）**：服务端 `admin-mobile` 载体、策略行、签名通道与 e2e suite 已全部删除
 （无兼容层）；`miniapp` / `mobile-app` 的 `allowedRealms` 同时包含 `app` / `admin`，管理员账号
@@ -40,7 +40,9 @@ OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫�
 - 登录页不区分「管理员 App / 用户 App」：OTP 成功后若 AT realm 是 admin，读取 MFA
   状态并在需要时进入 TOTP / 备用码；app realm 直接进首页。扫码入口与 `/scan` 路由只对 admin
   realm 会话显示 / 放行。服务端 K7c 已放开 admin realm 与 QR 允许集；真机证据待补。
-- 密码 tab 仍按服务端 app-password 能力只做禁用占位；当前管理员走 OTP + MFA，不伪造密码登录。
+- 密码 tab 已从 app-password 切到统一 OPAQUE（`/auth/opaque/login/*`）：按
+  `GET /auth/capabilities` 的 `channels.opaque.enabled` 控制显隐，探测失败 fail-closed 隐藏；
+  管理员与 app 账号同一入口，登录后按 realm 分流 MFA / 普通会话。
 
 ### 请求 / 签名 / 会话
 
@@ -94,8 +96,8 @@ OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫�
 - **服务端 K7c 已完成（工作区；主会话验证中）**：`mobile-app` 同时承载 admin / app 账号域，
   管理员 OTP 后必须完成 MFA（否则业务端点 40115），扫码确认已放开。真实设备 /
   模拟器证据仍待补，不宣称真机全链已验收。
-- 管理员 OPAQUE 登录未接（先验证原生 WebView 的 WASM 可用性）；当前只做 OTP + MFA。
-- B4：密码 tab 只禁用占位，不渲染必败表单。
+- 管理员 OPAQUE 已接统一 `/auth/opaque/login/*`；原生 WebView 的 WASM / WebCrypto 真机可用性仍待验收。
+- 旧 B4 app-password 通道已硬切移除；密码 tab 走统一 OPAQUE，能力关闭或探测失败时不展示。
 - mobile-app 的 native 签名通道与 miniapp 共用；若服务端返回 40122，
   客户端保留会话并提示「签名通道未就绪」，不清态。
 
@@ -349,8 +351,8 @@ adb install -r infra/native/android/app/build/outputs/apk/debug/app-debug.apk
 
 ## 本批没做的
 
-- **B4**：app 账号密码登录 / 设置 / 修改；当前密码 tab 只禁用占位。
-- **管理员 OPAQUE**：待验证原生 WebView 的 WASM 可用性后再接；当前管理员走 OTP + MFA。
+- **B4 自助口令页**：密码设置 / 修改页面尚未接入移动端；登录已走统一 OPAQUE。
+- **管理员 OPAQUE**：已接统一 `/auth/opaque/login/*`，待原生 WebView WASM / WebCrypto 真机验收。
 - **真机证据**：登录 / MFA / 扫码 / Keystore 的模拟器与真机验收仍待补（服务端 K7c 已完成）。
 - iOS 工程与 CI；Android **debug** APK 已随 release tag 挂资产（M3），但 gradle 不进 PR CI。
 - `server.url` / API 地址的发布形态（P4 定 HTTPS 域名与 CORS 白名单）。

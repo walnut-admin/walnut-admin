@@ -65937,7 +65937,6 @@
               "enum": [
                 "otp",
                 "opaque",
-                "app-password",
                 "wechat",
                 "oauth",
                 "qr"
@@ -66083,7 +66082,6 @@
               "enum": [
                 "otp",
                 "opaque",
-                "app-password",
                 "wechat",
                 "oauth",
                 "qr"

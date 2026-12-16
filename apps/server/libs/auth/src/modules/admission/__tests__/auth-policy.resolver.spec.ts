@@ -31,7 +31,6 @@ const ALL_CLIENTS = [
 const ALL_CHANNELS = [
   LoginChannel.OTP,
   LoginChannel.OPAQUE,
-  LoginChannel.APP_PASSWORD,
   LoginChannel.WECHAT,
   LoginChannel.OAUTH,
   LoginChannel.QR,
@@ -64,24 +63,13 @@ describe('resolver · 登录入口全矩阵', () => {
               (clientType === ClientType.ADMIN_WEB || clientType === ClientType.ADMIN_DESKTOP)
           else if (channel === LoginChannel.WECHAT)
             expected = realm === Realm.APP && clientType === ClientType.MINIAPP
-          else if (channel === LoginChannel.APP_PASSWORD)
-            expected =
-              realm === Realm.APP &&
-              (clientType === ClientType.MINIAPP || clientType === ClientType.MOBILE_APP)
           else if (channel === LoginChannel.OPAQUE) expected = clientType !== ClientType.MINIAPP
 
           expect(decision.allow, `${realm}:${clientType}:${channel}`).toBe(expected)
 
           if (!expected) {
             expect(decision.code).toBe(40137)
-            expect(decision.gate).toBe(
-              channel === LoginChannel.OPAQUE ||
-                channel === LoginChannel.OAUTH ||
-                channel === LoginChannel.WECHAT ||
-                channel === LoginChannel.APP_PASSWORD
-                ? 'channel'
-                : 'channel',
-            )
+            expect(decision.gate).toBe('channel')
           }
         }
       }
@@ -173,14 +161,14 @@ describe('resolver · 登录入口全矩阵', () => {
       }),
     ).toMatchObject({ allow: false, reason: 'policy_disabled' })
 
-    // 白名单不能扩大静态矩阵：app-password 在 admin-web admin 仍被拒
+    // 白名单不能扩大静态矩阵：WeChat 在 admin-web admin 仍被拒（静态矩阵先于策略行）
     expect(
       resolveLoginEntry({
         realm: Realm.ADMIN,
         clientType: ClientType.ADMIN_WEB,
-        channel: LoginChannel.APP_PASSWORD,
+        channel: LoginChannel.WECHAT,
         policy: policyInput(Realm.ADMIN, ClientType.ADMIN_WEB, {
-          allowedLoginChannels: [LoginChannel.APP_PASSWORD],
+          allowedLoginChannels: [LoginChannel.WECHAT],
         }),
       }),
     ).toMatchObject({ allow: false, code: 40137 })

@@ -694,11 +694,18 @@ describe('authClientPolicyService：新字段（allowed_login_channels / require
     const appMini = await service.resolveWithSources('app', 'miniapp')
     expect(appMini.policy.allowedLoginChannels).toEqual([
       LoginChannel.OTP,
-      LoginChannel.APP_PASSWORD,
       LoginChannel.WECHAT,
       LoginChannel.QR,
     ])
     expect(appMini.policy.requireMfaSetup).toBe(false)
+
+    const appMobile = await service.resolveWithSources('app', 'mobile-app')
+    expect(appMobile.policy.allowedLoginChannels).toEqual([
+      LoginChannel.OTP,
+      LoginChannel.OPAQUE,
+      LoginChannel.QR,
+    ])
+    expect(appMobile.policy.requireMfaSetup).toBe(false)
   })
 
   it('行值：allowedLoginChannels 白名单只与静态默认取交集；[] = 全部禁用；source=row', async () => {

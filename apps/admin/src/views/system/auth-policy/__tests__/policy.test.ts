@@ -363,7 +363,7 @@ describe('认证策略：编辑态与部分更新载荷', () => {
     expect(validateLoginChannelsValue('otp')).not.toBeNull()
     expect(validateLoginChannelsValue(null)).not.toBeNull()
 
-    expect(orderLoginChannels(['qr', 'otp', 'app-password'])).toEqual(['otp', 'app-password', 'qr'])
+    expect(orderLoginChannels(['qr', 'otp', 'wechat'])).toEqual(['otp', 'wechat', 'qr'])
   })
 
   it('buildPolicyUpdateRequest 拒绝非法显式 allowedLoginChannels', () => {

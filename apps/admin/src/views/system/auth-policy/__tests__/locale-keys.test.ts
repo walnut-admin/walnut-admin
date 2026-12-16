@@ -123,7 +123,6 @@ describe('新增 UI 文案 key × sys_locale seed（REV-CLIENT-06）', () => {
       'sys.authPolicy.field.requireMfaSetup',
       'sys.authPolicy.channel.otp',
       'sys.authPolicy.channel.opaque',
-      'sys.authPolicy.channel.appPassword',
       'sys.authPolicy.channel.wechat',
       'sys.authPolicy.channel.oauth',
       'sys.authPolicy.channel.qr',

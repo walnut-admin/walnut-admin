@@ -127,11 +127,6 @@ export const POLICY_TEXTS = {
   fieldRequireMfa: ['sys.authPolicy.field.requireMfa', '要求 MFA', 'Require MFA'],
   channelOtp: ['sys.authPolicy.channel.otp', 'OTP 验证码', 'OTP'],
   channelOpaque: ['sys.authPolicy.channel.opaque', '口令登录', 'Password'],
-  channelAppPassword: [
-    'sys.authPolicy.channel.appPassword',
-    'App 密码（已废弃）',
-    'App password (deprecated)',
-  ],
   channelWechat: ['sys.authPolicy.channel.wechat', '微信登录', 'WeChat'],
   channelOauth: ['sys.authPolicy.channel.oauth', 'OAuth 登录', 'OAuth'],
   channelQr: ['sys.authPolicy.channel.qr', '扫码登录', 'QR code'],

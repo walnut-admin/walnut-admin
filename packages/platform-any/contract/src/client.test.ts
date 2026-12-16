@@ -109,11 +109,10 @@ describe('载体画像 CLIENT_PROFILES：四端矩阵', () => {
 })
 
 describe('登录通道允许域 LOGIN_CHANNEL_ALLOWED_REALMS：矩阵', () => {
-  it('otp / opaque / qr 双域；oauth admin；wechat / app-password app', () => {
+  it('otp / opaque / qr 双域；oauth admin；wechat app', () => {
     expect(LOGIN_CHANNEL_ALLOWED_REALMS).toEqual({
       [LoginChannel.OTP]: [Realm.ADMIN, Realm.APP],
       [LoginChannel.OPAQUE]: [Realm.ADMIN, Realm.APP],
-      [LoginChannel.APP_PASSWORD]: [Realm.APP],
       [LoginChannel.WECHAT]: [Realm.APP],
       [LoginChannel.OAUTH]: [Realm.ADMIN],
       [LoginChannel.QR]: [Realm.ADMIN, Realm.APP],
@@ -169,18 +168,16 @@ describe('assertChannelAllowsRealm：登录通道允许域', () => {
     )
   })
 
-  it('app-password / wechat 只服务 app', () => {
-    for (const channel of [LoginChannel.APP_PASSWORD, LoginChannel.WECHAT] as const) {
-      expect(() => assertChannelAllowsRealm(Realm.APP, channel)).not.toThrow()
+  it('wechat 只服务 app', () => {
+    expect(() => assertChannelAllowsRealm(Realm.APP, LoginChannel.WECHAT)).not.toThrow()
 
-      try {
-        assertChannelAllowsRealm(Realm.ADMIN, channel)
-        throw new Error('expected assertChannelAllowsRealm to throw')
-      } catch (error) {
-        expect(error).toBeInstanceOf(WalnutAdminRealmNotAllowedError)
-        expect((error as WalnutAdminRealmNotAllowedError).gate).toBe('channel')
-        expect((error as WalnutAdminRealmNotAllowedError).channel).toBe(channel)
-      }
+    try {
+      assertChannelAllowsRealm(Realm.ADMIN, LoginChannel.WECHAT)
+      throw new Error('expected assertChannelAllowsRealm to throw')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WalnutAdminRealmNotAllowedError)
+      expect((error as WalnutAdminRealmNotAllowedError).gate).toBe('channel')
+      expect((error as WalnutAdminRealmNotAllowedError).channel).toBe(LoginChannel.WECHAT)
     }
   })
 
@@ -274,10 +271,12 @@ describe('realm 安全下限 REALM_SECURITY_FLOOR：realm 安全下限（K7b/K7c
     )
     expect(createDefaultClientPolicy(Realm.APP, ClientType.MINIAPP).allowedLoginChannels).toEqual([
       LoginChannel.OTP,
-      LoginChannel.APP_PASSWORD,
       LoginChannel.WECHAT,
       LoginChannel.QR,
     ])
+    expect(
+      createDefaultClientPolicy(Realm.APP, ClientType.MOBILE_APP).allowedLoginChannels,
+    ).toEqual([LoginChannel.OTP, LoginChannel.OPAQUE, LoginChannel.QR])
     expect(createDefaultClientPolicy(Realm.APP, ClientType.ADMIN_WEB).allowedLoginChannels).toEqual(
       [LoginChannel.OTP, LoginChannel.OPAQUE, LoginChannel.QR],
     )

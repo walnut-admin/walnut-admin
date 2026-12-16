@@ -94,8 +94,6 @@ export function usePolicyText() {
         return tr('channelOtp')
       case LoginChannel.OPAQUE:
         return tr('channelOpaque')
-      case LoginChannel.APP_PASSWORD:
-        return tr('channelAppPassword')
       case LoginChannel.WECHAT:
         return tr('channelWechat')
       case LoginChannel.OAUTH:

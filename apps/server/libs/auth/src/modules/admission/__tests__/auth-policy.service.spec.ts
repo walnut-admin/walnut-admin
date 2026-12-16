@@ -540,12 +540,12 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
     }
   })
 
-  it('assertLoginEntryRealm：最终通道矩阵（OPAQUE/QR 双域 + 载体能力；OAuth admin；WeChat/app-password app）', () => {
+  it('assertLoginEntryRealm：最终通道矩阵（OPAQUE/QR 双域 + 载体能力；OAuth admin；WeChat app）', () => {
     expect(() =>
       createPolicy().assertLoginEntryRealm({
         userRealm: Realm.APP,
         clientType: ClientType.MINIAPP,
-        channel: LoginChannel.APP_PASSWORD,
+        channel: LoginChannel.WECHAT,
       }),
     ).not.toThrow()
 
@@ -553,7 +553,7 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
       createPolicy().assertLoginEntryRealm({
         userRealm: Realm.ADMIN,
         clientType: ClientType.ADMIN_WEB,
-        channel: LoginChannel.APP_PASSWORD,
+        channel: LoginChannel.WECHAT,
       }),
     ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
 
@@ -562,6 +562,14 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
         userRealm: Realm.ADMIN,
         clientType: ClientType.MINIAPP,
         channel: LoginChannel.WECHAT,
+      }),
+    ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
+
+    expect(() =>
+      createPolicy().assertLoginEntryRealm({
+        userRealm: Realm.APP,
+        clientType: ClientType.MINIAPP,
+        channel: 'bogus' as never,
       }),
     ).toThrow(WalnutAdminExceptionIdentityRealmConflict)
 
