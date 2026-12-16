@@ -5,22 +5,33 @@ import WIcon from '@walnut/ui/components/Icon/index'
 import { computed, useTemplateRef } from 'vue'
 import { homepage, urls } from '@/const/package-info'
 import { useAppConfirm } from '@/hooks/component/useConfirm'
+import { useAppFallbackI18n } from '@/locales/fallback'
 import { useAppI18n } from '@/locales/index'
 import { useAppRouterPush } from '@/router/index'
 
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
+import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
+import { isVisitorOnlyUser } from '@/utils/auth/visitor'
 import { openExternalLink } from '@/utils/window/open'
 import WAvatar from '@/views/me/components/avatar.vue'
 import SwitchRole from './switchRole.vue'
+import SwitchRoleMode from './switchRoleMode.vue'
 
 const { t } = useAppI18n()
+const { tr } = useAppFallbackI18n()
 const userStoreProfile = useAppStoreUserProfile()
+const userStorePermission = useAppStoreUserPermission()
 const userStoreAuth = useAppStoreUserAuth()
 
 const switchRoleRef = useTemplateRef('switchRoleRef')
+const switchRoleModeRef = useTemplateRef('switchRoleModeRef')
+
+const readOnlyVisitor = computed(() =>
+  isVisitorOnlyUser(userStoreProfile.profile, userStorePermission.permissions),
+)
 
 const dropdownOptions = computed<DropdownMixedOption[]>(() => [
   {
@@ -41,6 +52,17 @@ const dropdownOptions = computed<DropdownMixedOption[]>(() => [
     label: () => <span data-testid="header-switch-role-item">{t('app.base.switchRole')}</span>,
     icon: () => <WIcon icon="ant-design:user-switch-outlined"></WIcon>,
     show: userStoreProfile.getCurrentRoleModeIsSwitchable,
+  },
+
+  {
+    key: '4',
+    label: () => (
+      <span data-testid="header-switch-role-mode-item">
+        {tr('app.base.switchRoleMode', '切换角色模式', 'Switch Role Mode')}
+      </span>
+    ),
+    icon: () => <WIcon icon="ant-design:swap-outlined"></WIcon>,
+    show: !readOnlyVisitor.value,
   },
 
   {
@@ -67,6 +89,8 @@ const onSelect = withErrorBoundary('onSelect', async (val: string) => {
 
   if (val === '3') switchRoleRef.value?.onOpen()
 
+  if (val === '4') switchRoleModeRef.value?.onOpen()
+
   if (val === '98') await useAppRouterPush({ name: 'Me' })
 
   if (val === '99') {
@@ -89,4 +113,5 @@ const onSelect = withErrorBoundary('onSelect', async (val: string) => {
   </n-dropdown>
 
   <SwitchRole ref="switchRoleRef" />
+  <SwitchRoleMode ref="switchRoleModeRef" />
 </template>

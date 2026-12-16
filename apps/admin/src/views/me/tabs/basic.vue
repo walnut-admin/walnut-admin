@@ -1,8 +1,8 @@
 <script lang="ts" setup>
-import type { SystemUser } from '@walnut/api-types'
+import type { SystemUserProfileUpdateRequest } from '@/api/system/user_me'
 import type { WAvatarUploadInst } from '@/components/Business/AvatarUpload'
 import { DictTypeNameConst } from '@walnut/contract'
-import { omit, pick } from 'lodash-es'
+import { pick } from 'lodash-es'
 import { computed, ref, useTemplateRef } from 'vue'
 import { updateProfileAPI } from '@/api/system/user_me'
 import { useForm } from '@/components/UI/Form'
@@ -23,16 +23,14 @@ const userStoreProfile = useAppStoreUserProfile()
 const appStoreAdapter = useAppStoreAdapter()
 
 const avatarUploadRef = useTemplateRef<WAvatarUploadInst>('avatarUploadRef')
-const formData = ref<SystemUser>({
-  ...pick(userStoreProfile.profile, [
-    'id',
-    'userName',
-    'nickName',
-    'description',
-    'gender',
-    'avatar',
-  ]),
-} as SystemUser)
+
+// userName 仅作只读展示（BE-07：登录标识不可自助修改，提交载荷不含它）
+type ProfileFormData = SystemUserProfileUpdateRequest & { userName?: string }
+
+const formData = ref<ProfileFormData>({
+  ...pick(userStoreProfile.profile, ['userName', 'nickName', 'description', 'gender', 'avatar']),
+  nickName: userStoreProfile.profile.nickName ?? null,
+})
 
 const loading = ref(false)
 const tempAvatar = ref()
@@ -60,8 +58,11 @@ const [register, { validate }] = useForm<typeof formData.value>({
       type: 'Base:Input',
       formProp: {
         path: 'userName',
+        rule: false,
       },
-      componentProp: {},
+      componentProp: {
+        readonly: true,
+      },
     },
     {
       type: 'Base:Input',
@@ -113,7 +114,9 @@ const [register, { validate }] = useForm<typeof formData.value>({
             const isAvatarUploadSuccess = await avatarUploadRef.value?.onOSSUpload()
             if (!isAvatarUploadSuccess) return
 
-            await updateProfileAPI(omit(formData.value, ['id']))
+            await updateProfileAPI(
+              pick(formData.value, ['nickName', 'avatar', 'description', 'gender']),
+            )
             useAppMsgSuccess()
             await userStoreProfile.getProfile()
           } finally {

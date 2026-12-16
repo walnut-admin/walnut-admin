@@ -1,5 +1,6 @@
 import type { AuthOtpVerifyRequest } from '@walnut/api-types'
 import type { IOtpType } from '@walnut/contract/identity'
+import type { RoleModeType } from '@walnut/contract/role'
 import type { Ref } from 'vue'
 import type { IRequestPayload, LoginFormModel } from '@/api/request'
 import type { IStoreUser } from '@/store/types'
@@ -23,24 +24,24 @@ import {
 import { verifyWithOTPAPI } from '@/api/auth/otp'
 import { passwordForgetFinishAPI, passwordForgetStartAPI } from '@/api/auth/password'
 import { updatePasswordFinishAPI, updatePasswordStartAPI } from '@/api/system/user'
-import { switchRoleAPI } from '@/api/system/user_me'
+import { switchRoleAPI, switchRoleModeAPI } from '@/api/system/user_me'
 import { AppConstPersistKey } from '@/const/persistent'
 import { AppCoreFn1 } from '@/core'
 import { useAppMsgError } from '@/hooks/component/useMessage'
 import { sendUserMonitorBeacon } from '@/hooks/web/useMonitor'
 import { AppI18n } from '@/locales/index'
-import { AppRouter, useAppRouterPush } from '@/router/index'
-import { AppRootRoute } from '@/router/routes/builtin'
+import { appDynamicRoutes, useAppRouterPush } from '@/router/index'
 import { mainoutConst } from '@/router/routes/mainout'
 import { destroySocket } from '@/socket/instance'
 import { useAppStoreCachedViews } from '@/store/modules/app/app-cached-views'
 import { useAppStoreLock } from '@/store/modules/app/app-lock'
 import { useAppStoreMenu } from '@/store/modules/app/app-menu'
+import { useAppStoreRoute } from '@/store/modules/app/app-route'
 import { useAppStoreSecurity } from '@/store/modules/app/app-security'
 import { useAppStoreTab } from '@/store/modules/app/app-tab'
 import { useStoreCompCapJS } from '@/store/modules/component/comp-capjs'
 import { getAccessTokenRef, hydrateAccessTokenStorage } from '@/store/modules/user/access-token'
-import { executeRoleSwitch } from '@/store/modules/user/role-switch'
+import { executeRoleModeSwitch, executeRoleSwitch } from '@/store/modules/user/role-switch'
 import { publishSessionKey, publishSignout } from '@/store/modules/user/session-key-sync'
 import { clearSessionMarker, setSessionMarker } from '@/store/modules/user/session-marker'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
@@ -202,11 +203,38 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       await executeRoleSwitch(
         {
           destroySocket,
+          reconnectSocket: () => this.reconnectSocketAfterFailedSwitch(),
           requestSwitchRole: (id) => switchRoleAPI(id),
           executeAfterSwitchRole: () => this.ExecuteAfterSwitchRole(),
         },
         roleId,
       )
+    },
+
+    /**
+     * @description switch role mode (self): disconnect socket BEFORE PATCH
+     */
+    async SwitchRoleMode(roleMode: RoleModeType) {
+      await executeRoleModeSwitch(
+        {
+          destroySocket,
+          reconnectSocket: () => this.reconnectSocketAfterFailedSwitch(),
+          requestSwitchRoleMode: (mode) => switchRoleModeAPI(mode),
+          executeAfterSwitchRole: () => this.ExecuteAfterSwitchRole(),
+        },
+        roleMode,
+      )
+    },
+
+    /**
+     * 切换失败后的 socket 恢复：仅在仍持有 AT（未被拦截器登出清空）时重连；
+     * `setupSocket` 动态解析，保持 user-auth → socket/instance 的单向依赖。
+     */
+    async reconnectSocketAfterFailedSwitch() {
+      if (!this.getAccessToken) return
+
+      const { setupSocket } = await import('@/socket/index')
+      await setupSocket()
     },
 
     /**
@@ -218,9 +246,9 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
 
       const accessToken = await this.GetNewATWithRT()
 
-      // remove root route will remove all it's children
-      AppRouter.removeRoute(AppRootRoute.name!)
-      AppRouter.addRoute(AppRootRoute)
+      // 新角色的权限树由 AppCoreFn1 重建；先拆旧路由与动态认证页，避免旧角色路由残留
+      useAppStoreRoute().resetDynamicAuthRoutes()
+      appDynamicRoutes.teardown()
 
       await this.ExecuteCoreFnAfterAuth(accessToken)
     },
@@ -579,6 +607,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       const compStoreCapJS = useStoreCompCapJS()
       const appStoreCachedViews = useAppStoreCachedViews()
       const appStoreLock = useAppStoreLock()
+      const appStoreRoute = useAppStoreRoute()
       const userStorePreference = useAppStoreUserPreference()
       const appStoreSecurity = useAppStoreSecurity()
 
@@ -598,6 +627,11 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       } finally {
         // clear tokens
         this.clearTokens()
+
+        // remove dynamic permission routes + dynamic auth routes so stale paths 404
+        appDynamicRoutes.teardown()
+        appStoreRoute.resetDynamicAuthRoutes()
+        appStoreRoute.$reset()
 
         // clear session key
         appStoreSecurity.clearSessionKey()
