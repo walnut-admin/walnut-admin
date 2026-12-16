@@ -10,7 +10,7 @@ import type {
 } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 import type { IWalnutAdminClientPolicyResolved } from './client-policy.service'
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, Optional } from '@nestjs/common'
 import { runAfterCommit } from '@walnut-server/db'
 import {
   WalnutAdminExceptionDataStale,
@@ -34,10 +34,14 @@ import {
   isWalnutAdminRealm,
 } from '@walnut/contract'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
+import { canonicalScopeKey } from '../policy-center/policy-center.registry'
+import { PolicyCenterRepositoryService } from '../policy-center/repo/policy-center.repo.service'
 import { AuthClientPolicyService } from './client-policy.service'
 import { validateClientPolicyCandidate } from './client-policy.validation'
 import { AuthClientPolicyEntity } from './entity/client-policy.entity'
 import { AuthClientPolicyRepositoryService } from './repo/client-policy.repo.service'
+
+type IWalnutAdminClientPolicyRealm = IWalnutAdminRealm
 
 /** PATCH 可写的配置字段（`status` 走独立启停端点） */
 export const CLIENT_POLICY_CONFIG_FIELDS = [
@@ -82,6 +86,7 @@ interface IClientPolicyAuditInput {
   beforeVersion: number
   afterVersion: number
   status?: boolean
+  revisionId?: string
 }
 
 /**
@@ -102,6 +107,7 @@ export class AuthClientPolicyAdminService {
     private readonly policyService: AuthClientPolicyService,
     private readonly repo: AuthClientPolicyRepositoryService,
     private readonly authAudit: AuthAuditService,
+    @Optional() private readonly policyCenterRepo?: PolicyCenterRepositoryService,
   ) {}
 
   async list(): Promise<IWalnutAdminClientPolicyAdminView[]> {
@@ -158,6 +164,18 @@ export class AuthClientPolicyAdminService {
 
     const beforeVersion = resolved.version
     const afterVersion = await this.persist(resolved, dbPatch, expectedVersion, em)
+    const afterResolved = await this.policyService.resolveWithSources(realm, clientType, em)
+    const revisionId = await this.recordRevision({
+      realm,
+      clientType,
+      before: resolved,
+      after: afterResolved,
+      beforeVersion,
+      afterVersion,
+      actor,
+      reason,
+      em,
+    })
 
     await runAfterCommit(async () => {
       // R3-B1：本进程清缓存 + 广播其他实例（无总线时退化为各实例 60s TTL）
@@ -170,10 +188,11 @@ export class AuthClientPolicyAdminService {
         fields: explicitFields,
         beforeVersion,
         afterVersion,
+        ...(revisionId === undefined ? {} : { revisionId }),
       })
     })
 
-    return this.toAdminView(await this.policyService.resolveWithSources(realm, clientType, em))
+    return this.toAdminView(afterResolved)
   }
 
   /** 启停（与 update 同一套版本检查 / 审计；额外做自锁保护） */
@@ -207,6 +226,18 @@ export class AuthClientPolicyAdminService {
 
     const beforeVersion = resolved.version
     const afterVersion = await this.persist(resolved, { status }, expectedVersion, em, status)
+    const afterResolved = await this.policyService.resolveWithSources(realm, clientType, em)
+    const revisionId = await this.recordRevision({
+      realm,
+      clientType,
+      before: resolved,
+      after: afterResolved,
+      beforeVersion,
+      afterVersion,
+      actor,
+      reason,
+      em,
+    })
 
     await runAfterCommit(async () => {
       // R3-B1：本进程清缓存 + 广播其他实例（无总线时退化为各实例 60s TTL）
@@ -220,10 +251,11 @@ export class AuthClientPolicyAdminService {
         beforeVersion,
         afterVersion,
         status,
+        ...(revisionId === undefined ? {} : { revisionId }),
       })
     })
 
-    return this.toAdminView(await this.policyService.resolveWithSources(realm, clientType, em))
+    return this.toAdminView(afterResolved)
   }
 
   private async resolveOrThrow(
@@ -469,6 +501,69 @@ export class AuthClientPolicyAdminService {
     }
   }
 
+  /** 追加 policy center revision（同一事务 em；未装配 repository 的纯单测跳过） */
+  private async recordRevision(input: {
+    realm: IWalnutAdminClientPolicyRealm
+    clientType: IWalnutAdminClientType
+    before: IWalnutAdminClientPolicyResolved
+    after: IWalnutAdminClientPolicyResolved
+    beforeVersion: number
+    afterVersion: number
+    actor: IWalnutAdminAccessTokenPayload
+    reason: string
+    em?: EntityManager
+  }): Promise<string | undefined> {
+    if (this.policyCenterRepo === undefined) return undefined
+    const { realm, clientType } = input
+    const scope = { realm, clientType }
+    const scopeKey = canonicalScopeKey(scope)
+    let mode: 'enforce' | 'observe' = 'enforce'
+    try {
+      const modeRow = await this.policyCenterRepo.findPolicyMode(
+        'auth.client-policy',
+        scopeKey,
+        input.em,
+      )
+      if (
+        modeRow !== null &&
+        modeRow.mode === 'observe' &&
+        modeRow.expiresAt !== null &&
+        modeRow.expiresAt.getTime() > Date.now()
+      ) {
+        mode = 'observe'
+      }
+    } catch {
+      mode = 'enforce'
+    }
+    const revision = await this.policyCenterRepo.appendRevision(
+      {
+        kind: 'client-policy',
+        policyKey: 'auth.client-policy',
+        scope,
+        scopeKey,
+        before: this.snapshotPolicy(input.before),
+        after: this.snapshotPolicy(input.after),
+        actorId: input.actor.userId,
+        actorName: input.actor.userName ?? input.actor.userId,
+        reason: input.reason.trim(),
+        mode,
+        effectiveAt: new Date(),
+        expiresAt: null,
+        version: input.afterVersion,
+      },
+      input.em,
+    )
+    return revision.id
+  }
+
+  private snapshotPolicy(resolved: IWalnutAdminClientPolicyResolved): Record<string, unknown> {
+    return {
+      ...resolved.policy,
+      version: resolved.version,
+      updatedAt: resolved.updatedAt?.toISOString() ?? null,
+    }
+  }
+
   private toAdminView(
     resolved: IWalnutAdminClientPolicyResolved,
   ): IWalnutAdminClientPolicyAdminView {
@@ -495,6 +590,7 @@ export class AuthClientPolicyAdminService {
         beforeVersion: input.beforeVersion,
         afterVersion: input.afterVersion,
         ...(input.status === undefined ? {} : { status: input.status }),
+        ...(input.revisionId === undefined ? {} : { revisionId: input.revisionId }),
       },
     })
   }

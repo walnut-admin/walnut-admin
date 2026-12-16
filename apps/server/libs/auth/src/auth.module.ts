@@ -17,6 +17,7 @@ import { OAuthGitHubModule } from './modules/oauth/github/github.module'
 import { AuthOpaqueModule } from './modules/opaque/opaque.module'
 import { OtpModule } from './modules/otp/otp.module'
 import { AuthPasswordStrengthModule } from './modules/password-strength/password-strength.module'
+import { AuthPolicyCenterModule } from './modules/policy-center/policy-center.module'
 import { AuthRefreshModule } from './modules/refresh/refresh.module'
 import { AuthSessionManagementModule } from './modules/session/session-management.module'
 import { AuthSessionModule } from './modules/session/session.module'
@@ -43,6 +44,7 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
     AuthAdmissionModule,
 
     AuthClientModule,
+    AuthPolicyCenterModule,
     SysMenuSharedModule,
     AuthSessionModule,
     AuthSessionManagementModule,
@@ -76,6 +78,7 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
     AuthAdmissionModule,
     AuthContextModule,
     AuthClientModule,
+    AuthPolicyCenterModule,
     AuthSignoutModule,
     SysMenuSharedModule,
     AuthSessionModule,

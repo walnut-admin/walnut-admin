@@ -26,9 +26,9 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     method: 'POST',
     route: '/auth/opaque/login/start',
     flow: 'login',
-    // 统一 OPAQUE 登录（admin + app 双域）：miniapp 不具备 OPAQUE 客户端能力。
+    // 统一 OPAQUE 登录（admin + app 双域）：四端均具备 OPAQUE 客户端能力（miniapp 经 WXWebAssembly 适配）。
     realms: ['admin', 'app'],
-    clientTypes: ['admin-web', 'admin-desktop', 'mobile-app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/opaque',
   },
   {
@@ -37,7 +37,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/opaque/login/finish',
     flow: 'login',
     realms: ['admin', 'app'],
-    clientTypes: ['admin-web', 'admin-desktop', 'mobile-app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/opaque',
   },
   {
@@ -46,7 +46,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/opaque/login/client-error',
     flow: 'login',
     realms: ['admin', 'app'],
-    clientTypes: ['admin-web', 'admin-desktop', 'mobile-app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/opaque',
   },
   {
@@ -79,14 +79,13 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     owner: 'auth/opaque',
   },
   {
-    // 口令找回（send / start / finish）：admin + app 双域匿名恢复入口；
-    // 不开放 miniapp（无 OPAQUE 客户端能力 / 找回 UI）。
+    // 口令找回（send / start / finish）：admin + app 双域匿名恢复入口（四端）。
     handler: 'AuthOpaqueUserController.passwordForgetSend',
     method: 'POST',
     route: '/auth/opaque/user/password/forget/send',
     flow: 'login',
     realms: ['admin', 'app'],
-    clientTypes: ['admin-web', 'admin-desktop', 'mobile-app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/opaque',
   },
   {
@@ -95,7 +94,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/opaque/user/password/forget/start',
     flow: 'login',
     realms: ['admin', 'app'],
-    clientTypes: ['admin-web', 'admin-desktop', 'mobile-app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/opaque',
   },
   {
@@ -104,7 +103,7 @@ export const AUTH_ENTRY_REGISTRY: readonly IAuthEntryRegistryItem[] = [
     route: '/auth/opaque/user/password/forget/finish',
     flow: 'login',
     realms: ['admin', 'app'],
-    clientTypes: ['admin-web', 'admin-desktop', 'mobile-app'],
+    clientTypes: ['admin-web', 'admin-desktop', 'miniapp', 'mobile-app'],
     owner: 'auth/opaque',
   },
   {

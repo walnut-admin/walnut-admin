@@ -14,6 +14,7 @@ import { DropAdminMobileClient1793560000000 } from '../../../migrations/17935600
 import { AuthClientPolicyChannels1793570000000 } from '../../../migrations/1793570000000-AuthClientPolicyChannels'
 import { EnableAppWebDesktopClients1793580000000 } from '../../../migrations/1793580000000-EnableAppWebDesktopClients'
 import { EnableStandardCapForDesktopMobile1793590000000 } from '../../../migrations/1793590000000-EnableStandardCapForDesktopMobile'
+import { EnableMiniappWasmCapOpaque1793600000000 } from '../../../migrations/1793600000000-EnableMiniappWasmCapOpaque'
 
 /**
  * 迁移在**本轮集成库**上的可重放 / 收敛性（不碰 dev 库；库名由 integration globalSetup 生成）。
@@ -123,6 +124,7 @@ async function restorePolicyRealmSchema(): Promise<void> {
   await new AuthClientPolicyChannels1793570000000().up(pg)
   await new EnableAppWebDesktopClients1793580000000().up(pg)
   await new EnableStandardCapForDesktopMobile1793590000000().up(pg)
+  await new EnableMiniappWasmCapOpaque1793600000000().up(pg)
 
   await pg.query(
     `UPDATE auth_client_policy
@@ -890,6 +892,147 @@ describe('179359 desktop / mobile-app 标准 CAP 归一', () => {
         `SELECT require_cap FROM auth_client_policy
           WHERE realm IN ('admin', 'app')
             AND client_type IN ('admin-desktop', 'mobile-app')`,
+      )
+      for (const row of afterUp) {
+        expect(row.require_cap).toBeNull()
+      }
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction()
+      await runner.release()
+    }
+  })
+})
+
+describe('179360 miniapp 标准 CAP / OPAQUE 归一', () => {
+  it('UP：两行 require_cap 重置为 NULL 且 status=true（保留其它显式配置）且幂等', async () => {
+    const migration = new EnableMiniappWasmCapOpaque1793600000000()
+
+    await pg.query(
+      `UPDATE auth_client_policy
+          SET require_cap = false, max_sessions = 7, status = false
+        WHERE realm IN ('admin', 'app') AND client_type = 'miniapp'`,
+    )
+    // 非目标端保持显式值（admin-web 不应被本迁移改写）
+    await pg.query(
+      `UPDATE auth_client_policy
+          SET require_cap = false
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+    )
+
+    await expect(migration.up(pg)).resolves.toBeUndefined()
+    await expect(migration.up(pg)).resolves.toBeUndefined()
+
+    const rows: Array<{
+      realm: string
+      client_type: string
+      require_cap: boolean | null
+      max_sessions: number | null
+      status: boolean
+    }> = await pg.query(
+      `SELECT realm, client_type, require_cap, max_sessions, status
+         FROM auth_client_policy
+        ORDER BY realm, client_type`,
+    )
+    const byKey = new Map(rows.map((row) => [`${row.realm}:${row.client_type}`, row]))
+
+    for (const key of ['admin:miniapp', 'app:miniapp']) {
+      expect(byKey.get(key)?.require_cap, key).toBeNull()
+      expect(byKey.get(key)?.status, key).toBe(true)
+      // 只改 require_cap / status，不动其它显式配置
+      expect(byKey.get(key)?.max_sessions, key).toBe(7)
+    }
+
+    expect(byKey.get('admin:admin-web')?.require_cap).toBe(false)
+  })
+
+  it('UP：缺行时按全 NULL + status=true 补齐两行', async () => {
+    await pg.query("DELETE FROM auth_client_policy WHERE realm = 'app' AND client_type = 'miniapp'")
+    await pg.query(
+      "DELETE FROM auth_client_policy WHERE realm = 'admin' AND client_type = 'miniapp'",
+    )
+
+    await expect(new EnableMiniappWasmCapOpaque1793600000000().up(pg)).resolves.toBeUndefined()
+
+    const rows: Array<{
+      realm: string
+      client_type: string
+      status: boolean
+      require_cap: boolean | null
+      max_sessions: number | null
+    }> = await pg.query(
+      `SELECT realm, client_type, status, require_cap, max_sessions
+         FROM auth_client_policy
+        WHERE client_type = 'miniapp'
+        ORDER BY realm`,
+    )
+    expect(rows).toEqual([
+      {
+        realm: 'admin',
+        client_type: 'miniapp',
+        status: true,
+        require_cap: null,
+        max_sessions: null,
+      },
+      {
+        realm: 'app',
+        client_type: 'miniapp',
+        status: true,
+        require_cap: null,
+        max_sessions: null,
+      },
+    ])
+  })
+
+  it('DOWN：还原 require_cap=NULL（可继续回退 179359）；显式配置时响亮失败', async () => {
+    const guardedRunner = dataSource.createQueryRunner()
+    await guardedRunner.connect()
+    try {
+      await guardedRunner.startTransaction()
+      await guardedRunner.query(
+        `UPDATE auth_client_policy SET require_cap = true
+          WHERE realm = 'admin' AND client_type = 'miniapp'`,
+      )
+      await expect(
+        new EnableMiniappWasmCapOpaque1793600000000().down(guardedRunner),
+      ).rejects.toThrow(/显式/)
+    } finally {
+      if (guardedRunner.isTransactionActive) await guardedRunner.rollbackTransaction()
+      await guardedRunner.release()
+    }
+
+    const falseRunner = dataSource.createQueryRunner()
+    await falseRunner.connect()
+    try {
+      await falseRunner.startTransaction()
+      await falseRunner.query(
+        `UPDATE auth_client_policy SET require_cap = false
+          WHERE realm = 'app' AND client_type = 'miniapp'`,
+      )
+      await expect(new EnableMiniappWasmCapOpaque1793600000000().down(falseRunner)).rejects.toThrow(
+        /显式/,
+      )
+    } finally {
+      if (falseRunner.isTransactionActive) await falseRunner.rollbackTransaction()
+      await falseRunner.release()
+    }
+
+    const runner = dataSource.createQueryRunner()
+    await runner.connect()
+    try {
+      await runner.startTransaction()
+      await new EnableMiniappWasmCapOpaque1793600000000().down(runner)
+      const rows: Array<{ realm: string; require_cap: boolean | null }> = await runner.query(
+        `SELECT realm, require_cap FROM auth_client_policy
+          WHERE client_type = 'miniapp' ORDER BY realm`,
+      )
+      expect(rows.map((row) => row.realm)).toEqual(['admin', 'app'])
+      for (const row of rows) {
+        expect(row.require_cap, row.realm).toBeNull()
+      }
+
+      await new EnableMiniappWasmCapOpaque1793600000000().up(runner)
+      const afterUp: Array<{ require_cap: boolean | null }> = await runner.query(
+        `SELECT require_cap FROM auth_client_policy WHERE client_type = 'miniapp'`,
       )
       for (const row of afterUp) {
         expect(row.require_cap).toBeNull()

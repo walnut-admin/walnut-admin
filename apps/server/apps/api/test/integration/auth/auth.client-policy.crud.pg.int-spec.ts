@@ -48,6 +48,11 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
     // 策略表是全局配置：删掉本 spec 可能改过的行，再按 当前基线重种 8 行
     // （配置全 NULL 继承；八行全部启用；app×Web 已启用）。
     await pgDataSource.query('DELETE FROM auth_client_policy')
+    // 行版本重新从 1 开始；清除 Policy Center revision，避免 (kind, key, scope, version)
+    // 唯一键与上一轮提交的 revision 相撞。
+    await pgDataSource.query(
+      "DELETE FROM sys_policy_revision WHERE policy_key = 'auth.client-policy'",
+    )
     await pgDataSource.query(
       `INSERT INTO auth_client_policy
          (realm, client_type, allow_concurrent, share_token, max_sessions, on_new_login,

@@ -104,6 +104,11 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
   async function resetPolicies(): Promise<void> {
     // 策略表是全局配置：按当前基线重种 8 行（app×admin-web/desktop 与其余行均启用）
     await api.pgDataSource.query('DELETE FROM auth_client_policy')
+    // 行版本会被重置回 1；Policy Center revision 的 (kind, key, scope, version) 唯一键
+    // 会与上一轮测试写下的同版本 revision 冲突，必须一并清掉。
+    await api.pgDataSource.query(
+      "DELETE FROM sys_policy_revision WHERE policy_key = 'auth.client-policy'",
+    )
     await api.pgDataSource.query(
       `INSERT INTO auth_client_policy
          (realm, client_type, allow_concurrent, share_token, max_sessions, on_new_login,

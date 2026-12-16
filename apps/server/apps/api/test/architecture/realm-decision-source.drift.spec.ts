@@ -38,7 +38,7 @@ const AUTH_2X_OWNERS = new Set([
   'libs/auth/src/modules/opaque/user/opaque.user.service.ts',
   // 统一 OPAQUE 登录（admin + app）：同一入口策略拒绝原样透传（40122/40137）
   'libs/auth/src/modules/opaque/user/opaque.login.service.ts',
-  // OPAQUE 客户端能力闸：miniapp（opaqueClient:false）在 observe 模式同样受控拒绝 40122
+  // OPAQUE 客户端能力闸：声明不支持 opaqueClient 的载体（如伪造能力）受控拒绝
   'apps/api/src/modules/auth/modules/opaque/opaque.client-type.guard.ts',
   'libs/auth/src/modules/oauth/shared/oauth-state.service.ts',
   'libs/auth/src/modules/wechat/wechat-auth.service.ts',

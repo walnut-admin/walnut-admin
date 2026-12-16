@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common'
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { WalnutPGConnectionName } from '@walnut-server/db'
+import { PolicyCenterRepositoryModule } from '../policy-center/repo/policy-center.repo.module'
 import { AuthClientPolicyAdminService } from './client-policy-admin.service'
 import { AuthClientPolicyAuditService } from './client-policy.audit.service'
 import { AuthClientPolicyService } from './client-policy.service'
@@ -12,7 +13,10 @@ import { AuthClientPolicyRepositoryService } from './repo/client-policy.repo.ser
  * 显式 import 比全局注入更可追踪（与 AuthRefreshRepositoryModule 同口径）。
  */
 @Module({
-  imports: [TypeOrmModule.forFeature([AuthClientPolicyEntity], WalnutPGConnectionName)],
+  imports: [
+    TypeOrmModule.forFeature([AuthClientPolicyEntity], WalnutPGConnectionName),
+    PolicyCenterRepositoryModule,
+  ],
   providers: [
     AuthClientPolicyRepositoryService,
     AuthClientPolicyService,

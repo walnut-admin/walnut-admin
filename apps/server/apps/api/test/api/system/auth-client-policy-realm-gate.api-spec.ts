@@ -156,10 +156,8 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
       client.unsigned('POST', client.apiPath(path), body, {
         'x-client-type': clientType,
         'x-device-id': client.deviceId,
-        // ADR 0044：mobile-app 标准 cap.js；miniapp 仍走带期限的等价门禁
-        ...(clientType === ClientType.MOBILE_APP
-          ? { [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: client.capToken }
-          : {}),
+        // 四端（含 miniapp cap-wx）都走标准 CAP：无 cookie jar 走 X-Cap-Token header
+        [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: client.capToken,
       }),
     )
   }
@@ -406,7 +404,7 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
       expectOk(refreshed.response, `app refresh after admin disabled (${label})`)
       expect((refreshed.data as { refreshToken?: string } | undefined)?.refreshToken).toBeTruthy()
 
-      // admin 账号：CAP 预认证可走 app 回退，但签发必须 40122，且没有任何副作用
+      // admin 账号：预认证按标准 CAP 放行（带 cap token），但签发必须 40122，且没有任何副作用
       await cleanupAuthArtifacts(adminUserId, client.deviceId)
       expect(await activeRtRows(adminUserId, client.deviceId, clientType)).toEqual([])
       expect(await sessionCount(adminUserId, client.deviceId)).toBe(0)
@@ -424,7 +422,7 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
       expect(await mfaCache.getVerifiedCache(adminUserId, client.deviceId)).toBeNull()
     })
 
-    it(`b · (admin,${label}).require_cap=true：miniapp 拒签 40122；mobile-app 标准 CAP 可满足`, async () => {
+    it(`b · (admin,${label}).require_cap=true：四端标准 CAP 可满足（X-Cap-Token 轮换 / 重登）`, async () => {
       const client = clientOf(clientType)
 
       // 基线登录 admin，拿到一枚真实 admin RT
@@ -440,35 +438,10 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
       const appRefresh = await refreshNative(clientType, appSession.jti)
       expectOk(appRefresh.response, `app refresh while admin require_cap (${label})`)
 
-      if (clientType === ClientType.MINIAPP) {
-        // miniapp 无 cap.js：require_cap=true 不可满足 → 既有 RT 轮换 40122 且旧 RT 保持现役
-        const deniedRefresh = await refreshNative(clientType, adminJti)
-        expect(deniedRefresh.code).toBe(
-          WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
-        )
-        expect(await activeRtRows(adminUserId, client.deviceId, clientType)).toEqual([
-          { jti: adminJti, revoked: false },
-        ])
-
-        // admin OTP verify 同样 40122，不落新 RT
-        await verifyCodeService.setVerifyCodeForVisitorCache(adminEmail, 314159, 300, 'login')
-        const deniedVerify = await nativePost(client, clientType, '/auth/otp/verify', {
-          type: 'email',
-          identifier: adminEmail,
-          verifyCode: '314159',
-        })
-        expect(codeOf(deniedVerify)).toBe(
-          WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
-        )
-        expect(await activeRtRows(adminUserId, client.deviceId, clientType)).toEqual([
-          { jti: adminJti, revoked: false },
-        ])
-        return
-      }
-
-      // mobile-app 已接标准 cap.js：require_cap=true 可满足；带 X-Cap-Token 的既有 RT 可轮换
+      // miniapp（cap-wx）/ mobile-app（cap-js）都具备标准 CAP：require_cap=true 可满足；
+      // 带 X-Cap-Token 的既有 RT 可轮换
       const rotated = await refreshNative(clientType, adminJti)
-      expectOk(rotated.response, `mobile-app admin refresh with CAP (${label})`)
+      expectOk(rotated.response, `${clientType} admin refresh with CAP (${label})`)
       const rotatedData = rotated.data as { refreshToken?: string } | undefined
       const nextJti = rotatedData?.refreshToken
       expect(typeof nextJti).toBe('string')
@@ -481,7 +454,7 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
         identifier: adminEmail,
         verifyCode: '314159',
       })
-      expectOk(verify, `mobile-app admin verify with CAP (${label})`)
+      expectOk(verify, `${clientType} admin verify with CAP (${label})`)
     })
 
     it(`c · 停用 (app,${label})：admin verify 20000；app verify 40122`, async () => {
