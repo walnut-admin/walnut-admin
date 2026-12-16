@@ -255,8 +255,8 @@ sequenceDiagram
 | 40109         | 重复认证           | `on_new_login=reject` 且同 `(userId, deviceId, clientType)` 已有**未过期**现役 RT；`expired_at <= now` 的未 purge 行不再阻断登录（登录写腿会先撤销它们）。客户端 admin/miniapp/mobile-app 收到 40109 会先 best-effort signout 撤当前设备 RT，再清本地回登录并提示「已结束本设备旧会话，请重新登录」 |
 | 40120         | 授权版本落后       | 角色/状态/改密/全端登出变更后旧 AT 的 `av` 落后；强制刷新后重拉权限                                                                                                                                                                                                                                 |
 | 40121         | 端/域不匹配        | AT/RT 的 `realm` / `ct` 与会话/RT 行不一致；或 RT 行 `(realm, client_type)` 不被载体画像允许（`assertCarrierAllowsRealm`；登录 / AT 校验 / refresh 三处都拦，**始终 enforce**；owner = JWT 内核 / admission policy / refresh policy）                                                               |
-| 40122         | 端不被允许         | 登录入口白名单不允许该 `clientType`（如 OPAQUE 收到 `miniapp`）；或策略 `status=false`（端被停用）；或 `default-deny` 下缺准入元数据（owner = RealmGuard / admission policy）                                                                                                                       |
-| 40137         | 跨 realm 身份冲突  | OTP / 账号密码在身份解析点发现用户行 realm × 入口 realm 不一致（owner = `AuthPolicyService.assertLoginEntryRealm`；不是 40121）                                                                                                                                                                     |
+| 40122         | 端不被允许         | 登录入口白名单 / 载体能力不允许该 `clientType`（如 OPAQUE 收到 `miniapp`，因 `opaqueClient:false`）；或策略 `status=false` / `allowed_login_channels` 不允许 / 读失败 fail-closed；或 `default-deny` 下缺准入元数据（owner = RealmGuard / admission policy）                                        |
+| 40137         | 跨 realm 身份冲突  | 登录通道 / 载体静态允许域不允许账号 realm（OPAQUE / OTP 双域后仅未匹配通道 / 载体时触发；owner = `AuthPolicyService` 入口策略；不是 40121）                                                                                                                                                         |
 | 40123         | 会话绝对过期       | `absolute_expires_at` 到点；滑动 TTL 仍有效也不能续，撤销该设备该端 RT + 当前 sid 会话                                                                                                                                                                                                              |
 | 40124         | RT 重用            | 旧 jti 超过 `AUTH_RT_REUSE_GRACE_SECONDS`（默认 10 秒）被重放；撤销该设备全部端会话并打 `[AuthMetrics] rt_reuse_detected`                                                                                                                                                                           |
 | 40606 / 40607 | 设备锁定/封禁      | 刷新链不再 DeviceFree；封禁设备不能续 AT                                                                                                                                                                                                                                                            |
@@ -285,9 +285,19 @@ sequenceDiagram
 
 - [认证全链](../modules/auth.md) §3 —— revoke-and-insert、会话一致性、signout 三清。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-4（RT 多通道）、P1-5（会话管理 API）、P1-6（绝对上限与重用检测）已落地；P1-7 的端级档位已覆盖四端（K7c 起 `(admin, miniapp)` / `(admin, mobile-app)` 策略行启用）。
-- **扫码确认的会话边界**：`/auth/qr/scan` / `confirm` 当前要求 admin realm 会话；K7c 起
-  `admin-web` / `admin-desktop` / `miniapp` / `mobile-app` 都可作为确认端（当前 app 会话被
-  `@RequireRealm(admin)` 拒绝）。确认端用自己的 AT，永远不持有 Web 发起端的 AT / RT；
-  `ticket` / `status` / `cancel` / `exchange` 仍只允许 Web 载体。**2026-12-16 已批准（ADR 0043，待实施）**：
-  中立票 + 同域确认，app 会话可确认 app 域票、跨 realm 仍拒绝，审计写实际账号 realm。
-- **原生端档位现状**：Sign / MFA / Device / Risk 已走统一 `getWalnutAdminDeviceId` helper（cookie 优先、非浏览器支持 `x-device-id`）；CAP / Lock 已由 2026-12-16 Round 2 本地提交 `5bb3cba5` 改走 `resolveGuardDeviceId`（未 push，`AU-05` 关闭）；标准 CAP / `X-Cap-Token` 按 ADR 0044 待实现，`miniapp` 保留 CAP 等价门禁至 2027-12-31。app realm 的账号密码 / 手机 OTP / 邮箱 OTP（B2 / B4）已落地（自动化；真机 / runtime 证据待补；2026-12-16 已批准统一 OPAQUE 与旧口令硬切，待实施）；管理员在 `miniapp` / `mobile-app` 走 OTP + MFA 获得 admin realm 会话（K7c）；`admin-mobile` 已完全移除，不再签发。微信 `/auth/wechat/*` 代码存在但 `app.auth.wechat.authEnable=0` 默认关闭，属 legacy；当前登录方式不含微信。`AUTH:PERMISSIONS` / `AUTH:USER:LIVE` 不再是现役键。
+- **扫码确认的会话边界（2026-12-16 已实现）**：`/auth/qr/scan` / `confirm` 接受双域会话，`admin-web` /
+  `admin-desktop` / `miniapp` / `mobile-app` 都可作为确认端；按票快照 `targetRealm` / `allowedRealms`
+  与 `QR_CONFIRM_MATRIX` 严格同域（admin 会话确认 admin 票、app 会话确认 app 票、中立票按账号 realm；
+  跨域 `40054`，旧 v1 票 fail-safe admin-only）。确认端用自己的 AT，永远不持有 Web 发起端的 AT / RT；
+  `ticket` / `status` / `cancel` / `exchange` 仍只允许 Web 载体；exchange 预检 `40109` 双域，审计
+  `sys_log_auth(type='qrcode')` 写实际账号 realm。
+- **原生端档位现状（2026-12-16 最终）**：Sign / MFA / Device / Risk 已走统一 `getWalnutAdminDeviceId`
+  helper（cookie 优先、非浏览器支持 `x-device-id`）；CAP / Lock 已由 Round 2 本地提交 `5bb3cba5`
+  改走 `resolveGuardDeviceId`；标准 CAP（`admin-desktop` / `mobile-app` `capSolver='cap-js'`）与
+  `CapGuard` cookie 优先 + `X-Cap-Token` header 回落已实现，两端 native CAP 例外已删除；`miniapp`
+  保留 CAP 等价门禁至 2027-12-31（硬门禁常量、owner `auth-backend-owner`）。统一 OPAQUE 双域已实现
+  （admin-web / desktop / mobile-app；旧 `/auth/app/password/*` 与 `app-password-v1` 登录已移除，
+  `miniapp` 保持 OTP-only）；管理员在 `miniapp` / `mobile-app` 走 OTP + MFA 获得 admin realm 会话（K7c）；
+  `admin-mobile` 已完全移除，不再签发。微信 `/auth/wechat/*` 代码存在但 `app.auth.wechat.authEnable=0`
+  默认关闭，属 legacy；当前登录方式不含微信。`AUTH:PERMISSIONS` / `AUTH:USER:LIVE` 不再是现役键。
+  真机 CAP / OPAQUE、WXWebAssembly 真机与旧行宽限期清理仍未验证 / 未执行。

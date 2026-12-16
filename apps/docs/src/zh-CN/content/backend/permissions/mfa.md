@@ -48,6 +48,12 @@ MFA 解决「第一因子（AT）之外，再来一个只有本人才有的证�
 | DELETE `/system/user/mfa/webauthn/unbind/:id`         | MFAFree + LockFree + 因子变更策略 + `@WalnutTx()`  | 解绑本人一条 WebAuthn 凭证；已配置账号需既有因子证明 / trusted（40115）；写审计事件 `MFA_CREDENTIAL_UNBIND`；Round 2 本地提交 `3a3af38e`（未 push）                                   |
 
 > 三个 `verify` 端点（`/auth/mfa/verify`、TOTP verify、WebAuthn authenticate verify）都挂 `AuthRefreshEntryGuard`。它按 RT-01 校验 RT 行归属当前 AT 的 `(userId, deviceId)`：不一致 40102 且**不触发撤销副作用**；legacy 行（`session_id = NULL`）不接受 MFA 轮换（40101，先走一次 refresh 回填）。详见 [Token 与会话](./token-session.md#rt-01)。
+>
+> **验证结果指标**：`/auth/mfa/verify`、TOTP verify、WebAuthn authenticate verify 与
+> `/security/sensitive/verify` 的 MFA step-up 都会计入 Prometheus 计数器
+> `walnut_auth_mfa_verify_total{realm, client_type, factor, result}`（`factor`：`totp` / `webauthn` /
+> `backup_code` / `unknown`；`result`：`success` / `failure`；无 PII 标签）；失败率 =
+> `failure / (success + failure)`，供 30 天观察 runbook 使用。
 
 **admin 端 MFA 管理 UI（2026-12-16 现状，CL-03 / 审计复核；Round 2 本地提交补齐 WebAuthn 管理）**：
 
@@ -123,4 +129,9 @@ flowchart LR
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-7（按 clientType 声明是否需要 MFA）与 P0-A 的安全复审背景。
 - [认证全链](../modules/auth.md) §3.4 —— `auth/mfa/verify` 与 system 两个验证通道的现行口径。
 - **P1-7 现状**：`require_mfa` 已由 `mfa.guard` 按 `(realm, client_type)` 消费（`true` 取消 visitor 豁免，`false` 保持账号级基线），四端都已接线（K7c 起 `(admin, miniapp)` / `(admin, mobile-app)` 也走现役策略行）。MFA Guard 读 deviceId 已走统一 helper（签名 cookie 优先、`x-device-id` 回落）；CAP / Lock 的 deviceId 已由 Round 2 本地提交 `5bb3cba5` 统一走 `resolveGuardDeviceId`（未 push，`AU-05` 关闭）。管理员在 `miniapp` / `mobile-app` 的 OTP 登录后必须先完成 MFA verify（否则业务端点 40115）。`auth/mfa/verify` 若被会话管理 API 取代，§3 与 §4 的收尾路径也要同步。
-- **2026-12-16 决策**：admin native 登录观察期新增 **MFA verify 失败率**指标（> 5% 或 2× 基线触发观察/回滚，指标待新增）；`mobile-app` / `admin-desktop` 接入标准 CAP 后 MFA 前置不变（ADR 0043 / 0044）；见 [Runbook](./runbook.md#native-observation)。
+- **2026-12-16 实现**：admin native 登录观察期的 **MFA verify 失败率**指标已落地为
+  `walnut_auth_mfa_verify_total{realm, client_type, factor, result}`（阈值 > 5% 或 2× 基线；
+  失败率 = `failure / (success + failure)`）；`mobile-app` / `admin-desktop` 标准 CAP 已实现，MFA 前置不变
+  （ADR 0043 / 0044）；`miniapp` 保留 CAP 等价门禁至 2027-12-31；30 天观察执行与外部看板 / 告警接线仍待
+  上线；见 [Runbook](./runbook.md#native-observation)。新增策略字段 `require_mfa_setup` 可显式覆盖
+  realm 默认的 MFA 绑定要求（`allowed_login_channels` / `require_mfa_setup` 在 admin 策略页可编辑）。

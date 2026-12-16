@@ -135,15 +135,16 @@ flowchart LR
 
 **指标清单（B0 接线部分）**：
 
-| 指标                                       | 类型     | 标签                                       | 触发点                                                                                       |
-| ------------------------------------------ | -------- | ------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `walnut_auth_login_attempts_total`         | Counter  | `method`, `realm`, `client_type`, `result` | `SysLogAuthSharedService.recordAuth`（成功 / 失败统一入口；同一请求只计一次）                |
-| `walnut_auth_security_errors_total`        | Counter  | `code`, `scope`                            | `validateAccessPayload`（40120/40121/40122/40123，HTTP / WS）与 refresh 链（40123/40124）    |
-| `walnut_auth_rt_reuse_total`               | Counter  | `client_type`                              | refresh reuse detection（宽限期外）                                                          |
-| `walnut_auth_authz_version_mismatch_total` | Counter  | `source`                                   | `AppTechCacheAuthzService.isVersionCurrent`（`http` / `ws`）                                 |
-| `walnut_auth_policy_cache_total`           | Counter  | `result`                                   | `AuthClientPolicyService.resolve`：命中 `hit`；未命中且读表成功 `miss`；读表异常只记 `error` |
-| `walnut_auth_sessions_active`              | Gauge    | `realm`, `client_type`                     | 预留：api 侧周期采集现役 RT 行；B0 只定义与暴露接口                                          |
-| `walnut_process_*` / `walnut_nodejs_*`     | 默认指标 | @prometheus-io/client 默认                 | `collectDefaultMetrics({ prefix: 'walnut_' })`                                               |
+| 指标                                       | 类型     | 标签                                       | 触发点                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------ | -------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `walnut_auth_login_attempts_total`         | Counter  | `method`, `realm`, `client_type`, `result` | `SysLogAuthSharedService.recordAuth`（成功 / 失败统一入口；同一请求只计一次）                                                                                                                                                                                                                |
+| `walnut_auth_mfa_verify_total`             | Counter  | `realm`, `client_type`, `factor`, `result` | MFA 第二因子验证结果（`factor`：`totp` / `webauthn` / `backup_code` / `unknown`；`result`：`success` / `failure`）；接线 `/auth/mfa/verify`、TOTP verify、WebAuthn authenticate verify 与 `/security/sensitive/verify` 的 MFA step-up；失败率 = `failure / (success + failure)`；无 PII 标签 |
+| `walnut_auth_security_errors_total`        | Counter  | `code`, `scope`                            | `validateAccessPayload`（40120/40121/40122/40123，HTTP / WS）与 refresh 链（40123/40124）                                                                                                                                                                                                    |
+| `walnut_auth_rt_reuse_total`               | Counter  | `client_type`                              | refresh reuse detection（宽限期外）                                                                                                                                                                                                                                                          |
+| `walnut_auth_authz_version_mismatch_total` | Counter  | `source`                                   | `AppTechCacheAuthzService.isVersionCurrent`（`http` / `ws`）                                                                                                                                                                                                                                 |
+| `walnut_auth_policy_cache_total`           | Counter  | `result`                                   | `AuthClientPolicyService.resolve`：命中 `hit`；未命中且读表成功 `miss`；读表异常只记 `error`                                                                                                                                                                                                 |
+| `walnut_auth_sessions_active`              | Gauge    | `realm`, `client_type`                     | 预留：api 侧周期采集现役 RT 行；B0 只定义与暴露接口                                                                                                                                                                                                                                          |
+| `walnut_process_*` / `walnut_nodejs_*`     | 默认指标 | @prometheus-io/client 默认                 | `collectDefaultMetrics({ prefix: 'walnut_' })`                                                                                                                                                                                                                                               |
 
 登录指标的两个旁路口径：
 
@@ -152,7 +153,7 @@ flowchart LR
 
 **标签 cardinality 硬规则**：
 
-- 只允许枚举 / 受控值：`realm`（2）、`client_type`（4 + `unknown`）、`method`（contract 登录类型）、`result` / `code` / `scope` / `source`（固定集合）。
+- 只允许枚举 / 受控值：`realm`（2）、`client_type`（4 + `unknown`）、`method`（contract 登录类型）、`factor`（`totp` / `webauthn` / `backup_code` / `unknown`）、`result` / `code` / `scope` / `source`（固定集合）。
 - 非法 / 未知标签值统一落到 `unknown` 固定桶，不把用户输入写进标签。
 - **禁止进标签**：`userId`、`jti`、`sessionId`、`deviceId`、IP、邮箱 / 手机号、原始 URL / 路由、异常消息。定义在 `apps/server/libs/observability/src/metrics/metrics.const.ts`，单测机械对账。
 
@@ -170,7 +171,7 @@ scrape_configs:
       - targets: ['backend:3000']
 ```
 
-告警从「症状」出发：`up{job="walnut-auth"} == 0`（抓取失败）、`walnut_auth_rt_reuse_total` 增长（凭据泄露信号）、`walnut_auth_security_errors_total{code="40124"}` 突增、`walnut_auth_policy_cache_total{result="error"}` > 0（策略表 / DB 异常）。阈值按环境调，不写死绝对请求量。
+告警从「症状」出发：`up{job="walnut-auth"} == 0`（抓取失败）、`walnut_auth_rt_reuse_total` 增长（凭据泄露信号）、`walnut_auth_security_errors_total{code="40124"}` 突增、`walnut_auth_policy_cache_total{result="error"}` > 0（策略表 / DB 异常）；30 天原生登录观察另看 `walnut_auth_mfa_verify_total` 失败率（`failure / (success + failure)`，阈值 > 5% 或 2× 基线，见 [Runbook](./runbook.md#native-observation)）。阈值按环境调，不写死绝对请求量；看板 / 告警规则的外部接线为部署侧待办。
 
 ## 5. 失败模式与错误码 {#errors}
 

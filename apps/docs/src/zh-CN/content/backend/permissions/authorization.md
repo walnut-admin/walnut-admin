@@ -232,7 +232,7 @@ flowchart TD
 | 40120 | 授权版本落后         | 角色/状态/改密/全端登出后旧 AT 的 `av` 落后；客户端强制刷新                                                                                                                                                      |
 | 40121 | 端不匹配             | AT 的 `realm` / `ct` 与会话记录、RT 行或入口声明不一致（K6 起无条件 enforce；owner = JWT 内核 / admission policy / refresh policy）                                                                              |
 | 40122 | 端不被允许           | 入口白名单不含该 `clientType`、端策略 `status=false`，或 `default-deny` 下缺准入元数据（owner = RealmGuard / admission policy）                                                                                  |
-| 40137 | 跨 realm 身份冲突    | OTP / 账号密码在身份解析点发现账号 `realm` 不被当前载体 / 通道允许（owner = `AuthPolicyService.assertLoginEntryRealm`，不是 40121）                                                                              |
+| 40137 | 跨 realm 身份冲突    | 统一 OTP / OPAQUE 在身份解析点发现账号 `realm` 不被当前载体 / 通道静态允许域允许（owner = `AuthPolicyService` 入口策略，不是 40121；策略行收窄走 40122）                                                         |
 | 40123 | 会话绝对过期         | 会话 `absolute_expires_at` 到点；JWT 层直接拒绝                                                                                                                                                                  |
 | 40104 | 账号被禁止登录       | 用户禁用 / 当前角色停用 / COMBINE 全角色停用；发生在登录或刷新校验                                                                                                                                               |
 
@@ -252,4 +252,4 @@ flowchart TD
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— D4（授权抽象节奏）、P2-1（AuthorizationProvider）、P1-1（realm 进入角色/菜单）。
 - [ADR 0027：数据权限行级设计](../../adr/0027-data-scope-row-level-six-tier-and-rls.md) —— 数据权限与功能权限的分界。
 - [认证与权限专项评审](../../review/backend/auth-permission-audit.md) —— AUTHZ 系列发现的背景快照。
-- **未接线 / 遗留**：角色 DTO 已回显 `realm`，用户 DTO 仍不回显；admin 前端 `hasPermission` 已与后端同 matcher（不再缺通配）；CAP / Lock 的原生端 deviceId 读取仍待打通。2026-12-15 夜间审计与遗留台账见 [评审快照](../../review/backend/auth-module-audit-2026-12-15.md) / [遗留台账](../../plans/auth-module-audit-2026-12-15-ledger.md)。
+- **遗留**：角色 DTO 已回显 `realm`，用户 DTO 仍不回显；admin 前端 `hasPermission` 已与后端同 matcher；CAP / Lock 原生 deviceId 与标准 CAP / `X-Cap-Token` 已实现（真机 / WX 待验）。2026-12-15 夜间审计、2026-12-16 实现与遗留见 [评审快照](../../review/backend/auth-module-audit-2026-12-15.md) / [遗留台账](../../plans/auth-module-audit-2026-12-15-ledger.md) / [realm 计划 §12](../../plans/auth-realm-capability-unification-plan.md)。

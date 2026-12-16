@@ -33,22 +33,22 @@
   **K7a 契约 + 登录 / 会话权威 → K7b 策略 / 守卫 / 义务 → K7c 放开 admin realm、移除 admin-mobile**；
   客户端单载体化已完成；服务端 `admin-mobile` 已删除（无兼容层）。
 - **登录页不让用户选 realm**：登录页只提供账号标识与登录方式；realm 由账号在服务端决定。
-  **2026-12-16 所有者决策（ADR 0043）**：`admin-web` 与 `admin-desktop` 都同时承载 `admin` + `app`
-  两个 realm（待实施）；登录页保留按登录方式独立的既有表单，不重构成单一自动识别输入框。
+  **2026-12-16 已实现（ADR 0043）**：`admin-web` 与 `admin-desktop` 都同时承载 `admin` + `app`
+  两个 realm；登录页保留按登录方式独立的既有表单，不重构成单一自动识别输入框。
 - **现状（客户端与服务端都已单载体化）**：`apps/mobile-app` 只产出 `mobile-app` 一种客户端
   （`VITE_MOBILE_APP_TARGET` 已删除）；服务端 `admin-mobile` 载体、策略行、签名通道、e2e suite
   都已删除，统一 `mobile-app` / `admin-native`。小程序与手机 APP 的管理员账号走 OTP + MFA，
-  可确认 admin-web 二维码；**2026-12-16 决策**：扫码改为中立票 + 同域确认，app 会话可确认 app 域票
-  （待实施）；跨 realm 确认仍禁止；小程序 WXWebAssembly 真机验证前 OTP-only + CAP 等价门禁（ADR 0044）。
+  可确认 admin-web 二维码；**2026-12-16 已实现**：扫码改为中立票 + 同域确认，app 会话可确认 app 域票；
+  跨 realm 确认仍禁止；小程序 WXWebAssembly 真机验证前 OTP-only + CAP 等价门禁（ADR 0044）。
 
 ## 1. 载体表
 
-| 载体                  | 包 / 目录         | 客户端形态（clientType）                    | 账号域（realm）                            | 路线图                     | 状态   |
-| --------------------- | ----------------- | ------------------------------------------- | ------------------------------------------ | -------------------------- | ------ |
-| 浏览器端（admin-web） | `apps/admin`      | `admin-web`                                 | 目标双域 admin + app（待实施；当前 admin） | [浏览器端](./admin-web.md) | 进行中 |
-| 桌面端（desktop）     | `apps/desktop`    | `admin-desktop`                             | 目标双域 admin + app（待实施；当前 admin） | [桌面端](./desktop.md)     | 进行中 |
-| 移动端（mobile-app）  | `apps/mobile-app` | `mobile-app`（唯一；`admin-mobile` 已删除） | 由账号决定（admin 需 OTP + MFA）           | [移动端](./mobile-app.md)  | 进行中 |
-| 小程序（miniapp）     | `apps/miniapp`    | `miniapp`                                   | 由账号决定（admin 需 OTP + MFA）           | [小程序](./miniapp.md)     | 进行中 |
+| 载体                  | 包 / 目录         | 客户端形态（clientType）                    | 账号域（realm）                  | 路线图                     | 状态   |
+| --------------------- | ----------------- | ------------------------------------------- | -------------------------------- | -------------------------- | ------ |
+| 浏览器端（admin-web） | `apps/admin`      | `admin-web`                                 | 双域 admin + app（已实现）       | [浏览器端](./admin-web.md) | 进行中 |
+| 桌面端（desktop）     | `apps/desktop`    | `admin-desktop`                             | 双域 admin + app（已实现）       | [桌面端](./desktop.md)     | 进行中 |
+| 移动端（mobile-app）  | `apps/mobile-app` | `mobile-app`（唯一；`admin-mobile` 已删除） | 由账号决定（admin 需 OTP + MFA） | [移动端](./mobile-app.md)  | 进行中 |
+| 小程序（miniapp）     | `apps/miniapp`    | `miniapp`                                   | 由账号决定（admin 需 OTP + MFA） | [小程序](./miniapp.md)     | 进行中 |
 
 > 新增载体时，在 `apps/docs/src/zh-CN/content/roadmap/` 下新建 `<carrier>.md`，并更新本表与侧边栏。
 > 没有真实基线、阶段与依赖的载体不要预建空页。移动端本轮不做商店发布，真机验收见
@@ -58,29 +58,29 @@
 
 共享层不单独占一份载体路线图，但它是各载体阶段的硬依赖；改动共享层必须按「所有载体零回归」验收。
 
-| 共享面      | 负责什么                                                                                           | 现状                                                                                                                                  | 真源 / 证据                                                                                                                      |
-| ----------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Auth 内核   | realm / clientType 判定、AT / RT 与会话、MFA、扫码 login intent、设备密钥与摘要签名、跨 realm 拒绝 | K0–K6 已完成（工作区）；**K7a / K7b / K7c 已完成（K7c 自动化；真机 / DevTools 证据待补）**；扫码 Q0–Q3、桌面快捷登录 H/D 主路径已落地 | [Auth 路线图](./auth.md)、[K7 计划](../plans/auth-realm-from-account-plan.md)、[内核计划](../plans/auth-kernel-refactor-plan.md) |
-| 共享契约    | realm / clientType 联合类型、错误码、扫码路由、桌面固定端口与签名域、OpenAPI 生成物                | 已落地并由快照测试守护                                                                                                                | `packages/platform-any/contract/src`                                                                                             |
-| 测试基建    | 真实 server 子进程 + 真实 HTTP + 隔离 PG / Redis + 全链矩阵                                        | T 已完成；T2 自动化部分完成；真机 / DevTools / 桌面人工证据待补                                                                       | [全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)                                                                 |
-| 发布 / CI   | desktop NSIS 安装器与更新元数据、Android debug APK 资产、文档站构建与门禁                          | 已接线；桌面真实更新链待首发 tag 验证，移动端商店签名未做                                                                             | `.github/workflows/release.yml`                                                                                                  |
-| 文档 / 决策 | 路线图、计划、ADR、评审与夜间留痕的口径                                                            | 活跃维护；ADR 0039 / 0040 / 0042 约束多端与桌面形态；2026-12-16 新增 ADR 0043 / 0044 / 0045（realm 能力矩阵、原生 CAP、策略中心）     | [ADR 索引](../adr/index.md)                                                                                                      |
+| 共享面      | 负责什么                                                                                                                | 现状                                                                                                                                                                                                                                     | 真源 / 证据                                                                                                                                         |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth 内核   | realm / clientType 判定、AT / RT 与会话、MFA、扫码 login intent、设备密钥与摘要签名、跨 realm 拒绝                      | K0–K6 已完成；K7a / K7b / K7c 已完成（K7c 自动化；真机 / DevTools 证据待补）；扫码 Q0–Q3、桌面快捷登录 H/D 主路径已落地；2026-12-16 双域 / 统一 OPAQUE / 中立 QR / 标准 CAP / Policy Center-lite 已实现（`55c65056..cef6ef77`，未 push） | [Auth 路线图](./auth.md)、[K7 计划](../plans/auth-realm-from-account-plan.md)、[realm 计划 §12](../plans/auth-realm-capability-unification-plan.md) |
+| 共享契约    | realm / clientType 联合类型、错误码、扫码路由、桌面固定端口与签名域、OpenAPI 生成物、类型化策略声明（`auth-policy.ts`） | 已落地并由快照测试守护                                                                                                                                                                                                                   | `packages/platform-any/contract/src`                                                                                                                |
+| 测试基建    | 真实 server 子进程 + 真实 HTTP + 隔离 PG / Redis + 全链矩阵                                                             | T 已完成；T2 自动化部分完成；真机 / DevTools / 桌面人工证据待补                                                                                                                                                                          | [全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)                                                                                    |
+| 发布 / CI   | desktop NSIS 安装器与更新元数据、Android debug APK 资产、文档站构建与门禁                                               | 已接线；桌面真实更新链待首发 tag 验证，移动端商店签名未做                                                                                                                                                                                | `.github/workflows/release.yml`                                                                                                                     |
+| 文档 / 决策 | 路线图、计划、ADR、评审与夜间留痕的口径                                                                                 | 活跃维护；ADR 0039 / 0040 / 0042 约束多端与桌面形态；2026-12-16 ADR 0043 / 0044 / 0045 已登记实施状态与残余项（realm 能力矩阵、标准 CAP、策略中心）                                                                                      | [ADR 索引](../adr/index.md)                                                                                                                         |
 
 ## 3. 端级路线图导航
 
-- [浏览器端（admin-web）](./admin-web.md)：目标 admin + app 双 realm 的 Web 入口（待实施）；登录方式、
-  扫码登录、确认页；C 端 Web 暂不做（ADR 0043）。
+- [浏览器端（admin-web）](./admin-web.md)：admin + app 双 realm 的 Web 入口（已实现）；统一 OPAQUE、
+  扫码登录 / realm 感知确认页、`AppSelfService` 自助页；C 端独立 Web 站点暂不做（ADR 0043）。
 - [桌面端（desktop）](./desktop.md)：Electron 薄壳、固定端口 loopback、深链、设备密钥、
-  summary / 原生确认与发布；目标 admin + app 双 realm（待实施）与标准 CAP（ADR 0043 / 0044）。
+  summary / 原生确认与发布；admin + app 双 realm（已实现）与标准 CAP（ADR 0043 / 0044）。
 - [移动端（mobile-app）](./mobile-app.md)：Capacitor Android；客户端单载体化已完成、服务端
   `admin-mobile` 已删除（无兼容层）、安全存储已完成（真机 Keystore 证据待补）、管理员 OTP + MFA
-  与扫码确认已放开、内部 debug APK；本轮不做商店发布，统一 OPAQUE / 标准 CAP 已批准待实施；
-  真机验收见 [验收清单](../plans/mobile-app-real-device-acceptance-checklist.md)。
-- [小程序（miniapp）](./miniapp.md)：weapp-vite / wevu；OTP / 密码 / openid、管理员 OTP + MFA
-  与扫码确认（服务端 K7c 已放开）、`admin-mobile` 已移除；WXWebAssembly 真机验证前 OTP-only +
+  与 app 会话扫码确认已放开、统一 OPAQUE / 标准 CAP 已实现（真机验收待补）、内部 debug APK；
+  本轮不做商店发布，真机验收见 [验收清单](../plans/mobile-app-real-device-acceptance-checklist.md)。
+- [小程序（miniapp）](./miniapp.md)：weapp-vite / wevu；OTP / openid、管理员 OTP + MFA 与扫码确认
+  （服务端 K7c 已放开）、旧密码页已移除、`admin-mobile` 已移除；WXWebAssembly 真机验证前 OTP-only +
   CAP 等价门禁（ADR 0044）。
 - [权限与认证（Auth）](./auth.md)：模块路线图；K 重构、app realm 登录、扫码、桌面快捷登录的
-  统一批次与依赖；2026-12-16 决策与 Round 2 本地提交状态（未 push）。
+  统一批次与依赖；2026-12-16 P0–P3 实现与剩余人工 / 运营项（`55c65056..cef6ef77`，未 push）。
 
 ## 4. 状态口径
 

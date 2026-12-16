@@ -110,11 +110,11 @@ Walnut 的 Auth 权限底座已经具备与业界主流方向一致的核心结�
 
 ### 4.2 Walnut 已做对的部分
 
-- **多种认证方式并存且分域**：admin realm 支持 OPAQUE、OTP（短信/邮箱）、Google/GitHub/Gitee OAuth；app realm 支持手机/邮箱 OTP 与 app 账号密码（Argon2id，回退 scrypt）；登录通道 × realm 允许集在 contract 与 metadata 显式表达；见 [登录与账号域](../backend/permissions/login-account.md)、[App realm 登录计划](../plans/auth-app-realm-otp-plan.md)、`apps/server/libs/auth/src/modules/opaque/**`、`otp/**`、`app-password/**`。
+- **多种认证方式并存且分域**：admin realm 支持 OPAQUE、OTP（短信/邮箱）、Google/GitHub/Gitee OAuth；app realm 支持手机/邮箱 OTP 与统一 OPAQUE（2026-12-16 硬切后旧 app 账号密码已移除）；登录通道 × realm 允许集在 contract 与 metadata 显式表达；见 [登录与账号域](../backend/permissions/login-account.md)、[realm 能力矩阵统一计划](../plans/auth-realm-capability-unification-plan.md)、`apps/server/libs/auth/src/modules/opaque/**`、`otp/**`。
 - **MFA 完整度较高**：TOTP + 备用码 + WebAuthn、一次性 ticket、首次绑定 reauth、MFA verified 缓存绑 AT、停用最后因子回落、step-up 高角色保护；见 [MFA](../backend/permissions/mfa.md)、`apps/server/libs/auth/src/modules/mfa/**` 与 `apps/server/apps/api/src/modules/auth/modules/mfa/mfa.controller.ts`。
 - **OTP 滥用与限流基础**：OTP 发送/校验有冷却、失败计数、按标识/IP/设备/通道日预算、`otp-abuse.service.ts`、CAP/risk guard，且历史批次修过 OTP 锁定/SMS `bizId`/OPAQUE 账号级限流（见 [夜间任务留痕](../plans/overnight-worklog.md) 与 [设备与请求安全](../backend/permissions/request-security.md)）。
 - **身份与绑定已有域模型**：`identity/user_identity`、`user_oauth` 等表与绑定/解绑/冲突错误码（部分能力有既定口径）；登录失败与审计有摘要脱敏（见 [错误码目录](../backend/permissions/error-codes.md)）。
-- **登录与 MFA 的客户端基础**：admin 有 `MfaRequired`/`MfaVerified` 页面与 reauthModal；小程序有 OTP/密码/MFA 页（K7c）；移动端有安全存储插件（自动化；真机证据待补）。
+- **登录与 MFA 的客户端基础**：admin 有 `MfaRequired`/`MfaVerified` 页面与 reauthModal；小程序有 OTP/MFA 页（旧密码页已随 P2 硬切移除）；移动端有统一 OPAQUE、标准 CAP 与安全存储插件（自动化；真机证据待补）。
 
 ### 4.3 本轮审计暴露的差距
 

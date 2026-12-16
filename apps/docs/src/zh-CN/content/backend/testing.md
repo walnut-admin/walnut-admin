@@ -91,14 +91,14 @@ pnpm --filter @walnut/server test:server:e2e:entry
 pnpm --filter @walnut/server test:server:e2e:all
 pnpm --filter @walnut/server test:server:e2e:default-deny
 pnpm --filter @walnut/server test:server:e2e:admin-native   # all + admin native（OTP + MFA）专用 run
-pnpm --filter @walnut/server test:server:e2e:app-password   # all + app realm 密码专用 run
 ```
 
-六种脚本口径：默认 `test:server:e2e` 是 **observe**（通用 spec），`entry` / `all` /
-`default-deny` 是三个准入模式，`admin-native` / `app-password` 是两个**专用 suite**
-（都是 `all` 模式，再按 `SERVER_E2E_EXPECT_SUITE` 收窄到对应 spec）。`admin-native`
-覆盖 miniapp / mobile-app 的管理员 OTP + MFA 登录与 admin 会话；旧的 admin-mobile
-suite 已随 K7c 删除，没有兼容入口。
+五种脚本口径：默认 `test:server:e2e` 是 **observe**（通用 spec），`entry` / `all` /
+`default-deny` 是三个准入模式，`admin-native` 是**专用 suite**（`all` 模式，再按
+`SERVER_E2E_EXPECT_SUITE` 收窄到对应 spec）。`admin-native` 覆盖 miniapp / mobile-app 的管理员
+OTP + MFA 登录与 admin 会话；旧的 admin-mobile suite 已随 K7c 删除；旧的 app-password suite 已随
+P2 统一 OPAQUE / 旧口令硬切删除（legacy app-password 不兼容登录与旧路由移除断言并入统一
+OPAQUE / 全链路 spec），不再有 `/auth/app/password/*` 或 `test:server:e2e:app-password` 命令。
 
 启动前有一道 **dist 新鲜度守卫**：`dist/apps/api/src/main.js` 的 mtime 必须不早于
 `apps/api/src`、`libs`、`apps/api/migrations` 下最新的运行时 `.ts`（`*.spec.ts` /
@@ -155,7 +155,7 @@ teardown 停子进程后按 `*<runId>*` **SCAN + UNLINK** 清理本 run 键、dr
 ### 专用准入模式与 sentinel（防「全 skip 假绿」）
 
 默认 `test:server:e2e` 是 observe，轮内只有 smoke / obligations / matrix 这些通用 spec 真正执行；
-`entry` / `all` / `default-deny` 的专用 spec 与 `admin-native` / `app-password` 的专用用例
+`entry` / `all` / `default-deny` 的专用 spec 与 `admin-native` 的专用用例
 都有 `skipIf`。脚本漏注入模式时，它们会**整组跳过**，vitest 仍报绿 —— 这是 Review 抓到的
 假绿。现在的机械守卫：
 
@@ -165,8 +165,8 @@ teardown 停子进程后按 `*<runId>*` **SCAN + UNLINK** 清理本 run 键、dr
   `identity.authAdmissionMode` 不匹配时**直接抛错**；期望的是别的模式时保持正常 skip。
 - `globalSetup` 在创建任何 PG/Redis 资源前先核对这两个 env 是否成对：只写 `EXPECT_MODE`
   漏写真实模式会立即 fail，不会先建库再跑到某个 spec 才发现。
-- `admin-native` / `app-password` 另注入 `SERVER_E2E_EXPECT_SUITE=<suite>`：配套开关
-  `SERVER_E2E_ADMIN_NATIVE_OTP=1` / `SERVER_E2E_APP_PASSWORD=1` 缺失时 `assertServerE2eSuiteFlag`
+- `admin-native` 另注入 `SERVER_E2E_EXPECT_SUITE=<suite>`：配套开关
+  `SERVER_E2E_ADMIN_NATIVE_OTP=1` 缺失时 `assertServerE2eSuiteFlag`
   直接抛错，而不是让 `it.skipIf` / `describe.skipIf` 静默跳过。
 - 单测在 `apps/server/apps/api/test/server-e2e/helpers/{freshness,sentinels}.spec.ts`
   （普通 `pnpm -C apps/server test` 会跑；不启动子进程、不碰 PG/Redis）。

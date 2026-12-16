@@ -5,25 +5,26 @@
 > 不再按构建形态产出 `admin-mobile` / `app` 两种包。共享前置与 realm / clientType 口径见
 > [路线图总览](./index.md)，设计与批次见 [账号定 realm（K7）计划](../plans/auth-realm-from-account-plan.md)。
 >
-> **状态**：进行中（2026-12-16 更新）。M1 登录地基与 M2 扫码确认**代码已落地、自动化通过**；真机 /
+> **状态**：进行中（2026-12-16 最终同步）。M1 登录地基与 M2 扫码确认**代码已落地、自动化通过**；真机 /
 > 模拟器人工证据待补。**客户端单载体化已完成**（删除 `VITE_MOBILE_APP_TARGET` / admin-mobile 构建目标，
 > 统一 `mobile-app`）；**安全存储已完成**（Android Keystore AES-256-GCM，fail-closed；真机
 > Keystore 证据待补）。**K7a / K7b / K7c 已完成（K7c 自动化；真机 / Keystore 证据待补）**；服务端
 > `admin-mobile` 已随 K7c **完全删除，无兼容层**，统一 `mobile-app` / `admin-native`。
-> **2026-12-16 所有者决策**：本轮**不做商店发布**，继续 debug APK 侧载 + 真机验收清单；
-> 统一 OPAQUE（admin-web / mobile-app / admin-desktop）与标准 cap.js 已批准、待实施；
-> 账号互联 / app MFA / 资料扩展暂停，app 用户默认个人中心自助面。
+> **2026-12-16 实现**：统一 OPAQUE（admin + app；共享 `@walnut/client` 原语 / 口令强度检查 / 能力门控
+> 密码 tab）、标准 cap.js（`capSolver='cap-js'`、`X-Cap-Token` header、自托管 widget / WASM、单飞求解 /
+> 40111/40116/40117 重试）与 app 会话 QR 确认已落地（`0509ebb9` / `c6dc774f` / `d3f1b81e` 等，未 push）；
+> 本轮**不做商店发布**，继续 debug APK 侧载 + 真机验收清单；账号互联 / app MFA / 资料扩展暂停。
 >
-> **一句话判断**：移动端已收敛为单载体并补齐安全存储；服务端 admin realm 已放开（管理员 OTP +
-> MFA），admin-mobile 已删除；接下来是 debug APK 侧载真机验收、按 ADR 0043 / 0044 实施统一 OPAQUE
-> 与标准 CAP；商店发布（M3）本轮不做。
+> **一句话判断**：移动端已收敛为单载体并补齐安全存储、统一 OPAQUE 与标准 CAP；服务端 admin realm
+> 已放开（管理员 OTP + MFA），admin-mobile 已删除；接下来是 debug APK 侧载真机验收（CAP / OPAQUE /
+> Keystore / 扫码）与商店发布另触发；商店发布（M3）本轮不做。
 
 ## 0. 定位与边界
 
 - **一个载体一份客户端**：目标只维护一份 `@walnut/mobile-app` 客户端、一份 UI / 路由 / 安装包；
   不拆「管理员 App」「用户 App」两个独立客户端，也不做双包长期方案。
 - **realm 由账号决定**：登录页不提供 realm 选择器；管理员账号走 OTP + MFA 后获得 admin realm 会话，
-  app 账号走 OTP / 密码获得 app realm 会话。clientType 始终是 `mobile-app`，只描述载体与传输能力。
+  app 账号走 OTP / 统一 OPAQUE 获得 app realm 会话。clientType 始终是 `mobile-app`，只描述载体与传输能力。
 - **客户端单载体已落地**：已删除 `VITE_MOBILE_APP_TARGET` / admin-mobile 构建目标，
   clientType 固定 `mobile-app`；登录 / 刷新只校验 clientType，realm 从 AT 读。服务端
   `admin-mobile` 已随 K7c 完全移除（无兼容层），现役就绪。
@@ -35,19 +36,19 @@
 
 ## 1. 现状基线（代码证据）
 
-| 能力           | 现状                                                                                                                                                                                                                                                                               | 主要证据                                                                                                                     |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| 壳与构建       | Vue 3 + Vite web 内核 + Capacitor Android；已删除 `VITE_MOBILE_APP_TARGET` / admin-mobile 构建目标，只产出 `mobile-app`；HTTP 客户端按会话 realm 拒绝跨域端点与绝对 URL                                                                                                            | `apps/mobile-app/src/http/clientType.ts`、`apps/mobile-app/src/http/fetch-client.ts`                                         |
-| 设备与登录     | 匿名设备登记（`d1_...` 本地复用）；统一 `mobile-app` 登录：OTP 后按 AT realm 分流，admin realm 进 TOTP / 备用码 MFA、app realm 直接进首页；服务端 K7c 已放开 admin realm，旧 `admin-mobile` 已删除；body RT；401 分流（刷新 / 重签 / 清态）；启动恢复                              | `apps/mobile-app/src/api`、`apps/mobile-app/src/session/session.ts`                                                          |
-| 签名通道       | 业务请求取 per-session signKey，构造 native 签名头；客户端固定 `mobile-app` 通道，服务端把 `mobile-app` 与 `miniapp` 并入同一 native 通道（admin / app 会话共用），admin-mobile 独立通道已随 K7c 删除                                                                              | `apps/mobile-app/src/http/sign.ts`、`apps/server/libs/guards/src/guards/sign.guard.ts`                                       |
-| 扫码确认（M2） | `/scan` 路由始终注册，但只有 admin realm 会话可进入；相机 / 相册经 `@capacitor/camera` 取图，QR 解码为纯 JS；确认页只展示服务端白名单字段，默认焦点「拒绝」，确认端不持有 Web AT / RT；服务端 QR 允许集已随 K7c 放开（`miniapp` / `mobile-app` 的 admin 会话可确认，app 会话拒绝） | `apps/mobile-app/src/views/scan/index.vue`、`apps/mobile-app/src/qr/camera-scanner.ts`、`apps/mobile-app/src/api/qr.ts`      |
-| 密码登录（B4） | 服务端 app 密码已具备（`/auth/app/password/*`），但客户端登录页密码 tab 仍是禁用占位；**2026-12-16 所有者决策（ADR 0043）**：统一 OPAQUE（admin + app）、旧 app Argon2id 硬切（OTP 重置），mobile-app 接入共享 OPAQUE 客户端，待 P2 实施                                           | `apps/mobile-app/src/views/login/index.vue`、[ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md) |
-| OPAQUE         | 当前管理员 OPAQUE 未接（走 OTP + MFA）；**已批准** mobile-app 使用统一 OPAQUE（admin + 普通用户，待实现）；登录标识支持 userName / 已验证邮箱 / 手机号，realm 由账号决定                                                                                                           | `apps/mobile-app/README.md`、[realm 能力矩阵统一计划](../plans/auth-realm-capability-unification-plan.md)                    |
-| CAP            | 当前 mobile-app 无标准 CAP（依赖 admin native 等价门禁）；**已批准**：接入标准 cap.js，CAP token 采用 cookie 优先 + `X-Cap-Token` header 回落（待实现，ADR 0044）                                                                                                                  | [ADR 0044](../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)                                                |
-| 自助面         | **2026-12-16 所有者决策**：app 用户默认进入个人中心自助面（账号信息、口令设置 / 修改、会话 / 下线、退出、偏好；MFA / 身份绑定 / 设备管理 / 锁屏在支持前隐藏），页面复用 realm 隔离的角色 / 菜单；账号互联 / app MFA / 资料扩展暂停                                                 | [realm 能力矩阵统一计划](../plans/auth-realm-capability-unification-plan.md)                                                 |
-| 会话存储       | AT / RT / sessionKey / signKey 进入自研 Capacitor 安全存储（Android Keystore AES-256-GCM，fail-closed）；deviceId / fingerprint 留普通存储；真机 Keystore 验证待补                                                                                                                 | `apps/mobile-app/src/session/secure-storage.ts`、`infra/native/android/app/src/main/java/com/walnut/mobile/`                 |
-| 发布           | tag 触发的 Android job 产出 `WalnutMobile-<version>-debug.apk` 并挂 GitHub Release；debug keystore 自签，不能上应用商店；**2026-12-16 所有者决策：本轮不做商店发布，继续 debug APK 侧载 + [真机验收清单](../plans/mobile-app-real-device-acceptance-checklist.md)**                | `.github/workflows/release.yml`、`apps/mobile-app/README.md`                                                                 |
-| 测试           | 纯逻辑单测、本地 `node:http` 真实 fetch 全链、单载体构建断言、安全存储测试、Maestro flow（模拟器 + 已安装 APK）；真机扫码 / Keystore / 桌面深链等人工证据按验收清单执行；`admin-mobile` 字面值只保留在「不再是合法 clientType」的负向断言里                                        | `apps/mobile-app/test`、[真机验收清单](../plans/mobile-app-real-device-acceptance-checklist.md)                              |
+| 能力              | 现状                                                                                                                                                                                                                                                                                                   | 主要证据                                                                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 壳与构建          | Vue 3 + Vite web 内核 + Capacitor Android；已删除 `VITE_MOBILE_APP_TARGET` / admin-mobile 构建目标，只产出 `mobile-app`；HTTP 客户端按会话 realm 拒绝跨域端点与绝对 URL                                                                                                                                | `apps/mobile-app/src/http/clientType.ts`、`apps/mobile-app/src/http/fetch-client.ts`                                                                               |
+| 设备与登录        | 匿名设备登记（`d1_...` 本地复用）；统一 `mobile-app` 登录：OTP + 统一 OPAQUE 后按 AT realm 分流，admin realm 进 TOTP / 备用码 MFA、app realm 直接进首页（能力门控密码 tab / 自动识别标识）；服务端 K7c 已放开 admin realm，旧 `admin-mobile` 已删除；body RT；401 分流（刷新 / 重签 / 清态）；启动恢复 | `apps/mobile-app/src/api`、`apps/mobile-app/src/api/opaque.ts`、`apps/mobile-app/src/api/capabilities.ts`、`apps/mobile-app/src/views/login/login-flow.ts`         |
+| 签名通道          | 业务请求取 per-session signKey，构造 native 签名头；客户端固定 `mobile-app` 通道，服务端把 `mobile-app` 与 `miniapp` 并入同一 native 通道（admin / app 会话共用），admin-mobile 独立通道已随 K7c 删除                                                                                                  | `apps/mobile-app/src/http/sign.ts`、`apps/server/libs/guards/src/guards/sign.guard.ts`                                                                             |
+| 扫码确认（M2）    | `/scan` 路由按同域确认矩阵进入（admin 会话确认 admin 票 / app 会话确认 app 票；跨域 `40054`）；相机 / 相册经 `@capacitor/camera` 取图，QR 解码为纯 JS；确认页只展示服务端白名单字段，默认焦点「拒绝」，确认端不持有 Web AT / RT；router / clientType 已放开 QR 路由（`d3f1b81e`）                      | `apps/mobile-app/src/views/scan/index.vue`、`apps/mobile-app/src/qr/camera-scanner.ts`、`apps/mobile-app/src/api/qr.ts`、`apps/mobile-app/src/http/clientType.ts`  |
+| 密码登录（旧 B4） | 旧 `/auth/app/password/*` 与客户端占位已移除（P2 硬切）；当前密码 tab 走统一 OPAQUE，由 `GET /auth/capabilities` 的 `channels.opaque` / `carrier.opaqueClient` 门控；旧 `app-password-v1` 行 `resetRequired`，经 OTP 重置                                                                              | `apps/mobile-app/src/views/login/index.vue`、`apps/mobile-app/src/api/opaque.ts`、[ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)  |
+| OPAQUE            | **已实现**：mobile-app 使用统一 OPAQUE（admin + 普通用户）；登录标识支持 userName / 已验证邮箱 / 手机号，realm 由账号决定；共享 `@walnut/client` 原语；口令强度 k-anonymity 检查（弱 / 泄露拒绝，检查器故障 fail-open）                                                                                | `apps/mobile-app/src/api/opaque.ts`、`apps/mobile-app/src/views/login/login-flow.ts`、[realm 能力矩阵统一计划](../plans/auth-realm-capability-unification-plan.md) |
+| CAP               | **已实现**：标准 cap.js（`capSolver='cap-js'`）；自托管 cap.js widget / WASM 资产，token 只存内存（`X-Cap-Token` header），单飞求解与 40111/40116/40117 重试；native CAP 等价例外已删除                                                                                                                | `apps/mobile-app/src/http/cap.ts`、`apps/mobile-app/src/http/fetch-client.ts`、[ADR 0044](../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)       |
+| 自助面            | **已实现**：app 用户默认进入个人中心自助面（账号信息、口令设置 / 修改、会话 / 下线、退出、偏好；MFA / 身份绑定 / 设备管理 / 锁屏先隐藏），页面复用 realm 隔离的角色 / 菜单；账号互联 / app MFA / 资料扩展暂停                                                                                          | `apps/admin/src/views/app/self-service/index.vue`（admin-web 承载）、[realm 能力矩阵统一计划](../plans/auth-realm-capability-unification-plan.md)                  |
+| 会话存储          | AT / RT / sessionKey / signKey 进入自研 Capacitor 安全存储（Android Keystore AES-256-GCM，fail-closed）；deviceId / fingerprint 留普通存储；真机 Keystore 验证待补                                                                                                                                     | `apps/mobile-app/src/session/secure-storage.ts`、`infra/native/android/app/src/main/java/com/walnut/mobile/`                                                       |
+| 发布              | tag 触发的 Android job 产出 `WalnutMobile-<version>-debug.apk` 并挂 GitHub Release；debug keystore 自签，不能上应用商店；**2026-12-16 所有者决策：本轮不做商店发布，继续 debug APK 侧载 + [真机验收清单](../plans/mobile-app-real-device-acceptance-checklist.md)**                                    | `.github/workflows/release.yml`、`apps/mobile-app/README.md`                                                                                                       |
+| 测试              | 纯逻辑单测、本地 `node:http` 真实 fetch 全链、单载体构建断言、安全存储测试、Maestro flow（模拟器 + 已安装 APK）；真机扫码 / Keystore / 桌面深链等人工证据按验收清单执行；`admin-mobile` 字面值只保留在「不再是合法 clientType」的负向断言里                                                            | `apps/mobile-app/test`、[真机验收清单](../plans/mobile-app-real-device-acceptance-checklist.md)                                                                    |
 
 ## 2. 阶段
 
@@ -76,22 +77,22 @@
   - **K7a / K7b 前置已完成**：登录 / 会话 realm 以账号为准；策略 / 守卫 / 义务按账号 realm
     判定。
   - **K7c 登录（已完成）**：固定 clientType 为 `mobile-app`；服务端放开管理员账号
-    OTP + MFA（TOTP / 备用码）→ admin realm；app 账号 OTP / 密码 → app realm。
+    OTP + MFA（TOTP / 备用码）→ admin realm；app 账号 OTP / 统一 OPAQUE → app realm（旧 app 密码已移除）。
   - **K7c 移除 admin-mobile（已完成）**：客户端已删除 admin-mobile 目标；服务端删除 admin-mobile 的
     API 分支、MFA / QR 判断、签名通道与策略行；**不做兼容层、不做老会话兼容**。
-  - **K7c 扫码（已完成）**：`/scan` 是 admin 会话的 `mobile-app` 能力；服务端允许集已放开，
-    确认端仍不持有 Web AT / RT；app 账号不能确认 admin-web。
+  - **K7c 扫码（已完成）**：`/scan` 按中立票 / 同域矩阵工作（admin 会话确认 admin 票、app 会话确认
+    app 票，跨域 `40054`）；服务端允许集已放开，确认端仍不持有 Web AT / RT；app 账号不能确认 admin realm 票。
   - **安全存储（已完成）**：AT / RT / signKey 已进 Android Keystore 安全存储（AES-256-GCM，
     fail-closed），不再以明文落盘；真机解密 / 重启恢复证据待补。
   - **签名 / 设备**：保持 native per-session signKey、设备登记与 401 分流；统一到
     `mobile-app` 通道，不再有 admin-mobile 独立通道。
-  - **OPAQUE**：另立批次评估（原生 WebView WASM / 包体风险）；当前管理员用 OTP + MFA，不承诺 OPAQUE。
+  - **OPAQUE**：统一 OPAQUE 已在 P2 落地（共享 `@walnut/client` 原语、能力门控密码 tab）；原生 WebView WASM 真机验收仍待补。
   - 真机矩阵与扫码人工验收补齐。
 - **依赖**：K7a / K7b / K7c 已完成（K7c 自动化）；客户端单载体化、安全存储与
-  小程序 MFA / 扫码客户端 UI 已完成；B4 服务端已完成。
+  小程序 MFA / 扫码客户端 UI 已完成；统一 OPAQUE / 标准 CAP 已实现（R2.5）。
 - **验收**：只产出一个客户端包（Android 侧即单 APK）；同一账号在 admin / app 身份下登录后 realm 正确；
   管理员未完成 MFA 进不了业务端点；跨 realm 端点仍被服务端拒绝；安全存储重启后可恢复且无明文 token；
-  app 账号密码（服务端）可用、客户端密码 tab 仍为占位；扫码确认只对 admin 会话开放；
+  统一 OPAQUE 密码 tab 按能力门控可用（旧 app 密码已移除）；扫码确认按同域矩阵开放；
   admin-mobile 运行时引用清零；真机证据齐全。
 - **状态**：已完成（K7c 服务端自动化完成；真机 / Keystore / 扫码人工证据待补）。客户端单载体化与安全存储已完成；服务端 K7c 已放开
   admin realm、删除 admin-mobile。
@@ -107,17 +108,19 @@
   [真机验收清单](../plans/mobile-app-real-device-acceptance-checklist.md) 补齐真机矩阵 / Keystore /
   扫码 / 跨 realm / CAP / 桌面深链证据。
 
-### R2.5 · 2026-12-16 已批准待实施（ADR 0043 / 0044）
+### R2.5 · 2026-12-16 已实现（ADR 0043 / 0044）
 
 - **统一 OPAQUE**：mobile-app 接入共享 OPAQUE 客户端（admin + 普通账号；邮箱 / 手机号 / userName
-  标识解析；首设 / 改密 / OTP 重置；旧 app Argon2id 硬切为 40103 + OTP 重置，待 P2–P3）。
-- **标准 CAP**：mobile-app 接入标准 cap.js，CAP token 使用 cookie 优先 + `X-Cap-Token` header
-  回落；删除 mobile-app native CAP 例外（待实现，按策略行灰度）。
-- **跨 realm / 扫码**：admin-web / admin-desktop 双域后，app 会话可确认 app 域票；同域确认，
-  跨域拒绝（待实现）。
+  标识解析；首设 / 改密 / OTP 重置；旧 app Argon2id 硬切为 40103 + OTP 重置；密码 tab 能力门控） —
+  已实现（`0509ebb9` / `e08a1a6a` / `37e70764` / `fe9e4d63`）。
+- **标准 CAP**：mobile-app 接入标准 cap.js，token 使用 `X-Cap-Token` header（内存），单飞求解与
+  40111 / 40116 / 40117 重试；删除 mobile-app native CAP 例外 — 已实现（`c6dc774f` / `179359`）。
+- **跨 realm / 扫码**：mobile-app app 会话可确认 app 域票（中性票 + 同域确认，跨域 `40054`） —
+  已实现（`d3f1b81e`）。
 - **观察与回滚**：mobile-app 与 miniapp 分别监控 / 回滚；30 天观察期、阈值与周报见
-  [Runbook](../backend/permissions/runbook.md) 与 [决策记录](../plans/auth-module-audit-2026-12-15-decisions.md)。
-- **状态**：已批准、待排期实施；真机验收清单已建、待执行。
+  [Runbook](../backend/permissions/runbook.md) 与 [决策记录](../plans/auth-module-audit-2026-12-15-decisions.md)；
+  `walnut_auth_mfa_verify_total` 已上线，外部看板 / 告警接线与 30 天观察未执行。
+- **状态**：代码 / 自动化已实现（本地分支 `55c65056..cef6ef77`，未 push）；真机验收清单已建、待执行。
 
 ## 3. 暂缓与触发条件
 
@@ -126,10 +129,10 @@
 | K7 账号定 realm               | 已完成（K7a / K7b / K7c；K7c 自动化）    | admin realm 已放开（管理员 OTP + MFA）；真机证据待补                                                                           |
 | `admin-mobile` 移除           | 已完成（K7c）                            | **完全删除，无兼容层 / 老会话兼容**；统一 `mobile-app`；审计历史值保留不再签发；所有者确认内部无旧 APK 依赖（2026-12-16 关闭） |
 | 端侧安全存储                  | 已完成（客户端；真机 Keystore 证据待补） | 自研 Capacitor 插件 + Android Keystore AES-256-GCM，fail-closed；真机证据待补                                                  |
-| 统一 OPAQUE（admin + app）    | 已批准，待实施（ADR 0043 · P2）          | 共享 OPAQUE 客户端、标识解析、旧 app Argon2id 硬切 + OTP 重置、口令强度 k-anonymity 检查；当前密码 tab 仍占位                  |
-| 标准 CAP（mobile-app）        | 已批准，待实施（ADR 0044）               | 标准 cap.js + `X-Cap-Token` 回落；当前依赖 native 等价门禁，删除例外在稳定后                                                   |
+| 统一 OPAQUE（admin + app）    | 已实现（ADR 0043 · P2，本地分支未 push） | 共享 OPAQUE 客户端、标识解析、旧 app Argon2id 硬切 + OTP 重置、口令强度 k-anonymity 检查；密码 tab 能力门控；真机验收待补      |
+| 标准 CAP（mobile-app）        | 已实现（ADR 0044，本地分支未 push）      | 标准 cap.js + `X-Cap-Token` + 单飞求解 / 40111/40116/40117 重试；native 等价例外已删除；真机 WASM / CAP 验收待补               |
 | 账号互联 / app MFA / 资料扩展 | 暂停（2026-12-16 所有者决策）            | 等 realm 与口令模型收口后由所有者重新立项                                                                                      |
-| app realm 默认自助面          | 已批准，待实施（ADR 0043）               | 个人中心自助：账号信息 / 口令 / 会话 / 退出 / 偏好；MFA / 身份 / 设备 / 锁屏先隐藏                                             |
+| app realm 默认自助面          | 已实现（ADR 0043）                       | 个人中心自助：账号信息 / 口令 / 会话 / 退出 / 偏好；MFA / 身份 / 设备 / 锁屏先隐藏；admin-web 双域承载 `AppSelfService`        |
 | iOS 工程 / 商店               | 暂缓                                     | Apple 开发者账号、macOS 构建资源与商店资质到位                                                                                 |
 | 正式签名 / 上架               | 暂缓（R3）；本轮明确不做商店发布         | 2026-12-16 所有者决策：继续 debug APK 侧载 + 真机验收清单                                                                      |
 | app realm 业务面              | 登记                                     | 产品明确 C 端功能与合规要求；当前只做登录地基与默认自助面                                                                      |
@@ -142,8 +145,8 @@
    40137 只保留给「账号 realm 与通道允许域不匹配」的跨域拒绝。审计标签仍分列 realm / clientType。
 2. **admin-mobile 的旧数据处置（已关闭，2026-12-16）**：旧 RT 行已由 179356 直接删除，策略行与 CHECK
    已收窄；审计历史值保留、不再签发；所有者确认内部环境无旧 APK 依赖。
-3. **密码 KDF（被 ADR 0043 取代，2026-12-16）**：原 Argon2id（B4）仅作过渡实现；所有者决定统一
-   OPAQUE、旧 app Argon2id 硬切（不转换 / 双写，经 OTP 重置），待 P2–P3 实施。
+3. **密码 KDF（被 ADR 0043 取代并已硬切，2026-12-16）**：原 Argon2id（B4）与旧 app 密码接口 /
+   依赖已移除；统一 OPAQUE、旧行经 OTP 重置；旧行宽限期清理为运营动作（尚未执行）。
 4. **安全存储后端（客户端已裁决）**：自研 Capacitor app-local 插件 + Android Keystore
    AES-256-GCM，fail-closed；真机 Keystore / 重启恢复证据按
    [真机验收清单](../plans/mobile-app-real-device-acceptance-checklist.md) 执行。
@@ -151,13 +154,14 @@
    另触发（R3）。
 6. **真机验收责任人（待所有者确认）**：M2 扫码、Keystore 重启、跨 realm / CAP / 桌面深链的机型矩阵与执行人
    见 [移动端真机验收清单](../plans/mobile-app-real-device-acceptance-checklist.md) §5；关联 AU-22。
-7. **管理员 OPAQUE 的时点（已决，2026-12-16）**：纳入统一 OPAQUE（ADR 0043）；mobile-app 与 admin-web /
-   admin-desktop 均走 OPAQUE，旧 app Argon2id 硬切；实现待 P2，不阻塞当前 debug APK 侧载验收。
+7. **管理员 OPAQUE 的时点（已实现，2026-12-16）**：纳入统一 OPAQUE（ADR 0043）；mobile-app 与 admin-web /
+   admin-desktop 均走 OPAQUE，旧 app Argon2id 已硬切；自动化 / 定向规格通过，真机验收待补。
 8. **记住我（已决，2026-12-16，O-10）**：保留既有加密保存口令行为，所有用户一致（admin realm 与后续在
    admin-web / admin-desktop 登录的 app realm 普通用户），所有者明确接受残余风险（同源 XSS / 本地解锁用户等）；
    小程序仍只记用户名、不保存密码；不改为仅记用户名，也不作为本轮验收阻塞。
 9. **观察与回滚**：admin native 登录 30 天观察；mobile-app 与 miniapp 独立监控 / 回滚，阈值 / owner /
-   周报见 [Runbook](../backend/permissions/runbook.md)；MFA verify 失败率指标待新增。
+   周报见 [Runbook](../backend/permissions/runbook.md)；`walnut_auth_mfa_verify_total` 已新增并接线，
+   30 天观察与外部看板 / 告警接线仍待执行。
 
 ## 5. 与其他文档的关系
 
