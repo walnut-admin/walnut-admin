@@ -66,6 +66,7 @@ function createHarness(options: IHarnessOptions) {
       findUserByUserName: vi.fn(async () => options.user),
     } as never,
     loginAttemptGuard,
+    { assertLoginEntryAllowed: vi.fn(async () => undefined) } as never,
   )
 
   return { service, cache, userShared, loginAttemptGuard }

@@ -808,7 +808,7 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
   // 4. 跨 realm / 跨端误用拒绝码
   // ═════════════════════════════════════════════════════════════════════════
   describe('跨 realm / 跨端误用拒绝', () => {
-    it('app 用户标识走 admin-web OTP → 40122（app×Web 占位行停用），且不新建用户', async () => {
+    it('app 用户标识走 admin-web OTP → 20000（app 会话），且不新建用户', async () => {
       const before = await pg.query<{ count: number }>(
         'SELECT count(*)::int AS count FROM sys_user',
       )
@@ -829,7 +829,8 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         identifier: matrix.appUser.email,
         verifyCode: code,
       })
-      expectCode(verify, CODE.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 'app OTP verify via admin-web')
+      expectOk(verify, 'app OTP verify via admin-web')
+      expectOk(await web.anon('POST', '/auth/signout'), 'app admin-web signout')
       const after = await pg.query<{ count: number }>('SELECT count(*)::int AS count FROM sys_user')
       expect(after.rows[0]?.count).toBe(before.rows[0]?.count)
     })

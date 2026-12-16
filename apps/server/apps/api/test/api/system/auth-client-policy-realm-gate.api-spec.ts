@@ -26,7 +26,7 @@ import { clearOtpSendQuota } from '../helpers/otp-abuse'
  * admin 行 require_cap=true 时 app 账号照常、admin 签发与既有 RT 轮换 40122 且不撤销；
  * app 行停用时 admin 正常、app 签发 40122。签发拒绝必须在 RT/session/MFA 写入之前。
  *
- * 策略表是全局配置：每个用例后恢复 K7c 八行基线（含 app×admin-web/desktop 停用占位）并清进程内缓存。
+ * 策略表是全局配置：每个用例后恢复当前八行基线（全部启用）并清进程内缓存。
  * LINK: apps/docs/src/zh-CN/content/plans/auth-realm-from-account-plan.md
  */
 
@@ -65,7 +65,7 @@ function decodeAccessToken(token: string): IDecodedAccessToken {
   return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as IDecodedAccessToken
 }
 
-/** 当前基线：八行、配置列全 NULL；app×admin-web/desktop 为 status=false 占位 */
+/** 当前基线：八行、配置列全 NULL；app×admin-web/desktop 已启用 */
 const BASELINE_POLICY_ROWS = `INSERT INTO auth_client_policy
   (realm, client_type, allow_concurrent, share_token, max_sessions, on_new_login,
    replace_scope, absolute_ttl_seconds, require_device, require_sign,
@@ -75,8 +75,8 @@ const BASELINE_POLICY_ROWS = `INSERT INTO auth_client_policy
   ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
   ('admin', 'miniapp',     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
   ('admin', 'mobile-app',  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-  ('app',   'admin-web',   NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
-  ('app',   'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
+  ('app',   'admin-web',   NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+  ('app',   'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
   ('app',   'miniapp',     NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
   ('app',   'mobile-app',  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`
 
@@ -504,11 +504,11 @@ describe('K7c P1 · auth client policy × 原生登录 / 刷新收口（真实 H
       rows.find((row) => row.realm === 'app' && row.client_type === 'miniapp')?.on_new_login,
     ).toBe('replace')
     expect(rows.find((row) => row.realm === 'app' && row.client_type === 'admin-web')?.status).toBe(
-      false,
+      true,
     )
     expect(
       rows.find((row) => row.realm === 'app' && row.client_type === 'admin-desktop')?.status,
-    ).toBe(false)
+    ).toBe(true)
 
     // 基线审计：不引入未登记的策略行（八行 key 与 一致）
     const expected = new Set([

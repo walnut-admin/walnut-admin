@@ -12,6 +12,7 @@ import { AdminMobileClientType1793520000000 } from '../../../migrations/17935200
 import { AuthClientPolicyRealm1793550000000 } from '../../../migrations/1793550000000-AuthClientPolicyRealm'
 import { DropAdminMobileClient1793560000000 } from '../../../migrations/1793560000000-DropAdminMobileClient'
 import { AuthClientPolicyChannels1793570000000 } from '../../../migrations/1793570000000-AuthClientPolicyChannels'
+import { EnableAppWebDesktopClients1793580000000 } from '../../../migrations/1793580000000-EnableAppWebDesktopClients'
 
 /**
  * 迁移在**本轮集成库**上的可重放 / 收敛性（不碰 dev 库；库名由 integration globalSetup 生成）。
@@ -110,8 +111,8 @@ async function normalizePolicyTable(): Promise<void> {
 }
 
 /**
- * 本 spec 会把策略表退回 pre-K7b 形态；afterEach 恢复到 K7c 基线（共享库）。
- * schema/行恢复不清配置列，因此还原子六行：配置列全 NULL + status=true，
+ * 本 spec 会把策略表退回 pre-K7b 形态；afterEach 恢复到当前基线（共享库）。
+ * schema/行恢复不清配置列，因此还原子八行：配置列全 NULL + status=true，
  * 仅 `(app, miniapp).on_new_login='replace'` 例外（replace_scope 已被 179350 归一）。
  */
 async function restorePolicyRealmSchema(): Promise<void> {
@@ -119,6 +120,7 @@ async function restorePolicyRealmSchema(): Promise<void> {
   await new AuthClientPolicyRealm1793550000000().up(pg)
   await new DropAdminMobileClient1793560000000().up(pg)
   await new AuthClientPolicyChannels1793570000000().up(pg)
+  await new EnableAppWebDesktopClients1793580000000().up(pg)
 
   await pg.query(
     `UPDATE auth_client_policy
@@ -135,38 +137,12 @@ async function restorePolicyRealmSchema(): Promise<void> {
             allowed_login_channels = NULL,
             require_mfa_setup = NULL,
             status = true,
-            updated_at = now()
-      WHERE (realm, client_type) IN (
-        ('admin', 'admin-web'),
-        ('admin', 'admin-desktop'),
-        ('admin', 'miniapp'),
-        ('admin', 'mobile-app'),
-        ('app', 'miniapp'),
-        ('app', 'mobile-app')
-      )`,
+            updated_at = now()`,
   )
   await pg.query(
     `UPDATE auth_client_policy
         SET on_new_login = 'replace'
       WHERE realm = 'app' AND client_type = 'miniapp'`,
-  )
-  await pg.query(
-    `UPDATE auth_client_policy
-        SET allow_concurrent = NULL,
-            share_token = NULL,
-            max_sessions = NULL,
-            on_new_login = NULL,
-            replace_scope = NULL,
-            absolute_ttl_seconds = NULL,
-            require_device = NULL,
-            require_sign = NULL,
-            require_cap = NULL,
-            require_mfa = NULL,
-            allowed_login_channels = NULL,
-            require_mfa_setup = NULL,
-            status = false,
-            updated_at = now()
-      WHERE realm = 'app' AND client_type IN ('admin-web', 'admin-desktop')`,
   )
 }
 
@@ -430,8 +406,9 @@ describe('179355 K7b 策略表 realm 化', () => {
         `UPDATE auth_client_policy SET status = false
           WHERE realm = 'admin' AND client_type IN ('miniapp', 'mobile-app')`,
       )
-      // 当前 (app, admin-web/desktop) 占位行让 client_type 跨 realm 重复；真实 revert
-      // 顺序会先跑 179357 down（删占位行 + 列），这里同样先撤销再回退 179355。
+      // 当前 (app, admin-web/desktop) 行让 client_type 跨 realm 重复；真实 revert
+      // 顺序会先跑 179358/179357 down（停用 → 删占位行 + 列），这里同样先撤销再回退 179355。
+      await new EnableAppWebDesktopClients1793580000000().down(runner)
       await new AuthClientPolicyChannels1793570000000().down(runner)
       await new AuthClientPolicyRealm1793550000000().down(runner)
 
@@ -698,6 +675,72 @@ describe('179356 K7c 移除 admin-mobile', () => {
       await expect(new DropAdminMobileClient1793560000000().down(runner)).rejects.toThrow(
         /已有显式配置/,
       )
+    } finally {
+      if (runner.isTransactionActive) await runner.rollbackTransaction()
+      await runner.release()
+    }
+  })
+})
+
+describe('179358 启用 app×Web 双端', () => {
+  it('UP 幂等：两行 status=true 且配置列保持 NULL（幂等重复执行不报错）', async () => {
+    const migration = new EnableAppWebDesktopClients1793580000000()
+    await expect(migration.up(pg)).resolves.toBeUndefined()
+    await expect(migration.up(pg)).resolves.toBeUndefined()
+
+    const rows: Array<{ realm: string; client_type: string; status: boolean }> = await pg.query(
+      `SELECT realm, client_type, status FROM auth_client_policy
+        WHERE realm = 'app' AND client_type IN ('admin-web', 'admin-desktop')
+        ORDER BY client_type`,
+    )
+    expect(rows).toEqual([
+      { realm: 'app', client_type: 'admin-desktop', status: true },
+      { realm: 'app', client_type: 'admin-web', status: true },
+    ])
+  })
+
+  it('DOWN：显式配置时响亮失败；未配置时退回 status=false 且可再 UP 恢复', async () => {
+    const configuredRunner = dataSource.createQueryRunner()
+    await configuredRunner.connect()
+    try {
+      await configuredRunner.startTransaction()
+      await configuredRunner.query(
+        `UPDATE auth_client_policy SET max_sessions = 7
+          WHERE realm = 'app' AND client_type = 'admin-web'`,
+      )
+      await expect(
+        new EnableAppWebDesktopClients1793580000000().down(configuredRunner),
+      ).rejects.toThrow(/显式配置/)
+    } finally {
+      if (configuredRunner.isTransactionActive) await configuredRunner.rollbackTransaction()
+      await configuredRunner.release()
+    }
+
+    const runner = dataSource.createQueryRunner()
+    await runner.connect()
+    try {
+      await runner.startTransaction()
+      await new EnableAppWebDesktopClients1793580000000().down(runner)
+      const afterDown = await runner.query(
+        `SELECT client_type, status FROM auth_client_policy
+          WHERE realm = 'app' AND client_type IN ('admin-web', 'admin-desktop')
+          ORDER BY client_type`,
+      )
+      expect(afterDown).toEqual([
+        { client_type: 'admin-desktop', status: false },
+        { client_type: 'admin-web', status: false },
+      ])
+
+      await new EnableAppWebDesktopClients1793580000000().up(runner)
+      const afterUp = await runner.query(
+        `SELECT client_type, status FROM auth_client_policy
+          WHERE realm = 'app' AND client_type IN ('admin-web', 'admin-desktop')
+          ORDER BY client_type`,
+      )
+      expect(afterUp).toEqual([
+        { client_type: 'admin-desktop', status: true },
+        { client_type: 'admin-web', status: true },
+      ])
     } finally {
       if (runner.isTransactionActive) await runner.rollbackTransaction()
       await runner.release()

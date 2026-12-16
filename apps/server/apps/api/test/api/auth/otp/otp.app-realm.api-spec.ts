@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, randomUUID } from 'node:crypto'
+import { AuthClientPolicyService } from '@walnut-server/auth'
 import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstAppRealmDefaultRole } from '@walnut-server/const/role'
@@ -115,6 +116,9 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     if (app !== undefined) {
       for (const userId of createdUserIds) {
         await native.pgDataSource.query('DELETE FROM auth_refresh_token WHERE user_id = $1', [
+          userId,
+        ])
+        await native.pgDataSource.query('DELETE FROM sys_user_preference WHERE user_id = $1', [
           userId,
         ])
         await native.pgDataSource.query('DELETE FROM sys_user_identity WHERE user_id = $1', [
@@ -451,17 +455,148 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     expect(rows[0]?.user_id).toBe(adminFixture!.userId)
   })
 
-  it('(app, admin-web) 占位行停用 → app 用户标识走 admin-web OTP 40122（不签发 admin AT）', async () => {
-    await verifyCodeService.setVerifyCodeForVisitorCache(newEmail, 271828, 300, 'login')
+  it('双域：app 用户标识走 admin-web / admin-desktop OTP → app AT/RT(cookie) + refresh + 自助偏好；管理面仍 40122', async () => {
+    const appUserId = createdUserIds[0]!
+    const userRows: Array<{ user_name: string }> = await adminClient.pgDataSource.query(
+      'SELECT user_name FROM sys_user WHERE id = $1',
+      [appUserId],
+    )
+    const appUserName = userRows[0]?.user_name ?? ''
 
-    const res = await adminClient.anon('POST', adminClient.apiPath('/auth/otp/verify'), {
-      type: 'email',
-      identifier: newEmail,
-      verifyCode: '271828',
-    })
+    for (const [index, clientType] of [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP].entries()) {
+      await adminClient.pgDataSource.query(
+        'DELETE FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2',
+        [appUserId, adminClient.deviceId],
+      )
+      const verifyCode = index === 0 ? 271828 : 271829
+      await verifyCodeService.setVerifyCodeForVisitorCache(newEmail, verifyCode, 300, 'login')
 
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
-    expect(bodyOf<{ accessToken?: string }>(res).data?.accessToken).toBeUndefined()
+      const res = await adminClient.anonWithHeaders(
+        'POST',
+        adminClient.apiPath('/auth/otp/verify'),
+        { type: 'email', identifier: newEmail, verifyCode: String(verifyCode) },
+        { 'x-client-type': clientType },
+      )
+      expectOk(res, `app otp verify on ${clientType}`)
+
+      const data = bodyOf<{
+        accessToken: string
+        sessionKey: string
+        refreshToken?: string
+        clientType?: string
+      }>(res).data
+      expect(data.clientType).toBe(clientType)
+      // 浏览器 / 桌面壳 RT 只走 HttpOnly cookie，不在 body
+      expect(data.refreshToken).toBeUndefined()
+      const setCookies = res.headers['set-cookie'] as unknown as string[] | undefined
+      expect(setCookies?.some((raw) => raw.startsWith('__Host-RT_JTI='))).toBe(true)
+
+      const claims = decodeAccessToken(data.accessToken)
+      expect(claims.realm).toBe('app')
+      expect(claims.ct).toBe(clientType)
+      expect(claims.userId).toBe(appUserId)
+
+      const rtRows: Array<{ client_type: string; realm: string; revoked: boolean }> =
+        await adminClient.pgDataSource.query(
+          `SELECT client_type, realm, revoked FROM auth_refresh_token
+            WHERE user_id = $1 AND device_id = $2 AND client_type = $3
+            ORDER BY created_at DESC LIMIT 1`,
+          [appUserId, adminClient.deviceId, clientType],
+        )
+      expect(rtRows).toEqual([{ client_type: clientType, realm: 'app', revoked: false }])
+
+      adminClient.setAuth({
+        userId: appUserId,
+        userName: appUserName,
+        accessToken: data.accessToken,
+        sessionKey: data.sessionKey,
+      })
+
+      try {
+        // 刷新按 (app, clientType) 策略行读取并保持 app 域
+        const refreshed = await adminClient.root(
+          'POST',
+          adminClient.apiPath('/auth/refresh'),
+          undefined,
+          { 'x-client-type': clientType },
+        )
+        expectOk(refreshed, `app refresh on ${clientType}`)
+        const refreshedData = bodyOf<{ accessToken?: string; clientType?: string }>(refreshed).data
+        expect(refreshedData.clientType).toBe(clientType)
+        expect(decodeAccessToken(refreshedData.accessToken ?? '').realm).toBe('app')
+        adminClient.setAuth({
+          userId: appUserId,
+          userName: appUserName,
+          accessToken: refreshedData.accessToken ?? data.accessToken,
+          sessionKey: data.sessionKey,
+        })
+
+        // 个人中心偏好 PATCH：双域自助（只写当前 userId）
+        const pref = await adminClient.root(
+          'PATCH',
+          adminClient.apiPath('/system/user/preference/theme'),
+          { dark: true },
+        )
+        expectOk(pref, `app preference patch on ${clientType}`)
+
+        // 权限菜单 / 个人资料：app 域自助面可用
+        expectOk(
+          await adminClient.root('GET', adminClient.apiPath('/auth/permissions')),
+          `app permissions on ${clientType}`,
+        )
+        expectOk(
+          await adminClient.root('GET', adminClient.apiPath('/system/user/me/profile')),
+          `app profile on ${clientType}`,
+        )
+
+        // 管理面端点仍是 admin-only（权限/realm 任一闸拒绝；app realm 不可能 20000）
+        const mgmt = await adminClient.root('POST', adminClient.apiPath('/system/user/list'), {})
+        expect([
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION,
+        ]).toContain(bodyOf(mgmt).code)
+      } finally {
+        expectOk(
+          await adminClient.anon('POST', adminClient.apiPath('/auth/signout')),
+          `app signout on ${clientType}`,
+        )
+        adminClient.setAuth(null)
+        adminClient.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+      }
+    }
+  })
+
+  it('allowed_login_channels 收窄：app×admin-web 关闭 otp → app 用户 OTP verify 40122（fail-closed）', async () => {
+    const appUserId = createdUserIds[0]!
+    const policyService = app.get(AuthClientPolicyService)
+    await adminClient.pgDataSource.query(
+      `DELETE FROM auth_refresh_token WHERE user_id = $1 AND device_id = $2`,
+      [appUserId, adminClient.deviceId],
+    )
+    await adminClient.pgDataSource.query(
+      `UPDATE auth_client_policy
+          SET allowed_login_channels = '["qr"]'::jsonb, version = version + 1, updated_at = now()
+        WHERE realm = 'app' AND client_type = 'admin-web'`,
+    )
+    policyService.invalidate('app', 'admin-web')
+
+    try {
+      await verifyCodeService.setVerifyCodeForVisitorCache(newEmail, 271830, 300, 'login')
+      const res = await adminClient.anon('POST', adminClient.apiPath('/auth/otp/verify'), {
+        type: 'email',
+        identifier: newEmail,
+        verifyCode: '271830',
+      })
+      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
+    } finally {
+      await adminClient.pgDataSource.query(
+        `UPDATE auth_client_policy
+            SET allowed_login_channels = NULL, version = version + 1, updated_at = now()
+          WHERE realm = 'app' AND client_type = 'admin-web'`,
+      )
+      policyService.invalidate('app', 'admin-web')
+      await verifyCodeService.delVerifyCodeForVisitorCache(newEmail)
+    }
   })
 
   it('admin OTP 零回归：admin 用户 + admin-web 声明 → 200、admin AT、RT 走 cookie（body 无 refreshToken）', async () => {
@@ -688,9 +823,9 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
       capSolver: 'cap-js',
     })
     expect(typeof webData.channels.oauth.enabled).toBe('boolean')
-    // (app, admin-web) 占位行 status=false → 公开注册摘要不可用
+    // (app, admin-web) 已启用 → 公开注册摘要可用（目标域仍 app）
     expect(webData.registration).toEqual({
-      allowed: false,
+      allowed: true,
       targetRealm: 'app',
       allowedRealms: ['app'],
     })
@@ -726,35 +861,43 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     await verifyCodeService.delVerifyCodeForVisitorCache(newEmail)
   })
 
-  it('BE-02 spoof：admin-web 新账号在未显式开启 adminSignup 时 40108，不能自报端切到 admin 域', async () => {
+  it('admin-web 新标识走共享 OTP → 建 app 域账号（不因 adminSignup 建 admin 账号）', async () => {
     await restoreSettings!()
     restoreSettings = await overrideAppSettings(app, {
-      [EMAIL_SETTING_KEY]: emailSetting({ newUserSignup: 1 }),
+      [EMAIL_SETTING_KEY]: emailSetting({ newUserSignup: 1, adminSignup: 1 }),
     })
 
     const spoofEmail = `otp-admin-spoof-${seed8}@example.com`
     const identityHash = identityShared.generateValueHash(spoofEmail)
     await verifyCodeService.setVerifyCodeForVisitorCache(spoofEmail, 246810, 300, 'login')
 
-    const usersBefore: Array<{ c: number }> = await adminClient.pgDataSource.query(
-      'SELECT count(*)::int AS c FROM sys_user',
-    )
     const res = await adminClient.anon('POST', adminClient.apiPath('/auth/otp/verify'), {
       type: 'email',
       identifier: spoofEmail,
       verifyCode: '246810',
     })
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
+    expectOk(res, 'admin-web new identifier otp verify')
+    const data = bodyOf<{ accessToken: string; clientType?: string }>(res).data
+    const claims = decodeAccessToken(data.accessToken)
+    expect(claims.realm).toBe('app')
+    expect(claims.ct).toBe(ClientType.ADMIN_WEB)
+    expect(typeof claims.userId).toBe('string')
+    createdUserIds.push(claims.userId!)
 
+    const userRows: Array<{ realm: string }> = await adminClient.pgDataSource.query(
+      'SELECT realm FROM sys_user WHERE id = $1',
+      [claims.userId],
+    )
+    expect(userRows[0]?.realm).toBe('app')
     const identities: Array<{ c: number }> = await adminClient.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
       [identityHash],
     )
-    expect(identities[0]?.c).toBe(0)
-    const usersAfter: Array<{ c: number }> = await adminClient.pgDataSource.query(
-      'SELECT count(*)::int AS c FROM sys_user',
-    )
-    expect(usersAfter).toEqual(usersBefore)
+    expect(identities[0]?.c).toBe(1)
+
+    // 清理本用例种下的 admin-web RT cookie，避免后续 admin 回归命中 40109
+    expectOk(await adminClient.anon('POST', adminClient.apiPath('/auth/signout')), 'signout')
+    adminClient.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
     await verifyCodeService.delVerifyCodeForVisitorCache(spoofEmail)
   })
 

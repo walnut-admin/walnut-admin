@@ -46,7 +46,7 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
 
   async function resetRows(): Promise<void> {
     // 策略表是全局配置：删掉本 spec 可能改过的行，再按 当前基线重种 8 行
-    // （配置全 NULL 继承；admin native 已启用；app×Web 占位行停用）。
+    // （配置全 NULL 继承；八行全部启用；app×Web 已启用）。
     await pgDataSource.query('DELETE FROM auth_client_policy')
     await pgDataSource.query(
       `INSERT INTO auth_client_policy
@@ -58,8 +58,8 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
          ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
          ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
          ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('app', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
-         ('app', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
+         ('app', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
          ('app', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
          ('app', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`,
     )

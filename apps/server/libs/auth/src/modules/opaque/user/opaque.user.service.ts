@@ -3,10 +3,16 @@ import type { IAuthLoginAttemptGuard } from '../../../auth.ports'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import * as opaque from '@serenity-kit/opaque'
 import { AppTechCacheOpaqueService } from '@walnut-server/cache'
-import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
+import {
+  WalnutAdminExceptionClientNotAllowed,
+  WalnutAdminExceptionIdentityRealmConflict,
+  WalnutAdminExceptionInvalidCredential,
+} from '@walnut-server/exceptions/business/auth'
 import { SysUserRepositoryService, SysUserSharedService } from '@walnut-server/identity'
+import { DefaultClientType, DefaultRealm, LoginChannel } from '@walnut/contract'
 import isNil from 'lodash/isNil.js'
 import { WALNUT_ADMIN_AUTH_LOGIN_ATTEMPT_GUARD } from '../../../auth.ports'
+import { AuthPolicyService } from '../../admission/auth-policy.service'
 import { digestLogIdentifier } from '../../shared/log-privacy'
 import { AuthOpaqueCoreService } from '../core/opaque.core.service'
 
@@ -40,6 +46,7 @@ export class AuthOpaqueUserService {
     private readonly userRepo: SysUserRepositoryService,
     @Inject(WALNUT_ADMIN_AUTH_LOGIN_ATTEMPT_GUARD)
     private readonly loginAttemptGuard: IAuthLoginAttemptGuard,
+    private readonly authPolicyService: AuthPolicyService,
   ) {}
 
   /**
@@ -85,6 +92,15 @@ export class AuthOpaqueUserService {
         },
       })
 
+      // 口令已证明后才做登录入口判定：静态载体/通道 → 40137；策略行 status /
+      // allowed_login_channels 收窄或读失败 → 40122（fail-closed，不留给签发层）。
+      await this.authPolicyService.assertLoginEntryAllowed({
+        userRealm: user.realm ?? DefaultRealm,
+        clientType: clientType ?? DefaultClientType,
+        channel: LoginChannel.OPAQUE,
+        userId: user.id,
+      })
+
       // Cache session key temporarily for final token generation step
       await this.opaqueCacheService.setOpaqueSessionKeyCache(userName, deviceId, sessionKey)
 
@@ -111,6 +127,14 @@ export class AuthOpaqueUserService {
 
       return payload
     } catch (error: any) {
+      // 入口业务拒绝原样抛出（40137 / 40122），不降级成凭据错误 40103。
+      if (
+        error instanceof WalnutAdminExceptionClientNotAllowed ||
+        error instanceof WalnutAdminExceptionIdentityRealmConflict
+      ) {
+        throw error
+      }
+
       // userName 只留摘要：失败路径是猜测最热路径，不能把登录标识写进生产日志
       this.logger.error(
         `OPAQUE login finish failed, userName: ${digestLogIdentifier(userName)}, error: ${error}`,

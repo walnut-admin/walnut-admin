@@ -102,7 +102,7 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
   }
 
   async function resetPolicies(): Promise<void> {
-    // 策略表是全局配置：按 当前基线重种 8 行（app×admin-web/desktop 为 status=false 占位）
+    // 策略表是全局配置：按当前基线重种 8 行（app×admin-web/desktop 与其余行均启用）
     await api.pgDataSource.query('DELETE FROM auth_client_policy')
     await api.pgDataSource.query(
       `INSERT INTO auth_client_policy
@@ -114,8 +114,8 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
          ('admin', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
          ('admin', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
          ('admin', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
-         ('app', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
-         ('app', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false, 1),
+         ('app', 'admin-web', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
+         ('app', 'admin-desktop', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
          ('app', 'miniapp', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1),
          ('app', 'mobile-app', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, 1)`,
     )
@@ -287,10 +287,10 @@ describe('system/auth/policy（真实 HTTP 全链）', () => {
       ).toMatchObject({ status: true, requireMfa: false })
     }
 
-    // app × Web 占位行 status=false；新字段生效值与 sources 齐全
+    // app × Web 已启用；新字段生效值与 sources 齐全
     for (const clientType of [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const) {
       const placeholder = await readPolicy(as(rootAuth), 'app', clientType)
-      expect(placeholder.status).toBe(false)
+      expect(placeholder.status).toBe(true)
       expect(placeholder.sources.status).toBe('row')
       expect(placeholder.sources.allowedLoginChannels).toBe('default')
       expect(placeholder.sources.requireMfaSetup).toBe('default')

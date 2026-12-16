@@ -1258,8 +1258,8 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
       )
     })
 
-    it('app 用户标识走 admin-web OTP → 40122（app×Web 占位行停用，不建新用户）', async () => {
-      // admin-web 静态上限扩为双域，但 (app, admin-web) 占位行 status=false。
+    it('app 用户标识走 admin-web OTP → 20000（app 会话；不新建用户）', async () => {
+      // app×admin-web 策略行启用：app 账号可在 Web 载体完成 OTP 登录。
       const usersBefore = (await pg.query<{ c: number }>('SELECT count(*)::int AS c FROM sys_user'))
         .rows
 
@@ -1281,11 +1281,8 @@ describe('auth 真实全链路矩阵（QR / device / app realm）', () => {
         identifier: appSession.identifier,
         verifyCode: code,
       })
-      expectCode(
-        verify,
-        WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
-        'app account admin-web otp verify',
-      )
+      expectOk(verify, 'app account admin-web otp verify')
+      expectOk(await adminWebClient.anon('POST', '/auth/signout'), 'app admin-web signout')
 
       const usersAfter = (await pg.query<{ c: number }>('SELECT count(*)::int AS c FROM sys_user'))
         .rows

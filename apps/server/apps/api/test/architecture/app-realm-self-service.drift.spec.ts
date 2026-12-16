@@ -22,6 +22,10 @@ const APP_REALM_SELF_SERVICE_HANDLERS: readonly string[] = [
   'SysUserMeController.getProfile',
   'SysUserMeController.switchRole',
   'SysUserMeController.switchRoleMode',
+  'SysUserPreferenceController.basic',
+  'SysUserPreferenceController.accessibility',
+  'SysUserPreferenceController.theme',
+  'SysUserPreferenceController.layout',
 ]
 
 describe('b2 · app realm 自助入口（K3.5 修正防回归）', () => {

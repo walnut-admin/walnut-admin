@@ -34,6 +34,8 @@ const AUTH_2X_OWNERS = new Set([
   'libs/auth/src/modules/refresh/shared/refresh.shared.service.ts',
   // 登录签发：端策略不可满足时在会话/RT 创建前拒绝（40122）
   'libs/auth/src/modules/shared/shared.service.ts',
+  // OPAQUE 登录入口：凭据证明后复读登录入口策略（40122/40137 原样透传，不降级成 40103）
+  'libs/auth/src/modules/opaque/user/opaque.user.service.ts',
   'libs/auth/src/modules/oauth/shared/oauth-state.service.ts',
   'libs/auth/src/modules/wechat/wechat-auth.service.ts',
   'libs/guards/src/guards/realm.guard.ts',

@@ -101,7 +101,15 @@ function createService(
       newUserSignup: options.newUserSignup ?? 0,
     })),
   }
-  const authPolicyService = new AuthPolicyService()
+  const clientPolicyService = {
+    resolveWithMeta: vi.fn(async () => ({
+      policy: { status: true },
+      readFailed: false,
+      source: 'default' as const,
+      version: 0,
+    })),
+  }
+  const authPolicyService = new AuthPolicyService(undefined, clientPolicyService as never)
   const authShared = {
     generateAuthTokens: vi.fn(async () => ({
       userId: USER_ID,
@@ -209,7 +217,7 @@ describe('google service：realm 判定先于邮箱复用 / 补绑（BE-08）', 
       identity: { userId: USER_ID, verified: true, status: true },
       userRealm: 'app',
     })
-    const assertSpy = vi.spyOn(mocks.authPolicyService, 'assertLoginEntryRealm')
+    const assertSpy = vi.spyOn(mocks.authPolicyService, 'assertLoginEntryAllowed')
 
     await expect(
       mocks.service.validateGoogle(GOOGLE_SUB, EMAIL, 'zh_CN', DEVICE_ID),

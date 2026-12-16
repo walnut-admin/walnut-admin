@@ -204,7 +204,7 @@ export class AuthGoogleService {
       }
 
       // realm 主判定先于任何会话 / 绑定动作；OAuth 通道只服务 admin 账号域。
-      this.authPolicyService.assertLoginEntryRealm({
+      await this.authPolicyService.assertLoginEntryAllowed({
         userRealm: user.realm ?? DefaultRealm,
         clientType,
         channel: LoginChannel.OAUTH,
@@ -235,7 +235,7 @@ export class AuthGoogleService {
 
       // realm 必须在补绑 / 邮箱复用之前判定：app 账号的邮箱即使 verified，也不能被
       // Google 登录补写 oauth 绑定后才在签发层被 40137 拒绝（拒绝时零副作用）。
-      this.authPolicyService.assertLoginEntryRealm({
+      await this.authPolicyService.assertLoginEntryAllowed({
         userRealm: user.realm ?? DefaultRealm,
         clientType,
         channel: LoginChannel.OAUTH,
@@ -298,7 +298,7 @@ export class AuthGoogleService {
       )
 
     // 新账号同样过入口 realm 判定（失败随事务回滚，不留下孤儿账号 / identity / 绑定）
-    this.authPolicyService.assertLoginEntryRealm({
+    await this.authPolicyService.assertLoginEntryAllowed({
       userRealm: result.realm ?? DefaultRealm,
       clientType,
       channel: LoginChannel.OAUTH,

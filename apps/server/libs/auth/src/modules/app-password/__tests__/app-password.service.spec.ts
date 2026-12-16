@@ -62,7 +62,7 @@ function createHarness() {
   }
 
   const authPolicyService = {
-    assertLoginEntryRealm: vi.fn(),
+    assertLoginEntryAllowed: vi.fn(async () => undefined),
   }
 
   const authPasswordService = {
@@ -169,16 +169,16 @@ describe('app password service', () => {
       }),
     ).resolves.toEqual({ userId: USER_ID })
 
-    expect(h.authPolicyService.assertLoginEntryRealm).toHaveBeenCalledOnce()
+    expect(h.authPolicyService.assertLoginEntryAllowed).toHaveBeenCalledOnce()
     expect(h.cacheService.del).toHaveBeenCalledTimes(3)
   })
 
   it('口令正确但跨 realm：40137（不覆盖错误、不清计数）', async () => {
     const h = createHarness()
     await primeStoredHash(h, 'correct-horse-battery')
-    h.authPolicyService.assertLoginEntryRealm.mockImplementationOnce(() => {
-      throw new WalnutAdminExceptionIdentityRealmConflict()
-    })
+    h.authPolicyService.assertLoginEntryAllowed.mockRejectedValueOnce(
+      new WalnutAdminExceptionIdentityRealmConflict(),
+    )
 
     await expect(
       h.service.validateLogin({

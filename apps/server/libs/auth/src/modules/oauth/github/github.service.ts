@@ -184,7 +184,7 @@ export class OAuthGitHubService {
       }
 
       // realm 主判定先于任何绑定 / 会话动作；OAuth 通道只服务 admin 账号域。
-      this.authPolicyService.assertLoginEntryRealm({
+      await this.authPolicyService.assertLoginEntryAllowed({
         userRealm: user.realm ?? DefaultRealm,
         clientType,
         channel: LoginChannel.OAUTH,
@@ -256,7 +256,7 @@ export class OAuthGitHubService {
       )
 
     // 新账号同样过入口 realm 判定（失败随事务回滚，不留下孤儿账号 / identity / 绑定）
-    this.authPolicyService.assertLoginEntryRealm({
+    await this.authPolicyService.assertLoginEntryAllowed({
       userRealm: result.realm ?? DefaultRealm,
       clientType,
       channel: LoginChannel.OAUTH,

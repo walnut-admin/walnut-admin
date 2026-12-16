@@ -20,6 +20,7 @@ import {
 } from '@walnut-server/const/app/auth-admission-overrides'
 import {
   WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionClientNotAllowed,
   WalnutAdminExceptionIdentityRealmConflict,
 } from '@walnut-server/exceptions/business/auth'
 import {
@@ -400,8 +401,10 @@ export class AuthPolicyService {
   }
 
   /**
-   * 登录身份解析点：载体允许该账号域 **且** 登录通道服务该账号域，否则 40137。
-   * 两个矩阵都与 clientType 推导无关；日志只打 userId / realm / clientType / channel。
+   * 登录身份解析点（同步静态矩阵）：载体允许该账号域 **且** 登录通道服务该账号域，
+   * 否则 40137。两个矩阵都与 clientType 推导无关；日志只打 userId / realm /
+   * clientType / channel。保留给纯静态判定 / golden 矩阵；正式登录链应消费
+   * `assertLoginEntryAllowed` 以同时执行策略行 `status` 与 `allowed_login_channels`。
    */
   assertLoginEntryRealm(input: {
     userRealm: IWalnutAdminRealm
@@ -432,6 +435,70 @@ export class AuthPolicyService {
     )
 
     throw new WalnutAdminExceptionIdentityRealmConflict()
+  }
+
+  /** 登录身份解析点（静态矩阵 + 策略行）：静态不允许 → 40137；策略停用 / 通道白名单
+   * 排除 / 读取失败 → 40122 fail-closed（白名单只能收窄静态默认）。 */
+  async assertLoginEntryAllowed(input: {
+    userRealm: IWalnutAdminRealm
+    clientType: IWalnutAdminClientType
+    channel: IWalnutAdminLoginChannel
+    userId?: string
+  }): Promise<void> {
+    const policy = await this.readLoginEntryPolicy(input.userRealm, input.clientType)
+    const decision = resolveLoginEntry({
+      realm: input.userRealm,
+      clientType: input.clientType,
+      channel: input.channel,
+      policy,
+    })
+
+    if (decision.allow) {
+      return
+    }
+
+    if (decision.gate === 'policy') {
+      this.logger.warn(
+        `[AuthIdentityRealm] login denied by client policy: userId=${input.userId ?? 'unknown'}, ` +
+          `userRealm=${input.userRealm}, clientType=${input.clientType}, ` +
+          `channel=${input.channel}, reason=${decision.reason}`,
+      )
+      throw new WalnutAdminExceptionClientNotAllowed()
+    }
+
+    const gate = decision.gate === 'carrier' ? 'carrier' : 'channel'
+    const error = new WalnutAdminRealmNotAllowedError(gate, input.userRealm, {
+      clientType: input.clientType,
+      channel: input.channel,
+    })
+
+    this.logger.warn(
+      `[AuthIdentityRealm] login denied: userId=${input.userId ?? 'unknown'}, ` +
+        `userRealm=${input.userRealm}, clientType=${input.clientType}, ` +
+        `channel=${input.channel}, gate=${error.gate}, reason=${decision.reason}`,
+    )
+
+    throw new WalnutAdminExceptionIdentityRealmConflict()
+  }
+
+  /**
+   * 读取登录入口策略快照；策略服务未装配 / 抛错 / readFailed 统一折算为
+   * `{ policy: null, readFailed: true }`，由 resolver 返回 40122 fail-closed。
+   */
+  private async readLoginEntryPolicy(
+    realm: IWalnutAdminRealm,
+    clientType: IWalnutAdminClientType,
+  ): Promise<IWalnutAdminAuthResolverPolicyInput> {
+    const meta = await this.readPolicyMeta(realm, clientType)
+
+    if (meta === null || meta.meta.readFailed === true) {
+      return { policy: null, readFailed: true }
+    }
+
+    return {
+      policy: toPolicySnapshot(meta.meta.policy),
+      readFailed: false,
+    }
   }
 
   /**

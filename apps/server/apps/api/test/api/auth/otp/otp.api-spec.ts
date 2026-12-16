@@ -4,7 +4,11 @@ import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
-import { WalnutAdminConstSafeRoleId } from '@walnut-server/const/role'
+import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
+import {
+  WalnutAdminConstAppRealmDefaultRole,
+  WalnutAdminConstSafeRoleId,
+} from '@walnut-server/const/role'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -222,7 +226,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
     await verifyCodeService.delVerifyCodeForVisitorCache(blockedIdentifier)
   })
 
-  it('脏 defaultRole=root：共享 OTP 入口不消费 admin defaultRole（app×Web 停用 40122，不产出 root junction）', async () => {
+  it('脏 defaultRole：共享 OTP 入口不消费 admin defaultRole（P1 admin-web 启用 → 建 app 账号 + app-user，不产出 root junction）', async () => {
     const safeRoleId = WalnutAdminConstSafeRoleId[0]
     if (safeRoleId === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
     const dirtyIdentifier = `otp-dirty-role-${seed8}@example.com`
@@ -248,28 +252,57 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
     })
     await verifyCodeService.setVerifyCodeForVisitorCache(dirtyIdentifier, 135790, 300, 'login')
 
-    const usersBefore: Array<{ c: number }> = await api.pgDataSource.query(
-      'SELECT count(*)::int AS c FROM sys_user',
-    )
     const res = await anonClient.anon('POST', anonClient.apiPath('/auth/otp/verify'), {
       type: 'email',
       identifier: dirtyIdentifier,
       verifyCode: '135790',
     })
+    expectOk(res, 'dirty defaultRole verify')
+    const data = bodyOf<{ accessToken: string }>(res).data
+    const claims = JSON.parse(
+      Buffer.from(data.accessToken.split('.')[1] ?? '', 'base64url').toString('utf8'),
+    ) as { userId?: string; realm?: string }
+    expect(claims.realm).toBe('app')
+    const dirtyUserId = claims.userId ?? ''
+    expect(dirtyUserId).not.toBe('')
 
-    // 共享入口不再经 admin defaultRole 建号：app×admin-web 占位行停用 → 40122，且不建号
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
-    const identityHash = app.get(SysUserIdentitySharedService).generateValueHash(dirtyIdentifier)
-    const identities: Array<{ c: number }> = await api.pgDataSource.query(
-      'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
-      [identityHash],
-    )
-    expect(identities[0]?.c).toBe(0)
-    const usersAfter: Array<{ c: number }> = await api.pgDataSource.query(
-      'SELECT count(*)::int AS c FROM sys_user',
-    )
-    expect(usersAfter).toEqual(usersBefore)
-    await verifyCodeService.delVerifyCodeForVisitorCache(dirtyIdentifier)
+    try {
+      const identityHash = app.get(SysUserIdentitySharedService).generateValueHash(dirtyIdentifier)
+      const identities: Array<{ c: number }> = await api.pgDataSource.query(
+        'SELECT count(*)::int AS c FROM sys_user_identity WHERE value_hash = $1',
+        [identityHash],
+      )
+      expect(identities[0]?.c).toBe(1)
+
+      const users: Array<{ realm: string }> = await api.pgDataSource.query(
+        'SELECT realm FROM sys_user WHERE id = $1',
+        [dirtyUserId],
+      )
+      expect(users[0]?.realm).toBe('app')
+
+      // 共享入口不消费 admin defaultRole：只授 app realm 默认角色，不产生脏角色 junction
+      const roles: Array<{ role_name: string }> = await api.pgDataSource.query(
+        `SELECT r.role_name FROM sys_user_role ur JOIN sys_role r ON r.id = ur.role_id
+          WHERE ur.user_id = $1`,
+        [dirtyUserId],
+      )
+      expect(roles.map((row) => row.role_name)).toEqual([WalnutAdminConstAppRealmDefaultRole.NAME])
+    } finally {
+      expectOk(await anonClient.anon('POST', anonClient.apiPath('/auth/signout')), 'signout')
+      anonClient.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+      await api.pgDataSource.query('DELETE FROM auth_refresh_token WHERE user_id = $1', [
+        dirtyUserId,
+      ])
+      await api.pgDataSource.query('DELETE FROM sys_user_preference WHERE user_id = $1', [
+        dirtyUserId,
+      ])
+      await api.pgDataSource.query('DELETE FROM sys_user_identity WHERE user_id = $1', [
+        dirtyUserId,
+      ])
+      await api.pgDataSource.query('DELETE FROM sys_user_role WHERE user_id = $1', [dirtyUserId])
+      await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [dirtyUserId])
+      await verifyCodeService.delVerifyCodeForVisitorCache(dirtyIdentifier)
+    }
   })
 
   it('verify 对码 → 20000 换发令牌 + RT_JTI cookie + identity 标记 verified + 码缓存删除', async () => {

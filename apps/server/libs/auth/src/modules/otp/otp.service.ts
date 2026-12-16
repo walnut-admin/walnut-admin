@@ -196,8 +196,9 @@ export class OtpService {
           }
 
           // 身份解析点主判定（自动注册之前）：载体允许该账号域 且 OTP 通道服务该域
-          // → 否则 40137。无条件执行；generateAuthTokens 里的 40121 只是纵深。
-          this.authPolicyService.assertLoginEntryRealm({
+          // → 否则 40137；端策略 status / allowed_login_channels 拒绝 → 40122（fail-closed）。
+          // 无条件执行；generateAuthTokens 里的 40121 只是纵深。
+          await this.authPolicyService.assertLoginEntryAllowed({
             userRealm: user.realm ?? DefaultRealm,
             clientType: carrierClientType,
             channel: LoginChannel.OTP,
@@ -234,8 +235,8 @@ export class OtpService {
             clientType,
           )
 
-        // 自动注册后同样校验：新账号按载体注册域建号，载体 / 通道都必须允许它。
-        this.authPolicyService.assertLoginEntryRealm({
+        // 自动注册后同样校验：新账号按载体注册域建号，载体 / 通道 / 策略行都必须允许它。
+        await this.authPolicyService.assertLoginEntryAllowed({
           userRealm: result.realm ?? registrationRealm,
           clientType: carrierClientType,
           channel: LoginChannel.OTP,

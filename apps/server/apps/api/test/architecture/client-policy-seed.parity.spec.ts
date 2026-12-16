@@ -20,7 +20,8 @@ import { describe, expect, it } from 'vitest'
 /**
  * 端策略种子 parity：`// -- row:` 是 seed 可机读真源；最终形态 = 179350/179352 历史行
  * + 179349（微信批次）对 app×miniapp 的 replace 生效行 + 179355 realm 化
- * + 179356（K7c）删除 admin-mobile、启用 admin native。
+ * + 179356（K7c）删除 admin-mobile、启用 admin native
+ * + 179357 新增 app×Web 占位行 + 179358 启用 app×Web 双端。
  * 默认值只在 contract 定义一份；本 spec 在内存里应用全链，任何一侧漂移即红。
  */
 
@@ -30,6 +31,7 @@ const WECHAT_MINIAPP_PREFIX = '1793490000000-'
 const REALM_SEED_PREFIX = '1793550000000-'
 const K7C_SEED_PREFIX = '1793560000000-'
 const CHANNELS_SEED_PREFIX = '1793570000000-'
+const ENABLE_APP_WEB_PREFIX = '1793580000000-'
 
 /** K7c 删除的种子键：admin-mobile 载体不再存在（历史迁移仍有它的行，最终状态没有） */
 const K7C_DELETED_KEYS = new Set(['admin:admin-mobile'])
@@ -131,6 +133,11 @@ function readSeedRows(): SeedPolicyRow[] {
     byKey.set(`${row.realm}:${row.clientType}`, row)
   }
 
+  // 启用 app×Web 两行（status=true，配置列仍 NULL）
+  for (const row of readRowsFromMigration(ENABLE_APP_WEB_PREFIX)) {
+    byKey.set(`${row.realm}:${row.clientType}`, row)
+  }
+
   // 179349 的生效行在 179350 归一之后仍保留（on_new_login='replace'）；纳入最终矩阵
   applyWechatMiniappEffect(byKey)
 
@@ -141,8 +148,8 @@ function seedKey(row: SeedPolicyRow): string {
   return `${row.realm}:${row.clientType}`
 }
 
-describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356 + 179357）↔ contract 默认策略', () => {
-  it('八行矩阵：四端 × 双域；admin-mobile 随 K7c 删除；新增 app×Web 占位行', () => {
+describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356 + 179357 + 179358）↔ contract 默认策略', () => {
+  it('八行矩阵：四端 × 双域；admin-mobile 随 K7c 删除；app×Web 随 P1 启用', () => {
     const rows = readSeedRows()
 
     expect(rows.map(seedKey).sort()).toEqual(
@@ -164,7 +171,7 @@ describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356
     }
   })
 
-  it('p0 后：除 179349 的 app×miniapp replace 外配置列全 NULL；仅 app×Web 占位行 status=false', () => {
+  it('启用后：除 179349 的 app×miniapp replace 外配置列全 NULL；八行全部 status=true', () => {
     for (const row of readSeedRows()) {
       for (const field of CONFIG_FIELDS) {
         const explicitWechatMiniapp =
@@ -174,10 +181,7 @@ describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356
         )
       }
 
-      const isP0Placeholder =
-        row.realm === Realm.APP &&
-        (row.clientType === ClientType.ADMIN_WEB || row.clientType === ClientType.ADMIN_DESKTOP)
-      expect(row.status, `${row.realm}:${row.clientType}.status`).toBe(!isP0Placeholder)
+      expect(row.status, `${row.realm}:${row.clientType}.status`).toBe(true)
     }
   })
 
@@ -305,5 +309,15 @@ describe('auth_client_policy 迁移 / entity drift（K7b/K7c）', () => {
     }
     // 审计历史不可变：sys_log_auth 的 CHECK 保留 admin-mobile 历史值，代码不再写
     expect(sql).not.toContain('ck_log_auth_client_type')
+  })
+
+  it('179358 迁移：仅翻 app×Web 两行 status=true，DOWN 带显式配置护栏并退回 status=false', () => {
+    const sql = readMigrationText(ENABLE_APP_WEB_PREFIX)
+
+    expect(sql).toMatch(/SET status = true/)
+    expect(sql).toMatch(/realm = 'app'[\s\S]*admin-web[\s\S]*admin-desktop/)
+    expect(sql).toMatch(/STATUS|status = false/)
+    // DOWN 不允许静默丢配置：显式配置列任一非 NULL 即失败
+    expect(sql).toMatch(/RAISE EXCEPTION '179358 down:[\s\S]*显式配置/)
   })
 })

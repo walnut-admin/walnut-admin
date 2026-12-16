@@ -2,6 +2,7 @@ import type { ConfigService } from '@nestjs/config'
 import type { IWalnutAdminAuthEntryPolicyInput } from '../auth-policy.service'
 import {
   WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionClientNotAllowed,
   WalnutAdminExceptionIdentityRealmConflict,
 } from '@walnut-server/exceptions/business/auth'
 import { ClientType, LoginChannel, Realm } from '@walnut/contract'
@@ -32,6 +33,8 @@ interface IPolicyOptions {
   policyReadFailedByKey?: Record<string, boolean | undefined>
   /** 不装配策略解析器（入口决策应 fail-closed） */
   noPolicyService?: boolean
+  /** 按 `realm:clientType` 覆盖策略行其它字段（allowedLoginChannels 等） */
+  policyFieldsByKey?: Record<string, Record<string, unknown>>
 }
 
 function createPolicy(options: IPolicyOptions = {}): AuthPolicyService {
@@ -56,8 +59,12 @@ function createPolicy(options: IPolicyOptions = {}): AuthPolicyService {
       Object.hasOwn(options.policyReadFailedByKey, key)
         ? options.policyReadFailedByKey[key] === true
         : options.policyReadFailed === true
+    const overrides =
+      options.policyFieldsByKey !== undefined && Object.hasOwn(options.policyFieldsByKey, key)
+        ? options.policyFieldsByKey[key]
+        : {}
     return {
-      policy: { status: status ?? false },
+      policy: { status: status ?? false, ...overrides },
       readFailed,
       source: 'default' as const,
       version: 0,
@@ -755,5 +762,77 @@ describe('auth policy · K4 access / identity / refresh 决策', () => {
         shareAllowed: true,
       }),
     ).toEqual({ allow: true, clientMismatch: false })
+  })
+})
+
+describe('auth policy · assertLoginEntryAllowed（静态 + 策略行收窄，fail-closed）', () => {
+  it('静态矩阵放行且策略行启用 / 白名单包含通道 → 放行（app × admin-web OTP）', async () => {
+    await expect(
+      createPolicy({
+        policyFieldsByKey: {
+          'app:admin-web': { allowedLoginChannels: ['otp', 'opaque', 'qr'] },
+        },
+      }).assertLoginEntryAllowed({
+        userRealm: Realm.APP,
+        clientType: ClientType.ADMIN_WEB,
+        channel: LoginChannel.OTP,
+        userId: 'u1',
+      }),
+    ).resolves.toBeUndefined()
+  })
+
+  it('allowed_login_channels 排除 otp → 40122（ClientNotAllowed），如 app/admin-web 关闭 OTP', async () => {
+    await expect(
+      createPolicy({
+        policyFieldsByKey: {
+          'app:admin-web': { allowedLoginChannels: ['qr'] },
+        },
+      }).assertLoginEntryAllowed({
+        userRealm: Realm.APP,
+        clientType: ClientType.ADMIN_WEB,
+        channel: LoginChannel.OTP,
+        userId: 'u1',
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+  })
+
+  it('策略行 status=false → 40122', async () => {
+    await expect(
+      createPolicy({ policyStatus: false }).assertLoginEntryAllowed({
+        userRealm: Realm.ADMIN,
+        clientType: ClientType.ADMIN_WEB,
+        channel: LoginChannel.OTP,
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+  })
+
+  it('读取失败 / 抛错 / 未装配策略服务 → 40122 fail-closed', async () => {
+    for (const policy of [
+      createPolicy({ policyReadFailed: true }),
+      createPolicy({ policyStatusThrows: true }),
+      createPolicy({ noPolicyService: true }),
+    ]) {
+      await expect(
+        policy.assertLoginEntryAllowed({
+          userRealm: Realm.APP,
+          clientType: ClientType.ADMIN_WEB,
+          channel: LoginChannel.OTP,
+        }),
+      ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+    }
+  })
+
+  it('静态矩阵不允许仍优先 40137（即使策略行启用且白名单放行）', async () => {
+    await expect(
+      createPolicy({
+        policyFieldsByKey: {
+          'app:admin-web': { allowedLoginChannels: ['otp', 'oauth'] },
+        },
+      }).assertLoginEntryAllowed({
+        userRealm: Realm.APP,
+        clientType: ClientType.ADMIN_WEB,
+        channel: LoginChannel.OAUTH,
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionIdentityRealmConflict)
   })
 })

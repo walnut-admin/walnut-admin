@@ -250,6 +250,38 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
   },
   {
     kind: 'permission-exemption',
+    handler: 'SysUserPreferenceController.basic',
+    owner: 'identity/user_preference',
+    reason:
+      'self-scoped preference write: updates only the authenticated user own basic preference row (service keyed by user.userId), dual-realm self-service; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserPreferenceController.accessibility',
+    owner: 'identity/user_preference',
+    reason:
+      'self-scoped preference write: updates only the authenticated user own accessibility preference row (service keyed by user.userId), dual-realm self-service; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserPreferenceController.theme',
+    owner: 'identity/user_preference',
+    reason:
+      'self-scoped preference write: updates only the authenticated user own theme preference row (service keyed by user.userId), dual-realm self-service; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserPreferenceController.layout',
+    owner: 'identity/user_preference',
+    reason:
+      'self-scoped preference write: updates only the authenticated user own layout preference row (service keyed by user.userId), dual-realm self-service; no admin permission point applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
     handler: 'SysUserLockController.updatePreference',
     owner: 'identity/user_lock',
     reason: 'self-scoped lock screen preference (deliberately not LockFree)',
@@ -606,6 +638,38 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
     owner: 'system/user-me',
     reason:
       'app realm self-service: switches the current user own role mode (service keyed by user.userId)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'SysUserPreferenceController.basic',
+    owner: 'system/user-preference',
+    reason:
+      'dual-realm self-service: updates only the current user own basic preference row (service keyed by user.userId)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'SysUserPreferenceController.accessibility',
+    owner: 'system/user-preference',
+    reason:
+      'dual-realm self-service: updates only the current user own accessibility preference row (service keyed by user.userId)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'SysUserPreferenceController.theme',
+    owner: 'system/user-preference',
+    reason:
+      'dual-realm self-service: updates only the current user own theme preference row (service keyed by user.userId)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'authenticated-only',
+    handler: 'SysUserPreferenceController.layout',
+    owner: 'system/user-preference',
+    reason:
+      'dual-realm self-service: updates only the current user own layout preference row (service keyed by user.userId)',
     expiresAt: '2027-06-30',
   },
 

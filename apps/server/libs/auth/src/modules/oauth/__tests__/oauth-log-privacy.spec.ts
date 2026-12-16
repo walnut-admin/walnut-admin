@@ -46,7 +46,7 @@ function createGitHubHarness() {
     { sendWelcomeByType: vi.fn(async () => true) } as never,
     {} as never,
     { generateAuthTokens: vi.fn(async () => ({})) } as never,
-    { assertLoginEntryRealm: vi.fn() } as never,
+    { assertLoginEntryAllowed: vi.fn(async () => undefined) } as never,
   )
 
   return service
@@ -71,7 +71,7 @@ function createGiteeHarness() {
     { sendWelcomeByType: vi.fn(async () => true) } as never,
     {} as never,
     { generateAuthTokens: vi.fn(async () => ({})) } as never,
-    { assertLoginEntryRealm: vi.fn() } as never,
+    { assertLoginEntryAllowed: vi.fn(async () => undefined) } as never,
   )
 
   return service

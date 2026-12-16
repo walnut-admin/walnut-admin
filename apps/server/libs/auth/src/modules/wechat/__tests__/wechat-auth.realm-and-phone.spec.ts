@@ -138,7 +138,14 @@ function makeService(options: {
     tokenService as never,
     authSignoutService as never,
     { emit: vi.fn() } as never,
-    new AuthPolicyService(),
+    new AuthPolicyService(undefined, {
+      resolveWithMeta: vi.fn(async () => ({
+        policy: { status: true },
+        readFailed: false,
+        source: 'default' as const,
+        version: 0,
+      })),
+    } as never),
   )
 
   return {

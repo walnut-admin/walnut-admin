@@ -27,6 +27,7 @@ function createService() {
       assertIdentifierNotLocked: vi.fn(async () => undefined),
       clearIdentifierFailures: vi.fn(async () => undefined),
     },
+    { assertLoginEntryAllowed: vi.fn(async () => undefined) } as never,
   )
 
   return { service, opaqueCacheService }

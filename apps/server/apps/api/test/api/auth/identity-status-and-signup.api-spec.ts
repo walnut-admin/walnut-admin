@@ -315,8 +315,8 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
     await app?.close()
   })
 
-  it('OTP 注册域与 spoof（BE-02）：默认 adminSignup=0 拒 admin 自注册，header 优先于 body/query，native 恒 app', async () => {
-    // body 声明 admin-web（无 header）→ 40122（app×Web 占位停用）；不建 user / identity
+  it('OTP 注册域与 spoof（BE-02）：共享入口恒建 app 域（P1 Web 载体双域），header 优先于 body/query', async () => {
+    // body 声明 admin-web 的 app 新账号 → 允许注册，仍落 app 域（不建 admin）
     const bodySpoofEmail = `id-body-spoof-${seed8}@example.com`
     emails.add(bodySpoofEmail)
     await setOtpCode(bodySpoofEmail, '246810')
@@ -326,12 +326,20 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
       verifyCode: '246810',
       clientType: 'admin-web',
     })
-    expect(bodyOf(bodySpoof).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+    expectOk(bodySpoof, 'admin-web body app signup')
+    const bodySpoofUserId = await findUserIdByIdentity(bodySpoofEmail)
+    expect(bodySpoofUserId).toBeTruthy()
+    createdUserIds.push(bodySpoofUserId!)
+    const bodySpoofRealm: Array<{ realm: string }> = await pg().query(
+      'SELECT realm FROM sys_user WHERE id = $1',
+      [bodySpoofUserId],
     )
-    expect(await findUserIdByIdentity(bodySpoofEmail)).toBeUndefined()
+    expect(bodySpoofRealm[0]?.realm).toBe('app')
+    // 清理该登录产生的 admin-web RT cookie，避免同设备后续登录 40109
+    expectOk(await api.anon('POST', api.apiPath('/auth/signout')), 'body signout')
+    api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
 
-    // query 声明 admin-web → 40122；不建号
+    // query 声明 admin-web → 同样建 app 域账号
     const querySpoofEmail = `id-query-spoof-${seed8}@example.com`
     emails.add(querySpoofEmail)
     await setOtpCode(querySpoofEmail, '246811')
@@ -340,13 +348,19 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
       api.apiPath('/auth/otp/verify?clientType=admin-web'),
       { type: 'email', identifier: querySpoofEmail, verifyCode: '246811' },
     )
-    expect(querySpoof.status).toBe(200)
-    expect(bodyOf(querySpoof).code).toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+    expectOk(querySpoof, 'admin-web query app signup')
+    const querySpoofUserId = await findUserIdByIdentity(querySpoofEmail)
+    expect(querySpoofUserId).toBeTruthy()
+    createdUserIds.push(querySpoofUserId!)
+    const querySpoofRealm: Array<{ realm: string }> = await pg().query(
+      'SELECT realm FROM sys_user WHERE id = $1',
+      [querySpoofUserId],
     )
-    expect(await findUserIdByIdentity(querySpoofEmail)).toBeUndefined()
+    expect(querySpoofRealm[0]?.realm).toBe('app')
+    expectOk(await api.anon('POST', api.apiPath('/auth/signout')), 'query signout')
+    api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
 
-    // 原生请求自报 header admin-web → 拒（不能靠自报切 admin 域）
+    // 原生请求自报 header admin-web → 拒（无 CAP 通道，不能靠自报切 admin 域）
     const headerSpoofEmail = `id-header-spoof-${seed8}@example.com`
     emails.add(headerSpoofEmail)
     await setOtpCode(headerSpoofEmail, '246812')
@@ -410,8 +424,7 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
     )
     expect(mobileRealm[0]?.realm).toBe('app')
 
-    // 共享登录入口不再因 adminSignup=1 自动创建 admin；
-    // admin-web 的 app 策略行为占位行停用 → 40122 且不建号。
+    // 共享登录入口不再因 adminSignup=1 自动创建 admin；admin-web 允许建 app 域账号。
     await withEmailSettings({ adminSignup: 1 }, async () => {
       const adminSignupEmail = `id-admin-signup-${seed8}@example.com`
       emails.add(adminSignupEmail)
@@ -426,8 +439,17 @@ describe('R2-C：身份状态强制与 OTP 注册域/滥用边界（真实 HTTP 
         },
         { 'x-client-type': 'admin-web' },
       )
-      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
-      expect(await findUserIdByIdentity(adminSignupEmail)).toBeUndefined()
+      expectOk(res, 'adminSignup=1 admin-web app signup')
+      const signupUserId = await findUserIdByIdentity(adminSignupEmail)
+      expect(signupUserId).toBeTruthy()
+      createdUserIds.push(signupUserId!)
+      const signupRealm: Array<{ realm: string }> = await pg().query(
+        'SELECT realm FROM sys_user WHERE id = $1',
+        [signupUserId],
+      )
+      expect(signupRealm[0]?.realm).toBe('app')
+      expectOk(await api.anon('POST', api.apiPath('/auth/signout')), 'adminSignup signout')
+      api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
     })
 
     // newUserSignup=0：app 域新账号也被拒 40108

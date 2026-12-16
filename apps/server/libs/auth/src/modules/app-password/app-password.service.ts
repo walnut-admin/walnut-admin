@@ -235,8 +235,9 @@ export class AppPasswordService {
     }
 
     // 口令已验证：身份属于哪个 realm 这时才可以判定（40137 只在持有口令的人面前出现）。
-    // K7a：APP_PASSWORD 通道只服务 app，且载体必须允许 app（admin 账号 / admin 载体 → 40137）。
-    this.authPolicyService.assertLoginEntryRealm({
+    // K7a：APP_PASSWORD 通道只服务 app，且载体必须允许 app（admin 账号 / admin 载体 → 40137）；
+    // 端策略 status / allowed_login_channels 拒绝 → 40122 fail-closed。
+    await this.authPolicyService.assertLoginEntryAllowed({
       userRealm: user?.realm ?? DefaultRealm,
       clientType: input.clientType,
       channel: LoginChannel.APP_PASSWORD,

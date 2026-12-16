@@ -348,7 +348,7 @@ export class WechatAuthService {
         MINIAPP_CLIENT_TYPE,
       )
 
-    this.assertEntryIdentity(
+    await this.assertEntryIdentity(
       newUserPayload.userId,
       newUserPayload.realm ?? APP_REALM,
       clientContext,
@@ -747,6 +747,11 @@ export class WechatAuthService {
     if (user === null) {
       throw new WalnutAdminExceptionDataNotFound()
     }
+
+    // 登录入口的策略行收窄（status / allowed_login_channels）在签发前统一执行；
+    // 已绑定 / 手机号归属 / unionid 归并 / 换绑重签都经此路径。
+    await this.assertEntryIdentity(userId, user.realm ?? APP_REALM, clientContext)
+
     const payload = await this.userShared.getAccessTokenPayloadWhenUserExisted(
       user,
       deviceId,
@@ -811,14 +816,15 @@ export class WechatAuthService {
 
   /**
    * 登录入口的通道矩阵：WECHAT 只服务 app，且载体必须允许 app。
-   * 新账号按 miniapp 的注册域建号（app），正常路径恒通过；这里是纵深。
+   * 新账号按 miniapp 的注册域建号（app），正常路径恒通过；策略行 status /
+   * allowed_login_channels 拒绝或读失败按 40122 fail-closed。
    */
-  private assertEntryIdentity(
+  private async assertEntryIdentity(
     userId: string,
     userRealm: IWalnutAdminRealm,
     clientContext: IWalnutAdminClientContext,
-  ): void {
-    this.authPolicyService.assertLoginEntryRealm({
+  ): Promise<void> {
+    await this.authPolicyService.assertLoginEntryAllowed({
       userRealm,
       clientType: clientContext.clientType,
       channel: LoginChannel.WECHAT,
