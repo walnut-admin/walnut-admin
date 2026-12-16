@@ -53,6 +53,10 @@ export const mainoutConst = {
     path: '/qr/confirm',
     name: 'QrConfirm',
   },
+  desktopDiagnostics: {
+    path: '/desktop/diagnostics',
+    name: 'DesktopDiagnostics',
+  },
   missingPermissions: {
     path: '/missing-permissions',
     name: 'AppErrorMissingPermissions',
@@ -188,6 +192,19 @@ export const qrConfirmRoute: RouteRecordSingleView = {
   },
 }
 
+/**
+ * 桌面端 loopback 诊断页（AU-17 / D4b）：公开只读页，登录前也能排障。
+ * 壳内读 preload 状态，浏览器内只做用户触发的 LNA / fixed-port hello 探测。
+ */
+const mainoutDesktopDiagnosticsRoute: RouteRecordSingleView = {
+  name: mainoutConst.desktopDiagnostics.name,
+  path: mainoutConst.desktopDiagnostics.path,
+  component: () => import('../../views/desktop/diagnostics/index.vue'),
+  meta: {
+    _auth: false,
+  },
+}
+
 export const mainoutMissingPermissionsRoute: RouteRecordSingleView = {
   name: mainoutConst.missingPermissions.name,
   path: mainoutConst.missingPermissions.path,
@@ -208,6 +225,7 @@ export const mainoutRoutes: RouteRecordRaw[] = [
   testFrontAuthRoute,
   splashCursorRoute,
   mainoutNotAllowedRoute,
+  mainoutDesktopDiagnosticsRoute,
 ]
 
 export const mainoutRootRoute: RouteRecordRaw = {
