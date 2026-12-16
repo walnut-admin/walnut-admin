@@ -570,6 +570,18 @@ const sidebar: DefaultTheme.Sidebar = {
           link: '/content/plans/auth-full-chain-delivery-roadmap',
         },
         {
+          text: 'Auth 权限模块夜间审计计划（2026-12-15）',
+          link: '/content/plans/auth-module-audit-plan',
+        },
+        {
+          text: 'Auth 权限模块审计遗留台账（2026-12-15）',
+          link: '/content/plans/auth-module-audit-2026-12-15-ledger',
+        },
+        {
+          text: 'Auth 权限模块审计决策记录（2026-12-15）',
+          link: '/content/plans/auth-module-audit-2026-12-15-decisions',
+        },
+        {
           text: 'Auth 全链路执行清单（2026-12-12）',
           link: '/content/plans/auth-full-chain-execution-plan',
         },
@@ -649,6 +661,10 @@ const sidebar: DefaultTheme.Sidebar = {
           link: '/content/review/backend/auth-enforcement-architecture-review',
         },
         {
+          text: 'Auth 权限模块全量审计与复审（2026-12-15 快照）',
+          link: '/content/review/backend/auth-module-audit-2026-12-15',
+        },
+        {
           text: '认证权限反复 review 的根因',
           link: '/content/review/backend/auth-repeated-findings-root-cause',
         },
@@ -662,6 +678,10 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '工程记录', link: '/content/reports/' },
         { text: '需要拍板的', link: '/content/reports/decisions' },
         { text: '批次执行记录', link: '/content/reports/batches' },
+        {
+          text: 'Auth 权限模块审计实施报告（2026-12-15）',
+          link: '/content/reports/auth-module-audit-2026-12-15-implementation',
+        },
       ],
     },
     {
@@ -734,6 +754,10 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '多账号域/端类型/会话/授权收口调研（2026-12）',
           link: '/content/industry-research/auth-enforcement-architecture-research',
+        },
+        {
+          text: 'Auth 权限模块架构与加固调研（2026-12-15）',
+          link: '/content/industry-research/auth-module-architecture-research-2026-12-15',
         },
         {
           text: '微信小程序快捷登录最新调研（2026-12）',
