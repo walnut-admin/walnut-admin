@@ -104,7 +104,7 @@ Auth 模块在 2026-12 已落地 K7「账号定 realm」、app realm OTP / 账�
   确认账号的 realm 决定最终会话 realm，接口保留可选 `targetRealm` 供桌面或未来专属入口使用。
 - 确认端会话 realm 必须属于票的 `allowedRealms`；`targetRealm` 非空时必须与之相等。**不允许
   跨 realm 确认**（admin 会话不能确认 app 票，反之亦然）；`miniapp` / `mobile-app` 的 app 会话
-  可确认 app 域票据（待对应批次实现），确认端仍需具备 QR 确认 UI 能力。
+  可确认 app 域票据（已落地），确认端仍需具备 QR 确认 UI 能力。
 - 票内 `web` 上下文、确认 / 审批状态机与兑换按确认账号 realm 签发会话 / cookie / 审计；
   旧版无 `targetRealm` / `allowedRealms` 的票按 admin-only 处理（fail-safe）。
 - 审计 `sys_log_auth` 写实际账号 realm，不再固定 admin；跨域确认尝试按受控错误拒绝。
@@ -119,9 +119,9 @@ Auth 模块在 2026-12 已落地 K7「账号定 realm」、app realm OTP / 账�
   与业务服务逐步委托它，不在业务代码新增 realm 特判。
 - 策略读取失败按 fail-closed 处理（入口拒绝、不缓存失败结果）；策略行 / env 只能收窄静态
   声明上限，不能放宽 realm 安全下限。
-- 策略字段先通过 seed / 配置生效，admin 策略页的编辑能力放到下一批；声明层与 resolver 的
-  演进、版本 / 审计 / dry-run / observe-enforce 与外部 PDP 触发条件见
-  [ADR 0045](./0045-internal-typed-policy-center-evolution.md)。
+- 策略字段通过 seed / 配置与 admin 策略页生效；admin 策略页已可编辑 `allowed_login_channels` /
+  `require_mfa_setup`（2026-12-16 实现）；声明层与 resolver 的版本 / 审计 / dry-run /
+  observe-enforce 与外部 PDP 触发条件见 [ADR 0045](./0045-internal-typed-policy-center-evolution.md)。
 - 迁移按计划分批推进（P0 策略声明与解析层 → P1 admin-web 双 realm 与 QR → P2 统一 OPAQUE 与
   旧口令切换 → P3 清理），每批可独立评审、灰度与回滚；`(app, admin-web)` 策略行 `status=false`
   与通道白名单是运行时回滚开关。
@@ -165,19 +165,53 @@ Auth 模块在 2026-12 已落地 K7「账号定 realm」、app realm OTP / 账�
   QR 状态机与策略 resolver 的改造面较大，需分阶段发布与回滚演练；口令强度检查需新增后端
   模块与网络依赖（弱口令 / 泄露库），要处理超时 / fail-closed 边界与隐私（只发 SHA-1 前缀）。
 - 中性：admin-web / admin-desktop 的静态允许域上限扩为双域，但仍由 `(realm, clientType)`
-  策略行运行时收窄；登录页保留按方式独立的表单；策略字段先经 seed / 配置生效，admin UI
-  编辑下一批补齐；「记住我」按所有者 2026-12-16 决定保留既有加密保存口令（所有用户一致，
-  接受残余风险，不阻塞本决策实施；见 O-10）。
+  策略行运行时收窄；登录页保留按方式独立的表单；策略字段通过 seed / 配置与 admin 策略页生效；
+  「记住我」按所有者 2026-12-16 决定保留既有加密保存口令（所有用户一致，接受残余风险，
+  不阻塞本决策实施；见 O-10）。
 - 约束：管理面 API 恒为 admin-only；app 用户只能拿 realm 隔离菜单与双域自助接口；策略 / env
   不得突破静态声明上限或 realm 安全下限；任何入口不得信任客户端自报 realm；旧 app-password
   不得被新 OPAQUE 登录路径读取；miniapp 在验证前不得开放密码入口。
-- 实施状态（截至 2026-12-16 文档批次）：本 ADR 记录所有者已批准的决策，**P0–P3 迁移尚未实现**
-  （当前代码仍是决策前行为：admin-web / admin-desktop 仍为 admin-only、OPAQUE 仍仅 admin、
-  app-password 仍存在、QR 仍写死 admin）。Round 2 代码波次已分 7 个本地 commit 提交（`5bb3cba5..65936b1d`，
-  未 push），其内容是 2026-12-15 审计遗留项（AU-05/06/07/08/12/14：CAP/Lock deviceId、Redis throttler、
-  会话 DTO、WebAuthn 管理、miniapp 存储加密、desktop QR 深链），**不是 P0–P3 realm / 统一 OPAQUE
-  实现**。分阶段实施、验收矩阵与回滚开关以
-  [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md) 为准。
+- 实施状态（2026-12-16，最终实现记录）：**P0–P3 主路径已实施并提交到本地分支**
+  （`feat/auth-module-audit`，HEAD `cef6ef77`；自起点 `95719150` 起 62 个提交，未 push）：
+  - P0：contract `packages/platform-any/contract/src/auth-policy.ts` 增加 `CLIENT_CAPABILITIES` /
+    `CARRIER_REALM_CEILING` / `REALM_POLICY` / `LOGIN_CHANNEL_POLICY` / `REGISTRATION_POLICY` /
+    `QR_CONFIRM_MATRIX`；服务端纯 resolver `apps/server/libs/auth/src/modules/admission/auth-policy.resolver.ts`
+    （`AuthPolicyService` 委托）；`assertLoginEntryAllowed` 按策略行 `status` / `allowed_login_channels`
+    与读失败 fail-closed 校验 OTP / OAuth / WeChat / OPAQUE / QR 入口；共享 OTP 自助注册只落 app；
+    迁移 `1793570000000-AuthClientPolicyChannels` 新增 `allowed_login_channels` / `require_mfa_setup`
+    与 `(app, admin-web/admin-desktop)` 占位行，`1793580000000-EnableAppWebDesktopClients` 启用；
+    Policy UI 可编辑新字段；统一公开 `GET /auth/capabilities`（旧 `/auth/app/capabilities` 保留，
+    `password=false`），admin 登录 tab / OAuth / 忘记口令显隐消费能力探测并保留独立表单。
+  - P1：admin-web 与 admin-desktop 均承载 admin / app；app 自助页 `AppSelfService`（菜单 seed
+    `app/self-service/index`，授予 `app-user`；账号资料、会话 / 撤销、偏好、退出、OPAQUE 口令卡），
+    header 用户中心 `Me → AppSelfService → hidden`；`/system/user/preference` PATCH 双域自助；
+    QR 中立票（默认 `targetRealm=null` + `allowedRealms` 快照，可选 `targetRealm` 受载体 / 策略
+    校验）、严格同域确认（`QR_CONFIRM_MATRIX`，旧 v1 票 fail-safe admin-only，跨域 `40054`，
+    exchange 预检 `40109` 双域，审计 `sys_log_auth(type='qrcode')` 写实际 realm）；QR controller
+    元数据双域，admin 确认页按 realm 处理，miniapp / mobile-app app 会话可扫 / 确认（mobile-app
+    router / clientType 同步放开，miniapp 消费 `auth-capabilities` qr 门控）。
+  - P2：统一 OPAQUE 登录 `POST /auth/opaque/login/{start,finish,client-error}`（userName / 已验证
+    邮箱 / 已验证手机号解析到账号并返回 canonical `userName`；omitted `identifierType` 自动识别；
+    旧 `/auth/opaque/user/login/*` 作为 admin-web / admin-desktop 兼容别名；客户端 admin-web /
+    admin-desktop / mobile-app，miniapp 因 `opaqueClient:false` 受控拒绝）；新写入
+    `metadata={format:'opaque-v1',algo:'opaque',version:1}`，兼容存量 admin 空 metadata，
+    legacy `app-password-v1` / 未知格式不按 OPAQUE 读取（`resetRequired`、40103 等时假计算、
+    OTP 重置 / 注册覆盖为 `opaque-v1`）；`GET /auth/opaque/user/status` 返回
+    `{set,usable,resetRequired}`；旧 app-password 模块 / controller / strategy / hash / DTO /
+    路由与 `app.auth.password` 设置移除，`@node-rs/argon2` 移除，旧行保留为惰性残留（宽限期后
+    清理为运营动作，尚未执行）；miniapp 密码登录 / 页面 / API 移除（OTP + legacy 微信）；共享
+    OPAQUE / 口令策略 / 强度原语落在 `@walnut/client`，admin / mobile-app 共用；口令强度
+    `POST /auth/password/strength/check`（公开 k-anonymity SHA-1 前缀 5 hex → suffix/count，
+    本地常见弱口令语料 + 可选 `AUTH_PASSWORD_BREACH_API_BASE` 远端 range、1.8s 超时、10 分钟
+    缓存、fail-open），客户端只发送前缀，admin / mobile-app 在设密 / 改密 / 重置时执行策略与
+    泄露检查（检查器故障 fail-open）；「记住我」维持既有行为（O-10）。
+  - CAP（ADR 0044）见对应 ADR 实现状态。
+  - 验证口径：合同 / 客户端 / 服务端自动化与定向 PG/Redis 规格结果见
+    [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md) §12 与
+    [夜间任务留痕](../plans/overnight-worklog.md) 最终节；真机 mobile CAP/OPAQUE、WXWebAssembly
+    真机、宽限期后旧行清理、生产看板 / 告警接线与全量 integration 最终复跑仍未完成，不声称已验证。
+  - 分阶段实施、验收矩阵与回滚开关以
+    [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md) 为准。
 
 ## Related
 

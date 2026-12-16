@@ -501,7 +501,7 @@ pnpm -C apps/server test:server:e2e:entry
 pnpm -C apps/server test:server:e2e:all
 pnpm -C apps/server test:server:e2e:default-deny
 pnpm -C apps/server test:server:e2e:admin-native
-pnpm -C apps/server test:server:e2e:app-password
+# 旧 test:server:e2e:app-password 已随 P2 统一 OPAQUE / 旧口令硬切删除
 pnpm walnut e2e:default
 pnpm walnut prepush
 ```

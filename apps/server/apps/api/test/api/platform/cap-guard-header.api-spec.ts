@@ -63,7 +63,7 @@ describe('CAP guard：cookie-first + X-Cap-Token header fallback（真实 HTTP�
   it('无 cookie + X-Cap-Token header（mobile-app 声明 + 签名 DEVICE_ID cookie）→ 20000', async () => {
     api.dropCookie(CAP)
     try {
-      const res = await api.unsigned('GET', capActive(), undefined, {
+      const res = await api.anonWithHeaders('GET', capActive(), undefined, {
         [WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]: ClientType.MOBILE_APP,
         [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: rawCapToken,
       })
@@ -75,7 +75,7 @@ describe('CAP guard：cookie-first + X-Cap-Token header fallback（真实 HTTP�
 
   it('cookie 优先：坏 header 不影响有效 cookie', async () => {
     api.setCookie(CAP, signedCapCookie)
-    const res = await api.unsigned('GET', capActive(), undefined, {
+    const res = await api.anonWithHeaders('GET', capActive(), undefined, {
       [WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]: ClientType.MOBILE_APP,
       [WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]: 'not-a-capjs-token',
     })

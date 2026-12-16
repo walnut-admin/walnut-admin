@@ -190,9 +190,10 @@
   realm 隔离的角色 / 菜单；管理面 API 恒为 admin-only；公共注册只开放 app realm，admin 自助
   注册关闭，管理员走管理端创建 / 邀请。
 - **影响**：修订 2026-12-15 `D-01`；`admin-web` / `admin-desktop` 静态允许域、QR 状态机、注册
-  策略、审计 realm 与菜单 / 自助页均按计划 P0–P3 分批实施；策略字段先经 seed / 配置生效，
-  admin UI 编辑下一批。
-- **状态**：已批准；实施待排期（P0–P3 尚未实现，当前代码仍为决策前行为）。
+  策略、审计 realm 与菜单 / 自助页均按计划 P0–P3 分批实施；策略字段经 seed / 配置与 admin 策略页
+  生效（`allowed_login_channels` / `require_mfa_setup` 已在策略页可编辑）。
+- **状态**：已实施（2026-12-16，本地分支 `feat/auth-module-audit`，HEAD `cef6ef77`，未 push）；
+  P0 Policy Center-lite / 能力矩阵与 P1 双域 / 自助 / 中立 QR 已落地，实现记录见 [O-11](#o-11)。
 
 ### O-02 · 统一 OPAQUE 口令、旧 app Argon2id 硬切与强度检查
 
@@ -206,10 +207,14 @@
   口令行为（**所有用户**一致：admin realm 与后续在 admin-web / admin-desktop 登录的 app realm 普通
   用户；小程序仍只记用户名），不改为「仅记用户名」；所有者 2026-12-16 明确保留并**接受残余风险**，
   详见文末 O-10。
-- **影响**：OPAQUE 登录 / 自助 / 忘记口令端点双域化与旧口令切换按计划 P2–P3 实施；客户端
-  共享 OPAQUE 模块；WXWebAssembly spike 结论见
+- **影响**：OPAQUE 登录 / 自助 / 忘记口令端点双域化与旧口令硬切已落地；`@walnut/client` 共享
+  OPAQUE / 口令策略 / 强度原语；旧 app-password 模块、路由、`app.auth.password` 设置与
+  `@node-rs/argon2` 已移除；旧 `app-password-v1` 行不按 OPAQUE 读取（`resetRequired` /
+  40103 等时假计算 / OTP 重置覆盖）；`GET /auth/opaque/user/status` 与
+  `POST /auth/password/strength/check` 已提供；WXWebAssembly spike 结论见
   [spike 记录](./miniapp-wxwebassembly-cap-opaque-spike.md) 与 ADR 0044。
-- **状态**：已批准；实施待排期（OPAQUE 统一与旧口令硬切尚未实现；「记住我」保持现有实现，见 O-10）。
+- **状态**：已实施（2026-12-16，本地分支，未 push）；`miniapp` 维持 OTP-only（`opaqueClient:false`），
+  `mobile-app` 已接 OPAQUE 密码 tab；旧行宽限期后清理尚未执行、真机验收待补（见 O-11）。
 
 ### O-03 · 原生 / 桌面端 CAP 策略与小程序过渡门禁
 
@@ -220,7 +225,12 @@
 - **依据**：WXWebAssembly spike 在 DevTools 已通过 CAP `solve_pow` / OPAQUE 基础协议，真机
   （iOS / Android、低版本基础库、65 MiB 内存、耗时 / ANR、真实 HTTP）仍待验证；cap.js widget
   原样不可行，需小程序适配层。
-- **状态**：已批准（ADR 0044）；标准 CAP / `X-Cap-Token` 回落待实现；miniapp 现有例外保持。
+- **状态**：已实施（2026-12-16，本地分支，未 push）：`admin-desktop` / `mobile-app`
+  `capSolver='cap-js'`，迁移 `1793590000000-EnableStandardCapForDesktopMobile` 归一四行
+  `require_cap=NULL`；`CapGuard` cookie 优先 + `X-Cap-Token` 回落；mobile-app 自托管 cap.js /
+  内存 token / 单飞求解 / 40111 / 40116 / 40117 重试；desktop / mobile native CAP 例外删除；
+  仅 `miniapp` 保留硬门禁常量 `2027-12-31` / owner `auth-backend-owner` 的等价门禁与 OTP-only
+  （WX 真机待验，见 O-11）。
 
 ### O-04 · admin native 登录观察与回滚
 
@@ -233,7 +243,12 @@
   - 出现任何确认的安全事件 / 人工 incident。
     由 **auth 后端 owner** 负责；值班 on-call 可通过 admin API 停用对应 `(realm, clientType)`
     策略；每周输出周报。
-- **状态**：已批准；Runbook 已登记，MFA verify 失败率指标待新增。
+- **状态**：指标与 Runbook 已落地：新增 Prometheus 计数器
+  `walnut_auth_mfa_verify_total{realm, client_type, factor, result}`（`factor`：`totp` / `webauthn` /
+  `backup_code` / `unknown`；`result`：`success` / `failure`；失败率 = `failure / (success + failure)`），
+  接线 `/auth/mfa/verify`、TOTP verify、WebAuthn authenticate verify 与 `/security/sensitive/verify`
+  的 MFA step-up；不引入 PII 标签。30 天观察期尚未上线执行，生产看板 / 告警规则为外部接线待办
+  （见 O-11 与 [Runbook](../backend/permissions/runbook.md#native-observation)）。
 
 ### O-05 · 设备 `active=false` 语义修正（修订 `C6`）
 
@@ -270,7 +285,7 @@
 
 ### O-09 · Round 2 审计项波次（已实现并已提交本地分支）
 
-- **状态**：已实现并已提交（本地分支 `feat/auth-module-audit`，未 push）；代码波次拆为下列 7 个本地提交：
+- **状态**：已实现并已提交（本地分支 `feat/auth-module-audit`，未 push）；Round 2 代码波次拆为下列 7 个本地提交：
   - `5bb3cba5` fix(server): gate CAP and lock device ids by trusted channel (AU-05)
   - `53fbd8c5` feat(server): store throttler counters in shared Redis (AU-06)
   - `3a3af38e` feat(server): manage WebAuthn credentials with session-scoped MFA proof (AU-08)
@@ -293,6 +308,10 @@
   Redis Cluster hash tag / throttler 真实 Redis 测试 / 批量清理。
 - **测试读数**：`pnpm types:check` 在代码波次提交后通过；本 docs 批次只更新文档并运行文档门禁与
   格式检查，不声称重跑完整代码测试 / 全量 integration。
+- **后续实现（O-11，2026-12-16）**：Round 2 之后 P0 Policy Center-lite / 能力矩阵、P1 双域 /
+  自助 / 中立 QR、CAP 标准、P2 统一 OPAQUE / 旧口令硬切与各客户端接入已作为 `55c65056..cef6ef77`
+  提交到同一本地分支；HEAD `cef6ef77`、自 `95719150` 起 62 个提交，未 push。迁移
+  `179357/179358/179359` 与验证读数见 O-11。
 
 ### O-10 · 「记住我」保留既有加密保存口令（所有用户，残余风险接受）
 
@@ -317,7 +336,61 @@
 - **残余风险（所有者明确接受）**：同源 XSS / 恶意脚本 / 被投毒依赖可读取或解密本地保存的口令；
   共享设备或本地已解锁用户可看到回填口令；保存的口令无服务端撤销（只能改密）；OPAQUE 不改变
   客户端持有明文口令的风险模型。保留该行为不宣称提供对抗 XSS / 本地攻击者的安全边界。
-- **状态**：已批准（2026-12-16 所有者决定）。
+- **状态**：已批准（2026-12-16 所有者决定）；现有行为保持不变，未追加代码改动。
+
+### O-11 · 实现完成记录（2026-12-16） {#o-11}
+
+- **范围**：O-01..O-08 对应的 P0–P3 主路径、标准 CAP 与 P2 客户端实现已提交本地分支
+  `feat/auth-module-audit`（起点 `95719150`，HEAD `cef6ef77`，共 62 个提交，未 push）；
+  `LoginChannel.APP_PASSWORD` 枚举残留与 `apps/mobile-app/README.md` 的并行清理属于最终同步时的
+  独立工作区改动，不并入本记录。
+- **P0**：contract `auth-policy.ts` 类型化声明（`CLIENT_CAPABILITIES` / `CARRIER_REALM_CEILING` /
+  `REALM_POLICY` / `LOGIN_CHANNEL_POLICY` / `REGISTRATION_POLICY` / `QR_CONFIRM_MATRIX` /
+  `resolveQrConfirmation`）；服务端纯 resolver `auth-policy.resolver.ts`，`AuthPolicyService`
+  委托；`assertLoginEntryAllowed` 按策略行状态 / `allowed_login_channels` 与读失败 fail-closed；
+  共享 OTP 自助注册仅 app；迁移 `1793570000000-AuthClientPolicyChannels`（新列 + app×Web/Desktop
+  占位行）与 `1793580000000-EnableAppWebDesktopClients`（启用双域）；admin 策略页可编辑
+  `allowed_login_channels` / `require_mfa_setup`；统一公开 `GET /auth/capabilities`（旧
+  `/auth/app/capabilities` 保留 `password=false`）。
+- **P1**：admin-web / admin-desktop 双域；app 自助页 `AppSelfService`（账号资料 / 会话撤销 /
+  偏好 / 退出 / OPAQUE 口令卡）+ 菜单 seed 与 `app-user` 授权；header 用户中心
+  `Me → AppSelfService → hidden`；双域 `PATCH /system/user/preference`；中立 QR 票（默认
+  `targetRealm=null` + `allowedRealms` 快照、可选 targetRealm 受载体 / 策略校验）、严格同域确认
+  （旧 v1 票 fail-safe admin-only、跨域 `40054`、exchange 预检 `40109` 双域、审计写实际 realm）；
+  miniapp / mobile-app app 会话可扫 / 确认（admin 确认页按 realm 感知、miniapp 消费
+  `auth-capabilities` 的 qr 门控、mobile-app router / clientType 放开）。
+- **P2**：统一 OPAQUE 登录 `POST /auth/opaque/login/{start,finish,client-error}`（userName /
+  已验证邮箱 / 已验证手机号 → 账号 canonical userName；omitted identifierType 自动识别；旧
+  `/auth/opaque/user/login/*` 为 admin-web / desktop 别名；客户端 admin-web / desktop /
+  mobile-app，miniapp `opaqueClient:false` 受控拒绝）；`metadata={format:'opaque-v1',algo:'opaque',version:1}`；
+  存量 admin 空 metadata 兼容；legacy `app-password-v1` / 未知格式不按 OPAQUE 读取
+  （`resetRequired`、40103 等时假计算、OTP 重置 / 注册覆盖为 `opaque-v1`）；
+  `GET /auth/opaque/user/status`；`/auth/app/password/*` 模块 / controller / strategy / hash / DTO
+  与 `app.auth.password` 移除、`@node-rs/argon2` 移除；旧行保留为惰性残留（宽限期后清理为
+  运营动作，尚未执行）；miniapp 密码登录 / 页面 / API 移除（OTP + legacy 微信）；`@walnut/client`
+  共享 OPAQUE / 口令策略 / 强度原语；`POST /auth/password/strength/check` 公开 k-anonymity
+  SHA-1 前缀检查（本地语料 + 可选 `AUTH_PASSWORD_BREACH_API_BASE` 远端 range、1.8s 超时 / TTL 缓存
+  / fail-open）；admin / mobile-app 在设密 / 改密 / 重置时执行策略与泄露检查（检查器故障 fail-open）；
+  记住我保持 O-10 既有行为。
+- **CAP**：contract `admin-desktop` / `mobile-app` `capSolver='cap-js'`、`miniapp=null`；迁移
+  `1793590000000-EnableStandardCapForDesktopMobile` 归一四行 `require_cap=NULL`；`CapGuard`
+  cookie 优先 + `X-Cap-Token` header 回落（载体 / 声明 / 可信设备约束，缺失 / 畸形错误保持
+  40111 / 40116 / 40117）；mobile-app 自托管 cap.js widget / WASM / 内存 token / 单飞求解 /
+  40111 / 40116 / 40117 重试；admin-desktop 使用 admin dist cap.js + loopback cookie；两端
+  native 例外删除；miniapp 等价门禁仅保留至 2027-12-31（owner `auth-backend-owner`，硬常量）。
+- **可观测**：`walnut_auth_mfa_verify_total{realm,client_type,factor,result}` 接线
+  `/auth/mfa/verify`、TOTP / WebAuthn verify 与 `/security/sensitive/verify` MFA step-up；无 PII
+  标签；30 天观察阈值不变。
+- **验证（提交时代理记录）**：服务端 unit / architecture 313 文件 / 3113 通过 + 2 跳过；定向
+  PG/Redis API / integration 规格通过（unified-opaque、qr-login / qr-q3、otp 双域、cap-guard-header、
+  mobile-app-sign、policy / migration 规格）；contract 153；`@walnut/client` 93；admin 254；
+  mobile-app 205；miniapp 431；desktop 早先 185；`pnpm types:check` 25/25 通过；admin / mobile-app /
+  miniapp 构建通过。**未验证 / 未执行**：真机 mobile CAP / OPAQUE 验收、`miniapp` WXWebAssembly
+  iOS / Android 真机、宽限期后旧行清理、生产看板 / 告警外部接线、最终提交步骤的全量服务端
+  integration 复跑（仅定向规格）、`prepush` 与 push。
+- **详细记录**：[realm 能力矩阵统一计划](./auth-realm-capability-unification-plan.md) §12、
+  [遗留台账](./auth-module-audit-2026-12-15-ledger.md)（AU-15/16/26/27/28 关闭；AU-29/30 部分交付）、
+  [夜间任务留痕](./overnight-worklog.md) 最终节。
 
 ## 相关文档
 

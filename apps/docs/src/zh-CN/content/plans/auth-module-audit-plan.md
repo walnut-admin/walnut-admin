@@ -51,7 +51,7 @@
 
 ### 1.4 批次收口结果（2026-12-16 快照）
 
-> 本轮改动已分 34 个细粒度 commit 提交到本分支（`95719150..d05fafc2`），未 push，待 Owner 复核；随后的 Round 2 审计项（AU-05/06/07/08/12/14）已分 7 个本地提交 `5bb3cba5..65936b1d`（未 push，见决策 O-09），文档跟进为本地提交（未 push）；P0–P3 realm / OPAQUE 等仍待实施。逐条 finding 处置见[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)，未做项与 owner/触发条件见[遗留台账](./auth-module-audit-2026-12-15-ledger.md)。
+> 本轮改动已分 34 个细粒度 commit 提交到本分支（`95719150..d05fafc2`），未 push，待 Owner 复核；随后的 Round 2 审计项（AU-05/06/07/08/12/14）已分 7 个本地提交 `5bb3cba5..65936b1d`（未 push，见决策 O-09）；**P0–P3 / CAP / P2 客户端实现已提交到同一本地分支（`55c65056..cef6ef77`，HEAD `cef6ef77`，自起点共 62 个提交，未 push，见决策 O-11）**。逐条 finding 处置见[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)，未做项与 owner/触发条件见[遗留台账](./auth-module-audit-2026-12-15-ledger.md)。
 
 | 轮次 / 批次                   | 状态                                                              | 结果摘要                                                                                                                                 | 证据定位                                                                                                          |
 | ----------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -91,7 +91,7 @@
   - 清理 duplicate provider / 重复注册与对应模块装配，核对 api / worker / cli 组合根（`apps/server/apps/api/src/app/**`、`apps/server/libs/auth/**`）的依赖图、无环与边界。
   - 对每条 finding 补“修前失败、修后通过”的定向测试；涉及 guard 顺序/元数据/认证来源的补真实 HTTP 用例或 drift spec。
 - **验收判据**：
-  - 定向单测与相关 integration/security spec 全绿；`pnpm -C apps/server test`、`pnpm -C apps/server test:integration`（认证相关子集或全量）、`pnpm -C apps/server test:security` 通过；受影响的 server-e2e 模式（`test:server:e2e` 及对应 `:entry` / `:all` / `:default-deny` / `:admin-native` / `:app-password`）通过。
+  - 定向单测与相关 integration/security spec 全绿；`pnpm -C apps/server test`、`pnpm -C apps/server test:integration`（认证相关子集或全量）、`pnpm -C apps/server test:security` 通过；受影响的 server-e2e 模式（`test:server:e2e` 及对应 `:entry` / `:all` / `:default-deny` / `:admin-native`；旧 `:app-password` 已随 P2 硬切删除）通过。
   - 真实 HTTP + 真实 PG/Redis：不复用 mock 认证链；测试隔离、teardown 只清本轮库/键；日志无 token/cookie/OTP/设备标识原文。
   - `pnpm -C apps/server types:check`、`pnpm -C apps/server lint` 0 error；`pnpm walnut boundaries`、`pnpm walnut lint:cycles` 通过；受影响文件 `oxfmt --check` 通过。
   - 契约：无未声明变化；若改 DTO/错误码/OpenAPI，`openapi:check`、contract 快照与文档同步通过。
@@ -248,7 +248,7 @@ pnpm -C apps/server test:server:e2e:entry
 pnpm -C apps/server test:server:e2e:all
 pnpm -C apps/server test:server:e2e:default-deny
 pnpm -C apps/server test:server:e2e:admin-native
-pnpm -C apps/server test:server:e2e:app-password
+# 旧 app-password 专用 suite 已随 P2 统一 OPAQUE / 旧口令硬切删除
 
 # 客户端
 pnpm --filter @walnut/admin test

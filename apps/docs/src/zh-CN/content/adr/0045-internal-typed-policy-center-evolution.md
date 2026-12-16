@@ -137,16 +137,27 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
 - 负面：需要设计策略目录 / revision schema 并梳理现有策略族 owner / 优先级；若范围控制不严
   易膨胀为自研通用引擎或第二真源；策略变更流程与 admin UI 工作量高于单点硬编码；跨实例
   缓存失效在真正多实例部署前仍需按 readiness 清单补齐。
-- 中性：策略中心的 admin 编辑 UI 放到下一批，本轮策略字段先经 seed / 配置生效；观察阈值、
-  保留期等最终可作为策略族管理，但应急 kill switch 仍留在 env；`auth_client_policy` 的
+- 中性：策略中心的 admin 编辑 UI 已覆盖现有 `auth_client_policy` 字段（含 `allowed_login_channels` /
+  `require_mfa_setup`）；策略目录 / 版本历史 / simulate / observe-enforce 等完整 Phase 0 能力仍待
+  后续批次；观察阈值、保留期等最终可作为策略族管理，但应急 kill switch 仍留在 env；`auth_client_policy` 的
   既有 CRUD / 乐观锁 / 审计 / 自锁保护保留并逐步对齐 revision。
 - 约束：不新增 `sys_permission`；不把普通站点配置全量纳入；不把安全不变量下放为可放宽配置；
   不做动态代码执行；不让 observe 模式在安全拒绝路径静默 fail-open；策略历史 / 决策日志不得
   泄露密钥 / PII 且必须有保留期与访问控制；外部 PDP 仅在触发条件满足后立项。
-- 实施状态（截至 2026-12-16 文档批次）：所有者已批准「内部有类型策略中心、暂不引入外部策略
-  引擎」的方向；策略中心 Phase 0 尚未实现 / 未提交，现有 `auth_client_policy` +
-  `AuthPolicyService` 仍是当前运行实现。多实例实施按所有者决策延后，独立评估文档为
-  [Auth 多实例就绪评估清单](../plans/auth-multi-instance-readiness.md)。
+- 实施状态（2026-12-16，最终实现记录）：**Policy Center-lite 已落地**（本地分支
+  `feat/auth-module-audit`，HEAD `cef6ef77`，未 push）：
+  - 强类型策略声明集中到 `packages/platform-any/contract/src/auth-policy.ts`（载体能力、静态允许域
+    上限、realm 安全下限 / 默认、登录通道策略、注册策略、QR 确认矩阵）；
+  - 服务端纯函数 resolver `apps/server/libs/auth/src/modules/admission/auth-policy.resolver.ts`
+    统一产出登录入口 / 注册 / QR 确认 / 访问与义务决策，`AuthPolicyService` 委托它；策略读取失败
+    仍 fail-closed，策略行只能收窄静态声明上限；
+  - `auth_client_policy` 新增 `allowed_login_channels` / `require_mfa_setup`（迁移 179357 / 179358 /
+    179359），admin `/system/auth-policy` 已可编辑这两个字段并保留显式 / 继承、乐观锁与审计；
+  - 统一公开 `GET /auth/capabilities` 由同一 resolver 的能力视图驱动。
+  - 仍待后续批次：策略目录 / 有效值来源统一读取门面、append-only revision / 历史 / 回滚、
+    simulate / dry-run、按规则 observe / enforce、决策日志版本与到期例外视图；外部 PDP 不引入。
+  - 多实例实施按所有者决策延后，独立评估文档为
+    [Auth 多实例就绪评估清单](../plans/auth-multi-instance-readiness.md)。
 
 ## Related
 

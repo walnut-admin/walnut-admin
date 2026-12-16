@@ -110,11 +110,24 @@ owner / expiresAt 登记），不是「按 app 档位免 CAP」。
 - 约束：无 CAP 能力且策略 `requireCap=true` 时必须 fail-closed 拒签；`X-Cap-Token` 回落
   不得绕过声明端 / deviceId 校验；小程序等价门禁必须登记 owner / expiresAt 并由 CI 检查
   过期；不得用纯 JS 方案或免 CAP 作为未通过真机验证的捷径。
-- 实施状态（截至 2026-12-16 文档批次）：本 ADR 记录所有者已批准的决策。`mobile-app` /
-  `admin-desktop` 标准 cap.js 接入与 `X-Cap-Token` header 回落**尚未实现 / 未提交**；
-  `miniapp` 仍保留现有 admin-native CAP 等价例外（owner `auth-realm/K7b` /
-  `expiresAt=2027-12-31`，待按本 ADR 将 owner 口径落为 auth 后端 owner 并在到期前复核）；
-  2026-12-16 Round 2 本地提交 `5bb3cba5` 已实现 CAP / Lock 的原生 deviceId 读取（本地分支，未 push）；本 ADR 的标准 CAP / `X-Cap-Token` 接入仍待实现。
+- 实施状态（2026-12-16，最终实现记录）：**标准 CAP 与 `X-Cap-Token` header 回落已落地**
+  （本地分支 `feat/auth-module-audit`，HEAD `cef6ef77`，未 push）：
+  - contract `CLIENT_CAPABILITIES` 中 `admin-desktop` / `mobile-app` 的 `capSolver` 为 `'cap-js'`，
+    `miniapp` 为 `null`；迁移 `1793590000000-EnableStandardCapForDesktopMobile` 将 desktop / mobile
+    的 admin / app 四行 `require_cap` 归一为 `NULL`（继承 `capSolver='cap-js'` 默认 `require_cap=true`），
+    `admin-web` 默认 true、`miniapp` 默认 false。
+  - `CapGuard` 实现 cookie 优先 + `x-cap-token` header 回落：header 只在载体具备 CAP 能力 /
+    声明端有效且设备可解析时接受（预认证还需可信设备或 `@NativePreAuth` + verified device）；
+    校验共用同一缓存 / 锁 / deviceId 绑定；畸形 token `40111`、缺凭据 / 需交互 `40116` / `40117`。
+  - `mobile-app` 自托管 cap.js widget / WASM 资产、内存 token、单飞求解与 40111/40116/40117
+    重试；`admin-desktop` 通过 loopback 加载 admin dist 的 cap.js 并使用 cookie；两端原有
+    admin-native CAP 等价例外已删除；`miniapp` 仅保留带硬门禁常量
+    `WALNUT_ADMIN_MINIAPP_CAP_EQUIVALENCE_GATE_UNTIL = '2027-12-31'`、owner `auth-backend-owner`
+    的等价门禁，不静默续期。
+  - 验证：定向规格覆盖 `cap-guard-header` 等；仍未完成 `miniapp` WXWebAssembly 真机（iOS / Android、
+    低版本基础库、性能 / 内存）与真实设备 mobile CAP 验收；`miniapp` 在验证前保持 OTP-only。
+  - 其余多实例 / 发布边界以 [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md)
+    与 [Auth 多实例就绪评估](../plans/auth-multi-instance-readiness.md) 为准。
 
 ## Related
 

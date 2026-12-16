@@ -1141,6 +1141,99 @@
   未运行代码测试 / 全量 integration；未执行生产部署；真机 / WXWebAssembly 真机证据未产生（AU-22）；
   `prepush` 留待推送/合并流程。
 
+## 2026-12-16 · P0–P3 实现收口与最终文档同步
+
+### 范围与前置
+
+- 分支 `feat/auth-module-audit`，起点 `95719150`；截至代码 HEAD `cef6ef77` 共 **62 个提交**（未 push）：
+  历史审计批次 `95719150..d05fafc2`、Round 2 本地提交 7 个（`5bb3cba5..65936b1d`）、2026-12-16 决策 /
+  ADR / 计划文档批次（`3bedef74`..`51f50bb3`）以及 P0–P3 / CAP / P2 客户端实现提交
+  （`55c65056..cef6ef77`）。
+- 本批只做最终文档同步（`apps/docs/**`），不改业务代码、不 commit；另一并行 agent 正在清理
+  `LoginChannel.APP_PASSWORD` 残留并更新 `apps/mobile-app/README.md`，其工作区改动不并入本记录。
+
+### 阶段 / 提交分组
+
+| 组                  | 内容                                                                                                                                                                                                                                     | 提交                                                                        |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| 文档决策            | ADR 0043 / 0044 / 0045、realm 计划、策略调研、Round 2 文档                                                                                                                                                                               | `3bedef74` · `c4cd53af` · `0b6384ef` · `51f50bb3`                           |
+| P0 策略 / 能力      | contract `auth-policy.ts` 类型化声明 + 纯 resolver；`AuthPolicyService` 委托；`assertLoginEntryAllowed`；app-only 自助注册；`allowed_login_channels` / `require_mfa_setup` 迁移与策略页字段；统一 `GET /auth/capabilities`；MFA 结果指标 | `e70b2c1d` · `732a62cf` · `5f83ad97` · `55c65056`                           |
+| P1 双域 / 自助 / QR | 双域策略行启用与登录入口策略；中立 QR 票 + 同域确认 + 审计实际 realm；admin 能力驱动登录 / `AppSelfService` 自助页；miniapp 能力门控 QR；mobile-app app 会话 QR                                                                          | `6c75064b` · `70cebb81` · `f869c41e` · `994a2fd1` · `d3f1b81e`              |
+| CAP 标准            | desktop / mobile-app `cap-js`、迁移 `179359` 归一 `require_cap=NULL`、`CapGuard` cookie 优先 + `X-Cap-Token` 回落、mobile cap.js 客户端、删除 desktop/mobile native 例外、miniapp 硬门禁常量                                             | `c6dc774f`                                                                  |
+| P2 OPAQUE / 硬切    | 统一 OPAQUE 登录端点 / canonical userName / `opaque-v1` / legacy 不读 / 口令强度 API / 删除旧 app-password 模块 / 路由 / 设置 / `@node-rs/argon2`；`@walnut/client` 共享原语；admin / mobile-app 客户端接入；miniapp 移除密码            | `2e6dbb17` · `fe9e4d63` · `e08a1a6a` · `37e70764` · `0509ebb9` · `cef6ef77` |
+
+迁移：`1793570000000-AuthClientPolicyChannels`（新增 `allowed_login_channels` / `require_mfa_setup`，
+种 `(app, admin-web/admin-desktop)` 占位行）、`1793580000000-EnableAppWebDesktopClients`（启用双域
+Web / Desktop 行）、`1793590000000-EnableStandardCapForDesktopMobile`（desktop / mobile 四行
+`require_cap=NULL`）。旧 app-password 身份行保留为惰性残留，宽限期后的清理为运营动作，未执行。
+
+### 实现要点
+
+- **P0**：contract `CLIENT_CAPABILITIES` 中四端静态上限均为 `[admin, app]`；`REALM_POLICY` /
+  `LOGIN_CHANNEL_POLICY` / `REGISTRATION_POLICY` / `QR_CONFIRM_MATRIX` / `resolveQrConfirmation`；
+  server `apps/server/libs/auth/src/modules/admission/auth-policy.resolver.ts` 纯解析，读失败
+  fail-closed；OTP 共享自助注册仅 app（已有账号保持 `user.realm`）；能力端点统一公开
+  `GET /auth/capabilities`，旧 `/auth/app/capabilities` 保留且 `password=false`；admin 策略页可编辑
+  新字段（`/system/auth-policy`）。
+- **P1**：admin-web / admin-desktop 双域；app 自助页 `AppSelfService`（`apps/admin/src/views/app/self-service/index.vue`，
+  seed 菜单 `AppSelfService` 授予 `app-user`；资料 / 会话撤销 / 偏好 / 退出 / OPAQUE 口令卡），header
+  用户中心 `Me → AppSelfService → hidden`；`PATCH /system/user/preference` 双域自助；管理面 API
+  仍 admin-only。QR 中立票默认 `targetRealm=null` + `allowedRealms` 快照、可选 targetRealm 校验；
+  `QR_CONFIRM_MATRIX` 严格同域，旧 v1 票 admin-only fail-safe、跨域 `40054`、exchange 预检
+  `40109` 双域、审计 `sys_log_auth(type='qrcode')` 写实际 realm；QR controller 元数据双域，
+  admin 确认页 realm 感知，miniapp / mobile-app app 会话可扫 / 确认（miniapp `auth-capabilities`
+  qr 门控、mobile router + clientType）。
+- **P2**：统一 OPAQUE 登录 `POST /auth/opaque/login/{start,finish,client-error}`（userName / 已验证
+  邮箱 / 已验证手机号解析账号并返回 canonical userName；omitted identifierType 自动识别；旧
+  `/auth/opaque/user/login/*` 保留 admin-web / desktop 兼容别名；客户端 admin-web / desktop /
+  mobile-app；miniapp `opaqueClient:false` 受控拒绝）；新写入
+  `metadata={format:'opaque-v1',algo:'opaque',version:1}`，兼容存量 admin 空 metadata，legacy
+  `app-password-v1` / 未知格式不按 OPAQUE 读取（`resetRequired`、40103 等时假计算、OTP 重置 /
+  注册覆盖为 `opaque-v1`）；`GET /auth/opaque/user/status` 返回 `{set,usable,resetRequired}`；
+  `/auth/app/password/*` 模块 / controller / strategy / hash / DTO 与 `app.auth.password` 移除，
+  `@node-rs/argon2` 移除，旧行仅惰性残留；miniapp 密码登录 / 页面 / API 移除；共享
+  `@walnut/client` OPAQUE 与口令策略 / 强度原语；`POST /auth/password/strength/check` 公开
+  k-anonymity SHA-1 前缀（本地语料 + 可选远端 HIBP range、1.8s 超时 / TTL 缓存 / fail-open）；
+  admin / mobile-app 设密 / 改密 / 重置执行策略与泄露检查（检查器故障 fail-open）；记住我维持
+  O-10 既有行为。
+- **CAP**：`admin-desktop` / `mobile-app` `capSolver='cap-js'`，`miniapp=null`；`CapGuard` cookie
+  优先 + `x-cap-token` header 回落（载体能力 / 声明端 / 可信设备约束，错误码保持 40111 / 40116 /
+  40117）；mobile-app 自托管 cap.js widget / WASM 资产、内存 token、单飞求解与 40111/40116/40117
+  重试；admin-desktop 经 loopback 使用 admin dist cap.js cookie；desktop / mobile native CAP 例外
+  删除；仅 miniapp 保留带 `WALNUT_ADMIN_MINIAPP_CAP_EQUIVALENCE_GATE_UNTIL='2027-12-31'` /
+  owner `auth-backend-owner` 的等价门禁，不静默续期。
+- **可观测**：新增 `walnut_auth_mfa_verify_total{realm,client_type,factor,result}`（`factor`：
+  `totp` / `webauthn` / `backup_code` / `unknown`；`result`：`success` / `failure`；无 PII 标签；
+  失败率 = `failure / (success + failure)`），接线 `/auth/mfa/verify`、TOTP verify、WebAuthn
+  authenticate verify 与 `/security/sensitive/verify` MFA step-up；30 天观察阈值不变。
+
+### 验证读数与诚实边界
+
+- 服务端 unit / architecture：**313 文件 / 3113 通过 + 2 跳过**（实现提交时快照）；定向 PG/Redis
+  API / integration 规格通过（unified-opaque、qr-login / qr-q3、otp 双域、cap-guard-header、
+  mobile-app-sign、策略 / 迁移规格）；contract **153**；`@walnut/client` **93**；admin **254**；
+  mobile-app **205**；miniapp **431**；desktop 早先 **185**；`pnpm types:check` **25/25** 通过；
+  admin / mobile-app / miniapp 构建通过。
+- **未验证 / 未执行（不声称完成）**：真实设备 mobile CAP / OPAQUE 验收、WXWebAssembly 真机
+  iOS / Android 验证、宽限期后的 legacy DB 行清理、生产看板 / 告警外部接线、最终提交步骤未重跑
+  全量服务端 integration（仅定向规格）、`prepush` / push。
+
+### 文档同步与门禁
+
+- 更新 ADR 0043 / 0044 / 0045 实施状态；更新 realm 计划（新增 §12 实施记录与迁移 / 提交分组）、
+  遗留台账（AU-15/16/26/27/28 关闭；AU-29/30 部分交付）、决策 O-01..O-11、实施报告、所有载体
+  路线图、权限手册（index / login-account / mfa / request-security / token-session /
+  database-and-api-changes / runbook / testing-troubleshooting / audit-metrics / error-codes /
+  authorization）、`backend/modules/auth.md`、`backend/testing.md`、`shared/opaque.md` 与相关
+  计划 / 调研中的失效路径与旧命令说明（不引用已删除文件）。
+- **文档门禁（本批实测）**：`pnpm walnut lint:docs-refs` 通过（380 篇活文档、0 失效引用）；
+  `pnpm walnut lint:adr` 通过（45 篇 ADR）；`pnpm walnut lint:doc-ts` 通过（272 篇活文档、129 个 ts 块 +
+  5 个 json 块）；`pnpm walnut lint:doc-budget` 通过（7 个常驻文件均在预算内）；
+  `pnpm walnut format:check` 通过（oxfmt，3766 个文件）；`pnpm walnut build:docs` 通过（VitePress 死链
+  门禁 + pagefind，318 个 HTML 文件 / 316 页索引）。
+- **未执行 / 未声称**：无 commit / 无 push；未执行生产部署；未运行全量代码测试 / integration；
+  未产生真机 / WXWebAssembly 人工证据（AU-22）。
+
 ## 模板（后续夜间任务复制）
 
 ```text

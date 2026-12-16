@@ -1,15 +1,23 @@
 # Auth realm 隔离与能力矩阵统一设计（2026-12）
 
-> **状态：所有者已批准（2026-12-16）· 分阶段实施待排期（尚未实现）** · 分支 `feat/auth-module-audit` ·
-> 只读架构设计，不改业务代码、不 commit、不 push。已登记 sidebar 与 [plans index](./index.md)；
-> 决策记录见 [ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)、
+> **状态：已实施（P0–P3 主路径 + 标准 CAP + P2 客户端；残余人工 / 运营项见 §12）** · 分支
+> `feat/auth-module-audit` · HEAD `cef6ef77`（自起点 `95719150` 起 62 个提交，未 push）·
+> 已登记 sidebar 与 [plans index](./index.md)；决策记录见
+> [ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)、
 > [ADR 0044](../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)、
 > [ADR 0045](../adr/0045-internal-typed-policy-center-evolution.md)。
+>
+> **实施记录（2026-12-16）**：本页先行记录所有者批准的目标模型与分批设计（§1 为实施前基线）；
+> P0 Policy Center-lite / 能力矩阵、P1 双域 / 自助 / 中立 QR、P2 统一 OPAQUE 与旧 app 口令硬切、
+> CAP 标准接入与 P2 客户端实现均已提交到本地分支；提交分组、迁移、验证读数与仍待人工 / 运营的
+> 事项统一见末节 §12。正文中「待实施 / 尚未实现 / 下一批」等表述保留为设计时点记录，实施结论以
+> §12、ADR 实施状态与当前代码为准。
 >
 > **2026-12-16 所有者确认（与下文待决项 / 草案差异以此为准）**：
 >
 > - **保留 realm 隔离 + 统一能力矩阵**（强类型声明 + 纯函数 resolver，Policy Center-lite）；
->   现阶段不引入外部策略引擎；策略字段先经 seed / 配置生效，admin UI 编辑下一批。
+>   现阶段不引入外部策略引擎；策略字段经 seed / 配置与 admin 策略页生效（`allowed_login_channels` /
+>   `require_mfa_setup` 已在策略页可编辑，2026-12-16 实现）。
 > - **`admin-web` 与 `admin-desktop` 都同时支持 `admin` + `app` 两个 realm**（§9.2 Q2 已裁决为
 >   开放，不再是「桌面端先保持 admin 先推荐」）；统一登录页、不选 realm，但**保留按登录方式
 >   独立的既有表单**（§9.2 Q13：不重构成单一自动识别输入框）。
@@ -57,8 +65,8 @@
 > [错误码目录](../backend/permissions/error-codes.md)、
 > [小程序无 WASM 密码登录调研](../industry-research/miniapp-password-login-without-wasm-research.md)。
 >
-> **口径**：现状基于 `d8eba3f3` + Round 2 本地提交（`5bb3cba5..65936b1d`，未 push）快照；
-> 行号会移动，**代码判断以符号名为准**。
+> **口径**：§1 实施前现状基于 `d8eba3f3` + Round 2 本地提交（`5bb3cba5..65936b1d`，未 push）快照；
+> 实施后结论以 §12 与当前代码为准；行号会移动，**代码判断以符号名为准**。
 > 既有决策 [D-01（OTP 注册域由可信载体决定）](./auth-module-audit-2026-12-15-decisions.md)
 > 在 admin-web 双 realm 下不再成立，本计划以「registration policy + 默认 app 域」取代，
 > 下文 §3.4 明确标注。
@@ -83,7 +91,7 @@
 | 9   | 多实例、账号互联、app MFA、昵称         | 均**不在本计划**。多实例明确延后；账号互联 / app MFA / 昵称 / 资料扩展暂停，等 realm 与口令模型收口后再立项。                                                                                                                                                                                         | §2.4、§9   |
 | 10  | 迁移代价与顺序                          | 先策略收敛（无用户可见变化）→ admin-web 双 realm 与扫码 → 统一 OPAQUE 与旧口令切换 → 清理旧端点 / 依赖 / 策略行。每阶段带策略行 kill switch、迁移 DOWN 与回滚说明。                                                                                                                                   | §7         |
 
-## 1. 现状盘点（代码事实，2026-12-16）
+## 1. 实施前现状盘点（代码事实，2026-12-16；历史基线）
 
 ### 1.1 三维模型与当前载体画像
 
@@ -129,7 +137,7 @@
 | `otp.service.ts`                                                      | `resolveRegistrationRealm(clientType)` 由 `profile.registrationRealm` 推导；admin 域另看 `adminSignup` + `evaluateRealmEntry`；`app-otp` metadata                    | admin-web 放开 app 后，同一载体不能靠 profile 决定注册域；`adminSignup` 与 `newUserSignup` 语义会冲突 |
 | `auth-password.service.ts`（forget）                                  | `findResetTarget` 硬编码 `user.realm === Realm.ADMIN`；forget 端点 `@RequireRealm(ADMIN)`、仅 Web / 桌面                                                             | app 用户无法通过 OTP 重置口令，迁移无出口                                                             |
 | `opaque.user.controller.ts`                                           | 所有端点 `@RequireRealm(ADMIN)`；`login/*` 仅 `admin-web` / `admin-desktop`；`login/start` 只按 `userName` 查找，返回原始 string                                     | app 用户无 `userName` 概念；无法返回 canonical OPAQUE identifier                                      |
-| `app-password.controller.ts` / `app-password.service.ts`              | 独立 `Argon2id` 口令、独立 `/auth/app/password/*`、独立限流键与 `APP_PASSWORD_SET` 操作                                                                              | 与 OPAQUE 长期并存即「双口令真源」                                                                    |
+| 旧 app-password 模块（controller / service，已移除）                  | 独立 `Argon2id` 口令、独立 `/auth/app/password/*`、独立限流键与 `APP_PASSWORD_SET` 操作                                                                              | 与 OPAQUE 长期并存即「双口令真源」                                                                    |
 | `login-intent.qr.service.ts` / `login-intent.ticket.service.ts` / Lua | `assertConfirmerRealm` / `assertAdminIntent` / consume Lua 全部写死 `realm === 'admin'`；`login-intent.audit.ts` 固定 `realm: Realm.ADMIN`                           | app 域票无法流转；审计 realm 不能反映实际账号域                                                       |
 | `qr.controller.ts`                                                    | 全部端点 `@RequireRealm(ADMIN)`；scan / confirm 静态允许四端                                                                                                         | app 会话无法确认 app 票；也无法表达目标 realm                                                         |
 | `mfa.guard` / `cap.guard` / `sign.guard` / `realm.guard`              | 多处以 `request.user.realm === Realm.APP ? ... : ...` 读默认；`generateAuthTokens` 用 `!isBrowser && requireCap` 拒绝签发                                            | 载体能力判断应看 `capSolver` 能力，而非「浏览器 / 原生」二元与 realm                                  |
@@ -1034,7 +1042,7 @@ OTP；旧 app-password 登录全部 `40103` / 受控关闭；无口令明文 / A
 - `libs/auth/src/modules/client/**`（实体 / service / 校验 / 管理面 / DTO 新字段；admin-web 行）
 - `libs/auth/src/modules/opaque/**`（identifier 解析、canonical identifier、`opaque-v1` 写入、双域、
   新 login 端点 / 旧别名）、`modules/password/auth-password.service.ts`（forget 双域、操作常量）
-- `libs/auth/src/modules/app-password/**`（P2 废弃 / P3 删除）、`modules/app/app-capabilities.*`（统一能力）
+- 已移除的旧 app-password 模块（P2 / P3 删除）、`modules/app/app-capabilities.*`（统一能力）
 - `libs/auth/src/modules/otp/**`（注册策略、审核 / 审计）、`modules/shared/shared.service.ts`（CAP 能力闸）、
   `modules/jwt/access-payload.validator.ts`、`modules/refresh/**`（策略键）
 - `libs/auth/src/modules/login-intent/**`（票字段、Lua、QR / device service、audit、preflight）
@@ -1042,7 +1050,7 @@ OTP；旧 app-password 登录全部 `40103` / 受控关闭；无口令明文 / A
 - `libs/guards/src/guards/{realm,mfa,cap,sign,device,authorization}.ts`、`authorization/rbac-authorization.provider.ts`
 - `libs/identity/src/user_identity/**`（格式识别 / 状态 / legacy 清理）、`user/shared/user.shared.service.ts`
 - `libs/const/src/app/{setting,auth-admission-overrides}.ts`、`libs/cache/src/service/appSettings.cache.ts`
-- controllers：`opaque.user.controller.ts`、`opaque.admin.controller.ts`、`app-password.controller.ts`、
+- controllers：`opaque.user.controller.ts`、`opaque.admin.controller.ts`、`opaque.login.controller.ts`（旧 app-password controller 已移除）、
   `qr.controller.ts`、`otp.controller.ts`、`auth.controller.ts`、`session.controller.ts`、
   `system/identity/{user.me,user_preference,user_identity,user_device,user_lock}.controller.ts`、
   `system/auth-policy/*`、`system/role/*`、`system/menu/*`
@@ -1059,9 +1067,9 @@ OTP；旧 app-password 登录全部 `40103` / 受控关闭；无口令明文 / A
   `views/qr/**`、`views/system/{auth-policy,role,menu}/**`、`locales/**`
 - `apps/mobile-app/src/http/{clientType,fetch-client}.ts`（QR 端点 allowlist、CAP header、OPAQUE）、
   `api/otp.ts`、新增 OPAQUE API、`views/login/index.vue`、session / secure-storage、`views/scan/**`
-- `apps/miniapp/src/api/{app-capabilities,app-password,app-session}.ts`、`pages/login/**`、`pages/password/**`、
-  `pages/scan/entry.ts`、`components/PageShell/index.vue`、`app-page-registry.ts`
-- `apps/desktop`（若决定开放 app realm；否则确认 host admin dist 的 client type / 策略仍 admin）
+- `apps/miniapp/src/api/{app-capabilities,auth-capabilities,otp}.ts`、`pages/login/**`、`pages/scan/entry.ts`、
+  `components/PageShell/index.vue`、`app-page-registry.ts`（旧 app 密码 API / 页面已移除）
+- `apps/desktop`（双域与标准 CAP 已实现；仍只做承载 / 代理，不新造登录协议）
 
 ## 11. 参考
 
@@ -1082,3 +1090,52 @@ OTP；旧 app-password 登录全部 `40103` / 受控关闭；无口令明文 / A
 - [认证全链](../backend/modules/auth.md)
 - [小程序无 WASM 密码登录调研](../industry-research/miniapp-password-login-without-wasm-research.md)
 - [小程序账号登录技术方案调研](../industry-research/miniapp-login-research.md)
+
+## 12. 实施状态（2026-12-16，最终记录） {#implementation-status}
+
+> 本节由最终文档同步补充，用于替代 header 与正文中「待排期 / 尚未实现」的实施前表述。
+> 提交口径：分支 `feat/auth-module-audit`，从 `95719150` 到 `cef6ef77` 共 62 个提交（含历史审计批次、
+> Round 2 提交、决策 / 计划 / ADR 文档提交与 P0–P3 / CAP / P2 客户端实现提交），**未 push**。代码
+> 工作区在最终同步时仍有并行 agent 的清理改动（`LoginChannel.APP_PASSWORD` 残留与
+> `apps/mobile-app/README.md`），不在本记录范围；本文不宣称那些工作区改动已提交。
+
+### 12.1 交付分组与提交
+
+| 批次                  | 内容                                                                                                                                                                                                                                 | 主要提交                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| 决策 / 文档           | ADR 0043 / 0044 / 0045、本计划、策略调研与 Round 2 文档同步                                                                                                                                                                          | `3bedef74` · `c4cd53af` · `0b6384ef` · `51f50bb3`                           |
+| P0 策略 / 能力矩阵    | contract 强类型声明 `auth-policy.ts`；server 纯 resolver / `AuthPolicyService` 委托；`allowed_login_channels` / `require_mfa_setup` 迁移与策略页字段；统一 `GET /auth/capabilities`；app-only 自助注册；MFA 验证结果指标             | `55c65056` · `e70b2c1d` · `732a62cf` · `5f83ad97`                           |
+| P1 双域 / 自助 / QR   | admin-desktop 双域策略行启用；登录入口策略；中立 QR 票 + 同域确认 + 审计 realm；admin 能力驱动登录与 app 自助页；miniapp 能力门控 QR；mobile-app app 会话 QR                                                                         | `6c75064b` · `70cebb81` · `f869c41e` · `994a2fd1` · `d3f1b81e`              |
+| CAP 标准              | desktop / mobile-app `cap-js`、四行 `require_cap` 归一、`X-Cap-Token` header 回落、mobile cap.js 客户端、删除 desktop/mobile native 例外、miniapp 硬门禁常量                                                                         | `c6dc774f`（+ `55c65056` 之前已落地的 CAP / deviceId 基础）                 |
+| P2 统一 OPAQUE / 硬切 | contract 统一 OPAQUE 与口令强度路由；server 统一登录 / canonical identifier / `opaque-v1` / legacy 不读 / 口令强度 API / 删除旧 app-password 模块与依赖；`@walnut/client` 共享原语；admin 与 mobile-app 客户端接入；miniapp 移除密码 | `2e6dbb17` · `fe9e4d63` · `e08a1a6a` · `37e70764` · `0509ebb9` · `cef6ef77` |
+
+迁移：`1793570000000-AuthClientPolicyChannels`（新列 + app×Web / Desktop 占位行）、
+`1793580000000-EnableAppWebDesktopClients`（启用 `(app, admin-web)` / `(app, admin-desktop)`）、
+`1793590000000-EnableStandardCapForDesktopMobile`（desktop / mobile 四行 `require_cap = NULL`）。
+旧 app-password 行不迁移、保留为惰性残留；宽限期后的清理是运营动作，尚未执行。
+
+### 12.2 验证读数（汇总自实现提交时的代理记录）
+
+- 服务端 unit / architecture：**313 文件 / 3113 通过 + 2 跳过**（提交时快照）；定向 PG/Redis
+  API / integration 规格通过（统一 OPAQUE、QR 登录 / Q3、OTP 双域、CAP header、mobile-app 签名、
+  策略 / 迁移规格）。
+- 契约 / 客户端：contract **153** 通过；`@walnut/client` **93**；admin **254**；mobile-app **205**；
+  miniapp **431**；desktop 早先读数 **185**；`pnpm types:check` **25/25** 通过；admin / mobile-app /
+  miniapp 构建通过。
+- 诚实边界：最终提交步骤**未重跑全量服务端 integration**（仅定向规格）；真机 mobile CAP / OPAQUE、
+  `miniapp` WXWebAssembly iOS / Android 真机、宽限期后的旧行清理、生产看板 / 告警接线与
+  `prepush` / push 均未完成。上述读数不作「全部已验证」口径。
+
+### 12.3 残余与后续
+
+- **人工验收**：移动端真实设备 CAP / OPAQUE / Keystore / QR（见
+  [移动端真机验收清单](./mobile-app-real-device-acceptance-checklist.md)，`AU-22`）；`miniapp`
+  WXWebAssembly 真机验证（验证前保持 OTP-only + CAP 等价门禁至 2027-12-31）。
+- **运营动作**：`app-password-v1` 旧行在宽限期（计划建议至少 30 天，按所有者决定）后的清理；
+  生产 Prometheus 抓取 / 看板 / 告警规则接线（`walnut_auth_mfa_verify_total` 已暴露，外部看板未建）；
+  admin native 30 天观察期（30-day observation）尚未上线执行。
+- **策略中心后续批次**：策略目录 / 版本历史 / rollback / simulate / observe-enforce 仍按
+  [ADR 0045](../adr/0045-internal-typed-policy-center-evolution.md) 后置；多实例仍按
+  [多实例就绪评估](./auth-multi-instance-readiness.md) 延后。
+- **旧台账项**：`AU-09`（TOTP 重显）等既有登记保持；`AU-29` 仅 Policy Center-lite 落地，
+  `AU-30` 指标与 Runbook 落地但观察未执行（见 [遗留台账](./auth-module-audit-2026-12-15-ledger.md)）。
