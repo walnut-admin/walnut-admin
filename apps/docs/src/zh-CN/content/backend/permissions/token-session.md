@@ -104,7 +104,7 @@ cookie，原生端没有 cookie jar，不能依赖它）。判断依据永远是
 **边界口径**：微信小程序**没有 OS 级安全存储 / keychain**，`wx` storage 本身仍是同小程序上下文可读的持久化设施；**2026-12-16 Round 2 本地提交 `4770ca32`** 新增 `storage-crypto`（AES-256-GCM，主密钥落 `USER_DATA_PATH` 独立文件，IV 由 HMAC + 每次启动随机 salt 派生，`wx.getRandomValues` 取随机数，失败 fail-closed 不写明文；`AU-12` 在台账中已关闭，本地分支未 push）。它是**防「只拿到 storage 快照」的纵深防御**，**不是 OS Keystore 级隔离**——文件与 storage 同属小程序沙箱，root / 运行时 hook / 脚本注入仍可同时拿到密钥与密文，残余风险保持登记。会话安全仍不依赖「存储不可读」，而依赖服务端控制：
 
 - AT 短时有效；RT 每次刷新 revoke-and-insert，旧 jti 永久失效；
-- reuse detection（宽限期外重放 → 40124 + 撤销该设备全部端会话）；
+- reuse detection（宽限期外重放 → 40124 + 撤销该设备全部端会话；宽限由 `auth.session.runtime` 管理，默认 10s）；
 - RT 行绑定 `client_type` / `realm` / `device_id` / 绝对上限；
 - 会话终态（40102 / 40123 / 40124、主动退出）**必须同时清 AT + RT + signKey**，否则会拿已撤销的 jti 反复刷新。
 
@@ -188,7 +188,7 @@ sequenceDiagram
 
 为什么能防重放：
 
-- 旧行在轮换事务提交后永久 `revoked=true`。同一 `(user, device, clientType)` 的并发/多标签竞争在宽限期内（代码常量 `AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10` 秒，原公开 env 已移除，见 ADR 0046）仍按 40102 处理；超过宽限期仍拿旧 jti 来换，视为 reuse detection：当前实现会撤销该设备全部端的会话、打印 `[AuthMetrics] rt_reuse_detected`、返回 40124。
+- 旧行在轮换事务提交后永久 `revoked=true`。同一 `(user, device, clientType)` 的并发/多标签竞争在宽限期内仍按 40102 处理；宽限默认 10 秒，由 Policy Center `auth.session.runtime.reuseGraceSeconds`（0..300，preview 族：observe 仅预览不生效、enforce 应用，读失败 / 越界回落代码常量 `AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10` 秒；原公开 env 已移除，见 ADR 0046）通过 `AuthRefreshSharedService.resolveReuseGraceSeconds()` 消费。超过宽限期仍拿旧 jti 来换，视为 reuse detection：当前实现会撤销该设备全部端的会话、打印 `[AuthMetrics] rt_reuse_detected`、返回 40124。
 - 行锁把「读校验 + 撤销 + 插入」串行化，保证同 `(user, device, client_type)` 不会出现两条未撤销行；**恰一路成功由行级撤销保证**，不依赖两个请求同时到达的时序假设。`179345` 迁移把现役行唯一索引从 `(user_id, device_id)` 改为三列，同设备可并存 web / 桌面 / 小程序 / App 会话。
 - 绝对上限（`auth_refresh_token.absolute_expires_at`）在轮换中**不重置**：滑动 TTL 可以续，绝对上限到点后 refresh 返回 40123、JWT 层也会撤销会话并拒绝。默认 admin realm 7 天、app realm 30 天，按 `auth_client_policy` 可配。
 - 跨端混用：请求声明的 `clientType` 与 RT 行不一致时，只有 `auth_client_policy.share_token=true` 且 realm 一致才放行；否则**无条件** 40121（K6 起不再有观察模式开关）。
@@ -258,7 +258,7 @@ sequenceDiagram
 | 40122         | 端不被允许         | 登录入口白名单 / 载体能力不允许该 `clientType`（OPAQUE / OTP 放行四端；OAuth 仅 Web / 桌面）；或策略 `status=false` / `allowed_login_channels` 不允许 / 读失败 fail-closed；或 `default-deny` 下缺准入元数据（owner = RealmGuard / admission policy）                                               |
 | 40137         | 跨 realm 身份冲突  | 登录通道 / 载体静态允许域不允许账号 realm（OPAQUE / OTP 双域后仅未匹配通道 / 载体时触发；owner = `AuthPolicyService` 入口策略；不是 40121）                                                                                                                                                         |
 | 40123         | 会话绝对过期       | `absolute_expires_at` 到点；滑动 TTL 仍有效也不能续，撤销该设备该端 RT + 当前 sid 会话                                                                                                                                                                                                              |
-| 40124         | RT 重用            | 旧 jti 超过宽限（代码常量 `AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10` 秒）被重放；撤销该设备全部端会话并打 `[AuthMetrics] rt_reuse_detected`                                                                                                                                                         |
+| 40124         | RT 重用            | 旧 jti 超过宽限被重放；宽限默认 10 秒（Policy Center `auth.session.runtime.reuseGraceSeconds`，observe 不生效 / enforce 应用，代码常量兜底）；撤销该设备全部端会话并打 `[AuthMetrics] rt_reuse_detected`                                                                                            |
 | 40606 / 40607 | 设备锁定/封禁      | 刷新链不再 DeviceFree；封禁设备不能续 AT                                                                                                                                                                                                                                                            |
 
 ### 5.1 登出与踢人的撤销范围 {#revocation-matrix}
@@ -301,9 +301,11 @@ sequenceDiagram
   修改 UI 已落地，不再 OTP-only。管理员在 `miniapp` / `mobile-app` 走 OTP + MFA 获得 admin realm
   会话（K7c）；`admin-mobile` 已完全移除，不再签发。微信 `/auth/wechat/*` 代码存在但
   `app.auth.wechat.authEnable=0` 默认关闭，属 legacy；当前登录方式不含微信。`AUTH:PERMISSIONS` /
-  `AUTH:USER:LIVE` 不再是现役键。Policy Center v1 后端 + Admin UI 与 `app_setting` 迁移已落地
-  （`auth.client-policy` 等策略族由 Policy Center 登记，决策分支当前仍 enforce-only；
-  `/system/policy-center` 五 tab / FamilyEditor / diff / 回滚 / 模式 / 例外 / simulate 已可用）；env 治理移除
-  `AUTH_RT_REUSE_GRACE_SECONDS` / `AUTH_DEVICE_TRUST_DAYS` / `AUTH_CLIENT_*` / 默认 TTL 等公开 env
-  （改为代码常量 / contract 默认，见 ADR 0046）。miniapp iOS / Android 真机（DevTools 闭环已过）、
-  真机 mobile CAP / OPAQUE 与旧行宽限期清理仍未验证 / 未执行。
+  `AUTH:USER:LIVE` 不再是现役键。Policy Center v1 后端 + Admin UI 与 `app_setting` 迁移已落地，
+  2026-12-16 运行期波次补齐 observe / enforce 语义（`auth.client-policy` 等安全族 enforce-only；
+  `auth.session.runtime` 等五个 preview 族 observe 仅预览、enforce 应用；运行期门面 / 有界指标 /
+  去重日志见 [认证全链](../modules/auth.md) §3.6.11）；`/system/policy-center` 五 tab / FamilyEditor /
+  diff / 回滚 / 模式 / 例外 / simulate 已可用；env 治理移除 `AUTH_RT_REUSE_GRACE_SECONDS` /
+  `AUTH_DEVICE_TRUST_DAYS` / `AUTH_CLIENT_*` / 默认 TTL / event-bus 调参 / 通道 / 实例身份等公开 env
+  （改为 Policy Center preview 族 / 代码常量 / 派生值，见 ADR 0046）。miniapp iOS / Android 真机
+  （DevTools 闭环已过）、真机 mobile CAP / OPAQUE 与旧行宽限期清理仍未验证 / 未执行。

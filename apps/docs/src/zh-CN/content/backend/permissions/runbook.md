@@ -24,7 +24,7 @@ docker compose exec backend node dist/apps/cli/src/auth-session-maintenance.js -
 
 判据：
 
-- `[AuthConfig]` 必须出现，且 `admissionMode=` 的 `source=` 能区分「显式 env」与「默认 observe」；生产未显式设置或显式 `observe` 都会在启动阶段失败 —— 只有 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 是临时豁免（dev / test / stage 不受此闸影响，`entry` / `all` / `default-deny` 在生产始终放行）。
+- `[AuthConfig]` 必须出现，且 `admissionMode=` 的 `source=` 能区分「显式 env」与「默认 observe」；生产未显式设置或显式 `observe` 都会在启动阶段失败 —— 只有 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 是临时豁免（dev / test / stage 不受此闸影响，`entry` / `all` / `default-deny` 在生产始终放行）。启动摘要还打印计算后的 `instanceId` / `instanceRole` / `eventBusChannel`（由 `HOSTNAME` / 进程入口 / `APP_CACHE_PREFIX` 派生，不含密钥；`INSTANCE_ID` / `APP_INSTANCE_ROLE` / `AUTH_EVENT_BUS_CHANNEL` 已退役）。
 - K6 后启动日志不再有 `realmEnforce` / `clientEnforce` / `obligations`；`AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 已从代码 / schema / 模板移除，`main.ts` 不再输出遗留 warn，部署残留值按未知 env 忽略（见 [ADR 0046](../../adr/0046-backend-env-config-governance.md)）。
 - `[AuthKeys]` 的 `access.currentKid` / `refresh.currentKid` 与变更单一致；`previousKids=-` 表示没有旧 key。
 - 清理 CLI 的 `target` 行与预期库一致；`--stats` 只读。
@@ -124,11 +124,12 @@ docker compose up -d backend
 - 已部署包含维护 CLI 的版本（批次 1）。
 - 明确清理范围：`--user <uuid>` / `--device d1_...` 定向优先；全量清理只用于跨域 / 脏 `client_type` 收敛。
 - 记录目标库 `host` / `port` / `database` / `role`；准备 `--expect-db` / `--expect-host`。
-- **保留期默认值（2026-12-16 所有者接受）**：过期 RT 保留 **7 天**、`sys_log_auth` 保留 **180 天**；
-  上线**首周 dry-run**。默认值真源为 `apps/server/libs/const/src/app/cleanup.ts` 的
-  `WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS`。`AUTH_RT_RETENTION_DAYS` / `AUTH_LOG_RETENTION_DAYS` /
-  `AUTH_CLEANUP_DRY_RUN` 仅为内部过渡 env（不在公开 schema / 模板，经 `getProcessEnv()` 读取），
-  目标策略族是 Policy Center `auth.cleanup.retention`（消费接线与下线见 [env 治理计划](../../plans/backend-env-config-governance-plan.md) Phase 1）；部署 env 仍可临时覆盖，默认行为不变。
+- **保留期默认值（2026-12-16 所有者接受；运行期波次已接 Policy Center）**：过期 RT 保留 **7 天**、`sys_log_auth`
+  保留 **180 天**、孤儿会话最小年龄 **1 小时**；上线**首周 dry-run**。默认 / 下限真源是
+  `apps/server/libs/const/src/app/cleanup.ts` 的 `WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS`，唯一策略来源是
+  Policy Center `auth.cleanup.retention`（preview 族：observe 期间候选不生效、仍用默认，enforce 才应用；读取失败 /
+  越界回落默认，fail-closed）。清理三个内部过渡 env（`AUTH_RT_RETENTION_DAYS` / `AUTH_LOG_RETENTION_DAYS` /
+  `AUTH_CLEANUP_DRY_RUN`）已退役并按未知 env 忽略；运行期调整走策略中心（带 revision / 审计），不要再改部署 env。
 
 ### 2.2 命令
 
@@ -259,6 +260,13 @@ docker compose up -d backend
 
 > 生产 Grafana / Prometheus 看板与告警规则接线是部署侧外部待办（指标已由 `/internal/metrics` 暴露，仓库内不承诺集中告警规则）；30 天观察尚未上线执行。
 
+> **观察评估是只读的，不自动晋升 enforce**（2026-12-16 运行期波次）：`PolicyCenterObservationService` /
+> 纯函数 `evaluateObservationWindow` 读取 `auth.observation.thresholds` 并按窗口到期 / 到期前提醒 / 最小样本 /
+> 拒绝率给出 `promotionEligible` 与原因，但不写库、不改 mode、不自动把候选观察阈值或策略晋升为 enforce；
+> `POST /system/policy-center/simulate` 的 `observation` 事实样本同样只做 before / after 对比、零写入。
+> 任何晋升仍必须走显式、带 `reason` / `expectedVersion` 的 mode 变更并留审计 / revision。观察阈值 observe 模式下
+> 候选值只记录 `would_apply` / `would_deny`，不会改变当前生效阈值。
+
 > 任何一项命中即按 §5.3 处置；不要等满 30 天。阈值是默认线，owner 可在周报中提出调整但需记录理由。
 
 ### 5.3 处置与回滚
@@ -273,8 +281,11 @@ docker compose up -d backend
    admin API / 策略页恢复 `status=true`；记录恢复理由与观察结论。
 4. **周报与到期评审**：auth 后端 owner 每周汇总指标 / incident / 阈值命中与回滚记录；30 天观察期结束前
    给出结论（继续、延长观察或调整策略/前置条件），并同步台账与 [夜间任务留痕](../../plans/overnight-worklog.md)。
-5. **多实/部署注意**：当前单实例部署；多实例延后实施（见 [多实例就绪评估](../../plans/auth-multi-instance-readiness.md)），
-   策略缓存失效与 `app_setting` 跨实例一致性问题不在本轮掩盖。
+5. **多实/部署注意**：当前默认部署仍单实例；2026-12-17 已补齐多实例工程前置（CAP 共享 Redis、策略 / 设置跨实例失效、
+   实例身份与心跳、socket websocket、nginx upstream / SSE、观察 CLI / 监控基线，见
+   [ADR 0047](../../adr/0047-auth-multi-instance-readiness-shared-state.md) 与
+   [多实例就绪清单](../../plans/auth-multi-instance-readiness.md) §13）。真实多副本拓扑 / LB `real_ip` / staging 演练 /
+   30 天生产观察仍是外部发布门禁；上线前按 §13 检查单执行并留证，不在本轮声称完成。
 
 ### 5.4 不可逆面与边界
 
@@ -287,6 +298,21 @@ docker compose up -d backend
   `resetRequired`（旧格式识别分支已删除，历史迁移 / 审计保留）；宽限期后的清理是运营动作（尚未执行），
   清理前用户仍可 OTP 登录并重置；回滚到旧代码不承诺恢复旧密码登录。
 - 观察阈值 / 周报不替代真实安全事件响应；确认越权 / 跨 realm 泄漏按 P0/P1 立即升级并阻断。
+
+### 5.5 Policy Center 运行期调参与观察（只读评估 / 显式晋升） {#policy-runtime-observation}
+
+- **允许 observe 的五个 preview 族**：`auth.cleanup.retention`、`auth.observation.thresholds`、
+  `auth.risk.thresholds`、`auth.session.runtime`、`auth.event-bus.tunables`。observe 期间候选值**绝不生效**，
+  只记录 `would_apply` / `would_deny` 并使用代码 / 契约 fail-closed 基准；enforce（含过期 observe 自动回落
+  enforce）才应用。安全族（`auth.client-policy`、`app.auth.*`、`app.global.*`、`app.functional.role`）、不变量、
+  限时例外与 bootstrap 开关恒 `enforce-only`，对它们设置 observe 会被受控 40099 拒绝（库中遗留 observe 行按
+  enforce 处理）。
+- **排障信号**：`walnut_auth_policy_runtime_decisions_total{policy_key,version,mode,decision,reason}` 与
+  `/internal/metrics`；日志 `[PolicyCenterRuntime]` 仅打印 key / version / mode / decision / reason / source
+  （同元组去重，不含策略值 / PII / 密钥）。`fallback` 或 `read_failed_fallback` 增长时查 Policy Center 表 /
+  读取可用性；读取失败 / 非法值 / 未知键一律回落基准值，不会放宽保留期、阈值或安全判定。
+- **缓存**：进程内 2 秒短 TTL；本进程策略写入（值 / mode / rollback）立即失效，跨实例变更最多延迟 2s
+  （跨进程主动失效仍按多实例批次后置）。
 
 ## 6. 统一回滚矩阵 {#rollback-matrix}
 

@@ -5,14 +5,16 @@
 > `admin + app`（与 admin-web 同样双域），并接入标准 cap.js。
 > 共享前置与 realm / clientType 口径见 [路线图总览](./index.md)。
 >
-> **状态**：进行中（2026-12-16 最终同步）。壳、固定端口 loopback、深链、设备密钥、服务端签名摘要与
+> **状态**：进行中（2026-12-17 最终同步）。壳、固定端口 loopback、深链、设备密钥、服务端签名摘要与
 > 原生确认链路已落地；Round 2 本地提交已实现 QR 深链支持（`qr/confirm#t=` 内存槽、去重、bootstrap
 > 前排队、登录后接续确认页，`6d9525b7` / `65936b1d`，未 push）；双 realm、统一 OPAQUE 与标准 CAP
-> 已实现（`6c75064b` / `179358` / `179359`，未 push）；loopback 探测 UI（D4b）条件批准 / blocked；真实自动
-> 更新链待首发 tag 验证。K7a / K7b / K7c 已完成；K7c 不改变桌面壳协议。
+> 已实现（`6c75064b` / `179358` / `179359`，未 push）；**D4b loopback 探测 UI / 只读诊断面 / 兜底页修复
+> 已实现**（2026-12-17，ADR 0049）；真实 Chromium / Windows LNA 权限弹窗、OS 深链 / 托盘 / SmartScreen
+> 及真实自动更新首 tag 验证仍是外部人工门禁。K7a / K7b / K7c 已完成；K7c 不改变桌面壳协议。
 >
-> **一句话判断**：桌面端的「深链一键登录 + 双域 + 标准 CAP」已经闭环，剩下的是发现面增强（D4b）、
-> 真实更新验证、真机 / 人工证据与分发收口；壳保持薄，不要重写登录协议，也不要在壳里新造会话或权限判定。
+> **一句话判断**：桌面端的「深链一键登录 + D4b 渐进增强 + 双域 + 标准 CAP」工程已闭环（含 2026-12-17 最新
+> NSIS 0.2.8 实际安装到 `D:\walnut-verify\installed-final`、loopback `47822` 与诊断页实测）；剩下的是真实更新首 tag、OS / LNA /
+> SmartScreen 人工验收与分发收口；壳保持薄，不要重写登录协议，也不要在壳里新造会话或权限判定。
 
 ## 0. 定位与边界
 
@@ -32,18 +34,18 @@
 
 ## 1. 现状基线（代码证据）
 
-| 能力       | 现状                                                                                                                                                                                                                                                                                               | 主要证据                                                                                                                                |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| 壳与构建   | Electron + electron-vite 三段构建；主进程零 workspace 内 platform-node 依赖；NSIS 安装器                                                                                                                                                                                                           | `apps/desktop`、`apps/desktop/build`                                                                                                    |
-| loopback   | 按 `@walnut/contract` 固定端口列表顺序绑定；静态托管 admin dist + SPA fallback；`/api` / `/socket` 反代（含 WebSocket upgrade）；Host / Origin / 转发头适配                                                                                                                                        | `apps/desktop/src/main/loopback.ts`、`packages/platform-any/contract/src/desktop.ts`                                                    |
-| 端口回退   | 固定端口整组不可用时只回退随机端口承载页面并关闭发现面，深链仍可用；不在运行时随机挑发现端口                                                                                                                                                                                                       | `apps/desktop/README.md`、`apps/desktop/src/main/loopback.ts`                                                                           |
-| 本地发现面 | `/v1/desktop/hello` 只读握手、`/v1/desktop/intent` 唤醒、`/v1/desktop/health`；强制自定义头触发 preflight；限流与 `Sec-Fetch-Site` 记录                                                                                                                                                            | `apps/desktop/src/main/local-api.ts`、`apps/desktop/src/main/loopback.ts`                                                               |
-| 深链       | `walnut-admin://auth/device`、`auth/qr#t=`、`qr/confirm#t=` 等限定路径；host / path 白名单、参数上限、冷启动排队、renderer ready 握手；日志只打 path + ref；Round 2 本地提交 `6d9525b7` / `65936b1d` 补齐 QR ticket 经内存交 renderer、重复深链去重、bootstrap 前排队与登录后接续确认页（未 push） | `apps/desktop/src/main/deeplink.ts`、`apps/desktop/src/main/index.ts`、`apps/admin/src/utils/desktop/qr-deep-link.ts`                   |
-| 设备密钥   | Ed25519 生成 / 签名 / 验签；私钥经 `safeStorage` 加密落盘；Linux `basic_text` 后端禁用设备登录；服务端 `auth_device_key` 存储与轮换 / 吊销端点                                                                                                                                                     | `apps/desktop/src/main/device-key.ts`、`packages/platform-any/contract/src/desktop.ts`                                                  |
-| 摘要与确认 | 主进程直连 `POST /auth/device/intent/summary`，用 env 提供的 Ed25519 公钥验签后才展示；验签失败 fail-closed；原生确认只展示服务端签名摘要，不把 token 交给 renderer                                                                                                                                | `apps/desktop/src/main/device-summary.ts`、`apps/desktop/src/main/device-confirm.ts`                                                    |
-| 发布       | tag 触发的 Windows 安装器 job；NSIS 未签名；`latest.yml` / blockmap 挂 GitHub Release；electron-updater 已接线                                                                                                                                                                                     | `.github/workflows/release.yml`、`apps/desktop/src/main/updater.ts`                                                                     |
-| 登录与 CAP | 双域（admin / app）统一 OPAQUE + OTP + QR 同域确认；标准 cap.js（`capSolver='cap-js'`）经 admin dist / loopback cookie；策略行 `require_cap` 继承默认 true（迁移 179359）                                                                                                                          | `packages/platform-any/contract/src/auth-policy.ts`、`apps/server/libs/guards/src/guards/cap.guard.ts`、`apps/admin/public/vendor/cap/` |
-| 真实证据   | D4a Web 侧真实 e2e 已补（`device-login.spec.ts`，2026-12-14 快照 4 passed）；**OS 协议唤起 Electron / 桌面原生确认框 / 窗口焦点 / 托盘 / DPAPI·Keystore 跨重启、真实安装包 / 真实更新 / 真机人工证据待补**                                                                                         | [全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)                                                                        |
+| 能力       | 现状                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 主要证据                                                                                                                                |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 壳与构建   | Electron + electron-vite 三段构建；主进程零 workspace 内 platform-node 依赖；NSIS 安装器                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `apps/desktop`、`apps/desktop/build`                                                                                                    |
+| loopback   | 按 `@walnut/contract` 固定端口列表顺序绑定；静态托管 admin dist + SPA fallback；`/api` / `/socket` 反代（含 WebSocket upgrade）；Host / Origin / 转发头适配                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `apps/desktop/src/main/loopback.ts`、`packages/platform-any/contract/src/desktop.ts`                                                    |
+| 端口回退   | 固定端口整组不可用时只回退随机端口承载页面并关闭发现面，深链仍可用；不在运行时随机挑发现端口                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `apps/desktop/README.md`、`apps/desktop/src/main/loopback.ts`                                                                           |
+| 本地发现面 | `/v1/desktop/hello` 只读握手、`/v1/desktop/intent` 唤醒、`/v1/desktop/health`；强制自定义头触发 preflight；限流与 `Sec-Fetch-Site` 记录                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `apps/desktop/src/main/local-api.ts`、`apps/desktop/src/main/loopback.ts`                                                               |
+| 深链       | `walnut-admin://auth/device`、`auth/qr#t=`、`qr/confirm#t=` 等限定路径；host / path 白名单、参数上限、冷启动排队、renderer ready 握手；日志只打 path + ref；Round 2 本地提交 `6d9525b7` / `65936b1d` 补齐 QR ticket 经内存交 renderer、重复深链去重、bootstrap 前排队与登录后接续确认页（未 push）                                                                                                                                                                                                                                                                                                                                                                                  | `apps/desktop/src/main/deeplink.ts`、`apps/desktop/src/main/index.ts`、`apps/admin/src/utils/desktop/qr-deep-link.ts`                   |
+| 设备密钥   | Ed25519 生成 / 签名 / 验签；私钥经 `safeStorage` 加密落盘；Linux `basic_text` 后端禁用设备登录；服务端 `auth_device_key` 存储与轮换 / 吊销端点                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `apps/desktop/src/main/device-key.ts`、`packages/platform-any/contract/src/desktop.ts`                                                  |
+| 摘要与确认 | 主进程直连 `POST /auth/device/intent/summary`，用 env 提供的 Ed25519 公钥验签后才展示；验签失败 fail-closed；原生确认只展示服务端签名摘要，不把 token 交给 renderer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `apps/desktop/src/main/device-summary.ts`、`apps/desktop/src/main/device-confirm.ts`                                                    |
+| 发布       | tag 触发的 Windows 安装器 job；NSIS 未签名；`latest.yml` / blockmap 挂 GitHub Release；electron-updater 已接线                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `.github/workflows/release.yml`、`apps/desktop/src/main/updater.ts`                                                                     |
+| 登录与 CAP | 双域（admin / app）统一 OPAQUE + OTP + QR 同域确认；标准 cap.js（`capSolver='cap-js'`）经 admin dist / loopback cookie；策略行 `require_cap` 继承默认 true（迁移 179359）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `packages/platform-any/contract/src/auth-policy.ts`、`apps/server/libs/guards/src/guards/cap.guard.ts`、`apps/admin/public/vendor/cap/` |
+| 真实证据   | D4a Web 侧真实 e2e 已补（`device-login.spec.ts`，2026-12-14 快照 4 passed）；**2026-12-17 最新 `dist:pack` NSIS 0.2.8（132,139,766B、fuses 校验）安装到 `D:\walnut-verify\installed-final`、实际 loopback `47822`（47821 被占用跳过）、诊断页 `/desktop/diagnostics` 与真实后端 3301 / Redis DB7 走通登录 + MFA + Policy Center 筛选 1/1 + 备用码 UI + 登出**（12 截图，证据在 gitignored `verification-artifacts/2026-12-17-auth-closure/desktop/`，见 [三端手册](../monorepo/three-end-closed-loop-verification.md) §8）；`test:loopback` 4/4、desktop 198；**OS 协议唤起 / 原生确认框 / 托盘 / DPAPI·Keystore 跨重启、Chromium LNA 弹窗 / SmartScreen、真实更新首 tag 仍待人工** | [全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)、[三端手册](../monorepo/three-end-closed-loop-verification.md)         |
 
 ## 2. 阶段
 
@@ -63,7 +65,7 @@
   一律拒绝；确认端拿不到 Web AT / RT；Web claim 成功；未安装 / 取消 / 超时降级到密码或 OTP。
 - **状态**：已完成（本地分支，未 push；自动化）。D4a Web 侧真实 e2e 已补（2026-12-14 快照 4 passed）；OS 深链唤起 Electron / 原生确认框 / 窗口焦点 / 托盘 / DPAPI·Keystore 跨重启与真机 / 真实安装包证据仍待补，不写成「真机已验收」。
 
-### R2 · 发现面与发布收口（计划；D4b 条件批准 / blocked）
+### R2 · 发现面与发布收口（D4b 工程已实现；发布人工门禁待执行）
 
 - **目标**：把 loopback 探测作为深链的增强路径补齐，并把真实更新链与安装体验收口。
 - **范围**：
@@ -74,7 +76,10 @@
 - **依赖**：D4a 真实证据稳定、所有者批准 D4b；首发 tag。
 - **验收**：探测成功走一键登录；探测失败 / 权限拒绝降级深链或密码 / OTP 且有提示；
   excluded range 命中被记录并跳过；真实更新闭环一次；日志不含 ticket / verifier / token。
-- **状态**：计划。D4b 为**条件批准 / blocked**；真实更新链待首发 tag，均未闭合。
+- **状态**：D4b 工程已实现（契约状态快照 / 只读 IPC / 诊断页 / 兜底页修复 / 探测与降级，`test:loopback` 4/4，
+  ADR 0049）；真实 Chromium / Windows LNA 弹窗、OS 深链 / 原生确认 / 托盘 / SmartScreen 与真实更新首 tag
+  仍需人工按清单执行；见 [三端手册](../monorepo/three-end-closed-loop-verification.md) 与
+  [最终收口计划](../plans/auth-permission-audit-final-closure-plan.md)。
 
 ### R2.5 · 双域与标准 CAP（已实现，自动化 / 定向规格通过）
 
@@ -96,19 +101,19 @@
 
 ## 3. 暂缓与触发条件
 
-| 项                             | 处置               | 触发条件 / 说明                                                     |
-| ------------------------------ | ------------------ | ------------------------------------------------------------------- |
-| D4b loopback 探测 UI           | 条件批准 / blocked | 所有者批准且 D4a 深链证据稳定；不得早于深链闭环                     |
-| 真实自动更新链                 | 计划（首发 tag）   | 首个 `v*.*.*` tag 产出安装器后验证旧 → 新；失败则保留手动安装包路径 |
-| macOS / iOS 桌面形态           | 暂缓               | Apple 开发者账号、macOS runner 与签名资源到位；当前只分发 Windows   |
-| Linux 桌面                     | 登记（默认不做）   | 出现明确用户 / 分发需求；不进入当前批次                             |
-| 代码签名 / notarization        | 暂缓               | 对外分发或 SmartScreen 拦截成为真实阻塞；当前未签名 + 放行指引      |
-| LAN 其他设备 / mDNS / UDP 发现 | 暂缓               | 只做 Web 发现本机桌面端；未来有明确多设备需求再评估                 |
-| 在壳内新写业务面 / 第二套登录  | 不做               | 壳保持薄；业务与登录协议留在 admin 产物                             |
+| 项                             | 处置                 | 触发条件 / 说明                                                                                                 |
+| ------------------------------ | -------------------- | --------------------------------------------------------------------------------------------------------------- |
+| D4b loopback 探测 UI           | 已实现（2026-12-17） | 显式点击触发的渐进增强 + 诊断 / 兜底页修复（ADR 0049）；真实 Chromium / Windows LNA 弹窗属人工发布门禁（AU-22） |
+| 真实自动更新链                 | 计划（首发 tag）     | 首个 `v*.*.*` tag 产出安装器后验证旧 → 新；失败则保留手动安装包路径                                             |
+| macOS / iOS 桌面形态           | 暂缓                 | Apple 开发者账号、macOS runner 与签名资源到位；当前只分发 Windows                                               |
+| Linux 桌面                     | 登记（默认不做）     | 出现明确用户 / 分发需求；不进入当前批次                                                                         |
+| 代码签名 / notarization        | 暂缓                 | 对外分发或 SmartScreen 拦截成为真实阻塞；当前未签名 + 放行指引                                                  |
+| LAN 其他设备 / mDNS / UDP 发现 | 暂缓                 | 只做 Web 发现本机桌面端；未来有明确多设备需求再评估                                                             |
+| 在壳内新写业务面 / 第二套登录  | 不做                 | 壳保持薄；业务与登录协议留在 admin 产物                                                                         |
 
 ## 4. 未决决策
 
-1. **D4b 的批准时点**：loopback 探测 UI 是否进入当前版本，还是等真实用户反馈后再开（当前 blocked）。
+1. **D4b 的批准时点（已决）**：loopback 探测 UI 已实现并作为显式点击触发的渐进增强上线；真实 LNA 弹窗 / OS 深链 / SmartScreen 验收按 AU-22 人工门禁执行。
 2. **Windows excluded port range 的变更流程**：整组端口被 Hyper-V / WSL / Docker 保留时，
    由谁负责同时改 contract 与文档，是否需要发布说明。
 3. **真实更新链的责任人与环境**：首发 tag 由谁验证、失败如何回滚。

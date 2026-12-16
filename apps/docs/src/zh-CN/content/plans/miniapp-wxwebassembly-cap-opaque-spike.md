@@ -14,6 +14,11 @@
 > 拒绝、改密、新口令登录；console 0 error）；DevTools 当前构建无 `selectComponent('.page-shell')`，QR
 > 入口由能力声明 + 既有 mock 扫码页 automator 覆盖。**仍未验证**：iOS / Android 真机、低版本基础库、
 > 真实设备性能 / 内存，人工兼容性检查清单保留（不把 DevTools 结果当作真机通过）。
+> **2026-12-17 最终验证**：miniapp unit 530、最终构建主包 1.67 MB（含 `pages/legal` 与资料年龄）、
+> 真后端 auth-wasm e2e 1/1（41.46s、0 console errors）、automator 9 截图；隔离 Policy Center 夹具
+> `qrcode=1` + `newUserSignup=1`（仅测试数据）；MFA trusted-switch 在当前夹具下不可达（无已绑定 TOTP），
+> 边界如实记录并由单测覆盖、未伪造。证据在 gitignored `verification-artifacts/2026-12-17-auth-closure/miniapp/`，
+> 逐项见 [三端闭环手册](../monorepo/three-end-closed-loop-verification.md) §8。
 >
 > **spike 时点记录（历史）**：原所有者决策曾以本 spike 作为过渡依据（隐藏密码 tab、保持 OTP-only、保留
 > CAP 等价门禁至 2027-12-31）。该过渡安排已被上述全量上线取代。

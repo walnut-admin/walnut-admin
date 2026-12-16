@@ -1,6 +1,10 @@
 # App realm 登录：账号密码 + 手机/邮箱验证码（2026-12）
 
-> **状态：历史计划（B2 / B3 已落地；B4 app 账号密码已被 ADR 0043 硬切取代并移除）** ·
+> **状态：历史计划（B2 / B3 已落地；B4 app 账号密码已被 ADR 0043 硬切取代并移除；B5 账号互联 / app MFA / 资料扩展已由 2026-12-17 收口波次实现（AU-19，决策 O-16 / ADR 0048））** ·
+> **2026-12-17 最终追记**：原「B5 暂停」已解除——app realm 自助身份绑定 / 解绑（canonical、advisory lock、冲突 40000、
+> 不自动合并、keep-one 含启用 OAuth、authzVersion bump）、OAuth 列表脱敏 / 敏感解绑、策略驱动 app MFA（AT
+> `mfaSetupRequired`、TOTP / WebAuthn 双域自助、`SysUserMfaTotpStatusGuard`）、资料 `age` 等值域校验 + admin /
+> miniapp UI 已实现；真实 API 13 场景与单测通过，真机验收仍按 AU-22 / 移动端清单人工执行。
 > **2026-12-16 最终口径**：统一 OPAQUE 已落地，**仅 `opaque-v1` 可按 OPAQUE 读取**；旧 app Argon2id /
 > 缺失 / 未知格式不转换 / 不双读（`resetRequired` 经 OTP 重置），`/auth/app/password/*`、旧 app-password
 > 模块 / 设置 / 依赖与旧密码入口已移除；普通用户经统一 OPAQUE

@@ -1,14 +1,18 @@
 # 移动端（mobile-app）真机 / 现实环境验收清单（2026-12-16）
 
-> **状态：待人工执行（清单真源）** · 日期：2026-12-16 · 分支：`feat/auth-module-audit`
+> **状态：待人工执行（清单真源；外部发布门禁）** · 日期：2026-12-16（2026-12-17 更新）· 分支：`feat/auth-module-audit`
+>
+> **2026-12-17 追记**：原「账号互联 / app MFA / 个人资料扩展暂停」已由收口决策 O-16 解冻并实现（ADR 0048）：
+> app realm 自助身份绑定 / OAuth 列表解绑、策略驱动 MFA、`age` / 昵称 / 简介 / 头像校验与 UI、miniapp / mobile
+> MFA 登录后按 AT `mfaSetup` / `mfaVerified` / `mfaSetupRequired` 分流；移动端无首绑 UI（策略要求但未绑定提示切到
+> Web 账号中心）。以下真机条目仍需人工执行；工程台账 AU-22 已关闭但**不声称真机已验收**。
 >
 > **所有者决策（2026-12-16）**：
 >
 > - 本轮**不做应用商店发布**，继续以 **Android debug APK 侧载**分发内部包；
 > - 以本清单补齐真实设备 / OS 级人工验收证据，不能用模拟器 / 自动化替代真机与重启 / Keystore 证据；
-> - 账号互联 / app MFA / 个人资料扩展等产品能力在 realm 与口令模型收口前**暂停**；app 用户默认进入
->   个人中心自助面（账号信息、口令设置 / 修改、会话 / 下线、退出、偏好；MFA / 身份绑定 / 设备管理 /
->   锁屏在支持前隐藏），页面复用既有 realm 隔离的角色 / 菜单。
+> - app 用户默认进入个人中心自助面（账号信息、身份绑定 / OAuth、MFA、口令设置 / 修改、会话 / 下线、退出、偏好；
+>   设备管理 / 锁屏仍隐藏），页面复用既有 realm 隔离的角色 / 菜单；2026-12-17 起账号互联 / app MFA / 资料扩展已实现。
 >
 > **定位**：回答「把当前 debug APK 装到哪些真实设备上、按什么步骤做、怎样算通过、证据怎么留」。
 > 本页不重复登录协议细节、错误码目录与自动化测试清单；批次设计与实现真源见
@@ -20,8 +24,11 @@
 > 统一 OPAQUE（仅 `opaque-v1`）、标准 CAP、双域 / 中立 QR 与 app 自助页代码已提交本地分支（未 push；
 > 实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log）；新波次 miniapp WXWebAssembly
 > 全量上线（`cap-wx` + OPAQUE，DevTools 闭环通过；iOS / Android 真机兼容性仍按本清单 / spike 人工补验，
-> CAP 等价例外与 2027 门禁已移除）在工作区（未提交）。下列条目标注「当前可验」或「已实现，待真机
-> 验收」；自动化 / 构建通过不等于真机人工验收通过。
+> CAP 等价例外与 2027 门禁已移除）；2026-12-17 收口补齐 app 账号互联 / app MFA / 资料扩展 / 多实例前置 /
+> 桌面 D4b（工作区，未提交）。下列条目标注「当前可验」或「已实现，待真机验收」；自动化 / 构建通过不等于真机
+> 人工验收通过。三端最终闭环证据（2026-12-17 Web / Desktop 最新 0.2.8 安装态 / Miniapp DevTools，证据在
+> gitignored `verification-artifacts/2026-12-17-auth-closure/`）见
+> [三端闭环验证手册](../monorepo/three-end-closed-loop-verification.md) §8，但**不替代本清单真机 / OS 项**。
 
 ## 0. 范围与前置 {#scope}
 
@@ -45,7 +52,9 @@
 - `mobile-app` 标准 cap.js（`capSolver: 'cap-js'`）与 `X-Cap-Token` header 回落
   （[ADR 0044](../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)）；
 - admin-web / admin-desktop 双 realm 与中性 QR 票 / 同域确认（ADR 0043）；
-- app realm 默认个人中心自助页与角色 / 菜单 seed 补全（ADR 0043）。
+- app realm 默认个人中心自助页与角色 / 菜单 seed 补全（ADR 0043）；
+- app 账号互联（身份绑定 / 解绑、OAuth 列表脱敏 / 解绑、不自动合并、keep-one）、app MFA（策略驱动 / TOTP /
+  WebAuthn 双域自助）、资料扩展（`age` / 昵称 / 简介 / 头像值域）与移动端登录 MFA 分流（2026-12-17，ADR 0048）。
 
 > 上述能力已实现但未真机验收；在对应条目「阶段」列按「已实现，待真机验收」执行并留证。
 

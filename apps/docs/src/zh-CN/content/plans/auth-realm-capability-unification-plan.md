@@ -1,22 +1,28 @@
 # Auth realm 隔离与能力矩阵统一设计（2026-12）
 
-> **状态：已实施（P0–P3 主路径 + 标准 CAP + P2 客户端 + miniapp 全量上线 + Policy Center v1 后端 + Admin UI / env 治理；残余人工 / 运营项见 §12）** · 分支
+> **状态：工程收口（P0–P3 主路径 + 标准 CAP + P2 客户端 + miniapp 全量上线 + Policy Center v1 后端 + Admin UI / env 治理 + 运行期 observe/enforce / 消费接线 / 测试扩面 + 2026-12-17 收口：TOTP / app 账号互联 / app MFA / 资料扩展 / 多实例前置 / 桌面 D4b；残余人工 / 运营项见 §12 与台账 §4）** · 分支
 > `feat/auth-module-audit` · 本地分支已分多批提交（未 push；实现批次 `55c65056..cef6ef77`，其后含清理、
-> 文档与新波次工作区改动，详见 git log）·
+> 文档与新波次工作区改动，详见 git log；2026-12-16 运行期 / 配置 / 测试波次与 2026-12-17 收口波次在工作区未提交）·
 > 已登记 sidebar 与 [plans index](./index.md)；决策记录见
 > [ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)、
 > [ADR 0044](../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)、
 > [ADR 0045](../adr/0045-internal-typed-policy-center-evolution.md)、
-> [ADR 0046](../adr/0046-backend-env-config-governance.md)。
+> [ADR 0046](../adr/0046-backend-env-config-governance.md)、
+> [ADR 0047](../adr/0047-auth-multi-instance-readiness-shared-state.md)、
+> [ADR 0048](../adr/0048-totp-recovery-replay-and-app-realm-linking-mfa.md)、
+> [ADR 0049](../adr/0049-desktop-loopback-progressive-enhancement-diagnostics.md)。
 >
 > **实施记录（2026-12-16）**：本页先行记录所有者批准的目标模型与分批设计（§1 为实施前基线）；
 > P0 Policy Center-lite / 能力矩阵、P1 双域 / 自助 / 中立 QR、P2 统一 OPAQUE 与旧 app 口令硬切、
 > CAP 标准接入与 P2 客户端实现均已提交到本地分支；**2026-12-16 最终新波次**（miniapp WXWebAssembly
 > 全量上线 `cap-wx` + 统一 OPAQUE、严格 `opaque-v1`、Policy Center v1 后端 + Admin UI + `app_setting` 迁移 16 键、
-> env / config 治理 Phase 0）在工作区落地（未提交）。提交分组、迁移、验证读数与仍待人工 / 运营的
-> 事项统一见末节 §12；另有 [app_setting 迁移计划](./auth-config-policy-center-migration-plan.md) 与
-> [env 治理计划](./backend-env-config-governance-plan.md)。正文中「待实施 / 尚未实现 / 下一批」等表述
-> 保留为设计时点记录，实施结论以 §12、ADR 实施状态与当前代码为准。
+> env / config 治理 Phase 0）与**运行期 / 配置 / 测试波次**（observeStrategy / 运行期门面 / preview 族消费接线 /
+> cleanup 与 event-bus 过渡 env 退役 / 实例身份派生 / legacy 回读移除 / 观察评估只读 / 真实后端集成测试扩面）
+> 在工作区落地（未提交）；**2026-12-17 收口波次**（AU-01..04 架构收敛、AU-09 TOTP、AU-19 app 账号互联 / app MFA /
+> 资料扩展、AU-18 多实例前置、AU-17 桌面 D4b、测试与文档对账）在工作区落地。提交分组、迁移、验证读数与仍待人工 /
+> 运营的事项统一见末节 §12（含 §12.5）；另有 [app_setting 迁移计划](./auth-config-policy-center-migration-plan.md)、
+> [env 治理计划](./backend-env-config-governance-plan.md) 与 [最终收口计划](./auth-permission-audit-final-closure-plan.md)。
+> 正文中「待实施 / 尚未实现 / 下一批」等表述保留为设计时点记录，实施结论以 §12、ADR 实施状态与当前代码为准。
 >
 > **2026-12-16 所有者确认（与下文待决项 / 草案差异以此为准）**：
 >
@@ -94,7 +100,7 @@
 | 6   | 扫码怎么覆盖两域                        | admin-web 仍是唯一 Web 发起端。票新增 `targetRealm`（可空 = 中立）与 `allowedRealms` 快照；确认端严格同域：admin 会话只能确认 admin 票，app 会话只能确认 app 票；`miniapp` / `mobile-app` 的 app 会话可确认 app 域的 admin-web 票；兑换按确认账号 realm 签发会话与 cookie。                           | §5.3            |
 | 7   | 要不要先做通用 Policy Center / 策略引擎 | **现阶段不做独立策略引擎**。现有 `auth_client_policy` + `AuthPolicyService` + `AuthorizationProvider` 已接近 PDP/PEP 分工，真正缺的是**统一声明与决策解析**，不是通用 DSL。先落一个纯函数、强类型、默认拒绝的 auth 策略解析层；保留未来替换为 Policy Center 的端口与触发条件。                        | §3              |
 | 8   | 原生端 CAP                              | `mobile-app` / `admin-desktop` 接入标准 cap.js 并删除 native 例外；**2026-12-16 新波次**：`miniapp` 经 WXWebAssembly 接入标准 CAP（`capSolver:'cap-wx'`）与统一 OPAQUE，原 2027 等价门禁 / 例外已移除（例外登记表为空）；DevTools 闭环通过，真机兼容性待人工。                                        | §6、§12.4       |
-| 9   | 多实例、账号互联、app MFA、昵称         | 均**不在本计划**。多实例明确延后；账号互联 / app MFA / 昵称 / 资料扩展暂停，等 realm 与口令模型收口后再立项。                                                                                                                                                                                         | §2.4、§9        |
+| 9   | 多实例、账号互联、app MFA、昵称         | **设计时点**均不在本计划、多实例延后、账号互联 / app MFA / 资料扩展暂停；**2026-12-17 收口已更新**：多实例工程前置已闭环（ADR 0047，外部发布门禁待执行）；账号互联 / app MFA / 资料扩展已实现（AU-19 / ADR 0048）；见 §12.5。                                                                         | §2.4、§9、§12.5 |
 | 10  | 迁移代价与顺序                          | 先策略收敛（无用户可见变化）→ admin-web 双 realm 与扫码 → 统一 OPAQUE 与旧口令切换 → 清理旧端点 / 依赖 / 策略行。每阶段带策略行 kill switch、迁移 DOWN 与回滚说明。                                                                                                                                   | §7              |
 
 ## 1. 实施前现状盘点（代码事实，2026-12-16；历史基线）
@@ -1023,8 +1029,8 @@ OTP；旧 app-password 登录全部 `40103` / 受控关闭；无口令明文 / A
   - AU-15（mobile-app 密码 tab）由本计划 §4.8 取代，完成后关闭；
   - AU-16（小程序扫 app 域名二维码 / 无 app Web 站点）在本计划 §5.3 后调整为「app 域 admin-web 确认」，
     原 Q-App 不再独立建站；
-  - AU-18（多实例）保持登记，不在本计划作任何多实例设计；
-  - AU-19（B5 账号互联 / app MFA）保持暂停（所有者决策 4）。
+  - AU-18（多实例）工程前置已随 2026-12-17 收口波次闭环（ADR 0047；外部发布门禁见多实例就绪清单 §13），非本计划设计时点的「保持登记」；
+  - AU-19（B5 账号互联 / app MFA / 资料扩展）已随 2026-12-17 收口波次实现（ADR 0048 / O-16），非设计时点的「暂停」。
 - 文档更新由最终文档批次同步：`backend/permissions/login-account.md`、`error-codes.md`、`authorization.md`、
   `data-scope.md`、`backend/modules/auth.md`、`roadmap/auth.md`、`roadmap/miniapp.md`、`roadmap/admin-web.md`；
   本页登记 `.vitepress/config/zh.ts` sidebar 与 `plans/index.md`。
@@ -1141,18 +1147,43 @@ OTP；旧 app-password 登录全部 `40103` / 受控关闭；无口令明文 / A
   [移动端真机验收清单](./mobile-app-real-device-acceptance-checklist.md)，`AU-22`）；`miniapp`
   iOS / Android 真机与低版本基础库兼容性（DevTools 闭环已通过；人工兼容性清单保留，不再有 OTP-only +
   2027 等价门禁）。
-- **运营动作**：`app-password-v1` 旧行在宽限期（计划建议至少 30 天，按所有者决定）后的清理；
-  生产 Prometheus 抓取 / 看板 / 告警规则接线（`walnut_auth_mfa_verify_total` 已暴露，外部看板未建）；
-  admin native 30 天观察期（30-day observation）尚未上线执行。
-- **策略中心后续批次**：**Policy Center v1 后端 + Admin UI 已落地**（目录 / effective / revision / diff /
-  simulate / mode / rollback、`/system/policy-center` 五 tab / FamilyEditor / CodeMirrorMerge diff /
-  回滚 / 模式 / 例外 / simulate / 权限门控 + 菜单 / 角色授权 / locale seed、`app_setting` 16 键迁移）；
-  **observe 决策分支仍 enforce-only、cleanup / 观察 / 风险阈值消费接线与旧库遗留行清理待后续**（见
-  §12.4 与 [ADR 0045](../adr/0045-internal-typed-policy-center-evolution.md)）；多实例仍按
-  [多实例就绪评估](./auth-multi-instance-readiness.md) 延后。
-- **旧台账项**：`AU-09`（TOTP 重显）等既有登记保持；`AU-29` 已关闭（Policy Center v1 后端 + Admin UI），
-  `AU-31` 保留 observe 决策分支 / 消费接线 / legacy 清理；`AU-30` 指标与 Runbook 落地但观察未执行
-  （见 [遗留台账](./auth-module-audit-2026-12-15-ledger.md)）。
+- **运营动作（外部发布门禁）**：`app-password-v1` 旧行在宽限期（计划建议至少 30 天，按所有者决定）后的清理；
+  生产 Prometheus 抓取 / 看板 / 告警规则实际接线（2026-12-17 已交付 `deploy/monitoring/` 与活跃会话聚合 / 只读
+  观察 CLI，生产接线与 30 天墙钟观察仍未执行）；旧库遗留 `app_setting` 迁移键物理清理可选。
+- **策略中心后续批次**：**Policy Center v1 后端 + Admin UI + 运行期 observe/enforce 语义 + 消费接线已落地**
+  （目录 / effective / revision / diff / simulate / mode / rollback、`/system/policy-center` 五 tab / FamilyEditor /
+  CodeMirrorMerge diff / 回滚 / 模式 / 例外 / simulate / 权限门控 + 菜单 / 角色授权 / locale seed、`app_setting` 16 键迁移；
+  `observeStrategy` preview 五族 vs 安全族 enforce-only；`PolicyCenterRuntimeService` / `decidePolicyRuntimeValue`；
+  cleanup / risk / observation / session runtime / event-bus 五族消费接线；观察评估只读、不自动晋升；simulate
+  observation 输入；legacy 回读移除与 `OtpSettingService.getAdminSignupEnabled` 删除；**fresh-seed 默认值 / failClosed
+  投影与 Catalog render-key 已于 2026-12-17 收口**）。多实例跨进程缓存失效已随 AU-18 / ADR 0047 闭环；OpenAPI /
+  schema / auth manifest 最新集成生成物已由最终验证批次刷新并双跑一致（工作区未提交）。
+- **旧台账项（2026-12-17 全部关闭）**：`AU-09`（TOTP secret hygiene / 备用码 / 防重放）已实现关闭；`AU-19`（app
+  账号互联 / app MFA / 资料扩展）已实现关闭；`AU-17`（桌面 D4b）已实现关闭；`AU-18` / `AU-30` 工程关闭、外部发布
+  门禁单列；`AU-29` / `AU-31` / `AU-32` / `AU-33` 已关闭；剩余外部人工 / 运维项见 [遗留台账](./auth-module-audit-2026-12-15-ledger.md) §4。
+
+### 12.5 2026-12-17 最终收口波次（工作区未提交）
+
+- **架构收敛（O-14）**：DB after-commit helper / `withQueryRunnerTransaction` opt-in / OAuthLoginService /
+  EffectiveRoleLoader + ALS memo / 真实场景夹具拆分（AU-01..04）；证据见台账 §1。
+- **TOTP 与 app realm（O-15 / O-16，ADR 0048）**：旧 TOTP secret / 二维码永不重显；备用码重生成（再认证 +
+  因子证明 + 限流 + 原子整组替换 + no-store + 审计）；TOTP 时间步 Redis 原子单调 CAS（±30s / TTL 180s /
+  故障 50302）；app 账号绑定 / 解绑 canonical + advisory lock + 40000 + 不自动合并 + keep-one 含 OAuth +
+  authzVersion bump；app MFA 策略驱动 / AT `mfaSetupRequired` / 双域自助 / `SysUserMfaTotpStatusGuard`；
+  资料 age 等校验 + admin / miniapp UI；真实 API 13 场景。
+- **多实例工程前置与运维边界（O-17 / O-21，ADR 0047）**：CAP `AUTH_CAP_TOKEN_STORE=file | redis`、
+  `app.setting.changed` / `auth.policy.changed` / `auth.client_policy.changed` 跨实例失效与重连清缓存、OPAQUE
+  GETDEL、实例身份 / 日志 / worker 心跳、socket websocket、nginx upstream / SSE、活跃会话 scrape 聚合 +
+  `deploy/monitoring/` + 只读观察 CLI；双实例真实 PG/Redis 15 测试 + metrics 6（2026-12-17 最终验证）；实际多副本部署 /
+  staging 演练 / 30 天生产观察为外部发布门禁。
+- **桌面 D4b（O-18，ADR 0049）**：loopback 状态快照 / 只读 IPC / `/desktop/diagnostics` / 兜底页修复 / 显式
+  点击渐进探测（LNA / 固定端口 / 202 / 60s / 深链降级）；`test:loopback` 4/4、desktop 198 / admin 328（2026-12-17 最终验证）；
+  真实 Chromium LNA 弹窗 / OS 深链 / SmartScreen 为 AU-22 人工门禁。
+- **残余硬化 / 测试 / 文档（O-22 / O-23 / O-24 / O-25 / O-26）**：legacy `session_id=NULL` 按 sid 40401；
+  R2-6..12 修复；会话维护契约；启动摘要改 Nest Logger；异常指标路径归一；测试命名 drift 守卫 + 106 标题；
+  `test:security` 最终 39 specs / 321 tests；fresh 启动 / fresh-seed 投影 / Catalog render-key；三端最终闭环证据与外部门禁
+  记录见 [三端闭环手册](../monorepo/three-end-closed-loop-verification.md) §8 与
+  [最终收口计划](./auth-permission-audit-final-closure-plan.md)。
 
 ### 12.4 2026-12-16 最终新波次（工作区未提交）
 
@@ -1185,13 +1216,20 @@ OTP；旧 app-password 登录全部 `40103` / 受控关闭；无口令明文 / A
   `sys_policy_value`，`app.crypto.hkdfInfo` 改 `WalnutAdminConstCryptoHKDFInfo`，`app.default.role` 并入
   `app.functional.role`，seed 仅 5 前端键 + `lint:seed` 禁入，通用 setting 写迁移 / 退役键 40000 并委托
   Policy Center，`APP:SETTING` 投影合并策略值。**边界**：observe / enforce 模式记录 / 审计 / 到期 /
-  effective / simulate 已落库，但**决策分支当前仍按 enforce 语义读取**（无 fail-open）；cleanup
-  `auth.cleanup.retention` 消费仍保留内部过渡 env；旧库遗留行清理待后续；OpenAPI / schema / auth
-  manifest 由集成批次重生成。
-- **env / config 治理 Phase 0**：`env-registry.ts`（2026-12-16 快照 99 活跃 = 79 validated + 14 内部 /
-  运行期 + 6 test-only，16 retired）+ parity / drift 门禁 + 禁止 allowlist 外裸读 `process.env`；移除
-  `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS`、
-  `AUTH_CLIENT_*` / `AUTH_DEFAULT_ABSOLUTE_TTL_*` / `client-policy.env.ts` 与
-  `AUTH_RT_REUSE_GRACE_SECONDS` / `AUTH_DEVICE_TRUST_DAYS` 公开 env；嵌入 reuse grace 10 秒 / device
-  trust 30 天常量；cleanup 三内部过渡 env 保留待策略族接读；见 [ADR 0046](../adr/0046-backend-env-config-governance.md) 与
-  [env 治理计划](./backend-env-config-governance-plan.md)。
+  effective / simulate 已落库；**运行期波次**已补齐 `observeStrategy` / `PolicyCenterRuntimeService` / 五族消费接线 /
+  过期 observe 回落 enforce / 观察评估只读 / simulate observation / legacy 回读移除；旧库遗留行运行时忽略，物理清理
+  可选；OpenAPI / schema / auth manifest 最新集成生成物已在工作区刷新并经最终验证批次双跑核对（未提交）。
+- **env / config 治理 Phase 0–2**：`env-registry.ts`（2026-12-16 运行期波次后快照 91 活跃 = 79 validated +
+  1 process-only + 1 internal + 2 runtime-provided + 2 bootstrap + 6 test-only，24 retired）+ parity / drift 门禁 +
+  禁止 allowlist 外裸读 `process.env`；移除 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` /
+  `AUTH_ADMISSION_OBLIGATIONS`、`AUTH_CLIENT_*` / `AUTH_DEFAULT_ABSOLUTE_TTL_*` / `client-policy.env.ts`、
+  `AUTH_RT_REUSE_GRACE_SECONDS` / `AUTH_DEVICE_TRUST_DAYS` 公开 env；**Phase 1** cleanup 三内部过渡 env 退役
+  （消费 `auth.cleanup.retention`）；**Phase 2** event-bus 两调参 env 退役（消费 `auth.event-bus.tunables`）、
+  `AUTH_EVENT_BUS_CHANNEL` 由 `APP_CACHE_PREFIX` 派生、`INSTANCE_ID` 自动生成、`APP_INSTANCE_ROLE` 按进程入口派生
+  （启动摘要打印计算身份），`AUTH_EVENT_BUS_ENABLED` 保留应急 env；Phase 3 可选模板密钥补密文仍待密钥所有者；
+  见 [ADR 0046](../adr/0046-backend-env-config-governance.md) 与 [env 治理计划](./backend-env-config-governance-plan.md)。
+- **运行期 / 配置 / 测试波次**：真实后端集成 / server-e2e 扩面（`opaque-boundary`、`miniapp-cap-advanced`、
+  `policy-center-api`、`policy-center-app-setting`、`policy-runtime-api`、`policy-runtime-session`、
+  `policy-runtime-consumers`、`seed-policy-setting-boundary`、`auth-wave-migrations`、`auth-miniapp-policy-state`、
+  `miniapp-policy-center.server-e2e`、`policy-runtime-e2e.server-e2e`；真实子进程 + 真实 HTTP/PG/Redis）；首批发现
+  并修复 3 个缺陷（defaultRole DI、179349 重放作用域、revisions 分页 / UUID 校验 50000），原 `it.fails` 转正。

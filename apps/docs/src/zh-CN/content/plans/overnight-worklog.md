@@ -1312,7 +1312,7 @@ Web / Desktop 行）、`1793590000000-EnableStandardCapForDesktopMobile`（deskt
 | ----- | ------------------ | ---- | --- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | AU-31 | Policy Center 后续 | P2   | 中  | 下批     | observe 决策分支语义与接线、cleanup / 观察 / 风险阈值消费接线、旧 `app_setting` 迁移键行清理与 legacy 回读移除（Admin UI 已落地）                                                               |
 | AU-32 | env 治理           | P2   | 中  | 下批     | Phase 1 `auth.cleanup.retention` 消费接线并下线 cleanup 三内部过渡 env；Phase 2 event-bus / 会话运行期调参策略族与 `AUTH_EVENT_BUS_CHANNEL` / `INSTANCE_ID` / `APP_INSTANCE_ROLE` 派生下线      |
-| AU-33 | 集成生成物         | P1   | 高  | 集成批次 | `auth:manifest` / OpenAPI / api-types 待集成批次统一重生成（当前 `sourceDigest` 过期属预期）                                                                                                    |
+| AU-33 | 集成生成物         | P1   | 高  | 集成批次 | `auth:manifest` / OpenAPI / api-types 待集成批次统一重生成（当前 `sourceDigest` 过期属预期；后续最终验证已刷新并双跑一致，见本文最终节）                                                        |
 | AU-22 | 人工验收           | P2   | 中  | 人工排期 | miniapp iOS / Android 真机、低版本基础库、性能 / 内存及真实设备 mobile CAP / OPAQUE 仍未验证；DevTools 无 `selectComponent('.page-shell')`，QR 入口由能力声明 + 既有 mock 扫码页 automator 覆盖 |
 | —     | 过程               | —    | —   | 已登记   | 旧行宽限期清理、30 天观察执行、生产看板 / 告警外部接线、多实例均保持原台账状态                                                                                                                  |
 
@@ -1326,6 +1326,160 @@ Web / Desktop 行）、`1793590000000-EnableStandardCapForDesktopMobile`（deskt
 - `pnpm exec oxfmt --check apps/docs/src/zh-CN/content apps/docs/.vitepress/config/zh.ts apps/server/db/seed/README.md`：格式化修复后通过。
 - **Admin UI 落地同步后复跑**：`lint:docs-refs` / `lint:adr` / `lint:doc-ts` / `lint:doc-budget` / `build:docs` / `oxfmt --check` 全部通过（读数同上；Admin UI 代码测试证据为 admin 32 文件 / 287 用例、typecheck/build、定向 eslint/oxfmt、`lint:seed`、后端 seed drift specs 16 用例，由 Admin UI 批次执行，非文档批次重跑）。
 - **未执行 / 未声称**：无 commit / push；未运行完整代码测试 / integration；未生成真机 / WXWebAssembly 人工证据；未重生成 OpenAPI / api-types / auth manifest。
+
+## 2026-12-16 · 运行期 / 配置 / 测试波次：Policy Center observe 语义、五族消费接线、过渡 env 退役与 legacy 清理
+
+### 范围与前置
+
+- 基线：分支 `feat/auth-module-audit` 工作区；既有 2026-12-16 新波次（miniapp WXWebAssembly、严格 `opaque-v1`、
+  Policy Center v1 后端 + Admin UI + `app_setting` 迁移、env / config 治理 Phase 0、文档收口）已提交本地分支
+  （未 push；最近 `02985ead` 等 16 个提交）；本波运行期 / 配置 / 测试改动在工作区（未提交）。
+- 范围：Policy Center `observeStrategy` / 运行期门面 / 五族消费接线 / 观察评估只读 / simulate observation；
+  cleanup / event-bus / 身份过渡 env 退役与实例身份派生；legacy `app_setting` 回读移除与
+  `OtpSettingService.getAdminSignupEnabled` 删除；集成测试发现 3 个缺陷修复；真实后端集成 / server-e2e 测试扩面；
+  文档同步（本页、台账、决策、报告、评审、ADR 0045/0046、两个计划、realm 计划、backend / permissions / shared 相关页）。
+- 约束：只改 `apps/docs/**`（及此前已存在的根 `AGENTS.md` 指针，本波未改）；不改代码 / 测试 / seed / 生成物；不 commit；
+  **不改 `monorepo/three-end-closed-loop-verification.md` 当前运行证据**；不声称 NSIS 安装 / 浏览器 / 人工三端验证已执行。
+
+### 阶段表
+
+| 阶段 | 内容                                                                                                        | 状态       |
+| ---- | ----------------------------------------------------------------------------------------------------------- | ---------- |
+| A    | 核对运行期 / 配置代码事实：observeStrategy、运行期门面、五族接线、env 退休、legacy 清理、缺陷修复、测试文件 | 已完成     |
+| B    | 更新核心文档：configuration / env-management / schema / auth / security / permissions / testing / opaque    | 已完成     |
+| C    | 更新计划：app_setting 迁移、env 治理、realm §12.3/12.4、决策 O-13                                           | 已完成     |
+| D    | 更新 ADR 0045 / 0046 实施状态                                                                               | 已完成     |
+| E    | 更新审计台账（AU-29/30/31/32/33）、报告、评审与工作日志                                                     | 已完成     |
+| F    | 文档门禁（lint:docs-refs / lint:adr / lint:doc-ts / lint:doc-budget / build:docs / oxfmt）                  | 见门禁记录 |
+
+### 时间线
+
+| 时间 | 事件                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| —    | 核对代码事实：`PolicyCenterObserveStrategy` / registry 五 preview 族 + 其余 enforce-only、`PolicyCenterRuntimeService` / `decidePolicyRuntimeValue` / 2s 缓存 / 指标与日志、`PolicyCenterObservationService` / `evaluateObservationWindow` / simulate observation、cleanup / risk / session / event-bus 消费接线、env-registry 91 活跃 + 24 retired、179349 重放作用域、defaultRole DI 与 revisions 分页 / UUID 校验 |
+| —    | 同步核心文档与权限手册：observe / enforce 语义、指标 / 日志、env 退役与实例身份派生、legacy 回读移除、观察评估只读不自动晋升、404 错误码 / 排障 / 测试覆盖矩阵                                                                                                                                                                                                                                                       |
+| —    | 同步计划 / ADR / 审计留痕：迁移计划与 env 计划标记运行期 / Phase 1–2 已交付、realm §12.3/12.4 更新、ADR 0045/0046 实施状态、AU-31/32/33 关闭与 AU-29/30 备注、O-13 与报告 / 评审追记                                                                                                                                                                                                                                 |
+| —    | 未修改 `three-end-closed-loop-verification.md` 当前运行证据与生成物 / 代码；报告集成批次刷新生成物位于工作区、待提交核对                                                                                                                                                                                                                                                                                             |
+
+### 决策记录
+
+1. **observe 语义边界**：安全族（`auth.client-policy`、`app.auth.*`、`app.global.*`、`app.functional.role`）、不变量、
+   限时例外、bootstrap 恒 enforce-only；仅五个运行期调参族 preview。更新 observe 被拒 40099，遗留 observe 行按
+   enforce 忽略；observe 绝不应用候选值，失败回落基准（fail-closed / 无 fail-open）；过期 observe 自动回落 enforce。
+2. **观察评估只读**：`PolicyCenterObservationService` / `evaluateObservationWindow` 只给 readiness / reasons，不写库、
+   不自动晋升；晋升是显式带审计的 mode 变更；simulate `observation` 同样零写入。
+3. **env 收口**：Phase 1–2 交付（91 活跃 + 24 retired）；`AUTH_EVENT_BUS_ENABLED` 保留应急；实例身份派生并在启动摘要
+   打印；多实例跨进程缓存失效仍按 AU-18 后置。
+4. **legacy 清理**：`APP:SETTING` 投影只来自 Policy Center，旧 `app_setting` 迁移键行忽略（物理清理可选运维）；
+   `OtpSettingService.getAdminSignupEnabled` 删除。
+5. **验证口径**：不扩大已有测试证据——使用报告与集成批次确认的事实：新增 / 扩展 12 个真实后端规格（含两个真实子进程
+   server-e2e）；第一批集成测试发现 3 个缺陷（defaultRole DI、179349 重放作用域、revisions 分页 / UUID 50000）并已修复，
+   原 `it.fails` 转正；**未声称** 30 天观察、真机、NSIS 安装 / 浏览器 / 人工三端闭环、全量 integration 复跑完成。
+
+### 遗留登记
+
+| ID    | 来源               | 级别 | ROI | 处理     | 说明                                                                                                                              |
+| ----- | ------------------ | ---- | --- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| AU-31 | Policy Center 后续 | P2   | 中  | 已关闭   | 运行期语义 / 消费接线 / legacy 清理已交付；残余多实例跨进程缓存失效按 AU-18 延后；旧库遗留 `app_setting` 行物理清理可选           |
+| AU-32 | env 治理           | P2   | 中  | 已关闭   | Phase 1–2 已交付（91 活跃 + 24 retired）；Phase 3 可选模板密钥补密文仍待密钥所有者                                                |
+| AU-33 | 集成生成物         | P1   | 高  | 已关闭   | 集成批次已刷新 openapi / api-types / auth manifest（工作区，待提交核对；以最终 diff / digest 为准）                               |
+| AU-30 | 观察与指标         | P2   | 中  | 下批     | 指标 / Runbook / 只读观察评估已落地；30 天观察执行与生产看板 / 告警外部接线未做                                                   |
+| AU-22 | 人工验收           | P2   | 中  | 人工排期 | miniapp iOS / Android 真机、真机 mobile CAP / OPAQUE、NSIS 安装 / 浏览器 / 人工三端闭环仍未验证（三端手册证据待主流程运行后填写） |
+| —     | 过程               | —    | —   | 已登记   | 旧行宽限期清理、多实例、旧库遗留 `app_setting` 物理清理、`prepush` / push 未执行                                                  |
+
+### 门禁记录
+
+- `pnpm walnut lint:docs-refs`：通过（385 篇活文档、0 失效引用；包名豁免 16 条、路径豁免 16 条）。
+- `pnpm walnut lint:adr`：通过（46 篇 ADR；编号连续、状态枚举、必需小节与 index 双向对齐）。
+- `pnpm walnut lint:doc-ts`：通过（276 篇活文档里的 132 个 ts 块 + 5 个 json 块均可解析）。
+- `pnpm walnut lint:doc-budget`：通过（7 个常驻文件均在预算内；`monorepo/index.md` 100%、`AGENTS.md` 96% 等未超限）。
+- `pnpm walnut build:docs`：通过（VitePress 死链门禁 + pagefind；322 个 HTML 文件、索引 320 页；首次构建 92.29s / 命令 96.5s，最终复跑 83.40s / 86.3s）。
+- `pnpm exec oxfmt --write` 修复 14 个变更文档的表格 / 排版后，复跑 `oxfmt --check` 通过（见最终门禁复跑）。
+- **未执行 / 未声称**：无 commit / push；未运行完整代码测试 / integration；未生成真机 / NSIS / 浏览器 / 人工证据；
+  未修改生成物（由集成批次刷新）；未修改 `three-end-closed-loop-verification.md` 当前运行证据。
+
+## 2026-12-17 · 最终收口波次：台账关闭、三端最终证据、ADR / 调研 / 手册、最终验证回填与文档对账
+
+### 范围与前置
+
+- 输入：2026-12-16 运行期 / 配置 / 测试波次之后的收口任务；最终验证与三端最终闭环已完成，证据在 gitignored 的
+  `verification-artifacts/2026-12-17-auth-closure/`（`web/`、`desktop/`、`miniapp/`、`round1/20261216-evidence/`、
+  `.local/`、README 索引）与 `verification-artifacts/final-integration/`、`.tmp/gate-rerun-20261217/`；集成 agent
+  的代码 / 测试改动与生成物刷新在工作区；文档 owner 仅改 `apps/docs/**`（不改代码 / 测试 / seed / 生成物 /
+  openapi / 清单）。
+- 分支：`feat/auth-module-audit`（未 commit / 未 push；生成物已刷新但未提交）。
+
+### 阶段表
+
+| 阶段 | 内容                                                                                                                         | 执行       | 状态   |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------- | ---------- | ------ |
+| 1    | 阅读工作区代码 / 测试与三端证据，核对 AU-01..33 与 legacy 处置                                                               | 文档 owner | 已完成 |
+| 2    | 关闭 `plans/auth-module-audit-2026-12-15-ledger.md`（全量 AU + AU-11 disposition + 外部门禁）                                | 文档 owner | 已完成 |
+| 3    | 更新 `plans/auth-module-audit-2026-12-15-decisions.md`（O-14..O-26）与头状态                                                 | 文档 owner | 已完成 |
+| 4    | 更新实施报告 §10、评审快照 §9、roadmap / 专项计划 / 移动端清单 / 三端手册                                                    | 文档 owner | 已完成 |
+| 5    | 新增 ADR 0047 / 0048 / 0049、ADR 0040/0042/0043–0046 追记、调研与最终收口计划；登记 index / sidebar                          | 文档 owner | 已完成 |
+| 6    | 运行文档门禁（`lint:docs-refs` / `lint:adr` / `lint:doc-ts` / `lint:doc-budget` / `build:docs` / `oxfmt --check`）并回填本节 | 文档 owner | 已完成 |
+| 7    | 最终验证读数与三端最终证据对账（`verification-artifacts/2026-12-17-auth-closure/`、`.tmp/gate-rerun-20261217/`）             | 文档 owner | 已完成 |
+| 8    | 回填三端手册 §8 最终证据、AU 关闭证据、最终收口计划 §4、最终计数与外部未执行边界                                             | 文档 owner | 已完成 |
+| 9    | 最终回填后重跑文档门禁与 `oxfmt --check`，确保新增链接 / 路径 / 围栏通过                                                     | 文档 owner | 已完成 |
+
+### 决策记录
+
+1. 按所有者「长期、现代、成熟、安全」授权完成 O-14..O-26：架构收敛全部落地；TOTP 永不重显 / 备用码重生成 /
+   时间步原子 CAS；app 账号互联不自动合并 / keep-one 含 OAuth / app MFA 策略驱动；多实例工程前置闭环、部署与
+   30 天观察外部化；桌面 D4b 渐进增强 / 诊断 / 兜底页修复；Q4/Q5 正式 won't-do；外部人工门禁单列不冒充执行。
+2. 测试语义：标题以行为命名、去批次编号（106 标题 + drift 守卫）；`test:security` 最终 **39 specs / 321 tests**；
+   TS-02/05..07 作为仅观察项关闭。
+3. 验证口径：最终证据已执行并落盘在 gitignored `verification-artifacts/2026-12-17-auth-closure/`（三端
+   `final-evidence.md` + README 索引 + `round1/20261216-evidence/` 历史证据）；文档只引用已执行证据，
+   不写未执行项为通过；外部发布门禁与 `prepush` / push / commit 仍未执行，单列不冒充。
+
+### 遗留登记（无开放工程项）
+
+| 类别                   | 状态 / 说明                                                                                                                                                                                                                       |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 工程台账 `AU-01..33`   | 全部已关闭（台账 §1）；AU-11 全量处置见台账 §2                                                                                                                                                                                    |
+| 最终验证与证据         | 已完成（2026-12-17）：自动化门禁与三端最终闭环读数已回填台账 §6 / 收口计划 §4 / 三端手册 §8；证据在 gitignored `verification-artifacts/2026-12-17-auth-closure/`（含 README 索引与 `round1/` 历史证据）                           |
+| 外部发布门禁（未执行） | 真机 / OS / LNA / SmartScreen / 微信真机；多副本拓扑 / LB `real_ip` / socket adapter 决策 / staging 演练；30 天生产观察与生产监控接线；旧身份行 / 旧配置清理；可选模板密钥；`prepush` / push / commit（台账 §4、最终收口计划 §5） |
+
+### 最终验证读数（2026-12-17）
+
+- **包级**：server unit / architecture **339 文件 / 3340 passed / 1 skipped**；contract **153**；admin **328**；
+  miniapp **530**；desktop **198** + `test:loopback` **4/4**；mobile-app **207**；tooling scripts
+  **1256 passed / 4 skipped**；tooling release **249**。
+- **真实 PG / Redis**：API / integration Batch A **21 specs / 199 tests**；Batch B **22 specs / 194 tests**；
+  role API **1 spec / 8 tests**；server-e2e 目标批次 **5 specs / 46 passed / 3 skipped**；`test:security`
+  **39 specs / 321 tests**；全部隔离库、独立 Redis 前缀，dev DB0 **913 → 913**、无 FLUSH。
+- **仓库级**：根 types **25/25**、根 lint **25/25 0 errors**、format **3931 files**、boundaries **25 packages**；
+  OpenAPI 双跑一致（**328 schemas**，sha256 `4ef923f6…`）、api-types schema（`d779393a…`）、auth manifest
+  （`handlers=258` / `controllers=58` / `missing=0` / `allZero=true` / `sourceDigest=sha256:7502bab5…`）；生成物
+  在工作区未提交。
+- **三端最终闭环**：Web（28 截图；Policy Center 筛选修复 1/1 / reset 43 / 重筛 1/1；备用码重生成 no-store +
+  10 码 + 遮罩 + 旧码语义 10/10；age 23→31→23；signout 20000 与撤销；`pageErrors=0`、`consoleErrors=1`
+  外部 GSI）；Desktop（最新 NSIS 0.2.8、132,139,766B、fuses 校验、安装 `D:\walnut-verify\installed-final`、
+  loopback 47822、诊断页、登录 / MFA / Policy Center 1/1 / 备用码 UI / signout，12 截图、`pageErrors=0`）；
+  Miniapp（隔离 DB + Redis DB6 / `WALNUT_CACHE` / development；夹具 `qrcode=1` + `newUserSignup=1`；
+  构建主包 1.67 MB 含 `pages/legal` 与年龄；`auth-wasm` e2e 1/1 41.46s、0 console errors；9 截图；530 单测；
+  MFA trusted-switch 边界如实记录、未伪造）。证据根 `verification-artifacts/2026-12-17-auth-closure/`（gitignored；
+  README 索引 + 三端 `final-evidence.md` + `round1/20261216-evidence/` + `.local/` 已清理为 seeding 日志）。
+- **外部未执行**：真机 / OS / LNA / SmartScreen / 微信真机；多副本部署与 staging 演练；30 天生产观察；
+  旧身份行 / 旧配置清理；`prepush` / push / commit。
+
+### 门禁记录
+
+- `pnpm walnut lint:docs-refs`：**通过**（389 篇活文档；包名豁免 16 条、路径豁免 16 条；0 失效引用）。首跑发现
+  1 处证据相对路径被写成仓库顶层脚本目录引用、以及门禁记录中的缩写路径，已改为非路径表述 /
+  完整仓库路径后复跑通过。
+- `pnpm walnut lint:adr`：**通过**（49 篇 ADR；编号连续、状态枚举合法、四个必需小节齐备、index 双向对齐；含 0047–0049）。
+- `pnpm walnut lint:doc-ts`：**通过**（280 篇活文档里的 132 个 ts 块 + 5 个 json 块均可解析 / 合法 JSON）。
+- `pnpm walnut lint:doc-budget`：**通过**（7 个常驻文件均在预算内：`AGENTS.md` 96%、`CLAUDE.md` 89%、
+  `apps/docs/src/zh-CN/content/monorepo/index.md` 100%、`apps/admin/AGENTS.md` 97%、`apps/miniapp/AGENTS.md` 83%、
+  `apps/docs/AGENTS.md` 96%、`apps/server/AGENTS.md` 100%）。
+- `pnpm walnut build:docs`：**通过**（VitePress 死链门禁 + pagefind；327 个 HTML 文件、索引 325 页 / 1 language /
+  24494 words；build complete 49.79s，命令总 51.7s）。
+- `oxfmt --check`（62 个变更 / 新增文档）：**通过**（先 `oxfmt --write` 再 `--check`，All matched files use the correct format）。
+- **未执行 / 未声称**：`prepush` / push / commit；外部发布门禁（真机 / OS / LNA / SmartScreen / 微信真机、
+  多副本部署 / staging 演练、30 天生产观察、旧身份行 / 旧配置清理）；不把自动化和三端最终闭环写成这些门禁已通过。
 
 ## 模板（后续夜间任务复制）
 

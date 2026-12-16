@@ -371,11 +371,13 @@ user create 的拦截。**2026-12-16 注**：update 现在同时拦截 `develope
 删除 `app` realm 行（admin 默认域不额外收紧），root 判定走有效角色解析。
 
 > **内置角色 seed 授权矩阵（2026-12-16）**：`admin` 拥有 admin realm 读写 + 自助权限、策略只读
-> （`list` / `read`）；`developer` 拥有 app / ops 权限 + 策略 `list` / `read` / `update`；
-> `app-user` 仅有 app realm `system:user:updateProfile`；`visitor` 与 `root` 不写显式
-> `sys_role_menu` 行（visitor 由可见菜单派生只读，root 由权限短路）。授权矩阵细节与
-> `adminSignup: 0` 默认见 `apps/server/db/seed/README.md`；`seed-permission-parity.drift.spec.ts`
-> 与 `auth-client-policy.seed.drift.spec.ts` 机械对账。
+> （`system:auth:policy:list/read`、`system:policy-center:{list,read,simulate}`）；`developer` 拥有 app / ops 权限 +
+> 策略 `system:auth:policy:{list,read,update}` 与 `system:policy-center` 全五权限；`app-user` 仅有 app realm
+> `system:user:updateProfile`；`visitor` 与 `root` 不写显式 `sys_role_menu` 行（visitor 由可见菜单派生只读，
+> root 由权限短路）。`app.auth.email` / `app.auth.phone` 已迁 Policy Center（schema 丢弃废弃 `adminSignup`；
+> 公共自助注册仅 app realm），`app_setting` seed 仅保留 5 个 `app.functional.front*` 前端键。授权矩阵细节见
+> `apps/server/db/seed/README.md`；`seed-permission-parity.drift.spec.ts`、`auth-client-policy.seed.drift.spec.ts`
+> 与 `policy-center.seed.drift.spec.ts` 机械对账。
 
 ### 5.4 读出形态
 

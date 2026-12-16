@@ -7,7 +7,11 @@
 > 动态菜单/路由方案见[小程序动态菜单与路由调研](../industry-research/miniapp-dynamic-menu-research.md)。
 > **权威边界**：本篇只定「阶段目标、依赖、验收判据」，不重复迁移决策的实测事实；
 > 与代码冲突时以代码为准并回改本篇。
-> **状态**：进行中（2026-12-10 立项；框架迁移已收口，L1 联调已打通）。
+> **状态**：进行中（2026-12-10 立项；框架迁移已收口，L1 联调已打通）。**2026-12-17 追记**：WXWebAssembly 全量上线
+> （`cap-wx` + `opaqueClient:true`）、严格 `opaque-v1`、信任设备默认关 / 协议 URL / keepalive 失效取消 / 设备登记
+> 单飞 / 迟到签名不重放 / HMAC 边界测试已落地；miniapp 测试 530 用例、最终构建主包 1.67 MB（含 `pages/legal` 与资料年龄）；
+> 三端最终闭环证据见 [三端闭环手册](../monorepo/three-end-closed-loop-verification.md) §8（9 截图、真后端 e2e 1/1 41.46s、0 console errors）；
+> iOS / Android 真机与低版本基础库兼容性仍是人工发布门禁（AU-22）。
 
 ## 0. 已落地基线（2026-12-13）
 

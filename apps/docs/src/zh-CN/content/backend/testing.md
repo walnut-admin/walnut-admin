@@ -1,5 +1,8 @@
 # 测试与夹具（集成库 / Redis / 账号矩阵）
 
+> 三端（Web 外部端 / 桌面端 / 小程序 DevTools）的手工闭环验证、证据三件套模板与隔离后端命令见
+> [三端闭环验证手册](../monorepo/three-end-closed-loop-verification.md)。本页仍是自动测试夹具与隔离机制的真源。
+
 后端测试分三层：单测（`pnpm -C apps/server test`）、集成 + API 级（`pnpm -C apps/server test:integration`）、
 e2e 冒烟（`pnpm -C apps/server test:e2e`）。单测不需要外部服务；集成 / e2e 共用一套**每轮隔离**的
 PG 数据库与 Redis 逻辑库，本文说明这套夹具怎么起、怎么用、失败时怎么排。
@@ -151,6 +154,14 @@ teardown 停子进程后按 `*<runId>*` **SCAN + UNLINK** 清理本 run 键、dr
 需要核对库内状态时用 `createHarnessPgClient()`（管理通道）或 `createHarnessRedisClient()`
 （租到的逻辑库），并在 `afterAll` 关闭连接。**不要**把 AppModule 或 supertest 引进来：
 那会让这一层退化成第二个 `test:integration`。
+
+> **2026-12-16 运行期 / 配置波次扩面**：`server-e2e/policy-runtime-e2e.server-e2e.spec.ts`（catalog
+> `observeStrategy` / 安全族拒绝 observe、风险 observe `would_deny` 与 enforce `applied` 指标、值更新后缓存
+> 立即生效、`/internal/metrics` 读回清理记录）与 `server-e2e/miniapp-policy-center.server-e2e.spec.ts`
+> （Policy Center Admin API 权限边界 / catalog / effective / modes / rollback / CAS、迁移后 miniapp 准入档位、
+> cap-wx + 统一 OPAQUE + refresh 轮换 + Origin/Referer 守卫）均走**真实子进程 + 真实 HTTP**，不 import
+> AppModule；它们与新增的 API / 集成 / 架构规格共同构成真实后端测试扩面（完整清单见
+> [测试与故障排查](./permissions/testing-troubleshooting.md) 的覆盖矩阵与 §7）。
 
 ### 专用准入模式与 sentinel（防「全 skip 假绿」）
 

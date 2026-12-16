@@ -1,6 +1,6 @@
 # Auth R2 授权与策略管理实施计划
 
-> **状态**：已完成批次 A / B（工作区；2026-12-13 更新；**2026-12-16 注**：admin 策略 / 会话 / MFA UI 已由 2026-12-15 夜间审计补齐，见 CL-01 / CL-02 / CL-03 与 [实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)）· 立项 2026-12-11 · 基线 HEAD `fcbf6e3b`。后端 CRUD + 契约 + 审计、权限匹配器下沉、执行级矩阵、数据权限边界与 RLS 补强均已落地；**admin 策略配置页 `/system/auth-policy` 已接线（工作区，待所有者复核）**。
+> **状态**：已完成批次 A / B（工作区；2026-12-13 更新；**2026-12-16 注**：admin 策略 / 会话 / MFA UI 已由 2026-12-15 夜间审计补齐，见 CL-01 / CL-02 / CL-03 与 [实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)；**2026-12-17 遗留全部关闭**：R2-1..18 已实现 / 已关闭 / 已被取代 / 正式 won't-do，含 R2-6..12 的 realm 级失效、floor / 读腿语义、`ClientTypeList`、读端点 realm 门与测试补齐；见 [台账](./auth-module-audit-2026-12-15-ledger.md) §2）· 立项 2026-12-11 · 基线 HEAD `fcbf6e3b`。后端 CRUD + 契约 + 审计、权限匹配器下沉、执行级矩阵、数据权限边界与 RLS 补强均已落地；**admin 策略配置页 `/system/auth-policy` 已接线（工作区）**。
 > **定位**：把 [Auth 路线图](../roadmap/auth.md) 的 R2「授权与策略管理」拆成可执行批次、文件级改动与机械验收判据，供实施 Agent 直接照做。批次口径与历史偏差以 [多端认证与权限升级计划](./auth-multi-client-upgrade-plan.md) 为真源，现状证据以 [认证与权限复审](../review/backend/auth-audit-2026-12-11.md) 与代码为准；执行留痕追加到 [夜间任务留痕](./overnight-worklog.md)。
 > **读者**：实施 Agent（按批执行）+ 主对话（调度与核验）+ 次日所有者（读遗留）。
 > **用户已拍板**：立项时本轮先做「后端 CRUD + 契约 + 集成测试」，admin UI 下轮（**后续已由 2026-12-15 审计补齐**）；ROI 高 / 中高 / 中都要覆盖。

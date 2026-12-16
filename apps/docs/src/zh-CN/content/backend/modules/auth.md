@@ -24,6 +24,16 @@
 > [ADR 0046](../../adr/0046-backend-env-config-governance.md) 与
 > [app_setting ↔ Policy Center 迁移计划](../../plans/auth-config-policy-center-migration-plan.md) /
 > [env 治理计划](../../plans/backend-env-config-governance-plan.md)。
+>
+> **2026-12-16 运行期 / 配置波次（工作区未提交）**：Policy Center 显式 `observeStrategy`（安全族 / 不变量 /
+> 例外 / bootstrap 恒 `enforce-only`；仅 `auth.cleanup.retention` / `auth.observation.thresholds` /
+> `auth.risk.thresholds` / `auth.session.runtime` / `auth.event-bus.tunables` 为 `preview`）、运行期门面
+> `PolicyCenterRuntimeService` / `decidePolicyRuntimeValue`（observe 仅预览 `would_apply` / `would_deny`、
+> 过期 observe 回落 enforce、失败回落基准、2s 缓存本地写失效）、五个 preview 族的消费方接线、
+> cleanup / event-bus / 身份相关过渡 env 退役与实例身份派生、legacy `app_setting` 回读移除与
+> `OtpSettingService.getAdminSignupEnabled` 删除；真实后端集成测试第一批发现并修复 3 个缺陷（defaultRole DI、
+> 179349 重放作用域、Policy Center revisions 分页 / UUID 校验 50000）。详见 [ADR 0045](../../adr/0045-internal-typed-policy-center-evolution.md) /
+> [ADR 0046](../../adr/0046-backend-env-config-governance.md)。
 
 源码入口：数据面在 `apps/server/libs/auth/src/`（service / strategy / module），HTTP 面在
 `apps/server/apps/api/src/modules/auth/`（controller + passport mixin guard；controller 清单以
@@ -56,6 +66,7 @@
 | google               | `libs/auth/src/modules/google/`                                                          | Google FedCM id_token 校验（远程 JWKS）与登录                                                                                                                           |
 | oauth/gitee · github | `libs/auth/src/modules/oauth/`                                                           | 授权码跳转、回调、SSE 投递令牌                                                                                                                                          |
 | cookie               | `libs/auth/src/modules/cookie/`                                                          | `RT_JTI` 签名 cookie 的写入/清除                                                                                                                                        |
+| policy-center        | `libs/auth/src/modules/policy-center/`                                                   | Policy Center 目录 / effective / revision / mode / simulate / rollback + 运行期消费门面（preview 族 observe / enforce；安全族恒 enforce）                               |
 | shared               | `libs/auth/src/modules/shared/`                                                          | `generateAuthTokens`：会话 + AT + RT + 设备绑定的一次性装配                                                                                                             |
 | wechat（legacy）     | `libs/auth/src/modules/wechat/` + `apps/api/src/modules/auth/modules/wechat/`            | 历史 Batch A 的微信小程序登录/绑定（`/auth/wechat/*`）；`app.auth.wechat.authEnable=0` 默认关闭，当前不作为登录方式                                                     |
 
@@ -193,7 +204,7 @@ CAP 的**强制时点**不在这里，而在全局 `cap.guard`：风险守卫给
 ### 2.5 OTP 注册 / 登录链
 
 OTP 既是登录通道，也是受控的**新用户注册 HTTP 通道**（OPAQUE register 不是，见 §6 的 P1-14；
-微信链默认关闭：`app.auth.wechat.authEnable=0`、`newUserSignup` 仍为 1，见 §1）。**2026-12-16 注**：这些 `app.auth.*` 键权威存储在 Policy Center `sys_policy_value`（seed 仅保留 5 个前端键）；descriptor 中 email / phone `newUserSignup` 默认 0，admin realm 自助注册还必须显式 `adminSignup: 1`（默认 0，见下），app realm 自动建号仍看 `newUserSignup`。
+微信链默认关闭：`app.auth.wechat.authEnable=0`、`newUserSignup` 仍为 1，见 §1）。**2026-12-16 注**：这些 `app.auth.*` 键权威存储在 Policy Center `sys_policy_value`（seed 仅保留 5 个前端键）；descriptor 中 email / phone `newUserSignup` 默认 0；共享登录入口只自助注册 `app` realm（`adminSignup` 字段已废弃并被 schema 丢弃），app realm 自动建号仍看 `newUserSignup`。
 
 | 端点                    | 守卫                                                                                           | 请求                                     |
 | ----------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -222,11 +233,10 @@ OTP 既是登录通道，也是受控的**新用户注册 HTTP 通道**（OPAQUE
     各通道的 `newUserSignup` 默认 `"0"`、`authEnable` 保持 `"1"`；这些键已迁入 Policy Center
     `sys_policy_value`（descriptor 默认保持该口径，seed 只留 5 个前端键，`lint:seed` 禁止迁移键回流）。
     默认部署下匿名 OTP / OAuth 只能登录已有账号；建号走管理端或显式开启该开关。
-  - **BE-02 admin realm 自助注册二次闸（2026-12-16）**：OTP 自动建号目标域由服务端可信载体
-    解析（native 恒 `app`；admin 载体才可能是 `admin`），admin realm 必须同时满足
-    `newUserSignup=1`、`adminSignup=1` 与端策略/载体允许（`evaluateRealmEntry`，读失败
-    fail-closed）；`adminSignup` 默认 0（Policy Center descriptor / 旧 seed 显式值；`lint:seed`
-    禁入迁移键）。发送端与验证端共用同一注册判据；被禁用的 identity 不发码 / 登录拒 40104。
+  - **admin realm 自助注册关闭（ADR 0043；2026-12-16 最终）**：公共登录入口只自助注册 `app` realm；
+    admin 新账号由管理端创建 / 邀请。`adminSignup` 已成为历史配置字段（Policy Center schema 丢弃旧字段；
+    `OtpSettingService.getAdminSignupEnabled` 已移除），不再参与建号决策；发送端与验证端共用同一注册判据
+    （`evaluateRealmEntry`，读失败 fail-closed），被禁用的 identity 不发码 / 登录拒 40104。
   - **布尔解析统一（P0-B）**：设置值可能是 `1` / `"1"` / `true`，历史实现 `!!value`
     （字符串 `"0"` 为真）与 `value === 0`（字符串 `"0"` 为假）语义相反。现在 OTP 的
     `newUserSignup` / `authEnable` / `sendEnable` 与 GitHub/Gitee/Google 的
@@ -247,8 +257,8 @@ OTP 既是登录通道，也是受控的**新用户注册 HTTP 通道**（OPAQUE
   - `user_identity` 已有该标识 → identity 存在但 user 缺失 → **50001**（数据完整性）；
     用户行 realm 与入口 realm 不一致 → **40137**（身份解析点主判定，先于自动注册；
     `generateAuthTokens` 的 40121 只是纵深）；一致则取 AT payload；
-  - 无标识且允许注册（app realm 看 `newUserSignup`；admin realm 还需显式 `adminSignup=1` +
-    端策略允许，BE-02）→ 自动建用户 + 建 `user_identity`，发欢迎消息；否则 → **40108 Signup Banned**。
+  - 无标识且允许注册（共享入口恒落 `app` realm，看 `newUserSignup` 与端策略允许；admin realm 不走
+    自助建号，管理员由管理端创建 / 邀请）→ 自动建用户 + 建 `user_identity`，发欢迎消息；否则 → **40108 Signup Banned**。
     app realm 的自动建号授予 `app-user`（SELF、零菜单）；app 用户身份行写
     `metadata={source:'app-otp',channel}`；并发首登用 advisory lock + `ON CONFLICT DO NOTHING`
     串行化（不产生 23505）。
@@ -388,8 +398,13 @@ MFAFree 的自助端点 —— 对**已存在启用因子**的账号，必须先
 ticket**。只有首次开启（启用因子数 = 0）允许无证明注册，并在成功后签发一次 ticket
 用于 `/auth/mfa/verify` 收尾。`sys_user.mfa_setup` 是派生标志，不作为「已配置」的唯一
 判据（避免 true 但零因子的脏数据把用户锁死）。**2026-12-16 注**：admin 端 `/me/tabs/security/tab2`
-已接 TOTP 首绑 / 启停 / 换绑 / 解绑与 WebAuthn 绑定；已绑定 TOTP 重显二维码 / 备用码与
-WebAuthn 列表 / 解绑仍无服务端端点（AU-08 / AU-09）。
+已接 TOTP 首绑 / 启停 / 换绑 / 解绑、**备用码重新生成**（`POST /system/user/mfa/totp/backup-codes/regenerate`：
+`MFA_ENROLL` 再认证 + 现有因子证明 + 4/60s 限流 + 整组原子替换 + no-store + 审计）与 WebAuthn 绑定 /
+多凭据列表（`GET /system/user/mfa/webauthn/list`）/ 解绑（`DELETE /system/user/mfa/webauthn/unbind/:id`）。
+**旧 TOTP secret / 二维码永不重显**（secret hygiene，`AU-09` 定案）；TOTP 时间步防重放走 Redis 原子单调
+CAS（±30s、TTL 180s、并发单胜者、Redis 故障 50302）；TOTP / WebAuthn 控制器已放宽为 admin / app 双域
+自助，app MFA 由 `(realm, clientType)` 策略的 `require_mfa` / `require_mfa_setup` 驱动（见
+[ADR 0048](../../adr/0048-totp-recovery-replay-and-app-realm-linking-mfa.md) 与 [MFA 手册](../permissions/mfa.md)）。
 
 全局 `mfa.guard` 的判定顺序是：未登录放行 → **effective 角色集合恰好只有 visitor**
 （访客只读身份）放行 → `mfaSetup=false` 时：原生端（`miniapp` / `mobile-app`）在
@@ -495,7 +510,8 @@ admin-web（审计是旁路写，不反向影响登录响应）。
 
 读取顺序：进程内缓存（60s）→ DB 行 → 内置契约 / Policy Center 默认（**`AUTH_CLIENT_*` /
 `AUTH_DEFAULT_ABSOLUTE_TTL_*` 与 `client-policy.env.ts` 的 env 兜底层已随 ADR 0046 移除**；旧 env 按
-未知键忽略）。表缺失 / 查询失败回落默认，不阻断登录。**地板（第二轮复审）**：clientType 由客户端自报，未配置端会落到内置默认；因此同 realm 只要有任一策略行，未配置端也会被拉到已配置行的最严值（`max_sessions` / `absolute_ttl_seconds` 取最小，`on_new_login` 取最严，`require_*` 取或；`replace_scope` / `share_token` 不参与地板）。**地板只作用于未配置端**：已配置端保留自己的档位，`absolute_ttl_seconds=null` 继续按 `REALM_POLICY` 默认（admin 7 天 / app 30 天）解析。语义：
+未知键忽略）。表缺失 / 查询失败回落默认，不阻断登录。`auth.client-policy` 族在 Policy Center 中为
+`enforce-only`（安全策略行不接受 observe）。**地板（第二轮复审）**：clientType 由客户端自报，未配置端会落到内置默认；因此同 realm 只要有任一策略行，未配置端也会被拉到已配置行的最严值（`max_sessions` / `absolute_ttl_seconds` 取最小，`on_new_login` 取最严，`require_*` 取或；`replace_scope` / `share_token` 不参与地板）。**地板只作用于未配置端**：已配置端保留自己的档位，`absolute_ttl_seconds=null` 继续按 `REALM_POLICY` 默认（admin 7 天 / app 30 天）解析。语义：
 
 - `reject`：同设备已有现役 RT → 40109；超过 `max_sessions` 或 `allow_concurrent=false`
   且其他设备有会话 → 40109。
@@ -583,7 +599,9 @@ socket 主动断开已落地：`AuthSessionService.revokeSession` 发 `AUTH_SESS
   的较小值。到点 → **只撤该设备该端 RT + 该 sid 会话键** + **40123**（`getTokenByJti`
   与 `getNewAccessToken` 双闸；同设备其他端不受影响）。
 - reuse detection：旧 jti（`revoked` 且 `revoke_reason='rotate'`）被再次使用时，比较后继
-  现役行年龄与宽限期（代码常量 `AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10` 秒，原公开 env 已移除）：
+  现役行年龄与宽限期（默认 10 秒）：`AuthRefreshSharedService.resolveReuseGraceSeconds()` 读 Policy Center
+  `auth.session.runtime.reuseGraceSeconds`（0..300，代码默认 `AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10` 兜底）；
+  observe 候选不生效，enforce 才应用，读取失败 / 越界回落默认：
   - 宽限内 = 并发刷新/多标签竞争 → **40102**（既有语义，不撤销其他会话）；
   - 宽限外 = 疑似盗用 → 只撤销该用户该设备该端该会话（`clientType` + `sessionId`）范围 +
     `[AuthMetrics] rt_reuse_detected` 日志 + **40124**。撤销由事务外的入口闸门执行
@@ -610,10 +628,13 @@ K6 起准入只有一个开关 `AUTH_ADMISSION_MODE`（`observe/entry/all/defaul
 切换顺序、判据与回滚见 [认证运维 Runbook](../permissions/runbook.md)。
 身份一致性（登录入口 / AT 校验 / refresh 轮换）与 CAP / Sign / MFA / Device / Risk 义务
 已无第二套开关：前者始终 enforce，后者只由 `AuthPolicyService` 裁决。
-`AUTH_RT_REUSE_GRACE_SECONDS`、`AUTH_DEFAULT_ABSOLUTE_TTL_*` 与 `AUTH_CLIENT_*`
-的公开 env 兜底层已随 [ADR 0046](../../adr/0046-backend-env-config-governance.md) 移除：reuse grace 内嵌为
-`AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10` 代码常量，绝对 TTL 默认由 contract `REALM_POLICY` 派生（admin
-7 天 / app 30 天），client policy 走「策略行 > contract / Policy Center 默认」；旧 env 按未知键忽略。
+`AUTH_RT_REUSE_GRACE_SECONDS`、`AUTH_DEVICE_TRUST_DAYS`、`AUTH_DEFAULT_ABSOLUTE_TTL_*` 与 `AUTH_CLIENT_*`
+的公开 env 兜底层已随 [ADR 0046](../../adr/0046-backend-env-config-governance.md) 移除：reuse grace / device trust
+运行期由 Policy Center `auth.session.runtime` 管理（代码常量 `AUTH_RT_REUSE_GRACE_SECONDS_DEFAULT = 10` /
+`AUTH_DEVICE_TRUST_DAYS_DEFAULT = 30` 是 fail-closed 基准；observe 仅预览，enforce 才生效），绝对 TTL 默认由
+contract `REALM_POLICY` 派生（admin 7 天 / app 30 天），client policy 走「策略行 > contract / Policy Center 默认」；
+旧 env 按未知键忽略。事件总线调参由 `auth.event-bus.tunables` 管理；通道 / 实例身份改为派生 / 自动生成并在启动摘要
+打印；`AUTH_EVENT_BUS_ENABLED=false` 仍是唯一事件总线应急回滚 env。
 JWT key ring 的 `JWT_*_KID` / `JWT_*_PREVIOUS_KEYS` 默认零配置（kid=`default`），轮换前先显式设置阶段一 kid。
 
 #### 3.6.8 认证领域事件（P2-6）
@@ -658,6 +679,36 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
   `(admin, miniapp)` / `(admin, mobile-app)` 为 `status=true`、删除 `admin-mobile` 策略行与 RT 行，
   RT / 策略 CHECK 收窄为四端。`admin-mobile` 已完全移除，无兼容层；统一 `mobile-app`。
   `admin-mobile` 只作为 **历史值** 保留在审计历史与迁移 DOWN 说明里，不再签发。
+
+#### 3.6.11 Policy Center 运行期消费（observe / enforce）
+
+- **descriptor `observeStrategy`**：`preview` 仅允许五个非安全运行期调参族（`auth.cleanup.retention`、
+  `auth.observation.thresholds`、`auth.risk.thresholds`、`auth.session.runtime`、`auth.event-bus.tunables`）；
+  其余（`auth.client-policy`、`app.auth.*`、`app.global.*`、`app.functional.role`、静态矩阵 / 不变量 /
+  限时例外 / bootstrap 开关）为 `enforce-only`。对 enforce-only 族 `PATCH /system/policy-center/modes`
+  设 `observe` 被拒（40099）；库中遗留的 observe 行被忽略并在 effective / 运行期按 enforce 投影。
+- **唯一运行期读取门面**：`PolicyCenterRuntimeService` 实现 `IPolicyRuntimeResolver`（token
+  `WALNUT_ADMIN_POLICY_RUNTIME`，`AuthPolicyRuntimeModule` 以 `@Global` 暴露），内部通过
+  `decidePolicyRuntimeValue` 纯函数产出决策：
+  - enforce（含过期 observe 自动回落 enforce）：应用存储候选值（`reason=enforce_applied` /
+    `enforce_after_expired_observe`）；
+  - observe：**绝不应用候选值**，返回调用方传入的代码 / 契约 fail-closed 基准，按可选 `wouldDeny`
+    谓词记录 `would_apply` 或 `would_deny`；
+  - 读取失败 / 非法值 / 缺失 / 非 preview 键：返回基准并记 `fallback` / `default`（fail-closed）。
+- **观测面**：每次决策写有界指标
+  `walnut_auth_policy_runtime_decisions_total{policy_key,version,mode,decision,reason}`（标签白名单，非法值归一
+  `unknown`）与去重结构化日志 `[PolicyCenterRuntime] key=… version=… mode=… decision=… reason=… source=…`
+  （同元组只打一次；不含策略值、PII、密钥）。
+- **缓存**：进程内 2 秒短 TTL 避免风险判定每请求放大全量 `getEffective`；本地 value / mode / rollback 写入后
+  立即失效；跨实例变更最多延迟 2s，跨进程缓存失效仍按多实例批次后置。
+- **观察评估与 simulate**：`PolicyCenterObservationService` 读 `auth.observation.thresholds`，纯函数
+  `evaluateObservationWindow` 按窗口到期 / 到期前提醒 / 最小样本 / 拒绝率给出 `promotionEligible` 与原因；
+  **只读评估、不写库、不自动晋升 enforce**（晋升是显式、带审计的 mode 变更）。`POST /system/policy-center/simulate`
+  接受 `observation` 事实样本，对比 before / after（不写库、不产生 revision）。
+- **消费接线**：cleanup（refresh purge / legacy 报告 / 孤儿会话 / `sys_log_auth` purge / client policy audit）、
+  risk（`SecurityRiskConfigService.resolveThresholds()` + 各 risk 服务）、session runtime（复用宽限 /
+  设备信任期）、event-bus tunables（`AuthEventBusService` / `SocketReconcileService`）全部经该门面；
+  legacy `app_setting` 迁移键回读与 `OtpSettingService.getAdminSignupEnabled` 已移除。
 
 ## 4. 外部 OAuth
 
@@ -856,9 +907,11 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
   等价例外 / 2027 门禁移除**）、Policy Center v1 后端 + Admin UI（`/system/policy-center` 五 tab /
   FamilyEditor / CodeMirrorMerge diff / 回滚 / 模式 / 例外 / simulate / 菜单 + 权限 + locale seed；目录 /
   effective / revision / diff /
-  simulate / mode / rollback，当前决策分支仍按 enforce 语义读取）+ `app_setting` 迁移（16 键迁入
+  simulate / mode / rollback；**2026-12-16 运行期波次已补齐 observeStrategy / 运行期门面 / 五个 preview 族消费接线 /
+  观察评估只读 / simulate observation / legacy 回读移除**）+ `app_setting` 迁移（16 键迁入
   `sys_policy_value`、HKDF 代码不变量、seed 仅 5 前端键）、env 治理（单一 `env-registry`、移除
-  `AUTH_CLIENT_*` / TTL / reuse grace / device trust 公开 env 与旧开关）、统一能力探测；详见
+  `AUTH_CLIENT_*` / TTL / reuse grace / device trust 公开 env 与旧开关、Phase 1–2 过渡 env 退役与实例身份派生）、
+  统一能力探测；详见
   ADR 0043 / 0044 / 0045 / 0046、
   [realm 计划 §12](../../plans/auth-realm-capability-unification-plan.md)、
   [app_setting 迁移计划](../../plans/auth-config-policy-center-migration-plan.md) 与

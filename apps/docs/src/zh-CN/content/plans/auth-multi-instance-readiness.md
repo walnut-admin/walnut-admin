@@ -1,10 +1,18 @@
 # Auth 多实例（多副本）部署就绪评估清单
 
-> **状态：评估清单 / 不实施** · 日期：2026-12-16 · 分支：`feat/auth-module-audit`（已提交 HEAD `d8eba3f3` + Round 2 本地提交 `5bb3cba5..65936b1d`，未 push）
+> **状态：工程前置已实现；发布运维检查单待执行（2026-12-17）** · 日期：2026-12-16（2026-12-17 收口更新）· 分支：`feat/auth-module-audit`（未 push）
 >
-> **所有者决策**：**当前不实现多实例 / 集群后端部署**。本文只回答「如果将来要把 backend 从单实例扩成多副本（多个后端实例挂在负载均衡后面），按当前代码与配置必须解决哪些问题」，供触发条件满足时直接排期。
+> **所有者决策与 2026-12-17 追记**：2026-12-16 所有者曾决定多实例延后实施；2026-12-17 收口波次按长期正确
+> 方向把**多副本工程前置**一次补齐并关闭 `AU-18`（CAP 共享存储、跨实例失效 / 重连、OPAQUE 原子消费、实例身份 / 日志、
+> worker 心跳、socket websocket、nginx upstream / SSE、观测与告警基线），见
+> [ADR 0047](../adr/0047-auth-multi-instance-readiness-shared-state.md) 与决策 O-17 / O-21。
+> **实际多副本部署**（拓扑与副本数、LB / nginx `real_ip`、Socket.IO Redis adapter 产品决策、staging 演练、30 天生产观察）
+> 仍是**外部发布运维门禁**，未执行，不声称已上线；§1–§12 保留评估期的分析与验收设计作为检查依据，最新实施状态与
+> 发布前检查单以 §13 为准。
 >
-> **口径**：本文是只读评估，不是实施计划，不改应用代码、不改部署配置、不 commit/push。每项均给出「现状与证据 / 多实例下会坏什么 / 建议方案与量级 / 依赖与顺序 / 验收判据」。核查基线为 HEAD `d8eba3f3` + 核查时工作区并行改动；后续 Round 2 代码已拆为 7 个本地提交（`5bb3cba5..65936b1d`，未 push），其中限流共享存储 `53fbd8c5` 与相关测试已提交，故正文中限流项按「本地提交、未 push」更新，其余文本保留核查时表述并注明后续状态。
+> **口径**：§1–§12 是评估 / 设计记录（含核查时现状与建议方案），§13 是 2026-12-17 实施与发布运维状态。
+> 核查基线为 HEAD `d8eba3f3` + 核查时工作区并行改动；后续 Round 2 / P0–P3 / 新波次 / 收口波次已在工作区或本地分支实现，
+> 正文中的旧「未开始 / 阻塞 / 延后」表述仅代表当时口径。
 >
 > **范围**：`apps/server`（api / worker / cli）的认证、会话、缓存、实时通道（Socket.IO / SSE）、定时任务与清理任务、数据层迁移 / RLS、配置与可观测性，以及 `deploy/` 编排。不含 PostgreSQL / Redis 自身高可用拓扑、客户端多端改造、完整 OpenTelemetry tracing。
 >
@@ -21,40 +29,36 @@
 
 ## 0. 结论摘要
 
-**总体判定：当前代码与部署编排不满足多实例（>1 个 api 副本）条件，不能直接扩容。** 已落地的 R3-B0 / B1 / B2 解决了「跨实例撤销提示、指标端点、清理任务锁」三类问题，但仍有硬阻塞：CAP token 本地文件存储、appSettings 进程内 memo 无跨实例失效、Socket.IO / 负载均衡拓扑未定、部署与配置一致性契约未固化（限流共享存储已由 Round 2 本地提交 `53fbd8c5` 落地，不再算阻塞；本地分支，未 push）。
+**总体判定（2026-12-17）：工程侧多副本前置已补齐；实际多副本部署仍是发布运维门禁。** 已落地 R3-B0/B1/B2
+与 2026-12-17 收口波次：CAP 共享 Redis 存储、`app.setting.changed` / `auth.policy.changed` /
+`auth.client_policy.changed` 跨实例失效与重连清缓存、OPAQUE state GETDEL、实例身份 / 日志 / worker 心跳、
+socket 固定 websocket、nginx API / socket upstream + SSE、活跃会话 scrape 聚合与告警 / 看板基线，以及双实例
+真实 PG / Redis 集成测试。**未执行**：真实多进程 + LB / nginx 拓扑、LB 真实 IP / trust hops 配置、Socket.IO
+Redis adapter 产品决策（是否需要跨实例房间广播）、staging 演练 D1–D14、滚动发布 / 回滚演练与 30 天生产观察。
+**不要直接 `docker compose up --scale backend=2`**：多副本必须先按 §13 检查单配置并演练。
 
-| 领域                                    | 当前状态（核查时）                                                                                                                                                                                                                                                  | 多副本判定                                         |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| 当前部署形态                            | 单 `backend` 容器 + 0/1 `worker`；固定 `container_name`；nginx 单 upstream `backend`（`deploy/docker-compose.yml:28,81`、`deploy/nginx/conf.d/frontend.conf:59,91`）                                                                                                | 单实例基线                                         |
-| CAP token 存储                          | 本地文件 `.data/tokensList.json`，启动 warn 单实例前提（`apps/server/libs/security/src/cap/cap.service.ts:21,56-63`）；无 `AUTH_CAP_TOKEN_STORE`                                                                                                                    | **阻塞**（未开始）                                 |
-| 限流存储                                | **已提交（本地分支，未 push）**：`RedisThrottlerStorage` 原子 Lua + 测试（`apps/server/libs/throttle/src/redis-throttler.storage.ts`、`apps/server/apps/api/test/integration/auth/throttle.storage.int-spec.ts`），Round 2 本地提交 `53fbd8c5`；台账 `AU-06` 已关闭 | 已解除（核查时原为工作区在途；待 push / 复核验收） |
-| appSettings 跨实例失效                  | 进程内 memo；`APP_SETTING_CHANGED` 事件类型已定义但**从未发布**（`apps/server/libs/observability/src/event-bus/event-bus.service.ts:23` 仅映射；`appSettings.cache.ts:60-64` 只清本地）                                                                             | **阻塞**（P0，影响授权 / CAP / forceQuit 等配置）  |
-| 会话 / RT 撤销与跨实例事件总线          | R3-B1 已落地（pub/sub 总线、去重 / 重连 / 指标、socket reconcile、OAuth SSE 跨实例）；PG advisory 锁串行化会话写链已落地（`refresh.repo.service.ts:33-51`）                                                                                                         | 基本就绪；剩余重连缓存失效、实例标识、演练         |
-| Socket.IO / nginx / 负载均衡            | nginx `/socket/` 已有长连接超时（`frontend.conf:99-100`）；无 Redis adapter、无 nginx upstream / sticky、admin 客户端未固定 `transports`（`apps/admin/src/socket/index.ts:35-44`）                                                                                  | **阻塞**（取决于 LB / 房间广播需求）               |
-| 清理 / 定时任务协调                     | `@Cron` 入口 Redis try-lock + cleanup runner + dry-run + 指标已落地（`cache.cron-lock.ts`、`cleanup-task.runner.ts`）；worker 必须单副本，bootstrap 无锁                                                                                                            | 部署约束即可（P1）                                 |
-| cron / worker 分离与启动                | `WORKER_STANDALONE` 条件组合已落地；启动 `[Instance]` 日志未加；worker 无存活探针；多 worker 会重复 bootstrap                                                                                                                                                       | 需收敛（P1）                                       |
-| OPAQUE / OAuth / QR / login-intent 状态 | 全在 Redis（Lua / GETDEL / 原子 incr）；OAuth SSE 跨实例已落地；OPAQUE state 为 get + del **非原子**；QR Q4 SSE 未开始                                                                                                                                              | 基本就绪（P2 加固）                                |
-| DB / RLS / 迁移 / 配置一致性            | 应用启动不跑迁移（`pg.service.ts:23` 等）；deploy 工作流单次 `migration:run`；RLS 事务级 GUC；缺 expand/contract 明文与副本 env 一致性门禁                                                                                                                          | 需流程 / 门禁（P1）                                |
-| 观测 / 审计 / 日志关联                  | `/internal/metrics` 每实例 Registry（R3-B0）；抓取目标 / 聚合未配置；日志无 `instanceId` 字段；`sys_log_auth` 无 `requestId`；`walnut_auth_sessions_active` 未接采集                                                                                                | 需补齐（P1/P2）                                    |
-| 测试 / 演练                             | 已有同进程双实例集成（`multi-instance.auth.int-spec.ts`）与 R3-B2 清理集成；缺真实多进程 + nginx/LB、CAP、settings、滚动发布、故障演练                                                                                                                              | 需补（上线前验收）                                 |
+| 领域                                    | 2026-12-17 状态                                                                                                                                                                                 | 工程判定 / 外部门禁                             |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| 当前部署形态                            | 单 `backend` 容器 + 0/1 `worker`；固定 `container_name`；nginx upstream 已抽为 `deploy/nginx/conf.d/upstreams.conf`（默认仍单 server）                                                          | 单实例默认；多副本拓扑待运维执行                |
+| CAP token 存储                          | `AUTH_CAP_TOKEN_STORE=file\|redis`；Redis 适配器前缀 / TTL 上限 / 2s 超时 / GETDEL 一次性 / fail-closed；默认 `file` 单实例，多副本显式 `redis`                                                 | 工程已解除；部署需显式切 `redis` + 共享 Redis   |
+| 限流存储                                | `RedisThrottlerStorage` 原子 Lua（Round 2 `53fbd8c5`）；测试 `throttle.storage.int-spec.ts`                                                                                                     | 已解除                                          |
+| appSettings 跨实例失效                  | `setAppSettings` / 外部删缓存广播 `app.setting.changed` + 重连清空 + 60s memo TTL；各实例监听清 memo                                                                                            | 已解除                                          |
+| 会话 / RT 撤销与跨实例事件总线          | R3-B1 pub/sub 总线 + 去重 / 重连 / 指标 + reconcile + OAuth SSE 跨实例；PG advisory 用户锁串行化写链；`auth.policy.changed` 清 Policy Center 2s 缓存 / client-policy                            | 已解除；总线关闭时退化为 TTL / reconcile 窗口   |
+| Socket.IO / nginx / 负载均衡            | admin socket 固定 `transports:['websocket']`；nginx API / socket 两组 upstream + OAuth SSE 不缓冲 / 长超时 / 安全头；compose 注释说明日志目录 / CAP 模式 / worker 单副本                        | 工程已解除；LB / `real_ip` / adapter 决策待运维 |
+| 清理 / 定时任务协调                     | `@Cron` Redis try-lock + cleanup runner + dry-run + 指标；worker 仍按 ADR 0025 部署单副本；bootstrap 无锁需运维契约                                                                             | 部署约束                                        |
+| cron / worker 分离与启动                | `WORKER_STANDALONE` 条件组合；`[Instance]` 摘要每个进程一次；worker Redis 心跳（15s / 45s TTL）                                                                                                 | 已解除                                          |
+| OPAQUE / OAuth / QR / login-intent 状态 | 全在 Redis；OPAQUE server state 改 `GETDEL` 原子消费；OAuth SSE 跨实例已落地；QR 轮询 P0，Q4 SSE 正式 won't-do（决策 O-19）                                                                     | 已解除（Q4 不实施）                             |
+| DB / RLS / 迁移 / 配置一致性            | 应用启动不跑迁移；deploy 工作流单次 `migration:run`；RLS 事务级 GUC；多副本 env 一致性需发布 preflight（§13 检查单）                                                                            | 发布前检查项                                    |
+| 观测 / 审计 / 日志关联                  | `/internal/metrics`；日志 JSON 注入 `instanceId` / `role`；`walnut_auth_sessions_active` scrape 时 PG 聚合（`max by (job)`）；`deploy/monitoring/` 抓取 / 告警 / 看板 JSON；只读观察 CLI 已交付 | 工程已解除；生产抓取 / 30 天观察待运维          |
+| 测试 / 演练                             | `multi-instance.auth.int-spec.ts` 双实例真实 PG/Redis 15 测试 + metrics 6；CAP / 设置 / Policy Center / OPAQUE / 重连 / reconcile 覆盖；真实多进程 LB 演练待 staging                            | 自动化通过；staging 演练待执行                  |
 
-**已落地、可作为基础的能力（已提交）**：
+**已落地、可作为基础的能力**：
 
 - **R3-B0 观测地基**：Prometheus `/internal/metrics`（opt-in、Bearer、公网 nginx 404）、`walnut_auth_*` 指标与标签白名单、清理指标 Redis 桥。
-- **R3-B1 事件总线**：Redis pub/sub 单通道 `${APP_CACHE_PREFIX}_AUTH_EVENTS_V1`；会话撤销 / authzVersion / client_policy / OAuth SSE 事件；订阅端跳过自身 + 去重 60s；60s socket reconcile 兜底；双实例集成测试。
+- **R3-B1 事件总线**：Redis pub/sub 单通道 `${APP_CACHE_PREFIX}_AUTH_EVENTS_V1`；会话撤销 / authzVersion / client_policy / policy / OAuth SSE 事件；订阅端跳过自身 + 去重 60s；60s socket reconcile 兜底；双实例集成测试。
 - **R3-B2 清理任务**：RT 保留窗口、过期撤销批处理、孤儿会话、legacy 报告、`sys_log_auth` 保留期、策略脏行体检；统一 runner（锁 / dry-run / 失败计数 / 指标）；清理指标 `AUTH:CLEANUP:<job>`。
-- **既有并发串行化**：PG `pg_advisory_xact_lock` 用户级会话锁（commit `61f718be`，`refresh.repo.service.ts:33-51`），覆盖 refresh 轮换、按 sid 踢、全端登出、设备踢、改密 / security-policy 等写链；清理删除用 `FOR UPDATE SKIP LOCKED`。
-- **状态已 Redis 化的登录流**：OPAQUE 登录状态 / session key、OAuth state、login-intent 票（QR / 设备一键登录）、OTP 验证码 / 锁定、风控、限流（login-intent 自带 Redis Lua）、CAP 校验结果缓存均已走共享 Redis。
-
-**触发条件（满足任一才考虑启动）**：
-
-1. 单实例 api 成为容量 / 连接数 / CPU 瓶颈，需要横向扩容而不是继续垂直升级；
-2. 要求后端零停机滚动发布（当前 compose 重建有短暂空窗）；
-3. 迁移到 Kubernetes / 多节点 / 多可用区，或要求后端无单点故障（SLA / 合规）；
-4. 需要将 api 与 worker 独立跨主机部署并分别扩容；
-5. 压测证明单实例无法满足目标并发 / 可用性指标。
-
-> 仅为「提高吞吐」时可先做的非多实例手段：垂直升配、把 worker 独立出去（现状已支持 1 api + 1 worker）、优化慢查询 / 连接池。这些不需要本文清单，但**不要直接 `docker compose up --scale backend=2`**（见 §1、§5、§9）。
+- **既有并发串行化**：PG `pg_advisory_xact_lock` 用户级会话锁（`refresh.repo.service.ts`），覆盖 refresh 轮换、按 sid 踢、全端登出、设备踢、改密 / security-policy 等写链；清理删除用 `FOR UPDATE SKIP LOCKED`。
+- **状态已 Redis 化的登录流**：OPAQUE 登录状态 / session key（原子 GETDEL）、OAuth state、login-intent 票（QR / 设备一键登录）、OTP 验证码 / 锁定、风控、限流（login-intent 自带 Redis Lua）、CAP 校验结果缓存与 token 共享存储（`redis` 模式）均已走共享 Redis。
 
 ## 1. CAP 人机验证 token 存储
 
@@ -631,3 +635,65 @@ git grep -n "proxy_pass.*backend\\|upstream " -- deploy/nginx/conf.d
 # 迁移自动执行开关（应保持 false）
 git grep -n "synchronize\\|migrationsRun" -- apps/server/libs/db/src/pg.service.ts apps/server/apps/cli/src/data-source.cli.ts
 ```
+
+> 2026-12-17 提醒：上面这段是**评估期的只读复核命令**；当前代码已实现 `AUTH_CAP_TOKEN_STORE`、`app.setting.changed`
+> 发布、`[Instance]` 日志、socket `transports` 与 `upstreams.conf`，执行结果应与「评估期预期」相反；最新核对项见 §13.1。
+
+## 13. 2026-12-17 实施状态与发布运维检查单
+
+### 13.1 工程实现状态（已关闭 AU-18；ADR 0047）
+
+| 能力                     | 实现落点                                                                                                                                                                                                                                   | 验证 / 证据                                                                                                                                   |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| CAP 共享存储             | `apps/server/libs/security/src/cap/cap.storage.ts`、`cap.service.ts`；`AUTH_CAP_TOKEN_STORE=file \| redis`（prefix / TTL 上限 / 2s 超时 / GETDEL / fail-closed，不回退 file）                                                              | `libs/security/src/cap/__tests__/cap.storage.spec.ts`、`cap.service.spec.ts`；`multi-instance.auth.int-spec.ts` CAP 跨实例 / 断线 fail-closed |
+| 设置 / 策略跨实例失效    | `appSettings.cache.ts`（`app.setting.changed` + 重连清空 + 60s TTL）；`policy-center-runtime.cache.ts`（`auth.policy.changed` + 重连 + 2s TTL）；`client-policy.service.ts`（`auth.client_policy.changed` / `auth.policy.changed` + 重连） | `appSettings.cache.spec.ts`、`policy-center-runtime.cache.spec.ts`、`client-policy.readiness.spec.ts`、`multi-instance.auth.int-spec.ts`      |
+| OPAQUE state 原子消费    | `apps/server/libs/cache/src/service/opaque.cache.ts` 的 `takeOpaqueServerStateCache`（GETDEL）                                                                                                                                             | `opaque-boundary.api-spec.ts` 并发 finish / 重放；`multi-instance.auth.int-spec.ts` 双实例并发 state                                          |
+| 实例身份 / 日志          | `resolveAuthEventBusConfig()`：instanceId / role / channel 派生；`apps/server/apps/api/src/main.ts` / worker `formatInstanceSummary`；winston `instanceId` / `role`                                                                        | `libs/config/src/__tests__/auth-runtime-summary.spec.ts`、`event-bus` 单测、`fresh-startup-logs.server-e2e.spec.ts`                           |
+| worker 心跳              | `apps/server/libs/cache/src/service/worker-heartbeat.service.ts`（`AUTH:WORKER:HEARTBEAT`，15s / 45s TTL；关闭删键）                                                                                                                       | `worker-heartbeat.service.spec.ts`                                                                                                            |
+| socket / nginx / compose | `apps/admin/src/socket/index.ts` 固定 websocket；`deploy/nginx/conf.d/{upstreams,api,frontend}.conf`；`deploy/docker-compose.yml` 注释（CAP 模式、日志目录、worker 单副本）                                                                | 配置审查 + 三端 / 本地验证；真实 LB 拓扑待 staging                                                                                            |
+| 活跃会话 / 监控基线      | `libs/observability/src/metrics/session.metrics.ts`（scrape 时 PG 聚合）；`libs/auth/src/modules/policy-center/policy-center.observation.ts` 与 CLI；`deploy/monitoring/{prometheus.yml,alerts.yml,dashboard.json}`                        | `session.metrics.spec.ts`、`policy-center.observation*.spec.ts`、`auth:observation:report`；Prometheus 生产抓取待运维                         |
+| 优化 / 降级              | admin socket 固定 websocket；事件总线重连回调清缓存；`AUTH_EVENT_BUS_ENABLED=false` 退化进程内；单实例 `file` 默认保持兼容                                                                                                                 | 双实例 + 单实例回归（`multi-instance.auth.int-spec.ts` 末例）                                                                                 |
+
+### 13.2 触发条件（仍有效）
+
+1. 单实例 api 成为容量 / 连接数 / CPU 瓶颈，需要横向扩容而不是继续垂直升级；
+2. 要求后端零停机滚动发布；
+3. 迁移到 Kubernetes / 多节点 / 多可用区，或要求后端无单点故障（SLA / 合规）；
+4. 需要将 api 与 worker 独立跨主机部署并分别扩容；
+5. 压测证明单实例无法满足目标并发 / 可用性指标。
+
+> 仅为提高吞吐时可先做的非多实例手段：垂直升配、独立 worker（1 api + 1 worker）、优化慢查询 / 连接池；这些不需要多副本。
+
+### 13.3 发布前外部检查单（未执行，不声称通过）
+
+- [ ] **拓扑**：确定 api 副本数、worker 单副本、共享 PG / Redis 拓扑与故障域；确认 LB 健康检查与摘流。
+- [ ] **配置一致性**：所有 api 副本同一 `APP_CACHE_PREFIX` / Redis DB / `AUTH_CAP_TOKEN_STORE=redis`（或全 file 单实例）；
+      同一事件总线开关、`AUTH_ADMISSION_MODE`、密钥 / key ring（新 key 先放全副本 previous → 重启 → 再切 current）、
+      `APP_TRUST_PROXY_HOPS`；禁止副本间 CAP / 总线混合模式。
+- [ ] **nginx / LB**：把全部 api 与 socket 副本加入 `upstreams.conf`（或服务发现）；SSE location 保持 `proxy_buffering off` /
+      长超时 / 安全头；LB 前置时配置 nginx `set_real_ip_from` / `real_ip_header` 或与 `APP_TRUST_PROXY_HOPS` 对齐，
+      验证伪造 XFF 不影响限流 / 风控 / 审计真实 IP。
+- [ ] **Socket 产品决策**：确认是否只需要认证撤销跨实例（现有总线 + reconcile 足够）；若业务需要房间广播
+      （监控强退 / lock / unlock 等 `sendToUserRoom` 跨实例），再立项引入 `@socket.io/redis-adapter` 并演练。
+- [ ] **日志 / 心跳监控**：同机多 api 不能共用日志目录（按实例隔离或 stdout 集中采集）；监控检查
+      `${APP_CACHE_PREFIX}_AUTH:WORKER:HEARTBEAT` 存在 / TTL；Prometheus 抓取全部 api target，告警规则按
+      Counter `sum by (job)`、共享 Gauge `max by (job)`、实例 Gauge 保留 `instance`。
+- [ ] **staging 演练**：按 §11 执行 D1–D14（跨副本踢人 / 总线故障 / 策略重载 / 清理并发 / Redis 抖动 / CAP 跨副本 /
+      setting 跨实例 / 限流跨副本 / 滚动 & 金丝雀 / worker 故障 / 迁移并行 / LB 真实 IP / 优雅下线 / 指标日志审计关联），
+      记录期望 / 实际 / 耗时 / 回滚。
+- [ ] **滚动与回滚**：确认 schema expand→switch→contract 兼容；先 worker 契约再 api 滚动；回滚矩阵全副本一起切；
+      准备上一 tag 回退与 nginx upstream 摘流步骤。
+- [ ] **30 天生产观察**：按 Runbook §5.2/§5.5 接线生产 Prometheus / Grafana 告警与看板；观察期结束用只读
+      `auth:observation:report` 评估，晋升 enforce 必须显式 mode 变更（reason + expectedVersion + 审计）；不接受自动晋升。
+- [ ] **清理与保留期**：确认 `auth.cleanup.retention` 策略值（默认 RT 7 天 / 审计 180 天 / dry-run false）、首周 dry-run 与
+      worker 清理锁；旧 `app_setting` 迁移键物理清理、`app-password-v1` 旧行宽限期清理按运维窗口执行。
+- [ ] **结果回填**：把演练与环境结果写入本页 / [三端手册](../monorepo/three-end-closed-loop-verification.md) /
+      [最终收口计划](./auth-permission-audit-final-closure-plan.md)；未执行项保持「待执行」。
+
+### 13.4 已知单实例运维 caveat
+
+- `AUTH_CAP_TOKEN_STORE` 默认 `file`：保留 `cap_data` 卷避免单实例重建丢未消费 token；切 `redis` 后该卷不需要。
+- `AUTH_EVENT_BUS_ENABLED=false` 或总线断线时：本地撤销仍执行，跨实例靠 60s reconcile + 2s / 60s TTL；OAuth SSE
+  跨实例投递需总线可用（不可用需 sticky 或单实例）。
+- worker 仍建议单副本（ADR 0025）：cron 有 Redis try-lock，但 bootstrap 预热无锁，多 worker 会重复启动任务 / 放大压力；心跳可发现 worker 是否存活。
+- 同机多 api 副本必须隔离日志目录或走集中采集；`deploy/docker-compose.yml` 默认 `./logs` 单实例假设。

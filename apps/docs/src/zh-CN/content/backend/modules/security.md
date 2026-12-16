@@ -334,7 +334,10 @@ cap.js 本身的接入方式、前端 widget 的挑战/兑换两段、以及 401
 ### 4.3 Risk
 
 前置（pre-auth）与后置（post-auth）分别计算加权分，综合分是两者的 **50/50** 平均；
-等级阈值 `CRITICAL >= 0.8`、`HIGH >= 0.6`、`MEDIUM >= 0.3`，其余 LOW。
+等级阈值与各因子阈值由 `SecurityRiskConfigService.resolveThresholds()` 从 Policy Center
+`auth.risk.thresholds`（preview 族）解析，代码默认 `CRITICAL >= 0.8`、`HIGH >= 0.6`、`MEDIUM >= 0.3`、
+其余 LOW；observe 期间候选值不生效但会按是否收紧记录 `would_apply` / `would_deny`，enforce 才应用，
+读取失败 / 越界回落代码默认。失败登录阈值、IP / 设备 / 用户限流阈值、设备新鲜度与用户设备不活跃天数同源。
 
 | 阶段      | 因子（括号为权重）                                                                                                                                                                                                                                                                                                                                                                         |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -397,7 +400,9 @@ User 0.2、UserDevice 0.3。
 - 永久黑名单键 `app.global.ipBlackList`（JSON 数组）**2026-12-16 起权威存储在 Policy Center
   `sys_policy_value`**，经 `APP:SETTING` 缓存投影供 `getAppSettings()` / IP Guard 读取；运行时写入经
   `IWalnutAdminBlacklistRepository` 端口走 `PolicyCenterService.updateFamilyValueSystem`（系统 actor +
-  revision + 缓存投影），不再写 `app_setting`；旧库遗留 `app_setting` 行只作兼容回读。临时黑名单是
+  revision + 缓存投影），不再写 `app_setting`；`app.global.*` 等安全族为 `enforce-only`，接受
+  `app.global.ipBlackList` 的 observe 模式会被拒（40099）；旧库遗留 `app_setting` 迁移键行已不再回读 / 投影
+  （`APP:SETTING` 只来自 Policy Center）。临时黑名单是
   Redis `risk:ip_blacklist:<normalizedIp>`，TTL 1800 秒，IPv6 的冒号会替换为下划线，本地 IP 统一
   `127.0.0.1`。
 - 黑名单路径：`WALNUT_ADMIN_PERMANENT_BLACKLIST_PATHS`（`/admin`、`/wp-admin`、`/.env` 等）。
@@ -445,10 +450,13 @@ User 0.2、UserDevice 0.3。
   自此真实生效。
 - **P2-11（已修复，2026-10-29）**：nonce 去重改为单命令 `SET NX EX`，并发同 nonce 恰一通过
   （guard-matrix 新增 `Promise.all` 双请求用例）。
-- **P2-15（已修复，2026-10-28；2026-12-16 迁移）**：永久 IP 黑名单键 `app.global.ipBlackList`
+- **P2-15（已修复，2026-10-28；2026-12-16 运行期/迁移更新）**：永久 IP 黑名单键 `app.global.ipBlackList`
   已随 `app_setting` 迁移迁入 Policy Center `sys_policy_value`（seed 仅保留 5 个前端配置键，
   `lint:seed` 禁止迁移键回流入 seed）；运行时写入经端口走 `PolicyCenterService.updateFamilyValueSystem`。
-  旧库遗留 `app_setting` 行仅作兼容回读来源。
+  旧库遗留 `app_setting` 迁移键行不再回读（`APP:SETTING` 投影只来自 Policy Center），安全族恒 enforce。
+- **Policy Center 运行期语义（2026-12-16）**：`auth.risk.thresholds` 为 preview 族，风控消费方统一经
+  `SecurityRiskConfigService.resolveThresholds()`；observe 不改变安全判定（只记录 `would_apply` / `would_deny`
+  与指标 / 去重日志），enforce 应用候选阈值；`app.global.*` / `auth.client-policy` 等安全族 `enforce-only`。
 - **P2-12（已修复，2026-10-28）**：踢下线（force-quit / admin-kick）在撤 RT 之外，事务
   提交后按设备清 `AUTH:SESSIONS` / `AUTH:MFA:VERIFIED`（P2-3 后设备维度权限缓存已无读写方，
   不再清）；配合 JWT 会话键校验，旧 AT 立即失效。

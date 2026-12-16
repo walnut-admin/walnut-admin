@@ -1,6 +1,8 @@
 # Auth 全链路交付路线图（2026-12-12）
 
-> **状态**：当前执行路线图 · 2026-12-12 按所有者口径重排。
+> **状态**：工程执行收口与最终验证完成 · 2026-12-12 按所有者口径重排 · **2026-12-17 收口更新**（`AU-01..AU-33` 全部关闭；
+> 最终自动化验证与三端最终闭环已完成并留证，证据在 gitignored `verification-artifacts/2026-12-17-auth-closure/`；
+> 外部发布门禁见 [最终收口计划](./auth-permission-audit-final-closure-plan.md)）。
 > **定位**：把 Auth 从「内核能力已具备」推进到「所有端、所有登录方式、扫码与快捷登录在同一条真实链路上可交付」。
 > 本文只写**顺序、依赖、验收、回滚与风险**；接口、DTO、数据流、错误码与文件面仍以各专项计划为准。
 >
@@ -19,15 +21,26 @@
 > **边界**：本文不改代码、不改其他计划正文、不 commit / push；不打印 secret / token / 设备标识全值；
 > 需要数量时以对应门禁或扫描结果为准，不写会腐烂的计数。
 >
-> **2026-12-16 最终新波次追记（工作区未提交）**：miniapp WXWebAssembly 全量上线（`cap-wx` +
+> **2026-12-16 最终新波次追记（既有新波次已提交本地分支，未 push；运行期 / 配置 / 测试波次工作区未提交）**：miniapp WXWebAssembly 全量上线（`cap-wx` +
 > `opaqueClient:true`，CAP 等价例外 / 2027 门禁移除；DevTools 闭环通过，iOS / Android 真机待人工）；
 > 严格 `opaque-v1`；Policy Center v1 后端 + Admin UI（`/system/policy-center` 五 tab / FamilyEditor /
-> CodeMirrorMerge diff / 回滚 / 模式 / 例外 / simulate / 菜单 + locale seed）+ `app_setting` 迁移 16 键
-> （observe 决策分支仍 enforce-only）；env / config 治理 Phase 0（`env-registry`、旧开关与 `AUTH_CLIENT_*` / TTL /
-> reuse grace / device trust env 移除）；详见 [ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)—
-> [ADR 0046](../adr/0046-backend-env-config-governance.md)、[realm 计划 §12.4](./auth-realm-capability-unification-plan.md#implementation-status)、
+> CodeMirrorMerge diff / 回滚 / 模式 / 例外 / simulate / 菜单 + locale seed）+ `app_setting` 迁移 16 键；
+> 运行期 / 配置 / 测试波次补齐 `observeStrategy`（preview 五族 / 安全族 enforce-only）、`PolicyCenterRuntimeService`、
+> 五族消费接线、cleanup / event-bus / 身份过渡 env 退役、实例身份派生、legacy 回读移除、观察评估只读、simulate
+> observation 与真实后端测试扩面（首批发现 3 个缺陷并修复、`it.fails` 转正）；env / config 治理 Phase 0–2
+> （`env-registry` 91 活跃 + 24 retired）；详见 [ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)—
+> [ADR 0046](../adr/0046-backend-env-config-governance.md)、[决策 O-13](./auth-module-audit-2026-12-15-decisions.md#o-13)、
+> [realm 计划 §12.4](./auth-realm-capability-unification-plan.md#implementation-status)、
 > [app_setting 迁移计划](./auth-config-policy-center-migration-plan.md)、[env 治理计划](./backend-env-config-governance-plan.md)
 > 与 [夜间任务留痕](./overnight-worklog.md)。
+
+> **2026-12-17 最终收口追记**：2026-12-16/17 收口波次完成 AU-01..04 架构收敛、AU-09 TOTP（永不重显 / 备用码 /
+> 防重放）、AU-19 app 账号互联 / app MFA / 资料扩展、AU-18 多实例工程前置、AU-17 桌面 D4b、Q4/Q5 正式
+> won't-do、AU-23 测试命名 / `test:security` 最终 39 specs / 321 tests、AU-25 fresh 启动 / fresh-seed 投影修复与 AU-30 观察 CLI / 监控基线；
+> 最终全量验证与三端最终闭环证据见 [三端闭环手册](../monorepo/three-end-closed-loop-verification.md) §8 与
+> [最终收口计划](./auth-permission-audit-final-closure-plan.md) §4；真实多副本 / 30 天观察 /
+> 真机 / LNA / SmartScreen 等外部发布门禁与 `prepush` / push / commit 未执行，不声称完成。见 [决策 O-14..O-26](./auth-module-audit-2026-12-15-decisions.md)
+> 与 [最终收口计划](./auth-permission-audit-final-closure-plan.md)。
 
 ## 0. 2026-12-12 口径（先读）
 
@@ -169,20 +182,20 @@ sequenceDiagram
 > 状态口径：**已完成（工作区）** 表示代码与测试已在工作区通过、尚未提交或合并；
 > 提交状态以 `git status` / `git log` 为准。**在途** 表示已有部分文件，但批次验收未闭合。
 
-| 领域              | 已完成 / 已具备                                                                                                                                                                                                                                  | 证据与备注                                                                                                                                                                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 服务端认证内核    | 登录、刷新、会话、MFA、授权、数据权限主路径；AT + RT 行级轮换、Redis 在线会话、绝对 TTL、reuse detection、按 sid 踢与全端登出                                                                                                                    | `libs/auth/src/modules/**`、`libs/guards/src/guards/**`、既有 API/integration                                                                                                                                                                                                   |
-| 多端三维模型      | `realm` / `clientType` / `deviceId` 进 AT / RT / 会话 / 审计；`auth_client_policy` 端策略；40121–40124                                                                                                                                           | `packages/platform-any/contract/src/client.ts`、迁移与集成测试                                                                                                                                                                                                                  |
-| R1 生产化收口     | 强制开关、key ring / kid、高角色 step-up、admin AT 内存化与刷新恢复、CSRF/存储边界结论、日志脱敏门禁、`test:security` 与 runbook                                                                                                                 | [R1 计划](./auth-r1-production-hardening-plan.md) 的实施/Review 记录                                                                                                                                                                                                            |
-| R2 授权与策略管理 | 批次 A 策略 CRUD + 契约 + 审计；批次 B 权限匹配器下沉、执行级矩阵、数据权限边界、RLS 补强、Provider 扩展                                                                                                                                         | [R2 计划](./auth-r2-policy-management-plan.md) 的实施/Review 记录                                                                                                                                                                                                               |
-| R3-B0 观测地基    | 指标注册表、`/internal/metrics`、登录 / 4012x / RT reuse / authzVersion / policy cache 指标、标签白名单                                                                                                                                          | [R3 计划](./auth-r3-multi-instance-observability-plan.md) 的 B0 记录                                                                                                                                                                                                            |
-| Auth 内核 K0/K1   | 请求级 `AuthContext`、JWT facts、`RealmGuard` observe（零行为变化）、admission 指标与边界 drift spec                                                                                                                                             | [K 计划](./auth-kernel-refactor-plan.md)、[夜间留痕](./overnight-worklog.md)                                                                                                                                                                                                    |
-| S1–S5 / T1 修复   | 设备与 visitor 越权、CRUD/类级权限覆盖、MFA/OPAQUE 限流与日志、40109 自愈、OAuth 指标、auth api-spec 收集失败                                                                                                                                    | [夜间留痕](./overnight-worklog.md) 的修复批次记录                                                                                                                                                                                                                               |
-| app realm 计划    | 账号密码 + 手机 OTP + 邮箱 OTP 的接口、数据流、错误码、测试矩阵与 B2/B3/B4 批次已落地（后端 OTP / app 密码、小程序 OTP 登录页与密码 tab）                                                                                                        | [App realm 计划](./auth-app-realm-otp-plan.md)                                                                                                                                                                                                                                  |
-| 扫码 / 设备计划   | login intent 状态机与 QR / device 端点、桌面深链 / loopback / 设备密钥已落地（Q0–Q3、H0/H1/H2/H4、D0–D3、D4a；D4a Web 侧真实 e2e 已补 4 passed）；小程序 DevTools automator 10/10（含扫码 mock）；Q-App / Q4 / M3 未开始，D4b 条件批准 / blocked | [自建扫码计划](./self-built-qr-device-login-plan.md)                                                                                                                                                                                                                            |
-| 小程序历史        | weapp-vite 迁移与登录页已落地；微信 Batch A/B 有历史实现；**微信高级生态已取消；基础 openid 模块 / 表 / 绑定 / 小程序 openid 登录保留，默认关闭**                                                                                                | [小程序微信计划（历史）](./auth-miniapp-wechat-plan.md)、[小程序路线图](./miniapp-roadmap.md)                                                                                                                                                                                   |
-| 桌面壳            | loopback 静态服务 + `/api` `/socket` 反代（固定端口 47821–47823 已落地）；deep link 已注册协议并完成解析 / 白名单 / 冷启动排队；本地发现面 `/v1/desktop/*` 与设备密钥原语已落地                                                                  | `apps/desktop/src/main/loopback.ts`、`deeplink.ts`、`local-api.ts`、`device-key.ts`                                                                                                                                                                                             |
-| 测试基建          | 真实 server-e2e 底座已完成（T）：真实子进程 + 真实 HTTP + 隔离 PG/Redis + 全链矩阵                                                                                                                                                               | 集成测试按轮隔离 PG 库与 Redis 逻辑库 / 键前缀；e2e 有真实后端进程、独立 PG/Redis 栈与 baseline；`server-e2e` 已有真实子进程 + 真实 HTTP + 隔离 PG/Redis 的底座与全链矩阵；证据：`apps/server/apps/api/test/integration/`、`apps/server/apps/api/test/server-e2e/`、`apps/e2e/` |
+| 领域              | 已完成 / 已具备                                                                                                                                                                                                                                                                                                                   | 证据与备注                                                                                                                                                                                                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 服务端认证内核    | 登录、刷新、会话、MFA、授权、数据权限主路径；AT + RT 行级轮换、Redis 在线会话、绝对 TTL、reuse detection、按 sid 踢与全端登出                                                                                                                                                                                                     | `libs/auth/src/modules/**`、`libs/guards/src/guards/**`、既有 API/integration                                                                                                                                                                                                   |
+| 多端三维模型      | `realm` / `clientType` / `deviceId` 进 AT / RT / 会话 / 审计；`auth_client_policy` 端策略；40121–40124                                                                                                                                                                                                                            | `packages/platform-any/contract/src/client.ts`、迁移与集成测试                                                                                                                                                                                                                  |
+| R1 生产化收口     | 强制开关、key ring / kid、高角色 step-up、admin AT 内存化与刷新恢复、CSRF/存储边界结论、日志脱敏门禁、`test:security` 与 runbook                                                                                                                                                                                                  | [R1 计划](./auth-r1-production-hardening-plan.md) 的实施/Review 记录                                                                                                                                                                                                            |
+| R2 授权与策略管理 | 批次 A 策略 CRUD + 契约 + 审计；批次 B 权限匹配器下沉、执行级矩阵、数据权限边界、RLS 补强、Provider 扩展                                                                                                                                                                                                                          | [R2 计划](./auth-r2-policy-management-plan.md) 的实施/Review 记录                                                                                                                                                                                                               |
+| R3-B0 观测地基    | 指标注册表、`/internal/metrics`、登录 / 4012x / RT reuse / authzVersion / policy cache 指标、标签白名单                                                                                                                                                                                                                           | [R3 计划](./auth-r3-multi-instance-observability-plan.md) 的 B0 记录                                                                                                                                                                                                            |
+| Auth 内核 K0/K1   | 请求级 `AuthContext`、JWT facts、`RealmGuard` observe（零行为变化）、admission 指标与边界 drift spec                                                                                                                                                                                                                              | [K 计划](./auth-kernel-refactor-plan.md)、[夜间留痕](./overnight-worklog.md)                                                                                                                                                                                                    |
+| S1–S5 / T1 修复   | 设备与 visitor 越权、CRUD/类级权限覆盖、MFA/OPAQUE 限流与日志、40109 自愈、OAuth 指标、auth api-spec 收集失败                                                                                                                                                                                                                     | [夜间留痕](./overnight-worklog.md) 的修复批次记录                                                                                                                                                                                                                               |
+| app realm 计划    | 账号密码 + 手机 OTP + 邮箱 OTP 的接口、数据流、错误码、测试矩阵与 B2/B3/B4 批次已落地（后端 OTP / app 密码、小程序 OTP 登录页与密码 tab）                                                                                                                                                                                         | [App realm 计划](./auth-app-realm-otp-plan.md)                                                                                                                                                                                                                                  |
+| 扫码 / 设备计划   | login intent 状态机与 QR / device 端点、桌面深链 / loopback / 设备密钥已落地（Q0–Q3、H0/H1/H2/H4、D0–D3、D4a/D4b；D4a Web 侧真实 e2e 4 passed）；小程序 DevTools automator 10/10（含扫码 mock）；**2026-12-17 收口**：D4b 已实现（ADR 0049），Q-App 由中立 QR 取代，Q4/Q5 正式 won't-do，M3 商店发布本轮不做 / 真机人工门禁 AU-22 | [自建扫码计划](./self-built-qr-device-login-plan.md)                                                                                                                                                                                                                            |
+| 小程序历史        | weapp-vite 迁移与登录页已落地；微信 Batch A/B 有历史实现；**微信高级生态已取消；基础 openid 模块 / 表 / 绑定 / 小程序 openid 登录保留，默认关闭**                                                                                                                                                                                 | [小程序微信计划（历史）](./auth-miniapp-wechat-plan.md)、[小程序路线图](./miniapp-roadmap.md)                                                                                                                                                                                   |
+| 桌面壳            | loopback 静态服务 + `/api` `/socket` 反代（固定端口 47821–47823 已落地）；deep link 已注册协议并完成解析 / 白名单 / 冷启动排队；本地发现面 `/v1/desktop/*` 与设备密钥原语已落地                                                                                                                                                   | `apps/desktop/src/main/loopback.ts`、`deeplink.ts`、`local-api.ts`、`device-key.ts`                                                                                                                                                                                             |
+| 测试基建          | 真实 server-e2e 底座已完成（T）：真实子进程 + 真实 HTTP + 隔离 PG/Redis + 全链矩阵                                                                                                                                                                                                                                                | 集成测试按轮隔离 PG 库与 Redis 逻辑库 / 键前缀；e2e 有真实后端进程、独立 PG/Redis 栈与 baseline；`server-e2e` 已有真实子进程 + 真实 HTTP + 隔离 PG/Redis 的底座与全链矩阵；证据：`apps/server/apps/api/test/integration/`、`apps/server/apps/api/test/server-e2e/`、`apps/e2e/` |
 
 ## 3. 批次表
 
@@ -262,7 +275,7 @@ sequenceDiagram
 | D2   | 桌面主进程：直连 summary + 验签、原生确认框、签名（H4 原语）、深链解析（H1）、IPC；壳内 detail / attach / approve                                              | D1、H1、D0                                                                          | 服务端 + 桌面端技术闭环（集成测试 / 手工 harness）：原生确认框只展示服务端签名摘要；renderer 伪造展示字段被忽略；签名错误 / 过期 / 不匹配拒绝；确认端不返回 token | 服务端 `app.auth.deviceLogin=0`；入口隐藏   | **已完成**                                                                       |
 | D4a  | 深链-only Web UI（解锁深链一键登录）：创建 intent、打开 `walnut-admin://auth/device`、claim 轮询、40109、OTP / 密码降级；e2e 双 context                        | D2、D0、H1                                                                          | e2e：Web 创建 intent → 深链 → 桌面确认 → claim → admin-web 会话；未安装桌面端 / 用户取消 / 超时降级到密码或 OTP；40109 提示；不弹假确认                           | `app.auth.deviceLogin=0`；入口隐藏          | **已完成（Web 侧真实 e2e 4 passed；OS 深链 / Electron 原生确认等仍待人工证据）** |
 | D3   | loopback 探测与唤醒：固定端口列表、`/v1/desktop/intent`、限流、Sec-Fetch-Site 记录                                                                             | D2、H2                                                                              | desktop 单测 + curl 冒烟：端口回退；LNA 权限态；202 状态；未知 Origin 无 ACAO；`Sec-Fetch-Site: cross-site` 记录；不判身份                                        | `DESKTOP_LOCAL_API=0`                       | **已完成**                                                                       |
-| D4b  | loopback 探测 UI（条件批）：LNA 权限态、固定端口探测、202 状态、失败降级；复用 D4a 入口                                                                        | D3、D4a                                                                             | e2e + admin 单测：探测成功走一键登录；失败降级深链 / 密码 / OTP；权限拒绝有提示；不阻塞 D4a                                                                       | `DESKTOP_LOCAL_API=0` / 隐藏入口            | **blocked / 条件批准**（loopback 增强）                                          |
+| D4b  | loopback 探测 UI：LNA 权限态、固定端口探测、202 状态、失败降级、诊断页 / 兜底页；复用 D4a 入口                                                                 | D3、D4a                                                                             | e2e + admin 单测：探测成功走一键登录；失败降级深链 / 密码 / OTP；权限拒绝有提示；不阻塞 D4a                                                                       | `DESKTOP_LOCAL_API=0` / 隐藏入口            | **已实现（2026-12-17，ADR 0049）**；真实 LNA 弹窗 / OS 深链人工门禁待执行        |
 
 ### 3.7 K5 / K6 · R3 · 最终 Review
 
@@ -301,7 +314,8 @@ sequenceDiagram
 > 返回 `walnut-admin://auth/qr#t=<ticket>` + mock `/auth/qr/scan`，验证 confirm 阶段 / 短码 /
 > origin / 掩码账号 / ticket 上报）。仍未覆盖、留待人工：D4a 的 OS 协议真正唤起 Electron、桌面
 > 原生确认框、窗口焦点、托盘、DPAPI / Keystore 跨重启；小程序真机相机 / 相册选择 / 微信原生
-> 扫码 UI / 权限弹窗；D4b 仍未实现（blocked / 条件批准），真实 Chromium LNA 权限弹窗需人工。
+> 扫码 UI / 权限弹窗；D4b 已于 2026-12-17 实现（ADR 0049），真实 Chromium LNA 权限弹窗 / OS 深链 /
+> SmartScreen 仍为人工发布门禁（AU-22）。
 
 ### 3.8 执行顺序（关键路径）
 
@@ -419,9 +433,9 @@ flowchart TB
 
 > 本节**不是批次**，不排期、不改变 §3.1–§3.7 的顺序与状态；只有触发条件成立时才进入评估。
 
-| 项  | 名称                | 状态           | 触发条件                                                         | 依赖                     | 边界与说明                                                                                                                                                                                                                    |
-| --- | ------------------- | -------------- | ---------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Q5  | 扫码抗截图 / 抗翻拍 | backlog / 后期 | 生产出现扫码劫持、截图传播、冒充确认的真实风险，或所有者明确要求 | Q3 + M2 真实扫码链路稳定 | [调研](../industry-research/qr-screenshot-photo-protection-research.md)；**不把截屏检测当安全边界**；P0 仍是短 TTL + 一次性 + 发起端绑定 + `matchCode` + 显式确认。抗截图 / 抗翻拍 / 相机-only 只能做风险提示或提高攻击成本。 |
+| 项  | 名称                | 状态                  | 触发条件                                                           | 依赖                     | 边界与说明                                                                                                                                                                                                                    |
+| --- | ------------------- | --------------------- | ------------------------------------------------------------------ | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Q5  | 扫码抗截图 / 抗翻拍 | 正式 won't-do（O-19） | 未来出现真实扫码劫持 / 截图传播 / 冒充确认风险或所有者要求时再评估 | Q3 + M2 真实扫码链路稳定 | [调研](../industry-research/qr-screenshot-photo-protection-research.md)；**不把截屏检测当安全边界**；P0 仍是短 TTL + 一次性 + 发起端绑定 + `matchCode` + 显式确认。抗截图 / 抗翻拍 / 相机-only 只能做风险提示或提高攻击成本。 |
 
 ## 4. 测试策略
 
@@ -495,7 +509,7 @@ flowchart LR
 - 小程序真机相机 / 相册选择 / 微信原生扫码 UI / 权限弹窗，以及真机登录、刷新、踢人、绝对过期；
 - admin-mobile Android 真机的安装、登录、扫码、相机权限；
 - Windows Electron 的深链冷启动、二次实例、原生确认框、窗口焦点、托盘、DPAPI / Keystore 跨重启、loopback 探测；
-- 真实 Chromium LNA 权限弹窗（D4b，未实现前仅登记）；
+- 真实 Chromium LNA 权限弹窗（D4b 已实现，弹窗本身仍为人工发布门禁）；
 - 真实短信 / 邮件至少各一次到达性验证（可用测试号码 / 测试邮箱，不记录凭据）。
 
 ### 4.6 门禁
@@ -545,7 +559,7 @@ pnpm walnut build:docs
 | 密码 KDF 依赖与 CPU DoS                                            | 新增原生依赖可能影响构建 / 审计；KDF 计算阻塞连接                                     | 优先 Argon2id，构建 / 审计不过则 scrypt；短事务读 identity，不在 KDF 期间持有连接；限流前置                                                                                                                                                                                       | B4                |
 | R3-B1 / R3-B2 已完成（剩余风险：极端时序 / 过期数据残留）          | 多副本踢人 / 策略失效在极端时序下仍非绝对；清理窗口内仍可能有短暂过期数据残留         | B1 事件总线 + reconcile 已落地；B2 清理任务 + 指标已落地；Q4 SSE 的前置（R3-B1）已满足                                                                                                                                                                                            | R3（已缓解）      |
 | 测试基建与真实端漂移                                               | 单测 / 集成绿但真实端失败（T1 的历史教训）                                            | T 建真实子进程与无 cookie 原生夹具；每批至少一条跨层用例；禁止用浏览器客户端冒充原生端                                                                                                                                                                                            | T                 |
-| 抗截图 / 抗翻拍是成本提升不是硬边界                                | 若当成安全需求，会得到误报高、可绕过、无法验收的控制；可能误伤相册测试与无障碍用户    | 只做风险提示 / 提高成本；P0 仍靠短 TTL + 一次性 + 发起端绑定 + `matchCode` + 显式确认；Q5 仅在真实风险或所有者要求时评估                                                                                                                                                          | Q5（backlog）     |
+| 抗截图 / 抗翻拍是成本提升不是硬边界                                | 若当成安全需求，会得到误报高、可绕过、无法验收的控制；可能误伤相册测试与无障碍用户    | 只做风险提示 / 提高成本；P0 仍靠短 TTL + 一次性 + 发起端绑定 + `matchCode` + 显式确认；Q5 正式 won't-do（O-19；真实风险出现再评估）                                                                                                                                               | Q5（won't-do）    |
 
 ## 6. 与历史微信文档的关系
 
