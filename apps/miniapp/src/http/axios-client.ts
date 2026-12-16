@@ -25,7 +25,7 @@ import {
 import { buildMiniAppSignHeaders, ensureSignKey } from '@/api/wechat-sign'
 import { LOCALE_STORAGE_KEY } from '@/i18n/locale-key'
 import { getCurrentRoute, isLoginRoute, reLaunchToLogin } from '@/pages/login/guard'
-import { MiniAppHttpError, unwrapEnvelope } from './http-client'
+import { MiniAppHttpError, MiniAppSignChannelUnavailableError, unwrapEnvelope } from './http-client'
 
 /**
  * axios 传输层（小程序），**实例与拦截器挂载由 `@walnut/http` 提供**（上收
@@ -66,21 +66,33 @@ const REFRESHABLE_AUTH_ERROR_CODES: ReadonlySet<number> = new Set([
 
 /**
  * 终态认证错误：不能靠 refresh 自愈，必须清态回登录。
- * 40121/40122 是端不匹配（换端重登），40123/40124 是会话绝对过期 / RT 重用
+ * 40121 是端不匹配（换端重登），40123/40124 是会话绝对过期 / RT 重用
  * （服务端已撤销会话）。
+ *
+ * 40122「当前端不允许」**不是**会话终态（对齐 mobile-app）：服务端尚未对该端开放
+ * 某端点 / sign 通道 / 端策略停用时都会回 40122，但 AT/RT/signKey 仍有效；按终态
+ * 清态会把正在使用的能力探测（MFA / QR）或业务请求直接踢回登录页。这里保留会话，
+ * 原样抛给页面显示明确的能力拒绝文案。
  */
 const TERMINAL_AUTH_ERROR_CODES: ReadonlySet<number> = new Set([
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH,
-  WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED,
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED,
 ])
 
-/** 40121/40122 的 RT 仍现役：只清本地会让同设备重登撞 40109，尽量先撤服务端。 */
+/** 40121 的 RT 仍现役：只清本地会让同设备重登撞 40109，尽量先撤服务端。 */
 function shouldRevokeServerSessionOnTerminalAuthError(code: number): boolean {
+  return code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH
+}
+
+/** 40122（含 signKey 签发被拒的包装错误）：能力拒绝，不是会话终态。 */
+function isClientNotAllowedError(error: unknown): boolean {
+  if (error instanceof MiniAppSignChannelUnavailableError) {
+    return error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED
+  }
   return (
-    code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH ||
-    code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED
+    error instanceof MiniAppHttpError &&
+    error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED
   )
 }
 
@@ -103,19 +115,6 @@ const SIGN_FREE_URLS: ReadonlySet<string> = new Set([
   AuthRoutes.SIGNOUT,
   SecurityRoutes.SIGN_MINIAPP_KEY,
   SystemEndpointRoutes.DEVICE_INITIAL,
-])
-
-/**
- * 40122「当前端不允许」的**能力探测端点**：MFA / QR 确认是 admin 能力，服务端尚未
- * 放开 miniapp 时必然返回 40122。这些端点不能按「换端重登」终态处理 —— 否则页面
- * 还没渲染失败文案就被踢回登录页，且会误撤仍然有效的 app realm 会话。
- */
-const CLIENT_NOT_ALLOWED_PASSTHROUGH_URLS: ReadonlySet<string> = new Set([
-  AuthRoutes.MFA_STATUS,
-  AuthRoutes.MFA_VERIFY,
-  SystemEndpointRoutes.USER_MFA_TOTP_VERIFY,
-  AuthRoutes.QR_SCAN,
-  AuthRoutes.QR_CONFIRM,
 ])
 
 /** 当前语言偏好（storage 唯一真源；单测 / 非小程序环境回落 zh_CN）。 */
@@ -192,7 +191,10 @@ function refreshAccessToken(): Promise<AuthTokenPayload> {
       }
       return res
     } catch (error) {
-      if (getAccessToken() === accessTokenAtStart) endAuthSession()
+      // 40122 是能力拒绝（端 / 通道未开放），会话本身仍有效：不能清态（对齐 mobile-app）。
+      if (!isClientNotAllowedError(error) && getAccessToken() === accessTokenAtStart) {
+        endAuthSession()
+      }
       throw error
     } finally {
       refreshPromise = null
@@ -250,7 +252,9 @@ const requestInterceptors: NonNullable<AxiosTransformers['requestInterceptors']>
         }),
       )
     } catch (error) {
-      endAuthSession()
+      // 签发 signKey 被 40122 拒绝 = 端能力拒绝：保留 AT/RT/signKey，抛明确错误给上层；
+      // 其余签发失败（40112 等）仍按会话不可用处理。
+      if (!isClientNotAllowedError(error)) endAuthSession()
       throw error
     }
   }
@@ -259,10 +263,9 @@ const requestInterceptors: NonNullable<AxiosTransformers['requestInterceptors']>
 }
 
 /**
- * 信封拦截器：唯一解包点；`Axios.request<T>` 返回业务 data（与 admin 同接缝）。
- * 401 处理放在这里而不是 `responseInterceptorsCatch`（错误是本拦截器抛的）。
- * 分流：40101/40120 刷新一次重放；刷新自身失败 / 终态 40121-40124 / 40102、40100
- * 清 AT + RT 回登录；40121/40122 先 best-effort 撤服务端 RT（避免重登撞 40109）。
+ * 信封拦截器：唯一解包点；`Axios.request<T>` 返回业务 data。401 分流：40101/40120
+ * 刷新重放；刷新失败 / 终态 40121/40123/40124 / 40102、40100 清态回登录；40121 先
+ * best-effort 撤服务端 RT；40122 能力拒绝保留会话 / signKey 原样抛给页面（对齐 mobile-app）。
  */
 const responseInterceptors: NonNullable<AxiosTransformers['responseInterceptors']> = async (
   response,
@@ -341,13 +344,10 @@ const responseInterceptors: NonNullable<AxiosTransformers['responseInterceptors'
       throw error
     }
 
-    // 能力探测端点（MFA / QR 确认）的 40122 是「端未开放」而不是会话终态：
-    // 原样抛给页面显示明确文案，不清 AT/RT、不 reLaunch。
-    if (
-      code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED &&
-      typeof config?.url === 'string' &&
-      CLIENT_NOT_ALLOWED_PASSTHROUGH_URLS.has(config.url)
-    ) {
+    // 40122（当前端不允许 / 端策略停用 / 通道未开放）是能力拒绝，不是会话终态：
+    // 保留 AT/RT/signKey，原样抛给页面显示明确文案（能力探测端点、signKey 签发与普通
+    // 业务请求同一口径；对齐 mobile-app）。
+    if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED) {
       throw error
     }
 
@@ -374,7 +374,7 @@ const responseInterceptors: NonNullable<AxiosTransformers['responseInterceptors'
 }
 
 /**
- * 终态错误的 best-effort 撤会话：40121/40122 时服务端 RT 仍现役，不撤会让同设备
+ * 终态错误的 best-effort 撤会话：40121 时服务端 RT 仍现役，不撤会让同设备
  * 重新登录撞 40109（重复认证）。失败不阻断本地清态。
  */
 async function revokeServerSessionQuietly(): Promise<void> {

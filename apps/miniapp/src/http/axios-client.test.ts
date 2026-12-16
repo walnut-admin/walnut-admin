@@ -1,4 +1,3 @@
-import type { MiniAppHttpError } from './http-client'
 import {
   AuthRoutes,
   ClientType,
@@ -28,6 +27,7 @@ import {
 } from '@/api/wechat-sign'
 import { hmacSha256Hex } from '@/utils/hmac-sha256'
 import { axiosInstance, httpClient, miniappAxiosConfig } from './axios-client'
+import { MiniAppHttpError, MiniAppSignChannelUnavailableError } from './http-client'
 
 /**
  * axios 传输层的**接缝测试**：不 mock `axios` 模块（共享 vitest 预设 `isolate: false`，
@@ -395,7 +395,6 @@ describe('40120 刷新与 40121-40124 终态登出', () => {
 
   it.each([
     [WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH, true],
-    [WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED, true],
     [WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED, false],
     [WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED, false],
   ])('终态错误 %i ⇒ 清 AT/RT 并 reLaunch 登录页（撤会话=%s）', async (code, shouldRevoke) => {
@@ -452,6 +451,86 @@ describe('40120 刷新与 40121-40124 终态登出', () => {
     expect(getRefreshToken()).toBe('current-jti')
     expect(reLaunch).not.toHaveBeenCalled()
     expect(postSpy).not.toHaveBeenCalled()
+  })
+
+  it('40122 来自普通业务请求 ⇒ 保留会话 / signKey，不清态也不撤会话', async () => {
+    setAuthSession({ accessToken: 'current-token', sessionKey: '', userName: 'me' })
+    setRefreshToken('current-jti')
+    setSignCredentials({
+      signKey: 'keep-key',
+      signKeyId: 'keep-id',
+      expiresAt: Date.now() + 3_600_000,
+    })
+    const reLaunch = vi.fn()
+    vi.stubGlobal('wx', { reLaunch })
+    const postSpy = vi.spyOn(axiosInstance, 'post').mockResolvedValue(true)
+
+    await expect(
+      throughInterceptor(
+        401,
+        envelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED),
+        { url: '/system/locale', headers: { Authorization: 'Bearer current-token' } },
+      ),
+    ).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+    })
+
+    expect(getAccessToken()).toBe('current-token')
+    expect(getRefreshToken()).toBe('current-jti')
+    expect(getSignCredentials()?.signKey).toBe('keep-key')
+    expect(reLaunch).not.toHaveBeenCalled()
+    expect(postSpy).not.toHaveBeenCalled()
+  })
+
+  it('刷新请求返回 40122 ⇒ 保留会话（能力拒绝不是终态）', async () => {
+    setAuthSession({ accessToken: 'current-token', sessionKey: '', userName: 'me' })
+    setRefreshToken('current-jti')
+    const reLaunch = vi.fn()
+    vi.stubGlobal('wx', { reLaunch })
+
+    await expect(
+      throughInterceptor(
+        401,
+        envelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED),
+        {
+          url: AuthRoutes.REFRESH,
+          headers: { Authorization: 'Bearer current-token' },
+        },
+      ),
+    ).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+    })
+
+    expect(getAccessToken()).toBe('current-token')
+    expect(getRefreshToken()).toBe('current-jti')
+    expect(reLaunch).not.toHaveBeenCalled()
+  })
+
+  it('40101 触发的刷新本身拿到 40122 ⇒ 不清会话', async () => {
+    setAuthSession({ accessToken: 'expired-token', sessionKey: '', userName: 'me' })
+    setRefreshToken('current-jti')
+    const reLaunch = vi.fn()
+    vi.stubGlobal('wx', { reLaunch })
+    vi.spyOn(axiosInstance, 'post').mockRejectedValue(
+      new MiniAppHttpError(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+        'client not allowed',
+      ),
+    )
+
+    await expect(
+      throughInterceptor(
+        401,
+        envelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED),
+        { url: '/x', headers: { Authorization: 'Bearer expired-token' } },
+      ),
+    ).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+    })
+
+    expect(getAccessToken()).toBe('expired-token')
+    expect(getRefreshToken()).toBe('current-jti')
+    expect(reLaunch).not.toHaveBeenCalled()
   })
 })
 
@@ -638,6 +717,7 @@ describe('miniapp 签名通道（自动签名 / signKey 单飞 / 40112·40113 �
     clearAuthSession()
     clearDeviceId()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it('已登录业务请求自动带签名头，X-Sign 与服务端 HMAC 规则一致', async () => {
@@ -790,6 +870,96 @@ describe('miniapp 签名通道（自动签名 / signKey 单飞 / 40112·40113 �
     expect(statusAttempts).toBe(2)
     expect(keyRequests).toHaveLength(0)
     expect(getSignCredentials()?.signKey).toBe('cached-sign-key')
+    expect(getAccessToken()).toBe('at-sign')
+  })
+
+  it('40113 连续两次 ⇒ 清会话回登录（不无限重放）', async () => {
+    setSignCredentials({
+      signKey: 'cached-sign-key',
+      signKeyId: 'cached-key-id',
+      expiresAt: Date.now() + 3_600_000,
+    })
+    const reLaunch = vi.fn()
+    vi.stubGlobal('wx', { reLaunch })
+
+    let statusAttempts = 0
+    const { client } = createSigningClient(() => {
+      statusAttempts += 1
+      return {
+        status: 401,
+        data: errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE),
+      }
+    })
+
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
+    })
+
+    expect(statusAttempts).toBe(2)
+    expect(getAccessToken()).toBe('')
+    expect(getSignCredentials()).toBeNull()
+    expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
+  })
+
+  it('签发 signKey 返回 40122 ⇒ 保留会话与已有 signKey，抛出签名通道不可用错误', async () => {
+    setRefreshToken('rt-keep')
+    const stale = {
+      signKey: 'expired-key',
+      signKeyId: 'expired-id',
+      expiresAt: Date.now() - 1,
+    }
+    setSignCredentials(stale)
+    const reLaunch = vi.fn()
+    vi.stubGlobal('wx', { reLaunch })
+
+    const captured: CapturedRequest[] = []
+    const client = new Axios({
+      originalConfig: {
+        baseURL: 'http://miniapp.test',
+        validateStatus: () => true,
+        adapter: async (config) => {
+          const request: CapturedRequest = {
+            url: config.url,
+            method: config.method,
+            headers: { ...(config.headers as unknown as Record<string, unknown>) },
+            data: config.data,
+          }
+          captured.push(request)
+          const isSignKey = request.url === SecurityRoutes.SIGN_MINIAPP_KEY
+          return {
+            data: isSignKey
+              ? errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
+              : envelope('ok'),
+            status: isSignKey ? 401 : 200,
+            statusText: '',
+            headers: {},
+            config,
+          }
+        },
+      },
+      transformers: miniappAxiosConfig.transformers,
+    })
+
+    // 业务请求走测试 client；其 requestInterceptor 里签发 signKey 通过全局单例 → 委派回
+    // 同一 client（该路由 signFree，不会递归签发）。
+    vi.spyOn(axiosInstance, 'request').mockImplementation(((config: { url?: string }) =>
+      client.request(config)) as never)
+
+    const error = await client
+      .get({ url: AuthRoutes.WECHAT_STATUS })
+      .catch((reason: unknown) => reason)
+
+    expect(error).toBeInstanceOf(MiniAppSignChannelUnavailableError)
+    expect(error).toMatchObject({
+      name: 'MiniAppSignChannelUnavailableError',
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+    })
+    expect((error as Error).message).toContain('签名通道')
+    expect(captured.some((item) => item.url === SecurityRoutes.SIGN_MINIAPP_KEY)).toBe(true)
+    expect(getAccessToken()).toBe('at-sign')
+    expect(getRefreshToken()).toBe('rt-keep')
+    expect(getSignCredentials()).toEqual(stale)
+    expect(reLaunch).not.toHaveBeenCalled()
   })
 
   it('签发 signKey 自身 40112 ⇒ 不重签（防单飞死锁），直接清会话', async () => {

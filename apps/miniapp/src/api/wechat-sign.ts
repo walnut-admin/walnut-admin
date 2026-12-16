@@ -1,7 +1,8 @@
 import type { components } from '@walnut/api-types'
 import type { SignCredentials } from './auth-token'
-import { RequestHeaders } from '@walnut/contract'
+import { RequestHeaders, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { buildSignRaw, MINIAPP_SIGN_UA, splitPathAndQuery } from '@walnut/utils/sign-raw'
+import { MiniAppHttpError, MiniAppSignChannelUnavailableError } from '@/http/http-client'
 import { hmacSha256Hex } from '@/utils/hmac-sha256'
 import { getSignCredentials, setSignCredentials } from './auth-token'
 
@@ -170,9 +171,24 @@ export async function ensureSignKey(
   }
 
   pendingIssue ??= (async () => {
-    const credentials = toSignCredentials(await requester())
-    setSignCredentials(credentials)
-    return credentials
+    try {
+      const credentials = toSignCredentials(await requester())
+      setSignCredentials(credentials)
+      return credentials
+    } catch (error) {
+      if (
+        error instanceof MiniAppHttpError &&
+        error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED
+      ) {
+        // 40122 = 服务端拒绝当前端的签名通道（端策略 / 白名单）：会话本身有效，
+        // 保留 AT/RT 与已有 signKey，交给上层展示明确的能力错误（对齐 mobile-app）。
+        throw new MiniAppSignChannelUnavailableError(
+          error.code,
+          '当前端暂未开放签名通道，请稍后重试或更新版本',
+        )
+      }
+      throw error
+    }
   })().finally(() => {
     pendingIssue = null
   })
