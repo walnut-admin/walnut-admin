@@ -1,12 +1,17 @@
 <script lang="tsx" setup>
-import type { MeMfaStatus } from '@walnut/api-types'
+import type { AuthMfaWebauthnCredential, MeMfaStatus } from '@walnut/api-types'
 import type { DropdownOption } from 'naive-ui'
 import type { IMfaActionContext } from './mfa-actions'
 import { SystemPermissions } from '@walnut/contract'
 import WIcon from '@walnut/ui/components/Icon/index'
 import { withErrorBoundary } from '@walnut/utils/error-boundary'
 import { computed, onBeforeMount, ref, useTemplateRef } from 'vue'
-import { authMfaTotpUnbindAPI, authMfaTotpUpdateStatusAPI } from '@/api/auth/mfa'
+import {
+  authMfaTotpUnbindAPI,
+  authMfaTotpUpdateStatusAPI,
+  authMfaWebauthnListAPI,
+  authMfaWebauthnUnbindAPI,
+} from '@/api/auth/mfa'
 import { getMfaStatusAPI } from '@/api/system/user_me'
 import { useAppConfirm } from '@/hooks/component/useConfirm'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
@@ -16,7 +21,15 @@ import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
 import { isVisitorOnlyUser } from '@/utils/auth/visitor'
 import TotpModal from '@/views/error/MfaRequired/totpModal.vue'
 import WebauthnModal from '@/views/error/MfaRequired/webauthnModal.vue'
-import { canBindWebauthn, getTotpActions, runConfirmedMfaAction } from './mfa-actions'
+import {
+  canBindWebauthn,
+  canUnbindWebauthnCredential,
+  formatMfaCredentialTime,
+  getTotpActions,
+  loadMfaTabData,
+  runConfirmedMfaAction,
+  runUnbindWebauthnAction,
+} from './mfa-actions'
 
 defineOptions({
   name: 'WMeTabSecurityTab2',
@@ -32,11 +45,14 @@ const webauthnModalRef = useTemplateRef('webauthnModalRef')
 
 const loading = ref(true)
 const actionLoading = ref(false)
+const unbindingCredentialId = ref<string | null>(null)
 const loadError = ref('')
+const credentialLoadError = ref('')
 const status = ref<MeMfaStatus>({
   totp: { status: false, verified: false },
   webauthn: { status: false, verified: false },
 })
+const webauthnCredentials = ref<AuthMfaWebauthnCredential[]>([])
 
 const visitorOnly = computed(() =>
   isVisitorOnlyUser(userStoreProfile.profile, userStorePermission.permissions),
@@ -52,6 +68,7 @@ const actionContext = computed<IMfaActionContext>(() => ({
 
 const totpActions = computed(() => getTotpActions(actionContext.value))
 const showBindWebauthn = computed(() => canBindWebauthn(actionContext.value))
+const canUnbindWebauthn = computed(() => canUnbindWebauthnCredential(actionContext.value))
 
 const totpDropdownOptions = computed<DropdownOption[]>(() => {
   const options: DropdownOption[] = []
@@ -92,16 +109,34 @@ const totpDropdownOptions = computed<DropdownOption[]>(() => {
 async function onInit() {
   loading.value = true
   loadError.value = ''
+  credentialLoadError.value = ''
 
   try {
-    status.value = await getMfaStatusAPI()
-  } catch {
-    // 错误提示由响应拦截器 toast；这里只保留可重试的受控错误态。
-    loadError.value = tr(
-      'mfa.loadFailed',
-      '加载 MFA 状态失败，请稍后重试',
-      'Failed to load MFA status. Please try again.',
-    )
+    // 状态与 WebAuthn 凭据列表独立加载：列表失败只降级凭据区，不拖垮整卡。
+    const result = await loadMfaTabData({
+      getStatus: getMfaStatusAPI,
+      listCredentials: authMfaWebauthnListAPI,
+    })
+
+    if (result.status !== null) {
+      status.value = result.status
+    } else if (result.statusFailed) {
+      // 错误提示由响应拦截器 toast；这里只保留可重试的受控错误态。
+      loadError.value = tr(
+        'mfa.loadFailed',
+        '加载 MFA 状态失败，请稍后重试',
+        'Failed to load MFA status. Please try again.',
+      )
+    }
+
+    webauthnCredentials.value = result.credentials
+    if (result.credentialsFailed) {
+      credentialLoadError.value = tr(
+        'mfa.credentialsLoadFailed',
+        '加载 WebAuthn 凭证失败，请稍后重试',
+        'Failed to load WebAuthn credentials. Please try again.',
+      )
+    }
   } finally {
     loading.value = false
   }
@@ -118,6 +153,38 @@ const onBindTotp = withErrorBoundary('onBindTotp', async () => {
 const onBindWebauthn = withErrorBoundary('onBindWebauthn', async () => {
   await webauthnModalRef.value?.onBind()
 })
+
+const onUnbindWebauthn = withErrorBoundary(
+  'onUnbindWebauthn',
+  async (credential: AuthMfaWebauthnCredential) => {
+    await runUnbindWebauthnAction({
+      credentialId: credential.id,
+      visitorOnly: visitorOnly.value,
+      confirm: async () => {
+        const message = tr(
+          'app.security.webauthn.unbindConfirm',
+          '确定要解绑 WebAuthn 凭证「{name}」吗？解绑后该凭证将无法用于二次验证。',
+          'Unbind WebAuthn credential "{name}"? It will no longer be usable for two-factor verification.',
+          { name: credential.name },
+        )
+        const { confirmed } = await useAppConfirm(message, { maskClosable: false })
+        return confirmed
+      },
+      unbind: async (credentialId) => {
+        unbindingCredentialId.value = credentialId
+        try {
+          await authMfaWebauthnUnbindAPI(credentialId)
+        } finally {
+          unbindingCredentialId.value = null
+        }
+      },
+      onSuccess: async () => {
+        useAppMsgSuccess()
+        await onInit()
+      },
+    })
+  },
+)
 
 async function confirmMfaAction(message: string): Promise<boolean> {
   const { confirmed } = await useAppConfirm(message, { maskClosable: false })
@@ -250,19 +317,21 @@ onBeforeMount(onInit)
         />
       </template>
       <template #suffix>
-        <n-button
-          v-if="showBindWebauthn"
-          type="primary"
-          size="small"
-          :loading="actionLoading"
-          @click="onBindWebauthn"
-        >
-          {{ $t('app.base.bind') }}
-        </n-button>
-
-        <n-tag v-else-if="status.webauthn.verified" type="success" size="small">
-          {{ $t('app.base.enabled') }}
-        </n-tag>
+        <n-space align="center">
+          <n-tag v-if="status.webauthn.verified" type="success" size="small">
+            {{ $t('app.base.enabled') }}
+          </n-tag>
+          <n-button
+            v-if="showBindWebauthn"
+            type="primary"
+            size="small"
+            :loading="actionLoading"
+            :disabled="unbindingCredentialId !== null"
+            @click="onBindWebauthn"
+          >
+            {{ $t('app.base.bind') }}
+          </n-button>
+        </n-space>
       </template>
       <n-thing
         :title="$t('mfa.webauthn')"
@@ -272,7 +341,76 @@ onBeforeMount(onInit)
             : $t('app.security.webauthn.desc.unset')
         "
         description-class="text-sm text-gray-400"
-      />
+      >
+        <div
+          v-if="status.webauthn.verified || webauthnCredentials.length > 0 || credentialLoadError"
+          class="mt-3"
+        >
+          <n-alert v-if="credentialLoadError" type="warning" :show-icon="true">
+            {{ credentialLoadError }}
+          </n-alert>
+          <n-empty
+            v-else-if="webauthnCredentials.length === 0"
+            size="small"
+            :description="
+              tr(
+                'app.security.webauthn.credential.empty',
+                '暂无 WebAuthn 凭证',
+                'No WebAuthn credentials',
+              )
+            "
+          />
+          <div v-else class="space-y-2">
+            <div
+              v-for="credential in webauthnCredentials"
+              :key="credential.id"
+              class="flex items-center justify-between gap-3 rounded px-3 py-2"
+              style="border: 1px solid rgba(128, 128, 128, 0.25)"
+            >
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-medium">{{ credential.name }}</span>
+                  <n-tag size="tiny" :type="credential.status ? 'success' : 'warning'">
+                    {{ credential.status ? $t('app.base.enabled') : $t('app.base.disabled') }}
+                  </n-tag>
+                </div>
+                <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-400">
+                  <span>
+                    {{
+                      tr('app.security.webauthn.credential.idPrefix', '凭证 ID', 'Credential ID')
+                    }}:
+                    <span class="font-mono">{{ credential.credentialIdPrefix || '-' }}</span>
+                  </span>
+                  <span>
+                    {{ tr('app.security.webauthn.credential.deviceId', '设备 ID', 'Device ID') }}:
+                    <span class="font-mono">{{ credential.deviceId }}</span>
+                  </span>
+                  <span>
+                    {{ $t('app.base.createdAt') }}:
+                    {{ formatMfaCredentialTime(credential.createdAt) }}
+                  </span>
+                  <span>
+                    {{
+                      tr('app.security.webauthn.credential.lastUsedAt', '最后使用', 'Last Used')
+                    }}:
+                    {{ formatMfaCredentialTime(credential.lastUsedAt) }}
+                  </span>
+                </div>
+              </div>
+              <n-button
+                v-if="canUnbindWebauthn"
+                size="tiny"
+                type="error"
+                :loading="unbindingCredentialId === credential.id"
+                :disabled="loading || actionLoading || unbindingCredentialId !== null"
+                @click="onUnbindWebauthn(credential)"
+              >
+                {{ $t('app.base.unbind') }}
+              </n-button>
+            </div>
+          </div>
+        </div>
+      </n-thing>
     </n-list-item>
   </n-list>
 

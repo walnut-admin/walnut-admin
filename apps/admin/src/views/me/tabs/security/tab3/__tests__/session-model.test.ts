@@ -14,9 +14,11 @@ function session(overrides: Partial<AuthSessionItem> = {}): AuthSessionItem {
   return {
     sid: 'sid-1',
     deviceId: 'd1_device',
+    deviceName: 'My Laptop',
     clientType: 'admin-web',
     realm: 'admin',
     createdAt: '2026-12-16T00:00:00.000Z',
+    lastActiveAt: '2026-12-16T00:05:00.000Z',
     expiresAt: '2026-12-17T00:00:00.000Z',
     absoluteExpiresAt: '2026-12-23T00:00:00.000Z',
     revokeReason: null,
@@ -56,15 +58,23 @@ describe('会话视图模型', () => {
     expect(rows).toHaveLength(2)
     expect(rows[0]).toMatchObject({
       deviceId: 'd1_device',
+      deviceName: 'My Laptop',
       realm: 'admin',
       clientType: 'admin-web',
       current: true,
       canRevoke: true,
     })
     expect(rows[0]?.createdAtText).not.toBe('-')
+    expect(rows[0]?.lastActiveAtText).not.toBe('-')
     expect(rows[0]?.expiresAtText).not.toBe('-')
     expect(rows[0]?.absoluteExpiresAtText).not.toBe('-')
     expect(rows[1]).toMatchObject({ sid: null, current: false, canRevoke: false })
+  })
+
+  it('设备名 / 最后活跃为空时回 null 与 -（旧数据兼容）', () => {
+    const row = toSessionRow(session({ deviceName: null, lastActiveAt: null }))
+    expect(row.deviceName).toBeNull()
+    expect(row.lastActiveAtText).toBe('-')
   })
 
   it('visitor-only 的行 canRevoke 恒 false', () => {

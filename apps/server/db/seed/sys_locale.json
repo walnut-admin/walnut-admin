@@ -6755,9 +6755,9 @@
     "id": "79f2c12c-05fb-5cf9-9019-f16e3bb272e6",
     "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
     "key": "app.security.webauthn.desc",
-    "value": "您已绑定过Webauthn设备，点击查看获取更多信息",
+    "value": "已绑定 WebAuthn 凭证，可添加新凭证或解绑不再使用的设备",
     "created_at": "2026-02-03T05:58:24.344Z",
-    "updated_at": "2026-02-03T05:58:24.344Z"
+    "updated_at": "2026-12-16T00:00:00.000Z"
   },
   {
     "id": "7a57419b-cf88-5c3e-8b34-4c5f7a950264",
@@ -13283,9 +13283,9 @@
     "id": "e9d2f6bd-700d-5584-b5c5-1c1f2ccd7993",
     "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
     "key": "app.security.webauthn.desc",
-    "value": "You have already bound a Webauthn device. Click to view more information.",
+    "value": "WebAuthn credentials are bound. Add a new credential or unbind devices you no longer use.",
     "created_at": "2026-02-03T05:58:24.343Z",
-    "updated_at": "2026-02-03T05:58:24.343Z"
+    "updated_at": "2026-12-16T00:00:00.000Z"
   },
   {
     "id": "e9fe6356-b733-5709-9dfa-cba6c0d3bc6b",
@@ -18284,6 +18284,118 @@
     "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
     "key": "app.auth.other.google",
     "value": "Use Google account to auth",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cda9b858-84c5-445b-ae49-35811db128dd",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.deviceId",
+    "value": "设备 ID",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "152d511a-2078-4c91-a38e-fa3a1b61c118",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.deviceId",
+    "value": "Device ID",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7dbc2cbc-d952-457a-98a9-7a418e889944",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.sessions.lastActiveAt",
+    "value": "最后活跃",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2746c629-87a1-4c71-9f35-7b860e35d50f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.sessions.lastActiveAt",
+    "value": "Last Active",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "96bac10c-c59a-472f-91f7-b4fb41983254",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.webauthn.unbindConfirm",
+    "value": "确定要解绑 WebAuthn 凭证「{name}」吗？解绑后该凭证将无法用于二次验证。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e739de39-83bd-4bf8-880d-2c7a0c8efac0",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.webauthn.unbindConfirm",
+    "value": "Unbind WebAuthn credential \"{name}\"? It will no longer be usable for two-factor verification.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ad3e1884-bac1-476b-aa89-26961d654390",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.webauthn.credential.empty",
+    "value": "暂无 WebAuthn 凭证",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cf2cf6fe-b7a9-4ae3-b490-70873ed65123",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.webauthn.credential.empty",
+    "value": "No WebAuthn credentials",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "964d89f6-4fe2-475b-9fe6-6e63d2f3e3a2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.webauthn.credential.idPrefix",
+    "value": "凭证 ID",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4183bb6f-873c-4072-b811-00d750f6c58e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.webauthn.credential.idPrefix",
+    "value": "Credential ID",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "33177224-2ce3-4eb5-af57-6acdd3db7d5c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.webauthn.credential.deviceId",
+    "value": "设备 ID",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "aa207490-b9c1-4a7e-81e7-85e11ae71b59",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.webauthn.credential.deviceId",
+    "value": "Device ID",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5d157e00-7871-4859-8013-8002547b99b3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.security.webauthn.credential.lastUsedAt",
+    "value": "最后使用",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f46005b8-9ec9-4f9b-bcdf-8d69cd50741e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.security.webauthn.credential.lastUsedAt",
+    "value": "Last Used",
     "created_at": "2026-12-16T00:00:00.000Z",
     "updated_at": "2026-12-16T00:00:00.000Z"
   }

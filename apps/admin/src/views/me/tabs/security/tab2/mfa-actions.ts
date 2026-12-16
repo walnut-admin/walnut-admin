@@ -1,4 +1,39 @@
-import type { MeMfaStatus } from '@walnut/api-types'
+import type { AuthMfaWebauthnCredential, MeMfaStatus } from '@walnut/api-types'
+
+export interface IMfaTabLoadDeps {
+  getStatus: () => Promise<MeMfaStatus>
+  listCredentials: () => Promise<{ items?: AuthMfaWebauthnCredential[] }>
+}
+
+export interface IMfaTabLoadResult {
+  /** 成功时的 MFA 状态；失败为 null（页面展示可重试错误态） */
+  status: MeMfaStatus | null
+  statusFailed: boolean
+  /** 成功时的 WebAuthn 凭证；列表失败时降级为空数组，不拖垮状态区 */
+  credentials: AuthMfaWebauthnCredential[]
+  credentialsFailed: boolean
+}
+
+/**
+ * 安全设置 tab 的并行加载：状态与 WebAuthn 凭据列表互不拖累（列表可能有额外
+ * 既有因子证明要求 / 辅助接口失败），用 allSettled 做部分成功降级。
+ */
+export async function loadMfaTabData(deps: IMfaTabLoadDeps): Promise<IMfaTabLoadResult> {
+  const [statusResult, listResult] = await Promise.allSettled([
+    deps.getStatus(),
+    deps.listCredentials(),
+  ])
+
+  return {
+    status: statusResult.status === 'fulfilled' ? statusResult.value : null,
+    statusFailed: statusResult.status === 'rejected',
+    credentials:
+      listResult.status === 'fulfilled' && Array.isArray(listResult.value.items)
+        ? listResult.value.items
+        : [],
+    credentialsFailed: listResult.status === 'rejected',
+  }
+}
 
 /**
  * TOTP 自助动作键。服务端现有能力：
@@ -37,9 +72,54 @@ export function getTotpActions(ctx: IMfaActionContext): TotpActionKey[] {
   return actions
 }
 
-/** WebAuthn 只有 register options/verify 端点（无 list / unbind）；已绑定时不提供入口。 */
+/**
+ * WebAuthn 支持多凭据：未绑定可首次绑定，已绑定也可继续添加（后端
+ * `register/options` 会 exclude 已有凭据，新增前仍要求既有因子证明 + 再认证 ticket）。
+ */
 export function canBindWebauthn(ctx: IMfaActionContext): boolean {
-  return !isReadOnlyMfaUser(ctx.visitorOnly) && !ctx.status.webauthn.verified
+  return !isReadOnlyMfaUser(ctx.visitorOnly)
+}
+
+/** 凭证解绑按钮可用性：visitor-only 隐藏；服务端按已有因子证明/trusted 二次把关。 */
+export function canUnbindWebauthnCredential(ctx: IMfaActionContext): boolean {
+  return !isReadOnlyMfaUser(ctx.visitorOnly)
+}
+
+/** 凭证时间展示：空值 / 非法值回退为 -（与 session-model 的 formatSessionTime 同口径）。 */
+export function formatMfaCredentialTime(value: string | null | undefined): string {
+  if (!value) return '-'
+
+  const time = Date.parse(value)
+  if (Number.isNaN(time)) return '-'
+
+  return new Date(time).toLocaleString()
+}
+
+export type UnbindWebauthnActionResult = 'skipped' | 'cancelled' | 'done'
+
+export interface IUnbindWebauthnActionDeps {
+  credentialId: string
+  visitorOnly: boolean
+  confirm: () => Promise<boolean>
+  unbind: (credentialId: string) => Promise<unknown>
+  onSuccess: () => Promise<void> | void
+}
+
+/**
+ * 单把 WebAuthn 凭证解绑动作（可单测）：只读访客 / 空 id 跳过；确认后调用解绑 API，
+ * 成功后刷新；失败原样抛出且不触发 onSuccess（40115 由全局拦截器转 MFA 再验证页）。
+ */
+export async function runUnbindWebauthnAction(
+  deps: IUnbindWebauthnActionDeps,
+): Promise<UnbindWebauthnActionResult> {
+  if (isReadOnlyMfaUser(deps.visitorOnly) || deps.credentialId.trim() === '') return 'skipped'
+
+  if (!(await deps.confirm())) return 'cancelled'
+
+  await deps.unbind(deps.credentialId)
+  await deps.onSuccess()
+
+  return 'done'
 }
 
 export interface IConfirmedMfaActionDeps {

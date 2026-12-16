@@ -61,6 +61,8 @@ const SEEDED_UI_KEYS = [
   'app.security.sessions.realmClient',
   'app.security.sessions.expiresAt',
   'app.security.sessions.absoluteExpiresAt',
+  'app.security.sessions.deviceId',
+  'app.security.sessions.lastActiveAt',
   // switchRoleMode.vue
   'app.base.roleMode.switchable',
   'app.base.roleMode.combinable',
@@ -68,6 +70,11 @@ const SEEDED_UI_KEYS = [
   'app.base.switchRoleMode.confirm',
   // MFA tab
   'mfa.loadFailed',
+  'app.security.webauthn.unbindConfirm',
+  'app.security.webauthn.credential.empty',
+  'app.security.webauthn.credential.idPrefix',
+  'app.security.webauthn.credential.deviceId',
+  'app.security.webauthn.credential.lastUsedAt',
 ]
 
 const POLICY_FALLBACK_ONLY_KEY_PREFIXES = ['sys.authPolicy.validation.', 'sys.authPolicy.ttl.']

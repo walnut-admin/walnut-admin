@@ -4,10 +4,12 @@ export interface ISessionRow {
   key: string
   sid: string | null
   deviceId: string
+  deviceName: string | null
   realm: string
   clientType: string
   current: boolean
   createdAtText: string
+  lastActiveAtText: string
   expiresAtText: string
   absoluteExpiresAtText: string
   canRevoke: boolean
@@ -45,10 +47,12 @@ export function toSessionRow(item: AuthSessionItem, options: ISessionRowOptions 
     key: `${item.deviceId}:${item.clientType}:${item.realm}:${item.sid ?? 'legacy'}`,
     sid: item.sid ?? null,
     deviceId: item.deviceId,
+    deviceName: item.deviceName ?? null,
     realm: item.realm,
     clientType: item.clientType,
     current: item.current === true,
     createdAtText: formatSessionTime(item.createdAt),
+    lastActiveAtText: formatSessionTime(item.lastActiveAt),
     expiresAtText: formatSessionTime(item.expiresAt),
     absoluteExpiresAtText: formatSessionTime(item.absoluteExpiresAt),
     canRevoke: isSessionRevocable(item, options.visitorOnly === true),

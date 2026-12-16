@@ -6,6 +6,7 @@ import type {
   AuthMfaTotpGenerate,
   AuthMfaTotpVerifyRequest,
   AuthMfaWebauthnAuthenticateOptions,
+  AuthMfaWebauthnList,
   AuthMfaWebauthnRegisterOptions,
   AuthMfaWebauthnRegisterOptionsRequest,
   AuthTokenRotation,
@@ -13,6 +14,7 @@ import type {
 import type { IRequestPayload } from '../request'
 import { AuthRoutes, SystemEndpointRoutes } from '@walnut/contract'
 import { getAppAxios } from '@/utils/http/instance'
+import { appendRoute } from '../path'
 
 /**
  * @description get mfa status
@@ -86,6 +88,24 @@ export function authMfaTotpUpdateStatusAPI(status: boolean) {
 export function authMfaTotpUnbindAPI() {
   return getAppAxios().delete<boolean>({
     url: SystemEndpointRoutes.USER_MFA_TOTP_UNBIND satisfies ApiPath,
+  })
+}
+
+/**
+ * @description list current user's WebAuthn credentials (metadata only)
+ */
+export function authMfaWebauthnListAPI() {
+  return getAppAxios().get<AuthMfaWebauthnList>({
+    url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_LIST satisfies ApiPath,
+  })
+}
+
+/**
+ * @description unbind one of current user's WebAuthn credentials by row id
+ */
+export function authMfaWebauthnUnbindAPI(credentialId: string) {
+  return getAppAxios().delete<boolean>({
+    url: appendRoute(SystemEndpointRoutes.USER_MFA_WEBAUTHN_UNBIND, credentialId),
   })
 }
 

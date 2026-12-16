@@ -235,7 +235,7 @@ defineExpose({
         <n-thing>
           <template #header>
             <div class="flex items-center gap-2">
-              <span class="font-mono">{{ row.deviceId }}</span>
+              <span class="font-mono">{{ row.deviceName || row.deviceId }}</span>
               <n-tag v-if="row.current" type="success" size="tiny">
                 {{ tr('app.security.sessions.current', '当前', 'Current') }}
               </n-tag>
@@ -244,9 +244,17 @@ defineExpose({
 
           <template #description>
             <div class="grid grid-cols-1 gap-1 text-sm text-gray-400 md:grid-cols-2">
+              <span v-if="row.deviceName">
+                {{ tr('app.security.sessions.deviceId', '设备 ID', 'Device ID') }}:
+                <span class="font-mono">{{ row.deviceId }}</span>
+              </span>
               <span>
                 {{ tr('app.security.sessions.realmClient', '域 / 客户端', 'Realm / Client') }}:
                 {{ row.realm }} · {{ row.clientType }}
+              </span>
+              <span>
+                {{ tr('app.security.sessions.lastActiveAt', '最后活跃', 'Last Active') }}:
+                {{ row.lastActiveAtText }}
               </span>
               <span>{{ $t('app.base.createdAt') }}: {{ row.createdAtText }}</span>
               <span>
