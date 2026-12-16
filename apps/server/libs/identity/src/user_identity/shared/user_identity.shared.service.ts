@@ -106,6 +106,25 @@ export class SysUserIdentitySharedService {
   }
 
   /**
+   * 同一 canonical 登录标识的事务级串行化（与 OTP / 微信首登同一把 advisory lock）。
+   * 必须在 bind / update 的 `@WalnutTx()` 事务内、唯一性检查之前调用 —— 否则两个并发
+   * 请求可同时通过 check-then-create，最终撞 `uq_identity_login_hash` 23505。
+   * 非事务调用（无 em）no-op：控制器均带 `@WalnutTx()`，直接调用方应由 DB 唯一约束兜底。
+   */
+  async lockLoginIdentityValue(
+    type: IWalnutAdminConstSysUserIdentityType,
+    value: string,
+    em?: EntityManager,
+  ): Promise<void> {
+    if (em === undefined || loginChannelOfIdentityType(type) === null) {
+      return
+    }
+
+    const { canonicalHash } = this.generateLoginValueHashes(type, value)
+    await em.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [canonicalHash])
+  }
+
+  /**
    * 登录身份查找（canonical → alias → 存量原文兼容索引）。
    * 返回 `matched: 'canonical' | 'alias' | 'legacy'` 供调用方决定日志 / 告警；
    * 未命中返回 null。非法标识 → 40099（永远不落缓存 / 不建号）。

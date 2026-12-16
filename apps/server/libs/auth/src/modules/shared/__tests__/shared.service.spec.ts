@@ -47,6 +47,8 @@ function makeService(
     boundDeviceId?: string
     policyStatus?: boolean
     policyRequireCap?: boolean
+    policyRequireMfa?: boolean
+    policyRequireMfaSetup?: boolean
     policyClientType?: string
     failGenerateJwt?: boolean
     failGetVersion?: boolean
@@ -112,7 +114,8 @@ function makeService(
       requireDevice: true,
       requireSign: true,
       requireCap: options.policyRequireCap ?? policyClientType === 'admin-web',
-      requireMfa: false,
+      requireMfa: options.policyRequireMfa ?? false,
+      requireMfaSetup: options.policyRequireMfaSetup ?? false,
       status: options.policyStatus ?? true,
     })),
     resolveAbsoluteTtlSeconds: vi.fn(async () => options.absoluteTtlSeconds ?? 7 * 24 * 60 * 60),
@@ -145,7 +148,7 @@ function makeService(
   }
 }
 
-describe('authSharedService.generateAuthTokens：P0-4 40109 补偿', () => {
+describe('authSharedService.generateAuthTokens：40109 补偿', () => {
   it('duplicateSignIn → 删除刚建的 session 并原样抛出（no-orphan-session-on-40109）', async () => {
     const mocks = makeService({ duplicateSignIn: true })
 
@@ -217,12 +220,28 @@ describe('authSharedService.generateAuthTokens：P0-4 40109 补偿', () => {
       ...PAYLOAD,
       realm: 'admin',
       ct: 'admin-web',
+      mfaSetupRequired: false,
       sid: SESSION_ID,
       av: 7,
     })
     expect(mocks.setLiveSnapshot).toHaveBeenCalledWith(
       USER_ID,
       expect.objectContaining({ av: 7, roleIds: ['role-a'], roleMode: 'combinable' }),
+    )
+  })
+
+  it('策略要求 MFA（requireMfa 或 requireMfaSetup）→ AT 带 mfaSetupRequired=true', async () => {
+    const byRequireMfa = makeService({ policyRequireMfa: true })
+    const byRequireMfaSetup = makeService({ policyRequireMfaSetup: true })
+
+    await byRequireMfa.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM)
+    await byRequireMfaSetup.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM)
+
+    expect(byRequireMfa.generateJwtAccessToken).toHaveBeenCalledWith(
+      expect.objectContaining({ mfaSetupRequired: true }),
+    )
+    expect(byRequireMfaSetup.generateJwtAccessToken).toHaveBeenCalledWith(
+      expect.objectContaining({ mfaSetupRequired: true }),
     )
   })
 })
@@ -233,7 +252,7 @@ describe('authSharedService.generateAuthTokens：P0-4 40109 补偿', () => {
  * - 一致时 AT/RT/会话按用户实体 realm 与入口 clientType 落库；
  * - 策略读取与绝对上限进入会话记录 / RT 行。
  */
-describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
+describe('authSharedService.generateAuthTokens：多端内核', () => {
   const nativeContext = {
     clientType: 'miniapp',
     realm: 'app',
@@ -317,7 +336,7 @@ describe('authSharedService.generateAuthTokens：P1 多端内核', () => {
     )
   })
 
-  it('策略行指定的 absoluteTtlSeconds 生效（替换默认 D5）', async () => {
+  it('策略行指定的 absoluteTtlSeconds 生效（替换默认）', async () => {
     const mocks = makeService({ absoluteTtlSeconds: 120 })
 
     await mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM)
@@ -465,7 +484,7 @@ describe('authSharedService.generateAuthTokens：端策略签发拒绝（40122�
  * av=2。若直接用 2 签 AT，就得到「新 av + 旧 root 角色」。正确行为：payload 携带
  * 组装前的 av，签发点复读发现不一致 → 40120 + 删除刚建的会话。
  */
-describe('authSharedService.generateAuthTokens：P0 av 竞态', () => {
+describe('authSharedService.generateAuthTokens：并发 av 竞态', () => {
   it('payload.av（组装前）≠ 签发点复读值 → 40120，不签 AT 并删会话', async () => {
     const mocks = makeService({ version: 2 })
 

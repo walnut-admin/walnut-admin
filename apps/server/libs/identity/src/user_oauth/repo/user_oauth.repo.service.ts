@@ -37,6 +37,25 @@ export class SysUserOAuthRepositoryService {
     return this.getRepository(em).findOne({ where: { provider, providerId } })
   }
 
+  /** 当前用户的全部 OAuth 绑定（按创建时间升序；自助列表只消费它） */
+  async findByUserId(userId: string, em?: EntityManager) {
+    return this.getRepository(em).find({
+      where: { userId },
+      order: { createdAt: 'ASC' },
+    })
+  }
+
+  /** 当前用户在某 provider 上的绑定（一用户每 provider 至多一行，bind 是 upsert） */
+  async findByUserIdAndProvider(userId: string, provider: string, em?: EntityManager) {
+    return this.getRepository(em).findOne({ where: { userId, provider } })
+  }
+
+  /** 解绑当前用户的某个 provider 绑定；返回 affected（0 = 不存在，由调用方转 40401） */
+  async deleteByUserIdAndProvider(userId: string, provider: string, em?: EntityManager) {
+    const result = await this.getRepository(em).delete({ userId, provider })
+    return { affected: result.affected ?? 0 }
+  }
+
   /**
    * @description bind oauth info for user (upsert operation)
    */

@@ -1,11 +1,17 @@
 import type { LocaleType } from '@walnut/contract'
 import type { EntityManager } from 'typeorm'
 
-import { Inject, Injectable } from '@nestjs/common'
+import { Inject, Injectable, Logger } from '@nestjs/common'
+import { AppTechCacheAuthzService, AppTechCachePermissionsService } from '@walnut-server/cache'
+import { runAfterCommit } from '@walnut-server/db'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
+import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
+import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
+import { WalnutAdminConstSysUserOAuthProvider } from '@walnut/contract'
 
 import type { IIdentityOtpService } from '../identity.ports'
 import { WALNUT_ADMIN_IDENTITY_OTP_SERVICE } from '../identity.ports'
+import { SysUserOAuthRepositoryService } from '../user_oauth/repo/user_oauth.repo.service'
 import {
   SysUserIdentityBindRequestDTO,
   SysUserIdentityCheckRequestDTO,
@@ -24,19 +30,103 @@ import { SysUserIdentityRepositoryService } from './repo/user_identity.repo.serv
 import { SysUserIdentitySharedService } from './shared/user_identity.shared.service'
 import { SysUserIdentityBasicRepository } from './user_identity.basic.repository'
 
+/** PG 唯一冲突（23505）：驱动 / TypeORM 包装层下 code 可能在 driverError 上 */
+function isPgUniqueViolation(error: unknown): boolean {
+  const candidate = error as
+    | { code?: string; driverError?: { code?: string; constraint?: string } }
+    | null
+    | undefined
+
+  return candidate?.code === '23505' || candidate?.driverError?.code === '23505'
+}
+
+function uniqueViolationConstraint(error: unknown): string | undefined {
+  const candidate = error as
+    | { constraint?: string; driverError?: { constraint?: string } }
+    | null
+    | undefined
+
+  return candidate?.driverError?.constraint ?? candidate?.constraint
+}
+
+/** OAuth providerId 是外部账号稳定标识；列表只回脱敏形态（前 4 + *** + 后 4） */
+function maskOAuthProviderId(value: string): string {
+  if (value.length <= 4) return '***'
+  if (value.length <= 8) return `${value.slice(0, 2)}***${value.slice(-2)}`
+  return `${value.slice(0, 4)}***${value.slice(-4)}`
+}
+
 /**
- * 迁移：事务句柄 `dbSession?: ClientSession` → `em?: EntityManager`（纯透传，
- * 模板）；`existing._id.toString` → `existing.id`（PG 实体即 POJO）。
+ * 身份自助面（admin / app 双域）：userId 恒取 AT、不接受跨用户参数。
+ * - 仅 phoneNumber / emailAddress 可绑定 / 改绑 / 验证（password 走 OPAQUE 专用端点）；
+ * - bind / update 在事务内按 canonical 标识取 advisory lock 再查重，23505 翻译为 40000；
+ * - 登录身份变更后清授权快照；移除 / 改绑 / 停用 / OAuth unbind 额外 bump authzVersion。
  */
 @Injectable()
 export class SysUserIdentityService {
+  private readonly logger = new Logger(SysUserIdentityService.name)
+
   constructor(
     private readonly identityBasicRepo: SysUserIdentityBasicRepository,
     private readonly identitySharedService: SysUserIdentitySharedService,
     private readonly userIdentityRepoService: SysUserIdentityRepositoryService,
+    private readonly sysUserOAuthRepoService: SysUserOAuthRepositoryService,
+    private readonly cacheAuthzService: AppTechCacheAuthzService,
+    private readonly cachePermissionsService: AppTechCachePermissionsService,
     @Inject(WALNUT_ADMIN_IDENTITY_OTP_SERVICE)
     private readonly otpService: IIdentityOtpService,
   ) {}
+
+  /** 自助身份管理只开放手机号 / 邮箱（password 走 OPAQUE，idCard 非登录身份） */
+  private assertLinkableIdentityType(type: IWalnutAdminConstSysUserIdentityType): void {
+    if (
+      type !== WalnutAdminConstSysUserIdentityType.PHONE_NUMBER &&
+      type !== WalnutAdminConstSysUserIdentityType.EMAIL_ADDRESS
+    ) {
+      throw new WalnutAdminExceptionRequestDataError(
+        'only phoneNumber / emailAddress are linkable through self-service identity endpoints',
+      )
+    }
+  }
+
+  /** 写腿唯一冲突 → 受控业务错误（不回显标识原文） */
+  private translateIdentityWriteError(error: unknown): never {
+    if (isPgUniqueViolation(error)) {
+      const constraint = uniqueViolationConstraint(error)
+      throw new WalnutAdminExceptionBadRequest({
+        errMsg:
+          constraint === 'uq_identity'
+            ? 'business.auth.identityAlreadyBound'
+            : 'business.auth.identityAlreadyUsed',
+      })
+    }
+
+    throw error
+  }
+
+  /**
+   * 身份变更后的缓存失效（事务提交后执行）：
+   * - 总是清该用户的授权快照（权限 / 菜单派生卫生回收）；
+   * - bumpVersion=true（移除 / 改绑 / 停用登录身份 / 解绑 OAuth）额外 INCR authzVersion：
+   *   旧 AT 立即 40120，客户端刷新可自愈，不强制把用户踢出登录。
+   */
+  private async scheduleAuthzInvalidation(userId: string, bumpVersion: boolean): Promise<void> {
+    if (bumpVersion) {
+      await this.cacheAuthzService.bumpVersionAfterCommit(userId)
+    }
+
+    await runAfterCommit(async () => {
+      try {
+        await this.cachePermissionsService.delPermissionsForUser(userId)
+      } catch (error) {
+        this.logger.warn(
+          `Failed to clear authz snapshot after identity mutation for user ${userId}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
+      }
+    })
+  }
 
   // List identities for a user（不分页/不过滤：入参只有 userId，不接收 DTO 实例）
   async list(userId: string, em?: EntityManager) {
@@ -69,6 +159,7 @@ export class SysUserIdentityService {
     language: LocaleType,
   ) {
     const { identifier } = dto
+    this.assertLinkableIdentityType(type)
     // 发码与验码必须使用同一个规范化值（否则验证码缓存键不一致，计划 §3.9）；
     // security 等非登录用途保持原文。
     const normalizedIdentifier =
@@ -102,37 +193,69 @@ export class SysUserIdentityService {
     em?: EntityManager,
   ) {
     const { identifier, verifyCode, setAsSecurity } = dto
+    this.assertLinkableIdentityType(type)
+
+    // 规范化一次供验码 / 查重 / 加密哈希三处同源（login 用途 canonical，security 保持原文）
+    const normalizedIdentifier =
+      purpose === 'login'
+        ? this.identitySharedService.normalizeLoginValue(type, identifier)
+        : identifier
 
     // Step 1: Verify the verification code（与发送同 purpose）
-    await this.identitySharedService.verifyOtpCode(type, identifier, verifyCode, userId, purpose)
+    await this.identitySharedService.verifyOtpCode(
+      type,
+      normalizedIdentifier,
+      verifyCode,
+      userId,
+      purpose,
+    )
+
+    // 同一 canonical 标识的并发绑定串行化（check→create 不是原子操作；锁失败在
+    // DB 唯一索引兜底）。与 OTP / 微信首登共用同一把 advisory lock key。
+    if (purpose === WalnutAdminConstSysUserIdentityPurpose.LOGIN) {
+      await this.identitySharedService.lockLoginIdentityValue(type, normalizedIdentifier, em)
+    }
 
     // Step 2: Check if already exists
     await this.identitySharedService.assertIdentityNotExists(userId, type, purpose, em)
 
-    // Step 3: Check if value is already used by another user
-    await this.identitySharedService.assertValueNotExists(type, purpose, identifier, em)
+    // Step 3: Check if value is already used by another user（canonical + alias + legacy 全局查重；
+    // 同一手机号/邮箱不能跨 realm 或跨用户重复绑定）
+    await this.identitySharedService.assertValueNotExists(type, purpose, normalizedIdentifier, em)
 
     // Step 4: Prepare identity value
-    const identityValue = this.identitySharedService.prepareIdentityValue(type, identifier, purpose)
-
-    // Step 5: Create identity
-    const result = await this.userIdentityRepoService.createIdentity(
-      {
-        userId,
-        type,
-        purpose,
-        ...identityValue,
-        verified: true,
-        verifiedAt: new Date(),
-        metadata: {},
-      },
-      em,
+    const identityValue = this.identitySharedService.prepareIdentityValue(
+      type,
+      normalizedIdentifier,
+      purpose,
     )
 
-    // Step 6: Handle security identity if needed
-    if (setAsSecurity && purpose === WalnutAdminConstSysUserIdentityPurpose.LOGIN) {
-      await this.handleSecurityIdentity(userId, type, identityValue, em)
+    // Step 5: Create identity（唯一冲突统一翻译为受控 40000，避免并发 23505 → 50000）
+    let result: SysUserIdentityEntity
+    try {
+      result = await this.userIdentityRepoService.createIdentity(
+        {
+          userId,
+          type,
+          purpose,
+          ...identityValue,
+          verified: true,
+          verifiedAt: new Date(),
+          metadata: {},
+        },
+        em,
+      )
+
+      // Step 6: Handle security identity if needed
+      if (setAsSecurity && purpose === WalnutAdminConstSysUserIdentityPurpose.LOGIN) {
+        await this.handleSecurityIdentity(userId, type, identityValue, em)
+      }
+    } catch (error) {
+      this.translateIdentityWriteError(error)
     }
+
+    // 新增登录方式不强制踢掉现有会话，但清授权快照（避免派生缓存与身份状态脱节）。
+    await this.scheduleAuthzInvalidation(userId, false)
 
     return result
   }
@@ -195,7 +318,14 @@ export class SysUserIdentityService {
       await this.assertCanUnbind(userId, type, em)
     }
 
-    return this.identityBasicRepo.deleteRealById(existing.id, em)
+    const deleted = await this.identityBasicRepo.deleteRealById(existing.id, em)
+
+    // 移除登录身份 = 凭据面变更：bump av（旧 AT 40120，刷新自愈）+ 清授权快照。
+    if (purpose === WalnutAdminConstSysUserIdentityPurpose.LOGIN) {
+      await this.scheduleAuthzInvalidation(userId, true)
+    }
+
+    return deleted
   }
 
   // Helper: Check if user has other verified login methods
@@ -220,8 +350,13 @@ export class SysUserIdentityService {
       type !== WalnutAdminConstSysUserIdentityType.PASSWORD &&
       allIdentities.some((i) => i.type === WalnutAdminConstSysUserIdentityType.PASSWORD && i.status)
 
-    // If no other verified login methods and no password, deny unbind
-    if (otherVerifiedLoginMethods.length === 0 && !hasOtherPassword) {
+    // 第三方 OAuth 绑定也是可用登录方式（与 unbindOAuth 的 keep-one 同口径）：
+    // 用户仅剩「邮箱 + GitHub」时解绑邮箱不应被拦，只剩 GitHub 时解绑 GitHub 才拦。
+    const oauthBindings = await this.sysUserOAuthRepoService.findByUserId(userId, em)
+    const hasOtherOAuth = oauthBindings.some((binding) => binding.status === true)
+
+    // If no other verified login methods and no password/OAuth, deny unbind
+    if (otherVerifiedLoginMethods.length === 0 && !hasOtherPassword && !hasOtherOAuth) {
       throw new WalnutAdminExceptionBadRequest({
         errMsg: 'business.auth.unbindAtLeastOneLoginMethodRequired',
       })
@@ -247,6 +382,12 @@ export class SysUserIdentityService {
     // 全局 ValidationPipe 深度实例化后，未给键以**显式 null** 落实例；旧判据把 null 当
     // 「给了值」→ verified 分支恒命中 useVerifyEndpoint，任何 body 都到不了改值逻辑。
     if (value != null) {
+      this.assertLinkableIdentityType(type)
+
+      if (purpose === WalnutAdminConstSysUserIdentityPurpose.LOGIN) {
+        await this.identitySharedService.lockLoginIdentityValue(type, value, em)
+      }
+
       // Check if new value is already used by another user
       await this.identitySharedService.assertValueNotExists(type, purpose, value, em)
 
@@ -268,7 +409,19 @@ export class SysUserIdentityService {
       updatePayload.status = status
     }
 
-    return this.identityBasicRepo.updateByField({ id: existing.id }, updatePayload, em)
+    let updated: SysUserIdentityEntity
+    try {
+      updated = await this.identityBasicRepo.updateByField({ id: existing.id }, updatePayload, em)
+    } catch (error) {
+      this.translateIdentityWriteError(error)
+    }
+
+    // 改绑 / 停用登录身份改变登录凭据面：bump av + 清授权快照；security 身份也清快照。
+    if (purpose === WalnutAdminConstSysUserIdentityPurpose.LOGIN) {
+      await this.scheduleAuthzInvalidation(userId, true)
+    }
+
+    return updated
   }
 
   // Update identity status (enable/disable)
@@ -282,7 +435,13 @@ export class SysUserIdentityService {
     const { status } = dto
     const existing = await this.identitySharedService.getIdentityOrThrow(userId, type, purpose, em)
 
-    return this.identityBasicRepo.updateByField({ id: existing.id }, { status }, em)
+    const updated = await this.identityBasicRepo.updateByField({ id: existing.id }, { status }, em)
+
+    if (purpose === WalnutAdminConstSysUserIdentityPurpose.LOGIN) {
+      await this.scheduleAuthzInvalidation(userId, true)
+    }
+
+    return updated
   }
 
   // Send verification code to existing unverified identity
@@ -292,6 +451,7 @@ export class SysUserIdentityService {
     purpose: IWalnutAdminConstSysUserIdentityPurpose,
     language: LocaleType,
   ) {
+    this.assertLinkableIdentityType(type)
     // Get decrypted identifier from DB
     const identifier = await this.identitySharedService.getDecryptedIdentifier(
       userId,
@@ -319,6 +479,7 @@ export class SysUserIdentityService {
     em?: EntityManager,
   ) {
     const { verifyCode } = dto
+    this.assertLinkableIdentityType(type)
 
     // Step 1: Get identity and decrypt identifier
     const existing = await this.identitySharedService.getIdentityOrThrow(userId, type, purpose, em)
@@ -338,5 +499,85 @@ export class SysUserIdentityService {
       { verified: true, verifiedAt: new Date() },
       em,
     )
+  }
+
+  // ─── 第三方 OAuth 身份（与 sys_user_identity 分表；app / admin 双域自助） ────
+
+  /** 当前用户已绑定的 OAuth 身份（只回脱敏 providerId；不解密/不返回任何 token） */
+  async listOAuthBindings(userId: string, em?: EntityManager) {
+    const rows = await this.sysUserOAuthRepoService.findByUserId(userId, em)
+
+    return {
+      data: rows.map((row) => ({
+        id: row.id,
+        provider: row.provider,
+        providerIdMasked: maskOAuthProviderId(row.providerId),
+        status: row.status,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      })),
+      total: rows.length,
+    }
+  }
+
+  /**
+   * 解绑当前用户的一个 OAuth 身份：只按 `(userId, provider)` 定位；
+   * keep-one 与 `unbind` 同口径（仍须保留验证过的登录身份 / 口令 / 另一启用的 OAuth）；
+   * 解绑是凭据面变更：bump authzVersion（旧 AT 40120）+ 清授权快照。
+   */
+  async unbindOAuth(userId: string, provider: string, em?: EntityManager): Promise<boolean> {
+    if (!Object.values(WalnutAdminConstSysUserOAuthProvider).includes(provider as never)) {
+      throw new WalnutAdminExceptionRequestDataError(`unknown oauth provider: ${provider}`)
+    }
+
+    const existing = await this.sysUserOAuthRepoService.findByUserIdAndProvider(
+      userId,
+      provider,
+      em,
+    )
+
+    if (existing === null) {
+      throw new WalnutAdminExceptionDataNotFound()
+    }
+
+    const [identities, oauthBindings] = await Promise.all([
+      this.userIdentityRepoService.findByUserId(userId, em),
+      this.sysUserOAuthRepoService.findByUserId(userId, em),
+    ])
+
+    const hasVerifiedLoginIdentity = identities.some(
+      (identity) =>
+        identity.purpose === WalnutAdminConstSysUserIdentityPurpose.LOGIN &&
+        identity.status === true &&
+        identity.verified === true &&
+        identity.type !== WalnutAdminConstSysUserIdentityType.PASSWORD,
+    )
+    // 与 assertCanUnbind 的 hasOtherPassword 同口径（password 行不要求 verified）
+    const hasPassword = identities.some(
+      (identity) =>
+        identity.type === WalnutAdminConstSysUserIdentityType.PASSWORD && identity.status === true,
+    )
+    const hasOtherOAuth = oauthBindings.some(
+      (binding) => binding.provider !== provider && binding.status === true,
+    )
+
+    if (!hasVerifiedLoginIdentity && !hasPassword && !hasOtherOAuth) {
+      throw new WalnutAdminExceptionBadRequest({
+        errMsg: 'business.auth.unbindAtLeastOneLoginMethodRequired',
+      })
+    }
+
+    const deleted = await this.sysUserOAuthRepoService.deleteByUserIdAndProvider(
+      userId,
+      provider,
+      em,
+    )
+
+    if (deleted.affected === 0) {
+      throw new WalnutAdminExceptionDataNotFound()
+    }
+
+    await this.scheduleAuthzInvalidation(userId, true)
+    return true
   }
 }

@@ -10,7 +10,10 @@ import { SysUserDeviceSharedService, SysUserLockService } from '@walnut-server/i
 import { AppTokenService } from '@walnut-server/token'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { DefaultClientType, DefaultRealm } from '@walnut/contract'
-import { resolveCapabilityObligation } from '../admission/auth-policy.resolver'
+import {
+  resolveCapabilityObligation,
+  resolveMfaSetupRequiredByPolicy,
+} from '../admission/auth-policy.resolver'
 import { AuthPolicyService } from '../admission/auth-policy.service'
 import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit.service'
 import { AuthClientPolicyService } from '../client/client-policy.service'
@@ -122,6 +125,9 @@ export class AuthSharedService {
         ...payload,
         realm: sessionRealm,
         ct: context.clientType,
+        // UX hint only：策略要求 MFA 时客户端登录后直接进入验证 / 绑定引导；
+        // 实际拒绝仍由 MFA guard 按实时策略执行（见 resolver 注释）。
+        mfaSetupRequired: resolveMfaSetupRequiredByPolicy(policy),
         sid: sessionId,
         av,
       })

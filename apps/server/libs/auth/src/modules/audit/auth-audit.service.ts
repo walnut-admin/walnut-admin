@@ -36,6 +36,17 @@ export const WalnutAdminAuthAuditEvent = {
   MFA_VERIFY: 'mfa_verify',
   /** 用户自助解绑 MFA 凭证（如 WebAuthn passkey） */
   MFA_CREDENTIAL_UNBIND: 'mfa_credential_unbind',
+  /** 用户自助重新生成 TOTP 备用码（旧码立即失效；只记标识，不记录备用码 / 验证码） */
+  MFA_BACKUP_CODES_REGENERATE: 'mfa_backup_codes_regenerate',
+  /**
+   * 登录身份（邮箱 / 手机号 / OAuth）自助绑定 / 解绑 / 改绑 / 启停。
+   * 只记录 userId / realm / clientType / deviceId / sessionId 与来源枚举，不记录
+   * 邮箱、手机号、providerId 原文（PII 不入审计）。
+   */
+  IDENTITY_LINK: 'identity_link',
+  IDENTITY_UNLINK: 'identity_unlink',
+  IDENTITY_UPDATE: 'identity_update',
+  IDENTITY_STATUS: 'identity_status',
   /** RT 重用检测 */
   RT_REUSE_DETECTED: 'rt_reuse_detected',
   /** 小程序微信绑定（step-up 通过后写入 sys_user_wechat） */

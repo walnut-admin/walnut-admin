@@ -30,6 +30,7 @@ import {
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorJti,
   WalnutAdminDecoratorUser,
+  WalnutAdminDecoratorVisitorDeny,
   WalnutAdminGuardLockFree,
   WalnutAdminGuardMFAFree,
 } from '@walnut-server/guards'
@@ -48,9 +49,9 @@ import { ClientType, Realm, SystemRoutes } from '@walnut/contract'
 
 @Controller(SystemRoutes.USER_MFA_WEBAUTHN)
 @ApiTags('system/user/mfa/webauthn')
-@RequireRealm(Realm.ADMIN)
-// K7c：miniapp / mobile-app 的 admin 会话可走 WebAuthn 第二因子通道（设备支持时）；
-// 不支持时客户端提示改用 TOTP / 备用码 / Web。端点允许集与 TOTP 同源。
+// 双域自助：admin / app 账号均可管理自己的 WebAuthn 凭据（app MFA 策略行开启时使用）；
+// 端点只按 token userId 限定自身，不承载管理面操作。
+@RequireRealm(Realm.ADMIN, Realm.APP)
 @RequireClientType(
   ClientType.ADMIN_WEB,
   ClientType.ADMIN_DESKTOP,
@@ -100,6 +101,7 @@ export class SysUserMfaWebauthnController {
       'unbind one own WebAuthn credential (requires existing-factor proof when MFA is configured)',
     primitive: 'boolean',
   })
+  @WalnutAdminDecoratorVisitorDeny()
   async unbindCredential(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -133,6 +135,7 @@ export class SysUserMfaWebauthnController {
     description: 'generate WebAuthn registration options',
     DTO: SysUserMfaWebauthnRegisterResponseDTO,
   })
+  @WalnutAdminDecoratorVisitorDeny()
   async generateRegistrationOptions(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,
@@ -155,6 +158,7 @@ export class SysUserMfaWebauthnController {
     description: 'verify and save WebAuthn registration',
     primitive: 'boolean',
   })
+  @WalnutAdminDecoratorVisitorDeny()
   async verifyAndSaveRegistration(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,

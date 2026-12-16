@@ -38,9 +38,9 @@ import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
 
 @Controller(AuthRoutes.MFA)
 @ApiTags('auth/mfa')
-@RequireRealm(Realm.ADMIN)
-// K7c：管理员在 miniapp / mobile-app 登录后必须能确认第二因子（TOTP / WebAuthn 通道），
-// 否则开启 MFA 的管理员在原生端无法完成登录。只列能承载 admin realm 会话的四端。
+// 双域自助：admin / app 账号都可用同一条 MFA 通道（app MFA 由 (realm, clientType)
+// 策略行的 require_mfa / require_mfa_setup 驱动；本端点只承载状态与首次绑定收尾）。
+@RequireRealm(Realm.ADMIN, Realm.APP)
 @RequireClientType(
   ClientType.ADMIN_WEB,
   ClientType.ADMIN_DESKTOP,

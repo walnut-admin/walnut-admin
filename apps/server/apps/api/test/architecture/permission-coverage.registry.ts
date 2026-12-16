@@ -449,6 +449,30 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
   },
   {
     kind: 'permission-exemption',
+    handler: 'SysUserIdentityController.listOAuth',
+    owner: 'identity/user_identity',
+    reason:
+      'self-scoped OAuth binding list: filters by the authenticated user id and masks providerId (no cross-user read, no raw external id)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserIdentityController.unbindOAuth',
+    owner: 'identity/user_identity',
+    reason:
+      'self-scoped OAuth unbind: locates only (user.userId, provider), enforces keep-one login method, account_critical sensitive guard applies',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SysUserMfaTotpController.regenerateBackupCodes',
+    owner: 'identity/mfa/totp',
+    reason:
+      'self-scoped TOTP backup-code regeneration (own factor only; requires MFA_ENROLL reauth ticket + existing factor proof and is rate-limited; returns new codes once with no-store)',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'permission-exemption',
     handler: 'SysUserMfaTotpController.generateTotp',
     owner: 'identity/mfa/totp',
     reason: 'self-scoped MFA setup step 1',
@@ -690,6 +714,14 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
     owner: 'app-domain/key',
     reason:
       'GET /app/key/current/:type is decided by AppKeyCurrentGuard from the :type path param: RSA_PAIR requires static app:key:read, AES_KEY_URL stays login-only; the global Authorization (K5) must not apply the static PERMISSION metadata to AES_KEY_URL',
+    expiresAt: '2027-06-30',
+  },
+  {
+    kind: 'dynamic-authorization',
+    handler: 'SysUserMfaTotpController.updateStatus',
+    owner: 'identity/mfa/totp',
+    reason:
+      'PUT /system/user/mfa/totp/status is realm-decided by SysUserMfaTotpStatusGuard: app realm accounts toggle their own TOTP as self-service, admin realm keeps the static system:user:mfa:totp:updateStatus permission gate; the global Authorization (K5) must not apply the static PERMISSION metadata to app realm self-service',
     expiresAt: '2027-06-30',
   },
 ]

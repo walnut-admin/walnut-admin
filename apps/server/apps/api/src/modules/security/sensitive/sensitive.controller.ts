@@ -22,6 +22,7 @@ import type {
 } from '@walnut-server/security'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { RequireRealm, WalnutAdminDecoratorUser } from '@walnut-server/guards'
+import { resolveGuardDeviceId } from '@walnut-server/guards/guards/device-id'
 import { AuthMetricsService } from '@walnut-server/observability'
 import { WalnutAdminPipeParamEnum } from '@walnut-server/pipes'
 import {
@@ -45,7 +46,9 @@ function resolveMfaVerifyFactor(code: string | undefined): string {
 
 @Controller(SecurityRoutes.SENSITIVE)
 @ApiTags('security/sensitive')
-@RequireRealm(Realm.ADMIN)
+// 双域自助：app 用户的身份解绑 / 改绑同样走 account_critical step-up；敏感授权键按
+// userId + deviceId 隔离，不能因 realm 不同而失去二次验证保护。
+@RequireRealm(Realm.ADMIN, Realm.APP)
 export class SecuritySensitiveController {
   constructor(
     private readonly sensitiveService: SecuritySensitiveService,
@@ -90,7 +93,10 @@ export class SecuritySensitiveController {
     )
     operationType?: IWalnutAdminConstSecuritySensitiveType,
   ) {
-    const deviceId = getWalnutAdminCookie(req, WalnutAdminConstCookieKeys.DEVICE_ID)
+    // 浏览器用签名 cookie；原生端（miniapp / mobile-app）经统一 helper 从已认证
+    // 非浏览器会话的 x-device-id 回落（禁止浏览器借 header 声明绕过 cookie 绑定）。
+    const deviceId =
+      resolveGuardDeviceId(req) ?? getWalnutAdminCookie(req, WalnutAdminConstCookieKeys.DEVICE_ID)
     const strategy = getOperationStrategy(level, operationType)
 
     const result = await this.sensitiveService.checkVerificationStatus(
@@ -119,7 +125,8 @@ export class SecuritySensitiveController {
     @Request() req: IWalnutAdminExpressRequest,
     @Body() dto: SecuritySensitiveVerifyRequestDTO,
   ) {
-    const deviceId = getWalnutAdminCookie(req, WalnutAdminConstCookieKeys.DEVICE_ID)
+    const deviceId =
+      resolveGuardDeviceId(req) ?? getWalnutAdminCookie(req, WalnutAdminConstCookieKeys.DEVICE_ID)
 
     // F-28：显式校验替代 `dto.operationType!`。DTO 该字段可空（default: null，缺省 =
     // 按 level 整档策略），枚举校验器在管道层已把「缺省 / null / 枚举外值」拦成受控 40099（WalnutAdminExceptionRequestDataError）；这里再收敛一次是为了类型收窄

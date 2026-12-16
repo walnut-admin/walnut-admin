@@ -18,6 +18,7 @@ import { getOperationStrategy } from '@walnut-server/security/sensitive/sensitiv
 import { SecuritySensitiveService } from '@walnut-server/security/sensitive/sensitive.service'
 import { IWalnutAdminGuardRequireSensitiveOptions } from '@walnut-server/security/sensitive/sensitive.type'
 import isNil from 'lodash/isNil.js'
+import { resolveGuardDeviceId } from './device-id'
 
 const WALNUT_ADMIN_REQUIRE_SENSITIVE_KEY = Symbol('WALNUT_ADMIN_CONST_DECORATOR_REQUIRE_SENSITIVE')
 
@@ -44,8 +45,12 @@ export class WalnutAdminGuardSensitive implements CanActivate {
     const request = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
     const user = request.user
 
-    // Get deviceId from cookie
-    const deviceId = getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.DEVICE_ID)
+    // 设备身份走统一 helper：签名 cookie 优先；已登录的非浏览器端（app realm 的原生
+    // 载体）从 x-device-id 回落 —— 与 CAP / Lock / MFA 同一个来源门控，禁止浏览器
+    // 用自报 header 绕过 cookie 绑定。回退保留旧 cookie 读取以兼容最小单测桩。
+    const deviceId =
+      resolveGuardDeviceId(request) ??
+      getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.DEVICE_ID)
 
     // Get decorator options
     const options = this.reflector.get<IWalnutAdminGuardRequireSensitiveOptions>(

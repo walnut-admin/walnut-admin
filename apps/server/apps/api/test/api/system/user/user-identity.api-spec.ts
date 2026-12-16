@@ -81,6 +81,17 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     await redis.del(sensitivePermissionKey())
   }
 
+  /**
+   * 登录身份移除 / 改绑 / 停用后 authzVersion INCR，旧 AT 下一次请求即 40120。
+   * 用例继续用同一设备时走 refresh（RT 仍有效）换新 AT。
+   */
+  async function refreshAuth(): Promise<void> {
+    const res = await api.root('POST', api.apiPath('/auth/refresh'))
+    expectOk(res, 'refresh auth after identity credential change')
+    const accessToken = bodyOf<{ accessToken: string }>(res).data.accessToken
+    api.setAuth({ ...api.getAuth()!, accessToken })
+  }
+
   beforeAll(async () => {
     app = await createApiApp()
     api = await WalnutApiClient.create(app)
@@ -251,6 +262,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
       api.apiPath('/system/user/identity/unbind/emailAddress/login'),
     )
     expectOk(unbindRes, 'identity unbind before rebind')
+    await refreshAuth()
 
     const recheck2 = await api.root(
       'POST',
@@ -431,6 +443,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     )
     expectOk(valueOnly, 'identity update value only')
     expect(bodyOf<boolean>(valueOnly).data).toBe(true)
+    await refreshAuth()
 
     const rows: Array<{ value: string | null; verified: boolean }> = await api.pgDataSource.query(
       'SELECT value, verified FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
@@ -530,6 +543,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
       api.apiPath('/system/user/identity/unbind/emailAddress/login'),
     )
     expectOk(unbindRes, 'identity unbind login')
+    await refreshAuth()
 
     const rows: Array<{ c: number }> = await api.pgDataSource.query(
       'SELECT count(*)::int AS c FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
