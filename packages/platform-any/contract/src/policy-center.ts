@@ -24,6 +24,20 @@ export const PolicyCenterMode = {
 
 export type IWalnutAdminPolicyCenterMode = (typeof PolicyCenterMode)[keyof typeof PolicyCenterMode]
 
+/**
+ * 策略族的 observe 语义（显式声明，避免安全族被误配成 observe）：
+ * - `preview`：仅非安全运行时调参（保留期 / 风险阈值 / 观察窗口 / 会话运行期 / 事件总线）；
+ *   observe 期间候选值只做 would_apply / would_deny 观测与日志，**绝不生效**，使用 fail-closed 基准值；
+ * - `enforce-only`：安全拒绝路径 / 不变量 / 应急开关，恒 enforce，更新 observe 被拒绝。
+ */
+export const PolicyCenterObserveStrategy = {
+  PREVIEW: 'preview',
+  ENFORCE_ONLY: 'enforce-only',
+} as const
+
+export type IWalnutAdminPolicyCenterObserveStrategy =
+  (typeof PolicyCenterObserveStrategy)[keyof typeof PolicyCenterObserveStrategy]
+
 /** 有效值来源（有效值来源与本仓既有 ClientPolicySource 区分，避免混淆） */
 export const PolicyCenterValueSource = {
   CLIENT_POLICY: 'client-policy',
@@ -72,7 +86,10 @@ export interface IWalnutAdminPolicyCenterDescriptor {
   consumers: readonly string[]
   editable: boolean
   source: string
+  /** 是否允许 observe（兼容字段；等价于 observeStrategy === 'preview'） */
   observeAllowed: boolean
+  /** 显式 observe 语义：preview = 仅预览不生效；enforce-only = 恒 enforce */
+  observeStrategy: IWalnutAdminPolicyCenterObserveStrategy
   description: string
 }
 

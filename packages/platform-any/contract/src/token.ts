@@ -52,6 +52,13 @@ export interface IWalnutAdminAccessTokenPayload {
   av?: number
   mfaSetup: boolean
   mfaVerified: boolean
+  /**
+   * 当前 `(realm, clientType)` 策略是否要求账号完成 MFA（含「要求绑定」与「要求验证」）。
+   * 这是**登录时解析策略得到的 UX 提示**，供客户端在登录成功后决定是否先进入 MFA
+   * 验证 / 绑定引导；真正的拒绝仍由 `WalnutAdminGuardMFA` 按实时策略执行，不能只依赖
+   * 这个 claim（策略可在会话期间变化）。缺失按 false 兼容旧 token。
+   */
+  mfaSetupRequired?: boolean
   key?: string
   iat?: number
   exp?: number

@@ -168,3 +168,86 @@ export interface IWalnutAdminDesktopApprovePayload {
   /** 签名时间（epoch ms）；服务端只接受 ±60s 内的值 */
   issuedAt: number
 }
+
+/* ────────────────────────── loopback 状态诊断面 ────────────────────────── */
+
+/**
+ * 壳内 loopback 服务的运行模式：
+ * - `discovery`：命中固定发现端口（页面 origin 与发现端口同一个）；
+ * - `degraded`：固定端口整组不可用，回退随机端口承载页面并关闭发现面；
+ * - `disabled`：`DESKTOP_LOCAL_API=0` 主动关闭发现面，页面使用随机端口；
+ * - `unavailable`：loopback 服务未启动成功（壳回退内置壳页）。
+ */
+export type IWalnutAdminDesktopLoopbackMode = 'discovery' | 'degraded' | 'disabled' | 'unavailable'
+
+/** 单个固定发现端口的探测结果（只给枚举与端口号，不携带底层错误文本）。 */
+export type IWalnutAdminDesktopPortAttemptOutcome =
+  | 'bound'
+  | 'in-use'
+  | 'windows-excluded-range'
+  | 'permission-denied'
+  | 'error'
+
+export interface IWalnutAdminDesktopPortAttempt {
+  port: number
+  outcome: IWalnutAdminDesktopPortAttemptOutcome
+}
+
+/** loopback 降级原因；`none` 仅表示正常命中固定发现端口。 */
+export type IWalnutAdminDesktopLoopbackDegradedReason =
+  | 'none'
+  | 'local-api-disabled'
+  | 'ports-unavailable'
+  | 'loopback-start-failed'
+
+/**
+ * 给壳内 renderer / 兜底页 / 诊断面板的 loopback 状态快照。
+ *
+ * 只包含本机可公开的运行事实：端口、模式、降级原因与固定端口探测结果。
+ * **不包含**后端上游地址、环境变量原文、静态根路径、设备密钥 / 文件路径、instanceId、
+ * 错误堆栈或任何 token；读取通道仍需通过壳 origin 的 IPC 发送方校验。
+ */
+export interface IWalnutAdminDesktopLoopbackStatus {
+  /** 状态形状版本；新增字段只增不改，未来破坏性调整时递增 */
+  schemaVersion: 1
+  mode: IWalnutAdminDesktopLoopbackMode
+  /** 恒为 `127.0.0.1`（服务从不监听 0.0.0.0 / 局域网） */
+  host: '127.0.0.1'
+  /** 实际承载页面的 loopback 端口；`unavailable` 时为 null */
+  port: number | null
+  /** 实际承载页面的 origin（`http://127.0.0.1:<port>`）；`unavailable` 时为 null */
+  origin: string | null
+  /** 本地发现面当前是否真正可用（固定端口绑定成功且未被开关关闭） */
+  localApiEnabled: boolean
+  discovery: {
+    /** 当前是否可在固定端口上访问 `/v1/desktop/**` */
+    available: boolean
+    /** 绑定的固定发现端口；关闭 / 不可用时为 null */
+    port: number | null
+    /** 发现面握手路径（contract 单一真源） */
+    helloPath: IWalnutAdminDesktopLocalPath
+    /** 外部浏览器可探测的完整 hello URL；不可用时为 null */
+    helloUrl: string | null
+    /** 握手必须逐字核对的协议名 */
+    protocol: typeof DESKTOP_LOCAL_PROTOCOL
+  }
+  ports: {
+    /** 本次启动配置的固定候选端口（保持尝试顺序） */
+    configured: number[]
+    /** 实际尝试过（命中或跳过）的端口及结果；主动关闭发现面时为空 */
+    attempted: IWalnutAdminDesktopPortAttempt[]
+    /** 成功绑定的固定发现端口；未绑定固定端口时为 null */
+    bound: number | null
+  }
+  /** 是否处于降级 / 不可用状态（`disabled` 也视为发现能力降级） */
+  degraded: boolean
+  degradedReason: IWalnutAdminDesktopLoopbackDegradedReason
+  hints: {
+    /** 服务只绑定 loopback，不暴露到局域网 */
+    loopbackOnly: true
+    /** 壳内页面与 loopback 同源，不需要 LNA / CORS 权限 */
+    lnaRequired: false
+    /** 外部浏览器（Chromium 142+ 等）探测本机 loopback 可能需要 LNA 授权 */
+    browserProbeMayRequireLna: true
+  }
+}

@@ -163,6 +163,10 @@ export const SystemEndpointRoutes = {
   USER_IDENTITY_UNBIND: '/system/user/identity/unbind',
   USER_IDENTITY_SEND_CODE: '/system/user/identity/send-code',
   USER_IDENTITY_VERIFY: '/system/user/identity/verify',
+  // 当前用户已绑定的第三方 OAuth 身份（app / admin 双域自助；列表只回脱敏 provider，
+  // 解绑走 account_critical 敏感守卫，不返回 providerId 原文）
+  USER_IDENTITY_OAUTH_LIST: '/system/user/identity/oauth/list',
+  USER_IDENTITY_OAUTH_UNBIND: '/system/user/identity/oauth/unbind',
   USER_DEVICE_LIST: '/system/user/device/list',
   USER_DEVICE_UPDATE_NAME: '/system/user/device/update-name',
   USER_DEVICE_FORCE_QUIT: '/system/user/device/force-quit',
@@ -173,6 +177,8 @@ export const SystemEndpointRoutes = {
   USER_MFA_TOTP_BIND: '/system/user/mfa/totp/bind',
   USER_MFA_TOTP_UNBIND: '/system/user/mfa/totp/unbind',
   USER_MFA_TOTP_STATUS: '/system/user/mfa/totp/status',
+  // 重新生成 TOTP 备用码（一次性展示；需 MFA_ENROLL 再认证 + 现有因子证明）
+  USER_MFA_TOTP_REGENERATE_BACKUP_CODES: '/system/user/mfa/totp/backup-codes/regenerate',
   USER_MFA_WEBAUTHN_LIST: '/system/user/mfa/webauthn/list',
   USER_MFA_WEBAUTHN_UNBIND: '/system/user/mfa/webauthn/unbind',
   USER_MFA_WEBAUTHN_REGISTER_OPTIONS: '/system/user/mfa/webauthn/register/options',

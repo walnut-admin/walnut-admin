@@ -170,12 +170,14 @@ export interface IWalnutAdminClientPolicy {
 /**
  * 策略字段的生效来源（管理面观测维度）。
  * - `row`：`auth_client_policy` 行内显式值；
+ * - `realm-floor`：未配置端被同 realm 已有行的最严档位收紧（不是本端行值）；
  * - `env`：历史 `AUTH_CLIENT_*` 兜底来源（env 治理起已不再产出，保留枚举值兼容旧诊断数据）；
  * - `default`：使用 `createDefaultClientPolicy` / 静态策略 / Policy Center 默认；
  * - `invalid`：行值非法，已回落到默认值（运维需要看日志修数据）。
  */
 export const ClientPolicySource = {
   ROW: 'row',
+  REALM_FLOOR: 'realm-floor',
   ENV: 'env',
   DEFAULT: 'default',
   INVALID: 'invalid',
