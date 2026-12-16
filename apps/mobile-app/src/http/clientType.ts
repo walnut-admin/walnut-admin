@@ -34,16 +34,19 @@ const ADMIN_REALM_ONLY_PREFIXES: readonly string[] = Object.freeze([
 
 /**
  * 登录后才允许的双域端点（admin / app 会话都可用；匿名拒绝）。
- * 扫码确认由服务端按票 targetRealm / 确认端 realm 严格校验（同域矩阵）。
+ * - 扫码确认由服务端按票 targetRealm / 确认端 realm 严格校验（同域矩阵）；
+ * - 统一 OPAQUE 自助入口（register / change-password / reauth / status / forget）对
+ *   admin / app 双域会话开放（服务端 `@RequireRealm(Realm.ADMIN, Realm.APP)`）。
  */
-const AUTHENTICATED_DUAL_REALM_PREFIXES: readonly string[] = Object.freeze([AuthRoutes.QR])
+const AUTHENTICATED_DUAL_REALM_PREFIXES: readonly string[] = Object.freeze([
+  AuthRoutes.QR,
+  AuthRoutes.OPAQUE_USER,
+])
 
 /** 只有 app realm 会话（或登录前的 app 入口）允许的 app 自助端点。 */
 const APP_REALM_ONLY_PREFIXES: readonly string[] = Object.freeze([
-  // 能力探测 / app 密码自助
+  // 旧 app 能力探测 / app 兼容端点
   AuthRoutes.APP,
-  // C 端 OPAQUE 自助入口
-  AuthRoutes.OPAQUE_USER,
 ])
 
 /** 只属于小程序的入口：mobile-app 载体永远不调用。 */
@@ -70,8 +73,9 @@ export class MobileRealmEndpointError extends Error {
 
 /**
  * 会话 realm × 端点的静态约束：admin realm 才能用管理员能力端点；app realm /
- * 登录前（null）拒绝它们；app 自助端点对 app realm 与登录前入口放行；扫码确认（QR）
- * 是登录后双域端点；小程序入口恒拒绝。只接收会话 realm 一个输入，不接收 header / target。
+ * 登录前（null）拒绝它们；app 兼容端点仅 app realm 可调用；扫码确认（QR）与统一
+ * OPAQUE 自助入口是登录后双域端点（登录前拒绝）；统一 OPAQUE 登录 / 能力探测对
+ * 匿名与管理侧 / app 侧会话放行；小程序入口恒拒绝。只接收会话 realm 一个输入。
  */
 export function assertRealmAllowsRequest(realm: IWalnutAdminRealm | null, path: string): void {
   if (!path.startsWith('/')) {

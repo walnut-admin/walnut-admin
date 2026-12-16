@@ -1,8 +1,10 @@
 import type { ExpectedSessionIdentity } from '@/session/session'
 import { MOBILE_APP_CLIENT_TYPE } from '@/http/clientType'
 import { http, sessionStore } from '@/http/http'
+import { loadMobileAuthCapabilities } from './capabilities'
 import { createDeviceApi } from './device'
 import { createMfaApi } from './mfa'
+import { createOpaqueApi } from './opaque'
 import { createOtpApi } from './otp'
 import { createQrApi } from './qr'
 import { createSessionApi } from './session'
@@ -30,6 +32,18 @@ export const otpApi = createOtpApi({
   identity: mobileAppIdentity,
   device: deviceApi,
 })
+
+export const opaqueApi = createOpaqueApi({
+  client: http,
+  store: sessionStore,
+  identity: mobileAppIdentity,
+  device: deviceApi,
+})
+
+/** 统一认证能力探测：登录页按 channels.opaque.enabled 决定是否展示密码登录入口。 */
+export const authCapabilitiesApi = {
+  load: () => loadMobileAuthCapabilities(http),
+}
 
 export const mfaApi = createMfaApi({
   client: http,

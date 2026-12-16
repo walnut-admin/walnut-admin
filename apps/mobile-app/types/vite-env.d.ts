@@ -10,6 +10,7 @@ interface ImportMetaEnv {
   readonly VITE_HOST: string
   readonly VITE_PORT: string
   readonly VITE_PROXY: string
+  readonly VITE_SERVER_STATIC_PUBLIC_KEY: string
 }
 
 interface ImportMeta {

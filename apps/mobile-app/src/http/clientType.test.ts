@@ -15,10 +15,12 @@ describe('单载体常量', () => {
 })
 
 describe('assertRealmAllowsRequest（按会话 realm 的端点约束）', () => {
-  it('admin realm 放行扫码 / MFA / 管理员口令，拒绝 app 自助端点', () => {
+  it('admin realm 放行扫码 / MFA / 管理员口令 / 统一 OPAQUE 自助端点，拒绝 app 专属端点', () => {
     expect(() => assertRealmAllowsRequest('admin', '/auth/otp/send')).not.toThrow()
     expect(() => assertRealmAllowsRequest('admin', '/auth/mfa/status')).not.toThrow()
     expect(() => assertRealmAllowsRequest('admin', '/auth/qr/scan')).not.toThrow()
+    expect(() => assertRealmAllowsRequest('admin', '/auth/opaque/login/start')).not.toThrow()
+    expect(() => assertRealmAllowsRequest('admin', '/auth/opaque/user/status')).not.toThrow()
     expect(() => assertRealmAllowsRequest('admin', '/system/user/mfa/totp/verify')).not.toThrow()
 
     expect(() => assertRealmAllowsRequest('admin', '/auth/app/capabilities')).toThrow(
@@ -27,16 +29,15 @@ describe('assertRealmAllowsRequest（按会话 realm 的端点约束）', () => 
     expect(() => assertRealmAllowsRequest('admin', '/auth/app/password/login')).toThrow(
       MobileRealmEndpointError,
     )
-    expect(() => assertRealmAllowsRequest('admin', '/auth/opaque/user/login/start')).toThrow(
-      MobileRealmEndpointError,
-    )
   })
 
-  it('app realm 放行 app 自助端点与扫码确认，拒绝 MFA / 管理员口令', () => {
+  it('app realm 放行 app 兼容端点 / 统一 OPAQUE 自助与扫码确认，拒绝 MFA / 管理员口令', () => {
     expect(() => assertRealmAllowsRequest('app', '/auth/otp/send')).not.toThrow()
     expect(() => assertRealmAllowsRequest('app', '/auth/app/capabilities')).not.toThrow()
     expect(() => assertRealmAllowsRequest('app', '/auth/app/password/login')).not.toThrow()
-    expect(() => assertRealmAllowsRequest('app', '/auth/opaque/user/login/start')).not.toThrow()
+    expect(() => assertRealmAllowsRequest('app', '/auth/opaque/login/start')).not.toThrow()
+    expect(() => assertRealmAllowsRequest('app', '/auth/opaque/user/status')).not.toThrow()
+    expect(() => assertRealmAllowsRequest('app', '/auth/opaque/user/register/start')).not.toThrow()
 
     // 扫码确认是双域能力（app 会话扫 app 票；跨域由服务端按票拒绝）
     expect(() => assertRealmAllowsRequest('app', '/auth/qr/scan')).not.toThrow()
@@ -55,15 +56,22 @@ describe('assertRealmAllowsRequest（按会话 realm 的端点约束）', () => 
     ).toThrow(MobileRealmEndpointError)
   })
 
-  it('登录前（realm=null）不猜 realm：拒绝 admin 能力端点，放行登录 / 刷新等公共端点', () => {
+  it('登录前（realm=null）不猜 realm：拒绝 admin 能力与已认证双域端点，放行统一登录 / 能力探测 / 刷新', () => {
     expect(() => assertRealmAllowsRequest(null, '/auth/otp/send')).not.toThrow()
     expect(() => assertRealmAllowsRequest(null, '/auth/otp/verify')).not.toThrow()
+    expect(() => assertRealmAllowsRequest(null, '/auth/opaque/login/start')).not.toThrow()
+    expect(() => assertRealmAllowsRequest(null, '/auth/opaque/login/finish')).not.toThrow()
+    expect(() => assertRealmAllowsRequest(null, '/auth/capabilities')).not.toThrow()
+    expect(() => assertRealmAllowsRequest(null, '/auth/password/strength/check')).not.toThrow()
     expect(() => assertRealmAllowsRequest(null, '/auth/refresh')).not.toThrow()
     expect(() => assertRealmAllowsRequest(null, '/auth/signout')).not.toThrow()
     expect(() => assertRealmAllowsRequest(null, '/system/device/initial')).not.toThrow()
     expect(() => assertRealmAllowsRequest(null, '/security/sign/miniapp/key')).not.toThrow()
 
     expect(() => assertRealmAllowsRequest(null, '/auth/qr/scan')).toThrow(MobileRealmEndpointError)
+    expect(() => assertRealmAllowsRequest(null, '/auth/opaque/user/status')).toThrow(
+      MobileRealmEndpointError,
+    )
     expect(() => assertRealmAllowsRequest(null, '/auth/mfa/status')).toThrow(
       MobileRealmEndpointError,
     )

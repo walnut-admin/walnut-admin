@@ -1,0 +1,87 @@
+import type { MobileAuthCapabilities } from '@/api/capabilities'
+import { describe, expect, it } from 'vitest'
+import { MobileOpaqueError } from '@/api/opaque'
+import {
+  canSelectLoginMethod,
+  canSubmitPasswordLogin,
+  describeMobileOpaqueError,
+  describeOpaqueLoginError,
+  resolveLoginMethodAvailability,
+} from './login-flow'
+
+function capabilitiesWithOpaque(enabled: boolean): MobileAuthCapabilities {
+  return {
+    carrier: {
+      clientType: 'mobile-app',
+      refreshToken: 'body',
+      capSolver: 'cap-js',
+      sign: 'session',
+      mfaFactorUi: true,
+      qrConfirmUi: true,
+      opaqueClient: true,
+    },
+    channels: {
+      otp: {
+        sms: { enabled: true, sendEnabled: true, configured: true },
+        email: { enabled: true, sendEnabled: true, configured: true },
+      },
+      opaque: { enabled },
+      qr: { enabled: true },
+      oauth: {
+        enabled: false,
+        providers: { google: false, github: false, gitee: false },
+      },
+      wechat: { enabled: false, legacy: true },
+    },
+    registration: { allowed: false, targetRealm: null, allowedRealms: ['app'] },
+  }
+}
+
+describe('login-flow：密码 tab 能力驱动显隐', () => {
+  it('capabilities.opaque.enabled 才开放密码登录；探测失败（null）隐藏', () => {
+    expect(resolveLoginMethodAvailability(capabilitiesWithOpaque(true))).toEqual({
+      otp: true,
+      password: true,
+    })
+    expect(resolveLoginMethodAvailability(capabilitiesWithOpaque(false)).password).toBe(false)
+    expect(resolveLoginMethodAvailability(null).password).toBe(false)
+    expect(resolveLoginMethodAvailability(undefined).password).toBe(false)
+  })
+
+  it('选择密码方式受能力门禁；otp 始终可选', () => {
+    expect(canSelectLoginMethod('otp', null)).toBe(true)
+    expect(canSelectLoginMethod('password', null)).toBe(false)
+    expect(canSelectLoginMethod('password', capabilitiesWithOpaque(false))).toBe(false)
+    expect(canSelectLoginMethod('password', capabilitiesWithOpaque(true))).toBe(true)
+  })
+})
+
+describe('login-flow：密码登录提交条件', () => {
+  const base = {
+    deviceReady: true,
+    submitting: false,
+    identifier: 'admin',
+    password: 'password-1',
+  }
+
+  it('设备就绪且标识 / 口令非空才可提交', () => {
+    expect(canSubmitPasswordLogin(base)).toBe(true)
+    expect(canSubmitPasswordLogin({ ...base, deviceReady: false })).toBe(false)
+    expect(canSubmitPasswordLogin({ ...base, submitting: true })).toBe(false)
+    expect(canSubmitPasswordLogin({ ...base, identifier: '  ' })).toBe(false)
+    expect(canSubmitPasswordLogin({ ...base, password: '  ' })).toBe(false)
+  })
+})
+
+describe('login-flow：错误文案', () => {
+  it('按错误码映射可读文案，未知错误透出 message', () => {
+    expect(describeMobileOpaqueError(new MobileOpaqueError('INVALID_CREDENTIALS', 'x'))).toBe(
+      '账号或密码错误',
+    )
+    expect(describeMobileOpaqueError(new MobileOpaqueError('SERVER_KEY_MISMATCH', 'x'))).toBe(
+      '登录服务安全校验失败，请稍后重试',
+    )
+    expect(describeMobileOpaqueError(new MobileOpaqueError('UNKNOWN', 'boom'))).toBe('boom')
+    expect(describeOpaqueLoginError(new Error('unexpected'))).toBe('unexpected')
+  })
+})
