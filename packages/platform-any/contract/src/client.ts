@@ -1,63 +1,36 @@
 import type { ValueOf } from 'easy-fns-ts'
-import { WalnutAdminConstAuthHeaderKeys } from './cookie'
+import type {
+  IWalnutAdminCarrierCapabilities,
+  IWalnutAdminClientType,
+  IWalnutAdminLoginChannel,
+  IWalnutAdminRealm,
+  IWalnutAdminRealmSecurityFloor,
+  IWalnutAdminRefreshTokenTransport,
+} from './auth-policy'
+import {
+  CARRIER_REALM_CEILING,
+  CLIENT_CAPABILITIES,
+  ClientType,
+  DefaultClientType,
+  DefaultRealm,
+  getCarrierCapabilities,
+  getDefaultAllowedLoginChannels,
+  isBrowserCapability,
+  Realm,
+  REALM_POLICY,
+  REGISTRATION_POLICY,
+} from './auth-policy'
 
 /**
- * 多端认证内核的「三维身份」契约。
- *
- * 本模块只放**可跨端共享**的枚举、映射与纯函数；表结构、策略读取与强制开关在 server。
- * 规则（认证多端升级计划 §2.3）：
- * 1. `realm` 是账号域 / 权限域（admin 后台、app C 端），不是端类型；
- * 2. `clientType` 是客户端形态，一个 realm 可挂多个 clientType；
- * 3. `deviceId` 由服务端签发，只用于设备维度。
+ * 兼容层：三维身份 / 能力 / 策略声明已统一迁到 `auth-policy.ts`（单真源）。
+ * 本模块保留旧 `CLIENT_PROFILES` / `LOGIN_CHANNEL_ALLOWED_REALMS` / `createDefaultClientPolicy`
+ * 等既有导出面（由新声明派生），避免消费者破坏；新代码优先直接消费 `auth-policy.ts`。
  */
-
-/** 账号域 / 权限域 */
-export const Realm = {
-  ADMIN: 'admin',
-  APP: 'app',
-} as const
-
-export type IWalnutAdminRealm = ValueOf<typeof Realm>
-
-export const RealmList = [Realm.ADMIN, Realm.APP] as const
-
-/**
- * 客户端形态（桌面端独立 clientType、共享 admin realm）。
- *
- * K7c 起四端：admin-web / admin-desktop（浏览器与桌面壳）承载 admin 账号；
- * miniapp / mobile-app（原生载体）可承载 admin 与 app 两个账号域（管理员 OTP + MFA），
- * 新账号注册域仍是 app。旧的管理员手机 APP 载体已完全移除，不再是合法 clientType。
- */
-export const ClientType = {
-  ADMIN_WEB: 'admin-web',
-  ADMIN_DESKTOP: 'admin-desktop',
-  MINIAPP: 'miniapp',
-  MOBILE_APP: 'mobile-app',
-} as const
-
-export type IWalnutAdminClientType = ValueOf<typeof ClientType>
-
-export const ClientTypeList = [
-  ClientType.ADMIN_WEB,
-  ClientType.ADMIN_DESKTOP,
-  ClientType.MINIAPP,
-  ClientType.MOBILE_APP,
-] as const
-
-/** 默认端（未显式声明 clientType 的既有客户端按 admin-web 处理，保证零回归） */
-export const DefaultClientType = ClientType.ADMIN_WEB
-
-/** 默认账号域 */
-export const DefaultRealm = Realm.ADMIN
-
-/** 未显式声明时使用的请求头 / body 字段名（服务端与端侧同一份约定） */
-export const ClientTypeHeader = WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE
-export const ClientTypeBodyField = 'clientType'
+export * from './auth-policy'
 
 /**
  * legacy 映射：**只用于注册默认 / 历史解释 / 匿名入口**，不是任何会话或权限决策的权威。
- * K7c 起 miniapp / mobile-app 在 `CLIENT_PROFILES.allowedRealms` 同时允许 admin / app，
- * 但本映射仍给出 app —— 已登录账号的 realm 只读 `user.realm` / AT `realm`。
+ * 已登录账号的 realm 只读 `user.realm` / AT `realm`。
  */
 const CLIENT_TYPE_REALM_MAP: Record<IWalnutAdminClientType, IWalnutAdminRealm> = {
   [ClientType.ADMIN_WEB]: Realm.ADMIN,
@@ -66,56 +39,33 @@ const CLIENT_TYPE_REALM_MAP: Record<IWalnutAdminClientType, IWalnutAdminRealm> =
   [ClientType.MOBILE_APP]: Realm.APP,
 }
 
-/** 浏览器 / 桌面壳（cookie 通道）；其余走 body/header RT 通道 */
-const BROWSER_CLIENT_TYPES: ReadonlySet<IWalnutAdminClientType> = new Set([
-  ClientType.ADMIN_WEB,
-  ClientType.ADMIN_DESKTOP,
-])
-
-/** clientType 是否合法 */
-export function isWalnutAdminClientType(value: unknown): value is IWalnutAdminClientType {
-  return typeof value === 'string' && (ClientTypeList as readonly string[]).includes(value)
-}
-
-/** realm 是否合法 */
-export function isWalnutAdminRealm(value: unknown): value is IWalnutAdminRealm {
-  return value === Realm.ADMIN || value === Realm.APP
-}
-
 /**
- * @deprecated K7a 起 realm 权威是账号 `user.realm`：只允许注册默认 / 历史解释 / 测试，
+ * @deprecated realm 权威是账号 `user.realm`：只允许注册默认 / 历史解释 / 测试，
  * 不得进入新的登录、会话、刷新、数据权限决策链。允许使用点由
- * `realm-authority.drift.spec.ts` 登记，K7b 收紧。
+ * `realm-authority.drift.spec.ts` 登记。
  */
 export function getRealmByClientType(clientType: IWalnutAdminClientType): IWalnutAdminRealm {
   return CLIENT_TYPE_REALM_MAP[clientType] ?? DefaultRealm
 }
 
-/** RT 交付通道：cookie = HttpOnly；body = 原生端从响应体拿 jti */
-export type IWalnutAdminRefreshTokenTransport = 'cookie' | 'body'
-
 /**
- * 载体画像（K7a）：描述一个 clientType **如何承载登录会话**，不描述它是谁。
- *
- * `allowedRealms` 是载体能承载的账号域；K7c 起 admin-web / admin-desktop 只承载 admin，
- * miniapp / mobile-app 同时承载 app 与 admin（管理员 OTP + MFA）。`registrationRealm`
- * 是该载体新账号的默认域 —— 原生载体始终注册 app 账号，不因管理员登录而改变。
+ * 载体画像（兼容视图，由 CLIENT_CAPABILITIES + CARRIER_REALM_CEILING 派生）。
+ * `allowedRealms` 是载体静态允许域上限；`cap` / `mfaVerify` / `qrConfirm` 是旧字段名，
+ * 新代码请直接读 `CLIENT_CAPABILITIES`（capSolver / mfaFactorUi / qrConfirmUi）。
  */
 export interface IWalnutAdminClientProfile {
   clientType: IWalnutAdminClientType
   refreshToken: IWalnutAdminRefreshTokenTransport
-  /** 人机验证载体：只有浏览器 admin-web 是 `cap-js`，其余无 */
-  cap: 'cap-js' | null
+  /** @deprecated 使用 CLIENT_CAPABILITIES[clientType].capSolver */
+  cap: IWalnutAdminCarrierCapabilities['capSolver']
   /** 请求签名通道：浏览器 anonymous；原生端 per-session signKey */
-  sign: 'browser' | 'session'
-  /** 载体是否具备 MFA verify 通道（app realm 会话不会因此被要求 MFA） */
+  sign: IWalnutAdminCarrierCapabilities['sign']
+  /** @deprecated 使用 CLIENT_CAPABILITIES[clientType].mfaFactorUi */
   mfaVerify: boolean
-  /** 载体是否可作为 QR 扫码确认端（只有 admin realm 会话可以实际 confirm） */
+  /** @deprecated 使用 CLIENT_CAPABILITIES[clientType].qrConfirmUi */
   qrConfirm: boolean
-  /** 该载体允许承载的账号域 */
+  /** 该载体允许承载的账号域上限（静态天花板） */
   allowedRealms: readonly IWalnutAdminRealm[]
-  /** 从该载体注册的新账号默认账号域 */
-  registrationRealm: IWalnutAdminRealm
 }
 
 function freezeProfile(profile: IWalnutAdminClientProfile): IWalnutAdminClientProfile {
@@ -125,148 +75,45 @@ function freezeProfile(profile: IWalnutAdminClientProfile): IWalnutAdminClientPr
   })
 }
 
-/** 四端载体画像（唯一真源；server 与前端共用） */
+function profileOf(clientType: IWalnutAdminClientType): IWalnutAdminClientProfile {
+  const capabilities = CLIENT_CAPABILITIES[clientType]
+
+  return freezeProfile({
+    clientType,
+    refreshToken: capabilities.refreshToken,
+    cap: capabilities.capSolver,
+    sign: capabilities.sign,
+    mfaVerify: capabilities.mfaFactorUi,
+    qrConfirm: capabilities.qrConfirmUi,
+    allowedRealms: CARRIER_REALM_CEILING[clientType],
+  })
+}
+
+/** 四端载体画像（兼容视图；唯一真源见 CLIENT_CAPABILITIES / CARRIER_REALM_CEILING） */
 export const CLIENT_PROFILES: Readonly<Record<IWalnutAdminClientType, IWalnutAdminClientProfile>> =
   Object.freeze({
-    [ClientType.ADMIN_WEB]: freezeProfile({
-      clientType: ClientType.ADMIN_WEB,
-      refreshToken: 'cookie',
-      cap: 'cap-js',
-      sign: 'browser',
-      mfaVerify: true,
-      qrConfirm: true,
-      allowedRealms: [Realm.ADMIN],
-      registrationRealm: Realm.ADMIN,
-    }),
-    [ClientType.ADMIN_DESKTOP]: freezeProfile({
-      clientType: ClientType.ADMIN_DESKTOP,
-      refreshToken: 'cookie',
-      cap: null,
-      sign: 'browser',
-      mfaVerify: true,
-      qrConfirm: true,
-      allowedRealms: [Realm.ADMIN],
-      registrationRealm: Realm.ADMIN,
-    }),
-    [ClientType.MINIAPP]: freezeProfile({
-      clientType: ClientType.MINIAPP,
-      refreshToken: 'body',
-      cap: null,
-      sign: 'session',
-      // 小程序有 MFA / 扫码确认 UI；能力描述与账号域正交，app 会话不会被要求 MFA
-      mfaVerify: true,
-      qrConfirm: true,
-      allowedRealms: [Realm.APP, Realm.ADMIN],
-      registrationRealm: Realm.APP,
-    }),
-    [ClientType.MOBILE_APP]: freezeProfile({
-      clientType: ClientType.MOBILE_APP,
-      refreshToken: 'body',
-      cap: null,
-      sign: 'session',
-      // 手机 APP 有 MFA / 扫码确认 UI；能力描述与账号域正交，app 会话不会被要求 MFA
-      mfaVerify: true,
-      qrConfirm: true,
-      allowedRealms: [Realm.APP, Realm.ADMIN],
-      registrationRealm: Realm.APP,
-    }),
+    [ClientType.ADMIN_WEB]: profileOf(ClientType.ADMIN_WEB),
+    [ClientType.ADMIN_DESKTOP]: profileOf(ClientType.ADMIN_DESKTOP),
+    [ClientType.MINIAPP]: profileOf(ClientType.MINIAPP),
+    [ClientType.MOBILE_APP]: profileOf(ClientType.MOBILE_APP),
   })
 
-/** 取载体画像；非法端按默认端（admin-web）处理，与 getRealmByClientType 的回退口径一致 */
+/** 取载体画像；非法端按默认端（admin-web）处理 */
 export function getClientProfile(clientType: IWalnutAdminClientType): IWalnutAdminClientProfile {
   return CLIENT_PROFILES[clientType] ?? CLIENT_PROFILES[DefaultClientType]
 }
 
-/** 该载体注册新账号时的默认账号域（注册默认值的唯一来源） */
-export function getRegistrationRealm(clientType: IWalnutAdminClientType): IWalnutAdminRealm {
-  return getClientProfile(clientType).registrationRealm
-}
-
-/** 登录通道（与 clientType 正交：同一个通道可以被多个载体使用） */
-export const LoginChannel = {
-  OTP: 'otp',
-  OPAQUE: 'opaque',
-  APP_PASSWORD: 'app-password',
-  WECHAT: 'wechat',
-  OAUTH: 'oauth',
-  QR: 'qr',
-} as const
-
-export type IWalnutAdminLoginChannel = ValueOf<typeof LoginChannel>
-
 /**
- * 登录通道允许的账号域（K7a 现状）：
- * OTP 双域；OPAQUE / OAuth / QR 只服务 admin；app-password / wechat 只服务 app。
+ * 新账号的默认账号域：由 REGISTRATION_POLICY 决定（默认 / 仅 app），不再从载体画像推导。
+ * 保留 `clientType` 形参只为兼容既有调用面；其值不影响结果。
  */
-export const LOGIN_CHANNEL_ALLOWED_REALMS: Readonly<
-  Record<IWalnutAdminLoginChannel, readonly IWalnutAdminRealm[]>
-> = Object.freeze({
-  [LoginChannel.OTP]: Object.freeze([Realm.ADMIN, Realm.APP]),
-  [LoginChannel.OPAQUE]: Object.freeze([Realm.ADMIN]),
-  [LoginChannel.APP_PASSWORD]: Object.freeze([Realm.APP]),
-  [LoginChannel.WECHAT]: Object.freeze([Realm.APP]),
-  [LoginChannel.OAUTH]: Object.freeze([Realm.ADMIN]),
-  [LoginChannel.QR]: Object.freeze([Realm.ADMIN]),
-})
-
-export type IWalnutAdminRealmGate = 'carrier' | 'channel'
-
-/**
- * 载体 / 通道与账号域不匹配（K7a 的纯函数拒绝信号）。
- * server 登录入口据此翻译成既有 40137，前端不消费该错误。
- */
-export class WalnutAdminRealmNotAllowedError extends Error {
-  readonly gate: IWalnutAdminRealmGate
-  readonly realm: IWalnutAdminRealm
-  readonly clientType?: IWalnutAdminClientType
-  readonly channel?: IWalnutAdminLoginChannel
-
-  constructor(
-    gate: IWalnutAdminRealmGate,
-    realm: IWalnutAdminRealm,
-    detail: { clientType?: IWalnutAdminClientType; channel?: IWalnutAdminLoginChannel },
-  ) {
-    super(
-      gate === 'carrier'
-        ? `realm '${realm}' is not allowed on clientType '${detail.clientType ?? 'unknown'}'`
-        : `realm '${realm}' is not allowed on login channel '${detail.channel ?? 'unknown'}'`,
-    )
-    this.name = 'WalnutAdminRealmNotAllowedError'
-    this.gate = gate
-    this.realm = realm
-    this.clientType = detail.clientType
-    this.channel = detail.channel
-  }
+export function getRegistrationRealm(_clientType?: IWalnutAdminClientType): IWalnutAdminRealm {
+  return REGISTRATION_POLICY.defaultRealm
 }
 
-/**
- * 断言载体允许承载该账号域。
- *
- * 调用点只应在**登录身份解析 / 会话签发纵深**；realm 本身来自 `user.realm`，
- * 不是从 clientType 推导（K7a）。
- */
-export function assertCarrierAllowsRealm(
-  realm: IWalnutAdminRealm,
-  clientType: IWalnutAdminClientType,
-): void {
-  if (!getClientProfile(clientType).allowedRealms.includes(realm)) {
-    throw new WalnutAdminRealmNotAllowedError('carrier', realm, { clientType })
-  }
-}
-
-/** 断言登录通道允许服务该账号域（通道矩阵，与载体正交） */
-export function assertChannelAllowsRealm(
-  realm: IWalnutAdminRealm,
-  channel: IWalnutAdminLoginChannel,
-): void {
-  if (!LOGIN_CHANNEL_ALLOWED_REALMS[channel].includes(realm)) {
-    throw new WalnutAdminRealmNotAllowedError('channel', realm, { channel })
-  }
-}
-
-/** 是否使用 HttpOnly cookie 交付 RT（浏览器 / 桌面壳） */
+/** 是否使用 HttpOnly cookie 交付 RT（浏览器 / 桌面壳；与能力声明 refreshToken 同源） */
 export function isBrowserClientType(clientType: IWalnutAdminClientType): boolean {
-  return BROWSER_CLIENT_TYPES.has(clientType)
+  return isBrowserCapability(clientType)
 }
 
 /** 端级新登录策略 */
@@ -292,7 +139,9 @@ export type IWalnutAdminClientPolicyReplaceScope = ValueOf<typeof ClientPolicyRe
 /**
  * 端级策略（`auth_client_policy` 行的跨端形状）。
  *
- * `absoluteTtlSeconds` 为空表示按 realm 默认（admin 7 天 / app 30 天）。
+ * `absoluteTtlSeconds` 为空表示按 realm 默认；`allowedLoginChannels` 是**生效值**
+ * （行 NULL 已按静态 LOGIN_CHANNEL_POLICY 解析为默认允许通道；显式 [] = 禁用全部通道）；
+ * `requireMfaSetup` 同样是生效值（行 NULL 按 REALM_POLICY 默认）。
  */
 export interface IWalnutAdminClientPolicy {
   realm: IWalnutAdminRealm
@@ -307,10 +156,14 @@ export interface IWalnutAdminClientPolicy {
   replaceScope: IWalnutAdminClientPolicyReplaceScope
   /** 绝对会话上限（秒）；null = 按 realm 默认 */
   absoluteTtlSeconds: number | null
+  /** 该端允许的登录通道（生效白名单；空数组 = 全部禁用） */
+  allowedLoginChannels: readonly IWalnutAdminLoginChannel[]
   requireDevice: boolean
   requireSign: boolean
   requireCap: boolean
   requireMfa: boolean
+  /** 未绑定 MFA 的用户是否被拦（realm 默认 + 端级覆盖） */
+  requireMfaSetup: boolean
   status: boolean
 }
 
@@ -318,7 +171,7 @@ export interface IWalnutAdminClientPolicy {
  * 策略字段的生效来源（管理面观测维度）。
  * - `row`：`auth_client_policy` 行内显式值；
  * - `env`：行缺失 / 字段 NULL，由 `AUTH_CLIENT_*` 兜底；
- * - `default`：env 也未配置，使用 `createDefaultClientPolicy`；
+ * - `default`：env 也未配置，使用 `createDefaultClientPolicy` / 静态声明；
  * - `invalid`：行值或 env 值非法，已回落到 env / 默认值（运维需要看日志修数据）。
  */
 export const ClientPolicySource = {
@@ -338,10 +191,12 @@ export interface IWalnutAdminClientPolicyFieldSources {
   onNewLogin: IWalnutAdminClientPolicySource
   replaceScope: IWalnutAdminClientPolicySource
   absoluteTtlSeconds: IWalnutAdminClientPolicySource
+  allowedLoginChannels: IWalnutAdminClientPolicySource
   requireDevice: IWalnutAdminClientPolicySource
   requireSign: IWalnutAdminClientPolicySource
   requireCap: IWalnutAdminClientPolicySource
   requireMfa: IWalnutAdminClientPolicySource
+  requireMfaSetup: IWalnutAdminClientPolicySource
   status: IWalnutAdminClientPolicySource
 }
 
@@ -363,52 +218,37 @@ export interface IWalnutAdminClientPolicyAdminView extends Omit<
   sources: IWalnutAdminClientPolicyFieldSources
 }
 
-/** 默认绝对会话上限（秒）：admin 7 天、app 30 天 */
+/** 默认绝对会话上限（秒）：由 REALM_POLICY 派生（admin 7 天、app 30 天） */
 export const DefaultAbsoluteTtlSeconds: Record<IWalnutAdminRealm, number> = {
-  [Realm.ADMIN]: 7 * 24 * 60 * 60,
-  [Realm.APP]: 30 * 24 * 60 * 60,
+  [Realm.ADMIN]: REALM_POLICY[Realm.ADMIN].defaultSessionTtlSeconds,
+  [Realm.APP]: REALM_POLICY[Realm.APP].defaultSessionTtlSeconds,
 }
 
-/**
- * realm 安全下限（K7b）：**账号域**决定义务，载体只决定传输能力。
- *
- * - admin 域在原生载体（miniapp / mobile-app）上必须 MFA + device + sign；
- *   浏览器 admin-web / admin-desktop 保持既有档位（浏览器本身已有 MFA setup 闸门 /
- *   独立桌面信任边界），因此下限只对非浏览器载体生效。
- * - app 域保持既有基线：device + sign 是首方原生端的传输能力，不新增 MFA。
- * - CAP 不在 floor 里：只有载体本身具备 cap.js 通道时才要求（见 `createDefaultClientPolicy`
- *   与 `AuthPolicyService.evaluateCap` 的等价门禁）。
- */
-export interface IWalnutAdminRealmSecurityFloor {
-  requireDevice: boolean
-  requireSign: boolean
-  requireMfa: boolean
-}
-
+/** realm 安全下限（兼容视图；唯一真源见 REALM_POLICY[realm].securityFloor） */
 export const REALM_SECURITY_FLOOR: Readonly<
   Record<IWalnutAdminRealm, IWalnutAdminRealmSecurityFloor>
 > = Object.freeze({
-  [Realm.ADMIN]: Object.freeze({ requireDevice: true, requireSign: true, requireMfa: true }),
-  [Realm.APP]: Object.freeze({ requireDevice: true, requireSign: true, requireMfa: false }),
+  [Realm.ADMIN]: REALM_POLICY[Realm.ADMIN].securityFloor,
+  [Realm.APP]: REALM_POLICY[Realm.APP].securityFloor,
 })
 
 /**
  * 内置默认策略（DB / env 都未配置时使用；与 migration 初始行同源）。
- * K7b 起显式接收账号 realm：同一 clientType 在 admin / app 域下默认档位不同，
- * 不再由 clientType 推导 realm。
+ * 显式接收账号 realm：同一 clientType 在 admin / app 域下默认档位不同。
  */
 export function createDefaultClientPolicy(
   realm: IWalnutAdminRealm,
   clientType: IWalnutAdminClientType,
 ): IWalnutAdminClientPolicy {
-  const floor = REALM_SECURITY_FLOOR[realm]
+  const realmPolicy = REALM_POLICY[realm] ?? REALM_POLICY[DefaultRealm]
+  const floor = realmPolicy.securityFloor
+  const capabilities = getCarrierCapabilities(clientType)
   const native = !isBrowserClientType(clientType)
   /**
    * CAP 由载体能力决定：只有带 cap.js 通道的载体（当前仅 admin-web）默认要求。
-   * admin-desktop / 原生端没有 cap 通道，默认不要求；admin 原生登录的等价门禁
-   * 由 `auth-admission-overrides.ts` 的短期限例外表达，不是「按 app 档位免 CAP」。
+   * 本批保持 CAP 能力值不变（CAP 标准接入另批），避免登录 / CAP 回归。
    */
-  const requireCap = getClientProfile(clientType).cap === 'cap-js'
+  const requireCap = capabilities.capSolver === 'cap-js'
   const requireMfa = native ? floor.requireMfa : false
 
   return {
@@ -424,11 +264,13 @@ export function createDefaultClientPolicy(
      * `AUTH_DEFAULT_ABSOLUTE_TTL_*` 的 env 兜底保持生效。行内显式值才会覆盖 env。
      */
     absoluteTtlSeconds: null,
+    allowedLoginChannels: getDefaultAllowedLoginChannels(realm, clientType),
     requireDevice: floor.requireDevice,
     //首方原生端用设备证明 + 简化签名，不降级为无签名
     requireSign: floor.requireSign,
     requireCap,
     requireMfa,
+    requireMfaSetup: realmPolicy.mfaSetupRequired,
     status: true,
   }
 }
