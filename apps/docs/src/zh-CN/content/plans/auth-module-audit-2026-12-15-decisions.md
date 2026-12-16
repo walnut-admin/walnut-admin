@@ -1,7 +1,11 @@
 # Auth 权限模块审计决策记录（2026-12-15）
 
-> **状态**：夜间按推荐默认执行（工作区未提交）；**难逆 / 产品 / 安全姿态决策待所有者次日确认或调整**。
-> **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；无 commit / 无 push。
+> **状态**：夜间默认已由所有者确认（2026-12-16）—— **D-01..D-13 全部获批**；其中 **D-01 按新注册策略修订**
+> （公共入口只注册 app realm、admin 自助注册关闭、管理员走管理端创建 / 邀请），D-12 的「不 push」仍执行。
+> 2026-12-16 的所有者决策（realm / OPAQUE / CAP / 观察回滚 / active 语义 / 保留期 / 多实例 / 移动端验收 /
+> 记住我等）追加在文末「2026-12-16 所有者决策记录」节，原 D-01..D-13 正文保留为历史记录。
+> **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；历史批次已提交 `95719150..d05fafc2`；
+> Round 2 代码已拆为 7 个本地提交 `5bb3cba5..65936b1d`，文档跟进为本地提交（均未 push）。
 > **定位**：记录本轮审计—修复—复审中做出的难逆、产品与安全姿态决策：背景、选项、推荐与选择、理由、影响、可逆性；不复制 [总计划](./auth-module-audit-plan.md)、[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md) 与 [遗留台账](./auth-module-audit-2026-12-15-ledger.md) 的正文。
 > **读者**：次日复核的仓库所有者、Auth/安全/架构负责人。
 > **口径**：每条决策都标记「夜间默认执行」与可逆性；涉及所有者拍板的条目以本文为唯一记录入口，不散落在代码注释或聊天记录里。
@@ -17,7 +21,7 @@
 - **理由**：满足「默认拒绝 + 最小权限 + 载体由服务端判定」；保留受控的自助注册能力，给运营显式开关与可机械校验的锚点（`check-seed` 强制显式 `adminSignup: 0`）；不因噎废食删除既有登录方式。
 - **影响**：`admin` realm 的新账号不能经 OTP 自注册（需显式开启或管理员建号）；`app` realm 保持正常。seed 增加 `adminSignup: 0` 与 UI 文案；测试覆盖 header 优先级、native 恒 app、跨 realm 冷却统一。
 - **可逆性**：高。关闭/开启只需改 `app.auth.*` 配置行并 seed；若需回到自报语义，改服务端解析点并回退测试即可（无 schema 迁移）。
-- **状态**：夜间默认执行，待所有者确认（若产品希望 admin 可自助注册，需所有者显式把默认值改为 1 并接受风险）。
+- **状态**：夜间默认执行，待所有者确认（若产品希望 admin 可自助注册，需所有者显式把默认值改为 1 并接受风险）。**2026-12-16 所有者确认：方向通过并修订——公共登录入口只自助注册 `app` realm，`admin` 自助注册关闭，管理员由管理端创建 / 邀请；详见文末 O-01。**
 
 ## D-02 · 身份 `status` / `verified` 统一不变量
 
@@ -29,7 +33,7 @@
 - **理由**：身份行是登录身份的单一权威；跨通道路径不一致会把「禁用账号」被另一入口绕过的风险长期留存。统一判据可被测试直接钉住，也符合「单一权威、默认拒绝」。
 - **影响**：`identity-status-and-signup.api-spec.ts` 等测试补齐；已有合法用户不受影响；未验证身份必须先完成证明；禁用身份在所有入口被拒绝（OTP 40104、口令类 40103、重置静默/受控）。
 - **可逆性**：中。逻辑集中在 `user_identity` 与各登录服务判据，可回退代码；但若线上存在故意保留的「未验证可登录」数据，回退会恢复旧行为，需评估存量。
-- **状态**：夜间默认执行，待所有者确认。
+- **状态**：夜间默认执行，待所有者确认。**2026-12-16 所有者确认：已批准（D-01 按新注册策略修订，其余按原口径）。**
 
 ## D-03 · 目标保护按绑定角色，操作者权限按有效角色
 
@@ -41,7 +45,7 @@
 - **理由**：操作者权限必须尊重当前角色/模式（不能拿已切走的角色权限）；目标是否受保护取决于其绑定身份本身，不能因目标主动降权展示而失去保护。两者语义不同，不能共用一个口径。
 - **影响**：`DataScopeService` 拆分有效角色解析与绑定角色解析；数据权限/目标保护/step-up 回归补测；`role-mode-matrix` 覆盖 SWITCH-bound-root 场景。
 - **可逆性**：高。纯服务端判定逻辑，代码可回退；但回退会重新打开 P1 提权链，默认不建议。
-- **状态**：夜间默认执行，待所有者确认。
+- **状态**：夜间默认执行，待所有者确认。**2026-12-16 所有者确认：已批准（D-01 按新注册策略修订，其余按原口径）。**
 
 ## D-04 · 生产禁止 observe，`AUTH_ALLOW_OBSERVE_IN_PROD=1` 为临时豁免
 
@@ -66,7 +70,7 @@
 - **理由**：入口策略是安全控制而非性能优化；「读不到」不等于「启用」。fail-closed 失败方向是受控拒绝（可告警/重试），不会放行未授权入口。
 - **影响**：策略解析器缺失/DB 短时故障时，入口登录/注册返回 40122 类受控拒绝；`AuthClientPolicyService` 增加 `readFailed` 仍让登录后访问路径保持既有兜底（按需权衡）；测试覆盖读失败与缓存不固化。
 - **可逆性**：中。纯代码判定可回退；回退会重新引入 fail-open 风险，需所有者显式接受。
-- **状态**：夜间默认执行，待所有者确认。
+- **状态**：夜间默认执行，待所有者确认。**2026-12-16 所有者确认：已批准（D-01 按新注册策略修订，其余按原口径）。**
 
 ## D-06 · Refresh Redis 错误三态，读失败不撤销 RT
 
@@ -78,7 +82,7 @@
 - **理由**：键缺失是可确认的会话终止，读失败是基础设施异常；后者应拒绝本次 refresh 但不扩大破坏（不把用户全端踢下线）。三态还保留了事务内二次校验，关闭预检到轮换间的竞态。
 - **影响**：refresh 多一次会话读取；错误分支不产生写副作用；测试覆盖预检 missing/error/mismatch 与锁内复检。
 - **可逆性**：高。逻辑集中在 `refresh.shared.service.ts` 与 session 读取接口，可回退。
-- **状态**：夜间默认执行，待所有者确认。
+- **状态**：夜间默认执行，待所有者确认。**2026-12-16 所有者确认：已批准（D-01 按新注册策略修订，其余按原口径）。**
 
 ## D-07 · Seed 最小权限矩阵 + 可见 AuthPolicy 菜单
 
@@ -90,7 +94,7 @@
 - **理由**：最小权限是长期安全基线；admin 拥有策略只读、developer 拥有更新权限，既满足运营又避免普通管理员任意改安全策略；visitor/root 用派生/短路语义而非重复 junction，减少数据漂移。机械 parity 门禁防止下次再漂移。
 - **影响**：内置角色权限集合变化（admin 对策略只读；developer 可更新等，以 seed 为准）；依赖旧宽授权的自动化/账号需按新矩阵调整；`lint:seed`、`contract:permissions` 验证。
 - **可逆性**：中。seed 是数据（可重放/回滚），但权限回收会影响既有内置角色，需所有者确认矩阵口径后合入。
-- **状态**：夜间默认执行，待所有者确认。
+- **状态**：夜间默认执行，待所有者确认。**2026-12-16 所有者确认：已批准（D-01 按新注册策略修订，其余按原口径）。**
 
 ## D-08 · Admin 策略/会话/MFA UI 范围与未支持端点登记
 
@@ -114,7 +118,7 @@
 - **理由**：共享契约是跨端唯一真源（ADR 0004）；visitor 语义尤其需要 admin/server/miniapp 一致；快照测试能机械拦截静默变更。
 - **影响**：contract 公共导出与快照更新；客户端/服务端 import 调整；`contract` 7 文件 / 132 用例、routes/coverage 通过。
 - **可逆性**：高。纯代码/契约迁移，可回退；回退会恢复跨端漂移风险。
-- **状态**：夜间默认执行，待所有者确认。
+- **状态**：夜间默认执行，待所有者确认。**2026-12-16 所有者确认：已批准（D-01 按新注册策略修订，其余按原口径）。**
 
 ## D-10 · 用户级事务 advisory 锁串行化会话写链
 
@@ -150,7 +154,7 @@
 - **理由**：尊重所有者对难逆/产品决策的确认权；保留可审阅的完整工作区与证据链；避免在并行文档清理（D2）与最终门禁完成前固化历史。
 - **影响**：当前无 commit / 无 push；上述决策与遗留项待确认；提交时需按包/主题拆分并确保 `auth:manifest`/dist/OpenAPI 与 contract 快照一致（AU-21）。
 - **可逆性**：高（复核后可随时提交或回退工作区）。
-- **状态**：夜间默认执行；待所有者复核后解除。
+- **状态**：夜间默认执行；待所有者复核后解除。**2026-12-16 所有者确认：D-01..D-13 获批；历史批次已按 34 个 commit 提交到本分支（未 push）；Round 2 代码已按所有者要求拆为 7 个本地 commit 提交（`5bb3cba5..65936b1d`，未 push），文档跟进为本地提交（未 push）。D-12 的「不 push」继续执行。**
 
 ## D-13 · 真实环境验证发现：monitor 心跳幽灵行与缺失文案/i18n 类型修复
 
@@ -165,4 +169,164 @@
 - **理由**：monitor 行的唯一键必须由服务端签发的 `deviceId` 把守，空白行键不能落库；条件收养既能修复历史脏行，又不允许跨设备接管。文案与生成类型缺失属于 seed/生成物漂移，应在源头补齐并由门禁钉住。
 - **影响**：`AppMonitorUserService.updateState` 与 repo（空白 deviceId no-op、`findFirstByVisitorId` / `adoptPhantomRow` 条件收养）；server unit 2917→2927（+10）；`sys_locale` 2286；`i18n.generated.d.ts` 补 `auth.profileFieldNotEditable`；`contract:i18n` 通过；`auth:manifest` 重生成（generatedAt `2026-12-15T19:55:49.208Z`，digest `b429063a…`）。启动期 settings-cache null 告警（新库预热前）作为低优先级登记 ledger AU-25。
 - **可逆性**：高。服务端判定与 seed/类型修复均可代码回退；无 schema 迁移，无破坏性数据变更。
-- **状态**：夜间默认执行，待所有者确认。
+- **状态**：夜间默认执行，待所有者确认。**2026-12-16 所有者确认：已批准（D-01 按新注册策略修订，其余按原口径）。**
+
+## 2026-12-16 所有者决策记录（Round 2）
+
+> 本节记录 2026-12-16 所有者复核确认的全部决策；`D-01..D-13` 已全部批准（D-01 按 O-01 修订），
+> 下列条目与既有正文冲突时以本节为准。架构落地以
+> [ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)、
+> [ADR 0044](../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)、
+> [ADR 0045](../adr/0045-internal-typed-policy-center-evolution.md) 与
+> [realm 能力矩阵统一计划](./auth-realm-capability-unification-plan.md) 为真源。
+
+### O-01 · Realm 隔离保留 + 能力矩阵统一（双域 / 中立 QR / 注册域）
+
+- **决定**：保留 realm 作为账号域 / 权限域 / 隔离与安全下限边界，不合并 admin / app 数据面、
+  不做跨 realm 账号桥接；统一能力矩阵由强类型声明 + 纯函数 resolver 驱动（Policy Center-lite），
+  现阶段不引入外部策略引擎。`admin-web` 与 `admin-desktop` 的允许域都扩为 `admin + app`；
+  登录页不选 realm、保留按登录方式独立的既有表单（不重构成单一自动识别输入框）；扫码使用
+  中立票 + 严格同域确认（允许域快照 + `targetRealm` 可空）；菜单 / 页面 / API 权限复用既有
+  realm 隔离的角色 / 菜单；管理面 API 恒为 admin-only；公共注册只开放 app realm，admin 自助
+  注册关闭，管理员走管理端创建 / 邀请。
+- **影响**：修订 2026-12-15 `D-01`；`admin-web` / `admin-desktop` 静态允许域、QR 状态机、注册
+  策略、审计 realm 与菜单 / 自助页均按计划 P0–P3 分批实施；策略字段先经 seed / 配置生效，
+  admin UI 编辑下一批。
+- **状态**：已批准；实施待排期（P0–P3 尚未实现，当前代码仍为决策前行为）。
+
+### O-02 · 统一 OPAQUE 口令、旧 app Argon2id 硬切与强度检查
+
+- **决定**：admin 与普通用户统一使用 OPAQUE（admin-web / mobile-app / admin-desktop）；旧 app
+  Argon2id（`app-password-v1`）硬切，不转换、不双写、不双读，经 OTP 证明后重新设置口令；
+  后续移除 `/auth/app/password/*`。小程序在 `WXWebAssembly` 验证前隐藏密码 tab、只开放 OTP
+  （+ legacy 微信默认关闭）；验证失败回退为 OTP-only + 既有 CAP 等价门禁。保留全局
+  `app.auth.opaque` 开关，并通过 `auth_client_policy` 按 `(realm, clientType)` 收窄；不新增
+  per-realm 独立开关。口令强度由后端口令强度模块 + k-anonymity 哈希前缀（弱口令 / 泄露集）
+  查询 API 提供，客户端只发送 SHA-1 前缀，不在前端内置弱口令列表。「记住我」沿用既有加密保存
+  口令行为（**所有用户**一致：admin realm 与后续在 admin-web / admin-desktop 登录的 app realm 普通
+  用户；小程序仍只记用户名），不改为「仅记用户名」；所有者 2026-12-16 明确保留并**接受残余风险**，
+  详见文末 O-10。
+- **影响**：OPAQUE 登录 / 自助 / 忘记口令端点双域化与旧口令切换按计划 P2–P3 实施；客户端
+  共享 OPAQUE 模块；WXWebAssembly spike 结论见
+  [spike 记录](./miniapp-wxwebassembly-cap-opaque-spike.md) 与 ADR 0044。
+- **状态**：已批准；实施待排期（OPAQUE 统一与旧口令硬切尚未实现；「记住我」保持现有实现，见 O-10）。
+
+### O-03 · 原生 / 桌面端 CAP 策略与小程序过渡门禁
+
+- **决定**：`admin-desktop` 与 `mobile-app` 接入标准 cap.js；CAP token 采用 cookie 优先 +
+  `X-Cap-Token` header 回落（非浏览器载体受控使用，不绕过声明端 / deviceId 校验）；`miniapp`
+  保留 CAP 等价门禁至 **2027-12-31**（owner = **auth 后端 owner**，到期前复核，不得静默续期），
+  等待 WXWebAssembly 真机验证；真机验证失败时回退为 OTP-only + 既有等价门禁。
+- **依据**：WXWebAssembly spike 在 DevTools 已通过 CAP `solve_pow` / OPAQUE 基础协议，真机
+  （iOS / Android、低版本基础库、65 MiB 内存、耗时 / ANR、真实 HTTP）仍待验证；cap.js widget
+  原样不可行，需小程序适配层。
+- **状态**：已批准（ADR 0044）；标准 CAP / `X-Cap-Token` 回落待实现；miniapp 现有例外保持。
+
+### O-04 · admin native 登录观察与回滚
+
+- **决定**：admin native 登录采用 **30 天观察期**；`miniapp` 与 `mobile-app` 分别监控 / 回滚；
+  指标覆盖登录失败率、4012x 安全错误 / RT reuse、**MFA verify 失败率（需新增指标）**、人工
+  incident / 活跃会话；默认阈值：
+  - 24h 登录失败率 > 5% 或高于 7 日基线 2 倍；
+  - 15min 4012x 安全错误 / RT reuse > 1% 或高于基线 2 倍；
+  - MFA verify 失败率 > 5% 或高于基线 2 倍；
+  - 出现任何确认的安全事件 / 人工 incident。
+    由 **auth 后端 owner** 负责；值班 on-call 可通过 admin API 停用对应 `(realm, clientType)`
+    策略；每周输出周报。
+- **状态**：已批准；Runbook 已登记，MFA verify 失败率指标待新增。
+
+### O-05 · 设备 `active=false` 语义修正（修订 `C6`）
+
+- **决定**：`sys_device.active = false` 表示**活动 / 不活跃 + 留存标记**（由 monitor 心跳 /
+  left / stale 路径写入；purge 按 `active=false AND updated_at < cutoff` 筛选），**不是拒绝 /
+  退役状态**；拒绝设备使用 `banned`，或删除设备行。**不**把 `active=false` 加成请求拒绝条件。
+- **影响**：修订 [reports/decisions.md](../reports/decisions.md) `C6`（2026-12-16 已裁决）；
+  文档与测试按此口径，避免重新引入「假退役 / 活性锚点自毁」问题。
+- **状态**：已批准；文档同步。
+
+### O-06 · 清理保留期默认值
+
+- **决定**：接受 R3 清理默认值——过期 RT 保留 **7 天**，`sys_log_auth` 保留 **180 天**；上线
+  **首周 dry-run**（由部署环境变量开启），之后按默认执行。
+- **状态**：已批准（对应 `WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS` 现行默认值）。
+
+### O-07 · 多实例、后端 libs 与共享包盲区
+
+- **决定**：多实例（多副本）**延后实施**，独立评估清单见
+  [auth-multi-instance-readiness](./auth-multi-instance-readiness.md)，不现在落地；
+  后端 libs **接受推荐不搬迁**（保持内部 NestJS libs，不建 `platform-node` 平台包，对应 `C4`）；
+  共享包 barrel 死导出盲区 **接受不做专用脚本**（对应 `C5`）；旧 `admin-mobile` APK：内部确认
+  **无旧 APK 依赖**，该项关闭。
+- **状态**：已批准 / 已确认（`C4` / `C5` 已结案，`AU-18` 保留登记）。
+
+### O-08 · 移动端发布与验收
+
+- **决定**：本轮**不做商店发布**，继续 debug APK 侧载；补充
+  [移动端真机 / 现实环境验收清单](./mobile-app-real-device-acceptance-checklist.md) 并作为人工证据
+  口径；账号互联 / app MFA / 个人资料扩展在 realm 与口令模型收口前暂停；app 用户默认进入个人
+  中心自助面（账号信息、口令设置 / 修改、会话 / 下线、退出、偏好；MFA / 身份绑定 / 设备管理 /
+  锁屏先隐藏），页面复用 realm 隔离角色 / 菜单。
+- **状态**：已批准；真机验收待执行（`AU-22`）。
+
+### O-09 · Round 2 审计项波次（已实现并已提交本地分支）
+
+- **状态**：已实现并已提交（本地分支 `feat/auth-module-audit`，未 push）；代码波次拆为下列 7 个本地提交：
+  - `5bb3cba5` fix(server): gate CAP and lock device ids by trusted channel (AU-05)
+  - `53fbd8c5` feat(server): store throttler counters in shared Redis (AU-06)
+  - `3a3af38e` feat(server): manage WebAuthn credentials with session-scoped MFA proof (AU-08)
+  - `f465f005` feat(admin): add WebAuthn credential and session device management (AU-07/AU-08 UI + seed locale)
+  - `4770ca32` feat(miniapp): encrypt persisted auth credentials with AES-GCM vault (AU-12)
+  - `6d9525b7` feat(desktop): deliver QR confirmation deep links to renderer (AU-14)
+  - `65936b1d` feat(admin): confirm QR login tickets from desktop deep links (AU-14)
+- **覆盖内容**：
+  - CAP / Lock 原生 deviceId 读取（统一 `resolveGuardDeviceId` / helper，`AU-05` 关闭）；
+  - Redis 限流共享存储（`RedisThrottlerStorage` + 集成测试，`AU-06` 关闭）；
+  - 会话 DTO 补 `deviceName` / `lastActiveAt` 与 admin 会话 UI（`AU-07` 关闭）；
+  - WebAuthn 列表 / 解绑端点与 admin UI（`AU-08` 关闭；TOTP 重显仍 `AU-09`）；
+  - 小程序端侧存储加密（AES-256-GCM + 独立密钥文件 + fail-closed，`AU-12` 关闭；残余风险为防
+    storage 快照的纵深防御，不是 OS Keystore）；
+  - 桌面 QR 深链支持（`qr/confirm#t=` 内存槽、去重、bootstrap 前排队、登录后接续确认页，
+    `AU-14` 关闭）；
+  - 多实例就绪评估文档（不实施；`AU-18` 保留登记）。
+- **复审修复已并入上述提交**：CAP / Lock 只按可信通道读取 deviceId、CAP 缓存按无 deviceId 分区、
+  MFA 因子证明按会话绑定、miniapp 写失败撤销、desktop QR 深链去重 / bootstrap / deep-link 状态、
+  Redis Cluster hash tag / throttler 真实 Redis 测试 / 批量清理。
+- **测试读数**：`pnpm types:check` 在代码波次提交后通过；本 docs 批次只更新文档并运行文档门禁与
+  格式检查，不声称重跑完整代码测试 / 全量 integration。
+
+### O-10 · 「记住我」保留既有加密保存口令（所有用户，残余风险接受）
+
+- **背景**：[客户端「记住我」与口令留存行业调研评估](../industry-research/auth-remember-me-credential-storage-research-2026-12-16.md)
+  梳理了当前 admin「记住我」默认勾选、无 TTL 地以 AES-256-GCM 保存 `userName + password`、登录页
+  自动回填、登出 / 改密不清理等事实，并指出同源 XSS / 本地解锁用户 / 共享设备可直接解密或读取
+  已回填口令，OPAQUE 也不阻止被偷明文口令重放；调研建议改为仅记用户名并交给浏览器密码管理器。
+- **选项**：
+  - A. 立即改为仅记用户名（迁移旧密文），Web 端不再保存密码；
+  - B. 保留现有加密保存口令行为，接受残余风险，所有用户统一口径（miniapp 保持只记用户名）；
+  - C. 移除「记住我」保存密码但暂不提供替代。
+- **决定（选择 B）**：保留现有加密保存 `userName + password` 的行为，对**所有用户**一致（admin realm
+  用户，以及后续在 admin-web / admin-desktop 登录的 app realm 普通用户）；本轮**不**改为仅记用户名，
+  也**不**对普通用户禁用。既有 admin 行为本就保存 `userName + password`（加密 localStorage），
+  本次决策不需要代码改动；miniapp 继续保持只存用户名、不保存密码。双域 / 统一 OPAQUE 落地后，
+  app 用户使用 admin web / 桌面时沿用同一「记住我」行为，保持「所有用户」一致。
+- **理由**：所有者权衡安全与登录体验后，选择保留自动回填的便利，接受调研列出的残余风险；调研的
+  「仅记用户名 / 浏览器密码管理器 / 持久会话 / passkey」建议保留为推荐记录，但不是本轮决定。
+- **影响**：文档与计划不再称「记住我」为调研中 / 不定案 / 不扩展到普通用户；本决策不改变现有
+  登录接口与契约。后续可选加固（如为保存口令增加 TTL、登出 / 改密时清理、non-extractable key）仅作为
+  非阻塞评估项记录，**未实现，不声称已做**。
+- **残余风险（所有者明确接受）**：同源 XSS / 恶意脚本 / 被投毒依赖可读取或解密本地保存的口令；
+  共享设备或本地已解锁用户可看到回填口令；保存的口令无服务端撤销（只能改密）；OPAQUE 不改变
+  客户端持有明文口令的风险模型。保留该行为不宣称提供对抗 XSS / 本地攻击者的安全边界。
+- **状态**：已批准（2026-12-16 所有者决定）。
+
+## 相关文档
+
+- [Auth 权限模块审计遗留台账](./auth-module-audit-2026-12-15-ledger.md)
+- [Auth 权限模块全量审计实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)
+- [Auth realm 隔离与能力矩阵统一设计](./auth-realm-capability-unification-plan.md)
+- [小程序 WXWebAssembly spike](./miniapp-wxwebassembly-cap-opaque-spike.md)
+- [移动端真机验收清单](./mobile-app-real-device-acceptance-checklist.md)
+- [Auth 多实例就绪评估清单](./auth-multi-instance-readiness.md)
+- [Auth 策略引擎与策略中心调研评估（2026-12-16）](../industry-research/auth-policy-engine-research-2026-12-16.md)
+- [客户端「记住我」与口令留存行业调研评估（2026-12-16）](../industry-research/auth-remember-me-credential-storage-research-2026-12-16.md)
+- [夜间任务留痕](./overnight-worklog.md)

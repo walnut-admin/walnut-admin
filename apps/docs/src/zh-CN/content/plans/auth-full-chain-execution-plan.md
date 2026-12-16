@@ -33,7 +33,7 @@
 
 > 下面是 2026-12-16 的状态刷新；§0 与下方批次表保留 2026-12-12 快照原文，不改写历史。
 
-- **2026-12-15 夜间全量审计**：四路审计 + 修复 + 独立复审 + 真实 HTTP/PG/Redis 验证已完成自动化部分（工作区未 commit，待所有者复核）；无未处理复审 P0/P1。见 [评审快照](../review/backend/auth-module-audit-2026-12-15.md)、[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)、[遗留台账](../plans/auth-module-audit-2026-12-15-ledger.md)、[决策记录](../plans/auth-module-audit-2026-12-15-decisions.md)。
+- **2026-12-15 夜间全量审计**：四路审计 + 修复 + 独立复审 + 真实 HTTP/PG/Redis 验证已完成自动化部分；历史批次已提交 `95719150..d05fafc2`，Round 2 审计项已分 7 个本地提交 `5bb3cba5..65936b1d`，文档跟进为本地提交（均未 push）；无未处理复审 P0/P1。见 [评审快照](../review/backend/auth-module-audit-2026-12-15.md)、[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)、[遗留台账](../plans/auth-module-audit-2026-12-15-ledger.md)、[决策记录](../plans/auth-module-audit-2026-12-15-decisions.md)。
 - **R2**：策略 CRUD + admin 配置页 `/system/auth-policy`、会话管理 UI、MFA 管理 UI、admin 通配匹配均已落地；AuthPolicy 菜单在 System 下可见。
 - **R3**：B0 / B1 / B2 已完成（指标、跨实例事件总线与 reconcile、清理任务）；**B3–B4 未开始**（多副本前置与 runbook 定稿 / 演练，见遗留台账 AU-18）。
 - **OpenAPI / 契约**：`x-walnut-guards` / `x-walnut-permission` / `x-walnut-role` / `x-walnut-role-mode` 已注入；`currentRole: string | null`，新签 AT 使用 `sid` 必填的 `IWalnutAdminIssuedAccessTokenPayload`。

@@ -1,9 +1,13 @@
 # 认证运维 Runbook
 
-> **定位**：Auth R1 生产化的四个可执行流程 —— 准入开关上线、存量会话清理、AT 轮换、RT 轮换。
+> **定位**：Auth R1 生产化的四个可执行流程 —— 准入开关上线、存量会话清理、AT 轮换、RT 轮换，以及
+> 2026-12-16 决策的 admin native 登录观察与回滚。
 > **读者**：发布 / 值班 / 后端 on-call。命令按「前置检查 → 命令 → 判据 → 回滚 → 不可逆面」组织。
 > **权威边界**：开关契约与实现细节见 [Auth R1 生产化收口计划](../../plans/auth-r1-production-hardening-plan.md) 与
-> [Auth 内核重构计划](../../plans/auth-kernel-refactor-plan.md)；本页只写**怎么做**与**怎么判断做成了**。
+> [Auth 内核重构计划](../../plans/auth-kernel-refactor-plan.md)；2026-12-16 决策见
+> [决策记录](../../plans/auth-module-audit-2026-12-15-decisions.md)、
+> [ADR 0043](../../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)、
+> [ADR 0044](../../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)；本页只写**怎么做**与**怎么判断做成了**。
 > **红线**：任何一步都不要打印 / 复制 `JWT_*_SECRET`、`RT_ENCRYPTION_KEY`、`AUTH_OPAQUE_SECRET` 或 token 原文；目标库断言不通过就停手。
 
 ## 0. 通用前置 {#preflight}
@@ -120,6 +124,10 @@ docker compose up -d backend
 - 已部署包含维护 CLI 的版本（批次 1）。
 - 明确清理范围：`--user <uuid>` / `--device d1_...` 定向优先；全量清理只用于跨域 / 脏 `client_type` 收敛。
 - 记录目标库 `host` / `port` / `database` / `role`；准备 `--expect-db` / `--expect-host`。
+- **保留期默认值（2026-12-16 所有者接受）**：过期 RT 保留 **7 天**（`AUTH_RT_RETENTION_DAYS`）、`sys_log_auth`
+  保留 **180 天**（`AUTH_LOG_RETENTION_DAYS`）；上线**首周 dry-run**（由部署 env 设置
+  `AUTH_CLEANUP_DRY_RUN=1` 开启，之后关闭）。默认值真源为 `apps/server/libs/const/src/app/cleanup.ts` 的
+  `WALNUT_ADMIN_AUTH_CLEANUP_DEFAULTS`。
 
 ### 2.2 命令
 
@@ -224,18 +232,67 @@ docker compose up -d backend
 - **多实例**：先把新 key 放进所有实例的 `PREVIOUS_KEYS`（current 不动）→ 全量重启 → 再切 current；不要只重启一部分就切。
 - **不可逆面**：删除 previous 后，仍持有旧 kid RT 的客户端刷新会 40102（需重登）；RT 行本身不会被删除。
 
-## 5. 统一回滚矩阵 {#rollback-matrix}
+## 5. Runbook E：admin native 登录观察与回滚（2026-12-16 决策） {#native-observation}
 
-| 变更                              | 回滚动作                                            | 不可逆面                                                  |
-| --------------------------------- | --------------------------------------------------- | --------------------------------------------------------- |
-| 准入开关（`AUTH_ADMISSION_MODE`） | 改回 `observe` 并滚动重启；**生产必须同时设置限时的 `AUTH_ALLOW_OBSERVE_IN_PROD=1`**（dev / test / stage 不需要） | 已被 40121 / 40122 拒绝的旧会话不恢复；用户换端重登或重登；观察豁免到期必须移除 |
-| 存量会话清理 `--apply`            | 无运行时回滚；恢复只能靠数据库备份                  | RT 行撤销 + Redis 会话键删除，用户需重登                  |
-| AT key ring 切 current            | 指回旧 key，新 key 放 `PREVIOUS_KEYS`，全量滚动重启 | 删除 previous 后旧 AT 40101                               |
-| RT key ring 切 current            | 同上（RT 独立 ring）                                | 删除 previous 后旧 RT 40102，用户需重登                   |
-| admin AT 内存化（3A）             | 回退 admin 构建产物；`HAS_SESSION` 多写一个布尔无害 | 无服务端依赖；回退后旧版会重新从 localStorage 读遗留 AT   |
+### 5.1 范围与角色
 
-## 6. 演练与留痕 {#drill}
+- **对象**：管理员账号在 `miniapp` / `mobile-app` 的 native 登录链路（OTP → MFA → admin realm 会话、
+  刷新、扫码确认）。`miniapp` 与 `mobile-app` **分别监控、分别回滚**，不把两个载体合并成一个开关。
+- **观察期**：**30 天**（自上线 / 放量起算，变更单记录起止日期）。
+- **owner**：**auth 后端 owner** 负责观察、周报与到期评审；值班 on-call 在阈值触发或确认事件时可执行
+  对应 `(realm, clientType)` 策略停用回滚。**周报**每周输出读数、异常与处置记录。
+- 关联：`miniapp` 的 CAP 等价门禁保留至 **2027-12-31**（owner = auth 后端 owner 复核）、WXWebAssembly
+  真机验证待补；`mobile-app` 标准 cap.js / `X-Cap-Token` 待 ADR 0044 实现。策略停用只影响对应端，不
+  把整个 realm 的 web / desktop 一起关掉（除非确认是全局安全事件）。
+
+### 5.2 指标与默认阈值
+
+| 指标                      | 默认阈值 / 触发条件                                           | 数据来源 / 备注                                                 |
+| ------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------- |
+| 登录失败率                | 24h > **5%** 或高于 7 日基线 **2 倍**                         | 登录审计 / 指标；按 `(realm, clientType)` 分子分母分列          |
+| 4012x 安全错误 / RT reuse | 15min > **1%** 或高于基线 **2 倍**                            | `[AuthMetrics]` / 40121–40124 / rt_reuse_detected               |
+| MFA verify 失败率         | > **5%** 或高于基线 **2 倍**                                  | **需新增指标（当前待补）**；在指标上线前先以日志 / 审计人工统计 |
+| 人工 incident / 活跃会话  | 出现任何确认的安全事件，或人工复核发现异常活跃会话 / 设备行为 | 值班 / owner 人工记录；活跃会话按端抽样核对                     |
+
+> 任何一项命中即按 §5.3 处置；不要等满 30 天。阈值是默认线，owner 可在周报中提出调整但需记录理由。
+
+### 5.3 处置与回滚
+
+1. **确认与止损**：值班先确认影响端 / realm、错误码与是否安全事件；必要时立即停用对应
+   `(realm, clientType)` 策略行——在 admin 策略页或 `PATCH /system/auth/policy/:realm/:clientType/status`
+   将 `status` 置为 `false`（带 `reason` 与 `expectedVersion`；写审计），拒绝该端新登录与旧 RT 刷新
+   （40122）。停用后不要同时停用另一正常端；分别验证。
+2. **验证回滚**：对应端登录 / 刷新被拒且其他端（admin-web / 另一 native 端）不受影响；`/auth/sessions`
+   与策略审计记录可见；记录停用时间、operator、reason 与恢复时间。
+3. **恢复**：确认原因消除并验证主链（登录 / 刷新 / MFA / 扫码 / 策略 / auth/permissions）后，按同一
+   admin API / 策略页恢复 `status=true`；记录恢复理由与观察结论。
+4. **周报与到期评审**：auth 后端 owner 每周汇总指标 / incident / 阈值命中与回滚记录；30 天观察期结束前
+   给出结论（继续、延长观察或调整策略/前置条件），并同步台账与 [夜间任务留痕](../../plans/overnight-worklog.md)。
+5. **多实/部署注意**：当前单实例部署；多实例延后实施（见 [多实例就绪评估](../../plans/auth-multi-instance-readiness.md)），
+   策略缓存失效与 `app_setting` 跨实例一致性问题不在本轮掩盖。
+
+### 5.4 不可逆面与边界
+
+- 停用策略不会撤销已签发会话的所有历史审计，但会阻止该端后续刷新 / 新登录；受影响用户需重新走可用端或
+  等恢复后重登。
+- CAP 等价门禁不是免 CAP：`miniapp` 过渡期仍要求设备已验证 + 风险评分 + 请求签名 + MFA / admin 策略；
+  不得在回滚时把门禁一并删掉（ADR 0044）。
+- 观察阈值 / 周报不替代真实安全事件响应；确认越权 / 跨 realm 泄漏按 P0/P1 立即升级并阻断。
+
+## 6. 统一回滚矩阵 {#rollback-matrix}
+
+| 变更                                          | 回滚动作                                                                                                                                                                                    | 不可逆面                                                                        |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 准入开关（`AUTH_ADMISSION_MODE`）             | 改回 `observe` 并滚动重启；**生产必须同时设置限时的 `AUTH_ALLOW_OBSERVE_IN_PROD=1`**（dev / test / stage 不需要）                                                                           | 已被 40121 / 40122 拒绝的旧会话不恢复；用户换端重登或重登；观察豁免到期必须移除 |
+| 存量会话清理 `--apply`                        | 无运行时回滚；恢复只能靠数据库备份                                                                                                                                                          | RT 行撤销 + Redis 会话键删除，用户需重登                                        |
+| AT key ring 切 current                        | 指回旧 key，新 key 放 `PREVIOUS_KEYS`，全量滚动重启                                                                                                                                         | 删除 previous 后旧 AT 40101                                                     |
+| RT key ring 切 current                        | 同上（RT 独立 ring）                                                                                                                                                                        | 删除 previous 后旧 RT 40102，用户需重登                                         |
+| admin AT 内存化（3A）                         | 回退 admin 构建产物；`HAS_SESSION` 多写一个布尔无害                                                                                                                                         | 无服务端依赖；回退后旧版会重新从 localStorage 读遗留 AT                         |
+| admin native 登录（`miniapp` / `mobile-app`） | 通过 admin 策略页 / `PATCH /system/auth/policy/:realm/:clientType/status` 停用对应 `(realm, clientType)` 策略（带 reason / expectedVersion），两端分别操作；阈值 / owner / 周报见 Runbook E | 停用后该端新登录 / 刷新 40122；已签发历史审计保留；不影响其他端；可重新启用恢复 |
+
+## 7. 演练与留痕 {#drill}
 
 - 每次演练记录：日期、环境、命令、`[AuthConfig]` / `[AuthKeys]` 摘要、`[AuthMetrics]` 前后计数、回滚是否验证。
 - dev 环境至少完整走一遍 AT / RT 轮换（含 previous 命中与删除后拒绝）；生产只做演练过的步骤。
 - 演练发现与偏差写进 [夜间任务留痕](../../plans/overnight-worklog.md) 的当日节，不新建文件。
+- Runbook E（admin native 观察 / 回滚）的演练口径见 [移动端真机验收清单](../../plans/mobile-app-real-device-acceptance-checklist.md) §3；MFA verify 失败率指标新增前，先用日志 / 审计人工统计并在周报注明。

@@ -21,39 +21,39 @@
 
 ## 2. 关键表与缓存键 {#tables-and-cache}
 
-| 类型 | 名称                                                      | 作用                                                                            |
-| ---- | --------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| 表   | `sys_device`                                              | 设备行：`device_id`（`d1_` + 32 hex）、设备名、IP/位置历史、`locked` / `banned` |
-| 表   | `sys_user_device`                                         | 账号 × 设备绑定、`trusted`、活动时间                                            |
-| 缓存 | `SYSTEM:DEVICE:<deviceId>`                                | 设备行缓存；miss 时回源 DB，`locked/banned` 以 DB 为真值                        |
-| 缓存 | `SYSTEM:DEVICE:COOKIE_RENEW:<deviceId>`                   | 设备 cookie 滑动续期的时间闸，TTL = 有效期 80%                                  |
-| 缓存 | `SECURITY:RSA:PUB_KEY:<deviceId>`                         | 客户端登记的 RSA 公钥（签名握手第一步）                                         |
-| 缓存 | `SECURITY:SIGN:AES_KEY:<deviceId>`                        | 设备级 AES 会话密钥，TTL = AT 有效期                                            |
-| 缓存 | `SECURITY:SIGN:NONCE:<nonce>`                             | 已消费 nonce，TTL 300 秒；`SET NX EX` 原子写入                                  |
-| 缓存 | `SECURITY:SIGN:TICKET:<deviceId>`                         | `SIGN_TICKET` cookie 的服务端值，首次请求自动签发                               |
-| 缓存 | `SECURITY:CAP_TOKEN:<deviceId>:<sha256(token) 前 16 hex>` | CAP 凭据校验结果，TTL = `min(ttl, 20min)` 秒                                    |
-| 缓存 | `risk:failed_login:<identifier>:<deviceId>`               | 失败登录计数（Hash，15 分钟），达阈值临时封 IP                                  |
-| 缓存 | `risk:ip_blacklist:<normalizedIp>`                        | 临时 IP 黑名单，TTL 1800 秒                                                     |
-| 缓存 | `risk:challenge:<scope>:<值...>:<factor>`                 | 已处理的 critical factor，TTL 24 小时                                           |
-| 缓存 | `sensitive_op:<userId>:<deviceId>:<level>`                | 敏感操作授权键，TTL 15 分钟                                                     |
+| 类型 | 名称                                                      | 作用                                                                                                                                                                                                                                                                                           |
+| ---- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 表   | `sys_device`                                              | 设备行：`device_id`（`d1_` + 32 hex）、设备名、IP/位置历史、`locked` / `banned`；`active=false` 是**活动 / 不活跃 + 留存标记**（monitor 心跳 / left / stale 写入，purge 用 `active=false AND updated_at < cutoff`），**不是拒绝 / 退役状态**（拒绝用 `banned` 或删行；2026-12-16 决策修订 C6） |
+| 表   | `sys_user_device`                                         | 账号 × 设备绑定、`trusted`、活动时间                                                                                                                                                                                                                                                           |
+| 缓存 | `SYSTEM:DEVICE:<deviceId>`                                | 设备行缓存；miss 时回源 DB，`locked/banned` 以 DB 为真值                                                                                                                                                                                                                                       |
+| 缓存 | `SYSTEM:DEVICE:COOKIE_RENEW:<deviceId>`                   | 设备 cookie 滑动续期的时间闸，TTL = 有效期 80%                                                                                                                                                                                                                                                 |
+| 缓存 | `SECURITY:RSA:PUB_KEY:<deviceId>`                         | 客户端登记的 RSA 公钥（签名握手第一步）                                                                                                                                                                                                                                                        |
+| 缓存 | `SECURITY:SIGN:AES_KEY:<deviceId>`                        | 设备级 AES 会话密钥，TTL = AT 有效期                                                                                                                                                                                                                                                           |
+| 缓存 | `SECURITY:SIGN:NONCE:<nonce>`                             | 已消费 nonce，TTL 300 秒；`SET NX EX` 原子写入                                                                                                                                                                                                                                                 |
+| 缓存 | `SECURITY:SIGN:TICKET:<deviceId>`                         | `SIGN_TICKET` cookie 的服务端值，首次请求自动签发                                                                                                                                                                                                                                              |
+| 缓存 | `SECURITY:CAP_TOKEN:<deviceId>:<sha256(token) 前 16 hex>` | CAP 凭据校验结果，TTL = `min(ttl, 20min)` 秒                                                                                                                                                                                                                                                   |
+| 缓存 | `risk:failed_login:<identifier>:<deviceId>`               | 失败登录计数（Hash，15 分钟），达阈值临时封 IP                                                                                                                                                                                                                                                 |
+| 缓存 | `risk:ip_blacklist:<normalizedIp>`                        | 临时 IP 黑名单，TTL 1800 秒                                                                                                                                                                                                                                                                    |
+| 缓存 | `risk:challenge:<scope>:<值...>:<factor>`                 | 已处理的 critical factor，TTL 24 小时                                                                                                                                                                                                                                                          |
+| 缓存 | `sensitive_op:<userId>:<deviceId>:<level>`                | 敏感操作授权键，TTL 15 分钟                                                                                                                                                                                                                                                                    |
 
 ## 3. 接口清单 {#endpoints}
 
-| 方法 / 路径                                        | 守卫要点                                         | 说明                                                                                             |
-| -------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| POST `/system/device/initial`                      | Sign/JWT/CAP/Device Free，Risk 仍运行 + Throttle | 服务端签发 `device_id` 与签名 `DEVICE_ID` cookie；幂等键是已有合法 cookie / `x-device-id` header |
-| PATCH `/system/device/:id/{lock,unlock,ban,unban}` | 全链 + `system:device:*`                         | 封禁 = 踢下线：撤该设备上所有用户的 RT；解禁不踢人                                               |
-| POST `/security/sign/initial`                      | Sign/CAP/JWT/Device/Lock/IP Free，Risk 仍运行    | 登记客户端 RSA 公钥；`force` 才覆盖已有缓存                                                      |
-| POST `/security/sign/aes-key`                      | 同上                                             | 生成/复用设备 AES 密钥；响应经客户端公钥加密，并返回 `hkdfInfo`                                  |
-| GET `/security/rsa/public-key`                     | Sign/JWT/CAP Free                                | 返回服务端当前 RSA 公钥（不是登记客户端公钥）                                                    |
-| POST `/security/cap/challenge`                     | CAP/JWT/Device/Lock Free + SignFree + Throttle   | cap.js 挑战；`@FreeResponse`，无统一响应壳                                                       |
-| POST `/security/cap/redeem`                        | 同上                                             | 校验 PoW 解；成功写 `CAPJS_TOKEN` cookie；token 一次性                                           |
-| GET `/security/sensitive/check`                    | 全链（JWT 生效）                                 | 查询某安全等级是否需要二次验证、剩余秒数、可用方式                                               |
-| POST `/security/sensitive/verify`                  | 全链 + `@WalnutTx()`                             | 校验凭据并写 15 分钟授权键；授权是设备级的，客户端重放原请求即可                                 |
-| POST `/app/monitor/user/state`                     | Sign/JWT/CAP/Device Free                         | 匿名心跳可用；只有携带验签通过 AT 时才采信客户端自报 `userId`                                    |
-| GET `/auth/sessions`                               | 全链（登录即可）                                 | 本人会话列表；风控敏感度归 `fail-open`（读操作不签发凭据）                                       |
-| DELETE `/auth/sessions/:sid`                       | 全链 + `@WalnutTx()`                             | 按会话踢本人会话；风控 `fail-open`（撤销方向必须能自救下线）                                     |
-| POST `/auth/sessions/revoke-all`                   | 全链 + `@WalnutTx()`                             | 全端登出（可保留当前会话）；风控 `fail-open`                                                     |
+| 方法 / 路径                                        | 守卫要点                                         | 说明                                                                                                                                                                                   |
+| -------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST `/system/device/initial`                      | Sign/JWT/CAP/Device Free，Risk 仍运行 + Throttle | 服务端签发 `device_id` 与签名 `DEVICE_ID` cookie；幂等键是已有合法 cookie / `x-device-id` header                                                                                       |
+| PATCH `/system/device/:id/{lock,unlock,ban,unban}` | 全链 + `system:device:*`                         | 封禁 = 踢下线：撤该设备上所有用户的 RT；解禁不踢人                                                                                                                                     |
+| POST `/security/sign/initial`                      | Sign/CAP/JWT/Device/Lock/IP Free，Risk 仍运行    | 登记客户端 RSA 公钥；`force` 才覆盖已有缓存                                                                                                                                            |
+| POST `/security/sign/aes-key`                      | 同上                                             | 生成/复用设备 AES 密钥；响应经客户端公钥加密，并返回 `hkdfInfo`                                                                                                                        |
+| GET `/security/rsa/public-key`                     | Sign/JWT/CAP Free                                | 返回服务端当前 RSA 公钥（不是登记客户端公钥）                                                                                                                                          |
+| POST `/security/cap/challenge`                     | CAP/JWT/Device/Lock Free + SignFree + Throttle   | cap.js 挑战；`@FreeResponse`，无统一响应壳                                                                                                                                             |
+| POST `/security/cap/redeem`                        | 同上                                             | 校验 PoW 解；成功写 `CAPJS_TOKEN` cookie；token 一次性；**2026-12-16 已批准（ADR 0044，待实现）**：非浏览器载体支持 `X-Cap-Token` header 回落（cookie 优先），不改变浏览器路径与错误码 |
+| GET `/security/sensitive/check`                    | 全链（JWT 生效）                                 | 查询某安全等级是否需要二次验证、剩余秒数、可用方式                                                                                                                                     |
+| POST `/security/sensitive/verify`                  | 全链 + `@WalnutTx()`                             | 校验凭据并写 15 分钟授权键；授权是设备级的，客户端重放原请求即可                                                                                                                       |
+| POST `/app/monitor/user/state`                     | Sign/JWT/CAP/Device Free                         | 匿名心跳可用；只有携带验签通过 AT 时才采信客户端自报 `userId`                                                                                                                          |
+| GET `/auth/sessions`                               | 全链（登录即可）                                 | 本人会话列表；风控敏感度归 `fail-open`（读操作不签发凭据）                                                                                                                             |
+| DELETE `/auth/sessions/:sid`                       | 全链 + `@WalnutTx()`                             | 按会话踢本人会话；风控 `fail-open`（撤销方向必须能自救下线）                                                                                                                           |
+| POST `/auth/sessions/revoke-all`                   | 全链 + `@WalnutTx()`                             | 全端登出（可保留当前会话）；风控 `fail-open`                                                                                                                                           |
 
 ## 4. 流程图：全局 Guard 链 {#guard-chain}
 
@@ -132,7 +132,9 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 - 设备名由服务端生成且全局唯一，客户端不能传。
 - Device Guard 先校验设备 id 形态（`d1_` + 32 hex），再查 `SYSTEM:DEVICE` 缓存，miss 回源 `sys_device`；`banned` 先于 `locked` 判定。
 - **端档位解析是 fail-closed 的**：`resolveGuardRequestClientType` 只看已登录 AT 的 `ct`（缺失按 `admin-web`）；未登录请求**忽略** header / body / query 的自报值，一律按 `admin-web`（最严档位）处理。否则匿名请求自报 `admin-desktop` 就能选到 `require_cap=false` 的档位，等于让攻击者自行关闭人机验证。
-- **已落地的读取通道**：Device Guard 按「cookie 优先，回落 `x-device-id` / `x-refresh-token` / `body.refreshToken`」读取；**认证层**（JWT strategy / WS 握手 / 匿名心跳的已验证身份）保留来源并按 AT `ct` 门控：浏览器端（`admin-web` / `admin-desktop`）只接受签名 `DEVICE_ID` cookie，`x-device-id` header 仅对 `miniapp` / `mobile-app` 生效 —— 知道受害者 deviceId 不能替代签名 cookie 重放 AT。`require_device/sign/cap/mfa` 由对应 Guard 按 `(realm, client_type)` 策略消费。**部分落地**：Device / Sign / MFA / Risk 已走统一 `getWalnutAdminDeviceId` helper；CAP / Lock 仍只认 `DEVICE_ID` cookie，原生端（含 K7c 起的 admin 会话）的 CAP / 锁定闸待打通；Risk / Lock 没有端级档位。
+- **已落地的读取通道**：Device Guard 按「cookie 优先，回落 `x-device-id` / `x-refresh-token` / `body.refreshToken`」读取；**认证层**（JWT strategy / WS 握手 / 匿名心跳的已验证身份）保留来源并按 AT `ct` 门控：浏览器端（`admin-web` / `admin-desktop`）只接受签名 `DEVICE_ID` cookie，`x-device-id` header 仅对 `miniapp` / `mobile-app` 生效 —— 知道受害者 deviceId 不能替代签名 cookie 重放 AT。`require_device/sign/cap/mfa` 由对应 Guard 按 `(realm, client_type)` 策略消费。
+- **设备解析统一（2026-12-16 Round 2 本地提交 `5bb3cba5`，未 push）**：CAP / Lock 也已改走 `resolveGuardDeviceId` / 统一 helper（浏览器只认签名 cookie、原生端按 AT `ct` 回落 `x-device-id`，未登录 / 非法声明回落 `admin-web` 最严档位）；`AU-05` 在台账中关闭。Risk / Lock 没有端级档位。
+- **`active=false` 语义（2026-12-16 所有者修正 C6）**：`sys_device.active=false` 是活动 / 不活跃 + 留存标记（由 monitor 心跳 / left / stale 路径写入；purge 按 `active=false AND updated_at < cutoff` 筛选），**不是拒绝 / 退役状态**。请求拒绝只由 `banned` / `locked`（`device.guard`）或删行表达；不要给 `active=false` 增加拒绝条件，避免「假退役 / 活性锚点自毁」。见 [reports/decisions.md](../../reports/decisions.md) `C6`。
 - 校验全通过后按 80% 窗口滑动续期 cookie，因此剩余寿命恒大于 20%。
 
 ### 5.2 端级安全档位 {#client-policy}
@@ -149,14 +151,15 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 
 - 策略读取顺序：进程内缓存（60 秒）→ DB 行 → 内置默认 + env 兜底；表缺失或读失败回落默认并记 error，认证可用性优先于策略新鲜度。
 - **未配置端的地板**：`clientType` 是客户端自报的，声明一个没有配置行的端会落到内置默认（可能更宽松）。只要同 realm 已有策略行，未配置端会被拉到同 realm 最严值（`allowConcurrent` / `maxSessions` / `onNewLogin` / `absoluteTtl` / 四个 `require_*`）；已配置端保留自己的档位（含 `admin-desktop` 的 `require_cap=false`，以及 K7c 启用的 `(admin, miniapp)` / `(admin, mobile-app)` 全 NULL 行）。`replace_scope` 与 `share_token` 不作为地板维度。
-- **admin native 不是免 CAP**：`miniapp` / `mobile-app` 的 admin 会话按 `(admin, miniapp)` / `(admin, mobile-app)` 档位判定；CAP 义务仍按 K3 的原生等价门禁（设备已验证 + 风险评分 + 请求签名 + MFA，带 owner / expiresAt 的短期例外）。CAP / Lock 的 deviceId 仍只认 cookie，是原生端的已知缺口，不是放开策略。
-- **部分边界（2026-12-16 更新）**：Risk / Lock 没有端级档位；策略表 CRUD API 与 admin 配置页 `/system/auth-policy` 均已落地（列表 / 详情 / 编辑 / 启停、`reason`、`expectedVersion` 乐观锁、visitor 只读门禁；见 [权限与安全总览](./index.md) §6）。
+- **admin native 不是免 CAP（含 2026-12-16 决策）**：`miniapp` / `mobile-app` 的 admin 会话按 `(admin, miniapp)` / `(admin, mobile-app)` 档位判定；CAP 义务仍按 K3 的原生等价门禁（设备已验证 + 风险评分 + 请求签名 + MFA，带 owner / expiresAt 的短期例外）。**2026-12-16 所有者批准 ADR 0044**：`mobile-app` 与 `admin-desktop` 接入标准 cap.js 并逐步删除对应 native 例外；`miniapp` 保留 CAP 等价门禁至 **2027-12-31**（owner = auth 后端 owner 复核），待 `WXWebAssembly` 真机验证；失败回退 OTP-only + 现有等价门禁。标准 CAP / `X-Cap-Token` 回落待实现，当前运行代码仍按原例外表。
+- **部分边界（2026-12-16 更新）**：Risk / Lock 没有端级档位；策略表 CRUD API 与 admin 配置页 `/system/auth-policy` 均已落地（列表 / 详情 / 编辑 / 启停、`reason`、`expectedVersion` 乐观锁、visitor 只读门禁；见 [权限与安全总览](./index.md) §6）。策略字段先经 seed / 配置生效、admin UI 编辑下一批（ADR 0045）；策略中心 / 双域 / 统一 OPAQUE 已批准待实施（ADR 0043 / 0045）。
 
 ### 5.3 Risk 与 CAP {#risk-cap}
 
 - 风险分只用于**推荐是否挑战**，不直接阻塞（40666 当前没有受控抛出路径）；受控异常原样交给全局异常过滤器。
 - 风控不可用时按端点敏感度分级：`/auth/**` 与 `/security/**` 的每个路由都在 `apps/server/libs/guards/src/guards/risk.sensitivity.ts` 显式归类；凭据面 fail-close → 40667，其余 fail-open 并在响应壳 `meta.riskDegraded` 留痕。
-- CAP 只有单实例能力：cap.js token 存在进程内 `.data/tokensList.json`；多副本部署前必须把 token 存储换成 Redis 或共享持久卷。
+- CAP 只有单实例能力：cap.js token 存在进程内 `.data/tokensList.json`；多副本部署前必须把 token 存储换成 Redis 或共享持久卷。**2026-12-16 所有者决策**：多实例延后实施，先见 [多实例就绪评估](../../plans/auth-multi-instance-readiness.md)（CAP token 文件存储仍是阻塞项）。
+- CAP token 传输（ADR 0044 已批准，待实现）：浏览器 / 桌面继续使用签名 cookie `CAPJS_TOKEN`；无 cookie jar 的原生载体保存 token 并在请求头 `X-Cap-Token` 携带，`CapGuard` 按 **cookie 优先 → `X-Cap-Token` 回落**读取，回落受载体能力 / 声明端与 `deviceId` 校验约束，不作为绕过签名 cookie 的通用通道；失败仍返回 40111 / 40116 / 40117。`mobile-app` / `admin-desktop` 标准 cap.js 待实现；`miniapp` 在 WXWebAssembly 真机验证前保留带 owner / expiry（2027-12-31）的等价门禁，不得按 app 档位免 CAP（[spike](../../plans/miniapp-wxwebassembly-cap-opaque-spike.md)）。
 - CAP 的三种出口都真实可达：40111（cookie 不是合法 cap.js token）、40116（需交互）、40117（需无感刷新）；`validateToken` 抛设施异常按 40116/40117 处理，不冤枉用户是机器人。
 
 ### 5.4 签名 {#signing}
@@ -265,4 +268,5 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 - [ADR 0039：多端客户端选型](../../adr/0039-multi-end-client-selection.md) —— 第一方桌面 UA 白名单。
 - [安全与 guard 链](../modules/security.md) —— 逐 Guard 细节、CAP 单实例前提、IP 转发头部署约束。
 - [接口签名安全防护](../../shared/sign.md)、[Cap.js 简易人机验证](../../shared/capjs.md)、[设备追踪](../../shared/device.md)。
-- **端级档位现状**：`require_device` / `require_sign` / `require_cap` / `require_mfa` 已由对应 Guard 对四端消费（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`；K7c 起后两端的 admin 会话也走现役策略行）。认证层已按 AT `ct` 限制 `x-device-id` 只服务原生端；CAP / Lock 仍只读 cookie deviceId，原生端的 CAP / 锁定闸仍待打通。本页 §4 的通用链不变。
+- **端级档位现状**：`require_device` / `require_sign` / `require_cap` / `require_mfa` 已由对应 Guard 对四端消费（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`；K7c 起后两端的 admin 会话也走现役策略行）。认证层已按 AT `ct` 限制 `x-device-id` 只服务原生端；CAP / Lock 的原生 deviceId 读取已由 Round 2 本地提交 `5bb3cba5` 统一（`resolveGuardDeviceId`，未 push，`AU-05` 关闭）。本页 §4 的通用链不变。
+- **2026-12-16 决策**：[ADR 0043 realm 能力矩阵与统一 OPAQUE](../../adr/0043-auth-realm-capability-unification-and-unified-opaque.md) ｜ [ADR 0044 原生 CAP 与小程序 WX 门禁](../../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md) ｜ [ADR 0045 内部策略中心](../../adr/0045-internal-typed-policy-center-evolution.md) ｜ [决策记录](../../plans/auth-module-audit-2026-12-15-decisions.md) ｜ [Runbook](./runbook.md)。

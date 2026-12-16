@@ -22,7 +22,7 @@
 | 表   | `auth_refresh_token`                                                | `jti`、`user_id`、`device_id`、`session_id`、`client_type`、`realm`、`absolute_expires_at`、`encrypted_token`、`expired_at`、`revoked`、`revoke_reason`；同 `(user, device, client_type)` 恰一行未撤销现役行（partial unique；`179345` 迁移把旧 `(user, device)` 索引改为三列，同设备可并存多端） |
 | 表   | `sys_user_device`                                                   | 设备绑定与 `trusted`；刷新时作为新 AT `mfaVerified` 的来源                                                                                                                                                                                                                                        |
 | 缓存 | `AUTH:SESSIONS:<userId>:<deviceId>:<sessionId>`                     | `{ authSessionKeyHash, realm?, clientType?, absoluteExpiresAt?, createdAt, lastAccessAt }`；TTL 与 RT 同寿命，且不能越过绝对上限                                                                                                                                                                  |
-| 缓存 | `AUTH:MFA:VERIFIED:<userId>:<deviceId>:<sid>`                       | 会话级第二因子可信缓存；TTL = AT 有效期，刷新不延长。Guard 只认带 sid 的精确键；省略 sid 的 `AUTH:MFA:VERIFIED:<userId>:<deviceId>` 仅作设备级兼容读（因子管理策略），不是鉴权判据                                                                                                                                                                                                         |
+| 缓存 | `AUTH:MFA:VERIFIED:<userId>:<deviceId>:<sid>`                       | 会话级第二因子可信缓存；TTL = AT 有效期，刷新不延长。Guard 只认带 sid 的精确键；省略 sid 的 `AUTH:MFA:VERIFIED:<userId>:<deviceId>` 仅作设备级兼容读（因子管理策略），不是鉴权判据                                                                                                                |
 | 缓存 | `AUTH:USER:AUTHZ:<userId>:<av>`                                     | 唯一用户级授权快照（角色面 + 派生权限面）；JWT strategy 与 `AuthorizationProvider` 共读；TTL = AT，版本变化后旧 av 键不可达                                                                                                                                                                       |
 | 缓存 | `AUTH:ROLE:PERMISSIONS:<roleId>` / `AUTH:REALM:PERMISSIONS:<realm>` | 角色维度 / realm 维度的派生权限串；角色与菜单变更按维度失效                                                                                                                                                                                                                                       |
 | 缓存 | `AUTH:USER:VERSION:<userId>`                                        | 用户授权版本；改密、全端登出、角色/启停/改名变更 INCR，旧 AT 40120。**不**含全局世代：`app.functional.role` 变更只清 `AUTH:USER:AUTHZ:*` 快照（下一请求按新 roleMode 重算，不强制重登）                                                                                                           |
@@ -34,14 +34,14 @@
 
 `apps/server/libs/token/src/token.service.ts` 的 `getJwtAccessTokenPayload`：
 
-| 字段                                                                     | 类型 / 含义                                                                                                                                                               |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `userId` / `userName`                                                    | 账号标识                                                                                                                                                                  |
+| 字段                                                                     | 类型 / 含义                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `userId` / `userName`                                                    | 账号标识                                                                                                                                                                                                                                               |
 | `roleIds` / `roleNames` / `currentRole` / `currentRoleName` / `roleMode` | 登录时角色快照；JWT strategy 会用实时快照覆盖。`currentRole` 是 `string \| null`（可空：无有效角色 / SWITCH 当前角色失效）；`roleNames` / `currentRoleName` 是 `string`（自定义角色允许）；`roleMode` 是 `RoleModeType`（`switchable` / `combinable`） |
-| `mfaSetup` / `mfaVerified`                                               | 账号是否已配置 MFA、当前设备是否已被信任                                                                                                                                  |
+| `mfaSetup` / `mfaVerified`                                               | 账号是否已配置 MFA、当前设备是否已被信任                                                                                                                                                                                                               |
 | `sid`                                                                    | 登录会话 id，对应 `AUTH:SESSIONS` 的第三段。`@walnut/contract` 的 `IWalnutAdminAccessTokenPayload.sid` 仍标可选**只用于滚动升级窗口的旧 AT**；新签发必须用 `IWalnutAdminIssuedAccessTokenPayload`（`sid: string` 必填），无 `sid` 的新 AT 是编译期错误 |
-| `av`                                                                     | 授权版本号，对应 `AUTH:USER:VERSION`                                                                                                                                      |
-| `realm` / `ct`                                                           | 账号域 `IWalnutAdminRealm` / 端类型 `IWalnutAdminClientType`；旧 AT 缺省按 `admin` / `admin-web` 兼容，与会话记录不一致时始终 40121（K6 起无 kill switch）                |
+| `av`                                                                     | 授权版本号，对应 `AUTH:USER:VERSION`                                                                                                                                                                                                                   |
+| `realm` / `ct`                                                           | 账号域 `IWalnutAdminRealm` / 端类型 `IWalnutAdminClientType`；旧 AT 缺省按 `admin` / `admin-web` 兼容，与会话记录不一致时始终 40121（K6 起无 kill switch）                                                                                             |
 
 ### 2.2 RT payload 与 jti / sid {#rt-payload}
 
@@ -81,6 +81,7 @@ cookie，原生端没有 cookie jar，不能依赖它）。判断依据永远是
 - **升级迁移**：旧版本留在 localStorage 的 AT 在启动时删除；旧 sessionKey 一次性搬进 sessionStorage（sessionStorage 不可用时删除旧值，宁可要求重登）。发现遗留 AT / sessionKey 时写 `HAS_SESSION`，让本次刷新能走恢复流程。
 - **多标签同步**：登录 / 刷新广播 sessionKey（其它标签页更新本地签名材料）；登出广播让其它标签页清本地态。广播**不传 AT**。
 - **降级**：隐私模式下 sessionStorage 不可用时退化为进程内内存（当前标签页可用，刷新需重登），不阻塞登录。
+- **「记住我」（所有者 2026-12-16 决定 O-10）**：现有行为继续把 `{ userName, password }` 保存到加密 `localStorage`（`WA__REMEMBER`，AES-256-GCM，无 TTL；登录页挂载时自动回填）；**所有用户一致**（admin realm 与后续在 admin-web / admin-desktop 登录的 app realm 普通用户），所有者明确**接受残余风险**（同源 XSS / 本地解锁用户 / 共享设备可解密或读取回填口令，OPAQUE 不阻止重放）。不改为仅记用户名；可选后续加固（TTL、登出 / 改密清理、non-extractable key）未实现，不声称已做。
 
 **mobile-app（Android）**
 
@@ -89,41 +90,42 @@ cookie，原生端没有 cookie jar，不能依赖它）。判断依据永远是
   localStorage 明文**；旧版本遗留的 localStorage 值在首次启动时一次性迁移并删除。
 - 状态：插件与迁移逻辑已落地（自动化；真机 Keystore 验证待补）。
 
-**小程序（现状，边界文档化；不改小程序代码）**
+**小程序（Round 2 本地提交 `4770ca32` 已实现加密存储，未 push）**
 
-| 凭据            | 存储键 / 位置                                         | 说明                                                      |
-| --------------- | ----------------------------------------------------- | --------------------------------------------------------- |
-| AT + sessionKey | `wx` storage 的 `WalnutAdminConstAppTokenKey.ACCESS`  | 一个 JSON 包（`accessToken` / `sessionKey` / `userName`） |
-| RT jti          | `wx` storage 的 `WalnutAdminConstAppTokenKey.REFRESH` | 与 AT 分键；非浏览器端没有 cookie jar                     |
-| signKey         | `WALNUT_MINI_SIGN_KEY`（`SIGN_KEY_STORAGE_KEY`）      | per-session 签名密钥（keyId + 过期时间），与 AT / RT 分键 |
-| deviceId        | 独立键（`d1_...`）                                    | 设备身份，跨会话复用                                      |
-| 记住我          | 只存用户名                                            | 不存密码                                                  |
+| 凭据       | 存储键 / 位置                                         | 说明                                                                                                                                          |
+| ---------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| AT         | `wx` storage 的 `WalnutAdminConstAppTokenKey.ACCESS`  | 经 `storage-crypto` 透明 AES-256-GCM 加密（前缀 `WALNUT_MINI_ENC_V1:`）；JSON 包（`accessToken` / `userName`，`sessionKey` 不落盘）           |
+| sessionKey | 仅内存                                                | 登录时一次性下发；冷启动后为空；不写 storage（旧版本落盘值读取时迁移抹掉）                                                                    |
+| RT jti     | `wx` storage 的 `WalnutAdminConstAppTokenKey.REFRESH` | 与 AT 分键；非浏览器端没有 cookie jar；经 `storage-crypto` 加密存储                                                                           |
+| signKey    | `WALNUT_MINI_SIGN_KEY`（`SIGN_KEY_STORAGE_KEY`）      | per-session 签名密钥（keyId + 过期时间），与 AT / RT 分键；经 `storage-crypto` 加密存储                                                       |
+| deviceId   | 独立键（`d1_...`）                                    | 设备身份，跨会话复用；保持明文（非会话凭据）                                                                                                  |
+| 记住我     | 小程序只存用户名                                      | 不存密码；admin-web / admin-desktop 的「记住我」仍加密保存 `userName + password`（所有用户一致，所有者 2026-12-16 接受残余风险，见决策 O-10） |
 
-**边界口径**：微信小程序**没有 OS 级安全存储 / keychain**，`wx` storage 是明文、可被同小程序上下文读取 —— 它是**持久化设施，不是安全边界**。因此小程序的会话安全不依赖「存储不可读」，而依赖服务端控制：
+**边界口径**：微信小程序**没有 OS 级安全存储 / keychain**，`wx` storage 本身仍是同小程序上下文可读的持久化设施；**2026-12-16 Round 2 本地提交 `4770ca32`** 新增 `storage-crypto`（AES-256-GCM，主密钥落 `USER_DATA_PATH` 独立文件，IV 由 HMAC + 每次启动随机 salt 派生，`wx.getRandomValues` 取随机数，失败 fail-closed 不写明文；`AU-12` 在台账中已关闭，本地分支未 push）。它是**防「只拿到 storage 快照」的纵深防御**，**不是 OS Keystore 级隔离**——文件与 storage 同属小程序沙箱，root / 运行时 hook / 脚本注入仍可同时拿到密钥与密文，残余风险保持登记。会话安全仍不依赖「存储不可读」，而依赖服务端控制：
 
 - AT 短时有效；RT 每次刷新 revoke-and-insert，旧 jti 永久失效；
 - reuse detection（宽限期外重放 → 40124 + 撤销该设备全部端会话）；
 - RT 行绑定 `client_type` / `realm` / `device_id` / 绝对上限；
-- 会话终态（40102 / 40123 / 40124、主动退出）**必须同时清 RT**，否则会拿已撤销的 jti 反复刷新。
+- 会话终态（40102 / 40123 / 40124、主动退出）**必须同时清 AT + RT + signKey**，否则会拿已撤销的 jti 反复刷新。
 
-**后续触发条件**：真实登录（R5）需要把「存储可读」从威胁模型里移除时，再评估微信侧安全能力（设备证明 / 服务端下发的加密密钥 / 安全键盘等），而不是在小程序侧自造加密（密钥与密文同处可读存储，等于混淆）。当前登记为平台限制，不是可修的实现缺陷。
+**后续触发条件**：如果要把「同沙箱可读」从威胁模型里移除，仍需微信侧安全能力（设备证明 / 服务端下发密钥 / 安全键盘等），或依赖 `WXWebAssembly` 真机验证后的能力演进（ADR 0044）；当前端侧加密定位与残余风险见 `apps/miniapp/src/utils/storage-crypto.ts` 注释。
 
 ## 3. 接口清单 {#endpoints}
 
-| 方法 / 路径                                          | 守卫要点                                                                       | 说明                                                                                                                                                                                        |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| POST `/auth/refresh`                                 | Lock/Sign/MFA/JWT Free + `JwtRefreshGuard` + `@WalnutTx()`；**Device 不 Free** | 用 RT jti 换新 AT；RT 支持 cookie → `x-refresh-token` → `body.refreshToken` 三通道；浏览器端回种 cookie，body 是否回 `refreshToken` 按 **RT 行 `client_type`** 判定；封禁/锁定设备不得续 AT |
-| POST `/auth/signout`                                 | SignFree + JwtFree + DeviceFree + `JwtRefreshGuard` + `@WalnutTx()`            | 身份由 RT 行给出，AT 过期也能登出；只撤本 `(user, device, client_type)` 的 RT 与当前 sid 会话，另清本设备 MFA verified 与风险结果                                                           |
-| GET `/auth/sessions`                                 | 全链（登录即可）；`realm` / `clientType` / `deviceId` 可选过滤                 | 列本人现役会话：`sid`、`deviceId`、`clientType`、`realm`、`createdAt`、`expiresAt`、`absoluteExpiresAt`、`revokeReason`（现役行 null）、`current`；**未含 `lastActive` / 设备名**（AU-07） |
-| DELETE `/auth/sessions/:sid`                         | 全链 + `@WalnutTx()`                                                           | 按会话踢下线：只撤该 sid 所属 `(user, device, client_type)` 的 RT 行，同设备其他端保留；after-commit 删该 sid 会话键；下一次请求 40101                                                      |
-| POST `/auth/sessions/revoke-all`                     | 全链 + `@WalnutTx()`                                                           | 全端登出；`keepCurrent=true` 保留当前会话（“退出其他设备”），返回 `{ revoked }`                                                                                                             |
-| POST `/auth/mfa/verify`                              | MFAFree + LockFree + `@WalnutTx()`                                             | 首次绑定 MFA 的收尾；成功后同样轮换 RT（见 [MFA](./mfa.md)）                                                                                                                                |
-| POST `/system/user/mfa/totp/verify`                  | MFAFree + LockFree + `@WalnutTx()`                                             | 真 TOTP 码校验成功后轮换 RT                                                                                                                                                                 |
-| POST `/system/user/mfa/webauthn/authenticate/verify` | MFAFree + LockFree + `@WalnutTx()`                                             | WebAuthn 断言成功后轮换 RT                                                                                                                                                                  |
-| DELETE `/system/user/device/force-quit/:deviceId` 等 | 全链                                                                           | 自助踢其他设备：撤目标 `(user, device)` 全部端 RT + 清设备会话/MFA 缓存                                                                                                                     |
-| PATCH `/system/device/:id/{lock,unlock,ban,unban}`   | 全链 + `system:device:*`                                                       | 封禁 = 踢下线：撤该设备上所有用户的 RT 并断 WS                                                                                                                                              |
+| 方法 / 路径                                          | 守卫要点                                                                       | 说明                                                                                                                                                                                                                                                                                                                          |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST `/auth/refresh`                                 | Lock/Sign/MFA/JWT Free + `JwtRefreshGuard` + `@WalnutTx()`；**Device 不 Free** | 用 RT jti 换新 AT；RT 支持 cookie → `x-refresh-token` → `body.refreshToken` 三通道；浏览器端回种 cookie，body 是否回 `refreshToken` 按 **RT 行 `client_type`** 判定；封禁/锁定设备不得续 AT                                                                                                                                   |
+| POST `/auth/signout`                                 | SignFree + JwtFree + DeviceFree + `JwtRefreshGuard` + `@WalnutTx()`            | 身份由 RT 行给出，AT 过期也能登出；只撤本 `(user, device, client_type)` 的 RT 与当前 sid 会话，另清本设备 MFA verified 与风险结果                                                                                                                                                                                             |
+| GET `/auth/sessions`                                 | 全链（登录即可）；`realm` / `clientType` / `deviceId` 可选过滤                 | 列本人现役会话：`sid`、`deviceId`、`deviceName`、`clientType`、`realm`、`createdAt`、`lastActiveAt`、`expiresAt`、`absoluteExpiresAt`、`revokeReason`（现役行 null）、`current`。`deviceName` / `lastActiveAt` 来自 `sys_user_device` 批量读（Round 2 提交 `3a3af38e`，`AU-07` 关闭，本地分支未 push）；从未上报活跃时为 null |
+| DELETE `/auth/sessions/:sid`                         | 全链 + `@WalnutTx()`                                                           | 按会话踢下线：只撤该 sid 所属 `(user, device, client_type)` 的 RT 行，同设备其他端保留；after-commit 删该 sid 会话键；下一次请求 40101                                                                                                                                                                                        |
+| POST `/auth/sessions/revoke-all`                     | 全链 + `@WalnutTx()`                                                           | 全端登出；`keepCurrent=true` 保留当前会话（“退出其他设备”），返回 `{ revoked }`                                                                                                                                                                                                                                               |
+| POST `/auth/mfa/verify`                              | MFAFree + LockFree + `@WalnutTx()`                                             | 首次绑定 MFA 的收尾；成功后同样轮换 RT（见 [MFA](./mfa.md)）                                                                                                                                                                                                                                                                  |
+| POST `/system/user/mfa/totp/verify`                  | MFAFree + LockFree + `@WalnutTx()`                                             | 真 TOTP 码校验成功后轮换 RT                                                                                                                                                                                                                                                                                                   |
+| POST `/system/user/mfa/webauthn/authenticate/verify` | MFAFree + LockFree + `@WalnutTx()`                                             | WebAuthn 断言成功后轮换 RT                                                                                                                                                                                                                                                                                                    |
+| DELETE `/system/user/device/force-quit/:deviceId` 等 | 全链                                                                           | 自助踢其他设备：撤目标 `(user, device)` 全部端 RT + 清设备会话/MFA 缓存                                                                                                                                                                                                                                                       |
+| PATCH `/system/device/:id/{lock,unlock,ban,unban}`   | 全链 + `system:device:*`                                                       | 封禁 = 踢下线：撤该设备上所有用户的 RT 并断 WS                                                                                                                                                                                                                                                                                |
 
-**admin 会话管理 UI（2026-12-16 现状，CL-02）**：`/me/tabs/security/tab3` 的会话弹窗已接 `GET /auth/sessions` / `DELETE /auth/sessions/:sid` / `POST /auth/sessions/revoke-all` —— 列表（当前标记、域 / 客户端、过期 / 绝对过期时间）、按 sid 撤销、全端撤销并支持 `keepCurrent`（保留当前会话）；legacy 行（`sid = null`）不可按 sid 撤销；visitor-only 显示只读提示并隐藏写操作；撤销当前会话或 `keepCurrent=false` 时清本地态回登录页。会话 DTO 仍缺 `lastActive` 与设备名（需扩展契约 / OpenAPI，登记 AU-07）。
+**admin 会话管理 UI（2026-12-16 现状，CL-02；Round 2 提交补齐设备信息）**：`/me/tabs/security/tab3` 的会话弹窗已接 `GET /auth/sessions` / `DELETE /auth/sessions/:sid` / `POST /auth/sessions/revoke-all` —— 列表（当前标记、域 / 客户端、设备名 / 最后活跃时间、过期 / 绝对过期时间）、按 sid 撤销、全端撤销并支持 `keepCurrent`（保留当前会话）；legacy 行（`sid = null`）不可按 sid 撤销；visitor-only 显示只读提示并隐藏写操作；撤销当前会话或 `keepCurrent=false` 时清本地态回登录页。`deviceName` / `lastActiveAt` 已在 Round 2 本地提交（`3a3af38e` + `f465f005`）补进 DTO / OpenAPI / api-types 与 UI（未 push，`AU-07` 关闭）。
 
 > 四个会轮换 RT 的入口：`/auth/refresh`、`/auth/mfa/verify`、`/system/user/mfa/totp/verify`、
 > `/system/user/mfa/webauthn/authenticate/verify`。它们**统一**回种新 `RT_JTI` cookie，并
@@ -261,13 +263,13 @@ sequenceDiagram
 
 ### 5.1 登出与踢人的撤销范围 {#revocation-matrix}
 
-| 触发                                         | RT 范围                                                              | 会话 / MFA / 授权快照                                                         |
-| -------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| 触发                                         | RT 范围                                                              | 会话 / MFA / 授权快照                                                                                        |
+| -------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `user-logout`（`POST /auth/signout`）        | 本 `(user, device, client_type)` 现役 RT                             | 当前 sid 会话键 + 本设备 MFA verified（含该设备全部 sid 的 verified 键）+ 风险结果；授权快照不清（角色未变） |
-| `DELETE /auth/sessions/:sid`（本人会话）     | 该 sid 所属 `(user, device, client_type)` 现役 RT                    | 该 sid 会话键（after-commit；权限/MFA 不动）                                  |
-| `POST /auth/sessions/revoke-all`（全端登出） | 按 `(device, client_type)` 分组撤销；`keepCurrent=true` 跳过当前 sid | 对应会话键（after-commit；权限/MFA 不动）                                     |
-| `user-kick-other` / `admin-kick`             | 目标 `(user, device)` 全部端 RT                                      | 目标设备会话键 + MFA verified（after-commit）                                 |
-| `security-policy`（改密/清密/重置）          | 该用户全部设备 RT                                                    | 全设备会话 + 用户授权快照 + 全设备 MFA verified + 授权版本 INCR + socket 通知 |
+| `DELETE /auth/sessions/:sid`（本人会话）     | 该 sid 所属 `(user, device, client_type)` 现役 RT                    | 该 sid 会话键（after-commit；权限/MFA 不动）                                                                 |
+| `POST /auth/sessions/revoke-all`（全端登出） | 按 `(device, client_type)` 分组撤销；`keepCurrent=true` 跳过当前 sid | 对应会话键（after-commit；权限/MFA 不动）                                                                    |
+| `user-kick-other` / `admin-kick`             | 目标 `(user, device)` 全部端 RT                                      | 目标设备会话键 + MFA verified（after-commit）                                                                |
+| `security-policy`（改密/清密/重置）          | 该用户全部设备 RT                                                    | 全设备会话 + 用户授权快照 + 全设备 MFA verified + 授权版本 INCR + socket 通知                                |
 
 ## 6. 测试覆盖 {#tests}
 
@@ -277,14 +279,15 @@ sequenceDiagram
 | 集成（PG） | `apps/server/apps/api/test/integration/auth/auth.refresh-token.pg.int-spec.ts`、`auth.login-chain.pg.int-spec.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 纯单测     | `apps/server/libs/auth/src/modules/refresh/shared/__tests__/refresh.reuse.spec.ts`（跨端 / 跨域一律 40121）、`refresh.shared.service.spec.ts`（登录不 revive + 日志摘要）、`apps/server/libs/auth/src/modules/session/__tests__/session-management.service.spec.ts`、`session.service.spec.ts`、`apps/server/libs/auth/src/modules/jwt/__tests__/jwt-access.strategy.spec.ts`（身份一致性始终 40121）、`apps/server/libs/auth/src/modules/shared/__tests__/shared.service.spec.ts`（跨 realm 登录 40121 + 日志不含 jti 原文）、`apps/server/libs/auth/src/modules/client/__tests__/client-context.spec.ts` |
 | 架构漂移   | `apps/server/apps/api/test/architecture/guard-order.drift.spec.ts`（全局 Guard 顺序）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| 新增回归   | `apps/server/apps/api/test/api/auth/auth.expiry-and-races.api-spec.ts`（并发 refresh / revoke-all / 按 sid 踢竞态）、`apps/admin/src/views/me/tabs/security/tab3/__tests__/session-model.test.ts`（会话 UI 只读 / keepCurrent / legacy 行）                                                                                                                                                                                                                                                                                                                                                      |
+| 新增回归   | `apps/server/apps/api/test/api/auth/auth.expiry-and-races.api-spec.ts`（并发 refresh / revoke-all / 按 sid 踢竞态）、`apps/admin/src/views/me/tabs/security/tab3/__tests__/session-model.test.ts`（会话 UI 只读 / keepCurrent / legacy 行）                                                                                                                                                                                                                                                                                                                                                                |
 
 ## 7. 关联 ADR 与计划 {#related}
 
 - [认证全链](../modules/auth.md) §3 —— revoke-and-insert、会话一致性、signout 三清。
 - [后端多端认证与权限升级计划](../../plans/auth-multi-client-upgrade-plan.md) —— P1-4（RT 多通道）、P1-5（会话管理 API）、P1-6（绝对上限与重用检测）已落地；P1-7 的端级档位已覆盖四端（K7c 起 `(admin, miniapp)` / `(admin, mobile-app)` 策略行启用）。
-- **扫码确认的会话边界**：`/auth/qr/scan` / `confirm` 要求 admin realm 会话；K7c 起
-  `admin-web` / `admin-desktop` / `miniapp` / `mobile-app` 都可作为确认端（app 会话被
+- **扫码确认的会话边界**：`/auth/qr/scan` / `confirm` 当前要求 admin realm 会话；K7c 起
+  `admin-web` / `admin-desktop` / `miniapp` / `mobile-app` 都可作为确认端（当前 app 会话被
   `@RequireRealm(admin)` 拒绝）。确认端用自己的 AT，永远不持有 Web 发起端的 AT / RT；
-  `ticket` / `status` / `cancel` / `exchange` 仍只允许 Web 载体。
-- **原生端档位现状**：Sign / MFA / Device / Risk 已走统一 `getWalnutAdminDeviceId` helper（cookie 优先、非浏览器支持 `x-device-id`）；CAP / Lock 仍只读 `DEVICE_ID` cookie，原生端（含 `miniapp` / `mobile-app` 的 admin 会话）CAP / 锁定闸仍待打通。app realm 的账号密码 / 手机 OTP / 邮箱 OTP（B2 / B4）已落地（自动化；真机 / runtime 证据待补）；管理员在 `miniapp` / `mobile-app` 走 OTP + MFA 获得 admin realm 会话（K7c）；`admin-mobile` 已完全移除，不再签发。微信 `/auth/wechat/*` 代码存在但 `app.auth.wechat.authEnable=0` 默认关闭，属 legacy；当前登录方式不含微信。`AUTH:PERMISSIONS` / `AUTH:USER:LIVE` 不再是现役键。
+  `ticket` / `status` / `cancel` / `exchange` 仍只允许 Web 载体。**2026-12-16 已批准（ADR 0043，待实施）**：
+  中立票 + 同域确认，app 会话可确认 app 域票、跨 realm 仍拒绝，审计写实际账号 realm。
+- **原生端档位现状**：Sign / MFA / Device / Risk 已走统一 `getWalnutAdminDeviceId` helper（cookie 优先、非浏览器支持 `x-device-id`）；CAP / Lock 已由 2026-12-16 Round 2 本地提交 `5bb3cba5` 改走 `resolveGuardDeviceId`（未 push，`AU-05` 关闭）；标准 CAP / `X-Cap-Token` 按 ADR 0044 待实现，`miniapp` 保留 CAP 等价门禁至 2027-12-31。app realm 的账号密码 / 手机 OTP / 邮箱 OTP（B2 / B4）已落地（自动化；真机 / runtime 证据待补；2026-12-16 已批准统一 OPAQUE 与旧口令硬切，待实施）；管理员在 `miniapp` / `mobile-app` 走 OTP + MFA 获得 admin realm 会话（K7c）；`admin-mobile` 已完全移除，不再签发。微信 `/auth/wechat/*` 代码存在但 `app.auth.wechat.authEnable=0` 默认关闭，属 legacy；当前登录方式不含微信。`AUTH:PERMISSIONS` / `AUTH:USER:LIVE` 不再是现役键。

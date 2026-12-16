@@ -1,10 +1,11 @@
 # Auth 权限模块夜间全量审计与修复计划（2026-12-15）
 
-> **状态**：**已完成（已分 34 个细粒度 commit 提交到本分支 `95719150..d05fafc2`，工作区干净、未 push；待次日 Owner 复核）** · 2026-12-15 夜间启动，执行跨 2026-12-16 凌晨；批次结果见 §1.4，证据见[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)、[遗留台账](./auth-module-audit-2026-12-15-ledger.md)、[决策记录](./auth-module-audit-2026-12-15-decisions.md)、[评审快照](../review/backend/auth-module-audit-2026-12-15.md)。
-> **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；本轮改动已分 34 个细粒度 commit 提交到本分支 `95719150..d05fafc2`，工作区干净、**未 push**（待 Owner 复核后推送/合并）。
+> **状态**：**已完成（历史批次已分 34 个细粒度 commit 提交到本分支 `95719150..d05fafc2`；Round 2 审计项已分 7 个本地提交 `5bb3cba5..65936b1d`；均未 push。2026-12-16 所有者已确认 D-01..D-13 并批准 O-01..O-10）** · 2026-12-15 夜间启动，执行跨 2026-12-16 凌晨；批次结果见 §1.4，证据见[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)、[遗留台账](./auth-module-audit-2026-12-15-ledger.md)、[决策记录](./auth-module-audit-2026-12-15-decisions.md)、[评审快照](../review/backend/auth-module-audit-2026-12-15.md)。
+> **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；历史审计批次已分 34 个细粒度 commit 提交到本分支 `95719150..d05fafc2`，**未 push**；2026-12-16 Round 2 审计项已分 7 个本地提交（`5bb3cba5..65936b1d`），文档跟进为本地提交（均未 push）。
 > **定位**：本轮夜间全自主 Auth 权限模块全量审计与修复任务的**总计划真源**：固定四路审计的 finding 编号、批次顺序、验收判据、决策方式与文档留痕路径；不复制路线图/专项计划正文。
 > **读者**：本轮调度者、实现/测试/文档/评审 Agent、次日复核的仓库所有者。
 > **边界**：不改对外契约（OpenAPI / 错误码 / wire 形状）除非在对应批次明确列出并同步生成物与兼容说明；全自主决策按“现代、架构正确、长期最优”的推荐执行，难逆或产品决策写入决策文档；**不 commit / 不 push**，所有改动留在工作区待次日所有者确认。
+> **2026-12-16 追记**：所有者已确认 D-01..D-13（D-01 按新注册策略修订）并批准 2026-12-16 决策 O-01..O-10（见决策记录）；后续大方向以 [ADR 0043](../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)、[ADR 0044](../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md)、[ADR 0045](../adr/0045-internal-typed-policy-center-evolution.md) 与 [realm 能力矩阵统一计划](./auth-realm-capability-unification-plan.md) 为真源。
 > **上游**：[Auth 路线图](../roadmap/auth.md) · [计划总览](./index.md) · [Auth 全链路交付路线图](./auth-full-chain-delivery-roadmap.md) · [Auth 内核重构计划](./auth-kernel-refactor-plan.md) · [Auth 全链路执行清单](./auth-full-chain-execution-plan.md) · [后端多端认证与权限升级计划](./auth-multi-client-upgrade-plan.md) · [Auth R1](./auth-r1-production-hardening-plan.md) · [Auth R2](./auth-r2-policy-management-plan.md) · [Auth R3](./auth-r3-multi-instance-observability-plan.md) · [账号定 realm（K7）](./auth-realm-from-account-plan.md) · [自建扫码与桌面快捷登录](./self-built-qr-device-login-plan.md) · [权限与安全手册](../backend/permissions/index.md)
 > **本轮行业调研**：[Auth 权限模块架构与加固行业调研（2026-12-15）](../industry-research/auth-module-architecture-research-2026-12-15.md)
 
@@ -50,7 +51,7 @@
 
 ### 1.4 批次收口结果（2026-12-16 快照）
 
-> 本轮改动已分 34 个细粒度 commit 提交到本分支（`95719150..d05fafc2`），工作区干净、未 push，待次日 Owner 复核；逐条 finding 处置见[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)，未做项与 owner/触发条件见[遗留台账](./auth-module-audit-2026-12-15-ledger.md)。
+> 本轮改动已分 34 个细粒度 commit 提交到本分支（`95719150..d05fafc2`），未 push，待 Owner 复核；随后的 Round 2 审计项（AU-05/06/07/08/12/14）已分 7 个本地提交 `5bb3cba5..65936b1d`（未 push，见决策 O-09），文档跟进为本地提交（未 push）；P0–P3 realm / OPAQUE 等仍待实施。逐条 finding 处置见[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)，未做项与 owner/触发条件见[遗留台账](./auth-module-audit-2026-12-15-ledger.md)。
 
 | 轮次 / 批次                   | 状态                                                              | 结果摘要                                                                                                                                 | 证据定位                                                                                                          |
 | ----------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |

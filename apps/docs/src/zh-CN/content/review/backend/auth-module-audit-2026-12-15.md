@@ -1,7 +1,7 @@
 # Auth 权限模块全量审计与复审快照（2026-12-15）
 
 > **状态**：历史评审快照（as-of 2026-12-16 03:10 +08:00；执行跨 2026-12-15 夜间至 2026-12-16 凌晨）。本文按该快照保留，不随代码追改；**快照后补记**：2026-12-16 凌晨真实环境验证发现并修复的问题（monitor 心跳幽灵行、seed 缺失文案、i18n 生成类型）与最终门禁读数见 §5，后续进展以 [夜间任务留痕](../../plans/overnight-worklog.md) 与 [总计划](../../plans/auth-module-audit-plan.md) 为准。
-> **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；工作区包含本轮全部改动，**未 commit / 未 push**，待所有者复核。
+> **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；快照时工作区包含本轮全部改动，**未 commit / 未 push**；后续历史批次已分 34 个 commit 提交（`95719150..d05fafc2`），Round 2 审计项已分 7 个本地提交（`5bb3cba5..65936b1d`），文档跟进为本地提交（均未 push），详见 [夜间任务留痕](../../plans/overnight-worklog.md)。
 > **方法**：四路只读探索审计（静态 + 仓库对账）+ 实施 + 独立复审 + 真实 HTTP/PG/Redis 验证；运行期测试使用隔离测试 PG/Redis 与真实 NestJS 子进程，不 mock 认证链（仅替换短信/邮件/OAuth 供应商 HTTP 边界）。
 > **边界**：未做生产部署；未使用真实微信/OAuth 供应商凭证；未对在用 `env-local` 执行 `setup-env`；未 FLUSH 开发 Redis DB0、未触碰开发库；未做真机/人工 UI 验收（缺口见 ledger AU-22）。
 > **定位**：记录本轮四路初始发现摘要、独立复审 `REV-*` 发现与处置、已确认安全项、证据路径与未核实边界；逐条修复细节见 [实施报告](../../reports/auth-module-audit-2026-12-15-implementation.md)，未做项见 [遗留台账](../../plans/auth-module-audit-2026-12-15-ledger.md)，决策见 [决策记录](../../plans/auth-module-audit-2026-12-15-decisions.md)。

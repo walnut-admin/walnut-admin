@@ -3,13 +3,27 @@
 > **定位**：说明「一个主体如何证明自己是某个账号」的几条登录通道，以及账号、身份、OAuth 绑定在本地数据模型里的落点。
 > **读者**：排查登录失败、接入新登录方式、或需要理解 OPAQUE/OTP/OAuth 差异的开发者。
 > **权威边界**：端点的完整请求/响应形态与逐条守卫以 [认证全链](../modules/auth.md) §2/§5 为准；本页按安全域组织并补登录到签发令牌的流程图。
+>
+> **2026-12-16 所有者决策（已批准，除标注外尚未实现；当前代码仍为决策前行为）**：
+> 统一 OPAQUE 口令（admin + 普通用户；admin-web / mobile-app / admin-desktop）；旧 app Argon2id
+> **硬切**、不转换 / 不双写，经 OTP 证明后重设口令；`/auth/app/password/*` 后续移除；小程序在
+> `WXWebAssembly` 真机验证前隐藏密码 tab、OTP-only（失败回退 OTP-only + CAP 等价门禁）；保留全局
+> `app.auth.opaque` 开关并通过 `auth_client_policy` 按 `(realm, clientType)` 收窄；口令强度由后端
+> 口令强度模块 + k-anonymity 哈希前缀（弱口令 / 泄露集）查询 API 提供，客户端只发送 SHA-1 前缀，
+> 不在前端内置弱口令列表；公共注册入口只开放 `app` realm，`admin` 自助注册关闭（管理员由管理端
+> 创建 / 邀请）；`admin-web` / `admin-desktop` 双域、登录页不选 realm 但**保留现有按登录方式独立的
+> 表单**；扫码采用中立票 + 同域确认；「记住我」保留既有加密保存口令行为（所有用户一致，所有者
+> 2026-12-16 接受残余风险；小程序只记用户名，见 O-10）。详见
+> [ADR 0043](../../adr/0043-auth-realm-capability-unification-and-unified-opaque.md)、
+> [ADR 0044](../../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md) 与
+> [决策记录](../../plans/auth-module-audit-2026-12-15-decisions.md)（O-01..O-10）。
 
 ## 1. 职责 {#responsibility}
 
 登录与账号域负责四件事：
 
 1. **识别账号**：按用户名、邮箱/手机号、第三方 provider 的用户标识定位 `sys_user`。
-2. **证明身份**：OPAQUE 口令、OTP 验证码、app 账号密码、Google FedCM、Gitee/GitHub 授权码。
+2. **证明身份**：OPAQUE 口令、OTP 验证码、app 账号密码（当前过渡实现；2026-12-16 已批准统一 OPAQUE 硬切）、Google FedCM、Gitee/GitHub 授权码。
 3. **建立账号关联**：首次 OTP 登录可自动注册；OAuth 首次登录可自动建号并写 `sys_user_identity` / `sys_user_oauth`。
 4. **交给令牌层**：所有通道最终调用同一个 `AuthSharedService.generateAuthTokens`，由 [Token 与会话](./token-session.md) 负责 AT/RT、会话与设备绑定。
 
@@ -35,7 +49,7 @@
 | 缓存 | `AUTH:USER:VERSION:<userId>` / `AUTH:USER:AUTHZ:<userId>:<av>`                                         | 授权版本与用户级授权快照，登录时初始化                                                                                                                                                                                           |
 | 缓存 | `SYSTEM:DEVICE:<deviceId>`                                                                             | 设备行缓存；登录前必须先完成设备登记                                                                                                                                                                                             |
 
-> **登录没有 `realm` 入参**。服务端只接受 `clientType`（header `x-client-type` → body `clientType` → query → 默认 `admin-web`）。realm 由**账号**决定：身份校验通过后读 `sys_user.realm`（K7a 已落地），会话 / AT / RT 都写这个值，不再从 `clientType` 推导。登录入口只校验「载体 / 通道是否允许该账号域」：`admin-web` / `admin-desktop` 只承载 `admin`，`miniapp` / `mobile-app` 同时承载 `admin` / `app`（K7c），OPAQUE 只服务 `admin`；不一致在身份解析点（自动注册之前）抛 **40137**；token / 会话 / RT 行 / 端点声明之间的不一致才是 **40121**（K6 起无观察开关）。app realm 的自动注册在 `newUserSignup=1` 时建号并授予 `app-user`（SELF、零菜单）；identity 存在但 user 缺失 → 50001。OTP 入口放行四端；**管理员账号在 `miniapp` / `mobile-app` 走 OTP 会先拿到 admin realm 会话，但必须先完成 MFA（TOTP / 备用码）才能进业务端点（否则 40115）**；app 账号密码（B4）已落地，只服务 app realm。`admin-mobile` 已随 K7c 完全移除，不是合法 `clientType`。
+> **登录没有 `realm` 入参**。服务端只接受 `clientType`（header `x-client-type` → body `clientType` → query → 默认 `admin-web`）。realm 由**账号**决定：身份校验通过后读 `sys_user.realm`（K7a 已落地），会话 / AT / RT 都写这个值，不再从 `clientType` 推导。登录入口只校验「载体 / 通道是否允许该账号域」：**当前代码** `admin-web` / `admin-desktop` 只承载 `admin`，`miniapp` / `mobile-app` 同时承载 `admin` / `app`（K7c），OPAQUE 只服务 `admin`；**2026-12-16 已批准（待实施）** `admin-web` / `admin-desktop` 扩为 `[admin, app]`、OPAQUE 双域统一（ADR 0043）。不一致在身份解析点（自动注册之前）抛 **40137**；token / 会话 / RT 行 / 端点声明之间的不一致才是 **40121**（K6 起无观察开关）。app realm 的自动注册在 `newUserSignup=1` 时建号并授予 `app-user`（SELF、零菜单）；identity 存在但 user 缺失 → 50001。OTP 入口放行四端；**管理员账号在 `miniapp` / `mobile-app` 走 OTP 会先拿到 admin realm 会话，但必须先完成 MFA（TOTP / 备用码）才能进业务端点（否则 40115）**；app 账号密码（B4）当前已落地、只服务 app realm，但所有者已批准旧口令硬切并由 OPAQUE 取代（待实施）。`admin-mobile` 已随 K7c 完全移除，不是合法 `clientType`。**2026-12-16 已批准注册策略**：公共入口只自助注册 `app`（默认 `app-user`），`admin` 自助注册关闭（管理端创建 / 邀请）。
 
 ## 3. 接口清单 {#endpoints}
 
@@ -79,6 +93,13 @@
 | POST `/auth/opaque/admin/password/clear`         | `@WalnutTx()` + 操作日志                                | `system:user:pass:clear`；删 password identity 并触发 `security-policy` 全端下线 |
 
 > 当前默认开启的新用户注册匿名 HTTP 通道是 OTP（微信链默认关闭：`app.auth.wechat.authEnable=0`、`newUserSignup` 仍为 1，不算当前能力）；OPAQUE register 的语义是「已登录用户补挂口令」。这条边界在 [认证全链](../modules/auth.md) §6 的 P1-14 有完整说明。P1-9 起 register/change-password 的各端点都要求一次性再认证 ticket；忘记口令走匿名 `password/forget/{send,start,finish}`（OTP → OPAQUE 重置）。
+>
+> **2026-12-16 已批准、待实现的 OPAQUE 变化（ADR 0043，计划 P2–P3）**：登录标识支持 `userName` /
+> 已验证邮箱 / 已验证手机号，服务端解析到账号后返回 canonical `userName`；登录 start / finish 不带
+> realm；统一端点 / 注册记录格式 `opaque-v1`；忘记口令 / 首设 / 改密双域开放；旧 app Argon2id
+> 行**不被 OPAQUE 读取**，统一 `40103`，通过 OTP 登录后首设或「忘记口令」重置；`/auth/app/password/*`
+> 在切换后删除；`app.auth.opaque` 为全局开关，`(realm, clientType)` 收窄走策略字段。当前表里的
+> OPAQUE / app-password 端点与守卫仍按现状（未实施）记录；实现后同步替换。
 
 ## 4. 流程图：登录到 AT/RT 签发 {#login-flow}
 
@@ -174,7 +195,8 @@ sequenceDiagram
 | 40120 | 授权版本落后                  | 登录签发 AT 期间角色/状态变更；`generateAuthTokens` 会删刚建会话并拒绝                                                                                             |
 | 40121 | 端不匹配                      | token / 会话 / RT 行 / 端点声明不一致（K6 起无条件拒绝）；登录入口的账号域冲突先返回 40137                                                                         |
 | 40122 | 端不被允许                    | 登录入口白名单不允许该 `clientType`（OPAQUE / Google / Gitee / GitHub 收到 `miniapp` / `mobile-app`；OTP 已放行这两端）；或端策略 `status=false`                   |
-| 40137 | 跨 realm 身份冲突             | 账号 `realm` 不被当前载体 / 登录通道允许（如 app 账号走 OPAQUE、admin 账号走 app 账号密码通道）                                                                    |
+| 40137 | 跨 realm 身份冲突             | 账号 `realm` 不被当前载体 / 登录通道允许（如当前代码 app 账号走 OPAQUE、admin 账号走 app 账号密码通道；2026-12-16 已批准双域统一 OPAQUE 后由策略收窄，待实施）     |
+| 40122 | 端 / 策略不允许               | 载体不在通道允许集、`(realm, clientType)` 策略 `status=false` 或通道白名单关闭（观察 / 回滚时通过 admin 策略 API 停用对应端）                                      |
 
 ## 6. 测试覆盖 {#tests}
 
