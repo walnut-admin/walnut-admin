@@ -81,6 +81,15 @@ export function authMfaTotpUpdateStatusAPI(status: boolean) {
 }
 
 /**
+ * @description unbind totp device
+ */
+export function authMfaTotpUnbindAPI() {
+  return getAppAxios().delete<boolean>({
+    url: SystemEndpointRoutes.USER_MFA_TOTP_UNBIND satisfies ApiPath,
+  })
+}
+
+/**
  * @description get webauthn register options
  */
 export function authMfaWebauthnRegisterOptionsAPI(
