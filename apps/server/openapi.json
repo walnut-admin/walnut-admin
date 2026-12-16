@@ -4225,7 +4225,7 @@
           "jwt": "free",
           "device": "free",
           "sign": "free",
-          "cap": "free",
+          "cap": "required",
           "mfa": "required",
           "lock": "required"
         }
@@ -55257,6 +55257,476 @@
         }
       }
     },
+    "/system/user/identity/oauth/list": {
+      "get": {
+        "operationId": "SysUserIdentityController_listOAuth",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "List current user linked OAuth identities (providerId masked)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/SysUserIdentityOAuthListResponseDTO"
+                        },
+                        "code": {
+                          "type": "number",
+                          "allOf": [
+                            {
+                              "enum": [
+                                20000,
+                                40000,
+                                40001,
+                                40002,
+                                40003,
+                                40011,
+                                40012,
+                                40050,
+                                40051,
+                                40052,
+                                40053,
+                                40054,
+                                40055,
+                                40056,
+                                40057,
+                                40060,
+                                40061,
+                                40062,
+                                40063,
+                                40064,
+                                40065,
+                                40066,
+                                40099,
+                                40100,
+                                40101,
+                                40102,
+                                40103,
+                                40104,
+                                40105,
+                                40106,
+                                40107,
+                                40108,
+                                40109,
+                                40110,
+                                40111,
+                                40112,
+                                40113,
+                                40114,
+                                40115,
+                                40116,
+                                40117,
+                                40118,
+                                40119,
+                                40120,
+                                40121,
+                                40122,
+                                40123,
+                                40124,
+                                40131,
+                                40132,
+                                40133,
+                                40134,
+                                40135,
+                                40136,
+                                40137,
+                                40300,
+                                40400,
+                                40401,
+                                40402,
+                                40600,
+                                40601,
+                                40602,
+                                40603,
+                                40604,
+                                40605,
+                                40606,
+                                40607,
+                                40608,
+                                40609,
+                                40610,
+                                40666,
+                                40667,
+                                40800,
+                                42900,
+                                42901,
+                                50000,
+                                50001,
+                                50002,
+                                50003,
+                                50300,
+                                50301,
+                                50302,
+                                50303,
+                                50400,
+                                50500
+                              ]
+                            }
+                          ],
+                          "x-extensible-enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List current user linked OAuth identities (providerId masked)",
+        "tags": [
+          "system/user/identity"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "required",
+          "lock": "required"
+        }
+      }
+    },
+    "/system/user/identity/oauth/unbind/{provider}": {
+      "delete": {
+        "operationId": "SysUserIdentityController_unbindOAuth",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Unlink one current user OAuth identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "type": "boolean"
+                        },
+                        "code": {
+                          "type": "number",
+                          "allOf": [
+                            {
+                              "enum": [
+                                20000,
+                                40000,
+                                40001,
+                                40002,
+                                40003,
+                                40011,
+                                40012,
+                                40050,
+                                40051,
+                                40052,
+                                40053,
+                                40054,
+                                40055,
+                                40056,
+                                40057,
+                                40060,
+                                40061,
+                                40062,
+                                40063,
+                                40064,
+                                40065,
+                                40066,
+                                40099,
+                                40100,
+                                40101,
+                                40102,
+                                40103,
+                                40104,
+                                40105,
+                                40106,
+                                40107,
+                                40108,
+                                40109,
+                                40110,
+                                40111,
+                                40112,
+                                40113,
+                                40114,
+                                40115,
+                                40116,
+                                40117,
+                                40118,
+                                40119,
+                                40120,
+                                40121,
+                                40122,
+                                40123,
+                                40124,
+                                40131,
+                                40132,
+                                40133,
+                                40134,
+                                40135,
+                                40136,
+                                40137,
+                                40300,
+                                40400,
+                                40401,
+                                40402,
+                                40600,
+                                40601,
+                                40602,
+                                40603,
+                                40604,
+                                40605,
+                                40606,
+                                40607,
+                                40608,
+                                40609,
+                                40610,
+                                40666,
+                                40667,
+                                40800,
+                                42900,
+                                42901,
+                                50000,
+                                50001,
+                                50002,
+                                50003,
+                                50300,
+                                50301,
+                                50302,
+                                50303,
+                                50400,
+                                50500
+                              ]
+                            }
+                          ],
+                          "x-extensible-enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Unlink one current user OAuth identity",
+        "tags": [
+          "system/user/identity"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "required",
+          "lock": "required"
+        }
+      }
+    },
     "/system/user/lock/read": {
       "get": {
         "operationId": "SysUserLockController_get",
@@ -57927,6 +58397,251 @@
           }
         ],
         "summary": "verify TOTP",
+        "tags": [
+          "system/user/mfa/totp"
+        ],
+        "x-walnut-guards": {
+          "jwt": "required",
+          "device": "required",
+          "sign": "required",
+          "cap": "required",
+          "mfa": "free",
+          "lock": "free"
+        }
+      }
+    },
+    "/system/user/mfa/totp/backup-codes/regenerate": {
+      "post": {
+        "operationId": "SysUserMfaTotpController_regenerateBackupCodes",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SysUserMfaRegenerateBackupCodesDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "regenerate TOTP backup codes once (requires MFA_ENROLL reauth + existing factor proof; old codes invalid immediately)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/SysUserMfaRegenerateBackupCodesResponseDTO"
+                        },
+                        "code": {
+                          "type": "number",
+                          "allOf": [
+                            {
+                              "enum": [
+                                20000,
+                                40000,
+                                40001,
+                                40002,
+                                40003,
+                                40011,
+                                40012,
+                                40050,
+                                40051,
+                                40052,
+                                40053,
+                                40054,
+                                40055,
+                                40056,
+                                40057,
+                                40060,
+                                40061,
+                                40062,
+                                40063,
+                                40064,
+                                40065,
+                                40066,
+                                40099,
+                                40100,
+                                40101,
+                                40102,
+                                40103,
+                                40104,
+                                40105,
+                                40106,
+                                40107,
+                                40108,
+                                40109,
+                                40110,
+                                40111,
+                                40112,
+                                40113,
+                                40114,
+                                40115,
+                                40116,
+                                40117,
+                                40118,
+                                40119,
+                                40120,
+                                40121,
+                                40122,
+                                40123,
+                                40124,
+                                40131,
+                                40132,
+                                40133,
+                                40134,
+                                40135,
+                                40136,
+                                40137,
+                                40300,
+                                40400,
+                                40401,
+                                40402,
+                                40600,
+                                40601,
+                                40602,
+                                40603,
+                                40604,
+                                40605,
+                                40606,
+                                40607,
+                                40608,
+                                40609,
+                                40610,
+                                40666,
+                                40667,
+                                40800,
+                                42900,
+                                42901,
+                                50000,
+                                50001,
+                                50002,
+                                50003,
+                                50300,
+                                50301,
+                                50302,
+                                50303,
+                                50400,
+                                50500
+                              ]
+                            }
+                          ],
+                          "x-extensible-enum": [
+                            20000,
+                            40000,
+                            40001,
+                            40002,
+                            40003,
+                            40011,
+                            40012,
+                            40050,
+                            40051,
+                            40052,
+                            40053,
+                            40054,
+                            40055,
+                            40056,
+                            40057,
+                            40060,
+                            40061,
+                            40062,
+                            40063,
+                            40064,
+                            40065,
+                            40066,
+                            40099,
+                            40100,
+                            40101,
+                            40102,
+                            40103,
+                            40104,
+                            40105,
+                            40106,
+                            40107,
+                            40108,
+                            40109,
+                            40110,
+                            40111,
+                            40112,
+                            40113,
+                            40114,
+                            40115,
+                            40116,
+                            40117,
+                            40118,
+                            40119,
+                            40120,
+                            40121,
+                            40122,
+                            40123,
+                            40124,
+                            40131,
+                            40132,
+                            40133,
+                            40134,
+                            40135,
+                            40136,
+                            40137,
+                            40300,
+                            40400,
+                            40401,
+                            40402,
+                            40600,
+                            40601,
+                            40602,
+                            40603,
+                            40604,
+                            40605,
+                            40606,
+                            40607,
+                            40608,
+                            40609,
+                            40610,
+                            40666,
+                            40667,
+                            40800,
+                            42900,
+                            42901,
+                            50000,
+                            50001,
+                            50002,
+                            50003,
+                            50300,
+                            50301,
+                            50302,
+                            50303,
+                            50400,
+                            50500
+                          ],
+                          "default": 20000,
+                          "description": "response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details",
+                          "nullable": true,
+                          "readOnly": true
+                        },
+                        "msg": {
+                          "type": "string",
+                          "default": "Success",
+                          "description": "response msg, `Success` or error msg",
+                          "nullable": true,
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "regenerate TOTP backup codes once (requires MFA_ENROLL reauth + existing factor proof; old codes invalid immediately)",
         "tags": [
           "system/user/mfa/totp"
         ],
@@ -67999,6 +68714,7 @@
             "type": "string",
             "enum": [
               "row",
+              "realm-floor",
               "env",
               "default",
               "invalid"
@@ -68009,6 +68725,7 @@
             "type": "string",
             "enum": [
               "row",
+              "realm-floor",
               "env",
               "default",
               "invalid"
@@ -68019,6 +68736,7 @@
             "type": "string",
             "enum": [
               "row",
+              "realm-floor",
               "env",
               "default",
               "invalid"
@@ -68029,6 +68747,7 @@
             "type": "string",
             "enum": [
               "row",
+              "realm-floor",
               "env",
               "default",
               "invalid"
@@ -68039,6 +68758,7 @@
             "type": "string",
             "enum": [
               "row",
+              "realm-floor",
               "env",
               "default",
               "invalid"
@@ -68049,6 +68769,7 @@
             "type": "string",
             "enum": [
               "row",
+              "realm-floor",
               "env",
               "default",
               "invalid"
@@ -68059,6 +68780,7 @@
             "type": "string",
             "enum": [
               "row",
+              "realm-floor",
               "env",
               "default",
               "invalid"
@@ -68069,6 +68791,7 @@
             "type": "string",
             "enum": [
               "row",
+              "realm-floor",
               "env",
               "default",
               "invalid"
@@ -68079,6 +68802,7 @@
             "type": "string",
             "enum": [
               "row",
+              "realm-floor",
               "env",
               "default",
               "invalid"
@@ -68089,6 +68813,7 @@
             "type": "string",
             "enum": [
               "row",
+              "realm-floor",
               "env",
               "default",
               "invalid"
@@ -68099,6 +68824,7 @@
             "type": "string",
             "enum": [
               "row",
+              "realm-floor",
               "env",
               "default",
               "invalid"
@@ -68109,6 +68835,7 @@
             "type": "string",
             "enum": [
               "row",
+              "realm-floor",
               "env",
               "default",
               "invalid"
@@ -68119,6 +68846,7 @@
             "type": "string",
             "enum": [
               "row",
+              "realm-floor",
               "env",
               "default",
               "invalid"
@@ -69079,6 +69807,29 @@
             "type": "boolean",
             "default": false,
             "title": "include capabilities view comparison"
+          },
+          "observation": {
+            "title": "observation window facts (read-only evaluation)",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true
+              }
+            ],
+            "nullable": true
           }
         },
         "required": [
@@ -69088,7 +69839,8 @@
           "registrations",
           "obligations",
           "mfa",
-          "qrConfirmations"
+          "qrConfirmations",
+          "observation"
         ]
       },
       "PolicyCenterDTORevisionMutationResponse": {
@@ -74297,8 +75049,34 @@
           "nickName": {
             "type": "string",
             "default": null,
+            "maxLength": 64,
             "title": "user nick name",
-            "description": "feel free to change",
+            "description": "display name; required key, may be null",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "default": null,
+            "maxLength": 500,
+            "title": "description",
+            "description": "self introduction / bio",
+            "nullable": true
+          },
+          "avatar": {
+            "type": "string",
+            "default": null,
+            "maxLength": 1024,
+            "title": "avatar",
+            "description": "avatar URL (https/http or site-relative)",
+            "nullable": true
+          },
+          "age": {
+            "type": "number",
+            "default": null,
+            "minimum": 1,
+            "maximum": 150,
+            "title": "age",
+            "description": "integer 1..150; null clears the value",
             "nullable": true
           },
           "gender": {
@@ -74309,22 +75087,9 @@
               2,
               9
             ],
-            "default": 9,
             "title": "gender",
-            "description": "follow GB standard, go internet it",
+            "description": "GB standard numeric enum; null clears to undescribed",
             "example": 9
-          },
-          "avatar": {
-            "type": "string",
-            "default": null,
-            "title": "avatar",
-            "description": "maybe a transform in the future"
-          },
-          "description": {
-            "type": "string",
-            "default": null,
-            "title": "description",
-            "description": "feel free to change"
           }
         },
         "required": [
@@ -74804,6 +75569,65 @@
           "status"
         ]
       },
+      "SysUserIdentityOAuthItemDTO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "google-one-tap",
+              "gitee",
+              "github"
+            ]
+          },
+          "providerIdMasked": {
+            "type": "string",
+            "description": "masked provider id (never raw)"
+          },
+          "status": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "providerIdMasked",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "SysUserIdentityOAuthListResponseDTO": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "title": "list response data",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SysUserIdentityOAuthItemDTO"
+            }
+          },
+          "total": {
+            "type": "number",
+            "title": "list total count"
+          }
+        },
+        "required": [
+          "data",
+          "total"
+        ]
+      },
       "SysUserLockRouteType": {
         "type": "object",
         "properties": {
@@ -75050,6 +75874,39 @@
         },
         "required": [
           "trusted",
+          "code"
+        ]
+      },
+      "SysUserMfaRegenerateBackupCodesResponseDTO": {
+        "type": "object",
+        "properties": {
+          "backupCodes": {
+            "title": "new backup codes (shown once; old codes are invalid immediately)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "backupCodes"
+        ]
+      },
+      "SysUserMfaRegenerateBackupCodesDTO": {
+        "type": "object",
+        "properties": {
+          "reauthToken": {
+            "type": "string",
+            "title": "one-time re-auth ticket (MFA_ENROLL)"
+          },
+          "code": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 20,
+            "title": "current TOTP code or one backup code (existing factor proof)"
+          }
+        },
+        "required": [
           "code"
         ]
       },
