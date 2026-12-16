@@ -20,7 +20,7 @@ export interface IWalnutAdminAppAuthChannelCapability {
 }
 
 export interface IWalnutAdminAppAuthCapabilities {
-  /** app 账号密码（B4 落地前恒 false） */
+  /** 旧 app 账号密码（Argon2id 已硬切移除；兼容字段恒 false；口令统一以 OPAQUE 为准） */
   password: { enabled: boolean }
   otp: {
     sms: IWalnutAdminAppAuthChannelCapability
