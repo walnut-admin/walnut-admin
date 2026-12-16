@@ -6,6 +6,8 @@ import { miniProgramRuntimeRecommended, wevuCompatibilityRecommended } from '@we
 //   · wevuCompatibilityRecommended：禁止 wevu 不支持的 Vue / vue-router API 与模板能力；
 export default vueConfig({
   unocss: false,
+  // 生成物：extract:wasm 从上游 OPAQUE 包确定性改写而来，不参与手写规则。
+  ignores: ['src/wasm/opaque_bg_glue.ts'],
 })
   .append([wevuCompatibilityRecommended])
   .append([miniProgramRuntimeRecommended])

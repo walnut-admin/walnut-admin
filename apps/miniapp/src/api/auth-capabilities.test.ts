@@ -1,30 +1,33 @@
+import type { AuthCapabilities } from './auth-capabilities'
 import { AuthRoutes } from '@walnut/contract'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { httpClient } from '@/http/axios-client'
 import {
   getAuthCapabilitiesAPI,
+  hasWxCapSolver,
+  isOpaqueLoginEnabled,
   loadAuthCapabilities,
   loadAuthCapabilitiesCached,
   normalizeAuthCapabilities,
   resetAuthCapabilitiesCache,
 } from './auth-capabilities'
 
-const VALID = {
+const VALID: AuthCapabilities = {
   carrier: {
     clientType: 'miniapp',
     refreshToken: 'body',
-    capSolver: null,
+    capSolver: 'cap-wx',
     sign: 'session',
     mfaFactorUi: true,
     qrConfirmUi: true,
-    opaqueClient: false,
+    opaqueClient: true,
   },
   channels: {
     otp: {
       sms: { enabled: true, sendEnabled: true, configured: true },
       email: { enabled: false, sendEnabled: false, configured: false },
     },
-    opaque: { enabled: false },
+    opaque: { enabled: true },
     qr: { enabled: true },
     oauth: {
       enabled: false,
@@ -47,6 +50,32 @@ afterEach(() => {
 describe('normalizeAuthCapabilities', () => {
   it('合法响应原样收窄', () => {
     expect(normalizeAuthCapabilities(VALID)).toEqual(VALID)
+  })
+
+  it('miniapp 新能力：capSolver=cap-wx / opaqueClient=true / channels.opaque.enabled', () => {
+    expect(isOpaqueLoginEnabled(VALID)).toBe(true)
+    expect(hasWxCapSolver(VALID)).toBe(true)
+    expect(VALID.carrier.capSolver).toBe('cap-wx')
+    expect(VALID.carrier.opaqueClient).toBe(true)
+    expect(VALID.channels.opaque.enabled).toBe(true)
+  })
+
+  it('能力不可用 / capabilities 未加载 → 隐藏密码入口（OTP 仍可用）', () => {
+    expect(isOpaqueLoginEnabled(null)).toBe(false)
+    expect(isOpaqueLoginEnabled(undefined)).toBe(false)
+    expect(hasWxCapSolver(null)).toBe(false)
+    expect(
+      isOpaqueLoginEnabled({
+        ...VALID,
+        carrier: { ...VALID.carrier, opaqueClient: false },
+      }),
+    ).toBe(false)
+    expect(
+      isOpaqueLoginEnabled({
+        ...VALID,
+        channels: { ...VALID.channels, opaque: { enabled: false } },
+      }),
+    ).toBe(false)
   })
 
   it('坏形状 / 缺 channels 返回 null，布尔严格判定', () => {

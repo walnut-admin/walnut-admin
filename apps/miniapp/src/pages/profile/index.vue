@@ -2,8 +2,9 @@
 import type { LocaleType } from '@walnut/contract'
 import { Locale, SystemEndpointRoutes, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { definePageJson } from 'weapp-vite/json'
-import { computed, onShow } from 'wevu'
+import { computed, onShow, ref } from 'wevu'
 import { signout } from '@/api/auth'
+import { isOpaqueLoginEnabled, loadAuthCapabilitiesCached } from '@/api/auth-capabilities'
 import { clearAuthSession, decodeAccessTokenPayload, getAuthSession } from '@/api/auth-token'
 import { TAB_PAGE_SHELL_CLASS } from '@/app-page-registry'
 import PageShell from '@/components/PageShell/index.vue'
@@ -45,10 +46,15 @@ const shellClass = computed(() =>
 usePageTitle('miniapp.tab.profile', '我的')
 
 // 页面级登录守卫：tab 切换不触发 App.onShow，本页每次显示都要复检 token（见 guard.ts）。
+const passwordEntryVisible = ref(false)
+
 onShow(() => {
   guardProtectedPageOnShow()
   // custom-tab-bar 每个 tab 页各一个实例：用当前路由同步选中态（方案 C）。
   syncCustomTabBar()
+  void loadAuthCapabilitiesCached().then((caps) => {
+    passwordEntryVisible.value = isOpaqueLoginEnabled(caps)
+  })
 })
 
 // 会话快照也进 keep-alive：本页没有网络数据，缓存的是身份来源（token → userName），
@@ -87,6 +93,10 @@ function performSignout() {
   void signout()
 }
 
+function openPasswordPage() {
+  wx.navigateTo({ url: '/pages/password/index' })
+}
+
 function handleSignout() {
   wx.showModal({
     title: signoutLabel.value,
@@ -109,6 +119,13 @@ function handleSignout() {
         <text class="section__title">{{ t('app.user.center.account', '账号') }}</text>
         <wd-cell-group border>
           <wd-cell :title="t('app.base.userName', '用户名')" :value="displayName" />
+          <wd-cell
+            v-if="passwordEntryVisible"
+            :title="t('miniapp.password.title', '账号密码')"
+            :value="t('miniapp.password.entry', '设置 / 修改')"
+            is-link
+            @click="openPasswordPage"
+          />
         </wd-cell-group>
       </view>
 

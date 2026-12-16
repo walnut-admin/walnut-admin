@@ -122,6 +122,16 @@ const REGISTRY: readonly MiniAppPageEntry[] = [
     titleKey: 'miniapp.login.title',
   },
   {
+    // 账号密码设置 / 修改（OPAQUE / WXWebAssembly）：从「我的」二级入口到达；非 tab 页。
+    pageKey: 'miniapp/password',
+    route: 'pages/password/index',
+    kind: 'page',
+    fallbackTitle: '账号密码',
+    requiresAuth: true,
+    titleKey: 'miniapp.password.title',
+    transition: 'slide-left',
+  },
+  {
     // 扫码确认（K7c 客户端 UI）：登录后 PageShell 右上角入口到达；非 tab 页。
     // 入口显隐由会话 realm / feature flag / 能力探测决定（见 pages/scan/entry.ts）。
     pageKey: 'miniapp/scan',

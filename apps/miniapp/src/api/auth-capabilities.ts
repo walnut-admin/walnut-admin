@@ -86,6 +86,18 @@ export function normalizeAuthCapabilities(value: unknown): AuthCapabilities | nu
   }
 }
 
+/** 登录 / 设置入口是否允许密码（OPAQUE）：载体具备客户端运行期 + 通道开关开启。 */
+export function isOpaqueLoginEnabled(capabilities: AuthCapabilities | null | undefined): boolean {
+  return (
+    capabilities?.carrier.opaqueClient === true && capabilities.channels.opaque.enabled === true
+  )
+}
+
+/** 载体 CAP 求解能力（miniapp 应为 cap-wx；null = 未就绪/未知）。 */
+export function hasWxCapSolver(capabilities: AuthCapabilities | null | undefined): boolean {
+  return capabilities?.carrier.capSolver === 'cap-wx'
+}
+
 export function getAuthCapabilitiesAPI() {
   return httpClient.get<AuthCapabilities>({ url: AuthRoutes.CAPABILITIES })
 }

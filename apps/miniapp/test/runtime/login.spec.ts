@@ -5,14 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
 
 /**
- * 登录页 headless 渲染（登录守卫的**放行终点**）。
- *
- * B3 之后登录页是「手机 / 邮箱验证码」主卡片：
- *   · 保留基础 openid 入口，但只在 capabilities `wechat.enabled=true` 且本地开关允许时渲染；
- *   · 不再有 `getPhoneNumber`（手机号快速验证）与 OPAQUE 用户名 / 口令表单。
- *
- * 与 home.spec 的分工：本用例用 `renderPage` 打开登录页 —— 它是守卫的放行终点，正好验证
- * 「未登录进登录页不会被再次重定向」以及真实产物里的 OTP 卡片可渲染。
+ * 登录页 headless 渲染（登录守卫的放行终点）。
+ * 验证真实产物里 OTP 卡片、微信开关、统一能力驱动的密码模式展示，以及未登录不被再次重定向。
  */
 const APP_ROOT = path.resolve(import.meta.dirname, '..', '..')
 
@@ -26,6 +20,33 @@ const CAPABILITIES_RESPONSE = {
       email: { enabled: true, sendEnabled: true, configured: true },
     },
     wechat: { enabled: false, legacy: true },
+  },
+}
+
+const AUTH_CAPABILITIES_RESPONSE = {
+  code: WalnutAdminConstAppResponseCode.SUCCESS,
+  msg: 'ok',
+  data: {
+    carrier: {
+      clientType: 'miniapp',
+      refreshToken: 'body',
+      capSolver: 'cap-wx',
+      sign: 'session',
+      mfaFactorUi: false,
+      qrConfirmUi: true,
+      opaqueClient: true,
+    },
+    channels: {
+      otp: {
+        sms: { enabled: true, sendEnabled: true, configured: true },
+        email: { enabled: true, sendEnabled: true, configured: true },
+      },
+      opaque: { enabled: true },
+      qr: { enabled: true },
+      oauth: { enabled: false, providers: {} },
+      wechat: { enabled: false, legacy: true },
+    },
+    registration: { allowed: false, targetRealm: null, allowedRealms: [] },
   },
 }
 
@@ -53,10 +74,27 @@ beforeAll(async () => {
             }),
         },
         {
+          url: /\/system\/device\/initial$/,
+          method: 'POST',
+          statusCode: 200,
+          response: () =>
+            JSON.stringify({
+              code: WalnutAdminConstAppResponseCode.SUCCESS,
+              msg: 'ok',
+              data: { deviceId: `d1_${'a'.repeat(32)}` },
+            }),
+        },
+        {
           url: /\/auth\/app\/capabilities$/,
           method: 'GET',
           statusCode: 200,
           response: () => JSON.stringify(CAPABILITIES_RESPONSE),
+        },
+        {
+          url: /\/auth\/capabilities$/,
+          method: 'GET',
+          statusCode: 200,
+          response: () => JSON.stringify(AUTH_CAPABILITIES_RESPONSE),
         },
       ],
     },
@@ -92,20 +130,40 @@ describe('登录页 headless 渲染（weapp-vite/test）', () => {
     }
   })
 
-  it('不再渲染手机号快速验证与 OPAQUE 入口', async () => {
+  it('密码模式按统一能力展示；仍不渲染手机号快速验证', async () => {
     const result = await project!.renderPage('/pages/login/index')
 
     try {
-      // capabilities.wechat.enabled=false（且本地开关默认关闭）⇒ 不出现微信入口。
+      // 统一能力 carrier.opaqueClient=true + channels.opaque.enabled=true ⇒ 显示密码登录 tab。
+      expect(await result.screen.findByText('密码登录')).toBeDefined()
+      expect(result.screen.getAllByText('密码登录').length).toBeGreaterThan(0)
       expect(() => result.screen.getByText('微信一键登录')).toThrow()
       expect(() => result.screen.getByText('手机号快速验证')).toThrow()
-      expect(() => result.screen.getByText(/不支持 OPAQUE/)).toThrow()
 
       // `<button open-type="getPhoneNumber">` 必须彻底消失（不是隐藏）。
       const openTypeValues = result.screen
         .getAllByAttribute('open-type')
         .map((node) => node.getAttribute('open-type'))
       expect(openTypeValues).not.toContain('getPhoneNumber')
+    } finally {
+      await result.close()
+    }
+  })
+
+  it('切到密码登录 tab 后渲染账号 / 密码输入框', async () => {
+    const result = await project!.renderPage('/pages/login/index')
+
+    try {
+      const modeTab = await result.screen.findByText('密码登录')
+      await result.user.tap(modeTab)
+      await result.screen.refresh()
+
+      expect(result.screen.getByText('账号 / 邮箱 / 手机号')).toBeDefined()
+      const placeholders = result.screen
+        .getAllByAttribute('placeholder')
+        .map((node) => node.getAttribute('placeholder'))
+      expect(placeholders).toContain('请输入账号、邮箱或手机号')
+      expect(placeholders).toContain('请输入密码')
     } finally {
       await result.close()
     }

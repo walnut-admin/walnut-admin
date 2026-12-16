@@ -23,6 +23,7 @@ import {
   setRefreshToken,
   updateAccessToken,
 } from '@/api/auth-token'
+import { capTokenClient, configureCapRawRequest } from '@/api/cap'
 import { buildMiniAppSignHeaders, ensureSignKey } from '@/api/wechat-sign'
 import { LOCALE_STORAGE_KEY } from '@/i18n/locale-key'
 import { getCurrentRoute, isLoginRoute, reLaunchToLogin } from '@/pages/login/guard'
@@ -53,7 +54,24 @@ interface RetryableConfig {
   __authRetried?: boolean
   /** 40112 / 40113 的签名重放只允许一次（防「签名失败 → 重放 → 再失败」死循环）。 */
   __signRetried?: boolean
+  /** CAP 40111/40116/40117 求解后重放只允许一次（CAP 端点自身禁重试）。 */
+  __capRetried?: boolean
+  /** 原始 CAP 端点请求（无 auth / 无签名 / 无 X-Cap-Token）。 */
+  __capRequest?: boolean
+  /** 不解信封：拦截器原样返回 { status, data }（CAP raw body）。 */
+  __rawResponse?: boolean
 }
+
+const CAP_RETRY_ERROR_CODES: ReadonlySet<number> = new Set([
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_BOT_VERIFY_FAILED,
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_INTERACTION_REQUIRED,
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_REFRESH_REQUIRED,
+])
+
+const CAP_BYPASS_URLS: ReadonlySet<string> = new Set([
+  SecurityRoutes.CAP_CHALLENGE,
+  SecurityRoutes.CAP_REDEEM,
+])
 
 /** 失败请求携带的 Bearer token（没有 / 非字符串时为空串）。 */
 function getSentBearerToken(config: RetryableConfig | undefined): string {
@@ -113,10 +131,16 @@ const SIGN_FREE_URLS: ReadonlySet<string> = new Set([
   AuthRoutes.WECHAT_PHONE,
   AuthRoutes.OTP_SEND,
   AuthRoutes.OTP_VERIFY,
+  AuthRoutes.OPAQUE_LOGIN_START,
+  AuthRoutes.OPAQUE_LOGIN_FINISH,
+  AuthRoutes.OPAQUE_LOGIN_CLIENT_ERROR,
+  AuthRoutes.PASSWORD_STRENGTH_CHECK,
   AuthRoutes.APP_CAPABILITIES,
   AuthRoutes.CAPABILITIES,
   AuthRoutes.REFRESH,
   AuthRoutes.SIGNOUT,
+  SecurityRoutes.CAP_CHALLENGE,
+  SecurityRoutes.CAP_REDEEM,
   SecurityRoutes.SIGN_MINIAPP_KEY,
   SystemEndpointRoutes.DEVICE_INITIAL,
 ])
@@ -156,6 +180,25 @@ function isAuthFailureForCurrentSession(config: RetryableConfig | undefined): bo
   if (!currentAccessToken) return true
 
   return getSentBearerToken(config) === currentAccessToken
+}
+
+/** 请求头里携带的 CAP token（用于判断并发请求是否已换到新 token）。 */
+function getSentCapToken(config: RetryableConfig | undefined): string | null {
+  const value = config?.headers?.[WalnutAdminConstAuthHeaderKeys.CAP_TOKEN]
+  return typeof value === 'string' && value.length > 0 ? value : null
+}
+
+/**
+ * CAP 401 后的单飞刷新：若别的并发请求已换到新 token 就直接重放；
+ * 否则失效旧 token 并等待 solver.solve()（solver 内部单飞，多次并发只求解一次）。
+ */
+async function ensureFreshCapToken(usedToken: string | null): Promise<void> {
+  const current = capTokenClient.getToken()
+  if (current !== null && current !== '' && current !== usedToken) {
+    return
+  }
+  capTokenClient.invalidate(usedToken)
+  await capTokenClient.solve()
 }
 
 let refreshPromise: Promise<AuthTokenPayload> | null = null
@@ -213,6 +256,21 @@ function refreshAccessToken(): Promise<AuthTokenPayload> {
 const requestInterceptors: NonNullable<AxiosTransformers['requestInterceptors']> = async (
   config,
 ) => {
+  const retryConfig = config as typeof config & RetryableConfig
+
+  // CAP raw 端点（challenge / redeem）：无 auth / 无签名 / 无 X-Cap-Token，显式带设备与指纹。
+  if (retryConfig.__capRequest === true) {
+    config.headers[WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE] = ClientType.MINIAPP
+    config.headers['Accept-Language'] =
+      getStoredLocale() === Locale.en_US ? Locale.en_US : Locale.zh_CN
+    const rawDeviceId = getDeviceId()
+    if (rawDeviceId) {
+      config.headers[WalnutAdminConstAuthHeaderKeys.DEVICE_ID] = rawDeviceId
+      config.headers[RequestHeaders.FINGERPRINT] = rawDeviceId
+    }
+    return config
+  }
+
   const accessToken = getAccessToken()
   if (accessToken) {
     config.headers[RequestHeaders.AUTHORIZATION] = `Bearer ${accessToken}`
@@ -231,6 +289,15 @@ const requestInterceptors: NonNullable<AxiosTransformers['requestInterceptors']>
   const deviceId = getDeviceId()
   if (deviceId) {
     config.headers[WalnutAdminConstAuthHeaderKeys.DEVICE_ID] = deviceId
+  }
+
+  // 标准 CAP（cap-wx）：内存 token 以 X-Cap-Token 头回传（无 cookie jar）；CAP 端点自身不带/不重试。
+  const capBypass = typeof config.url === 'string' && CAP_BYPASS_URLS.has(config.url)
+  if (!capBypass) {
+    const capToken = capTokenClient.getToken()
+    if (capToken) {
+      config.headers[WalnutAdminConstAuthHeaderKeys.CAP_TOKEN] = capToken
+    }
   }
 
   // RT 只发给「用它换新 AT / 撤会话」的端点，避免刷新凭据出现在无关请求的日志里。
@@ -276,6 +343,10 @@ const requestInterceptors: NonNullable<AxiosTransformers['requestInterceptors']>
 const responseInterceptors: NonNullable<AxiosTransformers['responseInterceptors']> = async (
   response,
 ) => {
+  const rawConfig = response.config as (typeof response.config & RetryableConfig) | undefined
+  if (rawConfig?.__rawResponse === true) {
+    return { status: response.status, data: response.data } as unknown as never
+  }
   try {
     return await unwrapEnvelope<unknown>(response.status, response.data)
   } catch (error) {
@@ -290,6 +361,28 @@ const responseInterceptors: NonNullable<AxiosTransformers['responseInterceptors'
     const isSignKeyRequest = config?.url === SecurityRoutes.SIGN_MINIAPP_KEY
     // 迟到的 40101 不能拿旧 AT 去刷新 / 清掉新会话（见 isAuthFailureForCurrentSession）。
     const isCurrentSession = isAuthFailureForCurrentSession(config)
+
+    const isCapBypass =
+      config?.__capRequest === true ||
+      (typeof config?.url === 'string' && CAP_BYPASS_URLS.has(config.url))
+
+    // 标准 CAP 错误（40111 / 40116 / 40117）：求解一次 CAP 并重放；CAP 端点自身不重试。
+    // 求解失败时抛出原始 CAP 错误码，保留会话（不是会话终态）。
+    if (
+      !isCapBypass &&
+      config !== undefined &&
+      CAP_RETRY_ERROR_CODES.has(code) &&
+      !config.__capRetried
+    ) {
+      config.__capRetried = true
+      const usedCapToken = getSentCapToken(config)
+      try {
+        await ensureFreshCapToken(usedCapToken)
+      } catch {
+        throw error
+      }
+      return await getAxiosInstance().request(config)
+    }
 
     // 刷新请求自身失败：会话已不可恢复，AT/RT 一起清，绝不递归再刷新。
     if (
@@ -406,6 +499,29 @@ export const miniappAxiosConfig: AxiosConfig = {
 
 export const axiosInstance = new Axios(miniappAxiosConfig)
 axiosInstanceRef = axiosInstance
+
+export interface RawHttpResponse {
+  status: number
+  data: unknown
+}
+
+/** 原始 HTTP 请求（绕过信封解包；仅 CAP challenge / redeem 使用）。 */
+export function rawHttpRequest(config: {
+  method: 'GET' | 'POST'
+  url: string
+  data?: unknown
+}): Promise<RawHttpResponse> {
+  return getAxiosInstance().request<RawHttpResponse>({
+    method: config.method,
+    url: config.url,
+    ...(config.data === undefined ? {} : { data: config.data }),
+    __rawResponse: true,
+    __capRequest: true,
+  } as never)
+}
+
+// 打破 cap ↔ axios-client 循环：把原始请求通道注入 CAP 客户端。
+configureCapRawRequest(rawHttpRequest)
 
 /** 页面 / API 模块消费的单例（与 `@walnut/client` 的 `BaseAPIHttpClient` 同形）。 */
 export const httpClient: HttpClient = {

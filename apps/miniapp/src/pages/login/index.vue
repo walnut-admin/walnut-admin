@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import type { IOtpType } from '@walnut/contract'
+import type { LoginMode } from './password-login'
 import type { AppAuthCapabilities } from '@/api/app-capabilities'
+import type { AuthCapabilities } from '@/api/auth-capabilities'
 import { OtpType } from '@walnut/contract'
 import { definePageJson } from 'weapp-vite/json'
 import { computed, onLoad, onUnload, ref } from 'wevu'
 import { loadAppAuthCapabilities, shouldShowWechatLogin } from '@/api/app-capabilities'
+import { isOpaqueLoginEnabled, loadAuthCapabilities } from '@/api/auth-capabilities'
 import { decodeAccessTokenPayload, getAccessToken } from '@/api/auth-token'
+import { ensureDeviceRegistered } from '@/api/device'
+import { loginWithOpaque, toMiniAppOpaqueError } from '@/api/opaque'
 import {
   isLoginIdentifierValid,
   loginWithOtp,
@@ -30,6 +35,12 @@ import {
   resolveOtpChannels,
   tickCountdown,
 } from './otp-login'
+import { describePasswordError } from './password-error'
+import {
+  canSubmitPasswordLogin,
+  isPasswordModeAvailable,
+  resolveInitialLoginMode,
+} from './password-login'
 import { MFA_SETUP_REQUIRED_NOTICE, needsMfaSetupNotice, resolvePostLoginRoute } from './post-login'
 import { describeWechatError } from './wechat-error'
 
@@ -51,17 +62,22 @@ const { themeClass } = useTheme()
 usePageTitle('miniapp.login.title', '登录')
 
 const capabilities = ref<AppAuthCapabilities | null>(null)
+const authCapabilities = ref<AuthCapabilities | null>(null)
 /** `loading`：探测中（fail-open）；`unknown`：探测失败（fail-open）；`ready`：按开关渲染。 */
 const capabilitiesState = ref<'loading' | 'unknown' | 'ready'>('loading')
+const loginMode = ref<LoginMode>('otp')
 const channel = ref<IOtpType>(OtpType.SMS)
 const identifier = ref('')
 const verifyCode = ref('')
+const passwordValue = ref('')
 const agreed = ref(false)
 const sending = ref(false)
 const loading = ref(false)
+const passwordLoading = ref(false)
 const countdown = ref(0)
 const otpMessage = ref('')
 const otpError = ref('')
+const passwordError = ref('')
 
 // 基础 openid 登录：仅在 capabilities 开启 + 本地开关允许时渲染（默认不显示）。
 const wechatLoading = ref(false)
@@ -76,6 +92,7 @@ const channelUnavailable = computed(
   () => capabilitiesState.value === 'ready' && !hasSelectableChannel.value,
 )
 const showWechat = computed(() => shouldShowWechatLogin(capabilities.value))
+const showPasswordMode = computed(() => isPasswordModeAvailable(authCapabilities.value))
 
 const identifierValid = computed(() => isLoginIdentifierValid(channel.value, identifier.value))
 const codeValid = computed(() => verifyCode.value.trim().length > 0)
@@ -98,10 +115,38 @@ const canSubmit = computed(() =>
     loading: loading.value,
   }),
 )
+const canSubmitPassword = computed(() =>
+  canSubmitPasswordLogin({
+    agreed: agreed.value,
+    identifier: identifier.value,
+    password: passwordValue.value,
+    loading: passwordLoading.value,
+  }),
+)
 
 const pageTitle = computed(() => t('miniapp.login.title', '验证码登录'))
-const pageSubtitle = computed(() => t('miniapp.auth.otp.subtitle', '使用手机号或邮箱验证码登录'))
+const pageSubtitle = computed(() =>
+  loginMode.value === 'password'
+    ? t('miniapp.auth.password.subtitle', '使用账号和密码登录')
+    : t('miniapp.auth.otp.subtitle', '使用手机号或邮箱验证码登录'),
+)
 const otpTitle = computed(() => t('miniapp.auth.otp.title', '验证码登录'))
+const passwordTitle = computed(() => t('miniapp.auth.password.title', '密码登录'))
+const otpModeLabel = computed(() => t('miniapp.auth.otp.modeTab', '验证码登录'))
+const passwordModeLabel = computed(() => t('miniapp.auth.password.modeTab', '密码登录'))
+const passwordIdentifierLabel = computed(() =>
+  t('miniapp.auth.password.identifierLabel', '账号 / 邮箱 / 手机号'),
+)
+const passwordIdentifierPlaceholder = computed(() =>
+  t('miniapp.auth.password.identifierPlaceholder', '请输入账号、邮箱或手机号'),
+)
+const passwordPlaceholder = computed(() => t('miniapp.auth.password.placeholder', '请输入密码'))
+const passwordLabel = computed(() => t('miniapp.auth.password.label', '密码'))
+const passwordSubmitLabel = computed(() =>
+  passwordLoading.value
+    ? t('comp.base.loading', '登录中…')
+    : t('miniapp.auth.password.login', '登 录'),
+)
 const smsTabLabel = computed(() => t('miniapp.auth.otp.tabSms', '手机验证码'))
 const emailTabLabel = computed(() => t('miniapp.auth.otp.tabEmail', '邮箱验证码'))
 const identifierPlaceholder = computed(() =>
@@ -166,12 +211,24 @@ onUnload(() => {
 })
 
 async function refreshCapabilities() {
-  const value = await loadAppAuthCapabilities()
+  // 统一能力探测要求已登记设备（x-device-id），首次进入登录页先完成设备登记；
+  // 失败不阻塞（能力探测自身 fail-open，后续登录 / OPAQUE 入口会再 ensure）。
+  try {
+    await ensureDeviceRegistered()
+  } catch {
+    // ignore: capabilities 探测失败时按保守形状处理
+  }
+  const [value, unified] = await Promise.all([loadAppAuthCapabilities(), loadAuthCapabilities()])
   capabilities.value = value
   capabilitiesState.value = value ? 'ready' : 'unknown'
+  authCapabilities.value = unified
 
   const initial = resolveInitialOtpChannel(value)
   if (initial) channel.value = initial
+  loginMode.value = resolveInitialLoginMode({
+    otpHasSelectableChannel: Boolean(initial),
+    passwordAvailable: isOpaqueLoginEnabled(unified),
+  })
 }
 
 function stopCountdown() {
@@ -229,10 +286,25 @@ function selectChannel(type: IOtpType) {
 
 function handleIdentifierInput(event: WdInputEvent) {
   identifier.value = event?.detail?.value ?? ''
+  passwordError.value = ''
 }
 
 function handleCodeInput(event: WdInputEvent) {
   verifyCode.value = event?.detail?.value ?? ''
+}
+
+function handlePasswordInput(event: WdInputEvent) {
+  passwordValue.value = event?.detail?.value ?? ''
+  passwordError.value = ''
+}
+
+function switchLoginMode(mode: LoginMode) {
+  if (loginMode.value === mode) return
+  if (mode === 'password' && !showPasswordMode.value) return
+  loginMode.value = mode
+  otpMessage.value = ''
+  otpError.value = ''
+  passwordError.value = ''
 }
 
 function toggleAgreement() {
@@ -256,10 +328,15 @@ function openAgreement(kind: 'userAgreement' | 'privacyPolicy') {
 function requireAgreement(): boolean {
   if (agreed.value) return true
 
-  otpError.value = t(
+  const message = t(
     'miniapp.auth.otp.agreementRequired',
     '请先勾选同意《用户协议》与《隐私政策》。',
   )
+  if (loginMode.value === 'password') {
+    passwordError.value = message
+  } else {
+    otpError.value = message
+  }
 
   return false
 }
@@ -332,6 +409,40 @@ async function handleOtpLogin() {
   }
 }
 
+async function handlePasswordLogin() {
+  if (passwordLoading.value) return
+
+  passwordError.value = ''
+
+  if (!requireAgreement()) return
+
+  if (identifier.value.trim().length === 0) {
+    passwordError.value = t(
+      'miniapp.auth.password.identifierRequired',
+      '请输入账号、邮箱或手机号。',
+    )
+    return
+  }
+
+  if (passwordValue.value.trim().length === 0) {
+    passwordError.value = t('miniapp.auth.password.required', '请输入密码。')
+    return
+  }
+
+  passwordLoading.value = true
+  try {
+    const session = await loginWithOpaque({
+      identifier: identifier.value,
+      password: passwordValue.value,
+    })
+    finishLogin(session.accessToken)
+  } catch (error) {
+    passwordError.value = describePasswordError(toMiniAppOpaqueError(error), t).message
+  } finally {
+    passwordLoading.value = false
+  }
+}
+
 async function handleWechatLogin() {
   if (wechatLoading.value) return
 
@@ -361,74 +472,131 @@ async function handleWechatLogin() {
   <PageShell :class="themeClass" :title="pageTitle" :subtitle="pageSubtitle" :show-scan="false">
     <view class="login">
       <view class="login__card">
-        <text class="login__label">{{ otpTitle }}</text>
+        <text class="login__label">
+          {{ loginMode === 'otp' ? otpTitle : passwordTitle }}
+        </text>
 
-        <view class="login__tabs">
+        <view v-if="showPasswordMode" class="login__mode-tabs">
           <view
-            v-for="item in channels"
-            :key="item.type"
-            class="login__tab"
-            :class="{
-              'login__tab--active': item.type === channel,
-              'login__tab--disabled': !item.selectable,
-            }"
-            @tap="selectChannel(item.type)"
+            class="login__mode-tab"
+            :class="{ 'login__mode-tab--active': loginMode === 'otp' }"
+            @tap="switchLoginMode('otp')"
           >
-            {{ item.type === 'email' ? emailTabLabel : smsTabLabel }}
+            {{ otpModeLabel }}
+          </view>
+          <view
+            class="login__mode-tab"
+            :class="{ 'login__mode-tab--active': loginMode === 'password' }"
+            @tap="switchLoginMode('password')"
+          >
+            {{ passwordModeLabel }}
           </view>
         </view>
 
-        <template v-if="!channelUnavailable">
+        <template v-if="loginMode === 'otp'">
+          <view class="login__tabs">
+            <view
+              v-for="item in channels"
+              :key="item.type"
+              class="login__tab"
+              :class="{
+                'login__tab--active': item.type === channel,
+                'login__tab--disabled': !item.selectable,
+              }"
+              @tap="selectChannel(item.type)"
+            >
+              {{ item.type === 'email' ? emailTabLabel : smsTabLabel }}
+            </view>
+          </view>
+
+          <template v-if="!channelUnavailable">
+            <view class="login__field">
+              <text class="login__label">{{ identifierLabel }}</text>
+              <wd-input
+                :model-value="identifier"
+                :placeholder="identifierPlaceholder"
+                clearable
+                @input="handleIdentifierInput"
+              />
+            </view>
+
+            <view class="login__field">
+              <text class="login__label">{{ codeLabel }}</text>
+              <view class="login__code-row">
+                <view class="login__code-input">
+                  <wd-input
+                    :model-value="verifyCode"
+                    :placeholder="codePlaceholder"
+                    clearable
+                    @input="handleCodeInput"
+                  />
+                </view>
+                <view
+                  class="login__send"
+                  :class="{ 'login__send--disabled': !canSend }"
+                  @tap="handleSendCode"
+                >
+                  {{ sendLabel }}
+                </view>
+              </view>
+            </view>
+
+            <view class="login__actions">
+              <wd-button
+                type="primary"
+                block
+                :disabled="loading || !canSubmit"
+                @click="handleOtpLogin"
+              >
+                {{ submitLabel }}
+              </wd-button>
+            </view>
+
+            <text v-if="activeChannel && !activeChannel.configured" class="login__notice">
+              {{ channelNotConfiguredNotice }}
+            </text>
+            <text v-if="otpMessage" class="login__notice">{{ otpMessage }}</text>
+            <text v-if="otpError" class="login__error">{{ otpError }}</text>
+          </template>
+
+          <text v-else class="login__notice">{{ channelDisabledNotice }}</text>
+        </template>
+
+        <template v-else>
           <view class="login__field">
-            <text class="login__label">{{ identifierLabel }}</text>
+            <text class="login__label">{{ passwordIdentifierLabel }}</text>
             <wd-input
               :model-value="identifier"
-              :placeholder="identifierPlaceholder"
+              :placeholder="passwordIdentifierPlaceholder"
               clearable
               @input="handleIdentifierInput"
             />
           </view>
 
           <view class="login__field">
-            <text class="login__label">{{ codeLabel }}</text>
-            <view class="login__code-row">
-              <view class="login__code-input">
-                <wd-input
-                  :model-value="verifyCode"
-                  :placeholder="codePlaceholder"
-                  clearable
-                  @input="handleCodeInput"
-                />
-              </view>
-              <view
-                class="login__send"
-                :class="{ 'login__send--disabled': !canSend }"
-                @tap="handleSendCode"
-              >
-                {{ sendLabel }}
-              </view>
-            </view>
+            <text class="login__label">{{ passwordLabel }}</text>
+            <wd-input
+              :model-value="passwordValue"
+              :placeholder="passwordPlaceholder"
+              password
+              clearable
+              @input="handlePasswordInput"
+            />
           </view>
 
           <view class="login__actions">
             <wd-button
               type="primary"
               block
-              :disabled="loading || !canSubmit"
-              @click="handleOtpLogin"
+              :disabled="passwordLoading || !canSubmitPassword"
+              @click="handlePasswordLogin"
             >
-              {{ submitLabel }}
+              {{ passwordSubmitLabel }}
             </wd-button>
           </view>
 
-          <text v-if="activeChannel && !activeChannel.configured" class="login__notice">
-            {{ channelNotConfiguredNotice }}
-          </text>
-          <text v-if="otpMessage" class="login__notice">{{ otpMessage }}</text>
-          <text v-if="otpError" class="login__error">{{ otpError }}</text>
+          <text v-if="passwordError" class="login__error">{{ passwordError }}</text>
         </template>
-
-        <text v-else class="login__notice">{{ channelDisabledNotice }}</text>
       </view>
 
       <view v-if="showWechat" class="login__card login__card--wechat">
@@ -496,6 +664,28 @@ async function handleWechatLogin() {
   margin-bottom: 12rpx;
   color: var(--app-text-secondary);
   font-size: 26rpx;
+}
+
+.login__mode-tabs {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 20rpx;
+  margin-bottom: 4rpx;
+}
+
+.login__mode-tab {
+  flex: 1;
+  padding: 18rpx 0;
+  border-bottom: 2rpx solid var(--app-border);
+  color: var(--app-text-secondary);
+  font-size: 28rpx;
+  text-align: center;
+}
+
+.login__mode-tab--active {
+  border-bottom-color: var(--app-primary, #4f6ef7);
+  color: var(--app-primary, #4f6ef7);
+  font-weight: 600;
 }
 
 .login__tabs {

@@ -12,6 +12,7 @@
     "bootstrap:weapp": "wv prepare && wv build && node scripts/check-main-package-size.ts",
     "check:size": "node scripts/check-main-package-size.ts",
     "check:analyze": "wv analyze --budget-check",
+    "extract:wasm": "node scripts/extract-wasm-assets.ts",
     "generate:tabbar-icons": "node scripts/generate-tabbar-icons.ts",
     "lint": "eslint . --concurrency=4",
     "lint:fix": "eslint . --fix --concurrency=4",

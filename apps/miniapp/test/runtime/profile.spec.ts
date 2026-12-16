@@ -37,6 +37,33 @@ function localeResponse(data: Record<string, string>) {
   })
 }
 
+const AUTH_CAPABILITIES_RESPONSE = {
+  code: WalnutAdminConstAppResponseCode.SUCCESS,
+  msg: 'ok',
+  data: {
+    carrier: {
+      clientType: 'miniapp',
+      refreshToken: 'body',
+      capSolver: 'cap-wx',
+      sign: 'session',
+      mfaFactorUi: false,
+      qrConfirmUi: true,
+      opaqueClient: true,
+    },
+    channels: {
+      otp: {
+        sms: { enabled: true, sendEnabled: true, configured: true },
+        email: { enabled: true, sendEnabled: true, configured: true },
+      },
+      opaque: { enabled: true },
+      qr: { enabled: true },
+      oauth: { enabled: false, providers: {} },
+      wechat: { enabled: false, legacy: true },
+    },
+    registration: { allowed: false, targetRealm: null, allowedRealms: [] },
+  },
+}
+
 let project: MiniProgramTestProject | undefined
 
 beforeAll(async () => {
@@ -60,6 +87,12 @@ beforeAll(async () => {
           method: 'GET',
           statusCode: 200,
           response: () => localeResponse(EN_MESSAGES),
+        },
+        {
+          url: /\/auth\/capabilities$/,
+          method: 'GET',
+          statusCode: 200,
+          response: () => JSON.stringify(AUTH_CAPABILITIES_RESPONSE),
         },
       ],
     },

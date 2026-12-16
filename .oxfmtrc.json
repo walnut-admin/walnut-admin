@@ -49,6 +49,8 @@
     // 与手写的 `src/index.ts` 照常受格式检查（收窄，原先是整棵 `packages/generated/**`）。
     "apps/server/openapi.json",
     "packages/generated/api-types/src/schema.d.ts",
+    // 小程序 OPAQUE patched glue 由 `extract:wasm` 从上游包确定性生成（改脚本重跑，不手改）。
+    "apps/miniapp/src/wasm/opaque_bg_glue.ts",
     "apps/admin/types/generated/**",
     // `pnpm version -r` 自己写这本书（double-quoted key 是它的固定输出）；格式化它会让
     // 每次发版后 format:check 变红 —— 与 openapi.json 同一类「机器写的文件」。

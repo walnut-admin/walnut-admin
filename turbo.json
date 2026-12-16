@@ -229,6 +229,8 @@
     "WECHAT_MINIAPP_API_BASE_URL",
     "WECHAT_MINIAPP_TIMEOUT_MS",
     "WECHAT_MINIAPP_SMOKE",
+    // miniapp 真链路 DevTools e2e 开关（需本地后端 :3300 + 已用本地基址构建的 dist）。
+    "MINIAPP_REAL_AUTH_E2E",
     // K4/K6：路由准入模式（observe / entry / all / default-deny）。Q1 QR api-spec 按 spec
     // 注入 all 验证 @RequireRealm / @RequireClientType 的真实执行；测试结束恢复。
     "AUTH_ADMISSION_MODE",

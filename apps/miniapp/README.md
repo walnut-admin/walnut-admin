@@ -8,8 +8,9 @@
    `@walnut/utils`）能被 `resolve.conditions` 的 `source` 条件直接吃源码——共享包源码
    不引入 Node API，vendor 仅有 guarded 探测；
 3. axios + `@wevu/web-apis` 能在小程序构建期解析，首页能打真实后端接口；
-4. 运行期语言包 / 亮暗主题 / 三层登录守卫可用（OPAQUE 登录本身受运行时与服务端门槛限制，
-   见 D24，不要当成已通）；
+4. 运行期语言包 / 亮暗主题 / 三层登录守卫可用；OPAQUE 登录 / 口令设置经 WXWebAssembly 适配
+   （`cap_wasm_bg.wasm` 标准 cap-wx + `opaque_bg.wasm`），Node 协议闭环与 DevTools 真实链路
+   已验证；真机 iOS / Android 仍需按验收清单手工补验；
 5. 方案 C 动态菜单：page registry 定 tab 成员，菜单投影从真实 `GET /auth/permissions`
    拉取（未登录 / 失败 / 畸形响应回落 registry 默认），只做顺序 / 文案 / 图标 / 徽标 /
    可见性与二级入口，并在登录 / 刷新 / 角色变化后自动重拉；
@@ -26,10 +27,12 @@
 - **L0（2026-12-10 已全绿，无需 DevTools）**：`wv prepare`、`wv build`、`wv analyze --budget-check`、
   两段 `vue-tsc` 类型检查、ESLint、纯逻辑 vitest、`test:runtime` headless 渲染、
   主包体积门禁、`pnpm prepush`。
-- **L1（2026-12-10 已验证）**：首页真实语言包请求（成功 / 失败态）、三个 tab 的真实切换、
-  Wot UI 组件在 DevTools 里的渲染、`test:weapp` automator 9/9。登录页 UI 与三层守卫已验，
-  **OPAQUE 登录本身仍不可用**（小程序无标准 WebAssembly / 安全随机数，服务端还有 CAP / Sign /
-  RT cookie 门槛，见 D23 / D24）；不要把「登录页可打开」当成「登录链路已通」。
+- **L1（DevTools）**：首页真实语言包请求（成功 / 失败态）、三个 tab 的真实切换、
+  Wot UI 组件在 DevTools 里的渲染、`test:weapp` automator 冒烟通过。
+- **WXWebAssembly 真链路（2026-12-16 DevTools 闭环）**：`MINIAPP_REAL_AUTH_E2E=1` 下 automator 实测
+  统一能力探测 → OTP 登录（WXWebAssembly CAP 求解 + `X-Cap-Token` 重试）→ 个人中心账号密码入口 →
+  OTP reauth 设置口令 → OPAQUE 密码登录 → 会话持久化 → 40120 refresh 轮换 → 旧口令改密 →
+  旧口令被拒 / 新口令登录通过，console 无 error。真机 iOS / Android 仍需发布前手工验收。
 
 ## MFA / 扫码确认（已落地；K7c 服务端已放开）
 
@@ -205,7 +208,11 @@ pnpm --filter @walnut/miniapp test:weapp    # 编译 + 微信开发者工具 aut
   与 `test` 分开是因为它要跑一次完整编译。
 - **`test:weapp`**：先 `build:weapp`（production 模式，`.env.production` 是占位域名，首页
   允许走错误态），再用 `@weapp-vite/miniprogram-automator` 启动开发者工具；登录链路用
-  stub token 绕过 OPAQUE（D25 / D28）。
+  stub token 绕过占位域名。
+- **真链路认证 e2e（显式开启）**：`MINIAPP_REAL_AUTH_E2E=1 pnpm --filter @walnut/miniapp exec vitest run --config vitest.e2e.config.ts test/auth-wasm.e2e.spec.ts`。
+  需本地后端 `:3300`（`APP_PORT=3300 pnpm --filter @walnut/server dev`）与用本地基址构建的 dist
+  （`VITE_MINIAPP_API_BASE_URL=http://127.0.0.1:3300/w/v1 pnpm --filter @walnut/miniapp build:weapp`）；
+  覆盖能力探测、OTP 登录、CAP/OPAQUE 写入 / 改密 / 登录、持久化与 40120 刷新；默认不设该变量时整组 skip。
   前置与降级：
   - `dist/app.json` 存在；
   - 本机装了微信开发者工具，且「设置 → 安全设置」打开了 CLI / HTTP 调用；
