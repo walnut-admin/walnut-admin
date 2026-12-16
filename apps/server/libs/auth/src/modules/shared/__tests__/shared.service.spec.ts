@@ -48,23 +48,52 @@ function makeService(
     policyStatus?: boolean
     policyRequireCap?: boolean
     policyClientType?: string
+    failGenerateJwt?: boolean
+    failGetVersion?: boolean
+    failBindDevice?: boolean
+    failUnlockOnLogin?: boolean
+    failRevoke?: boolean
   } = {},
 ) {
   const createAuthSession = vi.fn(async (..._args: unknown[]) => ({
     sessionId: SESSION_ID,
     authSessionKey: Buffer.from('session-key'),
   }))
-  const revokeSession = vi.fn(async () => undefined)
-  const generateJwtAccessToken = vi.fn(async () => 'access-token')
+  const revokeSession = vi.fn(async () => {
+    if (options.failRevoke === true) {
+      throw new Error('revoke failed')
+    }
+  })
+  const generateJwtAccessToken = vi.fn(async () => {
+    if (options.failGenerateJwt === true) {
+      throw new Error('jwt sign failed')
+    }
+    return 'access-token'
+  })
   const generateRefreshToken = vi.fn(async () => {
     if (options.duplicateSignIn === true) {
       throw new WalnutAdminExceptionDuplicateSignIn()
     }
     return options.jti ?? 'jti-1'
   })
-  const bindDeviceForUser = vi.fn(async () => ({ deviceId: options.boundDeviceId ?? DEVICE_ID }))
-  const unlockOnLoginSuccess = vi.fn(async () => undefined)
-  const getVersion = vi.fn(async () => options.version ?? 7)
+  const bindDeviceForUser = vi.fn(async () => {
+    if (options.failBindDevice === true) {
+      throw new Error('bind device failed')
+    }
+    return { deviceId: options.boundDeviceId ?? DEVICE_ID }
+  })
+  const unlockOnLoginSuccess = vi.fn(async () => {
+    if (options.failUnlockOnLogin === true) {
+      throw new Error('unlock failed')
+    }
+    return undefined
+  })
+  const getVersion = vi.fn(async () => {
+    if (options.failGetVersion === true) {
+      throw new Error('version read failed')
+    }
+    return options.version ?? 7
+  })
   const setLiveSnapshot = vi.fn(async () => undefined)
   const applyNewLoginPolicy = vi.fn(async () => undefined)
   // 与 contract 默认一致：admin-web 要求 CAP；native 默认不要求（用例可显式覆盖）
@@ -108,6 +137,9 @@ function makeService(
     generateJwtAccessToken,
     generateRefreshToken,
     applyNewLoginPolicy,
+    bindDeviceForUser,
+    unlockOnLoginSuccess,
+    getVersion,
     clientPolicyService,
     setLiveSnapshot,
   }
@@ -125,6 +157,54 @@ describe('authSharedService.generateAuthTokens：P0-4 40109 补偿', () => {
     expect(mocks.revokeSession).toHaveBeenCalledExactlyOnceWith(USER_ID, DEVICE_ID, SESSION_ID)
     // 失败路径不写实时快照（没有成功登录）
     expect(mocks.setLiveSnapshot).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['AT 签发失败', { failGenerateJwt: true }],
+    ['version 复读失败', { failGetVersion: true }],
+    ['设备绑定失败', { failBindDevice: true }],
+    ['登录即解锁失败', { failUnlockOnLogin: true }],
+  ] as const)('会话创建后失败（%s）→ 补偿删除刚建 session 并原样抛出', async (_name, options) => {
+    const mocks = makeService(options)
+
+    await expect(
+      mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM),
+    ).rejects.toThrow()
+
+    expect(mocks.createAuthSession).toHaveBeenCalledOnce()
+    expect(mocks.revokeSession).toHaveBeenCalledExactlyOnceWith(USER_ID, DEVICE_ID, SESSION_ID)
+    expect(mocks.setLiveSnapshot).not.toHaveBeenCalled()
+  })
+
+  it('补偿删除失败不掩盖原始错误（仍是业务错误，不是清理错误）', async () => {
+    const mocks = makeService({ failBindDevice: true, failRevoke: true })
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    try {
+      await expect(
+        mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM),
+      ).rejects.toThrow('bind device failed')
+
+      expect(mocks.revokeSession).toHaveBeenCalledOnce()
+      expect(warn.mock.calls.flat().map(String).join('\n')).toContain('revoke failed')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('实时快照写失败只降级告警：不影响登录成功，也不补偿删除 session', async () => {
+    const mocks = makeService()
+    mocks.setLiveSnapshot.mockRejectedValueOnce(new Error('cache down'))
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    try {
+      await expect(
+        mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM),
+      ).resolves.toMatchObject({ refreshTokenJti: 'jti-1' })
+      expect(mocks.revokeSession).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('成功登录 → AT 带 av + sid，并写实时授权快照', async () => {
