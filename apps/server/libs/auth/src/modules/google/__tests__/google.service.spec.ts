@@ -5,6 +5,7 @@ import {
 import { describe, expect, it, vi } from 'vitest'
 
 import { AuthPolicyService } from '../../admission/auth-policy.service'
+import { OAuthLoginService } from '../../oauth/shared/oauth-login.service'
 import { AuthGoogleService } from '../google.service'
 
 /**
@@ -122,25 +123,30 @@ function createService(
     compensateIssuedSession: vi.fn(async () => undefined),
   }
 
-  const service = new AuthGoogleService(
+  const welcomeService = { sendWelcomeByType: vi.fn(async () => undefined) }
+  const oauthLoginService = new OAuthLoginService(
     fake.dataSource as never,
     userShared as never,
     userRepo as never,
     identityRepo as never,
     identityShared as never,
     oauthRepo as never,
-    { sendWelcomeByType: vi.fn(async () => undefined) } as never,
-    authShared as never,
+    welcomeService as never,
     appSettings as never,
+    authShared as never,
     authPolicyService,
   )
+  const service = new AuthGoogleService(oauthLoginService)
 
   return {
     service,
+    oauthLoginService,
     userShared,
     userRepo,
     identityRepo,
+    identityShared,
     oauthRepo,
+    welcomeService,
     appSettings,
     authPolicyService,
     authShared,
@@ -150,7 +156,7 @@ function createService(
   }
 }
 
-describe('google service：同邮箱复用必须 verified + status（P1）', () => {
+describe('google service：同邮箱复用必须 verified + status', () => {
   it('已验证且启用 → 复用既有用户并补 OAuth 绑定', async () => {
     const mocks = createService({ identity: { userId: USER_ID, verified: true, status: true } })
 
@@ -211,7 +217,7 @@ describe('google service：同邮箱复用必须 verified + status（P1）', () 
   })
 })
 
-describe('google service：realm 判定先于邮箱复用 / 补绑（BE-08）', () => {
+describe('google service：realm 判定先于邮箱复用 / 补绑', () => {
   it('app 账号的同邮箱 identity → 40137，且不补写 OAuth 绑定', async () => {
     const mocks = createService({
       identity: { userId: USER_ID, verified: true, status: true },
@@ -255,7 +261,7 @@ describe('google service：realm 判定先于邮箱复用 / 补绑（BE-08）', 
   })
 })
 
-describe('google service：登录事务失败补偿（BE-08 / BE-18）', () => {
+describe('google service：登录事务失败补偿', () => {
   it('令牌签发后事务提交失败 → 补偿删除 Redis 会话并原样抛出', async () => {
     const mocks = createService({
       identity: null,
@@ -280,6 +286,42 @@ describe('google service：登录事务失败补偿（BE-08 / BE-18）', () => {
       'session-1',
     )
     expect(mocks.queryRunner.rollbackTransaction).toHaveBeenCalledOnce()
+    expect(mocks.queryRunner.release).toHaveBeenCalledOnce()
+    expect(mocks.welcomeService.sendWelcomeByType).not.toHaveBeenCalled()
+  })
+
+  it('登录成功：新账号邮箱身份落 verified + 绑定 + 事务提交后才投递欢迎信', async () => {
+    const mocks = createService({ identity: null, newUserSignup: 1 })
+
+    await mocks.service.loginWithGoogle({
+      googleUserId: GOOGLE_SUB,
+      email: EMAIL,
+      language: 'zh_CN',
+      deviceId: DEVICE_ID,
+      clientContext: { clientType: 'admin-web', isBrowser: true, declared: false },
+    })
+
+    expect(mocks.identityRepo.createIdentity).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: USER_ID,
+        type: 'emailAddress',
+        purpose: 'login',
+        verified: true,
+      }),
+      mocks.manager,
+    )
+    expect(mocks.oauthRepo.bindOAuthForUser).toHaveBeenCalledWith(
+      USER_ID,
+      'google-one-tap',
+      GOOGLE_SUB,
+      mocks.manager,
+    )
+    expect(mocks.welcomeService.sendWelcomeByType).toHaveBeenCalledExactlyOnceWith(
+      'email',
+      EMAIL,
+      'zh_CN',
+    )
+    expect(mocks.queryRunner.commitTransaction).toHaveBeenCalledOnce()
     expect(mocks.queryRunner.release).toHaveBeenCalledOnce()
   })
 })

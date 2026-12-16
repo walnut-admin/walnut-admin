@@ -73,25 +73,11 @@ export const DATA_SCOPE_SYSTEM_CHANNEL_EXEMPTIONS: IDataScopeSystemChannelExempt
     reason: '在线心跳（JwtOptional）允许匿名上报，请求可能没有登录用户',
   },
   {
-    file: 'libs/auth/src/modules/google/google.service.ts',
+    file: 'libs/auth/src/modules/oauth/shared/oauth-login.service.ts',
     kind: 'with-walnut-rls-transaction',
-    owner: 'auth/google',
+    owner: 'auth/oauth',
     reason:
-      'Google 登录链（loginWithGoogle / validateGoogle）由 auth 服务自有显式 system RLS 事务完成账号解析/建号/绑定与令牌签发；strategy guard 阶段只验签不落库，不在请求事务拦截器内（无 ALS 描述符）',
-  },
-  {
-    file: 'libs/auth/src/modules/oauth/gitee/gitee.service.ts',
-    kind: 'with-walnut-rls-transaction',
-    owner: 'auth/oauth/gitee',
-    reason:
-      'Gitee 登录链（loginWithOAuth / validateIdentity）由 auth 服务自有显式 system RLS 事务完成解析/建号/绑定/签发；strategy guard 阶段只解析外部 profile，不在请求事务拦截器内（无 ALS 描述符）',
-  },
-  {
-    file: 'libs/auth/src/modules/oauth/github/github.service.ts',
-    kind: 'with-walnut-rls-transaction',
-    owner: 'auth/oauth/github',
-    reason:
-      'GitHub 登录链（loginWithOAuth / validateIdentity）由 auth 服务自有显式 system RLS 事务完成解析/建号/绑定/签发；strategy guard 阶段只解析外部 profile，不在请求事务拦截器内（无 ALS 描述符）',
+      '统一 OAuth/Google 登录链（loginWithOAuth / validateIdentity / validateGoogle）由共享 OAuthLoginService 自有显式 system RLS 事务完成解析/建号/绑定/签发；strategy guard 阶段只解析外部 profile / 验签，不在请求事务拦截器内（无 ALS 描述符）',
   },
   {
     file: 'libs/auth/src/modules/otp/otp.service.ts',

@@ -51,7 +51,7 @@ beforeAll(async () => {
   publicJwk = await exportJWK(keyPair.publicKey)
 })
 
-describe('google strategy：RS256 + claims 校验（P1）', () => {
+describe('google strategy：RS256 + claims 校验', () => {
   it('合法 id_token → 返回 payload（sub/email/email_verified）', async () => {
     const strategy = createStrategy()
     const token = await signToken({

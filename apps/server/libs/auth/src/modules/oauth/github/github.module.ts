@@ -1,13 +1,10 @@
 import { Module } from '@nestjs/common'
-import { SysUserIdentitySharedModule } from '@walnut-server/identity'
-import { AppTechSseModule } from '@walnut-server/sse'
-import { AuthSharedModule } from '../../shared/shared.module'
-import { OAuthStateModule } from '../shared/oauth-state.module'
+import { OAuthLoginModule } from '../shared/oauth-login.module'
 import { OAuthGitHubService } from './github.service'
 import { OAuthGitHubStrategy } from './github.strategy'
 
 @Module({
-  imports: [AppTechSseModule, AuthSharedModule, OAuthStateModule, SysUserIdentitySharedModule],
+  imports: [OAuthLoginModule],
   providers: [OAuthGitHubService, OAuthGitHubStrategy],
   exports: [OAuthGitHubService],
 })
