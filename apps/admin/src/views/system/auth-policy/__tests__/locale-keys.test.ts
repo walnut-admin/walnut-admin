@@ -76,6 +76,20 @@ const SEEDED_UI_KEYS = [
   'app.security.webauthn.credential.idPrefix',
   'app.security.webauthn.credential.deviceId',
   'app.security.webauthn.credential.lastUsedAt',
+  // TOTP 备用码重新生成 / 丢失设备恢复提示
+  'mfa.totp.recovery.hint',
+  'mfa.totp.regenerate.action',
+  'mfa.totp.regenerate.title',
+  'mfa.totp.regenerate.tip',
+  'mfa.totp.regenerate.proofLabel',
+  'mfa.totp.regenerate.proofPlaceholder',
+  'mfa.totp.regenerate.proofHint',
+  'mfa.totp.regenerate.proofInvalid',
+  'mfa.totp.regenerate.submit',
+  'mfa.totp.regenerate.newCodesTitle',
+  'mfa.totp.regenerate.newCodesHint',
+  'mfa.totp.regenerate.done',
+  'mfa.totp.regenerate.copyFailed',
 ]
 
 const POLICY_FALLBACK_ONLY_KEY_PREFIXES = ['sys.authPolicy.validation.', 'sys.authPolicy.ttl.']

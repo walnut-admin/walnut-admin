@@ -534,6 +534,8 @@ export function sourceTagType(source: IWalnutAdminClientPolicySource): PolicyTag
   switch (source) {
     case ClientPolicySource.ROW:
       return 'info'
+    case ClientPolicySource.REALM_FLOOR:
+      return 'warning'
     case ClientPolicySource.ENV:
       return 'warning'
     case ClientPolicySource.INVALID:

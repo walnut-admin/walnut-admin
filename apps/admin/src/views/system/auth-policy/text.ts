@@ -35,6 +35,8 @@ export function usePolicyText() {
     switch (source) {
       case 'row':
         return tr('sourceRow')
+      case 'realm-floor':
+        return tr('sourceRealmFloor')
       case 'env':
         return tr('sourceEnv')
       case 'invalid':

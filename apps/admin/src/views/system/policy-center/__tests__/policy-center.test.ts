@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   arrayTextToValue,
   arrayValueToText,
+  buildCatalogGroupRenderKey,
   buildCatalogRows,
   buildFamilyUpdateRequest,
   buildModeRows,
@@ -51,6 +52,7 @@ function descriptor(overrides: Partial<PolicyCenterDescriptor> = {}): PolicyCent
     editable: true,
     source: 'sys_policy_value',
     observeAllowed: true,
+    observeStrategy: 'preview',
     description: 'test family',
     ...overrides,
   }
@@ -265,6 +267,135 @@ describe('目录合并 / 只读判定 / 分组', () => {
     expect(bySource.find((group) => group.key === 'unknown')?.rows.map((row) => row.key)).toEqual([
       'auth.admission-overrides',
     ])
+  })
+})
+
+describe('catalog 分组渲染 key', () => {
+  const invariant = descriptor({
+    key: 'auth.realm-policy',
+    group: 'admission',
+    boundaryClass: 'invariant',
+    editable: false,
+    observeAllowed: false,
+    schema: { kind: 'matrix', dimensions: ['realm'] },
+    defaultValue: { admin: {} },
+  })
+  const qr = descriptor({ key: 'app.auth.qr' })
+
+  function buildGroup(
+    options: {
+      items?: PolicyCenterEffectiveItem[]
+      groupBy?: 'boundary' | 'source'
+      key?: 'invariant' | 'bounded-tunable'
+    } = {},
+  ) {
+    const rows = buildCatalogRows(
+      [invariant, qr],
+      options.items ?? [
+        effectiveItem({
+          key: 'auth.realm-policy',
+          source: 'contract',
+          value: { admin: {} },
+        }),
+        effectiveItem({ key: 'app.auth.qr', source: 'default', value: 0 }),
+      ],
+    )
+    const groups = groupPolicyRows(rows, options.groupBy ?? 'boundary')
+    return groups.find((group) => group.key === (options.key ?? 'invariant'))!
+  }
+
+  const baseContext = {
+    groupBy: 'boundary' as const,
+    locale: 'zh-CN',
+    canUpdate: false,
+    catalogHash: 'catalog-hash-1',
+    columnsSignature: '策略族|有效值',
+  }
+
+  it('相同输入稳定；行数据 / 有效值 / 模式变化时 key 变化', () => {
+    const base = buildCatalogGroupRenderKey(buildGroup(), baseContext)
+    expect(buildCatalogGroupRenderKey(buildGroup(), { ...baseContext })).toBe(base)
+
+    // 同组内过滤后行集合变化（一个作用域 → 两个作用域）
+    const multiScopeRows = buildCatalogRows(
+      [invariant, qr],
+      [
+        effectiveItem({
+          key: 'auth.realm-policy',
+          scope: { realm: 'admin' },
+          source: 'contract',
+          value: { admin: {} },
+        }),
+        effectiveItem({
+          key: 'auth.realm-policy',
+          scope: { realm: 'app' },
+          source: 'contract',
+          value: { app: {} },
+        }),
+      ],
+    )
+    const multiScopeGroup = groupPolicyRows(multiScopeRows, 'boundary').find(
+      (group) => group.key === 'invariant',
+    )!
+    expect(buildCatalogGroupRenderKey(multiScopeGroup, baseContext)).not.toBe(base)
+
+    // 不同分组（分组 key 不同）key 不同
+    expect(
+      buildCatalogGroupRenderKey(buildGroup({ key: 'bounded-tunable' }), baseContext),
+    ).not.toBe(base)
+
+    const changedItems = (overrides: Partial<PolicyCenterEffectiveItem>) =>
+      buildGroup({
+        items: [
+          effectiveItem({
+            key: 'auth.realm-policy',
+            source: 'contract',
+            value: { admin: {} },
+            ...overrides,
+          }),
+        ],
+      })
+
+    const valueChanged = buildGroup({
+      items: [
+        effectiveItem({
+          key: 'auth.realm-policy',
+          source: 'contract',
+          value: { admin: { login: false } },
+        }),
+      ],
+    })
+    expect(buildCatalogGroupRenderKey(valueChanged, baseContext)).not.toBe(base)
+
+    for (const overrides of [
+      { version: 2 },
+      { mode: 'observe' as const },
+      { configuredMode: 'observe' as const },
+      { modeExpired: true },
+      { readFailed: true },
+      { updatedAt: '2026-12-16T00:00:00.000Z' },
+      { note: 'changed' },
+    ]) {
+      expect(
+        buildCatalogGroupRenderKey(changedItems(overrides), baseContext),
+        JSON.stringify(overrides),
+      ).not.toBe(base)
+    }
+  })
+
+  it('分组方式 / 列签名 / 语言 / 权限 / 目录哈希变化时 key 变化', () => {
+    const group = buildGroup()
+    const base = buildCatalogGroupRenderKey(group, baseContext)
+
+    expect(buildCatalogGroupRenderKey(group, { ...baseContext, groupBy: 'source' })).not.toBe(base)
+    expect(
+      buildCatalogGroupRenderKey(group, { ...baseContext, columnsSignature: 'Key|Value' }),
+    ).not.toBe(base)
+    expect(buildCatalogGroupRenderKey(group, { ...baseContext, locale: 'en-US' })).not.toBe(base)
+    expect(buildCatalogGroupRenderKey(group, { ...baseContext, canUpdate: true })).not.toBe(base)
+    expect(
+      buildCatalogGroupRenderKey(group, { ...baseContext, catalogHash: 'catalog-hash-2' }),
+    ).not.toBe(base)
   })
 })
 

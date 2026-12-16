@@ -37,6 +37,11 @@ import {
   WalnutAdminConstAppResponseCode,
 } from '@walnut/contract'
 import { defaultPolicyCenterTranslator } from './messages'
+import { stableStringify } from './stable-json'
+
+export { buildCatalogGroupRenderKey } from './policy-catalog-group-key'
+export type { PolicyCatalogGroupRenderKeyContext } from './policy-catalog-group-key'
+export { stableStringify }
 
 export const POLICY_CLIENT_KEY = 'auth.client-policy'
 
@@ -165,19 +170,6 @@ export function resolvePolicyCenterAccess(input: PolicyCenterAccessInput): Polic
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/** 与 server `canonicalPolicyJson` 同口径的稳定序列化（对象键排序） */
-export function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value) ?? 'null'
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => stableStringify(item)).join(',')}]`
-  }
-  const record = value as Record<string, unknown>
-  const keys = Object.keys(record).sort()
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`).join(',')}}`
 }
 
 export function canonicalScopeKey(scope: PolicyCenterScope | undefined | null): string {

@@ -533,6 +533,7 @@ describe('认证策略：列表排序 / 合并 / 展示格式化', () => {
 
   it('来源标签的 tag 类型映射', () => {
     expect(sourceTagType(ClientPolicySource.ROW)).toBe('info')
+    expect(sourceTagType(ClientPolicySource.REALM_FLOOR)).toBe('warning')
     expect(sourceTagType(ClientPolicySource.ENV)).toBe('warning')
     expect(sourceTagType(ClientPolicySource.DEFAULT)).toBe('default')
     expect(sourceTagType(ClientPolicySource.INVALID)).toBe('error')

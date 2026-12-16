@@ -61,6 +61,7 @@ export const POLICY_TEXTS = {
   colUpdatedAt: ['sys.authPolicy.col.updatedAt', '更新时间', 'Updated at'],
   colActions: ['sys.authPolicy.col.actions', '操作', 'Actions'],
   sourceRow: ['sys.authPolicy.source.row', '显式', 'Explicit'],
+  sourceRealmFloor: ['sys.authPolicy.source.realmFloor', '域下限', 'Realm floor'],
   sourceEnv: ['sys.authPolicy.source.env', '环境变量', 'Environment'],
   sourceDefault: ['sys.authPolicy.source.default', '默认', 'Default'],
   sourceInvalid: ['sys.authPolicy.source.invalid', '非法值', 'Invalid'],

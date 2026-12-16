@@ -63,6 +63,7 @@ import {
   resolvePolicyCenterAccess,
   timestampToIso,
 } from './policy-center'
+import PolicyCatalogGroups from './PolicyCatalogGroups'
 import SimulatePanel from './SimulatePanel'
 import { usePolicyCenterText } from './text'
 
@@ -1423,24 +1424,18 @@ watch(activeTab, (tab) => {
               class="py-12"
             />
 
-            <n-collapse v-else v-model:expanded-names="expandedGroups">
-              <n-collapse-item
-                v-for="group in catalogGroups"
-                :key="group.key"
-                :name="group.key"
-                :title="groupTitle(group)"
-              >
-                <n-data-table
-                  :columns="catalogColumns"
-                  :data="group.rows"
-                  :row-key="getCatalogRowKey"
-                  :bordered="true"
-                  :striped="true"
-                  :single-line="false"
-                  :scroll-x="2000"
-                />
-              </n-collapse-item>
-            </n-collapse>
+            <PolicyCatalogGroups
+              v-else
+              v-model:expanded-names="expandedGroups"
+              :groups="catalogGroups"
+              :columns="catalogColumns"
+              :row-key="getCatalogRowKey"
+              :group-title="groupTitle"
+              :group-by="groupBy"
+              :locale="locale"
+              :can-update="access.canUpdate"
+              :catalog-hash="catalog?.hash ?? effective?.catalogHash ?? null"
+            />
           </div>
         </n-tab-pane>
 
