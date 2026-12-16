@@ -35,6 +35,8 @@ export function setupSocket() {
   const socket = io(url, {
     path,
     withCredentials: true,
+    // 多副本 / 无 sticky LB：直接 websocket，避免 polling 握手跨实例导致 400 / 反复重连。
+    transports: ['websocket'],
     extraHeaders: {
       [AppConstRequestHeaders.AUTHORIZATION]: `Bearer ${getAccessTokenValue()}`,
       [AppConstRequestHeaders.LANGUAGE]: appStoreLocale.getLocale,
