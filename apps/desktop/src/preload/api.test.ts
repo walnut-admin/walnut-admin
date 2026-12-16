@@ -2,7 +2,7 @@ import type { IpcRendererEvent } from 'electron'
 import type { DesktopDeepLink } from '../shared/desktop-api'
 import type { DesktopIpcRenderer } from './api'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { IPC_DEEP_LINK_EVENT, IPC_DEEP_LINK_READY } from '../shared/ipc'
+import { IPC_DEEP_LINK_EVENT, IPC_DEEP_LINK_READY, IPC_GET_LOOPBACK_STATUS } from '../shared/ipc'
 import { createDesktopApi } from './api'
 
 /**
@@ -162,5 +162,43 @@ describe('preload desktop.onDeepLink', () => {
     expect(() => api.onDeepLink(null as unknown as (link: DesktopDeepLink) => void)).toThrow(
       TypeError,
     )
+  })
+})
+
+describe('preload desktop.getLoopbackStatus', () => {
+  it('经只读 IPC 读取 loopback 状态快照并原样返回', async () => {
+    const fake = createFakeIpc()
+    const status = {
+      schemaVersion: 1 as const,
+      mode: 'degraded' as const,
+      host: '127.0.0.1' as const,
+      port: 51234,
+      origin: 'http://127.0.0.1:51234',
+      localApiEnabled: false,
+      discovery: {
+        available: false,
+        port: null,
+        helloPath: '/v1/desktop/hello' as const,
+        helloUrl: null,
+        protocol: 'walnut-desktop-local-v1' as const,
+      },
+      ports: {
+        configured: [47821, 47822, 47823],
+        attempted: [{ port: 47821, outcome: 'in-use' as const }],
+        bound: null,
+      },
+      degraded: true,
+      degradedReason: 'ports-unavailable' as const,
+      hints: {
+        loopbackOnly: true as const,
+        lnaRequired: false as const,
+        browserProbeMayRequireLna: true as const,
+      },
+    }
+    fake.invoke.mockResolvedValueOnce(status)
+    const api = createDesktopApi(fake.ipc)
+
+    await expect(api.getLoopbackStatus()).resolves.toEqual(status)
+    expect(fake.invoke).toHaveBeenCalledWith(IPC_GET_LOOPBACK_STATUS)
   })
 })

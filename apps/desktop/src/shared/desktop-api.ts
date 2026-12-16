@@ -1,3 +1,13 @@
+import type { IWalnutAdminDesktopLoopbackStatus } from '@walnut/contract/desktop'
+
+/**
+ * 壳内 loopback 状态（`desktop.getLoopbackStatus()` 的返回形状）。
+ *
+ * 形状定义收在 `@walnut/contract/desktop`，admin / 兜底页只按结构类型消费；只包含
+ * 端口 / 模式 / 降级原因等本机运行事实，不含上游地址、路径、密钥或任何 token。
+ */
+export type DesktopLoopbackStatus = IWalnutAdminDesktopLoopbackStatus
+
 /**
  * preload 暴露给站点的只读环境信息（`desktop.getEnvironment()` 的返回形状）。
  *

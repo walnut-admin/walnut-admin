@@ -16,7 +16,8 @@
     "types:check": "tsrs --noEmit --pretty",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:smoke": "electron-vite build && playwright test"
+    "test:smoke": "electron-vite build && playwright test",
+    "test:loopback": "electron-vite build && playwright test --config playwright.loopback.config.ts"
   },
   "dependencies": {
     "electron-updater": "6.8.12",

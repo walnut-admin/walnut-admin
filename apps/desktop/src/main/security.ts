@@ -10,10 +10,17 @@ import { shell } from 'electron'
  * `build/after-pack.ts` 在 对最终 exe 烧制并读回校验。
  */
 
-/** 只解析出 origin；非法 URL 返回 null（不抛异常，避免把坏 URL 变成主进程崩溃）。 */
+/**
+ * 解析 origin；非法 URL 返回 null。自定义协议（walnut://bundle）的 `URL.origin` 是
+ * 字符串 `'null'`，会导致兜底页导航 / IPC 信任校验误判；这里按 `protocol//host` 归一化，
+ * `http(s)` 仍用标准 origin。
+ */
 export function originOf(url: string): string | null {
   try {
-    return new URL(url).origin
+    const parsed = new URL(url)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.origin
+    if (parsed.host === '') return null
+    return `${parsed.protocol}//${parsed.host}`
   } catch {
     return null
   }

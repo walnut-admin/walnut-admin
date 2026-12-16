@@ -5,6 +5,7 @@ import type {
   DesktopDeviceIntentEvent,
   DesktopDeviceKeyInfo,
   DesktopEnvironment,
+  DesktopLoopbackStatus,
 } from '../shared/desktop-api'
 import { sanitizeDesktopDeepLinkEvent } from '../shared/deep-link-guard'
 import {
@@ -16,6 +17,7 @@ import {
   IPC_DEVICE_INTENT_READY,
   IPC_DEVICE_KEY_INFO,
   IPC_GET_ENVIRONMENT,
+  IPC_GET_LOOPBACK_STATUS,
   IPC_GET_VERSION,
   IPC_NOTIFY,
 } from '../shared/ipc'
@@ -37,6 +39,12 @@ export function createDesktopApi(ipc: DesktopIpcRenderer) {
     getVersion: (): Promise<string> => ipc.invoke(IPC_GET_VERSION) as Promise<string>,
     getEnvironment: (): Promise<DesktopEnvironment> =>
       ipc.invoke(IPC_GET_ENVIRONMENT) as Promise<DesktopEnvironment>,
+    /**
+     * 本机 loopback 诊断状态（固定端口尝试 / 发现面可用性 / 降级原因）。
+     * 只读且无副作用；返回形状是白名单，不含上游地址、文件路径、密钥或 token。
+     */
+    getLoopbackStatus: (): Promise<DesktopLoopbackStatus> =>
+      ipc.invoke(IPC_GET_LOOPBACK_STATUS) as Promise<DesktopLoopbackStatus>,
     /**
      * 系统通知（最小封装）。标题 / 正文由调用方给，主进程只做类型与长度兜底；
      * 站点不用它时完全无害（不注册任何监听）。
