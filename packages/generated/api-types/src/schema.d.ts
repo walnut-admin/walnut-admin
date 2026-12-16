@@ -2072,6 +2072,159 @@ export interface paths {
         patch: operations["AuthClientPolicyController_updateStatus"];
         trace?: never;
     };
+    "/system/policy-center/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** policy family catalog (descriptors / boundary classes / owners / constraints) */
+        get: operations["PolicyCenterController_catalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/policy-center/effective": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** unified effective values with source / version / readFailed / mode */
+        get: operations["PolicyCenterController_effective"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/policy-center/exceptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** read-only time-bound exceptions with active / expired status */
+        get: operations["PolicyCenterController_exceptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/policy-center/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** append-only policy revisions (paged, bounded) */
+        get: operations["PolicyCenterController_revisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/policy-center/revisions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** single revision with computed before/after diff */
+        get: operations["PolicyCenterController_revision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/policy-center/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** dry-run draft policies against matrix / samples (no DB or cache writes) */
+        post: operations["PolicyCenterController_simulate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/policy-center/app-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** update a bounded policy family value (schema validated + CAS + revision + audit) */
+        patch: operations["PolicyCenterController_updateFamilyValue"];
+        trace?: never;
+    };
+    "/system/policy-center/modes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** update observe / enforce mode for a policy family (observe requires expiresAt) */
+        patch: operations["PolicyCenterController_updateMode"];
+        trace?: never;
+    };
+    "/system/policy-center/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** roll back a revision (same validation / audit / cache invalidation as update) */
+        post: operations["PolicyCenterController_rollback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/device/initial": {
         parameters: {
             query?: never;
@@ -7310,6 +7463,207 @@ export interface components {
             /** why this policy changes (audit only) */
             reason: string;
         };
+        PolicyCenterDTOCatalogResponse: {
+            /** catalog version */
+            version: string;
+            /** stable catalog hash */
+            hash: string;
+            /** policy family descriptors */
+            descriptors: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })[] | null;
+        };
+        PolicyCenterDTOEffectiveResponse: {
+            /** catalog version */
+            catalogVersion: string;
+            /** catalog hash */
+            catalogHash: string;
+            /** any read failed (fail-closed) */
+            readFailed: boolean;
+            /** effective values / sources / versions */
+            items: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })[] | null;
+        };
+        PolicyCenterDTOExceptionsResponse: {
+            /** time-bound exception entries */
+            items: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })[] | null;
+            /** expired count */
+            expiredCount: number;
+            /** active count */
+            activeCount: number;
+        };
+        PolicyCenterDTORevisionListResponse: {
+            /** revisions */
+            data: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })[] | null;
+            /** total */
+            total: number;
+        };
+        PolicyCenterDTORevisionView: {
+            /** revision id */
+            id: string;
+            /** revision kind */
+            kind: string;
+            /** policy key */
+            policyKey: string;
+            /** scope */
+            scope: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** before snapshot */
+            before: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** after snapshot */
+            after: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** actor id */
+            actorId: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** actor name */
+            actorName: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** reason */
+            reason: string;
+            /**
+             * mode
+             * @enum {string}
+             */
+            mode: "enforce" | "observe";
+            /** effective at */
+            effectiveAt: string;
+            /** expires at */
+            expiresAt: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** version */
+            version: number;
+            /** created at */
+            createdAt: string;
+            /** diff summary */
+            diff: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+        };
+        PolicyCenterDTOSimulationResponse: {
+            /** simulation summary */
+            summary: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** per-sample before/after */
+            samples: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })[] | null;
+            /** validation errors */
+            validationErrors: string[];
+        };
+        PolicyCenterDTOSimulateRequest: {
+            /**
+             * enumerate full matrix (default true)
+             * @default true
+             */
+            matrix?: boolean;
+            /** draft client policy patches: { realm, clientType, patch }[] */
+            clientPolicies: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })[] | null;
+            /** draft app setting / family values: { key, value }[] */
+            appSettings: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })[] | null;
+            /** login entry samples */
+            loginEntries: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })[] | null;
+            /** registration samples */
+            registrations: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })[] | null;
+            /** obligation samples */
+            obligations: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })[] | null;
+            /** MFA samples */
+            mfa: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })[] | null;
+            /** QR confirmation samples */
+            qrConfirmations: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })[] | null;
+            /**
+             * include capabilities view comparison
+             * @default false
+             */
+            capabilities?: boolean;
+        };
+        PolicyCenterDTORevisionMutationResponse: {
+            /** new revision */
+            revision: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** effective item */
+            effective: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** mode view */
+            mode: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+        };
+        PolicyCenterDTOFamilyUpdateRequest: {
+            /** policy family key */
+            key: string;
+            /** next value (schema validated) */
+            value: (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            }) | null;
+            /** expected current version (0 = no stored row) */
+            expectedVersion: number;
+            /** why this policy changes */
+            reason: string;
+        };
+        PolicyCenterDTOModeUpdateRequest: {
+            /** policy family key */
+            policyKey: string;
+            /** scope (auth.client-policy requires realm + clientType) */
+            scope: ({
+                [key: string]: unknown;
+            } & (string | number | boolean | unknown[] | {
+                [key: string]: unknown;
+            })) | null;
+            /**
+             * desired mode
+             * @enum {string}
+             */
+            mode: "enforce" | "observe";
+            /** observe expiry (ISO; required for observe) */
+            expiresAt?: string | null;
+            /** expected current mode version (0 = absent) */
+            expectedVersion: number;
+            /** why this mode changes */
+            reason: string;
+        };
+        PolicyCenterDTORollbackRequest: {
+            /** revision id to roll back */
+            revisionId: string;
+            /**
+             * target state (default before = undo)
+             * @enum {string}
+             */
+            target?: "before" | "after";
+            /** expected current version */
+            expectedVersion: number;
+            /** why this rollback */
+            reason: string;
+        };
         SysDeviceDTOInitialResponse: {
             /** device id, also maybe known as fingerprint for client */
             deviceId: string;
@@ -10628,7 +10982,7 @@ export interface components {
         };
         SysUserIdentityListDTO: Record<string, never>;
         SysUserIdentityStatusPasswordDTO: {
-            /** @description Whether a password identity row exists (including legacy app-password rows) */
+            /** @description Whether a password identity row exists (regardless of format or status) */
             set: boolean;
             /** @description Whether the password identity is usable OPAQUE (compatible format + verified/active) */
             usable: boolean;
@@ -15526,6 +15880,329 @@ export interface operations {
                 content: {
                     "application/json": {
                         data?: components["schemas"]["AuthClientPolicyDTOView"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_catalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description policy family catalog (descriptors / boundary classes / owners / constraints) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTOCatalogResponse"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_effective: {
+        parameters: {
+            query?: {
+                /** @description filter by policy key */
+                key?: string;
+                /** @description filter client-policy by realm */
+                realm?: string;
+                /** @description filter client-policy by clientType */
+                clientType?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description unified effective values with source / version / readFailed / mode */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTOEffectiveResponse"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_exceptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description read-only time-bound exceptions with active / expired status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTOExceptionsResponse"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_revisions: {
+        parameters: {
+            query?: {
+                policyKey?: string;
+                scopeKey?: string;
+                kind?: string;
+                actorId?: string;
+                from?: string;
+                to?: string;
+                page?: string;
+                pageSize?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description append-only policy revisions (paged, bounded) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTORevisionListResponse"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_revision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description revision uuid */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description single revision with computed before/after diff */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTORevisionView"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_simulate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyCenterDTOSimulateRequest"];
+            };
+        };
+        responses: {
+            /** @description dry-run draft policies against matrix / samples (no DB or cache writes) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTOSimulationResponse"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_updateFamilyValue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyCenterDTOFamilyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description update a bounded policy family value (schema validated + CAS + revision + audit) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTORevisionMutationResponse"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_updateMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyCenterDTOModeUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description update observe / enforce mode for a policy family (observe requires expiresAt) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTORevisionMutationResponse"];
+                        /**
+                         * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
+                         * @default 20000
+                         */
+                        readonly code?: (number & (20000 | 40000 | 40001 | 40002 | 40003 | 40011 | 40012 | 40050 | 40051 | 40052 | 40053 | 40054 | 40055 | 40056 | 40057 | 40060 | 40061 | 40062 | 40063 | 40064 | 40065 | 40066 | 40099 | 40100 | 40101 | 40102 | 40103 | 40104 | 40105 | 40106 | 40107 | 40108 | 40109 | 40110 | 40111 | 40112 | 40113 | 40114 | 40115 | 40116 | 40117 | 40118 | 40119 | 40120 | 40121 | 40122 | 40123 | 40124 | 40131 | 40132 | 40133 | 40134 | 40135 | 40136 | 40137 | 40300 | 40400 | 40401 | 40402 | 40600 | 40601 | 40602 | 40603 | 40604 | 40605 | 40606 | 40607 | 40608 | 40609 | 40610 | 40666 | 40667 | 40800 | 42900 | 42901 | 50000 | 50001 | 50002 | 50003 | 50300 | 50301 | 50302 | 50303 | 50400 | 50500)) | null;
+                        /**
+                         * @description response msg, `Success` or error msg
+                         * @default Success
+                         */
+                        readonly msg?: string | null;
+                    };
+                };
+            };
+        };
+    };
+    PolicyCenterController_rollback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyCenterDTORollbackRequest"];
+            };
+        };
+        responses: {
+            /** @description roll back a revision (same validation / audit / cache invalidation as update) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["PolicyCenterDTORevisionMutationResponse"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000
