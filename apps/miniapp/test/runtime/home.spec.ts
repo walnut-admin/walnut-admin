@@ -1,18 +1,14 @@
 import type { MiniProgramTestProject } from 'weapp-vite/test'
 import path from 'node:path'
-import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import { WalnutAdminConstAppResponseCode, WalnutAdminConstAppTokenKey } from '@walnut/contract'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
 
 /**
- * 首页 headless 渲染（/ S9）。
- *
- * 走真实编译产物：`buildTestArtifact()` 以 `weapp-vite.config.ts` 为入口编译到
- * `.weapp-vite/test-artifacts/`，再由 `@mpcore/test` 的模拟器加载 `app.json` 与页面。
- * 网络不依赖真实后端：`host.request` 匹配契约路由，返回成功信封。
- *
- * 用 `renderComponent` 而不是 `renderPage`：`app.vue` 的 `onShow` 现在会做登录守卫
- * （无 token ⇒ reLaunch 登录页），`renderPage` 对未登录的首页会直接落到登录页。
+ * 首页 headless 渲染（/ S9）：真实编译产物 + `@mpcore/test` 模拟器，网络走 `host.request` mock。
+ * 用 `renderComponent` 避开 `app.vue` 的登录守卫；页面自身 `onShow` 守卫在无 token 时
+ * 会 `reLaunchToLogin()` → `clearKeepAlive()` 推进 keep-alive 会话代数，按 W-04 口径丢弃
+ * 在途响应。因此 render 前模拟已登录会话（写入 AT）验证页面数据加载，不依赖过期会话写入。
  */
 const APP_ROOT = path.resolve(import.meta.dirname, '..', '..')
 
@@ -27,7 +23,19 @@ const LOCALE_RESPONSE = {
   data: LOCALE_MESSAGES,
 }
 
+const TEST_SESSION = {
+  accessToken: 'test-access-token',
+  sessionKey: '',
+  userName: 'tester',
+}
+
 let project: MiniProgramTestProject | undefined
+let restoreSessionSeed: (() => void) | undefined
+
+interface SessionLike {
+  reLaunch: (route: string) => unknown
+  callWxMethod: (name: string, ...args: unknown[]) => unknown
+}
 
 beforeAll(async () => {
   const artifact = await buildTestArtifact({
@@ -48,12 +56,51 @@ beforeAll(async () => {
           // 返回 JSON 文本；wevu 的 fetch shim 会把它包成 Response，再按 text 读取。
           response: () => JSON.stringify(LOCALE_RESPONSE),
         },
+        {
+          // 已登录会话的业务请求需先签发 per-session signKey（HMAC 签名通道）。
+          url: /\/security\/sign\/miniapp\/key$/,
+          method: 'POST',
+          statusCode: 200,
+          response: () =>
+            JSON.stringify({
+              code: WalnutAdminConstAppResponseCode.SUCCESS,
+              msg: 'ok',
+              data: {
+                signKey: 'test-sign-key',
+                signKeyId: 'test-sign-key-id',
+                expiresAt: Date.now() + 60 * 60 * 1000,
+              },
+            }),
+        },
       ],
     },
   })
+
+  // 模拟器每个 render 新建独立 session（含 storage），没有「渲染前写 storage」的公开选项。
+  // 通过 session 原型的 reLaunch（render 的入口）在首次导航前种下 AT，让页面守卫看到
+  // 已登录会话；用例结束/afterAll 恢复原型，避免影响同进程其他套件。
+  const probe = await project.renderComponent('/pages/about/index')
+  const probeSession = (probe.page as unknown as { session: SessionLike }).session
+  const prototype = Object.getPrototypeOf(probeSession) as {
+    reLaunch: (route: string) => unknown
+  }
+  const originalReLaunch = prototype.reLaunch
+  prototype.reLaunch = function (this: SessionLike, route: string) {
+    this.callWxMethod(
+      'setStorageSync',
+      WalnutAdminConstAppTokenKey.ACCESS,
+      JSON.stringify(TEST_SESSION),
+    )
+    return originalReLaunch.call(this, route)
+  }
+  restoreSessionSeed = () => {
+    prototype.reLaunch = originalReLaunch
+  }
+  await probe.close()
 })
 
 afterAll(async () => {
+  restoreSessionSeed?.()
   await project?.close()
 })
 

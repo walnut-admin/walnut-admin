@@ -408,6 +408,26 @@ describe('authCredentialStore（RT / deviceId 独立于 AT）', () => {
     expect(restarted.getSignCredentials()).toBeNull()
   })
 
+  it('写失败但 storage 残留坏 JSON / 旧值时，内存兜底 signKey 仍优先（P2-9）', () => {
+    const map = new Map<string, string>([[SIGN_KEY_STORAGE_KEY, 'not-json']])
+    const storage = {
+      map,
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: () => false,
+      // 模拟删除未生效：旧脏值仍留在 storage，但内存兜底必须优先于 storage 读取
+      removeItem: () => undefined,
+    }
+    const store = createAuthCredentialStore(storage)
+
+    store.setSignCredentials({ signKey: 'new-key', signKeyId: 'new-id', expiresAt: 2 })
+
+    expect(store.getSignCredentials()).toEqual({
+      signKey: 'new-key',
+      signKeyId: 'new-id',
+      expiresAt: 2,
+    })
+  })
+
   it('坏 signKey / 控制字符凭据视为无值并清掉脏条目', () => {
     const malformedSign = [
       'not-json',

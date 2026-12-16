@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { IOtpType } from '@walnut/contract'
+import type { LoginAgreementKind } from './otp-login'
 import type { LoginMode } from './password-login'
 import type { AppAuthCapabilities } from '@/api/app-capabilities'
 import type { AuthCapabilities } from '@/api/auth-capabilities'
@@ -239,9 +240,8 @@ function stopCountdown() {
 }
 
 /**
- * 登录成功后的统一出口：管理员账号（K7c 后）若尚未完成第二因子，先去 MFA 页；
- * 尚未绑定 MFA 的管理员先引导去 admin-web 首绑（小程序没有 TOTP 首绑 UI）；
- * app realm 账号 payload 的 mfaSetup/mfaVerified 不参与，仍然直接回首页。
+ * 登录成功后的统一出口：按 AT payload 的 MFA 字段分流（不按 realm 硬编码）——
+ * 已绑定未验证 → MFA 页；策略要求但尚未绑定 → 引导去账号中心首绑；否则回首页。
  */
 function finishLogin(accessToken: string) {
   const payload = decodeAccessTokenPayload(accessToken)
@@ -311,16 +311,21 @@ function toggleAgreement() {
   agreed.value = !agreed.value
 }
 
-function openAgreement(kind: 'userAgreement' | 'privacyPolicy') {
+function openAgreement(kind: LoginAgreementKind) {
   const url = LOGIN_AGREEMENT_URLS[kind]
   if (!url) return
 
-  // 小程序不能直接打开任意外链（需业务域名 + web-view 页面）；先复制链接让用户自行打开。
-  // TODO(B3): 业务域名与协议页就绪后改为 `wx.navigateTo` 到 web-view 页。
-  wx.setClipboardData({
-    data: url,
-    success: () => {
-      wx.showToast({ title: t('miniapp.auth.otp.linkCopied', '链接已复制'), icon: 'none' })
+  // 打开只认 kind 枚举的 web-view 页（地址取自构建期校验过的 https 配置，不从 query 读取任意 URL）；
+  // 页面栈 / 基础库不可达时退化为显式复制链接，保证用户仍能查看协议。
+  wx.navigateTo({
+    url: `/pages/legal/index?kind=${kind}`,
+    fail: () => {
+      wx.setClipboardData({
+        data: url,
+        success: () => {
+          wx.showToast({ title: t('miniapp.auth.otp.linkCopied', '链接已复制'), icon: 'none' })
+        },
+      })
     },
   })
 }

@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import type { LocaleType } from '@walnut/contract'
-import { Locale, SystemEndpointRoutes, WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import {
+  Locale,
+  SystemEndpointRoutes,
+  USER_AGE_MAX,
+  USER_AGE_MIN,
+  WalnutAdminConstAppResponseCode,
+} from '@walnut/contract'
 import { definePageJson } from 'weapp-vite/json'
 import { computed, onShow, ref } from 'wevu'
 import { signout } from '@/api/auth'
 import { isOpaqueLoginEnabled, loadAuthCapabilitiesCached } from '@/api/auth-capabilities'
 import { clearAuthSession, decodeAccessTokenPayload, getAuthSession } from '@/api/auth-token'
+import { buildMiniAppProfileUpdate, getProfileAPI, updateProfileAPI } from '@/api/profile'
 import { TAB_PAGE_SHELL_CLASS } from '@/app-page-registry'
 import PageShell from '@/components/PageShell/index.vue'
 import { keepAliveKey } from '@/composables/keep-alive'
@@ -28,6 +35,10 @@ interface WdSwitchEvent {
   detail?: { value?: boolean }
 }
 
+interface WdInputEvent {
+  detail?: { value?: string }
+}
+
 // 构建信息全部来自构建期注入：contract 常量在编译期被内联，env 来自 .env / 环境变量。
 const apiBaseURL = import.meta.env.VITE_MINIAPP_API_BASE_URL
 const buildMode = import.meta.env.MODE
@@ -48,6 +59,75 @@ usePageTitle('miniapp.tab.profile', '我的')
 // 页面级登录守卫：tab 切换不触发 App.onShow，本页每次显示都要复检 token（见 guard.ts）。
 const passwordEntryVisible = ref(false)
 
+const profileLoading = ref(false)
+const profileSaving = ref(false)
+const profileError = ref('')
+const profileNotice = ref('')
+const profileForm = ref({
+  nickName: '',
+  bio: '',
+  age: '',
+})
+
+async function loadProfile(): Promise<void> {
+  if (profileLoading.value) return
+  profileLoading.value = true
+  profileError.value = ''
+  try {
+    const profile = await getProfileAPI()
+    profileForm.value = {
+      nickName: typeof profile?.nickName === 'string' ? profile.nickName : '',
+      bio: typeof profile?.description === 'string' ? profile.description : '',
+      age: typeof profile?.age === 'number' ? String(profile.age) : '',
+    }
+  } catch {
+    profileError.value = t('miniapp.profile.loadFailed', '加载个人资料失败，请稍后重试。')
+  } finally {
+    profileLoading.value = false
+  }
+}
+
+function handleNickNameInput(event: WdInputEvent): void {
+  profileForm.value.nickName = event?.detail?.value ?? ''
+  profileNotice.value = ''
+}
+
+function handleBioInput(event: WdInputEvent): void {
+  profileForm.value.bio = event?.detail?.value ?? ''
+  profileNotice.value = ''
+}
+
+function handleAgeInput(event: WdInputEvent): void {
+  profileForm.value.age = event?.detail?.value ?? ''
+  profileNotice.value = ''
+}
+
+async function onSaveProfile(): Promise<void> {
+  if (profileSaving.value || profileLoading.value) return
+  profileError.value = ''
+  profileNotice.value = ''
+
+  const built = buildMiniAppProfileUpdate(profileForm.value)
+  if (!built.ok) {
+    profileError.value = t(
+      'miniapp.profile.ageInvalid',
+      `年龄需为 ${USER_AGE_MIN}-${USER_AGE_MAX} 的整数，可留空。`,
+    )
+    return
+  }
+
+  profileSaving.value = true
+  try {
+    await updateProfileAPI(built.payload)
+    profileNotice.value = t('miniapp.profile.saveSuccess', '个人资料已更新')
+    await loadProfile()
+  } catch {
+    profileError.value = t('miniapp.profile.saveFailed', '保存个人资料失败，请稍后重试。')
+  } finally {
+    profileSaving.value = false
+  }
+}
+
 onShow(() => {
   guardProtectedPageOnShow()
   // custom-tab-bar 每个 tab 页各一个实例：用当前路由同步选中态（方案 C）。
@@ -55,6 +135,7 @@ onShow(() => {
   void loadAuthCapabilitiesCached().then((caps) => {
     passwordEntryVisible.value = isOpaqueLoginEnabled(caps)
   })
+  void loadProfile()
 })
 
 // 会话快照也进 keep-alive：本页没有网络数据，缓存的是身份来源（token → userName），
@@ -127,6 +208,59 @@ function handleSignout() {
             @click="openPasswordPage"
           />
         </wd-cell-group>
+      </view>
+
+      <view>
+        <text class="section__title">{{ t('miniapp.profile.edit.title', '个人资料') }}</text>
+        <view class="pref-card">
+          <view class="profile-field">
+            <text class="pref-row__label">{{ t('app.base.nickName', '昵称') }}</text>
+            <wd-input
+              :model-value="profileForm.nickName"
+              :placeholder="t('miniapp.profile.edit.nickNamePlaceholder', '请输入昵称')"
+              clearable
+              @input="handleNickNameInput"
+            />
+          </view>
+          <view class="profile-field">
+            <text class="pref-row__label">{{ t('app.base.description', '个人简介') }}</text>
+            <wd-input
+              :model-value="profileForm.bio"
+              :placeholder="t('miniapp.profile.edit.bioPlaceholder', '介绍一下自己（可选）')"
+              clearable
+              @input="handleBioInput"
+            />
+          </view>
+          <view class="profile-field">
+            <text class="pref-row__label">{{ t('app.base.age', '年龄') }}</text>
+            <wd-input
+              :model-value="profileForm.age"
+              type="number"
+              :maxlength="3"
+              :placeholder="
+                t('miniapp.profile.edit.agePlaceholder', `可选 ${USER_AGE_MIN}-${USER_AGE_MAX}`)
+              "
+              clearable
+              @input="handleAgeInput"
+            />
+          </view>
+          <text v-if="profileLoading" class="profile-hint">
+            {{ t('comp.base.loading', '加载中…') }}
+          </text>
+          <text v-if="profileError" class="profile-error">{{ profileError }}</text>
+          <text v-if="profileNotice" class="profile-success">{{ profileNotice }}</text>
+          <view class="profile-actions">
+            <wd-button
+              type="primary"
+              size="small"
+              :loading="profileSaving"
+              :disabled="profileSaving || profileLoading"
+              @click="onSaveProfile"
+            >
+              {{ t('miniapp.profile.edit.save', '保存资料') }}
+            </wd-button>
+          </view>
+        </view>
       </view>
 
       <view>
@@ -251,6 +385,39 @@ function handleSignout() {
 .pref-row__actions {
   display: flex;
   gap: 12rpx;
+}
+
+.profile-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding: 20rpx 0;
+}
+
+.profile-field + .profile-field {
+  border-top: 1rpx solid var(--app-border);
+}
+
+.profile-hint {
+  display: block;
+  color: var(--app-text-muted);
+  font-size: 24rpx;
+}
+
+.profile-error {
+  display: block;
+  color: #dc2626;
+  font-size: 24rpx;
+}
+
+.profile-success {
+  display: block;
+  color: #16a34a;
+  font-size: 24rpx;
+}
+
+.profile-actions {
+  padding-top: 16rpx;
 }
 
 .note-card {

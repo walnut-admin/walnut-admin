@@ -34,6 +34,10 @@ export interface MfaController {
   available: Readonly<Ref<boolean>>
   method: Readonly<Ref<MfaMethod>>
   code: Readonly<Ref<string>>
+  /** 是否信任当前设备（仅主因子 TOTP/WebAuthn 可开启；备用码恢复强制 false，默认关） */
+  trusted: Readonly<Ref<boolean>>
+  /** 当前方法是否允许信任设备（备用码通道不支持） */
+  canTrustDevice: Readonly<ComputedRef<boolean>>
   error: Readonly<Ref<string>>
   errorCode: Readonly<Ref<MfaUiErrorCode | null>>
   sessionEnded: Readonly<Ref<boolean>>
@@ -41,6 +45,7 @@ export interface MfaController {
   load: () => Promise<void>
   setMethod: (method: MfaMethod) => void
   setCode: (code: string) => void
+  setTrusted: (trusted: boolean) => void
   submit: () => Promise<void>
   dispose: () => void
 }
@@ -56,11 +61,15 @@ export function createMfaController(deps: MfaControllerDeps): MfaController {
   const available = ref(false)
   const method = ref<MfaMethod>('totp')
   const code = ref('')
+  // 默认不信任设备（显式 opt-in）；备用码恢复不是主因子，永远不授予设备信任。
+  const trusted = ref(false)
   const error = ref('')
   const errorCode = ref<MfaUiErrorCode | null>(null)
   const sessionEnded = ref(false)
 
   let disposed = false
+
+  const canTrustDevice = computed(() => method.value === 'totp')
 
   const canSubmit = computed(
     () =>
@@ -110,6 +119,8 @@ export function createMfaController(deps: MfaControllerDeps): MfaController {
     if (phase.value === 'verifying' || method.value === next) return
 
     method.value = next
+    // 切到备用码恢复时清掉信任设备声明（备用码不是主因子）
+    if (next !== 'totp') trusted.value = false
     code.value = ''
     clearFeedback()
   }
@@ -120,6 +131,11 @@ export function createMfaController(deps: MfaControllerDeps): MfaController {
       error.value = ''
       errorCode.value = null
     }
+  }
+
+  function setTrusted(next: boolean): void {
+    // 备用码通道忽略信任开关：恢复码不能把设备标记为长期可信
+    trusted.value = method.value === 'totp' ? next : false
   }
 
   async function submit(): Promise<void> {
@@ -142,7 +158,8 @@ export function createMfaController(deps: MfaControllerDeps): MfaController {
     try {
       const rotation = await deps.verify({
         code: normalizeMfaCode(code.value, method.value),
-        trusted: false,
+        // 只有主因子（TOTP）可声明信任设备；备用码恢复永远传 false
+        trusted: method.value === 'totp' ? trusted.value : false,
       })
 
       if (disposed) return
@@ -172,6 +189,8 @@ export function createMfaController(deps: MfaControllerDeps): MfaController {
     available,
     method,
     code,
+    trusted,
+    canTrustDevice,
     error,
     errorCode,
     sessionEnded,
@@ -179,6 +198,7 @@ export function createMfaController(deps: MfaControllerDeps): MfaController {
     load,
     setMethod,
     setCode,
+    setTrusted,
     submit,
     dispose,
   }

@@ -204,4 +204,53 @@ describe('验证提交', () => {
     expect(controller.error.value).toBe('')
     expect(controller.errorCode.value).toBeNull()
   })
+
+  it('信任此设备默认关闭；TOTP 开启后随 verify 透传 trusted=true', async () => {
+    const { controller, verify } = setup()
+    await controller.load()
+
+    expect(controller.trusted.value).toBe(false)
+    expect(controller.canTrustDevice.value).toBe(true)
+
+    controller.setTrusted(true)
+    expect(controller.trusted.value).toBe(true)
+    controller.setCode('123456')
+    await controller.submit()
+
+    expect(verify).toHaveBeenCalledExactlyOnceWith({ code: '123456', trusted: true })
+  })
+
+  it('备用码恢复不支持信任设备：切到备用码清掉 trusted，且 verify 强制 false', async () => {
+    const { controller, verify } = setup()
+    await controller.load()
+
+    controller.setTrusted(true)
+    controller.setMethod('backup')
+
+    expect(controller.canTrustDevice.value).toBe(false)
+    expect(controller.trusted.value).toBe(false)
+    // 备用码模式下再次尝试开启也被忽略
+    controller.setTrusted(true)
+    expect(controller.trusted.value).toBe(false)
+
+    controller.setCode('abcd-efgh-jklm')
+    await controller.submit()
+
+    expect(verify).toHaveBeenCalledExactlyOnceWith({
+      code: 'ABCDEFGHJKLM',
+      trusted: false,
+    })
+  })
+
+  it('切回 TOTP 后信任开关恢复可用但保持默认关闭', async () => {
+    const { controller } = setup()
+    await controller.load()
+
+    controller.setMethod('backup')
+    expect(controller.canTrustDevice.value).toBe(false)
+    controller.setMethod('totp')
+
+    expect(controller.canTrustDevice.value).toBe(true)
+    expect(controller.trusted.value).toBe(false)
+  })
 })

@@ -47,9 +47,13 @@ export interface DeviceRegistrationPort {
   initial: () => Promise<Pick<SystemDeviceInitialResponse, 'deviceId'>>
 }
 
+/** 模块级单飞：两个并发登录入口只发一次 `POST /system/device/initial`。 */
+let pendingRegistration: Promise<string> | null = null
+
 /**
  * 保证本机已登记：有 deviceId 直接复用（跨会话 / 冷启动都只登记一次），否则调用
- * `initial` 并把签发值落 storage。登录前调用，保证 AT/RT 签发时设备身份已就绪。
+ * `initial` 并把签发值落 storage。并发调用共享同一在途 Promise（失败后清空，下次可重试）。
+ * 登录前调用，保证 AT/RT 签发时设备身份已就绪。
  */
 export async function ensureDeviceRegistered(
   port: DeviceRegistrationPort = { initial: initialDeviceAPI },
@@ -57,12 +61,24 @@ export async function ensureDeviceRegistered(
   const existing = getDeviceId()
   if (existing) return existing
 
-  const res = await port.initial()
-  const deviceId = typeof res?.deviceId === 'string' ? res.deviceId : ''
-  if (!deviceId) {
-    throw new Error('[miniapp] device registration returned no deviceId')
-  }
+  if (pendingRegistration !== null) return pendingRegistration
 
-  setDeviceId(deviceId)
-  return deviceId
+  pendingRegistration = (async () => {
+    const res = await port.initial()
+    const deviceId = typeof res?.deviceId === 'string' ? res.deviceId : ''
+    if (!deviceId) {
+      throw new Error('[miniapp] device registration returned no deviceId')
+    }
+
+    // 登记在途期间若已被其他路径写入（跨 chunk / 手动恢复），优先保留已落盘值
+    const raced = getDeviceId()
+    if (raced) return raced
+
+    setDeviceId(deviceId)
+    return deviceId
+  })().finally(() => {
+    pendingRegistration = null
+  })
+
+  return pendingRegistration
 }

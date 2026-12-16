@@ -309,26 +309,39 @@ describe('多端认证请求头（x-client-type / x-device-id / x-refresh-token�
     expect(captured[0]?.headers[WalnutAdminConstAuthHeaderKeys.DEVICE_ID]).toBe('d1_test_device')
   })
 
-  it('刷新令牌只随刷新 / 登出请求发送，普通业务请求不携带', async () => {
+  it('rT 只随刷新 / 登出 / 第二因子验证（轮换 RT 入口闸）发送，普通业务请求不携带', async () => {
     setDeviceId('d1_test_device')
     setRefreshToken('jti_test')
     const captured: Array<{ url?: string; headers: Record<string, unknown> }> = []
     const client = createCapturingClient(captured)
 
     await client.get({ url: '/system/locale' })
+    await client.get({ url: AuthRoutes.MFA_STATUS })
     await client.post({ url: AuthRoutes.REFRESH })
     await client.post({ url: AuthRoutes.SIGNOUT })
+    await client.post({ url: AuthRoutes.MFA_VERIFY, data: { trusted: false } })
+    await client.post({
+      url: SystemEndpointRoutes.USER_MFA_TOTP_VERIFY,
+      data: { code: '123456', trusted: false },
+    })
+    await client.post({
+      url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_VERIFY,
+      data: { trusted: false, response: {} },
+    })
 
     expect(captured[0]?.headers[WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN]).toBeUndefined()
-    expect(captured[1]?.headers[WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN]).toBe('jti_test')
-    expect(captured[2]?.headers[WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN]).toBe('jti_test')
-    // 三笔请求都必须声明端与设备。
+    expect(captured[1]?.headers[WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN]).toBeUndefined()
+    for (const index of [2, 3, 4, 5, 6]) {
+      expect(captured[index]?.headers[WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN]).toBe(
+        'jti_test',
+      )
+    }
+    expect(captured[2]?.url).toBe(AuthRoutes.REFRESH)
+    // 每笔请求都必须声明端与设备。
     for (const request of captured) {
       expect(request.headers[WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]).toBe(ClientType.MINIAPP)
       expect(request.headers[WalnutAdminConstAuthHeaderKeys.DEVICE_ID]).toBe('d1_test_device')
     }
-    // 请求体原样保留（刷新不需要 body，RT 走 header）。
-    expect(captured[1]?.url).toBe(AuthRoutes.REFRESH)
   })
 })
 
@@ -899,6 +912,25 @@ describe('miniapp 签名通道（自动签名 / signKey 单飞 / 40112·40113 �
     expect(getAccessToken()).toBe('')
     expect(getSignCredentials()).toBeNull()
     expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
+  })
+
+  it('本地清空会话后迟到的 40112 / 40113 不无签名重放（P2-8）', async () => {
+    clearAuthSession()
+    const requestSpy = vi.spyOn(axiosInstance, 'request').mockResolvedValue(undefined)
+
+    for (const code of [
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
+    ]) {
+      await expect(
+        throughInterceptor(401, errorEnvelope(code), {
+          url: AuthRoutes.WECHAT_STATUS,
+          headers: { Authorization: 'Bearer old-token' },
+        }),
+      ).rejects.toMatchObject({ code })
+    }
+
+    expect(requestSpy).not.toHaveBeenCalled()
   })
 
   it('签发 signKey 返回 40122 ⇒ 保留会话与已有 signKey，抛出签名通道不可用错误', async () => {

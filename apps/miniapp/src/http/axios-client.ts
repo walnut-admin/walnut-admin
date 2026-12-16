@@ -163,6 +163,20 @@ const SIGNATURE_ERROR_CODES: ReadonlySet<number> = new Set([
   WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
 ])
 
+/**
+ * 需要随请求携带 RT jti 的端点：
+ * - refresh / signout：换新 AT 或撤当前 RT；
+ * - 第二因子验证三端点：服务端 `AuthRefreshEntryGuard` 在轮换前校验并换锁 RT 行，
+ *   原生端没有 cookie jar，必须走 `x-refresh-token` header（对齐 admin-native e2e）。
+ */
+const REFRESH_TOKEN_URLS: ReadonlySet<string> = new Set([
+  AuthRoutes.REFRESH,
+  AuthRoutes.SIGNOUT,
+  AuthRoutes.MFA_VERIFY,
+  SystemEndpointRoutes.USER_MFA_TOTP_VERIFY,
+  SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_VERIFY,
+])
+
 /** 会话终态的公共收口：清 AT/RT（+ keep-alive）并回登录页。 */
 function endAuthSession(): void {
   clearAuthSession()
@@ -180,6 +194,18 @@ function isAuthFailureForCurrentSession(config: RetryableConfig | undefined): bo
   if (!currentAccessToken) return true
 
   return getSentBearerToken(config) === currentAccessToken
+}
+
+/**
+ * 签名重放必须绑定「发出去的非空 AT 仍等于当前 AT」：本地登出 / 换号 / 会话清空后，
+ * 迟到的 40112/40113 不能无签名重放一次原请求。
+ */
+function hasActiveSessionForReplay(config: RetryableConfig | undefined): boolean {
+  const currentAccessToken = getAccessToken()
+  if (!currentAccessToken) return false
+
+  const sentToken = getSentBearerToken(config)
+  return sentToken !== '' && sentToken === currentAccessToken
 }
 
 /** 请求头里携带的 CAP token（用于判断并发请求是否已换到新 token）。 */
@@ -300,8 +326,9 @@ const requestInterceptors: NonNullable<AxiosTransformers['requestInterceptors']>
     }
   }
 
-  // RT 只发给「用它换新 AT / 撤会话」的端点，避免刷新凭据出现在无关请求的日志里。
-  if (config.url === AuthRoutes.REFRESH || config.url === AuthRoutes.SIGNOUT) {
+  // RT 只发给「用它换新 AT / 撤会话 / 第二因子验证轮换 RT（AuthRefreshEntryGuard 入口闸）」
+  // 的端点，避免刷新凭据出现在无关请求的日志里。
+  if (typeof config.url === 'string' && REFRESH_TOKEN_URLS.has(config.url)) {
     const refreshToken = getRefreshToken()
     if (refreshToken) {
       config.headers[WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN] = refreshToken
@@ -429,7 +456,7 @@ const responseInterceptors: NonNullable<AxiosTransformers['responseInterceptors'
       SIGNATURE_ERROR_CODES.has(code) &&
       config !== undefined &&
       !config.__signRetried &&
-      isCurrentSession
+      hasActiveSessionForReplay(config)
     ) {
       config.__signRetried = true
       if (code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE) {

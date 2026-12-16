@@ -216,6 +216,7 @@ describe.skipIf(!distReady)('构建产物：registry 生成的 app.json 与 cust
       'pages/password/index',
       'pages/scan/index',
       'pages/mfa/index',
+      'pages/legal/index',
     ])
     expect(appJson.tabBar.custom).toBe(true)
     expect(appJson.tabBar.list.map((item) => item.pagePath)).toEqual([

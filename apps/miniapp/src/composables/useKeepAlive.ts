@@ -24,8 +24,8 @@ export type KeepAliveLoadStatus = 'loading' | 'success' | 'error'
 export interface UseKeepAliveDataOptions<T> {
   /** `keepAliveKey(page, source)` 生成的稳定 key */
   key: string
-  /** 真正的数据源（首页是语言包请求） */
-  fetcher: () => Promise<T>
+  /** 真正的数据源（首页是语言包请求）；可选 AbortSignal 用于失效 / 取消在途请求 */
+  fetcher: (signal?: AbortSignal) => Promise<T>
   /** 再次 onShow 时是否后台静默刷新（默认 true） */
   revalidateOnShow?: boolean
 }
@@ -44,9 +44,20 @@ export interface UseKeepAliveDataResult<T> {
   invalidate: () => void
 }
 
-export function useKeepAliveData<T>(
+export interface KeepAliveDataController<T> extends UseKeepAliveDataResult<T> {
+  /** 生命周期桥：首次挂载触发前台加载（idempotent） */
+  start: () => void
+  /** 生命周期桥：onShow 重入时决定是否后台刷新 / 重新加载 */
+  handleShow: () => void
+}
+
+/**
+ * keep-alive 数据层的纯状态核心（不注册 wevu 生命周期，便于单测直接驱动 load /
+ * invalidate / refresh）。生命周期接入见下方 `useKeepAliveData`。
+ */
+export function createKeepAliveData<T>(
   options: UseKeepAliveDataOptions<T>,
-): UseKeepAliveDataResult<T> {
+): KeepAliveDataController<T> {
   // 会话代数：clearKeepAlive 之后，本页在途请求的迟到写入会被丢弃。
   const generation = getKeepAliveGeneration()
   const cached = readKeepAlive<T>(options.key)
@@ -56,7 +67,21 @@ export function useKeepAliveData<T>(
   const refreshing = ref(false)
 
   let started = false
+  let showCount = 0
   let inFlight: Promise<void> | null = null
+  /** 请求代数：invalidate 自增，旧请求（即使忽略 AbortSignal）的迟到结果被丢弃 */
+  let requestSeq = 0
+  let activeController: AbortController | null = null
+
+  function createAbortController(): AbortController | null {
+    try {
+      // appPrelude.webRuntime 在构建期注入 AbortController（Node 单测同样提供）
+      // eslint-disable-next-line mini-program/no-implicit-runtime-polyfill -- weapp.appPrelude.webRuntime 注入
+      return typeof AbortController === 'function' ? new AbortController() : null
+    } catch {
+      return null
+    }
+  }
 
   async function run(background: boolean): Promise<void> {
     if (inFlight) return inFlight
@@ -68,15 +93,26 @@ export function useKeepAliveData<T>(
       errorMessage.value = ''
     }
 
+    const seq = ++requestSeq
+    const controller = createAbortController()
+    activeController = controller
     refreshing.value = true
     inFlight = (async () => {
+      const isStale = () => seq !== requestSeq || controller?.signal.aborted === true
+
       try {
-        const next = await options.fetcher()
+        const next = await options.fetcher(controller?.signal)
+        // 已失效 / 已被新请求取代：不写内存 data、不写缓存、不改状态
+        if (isStale()) return
+        // 会话边界（clearKeepAlive）之后：同样丢弃迟到结果
+        if (generation !== getKeepAliveGeneration()) return
         data.value = next
         writeKeepAlive(options.key, next, generation)
         status.value = 'success'
         errorMessage.value = ''
       } catch (error) {
+        if (isStale()) return
+        if (generation !== getKeepAliveGeneration()) return
         const message = error instanceof Error ? error.message : String(error)
         if (data.value === undefined) {
           status.value = 'error'
@@ -86,8 +122,12 @@ export function useKeepAliveData<T>(
           errorMessage.value = message
         }
       } finally {
-        refreshing.value = false
-        inFlight = null
+        // 旧请求不得清掉新请求的 inFlight / refreshing 状态
+        if (seq === requestSeq) {
+          refreshing.value = false
+          inFlight = null
+          activeController = null
+        }
       }
     })()
 
@@ -108,12 +148,7 @@ export function useKeepAliveData<T>(
     void load()
   }
 
-  // onMounted 覆盖 headless / 组件挂载；onShow 覆盖 tab 切回与页面重入。
-  // 首次显示可能先走 onShow 再走 onMounted（页面生命周期顺序随宿主不同）：
-  // `started` 保证只发一次；onShow 的**第一次**不触发后台刷新，避免刚加载完
-  onMounted(start)
-  let showCount = 0
-  onShow(() => {
+  function handleShow(): void {
     showCount += 1
     if (!started) {
       start()
@@ -125,7 +160,7 @@ export function useKeepAliveData<T>(
       return
     }
     if (options.revalidateOnShow !== false) void refresh()
-  })
+  }
 
   return {
     data,
@@ -134,12 +169,43 @@ export function useKeepAliveData<T>(
     refreshing,
     load,
     refresh,
+    start,
+    handleShow,
     invalidate() {
+      // 推进请求代数并中止在途 fetch：迟到响应（即使 fetcher 忽略 signal）也不会
+      // 重填已失效的数据 / 缓存。
+      requestSeq += 1
+      activeController?.abort()
+      activeController = null
+      inFlight = null
+      refreshing.value = false
       invalidateKeepAlive(options.key)
       data.value = undefined
       status.value = 'loading'
       errorMessage.value = ''
     },
+  }
+}
+
+export function useKeepAliveData<T>(
+  options: UseKeepAliveDataOptions<T>,
+): UseKeepAliveDataResult<T> {
+  const controller = createKeepAliveData(options)
+
+  // onMounted 覆盖 headless / 组件挂载；onShow 覆盖 tab 切回与页面重入。
+  // 首次显示可能先走 onShow 再走 onMounted（页面生命周期顺序随宿主不同）：
+  // `started` 保证只发一次；onShow 的**第一次**不触发后台刷新，避免刚加载完
+  onMounted(controller.start)
+  onShow(controller.handleShow)
+
+  return {
+    data: controller.data,
+    status: controller.status,
+    errorMessage: controller.errorMessage,
+    refreshing: controller.refreshing,
+    load: controller.load,
+    refresh: controller.refresh,
+    invalidate: controller.invalidate,
   }
 }
 

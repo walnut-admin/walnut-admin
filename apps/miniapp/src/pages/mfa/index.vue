@@ -37,6 +37,10 @@ interface WdInputEvent {
   detail?: { value?: string }
 }
 
+interface WdSwitchEvent {
+  detail?: { value?: boolean }
+}
+
 const { themeClass } = useTheme()
 usePageTitle('miniapp.mfa.title', '二次验证')
 
@@ -74,6 +78,8 @@ const {
   phase,
   available,
   method,
+  trusted,
+  canTrustDevice,
   error,
   errorCode,
   sessionEnded,
@@ -81,17 +87,28 @@ const {
   load,
   setMethod,
   setCode,
+  setTrusted,
   submit,
   dispose,
 } = controller
 
 const pageTitle = computed(() => t('miniapp.mfa.title', '二次验证'))
-const pageSubtitle = computed(() => t('miniapp.mfa.subtitle', '管理员账号需要完成第二因子验证'))
+const pageSubtitle = computed(() => t('miniapp.mfa.subtitle', '当前账号需要完成第二因子验证'))
 const totpLabel = computed(() => t('miniapp.mfa.totp', '动态验证码'))
 const backupLabel = computed(() => t('miniapp.mfa.backup', '备用码'))
 const totpHint = computed(() => t('miniapp.mfa.totpHint', '打开身份验证器，输入当前 6 位动态码。'))
 const backupHint = computed(() =>
   t('miniapp.mfa.backupHint', '输入绑定 MFA 时生成的备用码（12 位，可带分隔符）。'),
+)
+const trustedLabel = computed(() => t('miniapp.mfa.trusted.label', '信任此设备（默认 30 天）'))
+const trustedHint = computed(() =>
+  t(
+    'miniapp.mfa.trusted.hint',
+    '开启后当前设备在信任期内（默认 30 天，以服务端策略为准）无需再次输入动态码；仅动态验证码验证可开启，请勿在公共设备开启。',
+  ),
+)
+const backupTrustedHint = computed(() =>
+  t('miniapp.mfa.trusted.backupUnsupported', '备用码验证不支持信任此设备。'),
 )
 const loadingLabel = computed(() => t('miniapp.mfa.loading', '正在获取 MFA 状态…'))
 const verifyLabel = computed(() =>
@@ -101,7 +118,10 @@ const retryLabel = computed(() => t('miniapp.mfa.retry', '重试'))
 const reloginLabel = computed(() => t('app.user.relogin', '重新登录'))
 const homeLabel = computed(() => t('miniapp.mfa.backHome', '返回首页'))
 const unavailableLabel = computed(() =>
-  t('miniapp.mfa.unavailable', '当前账号未绑定可用的 TOTP，请先在管理端完成 MFA 绑定。'),
+  t(
+    'miniapp.mfa.unavailable',
+    '当前账号未绑定可用的 TOTP，请先在账号中心（Web / App）完成 MFA 绑定。',
+  ),
 )
 const verifiedLabel = computed(() => t('miniapp.mfa.verified', '验证成功，正在返回…'))
 const sessionEndedHint = computed(() =>
@@ -131,6 +151,10 @@ function selectMethod(next: MfaMethod) {
   if (method.value === next) return
   setMethod(next)
   inputValue.value = ''
+}
+
+function handleTrustChange(event: WdSwitchEvent) {
+  setTrusted(event?.detail?.value === true)
 }
 
 function handleSubmit() {
@@ -217,6 +241,19 @@ const canRetry = computed(() => statusState.value === 'failed' && !sessionEnded.
         />
         <text class="mfa__hint">{{ method === 'totp' ? totpHint : backupHint }}</text>
 
+        <view v-if="canTrustDevice" class="mfa__trust">
+          <view class="mfa__trust-row">
+            <text class="mfa__trust-label">{{ trustedLabel }}</text>
+            <wd-switch
+              :model-value="trusted"
+              :disabled="phase === 'verifying'"
+              @change="handleTrustChange"
+            />
+          </view>
+          <text class="mfa__hint">{{ trustedHint }}</text>
+        </view>
+        <text v-else class="mfa__hint">{{ backupTrustedHint }}</text>
+
         <view class="mfa__actions">
           <wd-button
             type="primary"
@@ -292,6 +329,25 @@ const canRetry = computed(() => statusState.value === 'failed' && !sessionEnded.
   border-color: var(--app-primary, #4f6ef7);
   color: var(--app-primary, #4f6ef7);
   font-weight: 600;
+}
+
+.mfa__trust {
+  margin-top: 24rpx;
+  padding: 20rpx 24rpx;
+  border: 1rpx solid var(--app-border);
+  border-radius: 16rpx;
+}
+
+.mfa__trust-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24rpx;
+}
+
+.mfa__trust-label {
+  color: var(--app-text);
+  font-size: 26rpx;
 }
 
 .mfa__actions {

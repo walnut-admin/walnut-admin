@@ -66,6 +66,24 @@ describe('hmac-sha256（RFC 4231 向量）', () => {
       ),
     ).toBe('9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2')
   })
+
+  it('用例 8：64 字节 key 恰等于 block size，按原样使用（生产 signKey UTF-8 恰为 64 字节）', () => {
+    expect(hmacSha256Hex('boundary', repeatByte(0x0b, 64))).toBe(
+      'ed9fcf831879b0334eb8680861331b8e6fc144881818fe12200d1127275e0fb7',
+    )
+  })
+
+  it('用例 9：65 字节 key 超过 block size，先 SHA-256（与 64 字节成对锁 > 阈值）', () => {
+    expect(hmacSha256Hex('boundary', repeatByte(0x0b, 65))).toBe(
+      '3288ffa348abfa666d98b69361c6b2f2d9eb39d31576581bf893c3457a43387b',
+    )
+  })
+
+  it('用例 10：64 字符 hex signKey（生产形态，hex(authSessionKeyHash)）', () => {
+    expect(hmacSha256Hex('walnut-mini', '0123456789abcdef'.repeat(4))).toBe(
+      '3ca2b3dc8045c40cc3788e3ff809bdba5ba7392eb1831ca9fb2bb9dc55692a92',
+    )
+  })
 })
 
 describe('hmac-sha256（小程序签名原文向量，Node crypto 生成）', () => {

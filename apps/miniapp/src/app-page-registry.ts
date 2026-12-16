@@ -152,6 +152,16 @@ const REGISTRY: readonly MiniAppPageEntry[] = [
     requiresAuth: true,
     titleKey: 'miniapp.mfa.title',
   },
+  {
+    // 登录页《用户协议》/《隐私政策》web-view 页：仅在构建期配置了 https 协议地址后
+    // 由登录页 navigateTo 打开；未配置时登录页不渲染链接，本页仅保留安全文字兜底。
+    pageKey: 'miniapp/legal',
+    route: 'pages/legal/index',
+    kind: 'hidden',
+    fallbackTitle: '协议与政策',
+    requiresAuth: false,
+    titleKey: 'miniapp.legal.title',
+  },
 ]
 
 /** 全量页面（`defineAppJson.pages` 的唯一来源）。 */

@@ -15,15 +15,60 @@ import { OTP_RESEND_SECONDS } from '@/api/otp'
 export const OTP_CHANNELS: readonly IOtpType[] = [OtpType.SMS, OtpType.EMAIL]
 
 /**
- * 用户协议 / 隐私政策的静态 URL（登录页同目录常量，B3 先留空）。
- *
- * 计划 §3.12 要求「不把 404 链接放进必选 checkbox」：没有可达 URL 时页面只展示
- * 《用户协议》《隐私政策》文字，不渲染可点链接；owner 提供正式地址后填这里即可。
+ * 用户协议 / 隐私政策链接：构建期 env 配置（`VITE_MINIAPP_USER_AGREEMENT_URL` /
+ * `VITE_MINIAPP_PRIVACY_POLICY_URL`），只接受 https 绝对地址。
+ * 未配置 / 非法值 → 空串：登录页只展示文字，不渲染可点链接（不把 404/坏链接放进
+ * 必选 checkbox）；配置后打开 `pages/legal` 的 web-view 页（需微信后台登记业务域名）。
  */
-export const LOGIN_AGREEMENT_URLS = {
-  userAgreement: '',
-  privacyPolicy: '',
-} as const
+export type LoginAgreementKind = 'userAgreement' | 'privacyPolicy'
+
+export const LOGIN_AGREEMENT_KINDS: readonly LoginAgreementKind[] = [
+  'userAgreement',
+  'privacyPolicy',
+]
+
+export interface LoginAgreementUrls {
+  userAgreement: string
+  privacyPolicy: string
+}
+
+export function isLoginAgreementKind(value: unknown): value is LoginAgreementKind {
+  return value === 'userAgreement' || value === 'privacyPolicy'
+}
+
+/** 校验并归一化一个协议 URL：仅 https、无凭据段、必须带主机名，否则回落空串。 */
+export function resolveLoginAgreementUrl(raw: string | undefined | null): string {
+  if (typeof raw !== 'string') return ''
+  const trimmed = raw.trim()
+  if (trimmed === '') return ''
+
+  try {
+    // appPrelude.webRuntime 在构建期注入 URL（服务端/单测运行期同样提供）
+    // eslint-disable-next-line mini-program/no-implicit-runtime-polyfill -- weapp.appPrelude.webRuntime 注入
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'https:') return ''
+    if (parsed.username !== '' || parsed.password !== '') return ''
+    if (parsed.hostname === '') return ''
+    return parsed.toString()
+  } catch {
+    return ''
+  }
+}
+
+export function resolveLoginAgreementUrls(input: {
+  userAgreement?: string | undefined
+  privacyPolicy?: string | undefined
+}): LoginAgreementUrls {
+  return {
+    userAgreement: resolveLoginAgreementUrl(input.userAgreement),
+    privacyPolicy: resolveLoginAgreementUrl(input.privacyPolicy),
+  }
+}
+
+export const LOGIN_AGREEMENT_URLS: LoginAgreementUrls = resolveLoginAgreementUrls({
+  userAgreement: import.meta.env.VITE_MINIAPP_USER_AGREEMENT_URL,
+  privacyPolicy: import.meta.env.VITE_MINIAPP_PRIVACY_POLICY_URL,
+})
 
 export interface OtpChannelView {
   type: IOtpType

@@ -94,6 +94,24 @@ beforeAll(async () => {
           statusCode: 200,
           response: () => JSON.stringify(AUTH_CAPABILITIES_RESPONSE),
         },
+        {
+          // 个人资料表单在 onShow 读取 GET /system/user/me/profile（app realm 自助）。
+          url: /\/system\/user\/me\/profile$/,
+          method: 'GET',
+          statusCode: 200,
+          response: () =>
+            JSON.stringify({
+              code: WalnutAdminConstAppResponseCode.SUCCESS,
+              msg: 'ok',
+              data: {
+                id: 'user-1',
+                userName: 'tester',
+                nickName: 'Tester',
+                description: '',
+                age: null,
+              },
+            }),
+        },
       ],
     },
   })

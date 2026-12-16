@@ -77,7 +77,7 @@ apps/miniapp/
    ├─ app.vue                   # defineAppJson(pages / tabBar / window) + 全局样式入口
    ├─ app.css                   # @import 'tailwindcss' + 全局基线
    ├─ app-page-registry.ts      # 构建期页面 / tab 成员真源（app.vue 相对导入）
-   ├─ pages/{home,components,profile,about,login,scan,mfa}/index.vue
+   ├─ pages/{home,components,profile,about,login,scan,mfa,legal}/index.vue
    ├─ custom-tab-bar/           # tabBar.custom 的约定入口（index.vue + index.wxss）
    ├─ navigation/               # 权限 matcher / 投影纯函数 / 页面访问守卫 / 运行期投影与 tabBar 同步
    ├─ i18n/                     # 运行期语言包、chrome 本地化、主题
@@ -158,6 +158,12 @@ automator 也按同样方式打开应用根目录。
   失败。按环境轮换 secret 时要在对应 `.env.*` 覆盖该值。
 - `src/**` 不硬编码 base：axios 实例只在 `src/http/axios-client.ts` 读一次
   `import.meta.env.VITE_MINIAPP_API_BASE_URL`，页面展示的也是这个构建期值。
+- 登录页协议链接：`VITE_MINIAPP_USER_AGREEMENT_URL` / `VITE_MINIAPP_PRIVACY_POLICY_URL` 是
+  可选构建期 env，只接受 https 绝对地址（无凭据段）；留空时登录页只展示《用户协议》
+  《隐私政策》文字、不渲染可点链接。配置后点击进入 `pages/legal` web-view 页（只认
+  `kind` 枚举，不从 query 读任意 URL）。**外部协议正文与微信业务域名白名单是部署前置**：
+  域名必须在微信公众平台「开发管理 → 业务域名」登记，否则 web-view 无法打开；未登记前保持
+  留空即可继续使用文字兜底。
 
 `project.config.json` 的 `setting.urlCheck: false` **仅限开发期**直连本机后端：
 
