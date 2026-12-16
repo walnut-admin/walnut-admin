@@ -17072,6 +17072,22 @@
     "updated_at": "2026-12-16T00:00:00.000Z"
   },
   {
+    "id": "002056eb-40cb-4611-b7c1-3fe7234bbbf9",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "sys.authPolicy.source.realmFloor",
+    "value": "域下限",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8902d338-a6c7-4fee-8546-a1f47dbf7cc8",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "sys.authPolicy.source.realmFloor",
+    "value": "Realm floor",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
     "id": "3f48a57c-3350-5294-ac3e-3c4591bbaa52",
     "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
     "key": "sys.authPolicy.enabled",
@@ -23886,5 +23902,1093 @@
     "value": "Unchanged",
     "created_at": "2026-12-16T00:00:00.000Z",
     "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d2c7bce8-c4b5-55bf-aa0a-40cd0d10ce14",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.base.age",
+    "value": "年龄",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ded27ccf-4a77-56ef-b28e-e229039630a0",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.base.age",
+    "value": "Age",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5e8f7bbe-1b50-5ed5-9846-1f5fb1bb2589",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.account.ageRange",
+    "value": "年龄需为 {min}-{max} 的整数，可留空。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d85b2af6-13e4-5dc6-9d69-6bfc578b139e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.account.ageRange",
+    "value": "Age must be an integer between {min} and {max}, or empty.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "39ef6ac9-6f7f-5ada-9856-a2b4b2bb720e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.title",
+    "value": "账号绑定",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d6c4e4f6-46cc-5583-9f4b-ef534634f5a6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.title",
+    "value": "Linked accounts",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cc1623ed-579c-586d-962c-b4331f72551f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.description",
+    "value": "管理已绑定的邮箱、手机号与第三方登录身份。绑定新身份需先完成验证码校验。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "41b62463-1a13-58e9-aa0c-f72fae01fbca",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.description",
+    "value": "Manage linked email, phone and third-party identities. Binding requires verification proof.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2dce5acf-316b-5f81-8e23-5468a4460073",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.loadFailed",
+    "value": "加载账号绑定状态失败，请稍后重试。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8af3399b-8011-5897-b7bf-efb3fe2f6d02",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.loadFailed",
+    "value": "Failed to load linked accounts. Please try again.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cf767c04-6286-5ad0-9099-e2828676e7bf",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.bound",
+    "value": "已绑定",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "28e817fe-d8cb-529b-9eda-50d38119a688",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.bound",
+    "value": "Linked",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "1be5df6f-a620-5ff5-96c1-339dc1c202fa",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.unbound",
+    "value": "未绑定",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2255102a-35e7-5034-8acf-ff1e01b41c66",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.unbound",
+    "value": "Not linked",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8fb0d2e1-cb91-5c8b-9777-0c372c367c14",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.unverified",
+    "value": "待验证",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6b86d14b-2c4c-52a7-b8cc-287536515b87",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.unverified",
+    "value": "Unverified",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "02831307-eb96-59ab-ab24-27196d1e11a9",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.bind",
+    "value": "绑定",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "47599461-d246-51f4-afc1-93931b44b2b6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.bind",
+    "value": "Link",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "61541a0e-02f0-56c5-9f7c-e81b4d9c09c5",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.rebind",
+    "value": "重新绑定",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7c4f85b9-ad3b-5028-a399-1d2c7e3d4e69",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.rebind",
+    "value": "Relink",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6c106559-3e95-5ffb-bfba-2a10884a9fea",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.unbind",
+    "value": "解绑",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f10a5a5d-1b38-5ec2-9ef3-58daeb70e149",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.unbind",
+    "value": "Unlink",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e931c65b-fb55-58ae-8509-c9bcd2cc5605",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.dialogTitle",
+    "value": "绑定 {type}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "743b70f1-2904-58aa-b828-3d6a44910dd6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.dialogTitle",
+    "value": "Link {type}",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a26bd865-8e61-5fa8-8570-8f705d64efa6",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.identifier",
+    "value": "账号标识",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9efd46e2-0d66-505c-88eb-040682c1a233",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.identifier",
+    "value": "Identifier",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c50565d5-33d6-5c1d-8e0f-78d96fa4b45f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.code",
+    "value": "验证码",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3a4c7ec9-a764-5582-9960-2d0d87ddc029",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.code",
+    "value": "Verification code",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "47853e69-f280-5030-9722-774e7b19d690",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.sendCode",
+    "value": "发送验证码",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "84c68c4e-d82e-5333-9c46-7d0eb2aa055e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.sendCode",
+    "value": "Send code",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ea97cf8a-0eb2-5163-8596-6d698c480e4c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.codeSent",
+    "value": "验证码已发送，请查收。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2e0ff1c5-5ffc-527e-8478-2aa56a3ff425",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.codeSent",
+    "value": "Verification code sent.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4dfedaf2-0e72-55a3-923b-4cd39a4757e7",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.bindSubmit",
+    "value": "确认绑定",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5a2fe6e7-5a68-5f77-b1a5-cc4b53eabc00",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.bindSubmit",
+    "value": "Confirm link",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2ecffcd0-0e2d-5a5b-b769-927bc303abe0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.bindSuccess",
+    "value": "身份绑定成功。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dcf2112e-2032-5636-a82e-37ba7943b753",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.bindSuccess",
+    "value": "Identity linked.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4c12da61-ca48-5751-9ecc-d21579dd0ac1",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.bindFailed",
+    "value": "绑定失败，请检查验证码或稍后重试。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7883f064-3d0e-5fea-bf4d-a250d4705a2c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.bindFailed",
+    "value": "Failed to link identity. Check the code or try again later.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "00b99be5-b550-5dcc-8c41-8cd9da0e805f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.unbindConfirm",
+    "value": "确定要解绑该身份吗？解绑后该标识将无法用于登录。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5a5e9bd8-9f69-5d28-9132-7dde06f89df4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.unbindConfirm",
+    "value": "Unlink this identity? It will no longer be usable for sign-in.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9619f880-17d4-5634-bcd4-a54df910b4e6",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.unbindSuccess",
+    "value": "身份已解绑。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d95eca57-050b-5802-872f-77425d30d3ad",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.unbindSuccess",
+    "value": "Identity unlinked.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e6ebf96a-702e-5e4a-b9fc-59713c5165fb",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.identity.unbindFailed",
+    "value": "解绑失败，请完成安全验证或稍后重试。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5ec2cd8e-621b-5e83-8a87-6084805db28f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.identity.unbindFailed",
+    "value": "Failed to unlink. Complete security verification or try again later.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "72cd3f83-69fc-5218-a48f-5069b42830c9",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.oauth.title",
+    "value": "第三方账号",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "819704e9-8b61-592f-963b-8756abc8ed87",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.oauth.title",
+    "value": "Third-party accounts",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "fe422000-c5f9-5104-8b96-97ed3d1dde8f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.oauth.description",
+    "value": "已关联的第三方登录身份；解绑需完成安全验证。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "66990662-c1ad-53ee-955b-bfcf624d006c",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.oauth.description",
+    "value": "Linked third-party sign-in identities; unlinking requires security verification.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0c49a71f-29c6-5de0-a413-8c881f4ac423",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.oauth.empty",
+    "value": "暂未关联第三方账号",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "61568708-b9bb-52df-9c7d-9318e59aaf8d",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.oauth.empty",
+    "value": "No linked third-party accounts",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "51ccbd5b-f850-5df3-ad8f-b03036e9a235",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.oauth.google",
+    "value": "Google",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "466c5abf-b534-53fe-a482-132203d2759e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.oauth.google",
+    "value": "Google",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "84361f31-fc2d-5456-b8f7-0ebe993cb2cc",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.oauth.github",
+    "value": "GitHub",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0b998f28-8688-5816-92a8-d524fb265e07",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.oauth.github",
+    "value": "GitHub",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f3cff1b3-f1ce-594c-a9a0-a488e1934fb2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.oauth.gitee",
+    "value": "Gitee",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "9b7bcd24-2148-53be-8b22-3b7a186427af",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.oauth.gitee",
+    "value": "Gitee",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f6e60edf-e2c1-5766-8972-96312eb6de3c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.oauth.unbind",
+    "value": "解绑",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5e03cfce-7973-5624-8df7-8366e6ad8f35",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.oauth.unbind",
+    "value": "Unlink",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8d642bf1-b9e2-528d-8759-b1f5fe29734a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.oauth.unbindConfirm",
+    "value": "确定要解绑该第三方账号吗？解绑后该第三方账号将无法用于登录。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "887fc022-27b0-5a96-8d42-534d37e280a9",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.oauth.unbindConfirm",
+    "value": "Unlink this third-party account? It will no longer be usable for sign-in.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3ebc38ad-8001-5a40-b978-2912c207d47f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.oauth.unbindSuccess",
+    "value": "第三方账号已解绑。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a6786e2c-2dd6-55fa-95fb-b32b945150a1",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.oauth.unbindSuccess",
+    "value": "Third-party account unlinked.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ab4aa018-a661-57ff-af28-11ef94b05b6c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.oauth.unbindFailed",
+    "value": "解绑失败，请完成安全验证或稍后重试。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "01e19497-0e50-5cb7-9591-a0639ba9ee72",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.oauth.unbindFailed",
+    "value": "Failed to unlink. Complete security verification or try again later.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "88646fd4-f518-522c-8b09-8cd00e0661ca",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.title",
+    "value": "二次验证（MFA）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "85dba301-e2c3-56e0-881e-6b781992cede",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.title",
+    "value": "Two-factor authentication",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "edb36335-889f-5660-b6e1-883ccc5b6439",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.description",
+    "value": "管理 TOTP 与 WebAuthn 二次验证因子；绑定前需通过口令或验证码再认证。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6d4c2e07-b1f0-5a24-9be1-003d06a2da0f",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.description",
+    "value": "Manage TOTP and WebAuthn factors; enrollment requires re-authentication.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "159b0e8f-909c-57a4-aa78-2263338b69f4",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.bound",
+    "value": "已绑定",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4f5e26e0-8ed7-5e62-a079-f34a6d1aee02",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.bound",
+    "value": "Bound",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cc0e6b31-1e2b-5b65-913c-7fdc64e8b4a2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.unbound",
+    "value": "未绑定",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "eee24ddb-27bf-526f-b90a-6c8166267b23",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.unbound",
+    "value": "Not bound",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "934b98bb-762f-5eb1-90de-cbedaae87b09",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.bind",
+    "value": "绑定",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "31dd23de-e843-548f-9765-69c421f622e0",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.bind",
+    "value": "Bind",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "12499092-2df0-5775-8ba8-7e333466840e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.unbind",
+    "value": "解绑",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a54dcd25-6bd2-5301-83c0-1de0de2e4778",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.unbind",
+    "value": "Unbind",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "eb12fe9d-3994-5642-9b56-3f13ebd2b1eb",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.unbindConfirm",
+    "value": "确定要解绑该 MFA 因子吗？解绑后二次验证能力将减弱。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "e10828f3-3e7d-52d4-b411-8b70f185bd29",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.unbindConfirm",
+    "value": "Unbind this MFA factor? Two-factor protection will be reduced.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c0f4a3a7-3634-52fb-bd40-ab3ae2d30375",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.unbindSuccess",
+    "value": "MFA 因子已解绑。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d3e792d5-d2ef-55eb-8a31-c5670ea503bf",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.unbindSuccess",
+    "value": "MFA factor unbound.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3859e4b8-2f63-5b42-bf3d-c0c5869bf5c4",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.unbindFailed",
+    "value": "解绑失败，请完成安全验证或稍后重试。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "3f50a0cb-f58f-5647-ad4f-b8a971f6fa7a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.unbindFailed",
+    "value": "Failed to unbind. Complete security verification or try again later.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a0bd6ade-8a71-5af2-9c14-9cf2f3f36b6c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.loadFailed",
+    "value": "加载 MFA 状态失败，请稍后重试。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "edc1d1e7-a866-5818-b7d3-8d9111076f46",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.loadFailed",
+    "value": "Failed to load MFA status. Please try again.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "eee47633-8ca6-53e7-ae85-5eb981feba71",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.setupHint",
+    "value": "绑定 TOTP 需要先通过已验证邮箱/手机或当前口令完成再认证。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d5df8396-6413-5da1-99c1-6c4e927dabbf",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.setupHint",
+    "value": "TOTP enrollment requires re-authentication with a verified email/phone or current password.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "77349e19-e76d-5319-b1ff-7c0afc370747",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.credentialEmpty",
+    "value": "暂无 WebAuthn 凭证",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2e9bcbd1-3060-5735-ac8f-c778c7df1fe5",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.credentialEmpty",
+    "value": "No WebAuthn credentials",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "d4f9d1ee-b4f5-51c8-bc9c-26f1f6f4c154",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.credentialUnbind",
+    "value": "解绑凭证",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "45692e55-855d-52c3-8814-d35129923aff",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.credentialUnbind",
+    "value": "Unbind credential",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "273bef5d-bf19-5ebf-8d2e-94e4d6c1dd5f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.credentialUnbindConfirm",
+    "value": "确定要解绑 WebAuthn 凭证「{name}」吗？",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "55843643-b567-5c93-bfec-663ddec61aca",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.credentialUnbindConfirm",
+    "value": "Unbind WebAuthn credential \"{name}\"?",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "8c35d1f3-4d5a-5ebd-a6a5-31cdeed4fbb9",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.base.cancel",
+    "value": "取消",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "77d1c8af-9f55-50f5-affb-e38899a175c9",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.base.cancel",
+    "value": "Cancel",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "13a68480-8853-4936-89e7-d7026abae34a",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.totp.regenerate.action",
+    "value": "重新生成备用码",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5f4a6d6b-c9dd-4a7e-940f-d3fbaa955b99",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.totp.regenerate.action",
+    "value": "Regenerate backup codes",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c2da2df9-0f81-41c4-ba05-f41d96723fbd",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.totp.regenerate.title",
+    "value": "重新生成备用码",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "7bb82fc2-2dc5-424c-83d3-e8b0173c61c5",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.totp.regenerate.title",
+    "value": "Regenerate Backup Codes",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2561a076-cd2a-4627-8b6e-c797d1b84af0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.totp.regenerate.tip",
+    "value": "验证当前动态码或一枚未使用的备用码后，将生成一组新的备用码；旧备用码会立即失效。系统不会再次显示旧密钥或二维码。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "cab969a5-c473-485c-bca9-2aa91cdbfcdc",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.totp.regenerate.tip",
+    "value": "Verify your current authenticator code or an unused backup code to generate a new set. All old backup codes will be invalidated immediately; old secrets and QR codes are never shown again.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ee804de3-0093-4438-8595-5e6dd1d22ca0",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.totp.regenerate.proofLabel",
+    "value": "当前动态码或备用码",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "5b230a22-adfd-4647-b8b4-bb4cb6be1ec4",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.totp.regenerate.proofLabel",
+    "value": "Current authenticator code or backup code",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "6c6f1172-d9e6-4bde-879c-42b8c60a20c3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.totp.regenerate.proofPlaceholder",
+    "value": "000000 或 XXXX-XXXX-XXXX",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ab6b7b50-3d21-4e7a-9fdd-60faff6744a1",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.totp.regenerate.proofPlaceholder",
+    "value": "000000 or XXXX-XXXX-XXXX",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c5203210-c8d5-4153-b42d-0ddc786eed4f",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.totp.regenerate.proofHint",
+    "value": "支持 6 位动态码或 12 位备用码（可带分隔符）。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "a384f5fd-c282-4c41-b277-3b1550c13842",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.totp.regenerate.proofHint",
+    "value": "Enter the 6-digit code or a 12-character backup code.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c950cd59-068d-4d9f-b0dc-8f8fce2f6a6e",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.totp.regenerate.proofInvalid",
+    "value": "请输入当前 6 位动态码或 12 位备用码。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "daa2bec7-ed0f-477e-b1db-384fac8f94f6",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.totp.regenerate.proofInvalid",
+    "value": "Enter the 6-digit authenticator code or a 12-character backup code.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "af82be63-7e64-4a42-85ed-ffe7586806df",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.totp.regenerate.submit",
+    "value": "生成新备用码",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ce94786d-1240-49fa-a514-e9467fd3660a",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.totp.regenerate.submit",
+    "value": "Generate New Codes",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "0805df85-88fc-44f2-8987-210a3222501b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.totp.regenerate.newCodesTitle",
+    "value": "新的备用码（仅展示一次）",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "87408237-fac5-418f-a19f-c735efcaa2ec",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.totp.regenerate.newCodesTitle",
+    "value": "New backup codes (shown once)",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "b6cd002e-ed2f-4ecb-aafb-3b4bedf49686",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.totp.regenerate.newCodesHint",
+    "value": "请立即保存这些备用码；关闭窗口后将无法再次查看。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "c00409c2-0b2d-4c11-abfb-a04a80e8be94",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.totp.regenerate.newCodesHint",
+    "value": "Save these backup codes now; they cannot be viewed again after closing.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "dfa2a3be-1869-42e5-be3e-91dee2f82951",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.totp.regenerate.done",
+    "value": "我已知悉",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "058ef7da-141c-4b01-8115-3d9011a85709",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.totp.regenerate.done",
+    "value": "Done",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "ecab5d93-9604-4985-aab7-22b178dd190c",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.totp.regenerate.copyFailed",
+    "value": "复制失败，请手动选择备用码保存。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "4121a7c4-c569-484e-a647-fa766f450830",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.totp.regenerate.copyFailed",
+    "value": "Copy failed. Please select and save the codes manually.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "f8ab9307-ac5d-4114-9471-20353b885643",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "mfa.totp.recovery.hint",
+    "value": "身份验证器丢失？请通过“换绑”重新绑定（解绑 + 再认证 + 绑定）；系统不会再次显示旧密钥或二维码。",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "da482ffa-9b7b-42cb-9b04-4f5b6367c190",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "mfa.totp.recovery.hint",
+    "value": "Lost your authenticator? Use Rebind (unbind + reauth + bind); the old secret and QR code are never shown again.",
+    "created_at": "2026-12-16T00:00:00.000Z",
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "07a85038-e066-48ec-8f48-64a37879b24b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.enabled",
+    "value": "已启用",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "87fae0c5-9696-4a8a-b757-1501fc504f5e",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.enabled",
+    "value": "Enabled",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "fdd8d31f-3d2d-46f9-aa2f-fd5c9e047ad2",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.disabled",
+    "value": "已停用",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "6c411be5-af36-443d-8d66-12b35f1d66bd",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.disabled",
+    "value": "Disabled",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "c33c5924-68c1-4c67-97c7-470f3bd1f2b3",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.enable",
+    "value": "启用",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "ee3abbba-4618-4ff9-a67f-fd6f59ea2f9b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.enable",
+    "value": "Enable",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "c72137d5-43c7-45c2-9a20-bbecf485bd44",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.disable",
+    "value": "停用",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "c46ac647-b286-425c-b6e3-da9acf447015",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.disable",
+    "value": "Disable",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "60101151-e7da-491c-a362-51e73aae472b",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.enableConfirm",
+    "value": "确定要启用 TOTP 二次验证吗？",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "9812fb08-30e7-4db0-bfb9-986ac410d3da",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.enableConfirm",
+    "value": "Enable TOTP two-factor authentication?",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "45b5352d-7222-48cf-adc1-f3b66c0dbbfd",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.disableConfirm",
+    "value": "确定要停用 TOTP 二次验证吗？停用后二次验证保护将减弱。",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "1389ad65-f0fd-4947-a31c-704799ac6b37",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.disableConfirm",
+    "value": "Disable TOTP two-factor authentication? Two-factor protection will be reduced.",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "0114548a-e007-4e0d-83b3-ff70fa501398",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.toggleSuccess",
+    "value": "TOTP 二次验证状态已更新。",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "ed17db29-7012-433d-8e69-280dca82de22",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.toggleSuccess",
+    "value": "TOTP two-factor status updated.",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "a8b02a8d-25ee-491b-bda3-d7b662f1a319",
+    "lang_id": "a31ee391-d5dc-58e5-9318-decda4f7e62a",
+    "key": "app.selfService.mfa.toggleFailed",
+    "value": "更新 TOTP 二次验证状态失败，请完成安全验证或稍后重试。",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
+  },
+  {
+    "id": "120d2a5a-be1d-43fa-9ef7-3273add5761b",
+    "lang_id": "caf7d119-be81-5a8c-bd5c-fa8a832dbd85",
+    "key": "app.selfService.mfa.toggleFailed",
+    "value": "Failed to update TOTP status. Complete security verification or try again later.",
+    "created_at": "2026-12-17T00:00:00.000Z",
+    "updated_at": "2026-12-17T00:00:00.000Z"
   }
 ]
