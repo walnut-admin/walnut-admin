@@ -166,6 +166,8 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
   })
 
   it('verify：错码 → 40000；对码 → 新 AT（RT 轮换）', async () => {
+    // 上一例 bind 已认领当前时间步（绑定码不可重放）；清掉防重放键后再验证正确码
+    await clearTotpReplayGuard()
     const badVerify = await api.root('POST', api.apiPath('/system/user/mfa/totp/verify'), {
       code: '000000',
       trusted: false,
@@ -190,7 +192,7 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
     expect(rows[0]?.last_used_at).not.toBeNull()
   })
 
-  it('备用码（P3-23）：错误码 40000；正确码走 verify 成功且一次性；TOTP 仍优先；列表递减', async () => {
+  it('备用码：错误码 40000；正确码走 verify 成功且一次性；TOTP 仍优先；列表递减', async () => {
     async function remainingCodes(): Promise<number> {
       const rows: Array<{ c: number }> = await api.pgDataSource.query(
         'SELECT cardinality(backup_codes_ciphertext)::int AS c FROM sys_user_mfa WHERE user_id = $1 AND type = $2',

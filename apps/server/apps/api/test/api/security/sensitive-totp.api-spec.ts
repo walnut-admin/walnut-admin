@@ -62,6 +62,11 @@ describe('C10-1：敏感操作 TOTP 全链（绑定 → 40119 → verify 错/对
       .revokePermission(fixture!.userId, api.deviceId, 'account_critical')
   }
 
+  /** 绑定码已认领当前时间步（不可重放）；独立用例复用同时间步时先清本用户防重放键 */
+  async function clearTotpReplayGuard(): Promise<void> {
+    await api.cleanupWalnutCacheKeys(`AUTH:MFA:TOTP_STEP:${fixture!.userId}`)
+  }
+
   /** 生成一枚当前有效的 TOTP（与服务端 otplib 同库同版本） */
   async function currentTotp(): Promise<string> {
     return generate({ strategy: 'totp', secret: totpSecret })
@@ -235,6 +240,7 @@ describe('C10-1：敏感操作 TOTP 全链（绑定 → 40119 → verify 错/对
   })
 
   it('verify 对码 → true + account_critical 授权键落 Redis', async () => {
+    await clearTotpReplayGuard()
     const res = await verifySensitive(await currentTotp())
     expectOk(res, 'sensitive verify with totp')
     expect(bodyOf<boolean>(res).data).toBe(true)

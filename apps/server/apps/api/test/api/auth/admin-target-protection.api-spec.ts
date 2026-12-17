@@ -87,6 +87,9 @@ describe('目标保护：非 root ALL 管理员不能操作 root 目标；root �
    * 不直接写 Redis 授权键 —— 验证链本身（含 operationType 落库）也要被覆盖。
    */
   async function grantStepUp(client: WalnutApiClient): Promise<void> {
+    // TOTP 时间步重放守卫：多例连续 step-up 会复用同一 30s 时间步，清掉本用户的
+    // 防重放键后再现算码（重放拒绝语义由 user-mfa-backup-codes spec 单独覆盖）。
+    await client.cleanupWalnutCacheKeys(`AUTH:MFA:TOTP_STEP:${rootActorFixture.userId}`)
     const res = await client.root('POST', client.apiPath('/security/sensitive/verify'), {
       level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
       operationType: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,

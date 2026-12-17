@@ -41,7 +41,7 @@ function createService(deleteCount: number) {
  * 40401 / 解密失败）永远验不过 —— 用户被卡在验证弹窗里。判据与 verify 读取口径同源：
  * 走 `findTotpWithSecretByUserId`（status=true + addSelect secret），secret 为空即视为未启用。
  */
-describe('isTotpEnabled：status=true 且 secret 非空才算启用（P3-3）', () => {
+describe('isTotpEnabled：status=true 且 secret 非空才算启用', () => {
   function createTotpEnabledService(row: { totpSecretCiphertext: string | null } | null) {
     const findTotpWithSecretByUserId = vi.fn(async () => row)
 
@@ -154,7 +154,7 @@ describe('备用码耗尽 / 停用最后一个因子：同步 mfa_setup ', () =>
       createVerifyService({ enabledTypeCount: 0 })
 
     await expect(service.verifyTotpOrBackupCode(USER_ID, 'ABCD-EFGH-IJKL', EM)).resolves.toBe(
-      undefined,
+      'backup',
     )
 
     expect(totpRow.status).toBe(false)

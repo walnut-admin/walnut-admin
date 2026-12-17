@@ -31,7 +31,7 @@ import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
 const REGENERATE_PATH = '/system/user/mfa/totp/backup-codes/regenerate'
 const VERIFY_PATH = '/system/user/mfa/totp/verify'
 
-describe('W-11 / AU-09：TOTP 防重放与备用码重新生成（真实 PG + Redis）', () => {
+describe('TOTP 防重放与备用码重新生成（真实 PG + Redis）', () => {
   let app: NestExpressApplication
   let api: WalnutApiClient
 
@@ -39,6 +39,7 @@ describe('W-11 / AU-09：TOTP 防重放与备用码重新生成（真实 PG + Re
   let fixture: WalnutRootUserFixture | null = null
   let secret = ''
   let initialBackupCodes: string[] = []
+  let initialBindCode = ''
   let reusableTicket = ''
 
   function wrongTotp(token: string): string {
@@ -53,6 +54,20 @@ describe('W-11 / AU-09：TOTP 防重放与备用码重新生成（真实 PG + Re
   async function currentTotp(epochOffsetSeconds = 0): Promise<string> {
     const epoch = Math.floor(Date.now() / 1000) + epochOffsetSeconds
     return generate({ strategy: 'totp', secret, epoch })
+  }
+
+  /**
+   * 等到当前 30s 时间步还剩至少 minRemainingSeconds，再返回该步起点；
+   * 避免 W-11 的 past/current/future 断言跨步导致时间依赖抖动。
+   */
+  async function freshStepBase(minRemainingSeconds = 10): Promise<number> {
+    const now = Date.now()
+    const elapsedInStep = now % 30_000
+    const remaining = 30_000 - elapsedInStep
+    if (remaining < minRemainingSeconds * 1000) {
+      await new Promise((resolve) => setTimeout(resolve, remaining + 50))
+    }
+    return Math.floor(Date.now() / 1000 / 30) * 30
   }
 
   async function clearReplayGuard(): Promise<void> {
@@ -122,12 +137,14 @@ describe('W-11 / AU-09：TOTP 防重放与备用码重新生成（真实 PG + Re
     const generatedData = bodyOf<{ secret: string; totpId: string }>(generated).data
     secret = generatedData.secret
 
+    const bindCode = await generate({ strategy: 'totp', secret })
     const bind = await api.root('POST', api.apiPath('/system/user/mfa/totp/bind'), {
       name: 'backup-codes-spec',
-      code: await generate({ strategy: 'totp', secret }),
+      code: bindCode,
       tempTotpId: generatedData.totpId,
       reauthToken: ticket,
     })
+    initialBindCode = bindCode
     expectOk(bind, 'totp bind for backup-code spec')
     initialBackupCodes = bodyOf<{ backupCodes: string[] }>(bind).data.backupCodes
     expect(initialBackupCodes).toHaveLength(10)
@@ -157,6 +174,14 @@ describe('W-11 / AU-09：TOTP 防重放与备用码重新生成（真实 PG + Re
     await app.close()
   })
 
+  it('bind 用过的 TOTP 码不能重放为登录 verify（绑定即认领时间步）', async () => {
+    const res = await api.root('POST', api.apiPath(VERIFY_PATH), {
+      code: initialBindCode,
+      trusted: false,
+    })
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
+  })
+
   it('已绑定后重入 generate 仍 40001（旧 secret / 二维码永不重显）', async () => {
     const res = await api.root('POST', api.apiPath('/system/user/mfa/totp/generate'), {
       reauthToken: await freshTicket(),
@@ -166,9 +191,10 @@ describe('W-11 / AU-09：TOTP 防重放与备用码重新生成（真实 PG + Re
     expect(JSON.stringify(res.body)).not.toContain(secret)
   })
 
-  it('W-11：接受 ±30s 容差（过去/当前/未来步），同一时间步重放一律 40000', async () => {
+  it('接受 ±30s 容差（过去/当前/未来步），同一时间步重放一律 40000', async () => {
     await clearReplayGuard()
-    const base = Math.floor(Date.now() / 1000 / 30) * 30
+    // 等进入新时间步且有足够余量（>=10s）再取 base，避免跨步后 past 码落到容差外
+    const base = await freshStepBase(10)
 
     const past = await generate({ strategy: 'totp', secret, epoch: base - 30 })
     expectOk(
@@ -202,7 +228,7 @@ describe('W-11 / AU-09：TOTP 防重放与备用码重新生成（真实 PG + Re
     ).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
   })
 
-  it('W-11 并发：同一时间步两个验证并发提交，只有单胜者', async () => {
+  it('并发：同一时间步两个验证并发提交，只有单胜者', async () => {
     await clearReplayGuard()
     const code = await currentTotp()
     const totpService = app.get(SysUserMfaTotpService)
@@ -417,5 +443,42 @@ describe('W-11 / AU-09：TOTP 防重放与备用码重新生成（真实 PG + Re
     ])
     expect(auditRegenerateCount()).toBe(auditBefore + 1)
     expect(await remainingBackupCodes()).toBe(10)
+  })
+
+  it('备用码 + trusted=true：忽略 trusted，绝不创建受信任设备', async () => {
+    await clearReplayGuard()
+    await api.pgDataSource.query(
+      `UPDATE sys_user_device
+          SET trusted = false, trusted_expired_at = NULL
+        WHERE user_id = $1 AND device_id = $2`,
+      [fixture!.userId, api.deviceId],
+    )
+
+    const ticket = await freshTicket()
+    const regen = await api.root('POST', api.apiPath(REGENERATE_PATH), {
+      reauthToken: ticket,
+      code: await currentTotp(),
+    })
+    expectOk(regen, 'regenerate for backup trusted gating')
+    const code = bodyOf<{ backupCodes: string[] }>(regen).data.backupCodes[0]!
+    expect(await remainingBackupCodes()).toBe(10)
+
+    const verify = await api.root('POST', api.apiPath(VERIFY_PATH), {
+      code,
+      trusted: true,
+    })
+    expectOk(verify, 'backup code verify with trusted=true still succeeds')
+    updateAccessToken(verify)
+    expect(await remainingBackupCodes()).toBe(9)
+
+    const rows = await api.pgDataSource.query<
+      Array<{ trusted: boolean; trusted_expired_at: Date | null }>
+    >(
+      `SELECT trusted, trusted_expired_at
+         FROM sys_user_device
+        WHERE user_id = $1 AND device_id = $2`,
+      [fixture!.userId, api.deviceId],
+    )
+    expect(rows).toEqual([{ trusted: false, trusted_expired_at: null }])
   })
 })
