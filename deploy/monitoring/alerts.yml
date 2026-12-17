@@ -109,28 +109,29 @@ groups:
           summary: 'Auth login failure rate > 5%'
           description: 'Login failure rate for {{ $labels.realm }}/{{ $labels.client_type }} exceeded 5% over 24h.'
 
+      # cleanup 指标的业务标签是 cleanup_job（不是 job：job 是抓取侧保留标签）。
       - alert: WalnutAuthCleanupConsecutiveFailures
-        expr: max by (job, instance) (walnut_auth_cleanup_consecutive_failures) > 0
+        expr: max by (cleanup_job, instance) (walnut_auth_cleanup_consecutive_failures) > 0
         for: 5m
         labels:
           severity: warning
           component: auth
         annotations:
           summary: Auth cleanup job is failing
-          description: 'Cleanup job {{ $labels.job }} has consecutive failures > 0 (reported via Redis by worker).'
+          description: 'Cleanup job {{ $labels.cleanup_job }} has consecutive failures > 0 (reported via Redis by worker).'
 
       - alert: WalnutAuthCleanupStalled
-        expr: time() - max by (job) (walnut_auth_cleanup_last_success_timestamp_seconds) > 172800
+        expr: time() - max by (cleanup_job) (walnut_auth_cleanup_last_success_timestamp_seconds) > 172800
         for: 30m
         labels:
           severity: warning
           component: auth
         annotations:
           summary: Auth cleanup job has not succeeded for > 2 days
-          description: 'Cleanup job {{ $labels.job }} last success is older than 2 days (or never recorded). Check worker/cron/locks.'
+          description: 'Cleanup job {{ $labels.cleanup_job }} last success is older than 2 days (or never recorded). Check worker/cron/locks.'
 
       - alert: WalnutAuthCleanupHourlyStalled
-        expr: time() - max(walnut_auth_cleanup_last_success_timestamp_seconds{job="purgeExpiredRefreshTokens"}) > 7200
+        expr: time() - max(walnut_auth_cleanup_last_success_timestamp_seconds{cleanup_job="purgeExpiredRefreshTokens"}) > 7200
         for: 15m
         labels:
           severity: warning
@@ -138,3 +139,30 @@ groups:
         annotations:
           summary: Hourly RT purge has not succeeded for > 2h
           description: purgeExpiredRefreshTokens is hourly; no success within 2 hours suggests worker/cron/lock failure.
+
+      # worker 无 HTTP 端点：api scrape 时从 Redis 心跳键（每实例独立键，TTL 45s）读回
+      # walnut_auth_worker_heartbeat_timestamp_seconds{worker_instance, role}。两个独立告警：
+      # 1) 完全没有任何心跳 series（worker 未启动 / Redis 心跳键全过期 / collector 失败）；
+      # 2) 逐 series 评估：任一实例最近心跳年龄 > 90s（2 个 15s 周期 + 余量）。
+      #    不能聚合为 `max(...)` —— 会丢掉 worker_instance/role 标签，且另一实例心跳新鲜时
+      #    掩盖已陈旧 / 已消失实例（单实例挂掉时其 series 在 Prometheus 5m lookback 内仍以
+      #    旧时间戳参与 `time()` 做差，for:1m 足以告警）。
+      - alert: WalnutAuthWorkerHeartbeatMissing
+        expr: absent(walnut_auth_worker_heartbeat_timestamp_seconds)
+        for: 2m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: No worker heartbeat observed
+          description: 'No worker heartbeat key found in Redis (worker not running, crashed, or heartbeat TTL expired). Cleanup/cron/queue consumption may be stalled.'
+
+      - alert: WalnutAuthWorkerHeartbeatStale
+        expr: time() - walnut_auth_worker_heartbeat_timestamp_seconds > 90
+        for: 1m
+        labels:
+          severity: warning
+          component: auth
+        annotations:
+          summary: Worker heartbeat is stale
+          description: 'Worker {{ $labels.worker_instance }} (role={{ $labels.role }}) heartbeat is older than 90s or its series disappeared (worker stale/crashed or Redis write failing).'

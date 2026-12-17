@@ -17,7 +17,7 @@
       "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
       "targets": [
         {
-          "expr": "sum(max by (job) (walnut_auth_sessions_active))",
+          "expr": "sum by (job) (max by (job, realm, client_type) (walnut_auth_sessions_active))",
           "legendFormat": "active sessions",
           "refId": "A"
         }
@@ -48,7 +48,7 @@
       "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
       "targets": [
         {
-          "expr": "sum(max by (job) (walnut_auth_cleanup_consecutive_failures))",
+          "expr": "sum by (cleanup_job) (max by (cleanup_job, instance) (walnut_auth_cleanup_consecutive_failures))",
           "refId": "A"
         }
       ],
