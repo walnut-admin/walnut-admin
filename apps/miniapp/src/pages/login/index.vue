@@ -4,12 +4,14 @@ import type { LoginAgreementKind } from './otp-login'
 import type { LoginMode } from './password-login'
 import type { AppAuthCapabilities } from '@/api/app-capabilities'
 import type { AuthCapabilities } from '@/api/auth-capabilities'
+import type { WdInputEvent } from '@/types/wot-events'
 import { OtpType } from '@walnut/contract'
 import { definePageJson } from 'weapp-vite/json'
 import { computed, onLoad, onUnload, ref } from 'wevu'
 import { loadAppAuthCapabilities, shouldShowWechatLogin } from '@/api/app-capabilities'
+import { signout } from '@/api/auth'
 import { isOpaqueLoginEnabled, loadAuthCapabilities } from '@/api/auth-capabilities'
-import { decodeAccessTokenPayload, getAccessToken } from '@/api/auth-token'
+import { clearAuthSession, decodeAccessTokenPayload, getAccessToken } from '@/api/auth-token'
 import { ensureDeviceRegistered } from '@/api/device'
 import { loginWithOpaque, toMiniAppOpaqueError } from '@/api/opaque'
 import {
@@ -25,6 +27,7 @@ import { t } from '@/i18n'
 import { usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
 import { refreshNavigation } from '@/navigation/navigation'
+import { readWotInputValue } from '@/utils/wot-event'
 import { HOME_ROUTE, shouldLeaveLogin } from './guard'
 import { describeOtpError } from './otp-error'
 import {
@@ -42,7 +45,12 @@ import {
   isPasswordModeAvailable,
   resolveInitialLoginMode,
 } from './password-login'
-import { MFA_SETUP_REQUIRED_NOTICE, needsMfaSetupNotice, resolvePostLoginRoute } from './post-login'
+import {
+  handleMfaSetupRequired,
+  MFA_SETUP_REQUIRED_NOTICE,
+  needsMfaSetupNotice,
+  resolvePostLoginRoute,
+} from './post-login'
 import { describeWechatError } from './wechat-error'
 
 definePageJson({
@@ -52,10 +60,6 @@ definePageJson({
     'page-shell': '/components/PageShell/index',
   },
 })
-
-interface WdInputEvent {
-  detail?: { value?: string }
-}
 
 const { themeClass } = useTheme()
 
@@ -79,6 +83,7 @@ const countdown = ref(0)
 const otpMessage = ref('')
 const otpError = ref('')
 const passwordError = ref('')
+const setupRequiredNotice = ref('')
 
 // 基础 openid 登录：仅在 capabilities 开启 + 本地开关允许时渲染（默认不显示）。
 const wechatLoading = ref(false)
@@ -241,26 +246,36 @@ function stopCountdown() {
 
 /**
  * 登录成功后的统一出口：按 AT payload 的 MFA 字段分流（不按 realm 硬编码）——
- * 已绑定未验证 → MFA 页；策略要求但尚未绑定 → 引导去账号中心首绑；否则回首页。
+ * 已绑定未验证 → MFA 页；策略要求但尚未绑定 → 撤销会话并留在登录页提示首绑；
+ * 否则回首页。
  */
-function finishLogin(accessToken: string) {
+async function finishLogin(accessToken: string) {
   const payload = decodeAccessTokenPayload(accessToken)
-
-  // 登录换会话：立即重拉权限投影（失败自动回落 registry 默认，不阻塞跳转）。
-  void refreshNavigation()
+  setupRequiredNotice.value = ''
 
   if (needsMfaSetupNotice(payload)) {
-    wx.showModal({
-      title: t('miniapp.auth.mfaSetup.title', '需要先绑定 MFA'),
-      content: t('miniapp.auth.mfaSetup.notice', MFA_SETUP_REQUIRED_NOTICE),
-      showCancel: false,
-      success: () => {
-        wx.reLaunch({ url: HOME_ROUTE })
+    // 移动端同口径：不自带 MFA 首绑 UI，撤销刚建立的会话并留在登录页提示去 Web 账号中心，
+    // 避免带着「所有业务端点都会 40114」的会话进首页。
+    await handleMfaSetupRequired({
+      signout,
+      clearSession: clearAuthSession,
+      notify: () => {
+        setupRequiredNotice.value = MFA_SETUP_REQUIRED_NOTICE
+        wx.showModal({
+          title: t('miniapp.auth.mfaSetup.title', '需要先绑定 MFA'),
+          content: t('miniapp.auth.mfaSetup.notice', MFA_SETUP_REQUIRED_NOTICE),
+          showCancel: false,
+          success: () => {
+            // 关闭弹窗后留在登录页，用户去 Web / App 账号中心完成首绑后再登录。
+          },
+        })
       },
     })
     return
   }
 
+  // 登录换会话：立即重拉权限投影（失败自动回落 registry 默认，不阻塞跳转）。
+  void refreshNavigation()
   wx.reLaunch({ url: resolvePostLoginRoute(payload) })
 }
 
@@ -285,16 +300,16 @@ function selectChannel(type: IOtpType) {
 }
 
 function handleIdentifierInput(event: WdInputEvent) {
-  identifier.value = event?.detail?.value ?? ''
+  identifier.value = readWotInputValue(event)
   passwordError.value = ''
 }
 
 function handleCodeInput(event: WdInputEvent) {
-  verifyCode.value = event?.detail?.value ?? ''
+  verifyCode.value = readWotInputValue(event)
 }
 
 function handlePasswordInput(event: WdInputEvent) {
-  passwordValue.value = event?.detail?.value ?? ''
+  passwordValue.value = readWotInputValue(event)
   passwordError.value = ''
 }
 
@@ -381,6 +396,7 @@ async function handleOtpLogin() {
 
   otpMessage.value = ''
   otpError.value = ''
+  setupRequiredNotice.value = ''
 
   if (!requireAgreement()) return
 
@@ -406,7 +422,7 @@ async function handleOtpLogin() {
       identifier: identifier.value,
       verifyCode: verifyCode.value,
     })
-    finishLogin(session.accessToken)
+    await finishLogin(session.accessToken)
   } catch (error) {
     otpError.value = describeOtpError(toMiniAppOtpError(error), t).message
   } finally {
@@ -418,6 +434,7 @@ async function handlePasswordLogin() {
   if (passwordLoading.value) return
 
   passwordError.value = ''
+  setupRequiredNotice.value = ''
 
   if (!requireAgreement()) return
 
@@ -440,7 +457,7 @@ async function handlePasswordLogin() {
       identifier: identifier.value,
       password: passwordValue.value,
     })
-    finishLogin(session.accessToken)
+    await finishLogin(session.accessToken)
   } catch (error) {
     passwordError.value = describePasswordError(toMiniAppOpaqueError(error), t).message
   } finally {
@@ -452,11 +469,12 @@ async function handleWechatLogin() {
   if (wechatLoading.value) return
 
   wechatMessage.value = ''
+  setupRequiredNotice.value = ''
   wechatLoading.value = true
   try {
     const outcome = await loginWithWechat()
     if (outcome.status === 'bound') {
-      finishLogin(outcome.session.accessToken)
+      await finishLogin(outcome.session.accessToken)
       return
     }
 
@@ -638,6 +656,10 @@ async function handleWechatLogin() {
           </text>
         </view>
       </view>
+
+      <text v-if="setupRequiredNotice" class="login__error" data-testid="setup-required-notice">
+        {{ setupRequiredNotice }}
+      </text>
 
       <text v-if="capabilitiesState === 'unknown'" class="login__notice">
         {{ capabilitiesUnknownNotice }}

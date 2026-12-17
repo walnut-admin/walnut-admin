@@ -109,6 +109,7 @@ const {
   refresh: refreshLocaleMessages,
 } = useKeepAliveData<LocaleMessages>({
   key: keepAliveKey('home', 'locale-messages:zh_CN'),
+  // HttpClient 当前不接 AbortSignal：迟到响应由 keep-alive 的请求 seq / 会话代数丢弃。
   fetcher: () => getLocaleMessages(Locale.zh_CN),
 })
 

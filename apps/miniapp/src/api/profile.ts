@@ -60,6 +60,19 @@ export function parseProfileAgeInput(
     : { ok: false }
 }
 
+/**
+ * 保存按钮可用性：必须已有一次成功加载（避免资料加载失败时用空白表单覆盖服务端数据），
+ * 且用户确实改过表单（无变更不提交）。
+ */
+export function canSaveMiniAppProfile(input: {
+  loaded: boolean
+  dirty: boolean
+  loading: boolean
+  saving: boolean
+}): boolean {
+  return input.loaded && input.dirty && !input.loading && !input.saving
+}
+
 export function buildMiniAppProfileUpdate(form: {
   nickName: string
   bio: string

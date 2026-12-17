@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { PasswordChannel } from './password-controller'
+import type { WdInputEvent } from '@/types/wot-events'
 import { definePageJson } from 'weapp-vite/json'
 import { computed, onLoad, onShow, onUnload, ref } from 'wevu'
 import { clearAuthSession } from '@/api/auth-token'
@@ -18,6 +19,7 @@ import { usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
 import { guardProtectedPageOnShow, reLaunchToLogin } from '@/pages/login/guard'
 import { describePasswordError } from '@/pages/login/password-error'
+import { readWotInputValue } from '@/utils/wot-event'
 import { createPasswordController } from './password-controller'
 
 /**
@@ -35,10 +37,6 @@ definePageJson({
     'page-shell': '/components/PageShell/index',
   },
 })
-
-interface WdInputEvent {
-  detail?: { value?: string }
-}
 
 const { themeClass } = useTheme()
 usePageTitle('miniapp.password.title', '账号密码')
@@ -123,15 +121,15 @@ function startCountdown(): void {
 }
 
 function handleCurrentPasswordInput(event: WdInputEvent): void {
-  setCurrentPassword(event?.detail?.value ?? '')
+  setCurrentPassword(readWotInputValue(event))
 }
 
 function handleNewPasswordInput(event: WdInputEvent): void {
-  setNewPassword(event?.detail?.value ?? '')
+  setNewPassword(readWotInputValue(event))
 }
 
 function handleCodeInput(event: WdInputEvent): void {
-  setVerifyCode(event?.detail?.value ?? '')
+  setVerifyCode(readWotInputValue(event))
 }
 
 function switchChannel(next: PasswordChannel): void {

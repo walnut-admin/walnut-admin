@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { MfaMethod } from './mfa-flow'
+import type { WdInputEvent, WdSwitchEvent } from '@/types/wot-events'
 import { definePageJson } from 'weapp-vite/json'
 import { computed, onLoad, onShow, onUnload, ref } from 'wevu'
 import { applyAuthTokenPayload, resolveUserNameFromAccessToken } from '@/api/app-session'
@@ -13,6 +14,7 @@ import { refreshNavigation } from '@/navigation/navigation'
 import { guardProtectedPageOnShow, reLaunchToLogin } from '@/pages/login/guard'
 import { HOME_ROUTE, resolveMfaRedirect } from '@/pages/login/post-login'
 import { prepareStorageVault } from '@/utils/storage-crypto'
+import { readWotInputValue, readWotSwitchValue } from '@/utils/wot-event'
 import { createMfaController } from './mfa-controller'
 
 /**
@@ -32,14 +34,6 @@ definePageJson({
     'page-shell': '/components/PageShell/index',
   },
 })
-
-interface WdInputEvent {
-  detail?: { value?: string }
-}
-
-interface WdSwitchEvent {
-  detail?: { value?: boolean }
-}
 
 const { themeClass } = useTheme()
 usePageTitle('miniapp.mfa.title', '二次验证')
@@ -143,7 +137,7 @@ onShow(() => {
 onUnload(dispose)
 
 function handleInput(event: WdInputEvent) {
-  inputValue.value = event?.detail?.value ?? ''
+  inputValue.value = readWotInputValue(event)
   setCode(inputValue.value)
 }
 
@@ -154,7 +148,7 @@ function selectMethod(next: MfaMethod) {
 }
 
 function handleTrustChange(event: WdSwitchEvent) {
-  setTrusted(event?.detail?.value === true)
+  setTrusted(readWotSwitchValue(event) === true)
 }
 
 function handleSubmit() {

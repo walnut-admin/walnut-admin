@@ -1,6 +1,7 @@
 import { Realm, RoleMode } from '@walnut/contract'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
+  handleMfaSetupRequired,
   HOME_ROUTE,
   MFA_ROUTE,
   MFA_SETUP_REQUIRED_NOTICE,
@@ -70,6 +71,41 @@ describe('needsMfaSetupNotice（策略驱动的 MFA 首绑引导，不按 realm 
     )
     expect(needsMfaSetupNotice({ ...BASE_PAYLOAD, mfaSetup: true, mfaVerified: true })).toBe(false)
     expect(needsMfaSetupNotice(null)).toBe(false)
+  })
+})
+
+describe('handleMfaSetupRequired（策略要求首绑：撤销会话并留在登录页）', () => {
+  it('先撤服务端 RT → 清本地会话 → 展示提示；不导航首页', async () => {
+    const order: string[] = []
+    const signout = vi.fn(async () => {
+      order.push('signout')
+    })
+    const clearSession = vi.fn(() => {
+      order.push('clear')
+    })
+    const notify = vi.fn(() => {
+      order.push('notify')
+    })
+
+    await handleMfaSetupRequired({ signout, clearSession, notify })
+
+    expect(order).toEqual(['signout', 'clear', 'notify'])
+    expect(signout).toHaveBeenCalledTimes(1)
+    expect(clearSession).toHaveBeenCalledTimes(1)
+    expect(notify).toHaveBeenCalledTimes(1)
+  })
+
+  it('signout 抛错仍兜底清本地并提示，不把不可用会话留在端上', async () => {
+    const signout = vi.fn(async () => {
+      throw new Error('network down')
+    })
+    const clearSession = vi.fn()
+    const notify = vi.fn()
+
+    await expect(handleMfaSetupRequired({ signout, clearSession, notify })).resolves.toBeUndefined()
+
+    expect(clearSession).toHaveBeenCalledTimes(1)
+    expect(notify).toHaveBeenCalledTimes(1)
   })
 })
 

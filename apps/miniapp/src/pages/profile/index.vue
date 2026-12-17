@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { LocaleType } from '@walnut/contract'
+import type { WdInputEvent, WdSwitchEvent } from '@/types/wot-events'
 import {
   Locale,
   SystemEndpointRoutes,
@@ -12,7 +13,12 @@ import { computed, onShow, ref } from 'wevu'
 import { signout } from '@/api/auth'
 import { isOpaqueLoginEnabled, loadAuthCapabilitiesCached } from '@/api/auth-capabilities'
 import { clearAuthSession, decodeAccessTokenPayload, getAuthSession } from '@/api/auth-token'
-import { buildMiniAppProfileUpdate, getProfileAPI, updateProfileAPI } from '@/api/profile'
+import {
+  buildMiniAppProfileUpdate,
+  canSaveMiniAppProfile,
+  getProfileAPI,
+  updateProfileAPI,
+} from '@/api/profile'
 import { TAB_PAGE_SHELL_CLASS } from '@/app-page-registry'
 import PageShell from '@/components/PageShell/index.vue'
 import { keepAliveKey } from '@/composables/keep-alive'
@@ -22,6 +28,7 @@ import { applyTabBarTexts, usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
 import { syncCustomTabBar } from '@/navigation/navigation'
 import { guardProtectedPageOnShow, reLaunchToLogin } from '@/pages/login/guard'
+import { readWotInputValue, readWotSwitchValue } from '@/utils/wot-event'
 
 definePageJson({
   // 静态标题只是冷启动占位；运行期由 usePageTitle 按当前语言覆盖。
@@ -30,14 +37,6 @@ definePageJson({
     'page-shell': '/components/PageShell/index',
   },
 })
-
-interface WdSwitchEvent {
-  detail?: { value?: boolean }
-}
-
-interface WdInputEvent {
-  detail?: { value?: string }
-}
 
 // 构建信息全部来自构建期注入：contract 常量在编译期被内联，env 来自 .env / 环境变量。
 const apiBaseURL = import.meta.env.VITE_MINIAPP_API_BASE_URL
@@ -61,6 +60,10 @@ const passwordEntryVisible = ref(false)
 
 const profileLoading = ref(false)
 const profileSaving = ref(false)
+/** 至少成功加载过一次服务端资料：false 时禁止编辑 / 保存，避免空白表单覆盖后端数据。 */
+const profileLoaded = ref(false)
+/** 用户是否改动过表单（无改动不提交，保存成功后重置）。 */
+const profileDirty = ref(false)
 const profileError = ref('')
 const profileNotice = ref('')
 const profileForm = ref({
@@ -68,42 +71,68 @@ const profileForm = ref({
   bio: '',
   age: '',
 })
+/** 表单编辑代数：在途 loadProfile 响应返回时若代数变了，不能用旧响应覆盖当前草稿。 */
+let profileRevision = 0
+
+const canSave = computed(() =>
+  canSaveMiniAppProfile({
+    loaded: profileLoaded.value,
+    dirty: profileDirty.value,
+    loading: profileLoading.value,
+    saving: profileSaving.value,
+  }),
+)
 
 async function loadProfile(): Promise<void> {
   if (profileLoading.value) return
+  // 有未保存改动时不做后台重载：onShow 回来不能覆盖用户刚编辑的草稿。
+  if (profileDirty.value) return
+  const revisionAtStart = profileRevision
   profileLoading.value = true
   profileError.value = ''
   try {
     const profile = await getProfileAPI()
+    // 请求期间用户改过表单：保留本地草稿，不让在途响应覆盖；等保存 / 下次重载。
+    if (profileDirty.value || profileRevision !== revisionAtStart) return
     profileForm.value = {
       nickName: typeof profile?.nickName === 'string' ? profile.nickName : '',
       bio: typeof profile?.description === 'string' ? profile.description : '',
       age: typeof profile?.age === 'number' ? String(profile.age) : '',
     }
+    profileLoaded.value = true
+    profileDirty.value = false
   } catch {
+    // 初次加载失败保持 profileLoaded=false：禁用编辑 / 保存并展示「重新加载」，
+    // 防止空白表单 PUT 覆盖服务端资料；已成功加载过时保留现有表单内容。
     profileError.value = t('miniapp.profile.loadFailed', '加载个人资料失败，请稍后重试。')
   } finally {
     profileLoading.value = false
   }
 }
 
-function handleNickNameInput(event: WdInputEvent): void {
-  profileForm.value.nickName = event?.detail?.value ?? ''
+function markDirty(): void {
+  profileRevision += 1
+  profileDirty.value = true
   profileNotice.value = ''
+}
+
+function handleNickNameInput(event: WdInputEvent): void {
+  profileForm.value.nickName = readWotInputValue(event)
+  markDirty()
 }
 
 function handleBioInput(event: WdInputEvent): void {
-  profileForm.value.bio = event?.detail?.value ?? ''
-  profileNotice.value = ''
+  profileForm.value.bio = readWotInputValue(event)
+  markDirty()
 }
 
 function handleAgeInput(event: WdInputEvent): void {
-  profileForm.value.age = event?.detail?.value ?? ''
-  profileNotice.value = ''
+  profileForm.value.age = readWotInputValue(event)
+  markDirty()
 }
 
 async function onSaveProfile(): Promise<void> {
-  if (profileSaving.value || profileLoading.value) return
+  if (!canSave.value) return
   profileError.value = ''
   profileNotice.value = ''
 
@@ -119,6 +148,7 @@ async function onSaveProfile(): Promise<void> {
   profileSaving.value = true
   try {
     await updateProfileAPI(built.payload)
+    profileDirty.value = false
     profileNotice.value = t('miniapp.profile.saveSuccess', '个人资料已更新')
     await loadProfile()
   } catch {
@@ -135,6 +165,7 @@ onShow(() => {
   void loadAuthCapabilitiesCached().then((caps) => {
     passwordEntryVisible.value = isOpaqueLoginEnabled(caps)
   })
+  // loadProfile 自带 dirty / 在途保护：有草稿时跳过，不让后台刷新覆盖编辑。
   void loadProfile()
 })
 
@@ -158,7 +189,7 @@ async function switchLocale(next: LocaleType) {
 }
 
 function handleThemeChange(event: WdSwitchEvent) {
-  const next = event?.detail?.value
+  const next = readWotSwitchValue(event)
   if (typeof next === 'boolean') setTheme(next ? 'dark' : 'light')
   else setTheme(isDark.value ? 'light' : 'dark')
   // 主题切换不会触发 onShow：custom-tab-bar 的根类 / 选中色要单独推一次。
@@ -218,6 +249,7 @@ function handleSignout() {
             <wd-input
               :model-value="profileForm.nickName"
               :placeholder="t('miniapp.profile.edit.nickNamePlaceholder', '请输入昵称')"
+              :disabled="!profileLoaded || profileLoading || profileSaving"
               clearable
               @input="handleNickNameInput"
             />
@@ -227,6 +259,7 @@ function handleSignout() {
             <wd-input
               :model-value="profileForm.bio"
               :placeholder="t('miniapp.profile.edit.bioPlaceholder', '介绍一下自己（可选）')"
+              :disabled="!profileLoaded || profileLoading || profileSaving"
               clearable
               @input="handleBioInput"
             />
@@ -240,6 +273,7 @@ function handleSignout() {
               :placeholder="
                 t('miniapp.profile.edit.agePlaceholder', `可选 ${USER_AGE_MIN}-${USER_AGE_MAX}`)
               "
+              :disabled="!profileLoaded || profileLoading || profileSaving"
               clearable
               @input="handleAgeInput"
             />
@@ -250,11 +284,14 @@ function handleSignout() {
           <text v-if="profileError" class="profile-error">{{ profileError }}</text>
           <text v-if="profileNotice" class="profile-success">{{ profileNotice }}</text>
           <view class="profile-actions">
+            <wd-button v-if="!profileLoaded && !profileLoading" size="small" @click="loadProfile">
+              {{ t('miniapp.profile.retry', '重新加载') }}
+            </wd-button>
             <wd-button
               type="primary"
               size="small"
               :loading="profileSaving"
-              :disabled="profileSaving || profileLoading"
+              :disabled="!canSave"
               @click="onSaveProfile"
             >
               {{ t('miniapp.profile.edit.save', '保存资料') }}

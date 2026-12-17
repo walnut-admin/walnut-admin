@@ -1,7 +1,7 @@
 import type { MiniAppPageEntry } from '@/app-page-registry'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clearAuthSession, setAuthSession, updateAccessToken } from '@/api/auth-token'
-import { APP_PAGE_REGISTRY } from '@/app-page-registry'
+import { APP_PAGE_REGISTRY, findPageByKey } from '@/app-page-registry'
 import { clearKeepAlive, readKeepAlive, writeKeepAlive } from '@/composables/keep-alive'
 import { projectMenu } from '@/navigation/menu-projection'
 import { clearNavigationProjectionState, storeProjection } from '@/navigation/projection-store'
@@ -42,6 +42,23 @@ describe('登录路由守卫（纯逻辑）', () => {
 
   it('route 为空（页面栈未就绪）且无 token ⇒ 仍拦截到登录页', () => {
     expect(shouldRedirectToLogin({ accessToken: '', route: '' })).toBe(true)
+  })
+
+  it('无 token 打开 requiresAuth:false 的公开页（协议 / 隐私政策）不跳登录', () => {
+    const legal = findPageByKey('miniapp/legal')
+    expect(legal?.requiresAuth).toBe(false)
+    expect(shouldRedirectToLogin({ accessToken: '', route: '/pages/legal/index' })).toBe(false)
+    expect(shouldRedirectToLogin({ accessToken: '', route: 'pages/legal/index' })).toBe(false)
+    // query 形态（web-view 页由登录页带 kind 打开）同样放行
+    expect(
+      shouldRedirectToLogin({ accessToken: '', route: '/pages/legal/index?kind=privacyPolicy' }),
+    ).toBe(false)
+  })
+
+  it('无 token 打开未登记页面 / 受保护页仍拦截到登录页', () => {
+    expect(shouldRedirectToLogin({ accessToken: '', route: '/pages/unknown/index' })).toBe(true)
+    expect(shouldRedirectToLogin({ accessToken: '', route: '/pages/scan/index' })).toBe(true)
+    expect(shouldRedirectToLogin({ accessToken: '', route: '/pages/about/index' })).toBe(true)
   })
 
   it('已登录却在登录页 ⇒ 离开登录页', () => {

@@ -92,4 +92,20 @@ describe('useKeepAliveData.invalidate（W-04）', () => {
     expect(state.errorMessage.value).toBe('')
     expect(state.data.value).toBeUndefined()
   })
+
+  it('clearKeepAlive（会话边界）后迟到响应被代数丢弃：fetcher 不消费 signal 也安全', async () => {
+    const gate = deferred<string>()
+    // 模拟 getLocaleMessages：接收方忽略 signal，只返回普通 Promise
+    const fetcher = vi.fn(() => gate.promise)
+    const state = createKeepAliveData({ key: 'home:session', fetcher })
+    const pending = state.load()
+
+    clearKeepAlive()
+    gate.resolve('after-logout')
+    await pending
+
+    expect(state.data.value).toBeUndefined()
+    expect(state.status.value).toBe('loading')
+    expect(readKeepAlive('home:session')).toBeUndefined()
+  })
 })

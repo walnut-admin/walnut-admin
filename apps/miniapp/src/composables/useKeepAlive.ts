@@ -24,7 +24,11 @@ export type KeepAliveLoadStatus = 'loading' | 'success' | 'error'
 export interface UseKeepAliveDataOptions<T> {
   /** `keepAliveKey(page, source)` 生成的稳定 key */
   key: string
-  /** 真正的数据源（首页是语言包请求）；可选 AbortSignal 用于失效 / 取消在途请求 */
+  /**
+   * 真正的数据源（首页是语言包请求）。
+   * `signal` 是 advisory：当前 HttpClient / axios 未接入请求取消（`getLocaleMessages`
+   * 等 fetcher 会忽略它）；迟到结果由请求 seq / 会话代数丢弃（invalidate / clearKeepAlive）。
+   */
   fetcher: (signal?: AbortSignal) => Promise<T>
   /** 再次 onShow 时是否后台静默刷新（默认 true） */
   revalidateOnShow?: boolean
@@ -172,8 +176,8 @@ export function createKeepAliveData<T>(
     start,
     handleShow,
     invalidate() {
-      // 推进请求代数并中止在途 fetch：迟到响应（即使 fetcher 忽略 signal）也不会
-      // 重填已失效的数据 / 缓存。
+      // 推进请求代数并尽力 abort 在途请求；迟到响应（即使 fetcher 忽略 signal，
+      // 如 locale 请求）也不会重填已失效的数据 / 缓存。
       requestSeq += 1
       activeController?.abort()
       activeController = null

@@ -11,7 +11,7 @@
 
 import type { MiniAppPageEntry } from '@/app-page-registry'
 import { getAccessToken, isCurrentSessionRoot } from '@/api/auth-token'
-import { APP_PAGE_REGISTRY } from '@/app-page-registry'
+import { APP_PAGE_REGISTRY, findPageByRoute } from '@/app-page-registry'
 import { clearKeepAlive } from '@/composables/keep-alive'
 import { evaluatePageAccess, resolveAccessFallbackRoute } from '@/navigation/page-access'
 import { getNavigationProjectionState, readStoredProjection } from '@/navigation/projection-store'
@@ -29,13 +29,19 @@ export function isLoginRoute(route: string): boolean {
 }
 
 /**
- * 未登录且不在登录页 ⇒ 跳登录。
+ * 未登录且当前页需要登录 ⇒ 跳登录。
+ * 登录页与 registry 中 `requiresAuth: false` 的公开页（如协议 web-view 页）放行；
  * `route` 为空（app onLaunch 阶段 getCurrentPages 尚未就绪）时按「需要拦截」处理：
  * 没有 token 的用户无论如何都该去登录页。
  */
 export function shouldRedirectToLogin(input: { accessToken: string; route: string }): boolean {
   if (input.accessToken) return false
-  return !isLoginRoute(input.route)
+  if (isLoginRoute(input.route)) return false
+
+  const route = normalizeRoute(input.route)
+  if (route === '/') return true
+  const path = route.split('?')[0] ?? route
+  return findPageByRoute(path)?.requiresAuth !== false
 }
 
 /** 已登录却在登录页 ⇒ 回首页（避免登录后按返回键又看到登录页）。 */
