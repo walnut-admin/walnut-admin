@@ -26,6 +26,24 @@ const SOCKET_ALLOWED_METADATA = {
   isPublic: false,
 } as const
 
+/** 只接受非空字符串（去掉首尾空白）；其余一律视为未提供 */
+function readAuthString(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed === '' ? null : trimmed
+}
+
+/** 兼容 header 数组形态（Node 对重复头会给 string[]） */
+function readHeaderString(value: string | string[] | undefined): string | null {
+  const raw = Array.isArray(value) ? value[0] : value
+  return readAuthString(raw)
+}
+
+/** 去掉 `Bearer ` 前缀（大小写不敏感；auth 载荷里客户端可能直接给裸 token） */
+function stripBearer(value: string): string {
+  return value.replace(/^Bearer\s+/i, '').trim()
+}
+
 /**
  * F-02：握手校验从「只 decode 不验签」升级为与 HTTP 侧
  * jwt-access.strategy 同款三重校验 —— 验签名 + 过期（tokenService.verifyAccessToken，
@@ -92,16 +110,31 @@ export class SocketAuthMiddleware {
       const device = getWalnutAdminDeviceIdWithSource(req)
       const deviceId = device?.deviceId
 
-      // 2. get access token from handshake headers
-      const authHeader = socket.handshake.headers.authorization?.replace('Bearer ', '') as string
-      if (!authHeader) return next(new Error('Missing Bearer token'))
+      // 2. get access token：优先 Socket.IO CONNECT 的 auth 载荷（浏览器 WebSocket 不发送
+      // 自定义 header），回退握手 Authorization header（Node 客户端 / 旧客户端兼容）。
+      const handshakeAuth =
+        typeof socket.handshake.auth === 'object' && socket.handshake.auth !== null
+          ? (socket.handshake.auth as Record<string, unknown>)
+          : undefined
+      const authToken = readAuthString(handshakeAuth?.token)
+      const headerToken = readHeaderString(socket.handshake.headers.authorization)
+      const token =
+        authToken !== null
+          ? stripBearer(authToken)
+          : headerToken !== null
+            ? stripBearer(headerToken)
+            : ''
+      if (token === '') return next(new Error('Missing Bearer token'))
 
-      // 3. get fingerprint from handshake headers
-      const fingerprint = req.headers[RequestHeaders.FINGERPRINT.toLocaleLowerCase()] as string
-      if (!fingerprint) return next(new Error('Missing fingerprint'))
+      // 3. get fingerprint：同样 auth 载荷优先、header 回退；两者都缺则拒绝。
+      const headerFingerprint = readHeaderString(
+        req.headers[RequestHeaders.FINGERPRINT.toLocaleLowerCase()],
+      )
+      const fingerprint = readAuthString(handshakeAuth?.fingerprint) ?? headerFingerprint
+      if (fingerprint === null) return next(new Error('Missing fingerprint'))
 
       // 4. verify (signature + expiry) — F-02 前这里是 decodeAccessToken（不验签）
-      const payload = await this.tokenService.verifyAccessToken(authHeader)
+      const payload = await this.tokenService.verifyAccessToken(token)
 
       if (!payload) return next(new Error('Invalid access token'))
 
