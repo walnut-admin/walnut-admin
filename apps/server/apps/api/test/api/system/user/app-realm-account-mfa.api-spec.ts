@@ -57,7 +57,7 @@ function decodeAccessToken(token: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<string, unknown>
 }
 
-describe('AU-19：app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis）', () => {
+describe('app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG/Redis）', () => {
   let app: NestExpressApplication
   let anonApi: WalnutApiClient
   let userShared: SysUserSharedService
@@ -435,8 +435,8 @@ describe('AU-19：app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG
     expect(JSON.stringify(linkEvent)).not.toContain(phone)
   })
 
-  it('跨用户 / 跨 realm 标识冲突 → 40000 identityAlreadyUsed，不落行；password 不是自助可绑定类型 → 40099', async () => {
-    // 管理域用户持有该手机号；app 用户无论 check 还是带正确短信码 bind 都不能占用
+  it('跨用户 / 跨 realm 标识冲突：check 同形接受（防枚举），bind 原子拒绝 40000 不落行；password → 40099', async () => {
+    // 管理域用户持有该手机号；app 用户 check 不再泄露占用，带正确短信码 bind 仍被原子拒绝
     const adminPhone = makePhone('admin')
     await identityShared.createIdentity(adminFixture.userId, 'phoneNumber', 'login', adminPhone)
     await pg().query(
@@ -454,7 +454,9 @@ describe('AU-19：app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG
       session.client.apiPath('/system/user/identity/check/phoneNumber/login'),
       { identifier: `+86 ${adminPhone}` },
     )
-    expect(bodyOf(checkOwned).code).toBe(CODE.BAD_REQUEST)
+    // 防枚举：已占用值与新值同形返回 20000 + true（不泄露归属、不发真码）
+    expectOk(checkOwned, 'identity check used phone stays accepted')
+    expect(bodyOf<boolean>(checkOwned).data).toBe(true)
 
     await seedPhoneBizId(appUserB.userId, normalizedAdminPhone, 'biz-au19-collision')
     const bindOwned = await session.client.root(
@@ -481,6 +483,45 @@ describe('AU-19：app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG
       { identifier: 'whatever' },
     )
     expect(bodyOf(passwordCheck).code).toBe(CODE.BAD_REQUEST_DATA_ERROR)
+  })
+
+  it('app realm 身份 check：同样受通道开关 / 滥用冷却闸门约束（双域同口径）', async () => {
+    const session = await loginAppUser(appUserB)
+    const email = makeEmail('app-gate')
+
+    await clearOtpSendQuota(app)
+    const first = await session.client.root(
+      'POST',
+      session.client.apiPath('/system/user/identity/check/emailAddress/login'),
+      { identifier: email },
+    )
+    expectOk(first, 'app identity check #1')
+    expect(bodyOf<boolean>(first).data).toBe(true)
+
+    const second = await session.client.root(
+      'POST',
+      session.client.apiPath('/system/user/identity/check/emailAddress/login'),
+      { identifier: email },
+    )
+    expect(bodyOf(second).code).toBe(CODE.TOO_MANY_REQUESTS_RATE_LIMITED)
+    expect((bodyOf<{ meta?: { dimension?: string } }>(second).meta ?? {}).dimension).toBe(
+      'cooldown',
+    )
+
+    await clearOtpSendQuota(app)
+    const restoreDisabled = await overrideAppSettings(app, {
+      [EMAIL_SETTING_KEY]: emailSetting({ sendEnable: 0 }),
+    })
+    try {
+      const disabled = await session.client.root(
+        'POST',
+        session.client.apiPath('/system/user/identity/check/emailAddress/login'),
+        { identifier: makeEmail('app-gate-disabled') },
+      )
+      expect(bodyOf(disabled).code).toBe(CODE.SERVICE_UNAVAILABLE_ENDPOINT_DOWN)
+    } finally {
+      await restoreDisabled()
+    }
   })
 
   it('并发绑定同一 canonical 标识：advisory lock + 23505 翻译 → 恰一 20000 / 另一 40000，无 50000', async () => {
@@ -531,14 +572,31 @@ describe('AU-19：app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG
     const session = await loginAppUser(appUserFlow)
     const newEmail = makeEmail('flow-new')
 
-    await grantSensitive(appUserFlow.userId, session.client.deviceId)
-    const updateRes = await session.client.root(
-      'PUT',
-      session.client.apiPath('/system/user/identity/update/emailAddress/login'),
-      { value: newEmail },
+    // keep-one：改值会把 verified 置 false —— 该用户需保留另一可用登录方式才允许改绑。
+    // 临时挂一条启用 OAuth 兜底，验证完成后删除（后续 keep-one 用例要求仅剩 email）。
+    const fallbackProviderId = `ghp_flow_fallback_${randomUUID().replaceAll('-', '').slice(0, 16)}`
+    await pg().query(
+      `INSERT INTO sys_user_oauth (user_id, provider, provider_id, status)
+       VALUES ($1, 'github', $2, true)`,
+      [appUserFlow.userId, fallbackProviderId],
     )
-    expectOk(updateRes, 'identity update email')
-    expect(bodyOf<boolean>(updateRes).data).toBe(true)
+
+    await grantSensitive(appUserFlow.userId, session.client.deviceId)
+    let updateRes: Awaited<ReturnType<typeof session.client.root>>
+    try {
+      updateRes = await session.client.root(
+        'PUT',
+        session.client.apiPath('/system/user/identity/update/emailAddress/login'),
+        { value: newEmail },
+      )
+      expectOk(updateRes, 'identity update email')
+      expect(bodyOf<boolean>(updateRes).data).toBe(true)
+    } finally {
+      await pg().query(`DELETE FROM sys_user_oauth WHERE user_id = $1 AND provider_id = $2`, [
+        appUserFlow.userId,
+        fallbackProviderId,
+      ])
+    }
 
     const staleRes = await session.client.root(
       'GET',
@@ -647,6 +705,101 @@ describe('AU-19：app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG
       session.client.apiPath('/system/user/identity/unbind/phoneNumber/login'),
     )
     expect(bodyOf(missingUnbind).code).toBe(CODE.NOT_FOUND_DATA_NOT_FOUND)
+  })
+
+  it('keep-one：停用 / 改值最后一种可用登录方式 → 40000（updateStatus / update 都受保护）', async () => {
+    const user = await createAppUser('au19-keep-last')
+    const session = await loginAppUser(user)
+    await grantSensitive(user.userId, session.client.deviceId)
+
+    const restore = await overrideAppSettings(app, {
+      [EMAIL_SETTING_KEY]: emailSetting({ sendLimit: 100 }),
+    })
+    try {
+      // updateStatus 停用最后一种登录方式
+      const disableStatus = await session.client.root(
+        'PUT',
+        session.client.apiPath('/system/user/identity/status/emailAddress/login'),
+        { status: false },
+      )
+      expect(bodyOf(disableStatus).code).toBe(CODE.BAD_REQUEST)
+      expect((bodyOf(disableStatus) as unknown as { _devMsg?: string })._devMsg).toBe(
+        'business.auth.unbindAtLeastOneLoginMethodRequired',
+      )
+
+      // update 里传 status=false 同样被拦
+      const disableUpdate = await session.client.root(
+        'PUT',
+        session.client.apiPath('/system/user/identity/update/emailAddress/login'),
+        { status: false },
+      )
+      expect(bodyOf(disableUpdate).code).toBe(CODE.BAD_REQUEST)
+
+      // update 改值会让 verified 归 false（等于让最后一种登录方式失效）→ 同样被拦
+      const changeValue = await session.client.root(
+        'PUT',
+        session.client.apiPath('/system/user/identity/update/emailAddress/login'),
+        { value: makeEmail('keep-last-value') },
+      )
+      expect(bodyOf(changeValue).code).toBe(CODE.BAD_REQUEST)
+    } finally {
+      await restore()
+    }
+
+    const rows: Array<{ status: boolean; verified: boolean; masked_value: string }> =
+      await pg().query(
+        `SELECT status, verified, masked_value FROM sys_user_identity
+          WHERE user_id = $1 AND type = 'emailAddress' AND purpose = 'login'`,
+        [user.userId],
+      )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.status).toBe(true)
+    expect(rows[0]?.verified).toBe(true)
+    expect(rows[0]?.masked_value).toBeTruthy()
+  })
+
+  it('keep-one：未验证 / 非 OPAQUE 凭据不计入可兜底登录方式（仍拦住解绑 / 停用 / 改值）', async () => {
+    const user = await createAppUser('au19-keep-unverified')
+    const unverifiedPhone = makePhone('keep-unverified')
+    await identityShared.createIdentity(user.userId, 'phoneNumber', 'login', unverifiedPhone)
+    await identityShared.createIdentity(user.userId, 'password', 'login', 'legacy-not-opaque-hash')
+
+    const session = await loginAppUser(user)
+    await grantSensitive(user.userId, session.client.deviceId)
+
+    const unbindEmail = await session.client.root(
+      'DELETE',
+      session.client.apiPath('/system/user/identity/unbind/emailAddress/login'),
+    )
+    expect(bodyOf(unbindEmail).code).toBe(CODE.BAD_REQUEST)
+
+    const disableEmail = await session.client.root(
+      'PUT',
+      session.client.apiPath('/system/user/identity/update/emailAddress/login'),
+      { status: false },
+    )
+    expect(bodyOf(disableEmail).code).toBe(CODE.BAD_REQUEST)
+
+    const changeEmail = await session.client.root(
+      'PUT',
+      session.client.apiPath('/system/user/identity/update/emailAddress/login'),
+      { value: makeEmail('keep-unverified-new') },
+    )
+    expect(bodyOf(changeEmail).code).toBe(CODE.BAD_REQUEST)
+
+    const emailRows: Array<{ status: boolean; verified: boolean }> = await pg().query(
+      `SELECT status, verified FROM sys_user_identity
+        WHERE user_id = $1 AND type = 'emailAddress' AND purpose = 'login'`,
+      [user.userId],
+    )
+    expect(emailRows[0]).toEqual({ status: true, verified: true })
+
+    // 未验证 phone 行本身不是可用登录方式：移除它不违反 keep-one（email 仍在）
+    const unbindUnverified = await session.client.root(
+      'DELETE',
+      session.client.apiPath('/system/user/identity/unbind/phoneNumber/login'),
+    )
+    expectOk(unbindUnverified, 'unbind unverified non-usable identity')
   })
 
   it('OAuth 绑定：列表脱敏；无敏感授权 40119；解绑支持 keep-one（另一 OAuth/身份兜底）、审计无原文、bump av', async () => {
@@ -909,6 +1062,14 @@ describe('AU-19：app realm 账号互联 / 资料扩展 / MFA（真实 HTTP + PG
       const res = await session.client.root('PUT', url(), payload)
       expect(bodyOf(res).code, `${label} should be 40099`).toBe(CODE.BAD_REQUEST_DATA_ERROR)
     }
+
+    // gender 是 NOT NULL 列，显式 null 不能穿到 DB（否则 500）→ 受控 40000
+    const genderNull = await session.client.root('PUT', url(), {
+      nickName: 'ok',
+      gender: null,
+    })
+    expect(bodyOf(genderNull).code).toBe(CODE.BAD_REQUEST)
+    expect((bodyOf(genderNull) as unknown as { _devMsg?: string; msg?: string }).msg).toBeTruthy()
 
     // 无效输入不落库：仍保留上一次有效读回
     const readAfter = await session.client.root('GET', url())

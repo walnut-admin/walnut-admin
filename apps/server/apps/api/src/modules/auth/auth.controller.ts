@@ -53,6 +53,7 @@ export class AuthController {
   @Post('signout')
   @HttpCode(HttpStatus.OK)
   @WalnutAdminGuardSignFree()
+  // 仅服务端核实的原生会话免 CAP（活跃 RT 行 clientType + 设备匹配），浏览器必须 CAP
   @WalnutAdminGuardCapFree('native')
   @WalnutAdminGuardDeviceFree()
   @WalnutTx()

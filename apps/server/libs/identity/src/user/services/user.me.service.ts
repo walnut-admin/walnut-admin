@@ -40,6 +40,18 @@ const SELF_PROFILE_EDITABLE_FIELDS: readonly ISysUserMeEditableProfileField[] = 
 
 const SELF_PROFILE_EDITABLE_FIELD_SET = new Set<string>(SELF_PROFILE_EDITABLE_FIELDS)
 
+/**
+ * 可显式清空（null）的展示字段白名单 —— 与 `sys_user` 列可空性一致：
+ * nickName / description / avatar / age 可空；gender 是 NOT NULL（DB 默认 9 UNDESCRIBED），
+ * 传 null 必须受控拒绝 40000，不能落到 UPDATE 触发 NOT NULL 500。
+ */
+const SELF_PROFILE_NULLABLE_FIELD_SET = new Set<ISysUserMeEditableProfileField>([
+  'nickName',
+  'description',
+  'avatar',
+  'age',
+])
+
 /** 契约上限表（服务层兜底：直接调用绕过 DTO 时同样拒绝超长 / 越界值） */
 const PROFILE_STRING_MAX_LENGTH: Partial<Record<ISysUserMeEditableProfileField, number>> = {
   nickName: USER_NICKNAME_MAX_LENGTH,
@@ -117,7 +129,12 @@ export class SysUserMeService {
     value: unknown,
   ): void {
     if (value === null) {
-      // 清空语义：所有展示字段都允许显式 null（nickName 清空后展示名回退 userName）
+      if (!SELF_PROFILE_NULLABLE_FIELD_SET.has(key)) {
+        throw new WalnutAdminExceptionBadRequest({
+          errMsg: 'business.auth.profileFieldCannotBeNull',
+        })
+      }
+      // 清空语义：仅可空展示字段允许显式 null（nickName 清空后展示名回退 userName）
       return
     }
 

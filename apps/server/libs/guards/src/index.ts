@@ -51,6 +51,7 @@ export * from './guards/sensitive-target.guard'
 export * from './guards/sensitive.guard'
 export * from './guards/sign.guard'
 export * from './guards/throttler.guard'
+export * from './guards/verified-native-session'
 export * from './guards/visitor.guard'
 
 export * from './interceptors/request/als.interceptor'

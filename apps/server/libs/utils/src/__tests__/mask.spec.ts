@@ -5,6 +5,7 @@ import {
   maskEmail,
   maskIdentityValue,
   maskRequestSensitiveFields,
+  maskSensitiveFields,
   scrubSensitiveLogText,
 } from '../mask'
 
@@ -133,6 +134,47 @@ describe('maskRequestSensitiveFields', () => {
       keep: 1,
     })
   })
+
+  it('credential / newPhoneCode / oldPhoneCode 及别名整值掩码（不泄漏 OTP 或 id_token）', () => {
+    const masked = maskRequestSensitiveFields({
+      credential: 'google-id-token-secret',
+      idToken: 'jwt-id-token',
+      newPhoneCode: '654321',
+      oldPhoneCode: '123456',
+      new_phone_code: '777777',
+      old_phone_code: '888888',
+      credentialToken: 'cred-token',
+      keep: 'ok',
+    })
+    expect(masked).toEqual({
+      credential: '[MASKED]',
+      idToken: '[MASKED]',
+      newPhoneCode: '[MASKED]',
+      oldPhoneCode: '[MASKED]',
+      new_phone_code: '[MASKED]',
+      old_phone_code: '[MASKED]',
+      credentialToken: '[MASKED]',
+      keep: 'ok',
+    })
+  })
+
+  it('maskSensitiveFields 默认键也覆盖 credential / newPhoneCode / oldPhoneCode', () => {
+    expect(
+      maskSensitiveFields({
+        credential: 'secret-credential',
+        newPhoneCode: '654321',
+        oldPhoneCode: '123456',
+        phone: '13812345678',
+        remark: 'keep',
+      }),
+    ).toEqual({
+      credential: '[MASKED]',
+      newPhoneCode: '[MASKED]',
+      oldPhoneCode: '[MASKED]',
+      phone: '138****5678',
+      remark: 'keep',
+    })
+  })
 })
 
 describe('scrubSensitiveLogText', () => {
@@ -154,6 +196,19 @@ describe('scrubSensitiveLogText', () => {
     expect(scrubbed).not.toContain('LEAK_VERIFIER_JSON')
     expect(scrubbed).toContain('verifier=[MASKED]')
     expect(scrubbed).toContain('"verifier":"[MASKED]"')
+  })
+
+  it('清洗 credential / newPhoneCode / oldPhoneCode 的 key=value 与 JSON 形态', () => {
+    const scrubbed = scrubSensitiveLogText(
+      'google credential=LEAK_CRED {"newPhoneCode":"LEAK_NEW","oldPhoneCode":"LEAK_OLD"}',
+    )
+
+    expect(scrubbed).not.toContain('LEAK_CRED')
+    expect(scrubbed).not.toContain('LEAK_NEW')
+    expect(scrubbed).not.toContain('LEAK_OLD')
+    expect(scrubbed).toContain('credential=[MASKED]')
+    expect(scrubbed).toContain('"newPhoneCode":"[MASKED]"')
+    expect(scrubbed).toContain('"oldPhoneCode":"[MASKED]"')
   })
 
   it('普通文案与空串原样保留', () => {

@@ -2,6 +2,7 @@ import type { WalnutLockService } from '@walnut-server/lock'
 import { CanActivate, ExecutionContext, Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
+import { AuthRefreshSharedService } from '@walnut-server/auth/modules/refresh/shared/refresh.shared.service'
 import { AppTechCacheCapService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
@@ -29,6 +30,7 @@ import { isWellFormedCapJsToken, WalnutAdminConstDecoratorCapFreeKey } from './c
 import { resolveGuardRequestClientType } from './client-profile'
 import { resolveGuardDeviceId } from './device-id'
 import { isWalnutAdminRiskFailClose, walnutAdminRiskRouteKey } from './risk.sensitivity'
+import { isVerifiedNativeSessionRequest } from './verified-native-session'
 
 /**
  * 读取 `X-Cap-Token` header（无 cookie jar 载体的 CAP token transport）。
@@ -115,6 +117,12 @@ export class WalnutAdminGuardCap implements CanActivate {
     /** CAP 存储/校验服务（file 或 Redis 共享存储）；缺失按最严 fail-closed。 */
     @Optional()
     private readonly capService?: SecurityCapService,
+    /**
+     * `@CapFree('native')` 的 server-verified 原生会话来源（RT 行 clientType + device 匹配）。
+     * `@Optional` 仅单测/最小上下文；缺失时没有原生证明 → 按最严要求 CAP（fail-closed）。
+     */
+    @Optional()
+    private readonly authRefreshSharedService?: AuthRefreshSharedService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -141,15 +149,25 @@ export class WalnutAdminGuardCap implements CanActivate {
     const authorization = request.headers?.authorization
     const hasAccessToken = typeof authorization === 'string' && authorization !== ''
 
+    // `@CapFree('native')` 只认服务端核实的原生会话事实（RT 行 clientType + device 匹配），
+    // 绝不信任可伪造的 `x-client-type` 声明；其余端点仍由 policy 按声明/端档位判定。
+    const verifiedNative =
+      capFree === 'native'
+        ? await isVerifiedNativeSessionRequest(request, this.authRefreshSharedService)
+        : false
+
     // CAP 义务的唯一判定点在 AuthPolicyService（native 预认证 / 静态 override /
     // 端级档位）。guard 不再自己解析端策略：CAP / 设备 / 声明三组事实都由 policy
     // 组合；Postman / @CapFree 也由 decision 表达。
     const decision =
       this.authPolicyService === undefined
         ? {
-            // 最小上下文（policy 未装配）：保留 @CapFree / Postman 的既有跳过，
+            // 最小上下文（policy 未装配）：保留 @CapFree(true) / 已核实 native / Postman 的跳过，
             // 其余一律要求 CAP（fail-closed）。
-            requireCap: capFree !== true && request.isPostman !== true,
+            requireCap:
+              capFree !== true &&
+              !(capFree === 'native' && verifiedNative) &&
+              request.isPostman !== true,
             reason: 'policy_read_failed' as const,
             source: 'policy-failure' as const,
           }
@@ -164,6 +182,7 @@ export class WalnutAdminGuardCap implements CanActivate {
                   },
             declaration: request.auth?.declaration ?? null,
             deviceVerified: request.auth?.device?.verified === true,
+            verifiedNative,
             hasAccessToken,
             endpoint: {
               method: request.method ?? '',

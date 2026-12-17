@@ -56,6 +56,7 @@ export type I18nTranslations = {
             "sensitiveVerificationRequired": string;
             "unbindAtLeastOneLoginMethodRequired": string;
             "profileFieldNotEditable": string;
+            "profileFieldCannotBeNull": string;
             "mfa": {
                 "verifyFail": string;
                 "totp": {

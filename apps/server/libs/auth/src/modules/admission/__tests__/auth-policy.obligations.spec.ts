@@ -296,7 +296,7 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
     expect(decision.reason).toBe('endpoint_free')
   })
 
-  it("signout @CapFree('native')：原生声明免 CAP；admin-web / 未声明仍需 CAP", async () => {
+  it("signout @CapFree('native')：仅服务端核实原生会话免 CAP；自报声明 / admin-web 仍需 CAP", async () => {
     for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
       const { policy } = createPolicy()
       const decision = await policy.evaluateCap({
@@ -304,6 +304,7 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
         subject: null,
         declaration: declaration(clientType),
         deviceVerified: false,
+        verifiedNative: true,
         endpoint: {
           ...NO_ENDPOINT,
           method: 'POST',
@@ -318,13 +319,20 @@ describe('auth policy obligations · CAP（pre-auth native 四条件）', () => 
       expect(decision.reason, clientType).toBe('endpoint_free')
     }
 
-    for (const declarationClientType of [ClientType.ADMIN_WEB, null] as const) {
+    // 伪造 x-client-type: miniapp / admin-web / 未声明，无 verifiedNative 事实 → 一律 CAP
+    for (const declarationClientType of [
+      ClientType.MINIAPP,
+      ClientType.MOBILE_APP,
+      ClientType.ADMIN_WEB,
+      null,
+    ] as const) {
       const { policy } = createPolicy()
       const decision = await policy.evaluateCap({
         stage: 'pre-auth',
         subject: null,
         declaration: declarationClientType === null ? null : declaration(declarationClientType),
         deviceVerified: false,
+        verifiedNative: false,
         endpoint: {
           ...NO_ENDPOINT,
           method: 'POST',

@@ -2,12 +2,13 @@ import type { CanActivate, ExecutionContext } from '@nestjs/common'
 import { Injectable, Logger } from '@nestjs/common'
 import { WalnutAdminExceptionEndPointUnavailable } from '@walnut-server/exceptions/business/app'
 import { otpType } from '../const/otp.const'
-import { OtpVerifyDTO } from '../dto/otp.dto'
 import { OtpSettingService } from '../otp.setting.service'
+import { resolveOtpThrottleType } from './otp-throttle.guard'
 
 /**
  * Functional Guard for OTP module
- * Dynamically checks enable/disable based on request body type (email/sms)
+ * Dynamically checks enable/disable based on request body type (email/sms) or
+ * path param type (identity self-service check/send-code: emailAddress/phoneNumber)
  */
 @Injectable()
 export class OtpFunctionalGuard implements CanActivate {
@@ -17,10 +18,10 @@ export class OtpFunctionalGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
-    const type = (request.body as OtpVerifyDTO).type
+    const type = resolveOtpThrottleType(request)
 
     if (!type || !Object.values(otpType).includes(type)) {
-      this.logger.warn(`Invalid or missing OTP type: ${type}`)
+      this.logger.warn(`Invalid or missing OTP type: ${String(type)}`)
       // Allow to pass, let validation handle the error
       return true
     }
@@ -48,10 +49,10 @@ export class OtpSendFunctionalGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<IWalnutAdminExpressRequest>()
-    const type = (request.body as OtpVerifyDTO).type
+    const type = resolveOtpThrottleType(request)
 
     if (!type || !Object.values(otpType).includes(type)) {
-      this.logger.warn(`Invalid or missing OTP type: ${type}`)
+      this.logger.warn(`Invalid or missing OTP type: ${String(type)}`)
       return true
     }
 

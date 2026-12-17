@@ -1,5 +1,9 @@
 import { Module } from '@nestjs/common'
-import { AuthCookieModule, AuthLoginIntentModule } from '@walnut-server/auth'
+import {
+  AuthCookieModule,
+  AuthLoginIntentModule,
+  AuthRefreshSharedModule,
+} from '@walnut-server/auth'
 import { AuthRequestOriginGuard } from '../../auth-request-origin.guard'
 import { QrController } from './qr.controller'
 
@@ -10,7 +14,7 @@ import { QrController } from './qr.controller'
  * Origin 守卫沿用 auth 域的现有 provider（无状态，只读 ConfigService）。
  */
 @Module({
-  imports: [AuthLoginIntentModule, AuthCookieModule],
+  imports: [AuthLoginIntentModule, AuthCookieModule, AuthRefreshSharedModule],
   controllers: [QrController],
   providers: [AuthRequestOriginGuard],
 })

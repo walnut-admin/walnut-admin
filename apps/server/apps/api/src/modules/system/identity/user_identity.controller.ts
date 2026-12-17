@@ -24,7 +24,10 @@ import {
   WalnutAdminDecoratorVisitorDeny,
   WalnutAdminGuardRequireSensitive,
 } from '@walnut-server/guards'
-import { OtpDecoratorThrottle } from '@/modules/auth/modules/otp/guard/otp.decorator'
+import {
+  OtpDecoratorSendFunctionalGuard,
+  OtpDecoratorThrottle,
+} from '@/modules/auth/modules/otp/guard/otp.decorator'
 
 import type {
   IWalnutAdminConstSysUserIdentityPurpose,
@@ -137,9 +140,11 @@ export class SysUserIdentityController {
     primitive: 'boolean',
   })
   @WalnutAdminDecoratorVisitorDeny()
+  @OtpDecoratorSendFunctionalGuard()
   @OtpDecoratorThrottle(OtpSettingService)
   async check(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Request() req: IWalnutAdminExpressRequest,
     @Param('type', new WalnutAdminPipeParamEnum(WalnutAdminConstSysUserIdentityType))
     type: IWalnutAdminConstSysUserIdentityType,
@@ -147,7 +152,11 @@ export class SysUserIdentityController {
     purpose: IWalnutAdminConstSysUserIdentityPurpose,
     @Body() dto: SysUserIdentityCheckRequestDTO,
   ) {
-    await this.userIdentityService.check(user.userId, type, purpose, dto, req.language)
+    await this.userIdentityService.check(user.userId, type, purpose, dto, req.language, {
+      ip: req.realIp,
+      deviceId,
+      realm: user.realm ?? 'admin',
+    })
     return true
   }
 
@@ -259,15 +268,22 @@ export class SysUserIdentityController {
     primitive: 'boolean',
   })
   @WalnutAdminDecoratorVisitorDeny()
+  @OtpDecoratorSendFunctionalGuard()
+  @OtpDecoratorThrottle(OtpSettingService)
   async sendCode(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
+    @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Request() req: IWalnutAdminExpressRequest,
     @Param('type', new WalnutAdminPipeParamEnum(WalnutAdminConstSysUserIdentityType))
     type: IWalnutAdminConstSysUserIdentityType,
     @Param('purpose', new WalnutAdminPipeParamEnum(WalnutAdminConstSysUserIdentityPurpose))
     purpose: IWalnutAdminConstSysUserIdentityPurpose,
   ) {
-    await this.userIdentityService.sendCode(user.userId, type, purpose, req.language)
+    await this.userIdentityService.sendCode(user.userId, type, purpose, req.language, {
+      ip: req.realIp,
+      deviceId,
+      realm: user.realm ?? 'admin',
+    })
     return true
   }
 

@@ -20,7 +20,7 @@ function makeService() {
   return { service, findUserByIdAndUpdate }
 }
 
-describe('sysUserMeService.updateProfile：BE-07 字段白名单', () => {
+describe('sysUserMeService.updateProfile：字段白名单', () => {
   it('允许的展示字段（nickName/avatar/description/gender/age）原样更新', async () => {
     const { service, findUserByIdAndUpdate } = makeService()
 
@@ -69,6 +69,22 @@ describe('sysUserMeService.updateProfile：BE-07 字段白名单', () => {
       avatar: null,
       age: null,
     })
+  })
+
+  it('gender 是 NOT NULL 列：显式 null → 受控 40000 且不落库', async () => {
+    const { service, findUserByIdAndUpdate } = makeService()
+
+    const error = await service
+      .updateProfile(USER_ID, { nickName: 'x', gender: null as never })
+      .then(() => null)
+      .catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionBadRequest)
+    expect((error as WalnutAdminExceptionBadRequest).getResponse()).toMatchObject({
+      errCode: 40000,
+      errMsg: 'business.auth.profileFieldCannotBeNull',
+    })
+    expect(findUserByIdAndUpdate).not.toHaveBeenCalled()
   })
 
   it.each([

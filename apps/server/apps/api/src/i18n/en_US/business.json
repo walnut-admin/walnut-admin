@@ -49,6 +49,7 @@
     "sensitiveVerificationRequired": "Sensitive operation requires additional verification",
     "unbindAtLeastOneLoginMethodRequired": "Unbind failed: At least one verified login method must be retained (phone, email, or password).",
     "profileFieldNotEditable": "This profile field cannot be edited from the self-service profile.",
+    "profileFieldCannotBeNull": "This profile field cannot be cleared.",
     "mfa": {
       "verifyFail": "MFA Verify Failed.",
       "totp": {

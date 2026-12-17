@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
+import { ConfigService } from '@nestjs/config'
 import { AuthRefreshSharedService } from '@walnut-server/auth'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { ClientType } from '@walnut/contract'
@@ -9,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bodyOf, WalnutApiClient } from '../helpers/api-client'
 import { cleanupRootUserFixture, registerRootUserFixture } from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
+import { signCookieValue } from '../helpers/signed-cookie'
 
 /**
  * K3/M0b · 无 cookie 原生登出（真实 HTTP 全链）：`POST /auth/signout` 只带 RT + 声明 +
@@ -26,6 +28,8 @@ describe('无 cookie signout（policy 唯一形态）', () => {
   const seed8 = randomUUID().slice(0, 8)
   const createdJtis: string[] = []
   let deviceId = ''
+  /** browser 用例共用同一条 admin-web 活跃 RT 行（同设备重复造行会触发 40109） */
+  let browserJti: string | null = null
 
   beforeAll(async () => {
     app = await createApiApp()
@@ -45,7 +49,7 @@ describe('无 cookie signout（policy 唯一形态）', () => {
     await app.close()
   })
 
-  /** 造一条 native RT 行（等价于 app 端登录的存储形态），返回 jti */
+  /** 造一条 RT 行（等价于对应端登录的存储形态），返回 jti */
   async function createNativeRtRow(clientType: string): Promise<string> {
     const refreshShared = app.get(AuthRefreshSharedService)
     const sid = randomUUID().replaceAll('-', '')
@@ -58,6 +62,29 @@ describe('无 cookie signout（policy 唯一形态）', () => {
     )
     createdJtis.push(jti)
     return jti
+  }
+
+  async function browserAdminRtRow(): Promise<string> {
+    if (browserJti === null) {
+      browserJti = await createNativeRtRow(ClientType.ADMIN_WEB)
+    }
+    return browserJti
+  }
+
+  /** 临时把浏览器 RT_JTI 签名 cookie 放进 jar（模拟浏览器 cookie 通道） */
+  async function withBrowserRtCookie<T>(jti: string, fn: () => Promise<T>): Promise<T> {
+    const secret = app.get(ConfigService).get<string>('app.cookie.secret')!
+    const previous = api.getCookie(WalnutAdminConstCookieKeys.RT_JTI)
+    api.setCookie(WalnutAdminConstCookieKeys.RT_JTI, signCookieValue(secret, jti))
+    try {
+      return await fn()
+    } finally {
+      if (previous === undefined) {
+        api.dropCookie(WalnutAdminConstCookieKeys.RT_JTI)
+      } else {
+        api.setCookie(WalnutAdminConstCookieKeys.RT_JTI, previous)
+      }
+    }
   }
 
   async function revokedOf(jti: string): Promise<boolean> {
@@ -127,5 +154,60 @@ describe('无 cookie signout（policy 唯一形态）', () => {
 
     expect(bodyOf(response).code).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
     expect(await revokedOf(jti)).toBe(true)
+  })
+
+  it('miniapp verified body RT + x-device-id（无 x-client-type / 无 cookie / CAP）→ 仍 200', async () => {
+    const jti = await createNativeRtRow(ClientType.MINIAPP)
+    expect(await revokedOf(jti)).toBe(false)
+
+    const response = await withoutCookies(async () =>
+      api.unsigned(
+        'POST',
+        api.apiPath('/auth/signout'),
+        { refreshToken: jti },
+        { 'x-device-id': deviceId },
+      ),
+    )
+
+    expect(bodyOf(response).code).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+    expect(await revokedOf(jti)).toBe(true)
+  })
+
+  it('browser admin-web RT cookie + 伪造 x-client-type: miniapp + 跨站 Origin + 有效 CAP → 40000（Origin 不豁免）', async () => {
+    const jti = await browserAdminRtRow()
+
+    await withBrowserRtCookie(jti, async () => {
+      const response = await api.unsigned('POST', api.apiPath('/auth/signout'), undefined, {
+        'x-client-type': ClientType.MINIAPP,
+        origin: 'https://evil.example.com',
+      })
+
+      expect(bodyOf(response).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
+      expect(await revokedOf(jti)).toBe(false)
+    })
+  })
+
+  it('browser admin-web RT cookie + 伪造 x-client-type: miniapp + 无 CAP token → 仍被 CAP 拦（不跳过）', async () => {
+    const jti = await browserAdminRtRow()
+
+    await withBrowserRtCookie(jti, async () => {
+      const cap = api.getCookie(WalnutAdminConstCookieKeys.CAPJS_TOKEN)
+      api.dropCookie(WalnutAdminConstCookieKeys.CAPJS_TOKEN)
+      try {
+        const response = await api.unsigned('POST', api.apiPath('/auth/signout'), undefined, {
+          'x-client-type': ClientType.MINIAPP,
+        })
+
+        expect([
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_INTERACTION_REQUIRED,
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_CAPTCHA_REFRESH_REQUIRED,
+        ]).toContain(bodyOf(response).code)
+        expect(await revokedOf(jti)).toBe(false)
+      } finally {
+        if (cap !== undefined) {
+          api.setCookie(WalnutAdminConstCookieKeys.CAPJS_TOKEN, cap)
+        }
+      }
+    })
   })
 })

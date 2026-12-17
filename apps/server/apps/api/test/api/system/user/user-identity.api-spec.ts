@@ -2,16 +2,26 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-server/cache'
+import { AppSmsService } from '@walnut-server/sms'
 import { UUID_PATTERN } from '@walnut/contract/id'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { bodyOf, expectOk, WalnutApiClient } from '../../helpers/api-client'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  bodyOf,
+  expectOk,
+  WalnutApiClient,
+  walnutCacheKey,
+  walnutCachePrefix,
+} from '../../helpers/api-client'
+import { overrideAppSettings } from '../../helpers/app-settings'
 import {
   cleanupRootUserFixture,
   performHttpOpaqueLogin,
   registerRootUserFixture,
 } from '../../helpers/auth-login'
-import { createApiApp } from '../../helpers/create-api-app'
+import { EMAIL_SETTING_KEY, emailSetting } from '../../helpers/auth-policy-fixtures'
+import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
+import { clearOtpSendQuota } from '../../helpers/otp-abuse'
 
 /**
  * C 段：`system/user/identity` 的 `/:type/:purpose` 系 —— status / check→bind（OTP 真实闭环：check 经 Bull 队列投递邮件任务但不真发（测试环境无 worker），验证码落在 AUTH:VERIFY_CODE 缓存，用例从真实缓存通道读回）/ unbind / update / verify / send-code / update-status。
@@ -113,6 +123,25 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
 
   afterEach(async () => {
     await revokeSensitivePermission()
+    vi.restoreAllMocks()
+  })
+
+  /** SCAN 清理本 run 前缀下的 OTP 防滥用键（冷却 / 标识 / IP / 设备 / 预算 / 失败锁） */
+  async function clearOtpAbuseKeys(): Promise<void> {
+    const redis = app.get(AppTechRedisService).getClient()
+    const pattern = `${walnutCachePrefix()}_AUTH:OTP:*`
+    const keys: string[] = []
+    for await (const batch of redis.scanIterator({ MATCH: pattern, COUNT: 200 })) {
+      const list = Array.isArray(batch) ? batch : [batch]
+      keys.push(...list.filter((key): key is string => typeof key === 'string' && key !== ''))
+    }
+    if (keys.length > 0) await redis.del(keys)
+  }
+
+  beforeEach(async () => {
+    await clearThrottlerState(app)
+    await clearOtpSendQuota(app)
+    await clearOtpAbuseKeys()
   })
 
   afterAll(async () => {
@@ -166,7 +195,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     expect(bodyOf<IdentityStatus>(statusSecurity).data.emailAddress.bound).toBe(false)
   })
 
-  it('P2-25：仅口令一种登录方式时解绑 password → 40000（keep-one 判据不再豁免 password）', async () => {
+  it('仅口令一种登录方式时解绑 password → 40000（keep-one 判据不再豁免 password）', async () => {
     // fixture 此刻只有 opaque 注册落的 password/login 身份（email 尚未绑定）
     await grantSensitivePermission()
 
@@ -264,6 +293,9 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     expectOk(unbindRes, 'identity unbind before rebind')
     await refreshAuth()
 
+    // 同一用例内第二次 check：清掉 OTP 冷却（真实环境 60s 内重发同标识被 42901 拦，
+    // 这是防滥用闸门的预期行为；用例只为验证后续 setAsSecurity 重绑闭环）。
+    await clearOtpAbuseKeys()
     const recheck2 = await api.root(
       'POST',
       api.apiPath('/system/user/identity/check/emailAddress/login'),
@@ -298,7 +330,10 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     )
     expect(securityRows[0]?.c).toBe(1)
 
-    // 绑定成功后再 check → 40000 identityAlreadyBound（自身已绑定）
+    // 绑定成功后再 check → 仍是同一 20000 接受形态（防枚举，不再回 identityAlreadyBound）
+    // 且不重发验证码（已消费的码缓存保持空）。先清 OTP 冷却：本用例刚发过码，
+    // 60s 内同标识重发会被 42901 闸门拦（属预期限流，与存在性无关）。
+    await clearOtpAbuseKeys()
     const alreadyBound = await api.root(
       'POST',
       api.apiPath('/system/user/identity/check/emailAddress/login'),
@@ -306,7 +341,15 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
         identifier: email,
       },
     )
-    expect(bodyOf(alreadyBound).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
+    expectOk(alreadyBound, 'identity recheck already bound')
+    expect(bodyOf<boolean>(alreadyBound).data).toBe(true)
+    expect(
+      await verifyCodeService.getVerifyCodeForAuthUserCache(
+        fixture!.userId,
+        email,
+        'identity:login',
+      ),
+    ).toBeNull()
   })
 
   it('status 回 bound=true + maskedValue（首字符+星号+末字符@domain）；行 id 形状（uuid）', async () => {
@@ -329,7 +372,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     expect(rows[0]?.id).toMatch(UUID_PATTERN)
   })
 
-  it('POST list → 20000 行形态（P1-6① @Allow 可达；F-03 已修：安全字段面齐全、无 value/valueHash 密文键）', async () => {
+  it('POST list → 20000 行形态（@Allow 可达；安全字段面齐全、无 value/valueHash 密文键）', async () => {
     const withBody = await api.root('POST', api.apiPath('/system/user/identity/list'), {})
     expectOk(withBody, 'identity list with body')
 
@@ -375,9 +418,11 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     expectOk(noBody, 'identity list without body')
   })
 
-  it('value 已被他人占用 → 另一用户 check 40000 identityAlreadyUsed；bind 同样拦', async () => {
+  it('value 已被他人占用：另一用户 check 仍为同一 20000 接受形态（不泄露且不发码）；bind 仍被拦', async () => {
     const email = emailOf('bind')
 
+    // 防枚举：check 对新值 / 已占用值 / 自己已绑定值返回完全相同的
+    // 成功壳（20000 + data=true），不在响应中泄露目标是否存在 / 归属谁。
     const checkRes = await apiB.root(
       'POST',
       apiB.apiPath('/system/user/identity/check/emailAddress/login'),
@@ -385,8 +430,18 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
         identifier: email,
       },
     )
-    expect(bodyOf(checkRes).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
+    expectOk(checkRes, 'identity check used-value stays accepted')
+    expect(bodyOf<boolean>(checkRes).data).toBe(true)
+    // 不给已占用目标发真实验证码（缓存无 B 用户作用域的码）
+    expect(
+      await verifyCodeService.getVerifyCodeForAuthUserCache(
+        fixtureB!.userId,
+        email,
+        'identity:login',
+      ),
+    ).toBeNull()
 
+    // 唯一性仍在 bind 侧原子执行：无论是否猜码都 40000
     const bindRes = await apiB.root(
       'POST',
       apiB.apiPath('/system/user/identity/bind/emailAddress/login'),
@@ -399,7 +454,202 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     expect(bodyOf(bindRes).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
   })
 
-  it('P2-25：update / unbind 未授权 → 40119（敏感守卫与 status 同级）', async () => {
+  it('防枚举不变量：新值与已占用值的 check 响应状态/壳/业务码/数据完全同形', async () => {
+    const newEmail = emailOf('uniform-new')
+    const usedEmail = emailOf('bind')
+
+    const newRes = await apiB.root(
+      'POST',
+      apiB.apiPath('/system/user/identity/check/emailAddress/login'),
+      { identifier: newEmail },
+    )
+    const usedRes = await apiB.root(
+      'POST',
+      apiB.apiPath('/system/user/identity/check/emailAddress/login'),
+      { identifier: usedEmail },
+    )
+
+    expect(newRes.status).toBe(usedRes.status)
+    expect(bodyOf(newRes).code).toBe(WalnutAdminConstAppResponseCode.SUCCESS)
+    expect(bodyOf(usedRes).code).toBe(bodyOf(newRes).code)
+    expect(bodyOf<boolean>(newRes).data).toBe(true)
+    expect(bodyOf<boolean>(usedRes).data).toBe(true)
+    expect(Object.keys(bodyOf(newRes)).sort()).toEqual(Object.keys(bodyOf(usedRes)).sort())
+    // 新值真实收到码；已占用值不落码
+    expect(
+      await verifyCodeService.getVerifyCodeForAuthUserCache(
+        fixtureB!.userId,
+        newEmail,
+        'identity:login',
+      ),
+    ).not.toBeNull()
+    expect(
+      await verifyCodeService.getVerifyCodeForAuthUserCache(
+        fixtureB!.userId,
+        usedEmail,
+        'identity:login',
+      ),
+    ).toBeNull()
+  })
+
+  it('OTP 闸门：email sendEnable=0 → check / send-code 均 50301 且不发码', async () => {
+    const restore = await overrideAppSettings(app, {
+      [EMAIL_SETTING_KEY]: emailSetting({ sendEnable: 0 }),
+    })
+    try {
+      const email = emailOf('disabled')
+      const checkRes = await api.root(
+        'POST',
+        api.apiPath('/system/user/identity/check/emailAddress/login'),
+        { identifier: email },
+      )
+      expect(bodyOf(checkRes).code).toBe(
+        WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN,
+      )
+      expect(
+        await verifyCodeService.getVerifyCodeForAuthUserCache(
+          fixture!.userId,
+          email,
+          'identity:login',
+        ),
+      ).toBeNull()
+
+      // send-code 同样被通道开关拦住（已有未验证身份行：复用上例已验证 email 行）
+      const boundEmail = emailOf('bind')
+      await verifyCodeService.delVerifyCodeForAuthUserCache(
+        fixture!.userId,
+        boundEmail,
+        'identity:login',
+      )
+      const sendRes = await api.root(
+        'POST',
+        api.apiPath('/system/user/identity/send-code/emailAddress/login'),
+      )
+      expect(bodyOf(sendRes).code).toBe(
+        WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN,
+      )
+      expect(
+        await verifyCodeService.getVerifyCodeForAuthUserCache(
+          fixture!.userId,
+          boundEmail,
+          'identity:login',
+        ),
+      ).toBeNull()
+    } finally {
+      await restore()
+    }
+  })
+
+  it('OTP 闸门：SMS sendEnable=0 → check 50301 且短信不投递', async () => {
+    const restore = await overrideAppSettings(app, {
+      'app.auth.phone': emailSetting({ sendEnable: 0 }),
+    })
+    const smsSendSpy = vi.spyOn(AppSmsService.prototype, 'sendVerifyCodeTextMessage')
+    try {
+      const phone = `139${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`
+      const res = await api.root(
+        'POST',
+        api.apiPath('/system/user/identity/check/phoneNumber/login'),
+        { identifier: phone },
+      )
+      expect(bodyOf(res).code).toBe(
+        WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN,
+      )
+      expect(smsSendSpy).not.toHaveBeenCalled()
+    } finally {
+      await restore()
+    }
+  })
+
+  it('OTP 闸门：check 冷却（同一标识二次 → 42901 cooldown）且不写新码', async () => {
+    const email = emailOf('cooldown')
+    const first = await api.root(
+      'POST',
+      api.apiPath('/system/user/identity/check/emailAddress/login'),
+      { identifier: email },
+    )
+    expectOk(first, 'identity check first')
+
+    const second = await api.root(
+      'POST',
+      api.apiPath('/system/user/identity/check/emailAddress/login'),
+      { identifier: email },
+    )
+    expect(bodyOf(second).code).toBe(WalnutAdminConstAppResponseCode.TOO_MANY_REQUESTS_RATE_LIMITED)
+    expect((bodyOf<{ meta?: { dimension?: string } }>(second).meta ?? {}).dimension).toBe(
+      'cooldown',
+    )
+  })
+
+  it('OTP 闸门：通道日预算 dailyLimit=1 → 第二次发码 42901 daily-budget 且不落码', async () => {
+    const day = new Date().toISOString().slice(0, 10)
+    const redis = app.get(AppTechRedisService).getClient()
+    await redis.del(walnutCacheKey(`AUTH:OTP:BUDGET:email:${day}`))
+
+    const restore = await overrideAppSettings(app, {
+      [EMAIL_SETTING_KEY]: emailSetting({ dailyLimit: 1 }),
+    })
+    try {
+      const firstEmail = emailOf('budget-a')
+      const secondEmail = emailOf('budget-b')
+
+      const first = await api.root(
+        'POST',
+        api.apiPath('/system/user/identity/check/emailAddress/login'),
+        { identifier: firstEmail },
+      )
+      expectOk(first, 'identity check budget #1')
+
+      const second = await api.root(
+        'POST',
+        api.apiPath('/system/user/identity/check/emailAddress/login'),
+        { identifier: secondEmail },
+      )
+      expect(bodyOf(second).code).toBe(
+        WalnutAdminConstAppResponseCode.TOO_MANY_REQUESTS_RATE_LIMITED,
+      )
+      expect((bodyOf<{ meta?: { dimension?: string } }>(second).meta ?? {}).dimension).toBe(
+        'daily-budget',
+      )
+      expect(
+        await verifyCodeService.getVerifyCodeForAuthUserCache(
+          fixture!.userId,
+          secondEmail,
+          'identity:login',
+        ),
+      ).toBeNull()
+    } finally {
+      await restore()
+    }
+  })
+
+  it('OTP 闸门：send-code 也挂动态 throttle（sendLimit=1 → 第二次 42900）', async () => {
+    const restore = await overrideAppSettings(app, {
+      [EMAIL_SETTING_KEY]: emailSetting({ sendLimit: 1, sendTtl: 600 }),
+    })
+    try {
+      await verifyCodeService.delVerifyCodeForAuthUserCache(
+        fixture!.userId,
+        emailOf('bind'),
+        'identity:login',
+      )
+      const first = await api.root(
+        'POST',
+        api.apiPath('/system/user/identity/send-code/emailAddress/login'),
+      )
+      expectOk(first, 'identity send-code #1')
+
+      const second = await api.root(
+        'POST',
+        api.apiPath('/system/user/identity/send-code/emailAddress/login'),
+      )
+      expect(bodyOf(second).code).toBe(WalnutAdminConstAppResponseCode.TOO_MANY_REQUESTS)
+    } finally {
+      await restore()
+    }
+  })
+
+  it('update / unbind 未授权 → 40119（敏感守卫与 status 同级）', async () => {
     // 无授权键：两条路径都在守卫层被拦（40119），不进入 service
     const updateRes = await api.root(
       'PUT',
@@ -428,7 +678,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     expect(rows[0]?.c).toBe(1)
   })
 
-  it('update（rebind）→ 20000 改值并回 verified=false（P1-6③：null 判据改 != null；P2-25 需敏感授权）', async () => {
+  it('update（rebind）→ 20000 改值并回 verified=false（null 判据改 != null；需敏感授权）', async () => {
     const newEmail = emailOf('bind2')
     await grantSensitivePermission()
 
@@ -520,7 +770,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     expect(rows[0]?.verified).toBe(true)
   })
 
-  it('update-status → 40119（P1-5/P1-6④：探测腿容错跳过缺失身份，email security 身份使验证流程可达）', async () => {
+  it('update-status → 40119（探测腿容错跳过缺失身份，email security 身份使验证流程可达）', async () => {
     // phoneNumber/security 身份缺失 → 探测腿跳过（不再 getIdentityOrThrow → 40401）；
     // password 通道已摘除；email security 身份在 → availableMethods=[email] →
     // SensitiveOperationGuard 抛 40119（SensitiveVerificationFailed），前端据此走验证流程。
@@ -536,7 +786,7 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     )
   })
 
-  it('unbind → 删行；status 回未绑定；再 unbind → 40401（P2-25 需敏感授权）', async () => {
+  it('unbind → 删行；status 回未绑定；再 unbind → 40401（需敏感授权）', async () => {
     await grantSensitivePermission()
     const unbindRes = await api.root(
       'DELETE',

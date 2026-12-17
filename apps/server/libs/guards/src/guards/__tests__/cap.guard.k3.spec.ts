@@ -1,5 +1,5 @@
 import type { ExecutionContext } from '@nestjs/common'
-import type { IWalnutAdminClientPolicy } from '@walnut/contract'
+import type { IWalnutAdminClientPolicy, IWalnutAdminClientType } from '@walnut/contract'
 import { AuthPolicyService } from '@walnut-server/auth/modules/admission/auth-policy.service'
 import {
   createAuthContext,
@@ -49,6 +49,10 @@ function clientPolicy(clientType: string): IWalnutAdminClientPolicy {
 function createGuard(options: {
   capFree?: boolean | 'native'
   readFailed?: boolean
+  verifiedSession?: {
+    deviceId: string
+    clientType: IWalnutAdminClientType
+  } | null
 }): WalnutAdminGuardCap {
   const resolveWithMeta = vi.fn(async (_realm: string, clientType: string) => ({
     policy: clientPolicy(clientType),
@@ -61,6 +65,18 @@ function createGuard(options: {
     resolveWithMeta,
     resolveByClientType: vi.fn(),
   } as never)
+
+  const resolver =
+    options.verifiedSession === undefined
+      ? undefined
+      : {
+          getRefreshSessionOwner: vi.fn(async () => {
+            if (options.verifiedSession === null) {
+              throw new Error('not found')
+            }
+            return options.verifiedSession
+          }),
+        }
 
   return new WalnutAdminGuardCap(
     { getAllAndOverride: () => options.capFree ?? false } as never,
@@ -75,6 +91,7 @@ function createGuard(options: {
     policy,
     // 下面用真实 request 提供声明 / 设备事实；假 CAP 服务让校验走 fail-closed 失败分支
     { validateToken: vi.fn(async () => ({ success: false })) } as never,
+    resolver as never,
   )
 }
 
@@ -87,6 +104,7 @@ function createContext(options: {
   hasUser?: boolean
   withAuth?: boolean
   shouldChallenge?: boolean
+  headers?: Record<string, string>
 }): { context: ExecutionContext; request: Record<string, unknown> } {
   const auth = createAuthContext({
     requestId: 'cap-k3-spec',
@@ -117,6 +135,7 @@ function createContext(options: {
     isPostman: false,
     method: options.method ?? 'GET',
     path: options.path ?? '/v1/auth/permissions',
+    headers: options.headers ?? {},
     signedCookies:
       options.capToken === undefined
         ? {}
@@ -209,34 +228,71 @@ describe('cap guard · K3 policy decision', () => {
     )
   })
 
-  it("post /auth/signout 以 @CapFree('native') 跳过（miniapp / mobile-app 声明 + 无设备事实）", async () => {
+  it("post /auth/signout 的 @CapFree('native')：服务端核实原生会话（RT 行 + 设备匹配）→ 跳过", async () => {
     for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
-      const guard = createGuard({ capFree: 'native' })
+      const guard = createGuard({
+        capFree: 'native',
+        verifiedSession: { deviceId: DEVICE_ID, clientType },
+      })
       const { context } = createContext({
         declaration: clientType,
         method: 'POST',
         path: '/w/v1/auth/signout',
         deviceVerified: false,
+        headers: {
+          'x-device-id': DEVICE_ID,
+          'x-refresh-token': `native-rt-${clientType}`,
+        },
       })
 
       await expect(guard.canActivate(context), clientType).resolves.toBe(true)
     }
   })
 
-  it("post /auth/signout 的 @CapFree('native') 不放行 admin-web / 未声明", async () => {
-    for (const declaration of [ClientType.ADMIN_WEB, null] as const) {
+  it("post /auth/signout 的 @CapFree('native')：伪造声明 / 无核实事实 / admin-web 仍需 CAP", async () => {
+    for (const declaration of [
+      ClientType.MINIAPP,
+      ClientType.MOBILE_APP,
+      ClientType.ADMIN_WEB,
+      null,
+    ] as const) {
       const guard = createGuard({ capFree: 'native' })
       const { context } = createContext({
         declaration,
         method: 'POST',
         path: '/w/v1/auth/signout',
         deviceVerified: false,
+        headers: {
+          'x-device-id': DEVICE_ID,
+          'x-refresh-token': 'spoofed-rt',
+        },
       })
 
       await expect(guard.canActivate(context), String(declaration)).rejects.toBeInstanceOf(
         WalnutAdminExceptionCapRefreshRequired,
       )
     }
+  })
+
+  it("post /auth/signout 的 @CapFree('native')：RT 为 admin-web 行（浏览器 cookie RT）仍要求 CAP", async () => {
+    const guard = createGuard({
+      capFree: 'native',
+      verifiedSession: { deviceId: DEVICE_ID, clientType: ClientType.ADMIN_WEB },
+    })
+    const { context } = createContext({
+      declaration: ClientType.MINIAPP,
+      method: 'POST',
+      path: '/w/v1/auth/signout',
+      deviceVerified: false,
+      headers: {
+        'x-device-id': DEVICE_ID,
+        'x-refresh-token': 'browser-rt',
+      },
+    })
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionCapRefreshRequired,
+    )
   })
 
   it('@CapFree 不外溢：miniapp 在普通端点仍要求 CAP', async () => {

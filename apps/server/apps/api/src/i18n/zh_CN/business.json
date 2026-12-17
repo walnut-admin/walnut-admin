@@ -49,6 +49,7 @@
     "sensitiveVerificationRequired": "敏感操作需要额外验证",
     "unbindAtLeastOneLoginMethodRequired": "解绑失败：至少需要保留一种可用的登录方式（已验证的手机、邮箱或密码）",
     "profileFieldNotEditable": "该个人资料字段不支持自助修改",
+    "profileFieldCannotBeNull": "该个人资料字段不允许清空",
     "mfa": {
       "verifyFail": "MFA验证失败",
       "totp": {

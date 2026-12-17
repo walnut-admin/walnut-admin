@@ -1,4 +1,4 @@
-import type { IWalnutAdminClientType, LocaleType } from '@walnut/contract'
+import type { IWalnutAdminClientType, IWalnutAdminRealm, LocaleType } from '@walnut/contract'
 import type { IOtpType } from '@walnut/contract/identity'
 import type { EntityManager } from 'typeorm'
 import { WalnutAdminSocketEvents } from '@walnut/contract/socket'
@@ -24,6 +24,13 @@ export type { IOtpType } from '@walnut/contract/identity'
 
 export const WALNUT_ADMIN_IDENTITY_OTP_SERVICE = Symbol('WALNUT_ADMIN_IDENTITY_OTP_SERVICE')
 
+/** 身份自助发码的服务端上下文（限流 / 审计输入；realm 仅作元数据，不参与放行判定） */
+export interface IIdentityOtpSendContext {
+  ip?: string
+  deviceId?: string
+  realm?: IWalnutAdminRealm
+}
+
 export interface IIdentityOtpService {
   sendVerifyCode: (
     type: IOtpType,
@@ -40,6 +47,16 @@ export interface IIdentityOtpService {
     userId?: string,
     purpose?: string,
   ) => Promise<boolean>
+  /**
+   * 身份自助发码前的完整闸门：通道 sendEnable 开关 + 多维防滥用
+   * （冷却 / 标识 / IP / 设备）+ 通道日预算。供 check / send-code 在
+   * 判断目标是否存在之前统一调用，保证「已存在 / 未绑定」响应与限流行为同形。
+   */
+  assertIdentitySendAllowed: (
+    type: IOtpType,
+    identifier: string,
+    context?: IIdentityOtpSendContext,
+  ) => Promise<void>
 }
 
 // ─── MFA 验证后置动作（auth/modules/mfa/mfa.post.service）───────────────────────

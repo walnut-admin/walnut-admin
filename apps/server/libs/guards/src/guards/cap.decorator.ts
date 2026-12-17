@@ -13,9 +13,9 @@ export const WalnutAdminConstDecoratorCapFreeKey = Symbol('WALNUT_ADMIN_CONST_DE
 /**
  * `@CapFree` 的豁免范围：
  * - `true`：全端豁免（公开端点 / CAP 基础设施面）；
- * - `'native'`：只豁免声明为原生载体（miniapp / mobile-app）的请求；admin-web /
- *   admin-desktop / 未声明仍按端策略走 CAP（用于 `/auth/signout`：原生无 cookie/CAP
- *   也必须能登出，但不能让浏览器端失去 CAP）。
+ * - `'native'`：只豁免**服务端核实**的原生会话（活跃 RT 行 clientType 为 miniapp /
+ *   mobile-app 且设备匹配）；浏览器 / 未声明 / 自报头伪造仍按端策略走 CAP
+ *   （用于 `/auth/signout`：原生无 cookie/CAP 也能登出，但浏览器不能靠伪造头跳过）。
  */
 export type WalnutAdminCapFreeScope = true | 'native'
 

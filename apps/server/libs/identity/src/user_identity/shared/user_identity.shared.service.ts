@@ -1,8 +1,11 @@
 import type { EntityManager } from 'typeorm'
 
 import { Inject, Injectable, Logger } from '@nestjs/common'
+import { InjectDataSource } from '@nestjs/typeorm'
 import { AppTechCryptoService } from '@walnut-server/crypto'
+import { WalnutPGConnectionName, withQueryRunnerTransaction } from '@walnut-server/db'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
+import { DataSource } from 'typeorm'
 
 import type { IIdentityOtpService } from '../../identity.ports'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
@@ -57,7 +60,36 @@ export class SysUserIdentitySharedService {
     private readonly cryptoService: AppTechCryptoService,
     @Inject(WALNUT_ADMIN_IDENTITY_OTP_SERVICE)
     private readonly otpService: IIdentityOtpService,
+    @InjectDataSource(WalnutPGConnectionName)
+    private readonly pgDataSource: DataSource,
   ) {}
+
+  /**
+   * 登录身份变更的统一串行化入口（keep-one）：unbind / unbindOAuth / update / updateStatus
+   * 同一把用户级 advisory xact lock 下重读凭据、判 keep-one 再写，防并发双解绑让账号零可用方式。
+   * 无活跃事务句柄时自开事务；控制器路径复用 @WalnutTx() 的 em。
+   */
+  async withUserIdentityMutationLock<T>(
+    userId: string,
+    em: EntityManager | undefined,
+    fn: (em: EntityManager) => Promise<T>,
+  ): Promise<T> {
+    const run = async (manager: EntityManager): Promise<T> => {
+      await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        `identity.user:${userId}`,
+      ])
+      return fn(manager)
+    }
+
+    if (em?.queryRunner?.isTransactionActive === true) {
+      return run(em)
+    }
+
+    return withQueryRunnerTransaction(this.pgDataSource, run, {
+      logger: { error: (message: unknown) => this.logger.error(message) },
+      afterCommitHooks: true,
+    })
+  }
 
   // Encrypt identity value
   encryptValue(value: string) {

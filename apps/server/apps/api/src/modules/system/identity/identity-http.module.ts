@@ -5,6 +5,7 @@ import {
   AuthRefreshEntryGuard,
   AuthRefreshSharedModule,
   OtpModule,
+  OtpSendFunctionalGuard,
   OtpThrottleGuard,
 } from '@walnut-server/auth'
 import { SysIdentityModule } from '@walnut-server/identity'
@@ -37,7 +38,12 @@ import { SysUserPreferenceController } from './user_preference.controller'
     // 身份绑定 check 的发码限流：与 OTP send 共用 OtpSettingService 的动态 sendLimit/sendTtl
     OtpModule,
   ],
-  providers: [AuthRefreshEntryGuard, OtpThrottleGuard, SysUserMfaTotpStatusGuard],
+  providers: [
+    AuthRefreshEntryGuard,
+    OtpSendFunctionalGuard,
+    OtpThrottleGuard,
+    SysUserMfaTotpStatusGuard,
+  ],
   controllers: [
     SysUserController,
     SysUserMeController,

@@ -28,7 +28,7 @@ function genderConstraints(body: Record<string, unknown>) {
 
 const required = { nickName: 'nick' }
 
-describe('me profile DTO / userName 不可自助修改（BE-07）', () => {
+describe('me profile DTO / userName 不可自助修改', () => {
   it('提交 userName → whitelist + forbidNonWhitelisted 拒绝（40099）', () => {
     const errors = validateSync(parse({ ...required, userName: 'renamed-self' }) as never, {
       whitelist: true,
@@ -82,11 +82,13 @@ describe('me profile DTO / gender：字符串数字宽进、数值枚举严收',
     expect(genderConstraints(required)).toEqual([])
   })
 
-  it('显式 null 保留原样且按 Partial 语义放行（清空语义未被改写）', () => {
+  it('显式 null 原样保留（不静默改写），由 service 层按 NOT NULL 语义拒绝 40000', () => {
     const instance = parse({ ...required, gender: null })
 
     expect(Object.hasOwn(instance, 'gender')).toBe(true)
     expect(instance.gender).toBeNull()
+    // DTO 负责「字符串数字宽进 / 枚举严收」；null 是否可清空取决于真实列可空性，
+    // gender 列为 NOT NULL —— service 层统一返回受控 40000（不触发 DB 500）。
     expect(genderConstraints({ ...required, gender: null })).toEqual([])
   })
 })
@@ -95,7 +97,7 @@ function propertyInvalid(body: Record<string, unknown>, property: string): boole
   return validateSync(parse(body)).some((error) => error.property === property)
 }
 
-describe('me profile DTO / AU-19 age 与展示字段边界', () => {
+describe('me profile DTO / age 与展示字段边界', () => {
   it('nickName 缺键拒绝；显式 null 清空允许；未提交的可选字段保持 undefined（不物化 null）', () => {
     expect(propertyInvalid({}, 'nickName')).toBe(true)
 

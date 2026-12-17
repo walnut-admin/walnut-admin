@@ -18,10 +18,21 @@ const DEFAULT_SENSITIVE_KEYS = [
   'phone',
   'phoneNumber',
   'idCard',
+  // 凭据 / 一次性验证码（含微信换绑手机号的 new/old phone code）
+  'credential',
+  'credentialToken',
+  'credential_token',
+  'newPhoneCode',
+  'new_phone_code',
+  'oldPhoneCode',
+  'old_phone_code',
+  'currentPhoneCode',
 ]
 
 const sensitiveRegexMap = {
-  pass: /pass|token|key|secret/i,
+  // code / credential 也走整值掩码：phoneCode / newPhoneCode 不能被 phone 分支的
+  // 手机号局部掩码原样放行（OTP 不是手机号）
+  pass: /pass|token|key|secret|credential|code/i,
   email: /email/i,
   phone: /phone/i,
 }
@@ -185,6 +196,21 @@ export const REQUEST_LOG_SENSITIVE_KEYS = [
   'finish',
   // D4a 设备一键登录 claim 的一次性秘密；日志 / 审计不得落原文
   'verifier',
+  // Google FedCM id_token / 通用凭据字段
+  'credential',
+  'credentialToken',
+  'credential_token',
+  'idToken',
+  'id_token',
+  // 微信换绑手机号的验证码（旧号 / 新号 / 通用别名）
+  'newPhoneCode',
+  'new_phone_code',
+  'oldPhoneCode',
+  'old_phone_code',
+  'currentPhoneCode',
+  'current_phone_code',
+  'phoneVerifyCode',
+  'phone_verify_code',
 ] as const
 
 const REQUEST_LOG_SENSITIVE_KEY_SET = new Set(
@@ -259,7 +285,20 @@ const SENSITIVE_TEXT_KEYS = [
   'verifier',
   'js_code',
   'phoneCode',
+  'newPhoneCode',
+  'new_phone_code',
+  'oldPhoneCode',
+  'old_phone_code',
+  'currentPhoneCode',
+  'current_phone_code',
+  'phoneVerifyCode',
+  'phone_verify_code',
   'loginCode',
+  'credential',
+  'credentialToken',
+  'credential_token',
+  'idToken',
+  'id_token',
   'bindTicket',
   'ticket',
   'nonce',

@@ -1,16 +1,19 @@
-import type { IIdentityOtpService } from '@walnut-server/identity'
+import type { IIdentityOtpSendContext, IIdentityOtpService } from '@walnut-server/identity'
 import type { LocaleType } from '@walnut/contract'
 
 import type { IOtpType } from '../const/otp.const'
 import { Injectable, Logger } from '@nestjs/common'
 import { AppTechCacheVerifyCodeService } from '@walnut-server/cache'
+import { WalnutAdminExceptionEndPointUnavailable } from '@walnut-server/exceptions/business/app'
 import { AppMailerService } from '@walnut-server/mailer'
 import { AliyunSmsService, AppSmsService } from '@walnut-server/sms'
 import { fireAndForget } from '@walnut-server/utils/fire-and-forget'
 import { generateVerifyCode } from '@walnut-server/utils/general'
+import { normalizeLoginIdentifier } from '@walnut/utils'
 import isNil from 'lodash/isNil.js'
 import { digestLogIdentifier } from '../../shared/log-privacy'
 import { OtpSettingService } from '../otp.setting.service'
+import { OtpAbuseService } from './otp-abuse.service'
 
 /**
  * 验证码默认用途。登录链（`OTP /send` + `/verify`）不传 purpose = `login`；
@@ -32,7 +35,39 @@ export class OtpSharedService implements IIdentityOtpService {
     private readonly settingService: OtpSettingService,
     private readonly cacheVerifyCodeService: AppTechCacheVerifyCodeService,
     private readonly aliyunSmsService: AliyunSmsService,
+    private readonly otpAbuseService: OtpAbuseService,
   ) {}
+
+  /**
+   * 身份自助发码闸门（check / send-code 共同入口）：
+   * - 通道 sendEnable=0 一律 50301（受控关闭，不真正发码）；
+   * - 冷却 / 标识小时天 / IP / 设备配额 + 通道日预算（全 realm 统一，不按载荷跳过）；
+   * - 调用方必须在判断「目标是否已存在」之前执行，保证已存在 / 新值响应与限流同形。
+   */
+  async assertIdentitySendAllowed(
+    type: IOtpType,
+    identifier: string,
+    context: IIdentityOtpSendContext = {},
+  ): Promise<void> {
+    const sendEnabled = await this.settingService.getSendEnabled(type)
+
+    if (!sendEnabled) {
+      this.logger.log(`Identity OTP ${type} send is disabled`)
+      throw new WalnutAdminExceptionEndPointUnavailable()
+    }
+
+    const normalized = normalizeLoginIdentifier(type, identifier)
+    const canonicalIdentifier = normalized.ok ? normalized.value : identifier
+
+    await this.otpAbuseService.assertSendAllowed({
+      type,
+      canonicalIdentifier,
+      realm: context.realm ?? 'admin',
+      ip: context.ip,
+      deviceId: context.deviceId,
+    })
+    await this.otpAbuseService.consumeDailyBudget(type)
+  }
 
   /**
    * Send OTP verification code via email or SMS

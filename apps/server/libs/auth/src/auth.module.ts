@@ -20,6 +20,7 @@ import { AuthPasswordStrengthModule } from './modules/password-strength/password
 import { AuthPolicyRuntimeModule } from './modules/policy-center/policy-center-runtime.module'
 import { AuthPolicyCenterModule } from './modules/policy-center/policy-center.module'
 import { AuthRefreshModule } from './modules/refresh/refresh.module'
+import { AuthRefreshSharedModule } from './modules/refresh/shared/refresh.shared.module'
 import { AuthSessionManagementModule } from './modules/session/session-management.module'
 import { AuthSessionModule } from './modules/session/session.module'
 import { AuthSharedModule } from './modules/shared/shared.module'
@@ -54,6 +55,9 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
     AuthSharedModule,
 
     AuthRefreshModule,
+    // 全局 CAP guard（AppModule 上下文）的 `@CapFree('native')` 证明源：
+    // 通过 AuthRefreshSharedService 读取未撤销 RT 行 clientType + device 匹配。
+    AuthRefreshSharedModule,
     OtpModule,
     AuthGoogleModule,
     AuthOpaqueModule,
@@ -89,6 +93,7 @@ import { AuthWechatModule } from './modules/wechat/wechat.module'
     SessionMaintenanceModule,
     AuthSharedModule,
     AuthRefreshModule,
+    AuthRefreshSharedModule,
     OtpModule,
     AuthGoogleModule,
     AuthOpaqueModule,

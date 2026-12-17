@@ -161,7 +161,7 @@ export interface IWalnutAdminAuthEndpointFacts {
   method: string
   /** 运行期 `request.path`（可带全局前缀）或 openapi 形态路径 */
   path: string
-  /** `@CapFree`：`true` 全端豁免；`'native'` 只豁免原生声明端（浏览器仍走 CAP） */
+  /** `@CapFree`：`true` 全端豁免；`'native'` 只豁免服务端核实的原生会话（浏览器仍走 CAP） */
   capFree: boolean | 'native'
   /** `@SignFree` */
   signFree: boolean
@@ -267,6 +267,12 @@ export interface IWalnutAdminAuthCapPolicyInput {
   declaration: IWalnutAdminAuthDeclarationFacts | null
   /** DeviceGuard 写下的 `context.device.verified`；`@DeviceFree` 恒 false */
   deviceVerified: boolean
+  /**
+   * `@CapFree('native')` 专用：服务端核实的原生会话事实（Active RT 行 clientType 为
+   * miniapp/mobile-app 且与请求设备匹配）。由 guard 解析，policy 本身不查库；
+   * 未提供 / false 时绝不免 CAP（不信任 `x-client-type` 自报声明）。
+   */
+  verifiedNative?: boolean
   /**
    * 请求是否携带 `Authorization`（pre-auth 阶段无法验签，只作为「这是已登录请求」的
    * 信号）。**只用于把 CAP 义务推迟到 post-auth**：非 Public 端点由 JWT 先拒绝无效 AT，
@@ -792,6 +798,17 @@ export class AuthPolicyService {
       return this.capDecision(false, 'postman', 'postman')
     }
 
+    // `@CapFree('native')` 只按服务端核实的原生会话事实豁免（signout 无 cookie/CAP
+    // 也能登出）；伪造 `x-client-type` 的浏览器 / 未声明一律按最严档位要求 CAP，
+    // 且不再进入下方基于自报声明的 native 分支（防声明降档）。
+    if (input.endpoint.capFree === 'native') {
+      if (input.verifiedNative === true) {
+        return this.capDecision(false, 'endpoint-free', 'endpoint_free')
+      }
+
+      return this.capDecision(true, 'admin-tier', 'admin_tier')
+    }
+
     const declaredClientType = input.declaration?.clientType ?? null
     const declarationValid = input.declaration?.valid ?? true
     const declaredCapabilities =
@@ -805,12 +822,6 @@ export class AuthPolicyService {
       declaredCapabilities.sign === 'session'
     const declaredRealm =
       declaredClientType === null ? null : getRealmByClientType(declaredClientType)
-
-    // `@CapFree('native')`：只对合法声明的原生载体免 CAP（signout 无 cookie/CAP 也能
-    // 登出）；浏览器 / 未声明不豁免，继续走下方端策略判定（admin-web 仍需 CAP）。
-    if (input.endpoint.capFree === 'native' && nativeDeclared) {
-      return this.capDecision(false, 'endpoint-free', 'endpoint_free')
-    }
 
     // 2'. 已带 AT 的原生请求（非 Public）：pre-auth 读不到账号 realm，推迟到 post-auth。
     // CAP 认证后用 AT `(realm, ct)` 判定（admin 仍 admin 档、app 仍 app 档，不是免 CAP）。
