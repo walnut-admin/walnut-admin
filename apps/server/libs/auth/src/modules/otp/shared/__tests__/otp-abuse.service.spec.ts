@@ -21,7 +21,7 @@ function makeService(options: { failures?: number } = {}) {
   return { service, cache }
 }
 
-describe('otpAbuseService：限流不按 realm 跳过（BE-02）', () => {
+describe('otpAbuseService：限流不按 realm 跳过', () => {
   it('admin realm send 同样执行冷却 + 标识小时/天（+ IP/设备）', async () => {
     const { service, cache } = makeService()
 

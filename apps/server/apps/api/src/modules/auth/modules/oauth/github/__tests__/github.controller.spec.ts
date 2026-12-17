@@ -131,7 +131,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('oAuth github sse channel (F-04)', () => {
+describe('oAuth github sse channel', () => {
   it('订阅频道键只来自 device cookie：URL 段 fp 被忽略', async () => {
     const { controller, sse, close, observable } = createHarness()
     const on = vi.fn<(event: string, listener: () => void) => void>()
@@ -206,7 +206,7 @@ describe('oAuth github sse channel (F-04)', () => {
     expect(sse.sendToClient).not.toHaveBeenCalled()
   })
 
-  it('失败分支（事务已回滚）也投递到设备频道，日志里只留投递结果（F-06）', async () => {
+  it('失败分支（事务已回滚）也投递到设备频道，日志里只留投递结果', async () => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
     const { controller, sse } = createHarness(true)
 
@@ -222,7 +222,7 @@ describe('oAuth github sse channel (F-04)', () => {
     expect(logged).toContain('sse delivered=')
   })
 
-  it('风控采集 reject 被 catch 兜住，不产生 unhandledRejection（F-05）', async () => {
+  it('风控采集 reject 被 catch 兜住，不产生 unhandledRejection', async () => {
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
     const { controller, risk } = createHarness(true)
 
@@ -236,7 +236,7 @@ describe('oAuth github sse channel (F-04)', () => {
     })
   })
 
-  it('业务失败（handler 内 catch）→ 登录指标 result=failure，不是 success（R3-B0）', async () => {
+  it('业务失败（handler 内 catch）→ 登录指标 result=failure，不是 success', async () => {
     vi.spyOn(I18nContext, 'current').mockReturnValue({ t: (key: string) => key } as never)
     const authLog = createAuthLogHarness()
     const { controller } = createHarness(true, authLog.service)

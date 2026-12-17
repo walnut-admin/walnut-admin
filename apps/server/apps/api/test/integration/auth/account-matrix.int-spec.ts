@@ -63,7 +63,7 @@ describe('account matrix fixture（集成库）', () => {
     expect(data.permissionStrings).not.toContain('system:role:update')
   })
 
-  it('禁用账号：登录被拒且错误码收敛为 40103（TS-04 精确错误码）', async () => {
+  it('禁用账号：登录被拒且错误码收敛为 40103（精确错误码）', async () => {
     const api = await WalnutApiClient.create(app)
     deviceIds.push(api.deviceId)
 

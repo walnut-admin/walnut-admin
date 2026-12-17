@@ -119,7 +119,7 @@ describe('B2 lang/locale i18n aggregation rewrite (on real PG)', () => {
     expect(missing).toBeUndefined()
   })
 
-  it('DB 层 CHECK（C10-2 / D9）：直插非法 lang → 23514 ck_sys_lang_lang', async () => {
+  it('DB 层 CHECK：直插非法 lang → 23514 ck_sys_lang_lang', async () => {
     // 绕开 DTO / service 直打 SQL —— 这一层是「脚本 / 临时 SQL 也写不进去」的最后防线
     await expect(
       pgDataSource.query(

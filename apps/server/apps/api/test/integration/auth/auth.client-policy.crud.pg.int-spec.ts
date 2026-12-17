@@ -334,7 +334,7 @@ describe('auth_client_policy 管理面（真实 PG）', () => {
     expect(afterWeb?.status).toBe(true)
   })
 
-  it('缺行 upsert 真并发：两事务同 expectedVersion=0 撞唯一键，恰一成功、另一 40003（R2-12）', async () => {
+  it('缺行 upsert 真并发：两事务同 expectedVersion=0 撞唯一键，恰一成功、另一 40003', async () => {
     await pgDataSource.query(
       'DELETE FROM auth_client_policy WHERE realm = $1 AND client_type = $2',
       ['admin', CLIENT_TYPE],

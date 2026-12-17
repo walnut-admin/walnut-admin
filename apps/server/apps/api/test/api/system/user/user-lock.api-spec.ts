@@ -150,7 +150,7 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
     expect(deviceRows[0]?.locked).toBe(false)
   })
 
-  it('P2-26：偏好写入通道 —— security 模式必须带密码；bcrypt 落库且 read 回 lockMode', async () => {
+  it('偏好写入通道 —— security 模式必须带密码；bcrypt 落库且 read 回 lockMode', async () => {
     // 无密码（库里也没有旧 hash）→ 40000 pwdRequired
     const noPwd = await api.root('PATCH', api.apiPath('/system/user/lock/preference'), {
       lockMode: 'security',
@@ -189,7 +189,7 @@ describe('C 段：system/user/lock read + lock/unlock me（真实 HTTP 全链）
     expect(bodyOf<LockStatus>(readRes).data.lockMode).toBe('security')
   })
 
-  it('P2-26：security 模式跨设备解锁必须带密码（缺省/错密 40000，对密成功）', async () => {
+  it('security 模式跨设备解锁必须带密码（缺省/错密 40000，对密成功）', async () => {
     // 第二设备（同 fixture 用户）真实登录：跨设备锁定会同时锁住两台设备
     const apiB = await WalnutApiClient.create(app)
     const tokensB = await performHttpOpaqueLogin(apiB, app, fixture!)

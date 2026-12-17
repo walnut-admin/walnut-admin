@@ -281,7 +281,7 @@ describe('WalnutAdminCommonPgBaseRepository (on real PG)', () => {
       expect(updated.demoNumber).toBe(7)
     })
 
-    it('create：显式传入 owner 列也会被当前用户覆盖（P2 纵深防御）', async () => {
+    it('create：显式传入 owner 列也会被当前用户覆盖（纵深防御）', async () => {
       const group = randomUUID().slice(0, 8)
 
       const created = await asUser(userA, selfScope, async () =>
@@ -300,7 +300,7 @@ describe('WalnutAdminCommonPgBaseRepository (on real PG)', () => {
       expect(rows[0]?.created_by).toBe(userA)
     })
 
-    it('update / updateByField：owner 列不接受赋值（P2 纵深防御）', async () => {
+    it('update / updateByField：owner 列不接受赋值（纵深防御）', async () => {
       const row = await createOwned(userA, `int-pg-owner-update-${randomUUID().slice(0, 8)}`)
 
       const updated = await asUser(userA, selfScope, async () =>

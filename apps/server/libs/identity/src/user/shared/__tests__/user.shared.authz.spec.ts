@@ -123,7 +123,7 @@ describe('sysUserSharedService：av 读取顺序', () => {
   })
 })
 
-describe('sysUserSharedService：匿名注册的 realm 闸（P1-9 / 小程序首登）', () => {
+describe('sysUserSharedService：匿名注册的 realm 闸（小程序首登）', () => {
   it('app realm 自助注册：建号并授予 app-user（SELF、零菜单），不再 40108', async () => {
     const mocks = makeService()
 
@@ -219,7 +219,7 @@ describe('sysUserSharedService：匿名注册的 realm 闸（P1-9 / 小程序首
   })
 })
 
-describe('sysUserSharedService：switchRole 先 bump 后写（P1-6）', () => {
+describe('sysUserSharedService：switchRole 先 bump 后写', () => {
   it('bump 成功后才写 currentRole', async () => {
     const mocks = makeService()
 

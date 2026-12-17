@@ -33,7 +33,7 @@ interface CredentialItem {
   lastUsedAt: string | null
 }
 
-describe('AU-08：system/user/mfa/webauthn 自助凭证列表与解绑（真实 HTTP 全链）', () => {
+describe('system/user/mfa/webauthn 自助凭证列表与解绑（真实 HTTP 全链）', () => {
   let app: NestExpressApplication
   let api: WalnutApiClient
 

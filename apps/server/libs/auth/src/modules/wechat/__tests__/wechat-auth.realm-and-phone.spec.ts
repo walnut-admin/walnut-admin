@@ -314,7 +314,7 @@ describe('wechatAuthService.changePhone：换绑写腿必须是 upsert', () => {
     expect(identityRepo.createIdentity).not.toHaveBeenCalled()
   })
 
-  it('换绑走 security-policy 全端下线，并在签发后保留新会话 sid（BE-05）', async () => {
+  it('换绑走 security-policy 全端下线，并在签发后保留新会话 sid', async () => {
     const { service, authSignoutService, authShared } = makeService({
       realm: Realm.APP,
       phones: { 'old-code': '13900139000', 'new-code': '13800138000' },
@@ -369,7 +369,7 @@ describe('wechatAuthService.changePhone：换绑写腿必须是 upsert', () => {
     expect(options.preserveSessionIds.size).toBe(0)
   })
 
-  it('signKey 签发失败 → 补偿删除刚建 Redis 会话（BE-18）', async () => {
+  it('signKey 签发失败 → 补偿删除刚建 Redis 会话', async () => {
     const { service, miniAppSign, authShared } = makeService({
       realm: Realm.APP,
       phones: { 'old-code': '13900139000', 'new-code': '13800138000' },
@@ -394,7 +394,7 @@ describe('wechatAuthService.changePhone：换绑写腿必须是 upsert', () => {
   })
 })
 
-describe('wechatAuthService：unbind / phoneLogin 身份状态与撤销语义（BE-05 / BE-06）', () => {
+describe('wechatAuthService：unbind / phoneLogin 身份状态与撤销语义', () => {
   it('unbind：走 security-policy 全端下线（撤 RT + bump av + 提交后清缓存）', async () => {
     const { service, wechatRepo, authSignoutService } = makeService({
       realm: Realm.APP,

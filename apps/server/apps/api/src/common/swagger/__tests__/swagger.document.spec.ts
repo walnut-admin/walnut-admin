@@ -91,7 +91,7 @@ async function createSwaggerTestApp() {
 
 const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const
 
-describe('createSwaggerDocument（F-08：bearer 声明批量注入）', () => {
+describe('createSwaggerDocument（bearer 声明批量注入）', () => {
   it('受保护端点都声明 security: [{ bearer: [] }]（含只有响应壳的、以及完全没有 swagger 装饰器的）', async () => {
     const app = await createSwaggerTestApp()
 

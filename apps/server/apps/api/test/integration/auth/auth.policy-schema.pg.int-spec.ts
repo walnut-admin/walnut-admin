@@ -37,7 +37,7 @@ describe('179346 auth schema dedup (on real PG)', () => {
     await app.close()
   })
 
-  it('K7b：realm 列存在，唯一索引是 (realm, client_type)', async () => {
+  it('realm 列存在，唯一索引是 (realm, client_type)', async () => {
     const columns: Array<{ column_name: string; is_nullable: string }> = await pgDataSource.query(
       `SELECT column_name, is_nullable FROM information_schema.columns
           WHERE table_schema = 'public' AND table_name = 'auth_client_policy'
@@ -59,7 +59,7 @@ describe('179346 auth schema dedup (on real PG)', () => {
     expect(uniqueRealmClient?.indexdef).toMatch(/UNIQUE INDEX .*\(realm, client_type\)/)
   })
 
-  it('K7b 行矩阵可读：repository 按 realm / (realm, clientType) 都能取到', async () => {
+  it('行矩阵可读：repository 按 realm / (realm, clientType) 都能取到', async () => {
     const all = await policyRepo.findAll()
     expect(new Set(all.map((row) => `${row.realm}:${row.clientType}`))).toEqual(
       new Set([

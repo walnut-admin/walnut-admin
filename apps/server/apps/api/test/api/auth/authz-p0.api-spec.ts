@@ -90,7 +90,7 @@ function nativeSignHeaders(
   }
 }
 
-describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP）', () => {
+describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP）', () => {
   let app: NestExpressApplication
   /** MFA / 安全角色用例的设备（一次登录复用；MFA verify 会轮换该设备 RT） */
   let api: WalnutApiClient
@@ -178,7 +178,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     await app.close()
   })
 
-  it('P0-1 rejects-first-factor-only：无 ticket 的 /auth/mfa/verify → 40115', async () => {
+  it('rejects-first-factor-only：无 ticket 的 /auth/mfa/verify → 40115', async () => {
     const res = await api.root('POST', api.apiPath('/auth/mfa/verify'), {
       trusted: true,
     })
@@ -186,7 +186,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED)
   })
 
-  it('P0-1 accepts-once-ticket：真实第二因子 ticket → 20000；同 ticket 重放 → 40115', async () => {
+  it('accepts-once-ticket：真实第二因子 ticket → 20000；同 ticket 重放 → 40115', async () => {
     const tokens = api.getAuth()
     if (tokens === null) throw new Error('api must be logged in')
     const sid = String(decodePayload(tokens.accessToken).sid)
@@ -207,7 +207,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     expect(bodyOf(replay).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED)
   })
 
-  it('P0-A rejects-factor-change-with-first-factor-only：已有 MFA 时 bind/unbind/register 全部 40115', async () => {
+  it('rejects-factor-change-with-first-factor-only：已有 MFA 时 bind/unbind/register 全部 40115', async () => {
     // 设备上没有任何 verified 缓存、AT 也不是 trusted：这就是「只有第一因子」的攻击者
     await mfaCache.delVerifiedCache(fixture.userId, api.deviceId)
 
@@ -234,7 +234,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     expect(bodyOf(verify).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_MFA_VERIFY_FAILED)
   })
 
-  it('P0-A rejects-disable-with-first-factor-only：PUT totp/status=false → 40115 且因子仍启用', async () => {
+  it('rejects-disable-with-first-factor-only：PUT totp/status=false → 40115 且因子仍启用', async () => {
     // 复审：disable 是「把 enabledTypeCount 归零 → 回到 firstSetup」的
     // MFA 绕过入口，必须与 unbind 同判据。这里仍是「只有第一因子 AT」的设备。
     await mfaCache.delVerifiedCache(fixture.userId, api.deviceId)
@@ -254,7 +254,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     ).toBe(true)
   })
 
-  it('P1-2 native-mfa-fidelity：真实 miniapp 管理员会话/RT 行走 MFA 轮换，响应 clientType 与行/会话一致', async () => {
+  it('native-mfa-fidelity：真实 miniapp 管理员会话/RT 行走 MFA 轮换，响应 clientType 与行/会话一致', async () => {
     const originalTokens = api.getAuth()
     if (originalTokens === null) throw new Error('api must be logged in')
 
@@ -424,7 +424,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     }
   })
 
-  it('P2 session-revoke-disconnects-socket：真实 Nest 事件链 → 对应 sid 的 socket 被主动断开', async () => {
+  it('session-revoke-disconnects-socket：真实 Nest 事件链 → 对应 sid 的 socket 被主动断开', async () => {
     const socketService = app.get(SocketService)
     // 用不存在的假 sid：撤的是空键（不影响 api 的现役会话），但事件链与「按 sid 精确断开」
     // 的匹配口径与真实撤销完全一致。
@@ -472,7 +472,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     }
   })
 
-  it('P2 mfa-client-context-before-rotation：非法 x-client-type → 40099，RT 行/cookie/ticket 均不被消费', async () => {
+  it('mfa-client-context-before-rotation：非法 x-client-type → 40099，RT 行/cookie/ticket 均不被消费', async () => {
     const tokens = api.getAuth()
     if (tokens === null) throw new Error('api must be logged in')
     const payload = decodePayload(tokens.accessToken)
@@ -533,7 +533,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     )
   })
 
-  it('P0-4 refresh-session-consistency：RT 行 session_id 与 RT JWT sid 一致，刷新后仍一致', async () => {
+  it('refresh-session-consistency：RT 行 session_id 与 RT JWT sid 一致，刷新后仍一致', async () => {
     const tokens = api.getAuth()
     if (tokens === null) throw new Error('api must be logged in')
     const sid = String(decodePayload(tokens.accessToken).sid)
@@ -591,7 +591,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     expect(rows[0]?.count).toBe('1')
   })
 
-  it('P0-2 revokes-old-at-on-role-change：清空角色后旧 AT 下一次请求 → 40120', async () => {
+  it('revokes-old-at-on-role-change：清空角色后旧 AT 下一次请求 → 40120', async () => {
     await clientB.seedMfaVerifiedCache(revocationFixture.userId)
     const update = await clientB.root(
       'PUT',
@@ -610,7 +610,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     expect(version).toBeGreaterThan(0)
   })
 
-  it('P0-A first-setup：bind 真码 → ticket → /auth/mfa/verify 成功（不预置 ticket）', async () => {
+  it('first-setup：bind 真码 → ticket → /auth/mfa/verify 成功（不预置 ticket）', async () => {
     // 同一设备换用户登录：先清本客户端的 auth，否则请求层会按旧会话签双因子（40112）
     clientB.setAuth(null)
     clientB.setAuth(await performHttpOpaqueLogin(clientB, app, firstSetupFixture))
@@ -642,6 +642,8 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
 
     // 收口：独立 TOTP verify 端点用**真实 secret** 走一遍（与 bind 同一份 secret
     // 现算码；不依赖 /auth/mfa/verify 的 ticket 收尾，证明因子通道本身可用）。
+    // bind 已认领当前时间步（绑定码不可重放），这里清掉本用户防重放键以便同时间步验证。
+    await clientB.cleanupWalnutCacheKeys(`AUTH:MFA:TOTP_STEP:${firstSetupFixture.userId}`)
     const totpVerify = await clientB.root('POST', clientB.apiPath('/system/user/mfa/totp/verify'), {
       code: await generate({ strategy: 'totp', secret }),
       trusted: false,
@@ -659,7 +661,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     clientB.setAuth({ ...clientB.getAuth()!, accessToken: newAt })
   })
 
-  it('P2 mfa-rt-reuse：旧 jti 打 MFA 端点触发 reuse 撤销（与 refresh 同口径 40124）', async () => {
+  it('mfa-rt-reuse：旧 jti 打 MFA 端点触发 reuse 撤销（与 refresh 同口径 40124）', async () => {
     const tokens = api.getAuth()
     if (tokens === null) throw new Error('api must be logged in')
     const sid = String(decodePayload(tokens.accessToken).sid)
@@ -726,7 +728,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     expect(sessionRecord).toBeNull()
   })
 
-  it('P0-7 otp-single-use-and-keys-role：同一码第二次使用 → 40000；visitor /auth/keys → 40106', async () => {
+  it('otp-single-use-and-keys-role：同一码第二次使用 → 40000；visitor /auth/keys → 40106', async () => {
     restoreSettings = await overrideAppSettings(app, {
       [OTP_EMAIL_SETTING_KEY]: JSON.stringify({
         authEnable: 1,
@@ -892,7 +894,7 @@ describe('P0 安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OT
     ).resolves.toBe(false)
   })
 
-  it('真实 PG：findByIds 按入参顺序返回（P0-5 roleNames[0] 稳定）', async () => {
+  it('真实 PG：findByIds 按入参顺序返回（roleNames[0] 稳定）', async () => {
     const roleRepo = app.get(SysRoleRepoService)
     const ids = [randomUUID(), randomUUID(), randomUUID()]
     const names = [`${seed8}-order-a`, `${seed8}-order-b`, `${seed8}-order-c`]

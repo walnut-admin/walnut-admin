@@ -236,7 +236,7 @@ describe('C 段：system/user/device list/update-name/lock/force-quit（真实 H
     expect(bodyOf<{ data: UserDeviceListItem[] }>(listRes).data.data[0]?.locked).toBe(false)
   })
 
-  it('force-quit → 撤该用户该设备全部 RT；P2-12：旧 AT 立即 40101 + 会话/权限/MFA 缓存全清', async () => {
+  it('force-quit → 撤该用户该设备全部 RT；旧 AT 立即 40101 + 会话/权限/MFA 缓存全清', async () => {
     // 第二设备真实登录（同一 fixture 用户）—— 踢它，api 客户端不受影响
     victim = await WalnutApiClient.create(app)
     const victimTokens = await performHttpOpaqueLogin(victim, app, fixture!)

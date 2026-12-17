@@ -124,7 +124,7 @@ describe('C 段：system/user/me profile + mfa-status（真实 HTTP 全链）', 
     )
   })
 
-  it('PUT profile 提交 userName → 40099，且数据库 userName 不变（BE-07）', async () => {
+  it('PUT profile 提交 userName → 40099，且数据库 userName 不变', async () => {
     const renamed = await api.root('PUT', api.apiPath('/system/user/me/profile'), {
       userName: `hacked-${seed8}`,
       nickName: 'x',

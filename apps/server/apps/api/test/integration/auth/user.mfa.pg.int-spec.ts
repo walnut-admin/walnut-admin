@@ -155,7 +155,7 @@ describe('B7b user_mfa (on real PG)', () => {
     expect(updated!.lastUsedAt).not.toBeNull()
   })
 
-  it('P3-23 备用码：确定性哈希（域+userId）+ AES-GCM 逐项加密存储；旧随机盐 HMAC 不可解密（存量失效）', async () => {
+  it('备用码：确定性哈希（域+userId）+ AES-GCM 逐项加密存储；旧随机盐 HMAC 不可解密（存量失效）', async () => {
     const userId = await seedUser()
     const otherUserId = await seedUser()
     const formatted = 'ABCD-EFGH-JKLM'
@@ -282,7 +282,7 @@ describe('B7b user_mfa (on real PG)', () => {
     expect(statA!.typeCount).toBe(2)
   })
 
-  it('P2-24：跨设备同类型只算一种 —— 两台设备各一个 webauthn → 运行时与 cron 同源判据', async () => {
+  it('跨设备同类型只算一种 —— 两台设备各一个 webauthn → 运行时与 cron 同源判据', async () => {
     const userId = await seedUser()
     await mfaRepo.createMfa({
       userId,

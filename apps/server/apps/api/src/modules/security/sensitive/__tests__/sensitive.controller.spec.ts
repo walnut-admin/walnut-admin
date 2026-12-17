@@ -25,7 +25,7 @@ import { SecuritySensitiveController } from '../sensitive.controller'
  * String / Number / Boolean 的 `@Query` 参数。所以断言必须落在文档产物上：
  * 单看装饰器源码看不出「最终 parameters 里到底有没有它」。
  */
-describe('security/sensitive swagger 声明（F-07）', () => {
+describe('security/sensitive swagger 声明', () => {
   let app: INestApplication | undefined
   let document: OpenAPIObject
   let parameters: ParameterObject[]
@@ -102,7 +102,7 @@ describe('security/sensitive swagger 声明（F-07）', () => {
     expect(document.components?.schemas?.[SecuritySensitiveCheckResponseDTO.name]).toBeDefined()
   })
 
-  it('该端点仍是登录态（F-08 的 bearer 声明同时生效）', () => {
+  it('该端点仍是登录态（bearer 声明同时生效）', () => {
     const operation = document.paths['/security/sensitive/check']?.get
     expect(operation?.security).toEqual([{ bearer: [] }])
   })

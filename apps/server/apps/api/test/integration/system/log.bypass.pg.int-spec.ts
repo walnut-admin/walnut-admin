@@ -382,7 +382,7 @@ describe('log bypass (fire-and-forget) on real PG', () => {
     })
   })
 
-  it('P2-29：删除回填事件推迟到事务提交后（runAfterCommit 钩子，拦截器 tap 不再立即 emit）', async () => {
+  it('删除回填事件推迟到事务提交后（runAfterCommit 钩子，拦截器 tap 不再立即 emit）', async () => {
     const deletedId = randomUUID()
     /** 拦截器真实落到 sys_log_operate 的行 id（事件 payload 的 logOperateId） */
     let expectedLogOperateId = ''
@@ -446,7 +446,7 @@ describe('log bypass (fire-and-forget) on real PG', () => {
     )
   })
 
-  it('P2-29：已有 logOperateId 的历史快照不被新日志覆盖', async () => {
+  it('已有 logOperateId 的历史快照不被新日志覆盖', async () => {
     const deletedId = randomUUID()
     const historicalLogOperateId = randomUUID()
     const latestLogOperateId = randomUUID()

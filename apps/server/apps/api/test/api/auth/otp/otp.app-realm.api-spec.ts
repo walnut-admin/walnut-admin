@@ -846,7 +846,7 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     expect(rawWeb).not.toMatch(/secret|password"\s*:\s*"/i)
   })
 
-  it('BE-02 spoof：声明 admin-web 不能绕过 OTP 滥用冷却（全 realm 统一限流）', async () => {
+  it('spoof：声明 admin-web 不能绕过 OTP 滥用冷却（全 realm 统一限流）', async () => {
     await restoreSettings!()
     restoreSettings = await overrideAppSettings(app, {
       [EMAIL_SETTING_KEY]: emailSetting({ newUserSignup: 1 }),
@@ -912,7 +912,7 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     await verifyCodeService.delVerifyCodeForVisitorCache(spoofEmail)
   })
 
-  it('BE-06：OTP 登录身份被禁用（status=false）→ 40104，不签发会话', async () => {
+  it('OTP 登录身份被禁用（status=false）→ 40104，不签发会话', async () => {
     await restoreSettings!()
     restoreSettings = await overrideAppSettings(app, {
       [EMAIL_SETTING_KEY]: emailSetting({ newUserSignup: 1 }),

@@ -161,7 +161,7 @@ function expectNoLeakMarker(): void {
   }
 }
 
-describe('loggerMiddleware 入站日志脱敏（R1-3C-5）', () => {
+describe('loggerMiddleware 入站日志脱敏', () => {
   it('request start 的 url 只记 path，query 凭据不落盘', () => {
     const { middleware } = createMiddleware()
 

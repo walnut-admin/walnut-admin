@@ -109,6 +109,65 @@ function busReceiveCount(text: string, type: string, result: string): number {
   return match === null ? 0 : Number(match[1])
 }
 
+/**
+ * 集成测试 Redis 逻辑库守卫：必须由 globalSetup 租到 1~15，绝不允许缺省回退 DB0（dev 缓存）。
+ * 返回租用库号供隔离检查（CAP 客户端 / pubsub kill 过滤）复用。
+ */
+function requireIsolatedRedisDb(config: ConfigService): number {
+  const db = config.get<number>('app.redis.db')
+  if (typeof db !== 'number' || !Number.isInteger(db) || db < 1 || db > 15) {
+    throw new Error(
+      `[multi-instance] app.redis.db=${String(db)} 非法：集成测试必须使用租用的 1~15 逻辑库，拒绝回退 DB0`,
+    )
+  }
+  const envRaw = process.env.APP_REDIS_DB
+  if (envRaw === undefined || Number.parseInt(envRaw, 10) !== db) {
+    throw new Error(
+      `[multi-instance] APP_REDIS_DB=${String(envRaw)} 与 app.redis.db=${db} 不一致：拒绝在非隔离库运行`,
+    )
+  }
+  return db
+}
+
+/**
+ * 只断开本测试租用逻辑库里的 pub/sub 客户端（本 test 的两个 bus subscriber）。
+ * Redis `CLIENT KILL TYPE pubsub` 是 server-wide 的，会误杀 dev / 并行 run / 同机其他应用；
+ * 先用 `CLIENT LIST TYPE pubsub` 按 db 过滤出目标 client id，再逐个 `CLIENT KILL ID`。
+ * 不执行 FLUSHDB / FLUSHALL，也不触碰 DB0。
+ */
+async function killIsolatedPubsubClients(
+  redis: ReturnType<AppTechRedisService['getClient']>,
+  db: number,
+): Promise<string[]> {
+  const raw = await redis.sendCommand(['CLIENT', 'LIST', 'TYPE', 'pubsub'])
+  const lines = String(raw)
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== '')
+  const targetIds: string[] = []
+  for (const line of lines) {
+    const id = /(?:^|\s)id=(\d+)(?=\s|$)/.exec(line)?.[1]
+    const clientDb = /(?:^|\s)db=(\d+)(?=\s|$)/.exec(line)?.[1]
+    if (id !== undefined && Number(clientDb) === db) targetIds.push(id)
+  }
+  if (targetIds.length < 2) {
+    throw new Error(
+      `[multi-instance] 逻辑库 DB ${db} 的 pubsub 客户端少于 2 个（实际 ${targetIds.length}）——` +
+        '拒绝回退 server-wide CLIENT KILL；请检查 bus 订阅是否建立 / 逻辑库是否隔离',
+    )
+  }
+
+  const killed: string[] = []
+  for (const id of targetIds) {
+    // CLIENT KILL ID 返回 1 = 已断开，0 = 客户端已消失
+    const result = await redis.sendCommand(['CLIENT', 'KILL', 'ID', id])
+    if (Number(result) === 1) killed.push(id)
+  }
+  if (killed.length < 2) {
+    throw new Error(`[multi-instance] 预期断开至少 2 个 bus subscriber，实际 ${killed.length}`)
+  }
+  return killed
+}
+
 describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', () => {
   let appA: NestExpressApplication
   let appB: NestExpressApplication
@@ -119,6 +178,7 @@ describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', ()
   let busB: AuthEventBusService
   let cacheA: AppTechCacheService
   let redisA: AppTechRedisService
+  let redisDb = 0
 
   const savedEnv: Record<string, string | undefined> = {}
   const ENV_KEYS = [
@@ -145,6 +205,10 @@ describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', ()
 
     process.env.HOSTNAME = `it-r3-b1-b-${randomUUID()}`
     appB = await createApiApp()
+
+    // fail-fast：两个实例都必须指向租用的 1~15 逻辑库（缺配置/DB0 直接红）
+    redisDb = requireIsolatedRedisDb(appA.get(ConfigService))
+    expect(requireIsolatedRedisDb(appB.get(ConfigService))).toBe(redisDb)
 
     sessionA = appA.get(AuthSessionService)
     authzA = appA.get(AppTechCacheAuthzService)
@@ -428,10 +492,21 @@ describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', ()
     connection.close()
   })
 
+  it('隔离守卫：测试 Redis 逻辑库非 DB0 且当前连接 db 与配置一致', async () => {
+    const db = requireIsolatedRedisDb(appA.get(ConfigService))
+    expect(db).toBeGreaterThanOrEqual(1)
+    expect(db).not.toBe(0)
+
+    const info = String(await redisA.getClient().sendCommand(['CLIENT', 'INFO']))
+    const lineDb = /(?:^|\s)db=(\d+)(?=\s|$)/.exec(info)?.[1]
+    expect(Number(lineDb)).toBe(db)
+    expect(process.env.APP_REDIS_DB).toBe(String(db))
+  })
+
   it('订阅连接被杀后自动重连：bus_up 恢复、reconnects 增长、事件继续可达', async () => {
     const redis = redisA.getClient()
 
-    await redis.sendCommand(['CLIENT', 'KILL', 'TYPE', 'pubsub'])
+    await killIsolatedPubsubClients(redis, redisDb)
 
     await vi.waitFor(
       () => {
@@ -550,7 +625,7 @@ describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', ()
       })
       expect((await settingsB.getAuthEmailConfig()).authEnable).toBe(current.authEnable)
 
-      await redisA.getClient().sendCommand(['CLIENT', 'KILL', 'TYPE', 'pubsub'])
+      await killIsolatedPubsubClients(redisA.getClient(), redisDb)
       await vi.waitFor(
         async () => {
           expect(busA.isUp()).toBe(true)
@@ -735,7 +810,7 @@ describe('r3-b1：跨实例事件总线（两个 Nest app + 真实 Redis）', ()
         port: config.get<number>('app.redis.port'),
       },
       password: config.get<string>('app.redis.pass'),
-      database: config.get<number>('app.redis.db') ?? 0,
+      database: requireIsolatedRedisDb(config),
     })
     await client.connect()
     const storage = new CapRedisStorage(() => client)

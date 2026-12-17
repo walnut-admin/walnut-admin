@@ -397,7 +397,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
 
   // ---------------------------------------------------------------- 四缺陷回归（server 部分）
 
-  it('D1 回归：跨设备→单设备切换后不再 fail-open（缓存对侧键清理 + 偏好变更清缓存）', async () => {
+  it('跨设备→单设备切换后不再 fail-open（缓存对侧键清理 + 偏好变更清缓存）', async () => {
     // 1) 跨设备锁/解一轮 ⇒ 全局键被写成 false（旧实现会在这里留下 fail-open 的种子）
     await setPreference({ lockMode: 'default', lockCrossDevice: true })
     await lock()
@@ -421,7 +421,7 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     expect(bodyOf(probe).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCOUNT_LOCKED)
   })
 
-  it('D2 回归：lockPwdHash 空串不得清空哈希（security 仍可解）', async () => {
+  it('lockPwdHash 空串不得清空哈希（security 仍可解）', async () => {
     await setPreference({ lockMode: 'security', lockPwdHash: 'pin-d2-keep', lockCrossDevice: true })
     const before = await readLockRow()
 

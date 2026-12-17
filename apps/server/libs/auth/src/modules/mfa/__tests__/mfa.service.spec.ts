@@ -43,7 +43,7 @@ function makeService(options: { ticket: boolean; mfaEnabled: boolean }) {
   }
 }
 
-describe('authMfaService.verifyMfaStatus：P0-1 第二因子证明', () => {
+describe('authMfaService.verifyMfaStatus：第二因子证明', () => {
   it('rejects-first-factor-only：无 ticket → 40115，且不读 MFA 类型、不写任何状态', async () => {
     const mocks = makeService({ ticket: false, mfaEnabled: true })
 

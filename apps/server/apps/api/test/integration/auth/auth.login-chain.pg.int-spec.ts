@@ -1127,7 +1127,7 @@ describe('B7c auth login chain (on real PG)', () => {
       await identityShared.verifyIdentity(userId, 'phoneNumber', 'security', pgDataSource.manager)
     })
 
-    it('可用方式列举：password 已摘除（P1-5：opaque record 无法明文比对）+ sms/email（security verified）；未绑定 TOTP 不列 mfa', async () => {
+    it('可用方式列举：password 已摘除（opaque record 无法明文比对）+ sms/email（security verified）；未绑定 TOTP 不列 mfa', async () => {
       const methods = await sensitiveService.getUserAvailableMethods(userId, [
         'password',
         'sms',
@@ -1140,7 +1140,7 @@ describe('B7c auth login chain (on real PG)', () => {
       expect(methods).not.toContain('mfa')
     })
 
-    it('缺 phone security identity 的用户 → 探测容错跳过该方式返回空集（P1-5 修复：不再 DataNotFound）', async () => {
+    it('缺 phone security identity 的用户 → 探测容错跳过该方式返回空集（修复：不再 DataNotFound）', async () => {
       const bareUser = await seedUser(unique('b7c-sens-bare'))
       await identityShared.createIdentity(
         bareUser,

@@ -48,7 +48,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('corsMiddleware：显式源 + credentials: true（F-43）', () => {
+describe('corsMiddleware：显式源 + credentials: true', () => {
   it('白名单内的 Origin → 原样回写 ACAO，并带 Allow-Credentials: true', () => {
     const middleware = createMiddleware(baseConfig(ALLOW_ORIGIN))
     const { headers, next } = invoke(middleware, 'https://127.0.0.1:3100')

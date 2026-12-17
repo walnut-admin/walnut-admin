@@ -119,7 +119,7 @@ describe('otpService.sendVerifyCode：发送前注册校验', () => {
     expect(mocks.settingService.getNewUserSignup).not.toHaveBeenCalled()
   })
 
-  it('身份被禁用（status=false）→ 静默 no-op，不发码（BE-06）', async () => {
+  it('身份被禁用（status=false）→ 静默 no-op，不发码', async () => {
     const mocks = makeService({
       identity: { ...usableIdentity, status: false },
       signup: true,

@@ -10,7 +10,7 @@ import { readServerE2eStartupLog } from './helpers/setup'
  * `fresh-startup-preheat.api-spec.ts` 覆盖（真实隔离 PG/Redis + bootstrap 开启）。
  * 不抑制错误日志：仅校验 settings 缓存相关告警/错误消失。
  */
-describe('fresh DB 首次启动日志（AU-25 / OBS-01）', () => {
+describe('fresh DB 首次启动日志', () => {
   it('无 settings cache 缺失告警 / undefined JSON.parse 错误，启动完整完成', async () => {
     const logs = readServerE2eStartupLog()
     expect(logs.length).toBeGreaterThan(0)

@@ -84,7 +84,7 @@ function flattenLocale(locale: (typeof LOCALES)[number]): Map<string, string> {
   return flat
 }
 
-describe('i18n 词条 drift 守卫（代码里的 business.* key ↔ zh_CN / en_US 词条，F-23）', () => {
+describe('i18n 词条 drift 守卫（代码里的 business.* key ↔ zh_CN / en_US 词条）', () => {
   const referenced = collectReferencedKeys()
   const locales = new Map(LOCALES.map((locale) => [locale, flattenLocale(locale)] as const))
 

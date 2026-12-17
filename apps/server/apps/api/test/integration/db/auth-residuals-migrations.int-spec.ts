@@ -258,7 +258,7 @@ describe('179347 数据归一', () => {
     })
   })
 
-  it('策略种子 TTL 归一为 NULL（env 兜底生效）+ 缺行回填 + require_cap 继承（R2 后为 NULL）', async () => {
+  it('策略种子 TTL 归一为 NULL（env 兜底生效）+ 缺行回填 + require_cap 继承', async () => {
     await normalizePolicyTable()
     await pg.query(`
       UPDATE auth_client_policy
@@ -335,8 +335,8 @@ describe('179352 回退护栏：down 不静默删数据', () => {
   // 这里只保留审计历史（不可变）仍会阻止回退的用例。
 })
 
-describe('179355 K7b 策略表 realm 化', () => {
-  it('UP 幂等：K7c 库上重复执行不报错，行矩阵不漂移（已启用行不被翻回 false）', async () => {
+describe('策略表 realm 化', () => {
+  it('UP 幂等：现行库上重复执行不报错，行矩阵不漂移（已启用行不被翻回 false）', async () => {
     const migration = new AuthClientPolicyRealm1793550000000()
     await expect(migration.up(pg)).resolves.toBeUndefined()
     await expect(migration.up(pg)).resolves.toBeUndefined()
@@ -350,7 +350,7 @@ describe('179355 K7b 策略表 realm 化', () => {
     ).toEqual(['admin:miniapp:true', 'admin:mobile-app:true'])
   })
 
-  it('pre-K7b 形态（无 realm 列）→ 回填 legacy realm + 追加 admin native 占位行', async () => {
+  it('旧表形态（无 realm 列）→ 回填 legacy realm + 追加 admin native 占位行', async () => {
     await normalizePolicyTable()
     expect(await columnExists('auth_client_policy', 'realm')).toBe(false)
 
@@ -446,7 +446,7 @@ describe('179355 K7b 策略表 realm 化', () => {
   })
 })
 
-describe('179356 K7c 移除 admin-mobile', () => {
+describe('移除 admin-mobile', () => {
   async function constraintDef(conname: string): Promise<string | null> {
     const rows: Array<{ def: string }> = await pg.query(
       `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = $1`,
@@ -633,7 +633,7 @@ describe('179356 K7c 移除 admin-mobile', () => {
     }
   })
 
-  it('UP：K7b 占位行带显式配置时启用并保留配置（与 DOWN guard 不对称是有意的）', async () => {
+  it('UP：占位行带显式配置时启用并保留配置（与 DOWN guard 不对称是有意的）', async () => {
     const runner = dataSource.createQueryRunner()
     await runner.connect()
     try {

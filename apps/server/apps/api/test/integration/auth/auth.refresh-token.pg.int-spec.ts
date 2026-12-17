@@ -366,7 +366,7 @@ describe('B7b auth_refresh_token (on real PG)', () => {
     ).rejects.toThrow()
   })
 
-  it('F-26 部分唯一索引：同 (user, device) 第二条现役行 23505；撤销后可再插（多行历史不受影响）', async () => {
+  it('部分唯一索引：同 (user, device) 第二条现役行 23505；撤销后可再插（多行历史不受影响）', async () => {
     const deviceId = devId('b7-rt-device-active-uniq')
 
     await insertToken(unique('b7-rt-uniq-a'), deviceId, new Date(Date.now() + 3600_000))

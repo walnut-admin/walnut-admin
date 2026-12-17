@@ -12,7 +12,7 @@ import { buildSwaggerDocumentOptions } from '../swagger.options'
  * 断言落在 DocumentBuilder 的产物的 servers 上；env 用 vi.stubEnv 造（值来自
  * libs/config 的 app.config 工厂，与运行时同源）。
  */
-describe('buildSwaggerDocumentOptions servers（F-52）', () => {
+describe('buildSwaggerDocumentOptions servers', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
   })

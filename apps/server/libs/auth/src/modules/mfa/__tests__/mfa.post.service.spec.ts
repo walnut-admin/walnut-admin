@@ -45,7 +45,7 @@ async function runWithHooks<T>(fn: () => Promise<T>): Promise<T> {
   })
 }
 
-describe('authMfaPostVerification：P0-1 trusted 语义', () => {
+describe('authMfaPostVerification：trusted 语义', () => {
   it('trusted=false → 不写设备信任，但写 verified 缓存（rejects-device-trust-on-untrusted）', async () => {
     const mocks = makeService()
 
