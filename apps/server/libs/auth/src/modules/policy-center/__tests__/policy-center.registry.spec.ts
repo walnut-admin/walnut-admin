@@ -322,6 +322,105 @@ describe('policy center registry / catalog', () => {
     ).toBeGreaterThan(0)
   })
 
+  it('normalizeFamilyValue：对象 schema 缺失字段按类型补齐（门控 failClosed / 调参 descriptor 默认）；required 缺失仍拒绝', () => {
+    const observation = POLICY_FAMILY_BY_KEY.get('auth.observation.thresholds')!
+    expect(normalizeFamilyValue(observation, { windowDays: 14 })).toEqual({
+      ok: true,
+      value: { windowDays: 14, expiryWarningDays: 7, minSamples: 100, allowDenyRate: 0 },
+      issues: [],
+    })
+
+    const email = POLICY_FAMILY_BY_KEY.get('app.auth.email')!
+    expect(normalizeFamilyValue(email, { authEnable: 0 })).toMatchObject({
+      ok: true,
+      value: {
+        authEnable: 0,
+        // sendEnable 是安全门控字段：缺失补 failClosed 0（不是 descriptor 默认 1）
+        sendEnable: 0,
+        verifyFigure: 6,
+        verifyTtl: 300,
+        sendLimit: 5,
+        sendTtl: 600,
+        newUserSignup: 0,
+        dailyLimit: 0,
+      },
+    })
+    // 空对象 / 只有调参字段：门控字段全部保持禁用，不会补成 authEnable 1
+    const opaque = POLICY_FAMILY_BY_KEY.get('app.auth.opaque')!
+    expect(normalizeFamilyValue(opaque, {})).toEqual({
+      ok: true,
+      value: { authEnable: 0, register: 0, forget: 0, change: 0 },
+      issues: [],
+    })
+    expect(normalizeFamilyValue(opaque, { newUserSignup: 0 }).value).toEqual({
+      authEnable: 0,
+      register: 0,
+      forget: 0,
+      change: 0,
+    })
+    expect(normalizeFamilyValue(email, { newUserSignup: 0 })).toMatchObject({
+      ok: true,
+      value: {
+        authEnable: 0,
+        sendEnable: 0,
+        newUserSignup: 0,
+        verifyFigure: 6,
+        verifyTtl: 300,
+        sendLimit: 5,
+        sendTtl: 600,
+        dailyLimit: 0,
+      },
+    })
+    // 调参字段仍按 descriptor 默认值补齐（observation minSamples=100）
+    expect(normalizeFamilyValue(observation, {}).value).toEqual({
+      windowDays: 30,
+      expiryWarningDays: 7,
+      minSamples: 100,
+      allowDenyRate: 0,
+    })
+    expect(normalizeFamilyValue(POLICY_FAMILY_BY_KEY.get('app.auth.wechat')!, {}).value).toEqual({
+      authEnable: 0,
+      newUserSignup: 0,
+      loginLimit: 20,
+      loginTtl: 60,
+    })
+    expect(
+      normalizeFamilyValue(POLICY_FAMILY_BY_KEY.get('app.auth.google')!, { authEnable: 1 }).value,
+    ).toEqual({ authEnable: 1, newUserSignup: 0 })
+
+    const forceQuit = POLICY_FAMILY_BY_KEY.get('app.global.forceQuit.config')!
+    const partialForceQuit = normalizeFamilyValue(forceQuit, {
+      updatePass: 'MANUAL_COUNTDOWN_MODAL',
+    })
+    expect(partialForceQuit.ok).toBe(true)
+    expect(partialForceQuit.value).toMatchObject({
+      updatePass: 'MANUAL_COUNTDOWN_MODAL',
+      resetPass: 'FORCE_COUNTDOWN_MODAL',
+      versionUpgrade: 'MANUAL_COUNTDOWN_MODAL',
+    })
+    expect(Object.keys(partialForceQuit.value as object)).toHaveLength(12)
+
+    const capjs = POLICY_FAMILY_BY_KEY.get('app.global.capjs.config')!
+    expect(normalizeFamilyValue(capjs, { count: 5, ttl: 120 })).toMatchObject({
+      ok: true,
+      value: {
+        count: 5,
+        size: 16,
+        difficulty: 4,
+        ttl: 120,
+        throttleLimit: 4,
+        throttleTtl: 60,
+      },
+    })
+
+    // required 字段不参与默认合并：缺失仍 fail-closed validation
+    const role = POLICY_FAMILY_BY_KEY.get('app.functional.role')!
+    expect(normalizeFamilyValue(role, { scope: 'global' }).ok).toBe(false)
+    expect(normalizeFamilyValue(role, { scope: 'global', globalValue: 'combinable' }).ok).toBe(
+      false,
+    )
+  })
+
   it('catalog 版本/哈希稳定；值哈希对键顺序不敏感，对值敏感', () => {
     expect(POLICY_CENTER_CATALOG_VERSION).toMatch(/^\d+\.\d+\.\d+$/)
     expect(POLICY_CATALOG_HASH).toMatch(/^[0-9a-f]{64}$/)

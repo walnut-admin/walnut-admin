@@ -3,7 +3,12 @@ import type { DataSource } from 'typeorm'
 import { createHmac, randomBytes } from 'node:crypto'
 import * as http from 'node:http'
 import * as process from 'node:process'
-import { PolicyCenterService } from '@walnut-server/auth'
+import { AppSettingRepositoryService } from '@walnut-server/app-domain'
+import {
+  AuthClientPolicyService,
+  PolicyCenterRuntimeCache,
+  PolicyCenterService,
+} from '@walnut-server/auth'
 import { AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstAppRealmDefaultRole } from '@walnut-server/const/role'
 import {
@@ -351,6 +356,21 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
   })
 
   afterAll(async () => {
+    if (app !== undefined) {
+      // 恢复 app.auth.wechat 到 fresh-seed 默认态：本 spec 经 Policy Center 写入启用配置，
+      // 不清理会让后续依赖 fresh policy 表的 spec（如 policy-center-fresh-defaults）顺序相关失败。
+      await dataSource.query('DELETE FROM sys_policy_revision WHERE policy_key = $1', [
+        'app.auth.wechat',
+      ])
+      await dataSource.query('DELETE FROM sys_policy_mode WHERE policy_key = $1', [
+        'app.auth.wechat',
+      ])
+      await dataSource.query('DELETE FROM sys_policy_value WHERE policy_key = $1', [
+        'app.auth.wechat',
+      ])
+      app.get(PolicyCenterRuntimeCache).clear()
+      await app.get(AppSettingRepositoryService).extractAppSettingIntoCache()
+    }
     await app?.close()
     await new Promise<void>((resolve, reject) => {
       stub.server.close((error) => (error === undefined ? resolve() : reject(error)))
@@ -564,7 +584,7 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
     }
   })
 
-  it('手机号 identity 停用 / 未验证 → 40104，恢复后可登录（BE-06）', async () => {
+  it('手机号 identity 停用 / 未验证 → 40104，恢复后可登录', async () => {
     const phone = `1399000${runSuffix.slice(0, 4)}`
     const phoneCode = `phone-${phone}`
     setPhone(phoneCode, phone)
@@ -642,6 +662,14 @@ describe('小程序微信 Auth（真实 PG/Redis + 微信 HTTP stub）', () => {
       await enableWechat({ newUserSignup: 1 })
     } finally {
       await runner.release()
+      // 179349 up 会把 app:miniapp 写成 replace_scope='same_client'；共享集成库的基线由
+      // 179350 归一为 replace_scope=NULL，重放结束后必须还原，避免污染后续 spec。
+      await dataSource.query(
+        `UPDATE auth_client_policy
+            SET on_new_login = 'replace', replace_scope = NULL, updated_at = now()
+          WHERE realm = 'app' AND client_type = 'miniapp'`,
+      )
+      app.get(AuthClientPolicyService).invalidate()
     }
   })
 

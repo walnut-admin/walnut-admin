@@ -9,6 +9,12 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
+import { POLICY_FAMILY_BY_KEY } from '@walnut-server/auth'
+import {
+  WalnutAdminConstAppCacheKeys,
+  WalnutAdminConstAppCacheType,
+} from '@walnut-server/const/app/cache'
+import { WalnutAdminConstMigratedAppSettingKeys } from '@walnut-server/const/app/policy-setting'
 import { createClient } from 'redis'
 import {
   createServerE2eRunId,
@@ -118,6 +124,30 @@ export interface SetupServerE2EOptions {
 
 function log(message: string): void {
   process.stdout.write(`[server-e2e] ${message}\n`)
+}
+
+/**
+ * 夹具预热 APP:SETTING（模拟 worker bootstrap 的 `extractAppSettingIntoCache`）：
+ * 新库 `sys_policy_value` / `app_setting` 均空，迁移键有效值即 Policy Center descriptor
+ * 默认值；按 `AppTechCacheService` 的 `{ v, ttl, start, t }` 包装写本轮隔离 Redis 键。
+ */
+async function warmServerE2eAppSettings(
+  client: RedisClientType,
+  cachePrefix: string,
+): Promise<void> {
+  const projection: Record<string, string> = {}
+  for (const key of WalnutAdminConstMigratedAppSettingKeys) {
+    const family = POLICY_FAMILY_BY_KEY.get(key)
+    projection[key] = JSON.stringify(family?.descriptor.defaultValue ?? null)
+  }
+  const cacheKey = `${cachePrefix}_${WalnutAdminConstAppCacheKeys.APP_SETTING}`
+  const payload = JSON.stringify({
+    v: projection,
+    ttl: 0,
+    start: Date.now(),
+    t: WalnutAdminConstAppCacheType.BUILT_IN,
+  })
+  await client.set(cacheKey, payload)
 }
 
 function buildPgOptions(values: Record<string, string>): PgConnectionOptions {
@@ -352,6 +382,11 @@ export async function setupServerE2E(options: SetupServerE2EOptions = {}): Promi
     // 供 server-e2e 回归断言启动期无 settings 缓存缺失告警 / undefined JSON.parse 错误。
     const startupLogPath = startupLogPathOf(runId)
     writeFileSync(startupLogPath, partial.processHandle.logs.tail(), 'utf8')
+
+    // 子进程以 WORKER_STANDALONE + bootstrap off 启动（模拟 worker 未起的最坏启动态），
+    // 但新 fail-closed 默认值要求 APP:SETTING 投影必须在首个请求前就位。快照采集之后
+    // 由夹具按 worker bootstrap 同口径预热默认投影（仅本轮隔离 Redis 前缀）。
+    await warmServerE2eAppSettings(partial.redisLease.client, cachePrefix)
 
     const pgClient = createPgDatabaseClient(pg, databaseName)
     await pgClient.connect()

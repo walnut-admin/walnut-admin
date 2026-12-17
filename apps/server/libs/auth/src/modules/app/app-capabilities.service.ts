@@ -217,7 +217,7 @@ export class AppAuthCapabilitiesService implements OnApplicationBootstrap {
       safe(async () => this.loginIntentSettingService.isQrEnabled(), false),
       safe(async () => this.appSettingsService.getAuthWechatConfig(), {
         authEnable: 0,
-        newUserSignup: 1,
+        newUserSignup: 0,
         loginLimit: 20,
         loginTtl: 60,
       }),

@@ -1,4 +1,9 @@
 import { POLICY_FAMILY_BY_KEY } from '@walnut-server/auth'
+import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
+import {
+  WalnutAdminConstAppCacheKeys,
+  WalnutAdminConstAppCacheType,
+} from '@walnut-server/const/app/cache'
 import { WalnutAdminConstMigratedAppSettingKeys } from '@walnut-server/const/app/policy-setting'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 import { describe, expect, it, vi } from 'vitest'
@@ -263,7 +268,7 @@ describe('appSettingRepositoryService 迁移键委托 / 投影', () => {
     expect(JSON.parse(projected['app.auth.opaque']!)).toMatchObject({ authEnable: 1 })
   })
 
-  it('extractAppSettingIntoCache：未装配 PolicyCenterService 时退回 sys_policy_value 直查投影', async () => {
+  it('extractAppSettingIntoCache：未装配 PolicyCenterService 时退回 sys_policy_value 直查投影（缺失键 failClosed、正值为归一完整对象）', async () => {
     const ctx = createService({
       policyCenter: null,
       queryRows: [
@@ -275,26 +280,171 @@ describe('appSettingRepositoryService 迁移键委托 / 投影', () => {
     expect(ctx.calls).toEqual(['set-cache'])
     const projected = projectedOf(ctx)
     expect(projected['app.functional.front']).toBe(JSON.stringify({ fullScreen: '1' }))
-    expect(projected['app.auth.email']).toBe(JSON.stringify({ authEnable: 1, sendEnable: 1 }))
+    // 部分对象行经 normalizeFamilyValue 合并 descriptor 默认值，避免缺字段被消费为 0
+    expect(JSON.parse(projected['app.auth.email']!)).toEqual({
+      authEnable: 1,
+      sendEnable: 1,
+      verifyFigure: 6,
+      verifyTtl: 300,
+      sendLimit: 5,
+      sendTtl: 600,
+      newUserSignup: 0,
+      dailyLimit: 0,
+    })
     expect(projected['auth.client-policy']).toBeUndefined()
+    // 缺行迁移键必须显式投影 failClosedValue（全关 / 空白名单），不能省略
+    for (const key of WalnutAdminConstMigratedAppSettingKeys) {
+      expect(projected[key], key).toBeTypeOf('string')
+    }
+    expect(JSON.parse(projected['app.auth.opaque']!)).toEqual({
+      authEnable: 0,
+      register: 0,
+      forget: 0,
+      change: 0,
+    })
+    expect(JSON.parse(projected['app.auth.wechat']!)).toEqual({
+      authEnable: 0,
+      newUserSignup: 0,
+      loginLimit: 20,
+      loginTtl: 60,
+    })
+    expect(JSON.parse(projected['app.global.osWhiteList']!)).toEqual([])
+    expect(JSON.parse(projected['app.global.browserWhiteList']!)).toEqual([])
+    expect(JSON.parse(projected['app.auth.qrcode']!)).toBe(0)
   })
 
-  it('extractAppSettingIntoCache：Policy Center 调用失败时回退直查投影', async () => {
+  it('extractAppSettingIntoCache：Policy Center 调用失败时回退直查投影，缺失 / 非法键 failClosed、正值保留', async () => {
     const ctx = createService({
       effectiveThrows: true,
-      queryRows: [{ policy_key: 'app.auth.qrcode', value: 1 }],
+      queryRows: [
+        { policy_key: 'app.auth.qrcode', value: 1 },
+        { policy_key: 'app.auth.email', value: { authEnable: 9 } },
+      ],
     })
     await expect(ctx.service.extractAppSettingIntoCache()).resolves.toBe(1)
     expect(ctx.calls).toEqual(['set-cache'])
     const projected = projectedOf(ctx)
+    expect(projected['app.functional.front']).toBe(JSON.stringify({ fullScreen: '1' }))
     expect(JSON.parse(projected['app.auth.qrcode']!)).toBe(1)
+    // 非法行不写宽松值，落 failClosed
+    expect(JSON.parse(projected['app.auth.email']!)).toMatchObject({
+      authEnable: 0,
+      sendEnable: 0,
+      newUserSignup: 0,
+    })
+    // 查询无行的迁移键同样显式 failClosed（尤其默认开启的 opaque）
+    expect(JSON.parse(projected['app.auth.opaque']!)).toEqual({
+      authEnable: 0,
+      register: 0,
+      forget: 0,
+      change: 0,
+    })
+    expect(JSON.parse(projected['app.auth.github']!)).toEqual({
+      authEnable: 0,
+      newUserSignup: 0,
+    })
+    expect(JSON.parse(projected['app.global.osWhiteList']!)).toEqual([])
   })
 
-  it('extractAppSettingIntoCache：sys_policy_value 查询失败不阻断通用投影', async () => {
+  it('extractAppSettingIntoCache：sys_policy_value 查询失败不阻断通用投影且全部迁移键 failClosed', async () => {
     const ctx = createService({ policyCenter: null, queryThrows: true })
     await expect(ctx.service.extractAppSettingIntoCache()).resolves.toBe(1)
     expect(ctx.calls).toEqual(['set-cache'])
     const projected = projectedOf(ctx)
     expect(projected['app.functional.front']).toBe(JSON.stringify({ fullScreen: '1' }))
+    for (const key of WalnutAdminConstMigratedAppSettingKeys) {
+      expect(projected[key], key).toBeTypeOf('string')
+    }
+    expect(JSON.parse(projected['app.auth.opaque']!)).toEqual({
+      authEnable: 0,
+      register: 0,
+      forget: 0,
+      change: 0,
+    })
+    expect(JSON.parse(projected['app.global.ipBlackList']!)).toEqual([])
+  })
+
+  it('并发投影：extract 与 Policy Center 单键禁用投影共用锁，旧快照不会把 disabled 回滚成 enabled', async () => {
+    const opaqueEnabled = { authEnable: 1, register: 1, forget: 1, change: 1 }
+    const opaqueDisabled = { authEnable: 0, register: 0, forget: 0, change: 0 }
+    const frontValue = JSON.stringify({ fullScreen: 1, search: 0, dark: 0, locale: 0 })
+    const table = new Map<string, string>([
+      ['app.functional.front', frontValue],
+      ['app.auth.opaque', JSON.stringify(opaqueEnabled)],
+    ])
+    const backend = {
+      get: async (key: string) =>
+        key === WalnutAdminConstAppCacheKeys.APP_SETTING ? Object.fromEntries(table) : null,
+      set: async (key: string, value: unknown) => {
+        if (key !== WalnutAdminConstAppCacheKeys.APP_SETTING) return
+        table.clear()
+        for (const [entryKey, entryValue] of Object.entries(value as Record<string, string>)) {
+          table.set(entryKey, entryValue)
+        }
+      },
+    }
+    const cacheSettings = new AppTechCacheAppSettingsService(backend as never)
+
+    let resolvePaused!: () => void
+    const paused = new Promise<void>((resolve) => {
+      resolvePaused = resolve
+    })
+    let resolveCaptured!: () => void
+    const captured = new Promise<void>((resolve) => {
+      resolveCaptured = resolve
+    })
+    let firstRead = true
+    const policyCenter = {
+      getEffective: async () => {
+        // extract 在暂停前已读取到旧的 enabled 快照（模拟策略更新尚未提交时开始 extract）
+        const items = defaultEffectiveItems({ 'app.auth.opaque': opaqueEnabled })
+        if (firstRead) {
+          firstRead = false
+          resolveCaptured()
+          await paused
+        }
+        return { items }
+      },
+    }
+    const repository = {
+      find: async () => [{ settingKey: 'app.functional.front', settingValue: frontValue }],
+      findOne: async () => null,
+      save: async (doc: unknown) => doc,
+    }
+    const dataSource = {
+      manager: { getRepository: () => repository, query: async () => [] },
+    } as never
+    const repoService = new AppSettingRepositoryService(
+      dataSource,
+      cacheSettings,
+      policyCenter as never,
+    )
+
+    const extractPromise = repoService.extractAppSettingIntoCache()
+    await captured
+
+    // 模拟 Policy Center 单键禁用投影响应（真实路径是 withSettingsProjectionLock + mergeAppSettings）
+    let policyUpdateDone = false
+    const policyUpdatePromise = cacheSettings
+      .runWithProjectionLock(async () =>
+        cacheSettings.mergeAppSettings(
+          { 'app.auth.opaque': JSON.stringify(opaqueDisabled) },
+          { t: WalnutAdminConstAppCacheType.BUILT_IN },
+        ),
+      )
+      .then(() => {
+        policyUpdateDone = true
+      })
+
+    // extract 持锁期间策略投影必须等待（不能先写 disabled 再被 extract 旧快照覆盖）
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(policyUpdateDone).toBe(false)
+
+    resolvePaused()
+    await extractPromise
+    await policyUpdatePromise
+
+    expect(JSON.parse(table.get('app.auth.opaque')!)).toEqual(opaqueDisabled)
+    expect(table.get('app.functional.front')).toBe(frontValue)
   })
 })

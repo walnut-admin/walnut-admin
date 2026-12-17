@@ -135,6 +135,8 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
         verifyTtl: 300,
         sendLimit: 5,
         sendTtl: 600,
+        newUserSignup: 0,
+        dailyLimit: 0,
       }),
     })
 
@@ -150,7 +152,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
     expect(String(code)).toMatch(/^\d{6}$/)
   })
 
-  it('P1-16：send 动态限流真实生效（sendLimit=2 / sendTtl=600）—— 前两次 20000、第三次 42900 且 Retry-After 反映动态 blockDuration', async () => {
+  it('send 动态限流真实生效（sendLimit=2 / sendTtl=600）—— 前两次 20000、第三次 42900 且 Retry-After 反映动态 blockDuration', async () => {
     // 还原上一用例的 sendLimit=5，改用 2 次窗口（tracker = identifier:ip，换 identifier 清零）
     await restoreSettings!()
     restoreSettings = await overrideAppSettings(app, {
@@ -161,6 +163,8 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
         verifyTtl: 300,
         sendLimit: 2,
         sendTtl: 600,
+        newUserSignup: 0,
+        dailyLimit: 0,
       }),
     })
 
@@ -244,7 +248,7 @@ describe('D 段：auth/otp send+verify（functional 开关 + OtpGuard 真实闭�
     await verifyCodeService.delVerifyCodeForVisitorCache(blockedIdentifier)
   })
 
-  it('脏 defaultRole：共享 OTP 入口不消费 admin defaultRole（P1 admin-web 启用 → 建 app 账号 + app-user，不产出 root junction）', async () => {
+  it('脏 defaultRole：共享 OTP 入口不消费 admin defaultRole（admin-web 启用 → 建 app 账号 + app-user，不产出 root junction）', async () => {
     const safeRoleId = WalnutAdminConstSafeRoleId[0]
     if (safeRoleId === undefined) throw new Error('WalnutAdminConstSafeRoleId 不应为空')
     const dirtyIdentifier = `otp-dirty-role-${seed8}@example.com`

@@ -1325,6 +1325,27 @@ export function parseLegacySettingValue(raw: unknown): unknown {
 }
 
 /**
+ * 安全门控字段：对象部分更新 / 旧值缺失这些字段时必须用 failClosedValue 补齐，
+ * 不能按宽松 descriptor 默认值（否则 `{}` / `{"newUserSignup":0}` 会把
+ * authEnable 补成 1，重新打开通道）。调参字段（verifyTtl / minSamples 等）仍按
+ * descriptor 默认值补齐。
+ */
+const SECURITY_GATE_FIELDS: ReadonlySet<string> = new Set([
+  'authEnable',
+  'sendEnable',
+  'newUserSignup',
+  'register',
+  'forget',
+  'change',
+])
+
+function asPlainRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+/**
  * 规范化策略族值：按 schema 挑选声明字段并校验；未知字段（如旧 adminSignup）被丢弃。
  * 返回 `{ ok, value, issues }`。
  */
@@ -1335,16 +1356,24 @@ export function normalizeFamilyValue(
   const parsed = parseLegacySettingValue(raw)
   const schema = family.valueSchema
 
-  if (
-    schema.kind === 'object' &&
-    typeof parsed === 'object' &&
-    parsed !== null &&
-    !Array.isArray(parsed)
-  ) {
-    const record = parsed as Record<string, unknown>
+  if (schema.kind === 'object' && asPlainRecord(parsed) !== null) {
+    const record = asPlainRecord(parsed)!
+    const defaults = asPlainRecord(family.descriptor.defaultValue) ?? {}
+    const failClosedDefaults = asPlainRecord(family.failClosedValue) ?? {}
+    const required = new Set(schema.required ?? [])
     const normalized: Record<string, unknown> = {}
     for (const key of Object.keys(schema.fields)) {
-      if (Object.hasOwn(record, key)) normalized[key] = record[key]
+      if (Object.hasOwn(record, key)) {
+        normalized[key] = record[key]
+      } else if (!required.has(key)) {
+        // 安全门控字段缺失 → failClosedValue（禁用）；调参字段缺失 → descriptor 默认值。
+        const fallback = SECURITY_GATE_FIELDS.has(key) ? failClosedDefaults : defaults
+        if (Object.hasOwn(fallback, key)) {
+          normalized[key] = fallback[key]
+        } else if (Object.hasOwn(defaults, key)) {
+          normalized[key] = defaults[key]
+        }
+      }
     }
     const issues = validatePolicyValue(family, normalized)
     if (issues.length > 0) {

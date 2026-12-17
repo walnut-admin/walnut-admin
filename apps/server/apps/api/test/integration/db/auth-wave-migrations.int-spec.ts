@@ -6,6 +6,7 @@ import { DataSource } from 'typeorm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AuthWechatMiniapp1793490000000 } from '../../../migrations/1793490000000-AuthWechatMiniapp'
 import { PolicyCenter1793610000000 } from '../../../migrations/1793610000000-PolicyCenter'
+import { PolicyCenterBackfill1793630000000 } from '../../../migrations/1793630000000-PolicyCenterBackfill'
 
 /**
  * 新波次迁移的真实 PG 可逆/幂等/残余约束验证（事务内执行并回滚，不污染共享集成库）：
@@ -210,6 +211,12 @@ describe('179349 微信小程序基座迁移（真实 PG，事务回滚）', () 
     await withTransaction(async () => {
       // 先清掉测试事务内可能存在的 wechat 审计行（共享库其它 spec 可能写过）
       await runner.query("DELETE FROM sys_log_auth WHERE type = 'wechat'")
+      // down 只在 app-user 角色无人绑定时删除角色（有绑定则保留，避免静默清空
+      // sys_user_role）；共享库里其它 spec 建过 app 用户并留了 junction，这里在事务内
+      // 清掉绑定以验证「无绑定」分支（事务回滚，不改共享库）。
+      await runner.query(
+        `DELETE FROM sys_user_role WHERE role_id = '929c8e52-b0f6-5971-ad1b-39b3ff548d50'`,
+      )
 
       await new AuthWechatMiniapp1793490000000().down(runner)
       expect(
@@ -361,6 +368,225 @@ describe('179361 Policy Center 迁移（真实 PG，事务回滚）', () => {
         [],
         '23514',
       )
+    })
+  })
+})
+
+describe('179363 Policy Center legacy app_setting 回填（真实 PG，事务回滚）', () => {
+  const KEYS = [
+    'app.auth.email',
+    'app.auth.opaque',
+    'app.auth.github',
+    'app.global.osWhiteList',
+    'app.functional.role',
+    'app.auth.qrcode',
+    'app.auth.google',
+  ] as const
+
+  it('复制合法 legacy 行并归一；已有 policy 行优先；畸形跳过；幂等；down 不删数据', async () => {
+    await withTransaction(async () => {
+      await new PolicyCenter1793610000000().up(runner)
+      await runner.query('DELETE FROM app_setting WHERE setting_key = ANY($1::text[])', [[...KEYS]])
+      await runner.query('DELETE FROM sys_policy_value WHERE policy_key = ANY($1::text[])', [
+        [...KEYS],
+      ])
+
+      // 已存在权威行：回填必须保留原值 / 版本
+      await runner.query(
+        `INSERT INTO sys_policy_value (policy_key, value, version)
+         VALUES ('app.auth.github', '{"authEnable":0,"newUserSignup":0}'::jsonb, 3)`,
+      )
+
+      const legacyRows: Array<[string, string, string]> = [
+        [
+          'app.auth.email',
+          '{"authEnable":"0","sendEnable":"1","verifyFigure":"6","verifyTtl":"300","sendLimit":"5","sendTtl":"600","newUserSignup":"0"}',
+          'auth',
+        ],
+        ['app.auth.opaque', '{"authEnable":"1","register":"1","forget":"0","change":"1"}', 'auth'],
+        ['app.auth.github', '{"authEnable":"1","newUserSignup":"1"}', 'auth'],
+        ['app.global.osWhiteList', '["Mobile","Windows","Linux"]', 'global'],
+        [
+          'app.functional.role',
+          '{"scope":"global","defaultRole":"d6e8ca57-1faf-56d7-b090-9ff0c0b78ce6","globalValue":"switchable","localKey":"roleMode"}',
+          'functional',
+        ],
+        ['app.auth.qrcode', '{malformed-json', 'auth'],
+        ['app.auth.google', '{"authEnable":"not-a-number"}', 'auth'],
+      ]
+      for (const [key, value, type] of legacyRows) {
+        await runner.query(
+          `INSERT INTO app_setting (setting_name, setting_key, setting_value, setting_type)
+           VALUES ($1, $2, $3, $4)`,
+          [`legacy ${key}`, key, value, type],
+        )
+      }
+
+      const migration = new PolicyCenterBackfill1793630000000()
+      await migration.up(runner)
+
+      const rows = await queryRows<{ policy_key: string; value: unknown; version: number }>(
+        `SELECT policy_key, value, version FROM sys_policy_value
+          WHERE policy_key = ANY($1::text[]) ORDER BY policy_key`,
+        [[...KEYS]],
+      )
+      const byKey = new Map(rows.map((row) => [row.policy_key, row]))
+
+      // 已有行不被 legacy 覆盖
+      expect(byKey.get('app.auth.github')).toMatchObject({
+        value: { authEnable: 0, newUserSignup: 0 },
+        version: 3,
+      })
+      // 数字字符串归一 + 缺失 dailyLimit 用 descriptor 默认补齐
+      expect(byKey.get('app.auth.email')?.value).toEqual({
+        authEnable: 0,
+        sendEnable: 1,
+        verifyFigure: 6,
+        verifyTtl: 300,
+        sendLimit: 5,
+        sendTtl: 600,
+        newUserSignup: 0,
+        dailyLimit: 0,
+      })
+      expect(byKey.get('app.auth.opaque')?.value).toEqual({
+        authEnable: 1,
+        register: 1,
+        forget: 0,
+        change: 1,
+      })
+      expect(byKey.get('app.global.osWhiteList')?.value).toEqual(['Mobile', 'Windows', 'Linux'])
+      expect(byKey.get('app.functional.role')?.value).toMatchObject({
+        scope: 'global',
+        globalValue: 'switchable',
+        localKey: 'roleMode',
+      })
+      // 畸形 / 非法值不再跳过（否则运行期回落宽松 descriptor 默认值），持久化 failClosedValue
+      expect(byKey.get('app.auth.qrcode')?.value).toBe(0)
+      expect(byKey.get('app.auth.google')?.value).toEqual({
+        authEnable: 0,
+        newUserSignup: 0,
+      })
+
+      // 幂等重放：已有行不变（含运行期修改过的值）
+      await runner.query(
+        `UPDATE sys_policy_value
+            SET value = '{"authEnable":1,"sendEnable":0,"verifyFigure":6,"verifyTtl":300,"sendLimit":5,"sendTtl":600,"newUserSignup":0,"dailyLimit":0}'::jsonb,
+                version = 4
+          WHERE policy_key = 'app.auth.email'`,
+      )
+      await migration.up(runner)
+      const replayRows = await queryRows<{ policy_key: string; value: unknown; version: number }>(
+        `SELECT policy_key, value, version FROM sys_policy_value
+          WHERE policy_key = ANY($1::text[]) ORDER BY policy_key`,
+        [[...KEYS]],
+      )
+      expect(replayRows).toEqual([
+        ...rows
+          .map((row) =>
+            row.policy_key === 'app.auth.email'
+              ? {
+                  policy_key: row.policy_key,
+                  value: {
+                    authEnable: 1,
+                    sendEnable: 0,
+                    verifyFigure: 6,
+                    verifyTtl: 300,
+                    sendLimit: 5,
+                    sendTtl: 600,
+                    newUserSignup: 0,
+                    dailyLimit: 0,
+                  },
+                  version: 4,
+                }
+              : row,
+          )
+          .sort((a, b) => a.policy_key.localeCompare(b.policy_key)),
+      ])
+
+      // down：非破坏性 no-op（不删除回填/运行期数据）
+      const beforeDown = await queryRows<{ policy_key: string; version: number }>(
+        'SELECT policy_key, version FROM sys_policy_value WHERE policy_key = ANY($1::text[]) ORDER BY policy_key',
+        [[...KEYS]],
+      )
+      await migration.down(runner)
+      const afterDown = await queryRows<{ policy_key: string; version: number }>(
+        'SELECT policy_key, version FROM sys_policy_value WHERE policy_key = ANY($1::text[]) ORDER BY policy_key',
+        [[...KEYS]],
+      )
+      expect(afterDown).toEqual(beforeDown)
+
+      // legacy app_setting 行仍保留（非破坏性）
+      const legacyCount = await queryRows<{ c: number }>(
+        'SELECT count(*)::int AS c FROM app_setting WHERE setting_key = ANY($1::text[])',
+        [[...KEYS]],
+      )
+      expect(legacyCount).toEqual([{ c: 7 }])
+    })
+  })
+
+  it('空白名单 / 空对象 / 部分对象：门控字段按 failClosed 持久化，调参字段保留默认', async () => {
+    const subset = [
+      'app.global.osWhiteList',
+      'app.auth.email',
+      'app.auth.opaque',
+      'app.auth.wechat',
+    ] as const
+    await withTransaction(async () => {
+      await runner.query('DELETE FROM app_setting WHERE setting_key = ANY($1::text[])', [
+        [...subset],
+      ])
+      await runner.query('DELETE FROM sys_policy_value WHERE policy_key = ANY($1::text[])', [
+        [...subset],
+      ])
+      const rows: Array<[string, string, string]> = [
+        // 空数组违反 osWhiteList minItems=1 → failClosedValue []
+        ['app.global.osWhiteList', '[]', 'global'],
+        // 空对象 → 全部门控 0，调参 default
+        ['app.auth.email', '{}', 'auth'],
+        // 无关字段被丢弃 → opaque 全部门控 0
+        ['app.auth.opaque', '{"newUserSignup":0}', 'auth'],
+        // wechat：authEnable/newUserSignup 门控缺失 → 0；limit/ttl 调参保留默认
+        ['app.auth.wechat', '{}', 'auth'],
+      ]
+      for (const [key, value, type] of rows) {
+        await runner.query(
+          `INSERT INTO app_setting (setting_name, setting_key, setting_value, setting_type)
+           VALUES ($1, $2, $3, $4)`,
+          [`legacy ${key}`, key, value, type],
+        )
+      }
+
+      await new PolicyCenterBackfill1793630000000().up(runner)
+
+      const persisted = await queryRows<{ policy_key: string; value: unknown }>(
+        `SELECT policy_key, value FROM sys_policy_value
+          WHERE policy_key = ANY($1::text[]) ORDER BY policy_key`,
+        [[...subset]],
+      )
+      const byKey = new Map(persisted.map((row) => [row.policy_key, row.value]))
+      expect(byKey.get('app.global.osWhiteList')).toEqual([])
+      expect(byKey.get('app.auth.email')).toEqual({
+        authEnable: 0,
+        sendEnable: 0,
+        verifyFigure: 6,
+        verifyTtl: 300,
+        sendLimit: 5,
+        sendTtl: 600,
+        newUserSignup: 0,
+        dailyLimit: 0,
+      })
+      expect(byKey.get('app.auth.opaque')).toEqual({
+        authEnable: 0,
+        register: 0,
+        forget: 0,
+        change: 0,
+      })
+      expect(byKey.get('app.auth.wechat')).toEqual({
+        authEnable: 0,
+        newUserSignup: 0,
+        loginLimit: 20,
+        loginTtl: 60,
+      })
     })
   })
 })

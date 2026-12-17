@@ -641,4 +641,71 @@ describe('app_setting ↔ Policy Center 迁移边界（真实 HTTP 全链）', (
         : null
     expect(response).toMatchObject({ errCode: CODE.BAD_REQUEST })
   })
+
+  it('functional guard：缓存缺失/损坏 app.auth.opaque（Policy Center 禁用）→ 50301 受控关闭，非 20000', async () => {
+    const opaqueKey = 'app.auth.opaque'
+    const disabled = { authEnable: 0, register: 0, forget: 0, change: 0 }
+    // 先经 Policy Center 写入禁用权威值
+    const patchRes = await patchPolicy({
+      key: opaqueKey,
+      value: disabled,
+      expectedVersion: 0,
+      reason: 'disable opaque for guard fail-closed regression',
+    })
+    expectOk(patchRes, 'disable opaque via policy center')
+
+    const cacheSettings = app.get(AppTechCacheAppSettingsService)
+    const current = ((await cacheSettings.getAppSettings()) ?? {}) as Record<string, string>
+    const withWhitelists: Record<string, string> = {
+      ...current,
+      'app.global.osWhiteList': JSON.stringify(['Windows', 'Linux']),
+      'app.global.browserWhiteList': JSON.stringify(['Chrome', 'Firefox']),
+    }
+    const body = { userName: `guard-probe-${seed8}`, start: {} }
+
+    // 登录端点 JwtFree：挂登录态用 anon() 会签双因子被 SignGuard 40112 拦，先清 auth
+    api.setAuth(null)
+    try {
+      // 仅删除 app.auth.opaque（其它键 / 白名单仍在场）
+      const withoutOpaque: Record<string, string> = { ...withWhitelists }
+      delete withoutOpaque[opaqueKey]
+      await cacheSettings.setAppSettings(withoutOpaque, {
+        t: WalnutAdminConstAppCacheType.BUILT_IN,
+      })
+      const missingRes = await api.anon('POST', api.apiPath('/auth/opaque/user/login/start'), body)
+      expect(bodyOf(missingRes).code).toBe(CODE.SERVICE_UNAVAILABLE_ENDPOINT_DOWN)
+
+      // 仅损坏 app.auth.opaque 的 JSON
+      await cacheSettings.setAppSettings(
+        { ...withWhitelists, [opaqueKey]: '{"authEnable":' },
+        { t: WalnutAdminConstAppCacheType.BUILT_IN },
+      )
+      const corruptRes = await api.anon('POST', api.apiPath('/auth/opaque/user/login/start'), body)
+      expect(bodyOf(corruptRes).code).toBe(CODE.SERVICE_UNAVAILABLE_ENDPOINT_DOWN)
+
+      // 合法 JSON 但缺少 authEnable 明细（部分对象）也保持关闭
+      await cacheSettings.setAppSettings(
+        { ...withWhitelists, [opaqueKey]: JSON.stringify({ newUserSignup: 0 }) },
+        { t: WalnutAdminConstAppCacheType.BUILT_IN },
+      )
+      const partialRes = await api.anon('POST', api.apiPath('/auth/opaque/user/login/start'), body)
+      expect(bodyOf(partialRes).code).toBe(CODE.SERVICE_UNAVAILABLE_ENDPOINT_DOWN)
+
+      // 残留反例：authEnable=1 但缺 register/forget/change 的部分对象 —— getter 已按
+      // failClosed 全关，guard 不得只看 authEnable 放行
+      await cacheSettings.setAppSettings(
+        { ...withWhitelists, [opaqueKey]: JSON.stringify({ authEnable: 1 }) },
+        { t: WalnutAdminConstAppCacheType.BUILT_IN },
+      )
+      const partialEnabledRes = await api.anon(
+        'POST',
+        api.apiPath('/auth/opaque/user/login/start'),
+        body,
+      )
+      expect(bodyOf(partialEnabledRes).code).toBe(CODE.SERVICE_UNAVAILABLE_ENDPOINT_DOWN)
+    } finally {
+      if (tokens !== null) api.setAuth(tokens)
+      await restoreCache(baselineCache)
+    }
+  })
 })

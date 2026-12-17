@@ -21,18 +21,11 @@ export interface IAuthObservationThresholds {
   allowDenyRate: number
 }
 
+/** 与 descriptor `auth.observation.thresholds.defaultValue` 逐字段同源 */
 export const AUTH_OBSERVATION_THRESHOLD_DEFAULTS: Readonly<IAuthObservationThresholds> = {
   windowDays: 30,
   expiryWarningDays: 7,
   minSamples: 100,
-  allowDenyRate: 0,
-}
-
-/** fail-closed 基准：与 descriptor failClosedValue 对齐（minSamples=0 不阻断人工判断） */
-const OBSERVATION_FALLBACK: Readonly<IAuthObservationThresholds> = {
-  windowDays: 30,
-  expiryWarningDays: 7,
-  minSamples: 0,
   allowDenyRate: 0,
 }
 
@@ -215,11 +208,11 @@ export class PolicyCenterObservationService {
     )
     return {
       decision,
+      // 缺失字段按 descriptor 默认值补齐（不是 failClosedValue 的 0 值）；读失败 /
+      // 非法值已由 runtime 决策回落 baseline（AUTH_OBSERVATION_THRESHOLD_DEFAULTS）。
       thresholds: normalizeObservationThresholds(
         decision.value,
-        decision.decision === 'applied'
-          ? OBSERVATION_FALLBACK
-          : AUTH_OBSERVATION_THRESHOLD_DEFAULTS,
+        AUTH_OBSERVATION_THRESHOLD_DEFAULTS,
       ),
     }
   }

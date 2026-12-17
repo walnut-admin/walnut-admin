@@ -216,6 +216,21 @@ export class PolicyCenterController {
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @Body() payload: PolicyCenterDTOSimulateRequest,
   ) {
+    const arrayFields = [
+      'clientPolicies',
+      'appSettings',
+      'loginEntries',
+      'registrations',
+      'obligations',
+      'mfa',
+      'qrConfirmations',
+    ] as const
+    for (const field of arrayFields) {
+      const value = payload[field]
+      if (value !== undefined && !Array.isArray(value)) {
+        throw new WalnutAdminExceptionRequestDataError(`${field} 必须是数组`)
+      }
+    }
     const input: IPolicyCenterSimulateInput = {
       ...(typeof payload.matrix === 'boolean' ? { matrix: payload.matrix } : {}),
       ...(Array.isArray(payload.clientPolicies)

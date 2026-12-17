@@ -1138,7 +1138,12 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
   describe('functional guard 代表性对照（opaque login/start，与 D 段 google 不重复）', () => {
     it('APP_AUTH_OPAQUE.authEnable=0 → 50301 EndPointUnavailable（guard 先于 passport 与 DTO 校验）', async () => {
       const restore = await overrideAppSettings(app, {
-        [WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE]: JSON.stringify({ authEnable: '0' }),
+        [WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE]: JSON.stringify({
+          authEnable: 0,
+          register: 0,
+          forget: 0,
+          change: 0,
+        }),
       })
       api.setAuth(null)
       try {
@@ -1155,34 +1160,42 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
       }
     })
 
-    it('G7 P1-10：google settings={} 不再 defaultClosed（放行到策略层 40107）；authEnable=0 仍 50301', async () => {
-      // Google 补全后移除 defaultClosed —— 主键存在但 authEnable
-      // 缺失时按「未显式关闭」放行；garbage credential 由本地校验拒绝（40107，不发外网）。
-      const restoreEmpty = await overrideAppSettings(app, {
-        [WalnutAdminConstAppSettingKeys.APP_AUTH_GOOGLE]: JSON.stringify({}),
-      })
-      try {
-        const res = await api.unsigned('POST', api.apiPath('/auth/google'), {
-          credential: 'garbage',
+    it('G7 P1-10：google settings={} / 缺 authEnable / 部分对象 → 50301 fail-closed；authEnable=0 仍 50301', async () => {
+      // 迁移后的安全键（app.auth.*）缺失明细 / 部分对象一律 fail-closed：
+      // 未显式给出完整对象（authEnable + newUserSignup）不得放行到策略层（旧口径 {} 放行已修正）。
+      for (const raw of [{}, { newUserSignup: 0 }, { authEnable: 0 }, { authEnable: 1 }]) {
+        const restore = await overrideAppSettings(app, {
+          [WalnutAdminConstAppSettingKeys.APP_AUTH_GOOGLE]: JSON.stringify(raw),
         })
-        expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_OAUTH_FAILED)
-      } finally {
-        await restoreEmpty()
+        try {
+          const res = await api.unsigned('POST', api.apiPath('/auth/google'), {
+            credential: 'garbage',
+          })
+          expect(bodyOf(res).code, JSON.stringify(raw)).toBe(
+            WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN,
+          )
+        } finally {
+          await restore()
+        }
       }
+    })
 
-      // 显式 authEnable=0 仍按子开关关闭（50301，guard 先于策略层）
-      const restoreOff = await overrideAppSettings(app, {
-        [WalnutAdminConstAppSettingKeys.APP_AUTH_GOOGLE]: JSON.stringify({ authEnable: 0 }),
+    it('G7 opaque 部分对象 {"authEnable":1} 缺子开关 → 50301（完整形状校验）', async () => {
+      const restore = await overrideAppSettings(app, {
+        [WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE]: JSON.stringify({ authEnable: 1 }),
       })
+      api.setAuth(null)
       try {
-        const res = await api.unsigned('POST', api.apiPath('/auth/google'), {
-          credential: 'garbage',
+        const res = await api.anon('POST', api.apiPath('/auth/opaque/user/login/start'), {
+          userName: `matrix-probe-${seed8}`,
+          start: {},
         })
         expect(bodyOf(res).code).toBe(
           WalnutAdminConstAppResponseCode.SERVICE_UNAVAILABLE_ENDPOINT_DOWN,
         )
       } finally {
-        await restoreOff()
+        await restore()
+        api.setAuth(tokens1)
       }
     })
 
@@ -1191,6 +1204,8 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
         [WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE]: JSON.stringify({
           authEnable: 1,
           register: 0,
+          forget: 1,
+          change: 1,
         }),
       })
       try {
@@ -1209,6 +1224,8 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
       const restore = await overrideAppSettings(app, {
         [WalnutAdminConstAppSettingKeys.APP_AUTH_OPAQUE]: JSON.stringify({
           authEnable: 1,
+          register: 1,
+          forget: 1,
           change: 0,
         }),
       })

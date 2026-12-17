@@ -7,7 +7,11 @@ import {
   PolicyCenterRepositoryService,
   PolicyCenterService,
 } from '@walnut-server/auth'
-import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
+import { AppTechCacheAppSettingsService, AppTechCacheService } from '@walnut-server/cache'
+import {
+  WalnutAdminConstAppCacheKeys,
+  WalnutAdminConstAppCacheType,
+} from '@walnut-server/const/app/cache'
 import { WalnutAdminConstMigratedAppSettingKeys } from '@walnut-server/const/app/policy-setting'
 import { ClientType } from '@walnut/contract'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -345,5 +349,81 @@ describe('fresh seed：迁移键 Policy Center 默认值 → APP:SETTING / capab
     const restored = await readCache()
     expect(JSON.parse(restored['app.auth.opaque']!)).toEqual(EXPECTED_DEFAULTS.opaque)
     expect(JSON.parse(restored['app.auth.email']!)).toEqual(EXPECTED_DEFAULTS.email)
+  })
+
+  it('空缓存 / 损坏 JSON：auth 通道全部 fail-closed 禁用（不回落 permissive 默认）', async () => {
+    const cacheService = app.get(AppTechCacheService)
+    await cacheService.del(WalnutAdminConstAppCacheKeys.APP_SETTING)
+    cacheSettings.invalidateMemoForExternalCacheRemoval()
+
+    const emptyAuth = await app.get(AppSettingService).getAuthSettings()
+    expect(emptyAuth).toEqual({
+      email: false,
+      phone: false,
+      qrcode: false,
+      deviceLogin: false,
+      gitee: false,
+      github: false,
+      google: false,
+      opaque: { enable: false, register: false, forget: false },
+    })
+
+    await cacheSettings.setAppSettings(
+      {
+        'app.auth.email': 'not-json',
+        'app.auth.google': '{broken',
+      },
+      { t: WalnutAdminConstAppCacheType.BUILT_IN },
+    )
+    const corruptEmail = await cacheSettings.getAuthEmailConfig()
+    expect(corruptEmail).toMatchObject({ authEnable: 0, sendEnable: 0, newUserSignup: 0 })
+    await expect(cacheSettings.getAuthOAuthGoogleConfig()).resolves.toEqual({
+      authEnable: 0,
+      newUserSignup: 0,
+    })
+    // 缺 key 的通道同样 fail-closed
+    await expect(cacheSettings.getAuthOpaqueConfig()).resolves.toEqual({
+      authEnable: 0,
+      register: 0,
+      forget: 0,
+      change: 0,
+    })
+
+    await settingRepo.extractAppSettingIntoCache()
+    const restored = await readCache()
+    expect(JSON.parse(restored['app.auth.email']!)).toEqual(EXPECTED_DEFAULTS.email)
+    expect(JSON.parse(restored['app.auth.google']!)).toEqual(EXPECTED_DEFAULTS.oauth)
+  })
+
+  it('Policy Center 投影器 getEffective 抛错：回退直查并把全部迁移键落 failClosedValue', async () => {
+    const policyCenter = app.get(PolicyCenterService)
+    const spy = vi
+      .spyOn(policyCenter, 'getEffective')
+      .mockRejectedValueOnce(new Error('projector exploded'))
+    try {
+      await settingRepo.extractAppSettingIntoCache()
+    } finally {
+      spy.mockRestore()
+    }
+
+    const cached = await readCache()
+    for (const key of WalnutAdminConstMigratedAppSettingKeys) {
+      expect(cached[key], key).toBeTypeOf('string')
+      expect(JSON.parse(cached[key]!), key).toEqual(POLICY_FAMILY_BY_KEY.get(key)!.failClosedValue)
+    }
+    const authSettings = await app.get(AppSettingService).getAuthSettings()
+    expect(authSettings).toMatchObject({
+      email: false,
+      phone: false,
+      gitee: false,
+      github: false,
+      google: false,
+      opaque: { enable: false, register: false, forget: false },
+    })
+
+    await settingRepo.extractAppSettingIntoCache()
+    const restored = await readCache()
+    expect(JSON.parse(restored['app.auth.email']!)).toEqual(EXPECTED_DEFAULTS.email)
+    expect(JSON.parse(restored['app.auth.opaque']!)).toEqual(EXPECTED_DEFAULTS.opaque)
   })
 })

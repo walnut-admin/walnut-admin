@@ -1581,6 +1581,118 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
       }
       expect(await stateSnapshot()).toEqual(before)
     })
+
+    it('非数组顶层 section / 嵌套畸形字段 → 受控 40099（不静默丢弃、不 50000）', async () => {
+      const before = await stateSnapshot()
+      const sections = [
+        'clientPolicies',
+        'appSettings',
+        'loginEntries',
+        'registrations',
+        'obligations',
+        'mfa',
+        'qrConfirmations',
+      ] as const
+      for (const section of sections) {
+        for (const bad of [null, 'not-array', 123, { a: 1 }]) {
+          const res = await simulate({ matrix: false, [section]: bad })
+          expect(bodyOf(res).code, `${section}=${JSON.stringify(bad)}`).toBe(
+            CODE.BAD_REQUEST_DATA_ERROR,
+          )
+        }
+      }
+
+      const nestedMalformed: Array<{ label: string; body: Record<string, unknown> }> = [
+        {
+          label: 'mfa effectiveRoleNames string',
+          body: {
+            matrix: false,
+            mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: 'admin' }],
+          },
+        },
+        {
+          label: 'mfa effectiveRoleNames object',
+          body: {
+            matrix: false,
+            mfa: [
+              { realm: 'admin', clientType: 'admin-web', effectiveRoleNames: { role: 'admin' } },
+            ],
+          },
+        },
+        {
+          label: 'mfa effectiveRoleNames number',
+          body: {
+            matrix: false,
+            mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: 42 }],
+          },
+        },
+        {
+          label: 'mfa effectiveRoleNames non-string item',
+          body: {
+            matrix: false,
+            mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: [1, 'admin'] }],
+          },
+        },
+        {
+          label: 'registrations newUserSignup string',
+          body: {
+            matrix: false,
+            registrations: [{ channel: 'otp', clientType: 'miniapp', newUserSignup: 'true' }],
+          },
+        },
+        {
+          label: 'qrConfirmations allowedRealms string',
+          body: {
+            matrix: false,
+            qrConfirmations: [
+              {
+                targetRealm: null,
+                allowedRealms: 'admin',
+                confirmerRealm: 'admin',
+                confirmerClientType: 'admin-web',
+              },
+            ],
+          },
+        },
+        {
+          label: 'obligations occurrence invalid enum',
+          body: {
+            matrix: false,
+            obligations: [{ realm: 'admin', clientType: 'admin-web', occurrence: 'nope' }],
+          },
+        },
+        {
+          label: 'loginEntries realm number',
+          body: {
+            matrix: false,
+            loginEntries: [{ realm: 123, clientType: 'admin-web', channel: 'opaque' }],
+          },
+        },
+      ]
+      for (const item of nestedMalformed) {
+        const res = await simulate(item.body)
+        expect(bodyOf(res).code, item.label).toBe(CODE.BAD_REQUEST_DATA_ERROR)
+      }
+      expect(await stateSnapshot()).toEqual(before)
+    })
+
+    it('合法相似输入：mfa effectiveRoleNames 字符串数组正常返回样本', async () => {
+      const res = await simulate({
+        matrix: false,
+        mfa: [
+          { realm: 'admin', clientType: 'admin-web', effectiveRoleNames: ['admin', 'visitor'] },
+        ],
+      })
+      expectOk(res, 'simulate valid mfa role names')
+      const data = bodyOf<{
+        samples: Array<{ kind: string; id: string; before: unknown; after: unknown }>
+      }>(res).data
+      expect(data.samples).toHaveLength(1)
+      expect(data.samples[0]).toMatchObject({
+        kind: 'mfa',
+        id: 'mfa:admin:admin-web:admin,visitor',
+      })
+    })
   })
   it('revisions 非数字 / 非法分页参数返回受控 40099；非法 actorId 返回 40002', async () => {
     const invalidQueries: Array<Record<string, string>> = [

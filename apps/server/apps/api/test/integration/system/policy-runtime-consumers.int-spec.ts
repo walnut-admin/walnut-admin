@@ -10,6 +10,7 @@ import {
   AuthRefreshTokenPgPurgeService,
   evaluateObservationWindow,
   PolicyCenterObservationService,
+  PolicyCenterRepositoryService,
   PolicyCenterRuntimeCache,
   PolicyCenterService,
 } from '@walnut-server/auth'
@@ -1515,5 +1516,72 @@ describe('Policy Center runtime consumers (real PG + Redis)', () => {
     await adminPg.query('DELETE FROM app_setting WHERE id = $1', [created.id])
     await settingRepo.extractAppSettingIntoCache()
     expect(await appSettingsRecord()).not.toHaveProperty(genericSettingKey)
+  })
+
+  it('mode 表读取失败：preview 族 readFailed 且运行期回落 baseline（不因 modes=[] 误判 enforce）', async () => {
+    await setValue('auth.observation.thresholds', {
+      windowDays: 1,
+      expiryWarningDays: 1,
+      minSamples: 0,
+      allowDenyRate: 1,
+    })
+    const policyCenterRepo = app.get(PolicyCenterRepositoryService)
+    const spy = vi
+      .spyOn(policyCenterRepo, 'listPolicyModes')
+      .mockRejectedValue(new Error('simulated mode read failure'))
+    try {
+      app.get(PolicyCenterRuntimeCache).clear()
+      const fallback = await observation.resolveThresholds()
+      expect(fallback).toMatchObject({
+        decision: {
+          decision: 'fallback',
+          reason: 'read_failed_fallback',
+          readFailed: true,
+        },
+        thresholds: { windowDays: 30, expiryWarningDays: 7, minSamples: 100, allowDenyRate: 0 },
+      })
+
+      const effective = await policyCenter.getEffective({ key: 'auth.observation.thresholds' })
+      expect(effective.readFailed).toBe(true)
+      expect(effective.items[0]).toMatchObject({
+        key: 'auth.observation.thresholds',
+        source: 'read-failed',
+        readFailed: true,
+        value: { windowDays: 30, expiryWarningDays: 7, minSamples: 0, allowDenyRate: 0 },
+      })
+    } finally {
+      spy.mockRestore()
+    }
+
+    // 恢复后正常应用候选值
+    app.get(PolicyCenterRuntimeCache).clear()
+    const recovered = await observation.resolveThresholds()
+    expect(recovered).toMatchObject({
+      decision: { decision: 'applied', reason: 'enforce_applied', readFailed: false },
+      thresholds: { windowDays: 1, expiryWarningDays: 1, minSamples: 0, allowDenyRate: 1 },
+    })
+  })
+
+  it('并发更新两个迁移 key：APP:SETTING 投影两者都保留（per-key 原子合并）', async () => {
+    const opaque = { authEnable: 1, register: 1, forget: 0, change: 1 }
+    const mfa = { methodsRequiredCount: 2 }
+    await Promise.all([
+      policyCenter.updateFamilyValueSystem({
+        key: 'app.auth.opaque',
+        value: opaque,
+        reason: 'concurrent projection key opaque',
+      }),
+      policyCenter.updateFamilyValueSystem({
+        key: 'app.auth.mfa',
+        value: mfa,
+        reason: 'concurrent projection key mfa',
+      }),
+    ])
+
+    const cache = await appSettingsRecord()
+    expect(JSON.parse(cache['app.auth.opaque'] ?? 'null')).toEqual(opaque)
+    expect(JSON.parse(cache['app.auth.mfa'] ?? 'null')).toEqual(mfa)
+    expect(await cacheSettings.getAuthOpaqueConfig()).toEqual(opaque)
+    expect(await cacheSettings.getAuthMfaConfig()).toEqual(mfa)
   })
 })

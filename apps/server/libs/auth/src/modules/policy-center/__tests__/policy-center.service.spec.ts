@@ -2,6 +2,7 @@ import type { IWalnutAdminClientPolicy, IWalnutAdminPolicyCenterMode } from '@wa
 import type { PolicyModeEntity } from '../entity/policy-mode.entity'
 import type { PolicyRevisionEntity } from '../entity/policy-revision.entity'
 import { randomUUID } from 'node:crypto'
+import { Logger } from '@nestjs/common'
 import {
   WalnutAdminExceptionDataStale,
   WalnutAdminExceptionRequestDataError,
@@ -19,6 +20,7 @@ import {
 } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthClientPolicyService } from '../../client/client-policy.service'
+import { PolicyCenterRuntimeService } from '../policy-center-runtime.service'
 import { canonicalScopeKey } from '../policy-center.registry'
 import { computeRevisionDiff, PolicyCenterService } from '../policy-center.service'
 
@@ -26,6 +28,8 @@ interface IHarnessOptions {
   legacySettings?: Record<string, string> | null
   legacyReadThrows?: boolean
   policyValuesReadThrows?: boolean
+  modesReadThrows?: boolean
+  projectionFailures?: number
   config?: Record<string, unknown>
   policyRows?: Record<string, Record<string, unknown>>
   seedPolicyValues?: Record<string, unknown>
@@ -120,8 +124,12 @@ function createHarness(options: IHarnessOptions = {}) {
     },
     findPolicyMode: async (policyKey: string, scopeKey: string) =>
       modes.get(`${policyKey}:${scopeKey}`) ?? null,
-    listPolicyModes: async (policyKey?: string) =>
-      [...modes.values()].filter((row) => policyKey === undefined || row.policyKey === policyKey),
+    listPolicyModes: async (policyKey?: string) => {
+      if (options.modesReadThrows === true) throw new Error('policy mode db down')
+      return [...modes.values()].filter(
+        (row) => policyKey === undefined || row.policyKey === policyKey,
+      )
+    },
     upsertPolicyMode: async (input: {
       policyKey: string
       scopeKey: string
@@ -239,12 +247,36 @@ function createHarness(options: IHarnessOptions = {}) {
       throw new Error('not used in these tests')
     },
   }
+  const cacheData = new Map<string, string>(Object.entries(options.legacySettings ?? {}))
+  const failClosedProjections = new Map<string, unknown>()
+  let remainingProjectionFailures = options.projectionFailures ?? 0
   const cache = {
     getAppSettings: async () => {
       if (options.legacyReadThrows === true) throw new Error('redis down')
-      return options.legacySettings === null ? null : Object.fromEntries(legacy)
+      const snapshot = Object.fromEntries(cacheData)
+      for (const [key, value] of failClosedProjections) {
+        snapshot[key] = JSON.stringify(value)
+      }
+      return options.legacySettings === null &&
+        cacheData.size === 0 &&
+        failClosedProjections.size === 0
+        ? null
+        : snapshot
     },
-    setAppSettings: vi.fn(async () => undefined),
+    setAppSettings: vi.fn(async (value: Record<string, string>) => {
+      if (remainingProjectionFailures > 0) {
+        remainingProjectionFailures -= 1
+        throw new Error('projection write failed')
+      }
+      cacheData.clear()
+      failClosedProjections.clear()
+      for (const [key, entry] of Object.entries(value)) cacheData.set(key, entry)
+    }),
+    applyFailClosedProjection: vi.fn(async (key: string, value: unknown) => {
+      failClosedProjections.set(key, value)
+      return false
+    }),
+    invalidateMemoForExternalCacheRemoval: vi.fn(),
   }
   const audit = { emit: vi.fn() }
   const configService = {
@@ -264,7 +296,21 @@ function createHarness(options: IHarnessOptions = {}) {
     dataScope as never,
   )
 
-  return { service, repo, values, modes, revisions, legacy, cache, audit, cacheAuthz, dataScope }
+  return {
+    service,
+    repo,
+    values,
+    modes,
+    revisions,
+    legacy,
+    cache,
+    cacheData,
+    failClosedProjections,
+    applyFailClosed: cache.applyFailClosedProjection,
+    audit,
+    cacheAuthz,
+    dataScope,
+  }
 }
 
 const actor = { userId: '00000000-0000-4000-8000-000000000001', userName: 'dev', realm: 'admin' }
@@ -424,6 +470,94 @@ describe('policy center service · catalog / effective / exceptions', () => {
     expect(wechat.items[0]).toMatchObject({ source: 'default', version: 0 })
   })
 
+  it('effective：mode 表读取失败时 preview 族 fail-closed（readFailed），运行期回落 baseline', async () => {
+    const h = createHarness({
+      modesReadThrows: true,
+      seedPolicyValues: {
+        'auth.observation.thresholds': {
+          windowDays: 1,
+          expiryWarningDays: 1,
+          minSamples: 0,
+          allowDenyRate: 1,
+        },
+      },
+    })
+    const effective = await h.service.getEffective({ key: 'auth.observation.thresholds' })
+    expect(effective.readFailed).toBe(true)
+    expect(effective.items[0]).toMatchObject({
+      key: 'auth.observation.thresholds',
+      source: 'read-failed',
+      readFailed: true,
+      value: { windowDays: 30, expiryWarningDays: 7, minSamples: 0, allowDenyRate: 0 },
+    })
+    // 安全族恒 enforce，不因 mode 表失败标记 readFailed / 改值
+    const security = await h.service.getEffective({ key: 'app.auth.email' })
+    expect(security.items[0]).toMatchObject({ source: 'default', readFailed: false })
+
+    const runtime = new PolicyCenterRuntimeService(h.service)
+    const baseline = { windowDays: 30, expiryWarningDays: 7, minSamples: 100, allowDenyRate: 0 }
+    const decision = await runtime.resolveRuntimePolicy('auth.observation.thresholds', { baseline })
+    expect(decision).toMatchObject({
+      value: baseline,
+      candidate: null,
+      decision: 'fallback',
+      reason: 'read_failed_fallback',
+      readFailed: true,
+    })
+  })
+
+  it('effective：部分对象值补齐（门控 failClosed / 调参 descriptor 默认；observation / email / forceQuit / capjs）', async () => {
+    const h = createHarness({
+      seedPolicyValues: {
+        'auth.observation.thresholds': { windowDays: 14 },
+        'app.auth.email': { authEnable: 0 },
+        'app.auth.opaque': { newUserSignup: 0 },
+        'app.global.forceQuit.config': { updatePass: 'MANUAL_COUNTDOWN_MODAL' },
+        'app.global.capjs.config': { count: 5, ttl: 120 },
+      },
+    })
+    const observation = await h.service.getEffective({ key: 'auth.observation.thresholds' })
+    expect(observation.items[0]).toMatchObject({
+      source: 'policy-center',
+      value: { windowDays: 14, expiryWarningDays: 7, minSamples: 100, allowDenyRate: 0 },
+    })
+    const email = await h.service.getEffective({ key: 'app.auth.email' })
+    expect(email.items[0]?.value).toEqual({
+      authEnable: 0,
+      // sendEnable 缺失按 failClosed 0 补齐（不是 default 1）
+      sendEnable: 0,
+      verifyFigure: 6,
+      verifyTtl: 300,
+      sendLimit: 5,
+      sendTtl: 600,
+      newUserSignup: 0,
+      dailyLimit: 0,
+    })
+    const opaque = await h.service.getEffective({ key: 'app.auth.opaque' })
+    expect(opaque.items[0]?.value).toEqual({
+      authEnable: 0,
+      register: 0,
+      forget: 0,
+      change: 0,
+    })
+    const forceQuit = await h.service.getEffective({ key: 'app.global.forceQuit.config' })
+    expect(forceQuit.items[0]?.value).toMatchObject({
+      updatePass: 'MANUAL_COUNTDOWN_MODAL',
+      resetPass: 'FORCE_COUNTDOWN_MODAL',
+      userKickOther: 'MANUAL_COUNTDOWN_MODAL',
+    })
+    expect(Object.keys(forceQuit.items[0]?.value as object)).toHaveLength(12)
+    const cap = await h.service.getEffective({ key: 'app.global.capjs.config' })
+    expect(cap.items[0]?.value).toEqual({
+      count: 5,
+      size: 16,
+      difficulty: 4,
+      ttl: 120,
+      throttleLimit: 4,
+      throttleTtl: 60,
+    })
+  })
+
   it('exceptions 视图包含 active/expired 统计与 owner/reason/expiresAt', () => {
     const h = createHarness()
     const future = h.service.listExceptions(new Date('2026-01-01T00:00:00.000Z'))
@@ -440,11 +574,10 @@ describe('policy center service · catalog / effective / exceptions', () => {
 })
 
 describe('policy center service · update / revision / rollback', () => {
-  it('更新后 APP:SETTING 投影包含全部迁移键默认值 + 策略覆盖值 + 通用键，不回灌 legacy 迁移行', async () => {
+  it('更新后仅按变更 key 合并投影 APP:SETTING（保留通用键、不做整表快照覆盖）', async () => {
     const h = createHarness({
       legacySettings: {
         'app.functional.front': JSON.stringify({ fullScreen: '1' }),
-        'app.auth.email': JSON.stringify({ legacyShadow: true }),
       },
     })
     await h.service.updateFamilyValue({
@@ -454,54 +587,127 @@ describe('policy center service · update / revision / rollback', () => {
       reason,
       actor,
     })
-    const setAppSettingsMock = h.cache.setAppSettings as unknown as {
-      mock: { calls: Array<[Record<string, string>]> }
-    }
-    const projected = setAppSettingsMock.mock.calls.at(-1)?.[0] ?? {}
-    expect(projected['app.functional.front']).toBe(JSON.stringify({ fullScreen: '1' }))
-    expect(JSON.parse(projected['app.auth.qrcode']!)).toBe(1)
-    expect(JSON.parse(projected['app.auth.opaque']!)).toEqual({
-      authEnable: 1,
-      register: 1,
-      forget: 1,
-      change: 1,
+    expect(h.cacheData.get('app.functional.front')).toBe(JSON.stringify({ fullScreen: '1' }))
+    expect(JSON.parse(h.cacheData.get('app.auth.qrcode')!)).toBe(1)
+    // 单 key 投影：不把未变更迁移键重写为默认值（启动预热负责全表）
+    expect(h.cacheData.has('app.auth.email')).toBe(false)
+  })
+
+  it('并发更新两个不同 key：per-key 合并 / 串行写保留两者，不丢更新', async () => {
+    const h = createHarness({
+      legacySettings: { 'app.functional.front': JSON.stringify({ fullScreen: '1' }) },
     })
-    expect(JSON.parse(projected['app.auth.email']!)).toEqual({
+    await Promise.all([
+      h.service.updateFamilyValue({
+        key: 'app.auth.qrcode',
+        value: 1,
+        expectedVersion: 0,
+        reason,
+        actor,
+      }),
+      h.service.updateFamilyValue({
+        key: 'app.auth.wechat',
+        value: { authEnable: 1, newUserSignup: 1, loginLimit: 10, loginTtl: 60 },
+        expectedVersion: 0,
+        reason,
+        actor,
+      }),
+    ])
+    expect(JSON.parse(h.cacheData.get('app.auth.qrcode')!)).toBe(1)
+    expect(JSON.parse(h.cacheData.get('app.auth.wechat')!)).toEqual({
       authEnable: 1,
-      sendEnable: 1,
-      verifyFigure: 6,
-      verifyTtl: 300,
-      sendLimit: 5,
-      sendTtl: 600,
-      newUserSignup: 0,
-      dailyLimit: 0,
-    })
-    expect(JSON.parse(projected['app.auth.wechat']!)).toEqual({
-      authEnable: 0,
       newUserSignup: 1,
-      loginLimit: 20,
+      loginLimit: 10,
       loginTtl: 60,
     })
-    expect(JSON.parse(projected['app.functional.role']!)).toEqual({
-      scope: 'global',
-      globalValue: 'combinable',
-      localKey: 'roleMode',
-      defaultRole: 'd6e8ca57-1faf-56d7-b090-9ff0c0b78ce6',
+    expect(h.cacheData.get('app.functional.front')).toBe(JSON.stringify({ fullScreen: '1' }))
+  })
+
+  it('投影写失败：重试成功；重试耗尽后仍保持 failClosed 投影', async () => {
+    const retry = createHarness({ projectionFailures: 1 })
+    await retry.service.updateFamilyValue({
+      key: 'app.auth.qrcode',
+      value: 1,
+      expectedVersion: 0,
+      reason,
+      actor,
     })
-    expect(JSON.parse(projected['app.global.osWhiteList']!)).toContain('Ubuntu')
-    const forceQuit = JSON.parse(projected['app.global.forceQuit.config']!) as {
-      updatePass: string
+    expect(JSON.parse(retry.cacheData.get('app.auth.qrcode')!)).toBe(1)
+    expect(retry.cache.setAppSettings).toHaveBeenCalledTimes(2)
+
+    const errorSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+    const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    try {
+      const exhausted = createHarness({ projectionFailures: 10 })
+      await exhausted.service.updateFamilyValue({
+        key: 'app.auth.qrcode',
+        value: 1,
+        expectedVersion: 0,
+        reason,
+        actor,
+      })
+      expect(exhausted.cacheData.has('app.auth.qrcode')).toBe(false)
+      expect(
+        errorSpy.mock.calls.some((call) =>
+          call.map(String).join(' ').includes('failed to refresh APP:SETTING projection'),
+        ),
+      ).toBe(true)
+    } finally {
+      errorSpy.mockRestore()
+      warnSpy.mockRestore()
     }
-    expect(forceQuit.updatePass).toBe('FORCE_IMMEDIATE_SIGNOUT')
-    // 16 个迁移键全部投影
-    expect(
-      Object.keys(projected).filter(
-        (key) =>
-          key.startsWith('app.auth.') ||
-          key.startsWith('app.global.') ||
-          key === 'app.functional.role',
-      ),
-    ).toHaveLength(16)
+  })
+
+  it('投影写失败耗尽：旧宽松缓存会被 failClosed overlay 覆盖（不残留 enabled）', async () => {
+    const opaqueEnabled = { authEnable: 1, register: 1, forget: 1, change: 1 }
+    const opaqueDisabled = { authEnable: 0, register: 0, forget: 0, change: 0 }
+    const h = createHarness({
+      legacySettings: {
+        'app.auth.opaque': JSON.stringify(opaqueEnabled),
+      },
+      projectionFailures: 10,
+    })
+    const errorSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+    const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    try {
+      await h.service.updateFamilyValue({
+        key: 'app.auth.opaque',
+        value: opaqueDisabled,
+        expectedVersion: 0,
+        reason,
+        actor,
+      })
+      expect(h.applyFailClosed).toHaveBeenCalledWith('app.auth.opaque', opaqueDisabled)
+      expect(h.failClosedProjections.get('app.auth.opaque')).toEqual(opaqueDisabled)
+      const snapshot = (await h.cache.getAppSettings()) as Record<string, string>
+      expect(JSON.parse(snapshot['app.auth.opaque']!)).toEqual(opaqueDisabled)
+    } finally {
+      errorSpy.mockRestore()
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('投影读取 effective 抛错：不保留旧宽松值，投影 failClosedValue', async () => {
+    const h = createHarness()
+    const errorSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+    const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    const spy = vi
+      .spyOn(h.service, 'getEffective')
+      .mockRejectedValueOnce(new Error('effective read exploded'))
+    try {
+      await h.service.updateFamilyValue({
+        key: 'app.auth.qrcode',
+        value: 1,
+        expectedVersion: 0,
+        reason,
+        actor,
+      })
+      expect(JSON.parse(h.cacheData.get('app.auth.qrcode')!)).toBe(0)
+    } finally {
+      spy.mockRestore()
+      errorSpy.mockRestore()
+      warnSpy.mockRestore()
+    }
   })
 
   it('update 家族值：schema 校验 + CAS + 写库删旧行 + revision(before/after/actor/reason/mode) + 审计 + 缓存投影', async () => {
@@ -984,6 +1190,86 @@ describe('policy center service · simulate / dry-run', () => {
     ).rejects.toBeInstanceOf(WalnutAdminExceptionRequestDataError)
     expect(h.values.size).toBe(0)
     expect(h.cache.setAppSettings).not.toHaveBeenCalled()
+  })
+
+  it('畸形数组 / null / 原始值项 → 受控 400（不产生 TypeError 500）', async () => {
+    const h = createHarness()
+    const malformedInputs: unknown[] = [
+      { matrix: false, clientPolicies: [null] },
+      { matrix: false, clientPolicies: ['admin-web'] },
+      { matrix: false, clientPolicies: { realm: 'admin' } },
+      { matrix: false, appSettings: [null] },
+      { matrix: false, appSettings: [42] },
+      { matrix: false, appSettings: 'nope' },
+      { matrix: false, loginEntries: [null] },
+      { matrix: false, loginEntries: [7] },
+      { matrix: false, registrations: [null] },
+      { matrix: false, obligations: [null] },
+      { matrix: false, mfa: [null] },
+      { matrix: false, qrConfirmations: [null] },
+    ]
+    for (const input of malformedInputs) {
+      const error = await h.service.simulate(input as never).catch((caught: unknown) => caught)
+      expect(error).toBeInstanceOf(WalnutAdminExceptionRequestDataError)
+    }
+    expect(h.values.size).toBe(0)
+    expect(h.cache.setAppSettings).not.toHaveBeenCalled()
+  })
+
+  it('嵌套字段类型畸形 → 40099（不产生 TypeError 500）', async () => {
+    const h = createHarness()
+    const nestedMalformed: unknown[] = [
+      {
+        matrix: false,
+        mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: 'admin' }],
+      },
+      {
+        matrix: false,
+        mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: { a: 1 } }],
+      },
+      {
+        matrix: false,
+        mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: 7 }],
+      },
+      {
+        matrix: false,
+        mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: [1] }],
+      },
+      {
+        matrix: false,
+        registrations: [{ channel: 'otp', clientType: 'miniapp', newUserSignup: 'yes' }],
+      },
+      {
+        matrix: false,
+        qrConfirmations: [
+          {
+            targetRealm: null,
+            allowedRealms: 'admin',
+            confirmerRealm: 'admin',
+            confirmerClientType: 'admin-web',
+          },
+        ],
+      },
+      {
+        matrix: false,
+        obligations: [{ realm: 'admin', clientType: 'admin-web', occurrence: 'bad' }],
+      },
+      {
+        matrix: false,
+        loginEntries: [{ realm: 42, clientType: 'admin-web', channel: 'opaque' }],
+      },
+    ]
+    for (const input of nestedMalformed) {
+      const error = await h.service.simulate(input as never).catch((caught: unknown) => caught)
+      expect(error).toBeInstanceOf(WalnutAdminExceptionRequestDataError)
+    }
+    // 合法相似输入正常返回
+    const valid = await h.service.simulate({
+      matrix: false,
+      mfa: [{ realm: 'admin', clientType: 'admin-web', effectiveRoleNames: ['admin'] }],
+    })
+    expect(valid.samples).toHaveLength(1)
+    expect(valid.samples[0]?.kind).toBe('mfa')
   })
 })
 

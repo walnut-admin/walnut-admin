@@ -137,6 +137,18 @@ describe('policyCenterObservationService', () => {
     expect(expected.promotionEligible).toBe(true)
   })
 
+  it('enforce 部分阈值对象：缺失字段用 descriptor 默认值补齐（minSamples 不是 0）', async () => {
+    const runtime = runtimeReturning({ windowDays: 14 }, 'enforce')
+    const service = new PolicyCenterObservationService(runtime)
+    const resolution = await service.resolveThresholds()
+    expect(resolution.thresholds).toEqual({
+      windowDays: 14,
+      expiryWarningDays: 7,
+      minSamples: 100,
+      allowDenyRate: 0,
+    })
+  })
+
   it('observe：候选阈值不生效（仍用默认 30/7/100/0），决策传到运行时记录', async () => {
     const runtime = runtimeReturning(
       { windowDays: 1, expiryWarningDays: 1, minSamples: 0, allowDenyRate: 1 },
