@@ -2,13 +2,13 @@ import type { IWalnutAdminConstAppSettingForceQuitStrategy } from '@walnut/contr
 import type { IWalnutAdminSocketEventDataMap } from '@walnut/contract/socket'
 import { WalnutAdminConstAppSettingForceQuitStrategy as ForceQuitStrategy } from '@walnut/contract/setting'
 import { io } from 'socket.io-client'
-import { AppConstRequestHeaders } from '@/const/app'
 import { useAppEnvProxy } from '@/hooks/app/useAppEnv'
 import { AppSocketEvents } from '@/socket/event'
 import { useAppStoreFingerprint } from '@/store/modules/app/app-fingerprint'
 import { useAppStoreLocale } from '@/store/modules/app/app-locale'
 import { useStoreCompForceQuit } from '@/store/modules/component/comp-force-quit'
 import { getAccessTokenValue } from '@/store/modules/user/access-token'
+import { attachSocketConnectionLogging, buildAppSocketClientOptions } from './connection'
 import { getSocketEventHandlers, getSocketInstance, setSocketInstance } from './instance'
 
 // 连接的句柄 / 事件表 / 销毁逻辑在 `./instance`（叶子模块）：user-auth 只依赖它，
@@ -32,23 +32,21 @@ export function setupSocket() {
   const appStoreLocale = useAppStoreLocale()
   const appStoreFingerprint = useAppStoreFingerprint()
 
-  const socket = io(url, {
-    path,
-    withCredentials: true,
-    // 多副本 / 无 sticky LB：直接 websocket，避免 polling 握手跨实例导致 400 / 反复重连。
-    transports: ['websocket'],
-    extraHeaders: {
-      [AppConstRequestHeaders.AUTHORIZATION]: `Bearer ${getAccessTokenValue()}`,
-      [AppConstRequestHeaders.LANGUAGE]: appStoreLocale.getLocale,
-      [AppConstRequestHeaders.FINGERPRINT]: appStoreFingerprint.getFingerprint,
-    },
-  })
+  // 浏览器 WebSocket 不透传 extraHeaders：AT / 指纹经 Socket.IO `auth` 握手载荷发送
+  // （每次重连读取最新 token），服务端中间件保留 header 回退兼容 Node 客户端。
+  const socket = io(
+    url,
+    buildAppSocketClientOptions({
+      path,
+      getToken: getAccessTokenValue,
+      getFingerprint: () => appStoreFingerprint.getFingerprint,
+      getLanguage: () => appStoreLocale.getLocale,
+    }),
+  )
 
   setSocketInstance(socket)
 
-  socket.on('connect', () => {
-    console.info('[Socket] Connected')
-  })
+  attachSocketConnectionLogging(socket)
 
   socket.on('error', (err) => {
     console.error('[Socket] Error:', err)
