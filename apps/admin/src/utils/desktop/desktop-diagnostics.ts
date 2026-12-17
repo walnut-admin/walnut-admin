@@ -1,4 +1,9 @@
-import type { IWalnutAdminDesktopLoopbackStatus } from '@walnut/contract'
+import type {
+  IWalnutAdminDesktopLoopbackDegradedReason,
+  IWalnutAdminDesktopLoopbackMode,
+  IWalnutAdminDesktopLoopbackStatus,
+  IWalnutAdminDesktopPortAttemptOutcome,
+} from '@walnut/contract'
 import type {
   DesktopLoopbackDiscoveryResult,
   LoopbackLnaState,
@@ -77,13 +82,85 @@ export function probeOutcomeTextKey(
   }
 }
 
+export type LoopbackModeTextKey =
+  | 'modeDiscovery'
+  | 'modeDegraded'
+  | 'modeDisabled'
+  | 'modeUnavailable'
+
+export function loopbackModeTextKey(mode: IWalnutAdminDesktopLoopbackMode): LoopbackModeTextKey {
+  switch (mode) {
+    case 'discovery':
+      return 'modeDiscovery'
+    case 'degraded':
+      return 'modeDegraded'
+    case 'disabled':
+      return 'modeDisabled'
+    default:
+      return 'modeUnavailable'
+  }
+}
+
+export type DegradedReasonTextKey =
+  | 'reasonNone'
+  | 'reasonLocalApiDisabled'
+  | 'reasonPortsUnavailable'
+  | 'reasonLoopbackStartFailed'
+  | 'reasonUnknown'
+
+export function degradedReasonTextKey(
+  reason: IWalnutAdminDesktopLoopbackDegradedReason,
+): DegradedReasonTextKey {
+  switch (reason) {
+    case 'none':
+      return 'reasonNone'
+    case 'local-api-disabled':
+      return 'reasonLocalApiDisabled'
+    case 'ports-unavailable':
+      return 'reasonPortsUnavailable'
+    case 'loopback-start-failed':
+      return 'reasonLoopbackStartFailed'
+    default:
+      return 'reasonUnknown'
+  }
+}
+
+export type PortOutcomeTextKey =
+  | 'portOutcomeBound'
+  | 'portOutcomeInUse'
+  | 'portOutcomeWindowsExcludedRange'
+  | 'portOutcomePermissionDenied'
+  | 'portOutcomeError'
+
+export function portOutcomeTextKey(
+  outcome: IWalnutAdminDesktopPortAttemptOutcome,
+): PortOutcomeTextKey {
+  switch (outcome) {
+    case 'bound':
+      return 'portOutcomeBound'
+    case 'in-use':
+      return 'portOutcomeInUse'
+    case 'windows-excluded-range':
+      return 'portOutcomeWindowsExcludedRange'
+    case 'permission-denied':
+      return 'portOutcomePermissionDenied'
+    default:
+      return 'portOutcomeError'
+  }
+}
+
 export function discoveryConflictPorts(result: DesktopLoopbackDiscoveryResult): number[] {
   return result.status === 'conflict' ? result.ports : []
 }
 
 /** 诊断页状态字段（port / attempts 只来自白名单快照，不含上游 / 路径 / 密钥）。 */
-export function statusPortsSummary(status: IWalnutAdminDesktopLoopbackStatus): string {
+export function statusPortsSummary(
+  status: IWalnutAdminDesktopLoopbackStatus,
+  formatOutcome: (outcome: IWalnutAdminDesktopPortAttemptOutcome) => string = (outcome) => outcome,
+): string {
   const configured = status.ports.configured.join(', ') || '-'
-  const attempted = status.ports.attempted.map((item) => `${item.port}:${item.outcome}`).join(', ')
+  const attempted = status.ports.attempted
+    .map((item) => `${item.port}:${formatOutcome(item.outcome)}`)
+    .join(', ')
   return `${configured} / ${attempted || '-'}`
 }

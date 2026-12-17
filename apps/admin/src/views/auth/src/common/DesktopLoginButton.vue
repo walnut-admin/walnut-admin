@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount } from 'vue'
 import { signoutAPI } from '@/api/auth'
 import { useAppFallbackI18n } from '@/locales/fallback'
 import { useAppI18n } from '@/locales/index'
@@ -10,7 +10,7 @@ import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 import {
   canAttemptDesktopDeepLink,
   deviceLoginApi,
-  getDesktopDeviceBridge,
+  isDesktopLoginEntryVisible,
   isDesktopShell,
 } from '@/utils/desktop/device-login'
 import { createDeviceLoginFlowController } from '@/utils/desktop/device-login-flow'
@@ -21,7 +21,8 @@ import { probeAndDeliverDesktopIntent, queryLoopbackLnaState } from '@/utils/des
  *
  * D4a：点击后创建 intent 并打开深链，3s 无响应提示改用验证码。
  * D4b：外部浏览器先查 LNA 权限，再探测固定端口 hello + POST intent；202 展示已通知，
- * 被拒提示站点设置并提供深链按钮，任何失败降级深链。壳内同源不走探测，要求设备密钥可用。
+ * 被拒提示站点设置并提供深链按钮，任何失败降级深链。**桌面壳内隐藏入口**（壳内直接走
+ * 同源密码 / 验证码；深链导航会被壳的导航安全策略拦截）。
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md
  */
 defineOptions({
@@ -37,9 +38,8 @@ const settings = useAppStoreSettingBackend()
 const userStoreAuth = useAppStoreUserAuth()
 const router = useAppRouter()
 
-const desktopShell = ref(isDesktopShell())
-const desktopKeyAvailable = ref(!desktopShell.value)
-const deepLinkAvailable = ref(desktopShell.value || canAttemptDesktopDeepLink())
+const desktopShell = isDesktopShell()
+const deepLinkAvailable = canAttemptDesktopDeepLink()
 
 const flow = createDeviceLoginFlowController({
   api: deviceLoginApi,
@@ -54,8 +54,8 @@ const flow = createDeviceLoginFlowController({
       // 离线 / 无 RT 时也继续重试：服务端预检属 Q3，本页不越过策略自行登录。
     }
   },
-  // 桌面壳内页面与 loopback 同源，不需要 LNA / 端口探测（壳内设备登录走本地桥）。
-  loopback: desktopShell.value
+  // 桌面壳内入口隐藏（见 visible）；浏览器侧按 LNA / loopback 探测降级深链。
+  loopback: desktopShell
     ? undefined
     : {
         queryLnaState: () => queryLoopbackLnaState(),
@@ -100,10 +100,13 @@ const showProbeFallbackHint = computed(
     !noResponse.value,
 )
 
-/** 浏览器内看服务端开关与「可尝试深链」的浏览器类型；桌面壳内再要求设备密钥可用 */
-const visible = computed(
-  () =>
-    Boolean(settings.getDeviceLoginEnabled) && deepLinkAvailable.value && desktopKeyAvailable.value,
+/** 服务端开关 + 非桌面壳 + 可尝试深链（移动端 / 壳内隐藏） */
+const visible = computed(() =>
+  isDesktopLoginEntryVisible({
+    deviceLoginEnabled: Boolean(settings.getDeviceLoginEnabled),
+    desktopShell,
+    deepLinkAvailable,
+  }),
 )
 
 const countdownText = computed(() => t('device.login.remaining', { seconds: secondsLeft.value }))
@@ -121,34 +124,19 @@ const terminalTextKey = computed(() => {
   }
 })
 
-onMounted(() => {
-  if (!desktopShell.value) return
-
-  const bridge = getDesktopDeviceBridge()
-  if (bridge === null) {
-    desktopKeyAvailable.value = false
-    return
-  }
-
-  void bridge
-    .getDeviceKeyInfo()
-    .then((info) => {
-      // Linux basic_text / safeStorage 不可用时主进程会返回 available=false：
-      // 这种壳无法完成原生签名，入口不渲染（浏览器端仍有独立入口）。
-      desktopKeyAvailable.value = info.available && info.keyId !== null && info.publicKey !== null
-    })
-    .catch(() => {
-      desktopKeyAvailable.value = false
-    })
-})
-
 onBeforeUnmount(dispose)
 </script>
 
 <template>
   <div v-if="visible" class="mt-2 w-full text-center">
     <template v-if="phase === 'idle'">
-      <n-button class="w-full" secondary type="primary" @click="start">
+      <n-button
+        class="w-full"
+        secondary
+        type="primary"
+        data-testid="desktop-login-button"
+        @click="start"
+      >
         {{ t('device.login.button') }}
       </n-button>
       <n-text depth="3" class="mt-1 block text-xs">

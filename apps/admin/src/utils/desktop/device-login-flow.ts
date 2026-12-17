@@ -196,6 +196,11 @@ export function createDeviceLoginFlowController(
   let loopbackTimeoutTimer: ReturnType<typeof setTimeout> | null = null
   let pollFailures = 0
   let disposed = false
+  /**
+   * 本次流程的请求代际：`reset()`（启动 / 取消）自增，所有跨 `await` 的异步腿
+   * 回来先核对代际，避免已取消 / 已重启的旧请求覆盖新状态或触发 onAuthorized。
+   */
+  let epoch = 0
 
   const isWaiting = computed(() => phase.value === DEVICE_LOGIN_PHASE.WAITING)
   const isProbing = computed(() => phase.value === DEVICE_LOGIN_PHASE.PROBING)
@@ -251,6 +256,7 @@ export function createDeviceLoginFlowController(
   }
 
   function reset(): void {
+    epoch += 1
     stopAllTimers()
     phase.value = DEVICE_LOGIN_PHASE.IDLE
     state.value = null
@@ -364,13 +370,15 @@ export function createDeviceLoginFlowController(
     }
 
     reset()
+    const requestEpoch = epoch
+    const isStale = () => disposed || epoch !== requestEpoch
     phase.value = DEVICE_LOGIN_PHASE.CREATING
 
     try {
       // replace=true：同设备已有活跃票时先取消旧票，保证服务端返回 intentId + verifier。
       const data = await deps.api.create({ replace: true })
 
-      if (disposed) return
+      if (isStale()) return
 
       if (data.intentId === null || data.intentId === undefined || data.intentId === '') {
         phase.value = DEVICE_LOGIN_PHASE.UNAVAILABLE
@@ -403,7 +411,7 @@ export function createDeviceLoginFlowController(
           // 权限查询失败按「不可观测」处理：仍允许尝试 loopback，失败由探测结果降级深链。
           lna = 'unknown'
         }
-        if (disposed) return
+        if (isStale()) return
         lnaState.value = lna
 
         if (!canAttemptLoopbackProbe(lna)) {
@@ -421,7 +429,7 @@ export function createDeviceLoginFlowController(
         } catch {
           probeResult = null
         }
-        if (disposed) return
+        if (isStale()) return
 
         loopbackProbe.value = probeResult
         phase.value = DEVICE_LOGIN_PHASE.WAITING
@@ -441,7 +449,7 @@ export function createDeviceLoginFlowController(
           } catch {
             // 保持上一次可观测状态
           }
-          if (disposed) return
+          if (isStale()) return
         }
 
         openDeepLinkForCurrentIntent()
@@ -454,7 +462,7 @@ export function createDeviceLoginFlowController(
       openDeepLinkForCurrentIntent()
       schedulePoll(pollInterval.value)
     } catch (error) {
-      if (disposed) return
+      if (isStale()) return
 
       phase.value = DEVICE_LOGIN_PHASE.UNAVAILABLE
       errorKey.value = getDeviceLoginErrorMessageKey(error)
@@ -468,10 +476,14 @@ export function createDeviceLoginFlowController(
     if (intentId.value === null || verifier === null) return
     if (state.value === 'EXPIRED') return
 
+    const requestEpoch = epoch
+    const isStale = () => disposed || epoch !== requestEpoch
+
     try {
       const data = await deps.api.claim(intentId.value, verifier)
 
-      if (disposed) return
+      // 取消 / 重新发起 / 销毁后，旧 claim 的返回不得再改状态或触发 onAuthorized。
+      if (isStale() || phase.value !== DEVICE_LOGIN_PHASE.WAITING) return
 
       pollFailures = 0
       // PENDING 只是服务端票据状态，不代表桌面端已被唤起；只有 ATTACHED 起才算「有响应」。
@@ -500,7 +512,16 @@ export function createDeviceLoginFlowController(
 
         // verifier 已完成使命：清掉内存里的唯一秘密，再交给唯一会话入口。
         verifier = null
-        await deps.onAuthorized(accessToken, sessionKey)
+        try {
+          await deps.onAuthorized(accessToken, sessionKey)
+        } catch (error) {
+          // 领取已成功但本地会话落地失败：不再停在不可操作的 claimed，进入带重试 / 降级
+          // 控件的 error 态（复用 unavailable 的 UI 分支）；取消 / 销毁后的迟到失败不回写。
+          if (isStale()) return
+          phase.value = DEVICE_LOGIN_PHASE.UNAVAILABLE
+          errorKey.value = getDeviceLoginErrorMessageKey(error)
+          stopAllTimers()
+        }
         return
       }
 
@@ -508,7 +529,7 @@ export function createDeviceLoginFlowController(
       pollInterval.value = normalizeDevicePollDelay(data.pollAfterMs ?? pollInterval.value)
       schedulePoll(pollInterval.value)
     } catch (error) {
-      if (disposed) return
+      if (isStale()) return
 
       const code = getDeviceLoginErrorCode(error)
 

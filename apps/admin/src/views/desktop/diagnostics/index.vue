@@ -13,10 +13,10 @@ import {
   getDesktopLoopbackBridge,
   lnaStateTextKey,
   probeOutcomeTextKey,
-  statusPortsSummary,
 } from '@/utils/desktop/desktop-diagnostics'
 import { discoverDesktopLoopback, queryLoopbackLnaState } from '@/utils/desktop/loopback-probe'
 import { DESKTOP_DIAGNOSTICS_TEXTS } from './messages'
+import { buildDesktopDiagnosticsStatusRows } from './status-rows'
 
 /**
  * 桌面端 loopback 诊断页（AU-17 / D4b）。
@@ -90,28 +90,7 @@ const statusRows = computed(() => {
   const current = status.value
   if (current === null) return []
 
-  const discoveryText = current.discovery.available
-    ? `${current.discovery.port ?? '-'} · ${current.discovery.helloUrl ?? current.discovery.helloPath}`
-    : tx('disabled')
-  const stateText = current.degraded ? tx('degraded') : tx('healthy')
-
-  return [
-    { id: 'mode', label: tx('fieldMode'), value: current.mode },
-    { id: 'origin', label: tx('fieldOrigin'), value: current.origin ?? '-' },
-    {
-      id: 'localApi',
-      label: tx('fieldLocalApi'),
-      value: current.localApiEnabled ? tx('enabled') : tx('disabled'),
-    },
-    { id: 'discovery', label: tx('fieldDiscovery'), value: discoveryText },
-    { id: 'ports', label: tx('fieldPorts'), value: statusPortsSummary(current) },
-    { id: 'reason', label: tx('fieldReason'), value: `${stateText} · ${current.degradedReason}` },
-    {
-      id: 'hints',
-      label: tx('fieldHints'),
-      value: `${tx('loopbackOnly')} · ${tx('lnaNotNeededShell')} · ${tx('lnaMayNeededBrowser')}`,
-    },
-  ]
+  return buildDesktopDiagnosticsStatusRows(current, tx)
 })
 
 const lnaText = computed(() =>

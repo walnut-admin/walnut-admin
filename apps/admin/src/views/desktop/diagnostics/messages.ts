@@ -126,6 +126,56 @@ export const DESKTOP_DIAGNOSTICS_TEXTS = {
   disabled: ['desktop.diagnostics.disabled', '未启用', 'Disabled'],
   healthy: ['desktop.diagnostics.healthy', '正常', 'Healthy'],
   degraded: ['desktop.diagnostics.degraded', '降级', 'Degraded'],
+  modeDiscovery: [
+    'desktop.diagnostics.modeDiscovery',
+    '固定发现端口（正常）',
+    'Fixed discovery port (normal)',
+  ],
+  modeDegraded: [
+    'desktop.diagnostics.modeDegraded',
+    '降级：固定端口不可用，随机端口承载',
+    'Degraded: fixed ports unavailable, random port in use',
+  ],
+  modeDisabled: [
+    'desktop.diagnostics.modeDisabled',
+    '已关闭（DESKTOP_LOCAL_API=0）',
+    'Disabled (DESKTOP_LOCAL_API=0)',
+  ],
+  modeUnavailable: [
+    'desktop.diagnostics.modeUnavailable',
+    'loopback 服务未启动',
+    'Loopback service not started',
+  ],
+  reasonNone: ['desktop.diagnostics.reasonNone', '无', 'None'],
+  reasonLocalApiDisabled: [
+    'desktop.diagnostics.reasonLocalApiDisabled',
+    '本地发现面已主动关闭',
+    'Local discovery API disabled',
+  ],
+  reasonPortsUnavailable: [
+    'desktop.diagnostics.reasonPortsUnavailable',
+    '固定发现端口整组不可用',
+    'All fixed discovery ports unavailable',
+  ],
+  reasonLoopbackStartFailed: [
+    'desktop.diagnostics.reasonLoopbackStartFailed',
+    'loopback 服务启动失败',
+    'Loopback service failed to start',
+  ],
+  reasonUnknown: ['desktop.diagnostics.reasonUnknown', '未知降级原因', 'Unknown degraded reason'],
+  portOutcomeBound: ['desktop.diagnostics.portOutcomeBound', '已绑定', 'Bound'],
+  portOutcomeInUse: ['desktop.diagnostics.portOutcomeInUse', '被占用', 'In use'],
+  portOutcomeWindowsExcludedRange: [
+    'desktop.diagnostics.portOutcomeWindowsExcludedRange',
+    'Windows 排除段',
+    'Windows excluded range',
+  ],
+  portOutcomePermissionDenied: [
+    'desktop.diagnostics.portOutcomePermissionDenied',
+    '无权限',
+    'Permission denied',
+  ],
+  portOutcomeError: ['desktop.diagnostics.portOutcomeError', '绑定失败', 'Bind failed'],
   loopbackOnly: ['desktop.diagnostics.loopbackOnly', '仅绑定 127.0.0.1', 'Bound to 127.0.0.1 only'],
   lnaNotNeededShell: [
     'desktop.diagnostics.lnaNotNeededShell',
