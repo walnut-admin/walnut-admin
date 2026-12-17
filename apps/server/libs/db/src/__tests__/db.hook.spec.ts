@@ -110,8 +110,10 @@ describe('db.hook：runAfterCommit / strict register / withAfterCommitHooks', ()
     await executeAfterCommitHooks(hooks)
     expect(order).toEqual(['first', 'second', 'strict'])
 
-    // 队列不自动清空；重复执行会重复调用，因此调用方必须保证只调用一次（事务出口唯一）
-    expect(hooks).toHaveLength(3)
+    // 队列快照后清空并终结：重复执行是 no-op（防双跑），迟到 push 不再进入死队列
+    expect(hooks).toHaveLength(0)
+    await executeAfterCommitHooks(hooks)
+    expect(order).toEqual(['first', 'second', 'strict'])
   })
 
   it('withAfterCommitHooks：成功执行钩子一次；失败丢弃钩子并原样抛出', async () => {
@@ -188,7 +190,7 @@ describe('db.hook：runAfterCommit / strict register / withAfterCommitHooks', ()
     expect(outerHooks).toHaveLength(0)
   })
 
-  it('嵌套收集域互相隔离：内层回滚/成功不影响外层钩子队列', async () => {
+  it('嵌套收集域 compose：内层成功合并进外层队列（外层提交后才跑）；内层回滚丢弃自己的钩子', async () => {
     const order: string[] = []
     const outerHooks: Array<() => Promise<void>> = []
 
@@ -202,7 +204,9 @@ describe('db.hook：runAfterCommit / strict register / withAfterCommitHooks', ()
           order.push('inner-success')
         })
       })
-      expect(order).toEqual(['inner-success'])
+      // 外层提交前不执行内层钩子（旧实现会在这里提前跑）
+      expect(order).toEqual([])
+      expect(outerHooks).toHaveLength(2)
 
       await expect(
         withAfterCommitHooks(async () => {
@@ -214,9 +218,81 @@ describe('db.hook：runAfterCommit / strict register / withAfterCommitHooks', ()
       ).rejects.toThrow('inner rollback')
     })
 
-    expect(order).toEqual(['inner-success'])
+    expect(order).toEqual([])
+    expect(outerHooks).toHaveLength(2)
     await executeAfterCommitHooks(outerHooks)
-    expect(order).toEqual(['inner-success', 'outer'])
+    expect(order).toEqual(['outer', 'inner-success'])
+  })
+
+  it('外层回滚：内层 helper 的钩子已合并进外层队列，随外层丢弃不执行', async () => {
+    const fake = createFakeRunner()
+    const order: string[] = []
+    const innerHook = vi.fn(async () => {
+      order.push('inner')
+    })
+
+    await expect(
+      withQueryRunnerTransaction(
+        fake.dataSource,
+        async () => {
+          await runAfterCommit(async () => {
+            order.push('outer')
+          })
+          await withAfterCommitHooks(async () => {
+            await runAfterCommit(innerHook)
+          })
+          // 内层 helper 成功返回但外层事务失败 → 两者都不能执行
+          expect(order).toEqual([])
+          throw new Error('outer rollback')
+        },
+        { afterCommitHooks: true },
+      ),
+    ).rejects.toThrow('outer rollback')
+
+    expect(order).toEqual([])
+    expect(innerHook).not.toHaveBeenCalled()
+    expect(fake.calls).toEqual(['connect', 'start', 'rollback', 'release'])
+  })
+
+  it('detached async 任务继承 store：队列终结后迟到 runAfterCommit 内联执行一次，不双跑/不悬挂', async () => {
+    const immediate = vi.fn(async () => undefined)
+    const late = vi.fn(async () => undefined)
+    let detachedDone: Promise<void> | undefined
+
+    await withAfterCommitHooks(async () => {
+      await runAfterCommit(immediate)
+      detachedDone = new Promise<void>((resolve) => {
+        setTimeout(() => {
+          void runAfterCommit(late).finally(resolve)
+        }, 0)
+      })
+    })
+
+    expect(immediate).toHaveBeenCalledOnce()
+    await detachedDone
+    expect(late).toHaveBeenCalledOnce()
+    // 队列已清空；再次执行不会重放
+    expect(immediate).toHaveBeenCalledOnce()
+    expect(late).toHaveBeenCalledOnce()
+  })
+
+  it('detached strict register 在队列终结后视为无事务上下文并抛错', async () => {
+    let detached: Promise<unknown> | undefined
+
+    await withAfterCommitHooks(async () => {
+      detached = new Promise((resolve) => {
+        setTimeout(() => {
+          try {
+            registerAfterCommitHook(async () => undefined)
+            resolve('no-throw')
+          } catch (error) {
+            resolve(error)
+          }
+        }, 0)
+      })
+    })
+
+    await expect(detached).resolves.toBeInstanceOf(Error)
   })
 })
 

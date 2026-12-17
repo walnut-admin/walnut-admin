@@ -10,7 +10,7 @@ import { ConfigService } from '@nestjs/config'
 import { NestFactory, Reflector } from '@nestjs/core'
 import { getDataSourceToken } from '@nestjs/typeorm'
 import { apiReference } from '@scalar/nestjs-api-reference'
-import { AppTechRedisService } from '@walnut-server/cache'
+import { AppTechRedisService, workerHeartbeatKeyPattern } from '@walnut-server/cache'
 import {
   authRuntimeWarnings,
   formatAuthRuntimeSummary,
@@ -24,6 +24,7 @@ import {
   AuthMetricsService,
   collectAuthCleanupMetrics,
   collectAuthSessionMetrics,
+  collectAuthWorkerHeartbeatMetrics,
   MetricsService,
   resolveAuthEventBusConfig,
 } from '@walnut-server/observability'
@@ -135,10 +136,12 @@ async function bootstrap() {
     // R3-B2：清理任务跑在 worker（无 HTTP 端点），结果写 `AUTH:CLEANUP:*`；
     // api 每次 scrape 前读回并 set Gauge。Redis 抖动只跳过本次刷新。
     beforeRender: async () => {
-      await collectAuthCleanupMetrics(
-        app.get(AppTechRedisService).getClient(),
-        app.get(AuthMetricsService),
-      )
+      const redisClient = app.get(AppTechRedisService).getClient()
+      await collectAuthCleanupMetrics(redisClient, app.get(AuthMetricsService))
+      // R3-B3：worker 无 HTTP 端点，心跳键（每实例独立键）读回为 Prometheus Gauge
+      await collectAuthWorkerHeartbeatMetrics(redisClient, app.get(AuthMetricsService), {
+        pattern: workerHeartbeatKeyPattern(),
+      })
       // AU-30：现役会话按 PG 全局聚合（多副本值一致；聚合取 max by (job)）
       await collectAuthSessionMetrics(
         app.get<DataSource>(getDataSourceToken(WalnutPGConnectionName)),

@@ -1,5 +1,6 @@
 import type { EntityManager } from 'typeorm'
 import * as opaque from '@serenity-kit/opaque'
+import { WalnutAdminExceptionCacheError } from '@walnut-server/exceptions/base.exception'
 import {
   WalnutAdminExceptionClientNotAllowed,
   WalnutAdminExceptionInvalidCredential,
@@ -353,6 +354,30 @@ describe('authOpaqueLoginService.finishLogin：口令证明 → 入口策略 →
     ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
     expect(ctx.authPolicyService.assertLoginEntryAllowed).not.toHaveBeenCalled()
     expect(ctx.opaqueCoreService.finishLogin).not.toHaveBeenCalled()
+  })
+
+  it('redis 读 state 故障：受控 50002（CacheError），不伪装成 40103 凭据失败', async () => {
+    const ctx = createHarness({
+      user: { id: USER_ID, userName: USER_NAME, status: true, realm: 'app' },
+    })
+    ctx.cache.takeOpaqueServerStateCache.mockRejectedValueOnce(new WalnutAdminExceptionCacheError())
+    const caught = await ctx.service
+      .finishLogin(
+        { userName: USER_NAME, finish: finishRequest },
+        DEVICE_ID,
+        'mobile-app',
+        '203.0.113.7',
+        EM,
+      )
+      .catch((e: unknown) => e)
+
+    expect(caught).toBeInstanceOf(WalnutAdminExceptionCacheError)
+    expect((caught as WalnutAdminExceptionCacheError).getResponse()).toMatchObject({
+      errCode: 50002,
+    })
+    expect(caught).not.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+    expect(ctx.opaqueCoreService.finishLogin).not.toHaveBeenCalled()
+    expect(ctx.userRepo.findUserByUserName).not.toHaveBeenCalled()
   })
 
   it('入口策略拒绝（40122）：原样抛出且携带 app realm 审计元信息（标识摘要）', async () => {

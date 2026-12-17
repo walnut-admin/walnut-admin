@@ -1,7 +1,11 @@
 import type { DataSource, EntityManager, QueryRunner } from 'typeorm'
 import type { TransactionHook } from './db.hook'
 import { Logger } from '@nestjs/common'
-import { DBTransactionHooksStore, executeAfterCommitHooks } from './db.hook'
+import {
+  DBTransactionHooksStore,
+  discardAfterCommitHooks,
+  executeAfterCommitHooks,
+} from './db.hook'
 
 /**
  * QueryRunner 事务的**唯一**生命周期实现（connect / start / commit / rollback / release）。
@@ -150,6 +154,10 @@ export async function withQueryRunnerTransaction<T>(
   } catch (e) {
     // 含 commit 自身失败：此时 committed 仍为 false、事务状态未知，补一条 ROLLBACK 是安全的
     // （服务端若已自行回滚，PG 只回 WARNING）。
+    if (hooks !== null) {
+      // 回滚语义：清空并终结队列（detached async 任务迟到的 runAfterCommit 不会再污染队列）
+      discardAfterCommitHooks(hooks)
+    }
     await tx.rollback()
     throw e
   } finally {

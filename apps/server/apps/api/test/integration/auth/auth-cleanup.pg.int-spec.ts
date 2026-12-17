@@ -538,10 +538,10 @@ describe('r3-b2 清理任务（真实 PG + Redis）', () => {
     const text = await app.get(MetricsService).render()
 
     expect(text).toContain('walnut_auth_cleanup_dry_run')
-    expect(text).toContain(`job="${WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS}"`)
+    expect(text).toContain(`cleanup_job="${WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS}"`)
     expect(text).toMatch(
       new RegExp(
-        `walnut_auth_cleanup_dry_run\\{job="${WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS}"\\} 1`,
+        `walnut_auth_cleanup_dry_run\\{cleanup_job="${WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS}"\\} 1`,
       ),
     )
   })

@@ -86,6 +86,17 @@ export class ALSRequestService {
     this.als.getStore()?.memo?.delete(key)
   }
 
+  /** 按 key 前缀删除请求级 memo（写路径失效某一用户/命名空间；无上下文时 no-op） */
+  deleteRequestMemoByPrefix(prefix: string): void {
+    const memo = this.als.getStore()?.memo
+    if (memo === undefined) return
+    for (const key of [...memo.keys()]) {
+      if (key.startsWith(prefix)) {
+        memo.delete(key)
+      }
+    }
+  }
+
   /** 清空请求级 memo（写路径失效 / 测试隔离用；无上下文时 no-op） */
   clearRequestMemo(): void {
     this.als.getStore()?.memo?.clear()

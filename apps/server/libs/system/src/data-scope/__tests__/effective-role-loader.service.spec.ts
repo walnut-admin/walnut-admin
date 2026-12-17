@@ -1,7 +1,9 @@
 import type { IWalnutAdminConstAppSettingFunctionalRoleKeys } from '@walnut-server/const/app/setting'
 import type { IWalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import type { EntityManager } from 'typeorm'
+import { EventEmitter } from 'node:events'
 import { ALSRequestService } from '@walnut-server/als'
+import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
 import { WalnutAdminConstAppSettingScopeType } from '@walnut-server/const/app/setting'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
@@ -233,5 +235,110 @@ describe('effectiveRoleLoaderService：请求级 memo 与失效边界', () => {
     await fixture.loader.resolveEffectiveRoles(USER)
     await fixture.loader.resolveEffectiveRoles(USER)
     expect(fixture.userRepo.findUserByUserId).toHaveBeenCalledTimes(2)
+  })
+
+  it('并发同一 key 单飞：同请求内并行 resolve 只打库一次', async () => {
+    await fixture.als.run(async () => {
+      const [a, b, c] = await Promise.all([
+        fixture.loader.resolveEffectiveRoles(USER),
+        fixture.loader.resolveEffectiveRoles(USER),
+        fixture.loader.loadUserRoleContext(USER),
+      ])
+      expect(a).not.toBeNull()
+      expect(b).not.toBeNull()
+      expect(c.realm).toBe('admin')
+    })
+    expect(fixture.userRepo.findUserByUserId).toHaveBeenCalledTimes(1)
+    expect(fixture.roleRepo.findRoleIdsByUserId).toHaveBeenCalledTimes(1)
+    expect(fixture.roleRepo.findByIds).toHaveBeenCalledTimes(1)
+  })
+
+  it('bypassRequestCache 重算后更新 memo：后续默认调用看到新值，不再回旧缓存', async () => {
+    await fixture.als.run(async () => {
+      const first = await fixture.loader.loadUserRoleContext(USER)
+      expect(first.boundRoleIds).toEqual(['role-root', 'role-low', 'role-disabled', 'role-app'])
+
+      fixture.roleRepo.findRoleIdsByUserId.mockResolvedValue(['role-root'])
+      const bypassed = await fixture.loader.loadUserRoleContext(USER, {
+        bypassRequestCache: true,
+      })
+      expect(bypassed.boundRoleIds).toEqual(['role-root'])
+
+      // 不绕过也必须命中 bypass 写入的新 memo（修复前仍是旧的 4 个角色）
+      const after = await fixture.loader.loadUserRoleContext(USER)
+      expect(after.boundRoleIds).toEqual(['role-root'])
+    })
+    expect(fixture.userRepo.findUserByUserId).toHaveBeenCalledTimes(2)
+    expect(fixture.roleRepo.findRoleIdsByUserId).toHaveBeenCalledTimes(2)
+  })
+
+  it('同请求写路径失效：invalidateRequestMemo(userId) 后重新读取角色与设置', async () => {
+    await fixture.als.run(async () => {
+      const before = await fixture.loader.resolveEffectiveRoles(USER)
+      expect(before?.selection.roleNames).toEqual(['business'])
+
+      fixture.roleRepo.findRoleIdsByUserId.mockResolvedValue(['role-low'])
+      fixture.appSettings.getFunctionalRole.mockResolvedValue({
+        scope: WalnutAdminConstAppSettingScopeType.GLOBAL,
+        globalValue: WalnutAdminConstRoleMode.COMBINE,
+        localKey: 'roleMode',
+        defaultRole: 'role-low',
+      })
+      fixture.loader.invalidateRequestMemo(USER)
+
+      const after = await fixture.loader.resolveEffectiveRoles(USER)
+      expect(after?.effectiveRoleMode).toBe(WalnutAdminConstRoleMode.COMBINE)
+      expect(after?.selection.roleNames).toEqual(['business'])
+      expect(fixture.userRepo.findUserByUserId).toHaveBeenCalledTimes(2)
+      expect(fixture.roleRepo.findRoleIdsByUserId).toHaveBeenCalledTimes(2)
+      expect(fixture.appSettings.getFunctionalRole).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it('同请求策略/设置事件失效：auth.policy.changed(app.functional.role) 清空 memo', async () => {
+    const emitter = new EventEmitter()
+    const loaderWithEmitter = new EffectiveRoleLoaderService(
+      fixture.userRepo as never,
+      fixture.roleRepo as never,
+      fixture.appSettings as never,
+      new SharedScopeResolverService(),
+      fixture.als,
+      emitter as never,
+    )
+    loaderWithEmitter.onModuleInit()
+
+    await fixture.als.run(async () => {
+      const before = await loaderWithEmitter.resolveEffectiveRoles(USER)
+      expect(before?.selection.roleNames).toEqual(['business'])
+
+      fixture.roleRepo.findRoleIdsByUserId.mockResolvedValue(['role-root'])
+      emitter.emit(WalnutAdminConstAppEvent.AUTH_POLICY_CHANGED, {
+        key: 'app.functional.role',
+      })
+
+      const after = await loaderWithEmitter.resolveEffectiveRoles(USER)
+      expect(after?.selection.roleNames).toEqual(['root'])
+    })
+    expect(fixture.roleRepo.findRoleIdsByUserId).toHaveBeenCalledTimes(2)
+
+    loaderWithEmitter.onModuleDestroy()
+  })
+
+  it('realm 维度隔离：同一用户不同 requestedRealm 的 memo 互不覆盖', async () => {
+    await fixture.als.run(async () => {
+      const admin = await fixture.loader.loadUserRoleContext(USER, { requestedRealm: 'admin' })
+      const app = await fixture.loader.loadUserRoleContext(USER, { requestedRealm: 'app' })
+      const againAdmin = await fixture.loader.loadUserRoleContext(USER, {
+        requestedRealm: 'admin',
+      })
+
+      expect(admin.realm).toBe('admin')
+      expect(admin.realmMismatch).toBe(false)
+      expect(app.realm).toBe('admin')
+      expect(app.realmMismatch).toBe(true)
+      expect(againAdmin.realmMismatch).toBe(false)
+      // 不同 realm 的 context 分开缓存，但底层 user/junction 仍共享同一条请求级 memo
+      expect(fixture.roleRepo.findRoleIdsByUserId).toHaveBeenCalledTimes(1)
+    })
   })
 })

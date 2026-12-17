@@ -331,7 +331,9 @@ describe('A 路 · Sign 家族：40113 握手态 / ticket 校验 / 时间窗边�
       // 这里按 AppTechCacheCapService 的真实键格式给这台「假设备」预写一条已验收态
       // （与 guard-matrix 预写 risk location 缓存同一手法：走生产同一缓存通道，不 mock guard）。
       const capToken = unsignCookieValue(api.getCookie(WalnutAdminConstCookieKeys.CAPJS_TOKEN)!)!
-      await cache.set(capKey(B5_LEGACY_DEVICE_ID, capToken), true, {
+      // 旧形态 64hex 不是合法设备 id ⇒ guard 解析为 undefined，CAP 缓存落在显式
+      // `no-device` 分区（见 AppTechCacheCapService.resolveDevicePartition）。
+      await cache.set(capKey('no-device', capToken), true, {
         t: WalnutAdminConstAppCacheType.AUTH,
         ttl: 60,
       })

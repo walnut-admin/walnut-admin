@@ -18,7 +18,12 @@ export {
   stripWalnutAdminCacheKey,
 } from './cache.service'
 export { AppTechRedisModule } from './redis/redis.module'
-export { AppTechRedisService } from './redis/redis.service'
+export {
+  AppTechRedisService,
+  REDIS_COMMAND_TIMEOUT_MS,
+  REDIS_CONNECT_TIMEOUT_MS,
+  REDIS_RECONNECT_MAX_DELAY_MS,
+} from './redis/redis.service'
 export { AppTechCacheAppSettingsService } from './service/appSettings.cache'
 export type {
   IWalnutAdminAuthzLiveSnapshot,
@@ -43,5 +48,7 @@ export {
   WORKER_HEARTBEAT_INTERVAL_MS,
   WORKER_HEARTBEAT_KEY,
   WORKER_HEARTBEAT_TTL_SECONDS,
+  workerHeartbeatKeyFor,
+  workerHeartbeatKeyPattern,
 } from './service/worker-heartbeat.service'
 export { type IWalnutAdminTokenTtl, WALNUT_ADMIN_TOKEN_TTL } from './token-ttl.port'

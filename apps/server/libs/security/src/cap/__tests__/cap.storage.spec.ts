@@ -90,13 +90,24 @@ describe('cap.storage：challenge hooks', () => {
     await expect(storage.challenges.deleteExpired()).resolves.toBeUndefined()
   })
 
-  it('已过期 / 畸形 challenge 读取返回 null（fail-closed）', async () => {
+  it('已过期 / 畸形 challenge 读取返回 null（fail-closed）；过期 store 拒绝而非静默丢弃', async () => {
     const redis = new FakeRedis()
     const now = 1_700_000_000_000
     const storage = createStorage(redis, { now: () => now })
 
-    // 过期数据：store 不写入（TTL<=0）
-    await storage.challenges.store('expired', { challenge: { c: 1, s: 1, d: 1 }, expires: now - 1 })
+    // 过期数据：store 直接抛错（ttl<=0），不写入
+    await expect(
+      storage.challenges.store('expired', {
+        challenge: { c: 1, s: 1, d: 1 },
+        expires: now - 1,
+      }),
+    ).rejects.toThrow('ttl <= 0')
+    await expect(
+      storage.challenges.store('expired-now', {
+        challenge: { c: 1, s: 1, d: 1 },
+        expires: now,
+      }),
+    ).rejects.toThrow('ttl <= 0')
     expect(redis.entries.size).toBe(0)
 
     // 手工塞入过期 JSON（模拟时钟偏差 / 残留值）
@@ -109,6 +120,22 @@ describe('cap.storage：challenge hooks', () => {
     await expect(storage.challenges.read('bad')).resolves.toBeNull()
   })
 
+  it('并发 redeem：两个并发 read 只有一个拿到 challenge（GETDEL 原子消费）', async () => {
+    const redis = new FakeRedis()
+    const now = 1_700_000_000_000
+    const storage = createStorage(redis, { now: () => now })
+    const data = { challenge: { c: 3, s: 8, d: 2 }, expires: now + 60_000 }
+
+    await storage.challenges.store('ch-concurrent', data)
+    const results = await Promise.all([
+      storage.challenges.read('ch-concurrent'),
+      storage.challenges.read('ch-concurrent'),
+    ])
+
+    expect(results.filter((value) => value !== null)).toEqual([data])
+    expect(results.filter((value) => value === null)).toHaveLength(1)
+  })
+
   it('tTL 上限有界（畸形远期 expires 不得写长期键）', async () => {
     const redis = new FakeRedis()
     const now = 1_700_000_000_000
@@ -117,6 +144,29 @@ describe('cap.storage：challenge hooks', () => {
 
     await storage.tokens.store('t-far', farFuture)
     expect(redis.setCalls[0]?.px).toBe(CAP_REDIS_MAX_TTL_MS)
+  })
+
+  it('storeChallenge：非法 / 缺失 expires 抛 TypeError；已过期抛 RangeError', async () => {
+    const redis = new FakeRedis()
+    const now = 1_700_000_000_000
+    const storage = createStorage(redis, { now: () => now })
+
+    await expect(
+      storage.challenges.store('bad-expiry', {
+        challenge: { c: 1, s: 1, d: 1 },
+        expires: Number.NaN,
+      }),
+    ).rejects.toBeInstanceOf(TypeError)
+    await expect(
+      storage.challenges.store('expired', {
+        challenge: { c: 1, s: 1, d: 1 },
+        expires: now - 1,
+      }),
+    ).rejects.toBeInstanceOf(RangeError)
+    await expect(
+      storage.challenges.store('', { challenge: { c: 1, s: 1, d: 1 }, expires: now + 1 }),
+    ).rejects.toThrow('invalid challenge token')
+    expect(redis.setCalls).toHaveLength(0)
   })
 })
 
@@ -148,6 +198,36 @@ describe('cap.storage：token hooks', () => {
 
     await redis.set(capTokenStorageKey('nan'), 'not-a-number', { PX: 60_000 })
     await expect(storage.tokens.get('nan')).resolves.toBeNull()
+  })
+
+  it('并发 validate：两个并发 get 只有一个拿到 token（GETDEL 原子消费）', async () => {
+    const redis = new FakeRedis()
+    const now = 1_700_000_000_000
+    const storage = createStorage(redis, { now: () => now })
+    const expires = now + 20 * 60_000
+
+    await storage.tokens.store('id:concurrent', expires)
+    const results = await Promise.all([
+      storage.tokens.get('id:concurrent'),
+      storage.tokens.get('id:concurrent'),
+    ])
+
+    expect(results.filter((value) => value === expires)).toHaveLength(1)
+    expect(results.filter((value) => value === null)).toHaveLength(1)
+  })
+
+  it('storeToken：已过期 / 非法 expiration 抛错而非静默丢弃', async () => {
+    const redis = new FakeRedis()
+    const now = 1_700_000_000_000
+    const storage = createStorage(redis, { now: () => now })
+
+    await expect(storage.tokens.store('expired', now - 1)).rejects.toBeInstanceOf(RangeError)
+    await expect(storage.tokens.store('now', now)).rejects.toThrow('ttl <= 0')
+    await expect(storage.tokens.store('bad', Number.POSITIVE_INFINITY)).rejects.toBeInstanceOf(
+      TypeError,
+    )
+    await expect(storage.tokens.store('', now + 1)).rejects.toThrow('invalid token key')
+    expect(redis.setCalls).toHaveLength(0)
   })
 })
 
@@ -195,5 +275,37 @@ describe('cap.storage：fail-closed（不静默回退本地/文件）', () => {
 
     await expect(storage.tokens.get('k')).rejects.toThrow('timeout')
     await sleep(25)
+  })
+
+  it('超时后迟到完成的 GETDEL 仍可能消费 state（withTimeout 不取消命令，重试看到缺失）', async () => {
+    const redis = new FakeRedis()
+    const now = 1_700_000_000_000
+    const storage = new CapRedisStorage(() => redis, { now: () => now, timeoutMs: 10 })
+    const expires = now + 60_000
+    await storage.tokens.store('late', expires)
+
+    // 让首次 getDel 先等 30ms 再真正消费（模拟命令在客户端超时之后才在服务端执行）
+    const original = redis.getDel.bind(redis)
+    let calls = 0
+    const getDelSpy = vi.spyOn(redis, 'getDel').mockImplementation(async (key: string) => {
+      calls += 1
+      if (calls === 1) await sleep(30)
+      return original(key)
+    })
+
+    await expect(storage.tokens.get('late')).rejects.toThrow('timeout')
+    await sleep(50)
+
+    // 非幂等消费：迟到完成已删除键 → 重试返回 null（fail-closed），不是「超时=未消费」
+    await expect(storage.tokens.get('late')).resolves.toBeNull()
+    expect(getDelSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it('命令拒绝（含连接层错误）一路向上抛，不伪装成缺失', async () => {
+    const redis = new FakeRedis()
+    const storage = new CapRedisStorage(() => redis)
+    redis.failWith = new Error('ECONNRESET')
+    await expect(storage.challenges.read('c')).rejects.toThrow('ECONNRESET')
+    await expect(storage.tokens.delete('t')).rejects.toThrow('ECONNRESET')
   })
 })

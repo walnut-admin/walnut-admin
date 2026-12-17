@@ -1,5 +1,6 @@
 import type { IPolicyRuntimeResolver } from '@walnut-server/const/app/policy-runtime'
 import { EventEmitter } from 'node:events'
+import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
 import { WALNUT_ADMIN_POLICY_RUNTIME } from '@walnut-server/const/app/policy-runtime'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthMetricsService } from '../../metrics/auth.metrics'
@@ -27,34 +28,45 @@ function createMetrics() {
   return { metricsService, authMetrics: new AuthMetricsService(metricsService) }
 }
 
-function makeRuntime(mode: 'enforce' | 'observe', value: unknown) {
-  const resolveRuntimePolicy = vi.fn(async (_key: string, options: { baseline: unknown }) => ({
-    key: 'auth.event-bus.tunables',
-    value: mode === 'enforce' ? value : options.baseline,
-    candidate: value,
-    mode,
-    configuredMode: mode,
-    expired: false,
-    source: 'policy-center',
-    version: 2,
-    readFailed: false,
-    decision: mode === 'enforce' ? 'applied' : 'would_apply',
-    reason: mode === 'enforce' ? 'enforce_applied' : 'observe_would_apply',
-    changed: true,
-    note: null,
-  }))
-  return { resolveRuntimePolicy }
+function makeRuntime(
+  mode: 'enforce' | 'observe',
+  value: unknown,
+  state: { mode: 'enforce' | 'observe'; value: unknown } = { mode, value },
+) {
+  const resolveRuntimePolicy = vi.fn(async (_key: string, options: { baseline: unknown }) => {
+    const current = state.mode === 'enforce' ? state.value : options.baseline
+    return {
+      key: 'auth.event-bus.tunables',
+      value: current,
+      candidate: state.value,
+      mode: state.mode,
+      configuredMode: state.mode,
+      expired: false,
+      source: 'policy-center',
+      version: 2,
+      readFailed: false,
+      decision: state.mode === 'enforce' ? 'applied' : 'would_apply',
+      reason: state.mode === 'enforce' ? 'enforce_applied' : 'observe_would_apply',
+      changed: true,
+      note: null,
+    }
+  })
+  return { resolveRuntimePolicy, state }
 }
 
 class PolicyBus extends AuthEventBusService {
-  constructor(metrics: AuthMetricsService, runtime: IPolicyRuntimeResolver) {
+  constructor(
+    metrics: AuthMetricsService,
+    runtime: IPolicyRuntimeResolver,
+    emitter: { emit: (event: string, payload?: unknown) => boolean } = { emit: vi.fn() },
+  ) {
     super(
       {
         get: (key: string) =>
           key === 'app.redis.host' ? '127.0.0.1' : key === 'app.redis.port' ? 6379 : undefined,
       } as never,
       metrics,
-      { emit: vi.fn() } as never,
+      emitter as never,
       {
         get: (token: unknown) => (token === WALNUT_ADMIN_POLICY_RUNTIME ? runtime : undefined),
       } as never,
@@ -120,6 +132,38 @@ describe('authEventBusService · auth.event-bus.tunables', () => {
     await bus.start()
     expect(bus.getConfig().publishTimeoutMs).toBe(500)
     expect(bus.getSocketReconcileIntervalMs()).toBe(60_000)
+    await bus.stop()
+  })
+
+  it('运行期 auth.policy.changed：重新读取 tunables 并实时应用（无需重启）', async () => {
+    const { authMetrics } = createMetrics()
+    const runtime = makeRuntime('enforce', {
+      publishTimeoutMs: 500,
+      socketReconcileIntervalMs: 60_000,
+    })
+    const emitter = new EventEmitter()
+    const bus = new PolicyBus(authMetrics, runtime as never, emitter)
+
+    await bus.start()
+    expect(bus.getConfig().publishTimeoutMs).toBe(500)
+    expect(bus.getSocketReconcileIntervalMs()).toBe(60_000)
+    expect(runtime.resolveRuntimePolicy).toHaveBeenCalledTimes(1)
+
+    runtime.state.value = { publishTimeoutMs: 120, socketReconcileIntervalMs: 6_000 }
+    emitter.emit(WalnutAdminConstAppEvent.AUTH_POLICY_CHANGED, {
+      key: 'auth.event-bus.tunables',
+    })
+
+    await vi.waitFor(() => expect(bus.getConfig().publishTimeoutMs).toBe(120))
+    expect(bus.getSocketReconcileIntervalMs()).toBe(6_000)
+    expect(runtime.resolveRuntimePolicy).toHaveBeenCalledTimes(2)
+
+    // 无关策略 key 不触发重新读取
+    runtime.state.value = { publishTimeoutMs: 999, socketReconcileIntervalMs: 5_000 }
+    emitter.emit(WalnutAdminConstAppEvent.AUTH_POLICY_CHANGED, { key: 'app.functional.role' })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(runtime.resolveRuntimePolicy).toHaveBeenCalledTimes(2)
+    expect(bus.getConfig().publishTimeoutMs).toBe(120)
     await bus.stop()
   })
 })

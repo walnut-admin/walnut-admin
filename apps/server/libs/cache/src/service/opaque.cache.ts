@@ -77,9 +77,8 @@ export class AppTechCacheOpaqueService {
   }
 
   /**
-   * 原子消费 OPAQUE server state（GETDEL）：同一 `(userName, deviceId, scope)` 的并发
-   * finish 只有一个请求能拿到 state 并继续，其余按 state 缺失返回 40103（多副本安全）。
-   * 失败 / 过期路径同样已经消费（与既有「finally 删除」语义一致，且避免删到新的 state）。
+   * 原子消费 OPAQUE server state（GETDEL）：并发只有一个请求拿到 state（其余 40103）。
+   * 严格语义：键缺失→null；Redis 故障/超时/损坏 payload→抛受控 50002（不伪装 40103）。
    */
   async takeOpaqueServerStateCache(
     userName: string,
@@ -88,7 +87,7 @@ export class AppTechCacheOpaqueService {
   ) {
     const cacheKey = this.getOpaqueServerStateCacheKey(userName, deviceId, scope)
     this.logger.debug(`Take OPAQUE server state cache: key => ${cacheKey}`)
-    return this.cacheService.take<string>(cacheKey)
+    return this.cacheService.takeStrict<string>(cacheKey)
   }
 
   private getOpaqueSessionKeyCacheKey(

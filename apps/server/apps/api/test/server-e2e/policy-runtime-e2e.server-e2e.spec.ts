@@ -284,8 +284,8 @@ describe('server-e2e：Policy Center runtime / 观察指标 / 清理记录（真
         }),
       )
       const text = await metricsText()
-      expect(parseMetricSum(text, 'walnut_auth_cleanup_dry_run', { job })).toBe(1)
-      expect(parseMetricSum(text, 'walnut_auth_cleanup_last_deleted', { job })).toBe(7)
+      expect(parseMetricSum(text, 'walnut_auth_cleanup_dry_run', { cleanup_job: job })).toBe(1)
+      expect(parseMetricSum(text, 'walnut_auth_cleanup_last_deleted', { cleanup_job: job })).toBe(7)
     } finally {
       if (previous === null) {
         await redis.unlink(key)

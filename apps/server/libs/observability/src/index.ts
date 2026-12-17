@@ -62,6 +62,8 @@ export {
   normalizeRealm,
   normalizeSecurityErrorCode,
   normalizeSocketReconcileReason,
+  normalizeWorkerInstance,
+  normalizeWorkerRole,
 } from './metrics/auth.metrics'
 
 export { collectAuthCleanupMetrics, readAuthCleanupMetricRecord } from './metrics/cleanup.metrics'
@@ -83,6 +85,7 @@ export {
   AUTH_POLICY_RUNTIME_REASON_LABELS,
   AUTH_SECURITY_ERROR_CODES,
   AUTH_SOCKET_RECONCILE_REASONS,
+  AUTH_WORKER_ROLES,
   FORBIDDEN_AUTH_LABEL_NAMES,
 } from './metrics/metrics.const'
 export type {
@@ -103,6 +106,7 @@ export type {
   IAuthPolicyRuntimeReasonLabel,
   IAuthSecurityErrorCode,
   IAuthSocketReconcileReason,
+  IAuthWorkerRole,
 } from './metrics/metrics.const'
 export { MetricsService } from './metrics/metrics.service'
 export { AUTH_ACTIVE_SESSIONS_SQL, collectAuthSessionMetrics } from './metrics/session.metrics'
@@ -110,4 +114,12 @@ export type {
   IAuthActiveSessionMetricRow,
   IAuthActiveSessionMetricSource,
 } from './metrics/session.metrics'
+export {
+  collectAuthWorkerHeartbeatMetrics,
+  WORKER_HEARTBEAT_SCAN_COUNT,
+} from './metrics/worker-heartbeat.metrics'
+export type {
+  IAuthWorkerHeartbeatMetricRow,
+  IAuthWorkerHeartbeatMetricSource,
+} from './metrics/worker-heartbeat.metrics'
 export { ObservabilityModule } from './observability.module'

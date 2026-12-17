@@ -3,6 +3,7 @@ import type { MockInstance } from 'vitest'
 import { Buffer } from 'node:buffer'
 import { Logger } from '@nestjs/common'
 import * as opaque from '@serenity-kit/opaque'
+import { WalnutAdminExceptionCacheError } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionInvalidCredential } from '@walnut-server/exceptions/business/auth'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { digestLogIdentifier } from '../../../shared/log-privacy'
@@ -211,6 +212,7 @@ function createService(options: IServiceOptions) {
     findByUserIdTypeAndPurpose,
     upsertIdentity,
     setOpaqueServerStateCache,
+    takeOpaqueServerStateCache,
     identityCrypto,
     /** 假库直读（断言「建行 / 替换」用；userId 固定 password/login 行） */
     getIdentityRow: (userId = USER_ID) => rows.get(rowKey(userId, 'password', 'login')) ?? null,
@@ -255,6 +257,24 @@ describe('opaque.core：login identity status/verified 统一判据', () => {
     await expect(
       ctx.service.verifyLoginProof(USER_NAME, 'finish', DEVICE_ID, EM, 'reauth'),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidCredential)
+  })
+
+  it('verifyLoginProof：state 消费遇 Redis 故障 → 受控 50002，不伪装成 40103', async () => {
+    const ctx = createService({
+      user: { id: USER_ID, userName: USER_NAME },
+      identity: registrationRecord,
+    })
+    ctx.takeOpaqueServerStateCache.mockRejectedValueOnce(new WalnutAdminExceptionCacheError())
+
+    const caught = await ctx.service
+      .verifyLoginProof(USER_NAME, 'finish', DEVICE_ID, EM, 'reauth')
+      .catch((e: unknown) => e)
+
+    expect(caught).toBeInstanceOf(WalnutAdminExceptionCacheError)
+    expect((caught as WalnutAdminExceptionCacheError).getResponse()).toMatchObject({
+      errCode: 50002,
+    })
+    expect(ctx.findUserByUserName).not.toHaveBeenCalled()
   })
 })
 

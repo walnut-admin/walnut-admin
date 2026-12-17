@@ -17,10 +17,11 @@ import { CapRedisStorage, resolveCapTokenStoreMode } from './cap.storage'
 /**
  * cap.js 的 token 存储路径 —— 本地文件（`AUTH_CAP_TOKEN_STORE=file`，默认）。
  *
- * 这是「单实例前提」的物理来源（review CAP-3）：副本 A 在 `redeem` 里签发的 token 只写进
- * 副本 A 的文件，副本 B 的 `validateToken` 在它自己的文件里查不到 ⇒ 校验必失败 ⇒ 40116/40117
- * 风暴。多副本部署必须显式设置 `AUTH_CAP_TOKEN_STORE=redis`（共享 Redis 适配器，见
- * ./cap.storage.ts）；启动日志会打印当前存储模式。
+ * 这是「单实例前提」的物理来源（review CAP-3）：cap.js 在初始化时把 `.data/tokensList.json`
+ * 读入进程内存一次，之后各副本各自维护内存态；共享持久卷并不能让 file 模式变成多副本安全
+ * （副本 A `redeem` 签发、副本 B `validateToken` 在自己内存/文件里查不到 ⇒ 40116/40117 风暴）。
+ * **只有** `AUTH_CAP_TOKEN_STORE=redis`（共享 Redis 适配器，见 ./cap.storage.ts）支持多副本；
+ * 启动日志会打印当前存储模式。
  */
 export const WALNUT_ADMIN_CAP_TOKEN_STORE_PATH = '.data/tokensList.json'
 
@@ -77,9 +78,10 @@ export class SecurityCapService implements OnModuleInit, BeforeApplicationShutdo
 
     this.logger.warn(
       `CAP token store = local file (${WALNUT_ADMIN_CAP_TOKEN_STORE_PATH}) — ` +
-        'CAP MUST run as a SINGLE instance unless all replicas share this file via a persistent volume. ' +
-        'Multi-replica deployments must set AUTH_CAP_TOKEN_STORE=redis; local-file replicas always fail ' +
-        'validation (40116/40117 storm). Diagnosis and reasoning live in the CAP section of the backend docs.',
+        'CAP MUST run as a SINGLE instance. Sharing this file via a persistent volume does NOT make ' +
+        'file mode safe for multiple replicas (cap.js loads tokensList into process memory once). ' +
+        'Multi-replica deployments MUST set AUTH_CAP_TOKEN_STORE=redis (the only multi-replica-safe mode); ' +
+        'local-file replicas always fail validation (40116/40117 storm). Diagnosis and reasoning live in the CAP section of the backend docs.',
     )
   }
 

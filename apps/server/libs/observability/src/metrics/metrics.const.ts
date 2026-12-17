@@ -11,9 +11,10 @@ import { AUTH_BUS_EVENT_TYPES } from '../event-bus/event-bus.types'
  * Auth 指标名与标签白名单 —— R3-B0 的基数约束真源。
  *
  * 只有枚举 / 受控值可以进标签：realm、client_type、method、result、code、scope、source、
- * stage、decision、reason、job、factor；
- * 禁止 userId / jti / sessionId / deviceId / IP / 邮箱 / 手机号 / 原始 URL / 异常消息。
- * 每个指标显式声明标签集合，新增标签必须同时改本文件（单测会红）。
+ * stage、decision、reason、cleanup_job、worker_instance、role、factor；`job` / `instance` 是
+ * Prometheus 抓取侧保留标签，业务指标绝不能用 `job`（否则被抓取侧改写为 `exported_job`，
+ * 告警与仪表盘选择器变成死查询）；禁止 userId / jti / sessionId / deviceId / IP / 邮箱 /
+ * 手机号 / 原始 URL / 异常消息；每个指标显式声明标签集合，新增标签必须同时改本文件。
  * 指标名统一 `walnut_auth_`；默认进程指标由 `MetricsService` 用 `walnut_` 前缀注册。
  */
 
@@ -73,6 +74,8 @@ export const AUTH_METRIC_NAMES = {
   socketReconcile: 'walnut_auth_socket_reconcile_total',
   /** 最近一次 reconcile 成功时刻（秒；0 = 从未成功） */
   socketReconcileLastSuccess: 'walnut_auth_socket_reconcile_last_success_timestamp_seconds',
+  /** worker 存活心跳最近时刻（秒；api scrape 时从 Redis 心跳键读回） */
+  workerHeartbeat: 'walnut_auth_worker_heartbeat_timestamp_seconds',
 } as const
 
 export type IAuthMetricName = (typeof AUTH_METRIC_NAMES)[keyof typeof AUTH_METRIC_NAMES]
@@ -92,11 +95,11 @@ export const AUTH_METRIC_LABELS: Readonly<
   admissionObserve: ['stage', 'reason', 'decision'],
   admissionWouldDeny: ['code'],
   contextMissing: ['stage'],
-  cleanupLastSuccessTimestamp: ['job'],
-  cleanupLastDeleted: ['job'],
-  cleanupLastDuration: ['job'],
-  cleanupConsecutiveFailures: ['job'],
-  cleanupDryRun: ['job'],
+  cleanupLastSuccessTimestamp: ['cleanup_job'],
+  cleanupLastDeleted: ['cleanup_job'],
+  cleanupLastDuration: ['cleanup_job'],
+  cleanupConsecutiveFailures: ['cleanup_job'],
+  cleanupDryRun: ['cleanup_job'],
   eventBusUp: [],
   eventBusPublish: ['type', 'result'],
   eventBusReceive: ['type', 'result'],
@@ -104,6 +107,7 @@ export const AUTH_METRIC_LABELS: Readonly<
   eventBusReconnects: [],
   socketReconcile: ['reason'],
   socketReconcileLastSuccess: [],
+  workerHeartbeat: ['worker_instance', 'role'],
 }
 
 /** 允许出现在 Auth 指标里的标签名（新增必须先扩这里 + 评审） */
@@ -119,7 +123,9 @@ export const ALLOWED_AUTH_LABEL_NAMES = [
   'stage',
   'decision',
   'reason',
-  'job',
+  'cleanup_job',
+  'worker_instance',
+  'role',
   'type',
   'policy_key',
   'version',
@@ -201,7 +207,8 @@ export const AUTH_ADMISSION_CODES = ['40099', '40101', '40121', '40122'] as cons
 export type IAuthAdmissionCode = (typeof AUTH_ADMISSION_CODES)[number] | 'unknown'
 
 /**
- * 清理任务的 `job` 标签白名单（固定值集，来自 const 的任务名）。
+ * 清理任务的 `cleanup_job` 标签白名单（固定值集，来自 const 的任务名）。
+ * 不用 `job`：`job` 是 Prometheus 抓取侧保留标签，同名会冲突并被重命名为 `exported_job`。
  * 非法值归一 `unknown`，绝不把调用方拼接的字符串带进标签。
  */
 export const AUTH_CLEANUP_JOBS = AUTH_CLEANUP_JOB_LIST
@@ -231,6 +238,10 @@ export type IAuthEventBusReceiveResult = (typeof AUTH_EVENT_BUS_RECEIVE_RESULTS)
 /** socket reconcile 断开 / 读失败原因（固定枚举） */
 export const AUTH_SOCKET_RECONCILE_REASONS = ['session_missing', 'av_stale', 'error'] as const
 export type IAuthSocketReconcileReason = (typeof AUTH_SOCKET_RECONCILE_REASONS)[number]
+
+/** worker 心跳 role 标签白名单（与 resolveInstanceRole 同源） */
+export const AUTH_WORKER_ROLES = ['api', 'worker', 'cli'] as const
+export type IAuthWorkerRole = (typeof AUTH_WORKER_ROLES)[number] | 'unknown'
 
 /** 运行时策略键：只接受登记的非安全运行期族，其余归 unknown */
 export function normalizePolicyRuntimeKeyLabel(value: string): string {

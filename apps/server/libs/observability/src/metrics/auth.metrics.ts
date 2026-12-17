@@ -7,6 +7,7 @@ import type {
   IAuthMfaVerifyFactor,
   IAuthPolicyCacheResult,
   IAuthSocketReconcileReason,
+  IAuthWorkerRole,
 } from './metrics.const'
 import { Injectable } from '@nestjs/common'
 import { Counter, Gauge, Histogram } from '@prometheus-io/client'
@@ -36,6 +37,7 @@ import {
   AUTH_POLICY_RUNTIME_REASON_LABELS,
   AUTH_SECURITY_ERROR_CODES,
   AUTH_SOCKET_RECONCILE_REASONS,
+  AUTH_WORKER_ROLES,
 } from './metrics.const'
 import { MetricsService } from './metrics.service'
 
@@ -154,6 +156,21 @@ const EVENT_BUS_TYPES = new Set<string>(AUTH_EVENT_BUS_TYPES)
 const EVENT_BUS_PUBLISH_RESULTS = new Set<string>(AUTH_EVENT_BUS_PUBLISH_RESULTS)
 const EVENT_BUS_RECEIVE_RESULTS = new Set<string>(AUTH_EVENT_BUS_RECEIVE_RESULTS)
 const SOCKET_RECONCILE_REASONS = new Set<string>(AUTH_SOCKET_RECONCILE_REASONS)
+const WORKER_ROLES = new Set<string>(AUTH_WORKER_ROLES)
+
+/** worker 心跳 role：只接受固定枚举，非法值归一 unknown */
+export function normalizeWorkerRole(value: string): IAuthWorkerRole {
+  return WORKER_ROLES.has(value) ? (value as IAuthWorkerRole) : UNKNOWN
+}
+
+/** worker 实例标识：受限长度/字符集，避免异常环境变量把标签打爆 */
+export function normalizeWorkerInstance(value: string): string {
+  const trimmed = typeof value === 'string' ? value.trim() : ''
+  if (trimmed === '' || trimmed.length > 128 || !/^[\w.:-]+$/.test(trimmed)) {
+    return UNKNOWN
+  }
+  return trimmed
+}
 
 /** 总线事件类型：只接受信封枚举，非法值归一 `unknown` */
 export function normalizeEventBusType(value: string): IAuthEventBusType {
@@ -192,6 +209,7 @@ type EventBusPublishLabel = 'type' | 'result'
 type EventBusReceiveLabel = 'type' | 'result'
 type EventBusLagLabel = 'type'
 type SocketReconcileLabel = 'reason'
+type WorkerHeartbeatLabel = 'worker_instance' | 'role'
 
 /**
  * Auth 业务指标（R3-B0）。
@@ -214,11 +232,11 @@ export class AuthMetricsService {
   private readonly admissionWouldDeny: Counter<AdmissionWouldDenyLabel>
   private readonly contextMissing: Counter<ContextMissingLabel>
   private readonly sessionsActive: Gauge<ActiveSessionsLabel>
-  private readonly cleanupLastSuccess: Gauge<'job'>
-  private readonly cleanupLastDeleted: Gauge<'job'>
-  private readonly cleanupLastDuration: Gauge<'job'>
-  private readonly cleanupConsecutiveFailures: Gauge<'job'>
-  private readonly cleanupDryRun: Gauge<'job'>
+  private readonly cleanupLastSuccess: Gauge<'cleanup_job'>
+  private readonly cleanupLastDeleted: Gauge<'cleanup_job'>
+  private readonly cleanupLastDuration: Gauge<'cleanup_job'>
+  private readonly cleanupConsecutiveFailures: Gauge<'cleanup_job'>
+  private readonly cleanupDryRun: Gauge<'cleanup_job'>
   private readonly eventBusUp: Gauge<string>
   private readonly eventBusPublish: Counter<EventBusPublishLabel>
   private readonly eventBusReceive: Counter<EventBusReceiveLabel>
@@ -226,6 +244,7 @@ export class AuthMetricsService {
   private readonly eventBusReconnects: Counter<string>
   private readonly socketReconcile: Counter<SocketReconcileLabel>
   private readonly socketReconcileLastSuccess: Gauge<string>
+  private readonly workerHeartbeat: Gauge<WorkerHeartbeatLabel>
 
   constructor(private readonly metrics: MetricsService) {
     this.loginAttempts = new Counter({
@@ -308,35 +327,35 @@ export class AuthMetricsService {
     this.cleanupLastSuccess = new Gauge({
       name: AUTH_METRIC_NAMES.cleanupLastSuccessTimestamp,
       help: 'Last successful cleanup run timestamp (seconds since epoch; 0 = never)',
-      labelNames: [...AUTH_METRIC_LABELS.cleanupLastSuccessTimestamp] as ['job'],
+      labelNames: [...AUTH_METRIC_LABELS.cleanupLastSuccessTimestamp] as ['cleanup_job'],
       registers: [this.metrics.getRegistry()],
     })
 
     this.cleanupLastDeleted = new Gauge({
       name: AUTH_METRIC_NAMES.cleanupLastDeleted,
       help: 'Rows deleted or discovered by the last cleanup run',
-      labelNames: [...AUTH_METRIC_LABELS.cleanupLastDeleted] as ['job'],
+      labelNames: [...AUTH_METRIC_LABELS.cleanupLastDeleted] as ['cleanup_job'],
       registers: [this.metrics.getRegistry()],
     })
 
     this.cleanupLastDuration = new Gauge({
       name: AUTH_METRIC_NAMES.cleanupLastDuration,
       help: 'Duration of the last cleanup run (seconds)',
-      labelNames: [...AUTH_METRIC_LABELS.cleanupLastDuration] as ['job'],
+      labelNames: [...AUTH_METRIC_LABELS.cleanupLastDuration] as ['cleanup_job'],
       registers: [this.metrics.getRegistry()],
     })
 
     this.cleanupConsecutiveFailures = new Gauge({
       name: AUTH_METRIC_NAMES.cleanupConsecutiveFailures,
       help: 'Consecutive cleanup failures (reset to 0 on success)',
-      labelNames: [...AUTH_METRIC_LABELS.cleanupConsecutiveFailures] as ['job'],
+      labelNames: [...AUTH_METRIC_LABELS.cleanupConsecutiveFailures] as ['cleanup_job'],
       registers: [this.metrics.getRegistry()],
     })
 
     this.cleanupDryRun = new Gauge({
       name: AUTH_METRIC_NAMES.cleanupDryRun,
       help: '1 when the last cleanup run only reported and deleted nothing',
-      labelNames: [...AUTH_METRIC_LABELS.cleanupDryRun] as ['job'],
+      labelNames: [...AUTH_METRIC_LABELS.cleanupDryRun] as ['cleanup_job'],
       registers: [this.metrics.getRegistry()],
     })
 
@@ -387,6 +406,13 @@ export class AuthMetricsService {
       name: AUTH_METRIC_NAMES.socketReconcileLastSuccess,
       help: 'Last successful socket reconcile timestamp (seconds since epoch; 0 = never)',
       labelNames: [...AUTH_METRIC_LABELS.socketReconcileLastSuccess],
+      registers: [this.metrics.getRegistry()],
+    })
+
+    this.workerHeartbeat = new Gauge({
+      name: AUTH_METRIC_NAMES.workerHeartbeat,
+      help: 'Worker heartbeat timestamp (seconds since epoch; collected from Redis per-instance heartbeat keys)',
+      labelNames: [...AUTH_METRIC_LABELS.workerHeartbeat] as WorkerHeartbeatLabel[],
       registers: [this.metrics.getRegistry()],
     })
 
@@ -519,7 +545,7 @@ export class AuthMetricsService {
    * 让告警 `time() - last_success > 2 * 周期` 能覆盖「从未跑过」。
    */
   setCleanupState(job: string, record: IAuthCleanupMetricRecord): void {
-    const labels = { job: normalizeCleanupJob(job) }
+    const labels = { cleanup_job: normalizeCleanupJob(job) }
 
     this.cleanupLastSuccess.set(
       labels,
@@ -573,5 +599,25 @@ export class AuthMetricsService {
   /** 最近一次 reconcile 成功时刻（秒） */
   setSocketReconcileLastSuccess(timestampSeconds: number): void {
     this.socketReconcileLastSuccess.set(timestampSeconds)
+  }
+
+  /** worker 心跳最近时刻（秒）；由 api scrape 时从 Redis 心跳键读回 */
+  setWorkerHeartbeat(input: {
+    workerInstance: string
+    role: string
+    timestampSeconds: number
+  }): void {
+    this.workerHeartbeat.set(
+      {
+        worker_instance: normalizeWorkerInstance(input.workerInstance),
+        role: normalizeWorkerRole(input.role),
+      },
+      input.timestampSeconds,
+    )
+  }
+
+  /** 清空 worker 心跳 Gauge（每次 scrape 重置；过期/消失的实例不残留旧值） */
+  resetWorkerHeartbeats(): void {
+    this.workerHeartbeat.reset()
   }
 }

@@ -12,12 +12,11 @@ export interface ICapRedisStorageClient {
 }
 
 /**
- * CAP 共享 token 存储模式：
- * - `file`（默认）：cap.js 本地文件 `.data/tokensList.json`，仅单实例；
- * - `redis`：cap.js storage hooks 走共享 Redis，多副本互认（`AUTH_CAP_TOKEN_STORE` 显式开启）。
- *
- * 失败语义 fail-closed：Redis 不可用 / 超时 / 未连接时抛出，由 cap.js / guard 拒绝请求，
- * **绝不静默回退 file**（否则副本间再次分裂）。
+ * CAP token 存储模式：`file` 仅单实例安全（cap.js 启动时把 tokensList 读入进程内存一次，
+ * 共享持久卷也不能多副本安全）；`redis` 是唯一多副本模式（`AUTH_CAP_TOKEN_STORE` 显式开启）。
+ * 失败语义 fail-closed：Redis 不可用/超时/未连接时抛出，绝不静默回退 file。
+ * 超时语义：withTimeout 只限调用侧等待、不取消已发命令；GETDEL 非幂等，迟到执行仍可能消费
+ * state（重试会撞缺失）；客户端 connectTimeout / command timeout / disableOfflineQueue 收窄窗口。
  */
 export type CapTokenStoreMode = 'file' | 'redis'
 
@@ -93,17 +92,15 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T
   } finally {
     if (timer !== undefined) clearTimeout(timer)
   }
+  // 注意：Promise.race 只丢弃落败 Promise 的调用方等待，底层 Redis 命令仍可能完成
+  // （GETDEL 尤其非幂等）。不可以在超时后假设 state 未被消费而自动重放校验。
 }
 
 /**
- * cap.js storage hooks 的 Redis 适配器。
- *
- * - challenges / tokens 均带 TTL（值里保留绝对过期时刻，双重校验）；
- * - **一次性消费**：challenge.read / token.get 使用 `GETDEL` 原子消费，避免并发
- *   redeem / validate 两个副本都读到「存在」；cap.js 后续的 delete 变成 no-op。
- *   （cap.js 默认 validateToken 即消费；`keepToken: true` 不支持 —— 本仓无调用方。）
- * - deleteExpired 为空实现（Redis TTL 自动回收，不需要全量扫描）。
- * - 未连接 / 未就绪 / 超时 / 命令失败全部抛错（fail-closed，不回退本地内存或文件）。
+ * cap.js storage hooks 的 Redis 适配器：
+ * - challenges / tokens 带 TTL（绝对过期时刻双重校验）；过期 / ttl<=0 直接抛错；
+ * - 挑战/令牌用 GETDEL 原子一次性消费（并发只有一方成功；超时/错误后重试可能撞缺失）；
+ * - deleteExpired 为空实现；未连接/未就绪/超时/命令失败全部抛错（fail-closed）。
  */
 export class CapRedisStorage implements ICapStorageHooks {
   readonly challenges: ICapStorageHooks['challenges']
@@ -150,8 +147,15 @@ export class CapRedisStorage implements ICapStorageHooks {
     if (typeof token !== 'string' || token === '') {
       throw new Error('CAP Redis storage: invalid challenge token')
     }
+    if (typeof data?.expires !== 'number' || !Number.isFinite(data.expires)) {
+      throw new TypeError('CAP Redis storage: invalid challenge expiration')
+    }
     const ttlMs = boundedTtlMs(data.expires, this.now())
-    if (ttlMs <= 0) return
+    if (ttlMs <= 0) {
+      throw new RangeError(
+        'CAP Redis storage: challenge expiration is not in the future (ttl <= 0)',
+      )
+    }
     await this.run(async (client) =>
       client.set(capChallengeStorageKey(token), JSON.stringify(data), { PX: ttlMs }),
     )
@@ -186,7 +190,9 @@ export class CapRedisStorage implements ICapStorageHooks {
       throw new TypeError('CAP Redis storage: invalid token expiration')
     }
     const ttlMs = boundedTtlMs(expires, this.now())
-    if (ttlMs <= 0) return
+    if (ttlMs <= 0) {
+      throw new RangeError('CAP Redis storage: token expiration is not in the future (ttl <= 0)')
+    }
     await this.run(async (client) =>
       client.set(capTokenStorageKey(tokenKey), String(expires), { PX: ttlMs }),
     )

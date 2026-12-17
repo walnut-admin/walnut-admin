@@ -36,6 +36,26 @@ const LOCAL_EVENT_BY_BUS_TYPE: Readonly<Record<AuthBusEventType, string>> = {
 const PUBLISHER_DISABLED_MESSAGE =
   '[AuthEventBus] publisher not connected; cross-instance delivery skipped (local event already emitted)'
 
+/** Policy Center auth.event-bus.tunables 策略键 */
+const AUTH_EVENT_BUS_TUNABLES_POLICY_KEY = 'auth.event-bus.tunables'
+
+/** 启动期建连的最大尝试次数（有界重试；Redis 恢复后也可再次 start()） */
+export const AUTH_EVENT_BUS_START_MAX_ATTEMPTS = 3
+/** 启动期两次尝试之间的间隔 */
+export const AUTH_EVENT_BUS_START_RETRY_DELAY_MS = 100
+/** 单次 connect 的兜底超时（防止 node-redis 无限重连把启动拖死） */
+export const AUTH_EVENT_BUS_CONNECT_TIMEOUT_MS = 5_000
+/** 关闭连接时等待 QUIT 回复的上限；超时 / 未 ready 直接 destroy */
+export const AUTH_EVENT_BUS_CLOSE_TIMEOUT_MS = 2_000
+
+/** 内部：start 过程被 stop() 打断（epoch 失效 / stopped）时用于中止当前连接流程 */
+class StartAbortedError extends Error {
+  constructor() {
+    super('auth event bus start aborted by stop/restart')
+    this.name = 'StartAbortedError'
+  }
+}
+
 /**
  * 跨实例 Auth 事件总线（R3-B1，Redis pub/sub）。
  *
@@ -53,10 +73,18 @@ export class AuthEventBusService implements OnModuleInit, OnModuleDestroy {
   private config: IAuthEventBusConfig | null = null
   private publisher: RedisClientType | null = null
   private subscriber: RedisClientType | null = null
+  private publisherEpoch = 0
+  private subscriberEpoch = 0
+  /** 生命周期代次：stop()/start() 递增；旧 start 流程发现代次变化立即收手，避免覆盖新连接 */
+  private lifecycleEpoch = 0
   private started = false
   private stopped = false
   private readyOnce = false
+  private startPromise: Promise<void> | null = null
+  /** 重连回调在 stop()/start() 之间保留（跨停机仍需本地缓存失效 / reconcile 兜底） */
   private reconnectHandlers = new Set<() => void | Promise<void>>()
+  private policyChangedListener: ((payload?: unknown) => void) | null = null
+  private reapplyQueue: Promise<void> = Promise.resolve()
 
   /** id → 过期时刻（ms）；只在订阅端写入 */
   private readonly dedupe = new Map<string, number>()
@@ -240,9 +268,46 @@ export class AuthEventBusService implements OnModuleInit, OnModuleDestroy {
 
   /** 建立连接并订阅（幂等；测试可重复调用，但通常由 onModuleInit 触发） */
   async start(): Promise<void> {
+    if (this.startPromise !== null) return this.startPromise
+
     this.stopped = false
+    this.lifecycleEpoch += 1
+    const epoch = this.lifecycleEpoch
+    const promise = this.doStart(epoch)
+    this.startPromise = promise
+    const clearStartPromise = (): void => {
+      if (this.startPromise === promise) {
+        this.startPromise = null
+      }
+    }
+    void promise.then(clearStartPromise, clearStartPromise)
+    return promise
+  }
+
+  private isStale(epoch: number): boolean {
+    return this.stopped || this.lifecycleEpoch !== epoch
+  }
+
+  private async closeEpochClients(epoch: number): Promise<void> {
+    const subscriber = this.subscriberEpoch === epoch ? this.subscriber : null
+    const publisher = this.publisherEpoch === epoch ? this.publisher : null
+
+    if (this.subscriberEpoch === epoch) {
+      this.subscriber = null
+      this.subscriberEpoch = 0
+    }
+    if (this.publisherEpoch === epoch) {
+      this.publisher = null
+      this.publisherEpoch = 0
+    }
+
+    await Promise.all([closeRedisClient(subscriber), closeRedisClient(publisher)])
+  }
+
+  private async doStart(epoch: number): Promise<void> {
     this.config = resolveAuthEventBusConfig()
     await this.applyPolicyTunables()
+    if (this.isStale(epoch)) return
 
     if (!this.config.enabled) {
       this.logger.log('[AuthEventBus] disabled by AUTH_EVENT_BUS_ENABLED=false (local-only events)')
@@ -252,23 +317,55 @@ export class AuthEventBusService implements OnModuleInit, OnModuleDestroy {
 
     if (this.started) return
     this.started = true
+    this.attachPolicyListener()
 
     this.logger.log(
       `[AuthEventBus] starting: instanceId=${this.config.instanceId}, role=${this.config.role}, channel=${this.config.channel}`,
     )
 
-    try {
-      await this.connectPublisher()
-      await this.connectSubscriber()
-    } catch (error) {
-      // Redis 不可用时不阻塞启动：认证已 fail-closed，总线退化为本地事件 + reconcile。
-      this.metrics?.setEventBusUp(false)
-      this.logger.error(
-        `[AuthEventBus] failed to start: ${
-          error instanceof Error ? error.message : String(error)
-        } — falling back to local-only events + socket reconcile`,
-      )
+    let lastError: unknown
+    for (let attempt = 1; attempt <= AUTH_EVENT_BUS_START_MAX_ATTEMPTS; attempt += 1) {
+      if (this.isStale(epoch)) {
+        await this.closeEpochClients(epoch)
+        return
+      }
+      try {
+        await this.connectPublisher(epoch)
+        if (this.isStale(epoch)) {
+          await this.closeEpochClients(epoch)
+          return
+        }
+        await this.connectSubscriber(epoch)
+        if (this.isStale(epoch)) {
+          await this.closeEpochClients(epoch)
+          return
+        }
+        return
+      } catch (error) {
+        lastError = error
+        // 部分成功必须清理干净：否则 publisher 泄漏、subscriber 半连接、started 卡死导致永不重试。
+        // 只清理本代次的连接，避免旧 start 流程误关 stop 后新 start 建立的连接。
+        await this.closeEpochClients(epoch)
+        if (this.isStale(epoch)) return
+        this.metrics?.setEventBusUp(false)
+        if (attempt < AUTH_EVENT_BUS_START_MAX_ATTEMPTS) {
+          await delay(AUTH_EVENT_BUS_START_RETRY_DELAY_MS)
+          if (this.isStale(epoch)) return
+        }
+      }
     }
+
+    if (this.isStale(epoch)) return
+
+    // 有界重试耗尽：不阻塞启动（认证已 fail-closed，总线退化为本地事件 + reconcile）；
+    // started 复位，后续再次 start()（或进程外部触发）仍可重试。
+    this.started = false
+    this.metrics?.setEventBusUp(false)
+    this.logger.error(
+      `[AuthEventBus] failed to start after ${AUTH_EVENT_BUS_START_MAX_ATTEMPTS} attempts: ${
+        lastError instanceof Error ? lastError.message : String(lastError)
+      } — falling back to local-only events + socket reconcile`,
+    )
   }
 
   private getPolicyRuntime(): IPolicyRuntimeResolver | undefined {
@@ -288,7 +385,7 @@ export class AuthEventBusService implements OnModuleInit, OnModuleDestroy {
     const decision = await policyRuntime.resolveRuntimePolicy<{
       publishTimeoutMs: number
       socketReconcileIntervalMs: number
-    }>('auth.event-bus.tunables', {
+    }>(AUTH_EVENT_BUS_TUNABLES_POLICY_KEY, {
       baseline: {
         publishTimeoutMs: AUTH_EVENT_BUS_DEFAULTS.publishTimeoutMs,
         socketReconcileIntervalMs: AUTH_EVENT_BUS_DEFAULTS.socketReconcileIntervalMs,
@@ -300,19 +397,86 @@ export class AuthEventBusService implements OnModuleInit, OnModuleDestroy {
     )
   }
 
+  /**
+   * Policy Center 变更事件（auth.policy.changed）→ 运行期重新读取 auth.event-bus.tunables。
+   * key 缺省 = 整表失效；其他策略族不影响总线调优，直接忽略。
+   */
+  handlePolicyChanged(payload?: unknown): void {
+    const key =
+      typeof payload === 'object' && payload !== null
+        ? (payload as { key?: unknown }).key
+        : undefined
+    if (typeof key === 'string' && key !== '' && key !== AUTH_EVENT_BUS_TUNABLES_POLICY_KEY) {
+      return
+    }
+
+    this.reapplyQueue = this.reapplyQueue
+      .then(async () => this.reapplyPolicyTunables())
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `[AuthEventBus] failed to reapply policy tunables: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
+      })
+  }
+
+  private async reapplyPolicyTunables(): Promise<void> {
+    if (this.stopped || this.config === null) return
+    await this.applyPolicyTunables()
+  }
+
   async stop(): Promise<void> {
     this.stopped = true
     this.started = false
-    this.readyOnce = false
-    this.reconnectHandlers.clear()
+    // 代次 +1：正在进行的 start 流程（可能停在 connect / subscribe 中途）恢复后会看到
+    // 代次失效并自行收手，不能再把新连接写回 subscriber/publisher 造成泄漏。
+    this.lifecycleEpoch += 1
+    this.startPromise = null
+    this.detachPolicyListener()
+    // 注意：reconnectHandlers 不在这里清空 —— 其他服务持有注册句柄，stop/start 后仍需
+    // 在订阅连接 ready 时触发本地缓存失效 / reconcile；readyOnce 保持，使重启后的首次
+    // ready 也按「重连」处理并运行回调。
     this.dedupe.clear()
     this.selfPublished.clear()
     this.metrics?.setEventBusUp(false)
 
+    await this.disconnectClients()
+  }
+
+  private attachPolicyListener(): void {
+    if (this.emitter === undefined || this.policyChangedListener !== null) return
+    const emitter = this.emitter as unknown as {
+      on?: (event: string, listener: (payload?: unknown) => void) => unknown
+    }
+    if (typeof emitter.on !== 'function') return
+    const listener = (payload?: unknown) => this.handlePolicyChanged(payload)
+    this.policyChangedListener = listener
+    emitter.on(WalnutAdminConstAppEvent.AUTH_POLICY_CHANGED, listener)
+  }
+
+  private detachPolicyListener(): void {
+    if (this.policyChangedListener === null) return
+    const emitter = this.emitter as unknown as {
+      off?: (event: string, listener: (payload?: unknown) => void) => unknown
+      removeListener?: (event: string, listener: (payload?: unknown) => void) => unknown
+    }
+    const listener = this.policyChangedListener
+    this.policyChangedListener = null
+    if (typeof emitter.off === 'function') {
+      emitter.off(WalnutAdminConstAppEvent.AUTH_POLICY_CHANGED, listener)
+    } else if (typeof emitter.removeListener === 'function') {
+      emitter.removeListener(WalnutAdminConstAppEvent.AUTH_POLICY_CHANGED, listener)
+    }
+  }
+
+  private async disconnectClients(): Promise<void> {
     const subscriber = this.subscriber
     const publisher = this.publisher
     this.subscriber = null
     this.publisher = null
+    this.subscriberEpoch = 0
+    this.publisherEpoch = 0
 
     await Promise.all([closeRedisClient(subscriber), closeRedisClient(publisher)])
   }
@@ -327,48 +491,98 @@ export class AuthEventBusService implements OnModuleInit, OnModuleDestroy {
     return this.createRedisClient()
   }
 
-  private async connectPublisher(): Promise<void> {
-    const client = await this.createPublisherClient()
-    this.publisher = client
-    client.on('error', (error: Error) => {
-      this.logger.warn(`[AuthEventBus] publisher connection error: ${error.message}`)
-    })
-    if (!client.isOpen) {
-      await client.connect()
+  private async connectPublisher(epoch: number): Promise<void> {
+    let client: RedisClientType | null = null
+    try {
+      client = await this.createPublisherClient()
+      if (this.isStale(epoch)) throw new StartAbortedError()
+      client.on('error', (error: Error) => {
+        this.logger.warn(`[AuthEventBus] publisher connection error: ${error.message}`)
+      })
+      // 先登记再 connect：stop() 在 connect 挂起期间也能 destroy 进行中的连接（不会泄漏）。
+      this.publisher = client
+      this.publisherEpoch = epoch
+      if (!client.isOpen) {
+        await withTimeout(
+          client.connect(),
+          AUTH_EVENT_BUS_CONNECT_TIMEOUT_MS,
+          `publisher connect timeout after ${AUTH_EVENT_BUS_CONNECT_TIMEOUT_MS}ms`,
+        )
+      }
+      // stop 可能在 await connect 期间发生：检查代次后再把成功结果交给 doStart。
+      if (this.isStale(epoch)) throw new StartAbortedError()
+    } catch (error) {
+      if (this.publisher === client) {
+        this.publisher = null
+        this.publisherEpoch = 0
+      }
+      await closeRedisClient(client)
+      throw error
     }
   }
 
-  private async connectSubscriber(): Promise<void> {
-    const client = await this.createSubscriberClient()
-    this.subscriber = client
+  private async connectSubscriber(epoch: number): Promise<void> {
+    let client: RedisClientType | null = null
+    try {
+      client = await this.createSubscriberClient()
+      if (this.isStale(epoch)) throw new StartAbortedError()
 
-    client.on('error', (error: Error) => {
-      this.metrics?.setEventBusUp(false)
-      this.logger.warn(`[AuthEventBus] subscriber connection error: ${error.message}`)
-    })
-    client.on('end', () => {
-      this.metrics?.setEventBusUp(false)
-      this.logger.warn('[AuthEventBus] subscriber connection closed')
-    })
-    client.on('ready', () => {
-      this.metrics?.setEventBusUp(true)
+      const isCurrent = (): boolean =>
+        this.subscriber === client && this.subscriberEpoch === epoch && !this.stopped
 
-      if (!this.readyOnce) {
-        this.readyOnce = true
-        this.logger.log('[AuthEventBus] subscriber ready')
-        return
+      client.on('error', (error: Error) => {
+        if (!isCurrent()) return
+        this.metrics?.setEventBusUp(false)
+        this.logger.warn(`[AuthEventBus] subscriber connection error: ${error.message}`)
+      })
+      client.on('end', () => {
+        if (!isCurrent()) return
+        this.metrics?.setEventBusUp(false)
+        this.logger.warn('[AuthEventBus] subscriber connection closed')
+      })
+      client.on('ready', () => {
+        if (!isCurrent()) return
+        this.metrics?.setEventBusUp(true)
+
+        if (!this.readyOnce) {
+          this.readyOnce = true
+          this.logger.log('[AuthEventBus] subscriber ready')
+          return
+        }
+
+        this.metrics?.recordEventBusReconnect()
+        this.logger.warn('[AuthEventBus] subscriber reconnected; running reconnect handlers')
+        void this.runReconnectHandlers()
+      })
+
+      // 先登记再 connect：stop() 在 connect/subscribe 挂起期间能清理进行中的 subscriber。
+      this.subscriber = client
+      this.subscriberEpoch = epoch
+
+      if (!client.isOpen) {
+        await withTimeout(
+          client.connect(),
+          AUTH_EVENT_BUS_CONNECT_TIMEOUT_MS,
+          `subscriber connect timeout after ${AUTH_EVENT_BUS_CONNECT_TIMEOUT_MS}ms`,
+        )
       }
+      if (this.isStale(epoch) || this.subscriber !== client) throw new StartAbortedError()
 
-      this.metrics?.recordEventBusReconnect()
-      this.logger.warn('[AuthEventBus] subscriber reconnected; running reconnect handlers')
-      void this.runReconnectHandlers()
-    })
-
-    if (!client.isOpen) {
-      await client.connect()
+      await withTimeout(
+        client.subscribe(this.channel, (message) => this.handleRawMessage(message)),
+        AUTH_EVENT_BUS_CONNECT_TIMEOUT_MS,
+        `subscriber subscribe timeout after ${AUTH_EVENT_BUS_CONNECT_TIMEOUT_MS}ms`,
+      )
+      // stop/start 竞争：connect/subscribe 成功返回时若已被 stop，不能把泄漏的订阅者留给调用方。
+      if (this.isStale(epoch) || this.subscriber !== client) throw new StartAbortedError()
+    } catch (error) {
+      if (this.subscriber === client) {
+        this.subscriber = null
+        this.subscriberEpoch = 0
+      }
+      await closeRedisClient(client)
+      throw error
     }
-
-    await client.subscribe(this.channel, (message) => this.handleRawMessage(message))
 
     // connect() 的 resolve 与首次 ready 的先后由 node-redis 决定；两种顺序都保证 up=1。
     this.metrics?.setEventBusUp(true)
@@ -504,11 +718,35 @@ function isTimeoutError(error: unknown): boolean {
 async function closeRedisClient(client: RedisClientType | null): Promise<void> {
   if (client === null) return
 
-  try {
-    if (client.isOpen) {
-      await client.quit()
+  const destroy = (): void => {
+    try {
+      const fn = (client as unknown as { destroy?: () => void }).destroy
+      if (typeof fn === 'function') fn.call(client)
+    } catch {
+      // ignore
     }
-  } catch {
-    // 关闭失败不影响进程退出（连接已断时 quit 会抛）
   }
+
+  // 只有 ready 时才 await QUIT（且有界）；isOpen=true/isReady=false 时客户端正在重连，
+  // 此时 quit 会排队等重连、可能永久挂起 —— 直接 destroy。
+  if (client.isOpen && client.isReady) {
+    try {
+      await withTimeout(
+        client.quit(),
+        AUTH_EVENT_BUS_CLOSE_TIMEOUT_MS,
+        `quit timeout after ${AUTH_EVENT_BUS_CLOSE_TIMEOUT_MS}ms`,
+      )
+    } catch {
+      // 超时 / 连接已断：落到 destroy 兜底
+    }
+  }
+
+  destroy()
+}
+
+async function delay(ms: number): Promise<void> {
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms)
+    timer.unref?.()
+  })
 }

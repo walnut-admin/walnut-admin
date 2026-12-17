@@ -5,6 +5,7 @@ import type {
 } from './cache-list.types'
 import { Injectable, Logger } from '@nestjs/common'
 import { getProcessEnv } from '@walnut-server/const/app/env'
+import { WalnutAdminExceptionCacheError } from '@walnut-server/exceptions/base.exception'
 import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { normalizeListPage } from '@walnut-server/utils/list-page'
@@ -295,6 +296,37 @@ return redis.call('DEL', KEYS[1])`,
       // 消费失败一律按「不可用」处理（fail-closed）：抛出去会把一次猜码变成 50000。
       this.logger.error(`[CacheTake] | Error consuming key: ${cacheKey}`, error)
       return null
+    }
+  }
+
+  /**
+   * 严格版 GETDEL 消费：仅键缺失返回 null；Redis 错误 / 损坏 JSON 抛 50002 CacheError。
+   * 供 OPAQUE 区分 state 缺失（40103）与基础设施故障（fail-closed）；通用 take() 语义不变。
+   * GETDEL 不可撤回：超时后服务端仍可能已消费，调用方不得假设未消费而自动重放。
+   */
+  public async takeStrict<T = any>(key: string): Promise<T | null> {
+    const cacheKey = getWalnutAdminCacheKey(key)
+
+    let raw: string | null
+    try {
+      raw = await this.redis.getDel(cacheKey)
+    } catch (error) {
+      this.logger.error(`[CacheTakeStrict] | Redis error consuming key: ${cacheKey}`, error)
+      throw new WalnutAdminExceptionCacheError()
+    }
+
+    if (raw === null) {
+      this.logger.debug(`[CacheTakeStrict] | Key not found: ${cacheKey}`)
+      return null
+    }
+
+    try {
+      const cache = JSON.parse(raw) as WalnutAdminCacheContent<T>
+      this.logger.debug(`[CacheTakeStrict] | Key consumed: ${cacheKey}`)
+      return cache.v
+    } catch (error) {
+      this.logger.error(`[CacheTakeStrict] | Corrupt cache payload: ${cacheKey}`, error)
+      throw new WalnutAdminExceptionCacheError()
     }
   }
 

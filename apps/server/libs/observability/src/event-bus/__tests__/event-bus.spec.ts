@@ -13,7 +13,11 @@ import {
   resolveInstanceRole,
   resolveSocketReconcileConfig,
 } from '../event-bus.config'
-import { AuthEventBusService } from '../event-bus.service'
+import {
+  AUTH_EVENT_BUS_CLOSE_TIMEOUT_MS,
+  AUTH_EVENT_BUS_START_MAX_ATTEMPTS,
+  AuthEventBusService,
+} from '../event-bus.service'
 import {
   AUTH_BUS_MAX_MESSAGE_BYTES,
   createAuthBusEnvelope,
@@ -53,9 +57,18 @@ function configServiceStub(values: Record<string, unknown> = {}) {
 class FakeRedisClient extends EventEmitter {
   isOpen = true
   isReady = true
-  connect = vi.fn(async () => undefined)
+  connect = vi.fn(async () => {
+    this.isOpen = true
+    this.isReady = true
+  })
   subscribe = vi.fn(async () => undefined)
-  quit = vi.fn(async () => undefined)
+  quit = vi.fn(async () => {
+    this.isOpen = false
+  })
+  destroy = vi.fn(() => {
+    this.isOpen = false
+    this.isReady = false
+  })
   publish = vi.fn(async (_channel?: string, _message?: string) => 1)
 }
 
@@ -75,6 +88,39 @@ class TestableBus extends AuthEventBusService {
 
   protected override async createSubscriberClient() {
     return this.subscriberStub as never
+  }
+}
+
+/** 每次 start 都创建全新 client 的测试总线（stop/start 生命周期用例） */
+class RestartableBus extends AuthEventBusService {
+  readonly publishers: FakeRedisClient[] = []
+  readonly subscribers: FakeRedisClient[] = []
+
+  constructor(
+    metrics: AuthMetricsService,
+    emitter: { emit: ReturnType<typeof vi.fn> } = { emit: vi.fn() },
+  ) {
+    super(configServiceStub(), metrics, emitter as never)
+  }
+
+  protected override async createPublisherClient() {
+    const client = new FakeRedisClient()
+    client.quit.mockImplementation(async () => {
+      client.isOpen = false
+      return undefined
+    })
+    this.publishers.push(client)
+    return client as never
+  }
+
+  protected override async createSubscriberClient() {
+    const client = new FakeRedisClient()
+    client.quit.mockImplementation(async () => {
+      client.isOpen = false
+      return undefined
+    })
+    this.subscribers.push(client)
+    return client as never
   }
 }
 
@@ -437,5 +483,328 @@ describe('事件总线：自身跳过 / 去重 / 未知消息 / 发布降级', (
     expect(await metricValues(metricsService, AUTH_METRIC_NAMES.eventBusUp)).toEqual([
       expect.objectContaining({ value: 0 }),
     ])
+  })
+})
+
+describe('事件总线：启动失败清理 / 有界重试 / stop-start 生命周期', () => {
+  it('部分失败（publisher 成功、subscriber 失败）：清理已建连接、复位 started，后续 start 可恢复', async () => {
+    const { authMetrics } = createMetrics()
+    const subscriber = new FakeRedisClient()
+    subscriber.isOpen = false
+    subscriber.connect.mockRejectedValue(new Error('subscriber down'))
+    const publisher = new FakeRedisClient()
+    publisher.isOpen = false
+    const bus = new TestableBus(publisher, subscriber, authMetrics, { emit: vi.fn() })
+
+    await bus.start()
+
+    expect(publisher.connect).toHaveBeenCalledTimes(AUTH_EVENT_BUS_START_MAX_ATTEMPTS)
+    // 有界重试：最多 N 次尝试（每次失败都清理 publisher 连接）
+    expect(subscriber.connect).toHaveBeenCalledTimes(AUTH_EVENT_BUS_START_MAX_ATTEMPTS)
+    expect(publisher.quit).toHaveBeenCalledTimes(AUTH_EVENT_BUS_START_MAX_ATTEMPTS)
+    expect(publisher.isOpen).toBe(false)
+    expect(bus.isUp()).toBe(false)
+
+    // 模拟 Redis 恢复：再次 start() 必须真正重连（修复前 started 卡死直接 return）
+    publisher.isOpen = false
+    publisher.connect.mockClear()
+    subscriber.connect.mockClear()
+    subscriber.connect.mockImplementation(async () => {
+      subscriber.isOpen = true
+      subscriber.isReady = true
+    })
+    await bus.start()
+
+    expect(publisher.connect).toHaveBeenCalledOnce()
+    expect(subscriber.connect).toHaveBeenCalledOnce()
+    expect(bus.isUp()).toBe(true)
+  })
+
+  it('connect 挂起时有界超时并清理（不会无限阻塞启动）', async () => {
+    vi.useFakeTimers()
+    try {
+      const { authMetrics } = createMetrics()
+      const publisher = new FakeRedisClient()
+      publisher.isOpen = false
+      publisher.connect.mockImplementation(async () => new Promise<undefined>(() => undefined))
+      const bus = new TestableBus(publisher, new FakeRedisClient(), authMetrics, {
+        emit: vi.fn(),
+      })
+
+      const started = bus.start()
+      await vi.advanceTimersByTimeAsync(30_000)
+      await started
+
+      expect(publisher.connect).toHaveBeenCalled()
+      expect(bus.isUp()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stop/start 后注册的重连回调仍保留，并在重启后的 ready 触发', async () => {
+    const { metricsService, authMetrics } = createMetrics()
+    const bus = new RestartableBus(authMetrics)
+    const handler = vi.fn()
+
+    bus.registerReconnectHandler(handler)
+    await bus.start()
+    expect(bus.subscribers).toHaveLength(1)
+    // 首次 ready：只记录 readyOnce，不算重连
+    bus.subscribers[0]!.emit('ready')
+    expect(handler).not.toHaveBeenCalled()
+
+    await bus.stop()
+    expect(bus.subscribers[0]?.isOpen).toBe(false)
+    await bus.start()
+    expect(bus.subscribers).toHaveLength(2)
+
+    // readyOnce 在 stop 后保留（进程曾 ready 过）：重启后的 ready 按重连处理
+    bus.subscribers[1]!.emit('ready')
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce())
+    expect(await metricValues(metricsService, AUTH_METRIC_NAMES.eventBusReconnects)).toEqual([
+      expect.objectContaining({ value: 1 }),
+    ])
+  })
+})
+
+/** 每次 start 都按工厂创建客户端的测试总线（用于 stop/start 竞争与关闭超时用例） */
+class FactoryBus extends AuthEventBusService {
+  readonly publishers: FakeRedisClient[] = []
+  readonly subscribers: FakeRedisClient[] = []
+
+  constructor(
+    private readonly makePublisher: () => FakeRedisClient,
+    private readonly makeSubscriber: () => FakeRedisClient,
+    metrics: AuthMetricsService,
+  ) {
+    super(configServiceStub(), metrics, { emit: vi.fn() } as never)
+  }
+
+  protected override async createPublisherClient() {
+    const client = this.makePublisher()
+    this.publishers.push(client)
+    return client as never
+  }
+
+  protected override async createSubscriberClient() {
+    const client = this.makeSubscriber()
+    this.subscribers.push(client)
+    return client as never
+  }
+}
+
+function deferredSignal(): { promise: Promise<void>; resolve: () => void } {
+  let resolve: () => void = () => undefined
+  const promise = new Promise<void>((res) => {
+    resolve = res
+  })
+  return { promise, resolve }
+}
+
+async function deadline<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} did not settle within ${ms}ms`)), ms)
+      }),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
+describe('事件总线：stop 竞争 / 有界关闭', () => {
+  it('stop 与进行中的 subscriber connect 竞争：晚到的成功 connect 不泄漏订阅者', async () => {
+    const { authMetrics } = createMetrics()
+    const publisher = new FakeRedisClient()
+    const subscriber = new FakeRedisClient()
+    subscriber.isOpen = false
+    subscriber.isReady = false
+    let resolveConnect: (() => void) | undefined
+    const connectStarted = deferredSignal()
+    subscriber.connect.mockImplementation(
+      async () =>
+        new Promise<undefined>((resolve) => {
+          resolveConnect = () => {
+            subscriber.isOpen = true
+            subscriber.isReady = true
+            resolve(undefined)
+          }
+          connectStarted.resolve()
+        }),
+    )
+    const bus = new TestableBus(publisher, subscriber, authMetrics, { emit: vi.fn() })
+
+    const started = bus.start()
+    await connectStarted.promise
+    await bus.stop()
+    resolveConnect?.()
+    await started
+
+    expect(bus.isUp()).toBe(false)
+    expect(subscriber.subscribe).not.toHaveBeenCalled()
+    expect(subscriber.isOpen).toBe(false)
+    expect(subscriber.isReady).toBe(false)
+    expect(
+      subscriber.quit.mock.calls.length + subscriber.destroy.mock.calls.length,
+    ).toBeGreaterThan(0)
+  })
+
+  it('stop 与进行中的 subscribe 竞争：晚到的成功订阅被销毁，不进入总线', async () => {
+    const { authMetrics } = createMetrics()
+    const publisher = new FakeRedisClient()
+    const subscriber = new FakeRedisClient()
+    subscriber.isOpen = false
+    subscriber.isReady = false
+    subscriber.connect.mockImplementation(async () => {
+      subscriber.isOpen = true
+      subscriber.isReady = true
+    })
+    let resolveSubscribe: (() => void) | undefined
+    const subscribeStarted = deferredSignal()
+    subscriber.subscribe.mockImplementation(
+      async () =>
+        new Promise<undefined>((resolve) => {
+          resolveSubscribe = () => resolve(undefined)
+          subscribeStarted.resolve()
+        }),
+    )
+    const bus = new TestableBus(publisher, subscriber, authMetrics, { emit: vi.fn() })
+
+    const started = bus.start()
+    await subscribeStarted.promise
+    await bus.stop()
+    resolveSubscribe?.()
+    await started
+
+    expect(bus.isUp()).toBe(false)
+    expect(subscriber.isOpen).toBe(false)
+    expect(subscriber.destroy).toHaveBeenCalled()
+  })
+
+  it('stop 与进行中的 publisher connect 竞争：后续不建 subscriber，publisher 被关闭', async () => {
+    const { authMetrics } = createMetrics()
+    const publisher = new FakeRedisClient()
+    publisher.isOpen = false
+    publisher.isReady = false
+    let resolveConnect: (() => void) | undefined
+    const connectStarted = deferredSignal()
+    publisher.connect.mockImplementation(
+      async () =>
+        new Promise<undefined>((resolve) => {
+          resolveConnect = () => {
+            publisher.isOpen = true
+            publisher.isReady = true
+            resolve(undefined)
+          }
+          connectStarted.resolve()
+        }),
+    )
+    const subscriber = new FakeRedisClient()
+    const bus = new TestableBus(publisher, subscriber, authMetrics, { emit: vi.fn() })
+
+    const started = bus.start()
+    await connectStarted.promise
+    await bus.stop()
+    resolveConnect?.()
+    await started
+
+    expect(subscriber.connect).not.toHaveBeenCalled()
+    expect(subscriber.subscribe).not.toHaveBeenCalled()
+    expect(publisher.isOpen).toBe(false)
+    expect(publisher.quit.mock.calls.length + publisher.destroy.mock.calls.length).toBeGreaterThan(
+      0,
+    )
+  })
+
+  it('stop 后立即 start（旧 connect 仍在途）：旧流程收手，不破坏新连接', async () => {
+    const { authMetrics } = createMetrics()
+    const oldPublisher = new FakeRedisClient()
+    const oldSubscriber = new FakeRedisClient()
+    oldSubscriber.isOpen = false
+    oldSubscriber.isReady = false
+    let resolveOldConnect: (() => void) | undefined
+    const oldConnectStarted = deferredSignal()
+    oldSubscriber.connect.mockImplementation(
+      async () =>
+        new Promise<undefined>((resolve) => {
+          resolveOldConnect = () => {
+            oldSubscriber.isOpen = true
+            oldSubscriber.isReady = true
+            resolve(undefined)
+          }
+          oldConnectStarted.resolve()
+        }),
+    )
+    const newPublisher = new FakeRedisClient()
+    const newSubscriber = new FakeRedisClient()
+
+    const bus = new FactoryBus(
+      () => (bus.publishers.length === 0 ? oldPublisher : newPublisher),
+      () => (bus.subscribers.length === 0 ? oldSubscriber : newSubscriber),
+      authMetrics,
+    )
+
+    const oldStart = bus.start()
+    await oldConnectStarted.promise
+    await bus.stop()
+    await bus.start()
+    expect(bus.isUp()).toBe(true)
+    expect(newSubscriber.subscribe).toHaveBeenCalledOnce()
+
+    resolveOldConnect?.()
+    await oldStart
+
+    // 旧连接已销毁；新订阅者保持连接且总线仍然 up
+    expect(oldSubscriber.subscribe).not.toHaveBeenCalled()
+    expect(oldSubscriber.isOpen).toBe(false)
+    expect(newSubscriber.isOpen).toBe(true)
+    expect(newSubscriber.quit).not.toHaveBeenCalled()
+    expect(newSubscriber.destroy).not.toHaveBeenCalled()
+    expect(bus.isUp()).toBe(true)
+  })
+
+  it('重连中（isOpen=true, isReady=false）：stop 不 await quit，直接 destroy 并返回', async () => {
+    const { authMetrics } = createMetrics()
+    const publisher = new FakeRedisClient()
+    const subscriber = new FakeRedisClient()
+    subscriber.quit.mockImplementation(async () => new Promise<void>(() => undefined))
+    const bus = new TestableBus(publisher, subscriber, authMetrics, { emit: vi.fn() })
+    await bus.start()
+
+    // 模拟连接已断、正在重连：isOpen 仍 true（client 未关闭）但 isReady=false
+    subscriber.isReady = false
+    subscriber.isOpen = true
+
+    await deadline(bus.stop(), 500, 'bus.stop(reconnecting)')
+
+    expect(subscriber.quit).not.toHaveBeenCalled()
+    expect(subscriber.destroy).toHaveBeenCalled()
+    expect(bus.isUp()).toBe(false)
+  })
+
+  it('ready 但 quit 挂起：stop 有界超时后 destroy，不永久挂起', async () => {
+    vi.useFakeTimers()
+    try {
+      const { authMetrics } = createMetrics()
+      const publisher = new FakeRedisClient()
+      const subscriber = new FakeRedisClient()
+      subscriber.quit.mockImplementation(async () => new Promise<void>(() => undefined))
+      const bus = new TestableBus(publisher, subscriber, authMetrics, { emit: vi.fn() })
+      await bus.start()
+
+      const stopping = bus.stop()
+      const settled = expect(stopping).resolves.toBeUndefined()
+      await vi.advanceTimersByTimeAsync(AUTH_EVENT_BUS_CLOSE_TIMEOUT_MS)
+      await settled
+
+      expect(subscriber.quit).toHaveBeenCalledOnce()
+      expect(subscriber.destroy).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

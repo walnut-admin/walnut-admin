@@ -413,25 +413,25 @@ describe('准入 observe 指标（K1）：只允许枚举标签', () => {
     expect(success.values).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          labels: { cleanup_job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
           value: 900,
         }),
-        expect.objectContaining({ labels: { job: 'unknown' }, value: 0.001 }),
+        expect.objectContaining({ labels: { cleanup_job: 'unknown' }, value: 0.001 }),
       ]),
     )
     expect(deleted.values).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          labels: { cleanup_job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
           value: 12,
         }),
-        expect.objectContaining({ labels: { job: 'unknown' }, value: 1 }),
+        expect.objectContaining({ labels: { cleanup_job: 'unknown' }, value: 1 }),
       ]),
     )
     expect(duration.values).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          labels: { cleanup_job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
           value: 5,
         }),
       ]),
@@ -439,7 +439,7 @@ describe('准入 observe 指标（K1）：只允许枚举标签', () => {
     expect(failures.values).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          labels: { cleanup_job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
           value: 2,
         }),
       ]),
@@ -447,10 +447,10 @@ describe('准入 observe 指标（K1）：只允许枚举标签', () => {
     expect(dryRun.values).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          labels: { job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
+          labels: { cleanup_job: WalnutAdminConstAppCleanupJob.PURGE_ORPHAN_SESSIONS },
           value: 1,
         }),
-        expect.objectContaining({ labels: { job: 'unknown' }, value: 0 }),
+        expect.objectContaining({ labels: { cleanup_job: 'unknown' }, value: 0 }),
       ]),
     )
 

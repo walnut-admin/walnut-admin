@@ -6,9 +6,12 @@ import type {
   IWalnutAdminEffectiveRoleSelection,
   IWalnutAdminEffectiveRoleUser,
 } from './effective-roles'
-import { Injectable, Logger, Optional } from '@nestjs/common'
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import { ALSRequestService } from '@walnut-server/als'
 import { AppTechCacheAppSettingsService } from '@walnut-server/cache'
+import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
+import { WalnutAdminConstAppEvent } from '@walnut-server/const/app/event'
 import { WalnutAdminConstRoleMode } from '@walnut-server/const/role'
 import { SysUserRepositoryService } from '@walnut-server/identity'
 import { SharedScopeResolverService } from '@walnut-server/scope-resolver'
@@ -82,8 +85,10 @@ function emCacheSegment(em: EntityManager | undefined): string {
 }
 
 @Injectable()
-export class EffectiveRoleLoaderService {
+export class EffectiveRoleLoaderService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(EffectiveRoleLoaderService.name)
+  private readonly eventListeners: Array<{ event: string; listener: (payload?: unknown) => void }> =
+    []
 
   constructor(
     private readonly userRepoService: SysUserRepositoryService,
@@ -91,21 +96,127 @@ export class EffectiveRoleLoaderService {
     private readonly cacheAppSettingsService: AppTechCacheAppSettingsService,
     private readonly scopeResolverService: SharedScopeResolverService,
     @Optional() private readonly alsRequestService?: ALSRequestService,
+    // 写路径同请求失效：Policy Center / setting 变更、授权版本 bump 时清理当前 ALS memo
+    @Optional() private readonly emitter?: EventEmitter2,
   ) {}
 
+  onModuleInit(): void {
+    this.attachRequestMemoInvalidation()
+  }
+
+  onModuleDestroy(): void {
+    this.detachRequestMemoInvalidation()
+  }
+
+  private attachRequestMemoInvalidation(): void {
+    if (this.emitter === undefined || this.eventListeners.length > 0) return
+    const emitter = this.emitter as unknown as {
+      on?: (event: string, listener: (payload?: unknown) => void) => unknown
+    }
+    const on = emitter.on
+    if (typeof on !== 'function') return
+
+    const add = (event: string, listener: (payload?: unknown) => void): void => {
+      this.eventListeners.push({ event, listener })
+      on.call(emitter, event, listener)
+    }
+
+    add(WalnutAdminConstAppEvent.AUTH_POLICY_CHANGED, (payload) => {
+      const key =
+        typeof payload === 'object' && payload !== null
+          ? (payload as { key?: unknown }).key
+          : undefined
+      if (
+        typeof key === 'string' &&
+        key !== '' &&
+        key !== WalnutAdminConstAppSettingKeys.APP_FUNCTIONAL_ROLE
+      ) {
+        return
+      }
+      this.invalidateRequestMemo()
+    })
+
+    add(WalnutAdminConstAppEvent.APP_SETTING_CHANGED, (payload) => {
+      const keys =
+        typeof payload === 'object' && payload !== null
+          ? (payload as { keys?: unknown }).keys
+          : undefined
+      const keyList: readonly unknown[] = Array.isArray(keys) ? (keys as unknown[]) : []
+      if (
+        keyList.length > 0 &&
+        !keyList.includes(WalnutAdminConstAppSettingKeys.APP_FUNCTIONAL_ROLE)
+      ) {
+        return
+      }
+      this.invalidateRequestMemo()
+    })
+
+    add(WalnutAdminConstAppEvent.AUTH_AUTHZ_VERSION_BUMPED, (payload) => {
+      const userId =
+        typeof payload === 'object' && payload !== null
+          ? (payload as { userId?: unknown }).userId
+          : undefined
+      if (typeof userId === 'string' && userId !== '') {
+        this.invalidateRequestMemo(userId)
+      } else {
+        this.invalidateRequestMemo()
+      }
+    })
+  }
+
+  private detachRequestMemoInvalidation(): void {
+    if (this.eventListeners.length === 0) return
+    const emitter = this.emitter as unknown as {
+      off?: (event: string, listener: (payload?: unknown) => void) => unknown
+      removeListener?: (event: string, listener: (payload?: unknown) => void) => unknown
+    }
+    for (const { event, listener } of this.eventListeners) {
+      if (typeof emitter.off === 'function') {
+        emitter.off(event, listener)
+      } else if (typeof emitter.removeListener === 'function') {
+        emitter.removeListener(event, listener)
+      }
+    }
+    this.eventListeners.length = 0
+  }
+
+  /**
+   * 请求级 memo 失效入口：
+   * - 不传 userId：清本请求全部有效角色 memo（Policy Center / setting 变更、整表事件）；
+   * - 传 userId：只清该用户的 memo（用户角色绑定 / 禁用 / 改密等写路径）。
+   * 无 ALS 上下文时 no-op（非请求通道不缓存）。
+   */
+  invalidateRequestMemo(userId?: string): void {
+    const als = this.alsRequestService
+    if (als === undefined || !als.hasActiveContext()) return
+    if (userId === undefined || userId === '') {
+      als.deleteRequestMemoByPrefix('effective-role:')
+      return
+    }
+    als.deleteRequestMemoByPrefix(`effective-role:${userId}:`)
+  }
+
+  /**
+   * 请求级单飞 memo：
+   * - 默认命中已有 Promise（并发同一 key 只打一次库）；
+   * - `bypassRequestCache=true` 强制重新计算，**并把新 Promise 写回 memo**，让本次请求内的
+   *   后续默认调用看到新值（不再保留旧 memo）；失败时删除该 key，允许后续重试。
+   */
   private async withRequestMemo<T>(
     key: string,
     bypass: boolean | undefined,
     factory: () => Promise<T>,
   ): Promise<T> {
     const als = this.alsRequestService
-    if (bypass === true || als === undefined || !als.hasActiveContext()) {
+    if (als === undefined || !als.hasActiveContext()) {
       return factory()
     }
 
-    const existing = als.getRequestMemo<Promise<T>>(key)
-    if (existing !== undefined) {
-      return existing
+    if (bypass !== true) {
+      const existing = als.getRequestMemo<Promise<T>>(key)
+      if (existing !== undefined) {
+        return existing
+      }
     }
 
     const pending = factory()
@@ -124,7 +235,7 @@ export class EffectiveRoleLoaderService {
     userId: string,
     options: Pick<IWalnutAdminUserRoleLoadOptions, 'em' | 'bypassRequestCache'> = {},
   ): Promise<SysUserEntity | null> {
-    const key = `effective-role:user:${emCacheSegment(options.em)}:${userId}`
+    const key = `effective-role:${userId}:user:${emCacheSegment(options.em)}`
     return this.withRequestMemo(key, options.bypassRequestCache, async () =>
       this.userRepoService.findUserByUserId(userId, options.em),
     )
@@ -135,7 +246,7 @@ export class EffectiveRoleLoaderService {
     userId: string,
     options: Pick<IWalnutAdminUserRoleLoadOptions, 'em' | 'bypassRequestCache'> = {},
   ): Promise<string[]> {
-    const key = `effective-role:bound-ids:${emCacheSegment(options.em)}:${userId}`
+    const key = `effective-role:${userId}:bound-ids:${emCacheSegment(options.em)}`
     return this.withRequestMemo(key, options.bypassRequestCache, async () =>
       this.roleRepoService.findRoleIdsByUserId(userId, options.em),
     )
@@ -149,7 +260,7 @@ export class EffectiveRoleLoaderService {
     userId: string,
     options: IWalnutAdminUserRoleLoadOptions = {},
   ): Promise<IWalnutAdminUserRoleContext> {
-    const key = `effective-role:context:${emCacheSegment(options.em)}:${userId}:${options.requestedRealm ?? ''}`
+    const key = `effective-role:${userId}:context:${emCacheSegment(options.em)}:${options.requestedRealm ?? ''}`
     return this.withRequestMemo(key, options.bypassRequestCache, async () => {
       const user = await this.loadUser(userId, options)
       const boundRoleIds = await this.loadBoundRoleIds(userId, options)
@@ -263,7 +374,7 @@ export class EffectiveRoleLoaderService {
     userId: string,
     options: IWalnutAdminEffectiveRoleResolveOptions = {},
   ): Promise<IWalnutAdminEffectiveRoleResolution | null> {
-    const key = `effective-role:resolve:${emCacheSegment(options.em)}:${userId}:${options.requestedRealm ?? ''}:${options.effectiveRoleModeOverride ?? ''}:${options.requireEnabledUser === true ? 'strict' : 'lenient'}:${options.roleModeFallback ?? ''}`
+    const key = `effective-role:${userId}:resolve:${emCacheSegment(options.em)}:${options.requestedRealm ?? ''}:${options.effectiveRoleModeOverride ?? ''}:${options.requireEnabledUser === true ? 'strict' : 'lenient'}:${options.roleModeFallback ?? ''}`
     return this.withRequestMemo(key, options.bypassRequestCache, async () => {
       const context = await this.loadUserRoleContext(userId, options)
 
