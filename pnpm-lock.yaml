@@ -1625,6 +1625,9 @@ importers:
       eslint:
         specifier: 'catalog:'
         version: 10.16.0(jiti@2.7.0)(supports-color@10.2.2)
+      jsdom:
+        specifier: 'catalog:'
+        version: 31.0.1(@noble/hashes@2.2.0)
       rimraf:
         specifier: 'catalog:'
         version: 6.1.4

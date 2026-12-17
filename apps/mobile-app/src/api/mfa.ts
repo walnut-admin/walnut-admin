@@ -2,7 +2,7 @@ import type { components } from '@walnut/api-types'
 import type { MobileHttpClient } from '@/http/fetch-client'
 import type { ExpectedSessionIdentity, SessionStore, StoredAuthSession } from '@/session/session'
 import { AuthRoutes, SystemEndpointRoutes } from '@walnut/contract'
-import { applyAuthResponse } from '@/session/session'
+import { applyAuthResponse, MobileSessionError } from '@/session/session'
 
 /**
  * MFA(TOTP) 第二因子（仅 admin realm 会话有义务 / 权限）。
@@ -39,9 +39,33 @@ export function createMfaApi(deps: {
         data: { code: code.trim(), trusted } satisfies MfaTotpVerifyRequest,
       })
 
-      return applyAuthResponse(deps.store, response, deps.identity, {
-        requireRefreshToken: true,
-      })
+      try {
+        // AuthRefreshEntryGuard 已在服务端换锁旧 RT：轮换响应必须回新 jti，
+        // 不能沿用会话里已被撤销的旧 RT（applyAuthResponse 的 refresh 模式会回落旧值）。
+        if (typeof response?.refreshToken !== 'string' || response.refreshToken === '') {
+          throw new MobileSessionError(
+            'MISSING_REFRESH_TOKEN',
+            'MFA verify response is missing refreshToken (non-browser clients must persist it)',
+          )
+        }
+        const session = applyAuthResponse(deps.store, response, deps.identity, {
+          requireRefreshToken: true,
+        })
+        // 安全存储是异步写队列：MFA 轮换出的 RT 必须先落盘再返回，避免杀进程后旧 RT 已失效。
+        await deps.store.flush()
+        if (deps.store.getSession() === null) {
+          throw new MobileSessionError(
+            'INVALID_TOKEN_PAYLOAD',
+            'MFA verify response could not be persisted to secure storage',
+          )
+        }
+        return session
+      } catch (error) {
+        // 轮换响应残缺 / 串端 / 落盘失败：不留下半截会话（旧 RT 已不可用）。
+        deps.store.clearAuthSession()
+        await deps.store.flush()
+        throw error
+      }
     },
   }
 }

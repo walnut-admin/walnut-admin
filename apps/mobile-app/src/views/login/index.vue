@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { IOtpType } from '@walnut/contract'
-import type { LoginMethod } from './login-flow'
+import type { LoginMethod, LoginStep } from './login-flow'
 import type { MobileAuthCapabilities } from '@/api/capabilities'
 import type { MobileOtpError } from '@/api/otp'
 import type { SecureStorageMode, SecureStorageStatus } from '@/session/secure-storage'
@@ -8,7 +8,15 @@ import type { StoredAuthSession } from '@/session/session'
 import { OtpType } from '@walnut/contract'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { authCapabilitiesApi, deviceApi, mfaApi, opaqueApi, otpApi, sessionApi } from '@/api'
+import {
+  authCapabilitiesApi,
+  deviceApi,
+  mfaApi,
+  opaqueApi,
+  otpApi,
+  sessionApi,
+  sessionStore,
+} from '@/api'
 import { hasTotpChannel } from '@/api/mfa'
 import { isLoginIdentifierValid, OTP_RESEND_SECONDS, toMobileOtpError } from '@/api/otp'
 import {
@@ -24,6 +32,7 @@ import {
   describeOpaqueLoginError,
   MFA_SETUP_REQUIRED_MESSAGE,
   resolveLoginMethodAvailability,
+  resolveMfaVerifyTransition,
   resolvePostLoginMfaDecision,
 } from './login-flow'
 
@@ -46,7 +55,7 @@ const verifyCode = ref('')
 const password = ref('')
 const mfaCode = ref('')
 
-const step = ref<'login' | 'mfa'>('login')
+const step = ref<LoginStep>('login')
 const sending = ref(false)
 const submitting = ref(false)
 const error = ref('')
@@ -302,10 +311,21 @@ async function submitMfa(): Promise<void> {
   submitting.value = true
   try {
     await mfaApi.verifyTotp(mfaCode.value)
+    const transition = resolveMfaVerifyTransition({ ok: true })
+    error.value = transition.error
+    info.value = transition.info
+    if (transition.clearCode) mfaCode.value = ''
     await router.replace({ name: 'home' })
   } catch (reason) {
-    error.value =
-      reason instanceof Error && reason.message ? reason.message : '第二因子验证失败，请重试'
+    const transition = resolveMfaVerifyTransition({
+      ok: false,
+      error: reason,
+      sessionPresent: sessionStore.getSession() !== null,
+    })
+    step.value = transition.step
+    error.value = transition.error
+    info.value = transition.info
+    if (transition.clearCode) mfaCode.value = ''
   } finally {
     submitting.value = false
   }

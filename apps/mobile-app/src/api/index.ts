@@ -6,6 +6,7 @@ import { createDeviceApi } from './device'
 import { createMfaApi } from './mfa'
 import { createOpaqueApi } from './opaque'
 import { createOtpApi } from './otp'
+import { createProfileApi } from './profile'
 import { createQrApi } from './qr'
 import { createSessionApi } from './session'
 
@@ -56,6 +57,9 @@ export const sessionApi = createSessionApi({
   store: sessionStore,
   identity: mobileAppIdentity,
 })
+
+/** 自助资料（app / admin 双域）：个人资料页读取与更新。 */
+export const profileApi = createProfileApi({ client: http })
 
 /** 扫码确认 API：入口按会话 realm 显示，调用本身仍受 fetch-client 的 realm 约束。 */
 export const qrApi = createQrApi({ client: http })

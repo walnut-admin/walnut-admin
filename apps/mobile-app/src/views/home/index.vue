@@ -141,6 +141,15 @@ async function signout(): Promise<void> {
 
     <div class="actions">
       <button
+        type="button"
+        class="secondary"
+        :disabled="busy"
+        data-testid="profile-entry"
+        @click="router.push({ name: 'profile' })"
+      >
+        个人资料
+      </button>
+      <button
         v-if="canScan"
         type="button"
         class="primary"

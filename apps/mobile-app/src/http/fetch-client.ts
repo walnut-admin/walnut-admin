@@ -99,6 +99,24 @@ const UNSIGNED_PATHS: ReadonlySet<string> = new Set([
   SystemEndpointRoutes.DEVICE_INITIAL,
 ])
 
+/**
+ * 需要随请求带 `x-refresh-token`（RT jti）的端点（对齐 miniapp REFRESH_TOKEN_URLS）：
+ *   · refresh / signout：body RT 仍是协议真源，同时带 header 保持原生端通道一致；
+ *   · 第二因子验证三端点：服务端 `AuthRefreshEntryGuard` 在轮换前校验并换锁 RT 行，
+ *     原生端没有 cookie jar，必须走 `x-refresh-token` header。
+ */
+const REFRESH_TOKEN_PATHS: ReadonlySet<string> = new Set([
+  AuthRoutes.REFRESH,
+  AuthRoutes.SIGNOUT,
+  AuthRoutes.MFA_VERIFY,
+  SystemEndpointRoutes.USER_MFA_TOTP_VERIFY,
+  SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_VERIFY,
+])
+
+function isRefreshTokenPath(path: string): boolean {
+  return REFRESH_TOKEN_PATHS.has(splitPathAndQuery(path).path)
+}
+
 /** CAP challenge / redeem 自身不参与 CAP 重试（避免求解递归） */
 const CAP_BYPASS_PATHS: ReadonlySet<string> = new Set([
   SecurityRoutes.CAP_CHALLENGE,
@@ -232,6 +250,12 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
       }
 
       const session = store.getSession()
+
+      // RT jti 只发给换新 AT / 撤会话 / 第二因子验证（AuthRefreshEntryGuard 入口闸）
+      // 的端点，避免刷新凭据出现在无关请求的日志里。
+      if (session !== null && session.refreshToken !== '' && isRefreshTokenPath(path)) {
+        headers[WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN] = session.refreshToken
+      }
 
       if (data !== undefined) {
         headers['Content-Type'] = 'application/json'

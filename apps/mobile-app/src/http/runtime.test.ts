@@ -3,13 +3,15 @@ import { Buffer } from 'node:buffer'
 import { createHmac } from 'node:crypto'
 import { createServer } from 'node:http'
 import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createDeviceApi } from '@/api/device'
+import { createMfaApi } from '@/api/mfa'
 import { createOtpApi } from '@/api/otp'
 import { createSessionApi } from '@/api/session'
 import { accessTokenFor } from '@/http/__tests__/test-utils'
 import { createSessionStore } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
+import { resolveMfaVerifyTransition } from '@/views/login/login-flow'
 import { MobileRealmEndpointError } from './clientType'
 import { createFetchHttpClient } from './fetch-client'
 
@@ -79,6 +81,7 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
   let baseURL: string
   const requests: RuntimeRequest[] = []
   const realmByRefreshToken = new Map<string, RuntimeRealm>()
+  const currentRtByRealm = new Map<RuntimeRealm, string>()
 
   beforeAll(async () => {
     server = createServer(async (req, res) => {
@@ -117,6 +120,7 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
         const realm = realmFromIdentifier(verifyBody?.identifier)
         const refreshToken = `rt-login-${realm}`
         realmByRefreshToken.set(refreshToken, realm)
+        currentRtByRealm.set(realm, refreshToken)
         sendJson(res, {
           code: 20000,
           msg: 'ok',
@@ -157,7 +161,53 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
         sendJson(res, {
           code: 20000,
           msg: 'ok',
-          data: { totpBound: false, webauthnBound: false },
+          data: [{ type: 'totp', enabled: true }],
+        })
+        return
+      }
+
+      if (record.method === 'POST' && path === '/w/v1/system/user/mfa/totp/verify') {
+        if (!verifyNativeSignature(record)) {
+          sendJson(res, { code: 40112, msg: 'invalid signature', data: null }, 401)
+          return
+        }
+        const auth = header(record.headers, 'authorization')
+        const sentJti = header(record.headers, 'x-refresh-token')
+        const verifyBody = body as { code?: string; trusted?: boolean } | undefined
+        // 入口闸（AuthRefreshEntryGuard）语义：AT 必须带当前 RT jti（原生端走 header）。
+        if (
+          !auth.startsWith('Bearer ') ||
+          sentJti === '' ||
+          sentJti !== currentRtByRealm.get('admin')
+        ) {
+          sendJson(res, { code: 40102, msg: 'refresh token expired', data: null }, 401)
+          return
+        }
+        if (verifyBody?.code === '000000') {
+          // 模拟验证前 RT 行失效（撤销 / 过期）：入口闸回 40102，fetch-client 清态。
+          sendJson(res, { code: 40102, msg: 'refresh token expired', data: null }, 401)
+          return
+        }
+        if (verifyBody?.code === '111111') {
+          sendJson(res, { code: 40115, msg: 'mfa verify failed', data: null }, 401)
+          return
+        }
+        const rotated = 'rt-mfa-rotated'
+        currentRtByRealm.set('admin', rotated)
+        realmByRefreshToken.set(rotated, 'admin')
+        sendJson(res, {
+          code: 20000,
+          msg: 'ok',
+          data: {
+            accessToken: accessTokenFor({
+              clientType: 'mobile-app',
+              realm: 'admin',
+              userName: 'admin-user',
+              expSeconds: RUNTIME_EXP_SECONDS,
+            }),
+            refreshToken: rotated,
+            clientType: 'mobile-app',
+          },
         })
         return
       }
@@ -167,6 +217,7 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
         const realm = realmByRefreshToken.get(refreshToken) ?? 'app'
         const rotated = `rt-rotated-from-${refreshToken || 'none'}`
         realmByRefreshToken.set(rotated, realm)
+        currentRtByRealm.set(realm, rotated)
         sendJson(res, {
           code: 20000,
           msg: 'ok',
@@ -212,6 +263,7 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
   it('admin realm：设备登记 → OTP → 签名业务请求 → body RT 刷新 → 登出', async () => {
     requests.length = 0
     realmByRefreshToken.clear()
+    currentRtByRealm.clear()
     const storage = createMemoryStorage()
     const store = createSessionStore(storage)
     const client = createFetchHttpClient({
@@ -275,6 +327,7 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
   it('app realm：OTP 登录固定 mobile-app 端，MFA 自助端点可用，body RT 刷新可用', async () => {
     requests.length = 0
     realmByRefreshToken.clear()
+    currentRtByRealm.clear()
     const store = createSessionStore(createMemoryStorage())
     const client = createFetchHttpClient({
       baseURL,
@@ -299,10 +352,9 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     expect(verifyBody.identifier).toBe('13800138000')
     expect(store.getSession()?.userName).toBe('app-user')
 
-    await expect(client.get({ url: '/auth/mfa/status' })).resolves.toEqual({
-      totpBound: false,
-      webauthnBound: false,
-    })
+    await expect(client.get({ url: '/auth/mfa/status' })).resolves.toEqual([
+      { type: 'totp', enabled: true },
+    ])
     expect(requests.filter((request) => request.url === '/w/v1/auth/mfa/status')).toHaveLength(1)
     const requestCountAfterMfa = requests.length
 
@@ -314,5 +366,61 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
 
     await client.refresh()
     expect(store.getSession()?.refreshToken).toBe('rt-rotated-from-rt-login-app')
+  })
+
+  it('admin realm MFA verify：真实 HTTP 带 x-refresh-token 轮换 RT；40102 清态并退回登录步骤', async () => {
+    requests.length = 0
+    realmByRefreshToken.clear()
+    currentRtByRealm.clear()
+    const flush = vi.fn(async () => undefined)
+    const store = createSessionStore({ ...createMemoryStorage(), flush })
+    const client = createFetchHttpClient({
+      baseURL,
+      sessionStore: store,
+      language: () => 'zh_CN',
+    })
+    const identity = { clientType: 'mobile-app' } as const
+    const device = createDeviceApi({ client, store })
+    const otp = createOtpApi({ client, store, identity, device })
+    const mfa = createMfaApi({ client, store, identity })
+
+    await otp.login({ type: 'email', identifier: 'admin@example.com', verifyCode: '123456' })
+    expect(store.getSession()?.refreshToken).toBe('rt-login-admin')
+    const flushCallsAfterLogin = flush.mock.calls.length
+
+    const updated = await mfa.verifyTotp('123456', true)
+    expect(updated.refreshToken).toBe('rt-mfa-rotated')
+    expect(store.getSession()?.refreshToken).toBe('rt-mfa-rotated')
+    expect(store.getSession()?.sessionKey).toBe('runtime-session-key')
+    expect(flush.mock.calls.length).toBeGreaterThan(flushCallsAfterLogin)
+
+    const verifyCall = requests.find(
+      (request) => request.url === '/w/v1/system/user/mfa/totp/verify',
+    )!
+    expect(header(verifyCall.headers, 'x-refresh-token')).toBe('rt-login-admin')
+    expect(header(verifyCall.headers, 'cookie')).toBe('')
+    expect(header(verifyCall.headers, 'x-sign-mode')).toBe('native')
+    expect(verifyCall.body).toEqual({ code: '123456', trusted: true })
+
+    // 验证失败（40115）：保留会话，留在 MFA 步骤重试。
+    const failedCode = await mfa.verifyTotp('111111').catch((error: unknown) => error)
+    expect(failedCode).toMatchObject({ code: 40115 })
+    expect(store.getSession()?.refreshToken).toBe('rt-mfa-rotated')
+    expect(
+      resolveMfaVerifyTransition({ ok: false, error: failedCode, sessionPresent: true }).step,
+    ).toBe('mfa')
+
+    // 入口闸 40102：fetch-client 清掉 AT/RT，登录页状态机退回登录步骤（不停在不可达 MFA 页）。
+    const expired = await mfa.verifyTotp('000000').catch((error: unknown) => error)
+    expect(expired).toMatchObject({ code: 40102 })
+    expect(store.getSession()).toBeNull()
+    expect(flush.mock.calls.length).toBeGreaterThan(flushCallsAfterLogin + 1)
+    const transition = resolveMfaVerifyTransition({
+      ok: false,
+      error: expired,
+      sessionPresent: store.getSession() !== null,
+    })
+    expect(transition.step).toBe('login')
+    expect(transition.error).toContain('重新登录')
   })
 })

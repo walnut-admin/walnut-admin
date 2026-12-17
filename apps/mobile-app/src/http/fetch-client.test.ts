@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto'
-import { AuthRoutes } from '@walnut/contract'
+import { AuthRoutes, SystemEndpointRoutes, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { describe, expect, it, vi } from 'vitest'
 import { createSessionStore, getSessionRealm } from '@/session/session'
@@ -417,6 +417,68 @@ describe('fetch-client：body RT 与刷新', () => {
   })
 })
 
+describe('fetch-client：x-refresh-token（MFA verify / AuthRefreshEntryGuard 入口闸）', () => {
+  it('第二因子验证三端点与 refresh/signout 带 RT jti；普通请求与状态查询不带', async () => {
+    const { store } = createTestStore({
+      realm: 'admin',
+      withSession: true,
+      refreshToken: 'rt-jti-1',
+    })
+    const { client, calls } = createClient(store, ({ url }) =>
+      url.includes('/security/sign/miniapp/key')
+        ? jsonResponse(success(signKeyPayload()))
+        : jsonResponse(success(true)),
+    )
+
+    await client.get({ url: '/system/locale/message/zh_CN' })
+    await client.get({ url: AuthRoutes.MFA_STATUS })
+    await client.post({ url: AuthRoutes.MFA_VERIFY, data: { trusted: false } })
+    await client.post({
+      url: SystemEndpointRoutes.USER_MFA_TOTP_VERIFY,
+      data: { code: '123456', trusted: false },
+    })
+    await client.post({
+      url: SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_VERIFY,
+      data: { trusted: false },
+    })
+    await client.post({ url: AuthRoutes.REFRESH, data: { refreshToken: 'rt-jti-1' } })
+    await client.post({ url: AuthRoutes.SIGNOUT, data: { refreshToken: 'rt-jti-1' } })
+
+    const rtHeader = (url: string) =>
+      headerOf(
+        calls.find((call) => call.url.endsWith(url))!,
+        WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN,
+      )
+
+    expect(rtHeader('/system/locale/message/zh_CN')).toBeUndefined()
+    expect(rtHeader(AuthRoutes.MFA_STATUS)).toBeUndefined()
+    expect(rtHeader(AuthRoutes.MFA_VERIFY)).toBe('rt-jti-1')
+    expect(rtHeader(SystemEndpointRoutes.USER_MFA_TOTP_VERIFY)).toBe('rt-jti-1')
+    expect(rtHeader(SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_VERIFY)).toBe('rt-jti-1')
+    expect(rtHeader(AuthRoutes.REFRESH)).toBe('rt-jti-1')
+    expect(rtHeader(AuthRoutes.SIGNOUT)).toBe('rt-jti-1')
+
+    // MFA verify 的 body 不变（RT 在 header，不在 body）。
+    expect(bodyOf(calls.find((call) => call.url.endsWith(AuthRoutes.MFA_VERIFY))!)).toEqual({
+      trusted: false,
+    })
+  })
+
+  it('会话没有 RT 时不发送空的 x-refresh-token', async () => {
+    const { store } = createTestStore({ realm: 'admin', withSession: true, refreshToken: '' })
+    const { client, calls } = createClient(store, ({ url }) =>
+      url.includes('/security/sign/miniapp/key')
+        ? jsonResponse(success(signKeyPayload()))
+        : jsonResponse(success(true)),
+    )
+
+    await client.post({ url: SystemEndpointRoutes.USER_MFA_TOTP_VERIFY, data: { code: '123456' } })
+
+    const call = calls.find((item) => item.url.endsWith(SystemEndpointRoutes.USER_MFA_TOTP_VERIFY))!
+    expect(headerOf(call, WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN)).toBeUndefined()
+  })
+})
+
 describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
   it('40109 先 best-effort signout（body RT）再清本地', async () => {
     const { store } = createTestStore({ realm: 'admin', withSession: true })
@@ -541,6 +603,30 @@ describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
 
     expect(store.getSession()).toBeNull()
     expect(flush).toHaveBeenCalled()
+  })
+
+  it('mfa verify 返回 40102：清会话并 await flush（登录页据此退回登录步骤）', async () => {
+    const { store, flush } = createFlushStore({ realm: 'admin' })
+    const cleared = vi.fn()
+    const { client } = createClient(
+      store,
+      ({ url }) =>
+        url.includes('/security/sign/miniapp/key')
+          ? jsonResponse(success(signKeyPayload()))
+          : jsonResponse(failure(40102, 'refresh token expired'), 401),
+      cleared,
+    )
+
+    await expect(
+      client.post({
+        url: SystemEndpointRoutes.USER_MFA_TOTP_VERIFY,
+        data: { code: '123456', trusted: false },
+      }),
+    ).rejects.toMatchObject({ code: 40102 })
+
+    expect(store.getSession()).toBeNull()
+    expect(flush).toHaveBeenCalled()
+    expect(cleared).toHaveBeenCalledWith('expired')
   })
 
   it('失败响应包成 FetchHttpError（带业务码与文案）', async () => {

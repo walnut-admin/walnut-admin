@@ -56,11 +56,16 @@ OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫�
 - CAP / Sign 预认证：服务端按「声明 native + device verified」走原生策略；本端**不实现
   cap.js 求解**，也不伪造 DEVICE_ID cookie。设备登记走匿名
   `POST /system/device/initial`，`d1_...` 落本地后跨会话复用。
-- RT 只在 `/auth/refresh` / `/auth/signout` 的 **body** 回传（`{ refreshToken }`），
-  不进 URL / 日志。401 分流：40101/40120 刷新一次；40112/40113 重签一次；
-  40109/40121/40123/40124/40102 清本地会话（40109/40121 先 best-effort 撤服务端 RT）；
+- RT 主要在 `/auth/refresh` / `/auth/signout` 的 **body** 回传（`{ refreshToken }`），
+  不进 URL / 日志；`x-refresh-token` header 同时随 refresh / signout 与三个 MFA verify
+  端点发送（服务端 `AuthRefreshEntryGuard` 的 RT 入口闸，对齐 miniapp）。401 分流：
+  40101/40120 刷新一次；40112/40113 重签一次；40109/40121/40123/40124/40102 清本地会话
+  （40109/40121 先 best-effort 撤服务端 RT）；MFA 步骤遇到 40102 退回登录步骤并提示重新登录；
   **40122 是载体 / 能力拒绝（例如 app 会话访问 admin 端点，或端策略 `status=false`），保留
   会话与 signKey**；40114/40115 留给登录页的 MFA 步骤。
+- 个人资料：首页「个人资料」入口进入 `/profile`，读取 / 更新 `/system/user/me/profile`
+  （昵称 / 简介 / 年龄 1-150 / 头像地址，按 contract 常量本地校验）；MFA 验证轮换出的
+  RT 先 `await store.flush()` 落盘再返回。
 - 启动恢复 / 刷新 / signKey / 401 分流都不依赖构建 target：只校验 AT 的 clientType
   与过期状态，realm 从 AT 读。
 - 会话持久化：AT/RT/sessionKey/userName 一个 JSON 包（`WALNUT_MOBILE_APP_SESSION`），

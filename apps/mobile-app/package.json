@@ -42,6 +42,7 @@
     "@walnut/vitest-config": "workspace:*",
     "cross-env": "catalog:",
     "eslint": "catalog:",
+    "jsdom": "catalog:",
     "rimraf": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",

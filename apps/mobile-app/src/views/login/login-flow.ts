@@ -1,6 +1,7 @@
 import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
 import type { MobileAuthCapabilities } from '@/api/capabilities'
 import type { MobileOpaqueError } from '@/api/opaque'
+import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { isOpaqueLoginEnabled } from '@/api/capabilities'
 import { toMobileOpaqueError } from '@/api/opaque'
 
@@ -91,4 +92,71 @@ export function resolvePostLoginMfaDecision(
   if (payload.mfaSetup === true && payload.mfaVerified !== true) return 'verify'
   if (payload.mfaSetup === false && payload.mfaSetupRequired === true) return 'setup-required'
   return 'home'
+}
+
+/** 登录页步骤：主登录表单 / 第二因子验证。 */
+export type LoginStep = 'login' | 'mfa'
+
+export const MFA_SESSION_ENDED_MESSAGE = '登录会话已失效，请重新登录后再完成两步验证。'
+
+/** 会清空本地会话、令 MFA 步骤不可达的终态业务码（与 fetch-client 的 TERMINAL_AUTH_CODES 对齐）。 */
+const MFA_SESSION_TERMINAL_HTTP_CODES: ReadonlySet<number> = new Set([
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED,
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH,
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_MISMATCH,
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED,
+  WalnutAdminConstAppResponseCode.UNAUTHORIZED_RT_REUSE_DETECTED,
+])
+
+export interface MfaVerifyTransitionInput {
+  ok: boolean
+  error?: unknown
+  /** 失败后本地会话是否仍存在（fetch-client 对终态 401 / 40109 会清态）。 */
+  sessionPresent?: boolean
+}
+
+export interface MfaVerifyTransition {
+  step: LoginStep
+  navigateTo: 'home' | null
+  error: string
+  info: string
+  clearCode: boolean
+}
+
+function httpErrorCodeOf(error: unknown): number | null {
+  if (error === null || typeof error !== 'object' || !('code' in error)) return null
+  const code = (error as { code?: unknown }).code
+  return typeof code === 'number' && Number.isFinite(code) ? code : null
+}
+
+/**
+ * 登录页 MFA 步骤的状态迁移：成功清输入回首页；非终态失败留在 MFA 可重试；
+ * 终态失败（40102/40109/40121/40123/40124 或本地会话已清）退回登录步骤并提示，
+ * 避免停在「后续请求全部 401」的不可达 MFA 页面。
+ */
+export function resolveMfaVerifyTransition(input: MfaVerifyTransitionInput): MfaVerifyTransition {
+  if (input.ok) {
+    return { step: 'mfa', navigateTo: 'home', error: '', info: '', clearCode: true }
+  }
+
+  const httpCode = httpErrorCodeOf(input.error)
+  const sessionEnded =
+    input.sessionPresent === false ||
+    (httpCode !== null && MFA_SESSION_TERMINAL_HTTP_CODES.has(httpCode))
+
+  if (sessionEnded) {
+    return {
+      step: 'login',
+      navigateTo: null,
+      error: MFA_SESSION_ENDED_MESSAGE,
+      info: '',
+      clearCode: true,
+    }
+  }
+
+  const message =
+    input.error instanceof Error && input.error.message !== ''
+      ? input.error.message
+      : '第二因子验证失败，请重试'
+  return { step: 'mfa', navigateTo: null, error: message, info: '', clearCode: false }
 }
