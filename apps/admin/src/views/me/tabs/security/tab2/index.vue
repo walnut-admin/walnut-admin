@@ -450,6 +450,10 @@ onBeforeMount(onInit)
   </n-list>
 
   <TotpModal ref="totpModalRef" @success="onInit" />
-  <RegenerateBackupCodesModal ref="regenerateBackupCodesModalRef" @success="onInit" />
+  <RegenerateBackupCodesModal
+    ref="regenerateBackupCodesModalRef"
+    :visitor-only="visitorOnly"
+    @success="onInit"
+  />
   <WebauthnModal ref="webauthnModalRef" @success="onInit" />
 </template>

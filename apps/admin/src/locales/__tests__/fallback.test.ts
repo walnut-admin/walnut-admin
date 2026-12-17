@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h } from 'vue'
 import { AppI18n, installI18n } from '@/locales/index'
 import {
@@ -73,6 +73,27 @@ describe('fallback i18n 兜底与插值（REV-CLIENT-02）', () => {
 })
 
 describe('useAppFallbackI18n().tr 参数传递', () => {
+  // AppI18n() 是模块级单例：isolate:false 下改完 locale / messages 必须还原，
+  // 否则会泄漏到同一 worker 后续测试文件（tr 命中假 key / 语言错乱）。
+  const i18n = AppI18n()
+  const originalLocale = i18n.global.locale.value
+  const originalMessages = JSON.parse(JSON.stringify(i18n.global.messages.value)) as Record<
+    string,
+    unknown
+  >
+
+  afterEach(() => {
+    for (const locale of Object.keys(i18n.global.messages.value)) {
+      if (!(locale in originalMessages)) {
+        i18n.global.setLocaleMessage(locale, {})
+      }
+    }
+    for (const [locale, messages] of Object.entries(originalMessages)) {
+      i18n.global.setLocaleMessage(locale, messages as Record<string, never>)
+    }
+    i18n.global.locale.value = originalLocale
+  })
+
   /**
    * 真实 vue-i18n 实例 + setup 上下文（不 mock 共享的 @/locales/index —— 共享 vitest 预设
    * `isolate:false` 下，其他测试先求值过该模块时 vi.mock 不会生效，测试顺序一变就红）。

@@ -1,9 +1,7 @@
 import type { SystemUserProfileUpdateRequest } from '@/api/system/user_me'
 
-/** 本页提交的 profile 载荷（age 为 AU-19 新增展示字段；生成类型更新前先本地扩展） */
-export type SelfServiceProfileUpdatePayload = SystemUserProfileUpdateRequest & {
-  age?: number | null
-}
+/** 本页提交的 profile 载荷（生成类型已含 age，不再本地扩展） */
+export type SelfServiceProfileUpdatePayload = SystemUserProfileUpdateRequest
 
 export interface SelfServiceProfileForm {
   nickName: string

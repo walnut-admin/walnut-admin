@@ -57,11 +57,6 @@ export const SELF_SERVICE_TEXTS = {
   identityIdentifier: ['app.selfService.identity.identifier', '账号标识', 'Identifier'],
   identityCode: ['app.selfService.identity.code', '验证码', 'Verification code'],
   identitySendCode: ['app.selfService.identity.sendCode', '发送验证码', 'Send code'],
-  identityCodeSent: [
-    'app.selfService.identity.codeSent',
-    '验证码已发送，请查收。',
-    'Verification code sent.',
-  ],
   identityBindSubmit: ['app.selfService.identity.bindSubmit', '确认绑定', 'Confirm link'],
   identityBindSuccess: [
     'app.selfService.identity.bindSuccess',
@@ -374,6 +369,23 @@ export const SELF_SERVICE_TEXTS = {
 } as const satisfies Record<string, readonly [string, string, string]>
 
 export type SelfServiceTextKey = keyof typeof SELF_SERVICE_TEXTS
+
+/**
+ * 身份绑定发码提示：`/identity/check` 防枚举后恒接受且对已占用/已绑定标识不发码，
+ * 文案必须条件式（不能声称「验证码已发送」）。暂走 `tr` 本地兜底（key 未入 seed 前
+ * 不用服务端旧 `codeSent` 文案；待 sys_locale 补 key 后自动切换）。
+ */
+export const IDENTITY_CODE_REQUESTED_TR = [
+  'app.selfService.identity.codeRequested',
+  '若该标识可绑定，验证码将发送至该标识，请查收。',
+  'If this identifier can be linked, a verification code will be sent to it.',
+] as const
+
+export const IDENTITY_CODE_HINT_TR = [
+  'app.selfService.identity.codeHint',
+  '验证码仅发送至可绑定的邮箱/手机号；若未收到，请确认该标识是否已被占用或已绑定。',
+  'A code is only sent to a linkable email/phone. If it does not arrive, check whether the identifier is already in use or linked.',
+] as const
 
 export function useSelfServiceText() {
   const { tr, locale } = useAppFallbackI18n()

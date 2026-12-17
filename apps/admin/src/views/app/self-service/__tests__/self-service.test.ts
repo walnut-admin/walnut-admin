@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SELF_SERVICE_TEXTS } from '../messages'
+import { IDENTITY_CODE_HINT_TR, IDENTITY_CODE_REQUESTED_TR, SELF_SERVICE_TEXTS } from '../messages'
 import {
   buildProfileUpdatePayload,
   createSelfServiceProfileForm,
@@ -53,6 +53,20 @@ describe('app self-service pure helpers', () => {
       expect(zh, `${key} zh`).toBeTruthy()
       expect(en, `${key} en`).toBeTruthy()
     }
+  })
+
+  it('identity check 文案条件式表述，不声称验证码一定已发送', () => {
+    const [i18nKey, zh, en] = IDENTITY_CODE_REQUESTED_TR
+    // 旧 key 在 seed 里是「验证码已发送」；新 key 走本地兜底，不命中旧 seed 文案
+    expect(i18nKey).not.toBe('app.selfService.identity.codeSent')
+    expect(SELF_SERVICE_TEXTS).not.toHaveProperty('identityCodeSent')
+    expect(zh).toContain('可绑定')
+    expect(zh).not.toContain('已发送')
+    expect(en).toContain('If this identifier can be linked')
+    expect(en).not.toMatch(/\bsent\./)
+
+    expect(IDENTITY_CODE_HINT_TR[1]).toContain('占用')
+    expect(IDENTITY_CODE_HINT_TR[2]).toContain('already in use')
   })
 })
 

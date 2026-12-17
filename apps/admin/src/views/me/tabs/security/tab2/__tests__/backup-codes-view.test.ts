@@ -53,6 +53,9 @@ describe('mfaBackupCodesView（一次性备用码展示）', () => {
     const onCopy = vi.fn()
     const onDownload = vi.fn()
     const onDone = vi.fn()
+    const consoleSpies = ['log', 'info', 'warn', 'error', 'debug'].map((method) =>
+      vi.spyOn(console, method as 'log').mockImplementation(() => {}),
+    )
     mount({ onCopy, onDownload, onDone })
 
     const click = async (testId: string) => {
@@ -69,5 +72,12 @@ describe('mfaBackupCodesView（一次性备用码展示）', () => {
     expect(onCopy).toHaveBeenCalledOnce()
     expect(onDownload).toHaveBeenCalledOnce()
     expect(onDone).toHaveBeenCalledOnce()
+
+    for (const spy of consoleSpies) {
+      const logged = spy.mock.calls.flat().map(String).join(' ')
+      expect(logged).not.toContain('AAAA-BBBB-CCCC')
+      expect(logged).not.toContain('DDDD-EEEE-FFFF')
+      spy.mockRestore()
+    }
   })
 })

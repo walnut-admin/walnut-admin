@@ -7,9 +7,6 @@ import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { authMfaTotpRegenerateBackupCodesAPI } from '@/api/auth/mfa'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
 import { useAppFallbackI18n } from '@/locales/fallback'
-import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
-import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
-import { isVisitorOnlyUser } from '@/utils/auth/visitor'
 import ReauthModal from '@/views/error/MfaRequired/reauthModal.vue'
 import BackupCodesView from './BackupCodesView.vue'
 import { canSubmitBackupCodesProof, runRegenerateBackupCodesSubmit } from './mfa-actions'
@@ -18,11 +15,17 @@ defineOptions({
   name: 'WMeTabSecurityTab2RegenerateBackupCodes',
 })
 
+const props = withDefaults(
+  defineProps<{
+    /** 只读访客由父级注入（不直接依赖 store，便于组件测试与单一数据源） */
+    visitorOnly?: boolean
+  }>(),
+  { visitorOnly: false },
+)
+
 const emits = defineEmits<{ success: [] }>()
 
 const { tr } = useAppFallbackI18n()
-const userStoreProfile = useAppStoreUserProfile()
-const userStorePermission = useAppStoreUserPermission()
 const reauthModalRef = useTemplateRef<InstanceType<typeof ReauthModal>>('reauthModalRef')
 const proofInputRef = useTemplateRef<InputInst>('proofInputRef')
 
@@ -39,9 +42,7 @@ const reauthToken = ref('')
 const proofCode = ref('')
 const backupCodes = ref<string[]>([])
 
-const visitorOnly = computed(() =>
-  isVisitorOnlyUser(userStoreProfile.profile, userStorePermission.permissions),
-)
+const visitorOnly = computed(() => props.visitorOnly)
 
 const canSubmit = computed(
   () =>

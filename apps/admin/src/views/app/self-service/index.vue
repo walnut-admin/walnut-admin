@@ -43,6 +43,7 @@ import { getMfaStatusAPI, updateProfileAPI } from '@/api/system/user_me'
 import { updatePreferenceBasicAPI, updateThemePreferenceAPI } from '@/api/system/user_preference'
 import { useAppConfirm } from '@/hooks/component/useConfirm'
 import { useAppMsgSuccess } from '@/hooks/component/useMessage'
+import { useAppFallbackI18n } from '@/locales/fallback'
 import { useAppI18n } from '@/locales/index'
 import { useAppStoreLocale } from '@/store/modules/app/app-locale'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
@@ -61,12 +62,16 @@ import {
   runRevokeAllAction,
   runRevokeSessionAction,
 } from '@/views/me/tabs/security/tab3/session-model'
-import { useSelfServiceText } from './messages'
+import { IDENTITY_CODE_HINT_TR, IDENTITY_CODE_REQUESTED_TR, useSelfServiceText } from './messages'
+import { createSelfServiceProfileForm, resolveSelfServiceTotpStatusControl } from './self-service'
 import {
-  buildProfileUpdatePayload,
-  createSelfServiceProfileForm,
-  resolveSelfServiceTotpStatusControl,
-} from './self-service'
+  readSelfServiceActionErrorMessage,
+  runSelfServiceIdentityBind,
+  runSelfServiceIdentitySendCode,
+  runSelfServiceOAuthUnbind,
+  runSelfServiceProfileSave,
+  runSelfServiceTotpToggle,
+} from './self-service-actions'
 import {
   resolveSelfServicePasswordMode,
   resolveSelfServicePasswordStatusKey,
@@ -85,6 +90,7 @@ defineOptions({
 
 const { t } = useSelfServiceText()
 const { t: tGlobal } = useAppI18n()
+const { tr } = useAppFallbackI18n()
 
 const userStoreProfile = useAppStoreUserProfile()
 const userStorePermission = useAppStoreUserPermission()
@@ -114,29 +120,30 @@ const profileSaving = ref(false)
 const profileError = ref('')
 
 const onSaveProfile = withErrorBoundary('AppSelfService.onSaveProfile', async () => {
-  if (readOnly.value || !canUpdateProfile.value || profileSaving.value) return
+  const result = await runSelfServiceProfileSave({
+    readOnly: readOnly.value,
+    canUpdateProfile: canUpdateProfile.value,
+    busy: profileSaving.value,
+    form: profileForm,
+    update: updateProfileAPI,
+    refresh: () => userStoreProfile.getProfile(),
+    onStart: () => {
+      profileSaving.value = true
+      profileError.value = ''
+    },
+    onSuccess: () => {
+      useAppMsgSuccess(t('profileSaved'))
+    },
+    onFailure: () => {
+      profileError.value = t('profileSaveFailed')
+    },
+    onFinish: () => {
+      profileSaving.value = false
+    },
+  })
 
-  if (
-    profileForm.age !== null &&
-    (!Number.isInteger(profileForm.age) ||
-      profileForm.age < USER_AGE_MIN ||
-      profileForm.age > USER_AGE_MAX)
-  ) {
+  if (result === 'invalid') {
     profileError.value = t('ageRange', { min: USER_AGE_MIN, max: USER_AGE_MAX })
-    return
-  }
-
-  profileSaving.value = true
-  profileError.value = ''
-
-  try {
-    await updateProfileAPI(buildProfileUpdatePayload(profileForm))
-    useAppMsgSuccess(t('profileSaved'))
-    await userStoreProfile.getProfile()
-  } catch {
-    profileError.value = t('profileSaveFailed')
-  } finally {
-    profileSaving.value = false
   }
 })
 
@@ -159,19 +166,6 @@ const oauthBindings = ref<SystemUserIdentityOAuthItem[]>([])
 const oauthLoading = ref(false)
 const oauthError = ref('')
 const oauthUnbinding = ref<string | null>(null)
-
-function readActionErrorMessage(error: unknown, fallback: string): string {
-  const value = error as
-    | {
-        msg?: unknown
-        message?: unknown
-        response?: { data?: { msg?: unknown; message?: unknown } }
-      }
-    | undefined
-  const candidate =
-    value?.msg ?? value?.response?.data?.msg ?? value?.message ?? value?.response?.data?.message
-  return typeof candidate === 'string' && candidate.trim() !== '' ? candidate : fallback
-}
 
 async function loadIdentityStatus() {
   if (identityLoading.value) return
@@ -211,51 +205,68 @@ function openIdentityBind(type: LinkableIdentityType) {
 }
 
 async function onSendIdentityCode() {
-  if (readOnly.value || identitySending.value || identityBinding.value) return
-  const identifier = identityIdentifier.value.trim()
-  if (identifier === '') {
-    identityModalError.value = t('identityBindFailed')
-    return
-  }
+  const result = await runSelfServiceIdentitySendCode({
+    readOnly: readOnly.value,
+    busy: identitySending.value || identityBinding.value,
+    type: identityModalType.value,
+    identifier: identityIdentifier.value,
+    sendCode: async ({ type, identifier }) =>
+      await checkUserIdentityAPI(type, 'login', { identifier }),
+    onStart: () => {
+      identitySending.value = true
+      identityModalError.value = ''
+    },
+    onSent: () => {
+      identityStep.value = 'code'
+      // check 返回统一接受（防枚举）：对已占用/已绑定目标不发码，文案保持条件式。
+      useAppMsgSuccess(tr(...IDENTITY_CODE_REQUESTED_TR))
+    },
+    onFailure: (error) => {
+      identityModalError.value = readSelfServiceActionErrorMessage(error, t('identityBindFailed'))
+    },
+    onFinish: () => {
+      identitySending.value = false
+    },
+  })
 
-  identitySending.value = true
-  identityModalError.value = ''
-  try {
-    await checkUserIdentityAPI(identityModalType.value, 'login', { identifier })
-    identityStep.value = 'code'
-    useAppMsgSuccess(t('identityCodeSent'))
-  } catch (error) {
-    identityModalError.value = readActionErrorMessage(error, t('identityBindFailed'))
-  } finally {
-    identitySending.value = false
+  if (result === 'invalid') {
+    identityModalError.value = t('identityBindFailed')
   }
 }
 
 async function onConfirmIdentityBind() {
-  if (readOnly.value || identityBinding.value) return
-  const identifier = identityIdentifier.value.trim()
-  const verifyCode = identityCode.value.trim()
-  if (identifier === '' || verifyCode === '') {
-    identityModalError.value = t('identityBindFailed')
-    return
-  }
+  const result = await runSelfServiceIdentityBind({
+    readOnly: readOnly.value,
+    busy: identityBinding.value,
+    type: identityModalType.value,
+    identifier: identityIdentifier.value,
+    verifyCode: identityCode.value,
+    bind: async ({ type, identifier, verifyCode, setAsSecurity }) =>
+      await bindUserIdentityAPI(type, 'login', {
+        identifier,
+        verifyCode,
+        // 默认同落 security 身份：后续敏感操作（解绑 / 改绑）可用该邮箱/手机完成二次验证。
+        setAsSecurity,
+      }),
+    onStart: () => {
+      identityBinding.value = true
+      identityModalError.value = ''
+    },
+    onSuccess: async () => {
+      identityModalShow.value = false
+      useAppMsgSuccess(t('identityBindSuccess'))
+      await loadIdentityStatus()
+    },
+    onFailure: (error) => {
+      identityModalError.value = readSelfServiceActionErrorMessage(error, t('identityBindFailed'))
+    },
+    onFinish: () => {
+      identityBinding.value = false
+    },
+  })
 
-  identityBinding.value = true
-  identityModalError.value = ''
-  try {
-    await bindUserIdentityAPI(identityModalType.value, 'login', {
-      identifier,
-      verifyCode,
-      // 默认同落 security 身份：后续敏感操作（解绑 / 改绑）可用该邮箱/手机完成二次验证。
-      setAsSecurity: true,
-    })
-    identityModalShow.value = false
-    useAppMsgSuccess(t('identityBindSuccess'))
-    await loadIdentityStatus()
-  } catch (error) {
-    identityModalError.value = readActionErrorMessage(error, t('identityBindFailed'))
-  } finally {
-    identityBinding.value = false
+  if (result === 'invalid') {
+    identityModalError.value = t('identityBindFailed')
   }
 }
 
@@ -274,7 +285,7 @@ const onUnbindIdentity = withErrorBoundary(
       useAppMsgSuccess(t('identityUnbindSuccess'))
       await loadIdentityStatus()
     } catch (error) {
-      identityError.value = readActionErrorMessage(error, t('identityUnbindFailed'))
+      identityError.value = readSelfServiceActionErrorMessage(error, t('identityUnbindFailed'))
     }
   },
 )
@@ -282,23 +293,32 @@ const onUnbindIdentity = withErrorBoundary(
 const onUnbindOAuth = withErrorBoundary(
   'AppSelfService.onUnbindOAuth',
   async (provider: SystemUserIdentityOAuthItem['provider']) => {
-    if (readOnly.value) return
-    const { confirmed } = await useAppConfirm(t('oauthUnbindConfirm'), { maskClosable: false })
-    if (!confirmed || oauthUnbinding.value !== null) return
-
-    oauthUnbinding.value = provider
-    oauthError.value = ''
-    try {
-      await unbindUserOAuthIdentityAPI(provider)
-      useAppMsgSuccess(t('oauthUnbindSuccess'))
-      await loadOAuthBindings()
-    } catch (error) {
-      oauthError.value = readActionErrorMessage(error, t('oauthUnbindFailed'))
-    } finally {
-      oauthUnbinding.value = null
-    }
+    await runSelfServiceOAuthUnbind({
+      readOnly: readOnly.value,
+      busy: oauthUnbinding.value !== null,
+      provider,
+      confirm: async () =>
+        (await useAppConfirm(t('oauthUnbindConfirm'), { maskClosable: false })).confirmed,
+      unbind: unbindUserOAuthIdentityAPI,
+      onStart: () => {
+        oauthUnbinding.value = provider
+        oauthError.value = ''
+      },
+      onSuccess: async () => {
+        useAppMsgSuccess(t('oauthUnbindSuccess'))
+        await loadOAuthBindings()
+      },
+      onFailure: (error) => {
+        oauthError.value = readSelfServiceActionErrorMessage(error, t('oauthUnbindFailed'))
+      },
+      onFinish: () => {
+        oauthUnbinding.value = null
+      },
+    })
   },
 )
+
+const identityCodeHintText = computed(() => tr(...IDENTITY_CODE_HINT_TR))
 
 const identityItems = computed(() => [
   {
@@ -379,32 +399,37 @@ const onUnbindTotp = withErrorBoundary('AppSelfService.onUnbindTotp', async () =
     useAppMsgSuccess(t('mfaUnbindSuccess'))
     await loadMfa()
   } catch (error) {
-    mfaError.value = readActionErrorMessage(error, t('mfaUnbindFailed'))
+    mfaError.value = readSelfServiceActionErrorMessage(error, t('mfaUnbindFailed'))
   }
 })
 
 const onToggleTotp = withErrorBoundary('AppSelfService.onToggleTotp', async () => {
-  if (readOnly.value || togglingTotp.value) return
-  const control = resolveSelfServiceTotpStatusControl(mfaStatus.value.totp, readOnly.value)
-  if (!control.canToggle) return
-
-  const { confirmed } = await useAppConfirm(
-    t(control.nextStatus ? 'mfaEnableConfirm' : 'mfaDisableConfirm'),
-    { maskClosable: false },
-  )
-  if (!confirmed) return
-
-  mfaError.value = ''
-  togglingTotp.value = true
-  try {
-    await authMfaTotpUpdateStatusAPI(control.nextStatus)
-    useAppMsgSuccess(t('mfaToggleSuccess'))
-    await loadMfa()
-  } catch (error) {
-    mfaError.value = readActionErrorMessage(error, t('mfaToggleFailed'))
-  } finally {
-    togglingTotp.value = false
-  }
+  await runSelfServiceTotpToggle({
+    readOnly: readOnly.value,
+    busy: togglingTotp.value,
+    status: mfaStatus.value.totp,
+    confirm: async (nextStatus) =>
+      (
+        await useAppConfirm(t(nextStatus ? 'mfaEnableConfirm' : 'mfaDisableConfirm'), {
+          maskClosable: false,
+        })
+      ).confirmed,
+    updateStatus: authMfaTotpUpdateStatusAPI,
+    onStart: () => {
+      mfaError.value = ''
+      togglingTotp.value = true
+    },
+    onSuccess: async () => {
+      useAppMsgSuccess(t('mfaToggleSuccess'))
+      await loadMfa()
+    },
+    onFailure: (error) => {
+      mfaError.value = readSelfServiceActionErrorMessage(error, t('mfaToggleFailed'))
+    },
+    onFinish: () => {
+      togglingTotp.value = false
+    },
+  })
 })
 
 const onUnbindWebauthn = withErrorBoundary(
@@ -423,7 +448,7 @@ const onUnbindWebauthn = withErrorBoundary(
       useAppMsgSuccess(t('mfaUnbindSuccess'))
       await loadMfa()
     } catch (error) {
-      mfaError.value = readActionErrorMessage(error, t('mfaUnbindFailed'))
+      mfaError.value = readSelfServiceActionErrorMessage(error, t('mfaUnbindFailed'))
     }
   },
 )
@@ -1219,6 +1244,15 @@ onBeforeUnmount(stopReauthCountdown)
           />
         </n-form-item>
       </n-form>
+      <n-alert
+        v-if="identityStep === 'code'"
+        type="info"
+        :show-icon="false"
+        class="mb-2"
+        data-testid="identity-code-hint"
+      >
+        {{ identityCodeHintText }}
+      </n-alert>
       <n-alert v-if="identityModalError" type="error" :show-icon="true" class="mb-2">
         {{ identityModalError }}
       </n-alert>

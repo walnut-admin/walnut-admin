@@ -1,4 +1,5 @@
 import type {
+  components,
   MeSecurityTab1Status,
   SystemUserIdentityBindRequest,
   SystemUserIdentityCheckRequest,
@@ -111,20 +112,11 @@ export function verifyUserIdentityAPI(
   })
 }
 
-/** 当前用户已绑定的第三方 OAuth 身份行（providerId 仅脱敏形态，不回原文） */
-export interface SystemUserIdentityOAuthItem {
-  id: string
-  provider: 'google-one-tap' | 'gitee' | 'github'
-  providerIdMasked: string
-  status: boolean
-  createdAt: string
-  updatedAt: string
-}
+/** 当前用户已绑定的第三方 OAuth 身份行（providerId 仅脱敏形态，不回原文；生成类型真源） */
+export type SystemUserIdentityOAuthItem = components['schemas']['SysUserIdentityOAuthItemDTO']
 
-export interface SystemUserIdentityOAuthList {
-  data: SystemUserIdentityOAuthItem[]
-  total: number
-}
+export type SystemUserIdentityOAuthList =
+  components['schemas']['SysUserIdentityOAuthListResponseDTO']
 
 /**
  * 列出当前用户已绑定的第三方 OAuth 身份（双域自助；只回脱敏 providerId）。
