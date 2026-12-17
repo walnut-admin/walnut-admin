@@ -80,7 +80,7 @@
 
 ## Implementation Progress
 
-- 已完成（2026-12-16/17 收口波次，工作区待提交）：`packages/platform-any/contract/src/desktop.ts`、
+- 已完成（2026-12-16/17 收口波次；已随 2026-12-17 收口 26 个本地提交提交，未 push）：`packages/platform-any/contract/src/desktop.ts`、
   `apps/desktop/src/main/{loopback.ts,loopback-status.ts,security.ts,index.ts}`、
   `apps/desktop/src/preload/api.ts`、`apps/desktop/src/shared/{desktop-api,ipc}.ts`、
   `apps/desktop/src/renderer/{index.html,shell.ts,status-view.ts}`、
@@ -88,8 +88,7 @@
   `apps/admin/src/views/desktop/diagnostics/**`、`apps/admin/src/views/auth/src/common/DesktopLoginButton.vue`。
 - 测试证据：`apps/desktop/test/loopback/status.spec.ts`（`test:loopback` 4/4）、
   `apps/desktop/src/main/{loopback-status.test.ts,security.test.ts}`、
-  `apps/desktop/src/renderer/status-view.test.ts`、`apps/admin/src/utils/desktop/__tests__/{loopback-probe,desktop-diagnostics,device-login-flow}.test.ts`、
-  `apps/admin/src/views/desktop/**` 相关测试。
+  `apps/desktop/src/renderer/status-view.test.ts`、`apps/admin/src/utils/desktop/__tests__/{loopback-probe,desktop-diagnostics,device-login-flow,device-login}.test.ts`。
 - 人工发布门禁与实测记录：[移动端真机验收清单](../plans/mobile-app-real-device-acceptance-checklist.md)、
   [三端闭环验证手册](../monorepo/three-end-closed-loop-verification.md)（桌面 NSIS 安装 / loopback 记录、
   Chromium LNA 人工项仍待补）。

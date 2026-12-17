@@ -187,22 +187,22 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 - 守卫要求已登录；Redis `sensitive_op:<userId>:<deviceId>:<level>` 存在即放行（15 分钟）。
 - 不存在 → 40119，`meta` 里带 `checkVerificationStatus` 的结果，外加 `level` 与 `operationType`——这两个是 `/security/sensitive/verify` 的必填入参，客户端无法从请求自身推导。
 - 验证方式策略在 `apps/server/libs/security/src/sensitive/sensitive.config.ts` 的 `SECURITY_LEVEL_STRATEGIES`；没有一次性 ticket，授权是设备级的，验证通过后重放原请求。
-- **身份绑定 `POST /system/user/identity/check/:type/:purpose` 会触发发码**，与 OTP send 挂同一条动态限流（`OtpThrottleGuard` + `OtpSettingService` 的 `sendLimit` / `sendTtl`，tracker = `identifier:ip`）；path param 的 `emailAddress` / `phoneNumber` 映射到 email / sms 通道。
+- **身份绑定 `POST /system/user/identity/check/:type/:purpose` 会触发发码**（条件式）：2026-12-17 复审修复后与 `send-code` 一并复用 OTP 的 `sendEnable` 通道开关、防滥用 / 日预算、`VisitorDeny` 与同款动态限流（`OtpThrottleGuard` + `OtpSettingService` 的 `sendLimit` / `sendTtl`，tracker = `identifier:ip`）；path param 的 `emailAddress` / `phoneNumber` 映射到 email / sms 通道。`check` 对已绑定 / 已占用的标识**不发真码**（仍做同形 Redis 往返缓解计时侧信道），HTTP 层恒返回接受（`true`），不暴露目标是否存在；admin 自服务文案使用条件式中性提示（`app.selfService.identity.codeRequested` / `codeHint` 暂为本地 fallback-only locale key）。
 
 ### 5.6 CSRF：SameSite + Origin 校验 {#csrf}
 
 - 生产 cookie 默认 `SameSite=Lax`（`secure` + `Domain=.<domain>` 保留）：OAuth 回调是顶层 GET 导航，Lax 仍会带上 `DEVICE_ID`；跨站 POST / iframe / XHR 不再携带认证 cookie。
-- `POST /auth/refresh` 与 `POST /auth/signout` 另挂 `AuthRequestOriginGuard`：`Origin` 优先、缺失回落 `Referer`；两者都缺失（CLI / 原生）放行；命中同源或 `middleware.cors.allowOrigin`（`APP_CORS_ALLOW_ORIGINS` / 生产单源）才放行；`Origin: null` / 非法 URL → 40000。校验发生在 RT 轮换 / 撤销之前，跨站请求不产生副作用。**2026-12-16**：新增对原生载体的豁免——小程序请求的 `Referer` 固定为 `servicewechat.com`，按服务端声明的载体识别后放行，不开放浏览器跨站面（修复小程序 refresh / signout 被 Origin 字段误伤）。
+- `POST /auth/refresh` 与 `POST /auth/signout` 另挂 `AuthRequestOriginGuard`：`Origin` 优先、缺失回落 `Referer`；两者都缺失（CLI / 原生）放行；命中同源或 `middleware.cors.allowOrigin`（`APP_CORS_ALLOW_ORIGINS` / 生产单源）才放行；`Origin: null` / 非法 URL → 40000。校验发生在 RT 轮换 / 撤销之前，跨站请求不产生副作用。**2026-12-16**：新增对原生载体的豁免——小程序请求的 `Referer` 固定为 `servicewechat.com`，按服务端声明的载体识别后放行，不开放浏览器跨站面（修复小程序 refresh / signout 被 Origin 字段误伤）。**2026-12-17 复审修复**：原生豁免不再信任 `x-client-type` 自报，改用 `isVerifiedNativeSessionRequest` 核实 RT 行（未撤销、设备匹配、`clientType` 为 `miniapp` / `mobile-app`）且 RT jti 必须来自非 cookie 通道（header / body）；伪造声明或浏览器 cookie 通道按普通浏览器校验。
 
 **覆盖面核查（2026-12-12，3B）**：判定口径是「只凭浏览器自动携带的 cookie 就能产生副作用，且不要求请求方额外证明持有 AT」的端点。
 
-| 端点                              | 凭据                                | Origin 校验                                  | 结论                                           |
-| --------------------------------- | ----------------------------------- | -------------------------------------------- | ---------------------------------------------- |
-| `POST /auth/refresh`              | `RT_JTI` cookie（浏览器）/ header   | `AuthRequestOriginGuard` + `JwtRefreshGuard` | 已覆盖；跨站请求在轮换前 40000                 |
-| `POST /auth/signout`              | `RT_JTI` cookie（浏览器）/ header   | `AuthRequestOriginGuard` + `JwtRefreshGuard` | 已覆盖；跨站请求在撤销前 40000                 |
-| 四个 MFA verify 入口              | AT（`Authorization` 头，非 cookie） | 不需要                                       | 跨站页面无法让浏览器自动带 `Authorization` 头  |
-| `/system/device/*` / 会话管理端点 | AT + 设备 cookie                    | 不需要（有 AT 这一层）                       | 副作用需要显式持有 AT，不属于「仅 cookie」面   |
-| `POST /system/device/initial`     | `DEVICE_ID` cookie 幂等             | 不需要                                       | 只登记设备、不产生会话；已有设备行不会跨站撤销 |
+| 端点                              | 凭据                                     | Origin 校验                                  | 结论                                                                         |
+| --------------------------------- | ---------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------- |
+| `POST /auth/refresh`              | `RT_JTI` cookie（浏览器）/ header        | `AuthRequestOriginGuard` + `JwtRefreshGuard` | 已覆盖；跨站请求在轮换前 40000                                               |
+| `POST /auth/signout`              | `RT_JTI` cookie（浏览器）/ header / body | `AuthRequestOriginGuard` + `JwtRefreshGuard` | 已覆盖；跨站请求在撤销前 40000；原生豁免需核实 RT 行 + 设备 + 非 cookie 通道 |
+| 四个 MFA verify 入口              | AT（`Authorization` 头，非 cookie）      | 不需要                                       | 跨站页面无法让浏览器自动带 `Authorization` 头                                |
+| `/system/device/*` / 会话管理端点 | AT + 设备 cookie                         | 不需要（有 AT 这一层）                       | 副作用需要显式持有 AT，不属于「仅 cookie」面                                 |
+| `POST /system/device/initial`     | `DEVICE_ID` cookie 幂等                  | 不需要                                       | 只登记设备、不产生会话；已有设备行不会跨站撤销                               |
 
 **结论：不引入 double-submit token（D-5）**。理由：
 

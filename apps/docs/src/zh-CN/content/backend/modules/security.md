@@ -106,11 +106,15 @@ type })`）：要求已登录；Redis 键 `sensitive_op:<userId>:<deviceId>:<lev
 即可放行）。
 
 **functional 守卫**（`WalnutAdminGuardFunctional`，经
-`@WalnutAdminDecoratorFunctionalGuard(KEY, detailKey?, options?)`）：读 `APP:SETTING`，
-键缺失或 detail 缺失时**放行**，值 `!= 1` 时 50301。这是「零配置默认开启、显式关闭才拦」
-的语义。P1-17 起支持 `{ defaultClosed: true }` 的 opt-in 语义（键/detail 缺失即
-50301）；P1-10（2026-12-11）起 Google 登录已补全、不再使用该选项，当前仓库内没有
-`defaultClosed` 端点 —— 保留能力供将来「上线前默认关闭」的新 provider 使用。
+`@WalnutAdminDecoratorFunctionalGuard(KEY, detailKey?, options?)`）：读 `APP:SETTING`。
+**迁移到 Policy Center 的安全敏感键**（`isWalnutAdminMigratedAppSettingKey`，含 `app.auth.*`、
+`app.global.*`、`app.functional.role`）恒 **fail-closed**：先按 Policy Center registry schema 校验完整
+形状（对象型键须字段齐全、类型与范围合法；仅历史 `app.auth.email` / `app.auth.phone` 的
+`dailyLimit` 允许缺省），缓存缺键 / 坏 JSON / 部分对象（如只有 `{"authEnable":1}`）/ detailKey
+缺失或未声明 / 开关值不为 `1` 一律 **50301**（2026-12-17 复审修复；不再依赖 `defaultClosed`）。
+**通用前端功能键**（非迁移键）保留历史「缺省放行、显式关闭才拦」口径：键或 detail 缺失时放行，
+值 `!= 1` 时 50301；`{ defaultClosed: true }` 仍可让通用键在缺省 / 坏 JSON 时 50301。当前仓库内
+安全迁移键无需该选项即 fail-closed。
 
 **throttle** 由全局 `WalnutAdminGuardThrottler`（链尾、Authorization 之前）执行；挂了
 `@WalnutAdminDecoratorThrottle(...)` 的端点（CAP challenge/redeem、`system/device/initial`、

@@ -529,19 +529,32 @@ webauthn 只算一种。`getCurrentUserMfaSetupStatus` 仍是「当前设备可�
 
 ### 7.3 user_identity
 
-| 方法 / 路径                                           | 守卫链                                                                   | 权限点 | 请求 → 响应                                              |
-| ----------------------------------------------------- | ------------------------------------------------------------------------ | ------ | -------------------------------------------------------- |
-| POST `/system/user/identity/list`                     | 全链                                                                     | 无     | `{}` → `{ data: 身份行（无 value 密文）, total }`        |
-| GET `/system/user/identity/status/:purpose`           | 全链 + `@WalnutTx()`                                                     | 无     | purpose 枚举 → `{ password, phoneNumber, emailAddress }` |
-| POST `/system/user/identity/check/:type/:purpose`     | 全链                                                                     | 无     | `{ identifier }` → `true`（发码）                        |
-| POST `/system/user/identity/bind/:type/:purpose`      | 全链 + `@WalnutTx()`                                                     | 无     | `{ identifier, verifyCode, setAsSecurity? }` → `true`    |
-| DELETE `/system/user/identity/unbind/:type/:purpose`  | 全链 + `@WalnutTx()` + Sensitive(`account_critical` / `identity_manage`) | 无     | — → `true`（硬删）                                       |
-| PUT `/system/user/identity/update/:type/:purpose`     | 全链 + `@WalnutTx()` + Sensitive(`account_critical` / `identity_manage`) | 无     | 身份行部分字段 → `true`                                  |
-| POST `/system/user/identity/send-code/:type/:purpose` | 全链 + `@WalnutTx()`                                                     | 无     | — → `true`                                               |
-| POST `/system/user/identity/verify/:type/:purpose`    | 全链 + `@WalnutTx()`                                                     | 无     | `{ verifyCode }` → `true`                                |
-| PUT `/system/user/identity/status/:type/:purpose`     | 全链 + `@WalnutTx()` + Sensitive(`account_critical`)                     | 无     | `{ status }` → `true`                                    |
+| 方法 / 路径                                           | 守卫链                                                                                            | 权限点 | 请求 → 响应                                                       |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------- |
+| POST `/system/user/identity/list`                     | 全链                                                                                              | 无     | `{}` → `{ data: 身份行（无 value 密文）, total }`                 |
+| GET `/system/user/identity/status/:purpose`           | 全链 + `@WalnutTx()`                                                                              | 无     | purpose 枚举 → `{ password, phoneNumber, emailAddress }`          |
+| POST `/system/user/identity/check/:type/:purpose`     | 全链 + OtpSendFunctionalGuard(`sendEnable`) + VisitorDeny + 动态限流                              | 无     | `{ identifier }` → `true`（恒接受，不发码时也不暴露目标是否存在） |
+| POST `/system/user/identity/bind/:type/:purpose`      | 全链 + `@WalnutTx()` + 用户级 keep-one advisory lock                                              | 无     | `{ identifier, verifyCode, setAsSecurity? }` → `true`             |
+| DELETE `/system/user/identity/unbind/:type/:purpose`  | 全链 + `@WalnutTx()` + Sensitive(`account_critical` / `identity_manage`) + keep-one advisory lock | 无     | — → `true`（硬删）                                                |
+| PUT `/system/user/identity/update/:type/:purpose`     | 全链 + `@WalnutTx()` + Sensitive(`account_critical` / `identity_manage`) + keep-one advisory lock | 无     | 身份行部分字段 → `true`                                           |
+| POST `/system/user/identity/send-code/:type/:purpose` | 全链 + `@WalnutTx()` + OtpSendFunctionalGuard(`sendEnable`) + VisitorDeny + 动态限流              | 无     | — → `true`                                                        |
+| POST `/system/user/identity/verify/:type/:purpose`    | 全链 + `@WalnutTx()`                                                                              | 无     | `{ verifyCode }` → `true`                                         |
+| PUT `/system/user/identity/status/:type/:purpose`     | 全链 + `@WalnutTx()` + Sensitive(`account_critical`)                                              | 无     | `{ status }` → `true`                                             |
 
 `type` / `purpose` 由 `WalnutAdminPipeParamEnum` 校验，枚举外 40099。
+
+**2026-12-17 复审修复**：
+
+- `check` / `send-code` 复用 OTP 的 `sendEnable` 通道开关、防滥用 / 日预算与 visitor 拒绝，
+  并挂与 OTP send 同款动态限流（tracker = `identifier:ip`）；`check` 对已绑定 / 已占用的
+  标识**不发真码**但执行同形 Redis 往返以缓解计时侧信道，HTTP 层恒返回接受（`true`），
+  不暴露标识是否存在或已绑定。admin 自服务发码提示改为条件式中性文案：新增
+  `app.selfService.identity.codeRequested` / `app.selfService.identity.codeHint` 本地
+  fallback-only locale key（尚未入 seed；待 `sys_locale` 补齐后自动切换）。
+- keep-one 判据（至少保留一条可用登录身份）在 `update` / `updateStatus` / `unbind` /
+  `unbindOAuth` 上共用同一把用户级 advisory xact lock，锁内重读并校验可用凭据，避免并发
+  双解绑让账号零可用方式。
+- `gender: null` 为受控 40000（不落库、不退化 50000）。
 
 ### 7.4 user_lock
 

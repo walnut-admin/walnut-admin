@@ -100,7 +100,7 @@ staging 演练与 30 天生产观察）明确为**发布运维动作**，不在�
 
 ## Implementation Progress
 
-- 已完成（2026-12-16/17 收口波次，工作区待提交）：`apps/server/libs/security/src/cap/cap.storage.ts`、
+- 已完成（2026-12-16/17 收口波次；已随 2026-12-17 收口 26 个本地提交提交，未 push）：`apps/server/libs/security/src/cap/cap.storage.ts`、
   `apps/server/libs/security/src/cap/cap.service.ts`、`apps/server/libs/cache/src/service/appSettings.cache.ts`、
   `apps/server/libs/auth/src/modules/policy-center/policy-center-runtime.cache.ts`、
   `apps/server/libs/auth/src/modules/client/client-policy.service.ts`、

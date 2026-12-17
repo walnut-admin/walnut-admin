@@ -258,7 +258,7 @@ docker compose up -d backend
 | MFA verify 失败率         | > **5%** 或高于基线 **2 倍**                                  | `walnut_auth_mfa_verify_total{realm,client_type,factor,result}`（factor：totp / webauthn / backup_code / unknown；失败率 = `failure / (success + failure)`）；已接线 `/auth/mfa/verify`、TOTP / WebAuthn verify 与 `/security/sensitive/verify`；无 PII 标签 |
 | 人工 incident / 活跃会话  | 出现任何确认的安全事件，或人工复核发现异常活跃会话 / 设备行为 | 值班 / owner 人工记录；活跃会话按端抽样核对                                                                                                                                                                                                                  |
 
-> 生产 Grafana / Prometheus 看板与告警规则接线是部署侧外部待办（指标已由 `/internal/metrics` 暴露，仓库内不承诺集中告警规则）；30 天观察尚未上线执行。
+> 生产 Grafana / Prometheus 看板与告警规则实际接线是部署侧外部待办（指标已由 `/internal/metrics` 暴露；仓库内已提供 `deploy/monitoring/` 的 Prometheus 抓取 / 告警规则与 Grafana 看板 JSON 基线，生产实际接线仍属外部运维门禁）；30 天观察尚未上线执行。
 
 > **观察评估是只读的，不自动晋升 enforce**（2026-12-16 运行期波次）：`PolicyCenterObservationService` /
 > 纯函数 `evaluateObservationWindow` 读取 `auth.observation.thresholds` 并按窗口到期 / 到期前提醒 / 最小样本 /
@@ -311,8 +311,28 @@ docker compose up -d backend
   `/internal/metrics`；日志 `[PolicyCenterRuntime]` 仅打印 key / version / mode / decision / reason / source
   （同元组去重，不含策略值 / PII / 密钥）。`fallback` 或 `read_failed_fallback` 增长时查 Policy Center 表 /
   读取可用性；读取失败 / 非法值 / 未知键一律回落基准值，不会放宽保留期、阈值或安全判定。
-- **缓存**：进程内 2 秒短 TTL；本进程策略写入（值 / mode / rollback）立即失效，跨实例变更最多延迟 2s
-  （跨进程主动失效仍按多实例批次后置）。
+- **缓存**：进程内 2 秒短 TTL；本进程策略写入（值 / mode / rollback）立即失效，跨实例变更最多延迟 2s。
+  跨进程主动失效已随 AU-18 / ADR 0047 实现：`app.setting.changed` / `auth.policy.changed` / `auth.client_policy.changed` 广播 + 重连清缓存 + 有界 TTL 兜底，并由双实例真实 PG / Redis 集成测试 `multi-instance.auth.int-spec.ts` 覆盖；实际多副本部署拓扑 / LB `real_ip` / staging 演练仍属外部发布门禁。
+
+### 5.6 迁移与 fail-closed 语义（2026-12-17 复审修复） {#review-fix-migrations}
+
+- **迁移 `1793620000000-SessionMaintenanceRetry`**：`auth_refresh_token` 加 `legacy_session_cleanup_pending`
+  标记与部分索引 `idx_rt_legacy_cleanup_pending (created_at, id)`；只重试标记行（游标收敛 >1000 行、有限重试），
+  普通 `forceQuitOnline` 撤销行不再被反复重放；DOWN 删列 / 索引。
+- **迁移 `1793630000000-PolicyCenterBackfill`**：旧库启动时一次性把 16 个已迁移键从 legacy `app_setting`
+  回填 `sys_policy_value`：合法旧值按 schema 归一后迁入；**畸形 JSON / 非字符串 / schema 非法旧值持久化
+  `failClosedValue` 并告警**（不跳过、不阻断）；已有 `sys_policy_value` 行优先（`ON CONFLICT DO NOTHING`）；
+  不删旧 `app_setting` 行；UP 幂等、DOWN no-op。
+- **迁移 `1793640000000-TotpBindUnique`**：去重存量 `sys_user_mfa` TOTP 行后建部分唯一索引
+  `uq_user_mfa_totp_device (user_id, type, device_id) WHERE type='totp'`；TOTP bind 并发仅一个胜者。
+- **FunctionalGuard fail-closed**：迁移安全键（`app.auth.*` 等）按 Policy Center registry schema 校验完整
+  auth 对象形状：缓存缺键、坏 JSON、部分对象（如 `{"authEnable":1}`）或字段非法一律 50301；通用前端
+  功能键仍保持缺省放行。`APP:SETTING` 投影形状校验 + failClosed 兜底、共享投影锁、投影失败 overlay /
+  广播 / 有界重试；Policy Center mode 读失败 → `readFailed` / preview 基线，simulate 非数组 / 嵌套非法
+  输入 → 40099。
+- **运维注意**：CAP `AUTH_CAP_TOKEN_STORE=file` 仅适用于单机，共享卷**不能**保证多副本互认（多副本必须
+  `redis`）；worker 心跳看 `walnut_auth_worker_heartbeat_timestamp_seconds{worker_instance,role}`
+  （缺失 / 逐 series 陈旧告警），cleanup 指标标签为 `cleanup_job`（不是 `job`）。
 
 ## 6. 统一回滚矩阵 {#rollback-matrix}
 
@@ -333,4 +353,4 @@ docker compose up -d backend
 - 每次演练记录：日期、环境、命令、`[AuthConfig]` / `[AuthKeys]` 摘要、`[AuthMetrics]` 前后计数、回滚是否验证。
 - dev 环境至少完整走一遍 AT / RT 轮换（含 previous 命中与删除后拒绝）；生产只做演练过的步骤。
 - 演练发现与偏差写进 [夜间任务留痕](../../plans/overnight-worklog.md) 的当日节，不新建文件。
-- Runbook E（admin native 观察 / 回滚）的演练口径见 [移动端真机验收清单](../../plans/mobile-app-real-device-acceptance-checklist.md) §3；MFA verify 失败率指标 `walnut_auth_mfa_verify_total` 已上线，30 天观察尚未开始执行，生产看板 / 告警接线为外部待办。
+- Runbook E（admin native 观察 / 回滚）的演练口径见 [移动端真机验收清单](../../plans/mobile-app-real-device-acceptance-checklist.md) §3；MFA verify 失败率指标 `walnut_auth_mfa_verify_total` 已上线，30 天观察尚未开始执行，生产看板 / 告警实际接线为外部待办（仓库内 `deploy/monitoring/` 基线已交付）。

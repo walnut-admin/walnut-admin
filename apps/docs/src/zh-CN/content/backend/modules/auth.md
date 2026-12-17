@@ -25,7 +25,7 @@
 > [app_setting ↔ Policy Center 迁移计划](../../plans/auth-config-policy-center-migration-plan.md) /
 > [env 治理计划](../../plans/backend-env-config-governance-plan.md)。
 >
-> **2026-12-16 运行期 / 配置波次（工作区未提交）**：Policy Center 显式 `observeStrategy`（安全族 / 不变量 /
+> **2026-12-16 运行期 / 配置波次（已本地提交，26 commits，未 push）**：Policy Center 显式 `observeStrategy`（安全族 / 不变量 /
 > 例外 / bootstrap 恒 `enforce-only`；仅 `auth.cleanup.retention` / `auth.observation.thresholds` /
 > `auth.risk.thresholds` / `auth.session.runtime` / `auth.event-bus.tunables` 为 `preview`）、运行期门面
 > `PolicyCenterRuntimeService` / `decidePolicyRuntimeValue`（observe 仅预览 `would_apply` / `would_deny`、
@@ -360,8 +360,8 @@ OTP 既是登录通道，也是受控的**新用户注册 HTTP 通道**（OPAQUE
 ### 3.3 signout：撤 RT、清 cookie、清缓存
 
 `POST /auth/signout`（SignFree + DeviceFree + **JwtFree**；身份由 `JwtRefreshGuard` 验过的
-`RT_JTI` cookie 对应行给出，AT 不再参与 —— 登出的本质是撤销 RT，AT 过期也必须能撤；
-MFA / Lock 两个 guard 对「无 user」自跳过）：
+RT 行给出 —— 浏览器为 `RT_JTI` cookie，原生端为 `x-refresh-token` / body；AT 不再参与 ——
+登出的本质是撤销 RT，AT 过期也必须能撤；MFA / Lock 两个 guard 对「无 user」自跳过）：
 
 1. **撤 RT**：`AuthRefreshSharedService.revokeRTForUserDevice` 只按本行
    `(userId, deviceId, clientType)` 撤现役行（`updateRevokedAndReason`），并在事务提交后
@@ -377,6 +377,13 @@ MFA / Lock 两个 guard 对「无 user」自跳过）：
 清除完成后再发请求：JWT 层查不到会话键 → **40101**（P0-4 修复后的口径；修复前由 MFA
 guard 的 40115 首拦）。会话键删除会发 `AUTH_SESSION_REVOKED`，socket 层按 sid 主动断开
 该连接。
+
+**原生端 CAP / Origin 豁免边界（2026-12-17 复审修复）**：`@CapFree('native')` 与
+`AuthRequestOriginGuard` 的原生豁免不再信任可伪造的 `x-client-type` 自报；唯一依据是
+`isVerifiedNativeSessionRequest` —— 请求必须携带 RT jti 且来自非 cookie 通道（header / body）、
+设备 id 合法并与 RT 行的 `deviceId` 匹配、RT 行未撤销且 `clientType` 为 `miniapp` / `mobile-app`。
+缺失 / 非活跃 RT / 设备不匹配 / 浏览器 cookie 通道 / 伪造声明一律按普通浏览器校验（CAP 照常要求、
+跨站 Origin 40000）。
 
 ### 3.4 MFA verify 双通道
 
@@ -700,7 +707,7 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
   `unknown`）与去重结构化日志 `[PolicyCenterRuntime] key=… version=… mode=… decision=… reason=… source=…`
   （同元组只打一次；不含策略值、PII、密钥）。
 - **缓存**：进程内 2 秒短 TTL 避免风险判定每请求放大全量 `getEffective`；本地 value / mode / rollback 写入后
-  立即失效；跨实例变更最多延迟 2s，跨进程缓存失效仍按多实例批次后置。
+  立即失效；跨实例变更最多延迟 2s，跨进程缓存失效已随 AU-18 / ADR 0047 实现（事件总线失效 + 重连清缓存 + 有界 TTL 兜底）。
 - **观察评估与 simulate**：`PolicyCenterObservationService` 读 `auth.observation.thresholds`，纯函数
   `evaluateObservationWindow` 按窗口到期 / 到期前提醒 / 最小样本 / 拒绝率给出 `promotionEligible` 与原因；
   **只读评估、不写库、不自动晋升 enforce**（晋升是显式、带审计的 mode 变更）。`POST /system/policy-center/simulate`
@@ -718,9 +725,13 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 （2026-12-16 起权威值是 Policy Center `sys_policy_value`，经缓存投影供既有 getter 读取），
 经 `@WalnutAdminDecoratorFunctionalGuard` 在业务前拦截：
 
-- 缓存里没有该键 → 放行（零配置可用的既有语义；P1-10 起 Google 已与 gitee/github
-  同口径 —— `defaultClosed` 已移除）；
-- 值不为 `1` → **50301 EndPointUnavailable**，且发生在 passport guard 之前。
+- 迁移安全键（`app.auth.*` 等）**恒 fail-closed**：缓存缺键、坏 JSON、部分对象（如只有
+  `{"authEnable":1}` 缺 `newUserSignup`）、字段类型 / 范围非法、detailKey 缺失或未声明 →
+  **50301 EndPointUnavailable**（2026-12-17 复审修复；`defaultClosed` 不再是前提）；
+- 开关值不为 `1` → **50301 EndPointUnavailable**，且发生在 passport guard 之前；
+- 校验按 registry schema 完整形状执行，历史 `app.auth.email` / `app.auth.phone` 的
+  `dailyLimit` 允许缺省。通用前端 functional 键仍保持「缺省放行」口径（见
+  [安全域守卫](./security.md) §1.2）。
 
 ### 4.2 Google（FedCM）
 
@@ -794,7 +805,7 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 | 方法 / 路径                                      | 守卫链                                                                                                                                         | 权限点                    | 请求 → 响应                                                                                                                                                                                           |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | GET `/auth/permissions`                          | 全链                                                                                                                                           | 无                        | — → `AuthCorePermissionsDTO`（菜单树/路由树/权限串/keepAlive/indexMenuName/affixedTabs/internalIframeList；顶层是首个根节点的 children，P3-4）                                                        |
-| POST `/auth/signout`                             | SignFree + DeviceFree + JwtFree + `AuthRequestOriginGuard` + `JwtRefreshGuard`（RT cookie）                                                    | 无                        | — → `true`（清 RT 行 + `RT_JTI` cookie）；跨站 Origin 在 guard 层 40000                                                                                                                               |
+| POST `/auth/signout`                             | SignFree + DeviceFree + JwtFree + `AuthRequestOriginGuard` + `JwtRefreshGuard`（RT cookie / header / body）                                    | 无                        | — → `true`（清 RT 行 + `RT_JTI` cookie）；跨站 Origin 在 guard 层 40000；原生豁免需核实 RT 行 + 设备 + 非 cookie 通道（2026-12-17 复审修复）                                                          |
 | GET `/auth/keys`                                 | 全链 + `@WalnutAdminDecoratorHasRole([root, developer], OR)`                                                                                   | 角色限制（P0-3）          | — → `{ B: <EncryptResponse 信封> }`（vendor.baidu；visitor / 普通角色 40106）                                                                                                                         |
 | POST `/auth/opaque/login/start`                  | JwtFree + Functional(`authEnable`) + 入口白名单（`admin-web` / `admin-desktop` / `mobile-app` / `miniapp`）                                    | 无                        | `{ identifier, identifierType?, start }` → `{ start, identifier }`（canonical userName）；旧 `/auth/opaque/user/login/start` 兼容别名                                                                 |
 | POST `/auth/opaque/login/finish`                 | JwtFree + Functional + `AuthOpaqueUserGuard` + 入口白名单                                                                                      | 无                        | `{ userName, finish }` → `{ accessToken, sessionKey, clientType }` + RT cookie（mobile-app / miniapp 回 `refreshToken`）                                                                              |
@@ -881,10 +892,12 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
 - **P1-15（历史修复，2026-10-28）**：`AUTH:PERMISSIONS` 缓存 TTL 与 AT 有效期同秒数
   （修复前写成 `AT 秒数 * 1000`，30 分钟 AT 实际驻留 ~20.8 天）；P2-3 后该设备维度键已
   无读写方，现役快照是 `AUTH:USER:AUTHZ:<userId>:<av>`，本条只作历史口径。
-- **P1-10（已补全，2026-12-11）**：Google 登录不再 `defaultClosed`；`validateGoogle` 按
+- **P1-10（已补全，2026-12-11）**：Google 登录不再依赖 `defaultClosed`；`validateGoogle` 按
   「已绑定 → 同邮箱复用并补绑 → 按 `newUserSignup` 建号」解析，写
   `sys_user_identity(emailAddress/login, verified=true)` + `sys_user_oauth`；id_token 校验
-  改为远程 JWKS + `email_verified === true`，日志只留 sub 摘要。
+  改为远程 JWKS + `email_verified === true`，日志只留 sub 摘要。**2026-12-17 复审修复**：
+  `app.auth.*` 等迁移安全键整体改为 fail-closed（缓存缺键 / 坏形状 / 部分对象一律 50301），
+  不再区分是否声明 `defaultClosed`。
 - **P2-12（已修复，2026-10-28）**：`user-kick-other` / `admin-kick` 撤 RT 之外，事务提交后
   按设备清会话/权限/MFA verified 三键；配合 P0-4 的 JWT 会话校验，旧 AT 立即 40101。
 - **P2-13（已修复，2026-10-28）**：OAuth `state` 改为签名 + 一次性 nonce + deviceId 绑定，
@@ -899,8 +912,8 @@ WS 握手复用与 HTTP 相同的 `validateAccessPayload`（`libs/auth/src/modul
   P1-10 Google 补全均已落地，P2 授权抽象（`AuthorizationProvider` + `PermissionMatcher`）
   也已落地，细节见 §3.6 与计划 §3.2/§3.3。Device / Sign / MFA / Risk 与 CAP / Lock 的 deviceId
   均走统一 helper / `resolveGuardDeviceId`（`5bb3cba5`，未 push，`AU-05` 关闭）。
-  **2026-12-16 已实现（本地分支已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，其后含清理、文档与
-  新波次工作区改动，详见 git log）**：双域 admin-web / admin-desktop、
+  **2026-12-16 已实现（本地已提交；2026-12-17 收口共 26 个 commit `eb8ee611..b34d55f5`，未 push；实现批次 `55c65056..cef6ef77`，其后含清理、文档与
+  新波次改动，详见 git log）**：双域 admin-web / admin-desktop、
   统一 OPAQUE（`/auth/opaque/login/*`，旧 `/auth/opaque/user/login/*` 兼容别名，**仅 `opaque-v1`
   可读**，非 `opaque-v1` 不读 / `resetRequired`，旧格式识别分支删除、历史迁移 / 审计保留）、
   中立 QR + 同域确认、标准 CAP + `X-Cap-Token` 回落（**miniapp 已全量接入 `cap-wx` + OPAQUE，

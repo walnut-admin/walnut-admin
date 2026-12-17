@@ -118,7 +118,7 @@ init / rotate 挂 `@WalnutAdminDecoratorHasRole(Role.ROOT)`；rotate 还挂 `@Wa
 `setting_type`（`auth` / `global` / `functional`，CHECK）、`remark`、`created_by`（松引用）与公共列。
 配置值是 JSON 字符串，读取侧统一 `JSON.parse` + 缺省值兜底。
 
-> **2026-12-16 Policy Center 迁移（工作区未提交）**：`app_setting` 的 16 个安全 / 策略键（`app.auth.*`
+> **2026-12-16 Policy Center 迁移（已本地提交，26 commits，未 push）**：`app_setting` 的 16 个安全 / 策略键（`app.auth.*`
 > 10、`app.global.{capjs.config,forceQuit.config,ipBlackList,osWhiteList,browserWhiteList}` 5、
 > `app.functional.role` 1 并吸收 `app.default.role`）权威存储改为 `sys_policy_value`（Policy Center
 > 目录 / revision / mode / simulate / rollback）；`app.crypto.hkdfInfo` 退出为代码常量
@@ -126,7 +126,7 @@ init / rotate 挂 `@WalnutAdminDecoratorHasRole(Role.ROOT)`；rotate 还挂 `@Wa
 > 禁止迁移键回流。通用 `POST /app/setting` / `PUT /app/setting/:id` 对迁移 / 退役键返回 40000；
 > `AppSettingRepositoryService.findAppSettingByKey` / `updateAppSettingByKey` 对迁移键委托
 > `PolicyCenterService`；`extractAppSettingIntoCache()` 与 Policy Center 写后投影把迁移键的
-> `sys_policy_value` 合并进 `APP:SETTING`（覆盖 legacy 行），存量 `app_setting` 遗留行只作兼容回读。
+> `sys_policy_value` 合并进 `APP:SETTING`，旧 `app_setting` 迁移键行被忽略 / 不参与投影（legacy 回读已移除，物理清理为可选运维动作）。
 > 读取面（所有 `get*Config` getter、guard、socket、角色 / 数据权限消费方）不变，经缓存投影拿到策略值；
 > 角色默认校验共享并保持 epoch / 授权快照失效。详见 [app_setting 迁移计划](../../plans/auth-config-policy-center-migration-plan.md)。
 

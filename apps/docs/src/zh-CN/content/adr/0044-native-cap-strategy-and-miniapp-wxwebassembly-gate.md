@@ -54,7 +54,7 @@ owner / expiresAt 登记），不是「按 app 档位免 CAP」。
 - CAP 校验结果缓存键继续绑定 `deviceId` + token 摘要；不得用伪造 `DEVICE_ID` 或跨端自报
   绕开设备 / 声明校验；失败仍返回既有受控错误（40111 / 40116 / 40117），不新增语义重叠错误码。
 - 配套的 `CapGuard` 设备解析与原生端 `x-device-id` 回落按统一 helper 处理（见 2026-12-16
-  Round 2 本地提交 `5bb3cba5`，未 push；CAP / Lock 的原生 deviceId 读取已不再只认 cookie）。
+  Round 2 本地提交 `5bb3cba5`，已本地提交、未 push；CAP / Lock 的原生 deviceId 读取已不再只认 cookie）。
 
 ## Decision 3: miniapp 经 WXWebAssembly 全量接入标准 CAP 与 OPAQUE（原过渡门禁已移除）
 
@@ -130,7 +130,7 @@ owner / expiresAt 登记），不是「按 app 档位免 CAP」。
   不得绕过声明端 / deviceId 校验；miniapp 不再享有 CAP 等价例外，其 CAP / OPAQUE 与其它端
   走同一标准链路；不得用纯 JS 方案或免 CAP 作为真机问题的捷径。
 - 实施状态（2026-12-16，最终实现记录）：**标准 CAP 与 `X-Cap-Token` header 回落已落地**
-  （本地分支 `feat/auth-module-audit` 已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，
+  （本地分支 `feat/auth-module-audit` 已本地提交，2026-12-17 收口共 26 个 commit `eb8ee611..b34d55f5`，未 push；实现批次 `55c65056..cef6ef77`，
   其后含清理与文档提交，详见 git log）：
   - contract `CLIENT_CAPABILITIES` 中 `admin-desktop` / `mobile-app` 的 `capSolver` 为 `'cap-js'`，
     `miniapp` 随后随全量上线改为 `'cap-wx'`（原过渡期 `null` 已被取代）；迁移
@@ -143,7 +143,7 @@ owner / expiresAt 登记），不是「按 app 档位免 CAP」。
   - `mobile-app` 自托管 cap.js widget / WASM 资产、内存 token、单飞求解与 40111/40116/40117
     重试；`admin-desktop` 通过 loopback 加载 admin dist 的 cap.js 并使用 cookie；两端原有
     admin-native CAP 等价例外已删除。
-  - **miniapp 全量上线（2026-12-16 新波次，工作区未提交）**：contract `CLIENT_CAPABILITIES` 将
+  - **miniapp 全量上线（2026-12-16 新波次；已随 2026-12-17 收口 26 个本地提交提交，未 push）**：contract `CLIENT_CAPABILITIES` 将
     `miniapp` 设为 `capSolver:'cap-wx'`、`opaqueClient:true`；标准 CAP WASM 与 OPAQUE WASM / glue
     经 `apps/miniapp/scripts/extract-wasm-assets.ts` 资产抽取落地（`src/assets/wasm`）；
     `CapGuard` 支持 cap-wx 求解 token 与缓存命中；统一 OPAQUE 登录 / 用户端点接受 miniapp；

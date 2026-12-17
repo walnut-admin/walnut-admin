@@ -119,7 +119,7 @@ Policy Center 演进见 [ADR 0045](./0045-internal-typed-policy-center-evolution
 - 约束：禁止新增 `WALNUT_ADMIN_*` 公开 env（进程级内部旗标仅脚本注入）；禁止重复 / 同义 env；
   密钥轮换只改部署密钥 / `env-local` 密文，不在日志 / 文档 / 错误信息打印值；模板校验只读 key 名 /
   是否加密，不读取或输出 `env-local/` 与 `.env.keys` 内容。
-- 实施状态（2026-12-16，运行期 / 配置波次工作区未提交）：
+- 实施状态（2026-12-16 运行期 / 配置波次；已随 2026-12-17 收口 26 个本地提交提交，未 push）：
   - **Phase 0**：新增 `env-registry.ts` 与 `env-registry.spec.ts` / `env-access.drift.spec.ts`；删除旧
     `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 与模板 key / 注释；删除
     `client-policy.env.ts` 及 `AUTH_CLIENT_*` / `AUTH_DEFAULT_ABSOLUTE_TTL_*` env 兜底，内嵌 reuse grace /

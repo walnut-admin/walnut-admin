@@ -25,7 +25,7 @@ admin-web 双域、CAP 原生等价门禁、观察阈值、保留期）天然是
 策略 / 配置型决策。调研与现状盘点见
 [Auth 策略引擎与策略中心调研评估（2026-12-16）](../industry-research/auth-policy-engine-research-2026-12-16.md)。
 
-本仓是单后端、强类型 NestJS、当前单实例部署（多实例由所有者决策延后），安全下限与 realm /
+本仓是单后端、强类型 NestJS、当前默认单实例部署（多实例工程前置已随 ADR 0047 补齐，实际多副本部署仍属外部发布门禁），安全下限与 realm /
 RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、策略分发链路、技能与审计成本，且
 无法替代配置中心需求。
 
@@ -137,7 +137,7 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
   fail-closed 口径一致；策略中心保持引擎中立，为未来外部 PDP 留端口而不锁定厂商。
 - 负面：需要设计策略目录 / revision schema 并梳理现有策略族 owner / 优先级；若范围控制不严
   易膨胀为自研通用引擎或第二真源；策略变更流程与 admin UI 工作量高于单点硬编码；跨实例
-  缓存失效在真正多实例部署前仍需按 readiness 清单补齐。
+  跨实例缓存失效已随 2026-12-17 收口（AU-18 / ADR 0047）通过事件总线 + 重连清缓存 + 有界 TTL 补齐；真正多副本部署仍按 readiness 清单（外部发布运维门禁）。
 - 中性：策略中心的 admin 编辑 UI 已覆盖现有 `auth_client_policy` 字段（含 `allowed_login_channels` /
   `require_mfa_setup`）；**2026-12-16 新波次已完成 Policy Center v1 后端 + Admin UI**（`sys_policy_value` /
   `sys_policy_revision` / `sys_policy_mode`、目录 / effective / revision / diff / simulate / rollback、
@@ -152,7 +152,7 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
   不做动态代码执行；不让 observe 模式在安全拒绝路径静默 fail-open；策略历史 / 决策日志不得
   泄露密钥 / PII 且必须有保留期与访问控制；外部 PDP 仅在触发条件满足后立项。
 - 实施状态（2026-12-16，最终实现记录）：**Policy Center-lite 已落地**（本地分支
-  `feat/auth-module-audit` 已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，
+  `feat/auth-module-audit` 已本地提交（2026-12-17 收口共 26 个 commit `eb8ee611..b34d55f5`，未 push）；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，
   详见 git log）：
   - 强类型策略声明集中到 `packages/platform-any/contract/src/auth-policy.ts`（载体能力、静态允许域
     上限、realm 安全下限 / 默认、登录通道策略、注册策略、QR 确认矩阵）；
@@ -162,7 +162,7 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
   - `auth_client_policy` 新增 `allowed_login_channels` / `require_mfa_setup`（迁移 179357 / 179358 /
     179359），admin `/system/auth-policy` 已可编辑这两个字段并保留显式 / 继承、乐观锁与审计；
   - 统一公开 `GET /auth/capabilities` 由同一 resolver 的能力视图驱动。
-  - **Policy Center v1 后端与 `app_setting` 迁移（2026-12-16 既有新波次已提交本地分支；运行期波次工作区未提交）**：
+  - **Policy Center v1 后端与 `app_setting` 迁移（2026-12-16 既有新波次已提交本地分支；运行期波次已随 2026-12-17 收口本地提交，26 commits，未 push）**：
     - 新领域模块 `apps/server/libs/auth/src/modules/policy-center/**`；迁移
       `1793610000000-PolicyCenter` 建 `sys_policy_value`（唯一 `policy_key`、jsonb `value`、
       乐观锁 `version`）、`sys_policy_revision`（append-only）、`sys_policy_mode`（observe /
@@ -181,7 +181,7 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
       `sys.menu.system.policyCenter`）及 `sys_role_menu` 授权：developer 菜单 + 全 5 权限、admin
       菜单 + `list/read/simulate`、visitor/root 不写显式授权；`sys_locale.json` 增加
       `sys.menu.system.policyCenter` 与 `sys.policyCenter.*` zh/en 文案。
-    - **Admin UI（2026-12-16 已落地，工作区未提交）**：`/system/policy-center` 页面（System 菜单
+    - **Admin UI（2026-12-16 已落地；已随 26 个本地提交提交，未 push）**：`/system/policy-center` 页面（System 菜单
       `PolicyCenter`）含五个 tab —— Catalog & Effective Values（目录 / 有效值 / 来源 / 模式 /
       readFailed 过滤与按边界 / 来源分组）、History & Rollback（revision 列表 / 详情 / 字段 diff +
       CodeMirrorMerge `before/after` 对比 / 回滚 modal）、Modes（observe / enforce + 到期校验）、
@@ -200,7 +200,7 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
       通用 `/app/setting` create / update 拒绝迁移 / 退役键（40000）并把写委托 Policy Center；
       `APP:SETTING` 缓存投影合并 `sys_policy_value`，角色默认校验共享并保持 epoch / authz 快照
       失效语义。
-  - **2026-12-16 运行期 / 配置波次（工作区未提交）**：
+  - **2026-12-16 运行期 / 配置波次（已随 2026-12-17 收口 26 个本地提交提交，未 push）**：
     - descriptor 显式 `observeStrategy`（`preview` / `enforce-only`，目录版本 `1.1.0`）：仅
       `auth.cleanup.retention` / `auth.observation.thresholds` / `auth.risk.thresholds` /
       `auth.session.runtime` / `auth.event-bus.tunables` 为 preview；`auth.client-policy`、`app.auth.*`、
@@ -237,7 +237,7 @@ RLS 语义紧密耦合。现在引入外部 PDP 会增加第二个运行时、�
       [ADR 0047](./0047-auth-multi-instance-readiness-shared-state.md) 与
       [Auth 多实例就绪评估清单](../plans/auth-multi-instance-readiness.md)）。
       **剩余**：旧库遗留 `app_setting` 行物理清理（可选运维）；OpenAPI / schema / auth manifest
-      最新刷新由集成批次提交核对；外部 PDP 不引入。
+      已刷新、双跑一致并随 26 个本地提交提交（未 push）；外部 PDP 不引入。
   - 多实例工程前置与发布边界见 [ADR 0047](./0047-auth-multi-instance-readiness-shared-state.md) 与
     [Auth 多实例就绪评估清单](../plans/auth-multi-instance-readiness.md)。
   - 计划与交接：见 [app_setting ↔ Policy Center 配置迁移计划](../plans/auth-config-policy-center-migration-plan.md)

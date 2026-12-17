@@ -178,7 +178,7 @@ Auth 模块在 2026-12 已落地 K7「账号定 realm」、app realm OTP / 账�
   （含旧 app-password / 未知格式）不得被新 OPAQUE 登录路径读取；miniapp 已具备 `opaqueClient:true`
   与 `cap-wx` 能力，密码入口不再受过渡门禁隐藏。
 - 实施状态（2026-12-16，最终实现记录）：**P0–P3 主路径已实施并提交到本地分支**
-  （`feat/auth-module-audit` 已分多批提交，未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，
+  （`feat/auth-module-audit` 已本地提交；2026-12-17 收口共 26 个 commit `eb8ee611..b34d55f5`，未 push；实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，
   详见 git log）：
   - P0：contract `packages/platform-any/contract/src/auth-policy.ts` 增加 `CLIENT_CAPABILITIES` /
     `CARRIER_REALM_CEILING` / `REALM_POLICY` / `LOGIN_CHANNEL_POLICY` / `REGISTRATION_POLICY` /
@@ -227,7 +227,11 @@ Auth 模块在 2026-12 已落地 K7「账号定 realm」、app realm OTP / 账�
     512/51 files、production build 主包 1688.4 KB / 2048.0 KB、automator 10/10 既有 e2e、真实后端
     `MINIAPP_REAL_AUTH_E2E=1` auth-wasm e2e 1/1，控制台 0 error），但 iOS / Android 真机、低版本
     基础库与性能 / 内存仍未有证据，人工兼容性清单保留；真机 mobile CAP/OPAQUE、宽限期后旧行清理、
-    生产看板 / 告警接线与全量 integration 最终复跑仍未完成，不声称已验证。
+    生产看板 / 告警实际接线仍未完成；2026-12-17 复审修复后最终自动化门禁通过（`test:security` 92 files / 805 tests；
+    server unit/architecture 348 文件通过 / 3477 passed + 1 skipped；admin 42 / 376、miniapp 54 / 542 + runtime 7 / 25、
+    desktop 15 / 209 + loopback 9、mobile 28 / 237；OpenAPI / api-types hash 未变、auth manifest `sourceDigest=sha256:76c50924…`；
+    修复前基线为 Batch A 21/199、Batch B 22/194、role 8、server-e2e 5/46/3 skipped、`test:security` 39/321），
+    未声称全量 integration，不声称已验证。
   - 分阶段实施、验收矩阵与回滚开关以
     [Auth realm 隔离与能力矩阵统一设计](../plans/auth-realm-capability-unification-plan.md) 为准。
   - **2026-12-17 收口追记**：app realm 账号互联（手机 / 邮箱 canonical 绑定与解绑、keep-one 含
@@ -236,7 +240,10 @@ Auth 模块在 2026-12 已落地 K7「账号定 realm」、app realm OTP / 账�
     双域自助、`SysUserMfaTotpStatusGuard` 保留 admin 权限路径）与资料扩展（`age` 等值域 + UI）
     已落地，见 [ADR 0048](./0048-totp-recovery-replay-and-app-realm-linking-mfa.md)；多实例子域
     相关的缓存 / CAP / 跨实例失效见 [ADR 0047](./0047-auth-multi-instance-readiness-shared-state.md)。
-    外部人工验收（真机 / 微信真机 / LNA / SmartScreen）仍按发布门禁执行，未在工程台账挂空状态。
+    **2026-12-17 复审修复**：迁移安全键 functional 守卫改为完整 auth 对象形状校验 + fail-closed
+    （缺键 / 坏 JSON / 部分对象一律 50301）；APP:SETTING 投影形状校验 / failClosed 兜底 / 共享锁 /
+    失败 overlay + 广播 + 有界重试。外部人工验收（真机 / 微信真机 / LNA / SmartScreen）仍按发布门禁
+    执行，未在工程台账挂空状态。
 
 ## Related
 

@@ -99,7 +99,7 @@
 
 ## Implementation Progress
 
-- 已完成（2026-12-16/17 收口波次，工作区待提交）：`apps/server/libs/identity/src/user_mfa/totp/{totp.service,totp.dto}.ts`、
+- 已完成（2026-12-16/17 收口波次；已随 2026-12-17 收口 26 个本地提交提交，未 push）：`apps/server/libs/identity/src/user_mfa/totp/{totp.service,totp.dto}.ts`、
   `apps/server/apps/api/src/modules/system/identity/mfa/{totp.controller,webauthn.controller,totp-status.guard}.ts`、
   `apps/server/libs/cache/src/service/mfa.cache.ts`、`apps/server/libs/identity/src/user_identity/user_identity.service.ts`、
   `apps/server/libs/identity/src/user/services/user.me.service.ts`、`apps/server/libs/auth/src/modules/admission/auth-policy.resolver.ts`、
