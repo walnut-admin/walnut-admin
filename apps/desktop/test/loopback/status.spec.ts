@@ -20,6 +20,7 @@ const require = createRequire(__filename)
 const electronExecutable = require('electron') as string
 const appRoot = resolve(__dirname, '..', '..')
 const adminDist = resolve(appRoot, '..', 'admin', 'dist')
+const PROBE_HELLO_PATTERN = /^http:\/\/127\.0\.0\.1:4782[1-3]\/v1\/desktop\/hello$/
 
 interface Blocker {
   port: number
@@ -289,27 +290,28 @@ test('备选固定端口：跳过被占用端口，状态与诊断页一致', as
       'schemaVersion',
     ])
 
-    await page.goto(`http://127.0.0.1:${free}/desktop/diagnostics`)
+    await page.goto(`http://127.0.0.1:${free}/desktop/diagnostics`, {
+      waitUntil: 'domcontentloaded',
+    })
     await expect(page.getByTestId('desktop-diagnostics')).toBeVisible()
     await expect(page.getByTestId('desktop-loopback-status')).toBeVisible()
     await expect(
       page.locator('[data-testid="desktop-loopback-status"] [data-status-id="mode"]'),
-    ).toHaveText('discovery')
+    ).toHaveText('固定发现端口（正常）')
+    await expect(
+      page.locator('[data-testid="desktop-loopback-status"] [data-status-id="reason"]'),
+    ).toHaveText('正常 · 无')
     await expect(
       page.locator('[data-testid="desktop-loopback-status"] [data-status-id="ports"]'),
-    ).toContainText(`${blocker.port}:in-use`)
+    ).toContainText(`${blocker.port}:被占用`)
+    await expect(
+      page.locator('[data-testid="desktop-loopback-status"] [data-status-id="ports"]'),
+    ).toContainText(`${free}:已绑定`)
 
     // 固定端口上的发现面实际可用（本用例用自定义端口，所以直接访问 hello 验证）
     const hello = await page.request.get(`http://127.0.0.1:${free}/v1/desktop/hello`)
     expect(hello.status()).toBe(200)
     expect(await hello.json()).toMatchObject({ protocol: 'walnut-desktop-local-v1' })
-
-    // 诊断页「只读探测」按 contract 默认固定端口 47821–47823 探测；本用例的桌面监听在
-    // 覆盖端口上，因此它应正常给出可分类结果（找到或未发现）并列出尝试端口，不崩不卡。
-    await page.getByTestId('desktop-diagnostics-probe').click()
-    await expect(page.getByTestId('desktop-probe-result')).toContainText(/发现/)
-    await expect(page.getByTestId('desktop-probe-attempts')).toContainText('47821')
-    await expect(page.getByTestId('desktop-probe-attempts')).toContainText('47823')
 
     // LNA 查询在 Electron / 不支持该权限名的环境必须优雅显示，不抛错
     await page.getByTestId('desktop-diagnostics-lna-query').click()
@@ -318,6 +320,167 @@ test('备选固定端口：跳过被占用端口，状态与诊断页一致', as
   } finally {
     await app.close()
     await blocker.close()
+  }
+})
+
+test('诊断页只读探测：found / not-found / conflict 结果与端口尝试精确展示', async () => {
+  const { app, page } = await launchApp({})
+  let mode: 'found' | 'not-found' | 'conflict' = 'found'
+
+  try {
+    const origin = new URL(page.url()).origin
+    await page.route(PROBE_HELLO_PATTERN, async (route) => {
+      const port = Number(new URL(route.request().url()).port)
+      const fulfillHello = (instanceId: string) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json; charset=utf-8',
+          body: JSON.stringify({
+            protocol: 'walnut-desktop-local-v1',
+            instanceId,
+            ts: Date.now(),
+          }),
+        })
+
+      if (mode === 'found' && port === 47822) {
+        await fulfillHello('stub-instance')
+        return
+      }
+      if (mode === 'conflict' && (port === 47821 || port === 47822)) {
+        await fulfillHello(`stub-instance-${port}`)
+        return
+      }
+      await route.abort('connectionrefused')
+    })
+
+    await page.goto(`${origin}/desktop/diagnostics`, { waitUntil: 'domcontentloaded' })
+    await expect(page.getByTestId('desktop-diagnostics')).toBeVisible()
+
+    const probeButton = page.getByTestId('desktop-diagnostics-probe')
+    const probeResult = page.getByTestId('desktop-probe-result')
+    const probeAttempts = page.getByTestId('desktop-probe-attempts')
+
+    await probeButton.click()
+    await expect(probeResult).toHaveText('端口 47822 的 hello 协议匹配（instanceId 一致）')
+    await expect(probeAttempts).toContainText('47821 · 不可达')
+    await expect(probeAttempts).toContainText('47822 · 协议匹配')
+    await expect(probeAttempts).toContainText('47823 · 不可达')
+
+    mode = 'not-found'
+    await probeButton.click()
+    await expect(probeResult).toHaveText('未发现本机桌面端')
+    await expect(probeAttempts).toContainText('47821 · 不可达')
+    await expect(probeAttempts).toContainText('47822 · 不可达')
+    await expect(probeAttempts).toContainText('47823 · 不可达')
+
+    mode = 'conflict'
+    await probeButton.click()
+    await expect(probeResult).toHaveText(
+      '多个端口响应但 instanceId 不一致，视为不可信（不发送 intent）',
+    )
+    await expect(page.getByText('冲突端口：47821, 47822')).toBeVisible()
+    await expect(probeAttempts).toContainText('47821 · 协议匹配')
+    await expect(probeAttempts).toContainText('47822 · 协议匹配')
+    await expect(probeAttempts).toContainText('47823 · 不可达')
+  } finally {
+    await page.unroute(PROBE_HELLO_PATTERN)
+    await app.close()
+  }
+})
+
+test('壳内页面导航自有设备深链：主进程接管并投递 onDeviceIntent', async () => {
+  const { app, page } = await launchApp({})
+  const intent = 'intent_bridge_test'
+  const challenge = 'challenge_bridge_test'
+
+  try {
+    await page.goto(`${new URL(page.url()).origin}/desktop/diagnostics`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(page.getByTestId('desktop-diagnostics')).toBeVisible()
+
+    const event = await page.evaluate(
+      ({ intent, challenge }) =>
+        new Promise<{ intentId: string; challenge: string; ref: string; source: string }>(
+          (resolve, reject) => {
+            const desktop = (
+              globalThis as unknown as {
+                desktop?: {
+                  onDeviceIntent?: (
+                    listener: (event: {
+                      intentId: string
+                      challenge: string
+                      ref: string
+                      source: string
+                    }) => void,
+                  ) => () => void
+                }
+              }
+            ).desktop
+            if (typeof desktop?.onDeviceIntent !== 'function') {
+              reject(new Error('preload onDeviceIntent unavailable'))
+              return
+            }
+
+            let unsubscribe: (() => void) | null = null
+            const timer = setTimeout(() => {
+              unsubscribe?.()
+              reject(new Error('device intent event timeout'))
+            }, 15_000)
+            unsubscribe = desktop.onDeviceIntent((event) => {
+              clearTimeout(timer)
+              unsubscribe?.()
+              resolve(event)
+            })
+            window.location.assign(
+              `walnut-admin://auth/device?intent=${intent}&challenge=${challenge}`,
+            )
+          },
+        ),
+      { intent, challenge },
+    )
+
+    expect(event).toMatchObject({ intentId: intent, challenge, source: 'deeplink' })
+    expect(event.ref).toMatch(/^[0-9a-f]{16}$/)
+    expect(page.url()).toContain('/desktop/diagnostics')
+  } finally {
+    await app.close()
+  }
+})
+
+test('loopback 壳 origin 允许 clipboard-sanitized-write（writeText 不被权限拒绝）', async () => {
+  const { app, page } = await launchApp({})
+
+  try {
+    expect(new URL(page.url()).origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
+    await page.bringToFront()
+    await page.evaluate(() => {
+      const button = document.createElement('button')
+      button.id = 'walnut-clipboard-probe'
+      button.textContent = 'copy probe'
+      button.style.position = 'fixed'
+      button.style.top = '0'
+      button.addEventListener('click', () => {
+        void navigator.clipboard.writeText('walnut-clipboard-probe').then(
+          () => {
+            document.body.dataset.clipboardResult = 'ok'
+          },
+          (error: unknown) => {
+            document.body.dataset.clipboardResult = `error:${String(error)}`
+          },
+        )
+      })
+      document.body.appendChild(button)
+    })
+
+    // 只断言权限放行后的 writeText 结果：被拒绝时（兜底页 / dev URL 用例）会以
+    // NotAllowedError reject，而 OS 级剪贴板回读在无桌面会话环境不可用，不能作为判据。
+    await page.locator('#walnut-clipboard-probe').click()
+    await expect
+      .poll(async () => await page.evaluate(() => document.body.dataset.clipboardResult))
+      .toBe('ok')
+  } finally {
+    await app.close()
   }
 })
 
@@ -398,8 +561,15 @@ test('loopback 启动失败：回退内置壳页，兜底页展示不可用状�
     expect(page.url()).toMatch(/^walnut:\/\/bundle\//)
     await expect(page.locator('#loopback-section')).toBeVisible()
     await expect(page.locator('[data-status-id="mode"]')).toHaveText('loopback 服务未启动')
+    await expect(page.locator('[data-status-id="origin"]')).toHaveText('未启动')
+    await expect(page.locator('[data-status-id="discovery"]')).toHaveText('不可用')
+    await expect(page.locator('[data-status-id="ports"]')).toHaveText(
+      '候选 47821, 47822；已尝试 未尝试',
+    )
     await expect(page.locator('[data-status-id="reason"]')).toHaveText('loopback 服务启动失败')
-    await expect(page.locator('[data-status-id="ports"]')).toContainText('47821, 47822')
+    await expect(page.locator('[data-status-id="hints"]')).toHaveText(
+      '仅绑定 loopback=true；壳内页面需要 LNA=否；外部浏览器探测可能需要 LNA=是',
+    )
 
     const status = await readLoopbackStatus(page)
     expect(status).toMatchObject({
@@ -413,5 +583,55 @@ test('loopback 启动失败：回退内置壳页，兜底页展示不可用状�
     })
   } finally {
     await app.close()
+  }
+})
+
+async function clipboardWriteOutcome(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    try {
+      await navigator.clipboard.writeText('permission-probe')
+      return 'resolved'
+    } catch (error) {
+      return (error as { name?: string }).name ?? String(error)
+    }
+  })
+}
+
+test('兜底壳页（walnut://bundle）拒绝 clipboard-sanitized-write 权限', async () => {
+  const { app, page } = await launchApp({
+    DESKTOP_BACKEND_ORIGIN: 'ftp://invalid-upstream',
+    DESKTOP_LOCAL_PORTS: '47821,47822',
+  })
+
+  try {
+    expect(page.url()).toMatch(/^walnut:\/\/bundle\//)
+    expect(await clipboardWriteOutcome(page)).toBe('NotAllowedError')
+  } finally {
+    await app.close()
+  }
+})
+
+test('dev URL（loopback 启动失败回退）拒绝 clipboard-sanitized-write 权限', async () => {
+  const devServer = createHttpServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+    response.end('<!doctype html><html><body>dev shell</body></html>')
+  })
+  await new Promise<void>((resolveListen, rejectListen) => {
+    devServer.once('error', rejectListen)
+    devServer.listen(0, '127.0.0.1', () => resolveListen())
+  })
+  const devPort = (devServer.address() as AddressInfo).port
+  const { app, page } = await launchApp({
+    DESKTOP_BACKEND_ORIGIN: 'ftp://invalid-upstream',
+    DESKTOP_LOCAL_PORTS: '47821,47822',
+    ELECTRON_RENDERER_URL: `http://127.0.0.1:${devPort}/`,
+  })
+
+  try {
+    expect(page.url().startsWith(`http://127.0.0.1:${devPort}/`)).toBe(true)
+    expect(await clipboardWriteOutcome(page)).toBe('NotAllowedError')
+  } finally {
+    await app.close()
+    await new Promise<void>((resolveClose) => devServer.close(() => resolveClose()))
   }
 })

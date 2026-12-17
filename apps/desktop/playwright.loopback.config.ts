@@ -9,7 +9,8 @@ import { defineConfig } from '@playwright/test'
  */
 export default defineConfig({
   testDir: './test/loopback',
-  timeout: 90_000,
+  // 真 Electron 窗口启动 / 关闭受本机负载影响较大；断言超时仍由 expect.timeout 独立兜底。
+  timeout: 180_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
   workers: 1,

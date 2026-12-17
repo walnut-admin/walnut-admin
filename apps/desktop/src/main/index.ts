@@ -32,7 +32,13 @@ import {
   IPC_GET_VERSION,
   IPC_NOTIFY,
 } from '../shared/ipc'
-import { deepLinkReceiver, findDeepLink, handleDeepLink, registerProtocolClient } from './deeplink'
+import {
+  deepLinkReceiver,
+  findDeepLink,
+  handleDeepLink,
+  parseDeepLink,
+  registerProtocolClient,
+} from './deeplink'
 import { parseDeviceConfirmRequest } from './device-confirm'
 import {
   createDeviceKeyApi,
@@ -47,7 +53,12 @@ import { resolveDeviceApiEndpoint, resolveSummaryPublicKeys } from './device-sum
 import { localIntentQueue, resolveLocalApiAllowedOrigins } from './local-api'
 import { DEFAULT_BACKEND_ORIGIN, parseLocalPorts, startLoopbackServer } from './loopback'
 import { createUnavailableLoopbackStatus } from './loopback-status'
-import { applyNavigationSecurity, applySessionSecurity, isTrustedSender } from './security'
+import {
+  applyNavigationSecurity,
+  applySessionSecurity,
+  isAllowedNavigation,
+  isTrustedSender,
+} from './security'
 import { createAppTray } from './tray'
 import { setupAutoUpdater } from './updater'
 import {
@@ -283,7 +294,17 @@ function createMainWindow(): BrowserWindow {
   const window = new BrowserWindow(createMainWindowOptions(join(__dirname, '../preload/index.js')))
   mainWindow = window
 
-  applyNavigationSecurity(window.webContents, { loopbackOrigin: shellOrigin })
+  applyNavigationSecurity(window.webContents, {
+    loopbackOrigin: shellOrigin,
+    // 壳内页面（如登录页的设备登录按钮）用 location.assign 打开自有深链；只接管白名单内
+    // 的 auth/device，其余导航仍按外链拦截。接管后与 OS 深链走同一投递 / 确认链路。
+    handleInternalDeepLink: (url) => {
+      const parsed = parseDeepLink(url)
+      if (!parsed.ok || parsed.link.route !== 'auth/device') return false
+      handleIncomingDeepLink(url)
+      return true
+    },
+  })
 
   window.webContents.on('did-finish-load', () => {
     console.log(`[desktop] renderer 加载完成：${window.webContents.getURL()}`)
@@ -291,9 +312,12 @@ function createMainWindow(): BrowserWindow {
   window.webContents.on('did-fail-load', (_event, code, description, url) => {
     console.error(`[desktop] renderer 加载失败（${code} ${description}）：${url}`)
   })
-  // reload / 导航会重建 renderer 上下文：旧订阅随页面消失，后续深链必须重新排队，
-  // 等新页面的 preload 发出 ready 握手后再投递。
-  window.webContents.on('did-start-loading', () => {
+  // reload / 壳内导航会重建 renderer 上下文：旧订阅随页面消失，后续深链必须重新排队，
+  // 等新页面的 preload 发出 ready 握手后再投递。只对真正会换文档的壳内导航标记 —— 被拦截的
+  // 外链 / 内部深链 attempt 也会触发 did-start-loading，但 renderer 还活着，不能清 ready。
+  window.webContents.on('did-start-navigation', (details) => {
+    if (!details.isMainFrame || details.isSameDocument) return
+    if (!isAllowedNavigation(details.url, shellOrigin)) return
     deepLinkReceiver.markRendererNotReady()
     deviceIntentController?.markRendererNotReady()
   })
@@ -509,6 +533,8 @@ async function bootstrap(): Promise<void> {
 
   applySessionSecurity(session.fromPartition(DESKTOP_SESSION_PARTITION), {
     loopbackOrigin: shellOrigin,
+    // 只有实际 loopback 服务启动后才允许剪贴板写入；兜底自定义协议 / dev URL 不传。
+    loopbackServerOrigin: loopback?.url,
   })
   registerIpcHandlers()
 

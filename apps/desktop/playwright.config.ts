@@ -13,6 +13,9 @@ import { defineConfig } from '@playwright/test'
  */
 export default defineConfig({
   testDir: './test',
+  // loopback 用例有自己的无后端配置（playwright.loopback.config.ts / test:loopback）；
+  // 不排除会被本配置重复跑一遍，还会在缺 PG / Redis 时误红。
+  testIgnore: ['**/loopback/**'],
   timeout: 180_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
