@@ -10,17 +10,17 @@
 > 登录后分流、PageShell 入口、相册兜底、40122 失败态）；**服务端 K7c 已完成（自动化）**：admin realm、
 > MFA / QR 允许集已放开，`admin-mobile` 已删除。DevTools automator 已修（2026-12-14 快照 10/10，
 > 含扫码 mock）；真机相机 / 相册选择 / 原生扫码 UI / 权限弹窗仍待人工补齐。
-> **2026-12-16 新波次（工作区未提交）**：**WXWebAssembly 全量上线** —— miniapp 能力切为
+> **2026-12-16 新波次（已本地提交，26 commits，未 push；2026-12-17 复审修复波次已在本地工作区完成、未提交）**：**WXWebAssembly 全量上线** —— miniapp 能力切为
 > `capSolver:'cap-wx'`、`opaqueClient:true`，标准 CAP WASM 与 OPAQUE WASM / glue 经
 > `apps/miniapp/scripts/extract-wasm-assets.ts` 抽取；密码登录 / 设置 / 修改 UI + 强度检查落地；统一 OPAQUE 登录 /
 > 用户端点接受 miniapp；**CAP 等价例外、2027 门禁常量 / env / overrides 移除（例外登记表为空）**；
 > 迁移 `179360`；`auth-request-origin.guard.ts` 为原生载体增加 `servicewechat.com` Referer 豁免；旧
 > app 密码登录 / 页面 / API 已移除；扫码入口消费统一 `GET /auth/capabilities` 的 qr 门控，app 会话可
 > 确认 app 域票（严格同域）；端侧存储加密由 Round 2 本地提交 `4770ca32` 实现。
-> **验证（DevTools 闭环，2026-12-17 最终）**：unit 530、production build 主包 1.67 MB、automator 9 截图、
+> **验证（DevTools 闭环，2026-12-17 最终；修复波次前手工基线）**：捕获时 unit 530（复审修复后最终 54 文件 / 542 + runtime 7 / 25）、production build 主包 1.67 MB、automator 9 截图、
 > 真实后端 `MINIAPP_REAL_AUTH_E2E=1` auth-wasm e2e 1/1（41.46s、0 console errors；cap-wx 能力、CAP token
 > 缓存命中、OTP 登录、OTP 重认证设密、OPAQUE 登录、refresh 轮换、旧口令拒绝、改密、新口令登录）；
-> 证据在 gitignored `verification-artifacts/2026-12-17-auth-closure/miniapp/`，逐项见
+> 证据在 gitignored `verification-artifacts/2026-12-17-auth-closure/miniapp/`（修复波次前基线，修复后未重拍手工截图 / 未重跑真机闭环），逐项见
 > [三端闭环手册](../monorepo/three-end-closed-loop-verification.md) §8。**未验证**：iOS / Android 真机、
 > 低版本基础库、性能 / 内存，人工兼容性清单保留。
 >

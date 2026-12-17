@@ -13,9 +13,11 @@
 > Round 2 代码已本地提交 `5bb3cba5..65936b1d`；后续 P0–P3 / CAP / P2 客户端实现（`55c65056..cef6ef77`）、
 > 最终清理与文档同步、既有 2026-12-16 新波次（miniapp WXWebAssembly 全量上线 / 严格 `opaque-v1` /
 > Policy Center v1 后端 + Admin UI + `app_setting` 迁移 / env 治理 Phase 0 / 文档收口）已提交本地分支
-> （未 push；最近提交 `02985ead` 等 16 个）；**2026-12-16 运行期 / 配置 / 测试波次**（observe/enforce 语义、
-> 消费接线、过渡 env 退役、legacy 清理、测试扩面）与 **2026-12-16/17 最终收口波次**（AU-01..04/09/11/13/17/18/19/20/22/23/24/25/30 处置、
-> 三端验证证据、文档 / ADR / 调研收口）在工作区（未提交），见文末 O-13 与 O-14..O-26。
+> （未 push；2026-12-17 收口后共 26 个本地提交 `eb8ee611..b34d55f5`）；**2026-12-16 运行期 / 配置 / 测试波次**
+> （observe/enforce 语义、消费接线、过渡 env 退役、legacy 清理、测试扩面）与 **2026-12-16/17 最终收口波次**
+> （AU-01..04/09/11/13/17/18/19/20/22/23/24/25/30 处置、三端验证证据、文档 / ADR / 调研收口）已本地提交
+> （未 push）；**2026-12-17 独立多轮复审与修复波次**已在本地工作区完成（未提交），见文末 O-27。
+> 最终决策记录见 O-13 与 O-14..O-27。
 > **定位**：记录本轮审计—修复—复审中做出的难逆、产品与安全姿态决策：背景、选项、推荐与选择、理由、影响、可逆性；不复制 [总计划](./auth-module-audit-plan.md)、[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md) 与 [遗留台账](./auth-module-audit-2026-12-15-ledger.md) 的正文。
 > **读者**：次日复核的仓库所有者、Auth/安全/架构负责人。
 > **口径**：每条决策都标记「夜间默认执行」与可逆性；涉及所有者拍板的条目以本文为唯一记录入口，不散落在代码注释或聊天记录里。
@@ -279,7 +281,7 @@
 
 ### O-07 · 多实例、后端 libs 与共享包盲区
 
-- **决定**：多实例（多副本）**延后实施**，独立评估清单见
+- **决定**：多实例（多副本）**延后实施**（2026-12-17 收口已补齐工程前置，见 O-17 / ADR 0047；实际多副本部署仍为外部发布门禁），独立评估清单见
   [auth-multi-instance-readiness](./auth-multi-instance-readiness.md)，不现在落地；
   后端 libs **接受推荐不搬迁**（保持内部 NestJS libs，不建 `platform-node` 平台包，对应 `C4`）；
   共享包 barrel 死导出盲区 **接受不做专用脚本**（对应 `C5`）；旧 `admin-mobile` APK：内部确认
@@ -395,20 +397,20 @@
 - **可观测**：`walnut_auth_mfa_verify_total{realm,client_type,factor,result}` 接线
   `/auth/mfa/verify`、TOTP / WebAuthn verify 与 `/security/sensitive/verify` MFA step-up；无 PII
   标签；30 天观察阈值不变。
-- **验证（最终门禁）**：服务端 unit / architecture 313 文件 / 3113 通过 + 2 跳过；contract 153；
+- **验证（2026-12-16 历史快照；非当前口径）**：服务端 unit / architecture 313 文件 / 3113 通过 + 2 跳过；contract 153；
   `@walnut/client` 93；admin 254；mobile-app 205；miniapp 431；desktop 185；`pnpm types:check` 25/25
   通过；admin / mobile-app / miniapp 构建通过；选定 PG/Redis API 规格通过（含 `cap-guard-header` 5/5）；
   OpenAPI 校验、contract routes / permissions / i18n、boundaries、`lint:seed` / lockfile / syncpack /
-  secrets 与文档门禁均通过。**未验证 / 未执行**：真机 mobile CAP / OPAQUE 验收、`miniapp` WXWebAssembly
+  secrets 与文档门禁均通过。**未验证 / 未执行（时点）**：真机 mobile CAP / OPAQUE 验收、`miniapp` WXWebAssembly
   iOS / Android 真机、宽限期后旧行清理、生产看板 / 告警外部接线、30 天观察、全量服务端 integration
-  最终复跑（仅定向规格）、`prepush` 与 push。
+  最终复跑（仅定向规格）、`prepush` 与 push。当前最终读数见 O-27 / [最终收口计划](./auth-permission-audit-final-closure-plan.md) §4。
 - **详细记录**：[realm 能力矩阵统一计划](./auth-realm-capability-unification-plan.md) §12、
   [遗留台账](./auth-module-audit-2026-12-15-ledger.md)（AU-15/16/26/27/28 关闭；AU-29/30 部分交付）、
   [夜间任务留痕](./overnight-worklog.md) 最终节。
 
 ### O-12 · 2026-12-16 最终新波次：miniapp 全量上线 / 严格 `opaque-v1` / Policy Center v1 后端 / env 治理 {#o-12}
 
-- **范围（工作区未提交）**：
+- **范围（2026-12-16 落地时在工作区；已随 2026-12-17 收口 26 个本地提交提交，未 push）**：
   - **miniapp WXWebAssembly 全量上线**：contract `CLIENT_CAPABILITIES` 将 `miniapp` 设为
     `capSolver:'cap-wx'`、`opaqueClient:true`；标准 CAP WASM 与 OPAQUE WASM / glue 经
     `apps/miniapp/scripts/extract-wasm-assets.ts` 抽取到 `src/assets/wasm`；统一 OPAQUE 登录 /
@@ -450,7 +452,7 @@
     `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 与 `AUTH_CLIENT_*` /
     `AUTH_DEFAULT_ABSOLUTE_TTL_*` / `client-policy.env.ts` 兜底层；`AUTH_RT_REUSE_GRACE_SECONDS`（10）
     与 `AUTH_DEVICE_TRUST_DAYS`（30）改代码常量；cleanup 保留三内部过渡 env（待 Policy Center
-    `auth.cleanup.retention` 消费接线）。
+    `auth.cleanup.retention` 消费接线；已由 O-13 运行期波次交付）。
 - **验证（已知口径，不扩大）**：miniapp DevTools 闭环通过——unit 512/51 files、production build 主包
   1688.4 KB / 2048.0 KB、automator 既有 e2e 10/10、真实后端 `MINIAPP_REAL_AUTH_E2E=1` auth-wasm
   e2e 1/1（cap-wx 能力、CAP token 缓存命中、OTP 登录、OTP 重认证设密、OPAQUE 登录、refresh 轮换、
@@ -464,8 +466,8 @@
 - **未验证 / 后续交接**：miniapp iOS / Android 真机、低版本基础库、性能 / 内存（人工兼容性清单
   保留）；observe 决策分支语义与接线 / cleanup 与观察 / 风险阈值消费接线 / legacy 回读移除 / 过渡 env 退役
   已由 **O-13 运行期 / 配置波次**交付（旧库遗留 `app_setting` 行运行时忽略，物理清理可选；多实例跨进程缓存失效
-  仍延后）；OpenAPI / schema / auth manifest 最新刷新见 AU-33；旧行宽限期清理与真机 mobile CAP / OPAQUE 未执行；
-  无 commit / push。
+  已随 AU-18 / ADR 0047 闭环，实际多副本部署仍属外部发布门禁）；OpenAPI / schema / auth manifest 最新刷新见 AU-33
+  并已随 26 个本地提交提交（未 push）；旧行宽限期清理与真机 mobile CAP / OPAQUE 未执行。
 - **详细记录**：[realm 计划 §12.4](./auth-realm-capability-unification-plan.md#implementation-status)、
   [app_setting ↔ Policy Center 迁移计划](./auth-config-policy-center-migration-plan.md)、
   [后端 env / config 治理计划](./backend-env-config-governance-plan.md)、
@@ -474,7 +476,7 @@
 
 ### O-13 · 2026-12-16 运行期 / 配置 / 测试波次：Policy Center observe 语义、消费接线、过渡 env 退役与 legacy 清理 {#o-13}
 
-- **范围（工作区未提交）**：
+- **范围（2026-12-16 落地时在工作区；已随 2026-12-17 收口 26 个本地提交提交，未 push）**：
   - **Policy Center observe / enforce**：descriptor 新增 `observeStrategy: 'preview' | 'enforce-only'`（目录
     `1.1.0`）；仅 `auth.cleanup.retention` / `auth.observation.thresholds` / `auth.risk.thresholds` /
     `auth.session.runtime` / `auth.event-bus.tunables` 为 preview；`auth.client-policy`、`app.auth.*`、
@@ -506,10 +508,10 @@
   失败一律回落基准（无 fail-open）；观察晋升为显式审计变更，不做自动改写；过渡 env 与 legacy 回读一次性收口，
   避免影子配置与双真源。
 - **可逆性**：中。运行期门面 / 策略族 / env 退役为代码与配置变更，可回退代码；已退役 env 不再解析，回滚需迁回
-  策略行或代码默认（不回退 env 解析）。多实例跨进程缓存失效仍按 `AU-18` 后置。
-- **状态**：已实现；`AU-29` / `AU-31` / `AU-32` / `AU-33` 关闭（残余见台账）；最终自动化验证与三端最终闭环已完成
-  （2026-12-17，见 O-26）；`AU-30` 30 天观察执行、真机 / OS / LNA / SmartScreen 人工验收、多副本部署与 staging 演练等
-  外部发布门禁及 `prepush` / push 仍未执行。
+  策略行或代码默认（不回退 env 解析）。多实例跨进程缓存失效已随 `AU-18` / ADR 0047 闭环（事件总线失效 + 重连清缓存 + 有界 TTL），实际多副本部署为外部发布门禁。
+- **状态**：已实现；`AU-29` / `AU-31` / `AU-32` / `AU-33` 关闭（残余见台账）；最终自动化验证（复审修复后，见 O-27）与三端最终闭环（修复波次前手工基线）已完成
+  （2026-12-17，见 O-26 / O-27）；`AU-30` 30 天观察执行、真机 / OS / LNA / SmartScreen 人工验收、多副本部署与 staging 演练等
+  外部发布门禁及 `prepush` / push（本地 commit 已完成 26 个，未 push；复审修复波次未提交）仍未执行。
 - **详细记录**：[realm 计划 §12.3/12.4](./auth-realm-capability-unification-plan.md)、
   [app_setting 迁移计划](./auth-config-policy-center-migration-plan.md)、
   [env 治理计划](./backend-env-config-governance-plan.md)、
@@ -541,7 +543,7 @@
 - **理由**：消除重复实现导致的边界漂移（事务守卫 / OAuth 补偿 / 角色口径），同时降低真实场景
   夹具维护成本；均有单测 / 架构 drift spec / 真实场景测试钉住。
 - **可逆性**：中（纯内部重构，公共 API / 契约不变，可按提交回退）。
-- **状态**：已实现（2026-12-17 工作区）；证据见台账 AU-01..04 行与实施报告 §10。
+- **状态**：已实现（2026-12-17 收口，已本地提交 26 commits，未 push）；证据见台账 AU-01..04 行与实施报告 §10。
 
 ### O-15 · TOTP secret hygiene、备用码重生成与时间步防重放（AU-09 / W-11）
 
@@ -554,7 +556,7 @@
   时间步重放与并发，单调 CAS 是跨副本一致的 fail-closed 方案。
 - **影响 / 可逆性**：新增端点与 DTO、admin 再认证弹窗与一次性展示、缓存键 `AUTH:MFA:TOTP_STEP`；
   旧 TOTP 流程行为不变（除同时间步重放被拒）；可回退代码，但必须保留「不重显」安全姿态。
-- **状态**：已实现（2026-12-17 工作区）；ADR 0048 Decision 1/2；证据见台账 AU-09 行。
+- **状态**：已实现（2026-12-17 收口，已本地提交 26 commits，未 push）；ADR 0048 Decision 1/2；证据见台账 AU-09 行。
 
 ### O-16 · app realm 账号互联 / app MFA / 资料扩展（AU-19）
 
@@ -572,7 +574,7 @@
 - **理由**：账号互联是成熟产品必备，但自动合并会破坏账号所有权 / realm 隔离；复用既有 MFA 与
   资料校验避免双实现与注入面。
 - **可逆性**：中（新端点 / DTO / UI / 策略驱动；`require_mfa_setup` 默认关闭，可由策略逐端开启）。
-- **状态**：已实现（2026-12-17 工作区）；ADR 0048 Decision 3/4；真实 API 13 场景通过。
+- **状态**：已实现（2026-12-17 收口，已本地提交 26 commits，未 push）；ADR 0048 Decision 3/4；真实 API 13 场景通过。
 
 ### O-17 · 多实例就绪工程收口与发布运维边界（AU-18）
 
@@ -590,7 +592,7 @@
   [Auth 多实例就绪评估清单](./auth-multi-instance-readiness.md)。
 - **单实例运维 caveat**：保持 `file` 默认 / 可用 `AUTH_EVENT_BUS_ENABLED=false` 退化 / worker
   仍单副本 / 同机多实例必须隔离日志目录或走 stdout；禁止只切一台副本的 CAP 或总线配置。
-- **状态**：工程已实现（2026-12-17 工作区）；ADR 0047；双实例 15 测试 + metrics 6。
+- **状态**：工程已实现（2026-12-17 收口，已本地提交 26 commits，未 push）；ADR 0047；双实例 15 测试 + metrics 6。
 
 ### O-18 · 桌面 loopback 渐进增强与诊断（AU-17 / D4b）
 
@@ -603,8 +605,8 @@
   弹窗、OS 协议唤起、原生确认 / SmartScreen 仍为 AU-22 人工发布门禁。
 - **理由**：深链主路径可在受限浏览器 / OS 上工作，loopback 只应作为可降级增强；诊断面需可核对
   但不泄漏本机配置。
-- **状态**：已实现（2026-12-17 工作区）；ADR 0049；`test:loopback` 4/4、desktop 198 / admin 328
-  测试（2026-12-17 最终验证）；最终闭环已实际安装 0.2.8 到 `D:\walnut-verify\installed-final`（loopback 47822、
+- **状态**：已实现（2026-12-17 收口，已本地提交 26 commits，未 push；复审修复波次在本地工作区完成）；ADR 0049；复审修复后 `test:loopback` 9/9、desktop 209 / admin 376
+  测试（2026-12-17 最终快照；修复前基线为 loopback 4/4、desktop 198 / admin 328）；最终闭环（修复波次前手工基线）已实际安装 0.2.8 到 `D:\walnut-verify\installed-final`（loopback 47822、
   诊断页 / 登录 / MFA / Policy Center 1/1 / 备用码 / signout，12 截图）；人工 LNA / OS 深链 / SmartScreen 未执行。
 
 ### O-19 · Q4 SSE / Q5 抗截图正式 won't-do（AU-20）
@@ -648,7 +650,7 @@
   架构 / 决策取代的标「已取代」；低 ROI、无真实风险或依赖已取消生态的正式 won't-do（如 W-05 /
   W-07 / R1-2A / R1-3C-6/7 / R2-15 / R2-17 / Q4/Q5）并写明理由 / 触发条件。测试语义：测试标题
   以行为命名、不带批次编号（106 个重命名 + `auth-test-naming.drift.spec.ts`，在途 allowlist
-  只减不增）；`test:security` 最终 **39 specs / 321 tests**；TS-02/05..07 原始来源不可追溯，按仅观察项登记并在
+  只减不增）；`test:security` 收口时 39 specs / 321 tests（复审修复后 **92 specs / 805 tests**，见 O-27）；TS-02/05..07 原始来源不可追溯，按仅观察项登记并在
   测试扩面 / 门禁 / 命名收口后关闭，不作为开放工程缺陷。
 - **状态**：已关闭；台账 §2 为最终处置索引。
 
@@ -675,7 +677,7 @@
        `/health/ready`，手册区分根探针与 loopback `/api` 反代探针；
      - Browser Use IAB UA 含 Electron 会被安全守卫判 `browser=Electron` 40602；手工 Web 闭环
        改用 Playwright + 真实 Chrome 158 / Chrome UA（不改安全策略 / 白名单）。
-- **状态**：已实现 / 已修正（2026-12-17 工作区）；三端手册已更新，证据路径见手册「本轮验证记录」。
+- **状态**：已实现 / 已修正（2026-12-17 收口，已本地提交 26 commits，未 push）；三端手册已更新，证据路径见手册「本轮验证记录」。
 
 ### O-24 · AU-25 新库首次启动日志与缓存告警收敛
 
@@ -699,20 +701,26 @@
     Redis 删除有限重试 + 幂等重跑、继承运行时 SSL / statement_timeout / 超时；
   - 启动 `console.log/warn` 改 Nest Logger（统一 Winston 管道与可 grep 的 `[AuthConfig]` /
     `[AuthKeys]` / `[Instance]` / `[Metrics]`）；异常指标 `path` 归一为路由模板 / `:id` 降基数；
-  - 测试命名 drift 守卫 + 106 个标题重命名；`test:security` 最终 **39 specs / 321 tests**；TS 观察项关闭。
-- **状态**：已实现（2026-12-17 工作区）；台账 §2 对应项已关闭。
+  - 测试命名 drift 守卫 + 106 个标题重命名；`test:security` 收口时 39 specs / 321 tests（复审修复后扩面至 **92 specs / 805 tests**，见 O-27）；TS 观察项关闭。
+- **状态**：已实现（2026-12-17 收口，已本地提交 26 commits，未 push）；台账 §2 对应项已关闭。
 
 ### O-26 · 最终验证口径、证据与文档收口
 
 - **决定**：文档、决策与验证记录严格区分「已执行证据」与「外部发布门禁」：
-  - **最终自动化验证已执行（2026-12-17）**：服务端 unit / architecture 339 文件 / 3340 passed /
-    1 skipped；contract 153；admin 328；miniapp 530；desktop 198 + loopback 4；mobile-app 207；
-    tooling scripts 1256 passed / 4 skipped、release 249；真实 PG/Redis 门禁 Batch A 21/199、
-    Batch B 22/194、role API 1/8、server-e2e 5/46（3 skipped）、`test:security` 39/321；根 types 25/25、
-    lint 25/25 0 errors、format 3931 files、boundaries 25 packages；OpenAPI / api-types / auth
-    manifest 双跑一致（manifest `handlers=258` / `controllers=58` /
-    `sourceDigest=sha256:7502bab5…`）；全部隔离库 DB0 913 → 913、无 FLUSH。
-  - **三端最终闭环已执行（2026-12-17）**：证据在 gitignored
+  - **最终自动化验证已执行（2026-12-17；复审修复后当前树快照）**：服务端 unit / architecture
+    **348 文件通过 / 1 skipped、3477 tests passed / 1 skipped**；contract 153；admin **42 文件 / 376**；
+    miniapp **54 / 542** + runtime **7 / 25**；mobile **28 / 237**；desktop **15 / 209** + `test:loopback` **9**；
+    tooling scripts **1259 passed / 4 skipped**、release 249；真实 PG/Redis **`test:security` 92 files /
+    805 tests passed**、定向 `app-settings-merge` / `redis-lifecycle` / `policy-center.pg` 3 files / 7 tests、
+    变更规格 `policy-center-app-setting` / `external-oauth` / `guard-matrix` 3 files / 73 tests、server-e2e
+    default/new 9 passed / 4 skipped 与 66 passed / 36 skipped、迁移 179362 / 179363 / 179364 测试通过；
+    根 types 25/25、root test 30/30、lint 25/25 0 errors；format / boundaries / madge / syncpack / lockfile /
+    workflows / secrets / seed / docs 门禁全绿；OpenAPI（328 schemas，sha256 `4ef923f6…` 未变）/ api-types
+    schema（`d779393a…` 未变）/ auth manifest（`handlers=258` / `controllers=58` / `missing=0` /
+    `allZero=true` / `sourceDigest=sha256:76c50924…`）双跑一致；全部隔离库 DB0 unchanged、无 FLUSH。
+    > 修复前基线（server 339 / 3340、admin 328、miniapp 530、desktop 198 + loopback 4、mobile 207、
+    > `test:security` 39 / 321、manifest `7502bab5…`）仅作历史对比。
+  - **三端最终闭环已执行（2026-12-17；修复波次前手工基线）**：证据在 gitignored
     `verification-artifacts/2026-12-17-auth-closure/`（`web/` 28 截图、`desktop/` 12 截图、
     `miniapp/` 9 截图、`round1/20261216-evidence/` 历史证据、`.local/` 已清理为隔离库 seeding 日志、
     README 索引）；逐项对账见三端手册 §8，不在文档站嵌真实截图 / 原始日志，不提交证据目录。
@@ -722,10 +730,54 @@
     （loopback 47822、诊断页、登录 / MFA / Policy Center 1/1 / 备用码 UI / signout）；Miniapp
     隔离夹具（`qrcode=1` + `newUserSignup=1`，仅测试数据）+ 最新构建主包 1.67 MB + 真后端 e2e 1/1
     （41.46s、0 console errors）+ 9 截图；MFA trusted-switch 边界如实记录（无已绑定 TOTP，单测覆盖，
-    未伪造）。
+    未伪造）。修复后未重拍手工三端，改以完整自动化门禁 + desktop loopback Playwright 复核。
   - **外部发布门禁未执行**：真机 / OS 深链 / LNA 弹窗 / SmartScreen / 微信真机、多副本部署与 staging
-    演练、30 天生产观察、旧身份行 / 旧配置清理、`prepush` / push / commit；不得以自动化结果冒充。
-- **状态**：已完成（2026-12-17）；文档、台账、三端手册与证据索引同步，生成物在工作区未提交。
+    演练、30 天生产观察、旧身份行 / 旧配置清理、`prepush` / push（本地 commit 已完成 26 个，未 push；
+    复审修复波次在本地工作区、未提交）；不得以自动化结果冒充。
+- **状态**：已完成（2026-12-17）；文档、台账、三端手册与证据索引同步，生成物已随 26 个本地提交提交（未 push）；复审修复波次已完成并于当前树通过全量自动化门禁，见 O-27。
+
+### O-27 · 独立多轮复审发现与修复波次（2026-12-17）
+
+- **背景**：2026-12-17 独立多轮复审（Round 1 五路并行 reviewer + 独立对抗探针；Round 2 复审 / 对抗复跑）
+  在收口实现上发现 P1 / P2 问题（无 P0）及残余问题；全部在本地修复波次（未提交）修复，修复后完整自动化
+  最终门禁全绿。逐项清单与读数的完整版见
+  [最终收口计划 §7](./auth-permission-audit-final-closure-plan.md) 与
+  [夜间任务留痕](./overnight-worklog.md) 2026-12-17 节。
+- **决定（修复口径）**：
+  - **缓存 / 投影 fail-closed**：`APP:SETTING` getters 形状校验 + failClosed 默认；投影共享 Redis 锁；
+    投影失败本地 fail-closed overlay + 广播 + 有界重试；Lua merge 保留 TTL；`FunctionalGuard` 校验迁移
+    安全键完整 auth 对象 schema，部分对象（如 `{"authEnable":1}`）→ 50301；fresh-seed 默认值仍来自
+    Policy Center 投影。
+  - **Policy Center**：mode 读失败 → `readFailed` / preview 基线；部分对象调参默认补齐、安全门控缺失
+    failClosed；simulate 非数组 / 嵌套非法输入 → 40099；179363 回填非法旧值持久化 `failClosedValue`、
+    合法迁移、已有行优先、幂等、DOWN no-op；WeChat capability fallback `newUserSignup=0`。
+  - **身份 / 登出**：identity check / send-code 复用 OTP `sendEnable` / 滥用 / 日预算 / visitor / 限流；
+    `/check` 统一接受（无存在性 oracle、被抑制目标不发码、中性文案 + 计时缓解）；keep-one advisory lock
+    覆盖 update / status / unbind / unbindOAuth；`gender: null` 受控 40000；signout 原生 CAP / Origin 需
+    核实 RT 行 + 设备 + 非 cookie 通道，伪造 `x-client-type` 被拒。
+  - **TOTP / 备用码**：bind 时间步 claim 防重放；备用码不授予 trusted device（`MfaVerified` WebAuthn
+    恢复 trusted / 备用码清除禁用）；bind 按 user/device 串行 + 迁移 179364 去重 / 部分唯一索引；并发
+    不同 ticket 单胜者；备用码重生成 no-store / 审计 / 旧码失效。
+  - **基础设施**：Redis 有界 connect / quit / destroy；事件总线 stop/start 竞态守卫与重连 handler 保留；
+    运行期 tunable 热更新重应用；CAP file 共享卷不保证多副本安全 / TTL 校验 / Redis 超时语义；
+    OPAQUE `takeStrict` Redis 错误 → 50002；IP 黑名单锁 / RMW / 去重 / 缓存；会话维护迁移 179362
+    pending 标记 + 游标收敛（>1000 行）；worker 心跳指标 + 逐 series Missing/Stale 告警；Prometheus
+    cleanup 标签 `cleanup_job`；nginx `/w/v1` SSE；角色 memo bypass / 失效；after-commit 嵌套组合；
+    监控表达式测试。
+  - **客户端**：admin socket `auth` payload + 服务端 `handshake.auth` 回落 / 安全校验；`MfaVerified`
+    trusted 恢复 / 备用码清理；desktop 剪贴板仅真实 loopback origin（回退 / dev 拒绝）、deep-link bridge、
+    诊断本地化、确定性探测 / 配置隔离；miniapp Wot event normalizer（MFA / password / profile / login）、
+    setup-required 会话撤销 / 清态 / 停留登录、profile 加载失败 / dirty / reload 守卫、legal
+    `requiresAuth:false` 守卫、keepalive 注释如实；mobile MFA 5 路径 `x-refresh-token` 头、40102
+    MFA→登录转换、secure storage flush await + 持久化验证、新增 `/profile` 路由 / 视图 / API + 测试；
+    admin identity-check 中性文案。
+  - **测试门禁**：`test:security` 扩面 39 → **92 specs / 805 tests**；`auth-security-suite.drift.spec.ts`
+    覆盖 integration specs；命名守卫修复 roots / `int-spec` 且 allowlist 归零；多实例测试 scoped Redis
+    client kill + 非 DB0 fail-fast；新增迁移 179362 SessionMaintenanceRetry / 179363 PolicyCenterBackfill /
+    179364 TotpBindUnique 及测试。
+- **验证（当前树最终快照）**：见 O-26；三端手工证据为修复波次前基线，修复后以完整自动化门禁 +
+  desktop loopback Playwright 复核；外部发布门禁仍未执行。
+- **状态**：修复波次已完成于本地工作区（未提交，未 push）；全量自动化最终门禁通过。
 
 ## 相关文档
 

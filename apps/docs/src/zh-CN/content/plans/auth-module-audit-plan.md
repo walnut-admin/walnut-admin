@@ -1,6 +1,6 @@
 # Auth 权限模块夜间全量审计与修复计划（2026-12-15）
 
-> **状态**：**已完成（历史批次已提交到本分支 `95719150..d05fafc2`；Round 2 审计项已本地提交 `5bb3cba5..65936b1d`；P0–P3 / CAP / P2 客户端实现、最终清理与文档同步、既有 2026-12-16 新波次已提交本地分支（未 push）；2026-12-16 运行期波次与 2026-12-17 最终收口波次在工作区，未提交。2026-12-16 所有者已确认 D-01..D-13 并批准 O-01..O-10；2026-12-17 收口决策 O-14..O-26 已记录）** · 2026-12-15 夜间启动，执行跨 2026-12-16 凌晨并收口于 2026-12-17；批次结果见 §1.4 与 [最终收口计划](./auth-permission-audit-final-closure-plan.md)，证据见[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)、[遗留台账](./auth-module-audit-2026-12-15-ledger.md)、[决策记录](./auth-module-audit-2026-12-15-decisions.md)、[评审快照](../review/backend/auth-module-audit-2026-12-15.md)。
+> **状态**：**已完成（历史批次已提交到本分支 `95719150..d05fafc2`；Round 2 审计项已本地提交 `5bb3cba5..65936b1d`；P0–P3 / CAP / P2 客户端实现、最终清理与文档同步、既有 2026-12-16 新波次、2026-12-16 运行期波次、2026-12-17 最终收口波次与独立多轮复审修复波次已完成，2026-12-17 收口后共 26 个 commit `eb8ee611..b34d55f5`，未 push；复审修复波次在本地工作区未提交。2026-12-16 所有者已确认 D-01..D-13 并批准 O-01..O-10；2026-12-17 收口决策 O-14..O-26 与复审修复 O-27 已记录）** · 2026-12-15 夜间启动，执行跨 2026-12-16 凌晨并收口于 2026-12-17；批次结果见 §1.4 与 [最终收口计划](./auth-permission-audit-final-closure-plan.md)，证据见[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)、[遗留台账](./auth-module-audit-2026-12-15-ledger.md)、[决策记录](./auth-module-audit-2026-12-15-decisions.md)、[评审快照](../review/backend/auth-module-audit-2026-12-15.md)。
 > **基线**：分支 `feat/auth-module-audit`，起点 `95719150`（`main` 合并提交）；历史审计批次已提交到本分支 `95719150..d05fafc2`，**未 push**；2026-12-16 Round 2 审计项已本地提交（`5bb3cba5..65936b1d`），P0–P3 / CAP / P2 客户端实现、最终清理与文档同步已提交本地分支（实现批次 `55c65056..cef6ef77`，其后含清理与文档提交，详见 git log；均未 push）。
 > **定位**：本轮夜间全自主 Auth 权限模块全量审计与修复任务的**总计划真源**：固定四路审计的 finding 编号、批次顺序、验收判据、决策方式与文档留痕路径；不复制路线图/专项计划正文。
 > **读者**：本轮调度者、实现/测试/文档/评审 Agent、次日复核的仓库所有者。
@@ -51,8 +51,8 @@
 
 ### 1.4 批次收口结果（2026-12-17 最终快照）
 
-> 本轮改动已提交到本分支（`95719150..d05fafc2`）及后续本地批次（未 push）；2026-12-16 运行期波次与 2026-12-17
-> 收口波次在工作区，未提交。逐条 finding 处置见[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md) §4 / §10，
+> 本轮改动已提交到本分支（`95719150..d05fafc2`）及后续本地批次（2026-12-17 收口后共 26 个 commit `eb8ee611..b34d55f5`，未 push；
+> 复审修复波次已在本地工作区完成、未提交）。逐条 finding 处置见[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md) §4 / §10 / §11，
 > **`AU-01..AU-33` 已全部关闭**，既有 `W/R1/N12/R2/TS` 的全量处置见[遗留台账](./auth-module-audit-2026-12-15-ledger.md) §2；
 > 外部发布门禁见台账 §4 与 [最终收口计划](./auth-permission-audit-final-closure-plan.md)。
 
@@ -311,7 +311,7 @@ pnpm walnut prepush
 - 本计划是**总计划真源**；路径/编号不变，状态变化通过回填批次状态与链接体现，不另起重复计划。
 - 实施证据、逐条 finding 明细与命令输出以 `reports/auth-module-audit-2026-12-15-implementation.md` 与 `plans/auth-module-audit-2026-12-15-ledger.md` 为准；`decisions` 与 `review` 各有单一真源；`overnight-worklog` 只追加过程留痕，不复制正文。
 - 任何新发现若超出原 finding 编号，必须在 ledger 新增编号（带来源、级别、owner、触发条件），并评估是否升级进本轮批次；不得无记录地扩面或缩小验收。
-- 收口后本页状态已回填为「已完成（历史批次已提交到本分支 `95719150..d05fafc2`；后续实现、清理与文档已提交本地分支，均未 push；待次日 Owner 复核）」；未完成项与 owner/触发条件以 [遗留台账](./auth-module-audit-2026-12-15-ledger.md) 为准，索引页与 sidebar 登记已由文档 Agent 同步。
+- 收口后本页状态已回填为「已完成（历史批次已提交到本分支 `95719150..d05fafc2`；后续实现、清理与文档已提交本地分支，2026-12-17 收口共 26 个 commit `eb8ee611..b34d55f5`，未 push；复审修复波次已在本地工作区完成、未提交）」；未完成项与 owner/触发条件以 [遗留台账](./auth-module-audit-2026-12-15-ledger.md) 为准，索引页与 sidebar 登记已由文档 Agent 同步。
 
 ## 8. 与既有路线图/计划的关系
 

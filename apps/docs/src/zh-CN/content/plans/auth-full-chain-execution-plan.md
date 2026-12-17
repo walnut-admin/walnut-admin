@@ -1,6 +1,6 @@
 # Auth 全链路执行清单（2026-12-12）
 
-> **状态**：执行清单 · 2026-12-12 · 工程收口（2026-12-14：T2 自动化部分完成；**2026-12-16 状态刷新见 §0.1**；**2026-12-17 最终收口与验证**：AU-01..33 全部关闭、D4b 已实现、Q4/Q5 正式 won't-do、Q-App 由中立 QR 取代；全量自动化与三端最终闭环已完成并留证，证据在 gitignored `verification-artifacts/2026-12-17-auth-closure/`；真机 / OS / LNA / SmartScreen / 多副本部署 / 30 天观察为外部发布门禁，见[最终收口计划](./auth-permission-audit-final-closure-plan.md)）。
+> **状态**：执行清单 · 2026-12-12 · 工程收口（2026-12-14：T2 自动化部分完成；**2026-12-16 状态刷新见 §0.1**；**2026-12-17 最终收口与验证**：AU-01..33 全部关闭、D4b 已实现、Q4/Q5 正式 won't-do、Q-App 由中立 QR 取代；复审修复后自动化最终门禁通过，三端手工证据（修复波次前基线）已完成并留证，证据在 gitignored `verification-artifacts/2026-12-17-auth-closure/`；本地已提交 26 个 commit `eb8ee611..b34d55f5`，未 push，复审修复波次已在本地工作区完成、未提交；真机 / OS / LNA / SmartScreen / 多副本部署 / 30 天观察为外部发布门禁，见[最终收口计划](./auth-permission-audit-final-closure-plan.md)）。
 > **定位**：把 [Auth 全链路交付路线图](./auth-full-chain-delivery-roadmap.md) 的批次顺序落成
 > 可逐项勾选的执行清单；本文**不替代**路线图，也不复制各专项计划的接口、DTO、状态机与错误码。
 > **读者**：仓库所有者、调度 Agent、按批执行的实现 Agent、独立 Review Agent。
@@ -13,8 +13,8 @@
 
 ## 0. 状态快照（2026-12-12）
 
-> 状态口径：**已完成（工作区）** 表示代码与测试已在工作区通过、尚未提交或合并；
-> 提交状态以 `git status` / `git log` 为准。**在途** 表示已有部分文件，但批次验收未闭合。
+> 状态口径：**已完成（工作区）**（历史口径）表示代码与测试当时在工作区通过、尚未提交或合并；2026-12-17 收口后
+> 实现已本地提交（26 个 commit `eb8ee611..b34d55f5`，未 push），后续提交状态以 `git status` / `git log` 为准。**在途** 表示已有部分文件，但批次验收未闭合。
 
 | 事项              | 状态              | 说明 / 证据                                                                                                                               |
 | ----------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -29,11 +29,11 @@
 
 > 注：交付路线图与本清单的批次状态已同步；后续状态变化仍以本文 §0 与对应批次表为准。
 
-### 0.1 状态刷新指针（2026-12-16）
+### 0.1 状态刷新指针（2026-12-16；2026-12-17 收口更新）
 
 > 下面是 2026-12-16 的状态刷新；§0 与下方批次表保留 2026-12-12 快照原文，不改写历史。
 
-- **2026-12-15 夜间全量审计**：四路审计 + 修复 + 独立复审 + 真实 HTTP/PG/Redis 验证已完成自动化部分；历史批次已提交 `95719150..d05fafc2`，Round 2 审计项已分 7 个本地提交 `5bb3cba5..65936b1d`，文档跟进为本地提交（均未 push）；无未处理复审 P0/P1。见 [评审快照](../review/backend/auth-module-audit-2026-12-15.md)、[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)、[遗留台账](../plans/auth-module-audit-2026-12-15-ledger.md)、[决策记录](../plans/auth-module-audit-2026-12-15-decisions.md)。
+- **2026-12-15 夜间全量审计**：四路审计 + 修复 + 独立复审 + 真实 HTTP/PG/Redis 验证已完成自动化部分；历史批次已提交 `95719150..d05fafc2`，Round 2 审计项已分 7 个本地提交 `5bb3cba5..65936b1d`，文档跟进为本地提交（均未 push；2026-12-17 收口合计 26 个本地提交 `eb8ee611..b34d55f5`）；无未处理复审 P0/P1。见 [评审快照](../review/backend/auth-module-audit-2026-12-15.md)、[实施报告](../reports/auth-module-audit-2026-12-15-implementation.md)、[遗留台账](../plans/auth-module-audit-2026-12-15-ledger.md)、[决策记录](../plans/auth-module-audit-2026-12-15-decisions.md)。
 - **R2**：策略 CRUD + admin 配置页 `/system/auth-policy`、会话管理 UI、MFA 管理 UI、admin 通配匹配均已落地；AuthPolicy 菜单在 System 下可见。
 - **R3**：B0 / B1 / B2 已完成（指标、跨实例事件总线与 reconcile、清理任务）；**B3–B4 工程前置已随 2026-12-17 收口波次闭环**（CAP 共享 Redis、跨实例失效、OPAQUE GETDEL、实例身份 / 日志 / 心跳、socket websocket、nginx / SSE、观测基线；AU-18 / ADR 0047）；真实多副本拓扑 / staging 演练 / 30 天生产观察仍属外部发布门禁。
 - **OpenAPI / 契约**：`x-walnut-guards` / `x-walnut-permission` / `x-walnut-role` / `x-walnut-role-mode` 已注入；`currentRole: string | null`，新签 AT 使用 `sid` 必填的 `IWalnutAdminIssuedAccessTokenPayload`。

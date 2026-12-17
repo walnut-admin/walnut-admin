@@ -370,11 +370,17 @@ export interface IAuthOAuthSseReadyPayload {
 | `walnut_auth_event_bus_reconnects_total`                      | Counter   | 无                                         | 订阅连接重连成功                                                                                      |
 | `walnut_auth_socket_reconcile_total`                          | Counter   | `reason`                                   | `session_missing` / `av_stale` / `error`                                                              |
 | `walnut_auth_socket_reconcile_last_success_timestamp_seconds` | Gauge     | 无                                         | 最近一次 reconcile 成功时刻                                                                           |
-| `walnut_auth_cleanup_last_success_timestamp_seconds`          | Gauge     | `job`                                      | 清理任务最近成功时刻（Redis 记录，api 导出）                                                          |
-| `walnut_auth_cleanup_last_deleted`                            | Gauge     | `job`                                      | 最近一次删除/处理行数                                                                                 |
-| `walnut_auth_cleanup_last_duration_seconds`                   | Gauge     | `job`                                      | 最近一次耗时                                                                                          |
-| `walnut_auth_cleanup_consecutive_failures`                    | Gauge     | `job`                                      | 连续失败次数（成功清零）                                                                              |
-| `walnut_auth_cleanup_dry_run`                                 | Gauge     | `job`                                      | 1 = 只报告不删除                                                                                      |
+| `walnut_auth_cleanup_last_success_timestamp_seconds`          | Gauge     | `cleanup_job`                              | 清理任务最近成功时刻（Redis 记录，api 导出）                                                          |
+| `walnut_auth_cleanup_last_deleted`                            | Gauge     | `cleanup_job`                              | 最近一次删除/处理行数                                                                                 |
+| `walnut_auth_cleanup_last_duration_seconds`                   | Gauge     | `cleanup_job`                              | 最近一次耗时                                                                                          |
+| `walnut_auth_cleanup_consecutive_failures`                    | Gauge     | `cleanup_job`                              | 连续失败次数（成功清零）                                                                              |
+| `walnut_auth_cleanup_dry_run`                                 | Gauge     | `cleanup_job`                              | 1 = 只报告不删除                                                                                      |
+| `walnut_auth_worker_heartbeat_timestamp_seconds`              | Gauge     | `worker_instance`, `role`                  | worker 每实例写 Redis 心跳键（TTL 45s）；api scrape 前扫描导出，逐实例 / role 一条 series             |
+
+> cleanup 指标业务标签为 **`cleanup_job`**（`job` 是 Prometheus 抓取侧保留标签，2026-12-17 复审修复改名）；
+> 告警表达式与看板统一用 `cleanup_job`。worker 无 HTTP 端点：心跳写 Redis 的每实例键，api 的
+> `/internal/metrics` 在 scrape 前扫描并导出 `walnut_auth_worker_heartbeat_timestamp_seconds{worker_instance,role}`；
+> 全无心跳时 Gauge 为空（触发 `absent(...)` 告警），scan 失败不清空为 0。
 
 可选：`collectDefaultMetrics({ prefix: 'walnut_' })`（事件循环、内存、GC）；如果与现有监控重复可关闭。
 
@@ -386,7 +392,8 @@ export interface IAuthOAuthSseReadyPayload {
 - `client_type`：`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`（4，外加 `unknown` 兜底）
 - `method`：contract 登录类型枚举（固定值集）
 - `result` / `reason` / `origin` / `scope` / `code`：固定枚举
-- `job`：清理任务名（固定值集）
+- `cleanup_job`：清理任务名（固定值集；**不要用 `job`**，那是抓取侧保留标签）
+- `worker_instance`：实例 id（受控自动生成，按存活 worker 数有界）/ `role`：`api` / `worker`
 
 **禁止进标签**：`userId`、`jti`、`sessionId`、`deviceId`、IP、邮箱/手机号、原始 URL、异常消息、
 任意用户输入。单测断言 label 名集合，防止后续「顺手加一个 userId」。
@@ -407,20 +414,27 @@ scrape_configs:
       - targets: ['backend:3000']
 ```
 
+仓库内基线配置路径：`deploy/monitoring/prometheus.yml`（抓取）、`deploy/monitoring/alerts.yml`（告警规则）、`deploy/monitoring/dashboard.json`（Grafana 看板）；生产实际接线仍属外部运维门禁。
+
 告警从「症状」出发，阈值按环境调，不写死绝对请求量：
 
-| 告警          | 判据（建议起点）                                                                   | 含义                        |
-| ------------- | ---------------------------------------------------------------------------------- | --------------------------- |
-| API 抓取失败  | `up{job="walnut-auth"} == 0` 持续 2m                                               | 实例挂了或端点/网络不可达   |
-| 事件总线断开  | `walnut_auth_event_bus_up == 0` 持续 2m                                            | 跨实例撤销退化为 reconcile  |
-| 总线发布失败  | `rate(walnut_auth_event_bus_publish_total{result!="ok"}[5m]) > 0`                  | Redis / 订阅端异常          |
-| 总线 lag 升高 | `histogram_quantile(0.95, rate(walnut_auth_event_bus_lag_seconds_bucket[5m])) > 1` | 实例/Redis/时钟异常         |
-| RT 重用       | `increase(walnut_auth_rt_reuse_total[5m]) > 0`                                     | 凭据泄露信号，需人工看审计  |
-| 40124 激增    | `rate(walnut_auth_security_errors_total{code="40124"}[5m])` 环比突增               | 同上                        |
-| 40120 激增    | 40120 占认证错误比例突增                                                           | 角色/禁用变更或客户端未刷新 |
-| 策略缓存错误  | `rate(walnut_auth_policy_cache_total{result="error"}[5m]) > 0`                     | DB/表异常，登录可能回落默认 |
-| 清理任务停摆  | `time() - walnut_auth_cleanup_last_success_timestamp_seconds > 2 * 周期`           | cron/worker/锁异常          |
-| 清理连续失败  | `walnut_auth_cleanup_consecutive_failures > 0`                                     | 删除/查询失败，需看日志     |
+| 告警            | 判据（建议起点）                                                                                | 含义                                                 |
+| --------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| API 抓取失败    | `up{job="walnut-auth"} == 0` 持续 2m                                                            | 实例挂了或端点/网络不可达                            |
+| 事件总线断开    | `walnut_auth_event_bus_up == 0` 持续 2m                                                         | 跨实例撤销退化为 reconcile                           |
+| 总线发布失败    | `rate(walnut_auth_event_bus_publish_total{result!="ok"}[5m]) > 0`                               | Redis / 订阅端异常                                   |
+| 总线 lag 升高   | `histogram_quantile(0.95, rate(walnut_auth_event_bus_lag_seconds_bucket[5m])) > 1`              | 实例/Redis/时钟异常                                  |
+| RT 重用         | `increase(walnut_auth_rt_reuse_total[5m]) > 0`                                                  | 凭据泄露信号，需人工看审计                           |
+| 40124 激增      | `rate(walnut_auth_security_errors_total{code="40124"}[5m])` 环比突增                            | 同上                                                 |
+| 40120 激增      | 40120 占认证错误比例突增                                                                        | 角色/禁用变更或客户端未刷新                          |
+| 策略缓存错误    | `rate(walnut_auth_policy_cache_total{result="error"}[5m]) > 0`                                  | DB/表异常，登录可能回落默认                          |
+| 清理任务停摆    | `time() - max by (cleanup_job) (walnut_auth_cleanup_last_success_timestamp_seconds) > 2 * 周期` | cron/worker/锁异常                                   |
+| 清理连续失败    | `max by (cleanup_job, instance) (walnut_auth_cleanup_consecutive_failures) > 0`                 | 删除/查询失败，需看日志                              |
+| worker 心跳缺失 | `absent(walnut_auth_worker_heartbeat_timestamp_seconds)` 持续 2m                                | worker 未启动 / 心跳键全过期 / collector 失败        |
+| worker 心跳陈旧 | `time() - walnut_auth_worker_heartbeat_timestamp_seconds > 90`（逐 series，不加 `max` 聚合）    | 任一实例心跳陈旧或消失；逐 series 避免被其他实例掩盖 |
+
+> worker 心跳告警必须**逐 series** 评估（保留 `worker_instance` / `role` 标签），不能聚合成
+> `max(...)`；否则单实例挂掉会被其他新鲜心跳掩盖。清理告警分组 / 过滤一律用 `cleanup_job`。
 
 ### 3.5 指标测试
 
@@ -428,6 +442,9 @@ scrape_configs:
   label 名集合与白名单一致；禁止标签不出现。
 - 单测：`/internal/metrics` handler：无 token 401、错误 token 401、正确 token 200、
   非 GET 405、`Cache-Control: no-store`。
+- 单测：清理指标使用 `cleanup_job`（不使用 `job`）；worker 心跳桥逐实例导出、scan 失败保留上次值、
+  空心跳清空 Gauge；`monitoring-expressions.spec.ts` 校验 `deploy/monitoring/alerts.yml` 的表达式选择器 /
+  分组 / 标签与 `cleanup_job`、逐 series 心跳口径。
 - 集成：登录成功/失败各一次，断言 `login_attempts_total` 对应 label +1。
 - 集成：构造 40120/40124，断言 `security_errors_total` / `rt_reuse_total` +1。
 - 双实例：两个 registry 各自暴露本实例计数（不要求聚合）。
@@ -672,7 +689,7 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://api.example.com/internal/metri
 
 **任务与窗口（R3-B2 已实现）**
 
-| 任务（`job` 标签）          | 频率       | 窗口 / 判据                                                                | dry-run |
+| 任务（`cleanup_job` 标签）  | 频率       | 窗口 / 判据                                                                | dry-run |
 | --------------------------- | ---------- | -------------------------------------------------------------------------- | ------- |
 | `purgeExpiredRefreshTokens` | 每小时     | `expired_at < now() - AUTH_RT_RETENTION_DAYS`（默认 7 天）                 | 否      |
 | `deleteExpiredRefreshToken` | 每 2 小时  | `revoked=false AND expired_at < now()`，批 1000 + SKIP LOCKED              | 否      |
@@ -681,8 +698,10 @@ curl -sk -o /dev/null -w '%{http_code}\n' https://api.example.com/internal/metri
 | `purgeAuthLogs`             | 每日 04:30 | `authenticated_at < now() - AUTH_LOG_RETENTION_DAYS`（默认 180 天）        | 是      |
 | `auditClientPolicyRows`     | 每日 04:40 | 非法 `client_type` / `max_sessions<=0` / `absolute_ttl_seconds<=0`（只读） | 只读    |
 
-1. 看指标：`walnut_auth_cleanup_last_success_timestamp_seconds{job}` 是否超过 2 个周期；
+1. 看指标：`walnut_auth_cleanup_last_success_timestamp_seconds{cleanup_job="<name>"}` 是否超过 2 个周期；
    `consecutive_failures` 是否 >0；`dry_run` 是否符合预期。`last_deleted` 对只读任务是「发现数」。
+   同时看 `walnut_auth_worker_heartbeat_timestamp_seconds` 是否缺少本实例 / `role="worker"` 或 `time() - ts > 90`
+   （worker 心跳写 Redis 每实例键、TTL 45s；告警见 `deploy/monitoring/alerts.yml` 的 Missing / Stale 两条）。
 2. 看 Redis 记录：`GET AUTH:CLEANUP:<job>`（**裸键，不带 `WALNUT_CACHE_` 前缀**，TTL 30 天），
    值是 `{ lastRunAt, lastSuccessAt, lastDeleted, lastDurationMs, consecutiveFailures, dryRun }`。
 3. 看锁：`TTL WALNUT_CACHE_CRON_LOCK:<job>` 与 `GET` 值；日志是否有
@@ -1191,8 +1210,7 @@ R3-B4 收口
 - **运行器**：`AppTechCacheCleanupTaskRunnerService`（`libs/cache`）统一锁 / 计时 /
   连续失败计数 / `AUTH:CLEANUP:<job>` 记录（裸键，TTL 30 天）；`useLock=false` 供已有外层锁
   的任务复用。失败不抛出，`failed` + `consecutiveFailures` 暴露，下一 tick 重试。
-- **指标**：新增 5 个 `walnut_auth_cleanup_*` Gauge（`job` 标签，固定任务集）；
-  worker 写 Redis、api `/internal/metrics` 的 `beforeRender` 读回并 set Gauge。
+- **指标**：新增 5 个 `walnut_auth_cleanup_*` Gauge（`cleanup_job` 标签，固定任务集；2026-12-17 复审修复由 `job` 改名以避免与抓取侧保留标签冲突）；另新增 `walnut_auth_worker_heartbeat_timestamp_seconds{worker_instance, role}`（worker 每实例写 Redis 心跳键，TTL 45s；api `/internal/metrics` scrape 前扫描导出，缺失 / 陈旧逐 series 告警）。worker 写 Redis、api `/internal/metrics` 的 `beforeRender` 读回并 set Gauge。
 - **PG RETURNING 形状归一**：`extractPgReturningRows`（`libs/utils`）修正
   `DataSource.query` 返回 `[rows, rowCount]` 时 `.length` 恒为 2 的误报。
 - **配置**：`AUTH_RT_RETENTION_DAYS` / `AUTH_LOG_RETENTION_DAYS` / `AUTH_CLEANUP_DRY_RUN`
@@ -1342,3 +1360,30 @@ R3-B4 收口
 | R3-B1-W-03 | P3   | 登记 | 新 env（`AUTH_EVENT_BUS_*` / `INSTANCE_ID` / `APP_INSTANCE_ROLE` / `AUTH_SOCKET_RECONCILE_INTERVAL_MS`）未写入 `env-encrypted` 模板（密文由密钥所有者重加密） |
 | R3-B1-W-04 | P3   | 登记 | `CLIENT KILL TYPE pubsub` 只在集成演练使用；生产排障按 §5.5.2 的 `PUBSUB NUMSUB` 流程                                                                         |
 | R3-B1-W-05 | P3   | B4   | `audit-metrics.md` / `token-session.md` 的总线 / reconcile 叙述回写在 B4                                                                                      |
+
+## 2026-12-17 复审修复追记（多实例 / 监控 / 基础设施）
+
+> 独立多轮复审（round1 五路并行 reviewer + 独立对抗探针、round2 复跑）发现的 P1/P2 均在本地修复波次
+> 修复（未提交）。本节只记与多实例 / 观测 / 基础设施相关的加固；完整逐项清单见
+> [最终收口计划 §7](./auth-permission-audit-final-closure-plan.md) 与
+> [夜间任务留痕](./overnight-worklog.md)。
+
+- **指标与告警**：cleanup 指标标签 `job` → **`cleanup_job`**（避开 Prometheus 抓取保留标签；告警 / 看板 /
+  单测同步）；新增 worker 心跳指标 `walnut_auth_worker_heartbeat_timestamp_seconds{worker_instance, role}`，
+  配套 `WalnutAuthWorkerHeartbeatMissing`（`absent`）/ `WalnutAuthWorkerHeartbeatStale`（逐 series，
+  `time() - ts > 90s`，不聚合为 `max`）；仓库内基线配置在 `deploy/monitoring/prometheus.yml` /
+  `deploy/monitoring/alerts.yml` / `deploy/monitoring/dashboard.json`；新增
+  `monitoring-expressions.spec.ts` 校验告警表达式选择器 / 分组 / 标签，`worker-heartbeat.metrics.spec.ts`
+  校验心跳桥。
+- **Redis / 事件总线**：`AppTechRedisService` 初始化连接、`quit`、destroy 均有界超时（不再无限挂起）；
+  事件总线 stop/start 竞态守卫与重连 handler 保留修复；运行期 tunable（event-bus / risk / observation /
+  session / cleanup）支持热更新重新应用，无需重启；多实例测试关闭 scoped Redis 客户端并对非 DB0
+  fail-fast。
+- **CAP / OPAQUE / IP**：CAP `file` 存储只适用于单机；共享卷**不能**保证多副本互认（多副本必须
+  `AUTH_CAP_TOKEN_STORE=redis`），补齐 TTL 校验与 Redis 超时语义；OPAQUE `takeStrict` 把 Redis 错误映射为
+  **50002**（不再 50000 / 误放行）；IP 黑名单加锁 / 读改写 / 去重 / 缓存修复。
+- **会话维护**：迁移 `179362` 加 `auth_refresh_token.legacy_session_cleanup_pending` 标记 +
+  `(created_at, id)` 部分索引与游标收敛（>1000 行不漏、有限重试、普通 `forceQuitOnline` 行不再被重放）；
+  测试 `session-maintenance-migration.int-spec.ts` / `session-maintenance-retry.pg.int-spec.ts`。
+- **其他基础设施**：角色 memo bypass / 失效修正；after-commit 嵌套组合修正；nginx `/w/v1` SSE 配置；
+  异常指标 `path` 归一；测试覆盖上述修复（包级 / 真实 PG+Redis 最终读数见收口计划 §7）。

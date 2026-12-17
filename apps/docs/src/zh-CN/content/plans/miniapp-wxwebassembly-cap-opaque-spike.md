@@ -3,7 +3,7 @@
 > **状态：spike 记录（as-of 2026-12-16）；结论已落地为全量上线（见下方“最终实现”）。**
 > 正文保留 spike 时点证据与适配判断，不随代码维护。
 >
-> **2026-12-16 最终实现（新波次，工作区未提交；取代原过渡门禁安排）**：miniapp 已全量接入标准 CAP
+> **2026-12-16 最终实现（新波次；已随 2026-12-17 收口 26 个本地提交提交，未 push；取代原过渡门禁安排）**：miniapp 已全量接入标准 CAP
 > （`capSolver:'cap-wx'`）与统一 OPAQUE（`opaqueClient:true`，密码登录 / 设置 / 修改 UI + 强度检查）；
 > 标准 CAP WASM + OPAQUE WASM / glue 经 `apps/miniapp/scripts/extract-wasm-assets.ts` 抽取到
 > `src/assets/wasm`；统一 OPAQUE 登录 / 用户端点接受 miniapp；迁移 `179360`；**CAP 等价例外与

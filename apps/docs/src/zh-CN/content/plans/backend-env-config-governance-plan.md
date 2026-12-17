@@ -1,12 +1,12 @@
 # 后端 env / config 治理专项计划（2026-12-16）
 
-> **状态：Phase 0 + Phase 1 + Phase 2 已落地（2026-12-16 运行期 / 配置波次，工作区未提交）；2026-12-17 收口确认工程台账 AU-32 已关闭**；Phase 3 剩余可选模板密钥补密文（由密钥所有者按需处理）与自动化生成文档表等可选增强，属外部运维 / 可选事项，非开放工程项。
-> 基线：`feat/auth-module-audit` 工作区（并行改动：miniapp WXWebAssembly、严格 opaque-v1、Policy Center v1、app_setting 迁移、旧 app-password 清理；本轮运行期 / 配置 / 测试波次与 2026-12-17 收口波次未提交）。
+> **状态：Phase 0 + Phase 1 + Phase 2 已落地（2026-12-16 运行期 / 配置波次；已随 2026-12-17 收口 26 个本地提交 `eb8ee611..b34d55f5` 提交，未 push；2026-12-17 复审修复波次已在本地工作区完成、未提交，未改 env 契约）；2026-12-17 收口确认工程台账 AU-32 已关闭**；Phase 3 剩余可选模板密钥补密文（由密钥所有者按需处理）与自动化生成文档表等可选增强，属外部运维 / 可选事项，非开放工程项。
+> 基线：`feat/auth-module-audit`（并行改动：miniapp WXWebAssembly、严格 opaque-v1、Policy Center v1、app_setting 迁移、旧 app-password 清理；本轮运行期 / 配置 / 测试波次与 2026-12-17 收口波次已本地提交，未 push）。
 > 范围：`apps/server` 环境变量（validation / `process.d.ts` / 模板 / 运行时读取）与配置治理；
 > 不重复设计 Policy Center 与 app_setting 迁移本身，只给出 env 侧的边界、分类、目标策略族与交接点。
 > 所有者请求：「后端这些大写环境变量有点多有点乱，值得开专项优化；现在 env 里有没有哪些可以嵌入代码当中或者新做的策略中心的？」
 > 本文与 [app_setting ↔ Policy Center 配置迁移计划](./auth-config-policy-center-migration-plan.md) 已登记到 sidebar 与 [plans index](./index.md)；架构决策见 [ADR 0046](../adr/0046-backend-env-config-governance.md)。
-> 2026-12-16 文档收口补记：Phase 0 / 1 / 2 的代码 / 门禁已在工作区落地；本轮文档同步不重跑完整服务端测试，门禁结果见 [夜间任务留痕](./overnight-worklog.md) 对应节。
+> 2026-12-16 文档收口补记：Phase 0 / 1 / 2 的代码 / 门禁已落地并随后续收口本地提交；本轮文档同步不重跑完整服务端测试，门禁结果见 [夜间任务留痕](./overnight-worklog.md) 对应节。
 
 ## 0. 结论摘要
 
@@ -264,7 +264,7 @@
 
 - **Policy Center 负责**：`sys_policy_value` 存储、revision、mode（observe/enforce + 到期）、仿真、effective 视图、catalog 描述符与既有 `auth.*` / app_setting 策略族的值读写。
 - **env 治理负责**：提供 `env-registry.ts` 元数据与 env → 策略族映射、删除被策略替代的公开 env、保证启动期 fail-closed 默认值、补 parity / drift 门禁。
-- **app_setting 迁移负责**：把仍存于 `app_setting` 的设置迁入 `sys_policy_value` 并保留 legacy 读腿；**不要为本次 env 治理新建与 app_setting 同名 / 同义的策略族**。
+- **app_setting 迁移负责**：把仍存于 `app_setting` 的设置迁入 `sys_policy_value`（legacy 回读已由运行期波次移除）；**不要为本次 env 治理新建与 app_setting 同名 / 同义的策略族**。
 - **明确交接给 Policy Center / AppSetting agent**：
   1. `auth.client-policy` 的 priority / floor 描述去掉 `env`（注册表文件当前由 PC agent 持有，本次未改其文件）；
   2. `auth.cleanup.retention` 读腿接线与 3 个 cleanup 内部 env 的下线；
@@ -274,7 +274,7 @@
 
 ## 4. 迁移批次、门禁与回滚
 
-### Phase 0（已落地，工作区未提交；计数为 Phase 0 历史快照，运行后见 Phase 1–2）
+### Phase 0（已落地，已随 26 个本地提交提交，未 push；计数为 Phase 0 历史快照，运行后见 Phase 1–2）
 
 - 新增 `env-registry.ts`（Phase 0 时为 99 活跃 + 16 retired；Phase 1–2 退役 8 项后现为 **91 活跃 + 24 retired**，以文件为准）与 `env-registry.spec.ts`、`env-access.drift.spec.ts`。
 - 删除 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE`（+ `AUTH_ADMISSION_OBLIGATIONS` 遗留告警面）及模板 key / 注释 / 测试；`main.ts` 不再输出 legacy warn。
@@ -335,7 +335,7 @@
   `apps/server/apps/api/test/architecture/env-access.drift.spec.ts`、本计划。
 - 修改：`validation.ts`、`process.d.ts`、`auth.config.ts`、`auth-enforce.ts`、`const/app/env.ts`、`const/app/auth.ts`、`const/app/cleanup.ts`、`client-policy.service.ts`、（删除）`client-policy.env.ts` 及 spec、`cache.service.ts`、`event-bus.config.ts`、`main.ts`、`schedule.composition.ts`、`bootstrap-task.module.ts`、`swagger.options.ts`、CLI 入口、三份 env 模板、相关配置 / 行为测试与 `auth-cleanup.drift.spec.ts`。`client-policy.service.spec.ts` 的并行改动（miniapp CAP / OPAQUE）已保留，仅适配 env 兜底移除部分。
 - 未修改（并行持有）：`libs/auth/src/modules/policy-center/**`、`packages/platform-any/contract/src/policy-center.ts`、app_setting 迁移 / seed JSON、`libs/identity` opaque、miniapp 相关文件；文档侧边栏 / 计划索引由 2026-12-16 文档收口批次统一登记（已登记）。
-- 验收命令（工作区已验证）：定向 vitest（config / const cleanup / client-policy / event-bus / architecture drift）、`pnpm --filter @walnut/server types:check`、lint / format（变更文件）。文档收口批次只做文档变更并运行文档门禁，不重跑完整服务端测试 / integration。
+- 验收命令（已验证，并随 26 个本地提交提交）：定向 vitest（config / const cleanup / client-policy / event-bus / architecture drift）、`pnpm --filter @walnut/server types:check`、lint / format（变更文件）。文档收口批次只做文档变更并运行文档门禁，不重跑完整服务端测试 / integration。
 
 ## 7. Phase 1–2 运行期 / 配置波次文件与测试记录（2026-12-16）
 
