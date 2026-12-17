@@ -1,11 +1,16 @@
+import type { WalnutLockService } from '@walnut-server/lock'
 import type { EntityManager } from 'typeorm'
 import type { IWalnutAdminBlacklistRepository, IWalnutAdminIpLocationResolver } from './ip.ports'
 import { HttpService } from '@nestjs/axios'
-import { Inject, Injectable, Logger } from '@nestjs/common'
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { AppTechCacheAppSettingsService, AppTechRedisService } from '@walnut-server/cache'
-import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
+import {
+  WalnutAdminConstAppCacheKeys,
+  WalnutAdminConstAppSettingKeys,
+} from '@walnut-server/const/app/cache'
 import { WalnutAdminExceptionServiceUnavailableDependencyDown } from '@walnut-server/exceptions/base/503'
+import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { Recordable } from 'easy-fns-ts'
 import isLocalhostIp from 'is-localhost-ip'
@@ -51,10 +56,24 @@ export class SharedIpService implements IWalnutAdminIpLocationResolver {
     private readonly cacheAppSettingsService: AppTechCacheAppSettingsService,
     @Inject(WALNUT_ADMIN_BLACKLIST_REPOSITORY)
     private readonly appSettingRepo: IWalnutAdminBlacklistRepository,
+    // 分布式串行化读-改-写：永久名单是 JSON 数组单值，多实例/并发请求同时追加会互相覆盖。
+    // AppTechLockModule 是 @Global；纯单测手工 new 时可缺省（退化为无锁，不影响既有契约）。
+    @Optional()
+    @Inject(WALNUT_ADMIN_LOCK)
+    private readonly lockService?: WalnutLockService,
   ) {}
 
   private readonly ipTempBlackListRedisKey = 'risk:ip_blacklist'
   private readonly ipTempBanTtl = 1800 // 30min
+  private readonly permanentBlackListLockKey = `${WalnutAdminConstAppCacheKeys.APP_MURLOCK}:IP_BLACKLIST:PERMANENT`
+  private readonly permanentBlackListLockTtlMs = 5_000
+
+  /** 以原始 JSON 字符串为键的投影缓存：memo 未失效时同一字符串只解析一次 */
+  private permanentBlackListProjection: {
+    raw: string
+    list: string[]
+    set: Set<string>
+  } | null = null
 
   private get redis() {
     return this.redisService.getClient()
@@ -116,37 +135,93 @@ export class SharedIpService implements IWalnutAdminIpLocationResolver {
    * @description get global IP blacklist
    */
   async getPermanentBlackList(): Promise<string[]> {
+    const projection = await this.loadPermanentBlackListProjection()
+    return [...projection.list]
+  }
+
+  /**
+   * 缓存永久名单投影：按 raw JSON 字符串做二级缓存，避免每个 guard 请求重复 JSON.parse；
+   * `isIpBlacklisted` 用 Set 做 O(1) 命中，解析失败保持既有 fail-open（空集合并打 error）。
+   */
+  private async loadPermanentBlackListProjection(): Promise<{
+    list: string[]
+    set: ReadonlySet<string>
+  }> {
     try {
       const appSetting = await this.cacheAppSettingsService.getAppSettings()
-      return JSON.parse(
-        appSetting[
-          WalnutAdminConstAppSettingKeys.APP_GLOBAL_IP_BLACKLIST as keyof typeof appSetting
-        ],
-      ) as string[]
+      const raw = appSetting[
+        WalnutAdminConstAppSettingKeys.APP_GLOBAL_IP_BLACKLIST as keyof typeof appSetting
+      ] as unknown as string
+      const cached = this.permanentBlackListProjection
+      if (cached !== null && cached.raw === raw) {
+        return { list: cached.list, set: cached.set }
+      }
+
+      const parsed: unknown = JSON.parse(raw)
+      const list = Array.isArray(parsed)
+        ? parsed.filter((item): item is string => typeof item === 'string')
+        : []
+      const set = new Set(list)
+      this.permanentBlackListProjection = { raw, list, set }
+      return { list, set }
     } catch (error) {
       this.logger.error(error)
-      return []
+      return { list: [], set: new Set<string>() }
     }
+  }
+
+  /**
+   * 永久名单读-改-写临界区：用分布式锁串行化「读当前列表 → 合并 → 写回」，避免并发
+   * 自动封禁/多实例同时写时后写覆盖先写（lost update）。锁内重新读取权威值（不是缓存投影），
+   * 合并后写入；无变化时调用方在锁内直接返回，不产生 policy revision / projection 刷新 / 审计。
+   */
+  private async withPermanentBlackListLock<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.lockService === undefined) return fn()
+    return this.lockService.runWithLock(
+      this.permanentBlackListLockKey,
+      this.permanentBlackListLockTtlMs,
+      fn,
+    )
+  }
+
+  private async readPermanentBlackListForWrite(em?: EntityManager): Promise<string[]> {
+    const value = await this.appSettingRepo.findAppSettingByKey<string[]>(
+      WalnutAdminConstAppSettingKeys.APP_GLOBAL_IP_BLACKLIST,
+      em,
+    )
+    return Array.isArray(value) ? value : []
   }
 
   /**
    * @description add ip to permanent blacklist
    */
   async addToPermanentBlackList(ip: string, em?: EntityManager) {
-    const ipKey = WalnutAdminConstAppSettingKeys.APP_GLOBAL_IP_BLACKLIST
-    const oldValue = await this.appSettingRepo.findAppSettingByKey<string[]>(ipKey, em)
-    const newValue = oldValue ? oldValue.concat(ip) : [ip]
-    await this.appSettingRepo.updateAppSettingByKey(ipKey, JSON.stringify(newValue), em)
+    await this.withPermanentBlackListLock(async () => {
+      const oldValue = await this.readPermanentBlackListForWrite(em)
+      if (oldValue.includes(ip)) return
+      const newValue = [...oldValue, ip]
+      await this.appSettingRepo.updateAppSettingByKey(
+        WalnutAdminConstAppSettingKeys.APP_GLOBAL_IP_BLACKLIST,
+        JSON.stringify(newValue),
+        em,
+      )
+    })
   }
 
   /**
    * @description remove ip from permanent blacklist
    */
   async removeFromPermanentBlackList(ip: string, em?: EntityManager) {
-    const ipKey = WalnutAdminConstAppSettingKeys.APP_GLOBAL_IP_BLACKLIST
-    const oldValue = await this.appSettingRepo.findAppSettingByKey<string[]>(ipKey, em)
-    const newValue = oldValue ? oldValue.filter((item) => item !== ip) : []
-    await this.appSettingRepo.updateAppSettingByKey(ipKey, JSON.stringify(newValue), em)
+    await this.withPermanentBlackListLock(async () => {
+      const oldValue = await this.readPermanentBlackListForWrite(em)
+      if (!oldValue.includes(ip)) return
+      const newValue = oldValue.filter((item) => item !== ip)
+      await this.appSettingRepo.updateAppSettingByKey(
+        WalnutAdminConstAppSettingKeys.APP_GLOBAL_IP_BLACKLIST,
+        JSON.stringify(newValue),
+        em,
+      )
+    })
   }
 
   /**
@@ -180,9 +255,9 @@ export class SharedIpService implements IWalnutAdminIpLocationResolver {
    * @description check if ip is blacklisted
    */
   async isIpBlacklisted(ip: string): Promise<boolean> {
-    // check permanent first
-    const permanentBlacklist = await this.getPermanentBlackList()
-    if (permanentBlacklist.includes(ip)) {
+    // check permanent first (Set 命中，避免每次请求对永久名单数组做线性 includes)
+    const permanentBlacklist = await this.loadPermanentBlackListProjection()
+    if (permanentBlacklist.set.has(ip)) {
       return true
     }
 

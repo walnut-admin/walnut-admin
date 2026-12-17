@@ -21,6 +21,7 @@ function row(patch: Partial<AuthRefreshTokenEntity> = {}): AuthRefreshTokenEntit
     encryptedToken: 'enc',
     expiredAt: new Date(Date.now() + 60_000),
     revoked: false,
+    legacySessionCleanupPending: false,
     revokeReason: null,
     sessionId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     clientType: 'admin-web',

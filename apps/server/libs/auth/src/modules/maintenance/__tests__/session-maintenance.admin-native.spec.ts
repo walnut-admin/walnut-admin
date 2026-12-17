@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   assertMaintenanceDataSourcePrivileges,
   buildMaintenanceAdminDataSourceOptions,
+  SESSION_KEY_RETRY_BATCH_SIZE,
   SessionMaintenanceBasicRepository,
 } from '../session-maintenance.basic.repository'
 
@@ -126,7 +127,7 @@ describe('sessionMaintenanceBasicRepository：原生载体不是遗留端', () =
     expect(stats.byRealm).toEqual({ admin: 6, app: 1 })
   })
 
-  it('listRevokedForSessionKeyRetry 只读 forceQuitOnline 且 session_id 非空的历史撤销行', async () => {
+  it('listRevokedForSessionKeyRetry 只读 forceQuitOnline 且 session_id 非空、带待清理标记的历史撤销行', async () => {
     const { repository, calls } = createRepository([{ id: 'r1', sessionId: 's1' }], (sql) =>
       sql.includes('revoked = true') ? [{ id: 'r1', sessionId: 's1' }] : [],
     )
@@ -138,7 +139,49 @@ describe('sessionMaintenanceBasicRepository：原生载体不是遗留端', () =
     expect(sql).toContain('rt.revoked = true')
     expect(sql).toContain('rt.revoke_reason = $1')
     expect(sql).toContain('rt.session_id IS NOT NULL')
+    expect(sql).toContain('rt.legacy_session_cleanup_pending = true')
+    expect(sql).toContain('ORDER BY rt.created_at ASC, rt.id ASC')
+    expect(sql).toContain('LIMIT $2')
     expect(calls[0]?.params[0]).toBe(WalnutAdminConstRevokeRTType.forceQuitOnline)
+    expect(calls[0]?.params[1]).toBe(SESSION_KEY_RETRY_BATCH_SIZE)
+  })
+
+  it('listRevokedForSessionKeyRetry 支持 (created_at, id) 游标分页（覆盖 >1000 行）', async () => {
+    const { repository, calls } = createRepository([], () => [])
+
+    await repository.listRevokedForSessionKeyRetry(
+      {},
+      {
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        id: '11111111-1111-4111-8111-111111111111',
+      },
+      500,
+    )
+
+    const call = calls[0]
+    expect(call?.sql).toContain('(rt.created_at, rt.id) > ($2::timestamptz, $3::uuid)')
+    expect(call?.params.slice(1)).toEqual([
+      new Date('2026-01-01T00:00:00.000Z'),
+      '11111111-1111-4111-8111-111111111111',
+      500,
+    ])
+  })
+
+  it('clearSessionKeyCleanupPending 批量清标记且空列表不查库', async () => {
+    const { repository, calls } = createRepository()
+
+    await repository.clearSessionKeyCleanupPending([])
+    expect(calls).toHaveLength(0)
+
+    await repository.clearSessionKeyCleanupPending([
+      '11111111-1111-4111-8111-111111111111',
+      '22222222-2222-4222-8222-222222222222',
+    ])
+    expect(calls[0]?.sql).toContain('SET legacy_session_cleanup_pending = false')
+    expect(calls[0]?.params[0]).toEqual([
+      '11111111-1111-4111-8111-111111111111',
+      '22222222-2222-4222-8222-222222222222',
+    ])
   })
 })
 

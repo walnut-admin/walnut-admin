@@ -44,6 +44,7 @@ function activeToken(patch: Partial<AuthRefreshTokenEntity> = {}): AuthRefreshTo
     encryptedToken: 'encrypted',
     expiredAt: new Date(Date.now() + 60_000),
     revoked: false,
+    legacySessionCleanupPending: false,
     revokeReason: null,
     sessionId: SESSION_ID,
     clientType: 'admin-web',

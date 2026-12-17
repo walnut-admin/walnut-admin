@@ -283,8 +283,8 @@ describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', ()
 
     expect(result.revoked).toBe(0)
     expect(result.sessionKeysRevoked).toBe(0)
-    // 幂等重跑：历史 forceQuitOnline 行重试删会话键（已删则 no-op 成功），不重复审计
-    expect(result.sessionKeysRetried).toBeGreaterThanOrEqual(1)
+    // 收敛：上一轮成功清理后已清待清理标记 → 本轮不再重复删除会话键 / 不重复审计
+    expect(result.sessionKeysRetried).toBe(0)
     expect(result.sessionKeyDeleteFailures).toBe(0)
     expect(audit.getMetricsSnapshot().byType.security_policy ?? 0).toBe(before)
   })

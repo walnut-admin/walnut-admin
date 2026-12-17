@@ -233,7 +233,7 @@ describe('输出格式：人读摘要 / JSON 白名单', () => {
 
     expect(text).toContain('failedSessionKeys=')
     expect(text).toContain('"sessionId":"s1"')
-    expect(text).toContain('forceQuitOnline')
+    expect(text).toContain('待清理标记')
   })
 
   it('stats 摘要以 [AuthMetrics] active_sessions 开头', () => {

@@ -73,6 +73,14 @@ export class AuthRefreshTokenEntity {
   @Column({ type: 'boolean', name: 'revoked', default: false })
   revoked: boolean
 
+  /**
+   * 存量跨端/跨域会话维护的会话键清理待办标记。
+   * 只由维护任务在撤销 legacy 行时置 true（历史行由迁移 1793620000000 按同一判据回填），
+   * Redis 会话键删除成功后清回 false —— 正常管理员 forceQuitOnline 行保持 false，不被重放。
+   */
+  @Column({ type: 'boolean', name: 'legacy_session_cleanup_pending', default: false })
+  legacySessionCleanupPending: boolean
+
   // 取值 = WalnutAdminConstRevokeRTType（含 RT 轮换的 'rotate'），CHECK 在 migration；可空 = 未撤销
   @Column({ type: 'varchar', length: 24, name: 'revoke_reason', nullable: true })
   revokeReason: string | null

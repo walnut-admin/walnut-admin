@@ -280,7 +280,7 @@ export function formatSessionMaintenanceApply(result: ISessionMaintenanceApplyRe
     result.failedSessionKeys.length === 0
       ? ''
       : `\n  failedSessionKeys=${JSON.stringify(result.failedSessionKeys)}` +
-        '\n[SessionMaintenance] 仍有会话键删除失败；再次 `--apply --yes` 会按 forceQuitOnline 自动重试。'
+        '\n[SessionMaintenance] 仍有会话键删除失败；再次 `--apply --yes` 会按待清理标记自动重试。'
   return (
     `[SessionMaintenance] apply revoked=${result.revoked} ` +
     `sessionKeysRevoked=${result.sessionKeysRevoked} ` +

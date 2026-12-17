@@ -2,6 +2,7 @@ import type { DataSourceOptions, EntityManager } from 'typeorm'
 import type {
   ISessionMaintenanceFilter,
   ISessionMaintenanceRawRow,
+  ISessionMaintenanceRetryCursor,
   ISessionMaintenanceStats,
 } from './session-maintenance.dto'
 import { Injectable, OnModuleDestroy } from '@nestjs/common'
@@ -11,6 +12,9 @@ import { WalnutAdminConstRevokeRTType } from '@walnut-server/const/app/setting'
 import { WalnutPGConnectionName } from '@walnut-server/db'
 import { ClientTypeList } from '@walnut/contract'
 import { DataSource } from 'typeorm'
+
+/** 待清理会话键每批读取行数（游标分页；服务逐批处理，覆盖 >1000 行不遗漏） */
+export const SESSION_KEY_RETRY_BATCH_SIZE = 500
 
 /**
  * 存量会话维护的 Repository。
@@ -157,7 +161,8 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
       const [updatedRows] = await em.query<[Array<{ id: string }>, number]>(
         `UPDATE auth_refresh_token
             SET revoked = true,
-                revoke_reason = $2
+                revoke_reason = $2,
+                legacy_session_cleanup_pending = (session_id IS NOT NULL)
           WHERE id = ANY($1::uuid[])
             AND revoked = false
         RETURNING id`,
@@ -170,11 +175,15 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
   }
 
   /**
-   * 幂等重跑：历史上由维护任务撤销（`forceQuitOnline`）但会话键可能因 Redis 抖动未删的行。
-   * 仅含 `session_id IS NOT NULL` 的现成行；按创建时间倒序取最近 1000 条，避免历史全表扫。
+   * 幂等重跑：历史上由维护任务撤销（`forceQuitOnline`）且仍带待清理标记的行。
+   * 仅含 `session_id IS NOT NULL` 的现成行；按 `(created_at, id)` 升序游标分页，
+   * 覆盖超过 1000 行不遗漏；成功清理后会清掉标记，不再重复处理。
+   * 普通管理员 forceQuitOnline 行标记为 false，不在扫描面内。
    */
   async listRevokedForSessionKeyRetry(
     filter: ISessionMaintenanceFilter,
+    cursor?: ISessionMaintenanceRetryCursor,
+    limit: number = SESSION_KEY_RETRY_BATCH_SIZE,
   ): Promise<ISessionMaintenanceRawRow[]> {
     const params: unknown[] = [WalnutAdminConstRevokeRTType.forceQuitOnline]
     const conditions = [
@@ -182,6 +191,7 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
       'rt.revoke_reason = $1',
       // session_id 是 uuid 列：非 NULL 即非空，不能拿 '' 比较（PG 会把 '' 转入 uuid 报错）
       'rt.session_id IS NOT NULL',
+      'rt.legacy_session_cleanup_pending = true',
     ]
 
     if (filter.userId !== undefined && filter.userId !== '') {
@@ -194,6 +204,14 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
       conditions.push(`rt.device_id = $${params.length}`)
     }
 
+    if (cursor !== undefined) {
+      params.push(cursor.createdAt, cursor.id)
+      conditions.push(
+        `(rt.created_at, rt.id) > ($${params.length - 1}::timestamptz, $${params.length}::uuid)`,
+      )
+    }
+
+    params.push(Math.max(1, Math.trunc(limit)))
     const manager = await this.getManager()
 
     return manager.query(
@@ -209,9 +227,22 @@ export class SessionMaintenanceBasicRepository implements OnModuleDestroy {
          FROM auth_refresh_token rt
          JOIN sys_user u ON u.id = rt.user_id
         WHERE ${conditions.join(' AND ')}
-        ORDER BY rt.created_at DESC
-        LIMIT 1000`,
+        ORDER BY rt.created_at ASC, rt.id ASC
+        LIMIT $${params.length}`,
       params,
+    )
+  }
+
+  /** 会话键已成功删除后清除待清理标记（幂等；缺失/已清行不动） */
+  async clearSessionKeyCleanupPending(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return
+    const manager = await this.getManager()
+    await manager.query(
+      `UPDATE auth_refresh_token
+          SET legacy_session_cleanup_pending = false
+        WHERE id = ANY($1::uuid[])
+          AND legacy_session_cleanup_pending = true`,
+      [ids],
     )
   }
 

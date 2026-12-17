@@ -5,6 +5,7 @@ import type {
   ISessionMaintenanceFilter,
   ISessionMaintenanceRawRow,
   ISessionMaintenanceReport,
+  ISessionMaintenanceRetryCursor,
   ISessionMaintenanceRow,
   ISessionMaintenanceStats,
   SessionMaintenanceAnomalyReason,
@@ -16,7 +17,10 @@ import {
   AuthAuditService,
 } from '../audit/auth-audit.service'
 import { AuthSessionService } from '../session/session.service'
-import { SessionMaintenanceBasicRepository } from './session-maintenance.basic.repository'
+import {
+  SESSION_KEY_RETRY_BATCH_SIZE,
+  SessionMaintenanceBasicRepository,
+} from './session-maintenance.basic.repository'
 
 /** 审计事件里的机器原因（与 `sys_log_operate` 的 operation 不同层，只进 [AuthAudit]） */
 const CLEANUP_REASON = 'legacy-cross-realm-cleanup'
@@ -56,51 +60,73 @@ export class SessionMaintenanceService {
 
   /**
    * 撤销目标行 + 删会话键 + 审计；重复调用幂等（第二次撤不到现役行）。
-   * Redis 删除失败时先做有限重试；仍失败的行进入报告，下次 apply 会按
-   * `revoke_reason=forceQuitOnline` 重试历史撤销行的会话键（幂等重跑，不重复审计）。
+   * Redis 删除失败时先做有限重试；仍失败的行保留 `legacy_session_cleanup_pending`
+   * 标记进入报告，下次 apply 用 `(created_at, id)` 游标分批重试（覆盖 >1000 行），
+   * 成功后清标记不再重复处理；普通管理员 forceQuitOnline 行不在扫描面内。
    */
   async apply(filter: ISessionMaintenanceFilter): Promise<ISessionMaintenanceApplyResult> {
     const revokedRows = await this.repository.revokeLegacy(filter)
     const report = buildReport(revokedRows)
     const revokedIds = new Set(revokedRows.map((row) => row.id))
-    const retryRows = await this.listRetryRows(filter, revokedIds)
 
     let sessionKeysRevoked = 0
     let sessionKeysRetried = 0
     let sessionKeyDeleteFailures = 0
     const failedSessionKeys: ISessionMaintenanceFailedSessionKey[] = []
 
-    const cleanupRows = [
-      ...revokedRows.map((row) => ({ row, retried: false })),
-      ...retryRows.map((row) => ({ row, retried: true })),
-    ]
-
-    for (const { row, retried } of cleanupRows) {
-      if (row.sessionId === null || row.sessionId === '') {
-        continue
-      }
-
+    // 本轮新撤销的行：撤销事务已写入 pending 标记（session_id 非空时为 true）
+    const newlyCleanedIds: string[] = []
+    for (const row of revokedRows) {
+      if (!needsSessionKeyCleanup(row)) continue
       const outcome = await this.revokeSessionKeyWithRetry(row)
       if (outcome.ok) {
-        if (retried) {
-          sessionKeysRetried += 1
-        } else {
-          sessionKeysRevoked += 1
-        }
+        sessionKeysRevoked += 1
+        newlyCleanedIds.push(row.id)
         continue
       }
-
       sessionKeyDeleteFailures += 1
-      failedSessionKeys.push({
-        userId: row.userId,
-        deviceId: row.deviceId,
-        sessionId: row.sessionId,
-      })
-      this.logger.warn(
-        `Failed to revoke auth session key during legacy cleanup after ` +
-          `${SESSION_KEY_DELETE_MAX_ATTEMPTS} attempts: user=${row.userId}, ` +
-          `device=${row.deviceId}, error=${errorMessageOf(outcome.error)}`,
-      )
+      failedSessionKeys.push(failedKeyOf(row))
+      this.logCleanupFailure(row, outcome.error)
+    }
+    await this.clearPendingMarkers(newlyCleanedIds)
+
+    // 历史撤销行的幂等重跑：游标分批读取 pending 行（不受 LIMIT 1000 窗口限制）
+    let cursor: ISessionMaintenanceRetryCursor | undefined
+    for (;;) {
+      let batch: ISessionMaintenanceRawRow[]
+      try {
+        batch = await this.repository.listRevokedForSessionKeyRetry(
+          filter,
+          cursor,
+          SESSION_KEY_RETRY_BATCH_SIZE,
+        )
+      } catch (error) {
+        this.logger.warn(
+          `Failed to load previously revoked legacy rows for session-key retry: ${errorMessageOf(error)}`,
+        )
+        break
+      }
+
+      const cleanedIds: string[] = []
+      for (const row of batch) {
+        if (revokedIds.has(row.id)) continue
+        if (!needsSessionKeyCleanup(row)) continue
+        const outcome = await this.revokeSessionKeyWithRetry(row)
+        if (outcome.ok) {
+          sessionKeysRetried += 1
+          cleanedIds.push(row.id)
+          continue
+        }
+        sessionKeyDeleteFailures += 1
+        failedSessionKeys.push(failedKeyOf(row))
+        this.logCleanupFailure(row, outcome.error)
+      }
+      await this.clearPendingMarkers(cleanedIds)
+
+      if (batch.length < SESSION_KEY_RETRY_BATCH_SIZE) break
+      const last = batch[batch.length - 1]
+      if (last === undefined) break
+      cursor = { createdAt: last.createdAt, id: last.id }
     }
 
     this.emitAuditEvents(report.rows)
@@ -130,21 +156,23 @@ export class SessionMaintenanceService {
     }
   }
 
-  /** 已撤销（forceQuitOnline）行的幂等重跑读腿；读失败只 warn，不撤销已完成的 PG 清理结果 */
-  private async listRetryRows(
-    filter: ISessionMaintenanceFilter,
-    revokedIds: ReadonlySet<string>,
-  ): Promise<ISessionMaintenanceRawRow[]> {
+  private logCleanupFailure(row: ISessionMaintenanceRawRow, error: unknown): void {
+    this.logger.warn(
+      `Failed to revoke auth session key during legacy cleanup after ` +
+        `${SESSION_KEY_DELETE_MAX_ATTEMPTS} attempts: user=${row.userId}, ` +
+        `device=${row.deviceId}, error=${errorMessageOf(error)}`,
+    )
+  }
+
+  /** 清理成功才清标记；DB 标记失败只 warn（下次重跑会幂等再删一次会话键） */
+  private async clearPendingMarkers(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return
     try {
-      const rows = await this.repository.listRevokedForSessionKeyRetry(filter)
-      return rows.filter(
-        (row) => !revokedIds.has(row.id) && row.sessionId !== null && row.sessionId !== '',
-      )
+      await this.repository.clearSessionKeyCleanupPending(ids)
     } catch (error) {
       this.logger.warn(
-        `Failed to load previously revoked legacy rows for session-key retry: ${errorMessageOf(error)}`,
+        `Failed to clear legacy session-key cleanup markers: ${errorMessageOf(error)}`,
       )
-      return []
     }
   }
 
@@ -228,6 +256,18 @@ export class SessionMaintenanceService {
 
 function errorMessageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+function needsSessionKeyCleanup(row: ISessionMaintenanceRawRow): boolean {
+  return row.sessionId !== null && row.sessionId !== ''
+}
+
+function failedKeyOf(row: ISessionMaintenanceRawRow): ISessionMaintenanceFailedSessionKey {
+  return {
+    userId: row.userId,
+    deviceId: row.deviceId,
+    sessionId: row.sessionId as string,
+  }
 }
 
 async function sleep(ms: number): Promise<void> {
