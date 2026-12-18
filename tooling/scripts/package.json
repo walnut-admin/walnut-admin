@@ -40,6 +40,8 @@
     "walnut-db-audit-junctions": "./bin/db-audit-junctions.ts",
     "walnut-db-audit-login-identifiers": "./bin/db-audit-login-identifiers.ts",
     "walnut-db-credential-check": "./bin/db-credential-check.ts",
+    "walnut-db-data-plane": "./bin/db-data-plane.ts",
+    "walnut-db-demo-seed": "./bin/db-demo-seed.ts",
     "walnut-db-export-pg": "./bin/db-export-pg.ts",
     "walnut-db-migrate-login-identifiers": "./bin/db-migrate-login-identifiers.ts",
     "walnut-db-seed-pg": "./bin/db-seed-pg.ts",

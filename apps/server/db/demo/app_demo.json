@@ -1,0 +1,1036 @@
+[
+  {
+    "id": "36a09105-f63d-5096-8517-6b9ab6f4f6bd",
+    "demo_string": "【演示】星海零售 · 年度回访",
+    "demo_phone_number": "13800001001",
+    "demo_string_array": [
+      "1",
+      "战略客户",
+      "续约"
+    ],
+    "demo_number": 92,
+    "demo_number_array": [
+      -1,
+      84,
+      92
+    ],
+    "demo_boolean": true,
+    "demo_boolean_array": [
+      true,
+      false,
+      true
+    ],
+    "demo_date": "2026-12-24T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-11-20T02:30:00.000Z",
+      "2026-12-04T02:30:00.000Z",
+      "2026-12-14T02:30:00.000Z"
+    ],
+    "demo_enum": 1,
+    "demo_enum_array": [
+      1,
+      2
+    ],
+    "demo_uuid": "6f0a18f3-711f-5f97-9348-f5275b249b40",
+    "demo_uuid_array": [
+      "6f0a18f3-711f-5f97-9348-f5275b249b40",
+      "fc4f3810-4ca4-5b7d-a908-d2114351998e"
+    ],
+    "demo_object": {
+      "o1": "华东大区",
+      "o2": 92,
+      "o3": true
+    },
+    "created_at": "2026-11-08T02:30:00.000Z",
+    "updated_at": "2026-12-17T02:00:00.000Z",
+    "created_by": "6f0a18f3-711f-5f97-9348-f5275b249b40",
+    "dept_id": "9e599c47-951a-5a5a-accc-bc732c172a8c"
+  },
+  {
+    "id": "0de1d7e7-865b-5832-b770-243f20043433",
+    "demo_string": "【演示】青禾餐饮 · 门店开业支持",
+    "demo_phone_number": "13800001002",
+    "demo_string_array": [
+      "1",
+      "重点客户",
+      "上线支持"
+    ],
+    "demo_number": 84,
+    "demo_number_array": [
+      -1,
+      76,
+      84
+    ],
+    "demo_boolean": true,
+    "demo_boolean_array": [
+      true,
+      false,
+      true
+    ],
+    "demo_date": "2026-12-26T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-11-23T02:30:00.000Z",
+      "2026-12-07T02:30:00.000Z",
+      "2026-12-16T02:30:00.000Z"
+    ],
+    "demo_enum": 2,
+    "demo_enum_array": [
+      1,
+      2
+    ],
+    "demo_uuid": "6c1704de-2d84-56e1-85dc-d30edbb27fad",
+    "demo_uuid_array": [
+      "6c1704de-2d84-56e1-85dc-d30edbb27fad",
+      "23f8e9f1-da1a-573f-80d6-823a468e1d4e"
+    ],
+    "demo_object": {
+      "o1": "华东大区",
+      "o2": 84,
+      "o3": true
+    },
+    "created_at": "2026-11-11T02:30:00.000Z",
+    "updated_at": "2026-12-16T03:13:00.000Z",
+    "created_by": "6c1704de-2d84-56e1-85dc-d30edbb27fad",
+    "dept_id": "fbc8df39-4e91-5a52-9193-537614512164"
+  },
+  {
+    "id": "c253a77d-a973-5c76-8358-de7f2a2e95a3",
+    "demo_string": "【演示】云岭家居 · 续约评估",
+    "demo_phone_number": "13800001003",
+    "demo_string_array": [
+      "1",
+      "战略客户",
+      "续约"
+    ],
+    "demo_number": 88,
+    "demo_number_array": [
+      -1,
+      80,
+      88
+    ],
+    "demo_boolean": false,
+    "demo_boolean_array": [
+      false,
+      true,
+      false
+    ],
+    "demo_date": "2026-12-22T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-11-18T02:30:00.000Z",
+      "2026-11-28T02:30:00.000Z",
+      "2026-12-11T02:30:00.000Z"
+    ],
+    "demo_enum": 1,
+    "demo_enum_array": [
+      1,
+      2
+    ],
+    "demo_uuid": "6c1704de-2d84-56e1-85dc-d30edbb27fad",
+    "demo_uuid_array": [
+      "6c1704de-2d84-56e1-85dc-d30edbb27fad",
+      "6f0a18f3-711f-5f97-9348-f5275b249b40"
+    ],
+    "demo_object": {
+      "o1": "华南大区",
+      "o2": 88,
+      "o3": false
+    },
+    "created_at": "2026-11-06T02:30:00.000Z",
+    "updated_at": "2026-12-15T04:26:00.000Z",
+    "created_by": "6c1704de-2d84-56e1-85dc-d30edbb27fad",
+    "dept_id": "fbc8df39-4e91-5a52-9193-537614512164"
+  },
+  {
+    "id": "eaa90be6-fafa-5174-aa2c-24eeb46269f7",
+    "demo_string": "【演示】北辰物流 · 对账模块上线",
+    "demo_phone_number": "13800001004",
+    "demo_string_array": [
+      "1",
+      "重点客户",
+      "上线支持"
+    ],
+    "demo_number": 81,
+    "demo_number_array": [
+      -1,
+      73,
+      81
+    ],
+    "demo_boolean": true,
+    "demo_boolean_array": [
+      true,
+      false,
+      true
+    ],
+    "demo_date": "2026-12-30T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-11-26T02:30:00.000Z",
+      "2026-12-09T02:30:00.000Z",
+      "2026-12-17T02:30:00.000Z"
+    ],
+    "demo_enum": 2,
+    "demo_enum_array": [
+      1,
+      2
+    ],
+    "demo_uuid": "b0955684-6f69-573e-9faf-2e5796d210b7",
+    "demo_uuid_array": [
+      "b0955684-6f69-573e-9faf-2e5796d210b7",
+      "7c01a877-f90a-5bd7-bacd-520fdfb3c079"
+    ],
+    "demo_object": {
+      "o1": "华北大区",
+      "o2": 81,
+      "o3": true
+    },
+    "created_at": "2026-11-14T02:30:00.000Z",
+    "updated_at": "2026-12-14T05:39:00.000Z",
+    "created_by": "b0955684-6f69-573e-9faf-2e5796d210b7",
+    "dept_id": "cd9dd549-77fa-59ab-889e-35d533aefd05"
+  },
+  {
+    "id": "0b3fc0f7-aca6-532e-9617-576e559dd215",
+    "demo_string": "【演示】知微教育 · 体验课复盘",
+    "demo_phone_number": "13800001005",
+    "demo_string_array": [
+      "1",
+      "成长客户",
+      "回访"
+    ],
+    "demo_number": 76,
+    "demo_number_array": [
+      -1,
+      68,
+      76
+    ],
+    "demo_boolean": false,
+    "demo_boolean_array": [
+      false,
+      true,
+      false
+    ],
+    "demo_date": "2027-01-02T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-11-29T02:30:00.000Z",
+      "2026-12-10T02:30:00.000Z",
+      "2026-12-15T02:30:00.000Z"
+    ],
+    "demo_enum": 3,
+    "demo_enum_array": [
+      2,
+      3
+    ],
+    "demo_uuid": "23f8e9f1-da1a-573f-80d6-823a468e1d4e",
+    "demo_uuid_array": [
+      "23f8e9f1-da1a-573f-80d6-823a468e1d4e",
+      "18838b3b-76a3-5ca8-8848-d5b15e9d75a5"
+    ],
+    "demo_object": {
+      "o1": "华东大区",
+      "o2": 76,
+      "o3": false
+    },
+    "created_at": "2026-11-17T02:30:00.000Z",
+    "updated_at": "2026-12-13T06:52:00.000Z",
+    "created_by": "23f8e9f1-da1a-573f-80d6-823a468e1d4e",
+    "dept_id": "03c09f25-c0f5-5dee-9b27-0f256e7be9bc"
+  },
+  {
+    "id": "c103826a-b26e-5ed4-8338-f66525680198",
+    "demo_string": "【演示】远山文旅 · 小程序改版",
+    "demo_phone_number": "13800001006",
+    "demo_string_array": [
+      "1",
+      "重点客户",
+      "上线支持"
+    ],
+    "demo_number": 86,
+    "demo_number_array": [
+      -1,
+      78,
+      86
+    ],
+    "demo_boolean": true,
+    "demo_boolean_array": [
+      true,
+      false,
+      true
+    ],
+    "demo_date": "2026-12-27T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-11-27T02:30:00.000Z",
+      "2026-12-08T02:30:00.000Z",
+      "2026-12-16T02:30:00.000Z"
+    ],
+    "demo_enum": 2,
+    "demo_enum_array": [
+      1,
+      2
+    ],
+    "demo_uuid": "18838b3b-76a3-5ca8-8848-d5b15e9d75a5",
+    "demo_uuid_array": [
+      "18838b3b-76a3-5ca8-8848-d5b15e9d75a5",
+      "23f8e9f1-da1a-573f-80d6-823a468e1d4e"
+    ],
+    "demo_object": {
+      "o1": "西南大区",
+      "o2": 86,
+      "o3": true
+    },
+    "created_at": "2026-11-15T02:30:00.000Z",
+    "updated_at": "2026-12-17T07:05:00.000Z",
+    "created_by": "18838b3b-76a3-5ca8-8848-d5b15e9d75a5",
+    "dept_id": "a82ce136-8c64-50fb-bf13-fd1e4dd795f3"
+  },
+  {
+    "id": "90105460-d5fe-501e-b35f-494ba37f0e30",
+    "demo_string": "【演示】禾木医疗 · 权限梳理",
+    "demo_phone_number": "13800001007",
+    "demo_string_array": [
+      "1",
+      "战略客户",
+      "续约"
+    ],
+    "demo_number": 90,
+    "demo_number_array": [
+      -1,
+      82,
+      90
+    ],
+    "demo_boolean": true,
+    "demo_boolean_array": [
+      true,
+      false,
+      true
+    ],
+    "demo_date": "2026-12-23T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-11-21T02:30:00.000Z",
+      "2026-12-05T02:30:00.000Z",
+      "2026-12-13T02:30:00.000Z"
+    ],
+    "demo_enum": 1,
+    "demo_enum_array": [
+      1,
+      2
+    ],
+    "demo_uuid": "8afb643e-a1ab-5967-af39-f9aec3453485",
+    "demo_uuid_array": [
+      "8afb643e-a1ab-5967-af39-f9aec3453485",
+      "38309cd9-b18b-58c2-85dc-d66ddbaf82f6"
+    ],
+    "demo_object": {
+      "o1": "华东大区",
+      "o2": 90,
+      "o3": true
+    },
+    "created_at": "2026-11-09T02:30:00.000Z",
+    "updated_at": "2026-12-16T08:18:00.000Z",
+    "created_by": "8afb643e-a1ab-5967-af39-f9aec3453485",
+    "dept_id": "87c2003d-a6c6-5f24-95dc-17c4de7cbd9d"
+  },
+  {
+    "id": "a28a273a-a826-59e8-9a3f-d43931703b94",
+    "demo_string": "【演示】恒星制造 · 设备接入评估",
+    "demo_phone_number": "13800001008",
+    "demo_string_array": [
+      "1",
+      "成长客户",
+      "评估"
+    ],
+    "demo_number": 74,
+    "demo_number_array": [
+      -1,
+      66,
+      74
+    ],
+    "demo_boolean": false,
+    "demo_boolean_array": [
+      false,
+      true,
+      false
+    ],
+    "demo_date": "2027-01-05T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-11-24T02:30:00.000Z",
+      "2026-12-06T02:30:00.000Z",
+      "2026-12-12T02:30:00.000Z"
+    ],
+    "demo_enum": 3,
+    "demo_enum_array": [
+      2,
+      3
+    ],
+    "demo_uuid": "167e1fec-b524-58f6-b1ac-3a06dfba2a36",
+    "demo_uuid_array": [
+      "167e1fec-b524-58f6-b1ac-3a06dfba2a36",
+      "79cf8ca2-fc9b-5ef0-a20d-2ecf181ce71f"
+    ],
+    "demo_object": {
+      "o1": "华东大区",
+      "o2": 74,
+      "o3": false
+    },
+    "created_at": "2026-11-12T02:30:00.000Z",
+    "updated_at": "2026-12-15T02:31:00.000Z",
+    "created_by": "167e1fec-b524-58f6-b1ac-3a06dfba2a36",
+    "dept_id": "091557cf-a5a4-5cfb-a3fe-c4a0034681d5"
+  },
+  {
+    "id": "1b25468d-cdfa-5e88-b92d-3eba1e3c5a1e",
+    "demo_string": "【演示】汐月美妆 · 会员日运营",
+    "demo_phone_number": "13800001009",
+    "demo_string_array": [
+      "1",
+      "重点客户",
+      "续约"
+    ],
+    "demo_number": 83,
+    "demo_number_array": [
+      -1,
+      75,
+      83
+    ],
+    "demo_boolean": true,
+    "demo_boolean_array": [
+      true,
+      false,
+      true
+    ],
+    "demo_date": "2026-12-28T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-11-30T02:30:00.000Z",
+      "2026-12-11T02:30:00.000Z",
+      "2026-12-16T02:30:00.000Z"
+    ],
+    "demo_enum": 2,
+    "demo_enum_array": [
+      1,
+      2
+    ],
+    "demo_uuid": "508c7831-a35b-5381-8200-b6f6203085c9",
+    "demo_uuid_array": [
+      "508c7831-a35b-5381-8200-b6f6203085c9",
+      "6c1704de-2d84-56e1-85dc-d30edbb27fad"
+    ],
+    "demo_object": {
+      "o1": "华东大区",
+      "o2": 83,
+      "o3": true
+    },
+    "created_at": "2026-11-18T02:30:00.000Z",
+    "updated_at": "2026-12-14T03:44:00.000Z",
+    "created_by": "508c7831-a35b-5381-8200-b6f6203085c9",
+    "dept_id": "f16e7102-46ce-5719-b9bb-85c558d9147c"
+  },
+  {
+    "id": "d6a0b64c-e4cd-5017-89f7-dd5adf87710a",
+    "demo_string": "【演示】松间书店 · 内容栏目改版",
+    "demo_phone_number": "13800001010",
+    "demo_string_array": [
+      "1",
+      "观察客户",
+      "回访"
+    ],
+    "demo_number": 69,
+    "demo_number_array": [
+      -1,
+      61,
+      69
+    ],
+    "demo_boolean": false,
+    "demo_boolean_array": [
+      false,
+      true,
+      false
+    ],
+    "demo_date": "2027-01-08T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-12-01T02:30:00.000Z",
+      "2026-12-12T02:30:00.000Z",
+      "2026-12-17T02:30:00.000Z"
+    ],
+    "demo_enum": 4,
+    "demo_enum_array": [
+      3,
+      4
+    ],
+    "demo_uuid": "508c7831-a35b-5381-8200-b6f6203085c9",
+    "demo_uuid_array": [
+      "508c7831-a35b-5381-8200-b6f6203085c9",
+      "23f8e9f1-da1a-573f-80d6-823a468e1d4e"
+    ],
+    "demo_object": {
+      "o1": "华东大区",
+      "o2": 69,
+      "o3": false
+    },
+    "created_at": "2026-11-19T02:30:00.000Z",
+    "updated_at": "2026-12-13T04:57:00.000Z",
+    "created_by": "508c7831-a35b-5381-8200-b6f6203085c9",
+    "dept_id": "f16e7102-46ce-5719-b9bb-85c558d9147c"
+  },
+  {
+    "id": "5b477b55-9ff6-5caa-ac40-83844eabb972",
+    "demo_string": "【演示】澄江生物 · 合规审计支持",
+    "demo_phone_number": "13800001011",
+    "demo_string_array": [
+      "1",
+      "成长客户",
+      "审计"
+    ],
+    "demo_number": 78,
+    "demo_number_array": [
+      -1,
+      70,
+      78
+    ],
+    "demo_boolean": true,
+    "demo_boolean_array": [
+      true,
+      false,
+      true
+    ],
+    "demo_date": "2027-01-01T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-11-28T02:30:00.000Z",
+      "2026-12-08T02:30:00.000Z",
+      "2026-12-15T02:30:00.000Z"
+    ],
+    "demo_enum": 3,
+    "demo_enum_array": [
+      2,
+      3
+    ],
+    "demo_uuid": "e917d33f-8f92-515f-8932-d12df597ad5e",
+    "demo_uuid_array": [
+      "e917d33f-8f92-515f-8932-d12df597ad5e",
+      "6f0a18f3-711f-5f97-9348-f5275b249b40"
+    ],
+    "demo_object": {
+      "o1": "华东大区",
+      "o2": 78,
+      "o3": true
+    },
+    "created_at": "2026-11-16T02:30:00.000Z",
+    "updated_at": "2026-12-17T05:10:00.000Z",
+    "created_by": "e917d33f-8f92-515f-8932-d12df597ad5e",
+    "dept_id": "51ae6ad5-7533-5278-815f-e5f997be3400"
+  },
+  {
+    "id": "74d45c16-ca48-5257-8ab6-e474488fbc0e",
+    "demo_string": "【演示】银杏基金 · 捐赠人回访",
+    "demo_phone_number": "13800001012",
+    "demo_string_array": [
+      "1",
+      "重点客户",
+      "回访"
+    ],
+    "demo_number": 87,
+    "demo_number_array": [
+      -1,
+      79,
+      87
+    ],
+    "demo_boolean": true,
+    "demo_boolean_array": [
+      true,
+      false,
+      true
+    ],
+    "demo_date": "2026-12-25T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-11-22T02:30:00.000Z",
+      "2026-12-03T02:30:00.000Z",
+      "2026-12-14T02:30:00.000Z"
+    ],
+    "demo_enum": 2,
+    "demo_enum_array": [
+      1,
+      2
+    ],
+    "demo_uuid": "6f0a18f3-711f-5f97-9348-f5275b249b40",
+    "demo_uuid_array": [
+      "6f0a18f3-711f-5f97-9348-f5275b249b40",
+      "e917d33f-8f92-515f-8932-d12df597ad5e"
+    ],
+    "demo_object": {
+      "o1": "华北大区",
+      "o2": 87,
+      "o3": true
+    },
+    "created_at": "2026-11-10T02:30:00.000Z",
+    "updated_at": "2026-12-16T06:23:00.000Z",
+    "created_by": "6f0a18f3-711f-5f97-9348-f5275b249b40",
+    "dept_id": "9e599c47-951a-5a5a-accc-bc732c172a8c"
+  },
+  {
+    "id": "cef4630c-6ae1-50d2-95f8-44745860bbff",
+    "demo_string": "【演示】合川能源 · 数据看板上线",
+    "demo_phone_number": "13800001013",
+    "demo_string_array": [
+      "1",
+      "重点客户",
+      "上线支持"
+    ],
+    "demo_number": 85,
+    "demo_number_array": [
+      -1,
+      77,
+      85
+    ],
+    "demo_boolean": true,
+    "demo_boolean_array": [
+      true,
+      false,
+      true
+    ],
+    "demo_date": "2026-12-29T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-11-25T02:30:00.000Z",
+      "2026-12-07T02:30:00.000Z",
+      "2026-12-16T02:30:00.000Z"
+    ],
+    "demo_enum": 2,
+    "demo_enum_array": [
+      1,
+      2
+    ],
+    "demo_uuid": "38309cd9-b18b-58c2-85dc-d66ddbaf82f6",
+    "demo_uuid_array": [
+      "38309cd9-b18b-58c2-85dc-d66ddbaf82f6",
+      "8afb643e-a1ab-5967-af39-f9aec3453485"
+    ],
+    "demo_object": {
+      "o1": "西北大区",
+      "o2": 85,
+      "o3": true
+    },
+    "created_at": "2026-11-13T02:30:00.000Z",
+    "updated_at": "2026-12-15T07:36:00.000Z",
+    "created_by": "38309cd9-b18b-58c2-85dc-d66ddbaf82f6",
+    "dept_id": "87c2003d-a6c6-5f24-95dc-17c4de7cbd9d"
+  },
+  {
+    "id": "a1d64556-49bd-5d71-9cce-6a3079115a5c",
+    "demo_string": "【演示】望海地产 · 移动端验收",
+    "demo_phone_number": "13800001014",
+    "demo_string_array": [
+      "1",
+      "成长客户",
+      "验收"
+    ],
+    "demo_number": 79,
+    "demo_number_array": [
+      -1,
+      71,
+      79
+    ],
+    "demo_boolean": false,
+    "demo_boolean_array": [
+      false,
+      true,
+      false
+    ],
+    "demo_date": "2027-01-03T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-12-02T02:30:00.000Z",
+      "2026-12-10T02:30:00.000Z",
+      "2026-12-15T02:30:00.000Z"
+    ],
+    "demo_enum": 3,
+    "demo_enum_array": [
+      2,
+      3
+    ],
+    "demo_uuid": "7c01a877-f90a-5bd7-bacd-520fdfb3c079",
+    "demo_uuid_array": [
+      "7c01a877-f90a-5bd7-bacd-520fdfb3c079",
+      "688c36e9-12a1-51be-8699-5b8d677141ea"
+    ],
+    "demo_object": {
+      "o1": "华南大区",
+      "o2": 79,
+      "o3": false
+    },
+    "created_at": "2026-11-20T02:30:00.000Z",
+    "updated_at": "2026-12-14T08:49:00.000Z",
+    "created_by": "7c01a877-f90a-5bd7-bacd-520fdfb3c079",
+    "dept_id": "cd9dd549-77fa-59ab-889e-35d533aefd05"
+  },
+  {
+    "id": "15a26eca-e5b1-5b93-b797-2a49ae844227",
+    "demo_string": "【演示】栖木民宿 · 客服话术优化",
+    "demo_phone_number": "13800001015",
+    "demo_string_array": [
+      "1",
+      "观察客户",
+      "回访"
+    ],
+    "demo_number": 71,
+    "demo_number_array": [
+      -1,
+      63,
+      71
+    ],
+    "demo_boolean": false,
+    "demo_boolean_array": [
+      false,
+      true,
+      false
+    ],
+    "demo_date": "2027-01-10T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-12-03T02:30:00.000Z",
+      "2026-12-13T02:30:00.000Z",
+      "2026-12-17T02:30:00.000Z"
+    ],
+    "demo_enum": 4,
+    "demo_enum_array": [
+      3,
+      4
+    ],
+    "demo_uuid": "6c1704de-2d84-56e1-85dc-d30edbb27fad",
+    "demo_uuid_array": [
+      "6c1704de-2d84-56e1-85dc-d30edbb27fad",
+      "508c7831-a35b-5381-8200-b6f6203085c9"
+    ],
+    "demo_object": {
+      "o1": "西南大区",
+      "o2": 71,
+      "o3": false
+    },
+    "created_at": "2026-11-21T02:30:00.000Z",
+    "updated_at": "2026-12-13T02:02:00.000Z",
+    "created_by": "6c1704de-2d84-56e1-85dc-d30edbb27fad",
+    "dept_id": "fbc8df39-4e91-5a52-9193-537614512164"
+  },
+  {
+    "id": "dc321fea-a9e2-5959-aed9-7f6448a223d9",
+    "demo_string": "【演示】南栀服饰 · 双十一复盘",
+    "demo_phone_number": "13800001016",
+    "demo_string_array": [
+      "1",
+      "重点客户",
+      "复盘"
+    ],
+    "demo_number": 82,
+    "demo_number_array": [
+      -1,
+      74,
+      82
+    ],
+    "demo_boolean": true,
+    "demo_boolean_array": [
+      true,
+      false,
+      true
+    ],
+    "demo_date": "2026-12-31T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-12-04T02:30:00.000Z",
+      "2026-12-12T02:30:00.000Z",
+      "2026-12-16T02:30:00.000Z"
+    ],
+    "demo_enum": 2,
+    "demo_enum_array": [
+      1,
+      2
+    ],
+    "demo_uuid": "508c7831-a35b-5381-8200-b6f6203085c9",
+    "demo_uuid_array": [
+      "508c7831-a35b-5381-8200-b6f6203085c9",
+      "23f8e9f1-da1a-573f-80d6-823a468e1d4e"
+    ],
+    "demo_object": {
+      "o1": "华东大区",
+      "o2": 82,
+      "o3": true
+    },
+    "created_at": "2026-11-22T02:30:00.000Z",
+    "updated_at": "2026-12-17T03:15:00.000Z",
+    "created_by": "508c7831-a35b-5381-8200-b6f6203085c9",
+    "dept_id": "f16e7102-46ce-5719-b9bb-85c558d9147c"
+  },
+  {
+    "id": "0d2f5134-5965-5d78-a085-0fe8af03a9d0",
+    "demo_string": "【演示】白鹭出版 · 无障碍改造",
+    "demo_phone_number": "13800001017",
+    "demo_string_array": [
+      "1",
+      "成长客户",
+      "改造"
+    ],
+    "demo_number": 77,
+    "demo_number_array": [
+      -1,
+      69,
+      77
+    ],
+    "demo_boolean": true,
+    "demo_boolean_array": [
+      true,
+      false,
+      true
+    ],
+    "demo_date": "2027-01-04T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-11-29T02:30:00.000Z",
+      "2026-12-09T02:30:00.000Z",
+      "2026-12-14T02:30:00.000Z"
+    ],
+    "demo_enum": 3,
+    "demo_enum_array": [
+      2,
+      3
+    ],
+    "demo_uuid": "18838b3b-76a3-5ca8-8848-d5b15e9d75a5",
+    "demo_uuid_array": [
+      "18838b3b-76a3-5ca8-8848-d5b15e9d75a5",
+      "e917d33f-8f92-515f-8932-d12df597ad5e"
+    ],
+    "demo_object": {
+      "o1": "华东大区",
+      "o2": 77,
+      "o3": true
+    },
+    "created_at": "2026-11-17T02:30:00.000Z",
+    "updated_at": "2026-12-16T04:28:00.000Z",
+    "created_by": "18838b3b-76a3-5ca8-8848-d5b15e9d75a5",
+    "dept_id": "a82ce136-8c64-50fb-bf13-fd1e4dd795f3"
+  },
+  {
+    "id": "d149e2db-a1dc-54fa-be95-a1414673bc99",
+    "demo_string": "【演示】长风保险 · 试点推广复盘",
+    "demo_phone_number": "13800001018",
+    "demo_string_array": [
+      "1",
+      "战略客户",
+      "复盘"
+    ],
+    "demo_number": 91,
+    "demo_number_array": [
+      -1,
+      83,
+      91
+    ],
+    "demo_boolean": true,
+    "demo_boolean_array": [
+      true,
+      false,
+      true
+    ],
+    "demo_date": "2026-12-21T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-11-19T02:30:00.000Z",
+      "2026-12-02T02:30:00.000Z",
+      "2026-12-13T02:30:00.000Z"
+    ],
+    "demo_enum": 1,
+    "demo_enum_array": [
+      1,
+      2
+    ],
+    "demo_uuid": "fc4f3810-4ca4-5b7d-a908-d2114351998e",
+    "demo_uuid_array": [
+      "fc4f3810-4ca4-5b7d-a908-d2114351998e",
+      "b0955684-6f69-573e-9faf-2e5796d210b7"
+    ],
+    "demo_object": {
+      "o1": "华北大区",
+      "o2": 91,
+      "o3": true
+    },
+    "created_at": "2026-11-07T02:30:00.000Z",
+    "updated_at": "2026-12-15T05:41:00.000Z",
+    "created_by": "fc4f3810-4ca4-5b7d-a908-d2114351998e",
+    "dept_id": "0b328d84-529a-54ad-b08b-c9c2aef8b2aa"
+  },
+  {
+    "id": "78e6dd50-2268-582b-b91a-b11543122452",
+    "demo_string": "【演示】一苇科技 · 新员工培训",
+    "demo_phone_number": "13800001019",
+    "demo_string_array": [
+      "1",
+      "观察客户",
+      "培训"
+    ],
+    "demo_number": 68,
+    "demo_number_array": [
+      -1,
+      60,
+      68
+    ],
+    "demo_boolean": false,
+    "demo_boolean_array": [
+      false,
+      true,
+      false
+    ],
+    "demo_date": "2027-01-07T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-12-06T02:30:00.000Z",
+      "2026-12-14T02:30:00.000Z",
+      "2026-12-17T02:30:00.000Z"
+    ],
+    "demo_enum": 4,
+    "demo_enum_array": [
+      3,
+      4
+    ],
+    "demo_uuid": "ff6972a7-9bf4-5747-8c91-b61110628b0e",
+    "demo_uuid_array": [
+      "ff6972a7-9bf4-5747-8c91-b61110628b0e",
+      "70c604fd-beb4-5657-82ca-367f936814da"
+    ],
+    "demo_object": {
+      "o1": "华东大区",
+      "o2": 68,
+      "o3": false
+    },
+    "created_at": "2026-11-24T02:30:00.000Z",
+    "updated_at": "2026-12-14T06:54:00.000Z",
+    "created_by": "ff6972a7-9bf4-5747-8c91-b61110628b0e",
+    "dept_id": "115cbe14-6b4b-567a-8bb0-7d5aec4e2d00"
+  },
+  {
+    "id": "7152dc98-5b68-5f40-8a0a-1d9cf12ecf7a",
+    "demo_string": "【演示】明德咨询 · 年度账单核对",
+    "demo_phone_number": "13800001020",
+    "demo_string_array": [
+      "1",
+      "观察客户",
+      "回访"
+    ],
+    "demo_number": 66,
+    "demo_number_array": [
+      -1,
+      58,
+      66
+    ],
+    "demo_boolean": false,
+    "demo_boolean_array": [
+      false,
+      true,
+      false
+    ],
+    "demo_date": "2027-01-12T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-12-07T02:30:00.000Z",
+      "2026-12-15T02:30:00.000Z",
+      "2026-12-17T02:30:00.000Z"
+    ],
+    "demo_enum": 4,
+    "demo_enum_array": [
+      3,
+      4
+    ],
+    "demo_uuid": "3155f8c7-617a-501d-9cb6-229257e5858c",
+    "demo_uuid_array": [
+      "3155f8c7-617a-501d-9cb6-229257e5858c",
+      "ff6972a7-9bf4-5747-8c91-b61110628b0e"
+    ],
+    "demo_object": {
+      "o1": "华东大区",
+      "o2": 66,
+      "o3": false
+    },
+    "created_at": "2026-11-25T02:30:00.000Z",
+    "updated_at": "2026-12-13T07:07:00.000Z",
+    "created_by": "3155f8c7-617a-501d-9cb6-229257e5858c",
+    "dept_id": "ff70881b-176b-5b00-8130-274843b78741"
+  },
+  {
+    "id": "84513276-85ba-5079-a2c0-84999d5135d4",
+    "demo_string": "【演示】乐水健身 · 私域运营",
+    "demo_phone_number": "13800001021",
+    "demo_string_array": [
+      "1",
+      "成长客户",
+      "运营"
+    ],
+    "demo_number": 73,
+    "demo_number_array": [
+      -1,
+      65,
+      73
+    ],
+    "demo_boolean": false,
+    "demo_boolean_array": [
+      false,
+      true,
+      false
+    ],
+    "demo_date": "2027-01-06T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-12-05T02:30:00.000Z",
+      "2026-12-13T02:30:00.000Z",
+      "2026-12-16T02:30:00.000Z"
+    ],
+    "demo_enum": 3,
+    "demo_enum_array": [
+      2,
+      3
+    ],
+    "demo_uuid": "508c7831-a35b-5381-8200-b6f6203085c9",
+    "demo_uuid_array": [
+      "508c7831-a35b-5381-8200-b6f6203085c9",
+      "6c1704de-2d84-56e1-85dc-d30edbb27fad"
+    ],
+    "demo_object": {
+      "o1": "华南大区",
+      "o2": 73,
+      "o3": false
+    },
+    "created_at": "2026-11-23T02:30:00.000Z",
+    "updated_at": "2026-12-17T08:20:00.000Z",
+    "created_by": "508c7831-a35b-5381-8200-b6f6203085c9",
+    "dept_id": "f16e7102-46ce-5719-b9bb-85c558d9147c"
+  },
+  {
+    "id": "c0569950-ec3b-5ab0-949e-87be4fbb4775",
+    "demo_string": "【演示】青鸟公益 · 志愿者管理",
+    "demo_phone_number": "13800001022",
+    "demo_string_array": [
+      "1",
+      "成长客户",
+      "上线支持"
+    ],
+    "demo_number": 80,
+    "demo_number_array": [
+      -1,
+      72,
+      80
+    ],
+    "demo_boolean": true,
+    "demo_boolean_array": [
+      true,
+      false,
+      true
+    ],
+    "demo_date": "2027-01-09T02:00:00.000Z",
+    "demo_date_array": [
+      "2026-12-08T02:30:00.000Z",
+      "2026-12-15T02:30:00.000Z",
+      "2026-12-17T02:30:00.000Z"
+    ],
+    "demo_enum": 3,
+    "demo_enum_array": [
+      2,
+      3
+    ],
+    "demo_uuid": "ff6972a7-9bf4-5747-8c91-b61110628b0e",
+    "demo_uuid_array": [
+      "ff6972a7-9bf4-5747-8c91-b61110628b0e",
+      "70c604fd-beb4-5657-82ca-367f936814da"
+    ],
+    "demo_object": {
+      "o1": "华东大区",
+      "o2": 80,
+      "o3": true
+    },
+    "created_at": "2026-11-26T02:30:00.000Z",
+    "updated_at": "2026-12-16T02:33:00.000Z",
+    "created_by": "ff6972a7-9bf4-5747-8c91-b61110628b0e",
+    "dept_id": "115cbe14-6b4b-567a-8bb0-7d5aec4e2d00"
+  }
+]

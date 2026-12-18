@@ -1,0 +1,35 @@
+[
+  {
+    "id": "92fc924a-a5ea-58c4-bd56-8535449da7da",
+    "role_name": "ops-engineer",
+    "description": "运营值守：查看登录/操作日志与在线会话，可强制下线（演示角色）",
+    "sort_order": 21,
+    "status": true,
+    "created_at": "2026-11-17T02:05:00.000Z",
+    "updated_at": "2026-11-17T02:05:00.000Z",
+    "data_scope": 1,
+    "realm": "admin"
+  },
+  {
+    "id": "1495be4b-1b80-5161-9f0f-015ac5ca47d0",
+    "role_name": "auditor",
+    "description": "合规审计：只读查看日志、在线会话与用户目录，数据范围=指定部门（演示角色）",
+    "sort_order": 22,
+    "status": true,
+    "created_at": "2026-11-17T02:12:00.000Z",
+    "updated_at": "2026-12-11T06:10:00.000Z",
+    "data_scope": 2,
+    "realm": "admin"
+  },
+  {
+    "id": "a2d5691f-c426-5851-8984-f4f766321a98",
+    "role_name": "hr-specialist",
+    "description": "人事专员：维护部门/岗位/职工档案与用户目录（演示角色，数据范围=本部门及下级）",
+    "sort_order": 23,
+    "status": true,
+    "created_at": "2026-11-17T02:20:00.000Z",
+    "updated_at": "2026-11-17T02:20:00.000Z",
+    "data_scope": 4,
+    "realm": "admin"
+  }
+]
