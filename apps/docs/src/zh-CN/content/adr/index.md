@@ -116,8 +116,10 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 | [0047](./0047-auth-multi-instance-readiness-shared-state.md)           | Auth 多实例就绪工程边界——共享 CAP 存储、跨实例失效、实例身份与发布运维边界                                    | Accepted |
 | [0048](./0048-totp-recovery-replay-and-app-realm-linking-mfa.md)       | TOTP 恢复 / 防重放与 app realm 账号互联 / MFA 边界——永不重显 secret、原子时间步 CAS、不自动合并与策略驱动 MFA | Accepted |
 | [0049](./0049-desktop-loopback-progressive-enhancement-diagnostics.md) | 桌面 loopback 渐进增强、LNA 降级与只读诊断面——显式点击探测、白名单状态、兜底页修复与人工门禁                  | Accepted |
+| [0050](./0050-database-data-planes-demo-prod-sync.md)                  | 数据库数据平面——Demo ↔ Prod 受控双向同步、可加性 schema、Prod 真实数据回灌与日期化 migration                  | Accepted |
+| [0051](./0051-client-sdk-auth-and-logging-boundaries.md)               | 客户端 SDK 的下沉边界——认证编排与日志可观测的纯内核 + 端适配                                                  | Proposed |
 
-> 已登记的 ADR 目前全部是 `Accepted`。其中 [0014](./0014-eslint-config-strategy.md) 的
+> 已登记的 ADR 除 [0051](./0051-client-sdk-auth-and-logging-boundaries.md) 为 `Proposed`（调研完成、未开工）外均为 `Accepted`。其中 [0014](./0014-eslint-config-strategy.md) 的
 > Decision 2 / 3（「不引入 oxlint」「格式化由 ESLint stylistic 承担」）已被
 > [0031](./0031-rust-toolchain-migration.md) **部分取代**；[0032](./0032-backend-tsconfig-single-source-and-build-assertions.md)
 > 的 Decision 5（`module: nodenext` 本轮不采用）已被 [0033](./0033-server-esm-migration.md)
@@ -141,6 +143,11 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 > 记录 TOTP 永不重显 / 备用码再生成 / 时间步防重放与 app realm 账号互联 / MFA；[0049](./0049-desktop-loopback-progressive-enhancement-diagnostics.md)
 > 记录桌面 loopback 渐进增强与诊断面。0043–0046 的原文与 `Status` 保持 `Accepted`，实施进展见各自正文与
 > [最终收口计划](../plans/auth-permission-audit-final-closure-plan.md)。
+>
+> **2026-12-18 追记**：[0050](./0050-database-data-planes-demo-prod-sync.md)（Accepted）记录数据库数据平面——
+> Demo ↔ Prod 受控双向同步、可加性 schema、Prod 真实数据回灌与日期化 migration；[0051](./0051-client-sdk-auth-and-logging-boundaries.md)
+> （Proposed）记录客户端 SDK 的下沉边界——认证编排与日志可观测的纯内核 + 端适配。0051 只记录边界与方向，
+> A1 / L1 起的实现批次均未开工。
 
 ## 补充文档
 

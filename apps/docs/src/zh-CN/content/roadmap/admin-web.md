@@ -108,3 +108,6 @@
   [R3](../plans/auth-r3-multi-instance-observability-plan.md)。
 - **多端形态**：[ADR 0039](../adr/0039-multi-end-client-selection.md)、
   [ADR 0040](../adr/0040-desktop-shell-loopback-integration.md)。
+- **客户端共享 SDK（规划）**：[四端客户端 JSSDK 路线图](./client-sdk.md) ｜
+  [日志与可观测 SDK 路线图](./logging-sdk.md)。admin-web 是日志 L2 的首个接入端与认证 A1 的首批消费者；
+  当前均未开工。

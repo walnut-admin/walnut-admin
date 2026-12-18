@@ -130,3 +130,6 @@
 - **扫码 / 快捷登录批次**：[自建扫码 + 本机桌面端一键登录计划](../plans/self-built-qr-device-login-plan.md)。
 - **执行顺序**：[Auth 全链路交付路线图](../plans/auth-full-chain-delivery-roadmap.md)。
 - **本机命令与发布口径**：仓库内 `apps/desktop/README.md`。
+- **客户端共享 SDK（规划）**：[四端客户端 JSSDK 路线图](./client-sdk.md) ｜
+  [日志与可观测 SDK 路线图](./logging-sdk.md)。渲染层与 admin 共用认证 / 日志实现（desktop 不重复造）；
+  主进程日志（Node）另作 L4 适配。

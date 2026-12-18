@@ -1,0 +1,168 @@
+# ADR-0051: 客户端 SDK 的下沉边界——认证编排与日志可观测的纯内核 + 端适配
+
+**Date:** 2026-12-18
+**Status:** Proposed
+
+## Context
+
+四端（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`）的技术栈与运行时不统一，但客户端有大量
+重复的**纯编排**逻辑，以及一块几乎空白的**日志 / 错误上报**能力。2026-12-18 的夜间调研（task-7）盘点出：
+
+- **认证**：admin 与 desktop 共用同一份 admin 渲染层，desktop 只多主进程设备密钥 / loopback / 深链；
+  实际是 **admin（含 desktop）+ miniapp + mobile-app 三份前端认证代码**。三端各自维护「错误码分类 → 刷新 /
+  重签 / 清态 / 跳转」、刷新单飞、启动恢复、守卫判断与 OPAQUE 多步流程；语义相似、载具不同。
+- **已有漂移**：admin 的 `@walnut/client` `auth-error.ts` 把 `40122` 与 40121 / 40123 / 40124 一起视为
+  会话终态并 `Signout`；miniapp 与 mobile-app 则明确把 `40122` 当「能力拒绝、保留会话」。服务端
+  `WalnutAdminExceptionClientNotAllowed` 的语义是「当前登录入口 / 端点不允许该 clientType」。共享分类表
+  之前必须先统一口径，否则会把漂移固化进共享层。
+- **日志 / 可观测**：Web 有可选的 Sentry（异常 / Tracing / Replay，stage / prod 已启用），但
+  `Sentry.init` 未配置 `dataCollection` / `beforeSend`；按 Sentry v11 文档，未设置 `dataCollection` 时
+  默认采集面较大（userInfo / cookies / HTTP headers / HTTP bodies / URL query 等），存在凭据 / PII 风险。
+  开发态的 `unplugin-turbo-console` 只增强 `console`、**不落盘**；验收脚本的 Playwright `console` 采集只写
+  `verification-artifacts/`，不是产品遥测；仓库没有浏览器扩展。miniapp 与 mobile-app 几乎没有日志 /
+  全局错误上报，desktop 主进程只有 `console.*`，服务端没有客户端日志 ingest。
+- **既有约束**：[ADR 0001](./0001-package-naming.md) 反对 `core` / `shared` 这类空泛包名；
+  [ADR 0035](./0035-platform-any-purity-admission.md) 要求 platform-any 只放零平台专有 API 的代码；
+  [ADR 0037](./0037-component-sinking-criteria.md) 要求通用性 / 可参数化 / 真实消费；
+  [ADR 0041](./0041-http-uplift-to-platform-any.md) 已把 HTTP 机制层上收，但那只解决「实例 + 拦截器接缝」，
+  不是认证策略或日志管道。
+
+因此需要一篇 ADR 明确：哪些客户端逻辑可以下沉、以什么形态、先做什么、以及明确不做什么。本文只记录
+边界与方向，不把「调研完成」写成「已实现」。
+
+## Decision 1: 只下沉纯决策与端口编排；路由、传输、存储、加密、UI 不下沉
+
+**下沉（platform-any）**：认证错误码 → 语义分类、每类最多一次的重试规划、认证边界的守卫决策、
+刷新单飞 / 迟到响应保护 / 会话清理顺序（端口编排）、认证事件（枚举 + reason，**不含 token**）。
+
+**不下沉（留各端）**：
+
+- 路由对象 / 动态路由注册 / 菜单到路由构造 / 页面注册表 / `wx.reLaunch` 等跳转 API；
+- 请求/响应拦截器挂载、传输实现（axios / fetch / wx）、baseURL / env、header 组装；
+- 存储实现与加密（cookie / 加密 storage / Android Keystore）、密钥与 key 管理；
+- OPAQUE / RSA / HMAC 密码学实现与 WASM 资产、CAP 求解、设备指纹；
+- 登录后的 profile / 菜单 / 权限 / socket / 深链 / 监控业务；
+- 弹窗 / toast / 按钮状态等 UI。
+
+**边界判据**：不 import Vue / vue-router / Pinia / axios / wx / DOM / Node；宿主耦合点能用有限 ports /
+决策输入表达；≥2 个真实消费者；跨端安全语义已对齐；可独立回滚。**不建 UI port，不建通用事件总线**；
+共享层只返回决策 / 事件，由宿主执行。**不为 desktop 复制认证实现**（它复用 admin 渲染层）。
+
+## Decision 2: 先做 `auth-flow` 的 `errors` + `retry`，再按门槛扩 `guard` / `session`
+
+- 在 `platform-any` 新增**一个**候选包（候选名 `auth-flow`，未创建；完整 scope 包名在落地时登记），
+  单包 + 子路径：`errors`、`retry`，后续按门槛加 `guard`、`session`、`events`。仅依赖 `@walnut/contract`
+  与必要的纯类型；不依赖 `@walnut/http` / `@walnut/client`。
+- **A1（MVP）**：错误语义分类 + 重试规划；admin / miniapp / mobile 三端逐个接线；**不改传输、不改
+  拦截器结构、不改 UI、不改存储**；CAP 重试（admin 分支不同）、40109 自愈、MFA 跳转、OPAQUE 不入 A1。
+- **A2（计划）**：`guard` 只做「未登录 → 登录 / 已登录在登录页 → 首页 / 能力拒绝」的认证边界决策；
+  `session` 只做刷新单飞 + 会话版本守卫 + 提交顺序，通过端口回调让宿主持有清态 / 权限重拉 / 广播。
+  admin 的 intake（profile / 动态路由 / 权限 / 锁屏）不共享；admin 是否接入 A2 由实现时验证决定，
+  **不追求三端一次性统一**。
+- **A3（登记）**：OPAQUE 登录多步协议编排只在触发条件成立时做「协议驱动 + crypto / api ports」；
+  密码学、WASM、登录后业务留端。
+- 决策矩阵与 parity 测试是接线前置：同一错误码在各端必须得到同一语义；每端动作映射符合现行
+  （或裁决后）行为。**不建通用事件总线**；认证事件用 typed callback / 端口，日志 SDK 订阅它。
+
+## Decision 3: 先统一 `40122` 语义，再抽共享分类表
+
+- 建议统一为 **capability-denied（能力拒绝、保留会话）**：`40122` 不是会话终态；admin 从终态集合剥离，
+  单独展示拒绝原因并补回归（这是相对现状的可见行为变化，需安全 owner / 所有者确认）。
+- 若所有者决定保留 admin 现状，共享分类表只暴露 `capability-denied` 语义，由 admin 在宿主显式做
+  兼容映射；**不得**把 `40122` 藏进 `session-terminal`。
+- 裁决前 A1 不开工。其他跨端口径分歧（CAP 重试、40109 自愈、签名 / RT 路由白名单）各自先列决策
+  矩阵，不混入 A1；未对齐前宁可留端内。
+
+## Decision 4: 日志可观测独立成线；先隐私止血，再薄核心 + Web 采集 + 服务端 ingest
+
+- **先做现有 Sentry 的隐私收紧（L1，P0 小 PR）**：显式 `dataCollection`（默认关 userInfo / cookies /
+  headers / bodies / query，按最小需要开）、`beforeSend` / `beforeBreadcrumb` 脱敏、`VITE_BUILD_SENTRY === 'true'`
+  开关统一、复核 Replay / Tracing 采样与敏感区域 mask / block；补客户端凭证日志门禁（参考服务端
+  `log-redaction.drift.spec.ts` 与 e2e 的 `redact` 规则）。**不把 Sentry 当唯一日志体系**，也不重造异常 SDK。
+- **核心**：在 `platform-any` 新增候选包 `logging`（未创建；完整 scope 包名落地时登记）：事件 schema、
+  脱敏、采样 / 去重、批量 / 队列 / 重试、`beforeSend`、ports（clock / buffer / transport / consent）；纯 TS，
+  不依赖 DOM / Vue / Node / wx / 第三方 SDK / auth-flow。**本地缓冲 + 批处理 + 有界队列**；本地写缓冲前
+  脱敏一次，服务端入库前二次脱敏；事件只放假名 hash，不放 token / 密码 / OTP / sessionKey / 原始 deviceId /
+  邮箱手机号。
+- **端适配**：Web 适配（MVP 可先在 admin 内薄适配）→ 候选 `logging-web` 待 Web 稳定、第二个消费者出现后
+  再升包；miniapp / mobile-app 端内适配；desktop 主进程 Node 文件日志另做；小程序可接
+  `wx.getRealtimeLogManager` 作为补充 sink，不把它当唯一后端。
+- **服务端**：`client-logs` ingest（DTO 校验、大小 / 条数 / 频率限制、来源校验、二次脱敏、保留 / 清理、
+  查询），接入现有 winston 体系；与 `requestId` 关联；DB 迁移如涉及另批。匿名登录前事件单独评估。
+- **隐私 / 合规**：默认不采凭据 / PII；`debug` / `info` 生产默认不上报（dev console / 采样）；错误与关键认证
+  事件优先；同意 / 撤回、保留期、删除与隐私声明需所有者 / 法务确认；参考 OWASP Logging / Bot Management、
+  Sentry / Datadog 的 `beforeSend` + dataCollection + consent 做法，以及 PIPL / 网络安全法的适用边界。
+- **不做**：全量实时日志 / 全量行为埋点 / 产品分析平台 / 全量 Session Replay 扩大 / 日志与风控的
+  在线准入判断。用户反馈附带本地日志包、RUM / OTel / 原生崩溃桥为登记项。
+
+## Decision 5: 不建独立的请求签名 SDK / 风控模块 SDK
+
+- 请求签名：`@walnut/utils` 的 `sign-raw` 已是 wire 同源最底层；三端 signer 的 header / key / 运行时差异
+  真实存在，统一成全平台签名 SDK 会把安全边界藏进大接口。签名实现、短时密钥（signKey / CAP token）与
+  验签守卫留端与服务端；共享只做 40112 / 40113 重签一次的语义与（候选的）路由用途表。
+- 风控：CAP / 设备指纹 / signKey / 服务端 Risk 守卫与 Policy Center 已在；客户端只是信号与挑战求解，
+  风控的可信判定在服务端（OWASP：指纹是信号不是身份，可伪造 / 会漂移 / 会碰撞；CAPTCHA 是最后手段，
+  token 必须服务端校验、单次消费）。**不建「客户端风控 SDK」**；只把风控 / 认证的结果事件（不含凭据）
+  接入日志用于观察。
+- **触发条件**：同一签名通道被 2+ 客户端复用且 header 组装高度重复 → 再评估仅含 canonical 组装与策略
+  的候选包；出现真实行为风控需求且隐私评审通过 → 再评估信号采集。当前均不立项。
+
+## Alternatives considered
+
+- **做一个全覆盖的 `auth-core` / 通用认证框架，把拦截器、存储、路由、UI 一起上收**：平台差异
+  （axios / fetch / wx、路由运行时、加密 / Keystore、WASM、弹窗）没有统一抽象；会把安全关键逻辑藏进
+  大接口，并可能让 platform-any 依赖 Vue / axios / DOM，违反 ADR 0035。拒绝。
+- **把纯函数直接放进 `@walnut/utils`**：错误分类、重试规划是认证领域规则，不是通用纯工具；塞进 utils 会让
+  「纯函数工具包」变成领域转储场，也不利于单独评审 / 边界测试。拒绝（候选 `auth-flow` 单包）。
+- **先统一 transport / storage，再统一认证**：需要改动三端全部请求层与存储实现，成本 / 风险远高于收益；
+  `@walnut/http` 已提供机制层接缝。拒绝。
+- **继续只靠现有 Sentry，不建统一日志 SDK**：能覆盖 Web 异常，但 miniapp / mobile / desktop main 近乎空白，
+  业务 / 认证 / 网络上下文四端不统一，Sentry 也无自动的客户端日志脱敏配置；无法回答「谁、在哪端、哪个
+  requestId 下、做了什么失败」。拒绝（但 Sentry 保留为异常 / 性能 / 可选 replay 后端）。
+- **先买一套第三方日志 / RUM 平台或自建全量日志平台**：四端适配与隐私边界仍需自研；成本与绑定风险在
+  需求未证明前过高。选择「薄核心 + 端适配 + 可插拔 transport + 服务端薄 ingest」，保留后续 OTel / 云 RUM
+  的替换空间。
+- **建独立请求签名 SDK / 风控 SDK**：现有 `sign-raw`、signer、CAP、设备指纹、服务端守卫已覆盖；客户端
+  不是安全判定方，行业也把客户端指纹当不可信信号。拒绝（只在触发条件成立时再评估）。
+- **只修 `40122` 漂移，不做任何 SDK 边界规划**：修漂移仍要做（A1 前置），但三端重复的错误分类 / 重试 /
+  守卫决策会继续各自漂移；记录本 ADR 作为后续批次边界。拒绝只看单点。
+
+## Consequences
+
+**正面**
+
+- 三端共享一份错误语义 / 重试规划 / 守卫决策真源，减少漂移；`40122` 在首次共享前被显式裁决。
+- 先做 L1 隐私止血，能在不新建 SDK 的前提下降低现有 Sentry 的凭据 / PII 风险；日志线有明确的分层与
+  阶段，不再把 dev 插件 / 验收脚本 / 第三方上报误当既有能力。
+- 每批可独立回滚；不改变传输、存储、路由、UI；不引入不能替换的第三方绑定。
+- 不造签名 / 风控 SDK，守住安全边界与「服务端判定」原则。
+
+**负面 / 代价**
+
+- 新增包与文档注册面（候选 `auth-flow`、`logging`）；A1 / A2 的并发 / 竞态测试要写扎实，否则会引入
+  比重复更贵的回归。
+- A2 可能永远只做纯函数 / 部分端接入（admin 的刷新后权限重拉、广播、跨标签页恢复耦合较深）；接受
+  「不追求三端全接」。
+- L1 收紧 Sentry 后，可观测上下文会变少；需要以 `requestId` / 白名单事件逐步补，而不是重新放开 raw
+  header / body。
+- 日志 SDK 的隐私 / 合规边界（采集字段、保留期、同意）需要所有者 / 法务持续参与，不是纯工程决策。
+
+**中性 / 进行中**
+
+- 当前 **Status: Proposed**：A0（认证可行性）与 L0（日志行业调研）已完成（2026-12-18）；A1 与 L1 起
+  均未开工。`40122` 裁决、包名 / 完整 scope、`logging` 优先级与采集边界仍待 lead / 所有者拍板。
+- 现有 `@walnut/client/auth/opaque` 暂留 platform-web（admin、mobile 使用；miniapp 不可依赖）；
+  是否在 A3 收敛只影响协议编排，不迁移密码学 / WASM。
+- 完整调研证据（四端矩阵、接口草案、风险 / 测试 / ROI、行业来源）在 gitignored 的夜间留痕目录，不入库；
+  可长期维护的结论同步在 `roadmap/client-sdk.md`、`roadmap/logging-sdk.md`、`roadmap/auth.md`。
+
+## Related
+
+- [ADR 0001 包命名](./0001-package-naming.md) — 候选包名不使用 `core` / `shared`
+- [ADR 0035 platform-any 纯度准入](./0035-platform-any-purity-admission.md) — 下沉代码的纯度门槛
+- [ADR 0037 组件下沉判据](./0037-component-sinking-criteria.md) — 通用性 / 可参数化 / 真实消费
+- [ADR 0041 `@walnut/http` 上收](./0041-http-uplift-to-platform-any.md) — HTTP 机制层已共享，认证策略不在其中
+- [ADR 0039 多端客户端选型](./0039-multi-end-client-selection.md) — 四端形态与 desktop 复用 admin 渲染层
+- [四端客户端 JSSDK 路线图](../roadmap/client-sdk.md) — A / L / S 三条线的阶段与不做清单
+- [日志与可观测 SDK 路线图](../roadmap/logging-sdk.md) — 现状、行业参考、L0–L6 与隐私基线
+- [权限与认证（Auth）路线图](../roadmap/auth.md) — §2.8 客户端认证编排 SDK（C0–C4）

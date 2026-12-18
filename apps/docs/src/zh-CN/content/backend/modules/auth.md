@@ -627,11 +627,12 @@ socket 主动断开已落地：`AuthSessionService.revokeSession` 发 `AUTH_SESS
 「RT 重用」）；40123 不再出现「toast 但永不登出」。
 
 K6 起准入只有一个开关 `AUTH_ADMISSION_MODE`（`observe/entry/all/default-deny`）。
-**`NODE_ENV=production` 必须显式设置 `entry` / `all` / `default-deny`；未设置或显式 `observe`
+**`NODE_ENV=production` 只接受 `all` / `default-deny`；未设置、显式 `observe` 或 `entry`
 都会启动失败**（fail-closed；`AUTH_ALLOW_OBSERVE_IN_PROD=1` 是唯一临时豁免，必须限时并在发布
-检查清单登记到期日；dev / test / stage 保持默认 `observe` 不变）。生产 `all` / `default-deny`
-还必须设置 `AUTH_ADMISSION_COVERAGE_MANIFEST`，指向 `pnpm walnut auth:manifest` 生成、且
-`sourceDigest` 匹配当前代码的零缺失清单，否则启动失败。
+检查清单登记到期日；dev / test / stage 保持默认 `observe` 不变）。`entry` 只收紧匿名登录/刷新入口，
+已认证请求的 `@RequireRealm` / `@RequireClientType` 仍不 enforce，生产只能作为带豁免的过渡态。
+生产 `all` / `default-deny` 还必须设置 `AUTH_ADMISSION_COVERAGE_MANIFEST`，指向
+`pnpm walnut auth:manifest` 生成、且 `sourceDigest` 匹配当前代码的零缺失清单，否则启动失败。
 切换顺序、判据与回滚见 [认证运维 Runbook](../permissions/runbook.md)。
 身份一致性（登录入口 / AT 校验 / refresh 轮换）与 CAP / Sign / MFA / Device / Risk 义务
 已无第二套开关：前者始终 enforce，后者只由 `AuthPolicyService` 裁决。

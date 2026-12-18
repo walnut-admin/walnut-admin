@@ -492,6 +492,14 @@ const sidebar: DefaultTheme.Sidebar = {
           text: '0049 桌面 loopback 渐进增强与诊断',
           link: '/content/adr/0049-desktop-loopback-progressive-enhancement-diagnostics',
         },
+        {
+          text: '0050 数据库数据平面与 Demo ↔ Prod 同步',
+          link: '/content/adr/0050-database-data-planes-demo-prod-sync',
+        },
+        {
+          text: '0051 客户端 SDK 下沉边界',
+          link: '/content/adr/0051-client-sdk-auth-and-logging-boundaries',
+        },
         { text: 'Zod vs class-validator 评估', link: '/content/adr/zod-evaluation' },
       ],
     },
@@ -552,6 +560,8 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '桌面端（desktop）路线图', link: '/content/roadmap/desktop' },
         { text: '移动端（mobile-app）路线图', link: '/content/roadmap/mobile-app' },
         { text: '小程序（miniapp）路线图', link: '/content/roadmap/miniapp' },
+        { text: '四端客户端 JSSDK 路线图', link: '/content/roadmap/client-sdk' },
+        { text: '日志与可观测 SDK 路线图', link: '/content/roadmap/logging-sdk' },
       ],
     },
     {

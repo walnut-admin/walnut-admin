@@ -18,6 +18,11 @@
 > **权威边界**：错误码 / 契约 / 表结构以代码与契约快照为准；外部发布门禁的清单以
 > [多实例就绪清单](./auth-multi-instance-readiness.md)、[移动端真机验收清单](./mobile-app-real-device-acceptance-checklist.md)
 > 与 [三端闭环验证手册](../monorepo/three-end-closed-loop-verification.md) 为准。
+>
+> **2026-12-18 状态更正**：§1–§7 的「分支 `feat/auth-module-audit` / 26 commits / 复审修复未提交」是 2026-12-17 当时快照。
+> 实际：`main` @ `72986db6` 已包含全部 2026-12-17 复审修复；`git rev-list --count origin/main..HEAD = 128`（2026-12-18 夜间读数），
+> 未 push；2026-12-18 夜间的新改动（独立复核修复、env 模板、依赖升级、DB 数据平面 / Demo bundle、发版接入、ADR 0050/0051、
+> roadmap、文档收口）在工作区、未提交。夜间独立复核与修复追加见 §8。
 
 ## 1. 范围与不变量
 
@@ -271,3 +276,41 @@ admin / desktop / miniapp / mobile-app 客户端、真实后端测试与三端�
   desktop loopback Playwright（`test:loopback` 9）复核。
 - **外部发布门禁仍未执行**：真机 / OS 深链 / LNA 弹窗 / SmartScreen / 微信真机、多副本部署与 staging 演练、
   30 天生产观察、旧身份行 / 旧配置清理、`prepush` / push（本地 26 commits 已提交、复审修复波次未提交）。
+
+## 8. 2026-12-18 夜间复核与修复追加
+
+> **定位**：2026-12-18 夜间对 `main` @ `72986db6`（已含 2026-12-17 全部复审修复）做了独立架构 / 安全 / 账目复核，并在工作区完成当夜修复与文档收口。详细证据在 gitignored 的
+> `verification-artifacts/2026-12-18-overnight/`：`reports/auth-architecture-review.md`、`auth-residual-backlog-roi.md`、`auth-security-review.md`、`auth-fix-report.md`、
+> `db-data-planes-and-demo-report.md`、`db-data-planes-report.md`、`deploy-integration-report.md`、`dependency-upgrade-report.md`、`docs-final-gates-report.md`。本节只写长期口径，**不写会腐烂的计数**；**未执行**外部发布门禁。
+
+### 8.1 新发现（P0：0；未沿用旧「无 P0/P1」结论）
+
+- **P1（3）**：F-01 Policy Center 控制面 `effective` / `simulate` / 管理面读丢失 `auth_client_policy` 的 `readFailed`；F-02 永久 IP 黑名单读失败 / 坏缓存时静默清空（fail-open）；AUTH-SEC-01 生产 env 模板为 `observe` 且缺 manifest，与 fail-closed 启动闸冲突（受控部署会启动失败，人工豁免则把生产推入 observe）。
+- **P2**：F-03 非法 client-policy 字段回落宽松默认；F-04 JWT / refresh 的 `status` / `shareToken` 不消费 `readFailed`（与 D-05 口径 / kernel 风险表冲突）；F-05 pre-auth Device / Sign 固定读 `(admin, admin-web)` 且 `require_device` / `require_sign` 对启用端恒不可关；F-06 策略定义多处复制漂移、simulate `configured` 恒 true、whitelist `failClosedValue` 违反 schema；F-07 R3 / S3 旧残留漏账 + 提交状态口径过时；AUTH-SEC-02 生产启动闸接受 `entry`，但 `entry` 下 access 级只 observe；AUTH-SEC-03 app realm 策略读失败时 MFA 回落 `requireMfa=false`；AUTH-SEC-04 自助角色 / roleMode 切换无审计。
+- **P3**：F-08 缺 realm 默认 admin / MfaGuard 缺策略服务 fail-open；F-09 大文件与 `@Optional` 边界债务。
+- **账目**：`R3-B*/S3-*` 漏账归并见 [台账](./auth-module-audit-2026-12-15-ledger.md) §8.3；`R3-B2-W-03`（RT `expired_at WHERE revoked=false` 部分索引）登记为**开放 P3**，本轮不加迁移；「无开放工程行」口径更正为「无开放 P0/P1/P2 工程行；保留 P3 登记」。
+
+### 8.2 本轮已修 / 已处理（工作区，未提交）
+
+- **AUTH-SEC-01 / 02（已修复并复核）**：生产 env 模板改为 `AUTH_ADMISSION_MODE=all` + `AUTH_ADMISSION_COVERAGE_MANIFEST=/app/auth-admission-coverage.json`（只改非密钥键，未轮换密钥；`allChecksPass=true`）；生产启动闸只接受 `all` / `default-deny`，`entry` 与 `observe` 一样需显式限时豁免；`deploy.yml` 解密后 preflight 断言「all / default-deny + manifest 非空 + 正常路径无 observe 豁免」，临时回滚只允许手动 `workflow_dispatch` + `allow_auth_observe_exemption=true` + env `AUTH_ALLOW_OBSERVE_IN_PROD=1` + `observe|entry`，自动 release / tag 永不豁免（preflight 分支矩阵 27/27、actionlint / shell 静态校验通过）；`configuration.md` / `runbook.md` / `env-management.md` / `backend/modules/auth.md` / `database-and-api-changes.md` 同步为「生产 all → default-deny；entry 仅 stage / dev 或限时豁免」；config/env 定向 3 files / 55 tests passed。**未在线上实跑**。
+- **F-01 / F-02 / F-03（已修复并验证）**：见 [台账](./auth-module-audit-2026-12-15-ledger.md) §8.2；`AuthClientPolicyService` 透出 `readFailed`（`effective` 的 client-policy 项 `source='read-failed'` + 顶层 `readFailed`；`simulate` 基线读失败 50301；管理面 read/list 与写前读 50301 不写库）、IP 黑名单 deny-all 哨兵 `['*']` + LKG / 受控 `50301`、非法 client-policy 关键字段 fail-closed（`allowedLoginChannels→[]`、`requireMfa/requireMfaSetup→true`）；定向单测通过，读数见 `reports/auth-fix-report.md`。
+- **AUTH-SEC-04（已修复并验证）**：新增 auth audit 事件 `ROLE_SWITCH` / `ROLE_MODE_SWITCH`（`role_switch` / `role_mode_switch`），`user.me.controller` 成功 + 失败均 emit（actor / userId / realm / ct / sid 与 from→to；失败带 `errorName`）；`user.me.controller.spec` 3 tests passed。**仅结构化 auth audit 日志**，未加 operate-log、不写 `sys_log_operate`；直接调用 service 不经审计。
+- **F-08（局部修复并验证）**：`PolicyCenterService.assertAdminActor`、`AuthClientPolicyAdminService.assertAdminRealmActor`、`assertDisableAllowed` 不再缺省 admin（缺 realm / null → `40105`）；`MfaGuard` 缺 `AuthPolicyService` 的 fail-open 仍未改（下轮 / 登记）。
+- **F-07**：台账 §8 补记 + 提交状态 / 分支口径更正 + `R3-B2-W-03` 登记。
+- **文档 / 数据平面 / 依赖**：ADR 0050 / 0051 登记、postgresql 数据平面章节、roadmap 客户端 SDK 两页与入口、发版接入（release 打包 demo bundle、deploy 顺序化 `demo-to-prod` dry-run → `--apply` + preflight）、依赖升级与验证均在本轮工作区；门禁读数见 `reports/docs-final-gates-report.md` / `dependency-upgrade-report.md`。
+
+### 8.3 未处理 / 登记（不计为已关闭）
+
+- **AUTH-SEC-03**：本轮不改代码 / 不改既有契约；登记待所有者裁决（app realm 策略读失败时 MFA floor 是否改 fail-closed）。
+- **F-04**：维持 D-05 既有取舍（登录入口 / 注册 / 扫码与 CAP 等义务面 fail-closed；登录后 JWT / refresh 的 `status` / `shareToken` 读失败仍回落默认），**不写成已实现 fail-closed**。风险：`auth_client_policy` 读失败窗口（表缺失 / 瞬时错误 / 迁移窗口）内，已停用端的旧 AT / 旧 RT 可能继续被接受；失败不写缓存、恢复即生效；由 `auth_policy_error_total` 告警覆盖。口径已同步到 [kernel 风险表](./auth-kernel-refactor-plan.md) 的 2026-12-18 更正；后续若要严格 40122 另批改代码与测试。
+- **F-05 / F-06（仅补 IP `failClosedValue` 断言；simulate configured + whitelist schema 漂移 + 179363 drift 未做）/ F-09 / F-08 的 `MfaGuard` 部分**：登记下轮 / 后续整理。
+- **`R3-B2-W-03`**：开放 P3（低 ROI），本轮不加迁移，待所有者裁决 / 随下一次 auth 迁移。
+- **未执行**：真实 PG/Redis 全量 `test:security`、四端真实回归（除非 e2e 报告明确完成范围）、线上发版与 Demo 数据平面首次 apply、`auth:manifest` 最终重生成（工作区 auth / deps 改动后由 lead 统一生成）、`prepush` / push / CI。
+
+### 8.4 本轮实际状态
+
+- 提交状态：`main` @ `72986db6`（含 2026-12-17 全部复审修复），`origin/main..HEAD` 领先 128（2026-12-18 夜间读数）、未 push；**2026-12-18 夜间改动在工作区、未提交**。
+- 修复验证（纯单测；**未跑 PG/Redis 集成、e2e、真实部署**）：定向 23 files / 360 tests passed；架构 21 files / 221 tests passed；config/env 3 files / 55 tests passed；`types:check` / eslint exit 0（1 既有 warning）；日志 `logs/recovery-auth.log`。
+- 生成物：`apps/server/auth-admission-coverage.json` 的 committed digest 已过期（`76c50924…` → 当夜现算 `e9e17191…`，`handlers=258` / `controllers=58` / `missing=0` / `allZero=true`）；本轮未改该文件，由 lead 发布前统一 `pnpm walnut auth:manifest` 重生成并跑 `auth-manifest.committed.spec.ts`。
+- 文档门禁：`lint:docs-refs` / `lint:adr` / `lint:doc-ts` / `lint:doc-budget` / `build:docs` / 变更文档 `oxfmt --check` 的最终读数见 `reports/docs-final-gates-report.md`。
+- 其余验证与未验证边界见 `reports/auth-fix-report.md`、`reports/db-data-planes-and-demo-report.md`、`reports/db-data-planes-report.md`、`reports/deploy-integration-report.md`、`reports/dependency-upgrade-report.md`、`e2e/`；不把未跑的写成通过。

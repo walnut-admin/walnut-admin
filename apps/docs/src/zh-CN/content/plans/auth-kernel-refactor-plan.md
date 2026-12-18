@@ -1545,6 +1545,8 @@ pnpm walnut prepush
 | 旧开关兼容期误判                  | 以为已全强制，实际身份一致性还在 observe                          | 启动摘要打印 mode/两个旧开关；K4 的 `all` 不覆盖旧开关（仍是 kill switch）；`all`/`default-deny` 要求覆盖清单 missing=0；K6 删除旧开关          |
 | K5 双执行点（AppKeyCurrentGuard） | 权限判定跑两次或漏一次                                            | 全局 Authorization 只处理静态元数据；动态路由登记豁免；K6 评估并入                                                                              |
 
+> **2026-12-18 口径更正（F-04）**：上表「策略读失败 → 登录/刷新被拒」只描述**登录 / 注册入口与 CAP 等义务面**（`resolveWithMeta.readFailed` → 40122 / 按 `policyFailureMode` 要求义务；CAP 恒 fail-closed）。按 [D-05](./auth-module-audit-2026-12-15-decisions.md) 的既有取舍，**登录后 JWT / refresh 的 `status` / `shareToken` 决策仍走 `resolve()` 回落默认值**——2026-12-18 夜间复核将此登记为**已接受风险**（本轮不改代码；触发条件为 `auth_client_policy` 读失败，如 DB 表缺失 / 瞬时错误 / 迁移窗口；窗口内已停用端的旧 AT / 旧 RT 可能继续被接受，失败不写缓存、恢复即生效；`auth_policy_error_total` 告警；若后续改为严格 fail-closed 另批改代码与测试）。两处口径以本条为准，详见 [最终收口计划 §8](./auth-permission-audit-final-closure-plan.md) 与 gitignored 的 `reports/auth-fix-report.md` 决策登记。
+
 ## 7. 开放决策（需要所有者拍板）
 
 1. **`RealmGuard` 是新增槽位，还是并入 `JwtAccessGuard`？**

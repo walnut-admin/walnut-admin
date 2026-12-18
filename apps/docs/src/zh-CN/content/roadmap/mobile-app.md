@@ -182,3 +182,6 @@
   [realm 能力矩阵统一计划](../plans/auth-realm-capability-unification-plan.md)。
 - **验收清单**：[移动端真机 / 现实环境验收清单](../plans/mobile-app-real-device-acceptance-checklist.md)。
 - **本机命令与现状边界**：仓库内 `apps/mobile-app/README.md`（已同步单载体与安全存储现状）。
+- **客户端共享 SDK（规划）**：[四端客户端 JSSDK 路线图](./client-sdk.md) ｜
+  [日志与可观测 SDK 路线图](./logging-sdk.md)。mobile-app 是认证 A1 的三端消费者之一；日志适配在 L4，
+  原生崩溃 / 日志桥为登记项。

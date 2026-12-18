@@ -183,3 +183,6 @@
   [ADR 0044 原生 CAP 与小程序 WX 门禁](../adr/0044-native-cap-strategy-and-miniapp-wxwebassembly-gate.md) ｜
   [WXWebAssembly spike](../plans/miniapp-wxwebassembly-cap-opaque-spike.md)。
 - **本端开发约束**：仓库内 `apps/miniapp/AGENTS.md`。
+- **客户端共享 SDK（规划）**：[四端客户端 JSSDK 路线图](./client-sdk.md) ｜
+  [日志与可观测 SDK 路线图](./logging-sdk.md)。miniapp 只可消费 `platform-any`；认证 A1 是三端消费者之一，
+  日志先接平台实时日志兜底（L4），包体预算与真机门禁不放松。
