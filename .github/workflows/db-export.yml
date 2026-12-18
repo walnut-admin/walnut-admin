@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Package export tooling
         env:
@@ -172,7 +172,7 @@ jobs:
             || echo "::warning::服务器上的导出目录清理失败（不影响已取回的产物，请手工删除 /home/ubuntu/walnut-admin/db-export/out）"
 
       - name: Upload artifact (never a release asset)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: db-export-${{ github.run_id }}
           path: db-export/out/
