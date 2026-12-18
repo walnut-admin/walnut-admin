@@ -44,6 +44,9 @@ build/image/
 env-local/
 deploy/env/
 deploy/nginx/certs/
+# 数据平面 run 证据（deploy 实现会回拷到宿主 db-data-plane-runs/；apply 的 backup.json 含敏感行值，
+# 只留服务器/本机，绝不进 git；本地演练也按同一路径忽略）
+deploy/db-data-plane-runs/
 
 # Cap.js 的反机器人 token 存储（@cap.js/server 的 tokens_store_path 默认 .data/tokensList.json）。
 # 进程启动时自动创建、退出/失效时写回，属于本机运行态，不进仓；停服务后可安全删除。

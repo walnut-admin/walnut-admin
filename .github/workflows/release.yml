@@ -496,9 +496,11 @@ jobs:
           path: .
 
       # 初始化数据打成一个**带版本号**的资产随 Release 发布（`walnut-admin-seed-<version>.tar.gz`）。
-      # 这里只打**仓内那部分**（8 个集合，约 0.1MB，与 seed-pg 通道同源）：行政区划（66 万条）
-      # 刻意不进 git；Phase 5a 起 seed:pack 脚本随 Mongo 通道退役，CI 直接 tar 仓内 seed 目录
-      # （产物与原脚本在 CI 上的输出一致 —— 原脚本的 --areas-from-db 在 CI 本就没有可用的库）。
+      # 资产固定含 `seed/`（参考数据，与 seed-pg 通道同源）；仓内存在 `apps/server/db/demo/` 时
+      # 同时把 Demo 模板 bundle 打进 `demo/`（manifest.json + 表 JSON，可带 schema.json），供
+      # deploy 的 Seed reference data on server 在 db:seed:pg 之后跑数据平面 demo-to-prod。
+      # 行政区划（66 万条）刻意不进 git；Phase 5a 起 seed:pack 脚本随 Mongo 通道退役，CI 直接
+      # tar 仓内目录（产物与原脚本在 CI 上的输出一致 —— 原脚本的 --areas-from-db 在 CI 本就没有可用的库）。
       - uses: pnpm/action-setup@v5
 
       - uses: actions/setup-node@v4
@@ -508,12 +510,45 @@ jobs:
 
       - name: Pack seed asset
         run: |
+          set -euo pipefail
           pnpm install --frozen-lockfile --ignore-scripts
           VERSION=$(node -p "require('./package.json').version")
-          mkdir -p apps/server/db/.pack/staging/seed
-          cp -r apps/server/db/seed/. apps/server/db/.pack/staging/seed/
-          tar -czf "apps/server/db/.pack/walnut-admin-seed-${VERSION}.tar.gz" -C apps/server/db/.pack/staging .
-          rm -rf apps/server/db/.pack/staging
+          PACK_DIR=apps/server/db/.pack
+          STAGING="$PACK_DIR/staging"
+          ASSET="$PACK_DIR/walnut-admin-seed-${VERSION}.tar.gz"
+          rm -rf "$STAGING"
+          mkdir -p "$STAGING/seed"
+          cp -r apps/server/db/seed/. "$STAGING/seed/"
+          # Demo 模板 bundle 是可选段：目录不存在时保持旧资产形态（只有 seed/），deploy 会跳过
+          # demo-to-prod 阶段而不是整步失败。存在时保证 manifest.json 一并入包（数据平面靠它校验
+          # 表清单 / 行数 / sha256 与声明新表）。
+          if [ -d apps/server/db/demo ]; then
+            test -f apps/server/db/demo/manifest.json || {
+              echo "::error::apps/server/db/demo 缺少 manifest.json —— 数据平面无法校验 bundle，拒绝打包"
+              exit 1
+            }
+            mkdir -p "$STAGING/demo"
+            cp -r apps/server/db/demo/. "$STAGING/demo/"
+            echo "demo bundle 已加入 seed 资产：$(find "$STAGING/demo" -maxdepth 1 -type f | wc -l | tr -d ' ') 个文件"
+          else
+            echo "apps/server/db/demo 不存在：seed 资产只含 seed/（deploy 将跳过 demo-to-prod）"
+          fi
+          tar -czf "$ASSET" -C "$STAGING" .
+          # 打包后自检（只列目录，不打印内容）：seed/ 必须存在；源 demo 存在时 demo/manifest.json 必须入包。
+          tar -tzf "$ASSET" > "$PACK_DIR/asset-entries.txt"
+          grep -q '^\./seed/' "$PACK_DIR/asset-entries.txt" || {
+            echo "::error::seed 资产缺少 seed/ 目录"
+            exit 1
+          }
+          if [ -d apps/server/db/demo ]; then
+            grep -q '^\./demo/manifest\.json$' "$PACK_DIR/asset-entries.txt" || {
+              echo "::error::seed 资产缺少 demo/manifest.json"
+              exit 1
+            }
+          fi
+          echo "seed 资产内容：$(grep -c '^\./seed/' "$PACK_DIR/asset-entries.txt") 个 seed 条目 / $(grep -c '^\./demo/' "$PACK_DIR/asset-entries.txt" || true) 个 demo 条目"
+          rm -f "$PACK_DIR/asset-entries.txt"
+          rm -rf "$STAGING"
 
       # 正文转义 @：changelog 里的 @token（作者名 / 包名 / ts-nocheck 等）会被 GitHub
       # 当成用户提及，把同名真实用户渲染进 Contributors 面板（v0.2.0 实测出现
