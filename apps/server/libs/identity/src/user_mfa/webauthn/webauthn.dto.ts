@@ -81,9 +81,11 @@ export class SysUserMfaWebauthnCredentialDescriptorDTO {
   @Expose()
   id: string
 
+  // v14 起上游 PublicKeyCredentialDescriptorJSON.type 由字面量 'public-key' 放宽为 string
+  // （v14 发布说明：同批把 transports 类型放宽为 string[]）；镜像类型随之放宽，wire 值不变。
   @ApiProperty({ type: String, enum: ['public-key'], description: 'credential type' })
   @Expose()
-  type: 'public-key'
+  type: string
 
   @ApiProperty({
     type: [String],
