@@ -87,9 +87,10 @@ export function readAuthBooleanFlag(value: unknown, envName: string): IWalnutAut
 }
 
 /**
- * 生产 fail-closed 闸（BE-01）：production 不允许 observe（未设置 / 显式 observe 都算）——
- * observe 下已认证请求的 `@RequireRealm` / `@RequireClientType` 只记 would_deny 不拒绝。
- * `AUTH_ALLOW_OBSERVE_IN_PROD=1` 是唯一显式豁免（临时观察 / 回滚窗口）；dev / test / stage 不受影响。
+ * 生产 fail-closed 闸（BE-01）：production 不允许 observe 或 entry——两者下已认证请求的
+ * `@RequireRealm` / `@RequireClientType` 都不会被 access 级 enforce（observe 只记录；
+ * entry 只收紧登录/刷新入口）。生产从 `all` 或 `default-deny` 起步。
+ * `AUTH_ALLOW_OBSERVE_IN_PROD=1` 是唯一显式豁免（临时观察 / 回滚 / 过渡窗口）；dev / test / stage 不受影响。
  */
 export function assertAuthObserveAllowedInProd(env: Record<string, unknown>): void {
   const nodeEnv = typeof env.NODE_ENV === 'string' ? env.NODE_ENV.trim().toLowerCase() : ''
@@ -102,13 +103,15 @@ export function assertAuthObserveAllowedInProd(env: Record<string, unknown>): vo
   if (exemption.enabled) return
 
   const admission = readAuthAdmissionMode(env.AUTH_ADMISSION_MODE, 'AUTH_ADMISSION_MODE')
-  if (admission.mode !== 'observe') return
+  if (admission.mode === 'all' || admission.mode === 'default-deny') return
 
   throw new Error(
-    '[config] NODE_ENV=production 但 AUTH_ADMISSION_MODE 为 observe（或未设置）：生产禁止' +
-      '观察模式（fail-open，@RequireRealm / @RequireClientType 对已认证请求不 enforce）。' +
-      '请显式设置 AUTH_ADMISSION_MODE=entry / all / default-deny，或设置 ' +
-      'AUTH_ALLOW_OBSERVE_IN_PROD=1 明确接受临时观察 / 回滚窗口（不得长期使用）。',
+    '[config] NODE_ENV=production 但 AUTH_ADMISSION_MODE=' +
+      `${admission.mode}：生产只接受 all / default-deny（未设置按 observe 处理）。` +
+      'observe 与 entry 下 @RequireRealm / @RequireClientType 对已认证请求不 enforce' +
+      '（entry 只收紧登录/刷新入口）。请显式设置 AUTH_ADMISSION_MODE=all / default-deny，' +
+      '或仅在限时临时观察 / 回滚窗口设置 AUTH_ALLOW_OBSERVE_IN_PROD=1 显式豁免' +
+      '（不得长期使用）。',
   )
 }
 

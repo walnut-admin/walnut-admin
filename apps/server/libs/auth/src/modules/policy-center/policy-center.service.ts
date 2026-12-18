@@ -41,6 +41,7 @@ import {
   WalnutAdminExceptionRequestDataError,
 } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
+import { WalnutAdminExceptionServiceUnavailableDependencyDown } from '@walnut-server/exceptions/base/503'
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { AuthEventBusService } from '@walnut-server/observability'
 import {
@@ -527,11 +528,30 @@ export class PolicyCenterService implements OnModuleDestroy {
         const scopeKey = canonicalScopeKey(scope)
         const mode = this.resolveModeForItem(clientDescriptor.descriptor, scope, modeByScope, now)
         try {
-          const resolved = await this.clientPolicyService.resolveWithSources(
+          const { resolved, readFailed } = await this.clientPolicyService.resolveWithSourcesMeta(
             pair.realm,
             pair.clientType,
             em,
           )
+          if (readFailed) {
+            items.push(
+              this.makeEffectiveItem({
+                key: POLICY_CLIENT_KEY,
+                scope,
+                value: { status: false },
+                source: 'read-failed',
+                version: 0,
+                readFailed: true,
+                updatedAt: null,
+                mode: this.forceEnforceMode(mode),
+                note:
+                  'client policy read failed (fail-closed): showing defaults would mask the ' +
+                  'outage; execution path is also fail-closed',
+                scopeKeyOverride: scopeKey,
+              }),
+            )
+            continue
+          }
           const value = {
             ...resolved.policy,
             version: resolved.version,
@@ -545,7 +565,7 @@ export class PolicyCenterService implements OnModuleDestroy {
               value,
               source: 'client-policy',
               version: resolved.version,
-              readFailed: false,
+              readFailed,
               updatedAt: resolved.updatedAt?.toISOString() ?? null,
               mode,
               note: null,
@@ -1718,25 +1738,33 @@ export class PolicyCenterService implements OnModuleDestroy {
     assertStringField(qrInputs, 'qrConfirmations', 'confirmerRealm')
     assertStringField(qrInputs, 'qrConfirmations', 'confirmerClientType')
 
-    // 1) 读取基线 client-policy（失败按 readFailed fail-closed）
+    // 1) 读取基线 client-policy：读失败时不能用默认策略冒充 baseline（fail-closed），
+    //    收集不可信 scope 后统一受控 50301 拒绝 simulate。
+    const unreadableBaseScopes: string[] = []
     for (const pair of CLIENT_POLICY_REALM_CLIENT_PAIRS) {
       const mapKey = `${pair.realm}:${pair.clientType}`
       try {
-        const resolved = await this.clientPolicyService.resolveWithSources(
+        const { resolved, readFailed } = await this.clientPolicyService.resolveWithSourcesMeta(
           pair.realm,
           pair.clientType,
         )
+        if (readFailed) {
+          unreadableBaseScopes.push(mapKey)
+          basePolicies.set(mapKey, {
+            policy: null,
+            readFailed: true,
+            version: 0,
+          })
+          draftPolicies.set(mapKey, basePolicies.get(mapKey)!)
+          continue
+        }
         basePolicies.set(mapKey, {
           policy: toPolicySnapshot(resolved.policy),
           readFailed: false,
           version: resolved.version,
         })
-      } catch (error) {
-        validationErrors.push(
-          `base policy read failed for ${mapKey}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        )
+      } catch {
+        unreadableBaseScopes.push(mapKey)
         basePolicies.set(mapKey, {
           policy: null,
           readFailed: true,
@@ -1744,6 +1772,12 @@ export class PolicyCenterService implements OnModuleDestroy {
         })
       }
       draftPolicies.set(mapKey, basePolicies.get(mapKey)!)
+    }
+    if (unreadableBaseScopes.length > 0) {
+      this.logger.error(
+        `[PolicyCenter] simulate refused: client policy baseline read failed for ${unreadableBaseScopes.join(', ')} (fail-closed)`,
+      )
+      throw new WalnutAdminExceptionServiceUnavailableDependencyDown()
     }
 
     // 2) 校验 + 应用 draft client policies
@@ -1767,7 +1801,15 @@ export class PolicyCenterService implements OnModuleDestroy {
       const mapKey = `${realm}:${clientType}`
       const base = basePolicies.get(mapKey)
       if (base === undefined || base.policy === null) continue
-      const baseResolved = await this.clientPolicyService.resolveWithSources(realm, clientType)
+      // 基线读取成功后才走到这里；二次读取仍带 meta，避免瞬时读失败把默认策略当成 draft 基底。
+      const { resolved: baseResolved, readFailed: baseReadFailed } =
+        await this.clientPolicyService.resolveWithSourcesMeta(realm, clientType)
+      if (baseReadFailed) {
+        this.logger.error(
+          `[PolicyCenter] simulate refused: client policy draft baseline read failed for ${mapKey} (fail-closed)`,
+        )
+        throw new WalnutAdminExceptionServiceUnavailableDependencyDown()
+      }
       const inherited = this.clientPolicyService.resolveInheritedPolicy(realm, clientType)
       const candidate: Record<string, unknown> = { ...baseResolved.policy }
       for (const [field, value] of Object.entries(rawDraft.patch ?? {})) {
@@ -1813,6 +1855,14 @@ export class PolicyCenterService implements OnModuleDestroy {
 
     // 3) 校验 + 应用 draft app settings
     const effectiveBefore = await this.getEffective({})
+    if (effectiveBefore.readFailed) {
+      // 策略值 / 模式表读失败时 getEffective 返回的是 failClosedValue 兜底；dry-run 把
+      // 兜底值当 baseline 会得出误导性的 before/after，同样 fail-closed 拒绝。
+      this.logger.error(
+        '[PolicyCenter] simulate refused: effective baseline read failed (fail-closed)',
+      )
+      throw new WalnutAdminExceptionServiceUnavailableDependencyDown()
+    }
     const effectiveByKey = new Map(effectiveBefore.items.map((item) => [item.key, item]))
     const draftAppSettings = new Map<string, unknown>()
     for (const rawDraft of appSettingInputs) {
@@ -2210,7 +2260,9 @@ export class PolicyCenterService implements OnModuleDestroy {
 
   // ── 校验 helpers ──────────────────────────────────────────────────────────
   private assertAdminActor(actor: IPolicyCenterActor): void {
-    if ((actor.realm ?? 'admin') !== 'admin') {
+    // F-08：缺 realm / null 不得默认成 admin（默认拒绝；正常 HTTP 调用由已签发 AT 的
+    // user.realm 传入，缺 realm 本身就是异常身份，应 40105 而不是放行成管理域）。
+    if (actor.realm !== 'admin') {
       throw new WalnutAdminExceptionNoAccessPermission()
     }
   }

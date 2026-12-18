@@ -406,7 +406,7 @@ export const ENV_REGISTRY: readonly IEnvRegistryEntry[] = Object.freeze([
     'AUTH_ALLOW_OBSERVE_IN_PROD',
     'auth-admission',
     'boolean',
-    '生产显式豁免 observe 启动闸（仅 1/true；临时观察 / 回滚窗口）',
+    '生产显式豁免 observe / entry 启动闸（仅 1/true；限时观察 / 回滚 / 过渡窗口）',
     { consumers: ['auth-enforce', 'validation'] },
   ),
   optionalEnv(
@@ -414,7 +414,7 @@ export const ENV_REGISTRY: readonly IEnvRegistryEntry[] = Object.freeze([
     'auth-admission',
     'string',
     '生产 all / default-deny 准入覆盖清单路径（auth:manifest 生成）',
-    { consumers: ['auth-enforce', 'validation'] },
+    { template: 'production', consumers: ['auth-enforce', 'validation'] },
   ),
   optionalEnv(
     'AUTH_ADMISSION_MANIFEST_ALLOW_STALE',

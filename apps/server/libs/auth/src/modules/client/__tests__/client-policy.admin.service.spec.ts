@@ -4,6 +4,7 @@ import {
   WalnutAdminExceptionDataStale,
   WalnutAdminExceptionRequestDataError,
 } from '@walnut-server/exceptions/base/400'
+import { WalnutAdminExceptionServiceUnavailableDependencyDown } from '@walnut-server/exceptions/base/503'
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthClientPolicyAdminService } from '../client-policy-admin.service'
@@ -26,6 +27,8 @@ interface IHarnessOptions {
   forceUpdateMiss?: boolean
   /** insertPolicy 抛唯一键冲突 */
   insertConflict?: boolean
+  /** F-01：模拟 auth_client_policy 读失败 */
+  throwOnRead?: boolean
 }
 
 function adminActor(
@@ -75,9 +78,20 @@ function row(patch: Row = {}): Row {
 function createHarness(options: IHarnessOptions = {}) {
   const state = { rows: options.rows ?? [row()] }
   const repo = {
-    findByRealmAndClientType: async (realm: string, clientType: string) =>
-      state.rows.find((item) => item.realm === realm && item.clientType === clientType) ?? null,
-    findByRealm: async (realm: string) => state.rows.filter((item) => item.realm === realm),
+    findByRealmAndClientType: async (realm: string, clientType: string) => {
+      if (options.throwOnRead === true) {
+        throw new Error('relation "auth_client_policy" does not exist')
+      }
+      return (
+        state.rows.find((item) => item.realm === realm && item.clientType === clientType) ?? null
+      )
+    },
+    findByRealm: async (realm: string) => {
+      if (options.throwOnRead === true) {
+        throw new Error('relation "auth_client_policy" does not exist')
+      }
+      return state.rows.filter((item) => item.realm === realm)
+    },
     findAllRows: async () => state.rows,
     updateByRealmAndClientTypeWithVersion: async (
       realm: string,
@@ -188,9 +202,54 @@ describe('authClientPolicyAdminService：读', () => {
       WalnutAdminExceptionNoAccessPermission,
     )
   })
+
+  it('list / read 在 auth_client_policy 读失败时抛 50301（不把默认策略当当前值返回）', async () => {
+    const { service } = createHarness({ throwOnRead: true })
+
+    await expect(service.list(adminActor())).rejects.toBeInstanceOf(
+      WalnutAdminExceptionServiceUnavailableDependencyDown,
+    )
+    await expect(service.read('admin', 'admin-web', adminActor())).rejects.toBeInstanceOf(
+      WalnutAdminExceptionServiceUnavailableDependencyDown,
+    )
+  })
+
+  it('actor 缺 realm / realm=null → 40105（不再默认 admin）', async () => {
+    const { service } = createHarness()
+    for (const actor of [{}, { realm: null }]) {
+      await expect(service.list(actor)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionNoAccessPermission,
+      )
+      await expect(service.read('admin', 'admin-web', actor)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionNoAccessPermission,
+      )
+    }
+  })
 })
 
 describe('authClientPolicyAdminService：update（乐观锁 / upsert / 三态）', () => {
+  it('读失败时 update / updateStatus 均 50301，且不写库、不审计', async () => {
+    const { service, state, audit } = createHarness({ throwOnRead: true })
+    const before = JSON.stringify(state.rows)
+
+    await expect(
+      service.update(
+        'admin',
+        'admin-web',
+        { maxSessions: 8 },
+        1,
+        'apply approved change',
+        adminActor(),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionServiceUnavailableDependencyDown)
+    await expect(
+      service.updateStatus('admin', 'admin-web', false, 1, 'apply approved change', adminActor()),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionServiceUnavailableDependencyDown)
+
+    expect(JSON.stringify(state.rows)).toBe(before)
+    expect(audit.emit).not.toHaveBeenCalled()
+  })
+
   it('版本匹配：写显式字段，version+1，after-commit 失效缓存', async () => {
     const { service, policyService, state } = createHarness()
 

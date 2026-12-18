@@ -82,7 +82,7 @@ describe('已移除的 env 不再影响 auth 配置', () => {
   })
 })
 
-describe('prod 未显式设置 AUTH_ADMISSION_MODE：机械闸', () => {
+describe('prod 准入启动闸：observe / entry 未豁免拒绝，all / default-deny 放行', () => {
   it('production + 未设置 → 启动失败，点名 env 与豁免键', () => {
     expect(() => assertAuthObserveAllowedInProd({ NODE_ENV: 'production' })).toThrow(
       /AUTH_ADMISSION_MODE/,
@@ -107,12 +107,22 @@ describe('prod 未显式设置 AUTH_ADMISSION_MODE：机械闸', () => {
     ).toThrow(/observe/)
   })
 
-  it('production + entry / all / default-deny → 放行（all / default-deny 覆盖清单由另一道闸校验）', () => {
-    for (const mode of ['entry', 'all', 'default-deny'] as const) {
+  it('production + all / default-deny → 放行（覆盖清单由另一道闸校验）；entry 拒绝', () => {
+    for (const mode of ['all', 'default-deny'] as const) {
       expect(() =>
         assertAuthObserveAllowedInProd({ NODE_ENV: 'production', AUTH_ADMISSION_MODE: mode }),
       ).not.toThrow()
     }
+    // AUTH-SEC-02：entry 只收紧登录/刷新入口，access 级 realm/clientType 仍不 enforce → 生产同样拒绝。
+    expect(() =>
+      assertAuthObserveAllowedInProd({ NODE_ENV: 'production', AUTH_ADMISSION_MODE: 'entry' }),
+    ).toThrow(/entry/)
+    expect(() =>
+      assertAuthObserveAllowedInProd({ NODE_ENV: 'production', AUTH_ADMISSION_MODE: 'entry' }),
+    ).toThrow(/all \/ default-deny/)
+    expect(() =>
+      assertAuthObserveAllowedInProd({ NODE_ENV: 'production', AUTH_ADMISSION_MODE: 'entry' }),
+    ).toThrow(/AUTH_ALLOW_OBSERVE_IN_PROD/)
   })
 
   it('allow observe in prod=1 显式豁免 → 放行（未设置 / 显式 observe 均可，仅临时窗口）', () => {
@@ -127,6 +137,13 @@ describe('prod 未显式设置 AUTH_ADMISSION_MODE：机械闸', () => {
         NODE_ENV: 'production',
         AUTH_ADMISSION_MODE: 'observe',
         AUTH_ALLOW_OBSERVE_IN_PROD: 'true',
+      }),
+    ).not.toThrow()
+    expect(() =>
+      assertAuthObserveAllowedInProd({
+        NODE_ENV: 'production',
+        AUTH_ADMISSION_MODE: 'entry',
+        AUTH_ALLOW_OBSERVE_IN_PROD: '1',
       }),
     ).not.toThrow()
   })
@@ -153,21 +170,29 @@ describe('prod 未显式设置 AUTH_ADMISSION_MODE：机械闸', () => {
     ).toThrow(/AUTH_ADMISSION_MODE/)
   })
 
-  it('validateConfig 接线：production + 显式 observe 无豁免同样失败；带豁免放行该闸', () => {
+  it('validateConfig 接线：production + 显式 observe / entry 无豁免同样失败；带豁免放行该闸', () => {
     const base = {
       NODE_ENV: 'production',
       DATABASE_PG_APP_USER: 'walnut_app',
       DATABASE_PG_APP_PASS: 'a-strong-production-password',
     }
     expect(() => validateConfig({ ...base, AUTH_ADMISSION_MODE: 'observe' })).toThrow(/observe/)
-    // 豁免后不再在该闸抛错（后续类校验因缺字段报错是另一层，断言信息不含 observe 闸文案）
+    expect(() => validateConfig({ ...base, AUTH_ADMISSION_MODE: 'entry' })).toThrow(/entry/)
+    // 豁免后不再在该闸抛错（后续类校验因缺字段报错是另一层，断言信息不含准入闸文案）
     expect(() =>
       validateConfig({
         ...base,
         AUTH_ADMISSION_MODE: 'observe',
         AUTH_ALLOW_OBSERVE_IN_PROD: '1',
       }),
-    ).not.toThrow(/生产禁止观察模式/)
+    ).not.toThrow(/生产只接受 all \/ default-deny/)
+    expect(() =>
+      validateConfig({
+        ...base,
+        AUTH_ADMISSION_MODE: 'entry',
+        AUTH_ALLOW_OBSERVE_IN_PROD: '1',
+      }),
+    ).not.toThrow(/生产只接受 all \/ default-deny/)
   })
 })
 

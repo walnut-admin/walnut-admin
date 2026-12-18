@@ -232,13 +232,19 @@ describe('registry ↔ env-encrypted/.env.* 模板对账', () => {
     }
   })
 
-  it('生产专属键（template=production，如 AUTH_ADMISSION_MODE）出现在 production 模板', () => {
+  it('生产专属键（template=production，如 AUTH_ADMISSION_MODE / AUTH_ADMISSION_COVERAGE_MANIFEST）出现在 production 模板', () => {
     const present = new Set(parsed['.env.production'].keys)
     const missing = TEMPLATE_PRODUCTION_ENV_NAMES.filter((key) => !present.has(key))
     expect(
       sorted(missing),
       `.env.production 缺少生产专属键:\n${diffLines(sorted(missing))}`,
     ).toEqual([])
+    // AUTH-SEC-01：生产模板必须自带覆盖清单键（all 与 default-deny 都要求）。
+    expect(present.has('AUTH_ADMISSION_COVERAGE_MANIFEST')).toBe(true)
+  })
+
+  it('生产模板不启用 AUTH_ALLOW_OBSERVE_IN_PROD（临时豁免只允许手动回滚路径，不得成为模板默认）', () => {
+    expect(parsed['.env.production'].keys).not.toContain('AUTH_ALLOW_OBSERVE_IN_PROD')
   })
 
   it('可选 env 可以缺省模板（由计划文档登记），且不存在「必填键被标成可选」的漏网', () => {

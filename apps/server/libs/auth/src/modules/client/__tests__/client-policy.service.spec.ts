@@ -537,6 +537,35 @@ describe('authClientPolicyService：同 realm 地板（未配置端不能更宽�
     expect(meta.policy.maxSessions).toBe(5)
   })
 
+  it('resolveWithSourcesMeta / listEffectivePoliciesMeta 透出 readFailed（控制面不把默认当有效行）', async () => {
+    const okService = makeService({ row: policyRow({ maxSessions: 8 }) })
+    const okMeta = await okService.resolveWithSourcesMeta('admin', 'admin-web')
+    expect(okMeta.readFailed).toBe(false)
+    expect(okMeta.resolved.policy.maxSessions).toBe(8)
+    expect(okMeta.resolved.sources.maxSessions).toBe('row')
+    expect(okMeta.resolved.version).toBe(1)
+
+    const failing = makeService({ throwOnRead: true })
+    const failedMeta = await failing.resolveWithSourcesMeta('admin', 'admin-web')
+    expect(failedMeta.readFailed).toBe(true)
+    expect(failedMeta.resolved.sources.status).toBe('default')
+    expect(failedMeta.resolved.version).toBe(0)
+
+    const failedAll = await failing.listEffectivePoliciesMeta()
+    expect(failedAll).toHaveLength(8)
+    expect(failedAll.every((entry) => entry.readFailed)).toBe(true)
+
+    const okAll = await okService.listEffectivePoliciesMeta()
+    expect(okAll).toHaveLength(8)
+    expect(
+      okAll.find(
+        (entry) =>
+          entry.resolved.policy.realm === 'admin' &&
+          entry.resolved.policy.clientType === 'admin-web',
+      ),
+    ).toMatchObject({ readFailed: false, resolved: { version: 1 } })
+  })
+
   it('已配置端保留自身档位：desktop require_cap=false / 自有 maxSessions / absolute=null', async () => {
     const service = makeService({
       rows: [
@@ -832,21 +861,40 @@ describe('authClientPolicyService：新字段（allowed_login_channels / require
     expect(empty.sources.allowedLoginChannels).toBe('row')
   })
 
-  it('非法行值：allowedLoginChannels / requireMfaSetup 回落默认并记 invalid', async () => {
+  it('非法行值 fail-closed：allowedLoginChannels → []、requireMfa/requireMfaSetup → true（仍标 invalid）', async () => {
     const resolved = await makeService({
       row: policyRow({
         allowedLoginChannels: ['otp', 'otp'],
+        requireMfa: 'yes',
         requireMfaSetup: 'yes',
       }),
     }).resolveWithSources('admin', 'admin-web')
 
+    // 不再回落静态默认的 otp/opaque/oauth/qr 通道（那会扩权）；空数组 = 全关
     expect(resolved.sources.allowedLoginChannels).toBe('invalid')
-    expect(resolved.policy.allowedLoginChannels).toEqual([
-      LoginChannel.OTP,
-      LoginChannel.OPAQUE,
-      LoginChannel.OAUTH,
-      LoginChannel.QR,
-    ])
+    expect(resolved.policy.allowedLoginChannels).toEqual([])
+    // admin-web 默认 requireMfa=false；非法值必须按 true 处理
+    expect(resolved.sources.requireMfa).toBe('invalid')
+    expect(resolved.policy.requireMfa).toBe(true)
+    expect(resolved.sources.requireMfaSetup).toBe('invalid')
+    expect(resolved.policy.requireMfaSetup).toBe(true)
+  })
+
+  it('非法行值 fail-closed 对 app realm 同样生效（不回落 requireMfa=false / 默认通道）', async () => {
+    const resolved = await makeService({
+      row: policyRow({
+        realm: 'app',
+        clientType: 'miniapp',
+        allowedLoginChannels: 'otp',
+        requireMfa: 'yes',
+        requireMfaSetup: 1,
+      }),
+    }).resolveWithSources('app', 'miniapp')
+
+    expect(resolved.sources.allowedLoginChannels).toBe('invalid')
+    expect(resolved.policy.allowedLoginChannels).toEqual([])
+    expect(resolved.sources.requireMfa).toBe('invalid')
+    expect(resolved.policy.requireMfa).toBe(true)
     expect(resolved.sources.requireMfaSetup).toBe('invalid')
     expect(resolved.policy.requireMfaSetup).toBe(true)
   })

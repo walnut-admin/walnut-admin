@@ -84,17 +84,31 @@ describe('auth-runtime-summary：启动摘要纯函数', () => {
     expect(line).not.toContain(secret)
   })
 
-  it('prod observe → warn；prod 显式非 observe / dev / stage → 无 warn', () => {
+  it('prod observe / entry → warn；prod all / default-deny / dev / stage → 无 warn', () => {
     expect(
       authRuntimeWarnings(buildAuthConfig({}), { nodeEnv: 'production' }).join('\n'),
     ).toContain('AUTH_ADMISSION_MODE=observe')
 
-    expect(
-      authRuntimeWarnings(buildAuthConfig({ AUTH_ADMISSION_MODE: 'default-deny' }), {
-        nodeEnv: 'production',
-      }),
-    ).toEqual([])
+    // AUTH-SEC-02：entry 与 observe 一样是未收紧的过渡态（生产仅限时豁免窗口允许）。
+    const entryWarn = authRuntimeWarnings(buildAuthConfig({ AUTH_ADMISSION_MODE: 'entry' }), {
+      nodeEnv: 'production',
+    }).join('\n')
+    expect(entryWarn).toContain('AUTH_ADMISSION_MODE=entry')
+    expect(entryWarn).toContain('@RequireRealm / @RequireClientType')
+
+    for (const mode of ['all', 'default-deny'] as const) {
+      expect(
+        authRuntimeWarnings(buildAuthConfig({ AUTH_ADMISSION_MODE: mode }), {
+          nodeEnv: 'production',
+        }),
+      ).toEqual([])
+    }
     expect(authRuntimeWarnings(buildAuthConfig({}), { nodeEnv: 'development' })).toEqual([])
     expect(authRuntimeWarnings(buildAuthConfig({}), { nodeEnv: 'stage' })).toEqual([])
+    expect(
+      authRuntimeWarnings(buildAuthConfig({ AUTH_ADMISSION_MODE: 'entry' }), {
+        nodeEnv: 'development',
+      }),
+    ).toEqual([])
   })
 })

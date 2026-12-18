@@ -361,7 +361,8 @@ describe('appSettingRepositoryService 迁移键委托 / 投影', () => {
       forget: 0,
       change: 0,
     })
-    expect(JSON.parse(projected['app.global.ipBlackList']!)).toEqual([])
+    // F-02：IP 黑名单读失败 / 缺行时投影 deny-all 哨兵（fail-closed），不是空数组
+    expect(JSON.parse(projected['app.global.ipBlackList']!)).toEqual(['*'])
   })
 
   it('并发投影：extract 与 Policy Center 单键禁用投影共用锁，旧快照不会把 disabled 回滚成 enabled', async () => {

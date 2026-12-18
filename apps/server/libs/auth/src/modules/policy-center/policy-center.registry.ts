@@ -753,14 +753,17 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     valueType: 'array',
     schema: { kind: 'array', items: 'string', minItems: 0, maxItems: 10000 },
     defaultValue: [],
-    failClosedValue: [],
+    // F-02：黑名单是 deny-list，`[]` 是最宽松值。读失败时投影 deny-all 哨兵 `'*'`，
+    // SharedIpService.isIpBlacklisted 见 `'*'` 对所有 IP 返回 true（fail-closed）。
+    failClosedValue: ['*'],
     priority: ['policy-center', 'default'],
     owner: 'security-owner',
     consumers: ['SharedIpService', 'SecurityGuard', 'IpGuard'],
     editable: true,
     source: 'sys_policy_value (Policy Center sole authority)',
     observeStrategy: PolicyCenterObserveStrategy.ENFORCE_ONLY,
-    description: '永久 IP 黑名单（字符串数组；写路径经策略中心 / 既有 IP 服务）',
+    description:
+      "永久 IP 黑名单（字符串数组；写路径经策略中心 / 既有 IP 服务；failClosedValue=['*'] 为 deny-all 哨兵）",
   }),
   defineFamily({
     key: WalnutAdminConstAppSettingKeys.APP_GLOBAL_OS_WHITELIST,

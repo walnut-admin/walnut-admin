@@ -244,6 +244,19 @@ export class AuthClientPolicyService
   }
 
   /**
+   * 管理面 / 诊断 / simulate 的控制面读腿：返回生效视图的同时带上读取元数据。
+   * 决策执行面仍用 `resolveWithMeta`；这里避免 DB 读失败被吞成「默认策略」后
+   * 被 Policy Center 当成 `readFailed:false` 的真实配置展示 / 模拟。
+   */
+  async resolveWithSourcesMeta(
+    realm: IWalnutAdminRealm,
+    clientType: IWalnutAdminClientType,
+    em?: EntityManager,
+  ): Promise<{ resolved: IWalnutAdminClientPolicyResolved; readFailed: boolean }> {
+    return this.resolveWithSourcesInternal(realm, clientType, em)
+  }
+
+  /**
    * 解析主逻辑 + `readFailed` 内部信号：`resolve` 用它避免「读表异常」再叠一条
    * `policy_cache{result="miss"}`（一次 lookup 恰好一条样本）；公开读腿不外露该信号。
    */
@@ -308,6 +321,21 @@ export class AuthClientPolicyService
       // 不用 Object.values(ClientType) 以免常量定义形态变化时漂移。
       for (const clientType of ClientTypeList) {
         result.push(await this.resolveWithSources(realm, clientType))
+      }
+    }
+
+    return result
+  }
+
+  /** 同 `listEffectivePolicies`，但每个 scope 保留 `readFailed`，供控制面判断是否可信。 */
+  async listEffectivePoliciesMeta(): Promise<
+    Array<{ resolved: IWalnutAdminClientPolicyResolved; readFailed: boolean }>
+  > {
+    const result: Array<{ resolved: IWalnutAdminClientPolicyResolved; readFailed: boolean }> = []
+
+    for (const realm of RealmList) {
+      for (const clientType of ClientTypeList) {
+        result.push(await this.resolveWithSourcesMeta(realm, clientType))
       }
     }
 
@@ -562,6 +590,8 @@ export class AuthClientPolicyService
       rowValue: row?.requireMfa ?? null,
       isValid: bool,
       fallback: defaults.requireMfa,
+      // F-03：非法值不得回落宽松默认（admin-web 默认 false）；按 fail-closed 要求 MFA。
+      invalidValue: true,
     })
     const absoluteTtl = this.resolveField<number>({
       clientType,
@@ -590,6 +620,8 @@ export class AuthClientPolicyService
       // 无 env 兜底：行值 > 默认（来源只可能 row / default / invalid）
       isValid: bool,
       fallback: defaults.requireMfaSetup,
+      // F-03：非法值按 fail-closed 要求先完成 MFA 绑定。
+      invalidValue: true,
     })
 
     const sources: IWalnutAdminClientPolicyFieldSources = {
@@ -632,7 +664,11 @@ export class AuthClientPolicyService
     }
   }
 
-  /** allowed_login_channels：NULL 继承静态默认；显式数组只允许收窄；非法回落默认并记 invalid */
+  /**
+   * allowed_login_channels：NULL 继承静态默认；显式数组只允许收窄。
+   * F-03：非法行值不再回落静态默认（那会把原本只开 OTP 的端扩成全部通道），改为
+   * 空数组 = 全部通道关闭（fail-closed），source 仍标 `invalid` 便于诊断。
+   */
   private resolveAllowedLoginChannelsField(params: {
     realm: IWalnutAdminRealm
     clientType: IWalnutAdminClientType
@@ -651,13 +687,13 @@ export class AuthClientPolicyService
       }
 
       this.logInvalid(clientType, 'allowedLoginChannels', rowValue)
-      return { value: fallback, source: ClientPolicySource.INVALID }
+      return { value: [], source: ClientPolicySource.INVALID }
     }
 
     return { value: fallback, source: ClientPolicySource.DEFAULT }
   }
 
-  /** 单字段解析：行值 > 默认；行值非法时回落默认并把 source 记为 `invalid` */
+  /** 单字段解析：行值 > 默认；行值非法时用 `invalidValue`（缺省回落默认）并把 source 记为 `invalid` */
   private resolveField<T>(params: {
     clientType: IWalnutAdminClientType
     field: string
@@ -665,8 +701,10 @@ export class AuthClientPolicyService
     rowValue: T | null
     isValid: (value: T) => boolean
     fallback: T
+    /** 安全敏感字段的 fail-closed 值；未提供时沿用旧行为回落 `fallback` */
+    invalidValue?: T
   }): IClientPolicyFieldResolution<T> {
-    const { clientType, field, rowPresent, rowValue, isValid, fallback } = params
+    const { clientType, field, rowPresent, rowValue, isValid, fallback, invalidValue } = params
 
     if (rowPresent && rowValue !== null) {
       if (isValid(rowValue)) {
@@ -674,7 +712,10 @@ export class AuthClientPolicyService
       }
 
       this.logInvalid(clientType, field, rowValue)
-      return { value: fallback, source: ClientPolicySource.INVALID }
+      return {
+        value: invalidValue === undefined ? fallback : invalidValue,
+        source: ClientPolicySource.INVALID,
+      }
     }
 
     return { value: fallback, source: ClientPolicySource.DEFAULT }

@@ -3,6 +3,7 @@ import {
   WalnutAdminConstAppCacheKeys,
   WalnutAdminConstAppSettingKeys,
 } from '@walnut-server/const/app/cache'
+import { WalnutAdminExceptionServiceUnavailableDependencyDown } from '@walnut-server/exceptions/base/503'
 import { describe, expect, it, vi } from 'vitest'
 import { SharedIpService } from '../ip.service'
 
@@ -129,25 +130,85 @@ describe('sharedIpService permanent blacklist：串行化与幂等', () => {
     await expect(env.service.isIpBlacklisted('203.0.113.6')).resolves.toBe(false)
   })
 
-  it('损坏的永久名单投影保持 fail-open（返回空名单，不抛错）', async () => {
-    const service = new SharedIpService(
-      {} as never,
-      {} as never,
-      { getClient: () => ({ exists: vi.fn(async () => 0) }) } as never,
-      { getAppSettings: async () => ({ [BLACKLIST_KEY]: '{bad-json' }) } as never,
-      {
-        findAppSettingByKey: vi.fn(async () => null),
-        updateAppSettingByKey: vi.fn(async () => undefined),
-      } as never,
-      { runWithLock: async (_k: string, _t: number, fn: () => Promise<unknown>) => fn() } as never,
-    )
-    const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+  describe('投影不可用 → last-known-good / 受控 50301（fail-closed）', () => {
+    const makeGuardService = (getAppSettings: () => Promise<unknown>) =>
+      new SharedIpService(
+        {} as never,
+        {} as never,
+        { getClient: () => ({ exists: vi.fn(async () => 0) }) } as never,
+        { getAppSettings } as never,
+        {
+          findAppSettingByKey: vi.fn(async () => null),
+          updateAppSettingByKey: vi.fn(async () => undefined),
+        } as never,
+        {
+          runWithLock: async (_k: string, _t: number, fn: () => Promise<unknown>) => fn(),
+        } as never,
+      )
 
-    try {
-      await expect(service.getPermanentBlackList()).resolves.toEqual([])
-      await expect(service.isIpBlacklisted('203.0.113.7')).resolves.toBe(false)
-    } finally {
-      log.mockRestore()
-    }
+    it('坏 JSON / 缺 key / null / 非字符串 / 非数组 / 读取异常且无 last-known-good → 50301，不返回空名单', async () => {
+      const cases: Array<[string, () => Promise<unknown>]> = [
+        ['bad-json', async () => ({ [BLACKLIST_KEY]: '{bad-json' })],
+        ['missing-key', async () => ({})],
+        ['null-settings', async () => null],
+        ['non-string', async () => ({ [BLACKLIST_KEY]: 123 })],
+        ['non-array', async () => ({ [BLACKLIST_KEY]: '{"ip":"203.0.113.7"}' })],
+        [
+          'read-throws',
+          async () => {
+            throw new Error('redis down')
+          },
+        ],
+      ]
+      const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+      try {
+        for (const [label, getAppSettings] of cases) {
+          const service = makeGuardService(getAppSettings)
+          await expect(
+            service.getPermanentBlackList(),
+            `${label}: getPermanentBlackList`,
+          ).rejects.toBeInstanceOf(WalnutAdminExceptionServiceUnavailableDependencyDown)
+          await expect(
+            service.isIpBlacklisted('203.0.113.7'),
+            `${label}: isIpBlacklisted`,
+          ).rejects.toBeInstanceOf(WalnutAdminExceptionServiceUnavailableDependencyDown)
+        }
+      } finally {
+        log.mockRestore()
+      }
+    })
+
+    it('已成功加载过投影后读取失败/坏值 → 继续使用 last-known-good（封锁名单不被清空）', async () => {
+      let mode: 'ok' | 'bad-json' | 'throws' | 'missing' = 'ok'
+      const service = makeGuardService(async () => {
+        if (mode === 'ok') return { [BLACKLIST_KEY]: JSON.stringify(['203.0.113.5']) }
+        if (mode === 'bad-json') return { [BLACKLIST_KEY]: '{bad-json' }
+        if (mode === 'throws') throw new Error('redis down')
+        return null
+      })
+      const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined)
+      try {
+        await expect(service.isIpBlacklisted('203.0.113.5')).resolves.toBe(true)
+        await expect(service.isIpBlacklisted('203.0.113.8')).resolves.toBe(false)
+
+        for (const nextMode of ['bad-json', 'throws', 'missing'] as const) {
+          mode = nextMode
+          await expect(service.isIpBlacklisted('203.0.113.5'), nextMode).resolves.toBe(true)
+          await expect(service.getPermanentBlackList(), nextMode).resolves.toEqual(['203.0.113.5'])
+        }
+      } finally {
+        log.mockRestore()
+      }
+    })
+
+    it("deny-all 哨兵 '*'（Policy Center failClosedValue 投影）→ 任意 IP 均被视为封禁", async () => {
+      const service = makeGuardService(async () => ({
+        [BLACKLIST_KEY]: JSON.stringify(['*']),
+      }))
+
+      await expect(service.isIpBlacklisted('203.0.113.7')).resolves.toBe(true)
+      await expect(service.isIpBlacklisted('198.51.100.20')).resolves.toBe(true)
+      await expect(service.getPermanentBlackList()).resolves.toEqual(['*'])
+    })
   })
 })

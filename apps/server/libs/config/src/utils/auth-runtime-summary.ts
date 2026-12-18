@@ -74,9 +74,10 @@ export function formatAuthRuntimeSummary(
 }
 
 /**
- * prod 观察模式的 warn 行（不含 secret；不阻断启动）。
- * `assertAuthObserveAllowedInProd` 已保证生产必须显式设置非 observe 模式（或显式豁免），
- * 这里的 warn 用于让「生产仍处于 observe」在日志里持续可见（豁免窗口）。
+ * prod 未收紧准入的 warn 行（不含 secret；不阻断启动）。
+ * `assertAuthObserveAllowedInProd` 已保证生产只接受 all / default-deny（或带限时豁免的
+ * observe / entry），这里的 warn 用于让「生产仍处于 observe / entry 过渡模式」在日志里
+ * 持续可见（豁免窗口）。
  */
 export function authRuntimeWarnings(
   config: IWalnutAuthConfig,
@@ -86,12 +87,20 @@ export function authRuntimeWarnings(
     return []
   }
 
-  if (config.admission.mode !== 'observe') {
-    return []
+  if (config.admission.mode === 'observe') {
+    return [
+      '[AuthConfig] AUTH_ADMISSION_MODE=observe：生产当前处于观察模式（临时豁免窗口）。' +
+        '观察窗口结束后应切到 all / default-deny；紧急回滚才可回到 observe。',
+    ]
   }
 
-  return [
-    '[AuthConfig] AUTH_ADMISSION_MODE=observe：生产当前处于观察模式。' +
-      '观察窗口结束后应切到 entry / all / default-deny；紧急回滚可回到 observe。',
-  ]
+  if (config.admission.mode === 'entry') {
+    return [
+      '[AuthConfig] AUTH_ADMISSION_MODE=entry：生产当前处于 entry 过渡模式（临时豁免窗口）。' +
+        'entry 只收紧匿名登录/刷新入口，已认证请求的 @RequireRealm / @RequireClientType 仍不 enforce；' +
+        '过渡结束后必须切到 all / default-deny。',
+    ]
+  }
+
+  return []
 }

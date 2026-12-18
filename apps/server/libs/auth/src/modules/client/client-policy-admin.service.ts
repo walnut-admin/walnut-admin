@@ -16,6 +16,7 @@ import {
   WalnutAdminExceptionDataStale,
   WalnutAdminExceptionRequestDataError,
 } from '@walnut-server/exceptions/base/400'
+import { WalnutAdminExceptionServiceUnavailableDependencyDown } from '@walnut-server/exceptions/base/503'
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import {
   CARRIER_REALM_CEILING,
@@ -96,8 +97,8 @@ interface IClientPolicyAuditInput {
 
 /**
  * 端级策略管理面（R2 批次 A）。
- *
- * - 读：复用 `AuthClientPolicyService.resolveWithSources`（不直接查库，生效值与登录链同源）；
+ * - 读：复用 `AuthClientPolicyService.resolveWithSourcesMeta`（不直接查库，生效值与登录链同源；
+ *   读失败时管理面返回 50301，不把默认策略当成可编辑的当前值）；
  * - 写：乐观锁（`expectedVersion`）+ reason + after-commit 缓存失效 + 审计；
  * - 缺行 upsert：`expectedVersion` 必须为 0，插入时**所有配置列显式为 NULL**（继承），
  *   不能依赖 DDL 默认值（否则未传字段会被固化成默认值，env 又永远不生效）；
@@ -118,8 +119,11 @@ export class AuthClientPolicyAdminService {
   /** 读双腿同样在 service 层做 admin realm 校验（controller 已有 @RequireRealm，纵深防御） */
   async list(actor: IClientPolicyRealmActor): Promise<IWalnutAdminClientPolicyAdminView[]> {
     this.assertAdminRealmActor(actor)
-    const resolved = await this.policyService.listEffectivePolicies()
-    return resolved.map((entry) => this.toAdminView(entry))
+    const resolved = await this.policyService.listEffectivePoliciesMeta()
+    if (resolved.some((entry) => entry.readFailed)) {
+      throw new WalnutAdminExceptionServiceUnavailableDependencyDown()
+    }
+    return resolved.map((entry) => this.toAdminView(entry.resolved))
   }
 
   async read(
@@ -272,7 +276,16 @@ export class AuthClientPolicyAdminService {
     clientType: IWalnutAdminClientType,
     em?: EntityManager,
   ): Promise<IWalnutAdminClientPolicyResolved> {
-    return this.policyService.resolveWithSources(realm, clientType, em)
+    const { resolved, readFailed } = await this.policyService.resolveWithSourcesMeta(
+      realm,
+      clientType,
+      em,
+    )
+    if (readFailed) {
+      // 管理面不能把读失败时的默认策略当成可编辑的当前值（写入会基于错误 before）。
+      throw new WalnutAdminExceptionServiceUnavailableDependencyDown()
+    }
+    return resolved
   }
 
   private assertRealm(realm: string): asserts realm is IWalnutAdminRealm {
@@ -288,7 +301,8 @@ export class AuthClientPolicyAdminService {
   }
 
   private assertAdminRealmActor(actor: IClientPolicyRealmActor) {
-    if ((actor.realm ?? 'admin') !== 'admin') {
+    // F-08：缺 realm / null 不得默认成 admin（默认拒绝）。
+    if (actor.realm !== 'admin') {
       throw new WalnutAdminExceptionNoAccessPermission()
     }
   }
@@ -411,7 +425,7 @@ export class AuthClientPolicyAdminService {
     em?: EntityManager,
   ) {
     const currentClientType = actor.ct ?? DefaultClientType
-    if (realm === (actor.realm ?? 'admin') && clientType === currentClientType) {
+    if (realm === actor.realm && clientType === currentClientType) {
       throw new WalnutAdminExceptionRequestDataError('不能停用当前请求端')
     }
 

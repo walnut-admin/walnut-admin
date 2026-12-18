@@ -139,35 +139,80 @@ export class SharedIpService implements IWalnutAdminIpLocationResolver {
     return [...projection.list]
   }
 
+  /** 永久名单投影的 deny-all 哨兵（与 Policy Center `app.global.ipBlackList.failClosedValue` 同值） */
+  private readonly permanentBlackListDenyAll = '*'
+
   /**
-   * 缓存永久名单投影：按 raw JSON 字符串做二级缓存，避免每个 guard 请求重复 JSON.parse；
-   * `isIpBlacklisted` 用 Set 做 O(1) 命中，解析失败保持既有 fail-open（空集合并打 error）。
+   * 缓存永久名单投影（按 raw JSON 做二级缓存，避免每个请求重复 JSON.parse）。
+   * F-02 fail-closed：APP:SETTING 缺失 / 非字符串 / 坏 JSON / 读取异常时，优先复用本进程
+   * last-known-good；没有 LKG 则抛受控 50301 由 guard 拒绝请求，绝不静默清空为 `[]`。
    */
   private async loadPermanentBlackListProjection(): Promise<{
     list: string[]
     set: ReadonlySet<string>
   }> {
+    let raw: unknown
     try {
       const appSetting = await this.cacheAppSettingsService.getAppSettings()
-      const raw = appSetting[
-        WalnutAdminConstAppSettingKeys.APP_GLOBAL_IP_BLACKLIST as keyof typeof appSetting
-      ] as unknown as string
-      const cached = this.permanentBlackListProjection
-      if (cached !== null && cached.raw === raw) {
-        return { list: cached.list, set: cached.set }
-      }
-
-      const parsed: unknown = JSON.parse(raw)
-      const list = Array.isArray(parsed)
-        ? parsed.filter((item): item is string => typeof item === 'string')
-        : []
-      const set = new Set(list)
-      this.permanentBlackListProjection = { raw, list, set }
-      return { list, set }
+      raw =
+        appSetting?.[
+          WalnutAdminConstAppSettingKeys.APP_GLOBAL_IP_BLACKLIST as keyof typeof appSetting
+        ]
     } catch (error) {
-      this.logger.error(error)
-      return { list: [], set: new Set<string>() }
+      return this.handlePermanentBlackListUnavailable('APP:SETTING read failed', error)
     }
+
+    if (typeof raw !== 'string' || raw.trim() === '') {
+      return this.handlePermanentBlackListUnavailable(
+        'APP:SETTING projection missing or not a string',
+      )
+    }
+
+    const cached = this.permanentBlackListProjection
+    if (cached !== null && cached.raw === raw) {
+      return { list: cached.list, set: cached.set }
+    }
+
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch (error) {
+      return this.handlePermanentBlackListUnavailable(
+        'APP:SETTING projection is not valid JSON',
+        error,
+      )
+    }
+    if (!Array.isArray(parsed)) {
+      return this.handlePermanentBlackListUnavailable('APP:SETTING projection is not an array')
+    }
+
+    const list = parsed.filter((item): item is string => typeof item === 'string')
+    const set = new Set(list)
+    this.permanentBlackListProjection = { raw, list, set }
+    return { list, set }
+  }
+
+  /**
+   * 投影不可用时的统一 fail-closed 出口：优先 last-known-good，否则受控 50301。
+   * 注意不会把坏值写回缓存（下一次请求仍会重试读取，恢复后自动回到正常投影）。
+   */
+  private handlePermanentBlackListUnavailable(
+    reason: string,
+    error?: unknown,
+  ): { list: string[]; set: ReadonlySet<string> } {
+    const lastKnownGood = this.permanentBlackListProjection
+    if (lastKnownGood !== null) {
+      this.logger.error(
+        `[SharedIpService] ${reason}; using last-known-good permanent blacklist projection (${lastKnownGood.raw.length} bytes)`,
+      )
+      return { list: lastKnownGood.list, set: lastKnownGood.set }
+    }
+
+    this.logger.error(
+      `[SharedIpService] ${reason}; permanent blacklist projection unavailable (fail-closed, 50301)`,
+      error instanceof Error ? error.message : undefined,
+    )
+    throw new WalnutAdminExceptionServiceUnavailableDependencyDown()
   }
 
   /**
@@ -257,7 +302,11 @@ export class SharedIpService implements IWalnutAdminIpLocationResolver {
   async isIpBlacklisted(ip: string): Promise<boolean> {
     // check permanent first (Set 命中，避免每次请求对永久名单数组做线性 includes)
     const permanentBlacklist = await this.loadPermanentBlackListProjection()
-    if (permanentBlacklist.set.has(ip)) {
+    // deny-all 哨兵：策略读失败 / 非法存储值经 failClosedValue 投影为 ['*'] 时封锁全部 IP
+    if (
+      permanentBlacklist.set.has(ip) ||
+      permanentBlacklist.set.has(this.permanentBlackListDenyAll)
+    ) {
       return true
     }
 

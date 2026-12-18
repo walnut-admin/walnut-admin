@@ -276,6 +276,12 @@ describe('policy center registry / catalog', () => {
     expect(POLICY_FAMILY_BY_KEY.get('app.auth.deviceLogin')!.failClosedValue).toBe(0)
     expect(POLICY_FAMILY_BY_KEY.get('app.global.osWhiteList')!.failClosedValue).toEqual([])
     expect(POLICY_FAMILY_BY_KEY.get('app.global.browserWhiteList')!.failClosedValue).toEqual([])
+    // F-02：IP 黑名单是 deny-list，读失败必须投影 deny-all 哨兵（['*']，schema 合法），
+    // 而不是空数组（空数组是最宽松值，会导致整份永久黑名单静默失效）。
+    const ipBlackList = POLICY_FAMILY_BY_KEY.get('app.global.ipBlackList')!
+    expect(ipBlackList.failClosedValue).toEqual(['*'])
+    expect(validatePolicyValue(ipBlackList, ipBlackList.failClosedValue)).toEqual([])
+    expect(normalizeFamilyValue(ipBlackList, ipBlackList.failClosedValue).ok).toBe(true)
   })
 
   it('schema 校验：枚举/数值范围/数组/未知字段；旧 adminSignup 被 schema 丢弃', () => {

@@ -8,6 +8,7 @@ import {
   WalnutAdminExceptionRequestDataError,
 } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
+import { WalnutAdminExceptionServiceUnavailableDependencyDown } from '@walnut-server/exceptions/base/503'
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import {
   ClientType,
@@ -33,6 +34,8 @@ interface IHarnessOptions {
   config?: Record<string, unknown>
   policyRows?: Record<string, Record<string, unknown>>
   seedPolicyValues?: Record<string, unknown>
+  /** F-01：模拟 auth_client_policy 表读取失败（resolveWithSourcesMeta.readFailed=true） */
+  clientPolicyReadThrows?: boolean
 }
 
 function createHarness(options: IHarnessOptions = {}) {
@@ -201,6 +204,9 @@ function createHarness(options: IHarnessOptions = {}) {
   })
   const clientRepo = {
     findByRealmAndClientType: async (realm: string, clientType: string) => {
+      if (options.clientPolicyReadThrows === true) {
+        throw new Error('relation "auth_client_policy" does not exist')
+      }
       const row = clientRows[`${realm}:${clientType}`] ?? null
       if (row === null) return null
       return {
@@ -226,10 +232,14 @@ function createHarness(options: IHarnessOptions = {}) {
         ...row,
       }
     },
-    findByRealm: async (realm: string) =>
-      Object.entries(clientRows)
+    findByRealm: async (realm: string) => {
+      if (options.clientPolicyReadThrows === true) {
+        throw new Error('relation "auth_client_policy" does not exist')
+      }
+      return Object.entries(clientRows)
         .filter(([key]) => key.startsWith(`${realm}:`))
-        .map(([, row]) => makeRealmClientRow(row)),
+        .map(([, row]) => makeRealmClientRow(row))
+    },
     findAllRows: async () => [],
   }
   const clientPolicyService = new AuthClientPolicyService(
@@ -452,6 +462,37 @@ describe('policy center service · catalog / effective / exceptions', () => {
       source: 'read-failed',
       value: { authEnable: 0, register: 0, forget: 0, change: 0 },
     })
+  })
+
+  it('effective 在 auth_client_policy 读失败 → client-policy item fail-closed + 顶层 readFailed（不把默认当有效策略）', async () => {
+    const h = createHarness({ clientPolicyReadThrows: true })
+    const result = await h.service.getEffective()
+
+    expect(result.readFailed).toBe(true)
+    const clientItems = result.items.filter((item) => item.key === 'auth.client-policy')
+    expect(clientItems).toHaveLength(8)
+    for (const item of clientItems) {
+      expect(item).toMatchObject({
+        source: 'read-failed',
+        readFailed: true,
+        version: 0,
+        value: { status: false },
+        mode: 'enforce',
+      })
+    }
+    // 非 client-policy 项自身读取成功仍保持正常，不被误标
+    expect(effectiveItem(result, 'app.auth.email')).toMatchObject({
+      source: 'default',
+      readFailed: false,
+    })
+
+    // 按 key 过滤时同样返回 read-failed（单项查询不会丢元数据）
+    const scoped = await h.service.getEffective({ key: 'auth.client-policy' })
+    expect(scoped.readFailed).toBe(true)
+    expect(scoped.items).toHaveLength(8)
+    expect(scoped.items.every((item) => item.source === 'read-failed' && item.readFailed)).toBe(
+      true,
+    )
   })
 
   it('effective：非法存储值标记 invalid 并使用失败关闭值；legacy APP:SETTING 缓存不再回读', async () => {
@@ -1168,6 +1209,43 @@ describe('policy center service · simulate / dry-run', () => {
     expect(result.samples.length).toBeGreaterThan(40)
   })
 
+  it('simulate 的 client-policy 基线读失败 → 受控 50301，不把默认策略当 before 继续 dry-run', async () => {
+    const h = createHarness({ clientPolicyReadThrows: true })
+    const error = await h.service
+      .simulate({
+        matrix: false,
+        clientPolicies: [{ realm: 'admin', clientType: 'admin-web', patch: { maxSessions: 8 } }],
+      })
+      .catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(WalnutAdminExceptionServiceUnavailableDependencyDown)
+    expect(h.revisions).toHaveLength(0)
+    expect(h.values.size).toBe(0)
+    expect(h.cache.setAppSettings).not.toHaveBeenCalled()
+  })
+
+  it('simulate 的策略值 / 模式表读失败 → 受控 50301（不用 failClosedValue 冒充 baseline）', async () => {
+    const valueDown = createHarness({ policyValuesReadThrows: true })
+    await expect(
+      valueDown.service.simulate({
+        matrix: false,
+        appSettings: [{ key: 'app.auth.qrcode', value: 1 }],
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionServiceUnavailableDependencyDown)
+
+    const modeDown = createHarness({ modesReadThrows: true })
+    await expect(
+      modeDown.service.simulate({
+        matrix: false,
+        appSettings: [
+          {
+            key: 'auth.observation.thresholds',
+            value: { windowDays: 14, expiryWarningDays: 7, minSamples: 100, allowDenyRate: 0 },
+          },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionServiceUnavailableDependencyDown)
+  })
+
   it('非法草稿 patch / 不可编辑策略族 / 未知 key → 40000；不产生写操作', async () => {
     const h = createHarness()
     await expect(
@@ -1323,6 +1401,25 @@ describe('policy center · 读端点 service 层 admin realm 纵深', () => {
     await expect(h.service.getEffective({}, undefined, adminActor)).resolves.toBeDefined()
     await expect(h.service.listRevisions({}, adminActor)).resolves.toBeDefined()
     await expect(h.service.simulate({ matrix: false }, adminActor)).resolves.toBeDefined()
+  })
+
+  it('actor 缺 realm / realm=null → 40105（不再默认 admin）', async () => {
+    const h = createHarness()
+    const actors = [
+      { userId: 'admin-user', userName: 'admin-user' },
+      { userId: 'admin-user', userName: 'admin-user', realm: null },
+    ]
+    for (const actor of actors) {
+      await expect(h.service.getEffective({}, undefined, actor)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionNoAccessPermission,
+      )
+      await expect(h.service.listRevisions({}, actor)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionNoAccessPermission,
+      )
+      await expect(h.service.simulate({ matrix: false }, actor)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionNoAccessPermission,
+      )
+    }
   })
 })
 

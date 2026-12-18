@@ -58,6 +58,17 @@ export const WalnutAdminAuthAuditEvent = {
   /** 端级策略变更（who / which clientType / why / before-after version） */
   POLICY_UPDATE: 'policy_update',
   /**
+   * AUTH-SEC-04：用户自助切换当前角色（SWITCH）。字段：userId / actorId / realm /
+   * clientType / sessionId；meta.fromRoleId / toRoleId / requestedRoleId（失败时只有
+   * fromRoleId / requestedRoleId / errorName，不记录 token / PII）。
+   */
+  ROLE_SWITCH: 'role_switch',
+  /**
+   * AUTH-SEC-04：用户自助切换角色模式（combinable / switchable）。字段同上；
+   * meta.fromRoleMode / toRoleMode / requestedRoleMode（失败时带 errorName）。
+   */
+  ROLE_MODE_SWITCH: 'role_mode_switch',
+  /**
    * 2B：管理端对高角色目标的敏感操作（step-up 通过 / 拒绝、改密 / 清密 /
    * 锁屏重置 / 禁用 / 删除）。字段：actorId / targetUserId / reason / meta.operation。
    * 不记录 secret / 口令 / 验证码。
