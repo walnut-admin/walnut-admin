@@ -514,6 +514,10 @@ export class Keyring<K extends StorageKey = CryptoKey> {
         throw toStorageError(error, 'keyring-retire')
       }
       if (persisted) {
+        // 已退役的 raw key 不再使用：落盘成功后立即零化，避免旧快照/外部引用继续可用。
+        for (const entry of state.keys) {
+          if (entry.kid === kid && entry.key instanceof Uint8Array) zeroizeBytes(entry.key)
+        }
         this.stateValue = next
         return
       }
@@ -545,9 +549,14 @@ export class Keyring<K extends StorageKey = CryptoKey> {
 
   /**
    * Drop all in-memory key handles. The keyring becomes unusable; persistent
-   * state is untouched. Call after retiring keys / closing the vault.
+   * state is untouched. Raw `Uint8Array` keys are best-effort zeroized in place
+   * before dropping references (Web `CryptoKey` is non-extractable, so dropping
+   * the handle is all JS can do). Call on logout / app hide / vault close.
    */
   clearMemory(): void {
+    for (const entry of this.stateValue.keys) {
+      if (entry.key instanceof Uint8Array) zeroizeBytes(entry.key)
+    }
     this.stateValue = {
       revision: this.stateValue.revision,
       currentKid: this.stateValue.currentKid,

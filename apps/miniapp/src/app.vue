@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import type { App } from 'weapp-vite/json'
 import { defineAppJson } from 'weapp-vite/json'
-import { onLaunch, onShow, onThemeChange } from 'wevu'
+import { onHide, onLaunch, onShow, onThemeChange } from 'wevu'
 import { getAccessToken } from '@/api/auth-token'
 import { initI18n } from '@/i18n'
 import { applyTabBarTexts } from '@/i18n/app-chrome'
 import { handleSystemThemeChange, initTheme } from '@/i18n/theme'
 import { initNavigation, refreshNavigationIfStale, syncCustomTabBar } from '@/navigation/navigation'
 import { getCurrentRoute, reLaunchToLogin, shouldRedirectToLogin } from '@/pages/login/guard'
-import { prepareStorageVault } from '@/utils/storage-crypto'
+import {
+  closeStorageVaultMemory,
+  prepareStorageVault,
+  rotateStorageVaultIfDue,
+} from '@/utils/storage-crypto'
 // 构建期页面真源（方案 C）：**必须用相对路径** —— defineAppJson 的宏求值阶段由 Node
 // 直接执行 registry，`@/` 别名会 UNRESOLVED_IMPORT（调研 §2.7 实测）。
 import { APP_PAGE_REGISTRY, APP_TAB_PAGES } from './app-page-registry'
@@ -76,6 +80,10 @@ onLaunch(() => {
 })
 
 onShow(() => {
+  // 冷启动 / 回前台：重新预热（onHide 已零化内存 keyring）；根密钥到期则轮换并重加密凭据。
+  void prepareStorageVault().then((ready) => {
+    if (ready) void rotateStorageVaultIfDue()
+  })
   // 重新应用一次 chrome：从后台回前台 / reLaunch 之后，当前页的导航栏与 tabBar
   // 需要按用户偏好重刷（theme.json 只跟系统主题走）。custom 模式下这里会把最新投影 /
   // 语言 / 主题推给当前页的 custom-tab-bar。
@@ -92,6 +100,11 @@ onShow(() => {
     // 用 guard 的统一入口：它会先清 keep-alive，避免上一个会话的页面缓存带进下一次登录。
     reLaunchToLogin()
   }
+})
+
+onHide(() => {
+  // 进入后台：零化 keyring 内存 raw key + 清明文缓存（磁盘 keyring 不变，下次 onShow 重新加载）。
+  closeStorageVaultMemory()
 })
 
 onThemeChange(({ theme }) => {
