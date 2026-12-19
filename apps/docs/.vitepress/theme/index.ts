@@ -24,6 +24,7 @@ export default {
     const initMermaid = () => {
       createMermaidRenderer({
         theme: isDark.value ? 'dark' : 'forest',
+        static: true,
       })
     }
 
