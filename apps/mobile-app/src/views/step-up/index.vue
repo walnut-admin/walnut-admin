@@ -9,16 +9,10 @@ import {
 } from '@/http/business/flows'
 
 /**
- * 40119（敏感操作 step-up）验证页（mobile-app）。
- *
- * Round7 P0：服务端不再接受「设备级 15 分钟授权后无票重放」。本页按 40119 `meta` 的
- * `level / operationType / challengeId / availableMethods` 采集验证码，调
- * `POST /security/sensitive/verify` 换一次性 `{ ticket, expiresAt }`；成功后结清
- * `StepUpPort`，runtime 自动带 `X-Sign-Ticket` 重放目标请求一次（消费即焚）。
- *
- * - 可用方式来自服务端（mfa → TOTP / 备用码；sms / email 先发码到安全身份）；
- * - 验证失败停留在本页可重试（challenge 不消费）；取消 / 返回 / 卸载 → false 不重放；
- * - 重放后仍 40119 → stepUp 预算耗尽，不再弹页、不再循环（需用户重新发起操作）。
+ * 40119 敏感 step-up 验证页（mobile-app）：按 meta 的 challengeId / availableMethods 采集验证码，
+ * 调 `POST /security/sensitive/verify` 换一次性 `{ ticket, expiresAt }` 交回 `StepUpPort`；
+ * runtime 带 `X-Sign-Ticket` 重放目标请求一次（消费即焚）。
+ * 验证失败留在本页可重试；取消 / 返回 / 卸载 → false；重放后仍 40119 不再循环。
  */
 
 type StepUpMethod = 'mfa' | 'sms' | 'email'

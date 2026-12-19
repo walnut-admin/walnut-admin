@@ -3,16 +3,10 @@ import type { StepUpResult } from '@walnut/request/types'
 import { parseSensitiveChallenge } from '@walnut/request/sensitive-challenge'
 
 /**
- * 40119（敏感操作 step-up）miniapp 接线：`StepUpPort` → `/pages/step-up/index` 验证页。
- *
- * Round7 P0：服务端不再接受「设备级 15 分钟授权后无票重放」。页面在 40119 的
- * `challengeId` 上采集验证码并调 `POST /security/sensitive/verify`，成功拿到一次性
- * `{ ticket, expiresAt }` 后 `resolve` 给 runtime；runtime 把 ticket 写进 `X-Sign-Ticket`
- * 并在签名之前加入 draft，随后重放目标请求**一次**（原子消费、消费即焚）。
- *
- * `meta` 非法 → 不弹页直接 null/取消（`false`）。取消 / 返回 / 卸载 → `false` 不重放；
- * 重放后仍 40119（重放/过期/绑定不符）→ stepUp 预算耗尽，不再弹页、不再循环。
- * 并发 40119 共享同一待决页面。
+ * 40119 敏感 step-up miniapp 接线：`StepUpPort` → `/pages/step-up/index` 验证页。
+ * 服务端不再接受设备级 15 分钟授权重放：页面用 40119 的 challengeId 换一次性
+ * `{ ticket, expiresAt }` 交回 runtime，runtime 在签名前写 `X-Sign-Ticket` 并重放一次（消费即焚）。
+ * meta 非法 / 取消 / 卸载 → false；重放后仍 40119 → 预算耗尽，不再弹页、不循环。
  */
 export const MINIAPP_STEP_UP_ROUTE = '/pages/step-up/index'
 export const MINIAPP_STEP_UP_TITLE = '二次验证'
