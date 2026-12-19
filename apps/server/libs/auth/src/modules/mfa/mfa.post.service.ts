@@ -1,4 +1,7 @@
-import type { IIdentityMfaPostVerification } from '@walnut-server/identity'
+import type {
+  IIdentityMfaPostVerification,
+  IIdentityMfaVerificationFactor,
+} from '@walnut-server/identity'
 import type { EntityManager } from 'typeorm'
 import { Injectable } from '@nestjs/common'
 import { AppTechCacheMfaService } from '@walnut-server/cache'
@@ -28,6 +31,7 @@ export class AuthMfaPostVerificationService implements IIdentityMfaPostVerificat
     userId: string,
     deviceId: string,
     em?: EntityManager,
+    factor?: IIdentityMfaVerificationFactor,
   ) {
     // trusted 写腿收进同一 PG 事务（与刷新轮换同提交/回滚）。`trusted=false` 不写设备信任
     // （旧实现会清掉既有信任）；只有 trusted=true 的本次第二因子证明才授予 30 天设备信任
@@ -60,6 +64,7 @@ export class AuthMfaPostVerificationService implements IIdentityMfaPostVerificat
     )
 
     // 第二因子验证通过（step-up）；放在轮换成功之后，失败不产生成功事件
+    const auditFactor = factor ?? 'unknown'
     this.authAuditService.emit({
       type: WalnutAdminAuthAuditEvent.MFA_VERIFY,
       outcome: 'success',
@@ -67,6 +72,9 @@ export class AuthMfaPostVerificationService implements IIdentityMfaPostVerificat
       deviceId,
       sessionId,
       reason: trusted ? 'trusted-device' : 'session-verified',
+      // 审计归因：此前只能从请求路径区分 TOTP / WebAuthn / 备用码；因子不是敏感值。
+      factor: auditFactor,
+      meta: { factor: auditFactor },
     })
 
     return rotated

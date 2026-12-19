@@ -164,7 +164,7 @@ export class SysUserMfaWebauthnController {
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Body() dto: SysUserMfaWebauthnRegisterVerifyDTO,
   ) {
-    return this.userMfaWebauthnService.verifyAndSaveRegistration(
+    const res = await this.userMfaWebauthnService.verifyAndSaveRegistration(
       user.userId,
       deviceId,
       dto.name,
@@ -172,6 +172,23 @@ export class SysUserMfaWebauthnController {
       // finish 腿原子消费 MFA_ENROLL 票
       { reauthToken: dto?.reauthToken ?? '', sessionId: user.sid ?? '' },
     )
+
+    // 纯 WebAuthn 绑定此前只有 options/verify 成功码与 DB 行、无专用审计；补增量事件。
+    // 只记因子与标识，不记录 credential id / 公钥 / 认证器数据。
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.MFA_CREDENTIAL_BIND,
+      outcome: 'success',
+      userId: user.userId,
+      realm: user.realm ?? null,
+      clientType: user.ct ?? null,
+      deviceId: deviceId === '' ? null : deviceId,
+      sessionId: user.sid ?? null,
+      reason: 'webauthn',
+      factor: 'webauthn',
+      meta: { factor: 'webauthn' },
+    })
+
+    return res
   }
 
   @Post('authenticate/options')
@@ -230,6 +247,19 @@ export class SysUserMfaWebauthnController {
         clientType: metricClientType,
         factor: 'webauthn',
         success: false,
+      })
+      // 认证器验证失败留痕（含因子；不含 challenge / 签名 / 凭据材料）。
+      this.authAuditService.emit({
+        type: WalnutAdminAuthAuditEvent.MFA_VERIFY,
+        outcome: 'failure',
+        userId: user.userId,
+        realm: user.realm ?? null,
+        clientType: user.ct ?? null,
+        deviceId: deviceId === '' ? null : deviceId,
+        sessionId: user.sid ?? null,
+        factor: 'webauthn',
+        reason: 'verify-failed',
+        meta: { factor: 'webauthn' },
       })
       throw error
     }

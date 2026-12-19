@@ -45,7 +45,12 @@ export class AuthMfaService {
     deviceId: string,
     em?: EntityManager,
   ) {
-    const proof = await this.cacheMfaService.consumeVerificationTicket(userId, deviceId, sessionId)
+    // 票据同时携带因子标签（TOTP / WebAuthn 绑定成功后签发），用于 mfa_verify 审计归因。
+    const proof = await this.cacheMfaService.consumeVerificationTicketProof(
+      userId,
+      deviceId,
+      sessionId,
+    )
 
     if (!proof) {
       throw new WalnutAdminExceptionMfaVerifyFailed()
@@ -72,6 +77,7 @@ export class AuthMfaService {
       userId,
       deviceId,
       em,
+      proof.factor,
     )
   }
 }

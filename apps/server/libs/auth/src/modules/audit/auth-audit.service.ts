@@ -34,6 +34,8 @@ export const WalnutAdminAuthAuditEvent = {
   SESSION_REVOKE_ALL: 'session_revoke_all',
   /** 第二因子验证通过（step-up） */
   MFA_VERIFY: 'mfa_verify',
+  /** 用户自助绑定 MFA 凭证（TOTP / WebAuthn passkey；只记因子与标识，不记录 secret / 公钥 / 备用码） */
+  MFA_CREDENTIAL_BIND: 'mfa_credential_bind',
   /** 用户自助解绑 MFA 凭证（如 WebAuthn passkey） */
   MFA_CREDENTIAL_UNBIND: 'mfa_credential_unbind',
   /** 用户自助重新生成 TOTP 备用码（旧码立即失效；只记标识，不记录备用码 / 验证码） */
@@ -75,6 +77,12 @@ export const WalnutAdminAuthAuditEvent = {
    */
   ADMIN_SENSITIVE: 'admin_sensitive',
   /**
+   * 敏感操作前的再认证（旧口令 OPAQUE / 绑定 OTP）。成功与失败都记录：
+   * userId / realm / clientType / deviceId / sessionId / reason（`opaque-reauth` / `otp-reauth`）/ factor；
+   * 不记录口令、OTP 验证码、再认证票据原文或错误详情。
+   */
+  REAUTH_VERIFY: 'reauth_verify',
+  /**
    * 扫码 / 本机桌面端一键登录（login intent）生命周期（计划 §2.11）。
    * 字段：kind / intentRef / clientType / outcome / reason；`intentRef` 是
    * `sha256(handle)` 前 12 个十六进制字符，用于把 create → attach → consume 串起来，
@@ -92,6 +100,18 @@ export const WalnutAdminAuthAuditEvent = {
 
 export type IWalnutAdminAuthAuditEventType =
   (typeof WalnutAdminAuthAuditEvent)[keyof typeof WalnutAdminAuthAuditEvent]
+
+/**
+ * 审计因子标签：MFA 三类（与 observability `AUTH_MFA_VERIFY_FACTORS` 同值集）+ 再认证的两条
+ * 证明通道（旧口令 / OTP）+ `unknown`（旧票据 / 无法判定）。
+ */
+export type IWalnutAdminAuthAuditFactor =
+  | 'totp'
+  | 'webauthn'
+  | 'backup_code'
+  | 'password'
+  | 'otp'
+  | 'unknown'
 
 export interface IWalnutAdminAuthAuditEvent {
   type: IWalnutAdminAuthAuditEventType
@@ -123,6 +143,11 @@ export interface IWalnutAdminAuthAuditEvent {
   intentRef?: string | null
   /** 枚举原因（trigger / revokeReason / keepCurrent 等） */
   reason?: string | null
+  /**
+   * MFA 因子标签：`mfa_verify` 必带（TOTP / WebAuthn / 备用码）；绑定 / 解绑 / 备用码重生成
+   * 等事件也写同一字段（仍保留各自 meta.factor 以兼容既有消费者）。不是敏感值。
+   */
+  factor?: IWalnutAdminAuthAuditFactor | null
   /** 额外结构化字段（不能含 token / 验证码 / PII） */
   meta?: Record<string, unknown>
 }

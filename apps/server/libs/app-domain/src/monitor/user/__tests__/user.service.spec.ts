@@ -1,18 +1,15 @@
 import type { EntityManager } from 'typeorm'
-import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { WalnutAdminExceptionNoAccessPermission } from '@walnut-server/exceptions/business/auth'
 import { describe, expect, it, vi } from 'vitest'
-import { AppMonitorUserService } from '../user.service'
+import { AppMonitorUserService, monitorUnboundVisitorId } from '../user.service'
 
 /**
- * 心跳 upsert 的**行键归属**+ **visitorId 校验口径**（收尾）。
- * 行键：改造前是**请求体**的 visitorId，写进行里的 deviceId 来自 Cookie —— 于是「把别人的 visitorId 塞进 body」= 把别人那一行的 device_id 改成自己的设备（还能顺手覆盖 focus / left / currentRouter / user_id）。现在行键是服务端解析的 deviceId（入参）。
- * visitorId 校验：用 `HMAC(visitorId) === deviceId`（可计算），但 B5 把 deviceId 改成**服务端随机签发**后该等式对真实客户端**恒假** ⇒ 每次心跳被自己拒成 40099。现在照 wire DTO 注释本来的口径改「与**本设备已存行**的 visitor_id 比」：
- * 行不存在（首写）⇒ 放行，以请求里的 visitorId 落库；行存在且不同 ⇒ 40099，且**不写库**。
- * 负对照（改下面任一处，用例会红）：
- * 把 filter 改回 `{ visitorId }`（第 1 例）；
- * 删掉「已存行不同即拒」那段（第 2 例）；把首写也一律拒绝（第 3 例）；
- * 把 `delete updatePayload.deviceId` 那行删掉（第 4 例）。
+ * 心跳 upsert：行键 = 服务端 deviceId；visitorId 兼容口径（round3 40099 根因修复）。
+ * 旧口径「已存行指纹不同 / 指纹属于另一台设备 → 40099」会让同一指纹在清 cookie / 新上下文 /
+ * 并发首写后的心跳永久失败。新口径：已有行保留原值；空闲指纹首写；指纹被占 / 23505 →
+ * `unbound-device:<deviceId>` 占位值建行（不抢旧行、不 40099）。
+ * 负对照：把 filter 改回 `{ visitorId }`；把指纹不同/被占改回 40099；删掉 23505 回落占位值；
+ * 删掉空 deviceId no-op；删掉 `delete updatePayload.deviceId`。
  */
 
 const DEVICE_ID = `d1_${'b'.repeat(32)}`
@@ -117,20 +114,19 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
     expect(calls[0]?.update.visitorId).toBe(VISITOR_ID)
   })
 
-  it('已存行的指纹与 body 不一致 ⇒ 40099，且**不写库**', async () => {
-    // 这台设备第一次心跳就登记了 VISITOR_ID；第二次带别人的指纹 ⇒ 拒
+  it('已存行的指纹与 body 不一致 ⇒ 不 40099、不回写 visitorId，仍更新状态', async () => {
+    // 这台设备第一次心跳登记了 VISITOR_ID；后续指纹漂移 / 多上下文共享指纹不再拒心跳。
     const { service, calls } = createService({ boundVisitorId: VISITOR_ID })
 
-    const error = await service
-      .updateState(DEVICE_ID, { visitorId: ATTACKER_VISITOR_ID, focus: true }, EM)
-      .then(
-        () => null,
-        (e: unknown) => e,
-      )
+    await expect(
+      service.updateState(DEVICE_ID, { visitorId: ATTACKER_VISITOR_ID, focus: true }, EM),
+    ).resolves.toBe(true)
 
-    expect(error).toBeInstanceOf(WalnutAdminExceptionRequestDataError)
-    // 拒绝必须发生在写库之前（负对照：这里必须是零调用）
-    expect(calls).toHaveLength(0)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.filter).toEqual({ deviceId: DEVICE_ID })
+    // 已存 visitorId 保持原值：请求体里的不同指纹不得覆盖（也避免撞唯一约束）
+    expect(calls[0]?.update).not.toHaveProperty('visitorId')
+    expect(calls[0]?.update).toMatchObject({ focus: true, deviceId: DEVICE_ID })
   })
 
   it('已存行的指纹与 body 一致 ⇒ 正常 upsert（真实客户端的心跳）', async () => {
@@ -247,21 +243,26 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
     }
   })
 
-  it('visitorId 已绑定另一台真实设备 ⇒ 40099，不接管、不写库', async () => {
+  it('visitorId 已绑定另一台真实设备 ⇒ 不接管旧行，用占位值建本设备行（不 40099）', async () => {
     const h = createService({
       visitorRow: { id: 'other-row', visitorId: VISITOR_ID, deviceId: OTHER_DEVICE_ID },
     })
 
-    const error = await h.service
-      .updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM)
-      .then(
-        () => null,
-        (e: unknown) => e,
-      )
+    await expect(
+      h.service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM),
+    ).resolves.toBe(true)
 
-    expect(error).toBeInstanceOf(WalnutAdminExceptionRequestDataError)
     expect(h.adoptPhantomRow).not.toHaveBeenCalled()
-    expect(h.findOneAndUpdate).not.toHaveBeenCalled()
+    expect(h.findOneAndUpdate).toHaveBeenCalledOnce()
+    expect(h.calls[0]?.filter).toEqual({ deviceId: DEVICE_ID })
+    expect(h.calls[0]?.update).toMatchObject({
+      deviceId: DEVICE_ID,
+      visitorId: monitorUnboundVisitorId(DEVICE_ID),
+      focus: true,
+    })
+    // 心跳后续的手腿照常执行（last_active_at / 设备 active 不再因指纹停更）
+    expect(h.updateUserDeviceLastActiveAt).toHaveBeenCalledWith(DEVICE_ID, undefined, EM)
+    expect(h.updateDeviceActive).toHaveBeenCalledWith(DEVICE_ID, true, EM)
   })
 
   it('并发收养失败但本设备已被并发请求落地 ⇒ 交给普通 upsert 更新，不重复 insert', async () => {
@@ -280,9 +281,11 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
     expect(h.adoptPhantomRow).toHaveBeenCalledOnce()
     expect(h.findOneAndUpdate).toHaveBeenCalledOnce()
     expect(h.calls[0]?.filter).toEqual({ deviceId: DEVICE_ID })
+    // 并发落地的那一行保留它自己的 visitorId；本次请求不回写
+    expect(h.calls[0]?.update).not.toHaveProperty('visitorId')
   })
 
-  it('并发收养失败且幽灵行被别的设备抢先收养 ⇒ 40099，不插入撞唯一键', async () => {
+  it('并发收养失败且幽灵行被别的设备抢先收养 ⇒ 用占位值建行，不 40099、不撞唯一键', async () => {
     const h = createService({
       visitorRow: { id: 'phantom-row', visitorId: VISITOR_ID, deviceId: '' },
       adoptResult: null,
@@ -295,15 +298,58 @@ describe('appMonitorUserService.updateState：行键是服务端 deviceId（B6�
         deviceId: OTHER_DEVICE_ID,
       })
 
-    const error = await h.service
-      .updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM)
-      .then(
-        () => null,
-        (e: unknown) => e,
-      )
+    await expect(
+      h.service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM),
+    ).resolves.toBe(true)
 
-    expect(error).toBeInstanceOf(WalnutAdminExceptionRequestDataError)
-    expect(h.findOneAndUpdate).not.toHaveBeenCalled()
+    expect(h.adoptPhantomRow).toHaveBeenCalledOnce()
+    expect(h.findOneAndUpdate).toHaveBeenCalledOnce()
+    expect(h.calls[0]?.update).toMatchObject({
+      deviceId: DEVICE_ID,
+      visitorId: monitorUnboundVisitorId(DEVICE_ID),
+    })
+  })
+
+  it('并发首写撞 uq_monitor_visitor（23505）⇒ 占位值重试一次，心跳不失败', async () => {
+    const h = createService()
+    h.findOneAndUpdate
+      .mockRejectedValueOnce(Object.assign(new Error('duplicate key'), { code: '23505' }))
+      .mockResolvedValueOnce({ id: 'spec-row', userId: null, left: false })
+
+    await expect(
+      h.service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM),
+    ).resolves.toBe(true)
+
+    expect(h.findOneAndUpdate).toHaveBeenCalledTimes(2)
+    // 第一次带真实指纹（撞唯一键被拒）；重试改用本设备占位值。
+    expect(h.findOneAndUpdate.mock.calls[0]?.[1]).toMatchObject({ visitorId: VISITOR_ID })
+    expect(h.findOneAndUpdate.mock.calls[1]?.[1]).toMatchObject({
+      visitorId: monitorUnboundVisitorId(DEVICE_ID),
+      focus: true,
+    })
+    expect(h.updateUserDeviceLastActiveAt).toHaveBeenCalledWith(DEVICE_ID, undefined, EM)
+  })
+
+  it('非唯一键错误（23505 之外）原样抛出，不吞异常', async () => {
+    const h = createService()
+    h.findOneAndUpdate.mockRejectedValueOnce(Object.assign(new Error('db down'), { code: '57P01' }))
+
+    await expect(
+      h.service.updateState(DEVICE_ID, { visitorId: VISITOR_ID, focus: true }, EM),
+    ).rejects.toThrow('db down')
+    expect(h.findOneAndUpdate).toHaveBeenCalledOnce()
+  })
+
+  it('visitorId 缺失 ⇒ 写设备占位值，不因 NOT NULL 失败', async () => {
+    const h = createService()
+
+    await expect(h.service.updateState(DEVICE_ID, { focus: true }, EM)).resolves.toBe(true)
+
+    expect(h.calls[0]?.update).toMatchObject({
+      deviceId: DEVICE_ID,
+      visitorId: monitorUnboundVisitorId(DEVICE_ID),
+      focus: true,
+    })
   })
 })
 

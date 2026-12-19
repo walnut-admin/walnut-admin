@@ -14,6 +14,7 @@ import {
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
 import {
   AUTH_REAUTH_OPERATION,
+  AuthAuditService,
   AuthCookieService,
   AuthOpaqueCoreService,
   AuthOpaqueLoginService,
@@ -27,6 +28,7 @@ import {
   OtpSettingService,
   resolveClientTransportFacts,
   shouldExposeRefreshTokenInBody,
+  WalnutAdminAuthAuditEvent,
 } from '@walnut-server/auth'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
 import { IWalnutAdminConstAppSettingAuthOpaqueKeys } from '@walnut-server/const/app/setting'
@@ -104,7 +106,34 @@ export class AuthOpaqueUserController {
     private readonly signoutService: AuthSignoutService,
     private readonly logAuthSharedService: SysLogAuthSharedService,
     @Optional() private readonly authOpaqueLoginService?: AuthOpaqueLoginService,
+    // 再认证（旧口令 / OTP）成功与失败审计；纯单测可不装配。
+    @Optional() private readonly authAuditService?: AuthAuditService,
   ) {}
+
+  /**
+   * 再认证审计：成功 / 失败都记录（失败 = 旧口令错 / OTP 错，此前只有异常日志）。
+   * 只记标识、因子与原因枚举；口令、验证码、票据原文、错误详情都不进事件。
+   */
+  private emitReauthAudit(
+    user: IWalnutAdminAccessTokenPayload,
+    deviceId: string,
+    outcome: 'success' | 'failure',
+    reason: 'opaque-reauth' | 'otp-reauth',
+    factor: 'password' | 'otp',
+  ) {
+    this.authAuditService?.emit({
+      type: WalnutAdminAuthAuditEvent.REAUTH_VERIFY,
+      outcome,
+      userId: user.userId,
+      realm: user.realm ?? null,
+      clientType: user.ct ?? null,
+      deviceId: deviceId === '' ? null : deviceId,
+      sessionId: user.sid ?? null,
+      reason,
+      factor,
+      meta: { factor },
+    })
+  }
 
   @Post('login/start')
   @HttpCode(HttpStatus.OK)
@@ -485,16 +514,23 @@ export class AuthOpaqueUserController {
     @WalnutTxSession() ctx: WalnutTxContext,
     @Body() dto: AuthOpaqueReauthFinishDTO,
   ) {
-    return this.authPasswordService.finishReauth(
-      user.userId,
-      user.userName,
-      dto.finish,
-      deviceId,
-      user.sid ?? '',
-      // 签发时不声明目标操作：兼容旧客户端，首次 register/change-password start 时绑定
-      undefined,
-      ctx.em,
-    )
+    try {
+      const res = await this.authPasswordService.finishReauth(
+        user.userId,
+        user.userName,
+        dto.finish,
+        deviceId,
+        user.sid ?? '',
+        // 签发时不声明目标操作：兼容旧客户端，首次 register/change-password start 时绑定
+        undefined,
+        ctx.em,
+      )
+      this.emitReauthAudit(user, deviceId, 'success', 'opaque-reauth', 'password')
+      return res
+    } catch (error) {
+      this.emitReauthAudit(user, deviceId, 'failure', 'opaque-reauth', 'password')
+      throw error
+    }
   }
 
   @Post('reauth/otp/send')
@@ -545,15 +581,22 @@ export class AuthOpaqueUserController {
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @Body() dto: AuthOpaqueReauthOtpVerifyDTO,
   ) {
-    return this.authPasswordService.verifyReauthOtp(
-      user.userId,
-      dto.type,
-      dto.verifyCode,
-      deviceId,
-      user.sid ?? '',
-      // 同 reauth/finish：操作由后续 start 腿绑定
-      undefined,
-    )
+    try {
+      const res = await this.authPasswordService.verifyReauthOtp(
+        user.userId,
+        dto.type,
+        dto.verifyCode,
+        deviceId,
+        user.sid ?? '',
+        // 同 reauth/finish：操作由后续 start 腿绑定
+        undefined,
+      )
+      this.emitReauthAudit(user, deviceId, 'success', 'otp-reauth', 'otp')
+      return res
+    } catch (error) {
+      this.emitReauthAudit(user, deviceId, 'failure', 'otp-reauth', 'otp')
+      throw error
+    }
   }
 
   // ─── 忘记口令（匿名 OTP → OPAQUE 重置） ──────────────────────────────

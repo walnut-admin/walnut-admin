@@ -268,7 +268,7 @@ export class SysUserMfaTotpService {
     // / -A：ticket 只服务于**首次开启**的收尾；已配置账号换绑不签发
     if (firstSetup && !isNil(enroll.sessionId) && enroll.sessionId !== '') {
       registerAfterCommitHook(async () => {
-        await this.cacheMfaService.setVerificationTicket(userId, deviceId, enroll.sessionId)
+        await this.cacheMfaService.setVerificationTicket(userId, deviceId, enroll.sessionId, 'totp')
       })
     }
 
@@ -499,6 +499,8 @@ export class SysUserMfaTotpService {
       user.userId,
       deviceId,
       em,
+      // 审计归因：verifyTotpOrBackupCode 的实际命中因子（备用码不授予设备信任，见上）
+      factor === 'backup' ? 'backup_code' : 'totp',
     )
   }
 

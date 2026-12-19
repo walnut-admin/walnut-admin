@@ -307,7 +307,12 @@ export class SysUserMfaWebauthnService {
 
     // / -A：ticket 只服务于首次开启的收尾（失败已在上方抛出）
     if (firstSetup && !isNil(enroll.sessionId) && enroll.sessionId !== '') {
-      await this.cacheMfaService.setVerificationTicket(userId, deviceId, enroll.sessionId)
+      await this.cacheMfaService.setVerificationTicket(
+        userId,
+        deviceId,
+        enroll.sessionId,
+        'webauthn',
+      )
     }
 
     return true
@@ -437,6 +442,7 @@ export class SysUserMfaWebauthnService {
       user.userId,
       deviceId,
       em,
+      'webauthn',
     )
   }
 }

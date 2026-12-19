@@ -5,7 +5,7 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, UpdateDateColum
  *
  * - 时间戳改名为 first_visit_at / last_active_at（无 created_at / updated_at），
  *   分别用 CreateDateColumn / UpdateDateColumn（改名映射）。
- * - visitor_id 按 Q2 定案补 UNIQUE（一访客一行）。
+ * - visitor_id 按 Q2 定案补 UNIQUE（一访客一行）；round3 起是设备画像：撞指纹的新设备写 `unbound-device:<deviceId>` 占位值。
  * - user_id / device_id 松引用（访客监测独立于用户/设备生命周期），不建 FK。
  * - 属性名 `left` 保持原样，列名避保留字（LEFT）改名 is_left（phase2 2.1）。
  * - focus 的 DDL 默认按文档 false 落（schema 里是 default true，差异已在交付报告登记）。

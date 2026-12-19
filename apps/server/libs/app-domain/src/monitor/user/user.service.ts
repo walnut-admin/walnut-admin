@@ -4,7 +4,6 @@ import { Injectable, Logger } from '@nestjs/common'
 
 import type { AppMonitorUserEntity } from './entity/monitor-user.entity'
 import { AuthRefreshSharedService, AuthSignoutService } from '@walnut-server/auth'
-import { WalnutAdminExceptionRequestDataError } from '@walnut-server/exceptions/base/400'
 import { SysUserDeviceRepositoryService } from '@walnut-server/identity'
 import {
   DataScopeService,
@@ -18,6 +17,34 @@ import { AppMonitorUserBasicRepository } from './user.basic.repository'
 
 function isBlankDeviceId(deviceId: string | null | undefined): boolean {
   return deviceId === null || deviceId === undefined || deviceId.trim() === ''
+}
+
+/**
+ * 指纹占位值前缀：visitor_id 列是 NOT NULL + 全局唯一（uq_monitor_visitor）。
+ * 同一指纹可以合法地出现在多个「设备身份」上（清 cookie / 换隐私窗口 / 并发首写：
+ * FingerprintJS 的 visitorId 是浏览器特征摘要，不会随 DEVICE_ID 重置而改变），
+ * 但唯一约束只允许一行持有真实指纹。后来者不能抢别人的行（会跨设备篡改监控数据），
+ * 也不该因此心跳永远 40099 —— 于是用本设备专属的占位值建自己的行。
+ * 占位值不是真实指纹：管理端按 visitorId 过滤时只命中首次登记的那台设备；
+ * 彻底修复（允许 visitor_id 非唯一 / 可空）需要 DB migration，本轮不改 schema。
+ */
+export const MONITOR_UNBOUND_VISITOR_PREFIX = 'unbound-device:'
+
+export function monitorUnboundVisitorId(deviceId: string): string {
+  return `${MONITOR_UNBOUND_VISITOR_PREFIX}${deviceId}`
+}
+
+function isPgUniqueViolation(error: unknown): boolean {
+  const candidate = error as { code?: string; driverError?: { code?: string } } | null | undefined
+
+  return candidate?.code === '23505' || candidate?.driverError?.code === '23505'
+}
+
+interface IVisitorBindingResolution {
+  /** 已收养的历史空 deviceId 幽灵行；非 null 时 updateState 直接用它，不再 upsert。 */
+  adopted: AppMonitorUserEntity | null
+  /** 本次 upsert 写入的 visitorId；null = 已有行保留原 visitorId（不从请求体回写）。 */
+  visitorId: string | null
 }
 
 /**
@@ -44,15 +71,15 @@ export class AppMonitorUserService {
   ) {}
 
   /**
-   * @description main service to update user state（心跳 upsert）
-   * 行键 = 服务端从签名 Cookie 解析的 deviceId（请求体 visitorId 只作校验，已存行不一致 → 40099 不写库）。
-   * 空/纯空白 deviceId（device/initial 前匿名心跳）直接返回 false，不查库不写库，避免写出幽灵行占住 uq_monitor_visitor；
-   * 历史空 deviceId 幽灵行在真实 deviceId 到达时由 resolveVisitorRowBeforeInsert 条件收养（行键仍为 deviceId）。
+   * 心跳 upsert：行键 = 服务端从 Cookie 解析的 deviceId；visitorId 只作设备画像，不再让心跳 40099。
+   * 根因（round2）与现口径（已有行保留原值 / 指纹被占或撞 23505 用 `unbound-device:<deviceId>`
+   * 占位值建行 / 幽灵行仍收养）见 report 与 docs/shared/device.md；空 deviceId 直接 false 不读不写。
    */
   async updateState(
     deviceId: string,
     // `visitorId`（原始指纹）已从 AppMonitorUserDTOBase 摘出（响应面不再回显）——
-    // B6 起它是**校验字段**而不是行键，在交叉类型里显式声明，契约不藏在基座里。
+    // 在交叉类型里显式声明，契约不藏在基座里；round3 起只在首写登记 / 收养幽灵行时使用，
+    // 已有行不因请求体里的指纹不同而拒绝或回写（见方法注释）。
     dto: Partial<AppMonitorUserDTOBase> & { visitorId?: string },
     em: EntityManager,
   ) {
@@ -74,7 +101,8 @@ export class AppMonitorUserService {
       updatePayload.userId = null
     }
 
-    const visitorId = dto.visitorId
+    const visitorId =
+      typeof dto.visitorId === 'string' && dto.visitorId.trim() !== '' ? dto.visitorId : undefined
 
     // 请求体不得携带 deviceId（wire 层已摘除；这里再挡一次，防止将来谁把字段加回 DTO）
     // —— 行键与写值只有一个真源：入参 deviceId（= 签名 Cookie 解析结果）。
@@ -82,33 +110,51 @@ export class AppMonitorUserService {
 
     let doc: AppMonitorUserEntity | null = null
 
-    // visitorId 只作校验，判据落在「这台设备已经登记过哪个指纹」—— 行键是不可伪造的
-    // deviceId，而 B5 之后指纹与身份之间没有可计算关系，没有比「已存行」更硬的判据。
-    // 首写放行（登记），之后不一致即受控 40099，且**不写库**。
     if (!isNil(visitorId)) {
       const boundRow = await this.appMonitorUserRepoService.findFirstByDeviceId(deviceKey, em)
 
-      if (boundRow !== null && boundRow.visitorId !== visitorId) {
-        throw new WalnutAdminExceptionRequestDataError(
-          `monitor state visitorId does not belong to this device (device ${deviceKey} is already bound to another visitorId)`,
-        )
-      }
+      if (boundRow !== null) {
+        // 已有行：保留首次登记的 visitorId（指纹漂移 / 多设备身份共享指纹都只更新状态）。
+        delete updatePayload.visitorId
+      } else {
+        const resolved = await this.resolveVisitorBinding(visitorId, deviceKey, updatePayload, em)
 
-      // 本设备还没有行：先收敛 visitorId 的既有归属（历史幽灵行可收养，别的设备的行拒绝接管）。
-      if (boundRow === null) {
-        doc = await this.resolveVisitorRowBeforeInsert(visitorId, deviceKey, updatePayload, em)
+        if (resolved.adopted !== null) {
+          doc = resolved.adopted
+        } else if (resolved.visitorId === null) {
+          // 并发请求已为本设备落地行：交给普通 upsert 更新，不回写 visitorId。
+          delete updatePayload.visitorId
+        } else {
+          updatePayload.visitorId = resolved.visitorId
+        }
       }
+    } else {
+      // 列 NOT NULL + 全局唯一：缺指纹时写设备占位值（正常客户端恒带 visitorId，这里兜底）。
+      updatePayload.visitorId = monitorUnboundVisitorId(deviceKey)
     }
 
     if (doc === null) {
-      // update doc（nil 值剔除；auth=false 的 userId 清零在上面显式补回）
-      // 行键 = deviceId（服务端解析）；visitorId 已过归属校验，随首行登记落库。
-      doc = await this.appMonitorUserRepoService.findOneAndUpdate(
-        { deviceId: deviceKey },
-        { ...updatePayload, deviceId: deviceKey },
-        { upsert: true },
-        em,
-      )
+      const upsert = async (payload: Record<string, unknown>) =>
+        this.appMonitorUserRepoService.findOneAndUpdate(
+          { deviceId: deviceKey },
+          { ...payload, deviceId: deviceKey },
+          { upsert: true },
+          em,
+        )
+
+      try {
+        // update doc（nil 值剔除；auth=false 的 userId 清零在上面显式补回）
+        // 行键 = deviceId（服务端解析）。
+        doc = await upsert(updatePayload)
+      } catch (error) {
+        // 并发首写同一 visitorId：两路都在归属检查时看到「指纹空闲」，一路 insert 撞
+        // uq_monitor_visitor（23505）。不把正常心跳判成 40000/40099，改用占位值重试一次。
+        const fallback = monitorUnboundVisitorId(deviceKey)
+        if (!isPgUniqueViolation(error) || updatePayload.visitorId === fallback) {
+          throw error
+        }
+        doc = await upsert({ ...updatePayload, visitorId: fallback })
+      }
     }
 
     if (!doc) {
@@ -126,30 +172,28 @@ export class AppMonitorUserService {
   }
 
   /**
-   * 真实 deviceId 首次到达且本设备无行：无 visitor 行返回 null；历史空 deviceId 幽灵行条件收养；
-   * 已绑定别的真实设备 → 40099。收养并发未命中时重读归属：本设备已落地交给 upsert，
-   * 被别的设备抢先收养仍 → 40099，避免直接 insert 撞 uq_monitor_visitor。
+   * 本设备无行时决定首行 visitorId：空闲用真实值；历史空 deviceId 幽灵行条件收养；
+   * 已属另一真实设备 / 并发争夺失败 → 本设备占位值（不 40099、不抢旧行）。
+   * 并发已落地本设备行时返回 visitorId:null（交给 upsert 保留原值）。
    */
-  private async resolveVisitorRowBeforeInsert(
+  private async resolveVisitorBinding(
     visitorId: string,
     deviceId: string,
     updatePayload: Record<string, unknown>,
     em: EntityManager,
-  ): Promise<AppMonitorUserEntity | null> {
+  ): Promise<IVisitorBindingResolution> {
     const visitorRow = await this.appMonitorUserRepoService.findFirstByVisitorId(visitorId, em)
 
     if (visitorRow === null) {
-      return null
+      return { adopted: null, visitorId }
+    }
+
+    if (!isBlankDeviceId(visitorRow.deviceId)) {
+      // 指纹属于另一台真实设备：不接管旧行，也不拒绝本设备心跳 —— 用占位值建自己的行。
+      return { adopted: null, visitorId: monitorUnboundVisitorId(deviceId) }
     }
 
     const adoptPayload = { ...updatePayload, visitorId } as Partial<AppMonitorUserEntity>
-
-    if (!isBlankDeviceId(visitorRow.deviceId)) {
-      throw new WalnutAdminExceptionRequestDataError(
-        `monitor state visitorId does not belong to this device (visitorId is already bound to another device)`,
-      )
-    }
-
     const adopted = await this.appMonitorUserRepoService.adoptPhantomRow(
       visitorRow.id,
       visitorId,
@@ -159,42 +203,39 @@ export class AppMonitorUserService {
     )
 
     if (adopted !== null) {
-      return adopted
+      return { adopted, visitorId }
     }
 
     // 条件更新未命中：幽灵行在两读之间被并发心跳改写了，按最新状态重新收敛。
     const racedBoundRow = await this.appMonitorUserRepoService.findFirstByDeviceId(deviceId, em)
 
     if (racedBoundRow !== null) {
-      if (racedBoundRow.visitorId !== visitorId) {
-        throw new WalnutAdminExceptionRequestDataError(
-          `monitor state visitorId does not belong to this device (device ${deviceId} is already bound to another visitorId)`,
-        )
-      }
-
-      return null
+      // 本设备已被并发请求落地：保留它的 visitorId，交给 upsert 更新其余字段。
+      return { adopted: null, visitorId: null }
     }
 
     const racedVisitorRow = await this.appMonitorUserRepoService.findFirstByVisitorId(visitorId, em)
 
     if (racedVisitorRow === null) {
-      return null
+      return { adopted: null, visitorId }
     }
 
     if (!isBlankDeviceId(racedVisitorRow.deviceId)) {
-      throw new WalnutAdminExceptionRequestDataError(
-        `monitor state visitorId does not belong to this device (visitorId is already bound to another device)`,
-      )
+      return { adopted: null, visitorId: monitorUnboundVisitorId(deviceId) }
     }
 
-    // 极端情况（状态仍为空）：再试一次条件收养；仍失败则回落 upsert（由唯一键异常兜底）。
-    return this.appMonitorUserRepoService.adoptPhantomRow(
+    // 极端情况（状态仍为空）：再试一次条件收养；仍失败则用占位值建行（不撞唯一键）。
+    const retried = await this.appMonitorUserRepoService.adoptPhantomRow(
       racedVisitorRow.id,
       visitorId,
       deviceId,
       adoptPayload,
       em,
     )
+
+    return retried !== null
+      ? { adopted: retried, visitorId }
+      : { adopted: null, visitorId: monitorUnboundVisitorId(deviceId) }
   }
 
   /**

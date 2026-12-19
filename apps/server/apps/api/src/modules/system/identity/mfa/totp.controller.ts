@@ -1,3 +1,4 @@
+import type { IWalnutAdminAuthAuditFactor } from '@walnut-server/auth'
 import {
   Body,
   Controller,
@@ -60,7 +61,7 @@ import {
 import { SysUserMfaTotpStatusGuard } from './totp-status.guard'
 
 /** TOTP 是 6 位纯数字，其余长度/字符按备用码尝试计（与服务内先 TOTP 后备用码回落同口径） */
-function resolveMfaVerifyFactor(code: string | undefined): string {
+function resolveMfaVerifyFactor(code: string | undefined): IWalnutAdminAuthAuditFactor {
   if (typeof code !== 'string' || code.length === 0) {
     return 'unknown'
   }
@@ -144,6 +145,21 @@ export class SysUserMfaTotpController {
       { reauthToken: dto?.reauthToken ?? '', sessionId: user.sid ?? '' },
       ctx.em,
     )
+
+    // 审计：绑定成功只记因子与标识，不记录 secret / 二维码 / 备用码。
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.MFA_CREDENTIAL_BIND,
+      outcome: 'success',
+      userId: user.userId,
+      realm: user.realm ?? null,
+      clientType: user.ct ?? null,
+      deviceId: deviceId === '' ? null : deviceId,
+      sessionId: user.sid ?? null,
+      reason: 'totp',
+      factor: 'totp',
+      meta: { factor: 'totp' },
+    })
+
     return new SysUserMfaBindTotpResponseDTO(res)
   }
 
@@ -160,7 +176,27 @@ export class SysUserMfaTotpController {
     @WalnutAdminDecoratorDeviceId() deviceId: string,
     @WalnutTxSession() ctx: WalnutTxContext,
   ) {
-    return this.userMfaTotpService.unbindTotp(user.userId, deviceId, user.sid ?? '', ctx.em)
+    const res = await this.userMfaTotpService.unbindTotp(
+      user.userId,
+      deviceId,
+      user.sid ?? '',
+      ctx.em,
+    )
+
+    this.authAuditService.emit({
+      type: WalnutAdminAuthAuditEvent.MFA_CREDENTIAL_UNBIND,
+      outcome: 'success',
+      userId: user.userId,
+      realm: user.realm ?? null,
+      clientType: user.ct ?? null,
+      deviceId: deviceId === '' ? null : deviceId,
+      sessionId: user.sid ?? null,
+      reason: 'totp',
+      factor: 'totp',
+      meta: { factor: 'totp' },
+    })
+
+    return res
   }
 
   @Post('verify')
@@ -197,6 +233,19 @@ export class SysUserMfaTotpController {
         clientType: metricClientType,
         factor,
         success: false,
+      })
+      // 失败备用码 / 错误 TOTP 留痕（含因子；不含验证码原文）。审计是旁路：emit 内部吞异常。
+      this.authAuditService.emit({
+        type: WalnutAdminAuthAuditEvent.MFA_VERIFY,
+        outcome: 'failure',
+        userId: user.userId,
+        realm: user.realm ?? null,
+        clientType: user.ct ?? null,
+        deviceId: deviceId === '' ? null : deviceId,
+        sessionId: user.sid ?? null,
+        factor,
+        reason: 'verify-failed',
+        meta: { factor },
       })
       throw error
     }

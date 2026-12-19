@@ -9,6 +9,12 @@ import { WALNUT_ADMIN_TOKEN_TTL } from '../token-ttl.port'
 
 type WalnutAdminConstSysUserMfaWebauthnType = 'registration' | 'authentication'
 
+/**
+ * 第二因子证明票据携带的因子标签（只用于审计 / 指标归因）。`unknown` 兼容旧票据（boolean true）。
+ * 与 identity `IIdentityMfaVerificationFactor` 同值集；cache 层不反向依赖 identity。
+ */
+export type IAuthMfaTicketFactor = 'totp' | 'webauthn' | 'backup_code' | 'unknown'
+
 @Injectable()
 export class AppTechCacheMfaService {
   private readonly logger = new Logger(AppTechCacheMfaService.name)
@@ -106,29 +112,47 @@ export class AppTechCacheMfaService {
     userId: string,
     deviceId: string,
     sessionId: string,
+    factor: Exclude<IAuthMfaTicketFactor, 'unknown' | 'backup_code'> = 'totp',
     ttlSeconds = 120,
   ) {
-    await this.cacheService.set(this.getTicketCacheKey(userId, deviceId, sessionId), true, {
+    await this.cacheService.set(this.getTicketCacheKey(userId, deviceId, sessionId), factor, {
       t: WalnutAdminConstAppCacheType.AUTH,
       ttl: ttlSeconds,
     })
     this.logger.debug(
-      `Set MFA proof ticket: userId=${userId}, deviceId=${deviceId}, sessionId=${sessionId}`,
+      `Set MFA proof ticket: userId=${userId}, deviceId=${deviceId}, sessionId=${sessionId}, factor=${factor}`,
     )
+  }
+
+  /**
+   * @description 原子消费 ticket（`GETDEL`）并带回因子标签 —— 一次成功只放行一次。
+   * 旧票据（值为 boolean true）兼容为 `unknown`；`factor` 只用于审计，不参与放行判断。
+   */
+  async consumeVerificationTicketProof(
+    userId: string,
+    deviceId: string,
+    sessionId: string,
+  ): Promise<{ factor: IAuthMfaTicketFactor } | null> {
+    const consumed = await this.cacheService.take<IAuthMfaTicketFactor | boolean>(
+      this.getTicketCacheKey(userId, deviceId, sessionId),
+    )
+    const factor: IAuthMfaTicketFactor | null =
+      consumed === 'totp' || consumed === 'webauthn' || consumed === 'backup_code'
+        ? consumed
+        : consumed === true
+          ? 'unknown'
+          : null
+    this.logger.debug(
+      `Consume MFA proof ticket: userId=${userId}, deviceId=${deviceId}, sessionId=${sessionId}, ok=${factor !== null}, factor=${factor ?? 'none'}`,
+    )
+    return factor === null ? null : { factor }
   }
 
   /**
    * @description 原子消费 ticket（`GETDEL`）—— 一次成功只放行一次
    */
   async consumeVerificationTicket(userId: string, deviceId: string, sessionId: string) {
-    const consumed = await this.cacheService.take<boolean>(
-      this.getTicketCacheKey(userId, deviceId, sessionId),
-    )
-    const ok = consumed === true
-    this.logger.debug(
-      `Consume MFA proof ticket: userId=${userId}, deviceId=${deviceId}, sessionId=${sessionId}, ok=${ok}`,
-    )
-    return ok
+    return (await this.consumeVerificationTicketProof(userId, deviceId, sessionId)) !== null
   }
 
   private readonly getTotpCacheKey = (userId: string, deviceId: string) =>

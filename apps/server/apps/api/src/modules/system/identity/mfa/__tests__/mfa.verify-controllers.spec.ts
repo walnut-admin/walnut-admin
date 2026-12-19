@@ -37,6 +37,7 @@ interface IMetricsStub {
 function makeTotp(clientType = 'admin-web', metrics?: IMetricsStub) {
   const userMfaTotpService = {
     verifyTotp: vi.fn(async () => ({ accessToken: 'at-totp', jti: 'jti-totp', clientType })),
+    bindTotp: vi.fn(async () => ({ backupCodes: ['BIND-CODE-0001'] })),
     regenerateBackupCodes: vi.fn(async () => ({ backupCodes: ['NEW-CODE-0001'] })),
   }
   const authCookieService = { setRTJtiCookie: vi.fn() }
@@ -75,6 +76,7 @@ function makeWebauthn(clientType = 'admin-web', metrics?: IMetricsStub) {
         }>,
     ),
     unbindCredential: vi.fn(async () => true),
+    verifyAndSaveRegistration: vi.fn(async () => true),
   }
   const authCookieService = { setRTJtiCookie: vi.fn() }
   const authAuditService = { emit: vi.fn() }
@@ -187,7 +189,10 @@ describe('totp / webauthn verify：MFA verify 指标', () => {
 
   it('totp 失败 → 记 failure 并原样抛回异常、不轮换 cookie', async () => {
     const metrics: IMetricsStub = { recordMfaVerify: vi.fn() }
-    const { controller, userMfaTotpService, authCookieService } = makeTotp('miniapp', metrics)
+    const { controller, userMfaTotpService, authCookieService, authAuditService } = makeTotp(
+      'miniapp',
+      metrics,
+    )
     const boom = new Error('bad totp code')
     userMfaTotpService.verifyTotp.mockRejectedValueOnce(boom)
 
@@ -209,6 +214,44 @@ describe('totp / webauthn verify：MFA verify 指标', () => {
       success: false,
     })
     expect(authCookieService.setRTJtiCookie).not.toHaveBeenCalled()
+    // 失败的 TOTP / 备用码验证也要留审计（含因子，不含验证码原文）
+    expect(authAuditService.emit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        type: 'mfa_verify',
+        outcome: 'failure',
+        userId: 'user-1',
+        deviceId: 'dev-1',
+        sessionId: 'sid-1',
+        factor: 'totp',
+        reason: 'verify-failed',
+      }),
+    )
+    expect(JSON.stringify(authAuditService.emit.mock.calls)).not.toContain('123456')
+  })
+
+  it('备用码（非 6 位数字）失败 → 审计 factor=backup_code', async () => {
+    const { controller, userMfaTotpService, authAuditService } = makeTotp('admin-web')
+    userMfaTotpService.verifyTotp.mockRejectedValueOnce(new Error('bad backup code'))
+
+    await expect(
+      controller.verifyTotp(
+        'jti-old',
+        USER_WITH_CONTEXT,
+        'dev-1',
+        { em: EM } as unknown as WalnutTxContext,
+        requestWith('admin-web'),
+        { code: 'BADC-ODE0-0000', trusted: false },
+      ),
+    ).rejects.toThrow('bad backup code')
+
+    expect(authAuditService.emit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        type: 'mfa_verify',
+        outcome: 'failure',
+        factor: 'backup_code',
+      }),
+    )
+    expect(JSON.stringify(authAuditService.emit.mock.calls)).not.toContain('BADC')
   })
 
   it('webauthn 成功 → factor=webauthn / success（realm/clientType 可回落请求 AuthContext）', async () => {
@@ -238,10 +281,8 @@ describe('totp / webauthn verify：MFA verify 指标', () => {
 
   it('webauthn 失败 → 记 failure 并原样抛回异常、不轮换 cookie', async () => {
     const metrics: IMetricsStub = { recordMfaVerify: vi.fn() }
-    const { controller, userMfaWebauthnService, authCookieService } = makeWebauthn(
-      'admin-web',
-      metrics,
-    )
+    const { controller, userMfaWebauthnService, authCookieService, authAuditService } =
+      makeWebauthn('admin-web', metrics)
     const boom = new Error('webauthn verification failed')
     userMfaWebauthnService.verifyAuthentication.mockRejectedValueOnce(boom)
 
@@ -263,6 +304,76 @@ describe('totp / webauthn verify：MFA verify 指标', () => {
       success: false,
     })
     expect(authCookieService.setRTJtiCookie).not.toHaveBeenCalled()
+    expect(authAuditService.emit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        type: 'mfa_verify',
+        outcome: 'failure',
+        factor: 'webauthn',
+        reason: 'verify-failed',
+      }),
+    )
+  })
+})
+
+describe('mfa 凭证绑定：新增专用审计事件', () => {
+  it('totp bind 成功 → MFA_CREDENTIAL_BIND（factor=totp，不记录备用码 / secret）', async () => {
+    const { controller, authAuditService } = makeTotp('admin-web')
+    const dto = { reauthToken: 'reauth-ticket', code: '654321', name: 'Phone' } as never
+
+    const res = await controller.bindTotp(
+      USER_WITH_CONTEXT,
+      'dev-1',
+      { em: EM } as unknown as WalnutTxContext,
+      dto,
+    )
+
+    expect(res).toMatchObject({ backupCodes: ['BIND-CODE-0001'] })
+    expect(authAuditService.emit).toHaveBeenCalledExactlyOnceWith({
+      type: 'mfa_credential_bind',
+      outcome: 'success',
+      userId: USER_WITH_CONTEXT.userId,
+      realm: 'admin',
+      clientType: 'miniapp',
+      deviceId: 'dev-1',
+      sessionId: 'sid-1',
+      reason: 'totp',
+      factor: 'totp',
+      meta: { factor: 'totp' },
+    })
+    const serialized = JSON.stringify(authAuditService.emit.mock.calls)
+    expect(serialized).not.toContain('BIND-CODE-0001')
+    expect(serialized).not.toContain('654321')
+    expect(serialized).not.toContain('reauth-ticket')
+  })
+
+  it('webauthn register/verify 成功 → MFA_CREDENTIAL_BIND（factor=webauthn，不记录凭据材料）', async () => {
+    const { controller, userMfaWebauthnService, authAuditService } = makeWebauthn()
+    const response = { id: 'credential-id', response: { attestationObject: 'att' } }
+
+    const res = await controller.verifyAndSaveRegistration(USER_WITH_CONTEXT, 'dev-1', {
+      name: 'Passkey',
+      response,
+      reauthToken: 'reauth-ticket',
+    } as never)
+
+    expect(res).toBe(true)
+    expect(userMfaWebauthnService.verifyAndSaveRegistration).toHaveBeenCalledOnce()
+    expect(authAuditService.emit).toHaveBeenCalledExactlyOnceWith({
+      type: 'mfa_credential_bind',
+      outcome: 'success',
+      userId: USER_WITH_CONTEXT.userId,
+      realm: 'admin',
+      clientType: 'miniapp',
+      deviceId: 'dev-1',
+      sessionId: 'sid-1',
+      reason: 'webauthn',
+      factor: 'webauthn',
+      meta: { factor: 'webauthn' },
+    })
+    const serialized = JSON.stringify(authAuditService.emit.mock.calls)
+    expect(serialized).not.toContain('credential-id')
+    expect(serialized).not.toContain('attestationObject')
+    expect(serialized).not.toContain('reauth-ticket')
   })
 })
 

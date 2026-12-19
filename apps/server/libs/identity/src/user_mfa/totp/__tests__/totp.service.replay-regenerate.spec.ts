@@ -552,6 +552,7 @@ describe('verifyTotp trusted gating：备用码不授予设备信任', () => {
       USER_ID,
       DEVICE_ID,
       EM,
+      'totp',
     )
   })
 
@@ -577,6 +578,7 @@ describe('verifyTotp trusted gating：备用码不授予设备信任', () => {
       USER_ID,
       DEVICE_ID,
       EM,
+      'backup_code',
     )
   })
 })

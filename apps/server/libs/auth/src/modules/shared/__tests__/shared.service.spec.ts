@@ -50,6 +50,7 @@ function makeService(
     policyRequireMfa?: boolean
     policyRequireMfaSetup?: boolean
     policyClientType?: string
+    policyReadFailed?: boolean
     failGenerateJwt?: boolean
     failGetVersion?: boolean
     failBindDevice?: boolean
@@ -101,22 +102,29 @@ function makeService(
   // 与 contract 默认一致：admin-web 要求 CAP；native 默认不要求（用例可显式覆盖）
   const policyClientType =
     options.policyClientType ?? (options.absoluteTtlSeconds === undefined ? 'admin-web' : 'miniapp')
+  const policy = {
+    realm: 'admin',
+    clientType: policyClientType,
+    allowConcurrent: true,
+    shareToken: false,
+    maxSessions: 5,
+    onNewLogin: 'reject',
+    replaceScope: 'same_client',
+    absoluteTtlSeconds: options.absoluteTtlSeconds ?? null,
+    requireDevice: true,
+    requireSign: true,
+    requireCap: options.policyRequireCap ?? policyClientType === 'admin-web',
+    requireMfa: options.policyRequireMfa ?? false,
+    requireMfaSetup: options.policyRequireMfaSetup ?? false,
+    status: options.policyStatus ?? true,
+  }
   const clientPolicyService = {
-    resolve: vi.fn(async () => ({
-      realm: 'admin',
-      clientType: policyClientType,
-      allowConcurrent: true,
-      shareToken: false,
-      maxSessions: 5,
-      onNewLogin: 'reject',
-      replaceScope: 'same_client',
-      absoluteTtlSeconds: options.absoluteTtlSeconds ?? null,
-      requireDevice: true,
-      requireSign: true,
-      requireCap: options.policyRequireCap ?? policyClientType === 'admin-web',
-      requireMfa: options.policyRequireMfa ?? false,
-      requireMfaSetup: options.policyRequireMfaSetup ?? false,
-      status: options.policyStatus ?? true,
+    resolve: vi.fn(async () => policy),
+    resolveWithMeta: vi.fn(async () => ({
+      policy,
+      readFailed: options.policyReadFailed ?? false,
+      source: 'db',
+      version: 1,
     })),
     resolveAbsoluteTtlSeconds: vi.fn(async () => options.absoluteTtlSeconds ?? 7 * 24 * 60 * 60),
   }
@@ -243,6 +251,29 @@ describe('authSharedService.generateAuthTokens：40109 补偿', () => {
     expect(byRequireMfaSetup.generateJwtAccessToken).toHaveBeenCalledWith(
       expect.objectContaining({ mfaSetupRequired: true }),
     )
+  })
+
+  it('签发时 client-policy 读失败 ⇒ 40122，且在会话/RT/设备写腿之前拒绝', async () => {
+    const mocks = makeService({ policyReadFailed: true })
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+
+    try {
+      await expect(
+        mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM),
+      ).rejects.toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+
+      expect(mocks.createAuthSession).not.toHaveBeenCalled()
+      expect(mocks.applyNewLoginPolicy).not.toHaveBeenCalled()
+      expect(mocks.generateJwtAccessToken).not.toHaveBeenCalled()
+      expect(mocks.generateRefreshToken).not.toHaveBeenCalled()
+      expect(mocks.bindDeviceForUser).not.toHaveBeenCalled()
+      expect(mocks.revokeSession).not.toHaveBeenCalled()
+      expect(warn.mock.calls.flat().map(String).join('\n')).toContain(
+        'client policy read failed at token issuance',
+      )
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
 

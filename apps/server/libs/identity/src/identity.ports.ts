@@ -72,6 +72,12 @@ export const WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION = Symbol(
   'WALNUT_ADMIN_IDENTITY_MFA_POST_VERIFICATION',
 )
 
+/**
+ * 第二因子验证所用因子（与 observability `AUTH_MFA_VERIFY_FACTORS` 同值集）。
+ * 只作审计 / 指标标签，**不参与任何放行判定**；`unknown` 仅用于无法判定因子的旧票据。
+ */
+export type IIdentityMfaVerificationFactor = 'totp' | 'webauthn' | 'backup_code' | 'unknown'
+
 export interface IIdentityMfaPostVerification {
   handlePostVerification: (
     trusted: boolean,
@@ -80,6 +86,8 @@ export interface IIdentityMfaPostVerification {
     userId: string,
     deviceId: string,
     em?: EntityManager,
+    /** 本次通过的第二因子（审计 mfa_verify.factor）；缺省表示调用方未提供 */
+    factor?: IIdentityMfaVerificationFactor,
   ) => Promise<IIdentityMfaPostVerificationResult>
 }
 
