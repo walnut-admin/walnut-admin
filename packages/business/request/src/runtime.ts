@@ -29,6 +29,7 @@ import {
   isCanceledError,
   patchBusinessError,
 } from './errors'
+import { createNotifyDeduper } from './notify-dedupe'
 import {
   cloneRequestState,
   createRequestState,
@@ -114,6 +115,15 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
     }
   }
 
+  // notify 短窗口去重：同一 method+path+code 窗口内只提示一次；文案变化 / 窗口过期 /
+  // 强制操作类码（40122 等）不抑制。单 runtime 内存级，不跨标签。
+  const notifyDeduper = createNotifyDeduper({
+    ...(options.notifyDedupeMs === undefined ? {} : { windowMs: options.notifyDedupeMs }),
+    ...(options.notifyDedupeExemptCodes === undefined
+      ? {}
+      : { exemptCodes: options.notifyDedupeExemptCodes }),
+  })
+
   const endCoordinator: SessionEndCoordinator = createSessionEndCoordinator({
     ...(session ? { session } : {}),
     ...(options.revokeServerSession ? { revoke: options.revokeServerSession } : {}),
@@ -130,9 +140,20 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
     if (policy.notify === 'never') return
     if (requestPolicy.notify === 'none') return
     if (endpoint.silent === true) return
+    const message = error.msg || policy.message || error.message
+    if (
+      !notifyDeduper.shouldNotify({
+        code: error.code,
+        ...(error.method === undefined ? {} : { method: error.method }),
+        ...(error.path === undefined ? {} : { path: error.path }),
+        message,
+      })
+    ) {
+      return
+    }
     const input: NotifyInput = {
       level: 'error',
-      message: error.msg || policy.message || error.message,
+      message,
       code: error.code,
       msg: error.msg,
       ...(error.meta === undefined ? {} : { meta: error.meta }),
