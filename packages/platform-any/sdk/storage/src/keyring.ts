@@ -92,6 +92,14 @@ function assertAesKey(value: unknown, context: string): StorageKey {
   if (!isCryptoKeyLike(value)) {
     throw new StorageError('corrupt', { operation: 'keyring-load', reason: `${context}-not-a-key` })
   }
+  // 持久化的 Web 根 key 必须保持 non-extractable：否则旧可导出主密钥的状态回放 / 被替换
+  // 后仍可被接受（新装生成路径已保证 extractable:false）。raw-key adapter 走上面的分支。
+  if (value.extractable !== false) {
+    throw new StorageError('corrupt', {
+      operation: 'keyring-load',
+      reason: `${context}-extractable-key`,
+    })
+  }
   const algorithm = value.algorithm as { name?: unknown; length?: unknown }
   const usages = value.usages as unknown[]
   if (
@@ -186,8 +194,11 @@ export function assertKeyringState<K extends StorageKey = CryptoKey>(
   if (!kids.has(state.currentKid)) {
     throw new StorageError('corrupt', { operation: 'keyring-load', reason: 'current-kid-missing' })
   }
-  if (state.nextGeneration <= maxGeneration) {
-    throw new StorageError('corrupt', { operation: 'keyring-load', reason: 'generation-regressed' })
+  if (state.nextGeneration !== maxGeneration + 1) {
+    throw new StorageError('corrupt', {
+      operation: 'keyring-load',
+      reason: 'next-generation-mismatch',
+    })
   }
 
   return {
@@ -437,6 +448,9 @@ export class Keyring<K extends StorageKey = CryptoKey> {
         nextGeneration: generation + 1,
         keys: [...state.keys, { kid, generation, createdAt, key }],
       }
+      // 持久化前校验候选（含重复 kid / generation / key 形状）；坏随机源或外部注入的
+      // 状态不能写进 keyring 让下次加载才炸。
+      assertKeyringState<K>(next)
       let persisted: boolean
       try {
         persisted = await this.port.replace(state.revision, next)

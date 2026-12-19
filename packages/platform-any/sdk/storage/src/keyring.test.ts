@@ -260,4 +260,46 @@ describe('keyring: raw 32-byte key adapter (miniapp, Web default untouched)', ()
       }),
     ).toThrow()
   })
+
+  it('assertKeyringState rejects extractable persisted CryptoKey and nextGeneration gaps', async () => {
+    const base = {
+      revision: 1,
+      currentKid: 'k1-0001020304050607',
+      nextGeneration: 2,
+      keys: [
+        {
+          kid: 'k1-0001020304050607',
+          generation: 1,
+          createdAt: 1,
+          key: await generateAes256Key({ extractable: false }),
+        },
+      ],
+    }
+    expect(() => assertKeyringState(base)).not.toThrow()
+
+    const extractable = await generateAes256Key({ extractable: true })
+    expect(extractable.extractable).toBe(true)
+    try {
+      assertKeyringState({
+        ...base,
+        keys: [{ ...base.keys[0]!, key: extractable }],
+      })
+      throw new Error('expected extractable key to be rejected')
+    } catch (error) {
+      expect(error).toMatchObject({ code: 'corrupt', reason: 'entry-extractable-key' })
+    }
+
+    // 轮换代次必须连续：nextGeneration 只能等于 max(generation)+1。
+    for (const [nextGeneration, reason] of [
+      [3, 'next-generation-mismatch'],
+      [1, 'invalid-next-generation'],
+    ] as const) {
+      try {
+        assertKeyringState({ ...base, nextGeneration })
+        throw new Error('expected nextGeneration gap to be rejected')
+      } catch (error) {
+        expect(error).toMatchObject({ code: 'corrupt', reason })
+      }
+    }
+  })
 })
