@@ -1,0 +1,9 @@
+{
+  "extends": "@walnut/tsconfig/ts.json",
+  "compilerOptions": {
+    // 测试用 `TextEncoder` / `setTimeout` 类型；运行时 core 不触碰 Node 内置（仅全局 Web API 优先）。
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

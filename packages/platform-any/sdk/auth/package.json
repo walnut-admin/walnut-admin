@@ -1,0 +1,72 @@
+{
+  "name": "@walnut/auth-sdk",
+  "version": "0.2.8",
+  "private": true,
+  "description": "密钥 / 会话体系 SDK（platform-any，纯 TS）：单飞、会话记录校验、refresh 编排（锁 / 版本守卫 / rotate 重试）、签名材料签发协调、清理与 step-up 标记；存储 / 传输 / 锁由宿主注入。",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./src/index.ts",
+  "module": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./ports": {
+      "source": "./src/ports.ts",
+      "types": "./src/ports.ts",
+      "import": "./src/ports.ts",
+      "default": "./src/ports.ts"
+    },
+    "./singleflight": {
+      "source": "./src/singleflight.ts",
+      "types": "./src/singleflight.ts",
+      "import": "./src/singleflight.ts",
+      "default": "./src/singleflight.ts"
+    },
+    "./step-up": {
+      "source": "./src/step-up.ts",
+      "types": "./src/step-up.ts",
+      "import": "./src/step-up.ts",
+      "default": "./src/step-up.ts"
+    },
+    "./session-port": {
+      "source": "./src/session-port.ts",
+      "types": "./src/session-port.ts",
+      "import": "./src/session-port.ts",
+      "default": "./src/session-port.ts"
+    }
+  },
+  "scripts": {
+    "build": "echo 'auth-sdk: pure source, no build needed'",
+    "lint": "eslint . --concurrency=4",
+    "lint:fix": "eslint . --fix --concurrency=4",
+    "types:check": "tsrs --noEmit --pretty",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@walnut/contract": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@walnut/tsconfig": "workspace:*",
+    "@walnut/vitest-config": "workspace:*",
+    "tsrs": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.24.0",
+    "pnpm": ">=12.10.0"
+  },
+  "walnut": {
+    "platform": "any",
+    "type": "sdk",
+    "runtime": []
+  }
+}

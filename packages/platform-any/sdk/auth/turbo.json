@@ -1,0 +1,11 @@
+{
+  "extends": ["//"],
+  // SDK 目录组子包：platform-any + layer-infra（与 sign 子包同形；packages/platform-any/sdk/* 由根 tag 规则匹配）。
+  "tags": ["kind-lib", "platform-any", "layer-infra"],
+  // source-first、无构建产物：显式空 outputs，避免 turbo 找不到缓存产物。
+  "tasks": {
+    "build": {
+      "outputs": []
+    }
+  }
+}

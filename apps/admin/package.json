@@ -59,6 +59,7 @@
     "@vueuse/core": "catalog:",
     "@vueuse/integrations": "catalog:",
     "@walnut/api-types": "workspace:*",
+    "@walnut/auth-sdk": "workspace:*",
     "@walnut/client": "workspace:*",
     "@walnut/contract": "workspace:*",
     "@walnut/crypto-sdk": "workspace:*",
