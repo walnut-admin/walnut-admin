@@ -5,6 +5,7 @@ import {
   Public,
   RequireClientType,
   WalnutAdminGuardCapFree,
+  WalnutAdminGuardMFAFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import { SecurityRsaService } from '@walnut-server/rsa'
@@ -18,6 +19,7 @@ export class SecurityRsaController {
   @Get('public-key')
   @WalnutAdminGuardSignFree()
   @WalnutAdminGuardCapFree()
+  @WalnutAdminGuardMFAFree()
   @ApiWalnutOkResponse({
     description: 'get the current RSA public key (PEM) used by clients to encrypt request payloads',
     primitive: 'string',

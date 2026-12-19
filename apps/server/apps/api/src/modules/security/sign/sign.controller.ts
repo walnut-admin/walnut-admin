@@ -14,6 +14,7 @@ import {
   WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
   WalnutAdminGuardLockFree,
+  WalnutAdminGuardMFAFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import {
@@ -57,6 +58,10 @@ const SIGN_INITIAL_DATA_SCHEMA: SchemaObject = {
 @ApiTags('security/sign')
 @WalnutAdminGuardSignFree()
 @WalnutAdminGuardCapFree()
+// MFA-pending 会话（AT 已签发、mfaVerified=false）在验 MFA 前仍需通过本身为
+// SignFree 的握手取 aesKey/登记设备 RSA；旧 native signKey 控制器同样 MFAFree。
+// 这里只放行 RSA 公钥登记/挑战/aesKey 下发，不改变后续受保护端点的 MFA 门。
+@WalnutAdminGuardMFAFree()
 @Public({
   // 可选 JWT：admin/desktop 匿名 PoP（无 AT）；native 登录后带 AT 绑定（见上方 deviceId 规则）。
   auth: 'optional',
