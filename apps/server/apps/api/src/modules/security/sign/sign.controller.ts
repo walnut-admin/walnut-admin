@@ -86,12 +86,6 @@ export class SecuritySignController {
    */
   @Post('challenge')
   @HttpCode(HttpStatus.OK)
-  @Public({
-    // 可选 JWT：admin/desktop 匿名 PoP（无 AT）；native 登录后带 AT 绑定（见上方 deviceId 规则）。
-    auth: 'optional',
-    reason:
-      'request-signing handshake challenge: admin/desktop anonymous PoP via signed device cookie, native authenticated via AT-bound x-device-id',
-  })
   @ApiWalnutOkResponse({
     description:
       'issue a one-time proof-of-possession challenge for signing public-key registration (required for first registration and force overwrite)',
@@ -99,6 +93,12 @@ export class SecuritySignController {
   })
   @ApiOperation({
     summary: 'Issue a proof-of-possession challenge for the signing handshake',
+  })
+  @Public({
+    // 可选 JWT：admin/desktop 匿名 PoP（无 AT）；native 登录后带 AT 绑定（见上方 deviceId 规则）。
+    auth: 'optional',
+    reason:
+      'request-signing handshake challenge: admin/desktop anonymous PoP via signed device cookie, native authenticated via AT-bound x-device-id',
   })
   async getChallenge(
     @Req() req: IWalnutAdminExpressRequest,
@@ -109,11 +109,6 @@ export class SecuritySignController {
 
   @Post('initial')
   @HttpCode(HttpStatus.OK)
-  @Public({
-    auth: 'optional',
-    reason:
-      'request-signing handshake registration: RSA public-key registration with proof of possession; admin/desktop anonymous via signed device cookie, native authenticated via AT-bound x-device-id',
-  })
   @ApiOkResponse({
     description: 'register the client RSA public key for request signing (idempotent unless force)',
     schema: WalnutAdminSwaggerResponseSuccessSchemeData(SIGN_INITIAL_DATA_SCHEMA),
@@ -121,6 +116,11 @@ export class SecuritySignController {
   // 4A：13 个缺 summary 的 op 之一。
   @ApiOperation({
     summary: 'Register the client RSA public key for request signing',
+  })
+  @Public({
+    auth: 'optional',
+    reason:
+      'request-signing handshake registration: RSA public-key registration with proof of possession; admin/desktop anonymous via signed device cookie, native authenticated via AT-bound x-device-id',
   })
   async initial(
     @Req() req: IWalnutAdminExpressRequest,
@@ -131,16 +131,16 @@ export class SecuritySignController {
 
   @Post('aes-key')
   @HttpCode(HttpStatus.OK)
-  @Public({
-    auth: 'optional',
-    reason:
-      'request-signing handshake AES key: admin/desktop anonymous PoP via signed device cookie, native authenticated via AT-bound x-device-id',
-  })
   @ApiWalnutOkResponse({
     description: 'get security sign session AES key (aesKey is an RSA envelope payload string)',
     DTO: SecuritySignSessionKeyResponseDTO,
   })
   @WalnutAdminDecoratorEncryptResponse<SecuritySignSessionKeyResponseDTO>('aesKey')
+  @Public({
+    auth: 'optional',
+    reason:
+      'request-signing handshake AES key: admin/desktop anonymous PoP via signed device cookie, native authenticated via AT-bound x-device-id',
+  })
   async getAesKey(@Req() req: IWalnutAdminExpressRequest) {
     const res = await this.securitySignService.getAesKey(this.requireSignDeviceId(req))
     return new SecuritySignSessionKeyResponseDTO(res)

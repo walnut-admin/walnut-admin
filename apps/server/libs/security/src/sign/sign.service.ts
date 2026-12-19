@@ -326,10 +326,8 @@ export class SecuritySignService {
     // 2) 高敏验证
     let stepUp: SignResetStepUp | null = null
 
-    // P0 ticket 之后不再有「15 分钟设备级 sensitive 授权」可复用；reset 的证明只剩：
-    //   ① 刚重新登录（会话 createdAt 在窗口内）——无需签名通道即可证明；
-    //   ② 内联凭据（mfa/sms/email 的单次验证）——由服务端直接校验，不落持久授权。
-    // 这两种都不依赖旧 grant；遗留 `sensitive_op:*` 键不会被读取/放行。
+    // reset 只有两种证明：① 刚重新登录（createdAt 窗口内）；② 内联凭据单次校验。
+    // 两者都不依赖旧 grant；遗留 `sensitive_op:*` 不读取/放行。
     if (await this.isFreshLogin(actor)) {
       stepUp = 'fresh-login'
     } else if (

@@ -127,7 +127,7 @@ describe('applyAuthTokenPayload（clientType / 多余字段忽略）', () => {
         refreshToken: 'rt',
         clientType: 'miniapp',
         unknownField: 'ignored',
-      },
+      } as never,
       'wechat-user',
     )
     expect(getAuthSession()).toMatchObject({ accessToken: 'at-wechat', sessionKey: 'sk' })

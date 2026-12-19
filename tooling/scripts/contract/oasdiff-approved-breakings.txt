@@ -97,3 +97,10 @@ PUT /system/user/me/profile the `nickName` request property's maxLength was set 
 # 影响：超出 8192 的请求从“可能 40099/40011”收敛为 DTO 校验 40099；不接受弱/非 RSA key。
 POST /security/sign/initial the `rsaPubKey` request property's minLength was set to `1`
 POST /security/sign/initial the `rsaPubKey` request property's maxLength was set to `8192`
+
+# ─── Round7 / 一次性高风险 ticket 与旧 signKey 端点退役（2026-12-20，one-time-ticket7 / retire-legacy7）───
+# 有意破坏：`POST /security/sensitive/verify` 现在签发一次性 ticket（TTL 45s，绑定 user/device/sid/
+# action/resource/bodyHash）；请求必须带 40119 meta 下发的 challengeId（120s），响应从 boolean 变为
+# `{ ticket, expiresAt }`；旧 `/security/sign/miniapp/key` 已彻底删除（Round6 起恒 40122，四端改浏览器式签名）。
+POST /security/sensitive/verify added the new required request property `challengeId`
+POST /security/sign/miniapp/key API path removed without deprecation

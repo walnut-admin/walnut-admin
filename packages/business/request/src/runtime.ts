@@ -20,8 +20,8 @@ import type {
   SessionEndResult,
   TransportResponse,
 } from './types'
-import { resolveSignV2WireBody } from '@walnut/utils/sign-raw'
 import { RequestHeaders } from '@walnut/contract'
+import { resolveSignV2WireBody } from '@walnut/utils/sign-raw'
 import { classifyHttpStatus, errorKindForPolicy, resolveCodePolicy } from './code-policy'
 import { createSessionEndCoordinator } from './end-session'
 import { createEndpointResolver, isRetryAllowed } from './endpoints'

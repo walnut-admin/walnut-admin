@@ -24,7 +24,6 @@ import { AppTechCacheRsaService, AppTechCacheSignService } from '@walnut-server/
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
-import { digestLogIdentifier } from '@walnut-server/utils'
 import { AppTechCookieService, getWalnutAdminCookieString } from '@walnut-server/cookie'
 import {
   WalnutAdminExceptionExpiredSignature,
@@ -38,6 +37,7 @@ import {
   resolveSignV2Config,
 } from '@walnut-server/security/sign/sign-v2'
 import { AppTokenService } from '@walnut-server/token'
+import { digestLogIdentifier } from '@walnut-server/utils'
 import { Realm } from '@walnut/contract'
 import {
   buildSignRaw,

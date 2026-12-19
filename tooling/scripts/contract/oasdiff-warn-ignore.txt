@@ -183,3 +183,7 @@ PATCH /system/auth/policy/{realm}/{clientType}/status added the new `realm-floor
 # service 白名单二次兜底。仓内调用方均已不发送（admin `pick` 不含 userName、mobile 复用生成类型、
 # miniapp 窄类型不含）；旧客户端若仍提交 userName 会收到 40099，需从载荷移除。
 PUT /system/user/me/profile removed the request property `userName`
+
+# ─── Round7 / sensitive verify 响应改为一次性 ticket（2026-12-20，one-time-ticket7）───
+# 同一次有意破坏：boolean → {ticket, expiresAt}；客户端四端已同步，旧 boolean 不再返回。
+POST /security/sensitive/verify the `allOf[subschema #1]/data` response's property `type` changed from `boolean` to `object` for status `200`

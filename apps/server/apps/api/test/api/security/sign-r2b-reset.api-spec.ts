@@ -38,7 +38,7 @@ import {
  * 2. 已认证但「非重新登录 + 无敏感授权 + 无凭据」→ 40119，RSA 公钥 / aesKey / ticket 全部不动；
  * 3. 重新登录证明（刚登录的会话 `createdAt` 在窗口内）→ 20000，清 RSA 公钥 + aesKey + ticket；
  *    旧 cookie 仍可用 → 新公钥 force 首次登记（无需旧 proof）→ /aes-key 可用；
- * 4. 遗留 `sensitive_op:*` 15 分钟设备级授权不再放行（P0 一次性 ticket 已替代）→ 40119；
+ * 4. 遗留 `sensitive_op:*` 15 分钟设备级授权不再放行（一次性 ticket 已替代）→ 40119；
  * 5. 内联验证方式不在可用集（无 TOTP 的 mfa / password）→ 40000；
  * 6. 审计 `sign_key_reset` success / failure 都有，且不含凭据。
  */
@@ -409,7 +409,7 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
     expectOk(right, 'reset with inline email code')
     expect(bodyOf<boolean>(right).data).toBe(true)
     expect(await cache.get<string>(rsaKeyKey(api.deviceId))).toBeNull()
-    // 新的 P0 模型：内联凭据只做单次校验，不再写任何旧 `sensitive_op:*` 持久授权
+    // 一次性 ticket 模型：内联凭据只做单次校验，不再写任何旧 `sensitive_op:*` 持久授权
     expect(
       await redis.exists(`sensitive_op:${fixture.userId}:${api.deviceId}:account_critical`),
     ).toBe(0)
