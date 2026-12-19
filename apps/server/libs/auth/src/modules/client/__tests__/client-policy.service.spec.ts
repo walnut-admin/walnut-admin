@@ -92,7 +92,7 @@ describe('authClientPolicyService：逐字段优先级（row > default）', () =
       allowConcurrent: true,
       shareToken: false,
       maxSessions: 5,
-      onNewLogin: 'reject',
+      onNewLogin: 'replace',
       replaceScope: 'same_client',
       absoluteTtlSeconds: null,
       requireDevice: true,
@@ -173,7 +173,7 @@ describe('authClientPolicyService：逐字段优先级（row > default）', () =
 
     expect(resolved.policy).toMatchObject({
       maxSessions: 5,
-      onNewLogin: 'reject',
+      onNewLogin: 'replace',
       replaceScope: 'same_client',
       requireMfa: false,
     })
@@ -197,7 +197,7 @@ describe('authClientPolicyService：逐字段优先级（row > default）', () =
     expect(resolved.policy).toMatchObject({
       realm: 'app',
       maxSessions: 5,
-      onNewLogin: 'reject',
+      onNewLogin: 'replace',
       allowConcurrent: true,
       requireCap: true,
     })
@@ -256,7 +256,7 @@ describe('authClientPolicyService：逐字段优先级（row > default）', () =
 
     const resolved = await service.resolveWithSources('admin', 'admin-web')
 
-    expect(resolved.policy.onNewLogin).toBe('reject')
+    expect(resolved.policy.onNewLogin).toBe('replace')
     expect(resolved.policy.replaceScope).toBe('same_client')
     expect(resolved.sources.onNewLogin).toBe('invalid')
     expect(resolved.sources.replaceScope).toBe('invalid')
@@ -283,7 +283,7 @@ describe('authClientPolicyService：逐字段优先级（row > default）', () =
 
     expect(resolved.policy).toMatchObject({
       maxSessions: 5,
-      onNewLogin: 'reject',
+      onNewLogin: 'replace',
       allowConcurrent: true,
       shareToken: false,
     })
@@ -298,7 +298,7 @@ describe('authClientPolicyService：逐字段优先级（row > default）', () =
   it('表缺失 / 查询异常 → 回落默认，不抛错', async () => {
     const service = makeService({ throwOnRead: true })
     await expect(service.resolve('admin', 'admin-web')).resolves.toMatchObject({
-      onNewLogin: 'reject',
+      onNewLogin: 'replace',
       maxSessions: 5,
     })
   })
@@ -616,7 +616,7 @@ describe('authClientPolicyService：同 realm 地板（未配置端不能更宽�
 
     const web = await service.resolveWithSources('admin', 'admin-web')
     expect(web.policy.maxSessions).toBe(2)
-    expect(web.policy.onNewLogin).toBe('reject')
+    expect(web.policy.onNewLogin).toBe('replace')
     expect(web.policy.absoluteTtlSeconds).toBe(100)
   })
 })

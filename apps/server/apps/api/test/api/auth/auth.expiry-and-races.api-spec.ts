@@ -90,6 +90,11 @@ describe('过期边界与并发竞态（真实 HTTP 全链）', () => {
     await policyFixture.reset()
   }
 
+  /** 默认 on_new_login=replace 下同端新设备会替换旧设备；并发竞态用例需要两台设备并存。 */
+  async function allowMultiDeviceAdminWeb(): Promise<void> {
+    await policyFixture.setColumns('admin', 'admin-web', { on_new_login: 'allow' })
+  }
+
   async function logout(client: WalnutApiClient): Promise<void> {
     const current = client.getAuth()
     if (current !== null) {
@@ -545,6 +550,7 @@ describe('过期边界与并发竞态（真实 HTTP 全链）', () => {
   })
 
   it('两设备并发 refresh 各自成功；一端被踢后并发 refresh 只 40102 / 20000', async () => {
+    await allowMultiDeviceAdminWeb()
     await loginClient(apiA, raceFixture, 'admin-web')
     await loginClient(apiB, raceFixture, 'admin-web')
 
@@ -594,6 +600,7 @@ describe('过期边界与并发竞态（真实 HTTP 全链）', () => {
   })
 
   it('并发 refresh vs revoke-all（keepCurrent）：被踢端会话最终不可续期，当前端保持存活', async () => {
+    await allowMultiDeviceAdminWeb()
     // 多轮重复触发竞态窗口（每轮独立账号，避免重复登录触发限流）。
     // 修复前只要撞上一次 UPDATE 快照窗口，A 就会残留 1 条现役 RT 行。
     for (const fixture of raceRoundFixtures.slice(0, 3)) {
@@ -629,6 +636,7 @@ describe('过期边界与并发竞态（真实 HTTP 全链）', () => {
   })
 
   it('并发 refresh vs 按 sid 踢：被踢端最终零现役行，当前端不受影响', async () => {
+    await allowMultiDeviceAdminWeb()
     const fixture = raceRoundFixtures[3]!
     await loginClient(apiA, fixture, 'admin-web')
     await loginClient(apiB, fixture, 'admin-web')

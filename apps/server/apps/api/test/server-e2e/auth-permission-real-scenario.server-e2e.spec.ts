@@ -496,12 +496,9 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         expect(item.requireMfa, key).toBe(isAdminNative)
         expect(item.absoluteTtlSeconds, key).toBe(item.realm === Realm.ADMIN ? 604800 : 2592000)
 
-        if (item.realm === Realm.APP && item.clientType === ClientType.MINIAPP) {
-          // 179349（小程序微信）显式档位：同设备重登替换而非 40109
-          expect(item.onNewLogin, key).toBe('replace')
-        } else {
-          expect(item.onNewLogin, key).toBe('reject')
-        }
+        // 默认同端新设备登录替换旧会话（replace / same_client）。
+        // app×miniapp 行显式 replace（179349）；其余行 on_new_login=NULL 继承该默认。
+        expect(item.onNewLogin, key).toBe('replace')
 
         if (seededRows.has(key)) {
           expect(item.sources.status, key).toBe('row')
@@ -980,32 +977,69 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       }
     })
 
-    it('onNewLogin 默认 reject / allowConcurrent=false / replace same_client / replace all_clients / allow+maxSessions', async () => {
+    it('onNewLogin 默认 replace / 显式 reject / allowConcurrent=false / replace same_client / replace all_clients / allow+maxSessions', async () => {
       const policyEmail = matrix.accounts.policyUser.email ?? ''
       try {
-        // ── 默认 reject：同设备重登 40109，旧会话仍可用 ──
+        // ── 默认 replace(same_client)：同端新设备登录成功、旧设备被替换撤销 ──
         const first = await loginWeb(matrix.accounts.policyUser, {
           clientType: ClientType.ADMIN_DESKTOP,
           slot: 0,
         })
         const originalTokens = first.tokens
-        const duplicate = await attemptWebOtpLogin(
-          first.client,
-          policyEmail,
-          ClientType.ADMIN_DESKTOP,
-        )
-        expect(duplicate.code).toBe(CODE.UNAUTHORIZED_DUPLICATE_AUTH)
-        expect(duplicate.tokens).toBeNull()
+        const second = await loginWeb(matrix.accounts.policyUser, {
+          clientType: ClientType.ADMIN_DESKTOP,
+          slot: 1,
+        })
+        expect(second.tokens.accessToken).not.toBe(originalTokens.accessToken)
         first.client.setAuth(originalTokens)
-        expectOk(await first.client.root('GET', '/auth/permissions'), 'original session alive')
+        expectCode(
+          await first.client.root('GET', '/auth/permissions'),
+          CODE.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
+          'replaced first device old AT',
+        )
+        expectOk(
+          await second.client.root('GET', '/auth/permissions'),
+          'second device new session alive',
+        )
         expect(
           await activeRtCount(matrix.accounts.policyUser.userId, {
             clientType: ClientType.ADMIN_DESKTOP,
           }),
         ).toBe(1)
-        await revokeAllSessions(first.client)
+        await revokeAllSessions(second.client)
 
-        // ── allowConcurrent=false：第二台设备登录 40109 ──
+        // ── 显式 reject：同设备重登 40109，旧会话仍可用（40109 旧流程保留为策略选项）──
+        expectOk(
+          await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP, {
+            onNewLogin: 'reject',
+          }),
+          'patch explicit reject',
+        )
+        const rejectFirst = await loginWeb(matrix.accounts.policyUser, {
+          clientType: ClientType.ADMIN_DESKTOP,
+          slot: 0,
+        })
+        const rejectTokens = rejectFirst.tokens
+        const duplicate = await attemptWebOtpLogin(
+          rejectFirst.client,
+          policyEmail,
+          ClientType.ADMIN_DESKTOP,
+        )
+        expect(duplicate.code).toBe(CODE.UNAUTHORIZED_DUPLICATE_AUTH)
+        expect(duplicate.tokens).toBeNull()
+        rejectFirst.client.setAuth(rejectTokens)
+        expectOk(
+          await rejectFirst.client.root('GET', '/auth/permissions'),
+          'original session alive',
+        )
+        expect(
+          await activeRtCount(matrix.accounts.policyUser.userId, {
+            clientType: ClientType.ADMIN_DESKTOP,
+          }),
+        ).toBe(1)
+        await revokeAllSessions(rejectFirst.client)
+
+        // ── allowConcurrent=false（显式 reject 下）：第二台设备登录 40109 ──
         const noConcurrent = await matrix.patchPolicy(Realm.ADMIN, ClientType.ADMIN_DESKTOP, {
           allowConcurrent: false,
         })

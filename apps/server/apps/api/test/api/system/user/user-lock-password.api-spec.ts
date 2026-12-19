@@ -5,6 +5,7 @@ import { Buffer } from 'node:buffer'
 import { constants, createCipheriv, publicEncrypt, randomBytes, randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import * as opaque from '@serenity-kit/opaque'
+import { AuthClientPolicyService } from '@walnut-server/auth'
 import { AppTechCacheLockService, AppTechCacheService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { SecurityCapSettingService } from '@walnut-server/security'
@@ -199,6 +200,13 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
     lockCache = app.get(AppTechCacheLockService)
 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `ulkp-${seed8}`)
+    // 默认 on_new_login=replace（同端新设备会替换旧设备）；本 spec 需要
+    // 主设备 A 与新建的 B/C 设备会话并存（登录即解锁 / 各设备独立），显式设为 allow。
+    await api.pgDataSource.query(
+      `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+    )
+    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
@@ -235,6 +243,12 @@ describe('L1 锁屏密码：信封 / 计次退避 / fallback / 登录即解锁 /
   afterAll(async () => {
     await cleanupExtraClients()
     await resetLockState()
+
+    // 恢复策略基线（NULL 继承默认 replace）
+    await api.pgDataSource.query(
+      `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+    )
 
     if (permissionFixture !== null) {
       await cleanupPermissionChainSeed(

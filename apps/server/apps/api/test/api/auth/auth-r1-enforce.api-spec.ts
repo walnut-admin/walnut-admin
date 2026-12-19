@@ -3,6 +3,7 @@ import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import {
   AuthAuditService,
+  AuthClientPolicyService,
   AuthSessionService,
   SessionMaintenanceService,
 } from '@walnut-server/auth'
@@ -122,6 +123,14 @@ describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', ()
       `auth-r1-other-${seed8}`,
     )
 
+    // 默认 on_new_login=replace：同一 fixture 会在 legacyClient / controlClient 两台设备登录
+    // （对照行 + 清理后重登），需要同端多设备并存 → 显式 allow；afterAll 恢复基线。
+    await controlClient.pgDataSource.query(
+      `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+    )
+    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
+
     await loginClient(legacyClient)
     await loginClient(controlClient)
 
@@ -153,6 +162,10 @@ describe('身份一致性 × 存量会话清理（真实 HTTP + PG/Redis）', ()
       await cleanupRootUserFixture(admin, otherFixture)
       await admin.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [deviceIds])
       await controlClient.cleanupWalnutCacheKeys(seed8, ...userIds, ...deviceIds)
+      await admin.query(
+        `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
+          WHERE realm = 'admin' AND client_type = 'admin-web'`,
+      )
     }
 
     await app?.close()

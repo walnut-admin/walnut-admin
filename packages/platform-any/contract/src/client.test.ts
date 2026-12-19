@@ -3,6 +3,7 @@ import {
   assertCarrierAllowsRealm,
   assertChannelAllowsRealm,
   CLIENT_PROFILES,
+  ClientPolicyOnNewLogin,
   ClientType,
   ClientTypeList,
   createDefaultClientPolicy,
@@ -229,8 +230,34 @@ describe('realm 安全下限 REALM_SECURITY_FLOOR：realm 安全下限（K7b/K7c
         requireCap: true,
         requireMfaSetup: true,
         maxSessions: 5,
+        onNewLogin: 'replace',
+        replaceScope: 'same_client',
       })
     }
+  })
+
+  it('默认新登录策略：同端新设备 replace / same_client（同账号同 clientType 只保留最新一台设备）', () => {
+    for (const realm of [Realm.ADMIN, Realm.APP] as const) {
+      for (const clientType of [
+        ClientType.ADMIN_WEB,
+        ClientType.ADMIN_DESKTOP,
+        ClientType.MINIAPP,
+        ClientType.MOBILE_APP,
+      ] as const) {
+        expect(
+          createDefaultClientPolicy(realm, clientType),
+          `${realm}:${clientType}`,
+        ).toMatchObject({
+          onNewLogin: 'replace',
+          replaceScope: 'same_client',
+          // replace 不消费这两个字段；保留旧默认供显式 reject / allow 使用。
+          allowConcurrent: true,
+          maxSessions: 5,
+        })
+      }
+    }
+    // 旧策略选项保留（不是删除枚举，只是改默认）
+    expect(Object.values(ClientPolicyOnNewLogin).sort()).toEqual(['allow', 'reject', 'replace'])
   })
 
   it('admin-web / admin-desktop 都要求标准 CAP（ADR 0044）；admin-desktop 不再无 CAP', () => {

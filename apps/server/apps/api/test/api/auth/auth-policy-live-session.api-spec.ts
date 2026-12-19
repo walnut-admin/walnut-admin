@@ -2,7 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { Response as SuperTestResponse } from 'supertest'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
-import { AuthClientPolicyService } from '@walnut-server/auth'
+import { AuthAuditService, AuthClientPolicyService } from '@walnut-server/auth'
 import { AppTechCacheVerifyCodeService } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import {
@@ -56,6 +56,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
   const adminRealmUserIds: string[] = []
   const appUserIds = new Set<string>()
   const appUserEmails = new Set<string>()
+  let defaultReplaceFixture: WalnutRootUserFixture
   let webPolicyFixture: WalnutRootUserFixture
   let webAllowFixture: WalnutRootUserFixture
   let desktopFixture: WalnutRootUserFixture
@@ -253,6 +254,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     deviceIds.push(clientA.deviceId, clientB.deviceId, rootClient.deviceId)
 
     webPolicyFixture = await registerRootUserFixture(app, pg(), `policy-web-${seed8}`)
+    defaultReplaceFixture = await registerRootUserFixture(app, pg(), `policy-replace-${seed8}`)
     webAllowFixture = await registerRootUserFixture(app, pg(), `policy-allow-${seed8}`)
     desktopFixture = await registerRootUserFixture(app, pg(), `policy-desktop-${seed8}`)
     ttlFixture = await registerRootUserFixture(app, pg(), `policy-ttl-${seed8}`)
@@ -260,6 +262,7 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     statusFixture = await registerRootUserFixture(app, pg(), `policy-status-${seed8}`)
     rootFixture = await registerRootUserFixture(app, pg(), `policy-root-${seed8}`)
     adminRealmUserIds.push(
+      defaultReplaceFixture.userId,
       webPolicyFixture.userId,
       webAllowFixture.userId,
       desktopFixture.userId,
@@ -333,7 +336,13 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
 
   it('admin-web：max_sessions 与 allow_concurrent 对 reject 新登录即时生效', async () => {
     const fixture = webPolicyFixture
-    // 默认基线：两台设备可并存（onNewLogin=reject 但 allowConcurrent=true / maxSessions=5）
+    // 显式 reject 基线（默认已改为 replace）：两台设备可并存
+    // （onNewLogin=reject 且 allowConcurrent=true / maxSessions=5）
+    await setPolicyColumns('admin', 'admin-web', {
+      on_new_login: 'reject',
+      allow_concurrent: true,
+      max_sessions: 5,
+    })
     await loginAdmin(clientA, fixture, ClientType.ADMIN_WEB)
     await loginAdmin(clientB, fixture, ClientType.ADMIN_WEB)
     expect(
@@ -360,6 +369,74 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
     })
     const concurrentDenied = await attemptAdminLogin(clientB, fixture, ClientType.ADMIN_WEB)
     expect(concurrentDenied.code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_DUPLICATE_AUTH)
+  })
+
+  it('admin-web：默认策略 replace/same_client → 同端新设备登录替换旧设备；旧 AT/RT 失效；异端不受影响；同设备重登成功', async () => {
+    // 独立账号：避免复用上一用例同账号的 OPAQUE login/finish 4 次/60s 限流桶。
+    const fixture = defaultReplaceFixture
+    const audit = app.get(AuthAuditService)
+    const replaceBefore = audit.getMetricsSnapshot().byType.session_replace ?? 0
+    // 不改策略行：行内 on_new_login=NULL → 继承 contract 默认 replace / same_client。
+    const tokensA = await loginAdmin(clientA, fixture, ClientType.ADMIN_WEB)
+
+    // 同账号同 clientType 的新设备登录：成功，第一台设备会话被替换撤销。
+    const tokensB = await loginAdmin(clientB, fixture, ClientType.ADMIN_WEB)
+    expect(tokensB.accessToken).not.toBe(tokensA.accessToken)
+    expect(
+      (await activeRows(fixture.userId, clientA.deviceId, 'admin-web')).filter((r) => !r.revoked),
+    ).toHaveLength(0)
+    expect(
+      (await activeRows(fixture.userId, clientB.deviceId, 'admin-web')).filter((r) => !r.revoked),
+    ).toHaveLength(1)
+
+    // 旧设备旧 AT 下一次请求 40101；旧 RT 再刷新 40102（被替换撤销，不再复活）。
+    clientA.setAuth(tokensA)
+    expect(bodyOf(await clientA.root('GET', clientA.apiPath('/auth/permissions'))).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
+    )
+    expect(bodyOf(await clientA.anon('POST', clientA.apiPath('/auth/refresh'))).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED,
+    )
+    clientB.setAuth(tokensB)
+    expectOk(await clientB.root('GET', clientB.apiPath('/auth/permissions')), 'new device alive')
+    expect(
+      (audit.getMetricsSnapshot().byType.session_replace ?? 0) - replaceBefore,
+    ).toBeGreaterThanOrEqual(1)
+
+    // 不同 clientType 不受影响：同账号换 admin-desktop 登录不会撤掉 admin-web 的现役会话。
+    await loginAdmin(clientA, fixture, ClientType.ADMIN_DESKTOP)
+    expectOk(
+      await clientA.root('GET', clientA.apiPath('/auth/permissions')),
+      'admin-desktop session alive',
+    )
+    clientB.setAuth(tokensB)
+    expectOk(
+      await clientB.root('GET', clientB.apiPath('/auth/permissions')),
+      'admin-web session survives desktop login',
+    )
+    expect(
+      (await activeRows(fixture.userId, clientB.deviceId, 'admin-web')).filter((r) => !r.revoked),
+    ).toHaveLength(1)
+
+    // 同设备同端重登：默认 replace 下不再 40109 —— 替换本设备旧会话后签发新会话。
+    clientB.setAuth(null)
+    const tokensB2 = await performHttpOpaqueLoginWithClient(clientB, app, fixture, {
+      'x-client-type': ClientType.ADMIN_WEB,
+    })
+    expect(tokensB2.accessToken).not.toBe(tokensB.accessToken)
+    clientB.setAuth(tokensB2)
+    await clientB.seedMfaVerifiedCache(fixture.userId)
+    expectOk(
+      await clientB.root('GET', clientB.apiPath('/auth/permissions')),
+      'same-device re-login new session alive',
+    )
+    clientB.setAuth(tokensB)
+    expect(bodyOf(await clientB.root('GET', clientB.apiPath('/auth/permissions'))).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED,
+    )
+    expect(
+      (await activeRows(fixture.userId, clientB.deviceId, 'admin-web')).filter((r) => !r.revoked),
+    ).toHaveLength(1)
   })
 
   it('admin-web：on_new_login=allow 多设备并存，replace(same_client) 重登撤销旧会话', async () => {
@@ -407,6 +484,12 @@ describe('端策略 live-session 运行时矩阵（真实 HTTP 全链）', () =>
 
   it('admin-desktop：多设备策略 + cookie 刷新通道 + 响应体不含 refreshToken', async () => {
     const fixture = desktopFixture
+    // 显式 reject 基线（默认已改为 replace）：先让 A / B 两台设备并存。
+    await setPolicyColumns('admin', 'admin-desktop', {
+      on_new_login: 'reject',
+      allow_concurrent: true,
+      max_sessions: 5,
+    })
     await loginAdmin(clientA, fixture, ClientType.ADMIN_DESKTOP)
     await loginAdmin(clientB, fixture, ClientType.ADMIN_DESKTOP)
 

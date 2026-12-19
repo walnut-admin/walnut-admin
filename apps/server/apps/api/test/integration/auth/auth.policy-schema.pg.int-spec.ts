@@ -442,7 +442,8 @@ describe('179346 auth schema dedup (on real PG)', () => {
           clientType,
           realm,
           maxSessions: 5,
-          onNewLogin: isAppMiniapp ? 'replace' : 'reject',
+          // 默认同端新设备登录替换旧会话（app:miniapp 行显式 replace，其余 NULL 继承默认 replace）
+          onNewLogin: 'replace',
           // 四端都走标准 CAP（miniapp 经 WXWebAssembly 适配 cap-wx）
           requireCap: true,
           requireMfa: isAdminNative,

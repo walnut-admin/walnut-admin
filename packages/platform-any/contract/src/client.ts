@@ -118,9 +118,9 @@ export function isBrowserClientType(clientType: IWalnutAdminClientType): boolean
 
 /** 端级新登录策略 */
 export const ClientPolicyOnNewLogin = {
-  /** 同设备已有现役会话 → 40109（之前的默认行为） */
+  /** 同设备已有现役会话 → 40109（显式策略选项，不再是默认） */
   REJECT: 'reject',
-  /** 撤销旧会话后签发新会话 */
+  /** 撤销旧会话后签发新会话（默认；`same_client` 下同账号同端只保留最新一台设备） */
   REPLACE: 'replace',
   /** 允许并存（受 maxSessions 约束） */
   ALLOW: 'allow',
@@ -256,10 +256,12 @@ export function createDefaultClientPolicy(
   return {
     realm,
     clientType,
+    // 默认同端新设备登录替换旧设备（replace / same_client；不同 clientType 不受影响）。
+    // replace 不读 allowConcurrent / maxSessions；两者保持旧默认，供显式 reject / allow 沿用原语义。
     allowConcurrent: true,
     shareToken: false,
     maxSessions: 5,
-    onNewLogin: ClientPolicyOnNewLogin.REJECT,
+    onNewLogin: ClientPolicyOnNewLogin.REPLACE,
     replaceScope: ClientPolicyReplaceScope.SAME_CLIENT,
     /**
      * null = 按 realm 内置默认（admin 7 天 / app 30 天）。行内显式值或

@@ -260,7 +260,7 @@ describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356
     }
   })
 
-  it('admin native 默认与启用的种子行同源（maxSessions=5 / reject；miniapp / mobile-app 默认 CAP）', () => {
+  it('admin native 默认与启用的种子行同源（maxSessions=5 / replace；miniapp / mobile-app 默认 CAP）', () => {
     for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
       expect(createDefaultClientPolicy(Realm.ADMIN, clientType)).toEqual({
         realm: Realm.ADMIN,
@@ -268,7 +268,8 @@ describe('auth_client_policy 种子（179349 + 179350 + 179352 + 179355 + 179356
         allowConcurrent: true,
         shareToken: false,
         maxSessions: 5,
-        onNewLogin: 'reject',
+        // 默认同端新设备登录替换旧会话（NULL 行继承该默认；app×miniapp 行显式 replace 同值）
+        onNewLogin: 'replace',
         replaceScope: 'same_client',
         absoluteTtlSeconds: null,
         allowedLoginChannels: [LoginChannel.OTP, LoginChannel.OPAQUE, LoginChannel.QR],

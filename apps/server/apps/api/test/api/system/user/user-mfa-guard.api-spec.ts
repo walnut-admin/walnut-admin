@@ -3,6 +3,7 @@ import type { WalnutAuthTokens } from '../../helpers/api-client'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
+import { AuthClientPolicyService } from '@walnut-server/auth'
 import { AppTechCacheAuthzService, AppTechCacheMfaService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstAppSettingScopeType } from '@walnut-server/const/app/setting'
@@ -169,6 +170,14 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
     attackFixture = await registerRootUserFixture(app, apiA.pgDataSource, `mfa-guard-x-${seed8}`)
     visitorRoleId = await ensureVisitorRoleId()
 
+    // 默认 on_new_login=replace：rootFixture 会在 apiA / apiB 两台设备同时登录（跨设备边界），
+    // 需要同端多设备并存 → 显式 allow；afterAll 恢复基线。
+    await apiA.pgDataSource.query(
+      `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+    )
+    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
+
     tokensA = await loginOn(apiA, rootFixture)
     await apiA.seedMfaVerifiedCache(rootFixture.userId)
   })
@@ -201,6 +210,10 @@ describe('MFA guard：设备级 verified 缓存 + visitor 跳过（真实 HTTP �
         rootFixture.userId,
         switchFixture?.userId ?? '',
         attackFixture?.userId ?? '',
+      )
+      await pg.query(
+        `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
+          WHERE realm = 'admin' AND client_type = 'admin-web'`,
       )
     }
     await app.close()

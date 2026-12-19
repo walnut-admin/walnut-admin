@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
 import * as opaque from '@serenity-kit/opaque'
+import { AuthClientPolicyService } from '@walnut-server/auth'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { SysUserIdentitySharedService } from '@walnut-server/identity'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
@@ -137,6 +138,14 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
     api = await WalnutApiClient.create(app)
     apiTarget = await WalnutApiClient.create(app)
 
+    // 默认 on_new_login=replace：本 spec 的 fixtureTarget 会在 apiTarget / apiTarget2 两台
+    // 设备同时登录（全设备 RT 吊销标本）→ 显式 allow 让同端多设备并存；afterAll 恢复基线。
+    await api.pgDataSource.query(
+      `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+    )
+    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
+
     fixture = await registerRootUserFixture(app, api.pgDataSource, `opaque-admin-${seed8}`)
     fixtureTarget = await seedPermissionChainUser(app, api.pgDataSource, {
       userNamePrefix: `opaque-target-${seed8}`,
@@ -179,6 +188,10 @@ describe('D 段：opaque me 通道改密 + admin 管理端 password update/clear
 
   afterAll(async () => {
     if (api !== undefined && fixture !== null && fixtureTarget !== null) {
+      await api.pgDataSource.query(
+        `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
+          WHERE realm = 'admin' AND client_type = 'admin-web'`,
+      )
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
       await cleanupRootUserFixture(api.pgDataSource, fixture)
       const deviceIds = [api.deviceId, apiTarget?.deviceId, apiTarget2?.deviceId].filter(

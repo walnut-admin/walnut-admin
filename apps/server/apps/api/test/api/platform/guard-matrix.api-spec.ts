@@ -6,6 +6,7 @@ import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { ConfigService } from '@nestjs/config'
 import { JwtService } from '@nestjs/jwt'
+import { AuthClientPolicyService } from '@walnut-server/auth'
 import {
   AppTechCacheCapService,
   AppTechCacheDeviceService,
@@ -87,6 +88,13 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
   beforeAll(async () => {
     app = await createApiApp()
     api = await WalnutApiClient.create(app)
+    // 默认 on_new_login=replace：本 spec 的 root fixture1 会在 api / apiB 两台设备同时登录
+    // （设备封禁闭环），需要同端多设备并存 → 显式 allow；afterAll 恢复基线。
+    await api.pgDataSource.query(
+      `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+    )
+    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
     const configService = app.get(ConfigService)
     stripPrefixRegex = new RegExp(
       `^/${configService.get<string>('app.api.prefix')}/v${configService.get<string>('app.api.version')}`,
@@ -126,6 +134,10 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
         .catch(() => undefined)
       await clearLocationRiskCache(BANNED_IP_TEMP)
       await clearLocationRiskCache(ALLOWED_PROBE_IP)
+      await pg.query(
+        `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
+          WHERE realm = 'admin' AND client_type = 'admin-web'`,
+      )
     }
     await app?.close()
   })

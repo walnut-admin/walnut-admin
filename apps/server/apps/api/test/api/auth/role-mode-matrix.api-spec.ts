@@ -3,6 +3,7 @@ import type { AccountMatrix, MatrixAccount } from '../helpers/account-matrix'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
 import * as opaque from '@serenity-kit/opaque'
+import { AuthClientPolicyService } from '@walnut-server/auth'
 import { AppTechCacheAuthzService } from '@walnut-server/cache'
 import { WalnutAdminConstAppSettingKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstAppSettingScopeType } from '@walnut-server/const/app/setting'
@@ -266,6 +267,14 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
     rootRoleId = matrix.roles.seeded.root
     visitorRoleId = matrix.roles.seeded.visitor
 
+    // 默认 on_new_login=replace 下同端新设备会替换旧设备；本 spec 会在 actorClient 上复用
+    // root 账号登录（同时保留 rootClient 的 root 会话）→ 显式 allow 让同端多设备并存。
+    await pg().query(
+      `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+    )
+    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
+
     await loginMatrix(rootClient, matrix.accounts.root)
 
     // LOCAL scope 基线：effective roleMode 跟随用户行值（其余用例按需切 GLOBAL）
@@ -346,6 +355,11 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
         ...customRoleIds,
         ...customMenuIds,
         matrix.accounts.root.userName,
+      )
+      // 恢复策略基线（NULL 继承 contract 默认 replace）
+      await pg().query(
+        `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
+          WHERE realm = 'admin' AND client_type = 'admin-web'`,
       )
     }
     await app?.close()

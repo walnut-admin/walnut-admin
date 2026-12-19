@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutApiClient } from '../helpers/api-client'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { randomUUID } from 'node:crypto'
+import { AuthClientPolicyService } from '@walnut-server/auth'
 import { AppDayjs } from '@walnut-server/utils/dayjs'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -61,6 +62,11 @@ describe('F 段：会话管理边界（list 过滤 / 按 sid 踢 / legacy NULL /
 
   afterAll(async () => {
     if (api !== undefined) {
+      // 恢复策略基线（NULL 继承 contract 默认）：本 spec 为「两台设备并存」临时设为 allow。
+      await api.pgDataSource.query(
+        `UPDATE auth_client_policy SET on_new_login = NULL, max_sessions = NULL, updated_at = now()
+          WHERE realm = 'admin' AND client_type = 'admin-web'`,
+      )
       await api.pgDataSource.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
       await api.pgDataSource.query('DELETE FROM sys_device WHERE device_id = ANY($1::text[])', [
         deviceIds,
@@ -77,6 +83,14 @@ describe('F 段：会话管理边界（list 过滤 / 按 sid 踢 / legacy NULL /
     deviceIds.push(api.deviceId, other.deviceId)
 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `session-${seed8}`)
+
+    // 默认 on_new_login=replace（同端新设备会替换旧设备）；本 spec 需要
+    // 同一 admin-web 的两台设备并存来覆盖会话管理，因此显式使用 allow（旧选项仍保留）。
+    await api.pgDataSource.query(
+      `UPDATE auth_client_policy SET on_new_login = 'allow', max_sessions = 5, updated_at = now()
+        WHERE realm = 'admin' AND client_type = 'admin-web'`,
+    )
+    app.get(AuthClientPolicyService).invalidate('admin', 'admin-web')
 
     api.setAuth(await performHttpOpaqueLogin(api, app, fixture))
     await api.seedMfaVerifiedCache(fixture.userId)
