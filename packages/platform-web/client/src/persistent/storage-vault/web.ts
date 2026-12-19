@@ -71,6 +71,8 @@ export interface MigrationResult {
 
 export interface WebRotateResult extends RotateResult {
   reencrypt: ReencryptSummary
+  /** Kids retired after a fully successful re-encrypt (empty unless `retireOldKeys` was requested). */
+  retired: string[]
 }
 
 const EMPTY_REENCRYPT: ReencryptSummary = {
@@ -468,21 +470,47 @@ export class WebStorageVault {
   }
 
   /**
-   * Rotate the keyring (new generation/kid, old keys kept for dual read) and
-   * progressively re-encrypt all current-namespace records. Concurrent
-   * rotations converge on one new generation; the loser does not re-encrypt.
+   * Rotate + re-encrypt all records (concurrent rotations converge on one
+   * generation; the loser does not re-encrypt). `retireOldKeys: true` retires
+   * old generations only after every record re-encrypt succeeded.
    */
-  async rotate(): Promise<WebRotateResult> {
+  async rotate(options: { retireOldKeys?: boolean } = {}): Promise<WebRotateResult> {
     this.assertOpen()
     await this.init()
     return this.runExclusive(async () => {
       const result = await this.keyring.rotate()
       if (!result.rotated) {
-        return { ...result, reencrypt: { ...EMPTY_REENCRYPT } }
+        return { ...result, reencrypt: { ...EMPTY_REENCRYPT }, retired: [] }
       }
       const reencrypt = await this.vault.reencryptAll()
-      return { ...result, reencrypt }
+      const retired = options.retireOldKeys === true ? await this.retireOldKeysLocked() : []
+      return { ...result, reencrypt, retired }
     })
+  }
+
+  /**
+   * Retire every non-current generation from the keyring. Callers must ensure
+   * all records that still reference old kids were re-encrypted (rotate with
+   * `retireOldKeys: true` does this automatically).
+   */
+  async retireOldKeys(): Promise<string[]> {
+    this.assertOpen()
+    await this.init()
+    return this.runExclusive(() => this.retireOldKeysLocked())
+  }
+
+  private async retireOldKeysLocked(): Promise<string[]> {
+    const retired: string[] = []
+    const oldKids = this.keyring
+      .list()
+      .filter((entry) => !entry.isCurrent)
+      .map((entry) => entry.kid)
+    for (const kid of oldKids) {
+      if (kid === this.keyring.currentKid) continue
+      await this.keyring.retire(kid)
+      retired.push(kid)
+    }
+    return retired
   }
 
   /**

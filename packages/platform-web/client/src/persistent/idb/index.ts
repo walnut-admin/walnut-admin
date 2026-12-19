@@ -1,6 +1,11 @@
 import type { KeyringState } from '@walnut/storage-sdk'
 import type { IDBPDatabase } from 'idb'
-import type { WebLockRunner, WebStorageVault, WebVaultKeyringPort } from '../storage-vault/web'
+import type {
+  WebLockRunner,
+  WebRotateResult,
+  WebStorageVault,
+  WebVaultKeyringPort,
+} from '../storage-vault/web'
 import { openDB } from 'idb'
 import { openWebStorageVault } from '../storage-vault/web'
 
@@ -173,4 +178,35 @@ export async function getStorageIdbKey(): Promise<CryptoKey> {
   const vault = await getStorageVault()
   await vault.keyring.refresh()
   return vault.keyring.currentKey()
+}
+
+/**
+ * Production rotation entry (manual/maintenance hook): rotate the vault root key,
+ * re-encrypt all records, then retire old generations by default. Safe to call
+ * from an explicit "rotate now" action; not wired into startup automatically.
+ * A failed re-encrypt aborts before retiring old keys (dual read / retry kept).
+ */
+export async function rotateStorageVault(
+  options: { retireOldKeys?: boolean } = {},
+): Promise<WebRotateResult> {
+  const vault = await getStorageVault()
+  return vault.rotate({ retireOldKeys: options.retireOldKeys ?? true })
+}
+
+/**
+ * Drop the singleton's in-memory key handles (raw keys / CryptoKey references)
+ * and reset the cached vault promise; the next `getStorageVault()` re-opens
+ * from IDB. Intended for explicit logout/reset paths. Web `CryptoKey` handles
+ * are non-extractable, so dropping references + GC is the zeroization boundary.
+ */
+export async function closeStorageVault(): Promise<void> {
+  const pending = vaultPromise
+  vaultPromise = null
+  if (pending === null) return
+  try {
+    const vault = await pending
+    vault.close()
+  } catch {
+    // A failed open has nothing to close; the reset promise allows retry.
+  }
 }

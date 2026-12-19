@@ -341,6 +341,52 @@ describe('web adapter: rotation across tabs', () => {
     await expect(b.keyring.resolveKey(oldKid)).resolves.toBeUndefined()
   })
 
+  it('rotate({ retireOldKeys: true }) retires old generations only after re-encrypt; retireOldKeys() is explicit', async () => {
+    const shared = createSharedKeyringStore()
+    const storage = createMemoryStorage()
+    const vault = await openWebStorageVault(options(shared, storage))
+    await vault.set('a', 'alpha')
+    await vault.set('b', 'beta')
+    const k1 = vault.keyring.currentKid
+
+    const first = await vault.rotate()
+    expect(first.rotated).toBe(true)
+    expect(first.retired).toEqual([])
+    // 默认行为保持双读：旧 generation 仍在 ring，旧记录已在 k2。
+    expect(shared.keyring?.keys).toHaveLength(2)
+    expect(parseRecord(storage.map.get('a')!).kid).toBe(first.kid)
+
+    // 第二次显式带退役：重加密成功后才退役全部旧 generation。
+    const second = await vault.rotate({ retireOldKeys: true })
+    expect(second.rotated).toBe(true)
+    expect(second.retired.sort()).toEqual([k1, first.kid].sort())
+    expect(second.reencrypt.reencrypted).toBe(2)
+    expect(shared.keyring?.keys).toHaveLength(1)
+    expect(shared.keyring?.currentKid).toBe(second.kid)
+    await expect(vault.keyring.resolveKey(k1)).resolves.toBeUndefined()
+    await expect(vault.keyring.resolveKey(first.kid)).resolves.toBeUndefined()
+    expect(parseRecord(storage.map.get('a')!).kid).toBe(second.kid)
+    await expect(vault.get('a')).resolves.toBe('alpha')
+    await expect(vault.get('b')).resolves.toBe('beta')
+  })
+
+  it('retireOldKeys() is an explicit second step after re-encrypt; old generation can then no longer be resolved', async () => {
+    const shared = createSharedKeyringStore()
+    const storage = createMemoryStorage()
+    const vault = await openWebStorageVault(options(shared, storage))
+    await vault.set('a', 'alpha')
+    const oldKid = vault.keyring.currentKid
+    await vault.rotate()
+    const newKid = vault.keyring.currentKid
+    // 旧 gen 仍在（双读）；reencryptAll 幂等确认所有记录已是当前 kid。
+    await expect(vault.reencryptAll()).resolves.toMatchObject({ alreadyCurrent: 1, reencrypted: 0 })
+    await expect(vault.retireOldKeys()).resolves.toEqual([oldKid])
+    expect(shared.keyring?.keys).toHaveLength(1)
+    expect(shared.keyring?.currentKid).toBe(newKid)
+    await expect(vault.get('a')).resolves.toBe('alpha')
+    await expect(vault.keyring.resolveKey(oldKid)).resolves.toBeUndefined()
+  })
+
   it('failed migration still blocks legacy key retirement; close() drops key handles', async () => {
     const env = await createLegacyEnv({ WA__RSA_PUBLIC_KEY: 'not-migratable' })
     // Make the "legacy value" actually unmigratable base64.
