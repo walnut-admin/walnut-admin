@@ -5,14 +5,14 @@ import { SESSION_STORAGE_KEYS } from './session'
 import { createBrowserStorage } from './storage'
 
 /**
- * Android Keystore（AES-256-GCM）安全存储的 web 接缝：原生 app-local 插件 + 同步缓存外观；
- * 写异步队列 + per-key generation；fail-closed（不可用 / 解密或写失败 → 内存态 + degraded，
- * 绝不回退 localStorage 明文，仅 DEV + 非原生允许明文）。密文格式与原生实现见
+ * Android Keystore（AES-256-GCM）安全存储的 web 接缝；密文/原生实现见
  * `infra/native/android/app/src/main/java/com/walnut/mobile/SecureStore.kt`。
- * storage-sdk native adapter（不重写 Keystore）：AEAD 仍由 Keystore 承担、根 key 不可导出；
- * 每个值的 AAD 从 key 名升级为 storage-sdk 记录 v2 规范 AAD（buildRecordAad：namespace +
- * recordKey + kid + version + alg + exp），经端口可选 `aad` 传给原生。旧 v1 记录（AAD = key 名）
- * 仍可读：v2 读失败回退 legacy 读取，成功后回写 v2 AAD + 回读校验；旧原生忽略 aad 时行为不变。
+ * 写异步队列 + per-key generation；fail-closed（不可用/失败 → 内存态 + degraded，绝不回退
+ * localStorage 明文，仅 DEV + 非原生允许明文）。
+ * AAD = storage-sdk 记录 v2 规范 AAD（namespace+recordKey+kid+version+alg+exp）经端口可选
+ * `aad` 传原生；旧 v1（AAD=key 名）仍可读：v2 失败 → legacy → 回写 v2 + 回读。
+ * 原生 get 失败不再 reset 清空（旧记录/单条损坏要保留，只有显式 clear 才清）；两套 AAD 都失败
+ * 时本次按无值降级、记录保留待重试。
  */
 
 export const SECURE_STORAGE_PLUGIN = 'WalnutSecureStorage'
@@ -54,6 +54,8 @@ export interface SecureStoragePort {
   get: (options: { key: string; aad?: string }) => Promise<{ value: string | null }>
   set: (options: { key: string; value: string; aad?: string }) => Promise<void>
   remove: (options: { key: string }) => Promise<void>
+  /** 可选：显式清空全部安全存储（prefs + alias）；get 失败不会自动调用（旧插件无此方法）。 */
+  clear?: () => Promise<void>
 }
 
 export interface SecureSessionStorageOptions {
@@ -293,7 +295,8 @@ export function createSecureSessionStorage(
   /**
    * 读一个安全存储值：先按 storage-sdk v2 AAD 读；失败（旧 v1 AAD 记录 / 旧原生忽略 aad 后解密成功 /
    * 损坏）再按旧 AAD = key 名回退。旧记录读成功后写回 v2 AAD 并回读校验；迁移失败保留旧值并在
-   * 本次返回已解出的旧值，下次启动重试。两条路径都失败时抛错（上层降级、清缓存）。
+   * 本次返回已解出的旧值，下次启动重试。两条路径都失败时抛错（上层只清该 key 的内存缓存并标
+   * degraded）；原生侧不清理记录，显式 `clear` 才清空。
    */
   async function readSecureValue(key: string, run: TimeoutRunner): Promise<SecureReadResult> {
     const aad = secureStorageAad(key)
@@ -336,10 +339,10 @@ export function createSecureSessionStorage(
           cache.set(key, result.value)
         }
       } catch {
-        // 解密失败 / 插件异常：插件侧已清 alias + prefs；这里只保留内存态。
-        cache.clear()
+        // 解密失败 / 插件异常：原生侧保留记录（可能是旧 AAD 或单条损坏，显式 clear 才清）；
+        // 这里只丢该 key 的内存缓存并标 degraded，其余 key 继续 hydrate（单条损坏不连带）。
+        cache.delete(key)
         setStatus('degraded')
-        return
       }
     }
     if (migrationFailed) {

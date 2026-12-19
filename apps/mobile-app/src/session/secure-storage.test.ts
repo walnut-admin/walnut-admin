@@ -290,6 +290,26 @@ describe('createSecureSessionStorage：解密 / 写失败', () => {
     expect(values.get(SESSION_KEY)).toBe('cipher-old')
   })
 
+  it('单条解密失败不连带清掉另一条可读值（原生不再 reset 清空全部）', async () => {
+    const signValue = '{"signKey":"k","signKeyId":"kid","expiresAt":1}'
+    const { port, values } = createFakePort({
+      initial: { [SESSION_KEY]: 'corrupt-cipher', [SIGN_KEY]: signValue },
+    })
+    vi.mocked(port.get).mockImplementation(async (options) => {
+      if (options.key === SESSION_KEY) throw new Error('E_DECRYPT_FAILED')
+      return { value: values.get(options.key) ?? null }
+    })
+    const storage = createSecureSessionStorage(secureOptions(port))
+
+    await expect(storage.ready).resolves.toBe('degraded')
+    expect(storage.getItem(SESSION_KEY)).toBeNull()
+    // 另一个 key 继续 hydrate，不被单条损坏连带清空。
+    expect(storage.getItem(SIGN_KEY)).toBe(signValue)
+    // 原生记录保留（本次降级为无值，下次可重试/可被新登录覆盖）。
+    expect(values.get(SESSION_KEY)).toBe('corrupt-cipher')
+    expect(values.get(SIGN_KEY)).toBe(signValue)
+  })
+
   it('写失败 → 删除旧密文 + 清缓存，状态 degraded（旧会话不复活）', async () => {
     const legacy = createMemoryStorage()
     const { port, values } = createFakePort({ initial: { [SESSION_KEY]: OLD_SESSION } })

@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.security.KeyStore
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -59,7 +60,7 @@ class SecureStoreTest {
         store.set("WALNUT_TEST", "value-1")
 
         assertEquals("value-1", store.get("WALNUT_TEST"))
-        assertEquals("v1:", rawValue()!!.substring(0, 3))
+        assertEquals("v1:", rawValue("WALNUT_TEST")!!.substring(0, 3))
 
         store.remove("WALNUT_TEST")
         assertNull(store.get("WALNUT_TEST"))
@@ -71,7 +72,7 @@ class SecureStoreTest {
     }
 
     @Test
-    fun aadBindsCiphertextToKeyName() {
+    fun aadMismatchFailsWithoutClearingOtherRecords() {
         store.set("SESSION", "session-secret")
         val ciphertext = rawValue()!!
 
@@ -82,13 +83,47 @@ class SecureStoreTest {
             store.get("SIGN_CREDENTIALS")
         }
         assertEquals(SecureStoreException.CODE_DECRYPT_FAILED, error.code)
-        // 解密失败会清掉整个安全存储（含 key alias）。
+
+        // 失败不再连带清空：原 SESSION 仍可读，另一 key 的错配密文仍在（只失败该 key）。
+        assertEquals("session-secret", store.get("SESSION"))
+        assertNotNull(rawValue())
+        assertThrows(SecureStoreException::class.java) { store.get("SIGN_CREDENTIALS") }
+
+        // 只有显式 clear() 才清空全部 prefs + alias。
+        store.clear()
         assertNull(store.get("SESSION"))
         assertNull(rawValue())
+        assertNull(prefs().getString("SIGN_CREDENTIALS", null))
     }
 
     @Test
-    fun tamperedCiphertextFailsClosedAndClearsStore() {
+    fun legacyKeyNameAadReadableAndV2AadFailureDoesNotWipe() {
+        val key = "WALNUT_MOBILE_APP_SESSION"
+        val v2Aad =
+            """["walnut-storage-record-v2","walnut-mobile.secure-store","$key","k1-android-keystore",2,"AES-256-GCM",null]"""
+        store.set(key, "legacy-value")
+
+        // 新 JS 先按 v2 AAD 读旧记录：明确失败，但不清理记录。
+        val mismatch = assertThrows(SecureStoreException::class.java) {
+            store.get(key, v2Aad)
+        }
+        assertEquals(SecureStoreException.CODE_DECRYPT_FAILED, mismatch.code)
+        assertNotNull(prefs().getString(key, null))
+
+        // 旧 AAD（key 名）仍可读 → JS 可回退解密并回写 v2 AAD。
+        assertEquals("legacy-value", store.get(key))
+
+        // 回写 v2 AAD 后：旧 AAD 失败也不清空，新 AAD 可读。
+        store.set(key, "v2-value", v2Aad)
+        val legacyMismatch = assertThrows(SecureStoreException::class.java) {
+            store.get(key)
+        }
+        assertEquals(SecureStoreException.CODE_DECRYPT_FAILED, legacyMismatch.code)
+        assertEquals("v2-value", store.get(key, v2Aad))
+    }
+
+    @Test
+    fun tamperedCiphertextFailsClosedAndCanBeOverwrittenWithoutClear() {
         store.set("SESSION", "session-secret")
         val ciphertext = rawValue()!!
 
@@ -101,14 +136,20 @@ class SecureStoreTest {
             store.get("SESSION")
         }
         assertEquals(SecureStoreException.CODE_DECRYPT_FAILED, error.code)
-        assertNull(rawValue())
 
-        // 清掉 alias 后仍可重新生成 key 并写入（不永久砖化）。
+        // 默认不清空：损坏值保留，alias 仍可用；下一次 set 可覆盖该 key。
+        assertEquals(tampered, rawValue())
         store.set("SESSION", "fresh")
         assertEquals("fresh", store.get("SESSION"))
+
+        // 显式 clear 后仍可重新生成 key 并写入（不永久砖化）。
+        store.clear()
+        assertNull(rawValue())
+        store.set("SESSION", "fresh-after-clear")
+        assertEquals("fresh-after-clear", store.get("SESSION"))
     }
 
     private fun prefs() = context.getSharedPreferences(SecureStore.PREFS_NAME, Context.MODE_PRIVATE)
 
-    private fun rawValue(): String? = prefs().getString("SESSION", null)
+    private fun rawValue(key: String = "SESSION"): String? = prefs().getString(key, null)
 }
