@@ -31,18 +31,17 @@ export interface ResponseSignV2RequestContext {
   readonly nonce?: string
 }
 
-/** Redis/JSON 读回的 sessionKeyHash 可能是 `{type:'Buffer',data}`；统一成 Buffer。 */
+/**
+ * `authSessionKeyHash` 经 Redis JSON 往返后是 `{ type: 'Buffer', data: number[] }`（不是真正的
+ * Uint8Array）；SignGuard v2 从 `getAuthSessionKeyHash` 拿到的就是这个形状。两种都接受并归一为 Buffer。
+ */
 function normalizeSessionKeyHash(value: unknown): Buffer | null {
-  if (Buffer.isBuffer(value)) return value.length === 0 ? null : value
-  if (value instanceof Uint8Array) return value.length === 0 ? null : Buffer.from(value)
-  if (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { type?: unknown }).type === 'Buffer' &&
-    Array.isArray((value as { data?: unknown }).data)
-  ) {
-    const buffer = Buffer.from((value as { data: number[] }).data)
-    return buffer.length === 0 ? null : buffer
+  if (value instanceof Uint8Array) return Buffer.from(value)
+  if (value !== null && typeof value === 'object') {
+    const candidate = value as { type?: unknown; data?: unknown }
+    if (candidate.type === 'Buffer' && Array.isArray(candidate.data)) {
+      return Buffer.from(candidate.data as number[])
+    }
   }
   return null
 }
@@ -63,7 +62,8 @@ export function readResponseSignV2Context(request: {
     ctx.factor !== 'dual-factor' ||
     typeof ctx.aesKey !== 'string' ||
     ctx.aesKey === '' ||
-    sessionKeyHash === null
+    sessionKeyHash === null ||
+    sessionKeyHash.length === 0
   ) {
     return null
   }

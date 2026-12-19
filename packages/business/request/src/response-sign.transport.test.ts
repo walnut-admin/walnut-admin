@@ -1,7 +1,12 @@
 import type { BusinessRequestError } from './errors'
 import type { EffectPorts, ResponseSignPort, SessionPort, SignerPort } from './types'
-import { Buffer } from 'node:buffer'
-import { createHash, createHmac, hkdfSync } from 'node:crypto'
+import {
+  base64ToBytes,
+  hkdfSha256,
+  hmacSha256Bytes,
+  sha256Bytes,
+  utf8Bytes,
+} from '@walnut/sign-sdk'
 import { describe, expect, it, vi } from 'vitest'
 import { createBusinessAxiosClient } from './axios'
 import { isBusinessRequestError } from './errors'
@@ -14,7 +19,7 @@ import { createResponseSignVerifier } from './response-sign'
  * `response-signature`，**不** refresh / 重签 / 清态 / 自动重试；错误壳 / 普通端点 / v1 请求不要求。
  */
 
-const SESSION_KEY = Buffer.from('response-sign-session-root-32bytes!!', 'utf8').toString('base64')
+const SESSION_KEY = 'cmVzcG9uc2Utc2lnbi1zZXNzaW9uLXJvb3QtMzJieXRlcyEh'
 const AES_KEY = 'aes-key-for-response-sign-test'
 const EPOCH = 20452
 const KID = `e${EPOCH}`
@@ -28,6 +33,12 @@ const NORMAL_PATH = '/system/user/list'
 
 const CREDS = { sessionKey: SESSION_KEY, aesKey: AES_KEY }
 
+function hexOf(bytes: Uint8Array): string {
+  let out = ''
+  for (const byte of bytes) out += byte.toString(16).padStart(2, '0')
+  return out
+}
+
 function signResponse(input: {
   bodyText: string
   nonce?: string
@@ -37,24 +48,20 @@ function signResponse(input: {
 }): string {
   const epoch = input.epoch ?? EPOCH
   const kid = input.kid ?? `e${epoch}`
-  const ikm = createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest()
-  const key = Buffer.from(
-    hkdfSync(
-      'sha256',
-      ikm,
-      Buffer.from(AES_KEY, 'utf8'),
-      Buffer.from(`walnut-reqsign-v2:resp:${epoch}`, 'utf8'),
-      32,
-    ),
+  const key = hkdfSha256(
+    sha256Bytes(base64ToBytes(SESSION_KEY)),
+    utf8Bytes(AES_KEY),
+    utf8Bytes(`walnut-reqsign-v2:resp:${epoch}`),
+    32,
   )
-  const bodyHash = createHash('sha256').update(input.bodyText, 'utf8').digest('hex')
+  const bodyHash = hexOf(sha256Bytes(utf8Bytes(input.bodyText)))
   const nonce = input.nonce ?? NONCE
   const status = input.status ?? 200
   const raw =
-    `resp-v2\n${Buffer.byteLength(nonce, 'utf8')}:${nonce}\n` +
-    `${Buffer.byteLength(String(status), 'utf8')}:${status}\n` +
+    `resp-v2\n${utf8Bytes(nonce).length}:${nonce}\n` +
+    `${utf8Bytes(String(status)).length}:${status}\n` +
     `64:${bodyHash}\n`
-  return `v2.${kid}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`
+  return `v2.${kid}.${hexOf(hmacSha256Bytes(raw, key))}`
 }
 
 function createFakeSession(
@@ -102,7 +109,7 @@ function createEffects(telemetry = vi.fn()) {
 /** v2 dual-factor 签名头（仅用于触发响应验签；服务端签名值本身由 requestSignV2/requestKid/nonce 决定）。 */
 function createV2Signer(options: { nonce?: string; kid?: string; v1?: boolean } = {}): SignerPort {
   return {
-    sign: () => {
+    sign: (): Record<string, string> => {
       if (options.v1 === true) {
         return {
           'X-Sign': 'b'.repeat(64),
