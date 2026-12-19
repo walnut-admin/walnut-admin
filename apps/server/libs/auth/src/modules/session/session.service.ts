@@ -186,9 +186,21 @@ export class AuthSessionService {
     deviceId: string,
     sessionId: string,
   ): Promise<Buffer | null> {
-    return (
-      (await this.getAuthSessionRecord(userId, deviceId, sessionId))?.authSessionKeyHash ?? null
-    )
+    const raw: unknown = (await this.getAuthSessionRecord(userId, deviceId, sessionId))
+      ?.authSessionKeyHash
+    if (raw === null || raw === undefined) return null
+    // Redis/JSON 读回复水：缓存层把 Buffer 序列化成 `{ type: 'Buffer', data: [...] }`；
+    // 旧代码只在部分调用点 `Buffer.from(...)`，响应签名等直接 instanceof Uint8Array 会误判为空。
+    if (Buffer.isBuffer(raw)) return raw
+    if (raw instanceof Uint8Array) return Buffer.from(raw)
+    if (
+      typeof raw === 'object' &&
+      (raw as { type?: unknown }).type === 'Buffer' &&
+      Array.isArray((raw as { data?: unknown }).data)
+    ) {
+      return Buffer.from((raw as { data: number[] }).data)
+    }
+    return null
   }
 
   /**

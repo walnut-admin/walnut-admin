@@ -31,6 +31,22 @@ export interface ResponseSignV2RequestContext {
   readonly nonce?: string
 }
 
+/** Redis/JSON 读回的 sessionKeyHash 可能是 `{type:'Buffer',data}`；统一成 Buffer。 */
+function normalizeSessionKeyHash(value: unknown): Buffer | null {
+  if (Buffer.isBuffer(value)) return value.length === 0 ? null : value
+  if (value instanceof Uint8Array) return value.length === 0 ? null : Buffer.from(value)
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { type?: unknown }).type === 'Buffer' &&
+    Array.isArray((value as { data?: unknown }).data)
+  ) {
+    const buffer = Buffer.from((value as { data: number[] }).data)
+    return buffer.length === 0 ? null : buffer
+  }
+  return null
+}
+
 /** 从 express request 读取 `walnutSignV2`（结构校验；不完整 → 不签，不抛）。 */
 export function readResponseSignV2Context(request: {
   walnutSignV2?: unknown
@@ -38,6 +54,7 @@ export function readResponseSignV2Context(request: {
   const raw = request.walnutSignV2
   if (raw === null || raw === undefined || typeof raw !== 'object') return null
   const ctx = raw as Partial<ResponseSignV2RequestContext>
+  const sessionKeyHash = normalizeSessionKeyHash(ctx.sessionKeyHash)
   if (
     typeof ctx.kid !== 'string' ||
     ctx.kid === '' ||
@@ -46,10 +63,7 @@ export function readResponseSignV2Context(request: {
     ctx.factor !== 'dual-factor' ||
     typeof ctx.aesKey !== 'string' ||
     ctx.aesKey === '' ||
-    ctx.sessionKeyHash === null ||
-    ctx.sessionKeyHash === undefined ||
-    !(ctx.sessionKeyHash instanceof Uint8Array) ||
-    ctx.sessionKeyHash.length === 0
+    sessionKeyHash === null
   ) {
     return null
   }
@@ -58,7 +72,7 @@ export function readResponseSignV2Context(request: {
     epoch: ctx.epoch,
     factor: ctx.factor,
     aesKey: ctx.aesKey,
-    sessionKeyHash: Buffer.from(ctx.sessionKeyHash),
+    sessionKeyHash,
     ...(typeof ctx.nonce === 'string' && ctx.nonce !== '' ? { nonce: ctx.nonce } : {}),
     ...(typeof ctx.ticketId === 'string' ? { ticketId: ctx.ticketId } : {}),
     ...(ctx.version === undefined ? {} : { version: ctx.version }),
