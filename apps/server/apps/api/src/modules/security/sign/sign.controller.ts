@@ -46,13 +46,10 @@ const SIGN_INITIAL_DATA_SCHEMA: SchemaObject = {
 @WalnutAdminGuardSignFree()
 @WalnutAdminGuardCapFree()
 // K3.5：请求签名握手是登录前置，所有端（含 miniapp / mobile-app）都要能登记公钥。
+// R1：设备 RSA 握手 + 浏览器签名材料只有 Web / Desktop 使用；miniapp / mobile-app 走
+// native per-session signKey（`/security/sign/miniapp/key`），不登记客户端 RSA 公钥、不取 aesKey。
 @Public({ reason: 'request-signing handshake: anonymous RSA key registration per device' })
-@RequireClientType(
-  ClientType.ADMIN_WEB,
-  ClientType.ADMIN_DESKTOP,
-  ClientType.MINIAPP,
-  ClientType.MOBILE_APP,
-)
+@RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
 @WalnutAdminGuardLockFree()
 @WalnutAdminGuardDeviceFree()
 // **撤掉类级 @WalnutAdminGuardIpFree()** —— IP 黑名单没有中间件兜底，IpFree 就是端点上显式放弃 IP 维度风控的缺口。同族端点

@@ -170,6 +170,29 @@ describe('auth policy · evaluateEntry 矩阵', () => {
     ).resolves.toEqual({ allow: true, reason: 'not_auth_flow' })
   })
 
+  it('非 @AuthFlow 端点但声明了 @RequireClientType：声明端不在允许集 → 40122(client_not_allowed)', async () => {
+    const policy = createPolicy()
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: MINIAPP_DECLARATION,
+        // R1：RSA 握手端点是 Public + 非 AuthFlow，但只允许 Web / Desktop。
+        metadata: { ...ADMIN_LOGIN_METADATA, authFlow: null },
+      }),
+    ).resolves.toEqual({ allow: false, code: 40122, reason: 'client_not_allowed' })
+  })
+
+  it('非 @AuthFlow 端点 + 声明端在允许集 → allow(not_auth_flow)，不读端策略', async () => {
+    const policy = createPolicy({ policyStatus: false })
+
+    await expect(
+      policy.evaluateEntry({
+        declaration: ADMIN_DECLARATION,
+        metadata: { ...ADMIN_LOGIN_METADATA, authFlow: null },
+      }),
+    ).resolves.toEqual({ allow: true, reason: 'not_auth_flow' })
+  })
+
   it('消费声明的入口 + 非法声明 → 40099', async () => {
     const policy = createPolicy()
 

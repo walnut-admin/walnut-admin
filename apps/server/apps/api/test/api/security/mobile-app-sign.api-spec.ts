@@ -268,6 +268,38 @@ describe('mobile-app native 签名通道（M1：与 miniapp 共用 UA / signKey�
     signKey = data
   })
 
+  it('mobile-app（已认证 / 匿名）调 Web/Desktop-only RSA 端点 → 40122，不被 native 通道接受', async () => {
+    expect(session, '登录用例必须先通过').not.toBeNull()
+
+    const probes: Array<{ method: 'GET' | 'POST'; path: string; body?: unknown }> = [
+      {
+        method: 'POST',
+        path: '/security/sign/initial',
+        body: {
+          rsaPubKey: '-----BEGIN PUBLIC KEY-----\nAA==\n-----END PUBLIC KEY-----',
+          force: false,
+        },
+      },
+      { method: 'POST', path: '/security/sign/aes-key' },
+      { method: 'GET', path: '/security/rsa/public-key' },
+    ]
+
+    for (const probe of probes) {
+      const authed = await mobileRequest(probe.method, probe.path, probe.body, {
+        authorization: `Bearer ${session!.accessToken}`,
+      })
+      expect(bodyOf(authed).code, `authed ${probe.method} ${probe.path}`).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+      )
+
+      // 匿名无 AT 也按声明的 x-client-type 收窄（非 AuthFlow Public 仍吃 @RequireClientType）。
+      const anonymous = await mobileRequest(probe.method, probe.path, probe.body)
+      expect(bodyOf(anonymous).code, `anon ${probe.method} ${probe.path}`).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+      )
+    }
+  })
+
   it('v1 最小三头（无 X-Sign-Mode / 无 X-Sign-Key-Id）→ 受保护端点 20000', async () => {
     expect(session, '登录用例必须先通过').not.toBeNull()
     expect(signKey, 'signKey 用例必须先通过').not.toBeNull()
