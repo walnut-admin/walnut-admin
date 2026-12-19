@@ -22,6 +22,8 @@ const SCOPES = [
   'crypto-sdk',
   // 认证 / 会话编排 SDK（packages/platform-any/sdk/auth → @walnut/auth-sdk）
   'auth-sdk',
+  // 本地加密存储 SDK（packages/platform-any/sdk/storage → @walnut/storage-sdk）
+  'storage-sdk',
   // business（packages/business/request → @walnut/request；跨端业务请求编排层）
   'request',
   // platform-web

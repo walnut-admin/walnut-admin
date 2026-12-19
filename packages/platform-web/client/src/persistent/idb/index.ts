@@ -1,63 +1,169 @@
+import type {
+  KeyringState,
+  WebLockRunner,
+  WebStorageVault,
+  WebVaultKeyringPort,
+} from '@walnut/storage-sdk'
 import type { IDBPDatabase } from 'idb'
+import { openWebStorageVault } from '@walnut/storage-sdk'
 import { openDB } from 'idb'
-import { generateAes256Key } from '../../browser/crypto/shared'
 
-const DB_NAME = 'vault'
-const STORE = 'keyStore'
-const KEY_ID = 'aes-gcm-master'
+/**
+ * Web vault 持久化接缝（IDB `vault/keyStore`）：`vault-keyring-v2` = keyring state
+ * （CryptoKey handles + currentKid/revision/nextGeneration；新装由 crypto-sdk 以
+ * `extractable:false` 生成）；旧 `aes-gcm-master` 仅作迁移只读来源，成功后删除。
+ * 旧 `base64(iv|ct|tag)` 值由 storage-sdk Web adapter 迁成 v2（AAD 绑定 ns/key/kid/版本/exp），
+ * 失败保留旧 key 双读。多标签：`createIdbKeyringPort` 在单 readwrite 事务内二次 get +
+ * 条件 put（`createIfAbsent` / `replace` CAS），Web Locks（若存在）再串起初始化/轮换/迁移。
+ */
+
+export const VAULT_DB_NAME = 'vault'
+export const VAULT_STORE_NAME = 'keyStore'
+export const VAULT_KEYRING_KEY = 'vault-keyring-v2'
+export const LEGACY_MASTER_KEY_ID = 'aes-gcm-master'
+
+/** AAD 命名空间：绑定所有 `enhancedAesGcmLocalStorage` 记录。 */
+export const ENHANCED_STORAGE_NAMESPACE = 'walnut-admin.local-storage'
+
+/**
+ * 旧 `enhancedAesGcmLocalStorage(true)` 写过的全部 localStorage key（加密值 → 需迁移）。
+ * 新增加密持久字段时必须同步这里；其它 key 一律不读不删。
+ */
+export const LEGACY_ENCRYPTED_STORAGE_KEYS = [
+  'WA__RSA_PUBLIC_KEY',
+  'WA__RSA_PRIVATE_KEY',
+  'WA__REMEMBER',
+] as const
 
 let dbPromise: Promise<IDBPDatabase> | null = null
+let vaultPromise: Promise<WebStorageVault> | null = null
 
 function getDb(): Promise<IDBPDatabase> {
   if (!dbPromise) {
-    dbPromise = openDB(DB_NAME, 1, {
+    dbPromise = openDB(VAULT_DB_NAME, 1, {
       upgrade(db) {
-        if (!db.objectStoreNames.contains(STORE)) {
-          db.createObjectStore(STORE)
+        if (!db.objectStoreNames.contains(VAULT_STORE_NAME)) {
+          db.createObjectStore(VAULT_STORE_NAME)
         }
       },
+    }).catch((error: unknown) => {
+      // 失败的 open 不缓存：下一次启动/重试可再尝试。
+      dbPromise = null
+      throw error
     })
   }
   return dbPromise
 }
 
 /**
- * 读取或创建 vault 主密钥；`get → generate → put` 的多标签竞态用「单个 readwrite
- * 事务内二次 get + 条件 put」消除（IDB 保证同 scope 写事务串行；候选 key 在事务外
- * 生成，避免事务因 await 非 IDB 任务失活）。已有 key 只读返回、不覆盖；写入失败
- * 直接上抛，不返回未落库的候选。存储 store/key/格式与版本均不变。
+ * IndexedDB 上的 `WebVaultKeyringPort`。所有读改写都在一个 readwrite 事务内二次检查，
+ * 因此「两标签同时首启 / 同时 rotate」只有一个候选能落库（另一个按 CAS 失败重读）。
  */
-export async function getOrCreateStorageIdbKey(
-  db: IDBPDatabase,
-  generateKey: () => Promise<CryptoKey> = generateAes256Key,
-): Promise<CryptoKey> {
-  // 快速路径：key 已存在（绝大多数读写）—— 只读，不开写事务，不生成候选。
-  const existing = (await db.get(STORE, KEY_ID)) as CryptoKey | undefined
-  if (existing) return existing
+export function createIdbKeyringPort(db: IDBPDatabase): WebVaultKeyringPort {
+  return {
+    async load() {
+      const stored = await db.get(VAULT_STORE_NAME, VAULT_KEYRING_KEY)
+      return (stored ?? null) as KeyringState | null
+    },
 
-  // 库里没有：先准备候选，再在单个 readwrite 事务里二次检查 + 条件写入。
-  const candidate = await generateKey()
+    async createIfAbsent(candidate) {
+      const tx = db.transaction(VAULT_STORE_NAME, 'readwrite')
+      try {
+        const existing = (await tx.store.get(VAULT_KEYRING_KEY)) as KeyringState | undefined
+        if (existing) {
+          await tx.done
+          return existing
+        }
+        await tx.store.put(candidate, VAULT_KEYRING_KEY)
+        await tx.done
+        return candidate
+      } catch (error) {
+        await tx.done.catch(() => undefined)
+        throw error
+      }
+    },
 
-  const tx = db.transaction(STORE, 'readwrite')
-  try {
-    const stored = (await tx.store.get(KEY_ID)) as CryptoKey | undefined
+    async replace(expectedRevision, next) {
+      const tx = db.transaction(VAULT_STORE_NAME, 'readwrite')
+      try {
+        const existing = (await tx.store.get(VAULT_KEYRING_KEY)) as KeyringState | undefined
+        if (!existing || existing.revision !== expectedRevision) {
+          await tx.done
+          return false
+        }
+        await tx.store.put(next, VAULT_KEYRING_KEY)
+        await tx.done
+        return true
+      } catch (error) {
+        await tx.done.catch(() => undefined)
+        throw error
+      }
+    },
 
-    if (stored) {
-      // 另一个标签 / 并发调用已先写入：以它为准，绝不覆盖（丢弃本次候选）。
-      await tx.done
-      return stored
-    }
+    async loadLegacyKey() {
+      const key = await db.get(VAULT_STORE_NAME, LEGACY_MASTER_KEY_ID)
+      return (key ?? null) as CryptoKey | null
+    },
 
-    await tx.store.put(candidate, KEY_ID)
-    await tx.done
-    return candidate
-  } catch (error) {
-    // 消费 tx.done 的拒绝（避免未处理拒绝），原错误继续上抛；不会返回未落库的候选。
-    await tx.done.catch(() => undefined)
-    throw error
+    async deleteLegacyKey() {
+      await db.delete(VAULT_STORE_NAME, LEGACY_MASTER_KEY_ID)
+    },
   }
 }
 
+function getCrossTabLock(): WebLockRunner | undefined {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+  if (!locks || typeof locks.request !== 'function') return undefined
+  return (name, run) => locks.request(name, () => run())
+}
+
+export interface CreateStorageVaultOptions {
+  /** 注入候选根密钥工厂（测试用；默认 crypto-sdk non-extractable 生成）。 */
+  generateKey?: () => Promise<CryptoKey>
+  /** 跨标签互斥（默认 `navigator.locks`；不存在时退化为进程内队列）。 */
+  lock?: WebLockRunner
+  now?: () => number
+}
+
+/**
+ * 用给定 IDB 连接打开 Web storage vault（初始化 keyring + 迁移旧值）。
+ * `getStorageVault()` 的单例即调用本函数；测试可注入 fake IDB 连接。
+ */
+export function createStorageVault(
+  db: IDBPDatabase,
+  options: CreateStorageVaultOptions = {},
+): Promise<WebStorageVault> {
+  return openWebStorageVault({
+    namespace: ENHANCED_STORAGE_NAMESPACE,
+    storage: localStorage,
+    keyringPort: createIdbKeyringPort(db),
+    legacyKeys: LEGACY_ENCRYPTED_STORAGE_KEYS,
+    lock: options.lock ?? getCrossTabLock(),
+    ...(options.generateKey ? { generateKey: options.generateKey } : {}),
+    ...(options.now ? { now: options.now } : {}),
+  })
+}
+
+/** 进程内单例：`enhancedAesGcmLocalStorage` / `getStorageIdbKey` 共用同一 vault。 */
+export function getStorageVault(): Promise<WebStorageVault> {
+  if (!vaultPromise) {
+    vaultPromise = (async () => {
+      const db = await getDb()
+      return createStorageVault(db)
+    })().catch((error: unknown) => {
+      vaultPromise = null
+      throw error
+    })
+  }
+  return vaultPromise
+}
+
+/**
+ * 兼容导出：返回当前 vault 根密钥（CryptoKey handle；新安装为 non-extractable）。
+ * 新代码应直接用 `getStorageVault()`；本函数不再创建旧的 `aes-gcm-master`。
+ */
 export async function getStorageIdbKey(): Promise<CryptoKey> {
-  return getOrCreateStorageIdbKey(await getDb())
+  const vault = await getStorageVault()
+  await vault.keyring.refresh()
+  return vault.keyring.currentKey()
 }

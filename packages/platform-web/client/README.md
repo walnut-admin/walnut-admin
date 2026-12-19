@@ -14,7 +14,7 @@
 
 - `browser/` —— 只用浏览器 API、**不依赖 Vue**：`crypto/`（RSA-OAEP / AES-GCM / HMAC-SHA256 / HKDF 的 Web Crypto 包装 + `const.ts` 算法常量 + `transformer.ts` 字节/Base64/Hex/UTF-8 变换）、`file/`（base64 ↔ Blob、四个下载函数）、`cookie.ts`、`window/base64.ts`、`shared.ts`（设备与浏览器能力探测，并 re-export `@walnut/utils/object-paths`）
 - `hooks/` —— Vue composable：`core/`（`useState` / `useProps` / `useContext` / `useLocalRefresh`）、`vueuse/`（vueuse 薄封装）、`web/`、`component/`
-- `persistent/` —— 存储子系统：`storage/`（sync / async 两个与 `ref` 同形的 composable；过期定时器逻辑内联在其中）、`idb/`（存在 IndexedDB 里的 AES-GCM 主密钥）、`enhance/`（AES-GCM / Base64 增强层；`async.ts` / `sync.ts` 是给任意 `Storage` 套透明加解密的装饰器，2026-11 从 `@walnut/utils` 搬来）
+- `persistent/` —— 存储子系统：`storage/`（sync / async 两个与 `ref` 同形的 composable；过期定时器逻辑内联在其中）、`idb/`（IndexedDB vault：`@walnut/storage-sdk` 的 keyring / 旧 `aes-gcm-master` 迁移接缝）、`enhance/`（AES-GCM 走 storage-sdk Web vault：non-extractable 主密钥 + v2 记录 + 旧 extractable 值自动迁移；Base64 增强层仍原样。`async.ts` / `sync.ts` 是给任意 `Storage` 套透明加解密的装饰器，2026-11 从 `@walnut/utils` 搬来）
 - `types/` —— Vue 专属类型声明（`.d.ts`）
 - `api/` —— 宿主无关的 CRUD 客户端：`base.ts` 的 `BaseAPI` / `BaseAPIType`（泛型 CRUD 请求面，HTTP 客户端经 `client: () => BaseAPIHttpClient` **函数注入**，不 import 宿主实例）与 `path.ts` 的路由模板填参 / 拼接 helper（`fillRoute` / `appendRoute`）。2026-12 B1 从 admin 的 `api/base.ts` / `api/path.ts` 下沉，admin 保留 re-export + `getAppAxios` 绑定层
 - `queue.ts`、`regex.ts` —— 顶层单文件：`SingletonPromise<T>`（并发去重）与 `isEmailAddress` / `isPhoneNumber`（全锚定）。这两个不依赖浏览器 API，留在这里的理由是**消费者位置与当前批次范围**：2026-11 批次 4（决策 D7）从 `@walnut/utils` 下沉到这里，当时只有前端消费；将来出现跨端消费者时，按 ADR 0035 的纯度判据（零平台专有 API + ≥1 消费者）迁回 platform-any，而不是「纯函数不能上提」。
@@ -66,7 +66,7 @@ const plain = await aesGcmDecrypt(key, cipher) // 解不开时返回 null，不�
 
 ## 依赖与边界
 
-- **运行期依赖**：`@vueuse/core`、`@walnut/api-types`（`api/path.ts` 的 `ApiPath` / `ApiPathPrefix` 约束）、`@walnut/contract`（`browser/crypto/const.ts` 从 `AES_GCM_WIRE` 派生算法常量，`api/base.ts` 用分页契约）、`@walnut/types`、`@walnut/utils`（只剩 `object-paths` 一个入口）、`detectincognitojs`、`easy-fns-ts`、`idb`、`js-base64`（`browser/crypto/transformer.ts`）、`lodash-es`、`superjson`（版本一律经 `catalog:`）。
+- **运行期依赖**：`@vueuse/core`、`@walnut/api-types`（`api/path.ts` 的 `ApiPath` / `ApiPathPrefix` 约束）、`@walnut/contract`（`browser/crypto/const.ts` 从 `AES_GCM_WIRE` 派生算法常量，`api/base.ts` 用分页契约）、`@walnut/crypto-sdk`（AES/RSA 原语兼容层的真实实现）、`@walnut/storage-sdk`（Web vault / keyring / v2 记录 / 迁移）、`@walnut/types`、`@walnut/utils`（只剩 `object-paths` 一个入口）、`detectincognitojs`、`easy-fns-ts`、`idb`、`js-base64`（`browser/crypto/transformer.ts`）、`lodash-es`、`superjson`（版本一律经 `catalog:`）。
 - **peerDependencies**：`vue` —— 单例由宿主 app 提供；2026-08-08 从 `dependencies` 移入 peer。
 - **谁依赖它**：`@walnut/admin`（`workspace:*`）。它自己既不依赖 `@walnut/http`，也不依赖 admin 的组件树。
 - **turbo 标签**：`shared` + `platform-web` —— `shared` 不得依赖任何 app 包，`platform-any` / `platform-node` 不得依赖 `platform-web`。

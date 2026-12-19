@@ -178,6 +178,7 @@ versioning:
       - '@walnut/sign-sdk'
       - '@walnut/crypto-sdk'
       - '@walnut/auth-sdk'
+      - '@walnut/storage-sdk'
       - '@walnut/hoc'
       - '@walnut/ui'
       - '@walnut/ui-composite'

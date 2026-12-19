@@ -7,18 +7,19 @@
 > 与 [四端客户端 JSSDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/client-sdk.md) 为准。
 > 现有子包事实（导出面 / 构建 / 安全边界）在各自 README，不在这里重复。
 >
-> **2026-12-19 Round3 状态**：本组已落地三个子包：`sign/`（`@walnut/sign-sdk`）、`crypto/`
-> （`@walnut/crypto-sdk`，无状态机制层，admin 真实接入）与 `auth/`（`@walnut/auth-sdk`，认证 / 会话编排状态机，
-> 用户批准落地，**admin 真实接入**；见 [auth README](./auth/README.md)）。`storage-sdk` 只有调研与计划（**未创建**）：
-> `storage-sdk` 有 Web + 小程序多端需求可先立项；`crypto-sdk` 当前仅 admin 一个真实客户端消费者，**不严格满足准入第 1 条**，
-> 由用户批准例外；后续 storage / auth 按需复用。见
+> **2026-12-19 Round4 状态**：本组已落地四个子包：`sign/`（`@walnut/sign-sdk`）、`crypto/`
+> （`@walnut/crypto-sdk`，无状态机制层，admin 真实接入）、`auth/`（`@walnut/auth-sdk`，认证 / 会话编排状态机，
+> **admin 真实接入**；miniapp / mobile 接入进行中；见 [auth README](./auth/README.md)）与 `storage/`
+> （`@walnut/storage-sdk`，记录 v2 / AAD / keyring / rotation，Web 非可导出主密钥迁移并接 admin；
+> 见 [storage README](./storage/README.md)）。`crypto-sdk` 当前仅 admin 一个真实客户端消费者，**不严格满足准入第 1 条**，
+> 由用户批准例外；storage 有 Web + 小程序多端需求，miniapp adapter / mobile port 尚未接入。见
 > [存储 / 加密 / 密钥 SDK 计划](../../../apps/docs/src/zh-CN/content/plans/storage-crypto-sdk-plan.md) 与
-> [行业调研](../../../apps/docs/src/zh-CN/content/industry-research/storage-crypto-sdk-research.md)。本组不预占未创建包的 scope / 映射。
+> [行业调研](../../../apps/docs/src/zh-CN/content/industry-research/storage-crypto-sdk-research.md)。
 
 |                |                                                                                                                                                                                                                                                                                           |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 目录           | `packages/platform-any/sdk`（容器；无 manifest，不参与 turbo / boundaries 的包图）                                                                                                                                                                                                        |
-| 子包           | [`sign/`](./sign/README.md) → `@walnut/sign-sdk`（请求签名 SDK，沿用包名，消费方零改动）；[`crypto/`](./crypto/README.md) → `@walnut/crypto-sdk`（无状态密码学机制 SDK，source-first）；[`auth/`](./auth/README.md) → `@walnut/auth-sdk`（认证 / 会话编排 SDK，端口注入，admin 真实接入） |
+| 子包           | [`sign/`](./sign/README.md) → `@walnut/sign-sdk`（请求签名 SDK，沿用包名，消费方零改动）；[`crypto/`](./crypto/README.md) → `@walnut/crypto-sdk`（无状态密码学机制 SDK，source-first）；[`auth/`](./auth/README.md) → `@walnut/auth-sdk`（认证 / 会话编排 SDK，端口注入，admin 真实接入）；[`storage/`](./storage/README.md) → `@walnut/storage-sdk`（加密 KV / keyring / rotation，Web 非可导出主密钥迁移，Web/admin 已接） |
 | 组级文件       | `README.md`（本文件，规则真源）；**刻意没有** `tsconfig.json`（理由见 §3.3，与 UI 容器不同）                                                                                                                                                                                              |
 | workspace 登记 | `pnpm-workspace.yaml` 的 `packages` 必须含 `packages/platform-any/sdk/*` —— `packages/platform-any/*` 只覆盖下一级，匹配不到本组子包                                                                                                                                                      |
 | 平台 tag       | 本组每个子包的 `turbo.json` 必须是 `kind-lib` + `platform-any`（可带 `layer-infra`）；`lint:turbo-cache` 按目录前缀 `packages/platform-any/` 核对                                                                                                                                         |
@@ -27,8 +28,8 @@
 
 1. **和基础库分开**：`contract` / `types` / `utils-core` / `http` 是平台无关**基础库与机制层**
    （纯类型、纯函数、axios 实例 + adapter 链），不是 SDK；它们继续平铺在 `packages/platform-any/*`。
-   SDK 是**独立公共 API 面 + 协议 / 版本语义 + 端口接缝**的一族，数量会随认证编排（当前暂停）、日志 / 可观测、
-   存储 / 加密 / 密钥 SDK（调研中）等路线图增长，继续平铺会让「哪些是共享基础、哪些是 SDK」越来越难辨认。
+   SDK 是**独立公共 API 面 + 协议 / 版本语义 + 端口接缝**的一族，数量会随认证编排、日志 / 可观测、
+   存储 / 加密 / 密钥 SDK 等路线图增长，继续平铺会让「哪些是共享基础、哪些是 SDK」越来越难辨认。
 2. **不建层级 package（把 `sdk` 本身做成一个聚合包）**：组容器**没有 manifest**，不产生新的版本号、发布面、
    依赖面与 barrel。做成层级包会把所有 SDK 绑进同一导出面和同一依赖图 —— 消费方为了一个签名
    子路径可能拉入全部 SDK，子包的独立产物 / 裁剪也随之失效；还会逼着每次新增 SDK 都回答「要不要

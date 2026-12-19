@@ -38,6 +38,8 @@ export const SCOPE_TO_PACKAGE: Record<string, string> = {
   'crypto-sdk': '@walnut/crypto-sdk',
   // 认证 / 会话编排 SDK（packages/platform-any/sdk/auth → @walnut/auth-sdk）。
   'auth-sdk': '@walnut/auth-sdk',
+  // 本地加密存储 SDK（packages/platform-any/sdk/storage → @walnut/storage-sdk）。
+  'storage-sdk': '@walnut/storage-sdk',
   // business（packages/business/request → @walnut/request；路径归属由最长前缀命中，这条兜底）
   request: '@walnut/request',
   // platform-web
