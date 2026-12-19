@@ -402,21 +402,21 @@ describe('tags —— 形态 / 平台一致 / 三轴覆盖 / 三轴取值 / 反�
     ).toContain('platform-tag-matches-dir')
   })
 
-<<<<<<< HEAD
   it('platform-any 目录组容器下的嵌套子包（sdk/auth）同样要求 platform-any', () => {
     expect(
       rulesOf(fixture('packages/platform-any/sdk/auth', ['kind-lib', 'platform-any'])),
     ).toEqual([])
     expect(
       rulesOf(fixture('packages/platform-any/sdk/auth', ['kind-lib', 'platform-web'])),
-=======
+    ).toContain('platform-tag-matches-dir')
+  })
+
   it('platform-any 目录组容器下的嵌套子包（sdk/storage）同样要求 platform-any', () => {
     expect(
       rulesOf(fixture('packages/platform-any/sdk/storage', ['kind-lib', 'platform-any'])),
     ).toEqual([])
     expect(
       rulesOf(fixture('packages/platform-any/sdk/storage', ['kind-lib', 'platform-web'])),
->>>>>>> feat/storage-sdk4
     ).toContain('platform-tag-matches-dir')
   })
 
