@@ -40,23 +40,23 @@
 
 ## 3. 接口清单 {#endpoints}
 
-| 方法 / 路径                                        | 守卫要点                                                                               | 说明                                                                                                                                                                                               |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| POST `/system/device/initial`                      | Sign/JWT/CAP/Device Free，Risk 仍运行 + Throttle                                       | 服务端签发 `device_id` 与签名 `DEVICE_ID` cookie；幂等键是已有合法 cookie / `x-device-id` header                                                                                                   |
-| PATCH `/system/device/:id/{lock,unlock,ban,unban}` | 全链 + `system:device:*`                                                               | 封禁 = 踢下线：撤该设备上所有用户的 RT；解禁不踢人                                                                                                                                                 |
-| POST `/security/sign/challenge`                    | 同 `initial`（Sign/CAP/JWT/Device/Lock/IP Free，Risk fail-close）                      | **Round6 R2 PoP 第一步**：提交公钥 + `force` → RSA-OAEP 信封挑战 + `challengeId`（120 秒、一次性）；`deviceId` 只认签名 `DEVICE_ID` cookie                                                         |
-| POST `/security/sign/initial`                      | Sign/CAP/JWT/Device/Lock/IP Free，Risk fail-close；`deviceId` 只认签名 cookie          | 登记客户端 RSA 公钥；**首次登记与 `force` 覆盖都要 PoP**（`challengeId` + 解出的 `nonce`）；`!force` 已登记回吐缓存；`@RequireClientType(admin-web, admin-desktop)`                                |
-| POST `/security/sign/aes-key`                      | 同上                                                                                   | 生成/复用设备 AES 密钥；响应经客户端公钥加密，并返回 `hkdfInfo`；`deviceId` 只认签名 cookie                                                                                                        |
-| POST `/security/sign/miniapp/key`                  | JWT + Device + SignFree + CapFree + MFAFree；`@RequireClientType(miniapp, mobile-app)` | native 通道的 per-session `signKey` 签发（`signKey = hex(sessionKeyHash)`）；**待 native browser-only 合入后退役**（在途，未合并）                                                                 |
-| GET `/security/rsa/public-key`                     | Sign/JWT/CAP Free                                                                      | 返回服务端当前 RSA 公钥（不是登记客户端公钥）                                                                                                                                                      |
-| POST `/security/cap/challenge`                     | CAP/JWT/Device/Lock Free + SignFree + Throttle                                         | cap.js 挑战；`@FreeResponse`，无统一响应壳                                                                                                                                                         |
-| POST `/security/cap/redeem`                        | 同上                                                                                   | 校验 PoW 解；成功写 `CAPJS_TOKEN` cookie 或返回 token；token 一次性；`CapGuard` 按 cookie 优先 + `X-Cap-Token` header 回落（仅具备 CAP 能力 / 声明端有效且设备可信的载体；浏览器路径与错误码不变） |
-| GET `/security/sensitive/check`                    | 全链（JWT 生效）                                                                       | 查询某安全等级是否需要二次验证、剩余秒数、可用方式                                                                                                                                                 |
-| POST `/security/sensitive/verify`                  | 全链 + `@WalnutTx()`                                                                   | 校验凭据并写 15 分钟授权键；授权是设备级的，客户端重放原请求即可                                                                                                                                   |
-| POST `/app/monitor/user/state`                     | Sign/JWT/CAP/Device Free                                                               | 匿名心跳可用；只有携带验签通过 AT 时才采信客户端自报 `userId`                                                                                                                                      |
-| GET `/auth/sessions`                               | 全链（登录即可）                                                                       | 本人会话列表；风控敏感度归 `fail-open`（读操作不签发凭据）                                                                                                                                         |
-| DELETE `/auth/sessions/:sid`                       | 全链 + `@WalnutTx()`                                                                   | 按会话踢本人会话；风控 `fail-open`（撤销方向必须能自救下线）                                                                                                                                       |
-| POST `/auth/sessions/revoke-all`                   | 全链 + `@WalnutTx()`                                                                   | 全端登出（可保留当前会话）；风控 `fail-open`                                                                                                                                                       |
+| 方法 / 路径                                        | 守卫要点                                                                                                          | 说明                                                                                                                                                                                                       |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST `/system/device/initial`                      | Sign/JWT/CAP/Device Free，Risk 仍运行 + Throttle                                                                  | 服务端签发 `device_id` 与签名 `DEVICE_ID` cookie；幂等键是已有合法 cookie / `x-device-id` header                                                                                                           |
+| PATCH `/system/device/:id/{lock,unlock,ban,unban}` | 全链 + `system:device:*`                                                                                          | 封禁 = 踢下线：撤该设备上所有用户的 RT；解禁不踢人                                                                                                                                                         |
+| POST `/security/sign/challenge`                    | `@Public({ auth: 'optional' })` + `@RequireClientType` 四端 + Sign/CAP/JWT/Device/Lock/IP Free（Risk fail-close） | **Round6 R2 PoP 第一步**：提交公钥 + `force` → RSA-OAEP 信封挑战 + `challengeId`（120 秒、一次性）；admin/desktop 用签名 `DEVICE_ID` cookie；native 用**有效 AT + `x-device-id` 且与会话绑定**（匿名拒绝） |
+| POST `/security/sign/initial`                      | 同上；`deviceId` 来源按 `resolveSignDeviceSource` 裁决                                                            | 登记客户端 RSA 公钥；**首次登记与 `force` 覆盖都要 PoP**（`challengeId` + 解出的 `nonce`）；`!force` 已登记回吐缓存；四端开放（`@RequireClientType` 四端）                                                 |
+| POST `/security/sign/aes-key`                      | 同上                                                                                                              | 生成/复用设备 AES 密钥；响应经客户端公钥加密（native 用 header deviceId 解密），并返回 `hkdfInfo`                                                                                                          |
+| POST `/security/sign/miniapp/key`                  | JWT + Device + SignFree + CapFree + MFAFree；`@RequireClientType(miniapp, mobile-app)`                            | **已退役（Round6 browser-only）**：不再签发 per-session `signKey`，任何端进入 handler 即 40122；保留路由只给旧端明确升级信号                                                                               |
+| GET `/security/rsa/public-key`                     | Sign/JWT/CAP Free                                                                                                 | 返回服务端当前 RSA 公钥（不是登记客户端公钥）                                                                                                                                                              |
+| POST `/security/cap/challenge`                     | CAP/JWT/Device/Lock Free + SignFree + Throttle                                                                    | cap.js 挑战；`@FreeResponse`，无统一响应壳                                                                                                                                                                 |
+| POST `/security/cap/redeem`                        | 同上                                                                                                              | 校验 PoW 解；成功写 `CAPJS_TOKEN` cookie 或返回 token；token 一次性；`CapGuard` 按 cookie 优先 + `X-Cap-Token` header 回落（仅具备 CAP 能力 / 声明端有效且设备可信的载体；浏览器路径与错误码不变）         |
+| GET `/security/sensitive/check`                    | 全链（JWT 生效）                                                                                                  | 查询某安全等级是否需要二次验证、剩余秒数、可用方式                                                                                                                                                         |
+| POST `/security/sensitive/verify`                  | 全链 + `@WalnutTx()`                                                                                              | 校验凭据并写 15 分钟授权键；授权是设备级的，客户端重放原请求即可                                                                                                                                           |
+| POST `/app/monitor/user/state`                     | Sign/JWT/CAP/Device Free                                                                                          | 匿名心跳可用；只有携带验签通过 AT 时才采信客户端自报 `userId`                                                                                                                                              |
+| GET `/auth/sessions`                               | 全链（登录即可）                                                                                                  | 本人会话列表；风控敏感度归 `fail-open`（读操作不签发凭据）                                                                                                                                                 |
+| DELETE `/auth/sessions/:sid`                       | 全链 + `@WalnutTx()`                                                                                              | 按会话踢本人会话；风控 `fail-open`（撤销方向必须能自救下线）                                                                                                                                               |
+| POST `/auth/sessions/revoke-all`                   | 全链 + `@WalnutTx()`                                                                                              | 全端登出（可保留当前会话）；风控 `fail-open`                                                                                                                                                               |
 
 ## 4. 流程图：全局 Guard 链 {#guard-chain}
 
@@ -170,8 +170,9 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 
 ### 5.4 签名 {#signing}
 
-> **2026-12-19 Round6 现状**：已合并 R2 PoP（`/security/sign/challenge` + `/initial`）、`sessionDataKey` 更名；
-> `feat/native-browser-sign6`（native browser-only、退役 `signKey`）仍在途、未合并。**v2 方案尚未实施**，规划见 §9。
+> **2026-12-19 Round6 现状（`main` @ `314ec391`）**：已合并 R2 PoP（`/security/sign/challenge` + `/initial`，四端开放；native 需 AT + `x-device-id` 绑定）、
+> `sessionDataKey` 更名、**native browser-only**（server `674037e5` / merge `ea4ae5dd`；miniapp `544fd985`；mobile `52d2c34f`）、旧 native `signKey` 退役（40112 / `/sign/miniapp/key` 40122）。
+> **v2 方案尚未实施**，规划见 §9。
 
 v1 签名原文固定为：
 
@@ -179,20 +180,22 @@ v1 签名原文固定为：
 METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>|nonce=<32hex>|ua=<User-Agent>
 ```
 
-| 场景                           | 密钥                                                                      | 公式                                                  |
-| ------------------------------ | ------------------------------------------------------------------------- | ----------------------------------------------------- |
-| 浏览器未登录                   | 握手得到的 `aesKey`（base64url 字符串的 UTF-8 字节）                      | `HMAC-SHA256(raw, aesKey)`                            |
-| 浏览器已登录                   | `HKDF-SHA256(ikm=SHA256(sessionKey), salt=aesKey, info=hkdfInfo, len=32)` | `HMAC-SHA256(raw, derivedKey)`                        |
-| native（miniapp / mobile-app） | per-session `signKey = hex(sessionKeyHash)`；`X-Sign: v1.<kid>.<hmac>`    | `HMAC-SHA256(raw, signKey)`；UA 固定 `walnut-miniapp` |
+| 场景                                          | 密钥                                                                                                                   | 公式                                                                                                                    |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 浏览器未登录                                  | 握手得到的 `aesKey`（base64url 字符串的 UTF-8 字节）                                                                   | `HMAC-SHA256(raw, aesKey)`                                                                                              |
+| 浏览器已登录                                  | `HKDF-SHA256(ikm=SHA256(sessionKey), salt=aesKey, info=hkdfInfo, len=32)`                                              | `HMAC-SHA256(raw, derivedKey)`                                                                                          |
+| native（miniapp / mobile-app，Round6 已统一） | 登录后设备 RSA + PoP + `/aes-key` 得 `aesKey`，与浏览器已登录相同：`HKDF-SHA256(SHA256(sessionKey), aesKey, hkdfInfo)` | `HMAC-SHA256(raw, derivedKey)`；`X-Sign` 裸 64 hex；UA 固定 `walnut-miniapp`；`x-device-id` 与 AT 绑定；跳过 signTicket |
 
 - 时间窗 5 分钟；nonce 必须 32 位十六进制，`SET NX EX` 写入，重复即 40112；TTL **660 秒**（P2-6）。
-- 浏览器分支先记 nonce 后验签；native 分支验签成功后才写 nonce（P3-1 记录，`sign.guard.ts`）。
-- `SIGN_TICKET` 首次请求自动签发，缓存与 cookie 不一致 → 40112；缓存存在但 cookie 缺失 → 接受并重发同值。它是**设备级长期 cookie**，不是一次性票据。
+- 四端统一 browser 语义：**均先记 nonce 后验签**（P3-1 记录，`sign.guard.ts`；旧 native「验签后写」已随统一分支移除）；时间窗越界 / 格式错统一 40112（旧 native 40113 不再用于时间戳）。
+- `SIGN_TICKET` 首次请求自动签发，缓存与 cookie 不一致 → 40112；缓存存在但 cookie 缺失 → 接受并重发同值。它是**设备级长期 cookie**，不是一次性票据；**native 完全跳过 signTicket**（不读不写不 Set-Cookie）。
 - 设备 AES 密钥缺失/过期 → 40113；其余签名问题 → 40112。v1 的 `P2-5` body 扁平碰撞仍是已记录未修项。
 - 已登录请求的双因子派生失败**不降级单因子**（P0-2），直接 40112。
 - **R2 PoP 握手（Round6）**：`POST /security/sign/challenge`（提交公钥 + `force` → 120s 一次性挑战，绑定 deviceId + 公钥指纹 + force）→
-  `POST /security/sign/initial`（首次登记与 `force` 覆盖都要回传解出的 nonce）；`challenge` / `initial` / `aes-key` 的 deviceId **只认签名 `DEVICE_ID` cookie**；
-  同钥 force 幂等；换钥成功清旧 `aesKey` + sign ticket。PoP-A 只证明持有新私钥，不防持签名 cookie + 自有 keypair 的覆盖（B 类，未做）。
+  `POST /security/sign/initial`（首次登记与 `force` 覆盖都要回传解出的 nonce）；`challenge` / `initial` / `aes-key` 四端开放：
+  admin/desktop 的 deviceId 只认签名 `DEVICE_ID` cookie；native 必须带**有效 AT + `x-device-id` 且与会话绑定**（匿名 / 错配拒绝，不回落 cookie）；
+  同钥 force 幂等；换钥成功清旧 `aesKey` + sign ticket。PoP-A 只证明持有新私钥，不防 admin 侧持签名 cookie + 自有 keypair 的覆盖（B 类，未做）。
+- **旧 native `signKey` 已退役**：`X-Sign: v1.<kid>.<hmac>`、裸 hex + `X-Sign-Key-Id`、带 `X-Sign-Mode` 的请求一律 40112（不回落）；`/security/sign/miniapp/key` 恒 40122；`@NativePreAuth` 仅保留给登录 / refresh 等 pre-auth。
 - **`sessionKey` 与 `sessionDataKey`**：`sessionKey` 是签名根（Redis 只存 hash）；`sessionDataKey` 是 Round6 新增的 per-session 加密用途 key
   （服务端可见、登录响应下发、refresh / MFA 不重发、**不参与签名派生**）。v2 的 `kReq` / `kResp` 由 `sessionKey` hash + `aesKey` + epoch 派生（规划）。
 
@@ -323,8 +326,8 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 | 响应签名                     | `X-Response-Sign: v2.<kid>.<hmac>`；签名 `requestNonce + status + bodyHash`；先成功 JSON，客户端 fail-closed；SSE / 文件 / CAP / 错误壳首版不签                                                                                | **未实施**                                                 |
 | v2 nonce / 时间窗            | `SECURITY:SIGN:V2:NONCE:<kid>:<nonce>`；v2 past 120s / future 60s（可配置）；v1 ±5 分钟 / 660s 不变                                                                                                                            | **未实施**                                                 |
 | 设备证明 / 风险绑定          | 80% 首版无第三方证明；CAP / Risk 结果通过 ticket 绑定（80% 内）；P1 独立 `riskRef`；P2 Play Integrity / App Attest / DeviceCheck；第三方 WAF / Bot Management 为 P2 可选                                                       | **未实施**；`SIGN_TICKET` / CAP / Risk / Device 仍是现行层 |
-| 灰度 / 回滚 / 可观测         | 按端先 admin-web → desktop →（browser-only 后）miniapp / mobile；按版本 / 失败原因 / ticket / 响应签名指标；版本注册表 / 端点保护清单 / 影子对拍（P1）；配置可回滚                                                             | **未实施**                                                 |
-| native browser-only          | 在途分支 `feat/native-browser-sign6`（未合并）；v2 首版只覆盖浏览器通道；合并后再接 native 并退役 `signKey`                                                                                                                    | **在途，未合并**                                           |
+| 灰度 / 回滚 / 可观测         | 按端先 admin-web → desktop → miniapp / mobile（native 已 browser-style，v2 需客户端适配）；按版本 / 失败原因 / ticket / 响应签名指标；版本注册表 / 端点保护清单 / 影子对拍（P1）；配置可回滚                                   | **未实施**                                                 |
+| native browser-only          | **Round6 已落地**（server `674037e5` / merge `ea4ae5dd`；miniapp `544fd985`；mobile `52d2c34f`）；四端已 browser-style、旧 `signKey` 40112；v2 首版只覆盖浏览器通道，P1 再接 native（客户端适配 / 旧端升级）                   | **已落地；v2 接 native 未实施**                            |
 
 ### 9.3 明确不做 / 边界（不写成已实现或承诺）
 

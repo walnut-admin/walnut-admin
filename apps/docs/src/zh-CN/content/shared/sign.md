@@ -5,9 +5,9 @@
 :::
 
 > **2026-12-19 现状提示**：本页是 2026-11 的原始设计说明，部分细节已过时 —— 设备 RSA 私钥已改为 IDB 非可导出
-> `CryptoKey`（`rsa-key-pair-v2`，非 localStorage）；浏览器签名错误码为 **40112 / 40113**（不是 40111/40114/40115）；
-> Round6 起 `/security/sign/initial` 需 PoP（`challenge` → `initial`），`sessionKey` 只存 sessionStorage；
-> native（miniapp / mobile）走 `X-Sign: v1.<kid>.<hmac>` `signKey` 通道（native browser-only 在途、未合并）。
+> `CryptoKey`（`rsa-key-pair-v2`，非 localStorage）；四端签名错误码统一为 **40112 / 40113**（不是 40111/40114/40115）；
+> Round6 起 `/security/sign/initial` 需 PoP（`challenge` → `initial`），admin 的 `sessionKey` 只存 sessionStorage（native 各自安全存储）；
+> **Round6 native browser-only 已合并**：miniapp / mobile 也走设备 RSA + PoP + `/aes-key` + browser-style HMAC；旧 `X-Sign: v1.<kid>.<hmac>` `signKey` 已退役（40112）。
 > 现行口径以[设备与请求安全](../backend/permissions/request-security.md)、[四端签名与加密覆盖矩阵](./sign-four-end-coverage.md)、
 > [请求签名 SDK](./sign-sdk.md) 为准；v2 方向见 [计划](../plans/request-signing-hardening-plan.md) / [ADR 0054](../adr/0054-request-signing-hardening-v2-and-device-proof.md)（Proposed，未实施）。
 

@@ -132,7 +132,7 @@
 
 - **2026-12-19 试点落地 `@walnut/sign-sdk` 并随 Round2 集成**：触发条件「同一签名通道被 2+ 客户端复用且 header 组装高度重复」已成立（native 通道在 miniapp / mobile-app 各一份，admin 也有独立 HKDF/HMAC 链路）。试点只收口「签名原文规范化 + HMAC-SHA256（WebCrypto / 纯 JS 回退）+ 协议头 + 可插拔 keyProvider/signer」；`@walnut/utils/sign-raw` 仍是 wire 同源最底层，密钥生命周期 / 加密 / 拦截器仍在各端。**不建风控 SDK**；`X-Sign-Mode` / `X-Sign-Key-Id` 已进 `RequestHeaders`，CORS allowlist 自动带出。tsdown 产出 ESM / CJS / `.d.ts` / 单文件 IIFE，javascript-obfuscator 后处理单行 `.min.js`；集成后 Android stock 真机与三端单测 / 构建通过（`sign-sdk-round2.md`、`cors-sign-headers-round2.md`）。
 - **2026-12-19 Round3 · 头精简 v1 与兼容窗口**：native 默认只发 3 个签名头——`X-Sign: v1.<kid>.<hmac>`、`X-Nonce`、`X-Timestamp`，不再发 `X-Sign-Mode` / `X-Sign-Key-Id`；`kid` 折进 `X-Sign` 信封（`[A-Za-z0-9_-]{1,64}`，服务端签发为 32 hex），`raw` 与 HMAC 不变。服务端 `SignGuard` **双解析**：`v1.` 前缀走新信封，否则按旧「裸 64 hex + `X-Sign-Key-Id`」；`X-Sign-Mode` 可缺省（旧值 `native` / `miniapp` 仍接受），非法 / 冲突 kid / 畸形 → 40112，时间窗越界 → 40113，nonce 重放 → 40112。旧客户端兼容窗口保留（`RequestHeaders.SIGN_MODE` / `SIGN_KEY_ID` 与 CORS allowHeader 暂留，sunset 分窗口，先停发后删 CORS）。mobile RT 去重：`refresh` / `signout` 只走 body `refreshToken`，MFA verify 三端点仍只能 header。验证：sign-sdk 65/65、utils 117/117、server sign 定向 55/55、mobile 全量 257/257、miniapp 543/543、`mobile-app-sign.api-spec` 10/10；真机 / DevTools 见 `sign-headers.md`、`e2e-round3-mobile.md`、`e2e-round3-miniapp.md`。
-- **不做独立「风控模块 SDK」**：CAP / 设备指纹 / signKey / 服务端 Risk 守卫与 Policy Center 已在；风控的可信判定在服务端，客户端只是信号与挑战求解。行业共识（OWASP）是指纹「是信号不是身份」、可伪造 / 会漂移，不能作为在线封禁唯一依据；CAPTCHA 是最后手段，token 必须服务端校验。
+- **不做独立「风控模块 SDK」**：CAP / 设备 RSA / 服务端 Risk 守卫与 Policy Center 已在；风控的可信判定在服务端，客户端只是信号与挑战求解。行业共识（OWASP）是指纹「是信号不是身份」、可伪造 / 会漂移，不能作为在线封禁唯一依据；CAPTCHA 是最后手段，token 必须服务端校验。
 - **可以做的**：把风控 / 认证的**结果事件**（如能力拒绝、CAP 挑战失败、4012x）接入日志（不含凭据）用于观察；签名 / 风控策略继续由服务端 Policy Center 与既有守卫承担。
 - **触发条件**：同一签名通道被 2+ 客户端复用且 header 组装高度重复 → 评估仅含 canonical 组装与策略的 `request-sign` 候选包；出现真实的行为风控需求且隐私评审通过 → 评估信号采集，先登记。
 - **2026-12-19 Round6 · 签名 v2 调研 / 计划（未实施）**：用户要求先落调研 / 计划 / ADR 与方向。产出
@@ -141,7 +141,7 @@
   [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)。方向：canonical v2 + raw body hash（修 `P2-5`）、
   `X-Sign-Version` 双读、epoch / purpose HKDF + kid、高风险操作一次性 ticket、成功 JSON 响应签名、灰度 / 回滚；
   **不做**白盒 / VM 1:1 复刻、指纹身份、全量载荷加密；Play Integrity / App Attest / 第三方 WAF 为 P2 可选。
-  首版只覆盖已认证浏览器通道（native 需先合入在途 `feat/native-browser-sign6`）；**未改业务代码 / contract / 错误码**。
+  native browser-only 已并入 Round6（旧 `signKey` 退役）；v2 首版只覆盖已认证浏览器通道，native 四端 v2 接入放 P1；**未改业务代码 / contract / 错误码**。
   代价 / 依赖 / 拍板项见计划 §6–§7；**未实施**，不写成已落地。
 
 ### 3.4 Track R · 业务请求层（已落地；三端接入）
@@ -187,11 +187,11 @@
 5. **日志采集边界**：是否采集假名化 `userHash` / `sessionHash` / `deviceHash`、匿名登录前事件、保留期与删除、隐私声明 / 同意；建议默认最小化 + 法务确认（详见日志路线图 §7）。
 6. **Sentry Replay / Tracing 保留**：现有 `tracesSampleRate: 1.0`、Replay 10% / 错误 100% 的成本与合规需 owner 复核；若不能证明安全，先关闭或大幅采样。
 7. **A2 刷新协调器是否必须三端统一**：由 `@walnut/auth-sdk` 统一提供刷新单飞 / 版本 / 签名材料协调，三端已接；`40102-rotate` 宽限重试保持端语义（admin 由 `refreshWithPolicy` 做 60ms 一次；miniapp / mobile 无宽限）；真实多标签已证 60/60。剩余差异（classifier / `restore()` / 显式 clearAuthSession）由 request 外壳或 adapter 显式传入，不强行写死统一。**Round5 追补后**：P1-1~4 已修；**P1-5 已落地（`5d16f00f`）**，auth-sdk 已只做纯机制；`restore()` 留作机制、无生产调用（建议下一批移出 SDK），`SessionEndReason` 词表仍手抄，A7 跨实例锁只串行不去重。
-8. **A3 / 认证 SDK / 存储加密 / 风控是否立项**：签名、crypto、storage、auth 四个 SDK 已落地（ADR 0053）；A3（OPAQUE 全流程编排）仍登记；风控 SDK 仍不立项；日志 L1+ 未开工。RSA 旧装迁移已按用户口径删除；**RSA R1 已落地（`2d0f8b16`：3 个握手 / 公钥端点收窄 Web / Desktop + 非 AuthFlow Public 声明端 enforce；miniapp / mobile → 40122）**；**R1b 候选** `/auth/keys`、`/shared/ali/sts`；**R2（公钥登记无 PoP）/ R3（native signKey 交付差异）/ R4（加密端点仅 Web 使用）见 [四端覆盖矩阵](../shared/sign-four-end-coverage.md)**；锁屏 `@DecryptRequest` 不盲目收窄；`x-client-type` 仍是自报。旧拦截器退役、真机验证 / mobile kid 轮换待后续批次（DevTools / AVD 真实端已补）；旧 v0.2.8 APK 升级 E2E、miniapp 录屏仍未做。
+8. **A3 / 认证 SDK / 存储加密 / 风控是否立项**：签名、crypto、storage、auth 四个 SDK 已落地（ADR 0053）；A3（OPAQUE 全流程编排）仍登记；风控 SDK 仍不立项；日志 L1+ 未开工。RSA 旧装迁移已按用户口径删除；**RSA R1 已落地（`2d0f8b16`）**；**R1b / R4 的 realm shared 已由 Round6 处理**（`/auth/keys`、`/shared/ali/sts` 同 controller 跨 realm + 权限默认拒绝）；**R2 PoP 已合并（`8a158302`；四端开放，native 需 AT + `x-device-id`；B 类旧钥 proof 未做）/ R3 已由 native browser-only 取代（旧 `signKey` 40112、`/sign/miniapp/key` 40122）**；**R4 加密响应仍主要 Web / Desktop 消费**；锁屏 `@DecryptRequest` 不盲目收窄；`x-client-type` 仍是自报。旧拦截器退役、真机验证 / mobile kid 轮换待后续批次；旧 v0.2.8 APK 升级 E2E、miniapp 录屏仍未做。
 9. **请求签名 v2 / 设备证明方向（2026-12-19 Round6，未实施、待拍板）**：见 [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md) 与 [计划](../plans/request-signing-hardening-plan.md) §7。
-   待拍板：80% 范围 / 旧钥 proof（R2-B，影响丢钥恢复）/ native browser-only 与旧端升级 / 一次性 ticket 覆盖范围 / 时间窗与 UA 移除 / 响应签名范围 /
+   待拍板：80% 范围 / 旧钥 proof（R2-B，影响丢钥恢复）/ 旧端升级与强制升级窗口 / 一次性 ticket 覆盖范围 / 时间窗与 UA 移除 / 响应签名范围 /
    Play Integrity / App Attest 与第三方 WAF 的预算与合规 / WASM / native signer / 是否新增错误码 / 灰度 sunset owner。**Round6 现状**：R2 PoP 已合并
-   （`8a158302`）、`sessionDataKey` 更名已合并（`82c4c38f` / `c9bbdb39`）、native browser-only 在途未合并；v2 未实现，无业务代码 / contract 改动。
+   （`8a158302`）、`sessionDataKey` 更名（`82c4c38f` / `c9bbdb39`）、native browser-only（`ea4ae5dd` / `674037e5`；miniapp `544fd985`；mobile `52d2c34f`）已合并；`main` @ `314ec391`；v2 未实现，无业务代码 / contract 改动。
 
 ## 6. 与其他文档的关系
 
