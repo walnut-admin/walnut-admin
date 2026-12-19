@@ -25,15 +25,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # turbo affected 需要完整 git 历史来计算变更集
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
         # 版本取自根 package.json 的 packageManager 字段
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm
@@ -92,9 +92,9 @@ jobs:
       # 安全性：turbo 缓存**按 task hash 校验** ⇒ 恢复到不匹配的条目只会 miss、不会误用；
       # 真正的守卫是 **hash 覆盖面**，由 `pnpm walnut lint:turbo-cache` 的不变量盯着。
       - name: Restore turbo cache (quality gates)
-        # v5 而不是 v4：v4 跑在 node20 上，而本仓已经在为 `actions/setup-node@v4` 收
-        # 「Node.js 20 is deprecated」的告警 —— 别再添一个。
-        uses: actions/cache@v5
+        # v6 起跑在 node24 上，与其余 action 的运行时对齐（node20 已被 GitHub 标记弃用）；
+        # node24 action 要求 runner >= v2.327.1，GitHub 托管 ubuntu-latest 已满足。
+        uses: actions/cache@v6
         with:
           path: .turbo/cache
           key: ${{ runner.os }}-turbo-quality-v2-${{ github.sha }}
@@ -294,13 +294,13 @@ jobs:
       # secrets 上下文不能出现在 if 里 → 先绑到 env，再用 env 判断（本文件顶部注释）
       DOTENVX_KEYS: ${{ secrets.ENV_KEYS }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm
@@ -408,11 +408,11 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm
@@ -579,11 +579,11 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm
@@ -647,11 +647,11 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: pnpm

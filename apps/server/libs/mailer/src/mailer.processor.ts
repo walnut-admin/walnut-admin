@@ -5,10 +5,10 @@ import { WalnutAdminConstAppProcess } from '@walnut-server/const/app/process'
 import { WalnutAdminConstAppQueue } from '@walnut-server/const/app/queue'
 import { WalnutAdminExceptionBadRequest } from '@walnut-server/exceptions/base.exception'
 
+import type { I18nTranslations } from '@walnut-server/types/i18n.generated'
 import type { Job } from 'bull'
 import { WalnutAdminCommonBasicProcessor } from '@walnut-server/queue'
 import { digestLogIdentifier } from '@walnut-server/utils'
-import { Recordable } from 'easy-fns-ts'
 import { I18nService } from 'nestjs-i18n'
 
 @Processor(WalnutAdminConstAppQueue.EMAIL)
@@ -17,7 +17,7 @@ export class AppMailerProcessor extends WalnutAdminCommonBasicProcessor {
 
   constructor(
     private readonly mailerService: MailerService,
-    private readonly i18nService: I18nService<Recordable>,
+    private readonly i18nService: I18nService<I18nTranslations>,
   ) {
     super()
   }

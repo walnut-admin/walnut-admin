@@ -1,4 +1,4 @@
-# 依赖安全治理：三档处置、门禁与对账
+﻿# 依赖安全治理：三档处置、门禁与对账
 
 > **这一页回答什么**：拿到一条漏洞告警该走哪条路、门禁什么时候会红、红了怎么办、
 > GitHub 侧的告警看板怎么和 pnpm 侧的例外登记对账。
@@ -127,7 +127,7 @@ GitHub 原生 **reachability analysis** 于 2026-10 公测，但需要 GitHub En
 | **G2** `dependency-review`              | PR（`.github/workflows/dependency-review.yml`）                                                                                                                                                                                         | 本 PR 新增依赖里有 critical / high（`fail-on-severity: high`）                                                                                             | 升级 / 钉版 / 换包；它只看增量，不接受「存量也有」作为理由                                                                                      |
 | **G3** `pnpm walnut security:reconcile` | 人工季度对账 + 大升级批次后                                                                                                                                                                                                             | 不红：只读输出三张清单                                                                                                                                     | 按第 4 节 dismiss / 处置；新增欠账回到决策树                                                                                                    |
 | **G4** 依赖自动 PR（Renovate）          | **已引入，保守模式**（`.github/renovate.json`）：周批 `lockFileMaintenance` + 安全 PR 插队；`pnpm-workspace.overrides` 冻结、typescript（TNB）冻结、gradle 关闭、docker node 与 postgres major 关闭、actions major 分组、不开 automerge | —                                                                                                                                                          | 版本升级仍以 catalog + 人工批次为主；PR 走仓库 CI + prepush 闸，跑稳后再议 `automergePatch`                                                     |
-| **G5** `pnpm walnut osv:scan`           | CI weekly（`.github/workflows/osv-scanner.yml`，官方 action 钉 `v2.7.1`）+ 本地手动                                                                                                                                                     | 根锁命中 `osv-scanner.toml` 投影之外的漏洞；投影条目过了 `effectiveUntil` 也会复红                                                                         | 先按决策树处置；确认不可达才登记 `dependency-exceptions.yaml` 并重跑 `security:reconcile --emit-osv-config`；真实可达走残余 + 快照（见第 7 节） |
+| **G5** `pnpm walnut osv:scan`           | CI weekly（`.github/workflows/osv-scanner.yml`，官方 action 钉 `v2.8.0`）+ 本地手动                                                                                                                                                     | 根锁命中 `osv-scanner.toml` 投影之外的漏洞；投影条目过了 `effectiveUntil` 也会复红                                                                         | 先按决策树处置；确认不可达才登记 `dependency-exceptions.yaml` 并重跑 `security:reconcile --emit-osv-config`；真实可达走残余 + 快照（见第 7 节） |
 | **BP** 分支保护 required checks         | GitHub `main` 分支保护（2026-12-14 通过 API 设置）                                                                                                                                                                                      | 必需检查未通过 / 未在该 PR 报告；`strict: false` 不要求分支保持最新                                                                                        | 等检查通过；改 CI job 名时同步改分支保护配置                                                                                                    |
 
 **分支保护 required status checks**：`main` 已设为必需的检查包括 CI 的 5 个 job ——
@@ -278,9 +278,9 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
 - **本地缺工具**：`pnpm walnut osv:scan` 在 PATH 上没有 osv-scanner 时 SKIP（退出码 3）并
   打印安装指引，不判红；CI 侧缺失则是红的（接线坏了，不能读成「没有漏洞」）。
 
-安装通道选型（2026-12-08 调研）：本地用**官方 release 二进制**钉 `v2.7.1`
+安装通道选型（2026-12-08 调研）：本地用**官方 release 二进制**钉 `v2.8.0`
 （`osv-scanner_SHA256SUMS` 校验；Windows `osv-scanner_windows_amd64.exe`、Linux
-`osv-scanner_linux_amd64`）；CI 用官方 reusable workflow `@v2.7.1`（内部 action 与 Docker
+`osv-scanner_linux_amd64`）；CI 用官方 reusable workflow `@v2.8.0`（内部 action 与 Docker
 镜像同版本）。`go install` 需要 Go 1.26.2+；winget / scoop / brew 版本可能滞后，只作便捷通道；
 社区 npm 包装默认不用（非 Google 发布，多一层供应链面）。
 
