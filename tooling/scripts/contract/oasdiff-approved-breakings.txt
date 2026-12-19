@@ -69,3 +69,24 @@ POST /auth/opaque/user/register/start added the new required request property `r
 POST /system/user/mfa/totp/generate added required request body
 PUT /system/user/lock/reset/{userId} added the new required `query` request parameter `reason`
 GET /system/user/me/security-tab2 API path removed without deprecation
+
+# ─── Round2 / Auth realm 能力矩阵统一：旧 app Argon2id 口令硬切（ADR 0043；fe9e4d63，2026-12-16）───
+# 5 个 `/auth/app/password/*` 端点随 app-password 模块整体删除（有意硬切，不保留旧 API）；
+# 替代链路：统一 OPAQUE `/auth/opaque/user/{login,register,change-password,reauth/otp,reauth,password/forget}/*`。
+# 旧 app 口令行（app-password-v1）不转换 / 不双写 / 不双读，按 resetRequired 经 OTP 重新设置；
+# 旧客户端收到 404，回滚兜底为 OTP 登录 / 重置（ADR 0043 Decision 3；auth.md / error-codes.md / runbook.md）。
+POST /auth/app/password/change API path removed without deprecation
+POST /auth/app/password/login API path removed without deprecation
+POST /auth/app/password/reauth/otp/send API path removed without deprecation
+POST /auth/app/password/reauth/otp/verify API path removed without deprecation
+POST /auth/app/password/set API path removed without deprecation
+
+# ─── Round2 / 自助资料字段收敛与输入约束收紧（BE-07；8436059c、eb8ee611、3ab54406，2026-12-16/17）───
+# `PUT /system/user/me/profile` 改写为显式 DTO，长度上限与 `@walnut/contract` 的
+# USER_NICKNAME_MAX_LENGTH=64 / USER_DESCRIPTION_MAX_LENGTH=500 / USER_AVATAR_MAX_LENGTH=1024 同源；
+# 超长输入改由 40099 拒绝（此前无上限），属有意的输入约束收紧，不是误删字段。
+# 影响：旧客户端 / 存量超长行下次整表保存时被拒（存量数据不截断，需先缩短）；移动端表单已同源预校验，
+# admin 与 miniapp 表单当前未挂 maxlength（会落到服务端 40099），见 prepush-openapi-closeout.md。
+PUT /system/user/me/profile the `avatar` request property's maxLength was set to `1024`
+PUT /system/user/me/profile the `description` request property's maxLength was set to `500`
+PUT /system/user/me/profile the `nickName` request property's maxLength was set to `64`

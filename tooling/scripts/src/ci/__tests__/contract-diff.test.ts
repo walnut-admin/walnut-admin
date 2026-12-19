@@ -165,18 +165,30 @@ describe('已批准的 breaking 账本（ERR + WARN 两份）', () => {
     }
   })
 
-  it('warn 账本当前入账 93 条（C0 3 / C2 20 / C6 57 / R1-K7 13）—— 删行即红，证明档位确实在判 WARN', () => {
-    // 这是一次性账本（合并后清空），数量在这里只是「C12 收敛时的快照」；清空后本用例
+  it('warn 账本当前入账 138 条（C0 3 / C2 20 / C6 57 / R1-K7 13 / realm-floor 44 / BE-07 1）—— 删行即红，证明档位确实在判 WARN', () => {
+    // 这是一次性账本（合并后清空），数量在这里只是「C12 收敛 + round2 收口时的快照」；清空后本用例
     // 会随账本一起删（见文件头生命周期）。分组数比总数更重要：漏一组说明来源没对齐。
     const lines = ledgerLines(WARN_IGNORE_FILE)
-    expect(lines).toHaveLength(93)
+    expect(lines).toHaveLength(138)
     const addedEnumValues = lines.filter((line) => line.includes('added the new'))
-    expect(addedEnumValues).toHaveLength(12) // C0 3 + R1 auth log type 9
+    expect(addedEnumValues).toHaveLength(56) // C0 3 + R1 auth log type 9 + realm-floor 44
     expect(addedEnumValues.filter((line) => line.includes('/system/log/auth'))).toHaveLength(9)
+    // realm-floor：4 个 auth-policy 端点 × 11 个既有来源字段（新增来源字段不构成枚举 breaking）
+    const realmFloor = addedEnumValues.filter((line) => line.includes('realm-floor'))
+    expect(realmFloor).toHaveLength(44)
+    expect(new Set(realmFloor.map((line) => line.split(' ').slice(0, 2).join(' ')))).toEqual(
+      new Set([
+        'GET /system/auth/policy',
+        'GET /system/auth/policy/{realm}/{clientType}',
+        'PATCH /system/auth/policy/{realm}/{clientType}',
+        'PATCH /system/auth/policy/{realm}/{clientType}/status',
+      ]),
+    )
     // C2 组：4 type-changed + 16 required-removed（locale 18 + log/operate 2）
     expect(lines.filter((line) => line.includes('`type` changed'))).toHaveLength(4)
     expect(lines.filter((line) => line.includes('removed the required property'))).toHaveLength(20)
     expect(lines.filter((line) => line.includes('/data/sessionKey'))).toHaveLength(4)
-    expect(lines.filter((line) => line.includes('request property'))).toHaveLength(57)
+    // C6 57 条 + BE-07 userName request-property-removed 1 条
+    expect(lines.filter((line) => line.includes('request property'))).toHaveLength(58)
   })
 })
