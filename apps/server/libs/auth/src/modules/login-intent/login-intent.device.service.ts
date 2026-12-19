@@ -14,9 +14,12 @@ import type {
 } from './login-intent.types'
 import { Buffer } from 'node:buffer'
 import { createPublicKey, timingSafeEqual, verify } from 'node:crypto'
-import { Injectable, Logger } from '@nestjs/common'
+import { HttpException, Injectable, Logger } from '@nestjs/common'
 import { WalnutAdminExceptionDataNotFound } from '@walnut-server/exceptions/base/404'
-import { WalnutAdminExceptionClientMismatch } from '@walnut-server/exceptions/business/auth'
+import {
+  WalnutAdminExceptionClientMismatch,
+  WalnutAdminExceptionDuplicateSignIn,
+} from '@walnut-server/exceptions/business/auth'
 import {
   WalnutAdminExceptionDeviceIntentAlreadyAttached,
   WalnutAdminExceptionDeviceIntentExpired,
@@ -27,6 +30,8 @@ import {
 } from '@walnut-server/exceptions/business/login-intent'
 import { SysUserRepositoryService, SysUserSharedService } from '@walnut-server/identity'
 import {
+  DefaultClientType,
+  DefaultRealm,
   DESKTOP_APPROVE_SIGN_CONTEXT,
   isBrowserClientType,
   Realm,
@@ -34,12 +39,16 @@ import {
 } from '@walnut/contract'
 import { AuthSharedService } from '../shared/shared.service'
 import { AuthDeviceKeyRepositoryService } from './device-key.repo'
+import { LoginIntentAuditService } from './login-intent.audit'
 import { LoginIntentPreflightService } from './login-intent.preflight'
 import { maskAccountName } from './login-intent.qr.service'
 import { LoginIntentSettingService } from './login-intent.setting.service'
 import { LoginIntentSummaryService } from './login-intent.summary.service'
 import { LoginIntentTicketService } from './login-intent.ticket.service'
 import {
+  getLoginIntentRef,
+  hashLoginIntentHandle,
+  LOGIN_INTENT_TERMINAL_TOMBSTONE_MS,
   LoginIntentKind,
   LoginIntentState,
   resolveLoginIntentFailureCode,
@@ -104,6 +113,13 @@ export interface ILoginIntentDeviceCreateResult {
   pollAfterMs: number
   reused: boolean
   version: number
+}
+
+/** claim 的传输事实（只用于 sys_log_auth 的审计列；不含 verifier / token / 账号） */
+export interface ILoginIntentDeviceClaimAuditFacts {
+  ip?: string | null
+  os?: string | null
+  browser?: string | null
 }
 
 export interface ILoginIntentDeviceStatusResult {
@@ -230,6 +246,12 @@ function isDeviceIntentPreApprovalState(
 export class LoginIntentDeviceService {
   private readonly logger = new Logger(LoginIntentDeviceService.name)
 
+  /**
+   * `login_intent_expire` 的进程内去重（与 QR 服务同口径）：status 轮询会重复读到同一张
+   * 过期票，审计事件只应在「首次惰性发现」时出现。不参与业务判定、不落 Redis。
+   */
+  private readonly expireAuditAt = new Map<string, number>()
+
   constructor(
     private readonly ticketService: LoginIntentTicketService,
     private readonly settingService: LoginIntentSettingService,
@@ -239,6 +261,7 @@ export class LoginIntentDeviceService {
     private readonly sysUserRepoService: SysUserRepositoryService,
     private readonly sysUserSharedService: SysUserSharedService,
     private readonly preflightService: LoginIntentPreflightService,
+    private readonly auditService: LoginIntentAuditService,
   ) {}
 
   // ── 发起端（Web）──────────────────────────────────────────────────────────────
@@ -250,33 +273,73 @@ export class LoginIntentDeviceService {
   }): Promise<ILoginIntentDeviceCreateResult> {
     await this.assertEnabled()
 
-    const result = await this.ticketService.create({
-      kind: LoginIntentKind.DEVICE,
-      web: input.web,
-      replace: input.replace === true,
-    })
+    let intentRef: string | null = null
+    let recorded = false
 
-    if (!result.ok) {
-      this.throwFailure(result.error)
-    }
+    try {
+      const result = await this.ticketService.create({
+        kind: LoginIntentKind.DEVICE,
+        web: input.web,
+        replace: input.replace === true,
+      })
+      intentRef = result.ok ? result.value.intentRef : (result.error.intentRef ?? null)
 
-    const { view, intentId, verifier, reused } = result.value
-    const challenge = view.challenge
+      if (!result.ok) {
+        recorded = true
+        this.auditService.create({
+          outcome: 'failure',
+          reason: result.error.reason,
+          intentRef,
+          webDeviceId: input.web.deviceId,
+          clientType: input.web.clientType,
+          realm: Realm.ADMIN,
+          kind: LoginIntentKind.DEVICE,
+        })
+        this.throwFailure(result.error)
+      }
 
-    if (challenge === null) {
-      // device 票必须带 challenge（Q0 创建时写入）；缺了视为状态损坏，不返回半张票。
-      throw new WalnutAdminExceptionDeviceIntentInvalid()
-    }
+      const { view, intentId, verifier, reused } = result.value
+      const challenge = view.challenge
 
-    return {
-      intentId,
-      challenge,
-      verifier,
-      expiresAt: view.expiresAt,
-      matchCode: view.matchCode,
-      pollAfterMs: DEVICE_INTENT_POLL_AFTER_MS,
-      reused,
-      version: view.version,
+      if (challenge === null) {
+        // device 票必须带 challenge（Q0 创建时写入）；缺了视为状态损坏，不返回半张票。
+        throw new WalnutAdminExceptionDeviceIntentInvalid()
+      }
+
+      recorded = true
+      this.auditService.create({
+        outcome: 'success',
+        reason: reused ? 'reused' : 'created',
+        intentRef,
+        webDeviceId: input.web.deviceId,
+        clientType: input.web.clientType,
+        realm: Realm.ADMIN,
+        kind: LoginIntentKind.DEVICE,
+      })
+
+      return {
+        intentId,
+        challenge,
+        verifier,
+        expiresAt: view.expiresAt,
+        matchCode: view.matchCode,
+        pollAfterMs: DEVICE_INTENT_POLL_AFTER_MS,
+        reused,
+        version: view.version,
+      }
+    } catch (error) {
+      if (!recorded) {
+        this.auditService.create({
+          outcome: 'failure',
+          reason: this.auditReasonOf(error, null),
+          intentRef,
+          webDeviceId: input.web.deviceId,
+          clientType: input.web.clientType,
+          realm: Realm.ADMIN,
+          kind: LoginIntentKind.DEVICE,
+        })
+      }
+      throw error
     }
   }
 
@@ -288,16 +351,30 @@ export class LoginIntentDeviceService {
   }): Promise<ILoginIntentDeviceStatusResult> {
     await this.assertEnabled()
 
+    const intentRef = this.intentRefOf(input.intentId)
     const result = await this.ticketService.getStatus({
       handle: { kind: LoginIntentKind.DEVICE, intentId: input.intentId, verifier: input.verifier },
       webDeviceId: input.webDeviceId,
     })
 
     if (!result.ok) {
+      if (result.error.state === LoginIntentState.EXPIRED) {
+        this.auditExpireOnce(intentRef, result.error.state, input.webDeviceId, null, Realm.ADMIN)
+      }
       this.throwFailure(result.error)
     }
 
     const view = result.value.view
+
+    if (view.state === LoginIntentState.EXPIRED) {
+      this.auditExpireOnce(
+        intentRef,
+        view.state,
+        input.webDeviceId,
+        view.web.clientType,
+        view.targetRealm ?? Realm.ADMIN,
+      )
+    }
 
     return {
       state: view.state,
@@ -373,27 +450,71 @@ export class LoginIntentDeviceService {
     confirmer: ILoginIntentDeviceConfirmer
   }): Promise<ILoginIntentDeviceAttachResult> {
     await this.assertEnabled()
-    this.assertConfirmerRealm(input.confirmer)
 
-    const view = await this.requireRecord(input.intentId)
+    const intentRef = this.intentRefOf(input.intentId)
+    let recorded = false
 
-    if (!safeEqualStrings(view.challenge ?? '', input.challenge)) {
-      throw new WalnutAdminExceptionDeviceIntentInvalid()
-    }
+    try {
+      this.assertConfirmerRealm(input.confirmer)
 
-    const result = await this.ticketService.attach({
-      handle: { kind: LoginIntentKind.DEVICE, intentId: input.intentId },
-      confirmer: this.toStateMachineConfirmer(input.confirmer),
-    })
+      const current = await this.requireRecord(input.intentId)
 
-    if (!result.ok) {
-      this.throwFailure(result.error)
-    }
+      if (!safeEqualStrings(current.challenge ?? '', input.challenge)) {
+        throw new WalnutAdminExceptionDeviceIntentInvalid()
+      }
 
-    return {
-      state: result.value.view.state,
-      version: result.value.view.version,
-      expiresAt: result.value.view.expiresAt,
+      const result = await this.ticketService.attach({
+        handle: { kind: LoginIntentKind.DEVICE, intentId: input.intentId },
+        confirmer: this.toStateMachineConfirmer(input.confirmer),
+      })
+
+      if (!result.ok) {
+        recorded = true
+        this.auditService.attach({
+          outcome: 'failure',
+          reason: result.error.reason,
+          intentRef: result.error.intentRef ?? intentRef,
+          userId: input.confirmer.userId,
+          deviceId: input.confirmer.deviceId,
+          clientType: input.confirmer.clientType,
+          realm: input.confirmer.realm,
+          kind: LoginIntentKind.DEVICE,
+        })
+        this.throwFailure(result.error)
+      }
+
+      const view = result.value.view
+
+      this.auditService.attach({
+        outcome: 'success',
+        reason: 'attach',
+        intentRef: result.value.intentRef,
+        userId: input.confirmer.userId,
+        deviceId: input.confirmer.deviceId,
+        clientType: input.confirmer.clientType,
+        realm: view.attach?.realm ?? input.confirmer.realm,
+        kind: LoginIntentKind.DEVICE,
+      })
+
+      return {
+        state: view.state,
+        version: view.version,
+        expiresAt: view.expiresAt,
+      }
+    } catch (error) {
+      if (!recorded) {
+        this.auditService.attach({
+          outcome: 'failure',
+          reason: this.auditReasonOf(error, null),
+          intentRef,
+          userId: input.confirmer.userId,
+          deviceId: input.confirmer.deviceId,
+          clientType: input.confirmer.clientType,
+          realm: input.confirmer.realm,
+          kind: LoginIntentKind.DEVICE,
+        })
+      }
+      throw error
     }
   }
 
@@ -424,9 +545,9 @@ export class LoginIntentDeviceService {
   }
 
   /**
-   * 发起端领取：APPROVED → CONSUMING → 用票内 `web.clientType` 签发 AT/RT →
-   * CONSUMED。未批准时返回 200 PENDING（供轮询）；终态按 §2.10 的 40060–40062 收敛。
-   * 确认端永远拿不到这里签发的 token。
+   * 发起端领取：APPROVED → CONSUMING → 签发 AT/RT → CONSUMED；未批准返回 200 轮询态。
+   * 审计与 QR exchange 同口径：真正 consume 的成功 / 失败记 `login_intent_consume` 与
+   * `sys_log_auth(type='device', identifier='device:<ref>')`；PENDING/ATTACHED 轮询不落库。
    */
   async claim(input: {
     intentId: string
@@ -434,6 +555,8 @@ export class LoginIntentDeviceService {
     webDeviceId: string
     declaredClientType?: IWalnutAdminClientType | null
     em?: EntityManager
+    /** 仅用于 sys_log_auth 的审计列（ip / os / browser）；不含 verifier / token */
+    audit?: ILoginIntentDeviceClaimAuditFacts | null
   }): Promise<ILoginIntentDeviceClaimResult> {
     await this.assertEnabled()
 
@@ -442,125 +565,223 @@ export class LoginIntentDeviceService {
       intentId: input.intentId,
       verifier: input.verifier,
     }
+    const intentRef = this.intentRefOf(input.intentId)
+    let auditView: ILoginIntentView | null = null
+    let terminalState: ILoginIntentState | undefined
 
-    // Q3 40109 预检：已批准且 verifier / Web 设备匹配时，先按端策略快速失败；
-    // reject + 同设备现役 RT → 40109，票保持 APPROVED、不消费（generateAuthTokens 的
-    // 40109 + abortConsume 回滚仍是并发竞态兜底）。
-    await this.assertClaimPreflight(handle, input)
-
-    let consumed = await this.ticketService.consume({ handle, webDeviceId: input.webDeviceId })
-
-    if (!consumed.ok && isDeviceIntentPreApprovalState(consumed.error.state)) {
-      // 轮询语义：未批准不是错误；读一次当前票回答 PENDING，避免客户端 1.5s 内两次请求。
-      const current = await this.ticketService.getStatus({
-        handle,
-        webDeviceId: input.webDeviceId,
+    try {
+      // 只用于审计上下文的预读（QR exchange 同口径）；状态迁移仍以 consume 的 Lua CAS 为准。
+      auditView = await this.ticketService.readRecord({
+        kind: LoginIntentKind.DEVICE,
+        intentId: input.intentId,
       })
 
-      if (current.ok) {
-        if (isDeviceIntentPreApprovalState(current.value.view.state)) {
-          return {
-            state: current.value.view.state,
-            pollAfterMs: DEVICE_INTENT_POLL_AFTER_MS,
-            expiresAt: current.value.view.expiresAt,
+      // Q3 40109 预检：已批准且 verifier / Web 设备匹配时，先按端策略快速失败；
+      // reject + 同设备现役 RT → 40109，票保持 APPROVED、不消费（generateAuthTokens 的
+      // 40109 + abortConsume 回滚仍是并发竞态兜底）。
+      await this.assertClaimPreflight(handle, input, auditView)
+
+      let consumed = await this.ticketService.consume({ handle, webDeviceId: input.webDeviceId })
+
+      if (!consumed.ok && isDeviceIntentPreApprovalState(consumed.error.state)) {
+        terminalState = consumed.error.state
+        // 轮询语义：未批准不是错误；读一次当前票回答 PENDING，避免客户端 1.5s 内两次请求。
+        const current = await this.ticketService.getStatus({
+          handle,
+          webDeviceId: input.webDeviceId,
+        })
+
+        if (current.ok) {
+          auditView = current.value.view
+          terminalState = current.value.view.state
+
+          if (isDeviceIntentPreApprovalState(current.value.view.state)) {
+            // 正常等待（HTTP 200 PENDING/ATTACHED）：不是一次兑换，不写 consume / sys_log_auth。
+            return {
+              state: current.value.view.state,
+              pollAfterMs: DEVICE_INTENT_POLL_AFTER_MS,
+              expiresAt: current.value.view.expiresAt,
+            }
+          }
+
+          if (current.value.view.state === LoginIntentState.APPROVED) {
+            // 读与抢占之间恰好被批准：重试一次即可拿到租约（并发下仍由 Lua 单赢家裁决）。
+            consumed = await this.ticketService.consume({
+              handle,
+              webDeviceId: input.webDeviceId,
+            })
+          } else if (current.value.view.state === LoginIntentState.EXPIRED) {
+            this.throwFailure({ reason: 'EXPIRED' })
+          }
+        }
+      }
+
+      if (!consumed.ok) {
+        if (!isDeviceIntentPreApprovalState(consumed.error.state)) {
+          terminalState = consumed.error.state ?? terminalState
+        }
+        this.throwFailure(consumed.error)
+      }
+
+      const { view, owner } = consumed.value
+      auditView = view
+      let issued = false
+
+      try {
+        // 请求自报端只做一致性校验：票内 web.clientType 是服务端写入值，签发以它为准。
+        if (
+          input.declaredClientType !== undefined &&
+          input.declaredClientType !== null &&
+          input.declaredClientType !== view.web.clientType
+        ) {
+          throw new WalnutAdminExceptionClientMismatch()
+        }
+
+        // 消费前显式校验 realm（I15）与 Web 设备绑定（Q0 的 Lua 已校验，这里给调用方明确失败点）。
+        this.assertAdminIntent(view)
+        this.assertWebDevice(view.web, input.webDeviceId)
+
+        const approve = view.approve
+
+        if (approve === null) {
+          // consume 已保证 APPROVED，这里只是类型收窄 / 防御。
+          throw new WalnutAdminExceptionDeviceIntentStateConflict()
+        }
+
+        const user = await this.sysUserRepoService.findUserByUserId(approve.userId)
+
+        if (user === null || user === undefined) {
+          throw new WalnutAdminExceptionDataNotFound()
+        }
+
+        const payload = await this.sysUserSharedService.getAccessTokenPayloadWhenUserExisted(
+          user,
+          input.webDeviceId,
+          undefined,
+          view.web.clientType,
+        )
+
+        const tokens = await this.authSharedService.generateAuthTokens(
+          payload,
+          input.webDeviceId,
+          input.em,
+          undefined,
+          {
+            clientType: view.web.clientType,
+            isBrowser: isBrowserClientType(view.web.clientType),
+            declared: true,
+          },
+        )
+
+        issued = true
+
+        const completed = await this.ticketService.completeConsume({ handle, owner })
+
+        if (!completed.ok) {
+          // 已签发但租约丢失：票已按 CONSUMED 收敛（fail-closed），不返回 token。
+          this.logger.warn(
+            `Device claim completed without lease: intentRef=${completed.error.intentRef ?? 'unknown'}, ` +
+              `reason=${completed.error.reason}`,
+          )
+          throw new WalnutAdminExceptionDeviceIntentStateConflict()
+        }
+
+        this.auditService.consume({
+          outcome: 'success',
+          reason: 'issued',
+          intentRef,
+          webDeviceId: input.webDeviceId,
+          clientType: view.web.clientType,
+          userId: approve.userId,
+          realm: approve.realm,
+          kind: LoginIntentKind.DEVICE,
+        })
+        await this.auditService.recordDeviceExchange({
+          success: true,
+          intentRef,
+          clientType: view.web.clientType,
+          webDeviceId: input.webDeviceId,
+          userId: approve.userId,
+          realm: approve.realm,
+          ip: input.audit?.ip ?? null,
+          os: input.audit?.os ?? null,
+          browser: input.audit?.browser ?? null,
+        })
+
+        return {
+          state: 'CLAIMED',
+          accessToken: tokens.accessToken,
+          sessionKey: tokens.authSessionKey,
+          refreshTokenJti: tokens.refreshTokenJti,
+          clientType: tokens.clientType,
+          sessionId: tokens.sessionId,
+        }
+      } catch (error) {
+        // 只回滚「尚未签发」的失败；签发成功后的 complete 失败由 CONSUMING 租约收敛兜底。
+        if (!issued) {
+          const aborted = await this.ticketService.abortConsume({ handle, owner })
+
+          if (!aborted.ok) {
+            this.logger.warn(
+              `Device claim abort failed: intentRef=${aborted.error.intentRef ?? 'unknown'}, ` +
+                `reason=${aborted.error.reason}`,
+            )
           }
         }
 
-        if (current.value.view.state === LoginIntentState.APPROVED) {
-          // 读与抢占之间恰好被批准：重试一次即可拿到租约（并发下仍由 Lua 单赢家裁决）。
-          consumed = await this.ticketService.consume({ handle, webDeviceId: input.webDeviceId })
-        } else if (current.value.view.state === LoginIntentState.EXPIRED) {
-          this.throwFailure({ reason: 'EXPIRED' })
-        }
-      }
-    }
-
-    if (!consumed.ok) {
-      this.throwFailure(consumed.error)
-    }
-
-    const { view, owner } = consumed.value
-    let issued = false
-
-    try {
-      // 请求自报端只做一致性校验：票内 web.clientType 是服务端写入值，签发以它为准。
-      if (
-        input.declaredClientType !== undefined &&
-        input.declaredClientType !== null &&
-        input.declaredClientType !== view.web.clientType
-      ) {
-        throw new WalnutAdminExceptionClientMismatch()
-      }
-
-      // 消费前显式校验 realm（I15）与 Web 设备绑定（Q0 的 Lua 已校验，这里给调用方明确失败点）。
-      this.assertAdminIntent(view)
-      this.assertWebDevice(view.web, input.webDeviceId)
-
-      const approve = view.approve
-
-      if (approve === null) {
-        // consume 已保证 APPROVED，这里只是类型收窄 / 防御。
-        throw new WalnutAdminExceptionDeviceIntentStateConflict()
-      }
-
-      const user = await this.sysUserRepoService.findUserByUserId(approve.userId)
-
-      if (user === null || user === undefined) {
-        throw new WalnutAdminExceptionDataNotFound()
-      }
-
-      const payload = await this.sysUserSharedService.getAccessTokenPayloadWhenUserExisted(
-        user,
-        input.webDeviceId,
-        undefined,
-        view.web.clientType,
-      )
-
-      const tokens = await this.authSharedService.generateAuthTokens(
-        payload,
-        input.webDeviceId,
-        input.em,
-        undefined,
-        {
-          clientType: view.web.clientType,
-          isBrowser: isBrowserClientType(view.web.clientType),
-          declared: true,
-        },
-      )
-
-      issued = true
-
-      const completed = await this.ticketService.completeConsume({ handle, owner })
-
-      if (!completed.ok) {
-        // 已签发但租约丢失：票已按 CONSUMED 收敛（fail-closed），不返回 token。
-        this.logger.warn(
-          `Device claim completed without lease: intentRef=${completed.error.intentRef ?? 'unknown'}, ` +
-            `reason=${completed.error.reason}`,
-        )
-        throw new WalnutAdminExceptionDeviceIntentStateConflict()
-      }
-
-      return {
-        state: 'CLAIMED',
-        accessToken: tokens.accessToken,
-        sessionKey: tokens.authSessionKey,
-        refreshTokenJti: tokens.refreshTokenJti,
-        clientType: tokens.clientType,
-        sessionId: tokens.sessionId,
+        throw error
       }
     } catch (error) {
-      // 只回滚「尚未签发」的失败；签发成功后的 complete 失败由 CONSUMING 租约收敛兜底。
-      if (!issued) {
-        const aborted = await this.ticketService.abortConsume({ handle, owner })
+      const clientType = auditView?.web.clientType ?? input.declaredClientType ?? DefaultClientType
+      const userId = auditView?.approve?.userId ?? null
+      const auditRealm = this.auditRealmOf(auditView)
+      const metric = this.metricResultOfClaim(error, auditView, terminalState)
 
-        if (!aborted.ok) {
-          this.logger.warn(
-            `Device claim abort failed: intentRef=${aborted.error.intentRef ?? 'unknown'}, ` +
-              `reason=${aborted.error.reason}`,
-          )
-        }
+      this.auditService.consume({
+        outcome: 'failure',
+        reason: this.auditReasonOf(error, auditView),
+        intentRef,
+        webDeviceId: input.webDeviceId,
+        clientType,
+        userId,
+        realm: auditRealm,
+        kind: LoginIntentKind.DEVICE,
+      })
+
+      if (metric === 'reuse') {
+        this.auditService.reuse({
+          intentRef,
+          webDeviceId: input.webDeviceId,
+          clientType,
+          reason: 'consumed',
+          realm: auditRealm,
+          kind: LoginIntentKind.DEVICE,
+        })
       }
+
+      if (metric === 'expired') {
+        this.auditExpireOnce(
+          intentRef,
+          terminalState ?? auditView?.state,
+          input.webDeviceId,
+          clientType,
+          auditRealm,
+        )
+      }
+
+      await this.auditService.recordDeviceExchange({
+        success: false,
+        code: this.responseCodeOf(error),
+        intentRef,
+        clientType,
+        webDeviceId: input.webDeviceId,
+        userId,
+        // 未知中立票失败无账号 / 目标可考时退回 DefaultRealm（schema NOT NULL 的最低要求）
+        realm: auditRealm ?? DefaultRealm,
+        ip: input.audit?.ip ?? null,
+        os: input.audit?.os ?? null,
+        browser: input.audit?.browser ?? null,
+      })
 
       throw error
     }
@@ -580,12 +801,8 @@ export class LoginIntentDeviceService {
       webDeviceId: string
       em?: EntityManager
     },
+    current: ILoginIntentView | null,
   ): Promise<void> {
-    const current = await this.ticketService.readRecord({
-      kind: LoginIntentKind.DEVICE,
-      intentId: input.intentId,
-    })
-
     if (
       current === null ||
       current.state !== LoginIntentState.APPROVED ||
@@ -647,83 +864,120 @@ export class LoginIntentDeviceService {
     },
   ): Promise<ILoginIntentDeviceDecisionResult> {
     await this.assertEnabled()
-    this.assertConfirmerRealm(input.confirmer)
+    const intentRef = this.intentRefOf(input.intentId)
+    let recorded = false
 
-    if (
-      typeof input.keyId !== 'string' ||
-      input.keyId === '' ||
-      input.keyId.length > DEVICE_APPROVE_MAX_KEY_ID_LENGTH
-    ) {
-      throw new WalnutAdminExceptionDeviceKeyInvalid()
-    }
+    try {
+      this.assertConfirmerRealm(input.confirmer)
 
-    if (input.decision !== expected) {
-      // 端点语义（approve / deny）与签名载荷里的 decision 必须一致；不一致按签名非法处理。
-      throw new WalnutAdminExceptionDeviceSignatureInvalid()
-    }
+      if (
+        typeof input.keyId !== 'string' ||
+        input.keyId === '' ||
+        input.keyId.length > DEVICE_APPROVE_MAX_KEY_ID_LENGTH
+      ) {
+        throw new WalnutAdminExceptionDeviceKeyInvalid()
+      }
 
-    if (
-      typeof input.signature !== 'string' ||
-      input.signature === '' ||
-      input.signature.length > DEVICE_APPROVE_MAX_SIGNATURE_LENGTH
-    ) {
-      throw new WalnutAdminExceptionDeviceSignatureInvalid()
-    }
+      if (input.decision !== expected) {
+        // 端点语义（approve / deny）与签名载荷里的 decision 必须一致；不一致按签名非法处理。
+        throw new WalnutAdminExceptionDeviceSignatureInvalid()
+      }
 
-    // ADR 0042 校验顺序第 1 步：keyId 必须属于 AT.deviceId 且 status=active（否则 40065）。
-    const deviceKey = await this.deviceKeyRepoService.findActiveByKeyIdAndDeviceId(
-      input.keyId,
-      input.confirmer.deviceId,
-    )
+      if (
+        typeof input.signature !== 'string' ||
+        input.signature === '' ||
+        input.signature.length > DEVICE_APPROVE_MAX_SIGNATURE_LENGTH
+      ) {
+        throw new WalnutAdminExceptionDeviceSignatureInvalid()
+      }
 
-    if (deviceKey === null) {
-      throw new WalnutAdminExceptionDeviceKeyInvalid()
-    }
+      // ADR 0042 校验顺序第 1 步：keyId 必须属于 AT.deviceId 且 status=active（否则 40065）。
+      const deviceKey = await this.deviceKeyRepoService.findActiveByKeyIdAndDeviceId(
+        input.keyId,
+        input.confirmer.deviceId,
+      )
 
-    const view = await this.requireRecord(input.intentId)
+      if (deviceKey === null) {
+        throw new WalnutAdminExceptionDeviceKeyInvalid()
+      }
 
-    // challenge 来自票内服务端值，不信任 renderer 提交的展示字段。
-    if (!safeEqualStrings(view.challenge ?? '', input.challenge)) {
-      throw new WalnutAdminExceptionDeviceSignatureInvalid()
-    }
+      const current = await this.requireRecord(input.intentId)
 
-    if (
-      !Number.isSafeInteger(input.issuedAt) ||
-      input.issuedAt <= 0 ||
-      Math.abs(Date.now() - input.issuedAt) > DEVICE_INTENT_APPROVE_WINDOW_MS
-    ) {
-      throw new WalnutAdminExceptionDeviceSignatureInvalid()
-    }
+      // challenge 来自票内服务端值，不信任 renderer 提交的展示字段。
+      if (!safeEqualStrings(current.challenge ?? '', input.challenge)) {
+        throw new WalnutAdminExceptionDeviceSignatureInvalid()
+      }
 
-    const payloadText = buildDeviceApproveText({
-      intentId: input.intentId,
-      challenge: input.challenge,
-      decision: expected,
-      issuedAt: input.issuedAt,
-    })
+      if (
+        !Number.isSafeInteger(input.issuedAt) ||
+        input.issuedAt <= 0 ||
+        Math.abs(Date.now() - input.issuedAt) > DEVICE_INTENT_APPROVE_WINDOW_MS
+      ) {
+        throw new WalnutAdminExceptionDeviceSignatureInvalid()
+      }
 
-    if (!verifyDeviceApproveSignature(deviceKey.publicKey, payloadText, input.signature)) {
-      throw new WalnutAdminExceptionDeviceSignatureInvalid()
-    }
+      const payloadText = buildDeviceApproveText({
+        intentId: input.intentId,
+        challenge: input.challenge,
+        decision: expected,
+        issuedAt: input.issuedAt,
+      })
 
-    const handle: ILoginIntentHandle = { kind: LoginIntentKind.DEVICE, intentId: input.intentId }
-    const confirmer = this.toStateMachineConfirmer(input.confirmer)
+      if (!verifyDeviceApproveSignature(deviceKey.publicKey, payloadText, input.signature)) {
+        throw new WalnutAdminExceptionDeviceSignatureInvalid()
+      }
 
-    const result =
-      expected === 'approve'
-        ? await this.ticketService.approve({ handle, confirmer, method: 'signature' })
-        : await this.ticketService.deny({ handle, confirmer })
+      const handle: ILoginIntentHandle = { kind: LoginIntentKind.DEVICE, intentId: input.intentId }
+      const confirmer = this.toStateMachineConfirmer(input.confirmer)
 
-    if (!result.ok) {
-      this.throwFailure(result.error)
-    }
+      const result =
+        expected === 'approve'
+          ? await this.ticketService.approve({ handle, confirmer, method: 'signature' })
+          : await this.ticketService.deny({ handle, confirmer })
 
-    // 成功后才记使用时间；失败路径不更新（避免把猜测尝试伪装成设备活跃）。
-    await this.deviceKeyRepoService.touchLastUsedAt(deviceKey.keyId)
+      if (!result.ok) {
+        recorded = true
+        this.recordDecisionAudit(
+          expected,
+          input.confirmer,
+          'failure',
+          result.error.reason,
+          result.error.intentRef ?? intentRef,
+          null,
+        )
+        this.throwFailure(result.error)
+      }
 
-    return {
-      state: result.value.view.state,
-      version: result.value.view.version,
+      // 成功后才记使用时间；失败路径不更新（避免把猜测尝试伪装成设备活跃）。
+      await this.deviceKeyRepoService.touchLastUsedAt(deviceKey.keyId)
+
+      const view = result.value.view
+
+      this.recordDecisionAudit(
+        expected,
+        input.confirmer,
+        'success',
+        expected === 'approve' ? 'approved' : 'user_denied',
+        result.value.intentRef,
+        view,
+      )
+
+      return {
+        state: view.state,
+        version: view.version,
+      }
+    } catch (error) {
+      if (!recorded) {
+        this.recordDecisionAudit(
+          expected,
+          input.confirmer,
+          'failure',
+          this.auditReasonOf(error, null),
+          intentRef,
+          null,
+        )
+      }
+      throw error
     }
   }
 
@@ -773,6 +1027,138 @@ export class LoginIntentDeviceService {
     if (web.deviceId !== webDeviceId) {
       throw new WalnutAdminExceptionDeviceIntentInvalid()
     }
+  }
+
+  /** approve / deny 的成功 / 失败事件（确认端 userId + deviceId + clientType；method 只是标签） */
+  private recordDecisionAudit(
+    decision: IWalnutAdminDesktopIntentDecision,
+    confirmer: ILoginIntentDeviceConfirmer,
+    outcome: 'success' | 'failure',
+    reason: string,
+    intentRef: string,
+    view: ILoginIntentView | null,
+  ): void {
+    if (decision === 'approve') {
+      this.auditService.approve({
+        outcome,
+        reason,
+        intentRef,
+        userId: confirmer.userId,
+        deviceId: confirmer.deviceId,
+        clientType: confirmer.clientType,
+        method: 'signature',
+        realm: view?.approve?.realm ?? confirmer.realm,
+        kind: LoginIntentKind.DEVICE,
+      })
+      return
+    }
+
+    this.auditService.deny({
+      outcome,
+      reason,
+      intentRef,
+      userId: confirmer.userId,
+      deviceId: confirmer.deviceId,
+      clientType: confirmer.clientType,
+      realm: confirmer.realm,
+      kind: LoginIntentKind.DEVICE,
+    })
+  }
+
+  /** intentId → `sha256(intentId)` 前 12 hex；审计 / 日志串联用，不是 intentId 本身（与 QR 同口径） */
+  private intentRefOf(intentId: string): string {
+    return getLoginIntentRef(hashLoginIntentHandle(intentId))
+  }
+
+  /** 审计 / 指标归属：优先实际确认端域，其次绑定域 / 票目标域；未知票返回 null */
+  private auditRealmOf(view: ILoginIntentView | null): IWalnutAdminRealm | null {
+    return view?.approve?.realm ?? view?.attach?.realm ?? view?.targetRealm ?? null
+  }
+
+  /** claim 失败细分：过期 / 已消费（重放）/ 其余失败（与 QR exchange 同口径） */
+  private metricResultOfClaim(
+    error: unknown,
+    view: ILoginIntentView | null,
+    terminalState?: ILoginIntentState,
+  ): 'failure' | 'expired' | 'reuse' {
+    if (error instanceof WalnutAdminExceptionDeviceIntentExpired) return 'expired'
+
+    if (terminalState === LoginIntentState.EXPIRED || view?.state === LoginIntentState.EXPIRED) {
+      return 'expired'
+    }
+
+    if (terminalState === LoginIntentState.CONSUMED || view?.state === LoginIntentState.CONSUMED) {
+      return 'reuse'
+    }
+
+    return 'failure'
+  }
+
+  /** 异常 → 受控审计 reason；只放枚举 / 业务码，不放异常消息 / 凭据 / PII */
+  private auditReasonOf(error: unknown, view: ILoginIntentView | null): string {
+    if (error instanceof WalnutAdminExceptionDeviceIntentExpired) return 'expired'
+    if (error instanceof WalnutAdminExceptionDeviceIntentStateConflict) {
+      return view?.state === LoginIntentState.CONSUMED ? 'reuse' : 'state_conflict'
+    }
+    if (error instanceof WalnutAdminExceptionClientMismatch) return 'client_mismatch'
+    if (error instanceof WalnutAdminExceptionDeviceIntentInvalid) return 'invalid'
+    if (error instanceof WalnutAdminExceptionDeviceIntentAlreadyAttached) {
+      return 'already_attached'
+    }
+    if (error instanceof WalnutAdminExceptionDeviceKeyInvalid) return 'device_key_invalid'
+    if (error instanceof WalnutAdminExceptionDeviceSignatureInvalid) return 'signature_invalid'
+    if (error instanceof WalnutAdminExceptionDataNotFound) return 'user_not_found'
+    if (error instanceof WalnutAdminExceptionDuplicateSignIn) return 'duplicate_signin'
+
+    const code = this.responseCodeOf(error)
+    return code === undefined ? 'internal_error' : `code_${code}`
+  }
+
+  /** 从业务异常的统一响应壳里取 errCode（sys_log_auth 的 msg 只依赖这个数字） */
+  private responseCodeOf(error: unknown): number | undefined {
+    if (!(error instanceof HttpException)) return undefined
+
+    const response = error.getResponse()
+
+    if (typeof response !== 'object' || response === null) return undefined
+
+    const code = (response as { errCode?: unknown }).errCode
+    return typeof code === 'number' ? code : undefined
+  }
+
+  /**
+   * `login_intent_expire` 只在同一 intentRef 的 tombstone 窗口内记一次（status 轮询会重复
+   * 读到 EXPIRED）；与 QR 服务一致，进程内去重不参与业务判定。
+   */
+  private auditExpireOnce(
+    intentRef: string,
+    state: ILoginIntentState | undefined,
+    deviceId: string | null,
+    clientType: IWalnutAdminClientType | null,
+    realm: IWalnutAdminRealm | null,
+  ): void {
+    const now = Date.now()
+    const last = this.expireAuditAt.get(intentRef)
+
+    if (last !== undefined && now - last < LOGIN_INTENT_TERMINAL_TOMBSTONE_MS) {
+      return
+    }
+
+    for (const [key, at] of this.expireAuditAt) {
+      if (now - at > LOGIN_INTENT_TERMINAL_TOMBSTONE_MS * 5) {
+        this.expireAuditAt.delete(key)
+      }
+    }
+
+    this.expireAuditAt.set(intentRef, now)
+    this.auditService.expire({
+      intentRef,
+      kind: LoginIntentKind.DEVICE,
+      state: state ?? LoginIntentState.EXPIRED,
+      deviceId,
+      clientType,
+      realm,
+    })
   }
 
   private toStateMachineConfirmer(confirmer: ILoginIntentDeviceConfirmer) {

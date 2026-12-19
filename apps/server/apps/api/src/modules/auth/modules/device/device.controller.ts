@@ -270,6 +270,12 @@ export class DeviceController {
       // 请求显式声明只做一致性校验；未声明时票内 web.clientType 权威。
       declaredClientType: facts.declared ? facts.clientType : null,
       em: ctx.em,
+      // 只给 sys_log_auth 的审计列；verifier / token / 账号不进这条事实。
+      audit: {
+        ip: req.realIp ?? null,
+        os: req.os ?? null,
+        browser: req.browser ?? null,
+      },
     })
 
     if (result.state !== 'CLAIMED') {

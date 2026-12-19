@@ -66,6 +66,7 @@ function makeDeviceService(view: ILoginIntentView) {
     { findUserByUserId } as never,
     {} as never,
     {} as never,
+    {} as never,
   )
 
   return { service, signSummary, findUserByUserId }

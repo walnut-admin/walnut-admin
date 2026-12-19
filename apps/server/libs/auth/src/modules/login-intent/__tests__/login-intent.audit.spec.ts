@@ -193,3 +193,167 @@ describe('login intent audit：sys_log_auth（仅 exchange）', () => {
     expect(created[0]!.msg).toContain('40109')
   })
 })
+
+describe('login intent audit：device kind 与 device exchange 行', () => {
+  it('device 事件全部带 kind=device（不改变 QR 默认 kind=qr）', () => {
+    const { events, service } = makeService()
+
+    service.create({
+      outcome: 'success',
+      reason: 'created',
+      intentRef: INTENT_REF,
+      webDeviceId: 'web-device-1',
+      clientType: 'admin-web',
+      realm: Realm.ADMIN,
+      kind: 'device',
+    })
+    service.attach({
+      outcome: 'success',
+      reason: 'attach',
+      intentRef: INTENT_REF,
+      userId: 'user-1',
+      deviceId: 'desktop-device-1',
+      clientType: 'admin-desktop',
+      realm: Realm.ADMIN,
+      kind: 'device',
+    })
+    service.approve({
+      outcome: 'success',
+      reason: 'approved',
+      intentRef: INTENT_REF,
+      userId: 'user-1',
+      deviceId: 'desktop-device-1',
+      clientType: 'admin-desktop',
+      method: 'signature',
+      realm: Realm.ADMIN,
+      kind: 'device',
+    })
+    service.deny({
+      outcome: 'success',
+      reason: 'user_denied',
+      intentRef: INTENT_REF,
+      userId: 'user-1',
+      deviceId: 'desktop-device-1',
+      clientType: 'admin-desktop',
+      realm: Realm.ADMIN,
+      kind: 'device',
+    })
+    service.consume({
+      outcome: 'success',
+      reason: 'issued',
+      intentRef: INTENT_REF,
+      webDeviceId: 'web-device-1',
+      clientType: 'admin-web',
+      userId: 'user-1',
+      realm: Realm.ADMIN,
+      kind: 'device',
+    })
+    service.expire({
+      intentRef: INTENT_REF,
+      kind: 'device',
+      state: 'EXPIRED',
+      deviceId: 'web-device-1',
+      clientType: 'admin-web',
+      realm: Realm.ADMIN,
+    })
+    service.reuse({
+      intentRef: INTENT_REF,
+      webDeviceId: 'web-device-1',
+      clientType: 'admin-web',
+      reason: 'consumed',
+      realm: Realm.ADMIN,
+      kind: 'device',
+    })
+
+    expect(events).toHaveLength(7)
+    for (const event of events) {
+      expect(event.kind).toBe('device')
+      expect(event.intentRef).toBe(INTENT_REF)
+    }
+    expect(events[1]).toMatchObject({ deviceId: 'desktop-device-1', userId: 'user-1' })
+    expect(events[2]?.meta).toEqual({ method: 'signature' })
+    expect(events[4]).toMatchObject({
+      deviceId: 'web-device-1',
+      clientType: 'admin-web',
+      userId: 'user-1',
+    })
+  })
+
+  it('recordDeviceExchange 成功行：type=device / identifier=device:<intentRef>', async () => {
+    const { created, service } = makeService()
+
+    await service.recordDeviceExchange({
+      success: true,
+      intentRef: INTENT_REF,
+      clientType: 'admin-web',
+      webDeviceId: 'web-device-1',
+      userId: 'user-1',
+      realm: Realm.ADMIN,
+      ip: '127.0.0.1',
+      os: 'Windows 11',
+      browser: 'Chrome',
+    })
+
+    expect(created).toHaveLength(1)
+    expect(created[0]).toMatchObject({
+      type: 'device',
+      identifier: `device:${INTENT_REF}`,
+      success: true,
+      clientType: 'admin-web',
+      realm: 'admin',
+      deviceId: 'web-device-1',
+      userId: 'user-1',
+      userName: null,
+      location: null,
+    })
+    expect(created[0]!.msg).toContain('20000')
+    expect(JSON.stringify(created[0])).not.toContain('intentId')
+    expect(JSON.stringify(created[0])).not.toContain('challenge')
+    expect(JSON.stringify(created[0])).not.toContain('verifier')
+  })
+
+  it('recordDeviceExchange 失败行：msg 用业务码 key，identifier 缺失时为 device:unknown', async () => {
+    const { created, service } = makeService()
+
+    await service.recordDeviceExchange({
+      success: false,
+      code: 40061,
+      intentRef: null,
+      clientType: 'admin-web',
+      webDeviceId: 'web-device-1',
+      realm: Realm.ADMIN,
+    })
+
+    expect(created[0]).toMatchObject({
+      type: 'device',
+      identifier: 'device:unknown',
+      success: false,
+      clientType: 'admin-web',
+      realm: 'admin',
+      deviceId: 'web-device-1',
+    })
+    expect(created[0]!.msg).toContain('40061')
+  })
+
+  it('sys_log_auth 写失败时吞掉（审计 best-effort，不向调用方抛）', async () => {
+    const repo = {
+      create: vi.fn(async () => {
+        throw new Error('audit db unavailable')
+      }),
+    } as unknown as SysLogAuthRepoService
+    const service = new LoginIntentAuditService(
+      { emit: vi.fn() } as unknown as AuthAuditService,
+      repo,
+    )
+
+    await expect(
+      service.recordDeviceExchange({
+        success: true,
+        intentRef: INTENT_REF,
+        clientType: 'admin-web',
+        webDeviceId: 'web-device-1',
+        realm: Realm.ADMIN,
+      }),
+    ).resolves.toBeUndefined()
+  })
+})
