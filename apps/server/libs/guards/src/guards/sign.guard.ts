@@ -1,5 +1,8 @@
 import type { WalnutLockService } from '@walnut-server/lock'
-import type { ISignV2Config, IWalnutSignV2RequestContext } from '@walnut-server/security'
+import type {
+  ISignV2Config,
+  IWalnutSignV2RequestContext,
+} from '@walnut-server/security/sign/sign-v2'
 import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { ISignRequestProfile } from './sign-device-source'
 import { Buffer } from 'node:buffer'
@@ -21,6 +24,7 @@ import { AppTechCacheRsaService, AppTechCacheSignService } from '@walnut-server/
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import { WalnutAdminConstDecoratorAuthMetadataKey } from '@walnut-server/const/decorator/auth'
+import { digestLogIdentifier } from '@walnut-server/utils'
 import { AppTechCookieService, getWalnutAdminCookieString } from '@walnut-server/cookie'
 import {
   WalnutAdminExceptionExpiredSignature,
@@ -32,7 +36,7 @@ import {
   deriveSignV2RequestKey,
   isSignV2RequiredPath,
   resolveSignV2Config,
-} from '@walnut-server/security'
+} from '@walnut-server/security/sign/sign-v2'
 import { AppTokenService } from '@walnut-server/token'
 import { Realm } from '@walnut/contract'
 import {
@@ -606,7 +610,7 @@ export class WalnutAdminGuardSign implements CanActivate {
         this.readHeader(req, 'transfer-encoding') !== undefined
       if (hasDeclaredBody) {
         this.logger.error(
-          `Sign guard: v2 raw body unavailable (client=${clientType}, endpoint=${path}); ` +
+          `Sign guard: v2 raw body unavailable (client=${clientType}, endpoint=${digestLogIdentifier(path)}); ` +
             'refusing to hash a reconstructed body (no v1 downgrade)',
         )
         throw new WalnutAdminExceptionInvalidSignature()
@@ -626,7 +630,7 @@ export class WalnutAdminGuardSign implements CanActivate {
     if (normalized !== 'application/json') {
       this.logger.error(
         `Sign guard: v2 only supports application/json bodies ` +
-          `(got=${normalized === '' ? 'empty' : normalized}, client=${clientType}, endpoint=${path})`,
+          `(got=${normalized === '' ? 'empty' : normalized}, client=${clientType}, endpoint=${digestLogIdentifier(path)})`,
       )
       throw new WalnutAdminExceptionInvalidSignature()
     }
@@ -676,7 +680,7 @@ export class WalnutAdminGuardSign implements CanActivate {
       this.logger.log(
         `Sign guard shadow: version=1 wouldPassV2=${reason === 'ok'} reason=${reason} ` +
           `client=${profile.clientType} native=${profile.native} ` +
-          `endpoint=${(req.method ?? 'GET').toUpperCase()} ${path === '' ? '/' : path}`,
+          `endpoint=${(req.method ?? 'GET').toUpperCase()} ${digestLogIdentifier(path === '' ? '/' : path)}`,
       )
     } catch {
       // 影子观测永不改变主路径结论。

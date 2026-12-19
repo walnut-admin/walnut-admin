@@ -11,7 +11,6 @@ import {
   AuthenticatedOnly,
   Public,
   RequireClientType,
-  RequireRealm,
   resolveSignDeviceSource,
   WalnutAdminDecoratorEncryptResponse,
   WalnutAdminGuardCapFree,
@@ -28,7 +27,7 @@ import {
   SecuritySignService,
   SecuritySignSessionKeyResponseDTO,
 } from '@walnut-server/security'
-import { ClientType, Realm, SecurityRoutes } from '@walnut/contract'
+import { ClientType, SecurityRoutes } from '@walnut/contract'
 
 /**
  * F-18（DOC-07）：initial 的 200 只有一个 schema 能表达 —— 返回值是二态：
@@ -65,12 +64,6 @@ const SIGN_INITIAL_DATA_SCHEMA: SchemaObject = {
 // SignFree 的握手取 aesKey/登记设备 RSA；旧 native signKey 控制器同样 MFAFree。
 // 这里只放行 RSA 公钥登记/挑战/aesKey 下发，不改变后续受保护端点的 MFA 门。
 @WalnutAdminGuardMFAFree()
-@Public({
-  // 可选 JWT：admin/desktop 匿名 PoP（无 AT）；native 登录后带 AT 绑定（见上方 deviceId 规则）。
-  auth: 'optional',
-  reason:
-    'request-signing handshake: RSA public-key registration with proof of possession; admin/desktop anonymous via signed device cookie, native authenticated via AT-bound x-device-id',
-})
 @RequireClientType(
   ClientType.ADMIN_WEB,
   ClientType.ADMIN_DESKTOP,
@@ -93,6 +86,12 @@ export class SecuritySignController {
    */
   @Post('challenge')
   @HttpCode(HttpStatus.OK)
+  @Public({
+    // 可选 JWT：admin/desktop 匿名 PoP（无 AT）；native 登录后带 AT 绑定（见上方 deviceId 规则）。
+    auth: 'optional',
+    reason:
+      'request-signing handshake challenge: admin/desktop anonymous PoP via signed device cookie, native authenticated via AT-bound x-device-id',
+  })
   @ApiWalnutOkResponse({
     description:
       'issue a one-time proof-of-possession challenge for signing public-key registration (required for first registration and force overwrite)',
@@ -110,6 +109,11 @@ export class SecuritySignController {
 
   @Post('initial')
   @HttpCode(HttpStatus.OK)
+  @Public({
+    auth: 'optional',
+    reason:
+      'request-signing handshake registration: RSA public-key registration with proof of possession; admin/desktop anonymous via signed device cookie, native authenticated via AT-bound x-device-id',
+  })
   @ApiOkResponse({
     description: 'register the client RSA public key for request signing (idempotent unless force)',
     schema: WalnutAdminSwaggerResponseSuccessSchemeData(SIGN_INITIAL_DATA_SCHEMA),
@@ -127,6 +131,11 @@ export class SecuritySignController {
 
   @Post('aes-key')
   @HttpCode(HttpStatus.OK)
+  @Public({
+    auth: 'optional',
+    reason:
+      'request-signing handshake AES key: admin/desktop anonymous PoP via signed device cookie, native authenticated via AT-bound x-device-id',
+  })
   @ApiWalnutOkResponse({
     description: 'get security sign session AES key (aesKey is an RSA envelope payload string)',
     DTO: SecuritySignSessionKeyResponseDTO,
@@ -155,7 +164,6 @@ export class SecuritySignController {
     summary: 'Reset the device signing key (old private key lost or corrupted)',
   })
   @AuthenticatedOnly()
-  @RequireRealm(Realm.ADMIN, Realm.APP)
   async reset(
     @Req() req: IWalnutAdminExpressRequest,
     @Body() payload: SecuritySignResetRequestDTO,

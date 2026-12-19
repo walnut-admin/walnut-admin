@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-19T16:15:31.762Z",
-  "sourceDigest": "sha256:7a3a1d9c776dfb7ad0c06f041b785e607f3cb6827d5de91386de699cef09d308",
+  "generatedAt": "2026-12-19T16:23:36.955Z",
+  "sourceDigest": "sha256:2b8ef48089092e8bfe2889c413210597f3813d2fbe9a019eeb489a7f36dc15bc",
   "totals": {
     "handlers": 259,
     "controllers": 57,

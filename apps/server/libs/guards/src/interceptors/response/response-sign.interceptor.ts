@@ -1,14 +1,15 @@
 import type { CallHandler, ExecutionContext, NestInterceptor } from '@nestjs/common'
 import type { Observable } from 'rxjs'
 import { Buffer } from 'node:buffer'
-import process from 'node:process'
 import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { Reflector } from '@nestjs/core'
 import { WalnutAdminConstDecoratorFreeResponseMetadataKey } from '@walnut-server/const/decorator/response'
+import { getProcessEnv } from '@walnut-server/const/app/env'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { ResponseHeaders } from '@walnut/contract/response-sign'
 import { splitPathAndQuery, stripApiPrefix } from '@walnut/utils/sign-raw'
+import { digestLogIdentifier } from '@walnut-server/utils'
 import {
   deriveResponseSignKey,
   findResponseSignTargetId,
@@ -67,7 +68,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     if (context.getType() !== 'http') return next.handle()
 
-    if (!isResponseSignEnabled(process.env)) return next.handle()
+    if (!isResponseSignEnabled(getProcessEnv())) return next.handle()
 
     const http = context.switchToHttp()
     const request = http.getRequest<RequestWithSignV2>()
@@ -86,7 +87,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
 
     const method = (request.method ?? 'GET').toUpperCase()
     const businessPath = this.resolveBusinessPath(request)
-    if (!isResponseSignTargetPath(method, businessPath, process.env)) return next.handle()
+    if (!isResponseSignTargetPath(method, businessPath, getProcessEnv())) return next.handle()
 
     const requestNonce = signV2.nonce ?? this.readNonceHeader(request)
     if (requestNonce === undefined || requestNonce === '') {
@@ -118,7 +119,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
         method,
         path: businessPath,
       },
-      findResponseSignTargetId(method, businessPath, process.env),
+      findResponseSignTargetId(method, businessPath, getProcessEnv()),
     )
 
     return next.handle()
@@ -181,7 +182,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
             // 带签敏感响应不得被浏览器 / 代理缓存（缓存会重放旧 nonce / 旧字节，脱离本次请求绑定）。
             res.setHeader?.('Cache-Control', 'no-store')
             logger.debug(
-              `Response signed: ${plan.method} ${plan.path} kid=${plan.kid} ` +
+              `Response signed: ${plan.method} ${digestLogIdentifier(plan.path)} kid=${plan.kid} ` +
                 `rule=${ruleId ?? 'unknown'} bytes=${Buffer.byteLength(bodyText, 'utf8')}`,
             )
           }
@@ -190,7 +191,7 @@ export class WalnutAdminInterceptorResponseSign implements NestInterceptor {
       } catch (error) {
         // 发送点绝不因签名失败阻断业务响应；客户端会因缺头 / 错头 fail-closed。
         logger.error(
-          `Response signing failed: ${plan.method} ${plan.path} kid=${plan.kid}`,
+          `Response signing failed: ${plan.method} ${digestLogIdentifier(plan.path)} kid=${plan.kid}`,
           error instanceof Error ? error.message : undefined,
         )
       }

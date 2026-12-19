@@ -15,6 +15,7 @@ import {
   normalizeResponseSignPath,
   ResponseHeaders,
 } from '@walnut/contract/response-sign'
+import { getProcessEnv } from '@walnut-server/const/app/env'
 
 export const RESPONSE_SIGN_RAW_PREFIX = 'resp-v2'
 export const RESPONSE_SIGN_HKDF_INFO_PREFIX = 'walnut-reqsign-v2:resp:'
@@ -82,7 +83,7 @@ export function readResponseSignV2Context(request: {
 /** 服务端响应签名总开关：`RESPONSE_SIGN_ENABLED`（默认开；`0/false/off/no` 显式关闭，回滚用）。 */
 type ResponseSignEnv = Readonly<Record<string, string | undefined>>
 
-export function isResponseSignEnabled(env: ResponseSignEnv = process.env): boolean {
+export function isResponseSignEnabled(env: ResponseSignEnv = getProcessEnv()): boolean {
   const value = (env.RESPONSE_SIGN_ENABLED ?? '').trim().toLowerCase()
   if (value === '') return true
   return !['0', 'false', 'off', 'no'].includes(value)
@@ -93,7 +94,7 @@ export function isResponseSignEnabled(env: ResponseSignEnv = process.env): boole
  * 只影响服务端签发；客户端对任何带头响应都会验签，未列入共享表白名单的追加端点不强制缺头。
  */
 export function readResponseSignExtraPrefixes(
-  env: ResponseSignEnv = process.env,
+  env: ResponseSignEnv = getProcessEnv(),
 ): readonly string[] {
   return (env.RESPONSE_SIGN_EXTRA_PATHS ?? '')
     .split(',')
@@ -106,7 +107,7 @@ export function readResponseSignExtraPrefixes(
 export function isResponseSignTargetPath(
   method: string | undefined,
   businessPath: string,
-  env: ResponseSignEnv = process.env,
+  env: ResponseSignEnv = getProcessEnv(),
 ): boolean {
   if (isResponseSignRequired(method, businessPath)) return true
   const normalized = normalizeResponseSignPath(businessPath)
@@ -119,7 +120,7 @@ export function isResponseSignTargetPath(
 export function findResponseSignTargetId(
   method: string | undefined,
   businessPath: string,
-  env: ResponseSignEnv = process.env,
+  env: ResponseSignEnv = getProcessEnv(),
 ): string | undefined {
   const rule = findResponseSignRule(method, businessPath)
   if (rule !== undefined) return rule.id

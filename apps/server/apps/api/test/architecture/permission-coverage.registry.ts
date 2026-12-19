@@ -715,6 +715,24 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
       'PUT /system/user/mfa/totp/status is realm-decided by SysUserMfaTotpStatusGuard: app realm accounts toggle their own TOTP as self-service, admin realm keeps the static system:user:mfa:totp:updateStatus permission gate; the global Authorization (K5) must not apply the static PERMISSION metadata to app realm self-service',
     expiresAt: '2027-06-30',
   },
+
+  // ── Round7 R2-B：丢钥安全重置（有效 AT + 设备绑定 + 高敏验证；两端自助） ──
+  {
+    kind: 'authenticated-only',
+    handler: 'SecuritySignController.reset',
+    owner: 'auth-kernel/security-sign',
+    reason:
+      'R2-B 丢钥安全重置：凭有效 AT（admin/app 两端）+ 设备绑定 + 高敏验证清设备 RSA 公钥 / aesKey / sign ticket；不走静态权限点，必须是已认证会话',
+    expiresAt: '2027-12-31',
+  },
+  {
+    kind: 'permission-exemption',
+    handler: 'SecuritySignController.reset',
+    owner: 'auth-kernel/security-sign',
+    reason:
+      'R2-B 丢钥安全重置是两域自助修复入口，不挂静态权限点；仅有效 AT + 设备绑定 + 高敏验证（重新登录/既有授权/内联凭据）可调用，匿名一律 40101',
+    expiresAt: '2027-12-31',
+  },
 ]
 
 /** permission-coverage 判据的兼容视图：只看没有权限点的豁免条目 */
