@@ -498,18 +498,18 @@ P2-23 起 dictData 的恢复器按 `label` 重放被级联软删的 locale 快�
 
 ### 8.1 user
 
-| 方法 / 路径                                       | 守卫链               | 权限点                      | 请求 → 响应                                                          |
-| ------------------------------------------------- | -------------------- | --------------------------- | -------------------------------------------------------------------- |
-| POST `/system/user`                               | 全链                 | `system:user:create`        | `{ userName, status, roles }` → 用户行 + `roles`                     |
-| GET `/system/user/:id`                            | 全链                 | `system:user:read`          | — → 用户行 + `roles` / `roles_list` / `roles_count`                  |
-| PUT `/system/user/:id`                            | 全链                 | `system:user:update`        | `{ userName, status, roles }` → 用户行                               |
-| DELETE `/system/user/:id`                         | 全链 + `@WalnutTx()` | `system:user:delete`        | — → 快照行；拒自己 / safe user                                       |
-| POST `/system/user/list`                          | 全链                 | `system:user:list`          | list DTO → 裁剪行 + `roles_count`                                    |
-| GET `/system/user/me/profile`                     | 全链                 | 无                          | — → 当前用户行 + `roles_list`                                        |
-| PUT `/system/user/me/profile`                     | 全链                 | `system:user:updateProfile` | `{ userName, nickName, avatar?, description?, gender? }` → 用户行    |
-| GET `/system/user/me/mfa-status`                  | 全链 + `@WalnutTx()` | 无                          | — → `{ totp: { status, verified }, webauthn: { status, verified } }` |
-| PATCH `/system/user/me/role/switch/:roleId`       | 全链                 | 无                          | — → `true`（用户行 `role_mode` 非 switchable → 40000）               |
-| PATCH `/system/user/me/roleMode/switch/:roleMode` | 全链                 | 无                          | 枚举 `switchable/combinable` → `true`                                |
+| 方法 / 路径                                       | 守卫链               | 权限点                      | 请求 → 响应                                                                               |
+| ------------------------------------------------- | -------------------- | --------------------------- | ----------------------------------------------------------------------------------------- |
+| POST `/system/user`                               | 全链                 | `system:user:create`        | `{ userName, status, roles }` → 用户行 + `roles`                                          |
+| GET `/system/user/:id`                            | 全链                 | `system:user:read`          | — → 用户行 + `roles` / `roles_list` / `roles_count`                                       |
+| PUT `/system/user/:id`                            | 全链                 | `system:user:update`        | `{ userName, status, roles }` → 用户行                                                    |
+| DELETE `/system/user/:id`                         | 全链 + `@WalnutTx()` | `system:user:delete`        | — → 快照行；拒自己 / safe user                                                            |
+| POST `/system/user/list`                          | 全链                 | `system:user:list`          | list DTO → 裁剪行 + `roles_count`                                                         |
+| GET `/system/user/me/profile`                     | 全链                 | 无                          | — → 当前用户行 + `roles_list`                                                             |
+| PUT `/system/user/me/profile`                     | 全链                 | `system:user:updateProfile` | `{ nickName(可 null), description?, avatar?, age?, gender? }`；`userName` 已移除 → 用户行 |
+| GET `/system/user/me/mfa-status`                  | 全链 + `@WalnutTx()` | 无                          | — → `{ totp: { status, verified }, webauthn: { status, verified } }`                      |
+| PATCH `/system/user/me/role/switch/:roleId`       | 全链                 | 无                          | — → `true`（用户行 `role_mode` 非 switchable → 40000）                                    |
+| PATCH `/system/user/me/roleMode/switch/:roleMode` | 全链                 | 无                          | 枚举 `switchable/combinable` → `true`                                                     |
 
 ### 8.2 role
 
