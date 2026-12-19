@@ -1,5 +1,30 @@
 # @walnut/api-types
 
+## 0.3.0
+
+### 新功能
+
+- [`f6216e7`](https://github.com/walnut-admin/walnut-admin/commit/f6216e72bea4d57b0765e20a972601f4f033bdc0) **api-types** regenerate schema after profile DTO narrowing
+- [`3a3af38`](https://github.com/walnut-admin/walnut-admin/commit/3a3af38e3103584b3d490f7425c36e2cdf3b85ab) **server** manage WebAuthn credentials with session-scoped MFA proof
+- [`5f83ad9`](https://github.com/walnut-admin/walnut-admin/commit/5f83ad97ff4bdb997b2f89adc4d57310b99d6d5c) **server** add client policy channels and unified auth capabilities
+- [`70cebb8`](https://github.com/walnut-admin/walnut-admin/commit/70cebb816ef70afbcf0038def8fee896d4c288c1) **server** support neutral dual-realm QR tickets with same-realm confirmation
+- [`fe9e4d6`](https://github.com/walnut-admin/walnut-admin/commit/fe9e4d6399df12c545a8e15cf7a788c64b950d6c) **server** unify OPAQUE login and hard cut legacy app passwords
+- [`356ed89`](https://github.com/walnut-admin/walnut-admin/commit/356ed89a6df5a55e6c5c820d823475a657e9da9f) **server** unify per-session sessionExportKey across login methods and clients
+- [`674037e`](https://github.com/walnut-admin/walnut-admin/commit/674037e53dd43f5ee579ad2a756333ba77d4fe26) **server** switch native signing to browser-only PoP channel
+- [`435ba90`](https://github.com/walnut-admin/walnut-admin/commit/435ba90d40a98e4b885684602d75c4fab9ed68d0) **server** require old-key proof for sign rotation and add secure reset (R2-B)
+- [`8a04d70`](https://github.com/walnut-admin/walnut-admin/commit/8a04d70cf94779c32c73911f78888aae7e09fedd) **server** one-time sensitive step-up tickets replace device grant
+
+### 修复
+
+- [`2400137`](https://github.com/walnut-admin/walnut-admin/commit/2400137df2dc555c4cb055b5ceff164673cebf69) **server** require proof of possession for signing key registration
+
+### 重构
+
+- [`e8e8d3a`](https://github.com/walnut-admin/walnut-admin/commit/e8e8d3a3edacd8d64d51d4b6921b5441d4da0676) **contract** remove deprecated app-password login channel
+- [`82c4c38`](https://github.com/walnut-admin/walnut-admin/commit/82c4c38f6d98fe7fc10e1fbf097e09d691b69d65) **auth** name per-session key sessionDataKey
+- [`48e50c4`](https://github.com/walnut-admin/walnut-admin/commit/48e50c474e462984d244282e3aa51b603da7d76d) **server** source exportKey client-side and stop server-issued sessionDataKey
+- [`ee8ceb6`](https://github.com/walnut-admin/walnut-admin/commit/ee8ceb6280c4144a8d6662323cc0788ea11c4c05) **server** retire native signKey service and legacy interceptors
+
 ## 0.2.8
 
 ## 0.2.7

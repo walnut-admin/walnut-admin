@@ -1,5 +1,22 @@
 # @walnut/desktop
 
+## 0.3.0
+
+### 新功能
+
+- [`6d9525b`](https://github.com/walnut-admin/walnut-admin/commit/6d9525b7e682353b0b4eecf14dc15809238a92b7) **desktop** deliver QR confirmation deep links to renderer
+- [`07b8cff`](https://github.com/walnut-admin/walnut-admin/commit/07b8cff3f6327590d5a21c0fbc0619e013eff682) **desktop** add loopback probe diagnostics and fallback status UI
+
+### 修复
+
+- [`e67cf3d`](https://github.com/walnut-admin/walnut-admin/commit/e67cf3ddede3a8042fef6d016cbc9194b6942ab2) **desktop** harden clipboard permissions, deep-link bridge, and verification tests
+- [`cf0771d`](https://github.com/walnut-admin/walnut-admin/commit/cf0771da0982e102706fa34f19130a0149f00a73) **desktop** keep desktop UA on loopback summary requests
+- [`2400137`](https://github.com/walnut-admin/walnut-admin/commit/2400137df2dc555c4cb055b5ceff164673cebf69) **server** require proof of possession for signing key registration
+
+### 性能
+
+- [`78c9ce6`](https://github.com/walnut-admin/walnut-admin/commit/78c9ce62116cc81880bc62a3f1d9b2af3394c817) **desktop** trim packaged locales and unused assets
+
 ## 0.2.8
 
 ## 0.2.7

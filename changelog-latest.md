@@ -1,13 +1,211 @@
-## 0.2.8
+## 0.3.0
 
 ### 新功能
 
-- [`cb50262`](https://github.com/walnut-admin/walnut-admin/commit/cb502625487aa0ee8e6878e00ccb957f82842ffa) by @Zhaocl1997 **deploy** add warm-registry-base workflow for pre-seeding base image layers
+- [`9093ccc`](https://github.com/walnut-admin/walnut-admin/commit/9093ccc6e79b3ec7a2df6857c957957302e66a59) by @Zhaocl1997 **tooling** automate release PR merge workflow
+- [`5e21fd4`](https://github.com/walnut-admin/walnut-admin/commit/5e21fd4a2f73356ebe85927d84d5ff6209410fdb) **contract** share visitor read-only suffixes and auth routes
+- [`4385b7e`](https://github.com/walnut-admin/walnut-admin/commit/4385b7e703f850dec1882f23812122eb0a6c098c) **server** reconcile seed permissions and auth signup defaults
+- [`0c40a88`](https://github.com/walnut-admin/walnut-admin/commit/0c40a880e806e74c5ca38009b40edecbab13a821) **tooling** enforce adminSignup defaults in seed checks
+- [`f6216e7`](https://github.com/walnut-admin/walnut-admin/commit/f6216e72bea4d57b0765e20a972601f4f033bdc0) **api-types** regenerate schema after profile DTO narrowing
+- [`5067e9f`](https://github.com/walnut-admin/walnut-admin/commit/5067e9f54cdae3b5366306df0f8eac9fb15b2add) **admin** add shared fallback i18n helper
+- [`6902054`](https://github.com/walnut-admin/walnut-admin/commit/69020546aafb315fae8abba28e51f75f278031fb) **admin** add auth policy management page
+- [`f8bd500`](https://github.com/walnut-admin/walnut-admin/commit/f8bd5008033e18c8894b7cf69bca0e881950510c) **admin** add session management and MFA security controls
+- [`e0ee9b9`](https://github.com/walnut-admin/walnut-admin/commit/e0ee9b90bbab18ec4d09a7ae4a46501fc2436bc9) **admin** add role mode switching and align self profile updates
+- [`da024e4`](https://github.com/walnut-admin/walnut-admin/commit/da024e4c9b8f21a4f0700d21f49a5b5d19a1995d) **admin** gate privacy pages for read-only visitors
+- [`6e6bd39`](https://github.com/walnut-admin/walnut-admin/commit/6e6bd39a8a8849377da9d4872392aef369c5de34) **miniapp** load real permissions and guard hidden pages
+- [`53fbd8c`](https://github.com/walnut-admin/walnut-admin/commit/53fbd8c54e3b2a99dab0e4548cfd540bf1f6d865) **server** store throttler counters in shared Redis
+- [`3a3af38`](https://github.com/walnut-admin/walnut-admin/commit/3a3af38e3103584b3d490f7425c36e2cdf3b85ab) **server** manage WebAuthn credentials with session-scoped MFA proof
+- [`f465f00`](https://github.com/walnut-admin/walnut-admin/commit/f465f005b5ed455e82cd761ba34b8acf5c6abd17) **admin** add WebAuthn credential and session device management
+- [`4770ca3`](https://github.com/walnut-admin/walnut-admin/commit/4770ca3240fa9cd163a995f0b7ff9871cf2a2b24) **miniapp** encrypt persisted auth credentials with AES-GCM vault
+- [`6d9525b`](https://github.com/walnut-admin/walnut-admin/commit/6d9525b7e682353b0b4eecf14dc15809238a92b7) **desktop** deliver QR confirmation deep links to renderer
+- [`65936b1`](https://github.com/walnut-admin/walnut-admin/commit/65936b1dae36fce127ccef469e66e46b3cbd541e) **admin** confirm QR login tickets from desktop deep links
+- [`55c6505`](https://github.com/walnut-admin/walnut-admin/commit/55c65056ee991bbd2a0b53ce84b705806e18b529) **server** add MFA verification outcome metrics
+- [`e70b2c1`](https://github.com/walnut-admin/walnut-admin/commit/e70b2c1dde58a19c7fcc472f2f570885a462a493) **contract** add typed auth policy declarations and capability ceilings
+- [`732a62c`](https://github.com/walnut-admin/walnut-admin/commit/732a62cf94650255a12e443d30b9ea53e674ed57) **server** add auth policy resolver and app-only self registration
+- [`5f83ad9`](https://github.com/walnut-admin/walnut-admin/commit/5f83ad97ff4bdb997b2f89adc4d57310b99d6d5c) **server** add client policy channels and unified auth capabilities
+- [`6c75064`](https://github.com/walnut-admin/walnut-admin/commit/6c75064b35323e0a3fe2a07aa9ba17ae64ad1226) **server** enable dual realm web clients and login entry policy
+- [`70cebb8`](https://github.com/walnut-admin/walnut-admin/commit/70cebb816ef70afbcf0038def8fee896d4c288c1) **server** support neutral dual-realm QR tickets with same-realm confirmation
+- [`f869c41`](https://github.com/walnut-admin/walnut-admin/commit/f869c41ed93db10e0e361378e2a71aff264e4ba9) **admin** drive login by capabilities and add app self-service
+- [`994a2fd`](https://github.com/walnut-admin/walnut-admin/commit/994a2fd1577e32f56178e722048dfc752665fe9c) **miniapp** gate QR confirmation by unified auth capabilities
+- [`d3f1b81`](https://github.com/walnut-admin/walnut-admin/commit/d3f1b81e4d9e643e4e246948387f9ea93cf5f709) **mobile-app** allow app-realm QR ticket confirmation
+- [`c6dc774`](https://github.com/walnut-admin/walnut-admin/commit/c6dc774fe65e8f764f5b1bdf07b157eee562a185) **server** require standard CAP for desktop and mobile app
+- [`2e6dbb1`](https://github.com/walnut-admin/walnut-admin/commit/2e6dbb17948ee15372f02b573ba15f3b199a61a9) **contract** add unified OPAQUE and password strength routes
+- [`fe9e4d6`](https://github.com/walnut-admin/walnut-admin/commit/fe9e4d6399df12c545a8e15cf7a788c64b950d6c) **server** unify OPAQUE login and hard cut legacy app passwords
+- [`e08a1a6`](https://github.com/walnut-admin/walnut-admin/commit/e08a1a6a8e0778663e7745ace8e854bb1c9cac99) **client** add shared OPAQUE and password strength primitives
+- [`37e7076`](https://github.com/walnut-admin/walnut-admin/commit/37e707645caf7853820ce1624ecaa363252e9070) **admin** use unified OPAQUE and add self-service password flows
+- [`0509ebb`](https://github.com/walnut-admin/walnut-admin/commit/0509ebb9c43ffd2f4a1695e3755c1360535df4c6) **mobile-app** add unified OPAQUE password login
+- [`cef6ef7`](https://github.com/walnut-admin/walnut-admin/commit/cef6ef77158996d87c352d5b64f7eafe64470c0d) **miniapp** drop app-password login and stay OTP-only
+- [`46a156a`](https://github.com/walnut-admin/walnut-admin/commit/46a156ae3633d02615c5dfd6d8ff77962e013b05) **contract** add policy center and miniapp wasm auth contracts
+- [`3b02fd7`](https://github.com/walnut-admin/walnut-admin/commit/3b02fd7342d48b0e7de8e0d73842fa113949772d) **tooling** emit strict opaque-v1 credential metadata
+- [`c644225`](https://github.com/walnut-admin/walnut-admin/commit/c644225175b4aff3e14e2423c69054d142dc12c0) **tooling** enforce policy key seed boundaries
+- [`edc79ab`](https://github.com/walnut-admin/walnut-admin/commit/edc79ab7f9be9027fb1bf67eb249705531ea8b1f) **server** enable miniapp wasm CAP and unified opaque auth
+- [`07f9f23`](https://github.com/walnut-admin/walnut-admin/commit/07f9f23856d840871c54a65aac73c4ee4c1852fc) **server** add policy center v1 backend and revision storage
+- [`9cfebc3`](https://github.com/walnut-admin/walnut-admin/commit/9cfebc3298eab277aa7ede8fce41fc01412f6ae8) **server** migrate app setting policies into policy center
+- [`e3801ff`](https://github.com/walnut-admin/walnut-admin/commit/e3801ff0059db4dd285329d21fa0d21451fa5380) **admin** add policy center management UI
+- [`e5b07e7`](https://github.com/walnut-admin/walnut-admin/commit/e5b07e7accc03ab5d77125ea81e1d38ecc3be127) **miniapp** implement WXWebAssembly CAP and OPAQUE auth
+- [`eb8ee61`](https://github.com/walnut-admin/walnut-admin/commit/eb8ee6118be9f6c2a5ac7908a56c35fe332d9eed) **contract** add policy center runtime, desktop loopback, and closure auth contracts
+- [`5b2a75b`](https://github.com/walnut-admin/walnut-admin/commit/5b2a75ba44c220d4c8026b5cb815dda20b64fc7a) **server** add policy center runtime semantics and consumers
+- [`c3aca83`](https://github.com/walnut-admin/walnut-admin/commit/c3aca83ccdc7201e006ccb513bb1b2e38ebf3930) **server** add multi-instance shared state and observability
+- [`3ab5440`](https://github.com/walnut-admin/walnut-admin/commit/3ab54406f1beb93d5f1639d5d52f0c326ab159b2) **server** enable app realm identity linking, mfa, and profile
+- [`18c1eac`](https://github.com/walnut-admin/walnut-admin/commit/18c1eaca2825efcdf31f5e4b5ebc012211ffa830) **server** add TOTP replay protection and backup-code regeneration
+- [`d21f5a2`](https://github.com/walnut-admin/walnut-admin/commit/d21f5a28b6f8270b12a96f4225b2c06cccf8eeb3) **admin** add TOTP backup code regeneration UI
+- [`c72cabf`](https://github.com/walnut-admin/walnut-admin/commit/c72cabf1024d571b69755350197a47364b3fc0c6) **admin** add app self-service profile, MFA toggle, and OAuth linkage
+- [`c322b94`](https://github.com/walnut-admin/walnut-admin/commit/c322b94f53ad5d01a410c923ee173ec7f29c996a) **admin** add desktop loopback probe and diagnostics view
+- [`07b8cff`](https://github.com/walnut-admin/walnut-admin/commit/07b8cff3f6327590d5a21c0fbc0619e013eff682) **desktop** add loopback probe diagnostics and fallback status UI
+- [`b93dbf0`](https://github.com/walnut-admin/walnut-admin/commit/b93dbf0a4f59697aca4647dba8d296d977493a3c) **miniapp** add device trust, legal pages, profile age, and keepalive hardening
+- [`9ec2d40`](https://github.com/walnut-admin/walnut-admin/commit/9ec2d40512aa9e8d1beeef72158554c47db64089) **mobile-app** support app realm MFA and profile age
+- [`9fc6419`](https://github.com/walnut-admin/walnut-admin/commit/9fc6419e3b8837cf8ba1c32f6f42198e2542b4e3) **server** add TOTP bind replay protection and concurrent bind uniqueness
+- [`fea45ad`](https://github.com/walnut-admin/walnut-admin/commit/fea45ad7377d6af3f7dddca3b5fa5503d029ff58) **deploy** harden monitoring alerts, worker heartbeat, and nginx SSE routing
+- [`5638868`](https://github.com/walnut-admin/walnut-admin/commit/56388689b49daea3618608042685af755c91b3d1) **mobile-app** add profile UI and harden MFA transport and storage
+- [`fccd148`](https://github.com/walnut-admin/walnut-admin/commit/fccd148507be5276680f913802c4002c9f756041) **tooling** add Demo-Prod data plane and deterministic demo dataset
+- [`69f497f`](https://github.com/walnut-admin/walnut-admin/commit/69f497fe292d439a0893168b036a69e2ce8765f0) **sign-sdk** add multi-end request signing SDK and pilot integrations
+- [`4dda3c3`](https://github.com/walnut-admin/walnut-admin/commit/4dda3c3135ccac8ef98077940a9e02776dd1cfb7) **sign-sdk** merge multi-end request signing SDK pilot
+- [`491b553`](https://github.com/walnut-admin/walnut-admin/commit/491b55340d40650b37e11f53a84010df31a281ce) **request** add shared business request layer and wire admin http pipeline
+- [`a36bbaa`](https://github.com/walnut-admin/walnut-admin/commit/a36bbaa2d76ba0d641514db01a941b7be282a7ca) **sign-sdk** fold native key id into X-Sign v1 envelope
+- [`1e09360`](https://github.com/walnut-admin/walnut-admin/commit/1e0936069a2302fb1395d7427a1adca9c3da8191) **contract** default same-client login to replace old session
+- [`1f7a6f3`](https://github.com/walnut-admin/walnut-admin/commit/1f7a6f3ac78f313d2b006f135051281a58e89190) **crypto-sdk** add stateless crypto SDK and wire admin crypto
+- [`1bde406`](https://github.com/walnut-admin/walnut-admin/commit/1bde4066b9008a43c2278405f340ea2e7c352930) **request** add fetch adapter for business request layer
+- [`2b2c365`](https://github.com/walnut-admin/walnut-admin/commit/2b2c3652cddd1058d0e474609a55f9a4f975ca5c) **mobile-app** use shared request layer via fetch adapter
+- [`b0c0986`](https://github.com/walnut-admin/walnut-admin/commit/b0c09861674d10a5138a1e1e4109494004f66054) **miniapp** 接入 @walnut/request 业务请求层
+- [`fc76ad6`](https://github.com/walnut-admin/walnut-admin/commit/fc76ad62877b67019f11cadd0cb706904fef5bf3) **auth-sdk** add auth session SDK and wire admin session port
+- [`c163105`](https://github.com/walnut-admin/walnut-admin/commit/c163105aa9825a7009ef0e72865afa7ec9278118) **storage-sdk** add encrypted storage SDK and Web vault migration
+- [`b4bb4ed`](https://github.com/walnut-admin/walnut-admin/commit/b4bb4edcf9f0034fd3a86846d4cdc33384262761) **auth-sdk** wire miniapp and mobile session ports
+- [`a030fd4`](https://github.com/walnut-admin/walnut-admin/commit/a030fd4dcbc0d3cea6aa71a230ed9dbe20628e6f) **mobile-app** add local fingerprint app lock
+- [`b446998`](https://github.com/walnut-admin/walnut-admin/commit/b4469989bd5b8f9d50a699032c794ea0b63659b2) **admin** add non-extractable Web device RSA keypair path
+- [`1d90e75`](https://github.com/walnut-admin/walnut-admin/commit/1d90e755941e6c10e7589cb142d07615c2a08176) **storage-sdk** adapt miniapp v2 migration and mobile Keystore AAD
+- [`ec1c561`](https://github.com/walnut-admin/walnut-admin/commit/ec1c561e6bfa30bc4ea629e845c6c3bfbb67c855) **tooling** unify four SDK tsdown bundles and bundle verification
+- [`f276dbf`](https://github.com/walnut-admin/walnut-admin/commit/f276dbf4b06d523cf1379266ddc1a3646c4104c0) **request** add four-end error-code decision matrix
+- [`8748366`](https://github.com/walnut-admin/walnut-admin/commit/8748366fc0af4da712e6796836a01a39f1956c6b) **storage-sdk** add injected-cipher sync record layer and raw-key zeroization
+- [`7115f9e`](https://github.com/walnut-admin/walnut-admin/commit/7115f9e47dc37f5662efc8fff76058d678d90889) **miniapp** auto-recover keyring backup, wire KID rotation and memory zeroization
+- [`a10e113`](https://github.com/walnut-admin/walnut-admin/commit/a10e113b4562963c4ab7073295004b5867976fd7) **client** retire old vault keys after rotation and add rotate/close helpers
+- [`fef8ed6`](https://github.com/walnut-admin/walnut-admin/commit/fef8ed6fe93f0926d44e9a9e2d0d7d88045aef51) **contract** share session end reason vocabulary
+- [`e6aff9f`](https://github.com/walnut-admin/walnut-admin/commit/e6aff9f5d7583758243c6fe0ada2fe8586c1ddf6) **request** re-export session reasons and default refresh timeout
+- [`617f58b`](https://github.com/walnut-admin/walnut-admin/commit/617f58b314da653819e8b54afb696b26a96e52ce) **auth-sdk** dedupe cross-instance refresh and harden session mechanisms
+- [`356ed89`](https://github.com/walnut-admin/walnut-admin/commit/356ed89a6df5a55e6c5c820d823475a657e9da9f) **server** unify per-session sessionExportKey across login methods and clients
+- [`f5f0fd1`](https://github.com/walnut-admin/walnut-admin/commit/f5f0fd1d05ea6ad4b0d2a370c4032f53fe924c0d) **crypto-sdk** add RsaProvider and node-rsa pure-JS fallback
+- [`2709b30`](https://github.com/walnut-admin/walnut-admin/commit/2709b306c28ed4c3c90b155872ba6bfcd29ef621) **server** share realm-gated endpoints across admin and app
+- [`674037e`](https://github.com/walnut-admin/walnut-admin/commit/674037e53dd43f5ee579ad2a756333ba77d4fe26) **server** switch native signing to browser-only PoP channel
+- [`52d2c34`](https://github.com/walnut-admin/walnut-admin/commit/52d2c34fa5775c31540fa1f5cdc615d18f9dd5e0) **mobile-app** add device RSA PoP handshake and browser-style signing
+- [`544fd98`](https://github.com/walnut-admin/walnut-admin/commit/544fd9858042e70b3b80be67211943e90a9232f7) **miniapp** native RSA PoP handshake and browser-only signing
+- [`82e39a0`](https://github.com/walnut-admin/walnut-admin/commit/82e39a018b2ab4746ec24a3ee16131bee97198c0) **sign-sdk** add sign v2 protocol across four ends and guard
+- [`435ba90`](https://github.com/walnut-admin/walnut-admin/commit/435ba90d40a98e4b885684602d75c4fab9ed68d0) **server** require old-key proof for sign rotation and add secure reset (R2-B)
+- [`9e3b0ee`](https://github.com/walnut-admin/walnut-admin/commit/9e3b0eeeb0d5b4ff3c921ff3e1158fc445fb97de) **server** high-value response signing (X-Response-Sign) with fail-closed client verify
+- [`1f06018`](https://github.com/walnut-admin/walnut-admin/commit/1f06018bbbb3ac33634454bf6a580f1d69faf147) **sign-sdk** add sign v2 protocol across four ends and guard
+- [`8a04d70`](https://github.com/walnut-admin/walnut-admin/commit/8a04d70cf94779c32c73911f78888aae7e09fedd) **server** one-time sensitive step-up tickets replace device grant
 
 ### 修复
 
-- [`7e8b213`](https://github.com/walnut-admin/walnut-admin/commit/7e8b21332796560aa3a2ef288d91d2979a4ab5d3) by @Zhaocl1997 **deploy** set AUTH_ADMISSION_MODE=observe in production env
-- [`b2ce623`](https://github.com/walnut-admin/walnut-admin/commit/b2ce623bbe5f4c795509c523e3e796baa34e3fb8) by @Zhaocl1997 **deploy** include api migrations in backend image and serialize recreate
+- [`ba522eb`](https://github.com/walnut-admin/walnut-admin/commit/ba522ebbe6ba5a9e8cdf6812f441d874d08ad806) **server** harden admission policy reads and production observe guard
+- [`d1d4a18`](https://github.com/walnut-admin/walnut-admin/commit/d1d4a1830598384c8a878ec5c9627048a570e96e) **server** enforce trusted-carrier OTP signup and abuse limits
+- [`0dd8d5b`](https://github.com/walnut-admin/walnut-admin/commit/0dd8d5b00abbb584e3a83fd246d13c0e34891d69) **server** enforce login identity status and password reset normalization
+- [`c61c1da`](https://github.com/walnut-admin/walnut-admin/commit/c61c1da46e49225b20501ef4e9ace4dcfe16084c) **server** harden WeChat identity checks and session revocation
+- [`8436059`](https://github.com/walnut-admin/walnut-admin/commit/8436059cb78a4f8837ceaa545250159660cc2428) **server** restrict self-service profile fields and sync artifacts
+- [`be48487`](https://github.com/walnut-admin/walnut-admin/commit/be48487097449011d89d7c8d4a7a78b0b85f3229) **server** make OAuth and Google login transactional with realm checks
+- [`bc61e20`](https://github.com/walnut-admin/walnut-admin/commit/bc61e202e23b6d48c08fd3c5ce73375c85e1302f) **server** enforce effective roles, realm writes and menu cache invalidation
+- [`0160c8c`](https://github.com/walnut-admin/walnut-admin/commit/0160c8c19e1fd4d00f2100060681f94fca0d1b9e) **server** harden client policy admin and runtime checks
+- [`61f718b`](https://github.com/walnut-admin/walnut-admin/commit/61f718be422289eb76298c9e32548d1f9f389a1f) **server** bind refresh to auth sessions and serialize revocations
+- [`adac9d6`](https://github.com/walnut-admin/walnut-admin/commit/adac9d64ac4162feaee7e7fa6a5b6917b6615750) **server** compensate partial token issuance failures
+- [`a905414`](https://github.com/walnut-admin/walnut-admin/commit/a90541415c67305b59b15569134c7f207ffed883) **server** align risk identifiers and scrub failed-login keys
+- [`d22b615`](https://github.com/walnut-admin/walnut-admin/commit/d22b6158b7d547a2704eb1a4541314a7cb104a62) **server** avoid phantom monitor rows on pre-device heartbeats
+- [`11bc1ae`](https://github.com/walnut-admin/walnut-admin/commit/11bc1ae248636df7cfcb70bda28187e762744277) **admin** rebuild dynamic routes and bound auth request retries
+- [`ee8f70b`](https://github.com/walnut-admin/walnut-admin/commit/ee8f70bfb2219db5342269a132c285b2e47994be) **miniapp** preserve session on 40122 sign channel failure
+- [`5bb3cba`](https://github.com/walnut-admin/walnut-admin/commit/5bb3cba547ef8b46bdeb0b174028468eef991b1c) **server** gate CAP and lock device ids by trusted channel
+- [`1957ed2`](https://github.com/walnut-admin/walnut-admin/commit/1957ed2c888013f7a9dde8910c5218afa9f15465) **server** use exact prefix for auth capabilities controller
+- [`119b223`](https://github.com/walnut-admin/walnut-admin/commit/119b223e5a22ecf2357dc884838f4257319ee89c) **server** harden session maintenance and policy residuals
+- [`160343e`](https://github.com/walnut-admin/walnut-admin/commit/160343e0a4ceb1bae514823a9916cddf96e054bd) **admin** refresh policy center catalog filter rows
+- [`3cac8bb`](https://github.com/walnut-admin/walnut-admin/commit/3cac8bb4480b4f5815383d005c20f475cfe6a669) **admin** force websocket transport for multi-instance sockets
+- [`4a904ec`](https://github.com/walnut-admin/walnut-admin/commit/4a904ec52cbdbd27ab2eadc342271fa55ff79955) **pnpm** override vulnerable semver transitives
+- [`9d225a2`](https://github.com/walnut-admin/walnut-admin/commit/9d225a2e9e5f9233be9772321aa05fc7828ee445) **server** fail-closed policy cache, projection, and functional guards
+- [`b4bdbc5`](https://github.com/walnut-admin/walnut-admin/commit/b4bdbc5baa9e7e39e8408140e5ceb341b800c542) **server** harden identity OTP, keep-one login methods, and signout native proof
+- [`1467863`](https://github.com/walnut-admin/walnut-admin/commit/1467863e26c4007d74d049d6e0f49aea68c9a1e1) **server** harden Redis, event bus, CAP, opaque, role memo, and after-commit hooks
+- [`65f8929`](https://github.com/walnut-admin/walnut-admin/commit/65f8929828f89fc4eb74872ac7324d8a9f094c41) **server** harden IP blacklist concurrency and session maintenance convergence
+- [`a07cc84`](https://github.com/walnut-admin/walnut-admin/commit/a07cc84c0c16613f72e5dbdbc3264aa838c1735c) **server** accept Socket.IO auth payload in handshake middleware
+- [`33b1849`](https://github.com/walnut-admin/walnut-admin/commit/33b18497c6d643cb20fc46f81a042553bca97cab) **admin** send socket auth via connect payload and improve diagnostics
+- [`3af3767`](https://github.com/walnut-admin/walnut-admin/commit/3af376701e0c0471439d5cd59f046f6fb25db089) **admin** harden MFA trusted UX, identity, and self-service flows
+- [`5740373`](https://github.com/walnut-admin/walnut-admin/commit/5740373cfefcfbf67c989e98a1053caaced7f78b) **admin** harden desktop login flow and loopback diagnostics
+- [`e67cf3d`](https://github.com/walnut-admin/walnut-admin/commit/e67cf3ddede3a8042fef6d016cbc9194b6942ab2) **desktop** harden clipboard permissions, deep-link bridge, and verification tests
+- [`d422e9b`](https://github.com/walnut-admin/walnut-admin/commit/d422e9bea29eff578f42720917b21e1348e08260) **miniapp** fix Wot event handling, profile guards, and auth flows
+- [`15b9b4a`](https://github.com/walnut-admin/walnut-admin/commit/15b9b4ab0bb46b1df8c497f4c5fe94cfdb13b21c) **server** harden auth fail-closed paths and production admission
+- [`1c66e2a`](https://github.com/walnut-admin/walnut-admin/commit/1c66e2aa15fc2f850cde5fb04708c53f62c51777) **server** fail closed auth policy, MFA and OTP capability decisions
+- [`e317ded`](https://github.com/walnut-admin/walnut-admin/commit/e317ded20a059a68d6ac9355f00429e8af83ad73) **server** bind QR login trust checks to device and realm
+- [`4ce687a`](https://github.com/walnut-admin/walnut-admin/commit/4ce687acb8c1fb6a28ba502c8dc5a3d574d26731) **contract** expose native sign headers in the CORS allowlist
+- [`c845086`](https://github.com/walnut-admin/walnut-admin/commit/c845086349cbff139f68d7c46516564f3c24880c) **server** auto-extend and safely release risk locks
+- [`5f89972`](https://github.com/walnut-admin/walnut-admin/commit/5f899729df865350e4dfc123cc465ba68e1e92f1) **mobile-app** harden MFA login, session restore and signout flows
+- [`cf0771d`](https://github.com/walnut-admin/walnut-admin/commit/cf0771da0982e102706fa34f19130a0149f00a73) **desktop** keep desktop UA on loopback summary requests
+- [`3e45a9f`](https://github.com/walnut-admin/walnut-admin/commit/3e45a9f554d9856820ee0753b39d4b5dc6fefffc) **tooling** harden data-plane privacy redaction
+- [`f7dc2a2`](https://github.com/walnut-admin/walnut-admin/commit/f7dc2a2a8d8f21a122b7ecaab126f75369c00cfb) **pnpm** dedupe lockfile and roll back unocss 66.14.0
+- [`8c07469`](https://github.com/walnut-admin/walnut-admin/commit/8c07469f043f7d957afc584608cdc57455908737) **server** format auth sources and refresh admission manifest
+- [`db63f9b`](https://github.com/walnut-admin/walnut-admin/commit/db63f9b4314a4cce4287b9ce37fcf58df70057b1) **pnpm** roll back nestjs-i18n to 10.6.0 after startup DI break
+- [`e5477cd`](https://github.com/walnut-admin/walnut-admin/commit/e5477cdc4e6b8ea951177029e50daed1b10b0d53) **server** stop monitor heartbeat conflicts and close audit gaps
+- [`4e67b29`](https://github.com/walnut-admin/walnut-admin/commit/4e67b29fed3bbc6a5ca0d8509c62ae6dbb0218f2) **admin** make force-quit signout local and single-flight
+- [`a7a59a4`](https://github.com/walnut-admin/walnut-admin/commit/a7a59a48359ee3b56d92d6e165d97f2b4cb59391) **server** redact sign cache secrets from debug logs
+- [`178f700`](https://github.com/walnut-admin/walnut-admin/commit/178f700844415082a091631a3d3fc35e1b7ebcba) **admin** fail closed on response decryption errors
+- [`babbf72`](https://github.com/walnut-admin/walnut-admin/commit/babbf7229559ab2fcc19962c7a1cb96ec8ab65d5) **client** serialize vault key initialization
+- [`9bef81e`](https://github.com/walnut-admin/walnut-admin/commit/9bef81e9a9b4b1a01b675ecbb22d30660f1edc72) **admin** avoid sign-material self-wait on signed requests
+- [`28f339f`](https://github.com/walnut-admin/walnut-admin/commit/28f339fdbfeb5e6dcd80031770cab8d384a714cb) **miniapp** revoke session on logout before local clear
+- [`43f51f6`](https://github.com/walnut-admin/walnut-admin/commit/43f51f67f831692d3044da02464471010a72d6d3) **admin** keep session on client-not-allowed capability denial
+- [`409e0ed`](https://github.com/walnut-admin/walnut-admin/commit/409e0ed7ae8d75db4b901a108bc37c51d6807c28) **e2e** align fresh baseline CAP fixture with Policy Center
+- [`1b48d4f`](https://github.com/walnut-admin/walnut-admin/commit/1b48d4f07151f7e4d58fd910e53ecab1cfd7573b) **server** drop monitor visitor unique index
+- [`5dba86a`](https://github.com/walnut-admin/walnut-admin/commit/5dba86a7d4730c810fd6303c6ccc20d663a4c8d3) **auth** audit desktop device login intent lifecycle
+- [`bfd5b2b`](https://github.com/walnut-admin/walnut-admin/commit/bfd5b2b033448a9eefc519158f53a3b90fb4ef9f) **miniapp** create vault keyring on DevTools not-found error
+- [`534e4b7`](https://github.com/walnut-admin/walnut-admin/commit/534e4b7c8a35e65ebec9b9da7b42aaf18262511f) **admin** break auth-client import cycle on session hot paths
+- [`8d1a626`](https://github.com/walnut-admin/walnut-admin/commit/8d1a626f4ab6888ba03547e49f06c9b1f43e7043) **crypto-sdk** harden rsa profile, runtime types, rng and kat gate
+- [`8de04de`](https://github.com/walnut-admin/walnut-admin/commit/8de04de2d4cd8830b0f8d7a1c8ba5cc2ac784d2e) **sign-sdk** align wire body/query signing across clients
+- [`d8f2593`](https://github.com/walnut-admin/walnut-admin/commit/d8f2593772ed49c83233d06a961e5f5f081b9686) **auth-sdk** serialize session mutations and harden commit guards
+- [`a211892`](https://github.com/walnut-admin/walnut-admin/commit/a211892856a96e2d8ece7a474dedeadce55e4a79) **request** recheck session after revoke and refresh prepare credentials
+- [`b0e5f9d`](https://github.com/walnut-admin/walnut-admin/commit/b0e5f9df4a4217aa589081ef15cabc6f06660014) **mobile-app** stop wiping secure store on AAD failure
+- [`e0fb1d2`](https://github.com/walnut-admin/walnut-admin/commit/e0fb1d2496e7ca8da21c7c1951bcc4c9c03d9064) **miniapp** fail closed on empty keyring and write atomically
+- [`837c953`](https://github.com/walnut-admin/walnut-admin/commit/837c953dea94340d716b7499be9c781e59497455) **client** isolate corrupt encrypted storage reads
+- [`e2580bb`](https://github.com/walnut-admin/walnut-admin/commit/e2580bb9a295d14b50cf2bd6a360fa20bf8613ac) **storage-sdk** harden plaintext limit and keyring state checks
+- [`479026e`](https://github.com/walnut-admin/walnut-admin/commit/479026ec125397e79070ece33e48c2e39a49c634) **admin** drop legacy device RSA migration and document four-end coverage
+- [`eb2259d`](https://github.com/walnut-admin/walnut-admin/commit/eb2259daaab1d4b2039917b6cd9e519049cc50b3) **sdk** reconcile round5 audit fixes with bundle verification
+- [`2d0f8b1`](https://github.com/walnut-admin/walnut-admin/commit/2d0f8b169e8ce3c524c8cc7b84941d1d0f79d590) **server** restrict RSA handshake endpoints to web and desktop clients
+- [`f8d1e75`](https://github.com/walnut-admin/walnut-admin/commit/f8d1e75846ff2653543f0ade8283a718a2c5f46b) **request** add notify dedupe window and 40119 challenge parser
+- [`f5320f4`](https://github.com/walnut-admin/walnut-admin/commit/f5320f438016902e7df17614c98a837e0f913ae6) **miniapp** route native 40118/40119 and align 40100 override
+- [`d214cf3`](https://github.com/walnut-admin/walnut-admin/commit/d214cf3b5da99a119170ca4572f2ae54f4d68854) **mobile-app** route native 40118/40119 via lock and step-up views
+- [`34c4890`](https://github.com/walnut-admin/walnut-admin/commit/34c4890a8a7e404dc3754dc4e010d85f406479ee) **server** enforce strict request envelopes for lock password fields
+- [`ae9afaf`](https://github.com/walnut-admin/walnut-admin/commit/ae9afaf0621975cda23ad2a73e5c5e7b85fadd80) **admin** dedupe cross-tab refresh and wire abort timeout
+- [`7b34afc`](https://github.com/walnut-admin/walnut-admin/commit/7b34afcc9a550490b58c6df504b40564a7f248a0) **miniapp** require rotated refresh token for mfa
+- [`631a276`](https://github.com/walnut-admin/walnut-admin/commit/631a276719d91730ef385b9e4bd796ca8ce020c0) **mobile-app** route failure cleanup through auth-sdk
+- [`2400137`](https://github.com/walnut-admin/walnut-admin/commit/2400137df2dc555c4cb055b5ceff164673cebf69) **server** require proof of possession for signing key registration
+- [`24cca67`](https://github.com/walnut-admin/walnut-admin/commit/24cca678180c03753c2bfa98a05ddd7bd90e3749) **miniapp** keep sign-free locale unsigned; align runtime session seeds
+- [`32c94f6`](https://github.com/walnut-admin/walnut-admin/commit/32c94f6540c9e391747586226ffa8f4d1dc1e9c9) **mobile-app** drop stale sign credentials variable
+- [`8e887ca`](https://github.com/walnut-admin/walnut-admin/commit/8e887ca5faa8fdf0fa3d9ccd3ea3221d5a6e112f) **server** allow MFA-pending sessions to complete sign handshake
+- [`4d2eee9`](https://github.com/walnut-admin/walnut-admin/commit/4d2eee999a84175303f3a022f83303dc0f2b5fc8) **server** rehydrate session key hash for response signing
+- [`a33e8d5`](https://github.com/walnut-admin/walnut-admin/commit/a33e8d5384605ddf3e75c66fc0598507dc073e3d) **server** align response-sign with sign-v2 session hash and add real API E2E
+- [`081655e`](https://github.com/walnut-admin/walnut-admin/commit/081655eee844c9ec4a246e7175bc440dec051d0d) **server** align round7 sign, response and retirement architecture gates
+- [`0abcb12`](https://github.com/walnut-admin/walnut-admin/commit/0abcb125338103a482740b385f22c9a42f77762a) **server** align sensitive ticket merge with reset paths and unit tests
+- [`33a6fcd`](https://github.com/walnut-admin/walnut-admin/commit/33a6fcd456923a8b07e91d8ec8f3f031cfa6b7fe) **server** final round7 lint, format and contract approvals
+- [`79bfafa`](https://github.com/walnut-admin/walnut-admin/commit/79bfafa9e2344c115c5c663690399b7395c80486) **admin** drop retired sensitive retry flag and update round7 warning ledger
+- [`a573de3`](https://github.com/walnut-admin/walnut-admin/commit/a573de312d4dadad5a0e069c848201c2d5d5eb64) **server** harden required v2 paths and reset step-up policies
+- [`ad77497`](https://github.com/walnut-admin/walnut-admin/commit/ad7749750131f79852eab0ac23ac19b13b04d36b) **mobile-app** use valid silent endpoint policy for reset
+
+### 性能
+
+- [`78c9ce6`](https://github.com/walnut-admin/walnut-admin/commit/78c9ce62116cc81880bc62a3f1d9b2af3394c817) **desktop** trim packaged locales and unused assets
+
+### 重构
+
+- [`0ec7cf1`](https://github.com/walnut-admin/walnut-admin/commit/0ec7cf1787856532b58ef29bdeffbefc189a80f0) **server** consume contract visitor permission suffix predicate
+- [`e8e8d3a`](https://github.com/walnut-admin/walnut-admin/commit/e8e8d3a3edacd8d64d51d4b6921b5441d4da0676) **contract** remove deprecated app-password login channel
+- [`70af2f9`](https://github.com/walnut-admin/walnut-admin/commit/70af2f961f1578bb4c48af920f1b68382c81ae00) **contract** remove dead self-service permission points
+- [`cbde8be`](https://github.com/walnut-admin/walnut-admin/commit/cbde8be7eca4094566c06df8613ec405ca937914) **server** add env registry and drop duplicate policy env
+- [`858c86c`](https://github.com/walnut-admin/walnut-admin/commit/858c86c569938bf9317888e0c031e7af1ef63ae9) **server** enforce strict opaque-v1 password identity
+- [`6fb4f19`](https://github.com/walnut-admin/walnut-admin/commit/6fb4f19f05223a37990790c6245d6c52323a5f48) **server** add shared transaction after-commit helper
+- [`857a8ee`](https://github.com/walnut-admin/walnut-admin/commit/857a8ee429eb4821d48d5c54d10501a234cb2ba1) **server** unify OAuth provider orchestration
+- [`3cf9547`](https://github.com/walnut-admin/walnut-admin/commit/3cf9547fff0bf898a8f4eee8a350d475601d0316) **server** unify effective role loader and request memoization
+- [`228e097`](https://github.com/walnut-admin/walnut-admin/commit/228e0978555ea3469dc43310e4995e762286644f) **sign-sdk** move signing SDK into platform-any/sdk group container
+- [`af240b4`](https://github.com/walnut-admin/walnut-admin/commit/af240b4d1f4d4157ff0ffb91c7f1bae4988ecb6c) **storage-sdk** 移出 Web adapter 与旧主密钥迁移到 client
+- [`5d16f00`](https://github.com/walnut-admin/walnut-admin/commit/5d16f00f624c8d17b5b0116d1654d15a6840cee6) **auth-sdk** move refresh retry and failure policy to request
+- [`82c4c38`](https://github.com/walnut-admin/walnut-admin/commit/82c4c38f6d98fe7fc10e1fbf097e09d691b69d65) **auth** name per-session key sessionDataKey
+- [`c9bbdb3`](https://github.com/walnut-admin/walnut-admin/commit/c9bbdb390f2d4237c9c797f9b0693e95180023a2) **auth** remove OPAQUE exportKey special path; unify sessionDataKey
+- [`48e50c4`](https://github.com/walnut-admin/walnut-admin/commit/48e50c474e462984d244282e3aa51b603da7d76d) **server** source exportKey client-side and stop server-issued sessionDataKey
+- [`ee8ceb6`](https://github.com/walnut-admin/walnut-admin/commit/ee8ceb6280c4144a8d6662323cc0788ea11c4c05) **server** retire native signKey service and legacy interceptors
+
+### 基建（CI / 构建 / 部署）
+
+- [`953f247`](https://github.com/walnut-admin/walnut-admin/commit/953f2477ee2eb29aa1a9c0eb2f004b24c8252805) **deploy** wire Demo-Prod data sync and production auth preflight
+- [`3e0941e`](https://github.com/walnut-admin/walnut-admin/commit/3e0941e5b9ffa09e708e7a40a445bea4315b5ccc) **tooling** upgrade GitHub Actions to node24 majors and osv-scanner v2.8.0
 
 ---
-由 `pnpm release` 生成（v0.2.8）。
+由 `pnpm release` 生成（v0.3.0）。
