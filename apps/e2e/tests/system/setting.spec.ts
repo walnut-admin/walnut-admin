@@ -64,18 +64,22 @@ test(
       expect(typeof publicSettings.frontend.fullScreen).toBe('boolean')
       expect(typeof publicSettings.frontend.locale).toBe('boolean')
 
-      // 2. 列表 + 过滤：seed 的 auth 设置存在（app.auth.*）
-      const seedList = await root.root<AppSettingListPage>('POST', `${AppRoutes.SETTING}/list`, {
-        filters: [{ field: 'settingKey', op: 'like', value: ServerSettingKey.APP_AUTH_PREFIX }],
-        page: { page: 1, pageSize: 50 },
-      })
-      expect(seedList.total, 'app_setting 列表没有 app.auth.* 的 seed 行').toBeGreaterThan(0)
-      const mfaSetting = seedList.data.find(
-        (row) => row.settingKey === ServerSettingKey.APP_AUTH_MFA,
+      // 2. 列表 + 过滤：安全策略键已迁 Policy Center（sys_policy_value），app_setting 不再保留
+      //    迁移后的策略行（seed 只留前端键；app.auth.password 是历史迁移行，不能按前缀断言总数）。
+      //    用具体迁移键 app.auth.mfa 断言它不会被旧 app_setting 行重新带回列表。
+      const migratedList = await root.root<AppSettingListPage>(
+        'POST',
+        `${AppRoutes.SETTING}/list`,
+        {
+          filters: [{ field: 'settingKey', op: 'eq', value: ServerSettingKey.APP_AUTH_MFA }],
+          page: { page: 1, pageSize: 50 },
+        },
       )
-      expect(mfaSetting, 'seed 的 app.auth.mfa 设置行不在列表里').not.toBeUndefined()
-      expect(mfaSetting!.settingType).toBe(WalnutAdminConstAppSettingType.AUTH)
-      expect(typeof mfaSetting!.settingValue).toBe('string')
+      expect(
+        migratedList.total,
+        'app_setting 列表不应再有迁移后的 app.auth.mfa 行（Policy Center 才是真源）',
+      ).toBe(0)
+      expect(migratedList.data, 'app.auth.mfa 不应以 legacy app_setting 行出现').toHaveLength(0)
 
       // 3. 新建设置（唯一 key）→ read / list 过滤都只命中这一行
       const created = await root.root<AppSettings>('POST', AppRoutes.SETTING, {
