@@ -4,9 +4,12 @@ import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 
 /**
- * test:security 固定清单 drift 守卫：安全 API spec + 集成 auth/security/db spec
- * 必须全部进入 package.json 的 test:security；清单路径必须存在/不重复且脚本跑集成配置。
- * 新增安全 spec 时本守卫会红，迫使同步接线（避免写了但门禁没跑）。
+ * test:security 固定清单 drift：安全 API / 集成 spec 必须全部进 package.json 的 test:security；
+ * 清单路径存在 / 不重复 / 跑集成配置；新增安全 spec 时本守卫变红，迫使同步接线。
+ * 扫描面 = 认证·安全·用户·策略中心 + 授权/守卫（platform）·设备·数据权限·审计·设备/数据/事务集成
+ * —— 这些 spec 此前只在**不进 CI/prepush** 的 test:integration 跑，实测已随 Round6/7 语义变更腐化
+ * （cap-guard-header 旧 UA 签名、guard-matrix 缺 step-up 锚点）。real-data 需 TEST_DATA=real
+ * 单独跑，不进固定清单（exclude 由下方守卫钉住）。
  */
 
 const SERVER_ROOT = process.cwd()
@@ -20,6 +23,18 @@ const REQUIRED_SPEC_DIRS = [
   { dir: 'apps/api/test/integration/auth', suffix: '.int-spec.ts' },
   { dir: 'apps/api/test/integration/security', suffix: '.int-spec.ts' },
   { dir: 'apps/api/test/integration/db', suffix: '.int-spec.ts' },
+  {
+    dir: 'apps/api/test/api/platform',
+    suffix: '.api-spec.ts',
+    exclude: ['apps/api/test/api/platform/real-data.api-spec.ts'],
+  },
+  { dir: 'apps/api/test/api/system/device', suffix: '.api-spec.ts' },
+  { dir: 'apps/api/test/api/system/data-scope', suffix: '.api-spec.ts' },
+  { dir: 'apps/api/test/api/system/logs', suffix: '.api-spec.ts' },
+  { dir: 'apps/api/test/integration/device', suffix: '.int-spec.ts' },
+  { dir: 'apps/api/test/integration/data', suffix: '.int-spec.ts' },
+  { dir: 'apps/api/test/integration/tx', suffix: '.int-spec.ts' },
+  { dir: 'apps/api/test/integration/platform', suffix: '.int-spec.ts' },
 ] as const
 
 /** 根级 / 跨模块安全 spec（按文件名直点） */
@@ -30,6 +45,10 @@ const REQUIRED_FILES = [
   'apps/api/test/integration/system/auth-miniapp-policy-state.int-spec.ts',
   'apps/api/test/integration/system/policy-runtime-consumers.int-spec.ts',
   'apps/api/test/integration/system/policy-runtime-wiring.int-spec.ts',
+  'apps/api/test/api/system/role/role.api-spec.ts',
+  'apps/api/test/api/system/menu/menu.api-spec.ts',
+  'apps/api/test/api/shared/realm-shared.api-spec.ts',
+  'apps/api/test/api/app/monitor/user/monitor-user.api-spec.ts',
 ] as const
 
 function listSpecsUnder(dirRelative: string, suffix: string): string[] {
@@ -80,8 +99,11 @@ function readTestSecurityManifest(): ITestSecurityManifest {
 
 function requiredSpecs(): string[] {
   const specs = new Set<string>()
-  for (const { dir, suffix } of REQUIRED_SPEC_DIRS) {
-    for (const file of listSpecsUnder(dir, suffix)) specs.add(file)
+  for (const entry of REQUIRED_SPEC_DIRS) {
+    const excluded = new Set<string>('exclude' in entry ? entry.exclude : [])
+    for (const file of listSpecsUnder(entry.dir, entry.suffix)) {
+      if (!excluded.has(file)) specs.add(file)
+    }
   }
   for (const file of REQUIRED_FILES) {
     expect(statSync(resolve(SERVER_ROOT, file)).isFile(), `${file} 不存在`).toBe(true)
@@ -114,6 +136,17 @@ describe('test:security 固定清单 drift：安全 spec 不漏接', () => {
     }
     for (const file of REQUIRED_FILES) {
       expect(statSync(resolve(SERVER_ROOT, file)).isFile(), `${file} 不存在`).toBe(true)
+    }
+  })
+
+  it('排除项不腐烂：每条 exclude 都对应真实文件，且确实不在固定清单里', () => {
+    const { specArgs } = readTestSecurityManifest()
+    for (const entry of REQUIRED_SPEC_DIRS) {
+      const excluded = 'exclude' in entry ? entry.exclude : []
+      for (const file of excluded) {
+        expect(statSync(resolve(SERVER_ROOT, file)).isFile(), `exclude ${file} 不存在`).toBe(true)
+        expect(specArgs, `${file} 在 exclude 里却仍被写进 test:security`).not.toContain(file)
+      }
     }
   })
 

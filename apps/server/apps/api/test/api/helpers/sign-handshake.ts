@@ -196,6 +196,12 @@ export function buildSignV2TestHeaders(options: {
   aesKey: string
   timestamp?: number
   nonce?: string
+  /**
+   * 覆盖 kid / key 派生用的 epoch（默认 = floor(timestamp / 12h)）。
+   * 只给「跨 epoch 白名单边界」用例：签名 key 与 canonical kid 都跟这个 epoch 走，
+   * 这样「kid 不在服务端白名单」才是唯一拒绝原因（签名本身对该 kid 合法）。
+   */
+  epochOverride?: number
   ticketId?: string
   ua: string
   apiPrefix: string
@@ -205,7 +211,7 @@ export function buildSignV2TestHeaders(options: {
   const nonce = options.nonce ?? generateNonce()
   const routePath = stripApiPrefix(options.url, options.apiPrefix, options.apiVersion) || '/'
   const { path, query } = splitPathAndQuery(routePath)
-  const epoch = Math.floor(timestamp / SIGN_V2_EPOCH_MS)
+  const epoch = options.epochOverride ?? Math.floor(timestamp / SIGN_V2_EPOCH_MS)
   const kid = `e${epoch}`
   const bodyText = signV2BodyText(options.body)
   const raw = buildSignV2Raw({

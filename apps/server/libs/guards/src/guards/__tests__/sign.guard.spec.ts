@@ -1,6 +1,7 @@
 import type { ExecutionContext } from '@nestjs/common'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync } from 'node:crypto'
+import { Logger } from '@nestjs/common'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import {
   WalnutAdminExceptionExpiredSignature,
@@ -747,7 +748,12 @@ describe('sign guard v2：版本 / canonical / kid / 时间窗 / 灰度', () => 
     const query = rest.length > 0 ? rest.join('?') : undefined
     const timestamp = options.timestamp ?? Date.now()
     const nonce = options.nonce ?? NONCE
-    const epoch = Math.floor(timestamp / EPOCH_MS)
+    // kidOverride 同时决定派生 key 的 epoch：kid 白名单用例因此拿到「签名对该 kid 本身合法」的
+    // 强反例（沿用 timestamp epoch key 时 HMAC 也不对，验签同样会拒，证明不了白名单这一层）。
+    const epoch =
+      options.kidOverride === undefined
+        ? Math.floor(timestamp / EPOCH_MS)
+        : Number(options.kidOverride.slice(1))
     const kid = options.kidOverride ?? `e${epoch}`
     const dual = options.user !== null && options.user !== undefined
     const ua = native ? MINIAPP_SIGN_UA : V2_UA
@@ -939,6 +945,32 @@ describe('sign guard v2：版本 / canonical / kid / 时间窗 / 灰度', () => 
     expect(futureGuard.mocks.setNonceCacheV2).not.toHaveBeenCalled()
   })
 
+  it('v2 时间窗精确边界：age=120000 / -60000 仍通过，120001 / -60001 → 40113（固定时钟，不消费 nonce）', async () => {
+    // 既有用例只测 119s / 121s（两侧各留 1s 余量）：运算符 `>` / `<` 写成 `>=` / `<=` 时
+    // 只差 1ms 的边界不会被抓到。这里用假时钟把「刚好贴合边界」钉死。
+    const fixedNow = 1_800_000_000_000
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(fixedNow)
+      for (const timestamp of [fixedNow - 120_000, fixedNow + 60_000]) {
+        const { guard, mocks } = createGuard({ signTicketCache: SIGN_TICKET })
+        const { context } = buildV2Context({ timestamp })
+        await expect(guard.canActivate(context)).resolves.toBe(true)
+        expect(mocks.setNonceCacheV2).toHaveBeenCalledTimes(1)
+      }
+      for (const timestamp of [fixedNow - 120_001, fixedNow + 60_001]) {
+        const { guard, mocks } = createGuard({ signTicketCache: SIGN_TICKET })
+        const { context } = buildV2Context({ timestamp })
+        await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+          WalnutAdminExceptionExpiredSignature,
+        )
+        expect(mocks.setNonceCacheV2).not.toHaveBeenCalled()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('v2 非法时间戳格式 → 40112（不是 40113）', async () => {
     const { guard } = createGuard({ signTicketCache: SIGN_TICKET })
     const { context, request } = buildV2Context()
@@ -961,9 +993,57 @@ describe('sign guard v2：版本 / canonical / kid / 时间窗 / 灰度', () => 
     }
   })
 
+  it('v2 epoch 白名单边界：当前-1 的 kid 用其 epoch key 签当前时间戳仍可；current-2 / current+1 拒', async () => {
+    // 服务端可接受集合是 current-1 / current / timestamp epoch（滚动窗口）；既有用例只测
+    // epoch-3 / epoch+2 / epoch+100 这些明显越界值，没证明「相邻上一 epoch 真的被接受」。
+    const current = Math.floor(Date.now() / EPOCH_MS)
+    const prev = createGuard({ signTicketCache: SIGN_TICKET })
+    const prevCtx = buildV2Context({ kidOverride: `e${current - 1}` })
+    await expect(prev.guard.canActivate(prevCtx.context)).resolves.toBe(true)
+    expect(prevCtx.request.walnutSignV2).toMatchObject({
+      kid: `e${current - 1}`,
+      epoch: current - 1,
+    })
+
+    for (const kidOverride of [`e${current - 2}`, `e${current + 1}`]) {
+      const { guard, mocks } = createGuard({ signTicketCache: SIGN_TICKET })
+      const { context } = buildV2Context({ kidOverride })
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionInvalidSignature,
+      )
+      expect(mocks.setNonceCacheV2).not.toHaveBeenCalled()
+    }
+  })
+
+  it('v2 跨 epoch 边界：时钟在 epoch 末尾 10s、时间戳进入下一 epoch（窗口内）→ 接受下一 epoch kid；反向拒', async () => {
+    const boundary = (Math.floor(Date.now() / EPOCH_MS) + 1) * EPOCH_MS
+    const nearBoundary = boundary - 10_000
+    const nextEpoch = boundary / EPOCH_MS
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(nearBoundary)
+      // 客户端时间戳已进入下一 epoch（+30s 在 future 60s 窗内）→ ts epoch 进入白名单。
+      const crossing = createGuard({ signTicketCache: SIGN_TICKET })
+      const crossingCtx = buildV2Context({ timestamp: nearBoundary + 30_000 })
+      await expect(crossing.guard.canActivate(crossingCtx.context)).resolves.toBe(true)
+      expect(crossingCtx.request.walnutSignV2).toMatchObject({ epoch: nextEpoch })
+
+      // 同一时刻、时间戳还在当前 epoch，却自选下一 epoch kid → 不在白名单 → 40112。
+      const premature = createGuard({ signTicketCache: SIGN_TICKET })
+      const prematureCtx = buildV2Context({ kidOverride: `e${nextEpoch}` })
+      await expect(premature.guard.canActivate(prematureCtx.context)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionInvalidSignature,
+      )
+      expect(premature.mocks.setNonceCacheV2).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('版本 / 形态不一致与未知版本一律 40112；不静默降级 v1、不消费 nonce', async () => {
     const cases: V2ContextOptions[] = [
       { versionHeader: '3' },
+      { versionHeader: '02' },
       { versionHeader: '2.0' },
       { versionHeader: '2', signOverride: 'a'.repeat(64) },
       { versionHeader: '2', signOverride: `v1.e1.${'a'.repeat(64)}` },
@@ -1151,11 +1231,32 @@ describe('sign guard v2：版本 / canonical / kid / 时间窗 / 灰度', () => 
     )
   })
 
-  it('影子采样（shadowSampleRate=1）不改变 v1 放行结果、不抛错', async () => {
-    const { guard } = createGuard({
-      signTicketCache: SIGN_TICKET,
-      signV2: { mode: 'observe', shadowSampleRate: 1 },
-    })
-    await expect(guard.canActivate(buildV1Context('/'))).resolves.toBe(true)
+  it('影子采样：命中时写 readiness 观测日志（wouldPassV2=true）且不改变 v1 放行；默认采样率 0 不写', async () => {
+    // 旧断言只有「不抛错 / 仍放行」—— 影子分支整个删掉也照样绿。这里断言观测日志真的写出。
+    const logSpy = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined)
+    try {
+      const sampled = createGuard({
+        signTicketCache: SIGN_TICKET,
+        signV2: { mode: 'observe', shadowSampleRate: 1 },
+      })
+      await expect(sampled.guard.canActivate(buildV1Context('/'))).resolves.toBe(true)
+      const shadowLines = logSpy.mock.calls
+        .map(([message]) => String(message))
+        .filter((line) => line.includes('Sign guard shadow:'))
+      expect(shadowLines).toHaveLength(1)
+      expect(shadowLines[0]).toContain('version=1 wouldPassV2=true reason=ok')
+
+      logSpy.mockClear()
+      const notSampled = createGuard({
+        signTicketCache: SIGN_TICKET,
+        signV2: { mode: 'observe' },
+      })
+      await expect(notSampled.guard.canActivate(buildV1Context('/'))).resolves.toBe(true)
+      expect(
+        logSpy.mock.calls.some(([message]) => String(message).includes('Sign guard shadow:')),
+      ).toBe(false)
+    } finally {
+      logSpy.mockRestore()
+    }
   })
 })

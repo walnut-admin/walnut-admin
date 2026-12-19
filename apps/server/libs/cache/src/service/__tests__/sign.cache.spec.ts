@@ -3,6 +3,11 @@ import {
   WalnutAdminConstAppCacheKeys,
   WalnutAdminConstAppCacheType,
 } from '@walnut-server/const/app/cache'
+import {
+  SIGN_V2_NONCE_TTL_SECONDS as CANONICAL_SIGN_V2_NONCE_TTL_SECONDS,
+  SIGN_V2_FUTURE_SKEW_MS,
+  SIGN_V2_PAST_SKEW_MS,
+} from '@walnut/utils/sign-raw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -207,9 +212,15 @@ describe('sign.cache：v2 nonce 命名空间 / TTL / 原子性', () => {
     expect(
       store.get(`${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_NONCE}:V2:e41614:${NONCE_VALUE}`),
     ).toBe(1)
+    // TTL 在 canonical（@walnut/utils/sign-raw）与本服务各有一份副本：单独改一边会让 nonce
+    // 在 v2 时间窗内提前过期（可重放）或白占 Redis。这里把两份钉死，并用 canonical 的时间窗
+    // 常量验证覆盖关系（不再手写 120 + 60）。
+    expect(SIGN_V2_NONCE_TTL_SECONDS).toBe(CANONICAL_SIGN_V2_NONCE_TTL_SECONDS)
     expect(SIGN_V2_NONCE_TTL_SECONDS).toBe(240)
     // v2 TTL 必须覆盖 v2 时间窗（past 120s + future 60s + grace 60s）。
-    expect(SIGN_V2_NONCE_TTL_SECONDS).toBeGreaterThanOrEqual(120 + 60)
+    expect(SIGN_V2_NONCE_TTL_SECONDS * 1000).toBeGreaterThanOrEqual(
+      SIGN_V2_PAST_SKEW_MS + SIGN_V2_FUTURE_SKEW_MS,
+    )
   })
 
   it('同 kid+nonce 第二次写入失败（并发 / 重放只有一路）；不同 kid / v1 同 nonce 互不冲突', async () => {

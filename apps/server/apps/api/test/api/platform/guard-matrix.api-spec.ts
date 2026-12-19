@@ -33,6 +33,7 @@ import {
 } from '../helpers/auth-login'
 import { decodeJwtPayload } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
+import { seedSensitiveEmailAnchor } from '../helpers/sensitive-availability'
 import {
   buildSignRaw,
   computeSingleFactorSign,
@@ -472,6 +473,10 @@ describe('F 段：guard/安全策略拒绝矩阵（真实 guard 链，拒绝路�
       tokensB1 = await performHttpOpaqueLogin(apiB, app, fixture1)
       apiB.setAuth(tokensB1)
       await apiB.seedMfaVerifiedCache(fixture1.userId)
+      // Round7：设备 ban / lock 走 admin_critical 一次性 step-up ticket。给 root 操作者一个
+      // 可用验证方式锚点（测试客户端 enableSensitiveAutoStepUp 才能 challenge → ticket 重放）；
+      // 权限 / 角色 / 业务断言不变。缺锚点会以 40000 noVerifyMethodAvailable 假失败。
+      await seedSensitiveEmailAnchor(app, fixture1.userId, 'gmx1')
 
       const rows: Array<{ id: string }> = await api.pgDataSource.query(
         'SELECT id FROM sys_device WHERE device_id = $1',

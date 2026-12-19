@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config'
 import { getDataSourceToken } from '@nestjs/typeorm'
 import { AppTechCacheMfaService, AppTechRedisService } from '@walnut-server/cache'
 import { WalnutPGConnectionName } from '@walnut-server/db'
+import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import supertest from 'supertest'
 
 import { getWalnutPgAdminDataSource } from '../../integration/helpers/create-integration-app'
@@ -441,6 +442,24 @@ export class WalnutApiClient {
     return this.app.get<DataSource>(getDataSourceToken(WalnutPGConnectionName))
   }
 
+  /**
+   * 签名原文里的 UA：声明为 native 载体（miniapp / mobile-app）时按 sign.guard 固定用
+   * `MINIAPP_SIGN_UA`（请求头里的真实 UA 不参与）；浏览器载体用请求实际 UA。
+   * 旧实现一律用浏览器 UA 签 —— helper 只要发 `x-client-type: mobile-app` 且端点非 sign-free
+   * 就必然 40112（cap-guard-header 两条用例因此腐化）。
+   */
+  private signingUaFor(headers: Record<string, string>): string {
+    let declared: string | undefined
+    let requestUa: string | undefined
+    for (const [name, value] of Object.entries(headers)) {
+      const lower = name.toLowerCase()
+      if (lower === 'x-client-type') declared = value
+      if (lower === 'user-agent') requestUa = value
+    }
+    if (declared === 'miniapp' || declared === 'mobile-app') return MINIAPP_SIGN_UA
+    return requestUa === undefined || requestUa === '' ? WALNUT_TEST_USER_AGENT : requestUa
+  }
+
   /** 核心执行器：签名头 + cookie jar + UA/fingerprint */
   private async execute(opts: ExecuteOptions): Promise<SuperTestResponse> {
     const headers: Record<string, string> = {
@@ -453,6 +472,7 @@ export class WalnutApiClient {
       if (this.aesKey === '') {
         throw new Error('[api-client] handshake incomplete: aesKey missing')
       }
+      const signingUa = this.signingUaFor(headers)
       if ((opts.signVersion ?? 'v2') === 'v2') {
         const ticketEntry = Object.entries(headers).find(
           ([name]) => name.toLowerCase() === 'x-sign-ticket',
@@ -464,7 +484,7 @@ export class WalnutApiClient {
           sessionKey: this.auth?.sessionKey ?? null,
           aesKey: this.aesKey,
           ...(ticketEntry === undefined ? {} : { ticketId: ticketEntry[1] }),
-          ua: WALNUT_TEST_USER_AGENT,
+          ua: signingUa,
           apiPrefix: this.apiPrefix,
           apiVersion: this.apiVersion,
         })
@@ -479,7 +499,7 @@ export class WalnutApiClient {
           body: opts.body,
           timestamp,
           nonce,
-          ua: WALNUT_TEST_USER_AGENT,
+          ua: signingUa,
         })
 
         const sign =

@@ -1,6 +1,11 @@
 import type { CallHandler, ExecutionContext } from '@nestjs/common'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync } from 'node:crypto'
+import { deriveSignV2ResponseKey } from '@walnut-server/security'
+import {
+  RESPONSE_SIGN_HKDF_INFO_PREFIX as CONTRACT_RESPONSE_SIGN_HKDF_INFO_PREFIX,
+  RESPONSE_SIGN_RAW_PREFIX as CONTRACT_RESPONSE_SIGN_RAW_PREFIX,
+} from '@walnut/contract/response-sign'
 import { firstValueFrom, of } from 'rxjs'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -9,6 +14,8 @@ import {
   isResponseSignEnabled,
   isResponseSignTargetPath,
   readResponseSignV2Context,
+  RESPONSE_SIGN_HKDF_INFO_PREFIX,
+  RESPONSE_SIGN_RAW_PREFIX,
   signResponseBody,
 } from '../response-sign'
 import { WalnutAdminInterceptorResponseSign } from '../response-sign.interceptor'
@@ -184,6 +191,28 @@ describe('response-sign 服务端 helper（canonical / kResp / 跨端向量）',
       epoch: EPOCH,
     })
     expect(key.toString('hex')).toBe(VECTOR_KEY_HEX)
+  })
+
+  it('重复副本一致性：kResp / 原文前缀与 @walnut-server/security 与共享契约单一真源不得漂移', () => {
+    // 服务端当前有两份 kResp 实现：guards 的 deriveResponseSignKey 与 security 的
+    // deriveSignV2ResponseKey（合并后可能收敛成一份）；常量也分别抄在 guards 与 contract。
+    // 这里把它们钉在一起：只改一边的公式 / info 前缀 / raw 前缀会立即红。
+    expect(RESPONSE_SIGN_RAW_PREFIX).toBe(CONTRACT_RESPONSE_SIGN_RAW_PREFIX)
+    expect(RESPONSE_SIGN_HKDF_INFO_PREFIX).toBe(CONTRACT_RESPONSE_SIGN_HKDF_INFO_PREFIX)
+
+    const input = { authSessionKeyHash: SESSION_KEY_HASH, aesKey: AES_KEY, epoch: EPOCH }
+    const fromGuards = deriveResponseSignKey(input)
+    const fromSecurity = deriveSignV2ResponseKey(input)
+    expect(fromSecurity.toString('hex')).toBe(VECTOR_KEY_HEX)
+    expect(fromGuards.equals(fromSecurity)).toBe(true)
+
+    // 不同 epoch 的 info 段必须真的带 epoch（两份实现同样如此）。
+    expect(
+      deriveResponseSignKey({ ...input, epoch: EPOCH + 1 }).equals(
+        deriveSignV2ResponseKey({ ...input, epoch: EPOCH + 1 }),
+      ),
+    ).toBe(true)
+    expect(deriveResponseSignKey({ ...input, epoch: EPOCH + 1 }).equals(fromGuards)).toBe(false)
   })
 
   it('raw 格式：resp-v2 + 长度前缀 + 尾随换行', () => {
