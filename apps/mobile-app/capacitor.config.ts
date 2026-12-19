@@ -28,6 +28,17 @@ const config: CapacitorConfig = {
   appId: 'com.walnut.mobile',
   appName: 'Walnut Mobile',
   webDir: 'dist',
+  /**
+   * F4（敏感存储入参不进 logcat）：Capacitor 9 Android 的 `loggingBehavior` 默认 `debug`，
+   * debug 构建下 `Bridge.callPluginMethod` 会把 `methodData` 整串打进 logcat；app-local 插件
+   * `WalnutSecureStorage` 的 set/get 入参正是 session JWT / refresh token / signKey。`none` 让
+   * `CapConfig.loggingEnabled=false`（Android/iOS、debug/release 全部生效），Bridge 入参日志与
+   * BridgeWebChromeClient 转发的 WebView console 都不再写入 logcat。
+   * 取舍：调试期看不到 Capacitor 桥 / WebView console 的 logcat 输出；JS 侧用 WebView DevTools
+   * （debug 构建的 chrome://inspect / CDP）诊断，原生崩溃仍看 adb 的 AndroidRuntime 日志。
+   * **不要**为了取证改回 `debug` 或保存原始 logcat（会带出真实 token）；确有需要只在本地临时改。
+   */
+  loggingBehavior: 'none',
   android: {
     path: '../../infra/native/android',
     // 仅本地调试壳用：本机后端是 http，WebView 会按 mixed content 拦。配合下面的

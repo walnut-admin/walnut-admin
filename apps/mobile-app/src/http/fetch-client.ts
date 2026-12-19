@@ -13,6 +13,7 @@ import {
 } from '@walnut/contract'
 import { parseResponseEnvelope } from '@walnut/utils/http-envelope'
 import { splitPathAndQuery } from '@walnut/utils/sign-raw'
+import { mfaStepUpTracker } from '@/session/mfa-step-up'
 import {
   applyAuthResponse,
   createSessionStore,
@@ -205,6 +206,8 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
 
   async function notifyCleared(reason: 'duplicate' | 'client-mismatch' | 'expired'): Promise<void> {
     store.clearAuthSession()
+    // F3-R：清会话必须同时清本地 MFA step-up 标记，避免旧标记残留
+    mfaStepUpTracker.clear()
     // 安全存储是异步写：先确认删除落盘，再通知 UI 回登录，避免旧会话被迟到写复活。
     await store.flush()
     onSessionCleared?.(reason)
@@ -567,6 +570,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     async signout() {
       await revokeServerSessionQuietly()
       store.clearAuthSession()
+      mfaStepUpTracker.clear()
       // 等删除密文落盘再返回，避免「登出后立即杀进程」把旧会话留下。
       await store.flush()
     },

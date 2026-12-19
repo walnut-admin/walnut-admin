@@ -1,6 +1,7 @@
 import type { MobileHttpClient } from '@/http/fetch-client'
 import type { ExpectedSessionIdentity, SessionStore, StoredAuthSession } from '@/session/session'
 import { isAccessTokenUsable } from '@/session/jwt'
+import { mfaStepUpTracker } from '@/session/mfa-step-up'
 import { isStoredSessionForIdentity } from '@/session/session'
 
 /**
@@ -40,6 +41,7 @@ export function createSessionApi(deps: {
       // 载体不一致的 AT（不是 mobile-app 签发）不继续用；realm 不参与校验。
       if (!isStoredSessionForIdentity(session, deps.identity)) {
         deps.store.clearAuthSession()
+        mfaStepUpTracker.clear()
         await deps.store.flush()
         return 'expired'
       }
@@ -50,6 +52,7 @@ export function createSessionApi(deps: {
 
       if (session.refreshToken === '') {
         deps.store.clearAuthSession()
+        mfaStepUpTracker.clear()
         await deps.store.flush()
         return 'expired'
       }
@@ -64,7 +67,12 @@ export function createSessionApi(deps: {
     },
 
     async signout(): Promise<void> {
-      await deps.client.signout()
+      try {
+        await deps.client.signout()
+      } finally {
+        // F3-R：登出/清会话同时清本地 MFA step-up 标记（无论服务端撤 RT 是否成功）
+        mfaStepUpTracker.clear()
+      }
     },
 
     getSession(): StoredAuthSession | null {

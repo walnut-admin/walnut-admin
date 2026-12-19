@@ -7,11 +7,16 @@ import { FetchHttpError } from '@/http/fetch-client'
 import {
   canSelectLoginMethod,
   canSubmitPasswordLogin,
+  createMfaStatusCheckingState,
   describeMobileOpaqueError,
   describeOpaqueLoginError,
   MFA_SESSION_ENDED_MESSAGE,
   MFA_SETUP_REQUIRED_MESSAGE,
+  MFA_STATUS_FAILED_MESSAGE,
+  MFA_TOTP_PROMPT_MESSAGE,
+  MFA_TOTP_UNAVAILABLE_MESSAGE,
   resolveLoginMethodAvailability,
+  resolveMfaStatusTransition,
   resolveMfaVerifyTransition,
   resolvePostLoginMfaDecision,
 } from './login-flow'
@@ -141,6 +146,53 @@ describe('login-flow：MFA 登录后分流（按 AT payload，不按 realm 硬�
     )
     expect(resolvePostLoginMfaDecision(null)).toBe('home')
     expect(resolvePostLoginMfaDecision(undefined)).toBe('home')
+  })
+})
+
+describe('login-flow：mfa/status 分流（F3 fail-closed）', () => {
+  it('探测中：不展示验证码、不给错误提示（checking）', () => {
+    expect(createMfaStatusCheckingState()).toEqual({
+      phase: 'checking',
+      canVerify: false,
+      error: '',
+      info: '',
+    })
+  })
+
+  it('status 成功且有 TOTP：进入 ready，允许输入动态码', () => {
+    expect(resolveMfaStatusTransition({ ok: true, hasTotp: true })).toEqual({
+      phase: 'ready',
+      canVerify: true,
+      error: '',
+      info: MFA_TOTP_PROMPT_MESSAGE,
+    })
+  })
+
+  it('status 成功但没有可用 TOTP：failed 且不可验证（不得据此进首页）', () => {
+    const transition = resolveMfaStatusTransition({ ok: true, hasTotp: false })
+    expect(transition.phase).toBe('failed')
+    expect(transition.canVerify).toBe(false)
+    expect(transition.error).toBe(MFA_TOTP_UNAVAILABLE_MESSAGE)
+    expect(transition.info).toBe('')
+  })
+
+  it('status 请求失败（网络/CORS）：failed 可重试提示 + 保留可读原因，绝不返回首页态', () => {
+    const transition = resolveMfaStatusTransition({
+      ok: false,
+      error: new Error('Failed to fetch'),
+    })
+    expect(transition.phase).toBe('failed')
+    expect(transition.canVerify).toBe(false)
+    expect(transition.error).toContain(MFA_STATUS_FAILED_MESSAGE)
+    expect(transition.error).toContain('Failed to fetch')
+    // 没有任何「去首页」字段：调用方只能停在 MFA 错误态
+    expect(transition).not.toHaveProperty('navigateTo')
+  })
+
+  it('status 请求失败但无 Error.message：仍给出稳定兜底文案', () => {
+    const transition = resolveMfaStatusTransition({ ok: false, error: 'boom' })
+    expect(transition.phase).toBe('failed')
+    expect(transition.error).toBe(MFA_STATUS_FAILED_MESSAGE)
   })
 })
 

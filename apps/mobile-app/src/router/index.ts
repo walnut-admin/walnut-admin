@@ -1,9 +1,12 @@
 import type { RouteRecordRaw, RouterHistory } from 'vue-router'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { sessionStore } from '@/api'
+import { decodeAccessTokenPayload } from '@/session/jwt'
+import { mfaStepUpTracker } from '@/session/mfa-step-up'
 import { canUseQrConfirm, getSessionRealm } from '@/session/session'
 import HomeView from '@/views/home/index.vue'
 import LoginView from '@/views/login/index.vue'
+import { resolvePostLoginMfaDecision } from '@/views/login/login-flow'
 
 /**
  * 最小路由表：登录 / 首页 / 个人资料 / 扫码确认。
@@ -39,6 +42,16 @@ export function createMobileRouter(history: RouterHistory = createWebHashHistory
 
     if (session === null && to.name !== 'login') {
       return { name: 'login' }
+    }
+
+    // F3：AT 的 `mfaVerified` 是设备信任语义（trusted=false 的 TOTP 成功后轮换 AT 仍为 false）；
+    // 只对没有本地 step-up 完成标记（或标记已过期）的 verify 会话送回登录页，避免误伤已测会话。
+    if (
+      session !== null &&
+      resolvePostLoginMfaDecision(decodeAccessTokenPayload(session.accessToken)) === 'verify' &&
+      !mfaStepUpTracker.isVerified(session)
+    ) {
+      return to.name === 'login' ? true : { name: 'login' }
     }
 
     if (session !== null && to.name === 'login') {

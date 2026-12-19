@@ -97,6 +97,70 @@ export function resolvePostLoginMfaDecision(
 /** 登录页步骤：主登录表单 / 第二因子验证。 */
 export type LoginStep = 'login' | 'mfa'
 
+/**
+ * `GET /auth/mfa/status` 的加载态（F3）。
+ *
+ * `verify` 分流的含义是「AT 声明本次会话尚未完成第二因子」；在确认账号有可用 TOTP 通道前，
+ * 登录页**不能**把用户送进首页（否则首页显示「已登录」，但所有受保护请求都会被服务端 40114/40115 拦）。
+ * - `checking`：正在探测通道，不展示验证码表单；
+ * - `ready`：确认有启用的 TOTP，展示验证码表单；
+ * - `failed`：探测失败 / 无可用 TOTP，停在 MFA 错误态并可重试（绝不回退到首页）。
+ */
+export type MfaStatusPhase = 'checking' | 'ready' | 'failed'
+
+export const MFA_STATUS_FAILED_MESSAGE = '无法确认两步验证方式，请检查网络后重试。'
+export const MFA_TOTP_UNAVAILABLE_MESSAGE =
+  '账号需要完成两步验证，但未找到可用的 TOTP 验证方式。请稍后重试或联系管理员。'
+export const MFA_TOTP_PROMPT_MESSAGE = '请输入身份验证器中的 6 位动态码或一枚备用码'
+
+export interface MfaStatusTransitionInput {
+  /** `mfaApi.getStatus()` 是否成功返回 */
+  ok: boolean
+  /** 仅 ok 时有效：`hasTotpChannel(status)` */
+  hasTotp?: boolean
+  /** 仅 !ok 时有效：原始异常（仅用于补充可读细节，不改变 fail-closed 结论） */
+  error?: unknown
+}
+
+export interface MfaStatusTransition {
+  phase: MfaStatusPhase
+  /** 只有 ready 才允许展示验证码输入 / 完成验证；checking / failed 均为 false */
+  canVerify: boolean
+  error: string
+  info: string
+}
+
+export function createMfaStatusCheckingState(): MfaStatusTransition {
+  return { phase: 'checking', canVerify: false, error: '', info: '' }
+}
+
+/**
+ * `mfa/status` 结果 → 登录页 MFA 态（fail-closed）：
+ * - 成功且有 TOTP → ready；
+ * - 成功但没有可用 TOTP → failed（AT 要求 verify，不能据此进首页）；
+ * - 请求失败（网络 / CORS / 5xx）→ failed，保留可读原因并允许重试，**不**导航首页。
+ */
+export function resolveMfaStatusTransition(input: MfaStatusTransitionInput): MfaStatusTransition {
+  if (!input.ok) {
+    const detail =
+      input.error instanceof Error && input.error.message.trim() !== ''
+        ? `（${input.error.message.trim()}）`
+        : ''
+    return {
+      phase: 'failed',
+      canVerify: false,
+      error: `${MFA_STATUS_FAILED_MESSAGE}${detail}`,
+      info: '',
+    }
+  }
+
+  if (input.hasTotp === true) {
+    return { phase: 'ready', canVerify: true, error: '', info: MFA_TOTP_PROMPT_MESSAGE }
+  }
+
+  return { phase: 'failed', canVerify: false, error: MFA_TOTP_UNAVAILABLE_MESSAGE, info: '' }
+}
+
 export const MFA_SESSION_ENDED_MESSAGE = '登录会话已失效，请重新登录后再完成两步验证。'
 
 /** 会清空本地会话、令 MFA 步骤不可达的终态业务码（与 fetch-client 的 TERMINAL_AUTH_CODES 对齐）。 */

@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import type { App } from 'vue'
 import type { MobileProfile } from '@/api/profile'
+import type { StoredAuthSession } from '@/session/session'
+import { Buffer } from 'node:buffer'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
 import { createMemoryHistory } from 'vue-router'
 import { profileApi, sessionStore } from '@/api'
 import AppView from '@/App.vue'
 import { sessionStorageReady } from '@/http/http'
+import { MFA_STEP_UP_STORAGE_KEY, mfaStepUpTracker } from '@/session/mfa-step-up'
 import { createMobileRouter } from './index'
 
 const PROFILE = {
@@ -25,6 +28,34 @@ function seedSession(): void {
     sessionKey: 'sk-1',
     userName: 'tester',
   })
+}
+
+function makeAccessToken(payload: Record<string, unknown>): string {
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+    userName: 'admin',
+    userId: 'u1',
+    realm: 'admin',
+    exp: Math.floor(Date.now() / 1000) + 3600,
+    ...payload,
+  })}.sig`
+}
+
+/** 已建立会话但 AT 仍声明需要 MFA（mfaSetup=true, mfaVerified=false）。 */
+function seedMfaPendingSession(options: { sid?: string; exp?: number } = {}): StoredAuthSession {
+  const session = {
+    accessToken: makeAccessToken({
+      sid: options.sid ?? 'sid-mfa-1',
+      mfaSetup: true,
+      mfaVerified: false,
+      ...(options.exp !== undefined ? { exp: options.exp } : {}),
+    }),
+    refreshToken: 'rt-1',
+    sessionKey: 'sk-1',
+    userName: 'admin',
+  }
+  sessionStore.setSession(session)
+  return session
 }
 
 async function flushPromises(): Promise<void> {
@@ -51,6 +82,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   localStorage.clear()
+  mfaStepUpTracker.clear()
   sessionStore.clearAuthSession()
 })
 
@@ -59,6 +91,7 @@ afterEach(() => {
   mountedApp = null
   mountedContainer?.remove()
   mountedContainer = null
+  mfaStepUpTracker.clear()
   sessionStore.clearAuthSession()
 })
 
@@ -88,6 +121,94 @@ describe('移动端路由守卫（/profile）', () => {
     await router.isReady()
 
     expect(router.currentRoute.value.name).toBe('home')
+  })
+
+  it('未完成 MFA 的会话访问 /home 或 /profile：送回登录页（首页不得显示已登录）', async () => {
+    seedMfaPendingSession()
+    for (const path of ['/home', '/profile']) {
+      const router = createMobileRouter(createMemoryHistory())
+      await router.push(path)
+      await router.isReady()
+      expect(router.currentRoute.value.name).toBe('login')
+    }
+  })
+
+  it('未完成 MFA 的会话访问 /login：放行（登录页负责恢复 MFA 步骤）', async () => {
+    seedMfaPendingSession()
+    const router = createMobileRouter(createMemoryHistory())
+    await router.push('/login')
+    await router.isReady()
+
+    expect(router.currentRoute.value.name).toBe('login')
+    expect(router.currentRoute.value.path).toBe('/login')
+  })
+
+  it('step-up 标记：trusted=false 验证成功（AT 仍 mfaVerified=false）凭本地标记放行首页/资料页与刷新', async () => {
+    const session = seedMfaPendingSession({ sid: 'sid-stepup' })
+    mfaStepUpTracker.markVerified(session)
+
+    for (const path of ['/home', '/profile']) {
+      const router = createMobileRouter(createMemoryHistory())
+      await router.push(path)
+      await router.isReady()
+      expect(router.currentRoute.value.name).toBe(path === '/home' ? 'home' : 'profile')
+    }
+
+    // 已 step-up 的会话访问 /login：按已登录处理回首页
+    const loginRouter = createMobileRouter(createMemoryHistory())
+    await loginRouter.push('/login')
+    await loginRouter.isReady()
+    expect(loginRouter.currentRoute.value.name).toBe('home')
+
+    // refresh 轮换 AT（同 sid、mfaVerified 仍 false）不改变 sid，原标记继续有效
+    sessionStore.setSession({
+      ...session,
+      accessToken: makeAccessToken({
+        sid: 'sid-stepup',
+        mfaSetup: true,
+        mfaVerified: false,
+        iat: Math.floor(Date.now() / 1000),
+      }),
+    })
+    const refreshedRouter = createMobileRouter(createMemoryHistory())
+    await refreshedRouter.push('/home')
+    await refreshedRouter.isReady()
+    expect(refreshedRouter.currentRoute.value.name).toBe('home')
+  })
+
+  it('step-up 标记：无标记 / 过期 / 已清除 / sid 不匹配的 pending-MFA 会话仍被守门送回登录页', async () => {
+    // 1) 冷启动未验证：无标记
+    seedMfaPendingSession({ sid: 'sid-guard' })
+    let router = createMobileRouter(createMemoryHistory())
+    await router.push('/home')
+    await router.isReady()
+    expect(router.currentRoute.value.name).toBe('login')
+
+    // 2) 标记过期（服务端 verified 缓存同 TTL 语义）
+    localStorage.setItem(
+      MFA_STEP_UP_STORAGE_KEY,
+      JSON.stringify({ sid: 'sid-guard', expiresAt: Date.now() - 1 }),
+    )
+    router = createMobileRouter(createMemoryHistory())
+    await router.push('/profile')
+    await router.isReady()
+    expect(router.currentRoute.value.name).toBe('login')
+
+    // 3) 标记被清除（登出 / 清会话）
+    mfaStepUpTracker.clear()
+    router = createMobileRouter(createMemoryHistory())
+    await router.push('/home')
+    await router.isReady()
+    expect(router.currentRoute.value.name).toBe('login')
+
+    // 4) 标记属于另一个 sid：当前会话不能借用
+    const other = seedMfaPendingSession({ sid: 'sid-other' })
+    mfaStepUpTracker.markVerified(other)
+    seedMfaPendingSession({ sid: 'sid-guard' })
+    router = createMobileRouter(createMemoryHistory())
+    await router.push('/home')
+    await router.isReady()
+    expect(router.currentRoute.value.name).toBe('login')
   })
 
   it('首页「个人资料」入口：点击后进入 /profile 并加载资料', async () => {
