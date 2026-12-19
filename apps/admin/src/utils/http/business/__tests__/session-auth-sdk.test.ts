@@ -1,5 +1,9 @@
+import type { SignerPort } from '@walnut/request/types'
+import type { AxiosAdapter, AxiosResponse } from 'axios'
+import { createBusinessAxiosClient } from '@walnut/request/axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getAdminAuthClient, resetAdminAuthClientForTests } from '../auth-client'
+import { ADMIN_CODE_OVERRIDES, ADMIN_ENDPOINTS } from '../overrides'
 import { createAdminSessionPort } from '../session'
 
 /**
@@ -346,5 +350,49 @@ describe('admin auth-sdk 会话接入', () => {
     mocks.singletonSign.mockResolvedValueOnce('aes-reissued')
     await expect(port.ensureSignMaterial(true)).resolves.toBe('aes-reissued')
     expect(mocks.singletonSign).toHaveBeenCalledTimes(1)
+  })
+
+  it('无 AES key 时 ensureSignMaterial(false) 返回 null，不在请求准备阶段隐式取 key', async () => {
+    mocks.state.signAesKey = ''
+    const port = createAdminSessionPort()
+    await expect(port.ensureSignMaterial(false)).resolves.toBeNull()
+    expect(mocks.singletonSign).not.toHaveBeenCalled()
+  })
+
+  it('signed 请求的 prepare 只读 AES key，不重取、不递归、不挂起', async () => {
+    const adapter: AxiosAdapter = async (config) =>
+      ({
+        data: { code: 20000, msg: 'ok', data: { ok: true } },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      }) as AxiosResponse
+    let signInputHeaders: Record<string, string> | undefined
+    const signer: SignerPort = {
+      sign: vi.fn((input) => {
+        signInputHeaders = input.headers
+        return { 'X-Sign': 'browser-64hex', 'X-Nonce': 'n', 'X-Timestamp': '1' }
+      }),
+    }
+    const accessToken = makeAccessToken()
+    await getAdminAuthClient().commitAuthResponse(
+      { accessToken, sessionKey: 'sk-login' },
+      { mode: 'login' },
+    )
+    const client = createBusinessAxiosClient({
+      profile: 'admin-web',
+      originalConfig: { adapter },
+      session: createAdminSessionPort(),
+      signer,
+      codeOverrides: ADMIN_CODE_OVERRIDES,
+      endpoints: ADMIN_ENDPOINTS,
+      effects: {},
+    })
+
+    await expect(client.get({ url: '/system/locale/message/zh_CN' })).resolves.toEqual({ ok: true })
+    expect(signer.sign).toHaveBeenCalledTimes(1)
+    expect(signInputHeaders?.Authorization).toBe(`Bearer ${accessToken}`)
+    expect(mocks.singletonSign).not.toHaveBeenCalled()
   })
 })
