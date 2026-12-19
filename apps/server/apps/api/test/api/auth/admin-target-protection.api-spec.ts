@@ -175,11 +175,13 @@ describe('目标保护：非 root ALL 管理员不能操作 root 目标；root �
       app,
       rootClient.pgDataSource,
       `p1-2-root-actor-${seed8}`,
+      { seedSecurityEmail: false },
     )
     rootTargetFixture = await registerRootUserFixture(
       app,
       rootClient.pgDataSource,
       `p1-2-root-target-${seed8}`,
+      { seedSecurityEmail: false },
     )
     rootClient.setAuth(await performHttpOpaqueLogin(rootClient, app, rootActorFixture))
     await rootClient.seedMfaVerifiedCache(rootActorFixture.userId)

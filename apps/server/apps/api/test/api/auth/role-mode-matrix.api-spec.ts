@@ -149,7 +149,10 @@ describe('角色模式 / 有效角色 / 会话中授权变更矩阵（真实 HTT
   }
 
   async function createUser(prefix: string): Promise<CustomUserFixture> {
-    const fixture = await registerRootUserFixture(app, pg(), `${prefix}-${seed8}`)
+    // 本 spec 自己给目标绑定安全邮箱并手工验证；不让 fixture 默认锚点造成 uq_identity 冲突。
+    const fixture = await registerRootUserFixture(app, pg(), `${prefix}-${seed8}`, {
+      seedSecurityEmail: false,
+    })
     userIds.push(fixture.userId)
     rootFixtures.push(fixture)
     return { fixture, userId: fixture.userId }
