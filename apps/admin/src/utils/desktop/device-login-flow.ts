@@ -119,7 +119,11 @@ export interface IDeviceLoginLoopbackFlow {
 export interface IDeviceLoginFlowDeps {
   api: IDeviceLoginFlowApi
   /** claim 成功后的唯一会话入口（调用方接 `ExecuteCoreFnAfterAuth`） */
-  onAuthorized: (accessToken: string, sessionKey: string) => void | Promise<void>
+  onAuthorized: (
+    accessToken: string,
+    sessionKey: string,
+    sessionExportKey?: string,
+  ) => void | Promise<void>
   /** 40109 的「退出当前会话」入口（调用方接 signout API） */
   onExitOtherSession?: () => void | Promise<void>
   /** 创建失败 / 用户放弃时的「改用密码 / 验证码」入口 */
@@ -513,7 +517,12 @@ export function createDeviceLoginFlowController(
         // verifier 已完成使命：清掉内存里的唯一秘密，再交给唯一会话入口。
         verifier = null
         try {
-          await deps.onAuthorized(accessToken, sessionKey)
+          // `sessionExportKey` 为新增可选字段：旧服务端响应没有它时不传第三参（保持旧行为 / 旧测试）。
+          if (typeof data.sessionExportKey === 'string' && data.sessionExportKey !== '') {
+            await deps.onAuthorized(accessToken, sessionKey, data.sessionExportKey)
+          } else {
+            await deps.onAuthorized(accessToken, sessionKey)
+          }
         } catch (error) {
           // 领取已成功但本地会话落地失败：不再停在不可操作的 claimed，进入带重试 / 降级
           // 控件的 error 态（复用 unavailable 的 UI 分支）；取消 / 销毁后的迟到失败不回写。

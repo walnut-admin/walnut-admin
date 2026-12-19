@@ -1,9 +1,17 @@
 import type { MiniAppOpaquePrimitives } from './opaque'
+import { Buffer } from 'node:buffer'
 import { AuthRoutes, SystemEndpointRoutes, WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { httpClient } from '@/http/axios-client'
 import { MiniAppHttpError } from '@/http/http-client'
-import { clearAuthSession, clearDeviceId, getAccessToken, setAuthSession } from './auth-token'
+import { getSessionExportKey } from '@/utils/session-export-key'
+import {
+  clearAuthSession,
+  clearDeviceId,
+  getAccessToken,
+  getAuthSession,
+  setAuthSession,
+} from './auth-token'
 import {
   changeOpaquePassword,
   checkNewPasswordStrength,
@@ -151,6 +159,54 @@ describe('loginWithOpaque（统一 /auth/opaque/login/* + 设备登记）', () =
       userName: 'alice',
     })
     expect(getAccessToken()).toBe(JWT)
+  })
+
+  it('opaque 登录同样消费服务端统一 sessionExportKey（不消费 exportKey 自算；只内存）', async () => {
+    const OPAQUE_EXPORT_KEY = Buffer.from(
+      Uint8Array.from({ length: 64 }, (_, index) => (index * 13 + 1) & 0xff),
+    ).toString('base64url')
+    const SERVER_EXPORT_KEY = Buffer.from(new Uint8Array(32).fill(11)).toString('base64url')
+    const payload = { userName: 'alice', userId: 'u1', realm: 'app', sid: 'sid-opaque-1' }
+    const opaqueJwt = `header.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.signature`
+
+    mockHttp({
+      [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: DEVICE_ID },
+      [AuthRoutes.OPAQUE_LOGIN_START]: { start: 'server-start', identifier: 'canonical-alice' },
+      [AuthRoutes.OPAQUE_LOGIN_FINISH]: {
+        ...AUTH_SUCCESS,
+        accessToken: opaqueJwt,
+        sessionExportKey: SERVER_EXPORT_KEY,
+      },
+    })
+    const p = primitives()
+    p.finishLogin.mockResolvedValueOnce({
+      ok: true as const,
+      finish: 'login-finish',
+      sessionKey: 'client-session-key',
+      exportKey: OPAQUE_EXPORT_KEY,
+      serverStaticPublicKey: 'server-key',
+    })
+
+    const session = await loginWithOpaque(
+      { identifier: 'alice', password: 'password-123' },
+      {
+        primitives: p,
+        serverIdentifier: 'walnut-admin',
+        expectedServerStaticPublicKey: 'server-key',
+      },
+    )
+
+    // 统一口径：OPAQUE 也取服务端字段（不是 exportKey 派生的 client-only key）
+    expect(session.sessionExportKey).toBe(SERVER_EXPORT_KEY)
+    expect(getSessionExportKey()).toBe(SERVER_EXPORT_KEY)
+    expect(session.sessionExportKey).not.toBe(OPAQUE_EXPORT_KEY)
+    // 只内存：会话记录（AuthSession）/ 落盘形状里不出现 sessionExportKey / exportKey
+    const storedShape = JSON.stringify(getAuthSession())
+    expect(storedShape).not.toContain(SERVER_EXPORT_KEY)
+    expect(storedShape).not.toContain(OPAQUE_EXPORT_KEY)
+
+    clearAuthSession()
+    expect(getSessionExportKey()).toBe('')
   })
 
   it.each([

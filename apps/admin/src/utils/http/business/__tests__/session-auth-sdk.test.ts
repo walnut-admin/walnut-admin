@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => {
   const state = {
     accessToken: '',
     sessionKey: '',
+    sessionExportKey: '',
     signAesKey: 'aes-device-1',
     userName: 'admin',
     deviceId: 'd1_test',
@@ -36,6 +37,12 @@ const mocks = vi.hoisted(() => {
     }),
     setSessionKey: vi.fn((value: string) => {
       state.sessionKey = value
+    }),
+    clearSessionExportKey: vi.fn(() => {
+      state.sessionExportKey = ''
+    }),
+    setSessionExportKey: vi.fn((value: string) => {
+      state.sessionExportKey = value
     }),
     clearTokens: vi.fn(() => {
       state.accessToken = ''
@@ -66,8 +73,13 @@ vi.mock('@/store/modules/app/app-security', () => ({
     get getSessionKey() {
       return mocks.state.sessionKey
     },
+    get getSessionExportKey() {
+      return mocks.state.sessionExportKey
+    },
     setSessionKey: mocks.setSessionKey,
     clearSessionKey: mocks.clearSessionKey,
+    setSessionExportKey: mocks.setSessionExportKey,
+    clearSessionExportKey: mocks.clearSessionExportKey,
     touchSessionKey: mocks.touchSessionKey,
     clearSignAesKey: mocks.clearSignAesKey,
   }),
@@ -321,6 +333,7 @@ describe('admin auth-sdk 会话接入', () => {
 
   it('clearSession：SDK 清本地凭据 → 旧 Signout(false) 收尾；设备级 AES 材料保留', async () => {
     const token = makeAccessToken()
+    mocks.state.sessionExportKey = 'export-key-session'
     await getAdminAuthClient().commitAuthResponse(
       { accessToken: token, sessionKey: 'sk-login' },
       { mode: 'login' },
@@ -331,6 +344,9 @@ describe('admin auth-sdk 会话接入', () => {
 
     expect(mocks.state.accessToken).toBe('')
     expect(mocks.state.sessionKey).toBe('')
+    // 会话加密 key（内存态）随会话一起清；设备级 AES 材料保留
+    expect(mocks.state.sessionExportKey).toBe('')
+    expect(mocks.clearSessionExportKey).toHaveBeenCalled()
     expect(mocks.signout).toHaveBeenCalledWith(false)
     expect(mocks.clearSignAesKey).not.toHaveBeenCalled()
     expect(mocks.state.signAesKey).toBe('aes-device-1')

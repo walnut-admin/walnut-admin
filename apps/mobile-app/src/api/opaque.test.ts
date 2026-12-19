@@ -1,6 +1,7 @@
 import type { DeviceApi } from './device'
 import type { MobileOpaquePrimitives } from './opaque'
 import type { MobileHttpClient } from '@/http/fetch-client'
+import { Buffer } from 'node:buffer'
 import { describe, expect, it, vi } from 'vitest'
 import { accessTokenFor } from '@/http/__tests__/test-utils'
 import { FetchHttpError } from '@/http/fetch-client'
@@ -271,6 +272,48 @@ describe('opaque login（统一 /auth/opaque/login/*）', () => {
     )
     expect(store.getSession()).toBeNull()
     expect(flush).toHaveBeenCalled()
+  })
+
+  it('opaque 登录同样消费服务端统一 sessionExportKey → 写入安全存储槽；clearAuthSession 清空', async () => {
+    const { store } = createFlushStore()
+    const EXPORT_KEY = Buffer.from(
+      Uint8Array.from({ length: 64 }, (_, index) => (index * 17 + 2) & 0xff),
+    ).toString('base64url')
+    const SERVER_EXPORT_KEY = Buffer.from(new Uint8Array(32).fill(13)).toString('base64url')
+    const primitives = createPrimitives({
+      finishLogin: async () => ({
+        ok: true as const,
+        finish: 'finish-request',
+        exportKey: EXPORT_KEY,
+        serverStaticPublicKey: PUBLIC_KEY,
+      }),
+    })
+    const { client } = createPostMock((url) => {
+      if (url.endsWith('/start')) return { start: 'server-start', identifier: 'canonical-user' }
+      return { ...authSuccessResponse('app'), sessionExportKey: SERVER_EXPORT_KEY }
+    })
+    const api = createOpaqueApi({
+      client,
+      store,
+      identity: IDENTITY,
+      device: createDevice(),
+      serverIdentifier: SERVER_IDENTIFIER,
+      expectedServerStaticPublicKey: PUBLIC_KEY,
+      primitives,
+    })
+
+    await api.login({ identifier: 'tester', password: 'password-1' })
+
+    // 统一口径：OPAQUE 也取服务端字段（不是 exportKey 派生的 client-only key）
+    expect(store.getSessionExportKey()).toBe(SERVER_EXPORT_KEY)
+    expect(store.getSessionExportKey()).not.toBe(EXPORT_KEY)
+    // 会话记录（AT/RT/sessionKey/userName）不混入派生 key
+    expect(JSON.stringify(store.getSession())).not.toContain(SERVER_EXPORT_KEY)
+    expect(JSON.stringify(store.getSession())).not.toContain(EXPORT_KEY)
+
+    store.clearAuthSession()
+    expect(store.getSessionExportKey()).toBe('')
+    expect(store.getSession()).toBeNull()
   })
 
   it('服务端错误码映射：40137→REALM_CONFLICT，50301→CHANNEL_DISABLED，42901→RATE_LIMITED', () => {

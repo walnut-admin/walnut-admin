@@ -267,6 +267,7 @@ export class AuthOpaqueUserController {
       refreshTokenJti,
       clientType: rowClientType,
       authSessionKey,
+      sessionExportKey,
     } = await this.authOpaqueCoreService.finishLogin(user, deviceId, ctx.em, clientContext)
 
     // set refresh token jti to cookie
@@ -278,6 +279,7 @@ export class AuthOpaqueUserController {
     return new AuthSuccessDTO({
       accessToken,
       sessionKey: authSessionKey,
+      sessionExportKey,
       clientType: rowClientType,
       ...(shouldExposeRefreshTokenInBody(rowClientType) ? { refreshToken: refreshTokenJti } : {}),
     })

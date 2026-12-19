@@ -2,6 +2,7 @@ import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
 import type { KeyValueStorage } from '@/utils/storage'
 import { isWalnutAdminRootActor, WalnutAdminConstAppTokenKey } from '@walnut/contract'
 import { clearKeepAlive } from '@/composables/keep-alive'
+import { clearSessionExportKey } from '@/utils/session-export-key'
 import { wxStorage } from '@/utils/storage'
 import { wxEncryptedStorage } from '@/utils/storage-crypto'
 import { emitAuthSessionChange } from './session-events'
@@ -178,6 +179,8 @@ export function createAuthTokenStore(storage: AuthStorage) {
     clear(): void {
       unsavedSession = null
       memorySessionKey = null
+      // 会话加密 key（含 OPAQUE 稳定根 / 存储 KEK）只在内存态：会话边界一起清空并零化。
+      clearSessionExportKey()
       storage.removeItem(WalnutAdminConstAppTokenKey.ACCESS)
     },
   }

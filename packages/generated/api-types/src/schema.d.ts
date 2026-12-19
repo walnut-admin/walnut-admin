@@ -5305,6 +5305,11 @@ export interface components {
              */
             clientType?: "admin-web" | "admin-desktop" | "miniapp" | "mobile-app";
             sessionKey: string;
+            /**
+             * per-session export key for client-side encryption
+             * @description Independent 32-byte base64url per-session encryption key, separate from the signing sessionKey. Returned at login for every login method (OPAQUE, OTP, Google, GitHub/Gitee, WeChat, QR, device claim); server-visible (not end-to-end to the server). Never reissued on refresh/MFA/rotate.
+             */
+            sessionExportKey?: string;
         };
         OtpVerifyDTO: {
             /** credential */
@@ -5558,6 +5563,11 @@ export interface components {
             accessToken?: string;
             /** app session key (authSessionKey, never the WeChat session_key) */
             sessionKey?: string;
+            /**
+             * per-session export key for client-side encryption
+             * @description Independent 32-byte base64url per-session encryption key, separate from the signing sessionKey. Returned for every login method (including OPAQUE); server-visible (not end-to-end to the server); never reissued on refresh/MFA/rotate.
+             */
+            sessionExportKey?: string;
             /**
              * refresh token jti
              * @description Non-browser clients store it locally and send X-Refresh-Token on refresh.
@@ -5876,6 +5886,8 @@ export interface components {
             expiresAt?: number;
             accessToken?: string;
             sessionKey?: string;
+            /** per-session export key for client-side encryption */
+            sessionExportKey?: string;
             /**
              * issued client type (ticket web.clientType)
              * @enum {string}

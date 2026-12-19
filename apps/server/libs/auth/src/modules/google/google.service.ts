@@ -35,6 +35,8 @@ export interface IWalnutAdminGoogleLoginResult {
   refreshTokenJti: string
   clientType: IWalnutAdminClientType
   authSessionKey: string
+  /** 所有登录方式统一返回的 per-session 加密 key（与 authSessionKey 用途分离；见 AuthSuccessDTO） */
+  sessionExportKey?: string
   sessionId: string
   /** 解析后的账号 payload：controller 回填 `req.user` 供 AuthLog 审计记录 userId / userName / realm */
   accessPayload: IWalnutAdminAccessTokenPayload

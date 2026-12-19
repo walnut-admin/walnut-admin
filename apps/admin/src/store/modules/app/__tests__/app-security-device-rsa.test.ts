@@ -236,3 +236,33 @@ describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径
     expect(store.getSignAesSecretKey).toBe('reissued-aes')
   })
 })
+
+describe('sessionExportKey（会话加密 key：只内存态，与签名 sessionKey 用途分离）', () => {
+  it('set / get；clearSessionExportKey 只清它、不动签名 sessionKey / AES 材料', () => {
+    const store = useAppStoreSecurity()
+    const aesBefore = store.getSignAesSecretKey
+    store.setSessionKey('signing-session-key')
+    store.setSessionExportKey('session-export-key')
+
+    expect(store.getSessionExportKey).toBe('session-export-key')
+    expect(store.getSessionKey).toBe('signing-session-key')
+
+    store.clearSessionExportKey()
+    expect(store.getSessionExportKey).toBe('')
+    // 签名根密钥不被会话加密 key 的清理误伤（两者用途分离）
+    expect(store.getSessionKey).toBe('signing-session-key')
+    expect(store.getSignAesSecretKey).toBe(aesBefore)
+
+    store.clearSessionKey()
+    expect(store.getSessionKey).toBe('')
+  })
+
+  it('不写入 sessionStorage / localStorage（只活内存）', () => {
+    const store = useAppStoreSecurity()
+    store.setSessionExportKey('session-export-key-memory-only')
+
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain('session-export-key-memory-only')
+    expect(JSON.stringify({ ...localStorage })).not.toContain('session-export-key-memory-only')
+    expect(store.getSessionExportKey).toBe('session-export-key-memory-only')
+  })
+})

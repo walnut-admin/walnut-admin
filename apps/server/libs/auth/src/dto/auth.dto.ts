@@ -63,10 +63,14 @@ export class AuthTokenRotationDTO {
 }
 
 /**
- * 登录成功的**响应** DTO（OPAQUE / OTP / Google）。
+ * 登录成功的**响应** DTO（OPAQUE / OTP / Google 等全部登录方式）。
  *
- * `sessionKey` 是会话签名派生根密钥，Redis 只存哈希、原文只在登录成功时回传一次，
- * 因此登录响应必带；轮换响应（`AuthTokenRotationDTO`）必不带。
+ * `sessionKey` 是会话签名派生根密钥（Redis 只存哈希、原文只在登录回传一次）；轮换响应
+ * （`AuthTokenRotationDTO`）不含 `sessionKey` / `sessionExportKey`。
+ * `sessionExportKey` 是**会话加密用途**的 per-session key（与 `sessionKey` 用途分离，不得用于签名）：
+ * 所有登录方式统一由服务端生成独立随机 32B（base64url）返回；**服务端可见**，不是对服务端的 E2E 密钥；
+ * OPAQUE 的 client-only `exportKey` 不参与本字段（保留未来真 E2E 扩展）。只在登录响应出现，
+ * refresh / MFA / TOTP / WebAuthn 轮换不重发。
  */
 export class AuthSuccessDTO extends AuthTokenRotationDTO {
   constructor(partial: Partial<AuthSuccessDTO>) {
@@ -76,6 +80,22 @@ export class AuthSuccessDTO extends AuthTokenRotationDTO {
 
   @WalnutAdminDecoratorFieldString({})
   sessionKey: string
+
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { optional: true },
+    swaggerOptions: {
+      required: false,
+      title: 'per-session export key for client-side encryption',
+      description:
+        'Independent 32-byte base64url per-session encryption key, separate from the signing sessionKey. Returned at login for every login method (OPAQUE, OTP, Google, GitHub/Gitee, WeChat, QR, device claim); server-visible (not end-to-end to the server). Never reissued on refresh/MFA/rotate.',
+    },
+  })
+  // 与 refreshToken 同口径：缺省时 class-transformer 的 booleanString Transform
+  // 会把 undefined 物化成 null 落成自有属性；放在字段装饰器下方把它还原成 undefined（JSON 消失）。
+  @Transform(({ value }: { value: unknown }) => (value === null ? undefined : value), {
+    toPlainOnly: true,
+  })
+  sessionExportKey?: string
 }
 
 class VueRouteMetaDTO extends IntersectionType(

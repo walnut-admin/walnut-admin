@@ -134,6 +134,8 @@ export interface ILoginIntentQrCancelResult {
 export interface ILoginIntentQrExchangeResult {
   accessToken: string
   sessionKey: string
+  /** 所有登录方式统一返回的 per-session 加密 key（与 sessionKey 用途分离；见 AuthSuccessDTO） */
+  sessionExportKey?: string
   refreshTokenJti: string
   clientType: IWalnutAdminClientType
   sessionId: string
@@ -525,6 +527,9 @@ export class LoginIntentQrService {
         return {
           accessToken: tokens.accessToken,
           sessionKey: tokens.authSessionKey,
+          ...(tokens.sessionExportKey === undefined
+            ? {}
+            : { sessionExportKey: tokens.sessionExportKey }),
           refreshTokenJti: tokens.refreshTokenJti,
           clientType: tokens.clientType,
           sessionId: tokens.sessionId,

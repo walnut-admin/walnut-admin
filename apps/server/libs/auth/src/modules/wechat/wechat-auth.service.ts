@@ -48,6 +48,8 @@ export interface IWechatAuthBoundResult {
   refreshToken: string
   /** 应用会话密钥（`authSessionKey`，不是微信 session_key） */
   sessionKey: string
+  /** 所有登录方式统一返回的 per-session 加密 key（与 sessionKey 用途分离；见 AuthSuccessDTO） */
+  sessionExportKey?: string
   clientType: IWalnutAdminClientType
   signKey: string
   signKeyId: string
@@ -372,6 +374,9 @@ export class WechatAuthService {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       sessionKey: tokens.sessionKey,
+      ...(tokens.sessionExportKey === undefined
+        ? {}
+        : { sessionExportKey: tokens.sessionExportKey }),
       clientType: tokens.clientType,
       signKey: tokens.signKey,
       signKeyId: tokens.signKeyId,
@@ -538,6 +543,9 @@ export class WechatAuthService {
       accessToken: issued.accessToken,
       refreshToken: issued.refreshToken,
       sessionKey: issued.sessionKey,
+      ...(issued.sessionExportKey === undefined
+        ? {}
+        : { sessionExportKey: issued.sessionExportKey }),
       clientType: issued.clientType,
       signKey: issued.signKey,
       signKeyId: issued.signKeyId,
@@ -730,6 +738,9 @@ export class WechatAuthService {
       accessToken: issued.accessToken,
       refreshToken: issued.refreshToken,
       sessionKey: issued.sessionKey,
+      ...(issued.sessionExportKey === undefined
+        ? {}
+        : { sessionExportKey: issued.sessionExportKey }),
       clientType: issued.clientType,
       signKey: issued.signKey,
       signKeyId: issued.signKeyId,
@@ -780,6 +791,9 @@ export class WechatAuthService {
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshTokenJti,
         sessionKey: tokens.authSessionKey,
+        ...(tokens.sessionExportKey === undefined
+          ? {}
+          : { sessionExportKey: tokens.sessionExportKey }),
         clientType: tokens.clientType,
         signKey: sign.signKey,
         signKeyId: sign.signKeyId,

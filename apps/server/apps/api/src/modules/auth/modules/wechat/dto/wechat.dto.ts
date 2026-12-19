@@ -183,6 +183,18 @@ export class AuthWechatLoginResponseDTO {
     transformOptions: RESPONSE_STRING_TRANSFORM,
     swaggerOptions: {
       required: false,
+      title: 'per-session export key for client-side encryption',
+      description:
+        'Independent 32-byte base64url per-session encryption key, separate from the signing sessionKey. Returned for every login method (including OPAQUE); server-visible (not end-to-end to the server); never reissued on refresh/MFA/rotate.',
+    },
+  })
+  sessionExportKey?: string
+
+  @WalnutAdminDecoratorFieldString({
+    validateOptions: { optional: true },
+    transformOptions: RESPONSE_STRING_TRANSFORM,
+    swaggerOptions: {
+      required: false,
       title: 'refresh token jti',
       description: 'Non-browser clients store it locally and send X-Refresh-Token on refresh.',
     },

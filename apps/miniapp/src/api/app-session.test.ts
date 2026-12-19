@@ -1,5 +1,7 @@
+import { Buffer } from 'node:buffer'
 import { afterEach, describe, expect, it } from 'vitest'
 import { resetMiniAppAuthClientForTests } from '@/http/business/auth-client'
+import { getSessionExportKey, setSessionExportKey } from '@/utils/session-export-key'
 import {
   applyAuthTokenPayload,
   MiniAppAuthError,
@@ -9,6 +11,7 @@ import {
   clearAuthSession,
   clearDeviceId,
   getAccessToken,
+  getAuthSession,
   getRefreshToken,
   getSignCredentials,
   setAuthSession,
@@ -169,5 +172,85 @@ describe('miniAppAuthError', () => {
       httpCode: 40121,
       message: 'mismatch',
     })
+  })
+})
+
+/**
+ * 认证后会话加密 key（`sessionExportKey`，所有登录方式统一由服务端下发）：
+ * - 登录：服务端登录响应下发 → 只进内存会话态（不写 storage / 日志）；
+ * - rotate / MFA：响应不带 → 保留同会话已有值（不重发）；
+ * - login 换会话：旧值清空（旧服务端未返回该字段时也不继承上一会话 key）。
+ */
+describe('applyAuthTokenPayload（sessionExportKey：会话加密 key）', () => {
+  const SERVER_EXPORT_KEY = Buffer.from(new Uint8Array(32).fill(7)).toString('base64url')
+
+  afterEach(() => {
+    clearAuthSession()
+    clearDeviceId()
+    resetMiniAppAuthClientForTests()
+  })
+
+  it('登录响应带 sessionExportKey → 写入内存会话态并从结果返回；不混入 AuthSession 落盘形状', async () => {
+    const session = await applyAuthTokenPayload(
+      {
+        accessToken: 'at-export',
+        sessionKey: 'sk-export',
+        refreshToken: 'rt-export',
+        sessionExportKey: SERVER_EXPORT_KEY,
+      },
+      'alice',
+      '',
+      { mode: 'login' },
+    )
+
+    expect(session.sessionExportKey).toBe(SERVER_EXPORT_KEY)
+    expect(getSessionExportKey()).toBe(SERVER_EXPORT_KEY)
+    // 会话落盘形状（AuthSession）不包含该字段；它只活在独立内存模块里
+    expect(JSON.stringify(getAuthSession())).not.toContain(SERVER_EXPORT_KEY)
+  })
+
+  it('rotate / MFA 响应不带 sessionExportKey → 保留同会话已有 key（不重发）', async () => {
+    await applyAuthTokenPayload(
+      {
+        accessToken: 'at-1',
+        sessionKey: 'sk',
+        sessionExportKey: SERVER_EXPORT_KEY,
+      },
+      'alice',
+      '',
+      { mode: 'login' },
+    )
+
+    await applyAuthTokenPayload({ accessToken: 'at-2', sessionKey: '' }, 'alice', '', {
+      mode: 'rotate',
+    })
+
+    expect(getSessionExportKey()).toBe(SERVER_EXPORT_KEY)
+  })
+
+  it('login 换会话但响应无 sessionExportKey（旧服务端）→ 清掉上一会话 key；带字段则写入新值', async () => {
+    setSessionExportKey(SERVER_EXPORT_KEY)
+
+    await applyAuthTokenPayload({ accessToken: 'at-new', sessionKey: 'sk-new' }, 'bob', '', {
+      mode: 'login',
+    })
+    expect(getSessionExportKey()).toBe('')
+
+    const nextKey = Buffer.from(new Uint8Array(32).fill(9)).toString('base64url')
+    const session = await applyAuthTokenPayload(
+      { accessToken: 'at-opaque', sessionKey: 'sk-opaque', sessionExportKey: nextKey },
+      'bob',
+      '',
+      { mode: 'login' },
+    )
+    expect(session.sessionExportKey).toBe(nextKey)
+    expect(getSessionExportKey()).toBe(nextKey)
+  })
+
+  it('clearAuthSession → 清空内存会话加密 key', async () => {
+    setSessionExportKey(SERVER_EXPORT_KEY)
+    expect(getSessionExportKey()).toBe(SERVER_EXPORT_KEY)
+    clearAuthSession()
+    expect(getSessionExportKey()).toBe('')
   })
 })
