@@ -1,0 +1,48 @@
+{
+  "name": "@walnut/request",
+  "version": "0.2.8",
+  "private": true,
+  "description": "Business request layer — platform-any: transport-agnostic request/response orchestration (code policy, retry budgets, single-flight session end, stale-session guard, typed ports) on top of @walnut/http. No Vue / UI / router / store dependencies.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "build": "echo 'request: pure source, no build needed'",
+    "lint": "eslint . --concurrency=4",
+    "lint:fix": "eslint . --fix --concurrency=4",
+    "types:check": "tsrs --noEmit --pretty",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "rimraf dist",
+    "clean:all": "rimraf dist node_modules"
+  },
+  "dependencies": {
+    "@walnut/contract": "workspace:*",
+    "@walnut/http": "workspace:*",
+    "@walnut/utils": "workspace:*"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "catalog:",
+    "@walnut/tsconfig": "workspace:*",
+    "@walnut/vitest-config": "workspace:*",
+    "axios": "catalog:",
+    "rimraf": "catalog:",
+    "tsrs": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.24.0",
+    "pnpm": ">=12.10.0"
+  },
+  "walnut": {
+    "platform": "any",
+    "type": "request",
+    "runtime": [
+      "dom"
+    ]
+  }
+}

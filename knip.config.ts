@@ -145,6 +145,10 @@ const config: KnipConfig = {
     'packages/platform-any/http': {
       project: ['src/**/*.ts'],
     },
+    // 业务请求层（packages/business 目录组；`./*` 导出按 http 口径推导公共面）。
+    'packages/business/request': {
+      project: ['src/**/*.ts'],
+    },
     // 签名 SDK：`src/iife.ts` 是 tsdown 的单文件 IIFE 入口（不挂 package exports），显式登记成 entry。
     // 位于 SDK 目录组容器 `packages/platform-any/sdk/` 下（容器无 manifest，规则见其 README）。
     'packages/platform-any/sdk/sign': {

@@ -31,6 +31,11 @@ declare module 'axios' {
     /** 40109 自愈（signout 撤 RT + 清本地）只做一次的标记，防 signout 也返回 40109 时递归 */
     _duplicateAuthRetried?: boolean
     /**
+     * 40011 / 40012 加解密材料自愈（40011：清/重取 RSA 公钥 + 恢复明文重新加密；40012：重发公钥）
+     * 合计只做一次（与 `@walnut/request` 的 `RetryKind:'crypto'` 预算同口径）。旧拦截器回滚路径用。
+     */
+    _cryptoRetried?: boolean
+    /**
      * 40101 AT 过期 / 40120 授权版本落后：刷新 + 重放只做一次（与 miniapp `__authRetried` 同口径）。
      * 第二次仍失败必须走终态 reject，不能无限刷新重放。
      */

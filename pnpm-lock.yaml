@@ -1126,6 +1126,9 @@ importers:
       '@walnut/http':
         specifier: workspace:*
         version: link:../../packages/platform-any/http
+      '@walnut/request':
+        specifier: workspace:*
+        version: link:../../packages/business/request
       '@walnut/sign-sdk':
         specifier: workspace:*
         version: link:../../packages/platform-any/sdk/sign
@@ -1993,6 +1996,43 @@ importers:
       vite-tsconfig-paths:
         specifier: 'catalog:'
         version: 6.1.1(supports-color@10.2.2)(typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass@2.1.0)(terser@5.51.4)(yaml@2.9.1))
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass@2.1.0)(terser@5.51.4)(yaml@2.9.1))
+
+  packages/business/request:
+    dependencies:
+      '@walnut/contract':
+        specifier: workspace:*
+        version: link:../../platform-any/contract
+      '@walnut/http':
+        specifier: workspace:*
+        version: link:../../platform-any/http
+      '@walnut/utils':
+        specifier: workspace:*
+        version: link:../../platform-any/utils-core
+    devDependencies:
+      '@vitest/coverage-v8':
+        specifier: 'catalog:'
+        version: 5.1.2(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass@2.1.0)(terser@5.51.4)(yaml@2.9.1))(vitest@5.1.2)
+      '@walnut/tsconfig':
+        specifier: workspace:*
+        version: link:../../../tooling/tsconfig
+      '@walnut/vitest-config':
+        specifier: workspace:*
+        version: link:../../../tooling/vitest-config
+      axios:
+        specifier: 1.21.1
+        version: 1.21.1(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
+      rimraf:
+        specifier: 'catalog:'
+        version: 6.1.5
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0-beta.tsrs5
+      typescript:
+        specifier: npm:typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
+        version: typescript-native-bridge@6.0.3-bridge.19.tsgo.7.0.2
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass@2.1.0)(terser@5.51.4)(yaml@2.9.1))

@@ -182,16 +182,26 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
     return Promise.reject(new Error(getTerminalAuthErrorMessage(code)))
   }
 
-  // rsa decrypt failed
-  if (code === WalnutAdminConstAppResponseCode.BAD_REQUEST_DECRYPT_FAILED) {
+  // rsa decrypt failed（已修死循环）：恢复明文/清 `_encrypted` 必须写在**重放用的克隆 config** 上
+  // （旧实现写 res.config → 重放旧密文 → 无限 40011）；`_cryptoRetried` 与 40012 合计一次。
+  if (
+    code === WalnutAdminConstAppResponseCode.BAD_REQUEST_DECRYPT_FAILED &&
+    !config._cryptoRetried
+  ) {
+    config._cryptoRetried = true
     // allow to execute encrypt logic in request interceptor again
     config._encrypted = false
-    await SingletonPromiseRsaDecryptFailed(res)
+    if (config._plainData !== undefined) config.data = config._plainData
+    await SingletonPromiseRsaDecryptFailed()
     return await replayAppRequest(config)
   }
 
   // rsa pub key not found
-  if (code === WalnutAdminConstAppResponseCode.BAD_REQUEST_RSA_PUB_KEY_NOT_FOUND) {
+  if (
+    code === WalnutAdminConstAppResponseCode.BAD_REQUEST_RSA_PUB_KEY_NOT_FOUND &&
+    !config._cryptoRetried
+  ) {
+    config._cryptoRetried = true
     await SingletonPromiseRsaPubKeyNotFound()
     return await replayAppRequest(config)
   }

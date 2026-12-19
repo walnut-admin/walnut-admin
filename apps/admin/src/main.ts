@@ -4,6 +4,7 @@
 
 import { createApp } from 'vue'
 
+import { isBusinessRequestError } from '@walnut/request/errors'
 import { setupStorageMigrations } from '@/utils/persistent/migrate'
 import { App, bootstrapApp, renderBootstrapFailure, reportBootstrapProblems } from './App'
 import { reportRuntimeFatal } from './App/src/runtime-error'
@@ -52,8 +53,20 @@ const AUTH_FLOW_SIGNAL_MESSAGES = new Set([
   'Not Allowed',
 ])
 
+/**
+ * 业务层流程 kind（`BusinessRequestError.kind`）：即使未来文案调整，流程信号也不触发全屏遮罩。
+ * 保留上面的 message 集合做过渡兼容（旧拦截器回滚路径抛的是纯 `Error('MFA Required')`）。
+ */
+const AUTH_FLOW_SIGNAL_KINDS = new Set([
+  'mfa-required',
+  'mfa-verify-failed',
+  'account-locked',
+  'forbidden',
+])
+
 function isAuthFlowSignal(reason: unknown): boolean {
-  return reason instanceof Error && AUTH_FLOW_SIGNAL_MESSAGES.has(reason.message)
+  if (reason instanceof Error && AUTH_FLOW_SIGNAL_MESSAGES.has(reason.message)) return true
+  return isBusinessRequestError(reason) && AUTH_FLOW_SIGNAL_KINDS.has(reason.kind)
 }
 
 ;(async () => {

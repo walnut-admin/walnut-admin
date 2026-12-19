@@ -1,0 +1,393 @@
+import type {
+  CodeAction,
+  CodeClass,
+  CodePolicyOverride,
+  ErrorKind,
+  RequestProfile,
+  ResolvedCodePolicy,
+} from './types'
+import { WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
+
+type PolicySeed = Omit<ResolvedCodePolicy, 'code' | 'source'>
+
+const BUSINESS: PolicySeed = { class: 'business', action: 'business' }
+
+function forbidden(reason: PolicySeed['reason']): PolicySeed {
+  return { class: 'forbidden', action: 'forbidden', reason, notify: 'never' }
+}
+
+/**
+ * canonical 码表（唯一错误 → 动作 owner = 业务层）。
+ * 未列出的码默认 `business`：不自动清态 / 刷新 / 重试 —— 新码不会把用户登出。
+ * 40122 canonical = 能力拒绝、保留会话；admin 首版用 `codeOverrides` 保留 legacy 终态。
+ */
+export const DEFAULT_CODE_POLICY: Readonly<Record<number, PolicySeed>> = {
+  [Code.SUCCESS]: { class: 'success', action: 'success' },
+
+  // ---- auth: refresh ----
+  [Code.UNAUTHORIZED_ACCESS_TOKEN_EXPIRED]: {
+    class: 'auth-refresh',
+    action: 'refresh',
+    notify: 'never',
+  },
+  [Code.UNAUTHORIZED_AUTHZ_VERSION_STALE]: {
+    class: 'auth-refresh',
+    action: 'refresh',
+    notify: 'never',
+  },
+
+  // ---- auth: signature ----
+  [Code.UNAUTHORIZED_INVALID_SIGNATURE]: {
+    class: 'auth-signature',
+    action: 'sign',
+    invalidateSignMaterial: true,
+    notify: 'never',
+  },
+  [Code.UNAUTHORIZED_EXPIRED_SIGNATURE]: {
+    class: 'auth-signature',
+    action: 'sign',
+    invalidateSignMaterial: false,
+    notify: 'never',
+  },
+
+  // ---- auth: session terminal ----
+  [Code.UNAUTHORIZED]: {
+    class: 'auth-session-terminal',
+    action: 'terminal',
+    endReason: 'unauthenticated',
+    revoke: false,
+    notify: 'never',
+  },
+  [Code.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED]: {
+    class: 'auth-session-terminal',
+    action: 'terminal',
+    endReason: 'refresh-expired',
+    revoke: false,
+    notify: 'never',
+  },
+  [Code.UNAUTHORIZED_CLIENT_MISMATCH]: {
+    class: 'auth-session-terminal',
+    action: 'terminal',
+    endReason: 'client-mismatch',
+    revoke: true,
+    notify: 'never',
+  },
+  [Code.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED]: {
+    class: 'auth-session-terminal',
+    action: 'terminal',
+    endReason: 'session-absolute-expired',
+    revoke: false,
+    notify: 'never',
+  },
+  [Code.UNAUTHORIZED_RT_REUSE_DETECTED]: {
+    class: 'auth-session-terminal',
+    action: 'terminal',
+    endReason: 'rt-reuse',
+    revoke: false,
+    notify: 'never',
+  },
+  // 能力拒绝（40122）：canonical 保留会话、不重试、不清态；admin 首版 override 为 legacy 终态。
+  [Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED]: {
+    class: 'capability-denied',
+    action: 'capability',
+    reason: 'notAllowed',
+    notify: 'never',
+  },
+
+  // ---- auth: duplicate ----
+  [Code.UNAUTHORIZED_DUPLICATE_AUTH]: {
+    class: 'auth-duplicate',
+    action: 'duplicateAuth',
+    endReason: 'duplicate-auth',
+    revoke: true,
+    notify: 'never',
+  },
+
+  // ---- capability / captcha / step-up ----
+  [Code.UNAUTHORIZED_BOT_VERIFY_FAILED]: {
+    class: 'captcha',
+    action: 'cap',
+    reason: 'capjsTokenInvalid',
+    notify: 'never',
+  },
+  [Code.UNAUTHORIZED_CAPTCHA_INTERACTION_REQUIRED]: {
+    class: 'captcha',
+    action: 'cap',
+    notify: 'never',
+  },
+  [Code.UNAUTHORIZED_CAPTCHA_REFRESH_REQUIRED]: {
+    class: 'captcha',
+    action: 'cap',
+    notify: 'never',
+  },
+  [Code.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED]: {
+    class: 'step-up',
+    action: 'stepUp',
+    notify: 'never',
+  },
+
+  // ---- auth flow signals ----
+  [Code.UNAUTHORIZED_MFA_REQUIRED]: {
+    class: 'mfa-required',
+    action: 'mfaRequired',
+    notify: 'never',
+  },
+  [Code.UNAUTHORIZED_MFA_VERIFY_FAILED]: {
+    class: 'mfa-verify-failed',
+    action: 'mfaVerifyFailed',
+    notify: 'never',
+  },
+  [Code.UNAUTHORIZED_ACCOUNT_LOCKED]: {
+    class: 'account-locked',
+    action: 'accountLocked',
+    notify: 'never',
+  },
+
+  // ---- forbidden ----
+  [Code.UNAUTHORIZED_NO_PERMISSION]: forbidden('noPermission'),
+  [Code.UNAUTHORIZED_NO_ROLE_PERMISSION]: forbidden('noRole'),
+  [Code.FORBIDDEN]: forbidden('forbidden'),
+  [Code.NOT_ACCEPTABLE]: forbidden('notAllowed'),
+  [Code.NOT_ACCEPTABLE_OS_UNSUPPORTED]: forbidden('os'),
+  [Code.NOT_ACCEPTABLE_BROWSER_UNSUPPORTED]: forbidden('browser'),
+  [Code.NOT_ACCEPTABLE_IP_BLOCKED]: forbidden('ip'),
+  [Code.NOT_ACCEPTABLE_USER_AGENT_UNSUPPORTED]: forbidden('userAgent'),
+  [Code.NOT_ACCEPTABLE_DEVICE_LOCKED]: forbidden('deviceLocked'),
+  [Code.NOT_ACCEPTABLE_DEVICE_BANNED]: forbidden('deviceBanned'),
+  [Code.NOT_ACCEPTABLE_BOT_DETECTED]: forbidden('notAllowed'),
+  [Code.NOT_ACCEPTABLE_SUSPICIOUS_REQUEST]: forbidden('suspiciousRequest'),
+  [Code.NOT_ACCEPTABLE_BLACK_LIST_PATH_DETECTED]: forbidden('blackListPath'),
+  [Code.NOT_ACCEPTABLE_RISK_TOO_HIGH]: forbidden('riskTooHigh'),
+  [Code.NOT_ACCEPTABLE_RISK_UNAVAILABLE]: forbidden('riskUnavailable'),
+  [Code.TOO_MANY_REQUESTS]: {
+    class: 'rate-limited',
+    action: 'rateLimited',
+    reason: 'tooManyRequests',
+    notify: 'auto',
+  },
+  [Code.TOO_MANY_REQUESTS_RATE_LIMITED]: {
+    class: 'rate-limited',
+    action: 'rateLimited',
+    reason: 'rateLimited',
+    notify: 'auto',
+  },
+
+  // ---- device / crypto self-heal ----
+  [Code.NOT_ACCEPTABLE_DEVICE_UNSUPPORTED]: {
+    class: 'device-reset',
+    action: 'deviceReset',
+    reason: 'device',
+    notify: 'never',
+  },
+  [Code.BAD_REQUEST_DECRYPT_FAILED]: { class: 'crypto-stale', action: 'crypto', notify: 'never' },
+  [Code.BAD_REQUEST_RSA_PUB_KEY_NOT_FOUND]: {
+    class: 'crypto-stale',
+    action: 'crypto',
+    notify: 'never',
+  },
+}
+
+/**
+ * 这些 action 走「自愈成功 → 重放；失败/预算耗尽 → 落兜底 notify + 抛错」路径：
+ * `notify: 'never'` 只用于「由端口做 UX、永不自动 toast」的码（terminal / mfa / capability / refreshRace）。
+ * 其余 action 的 `never` 一律按 auto 处理 —— 否则自愈耗尽后会静默失败（旧 admin 会 toast）。
+ */
+const FALLBACK_NOTIFY_ACTIONS: ReadonlySet<CodeAction> = new Set([
+  'refresh',
+  'sign',
+  'cap',
+  'stepUp',
+  'deviceReset',
+  'crypto',
+  'duplicateAuth',
+  'forbidden',
+])
+
+function buildPolicy(
+  seed: PolicySeed,
+  code: number,
+  source: ResolvedCodePolicy['source'],
+): ResolvedCodePolicy {
+  const fallbackNotify = FALLBACK_NOTIFY_ACTIONS.has(seed.action)
+  const notify: ResolvedCodePolicy['notify'] = fallbackNotify
+    ? 'auto'
+    : (seed.notify ?? (seed.action === 'business' ? 'auto' : 'never'))
+  const base: ResolvedCodePolicy = {
+    code,
+    class: seed.class,
+    action: seed.action,
+    source,
+    notify,
+  }
+  if (seed.endReason !== undefined) base.endReason = seed.endReason
+  if (seed.revoke !== undefined) base.revoke = seed.revoke
+  if (seed.invalidateSignMaterial !== undefined)
+    base.invalidateSignMaterial = seed.invalidateSignMaterial
+  if (seed.reason !== undefined) base.reason = seed.reason
+  if (seed.message !== undefined) base.message = seed.message
+  return base
+}
+
+export interface ResolveCodePolicyContext {
+  /** 仅用于遥测/未来端策略；canonical 表与 profile 无关。 */
+  profile?: RequestProfile
+}
+
+/**
+ * 解析「业务码 → 动作」：canonical 表 → 40102-rotate 例外 → 端 `codeOverrides`（第一条命中）。
+ * `40102 && meta.revokeReason === 'rotate'` 是共享语义（多标签宽限期），放在 override 之前，
+ * 端覆盖无法把它改回终态（防止某个端配置误清全部标签）。
+ */
+export function resolveCodePolicy(
+  code: number,
+  profileOrContext?: RequestProfile | ResolveCodePolicyContext,
+  overrides?: readonly CodePolicyOverride[],
+  meta?: Record<string, unknown>,
+): ResolvedCodePolicy {
+  void profileOrContext
+  const seed = DEFAULT_CODE_POLICY[code]
+  let resolved: ResolvedCodePolicy = seed
+    ? buildPolicy(seed, code, 'builtin')
+    : buildPolicy(BUSINESS, code, 'builtin')
+
+  if (code === Code.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED && meta?.revokeReason === 'rotate') {
+    resolved = buildPolicy(
+      { class: 'auth-refresh-race', action: 'refreshRace', notify: 'never' },
+      code,
+      'builtin',
+    )
+  }
+
+  if (overrides && overrides.length > 0) {
+    // 端覆盖**按顺序累积**（后面的同名键覆盖前面的）：允许「先改 action/class，再统一补 message」
+    // 这类组合（admin 的 not-allowed 路由集合就共享一套 message）。`40102-rotate` 已在上面定型，
+    // 端覆盖只改 message 等字段、不改回 action（除非显式写 action）。
+    for (const override of overrides) {
+      if (override.code !== code) continue
+      if (override.when && !override.when({ meta })) continue
+      resolved = {
+        ...resolved,
+        ...(override.class !== undefined ? { class: override.class } : {}),
+        ...(override.action !== undefined ? { action: override.action } : {}),
+        ...(override.endReason !== undefined ? { endReason: override.endReason } : {}),
+        ...(override.revoke !== undefined ? { revoke: override.revoke } : {}),
+        ...(override.invalidateSignMaterial !== undefined
+          ? { invalidateSignMaterial: override.invalidateSignMaterial }
+          : {}),
+        ...(override.reason !== undefined ? { reason: override.reason } : {}),
+        ...(override.message !== undefined ? { message: override.message } : {}),
+        ...(override.notify !== undefined ? { notify: override.notify } : {}),
+        source: 'override',
+      }
+    }
+  }
+
+  return resolved
+}
+
+/**
+ * 无信封 / 非 2xx 的 raw status 映射（网关、代理、HTML 错误页）。
+ * 401 → 终态（有会话时清态；revoke 与旧 admin `catch.ts` 的 Signout() 对齐）；
+ * 403 → forbidden；429 → rate-limited；5xx → http 错误（不重试、不清态）；其余 → business。
+ */
+export function classifyHttpStatus(status: number): ResolvedCodePolicy {
+  if (status === 401) {
+    return {
+      code: 401,
+      class: 'http',
+      action: 'terminal',
+      source: 'http-status',
+      endReason: 'unauthenticated',
+      revoke: true,
+      notify: 'never',
+    }
+  }
+  if (status === 403) {
+    return {
+      code: 403,
+      class: 'http',
+      action: 'forbidden',
+      source: 'http-status',
+      reason: 'forbidden',
+      notify: 'never',
+    }
+  }
+  if (status === 429) {
+    return {
+      code: 429,
+      class: 'http',
+      action: 'rateLimited',
+      source: 'http-status',
+      reason: 'rateLimited',
+      notify: 'auto',
+    }
+  }
+  return {
+    code: status,
+    class: 'http',
+    action: 'business',
+    source: 'http-status',
+    notify: 'auto',
+  }
+}
+
+/** cache / throttle 的 `isBusinessSuccess` 谓词（与响应拦截器共享同一 SUCCESS 来源）。 */
+export function isSuccessEnvelope(body: unknown): boolean {
+  let parsed: unknown = body
+  if (typeof body === 'string') {
+    try {
+      parsed = JSON.parse(body)
+    } catch {
+      return false
+    }
+  }
+  return (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    (parsed as { code?: unknown }).code === Code.SUCCESS
+  )
+}
+
+/** 码策略 → `BusinessRequestError.kind`（供流程判断 / telemetry；不依赖 message 字符串）。 */
+export function errorKindForPolicy(
+  policy: Pick<ResolvedCodePolicy, 'class' | 'action'>,
+): ErrorKind {
+  switch (policy.action) {
+    case 'refresh':
+      return 'refresh'
+    case 'sign':
+      return 'signature'
+    case 'refreshRace':
+      return 'refresh-race'
+    case 'cap':
+      return 'captcha'
+    case 'stepUp':
+      return 'step-up'
+    case 'deviceReset':
+      return 'device-reset'
+    case 'crypto':
+      return 'crypto'
+    case 'duplicateAuth':
+      return 'duplicate-auth'
+    case 'terminal':
+      return 'session-terminal'
+    case 'mfaRequired':
+      return 'mfa-required'
+    case 'mfaVerifyFailed':
+      return 'mfa-verify-failed'
+    case 'accountLocked':
+      return 'account-locked'
+    case 'forbidden':
+      return 'forbidden'
+    case 'capability':
+      return 'capability'
+    case 'rateLimited':
+      return 'rate-limited'
+    case 'success':
+    case 'business':
+    default:
+      return policy.class === 'http' ? 'http' : 'business'
+  }
+}
+
+export type { CodeAction, CodeClass }

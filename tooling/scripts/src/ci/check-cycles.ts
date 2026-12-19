@@ -22,6 +22,7 @@ export const SCAN_ROOTS = [
   'apps/admin/src',
   'packages/platform-web/client/src',
   'packages/platform-any/http/src',
+  'packages/business/request/src',
 ] as const
 
 const ADMIN_DIR = 'apps/admin'
@@ -30,6 +31,7 @@ const ADMIN_DIR = 'apps/admin'
 const WORKSPACE_SOURCES: Readonly<Record<string, string>> = {
   '@walnut/client': 'packages/platform-web/client/src',
   '@walnut/http': 'packages/platform-any/http/src',
+  '@walnut/request': 'packages/business/request/src',
 }
 
 /** 参与建图的源码扩展名 */

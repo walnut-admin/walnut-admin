@@ -1,0 +1,201 @@
+import { getTerminalAuthErrorMessage } from '@walnut/client/auth-error'
+import {
+  AuthRoutes,
+  WalnutAdminConstAppResponseCode as Code,
+  SecurityRoutes,
+} from '@walnut/contract'
+import { resolveCodePolicy } from '@walnut/request/code-policy'
+import { createEndpointResolver } from '@walnut/request/endpoints'
+import { describe, expect, it } from 'vitest'
+import { DUPLICATE_AUTH_HEALED_MESSAGE } from '../../interceptors/response/duplicateAuth'
+import { ADMIN_CODE_OVERRIDES, ADMIN_ENDPOINTS, ADMIN_NOT_ALLOWED_ROUTE_MAP } from '../overrides'
+
+describe('admin 兼容覆盖（ADMIN_CODE_OVERRIDES）与旧行为 parity', () => {
+  const resolve = (code: number, meta?: Record<string, unknown>) =>
+    resolveCodePolicy(code, 'admin-web', ADMIN_CODE_OVERRIDES, meta)
+
+  it('40122 legacy（D1）：终态 + revoke + Session Ended；canonical 仍为能力拒绝', () => {
+    expect(resolve(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED)).toMatchObject({
+      class: 'auth-session-terminal',
+      action: 'terminal',
+      endReason: 'client-not-allowed',
+      revoke: true,
+      notify: 'never',
+      message: getTerminalAuthErrorMessage(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED),
+      source: 'override',
+    })
+    expect(resolve(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED).message).toBe('Session Ended')
+    // 不带 admin 覆盖时仍是 canonical capability
+    expect(resolveCodePolicy(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 'admin-web').action).toBe(
+      'capability',
+    )
+  })
+
+  it('40100 legacy：business（toast + 抛错，不主动清态）; 40112/40113 重放耗尽由 signRetryExhausted=business 保 legacy', () => {
+    const legacy40100 = resolve(Code.UNAUTHORIZED)
+    expect(legacy40100).toMatchObject({ class: 'business', action: 'business', notify: 'auto' })
+    // action 已是 business → runtime 不会读 endReason / revoke；不会清态（旧行为仅 toast + 抛错）。
+    expect(legacy40100.code).toBe(40100)
+  })
+
+  it('40111 → forbidden(capjsTokenInvalid) + Not Allowed；42900 → forbidden(tooManyRequests) + Not Allowed', () => {
+    expect(resolve(Code.UNAUTHORIZED_BOT_VERIFY_FAILED)).toMatchObject({
+      class: 'forbidden',
+      action: 'forbidden',
+      reason: 'capjsTokenInvalid',
+      message: 'Not Allowed',
+      notify: 'never',
+    })
+    expect(resolve(Code.TOO_MANY_REQUESTS)).toMatchObject({
+      class: 'forbidden',
+      action: 'forbidden',
+      reason: 'tooManyRequests',
+      message: 'Not Allowed',
+      notify: 'never',
+    })
+    // 42901 不在 not-allowed 集合：保持 toast（不 override 成 forbidden）
+    expect(resolve(Code.TOO_MANY_REQUESTS_RATE_LIMITED)).toMatchObject({
+      action: 'rateLimited',
+      notify: 'auto',
+    })
+    expect(resolve(Code.TOO_MANY_REQUESTS_RATE_LIMITED).message).toBeUndefined()
+  })
+
+  it('40113 保留旧 admin 的 re-key（失效签名材料）；40112 canonical 失效不动', () => {
+    expect(resolve(Code.UNAUTHORIZED_EXPIRED_SIGNATURE).invalidateSignMaterial).toBe(true)
+    expect(resolve(Code.UNAUTHORIZED_INVALID_SIGNATURE).invalidateSignMaterial).toBe(true)
+  })
+
+  it('40102：非 rotate → terminal + Refresh Token Expired；rotate 仍是 refresh-race（只补文案、不终态）', () => {
+    expect(resolve(Code.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED)).toMatchObject({
+      action: 'terminal',
+      endReason: 'refresh-expired',
+      revoke: false,
+      message: 'Refresh Token Expired',
+    })
+    expect(
+      resolve(Code.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED, { revokeReason: 'rotate' }),
+    ).toMatchObject({
+      class: 'auth-refresh-race',
+      action: 'refreshRace',
+      notify: 'never',
+      message: 'Refresh Token Expired',
+    })
+  })
+
+  it('终态固定文案：40121/40123 → Session Ended；40124 → Refresh Token Reuse Detected；40109 → DUPLICATE_AUTH_HEALED_MESSAGE', () => {
+    expect(resolve(Code.UNAUTHORIZED_CLIENT_MISMATCH).message).toBe(
+      getTerminalAuthErrorMessage(Code.UNAUTHORIZED_CLIENT_MISMATCH),
+    )
+    expect(resolve(Code.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED).message).toBe('Session Ended')
+    expect(resolve(Code.UNAUTHORIZED_RT_REUSE_DETECTED).message).toBe(
+      'Refresh Token Reuse Detected',
+    )
+    expect(resolve(Code.UNAUTHORIZED_DUPLICATE_AUTH).message).toBe(DUPLICATE_AUTH_HEALED_MESSAGE)
+    // 40121 revoke 仍为 true（旧 Signout(true)）；40123/40124 不 revoke
+    expect(resolve(Code.UNAUTHORIZED_CLIENT_MISMATCH).revoke).toBe(true)
+    expect(resolve(Code.UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED).revoke).toBe(false)
+    expect(resolve(Code.UNAUTHORIZED_RT_REUSE_DETECTED).revoke).toBe(false)
+  })
+
+  it('流程信号文案：MFA Required / MFA Verified / User Locked（main.ts / user-auth.ts / UnlockPanel 的字符串兼容面）', () => {
+    expect(resolve(Code.UNAUTHORIZED_MFA_REQUIRED).message).toBe('MFA Required')
+    expect(resolve(Code.UNAUTHORIZED_MFA_VERIFY_FAILED).message).toBe('MFA Verified')
+    expect(resolve(Code.UNAUTHORIZED_ACCOUNT_LOCKED).message).toBe('User Locked')
+    // 这些码仍由端口做 UX、不自动 toast
+    for (const code of [
+      Code.UNAUTHORIZED_MFA_REQUIRED,
+      Code.UNAUTHORIZED_MFA_VERIFY_FAILED,
+      Code.UNAUTHORIZED_ACCOUNT_LOCKED,
+    ]) {
+      expect(resolve(code).notify, String(code)).toBe('never')
+    }
+  })
+
+  it('旧 not-allowed 路由集合（12 个码）：全部 action=forbidden + Not Allowed 文案 + reason 与旧 map 值一致', () => {
+    const expected: Record<number, string> = {
+      [Code.UNAUTHORIZED_BOT_VERIFY_FAILED]: 'capjsTokenInvalid',
+      [Code.NOT_ACCEPTABLE]: 'notAllowed',
+      [Code.NOT_ACCEPTABLE_OS_UNSUPPORTED]: 'os',
+      [Code.NOT_ACCEPTABLE_BROWSER_UNSUPPORTED]: 'browser',
+      [Code.NOT_ACCEPTABLE_IP_BLOCKED]: 'ip',
+      [Code.NOT_ACCEPTABLE_USER_AGENT_UNSUPPORTED]: 'userAgent',
+      [Code.NOT_ACCEPTABLE_DEVICE_UNSUPPORTED]: 'device',
+      [Code.NOT_ACCEPTABLE_DEVICE_LOCKED]: 'deviceLocked',
+      [Code.NOT_ACCEPTABLE_DEVICE_BANNED]: 'deviceBanned',
+      [Code.NOT_ACCEPTABLE_RISK_TOO_HIGH]: 'riskTooHigh',
+      [Code.NOT_ACCEPTABLE_BOT_DETECTED]: 'notAllowed',
+      [Code.TOO_MANY_REQUESTS]: 'tooManyRequests',
+    }
+    expect(ADMIN_NOT_ALLOWED_ROUTE_MAP).toEqual(expected)
+    for (const [code, type] of Object.entries(expected)) {
+      const policy = resolve(Number(code))
+      // 40605 先走 deviceReset 自愈（成功后重放）；只有自愈失败回落才走 forbidden('device') 路由。
+      expect(policy.action, `code ${code}`).toBe(
+        Number(code) === Code.NOT_ACCEPTABLE_DEVICE_UNSUPPORTED ? 'deviceReset' : 'forbidden',
+      )
+      expect(policy.reason, `code ${code}`).toBe(type)
+      expect(policy.message, `code ${code}`).toBe('Not Allowed')
+    }
+    // 40605：reason 仍为 device（自愈失败回落时 onForbidden 用 code 查 map → device）
+    expect(resolve(Code.NOT_ACCEPTABLE_DEVICE_UNSUPPORTED).reason).toBe('device')
+  })
+
+  it('不在旧 not-allowed 集合的 forbidden 码保持 toast（无 Not Allowed 覆盖）：40105/40106/40300/40609/40610/40667', () => {
+    for (const code of [
+      Code.UNAUTHORIZED_NO_PERMISSION,
+      Code.UNAUTHORIZED_NO_ROLE_PERMISSION,
+      Code.FORBIDDEN,
+      Code.NOT_ACCEPTABLE_SUSPICIOUS_REQUEST,
+      Code.NOT_ACCEPTABLE_BLACK_LIST_PATH_DETECTED,
+      Code.NOT_ACCEPTABLE_RISK_UNAVAILABLE,
+    ]) {
+      const policy = resolve(code)
+      expect(policy.action, String(code)).toBe('forbidden')
+      expect(policy.message, String(code)).toBeUndefined()
+      expect(policy.notify, String(code)).toBe('auto')
+      expect(ADMIN_NOT_ALLOWED_ROUTE_MAP[code], String(code)).toBeUndefined()
+    }
+  })
+})
+
+describe('admin 端点覆盖（ADMIN_ENDPOINTS）', () => {
+  const resolver = createEndpointResolver(ADMIN_ENDPOINTS)
+
+  it('refresh / signout：生命周期、静默、不自动 refresh/sign 重放/40109 自愈', () => {
+    for (const path of [AuthRoutes.REFRESH, AuthRoutes.SIGNOUT]) {
+      expect(resolver('POST', path), path).toMatchObject({
+        refresh: 'none',
+        signRetry: 'none',
+        duplicateAuthHeal: 'none',
+        sessionLifecycle: true,
+        silent: true,
+      })
+    }
+  })
+
+  it('aes-key：保留旧 admin 的「可刷新、正常签名、非静默」，但不自动 sign 重放（防死结）', () => {
+    expect(resolver('POST', SecurityRoutes.SIGN_AES_KEY)).toMatchObject({
+      sign: 'auto',
+      refresh: 'auto',
+      signRetry: 'none',
+      duplicateAuthHeal: 'none',
+      sessionLifecycle: false,
+      silent: false,
+    })
+  })
+
+  it('普通端点不受影响：refresh auto / sign auto / 非静默；CAP raw 仍生效（若走客户端）', () => {
+    expect(resolver('GET', '/system/user/me/profile')).toMatchObject({
+      refresh: 'auto',
+      sign: 'auto',
+      duplicateAuthHeal: 'auto',
+      silent: false,
+    })
+    expect(resolver('POST', SecurityRoutes.CAP_CHALLENGE)).toMatchObject({
+      response: 'raw',
+      auth: 'none',
+      sign: 'none',
+    })
+  })
+})

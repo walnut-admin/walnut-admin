@@ -1,0 +1,197 @@
+# `@walnut/request` —— 客户端业务请求层
+
+> 放在 `@walnut/http`（axios 机制层）之上、各端 UI 之下的**跨端业务请求编排运行时**。
+> 它认识业务码（`20000` / `40102` / `40122`…），负责「请求怎么组装、响应码变成什么动作、失败后怎么自愈/清态/提示」；
+> 它**不是** SDK、不打包、不含 UI，源码直消费（`exports: { "./*": "./src/*.ts" }`、`sideEffects: false`）。
+
+目录组与职责分层见 [`packages/business/README.md`](../README.md)；架构设计与决策记录见本轮报告
+`verification-artifacts/2026-12-19-round3/reports/business-layer-design.md` 与 `request-layer-implementation.md`
+（ADR 0052 草案随后由文档批次收口）。
+
+## 1. 分层与边界
+
+```
+apps/admin（UI：路由/通知/弹窗/store/i18n/登录协议/业务 API 函数）
+   │   只提供 typed ports（SessionPort / SignerPort / CapPort / StepUpPort / DeviceResetPort /
+   │   RequestTransforms / EffectPorts），组合根 createBusinessAxiosClient({...})
+   ▼
+@walnut/request（本包，业务层）
+   │   core（transport-agnostic）：prepare / interpret / 码策略 / 重试预算 / 单飞 endSession /
+   │   陈旧守卫 / 端点策略 / 错误归一 / 通知决策 / telemetry
+   │   ./axios 适配器：建在 @walnut/http 的 Axios 上；重放走 replayWithoutDedup
+   ▼
+@walnut/http（机制层：Axios 实例 + 拦截器钩子 + id/cancel/cache/throttle + replayWithoutDedup；
+              不认识任何业务码）
+```
+
+- **只依赖** `@walnut/contract`（码 / 路由常量 / ResponseBase）、`@walnut/utils`（`http-envelope` 纯函数）、
+  `@walnut/http`（仅 `./axios` 入口）。**不依赖** Vue / Naive UI / vue-router / Pinia / vue-i18n / `@walnut/client` /
+  `@walnut/auth-sdk` / `@walnut/sign-sdk` / `apps/*`。
+- **core 零 axios / 零 DOM**：`code-policy / endpoints / envelope / request-state / errors / end-session / runtime` 不 import axios、
+  `@walnut/http` 或 DOM 全局；只有 `src/axios.ts` 接触 `@walnut/http` 与 axios 类型。
+- **无模块级可变状态**：`createBusinessRuntime` / `createSessionEndCoordinator` 都是 per-client 实例；
+  刷新 / 签名材料的单飞在 `SessionPort` 实现里（admin 首版桥接旧 store 单飞；未来 `@walnut/auth-sdk` 实现）。
+- **UI 副作用全部经 typed callbacks/ports**：通知文案、路由名、弹窗、i18n、CAP 交互、VerifyAuth、store 清理都在端；
+  共享层只给 `code / kind / reason / meta`。
+
+## 2. 导出面（子路径入口）
+
+| 子路径 | 内容 |
+| --- | --- |
+| `@walnut/request/axios` | `createBusinessAxiosClient(options): Axios`（返回 `@walnut/http` 的 `Axios`；`AppAxios` 形状不变）；axios 模块增强 `_walnut` |
+| `@walnut/request/runtime` | `createBusinessRuntime(options)`（transport-agnostic 的 `prepare / interpret / handleTransportError / isStale / endSession`） |
+| `@walnut/request/code-policy` | `DEFAULT_CODE_POLICY`、`resolveCodePolicy`、`classifyHttpStatus`、`isSuccessEnvelope`、`errorKindForPolicy` |
+| `@walnut/request/endpoints` | `DEFAULT_ENDPOINT_RULES`、`createEndpointResolver`、`resolveEndpointPolicy`、`isRetryAllowed` |
+| `@walnut/request/end-session` | `createSessionEndCoordinator`（单飞 revoke once → clear once → onSessionExpired once） |
+| `@walnut/request/request-state` | `createRequestState` / `cloneRequestState` / `spendRetry` / `isStaleAttempt` / `withSentSession` |
+| `@walnut/request/envelope` | `decodeEnvelope`（复用 `@walnut/utils/http-envelope`；保留 `meta / requestId / hasEnvelope`） |
+| `@walnut/request/errors` | `BusinessRequestError`、`isBusinessRequestError`、`isCanceledError`、`patchBusinessError` |
+| `@walnut/request/types` / `ports` / `session-port` | `RequestPolicy` / `RequestState` / `SessionPort` / `EffectPorts` 等类型 |
+
+## 3. 请求元数据（调用方 API）
+
+沿用 `@walnut/http` 的 `_cache / _throttle / _cancelOnRouteChange / _autoEncryptRequestData / _autoDecryptResponseData` 等字段；
+新策略挂独立命名空间 `_walnut`：
+
+```ts
+// 后台静默（失败不 toast）
+getAppAxios().get({ url, _walnut: { policy: { notify: 'none' } } })
+
+// 自己处理 40109（QR 兑换 / 桌面登录 claim）
+getAppAxios().post({ url, data, _walnut: { policy: { heal: { duplicateAuth: false } } } })
+
+// 禁止自动刷新（收窄）
+getAppAxios().post({ url, data, _walnut: { policy: { retry: { refresh: 0 } } } })
+
+// raw 响应（不解信封；CAP raw 等）
+getAppAxios().request({ url, _walnut: { policy: { response: 'raw', auth: 'none', sign: 'none' } } })
+```
+
+旧 flag 兼容（新层读取，旧调用点不改即可工作）：
+`_duplicateAuthRetried: true` → `heal.duplicateAuth = false`；`_carryToken: false` → `auth: 'none'`。
+旧的 `_*Retried` 布尔位不再由新层写入；重试预算在 `RequestState.attempts`（不可变 state，每次 clone）。
+
+## 4. 响应码策略（canonical）
+
+`DEFAULT_CODE_POLICY` 是唯一「码 → 动作」表；未列出的码默认 `business`（不自动清态 / 刷新 / 重试 ——
+**新码不会把用户登出**）。端差异走 `codeOverrides`（按顺序累积），端点差异走 `endpoints`。
+
+| 码 | canonical 动作 | 自动行为 |
+| --- | --- | --- |
+| `20000` | `success` | 解包（admin 再按 `_autoDecryptResponseData` 解密） |
+| `40101 / 40120` | `refresh` | 端点允许时 `session.refresh()` → 重放 1 次；刷新失败按矩阵处理 |
+| `40112 / 40113` | `sign` | 40112 失效材料 + 重新确保材料 → 重放 1 次；40113 只重放（端可覆盖为 re-key）；耗尽 canonical 清态 |
+| `40102` 非 rotate | `terminal(refresh-expired, no revoke)` | 单飞清态 → 回调 |
+| **`40102` + `meta.revokeReason='rotate'`** | **`refreshRace`** | **不清、不 revoke、不 notify、不重放**（refresh 原语内部重试一次；仍抛出则原样抛） |
+| `40121` | `terminal(client-mismatch, revoke)` | best-effort 撤 RT → 清 → 回调 |
+| `40122` | **`capability`（保留会话）** | `onCapabilityDenied`；不重试不清态（D1；admin 首版 legacy override） |
+| `40123 / 40124 / 40100` | `terminal`（不 revoke） | 清 → 回调（`rt-reuse` / `session-absolute-expired` / `unauthenticated`） |
+| `40109` | `duplicateAuth` | 单飞 `endSession(reason=duplicate-auth, revoke)`；端点 / 请求可 opt-out |
+| `40111 / 40116 / 40117` | `cap` | `cap.solve()` 一次 → 重放（admin 40111 override 为 not-allowed） |
+| `40119` | `stepUp` | `stepUp.verify(meta)` → 重放 1 次；失败/取消 → notify + 抛错 |
+| `40114 / 40115 / 40118` | `mfaRequired / mfaVerifyFailed / accountLocked` | 端口路由 + 固定文案 + 不 notify、不清态 |
+| `40105 / 40106 / 40300 / 406xx / 429xx` | `forbidden` / `rateLimited` | `onForbidden`；未处理 → notify（admin 路由集合见下） |
+| `40605` | `deviceReset` | `deviceReset.reset()` 一次 → 重放；失败回落 `forbidden('device')` |
+| `40011 / 40012` | `crypto` | `transforms.recoverCrypto` → 重放 1 次（**重放 state 恢复明文 + 重新加密**） |
+| 无信封 / 非 2xx | `classifyHttpStatus` | 401 → terminal(revoke)；403 → forbidden；429 → rate-limited；5xx → http/business |
+| 网络 / 超时 | `transport` | 不重试、不清态；`onTransportError`；admin：network → `/500`，超时 → 502 通知 |
+| cancel / abort | `canceled` | 原样透传 axios `CanceledError`；无任何 effect |
+
+**预算**：每请求每类自愈默认最多 1 次（`spendRetry` 返回新 state 或 `null`），所有类合计默认 5 次（`maxTotalRetries`）；
+`request.policy.retry.<kind> = 0` / `heal.<kind> = false` 可收窄；端点 `none` 不可被请求级放开。
+**notify**：只在最终失败且策略允许时触发；中间重试 / stale / cancel / 端口已处理的 forbidden 一律不 notify。
+**陈旧守卫**：`sentAccessToken`（与 `sentSessionVersion`）≠ 当前会话 → 迟到响应不做任何副作用（refresh / 重放 / 清态 / toast），
+以 `kind: 'stale-session'` 抛原 code/meta。匿名发出、当前仍匿名不 stale（40109 登录自愈 / 恢复期 40102 仍处理）。
+
+## 5. 端口清单
+
+- `SessionPort`（形状真源在本包）：`getSnapshot()` 无密快照、`getCredentials()` 含密凭据、`refresh()` 单飞刷新
+  （含 40102-rotate 原语内重试一次）、`ensureSignMaterial(force?)`、`invalidateSignMaterial()`、`clearSession(reason?)`（只清本地）。
+- `RequestEnvPort`：`requestHeaders`（client-type / language / fingerprint 等签名前头）、`authTransport`、`serializeQuery`、
+  `assertRequestAllowed`、可选 `language/fingerprint`。
+- `SignerPort`：`sign({ method, url, path, query, params, body, headers, material, now }) → headers`（admin 包旧 `axiosReqInterceptorBuildSign`）。
+- `RequestTransforms`：`beforeSign`（加密，先于签名）、`afterSign`（签名后遗留后处理：admin `_timestamp` 的 `t`）、
+  `afterSuccess`（字段解密）、`recoverCrypto`（40011/40012：**改重放用的 state**，返回 true 才重放）。
+- `CapPort` / `StepUpPort` / `DeviceResetPort`：挑战求解 / 二次验证 / 设备重置（单飞在 admin 旧 helper）。
+- `EffectPorts`：`notify`、`onSessionExpired`、`onMfaRequired`、`onMfaVerifyFailed`、`onAccountLocked`、
+  `onForbidden`（返回 true = 已处理，runtime 不再 toast）、`onCapabilityDenied`、`onTransportError`、`telemetry`。
+- `revokeServerSession`（`BusinessRuntimeOptions`）：endSession 的 best-effort 撤 RT 步骤；实现必须带 `endSession: 'none'`
+  （admin 的 `signoutAPI` 已带），否则 signout 自身返回 40102 会重入 endSession 等待自己（死锁）。
+
+所有端口可缺省；缺省 = 不做对应动作 / 回落通用错误。effect 抛错不改变业务结论。
+
+## 6. 与 `@walnut/http` 配合的不变量
+
+1. `createBusinessAxiosClient` 返回 `@walnut/http` 的 `Axios` 实例（`get/post/put/patch/delete/request/isCancel`）；
+   `getAppAxios()` / `BaseAPI` / 149 个 API 函数 / `_cache/_throttle/_autoEncrypt…` 调用面不变。
+2. 默认 `validateStatus: () => true`：所有 HTTP 状态进统一 `interpret`（信封解码 / raw status 映射）；raw 端点用 `policy.response='raw'`。
+3. **重放走 `replayWithoutDedup`**（`_cache_force_update: true`、`_throttle: 0`），绕开 cache / throttle 的按 URL 去重。
+4. **不写共享 config**：响应入口从 `res.config._walnut.state` **克隆** state；重放构造新 config（含新 state / data）。
+   cache/throttle 并发同 URL 共享 AxiosResponse / config 时，各消费者预算独立（admin R-D §3.4 的泛化）。
+5. **加密/签名顺序**：env → auth → `beforeSign`（加密）→ `ensureSignMaterial` + `signer.sign`（签最终 wire body/query）→
+   `afterSign`（admin `t` 在签名之后补，不污染签名原文）→ 写回 config。
+6. `isSuccessEnvelope`（本包）是 cache/throttle 的 `isBusinessSuccess` 与响应策略共享的 SUCCESS 来源（`@walnut/contract`）。
+7. `_cancelOnRouteChange` 保留；cancel 原样抛 axios `CanceledError`（admin `main.ts` 兼容）。
+8. 无隐式全局、无模块级单例；`@walnut/http` 不因本包改动（除本包新增）。
+
+## 7. admin 首版接入（含 desktop 渲染层）
+
+- 组合根：`apps/admin/src/utils/http/index.ts` → `createBusinessAxiosClient({ originalConfig, ...createAdminBusinessOptions() })`
+  （`originalConfig` 仍在 `core/config.ts`，`isBusinessSuccess` 改用本包 `isSuccessEnvelope`）。
+- 适配器：`apps/admin/src/utils/http/business/{runtime,session,request,effects,overrides}.ts`（端口实现薄封装，复用旧 store / helper / router / message；
+  不复制算法与文案表）。
+- 旧拦截器（`interceptors/request|response/*`、`authRetry`、`duplicateAuth` 等）**全部保留**：
+  - **回滚开关**：`utils/http/index.ts` 的 `const USE_LEGACY_INTERCEPTORS = false` → 改 `true` 重新构建即回到旧管线
+    （旧路径的 40011 自愈死循环也已一并修复：在重放用的克隆 config 上恢复明文 + `_cryptoRetried` 预算）。
+  - 旧 `/utils/http/interceptors/response/__tests__/authRetry|duplicateAuth` 测试继续覆盖旧实现；新 policy/runtime 的
+    等价决策由 `packages/business/request/src/*.test.ts` 覆盖。
+- **admin 兼容覆盖**（`business/overrides.ts`；D1/D4 裁决后逐项删）：
+  - 40122 legacy：终态 + revoke + `Session Ended`（canonical 保留会话；D1 待裁决）；
+  - 40100 legacy：business（只提示 + 抛错，不主动清态）；
+  - 40111 → `forbidden('capjsTokenInvalid')`、42900 → `forbidden('tooManyRequests')`：保留旧 not-allowed 路由；
+  - 40113 → re-key（`invalidateSignMaterial: true`），与旧 admin 一致；
+  - 固定文案：`MFA Required` / `MFA Verified` / `User Locked` / `Not Allowed` / `Refresh Token Expired` / `Session Ended` /
+    `Refresh Token Reuse Detected` / 40109 自愈文案 —— `main.ts`、`user-auth.ts`、`UnlockPanel` 的兼容面；
+  - `signRetryExhausted: 'business'`：40112/40113 重放耗尽不清态（D4 legacy）；
+  - 旧 not-allowed 路由集合（12 码）由 `onForbidden` 按 `ADMIN_NOT_ALLOWED_ROUTE_MAP` 路由；`onForbidden` 返回 false 的
+    forbidden 码（40105/40106/40300/40609/40610/40667/42901）仍 toast —— 与旧行为一致。
+- **共享层安全收紧**（不走 override）：40102-rotate 不终态（多标签不互踢）；陈旧会话守卫；40116/40011/40012 每类预算 1；
+  中间重试不 notify；40109 并发单飞 endSession；signout 端点不递归自愈；refresh 端点不递归刷新。
+- **admin 专项**：`business/session.ts` 刷新单飞 + `navigator.locks` 跨标签串行（不可用则退回进程内单飞）+
+  40102-rotate 宽限期重试一次；`recoverCrypto` 在重放 state 恢复明文（40011 修复）；`readConfigPolicy` 兼容
+  `_duplicateAuthRetried` / `_carryToken`。
+- `main.ts` 的 `isAuthFlowSignal` 增加 `BusinessRequestError.kind` 判断（保留 message 集合过渡）。
+
+## 8. 测试与门禁
+
+```bash
+pnpm --filter @walnut/request test        # 6 files / 147 tests：code-policy(42) · request-state(11) · endpoints(12)
+                                          # · end-session(9) · runtime(56) · axios(17)
+pnpm --filter @walnut/request types:check
+pnpm --filter @walnut/admin test          # 45 files / 401 tests（基线 42/377 + 新增 overrides 12 / request-40011 5 /
+                                          # legacy-compat 2 + …）
+pnpm --filter @walnut/admin types:check
+pnpm --filter @walnut/admin build
+pnpm walnut boundaries
+pnpm walnut lint:turbo-cache
+```
+
+> 直接 `pnpm --filter @walnut/request test` 需要先构建 `@walnut/contract` / `@walnut/utils`（根 `pnpm test` 经 turbo `^build` 自动做）。
+
+40011 回归证据：`apps/admin/src/utils/http/business/__tests__/request-40011.test.ts`（真实 `createAdminTransforms` + 新 axios 适配器 +
+mock 传输）：首次 `enc:k0:p@ss` → 40011 → 重放 `enc:k1:p@ss`（新公钥 k1、只包一层、非旧密文/双层）→ 成功；持久 40011 只重放一次 + notify 一次；
+外加 `packages/business/request/src/axios.test.ts` 的纯 transforms 版本（新密钥 k1、`_cache_force_update`/`_throttle:0`）。
+
+## 9. 未做 / 后续
+
+- **未接 miniapp / mobile**：本包 core 与 `./axios` 已 transport-agnostic；miniapp 二期复用 `./axios` + 自己的 ports；
+  mobile 三期需新增 `./fetch` 适配器（注入 `FetchLike`；不 import axios / `@walnut/http`）。首版**未实现** `./fetch`。
+- **未依赖 `@walnut/auth-sdk`**：首版 `SessionPort` 由 admin 桥接旧 store；auth-sdk 落地后替换 `business/session.ts`。
+- **未做真实 Web 28/28 回归**：本轮 PG 正在升级 / 数据库不可用；由后续 E2E Agent 用本分支复跑（登录/刷新/签名/角色切换/登出验证）。
+- **未做**：网络瞬断自动重试（仅自愈重放）；notify 去重窗口（`dedupeMs` 可选项未实现，admin 保持每次失败一次 toast）；
+  旧拦截器删除（E2E 绿后 C3）；`_autoEncrypt*` 等旧字段迁入 `_walnut.policy`；`apps/docs` 正文/ADR 0052 落盘；
+  miniapp/mobile 的 `sign-free`/RT 白名单端点表（默认表已含 refresh/signout/signKey/CAP 与 `refreshTokenHeader/capTokenHeader` 字段，但尚无消费端）。
+- **已知边界**：无信封非 2xx 的展示文案由 admin `notify` 用 `msg`（`HTTP 502`）而非旧 i18n `app.ajax.502`（网关异常页路径；
+  业务码信封路径文案不变）；40109 在 heal 被禁用时的 reject 文案统一为 `DUPLICATE_AUTH_HEALED_MESSAGE`（旧为 `[40109] msg`，
+  当前无调用方依赖该字符串）；40116 交互取消 / 40011 自愈失败的 notify 时机较旧实现略保守（失败才提示）。
+- **回滚**：改 `USE_LEGACY_INTERCEPTORS = true` 重新构建；新包为 additive，无 DB / 契约 / 服务端变更。

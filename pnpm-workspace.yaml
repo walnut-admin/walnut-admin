@@ -165,6 +165,7 @@ versioning:
       - '@walnut/types'
       - '@walnut/client'
       - '@walnut/http'
+      - '@walnut/request'
       - '@walnut/sign-sdk'
       - '@walnut/hoc'
       - '@walnut/ui'
@@ -185,6 +186,9 @@ saveExact: true
 packages:
   - 'apps/*'
   - 'packages/platform-any/*'
+  # 业务封装层目录组：与 platform-any / platform-web 同级；放**跨端业务编排**（不是 SDK、不是 UI）。
+  # 判据与边界见 packages/business/README.md；首个子包 request/ → @walnut/request。
+  - 'packages/business/*'
   # SDK 目录组：`packages/platform-any/sdk/` 是**组容器**（无 package.json），子包在其下一级
   # （`sdk/sign/` → `@walnut/sign-sdk`，后续认证 / 日志 SDK 同形）。上一条 `packages/platform-any/*`
   # 只覆盖到组容器的下一级，匹配不到组内子包 —— 漏这一条会让 SDK 从 workspace 里静默消失。

@@ -1,0 +1,506 @@
+/**
+ * `@walnut/request` 的共享类型面。
+ *
+ * 本文件只含类型；运行期值都在各自模块（code-policy / request-state / endpoints / runtime / axios）。
+ * 设计口径见本轮报告 `business-layer-design.md`（§3 / §4 / §5）。
+ */
+
+/** 端 profile：目前只是策略/遥测的标签；码表统一，端差异走 `codeOverrides` / `endpoints`。 */
+export type RequestProfile = string
+
+/** 每类自愈的独立预算键。每个请求每个 kind 默认最多 1 次（可被 `policy.retry` 归零）。 */
+export type RetryKind =
+  | 'refresh'
+  | 'sign'
+  | 'cap'
+  | 'stepUp'
+  | 'deviceReset'
+  | 'crypto'
+  | 'duplicateAuth'
+
+/** 会话结束原因（`onSessionExpired` / `clearSession` / 遥测使用）。 */
+export type SessionEndReason =
+  | 'refresh-expired'
+  | 'client-mismatch'
+  | 'client-not-allowed'
+  | 'session-absolute-expired'
+  | 'rt-reuse'
+  | 'unauthenticated'
+  | 'duplicate-auth'
+  | 'signature-invalid'
+
+export type SessionStatus = 'anonymous' | 'restoring' | 'authenticated'
+
+/** 无密快照（可进 UI / 日志 / 事件；不要塞 AT/RT）。 */
+export interface SessionSnapshot {
+  readonly status: SessionStatus
+  readonly version: number
+  readonly session: {
+    readonly userName: string
+    readonly userId: string | null
+    readonly realm: string | null
+    readonly clientType: string
+    readonly sid: string | null
+    readonly mfaVerified: boolean
+    readonly accessTokenExpiresAt?: number | null
+  } | null
+  readonly deviceId?: string | null
+  readonly signMaterialExpiresAt?: number | null
+  readonly storageDegraded?: boolean
+}
+
+/** 含密凭据：仅请求适配器/刷新传输可读；禁止进日志、telemetry、error、tags。 */
+export interface SessionCredentials {
+  readonly accessToken: string
+  readonly refreshToken: string
+  readonly deviceId: string | null
+  readonly version: number
+}
+
+/**
+ * 会话端口（形状真源在业务层，`@walnut/auth-sdk` 结构实现；首版由端适配器桥接旧 store）。
+ * `refresh` / `ensureSignMaterial` / `clearSession` 的单飞由实现拥有。
+ */
+export interface SessionPort {
+  getSnapshot: () => SessionSnapshot
+  getCredentials: () => SessionCredentials
+  /** 刷新 AT（+ 轮换 RT）；40102-rotate 由原语内部重试一次；失败抛带 `{ code, meta }` 的错误。 */
+  refresh: () => Promise<unknown>
+  ensureSignMaterial: (force?: boolean) => Promise<unknown>
+  invalidateSignMaterial: () => Promise<void>
+  /** 只清本地（不做 HTTP、不导航）；revoke / onSessionExpired 由业务层协调。 */
+  clearSession: (reason?: SessionEndReason) => Promise<void>
+  subscribe?: (listener: (event: unknown) => void) => () => void
+}
+
+/** 请求元数据（挂在 axios config 的 `_walnut` 命名空间；不覆盖 `@walnut/http` 的机制字段）。 */
+export interface RequestPolicy {
+  auth?: 'auto' | 'none'
+  sign?: 'auto' | 'none'
+  notify?: 'auto' | 'none'
+  retry?: Partial<Record<RetryKind, 0 | 1>>
+  heal?: Partial<
+    Record<
+      'duplicateAuth' | 'deviceReset' | 'cap' | 'stepUp' | 'crypto' | 'refresh' | 'sign',
+      boolean
+    >
+  >
+  response?: 'envelope' | 'raw'
+  tags?: readonly string[]
+  /**
+   * 内部逃生口：`'none'` 时该请求的终态/重复认证错误不再触发 endSession。
+   * 只给 endSession 自己的 revoke 传输用（避免 revoke → 40102 → endSession 的自等待）。
+   */
+  endSession?: 'auto' | 'none'
+}
+
+/** 每次尝试的请求状态（不可变克隆；attempts 由 `spendRetry` 生成新对象）。 */
+export interface RequestState {
+  readonly attempts: Readonly<Partial<Record<RetryKind, number>>>
+  /** 本次实际发出的 AT（每次 prepare 更新；stale 守卫比对用）。 */
+  readonly sentAccessToken: string | null
+  readonly sentSessionVersion: number | null
+  /** admin：本次 body 是否已加密（已加密的重放不重复加密）。 */
+  encrypted?: boolean
+  /** admin：明文（40011 恢复后下一轮重新加密 / 普通重放来源）。 */
+  plainBody?: unknown
+  readonly maxTotalAttempts?: number
+}
+
+/** axios `_walnut` 字段（由 `./axios` 做模块增强声明）。 */
+export interface WalnutRequestOptions {
+  policy?: RequestPolicy
+  state?: RequestState
+}
+
+export type EndpointFlag = 'auto' | 'none'
+
+/** 端点策略：比请求级元数据优先（默认表由 `@walnut/contract` 路由常量生成）。 */
+export interface EndpointPolicy {
+  auth?: EndpointFlag
+  sign?: EndpointFlag
+  refresh?: EndpointFlag
+  signRetry?: EndpointFlag
+  capRetry?: EndpointFlag
+  stepUpRetry?: EndpointFlag
+  deviceResetRetry?: EndpointFlag
+  duplicateAuthHeal?: EndpointFlag
+  refreshTokenHeader?: boolean
+  capTokenHeader?: boolean
+  response?: 'envelope' | 'raw'
+  /**
+   * 会话生命周期请求（refresh / signout / signKey）：
+   * 未显式声明的字段按「不自动 refresh/sign 重放/heal、不自动 notify」收紧（防递归 / 防死结）。
+   */
+  sessionLifecycle?: boolean
+  /** 未处理错误是否静默（不 notify）。默认随 sessionLifecycle。 */
+  silent?: boolean
+  /** 内部：终态/重复认证错误不进入 endSession（供 revoke 传输使用）。 */
+  endSession?: EndpointFlag
+}
+
+export interface EndpointRule {
+  path: string
+  method?: string | readonly string[]
+  policy: Partial<EndpointPolicy>
+}
+
+export type CodeClass =
+  | 'success'
+  | 'business'
+  | 'auth-refresh'
+  | 'auth-signature'
+  | 'auth-refresh-race'
+  | 'auth-session-terminal'
+  | 'auth-duplicate'
+  | 'capability-denied'
+  | 'captcha'
+  | 'step-up'
+  | 'mfa-required'
+  | 'mfa-verify-failed'
+  | 'account-locked'
+  | 'forbidden'
+  | 'device-reset'
+  | 'crypto-stale'
+  | 'rate-limited'
+  | 'http'
+  | 'transport'
+  | 'canceled'
+
+export type CodeAction =
+  | 'success'
+  | 'business'
+  | 'refresh'
+  | 'sign'
+  | 'refreshRace'
+  | 'cap'
+  | 'stepUp'
+  | 'deviceReset'
+  | 'crypto'
+  | 'duplicateAuth'
+  | 'terminal'
+  | 'mfaRequired'
+  | 'mfaVerifyFailed'
+  | 'accountLocked'
+  | 'forbidden'
+  | 'capability'
+  | 'rateLimited'
+
+export type ForbiddenReason =
+  | 'noPermission'
+  | 'noRole'
+  | 'forbidden'
+  | 'capjsTokenInvalid'
+  | 'notAllowed'
+  | 'os'
+  | 'browser'
+  | 'ip'
+  | 'userAgent'
+  | 'device'
+  | 'deviceLocked'
+  | 'deviceBanned'
+  | 'suspiciousRequest'
+  | 'blackListPath'
+  | 'riskTooHigh'
+  | 'riskUnavailable'
+  | 'tooManyRequests'
+  | 'rateLimited'
+
+/** 码 → 动作的解析结果（canonical 表 + 端 override + meta 例外）。 */
+export interface ResolvedCodePolicy {
+  code: number
+  class: CodeClass
+  action: CodeAction
+  source: 'builtin' | 'override' | 'http-status'
+  endReason?: SessionEndReason
+  revoke?: boolean
+  invalidateSignMaterial?: boolean
+  reason?: ForbiddenReason
+  /** 抛给调用方的 `Error.message` 覆盖（保留 admin 旧文案 / 流程信号）。 */
+  message?: string
+  /** `never` = 该码不自动 toast（由端口做 UX）。 */
+  notify?: 'auto' | 'never'
+}
+
+/** 端策略覆盖：命中的第一条（按数组顺序）生效；`when` 可按 meta 精确匹配。 */
+export interface CodePolicyOverride {
+  code: number
+  when?: (context: { meta?: Record<string, unknown> }) => boolean
+  class?: CodeClass
+  action?: CodeAction
+  endReason?: SessionEndReason
+  revoke?: boolean
+  invalidateSignMaterial?: boolean
+  reason?: ForbiddenReason
+  message?: string
+  notify?: 'auto' | 'never'
+}
+
+export type ErrorKind =
+  | 'business'
+  | 'refresh'
+  | 'signature'
+  | 'refresh-race'
+  | 'session-terminal'
+  | 'duplicate-auth'
+  | 'capability'
+  | 'captcha'
+  | 'step-up'
+  | 'mfa-required'
+  | 'mfa-verify-failed'
+  | 'account-locked'
+  | 'forbidden'
+  | 'device-reset'
+  | 'crypto'
+  | 'rate-limited'
+  | 'http'
+  | 'transport'
+  | 'prepare'
+  | 'stale-session'
+  | 'canceled'
+
+export interface NotifyInput {
+  level: 'error' | 'warning'
+  message: string
+  code: number
+  msg: string
+  meta?: Record<string, unknown>
+  requestId?: string
+  kind: ErrorKind
+  method?: string
+  path?: string
+  status?: number
+}
+
+export interface SessionExpiredEvent {
+  reason: SessionEndReason
+  code?: number
+  msg?: string
+}
+
+export interface AuthFlowEvent {
+  code: number
+  msg?: string
+  meta?: Record<string, unknown>
+}
+
+export interface ForbiddenEvent {
+  reason: ForbiddenReason
+  code: number
+  msg: string
+  meta?: Record<string, unknown>
+}
+
+export interface CapabilityDeniedEvent {
+  code: number
+  msg: string
+  meta?: Record<string, unknown>
+}
+
+export interface TransportErrorEvent {
+  kind: 'network' | 'timeout' | 'unknown'
+  error: unknown
+  message: string
+  method?: string
+  path?: string
+}
+
+export type BusinessEvent =
+  | {
+      type: 'request'
+      phase: 'start' | 'success' | 'failure'
+      method?: string
+      path?: string
+      code?: number
+      status?: number
+      kind?: ErrorKind
+    }
+  | {
+      type: 'retry'
+      kind: RetryKind
+      code?: number
+      attempt: number
+      method?: string
+      path?: string
+    }
+  | {
+      type: 'session'
+      phase: 'ended' | 'revoked' | 'refresh' | 'sign-invalidated'
+      reason?: SessionEndReason
+      code?: number
+    }
+  | { type: 'crypto'; phase: 'recovered' | 'failed'; code?: number }
+
+/** 端口：typed effects（UI / 路由 / 通知 / 遥测全部走回调，core 不认识它们）。 */
+export interface EffectPorts {
+  notify?: (input: NotifyInput) => void | Promise<void>
+  onSessionExpired?: (input: SessionExpiredEvent) => void | Promise<void>
+  onMfaRequired?: (input: AuthFlowEvent) => void | Promise<void>
+  onMfaVerifyFailed?: (input: AuthFlowEvent) => void | Promise<void>
+  onAccountLocked?: (input: AuthFlowEvent) => void | Promise<void>
+  /** 返回 true 表示端已处理（已路由/已展示），runtime 不再自动 notify。 */
+  onForbidden?: (input: ForbiddenEvent) => boolean | void | Promise<boolean | void>
+  onCapabilityDenied?: (input: CapabilityDeniedEvent) => void | Promise<void>
+  onTransportError?: (input: TransportErrorEvent) => void | Promise<void>
+  telemetry?: (event: BusinessEvent) => void
+}
+
+/** 请求草稿：transport 无关的 wire 形态（axios / fetch 适配器都从自己的 config 构造它）。 */
+export interface RequestDraft {
+  method: string
+  /** 原始 url（可能自带 query，如 `/x?y=1`） */
+  url: string
+  /** 去掉 query 的 path（端点策略匹配用） */
+  path: string
+  /** url 自带的 query（不含 `params` 序列化结果） */
+  query?: string
+  params?: Record<string, unknown>
+  data?: unknown
+  headers: Record<string, string>
+  policy?: RequestPolicy
+  /** adapter 的原始 config（opaque）：仅端口的 env/transforms 读取，core 不解释。 */
+  source?: unknown
+}
+
+export interface RequestEnvPort {
+  readonly profile: RequestProfile
+  readonly clientType?: string
+  /** bearer = 写 Authorization；cookie = 浏览器 cookie（不写 Authorization）。 */
+  readonly authTransport?: 'bearer' | 'cookie'
+  language?: () => string
+  fingerprint?: () => string
+  /** 与 wire 字节一致的 query 序列化（admin: AxiosQsParamsSerializer）。 */
+  serializeQuery?: (params: Record<string, unknown>) => string
+  /** 签名前必须先写入的请求头（client-type / language / fingerprint 等）。 */
+  requestHeaders?: (draft: RequestDraft) => Record<string, string> | Promise<Record<string, string>>
+  /** 发送前宿主守卫（抛错 → 准备失败，不发送）。 */
+  assertRequestAllowed?: (req: { method: string; path: string }) => void
+  tags?: readonly string[]
+}
+
+export interface SignerInput {
+  method: string
+  url: string
+  path: string
+  query?: string
+  params?: Record<string, unknown>
+  body?: unknown
+  headers: Record<string, string>
+  material: unknown
+  now: number
+}
+
+export interface SignerPort {
+  /** 返回要合并的签名头；admin 无 AES key 时返回空字符串 SIGN 头（保持旧 wire 形态）。 */
+  sign: (input: SignerInput) => Promise<Record<string, string>> | Record<string, string>
+}
+
+export interface CapPort {
+  getToken: () => string | null
+  /** 40111/40116/40117：求解/交互后返回 true；false = 未解，按策略落错误。 */
+  solve: (input: {
+    code: number
+    meta?: Record<string, unknown>
+    usedToken: string | null
+  }) => Promise<boolean>
+}
+
+export interface StepUpPort {
+  verify: (input: { meta?: Record<string, unknown>; code: number }) => Promise<boolean>
+}
+
+export interface DeviceResetPort {
+  reset: () => Promise<void>
+}
+
+export interface CryptoRecoveryInput {
+  /** 可变 state（重放用的那一份）；恢复明文并置 `encrypted = false`。 */
+  state: RequestState
+  error: import('./errors').BusinessRequestError
+  method: string
+  path: string
+}
+
+export interface RequestTransforms {
+  /** 加密（admin body）：在签名之前调用；把明文保存到 state 供重放。 */
+  beforeSign?: (draft: RequestDraft, state: RequestState) => Promise<void> | void
+  /** 签名之后的遗留后处理（admin `_timestamp` 的 `t` 必须在签名之后补，避免签名原文漂移）。 */
+  afterSign?: (draft: RequestDraft, state: RequestState) => Promise<void> | void
+  /** 成功解包后：admin 字段解密，返回最终 data。 */
+  afterSuccess?: (
+    data: unknown,
+    context: { method: string; path: string; state: RequestState; source?: unknown },
+  ) => Promise<unknown> | unknown
+  /** 40011/40012：恢复明文/失效密钥；返回 true 才重放（core 已扣 crypto 预算一次）。 */
+  recoverCrypto?: (input: CryptoRecoveryInput) => Promise<boolean> | boolean
+}
+
+export interface BusinessRuntimeOptions {
+  profile: RequestProfile
+  session?: SessionPort
+  env?: RequestEnvPort
+  signer?: SignerPort
+  transforms?: RequestTransforms
+  cap?: CapPort
+  stepUp?: StepUpPort
+  deviceReset?: DeviceResetPort
+  effects?: EffectPorts
+  /**
+   * best-effort 撤服务端会话（endSession 的 revoke 步骤）。实现必须用 bare / `sessionLifecycle`
+   * 传输，并在请求上带 `endSession: 'none'`（admin 的 signoutAPI 注入该 policy）—— 否则
+   * signout 自身返回 40102 时会重入 endSession 等待自己（死锁）。
+   */
+  revokeServerSession?: (input: SessionEndInput) => Promise<unknown> | unknown
+  /** 端兼容覆盖（如 admin 的 40122 legacy / 40111 not-allowed）。 */
+  codeOverrides?: readonly CodePolicyOverride[]
+  /** 端点策略覆盖（默认表 = contract 路由常量）。 */
+  endpoints?: readonly EndpointRule[]
+  /** 单个请求所有自愈重放的总上限（默认 5，防畸形链）。 */
+  maxTotalRetries?: number
+  /**
+   * 40112/40113 重放预算耗尽后的处置：canonical `'terminal'`（清态）；
+   * admin 首版 `'business'` 保留 legacy（只提示 + 抛错，不主动清态）。
+   */
+  signRetryExhausted?: 'terminal' | 'business'
+}
+
+export interface TransportResponse {
+  status: number
+  body: unknown
+}
+
+export interface PreparedRequest {
+  draft: RequestDraft
+  state: RequestState
+  policy: RequestPolicy
+  endpoint: EndpointPolicy
+  tags: readonly string[]
+}
+
+export interface InterpretContext {
+  method: string
+  path: string
+  policy?: RequestPolicy
+  state: RequestState
+  /** adapter 的原始 config（opaque）：仅传给端口的 afterSuccess 读取遗留字段（如 `_autoDecryptResponseData`）。 */
+  source?: unknown
+}
+
+export type Interpretation =
+  | { type: 'success'; data: unknown }
+  | { type: 'replay'; kind: RetryKind; state: RequestState }
+  | { type: 'throw'; error: import('./errors').BusinessRequestError }
+
+export interface SessionEndInput {
+  reason: SessionEndReason
+  revoke: boolean
+  code?: number
+  msg?: string
+  /** 请求已陈旧（sent token 与当前不一致）→ 不做任何副作用。 */
+  stale?: boolean
+}
+
+export interface SessionEndResult {
+  ended: boolean
+  skipped?: 'stale' | 'already-ended' | 'disabled'
+}
