@@ -83,6 +83,16 @@ describe('attributeCommit —— 路径优先、scope 兜底、否则不发版',
     expect(got).toEqual(['@walnut/admin', '@walnut/contract'])
   })
 
+  it('嵌套在目录组容器里的包按完整包目录路径归属（SDK 组 sdk/sign）', () => {
+    expect(
+      attributeCommit(commit('docs'), ['packages/platform-any/sdk/sign/src/index.ts'], context),
+    ).toEqual(['@walnut/sign-sdk'])
+    // 目录组容器本身不是包：只改组级 README 不产生路径归属（无包命中 → 基建载体包）
+    expect(
+      attributeCommit(commit('pnpm'), ['packages/platform-any/sdk/README.md'], context),
+    ).toEqual([INFRA_CARRIER])
+  })
+
   it('路径一个包都没命中时用 scope 兜底', () => {
     expect(attributeCommit(commit('contract'), ['turbo.json'], context)).toEqual([
       '@walnut/contract',

@@ -376,11 +376,12 @@ turbo 再恢复 = 精确产物；未命中 ⇒ clean 先清、Vite 再在空目�
 | 7   | 同一个 app 的 prod 与 stage **不许落进同一个产物目录**（判据顺着 `tsConfigPath → extends` 读 tsconfig 的 `outDir`），且该目录必须在 `build:stage.outputs` 里（`stage-outdir-separate`）                                 | 两条流程抢同一目录 ⇒ 缓存重放互相覆盖；`deleteOutDir` 还会先删掉对方的产物（4.4）                                                     |
 | 8   | `//#lint:root` 的 `inputs` 与根脚本里那几个 glob **双向一致**（`lint-root-inputs`）                                                                                                                                     | 写成大排除式 ⇒ 漏排一个运行期目录就**永不命中**；排过头 ⇒ 根 eslint 配置的改动不进缓存键、**门禁回放假绿**                            |
 | 9   | `tags` 的**形态**：字符串、小写 kebab-case、无重复（`tag-shape`）                                                                                                                                                       | `Platform_Web` 这种拼法能通过 JSON 校验，却**匹配不上** `boundaries` 里那条 `platform-web` 的规则 ⇒ 与"没写"同效                      |
-| 10  | **平台 tag 与目录组一致**：`packages/platform-any/*` 必须带 `platform-any` 且不带另两个（`platform-tag-matches-dir`）                                                                                                   | 那条 boundaries 规则会**套到错的一侧**（比如 platform-any 的包声明了 platform-web，于是它躲开了本该受的约束）                         |
+| 10  | **平台 tag 与目录组一致**：`packages/platform-any/*`（含 SDK 目录组子包 `packages/platform-any/sdk/*`）必须带 `platform-any` 且不带另两个（`platform-tag-matches-dir`）                                                 | 那条 boundaries 规则会**套到错的一侧**（比如 platform-any 的包声明了 platform-web，于是它躲开了本该受的约束）                         |
 | 11  | **反向断言**：根 `boundaries.tags` 的每个 key 都得有包真的声明它（`boundary-rule-has-subject`）                                                                                                                         | 那条规则**永远不会触发** —— 恒关的规则等于没有规则（与 `lint:doc-budget` 的「预算用不到一半也算失败」同一族）                         |
 | 12  | **CI 那份跨 run 的缓存里只许有元数据**：`ci.yml` 里落在「恢复缓存」步骤**之后**（且同一个 job 内）的步骤，只要跑的是 `build*` 这类**有产物**的 turbo 任务，就必须显式给 `--cache-dir`（`ci-cache-holds-only-metadata`） | 产物会随整份 `.turbo/cache` 一起上传：实测 `Docs build`（4.6 MB）把归档从几十 KB 顶到 4.7 MB、第二次 9.8 MB（见 §七）                 |
 | 13  | `--cache-dir` 不许写在 `--` 之后（`ci-cache-flag-reaches-turbo`）                                                                                                                                                       | 那个参数会被 turbo 当成**透传给任务本身**的参数 ⇒ 缓存照旧写默认目录：看着像改好了、其实一行没生效（2026-09-24 实测踩到，见 §七 7.2） |
 
+第 10 条按目录前缀 `packages/platform-any/` 判定，所以 UI / SDK 目录组容器下的嵌套子包自动纳入同一条断言（SDK 组另有 `packages/platform-any/sdk/sign` 的夹具用例）。
 第 9–11 条是 2026-09-23 交叉对比时补的：原先把「非空 tags」当成够用了，
 但它只挡住「整个忘写」，挡不住「写了个不会匹配任何规则的 tag」—— 后者同样是**静默豁免**。
 第 12–13 条是 2026-09-24 CI 实测踩到「docs 构建混进了缓存」之后补的（细节见 §七）。
@@ -395,24 +396,24 @@ turbo 再恢复 = 精确产物；未命中 ⇒ clean 先清、Vite 再在空目�
 
 **它真的会红吗**——注入用例逐个验过（改完即还原，`turbo.json` sha 不变）：
 
-| 注入的错误                                                           | 报出的规则                                      |
-| -------------------------------------------------------------------- | ----------------------------------------------- |
-| 输出目录漏声明（复现 4.1）                                           | `outputs-cover-artifacts`                       |
-| `env-local` 掉出 inputs                                              | `env-local-in-inputs`（admin 与 server 各两条） |
-| `types:check` 掉了 `transit`                                         | `transit-chains`                                |
-| `transit` 不再向上串联                                               | `transit-chains`                                |
-| `globalDependencies` 写了不存在的路径                                | `global-dependency-exists`                      |
-| 删掉某个包的 `turbo.json`                                            | `package-turbo-json`                            |
-| docs 的 build 不再把 `.md` 当输入                                    | `docs-build-sees-markdown`                      |
-| server 的 stage 又写回 `dist`                                        | `stage-outdir-separate`                         |
-| `nest/stage.json` 的 `tsConfigPath` 指回 prod 的 tsconfig            | `stage-outdir-separate`                         |
-| `build:stage.outputs` 漏掉 `dist-stage/**`                           | `outputs-cover-artifacts`                       |
-| `//#lint:root` 的 inputs 少一个 glob                                 | `lint-root-inputs`                              |
-| 改成 `$TURBO_ROOT$/**` 大排除式                                      | `lint-root-inputs`                              |
-| 根脚本多检查一类文件、inputs 没跟上                                  | `lint-root-inputs`                              |
-| tag 写成 `Platform_Web` ／ tags 有重复                               | `tag-shape`                                     |
-| `packages/platform-any/*` 漏了 `platform-any`／声明了 `platform-web` | `platform-tag-matches-dir`                      |
-| `boundaries.tags` 里有一条没有包声明                                 | `boundary-rule-has-subject`                     |
+| 注入的错误                                                                             | 报出的规则                                      |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| 输出目录漏声明（复现 4.1）                                                             | `outputs-cover-artifacts`                       |
+| `env-local` 掉出 inputs                                                                | `env-local-in-inputs`（admin 与 server 各两条） |
+| `types:check` 掉了 `transit`                                                           | `transit-chains`                                |
+| `transit` 不再向上串联                                                                 | `transit-chains`                                |
+| `globalDependencies` 写了不存在的路径                                                  | `global-dependency-exists`                      |
+| 删掉某个包的 `turbo.json`                                                              | `package-turbo-json`                            |
+| docs 的 build 不再把 `.md` 当输入                                                      | `docs-build-sees-markdown`                      |
+| server 的 stage 又写回 `dist`                                                          | `stage-outdir-separate`                         |
+| `nest/stage.json` 的 `tsConfigPath` 指回 prod 的 tsconfig                              | `stage-outdir-separate`                         |
+| `build:stage.outputs` 漏掉 `dist-stage/**`                                             | `outputs-cover-artifacts`                       |
+| `//#lint:root` 的 inputs 少一个 glob                                                   | `lint-root-inputs`                              |
+| 改成 `$TURBO_ROOT$/**` 大排除式                                                        | `lint-root-inputs`                              |
+| 根脚本多检查一类文件、inputs 没跟上                                                    | `lint-root-inputs`                              |
+| tag 写成 `Platform_Web` ／ tags 有重复                                                 | `tag-shape`                                     |
+| `packages/platform-any/*`（含 `sdk/*` 子包）漏了 `platform-any`／声明了 `platform-web` | `platform-tag-matches-dir`                      |
+| `boundaries.tags` 里有一条没有包声明                                                   | `boundary-rule-has-subject`                     |
 
 第 9–11 条的三行用例走的是**临时夹具仓库**（`mkdtemp` 造一个只有 1 个包的迷你仓，
 把 `dry` 的 `directory` 指过去）—— 因为 tags 是门禁从**盘上的 `turbo.json`** 读的，

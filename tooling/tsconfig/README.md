@@ -5,11 +5,11 @@
 
 ## 三个预设：按**运行环境**分，不按「项目 vs 库」分
 
-| 预设        | 用于                                                           | 相对 base 多了什么                                 |
-| ----------- | -------------------------------------------------------------- | -------------------------------------------------- |
-| `base.json` | 不放直接消费者（裸配置）                                       | ——                                                 |
-| `ts.json`   | `packages/platform-any/*`、`tooling/*`、仓库根 `tsconfig.json` | `erasableSyntaxOnly: true`                         |
-| `vue.json`  | `apps/admin`、`apps/docs`、`packages/platform-web/*`           | DOM lib + `jsx: preserve` + `jsxImportSource: vue` |
+| 预设        | 用于                                                                              | 相对 base 多了什么                                 |
+| ----------- | --------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `base.json` | 不放直接消费者（裸配置）                                                          | ——                                                 |
+| `ts.json`   | `packages/platform-any/*`（含 `sdk/*` 子包）、`tooling/*`、仓库根 `tsconfig.json` | `erasableSyntaxOnly: true`                         |
+| `vue.json`  | `apps/admin`、`apps/docs`、`packages/platform-web/*`                              | DOM lib + `jsx: preserve` + `jsxImportSource: vue` |
 
 `base.json` 只放**与环境无关**的编译语义：严格性、模块系统、互操作、发射开关。刻意**不含**
 `lib` / `jsx` / `jsxImportSource` / `types` / `erasableSyntaxOnly` —— 这五项都是**环境假设**，
@@ -31,7 +31,7 @@
 ### 为什么是「三个按环境分」而不是「项目 / 库」
 
 原来的 `tsconfig.base.json` 把 `jsx: preserve` + `jsxImportSource: vue` 也放在基线里，于是
-`packages/platform-any/*`（纯逻辑、不该写 JSX）也拿到了 Vue JSX 支持 —— 那是个假阴性：
+`packages/platform-any/*`（含 `sdk/*` 目录组；纯逻辑、不该写 JSX）也拿到了 Vue JSX 支持 —— 那是个假阴性：
 平台无关包写出 `.tsx` 也能通过。现在 DOM 与 JSX 都只出现在 `vue.json` 里。
 
 ## 各包用哪个
@@ -44,6 +44,7 @@
 | `packages/platform-any/contract`   | `ts.json`          | 有 Node 执行的 `packages/platform-any/contract/scripts/build-barrel.ts`     |
 | `packages/platform-any/types`      | `ts.json`          | 纯 `.d.ts`                                                                  |
 | `packages/platform-any/utils-core` | `ts.json`          | 纯逻辑（自持 `types: ["node"]`）                                            |
+| `packages/platform-any/sdk/sign`   | `ts.json`          | 请求签名 SDK（构建脚本由 Node 原生执行；自持 `types: ["node"]`）            |
 | `packages/platform-web/*`          | `vue.json`         | 浏览器 + Vue                                                                |
 | `tooling/scripts`                  | `ts.json`          | 八个 bin 由 Node 原生执行                                                   |
 | `tooling/release`                  | `ts.json`          | bin 由 Node 原生执行                                                        |

@@ -161,7 +161,7 @@
 
 ### 2026-12-19 · 签名 SDK 试点（用户直接要求；Status 仍为 Proposed）
 
-- **范围**：把「签名原文规范化 → HMAC-SHA256 → 协议头」抽成正式的 `@walnut/sign-sdk`（`packages/platform-any/sign-sdk`）：
+- **范围**：把「签名原文规范化 → HMAC-SHA256 → 协议头」抽成正式的 `@walnut/sign-sdk`（2026-12-19 起在 `packages/platform-any/sdk/sign`，迁入 SDK 目录组容器，包名与消费方不变）：
   native 会话签名（miniapp / mobile-app）与浏览器 admin 的单 / 双因子签名原语；仍不做风控 SDK、不做通用认证框架。
 - **触发条件**：Decision 5 写的「同一签名通道被 2+ 客户端复用且 header 组装高度重复」已成立 —— native 通道的
   `X-Sign-Mode` / `X-Sign-Key-Id` / `X-Sign` / `X-Nonce` / `X-Timestamp` 与 HMAC/回退逻辑此前在 mobile-app、miniapp

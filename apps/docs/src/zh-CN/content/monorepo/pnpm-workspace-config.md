@@ -22,12 +22,15 @@ catalogMode: strict
 packages:
   - 'apps/*'
   - 'packages/platform-any/*'
+  - 'packages/platform-any/sdk/*' # SDK 目录组容器（sdk/sign → @walnut/sign-sdk）
   - 'packages/platform-web/*'
   - 'packages/generated/*' # 生成物包（api-types），2026-11 批次 4 · D9 起
   - 'tooling/*'
 ```
 
 声明哪些目录是 pnpm workspace 成员。`apps/` 下 3 个应用 + `packages/` 下按**平台 / 来源**分组的包（`platform-any` 纯逻辑、`platform-web` 浏览器、`generated` 生成物、`tooling` 工具链）。名单与包数一律以 `pnpm-workspace.yaml` 的 `packages` 字段为准 —— 本页不写计数（会腐烂，且没有门禁拦得住）。
+
+> **目录组容器要单独一条 glob**：`packages/platform-web/ui/`（UI 组）与 `packages/platform-any/sdk/`（SDK 组）自身没有 `package.json`，子包在容器下一级。单层 `packages/platform-any/*` / `packages/platform-web/*` 只匹配到容器本身，匹配不到组内子包 —— 漏了 `packages/platform-web/ui/*` 或 `packages/platform-any/sdk/*` 会让对应子包从 workspace 里静默消失（`.pnpm` 链接失效，CI `--frozen-lockfile` 才炸）。判据见 [UI 目录组 README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/ui/README.md) 与 [SDK 目录组 README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-any/sdk/README.md)。
 
 ### `versioning`
 

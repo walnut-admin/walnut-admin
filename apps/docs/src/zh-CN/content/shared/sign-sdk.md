@@ -4,7 +4,8 @@
 
 `@walnut/sign-sdk` 是四端客户端 JSSDK 的**请求签名试点**：把原先散在 admin / miniapp / mobile-app 的
 「签名原文 → HMAC-SHA256 → 协议头」收口成一份 UI 无关、多端可用的纯 TS 实现。包目录在
-`packages/platform-any/sign-sdk`，源码直消费 + 双模构建 + 单文件 IIFE / 混淆产物都由包自己的
+`packages/platform-any/sdk/sign`（SDK 目录组容器 `packages/platform-any/sdk/` 的 `sign` 子包；组级规则见
+`packages/platform-any/sdk/README.md`），源码直消费 + 双模构建 + 单文件 IIFE / 混淆产物都由包自己的
 `tsdown` 配置产出。
 
 它只做**签名内核与协议适配**，不碰密钥生命周期：
@@ -142,7 +143,7 @@ tsdown 本身不做混淆，所以 IIFE 再由 **javascript-obfuscator** 后处�
 关闭控制流扁平化 / 死代码注入以控体积与性能）；对比 `vite-plugin-bundle-obfuscator`（应用级 Vite 插件，库场景过重）
 与 terser（压缩强、字符串混淆弱），选直接后处理。具体对比与取舍见包 README。
 
-`packages/platform-any/sign-sdk/scripts/verify-bundle.ts` 在 Node `vm` 里加载 IIFE（沙箱无 `require` / `module` / `process` / `Buffer`），
+`packages/platform-any/sdk/sign/scripts/verify-bundle.ts` 在 Node `vm` 里加载 IIFE（沙箱无 `require` / `module` / `process` / `Buffer`），
 断言：单行、无外部依赖、`WalnutSignSdk` 可调用；VM（无 crypto 回退与注入 `crypto.subtle` 两条路径）、
 ESM dist 与 Node crypto 参考实现三方同向量一致；公开 API 名保留、内部标识符与内联常量已混淆。
 构建读数写入 gitignored 的 `dist/sign-sdk-artifacts.json`。
@@ -187,4 +188,4 @@ Android stock 实测发现 CORS preflight 缺 `X-Sign-Mode` / `X-Sign-Key-Id`：
 - [ADR 0026 签名原文跨端统一](/content/adr/0026-shared-sign-raw-across-frontend-and-backend)
 - [ADR 0051 客户端 SDK 下沉边界](/content/adr/0051-client-sdk-auth-and-logging-boundaries)（含 Implementation Progress）
 - [四端客户端 JSSDK 路线图](/content/roadmap/client-sdk)
-- 包 README：`packages/platform-any/sign-sdk/README.md`
+- 包 README：`packages/platform-any/sdk/sign/README.md` ｜ [SDK 目录组容器](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-any/sdk/README.md)

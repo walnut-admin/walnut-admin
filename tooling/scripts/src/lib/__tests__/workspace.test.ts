@@ -41,6 +41,8 @@ describe('isWorkspacePackageDir —— 与 pnpm-workspace.yaml 的 packages 字�
       'packages/platform-any/contract',
       //`packages/platform-web/ui/` 是组容器（无 manifest），包在 base/ 下
       'packages/platform-web/ui/base',
+      // `packages/platform-any/sdk/` 是 SDK 目录组容器（无 manifest），包在 sign/ 下
+      'packages/platform-any/sdk/sign',
     ])
       expect(isWorkspacePackageDir(dir), dir).toBe(true)
   })

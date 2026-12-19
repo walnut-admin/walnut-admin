@@ -72,6 +72,7 @@ pnpm 的 named catalogs（`catalogs:` 而非 `catalog:`）支持分组管理—�
 packages:
   - 'apps/*'
   - 'packages/platform-any/*'
+  - 'packages/platform-any/sdk/*' # SDK 目录组容器（sdk/sign → @walnut/sign-sdk）
   - 'packages/platform-web/*'
   - 'packages/generated/*'
   - 'tooling/*'

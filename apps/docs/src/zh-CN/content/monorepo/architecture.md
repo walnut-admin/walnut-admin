@@ -150,7 +150,9 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
 │   │   ├── contract/                ← @walnut/contract（类型 + 常量）
 │   │   ├── types/                   ← @walnut/types（类型声明）
 │   │   ├── utils-core/              ← @walnut/utils（纯函数工具；目录名 ≠ 包名）
-│   │   └── http/                    ← @walnut/http（axios 机制层：实例 + adapter 链；原名 axios，2026-12 上收）
+│   │   ├── http/                    ← @walnut/http（axios 机制层：实例 + adapter 链；原名 axios，2026-12 上收）
+│   │   └── sdk/                     ← SDK 目录组（容器，无 package.json；判据见 packages/platform-any/sdk/README.md）
+│   │       └── sign/                ← @walnut/sign-sdk（请求签名 SDK：native / browser / hmac / nonce / sign-raw）
 │   ├── platform-web/                ← 浏览器 / Vue（纯源码，不构建）
 │   │   ├── client/                  ← @walnut/client
 │   │   ├── hoc/                     ← @walnut/hoc（值转换与乐观壳异步组件；peer 仅 vue）
@@ -177,7 +179,7 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
 └── TODO.md                          ← 产品 / 功能待办（与架构待办分开的两本账）
 ```
 
-**外层**（Turborepo 层面）：`apps/*` + `packages/platform-any/*` + `packages/platform-web/*` + `packages/generated/*` + `tooling/*` 的 workspace 包，通过 pnpm workspace 协议（`workspace:*`）相互引用。
+**外层**（Turborepo 层面）：`apps/*` + `packages/platform-any/*`（含 SDK 目录组 `packages/platform-any/sdk/*`）+ `packages/platform-web/*`（含 UI 目录组 `packages/platform-web/ui/*`）+ `packages/generated/*` + `tooling/*` 的 workspace 包，通过 pnpm workspace 协议（`workspace:*`）相互引用。
 
 **内层**（Server 内部）：`apps/server/libs/*` 下的 NestJS 内部库（按「基建 → 技术 → identity 内核 → 领域域 → 装配（guards）→ app-domain」六层，其中技术层在 `eslint.config.ts` 里拆成 tech-base（设施）/ tech-assemble（跨域装配内核）两条 `layer`；完整清单以目录为准），通过 TypeScript `paths` 映射解析，不走 pnpm workspace。命名空间为 `@walnut-server/*`，与外层 `@walnut/*` 物理分离。`apps/api` 是默认部署单元（组合根），`apps/worker` / `apps/cli` 是同一 workspace 内的可选组合入口，不是新服务 —— 见 [ADR 0022](../adr/0022-backend-lib-layering-and-composition-roots.md)。
 
@@ -218,6 +220,7 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
 ```
 
 > 四层 UI 的**逐边方向矩阵**（谁能依赖谁）以 [组级 README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/ui/README.md) §4 为准，`pnpm walnut lint:ui-layers` 按它逐包核对。
+> 请求签名 SDK 的目录组判据、子包规则与后续 SDK 登记面以 [SDK 目录组 README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-any/sdk/README.md) 为准。
 
 ### 各包职责
 
@@ -229,6 +232,7 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
 | `@walnut/client`            | 浏览器工具 + Vue composables（store 工厂 `createWalnutStore` 已于 2026-12 退役）                                                                                    | Vue 3（peer）、`@walnut/api-types`、`@walnut/contract`、`@walnut/types`、`@walnut/utils`、`@vueuse/core`、`detectincognitojs`、`easy-fns-ts`、`idb`、`js-base64`、`lodash-es`、`superjson`                                                                 |
 | `@walnut/hoc`               | 值语义 codec（`valueCodec`：`valueType` 类型转换 + `createSeparatorCodec` 分隔符序列化）与统一乐观壳异步组件（`createOptimisticAsyncComponent`，即时 / 延迟双模式） | Vue 3（peer）、`@walnut/contract`                                                                                                                                                                                                                          |
 | `@walnut/http`              | HTTP 实例 / 适配器机制（策略在 admin）；platform-any，admin / miniapp 已消费                                                                                        | axios + lru-cache + nanoid（零 workspace 依赖）                                                                                                                                                                                                            |
+| `@walnut/sign-sdk`          | 请求签名 SDK：签名原文规范化、HMAC-SHA256（WebCrypto 优先 / 纯 JS 回退）、native 会话签名、浏览器 AES/HKDF 签名原语；多端 ESM/CJS + 单文件 IIFE                     | `@walnut/contract`、`@walnut/utils`；`tsdown` + `javascript-obfuscator`（仅构建期）                                                                                                                                                                        |
 | `@walnut/ui`                | base 层：naive-ui 透传与零依赖展示原语（DatePicker / Input / Button / Icon / Arrow …）                                                                              | Vue 3 / naive-ui（peer）、`@walnut/client`、`@walnut/types`、`@iconify/vue`、`@vueuse/core`、`easy-fns-ts`                                                                                                                                                 |
 | `@walnut/ui-composite`      | composite 层：在 naive / base 之上追加契约或能力，产出新的字段 / 展示契约（Select / Radio / ButtonConfirm …）                                                       | Vue 3 / naive-ui（peer）、`@walnut/ui`、`@walnut/ui-motion`、`@walnut/hoc`、`@walnut/client`、`@walnut/types`、`@walnut/utils`、`@vueuse/core`、`easy-fns-ts`、`lodash-es`                                                                                 |
 | `@walnut/ui-motion`         | motion 层：过渡 / 翻牌 / 滚动等时间维度展示（Transition / Flipper / FlipClock / TextScroll）                                                                        | Vue 3（peer，唯一 peer）、`@walnut/client`、`@vueuse/core`、`animate.css`、`easy-fns-ts`、`lodash-es`                                                                                                                                                      |
@@ -248,6 +252,8 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
 > [`utils`](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-any/utils-core/README.md) ·
 > [`client`](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/client/README.md) ·
 > [`http`](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-any/http/README.md) ·
+> [`sdk` 目录组](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-any/sdk/README.md) ·
+> [`sign-sdk`](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-any/sdk/sign/README.md) ·
 > [`ui`](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-web/ui/README.md) ·
 > [`tsconfig`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/tsconfig/README.md) ·
 > [`eslint-config`](https://github.com/walnut-admin/walnut-admin/blob/main/tooling/eslint-config/README.md) ·

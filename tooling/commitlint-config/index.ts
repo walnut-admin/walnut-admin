@@ -16,6 +16,7 @@ const SCOPES = [
   'utils',
   'contract',
   'types',
+  // 请求签名 SDK（packages/platform-any/sdk/sign → @walnut/sign-sdk）
   'sign-sdk',
   // platform-web
   'client',

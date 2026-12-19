@@ -1,0 +1,149 @@
+# `packages/platform-any/sdk` —— 平台无关 SDK 目录组容器
+
+> 本目录是**平台无关 SDK 族的目录组容器**：自身**没有 `package.json`**，不是 workspace 包；
+> 它装的是按 SDK 拆开的子包，并持有本族**唯一的组级规则真源**（准入判据 / 子包规则 / 登记面）。
+> 形态先例是 [`packages/platform-web/ui`](../../platform-web/ui/README.md)（UI 目录组容器）；
+> SDK 的边界与候选包名以 [ADR 0051](../../../apps/docs/src/zh-CN/content/adr/0051-client-sdk-auth-and-logging-boundaries.md)
+> 与 [四端客户端 JSSDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/client-sdk.md) 为准。
+> 现有子包事实（导出面 / 构建 / 安全边界）在各自 README，不在这里重复。
+
+|                |                                                                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 目录           | `packages/platform-any/sdk`（容器；无 manifest，不参与 turbo / boundaries 的包图）                                                                |
+| 子包           | [`sign/`](./sign/README.md) → `@walnut/sign-sdk`（请求签名 SDK，沿用包名，消费方零改动）                                                          |
+| 组级文件       | `README.md`（本文件，规则真源）；**刻意没有** `tsconfig.json`（理由见 §3.3，与 UI 容器不同）                                                      |
+| workspace 登记 | `pnpm-workspace.yaml` 的 `packages` 必须含 `packages/platform-any/sdk/*` —— `packages/platform-any/*` 只覆盖下一级，匹配不到本组子包              |
+| 平台 tag       | 本组每个子包的 `turbo.json` 必须是 `kind-lib` + `platform-any`（可带 `layer-infra`）；`lint:turbo-cache` 按目录前缀 `packages/platform-any/` 核对 |
+
+## 1. 为什么是目录组，而不是继续平铺 / 层级 package
+
+1. **和基础库分开**：`contract` / `types` / `utils-core` / `http` 是平台无关**基础库与机制层**
+   （纯类型、纯函数、axios 实例 + adapter 链），不是 SDK；它们继续平铺在 `packages/platform-any/*`。
+   SDK 是**独立公共 API 面 + 协议 / 版本语义 + 端口接缝**的一族，数量会随认证编排、日志 / 可观测等
+   路线图增长，继续平铺会让「哪些是共享基础、哪些是 SDK」越来越难辨认。
+2. **不建层级 package（把 `sdk` 本身做成一个聚合包）**：组容器**没有 manifest**，不产生新的版本号、发布面、
+   依赖面与 barrel。做成层级包会把所有 SDK 绑进同一导出面和同一依赖图 —— 消费方为了一个签名
+   子路径可能拉入全部 SDK，子包的独立产物 / 裁剪也随之失效；还会逼着每次新增 SDK 都回答「要不要
+   进桶」。本仓要的是**文件系统与文档的归组**，不是新的运行时外壳（与 UI 目录组「只借组形态、不借
+   构建 / 不做 facade」同一判据）。
+3. **为什么在 `platform-any/` 之下而不是与 platform-any 并列的顶层 SDK 组**：本组按准入判据只收**平台无关**包，
+   目录组与 `platform-any` tag 一一对应（`lint:turbo-cache` 的 `platform-tag-matches-dir` 按前缀
+   `packages/platform-any/` 核对，嵌套子包自动落入同一断言）。另开顶层组会再造一套 tag / 目录
+   规则，并把「平台维度」切成两套，收益只有路径短一点。
+4. **为什么不是 `sdk/*` 单层平铺**：`sdk/sign` 这类「族 → 子包」多一层是为了给 `sdk` 一份组级
+   规则真源与组容器身份；代价仅是一条 `packages/platform-any/sdk/*` workspace glob（见 §4）。
+
+## 2. 准入判据（按顺序问，命中即停）
+
+1. **多端复用 / wire 同源**：至少 2 个端复用，或与 server 共享 wire 语义（如签名原文），且有**真实
+   消费方**（`apps/*` 已接入，不是「以后可能用」）。
+2. **平台无关**：不依赖 Vue / DOM / Node 运行时 / wx / Electron；平台能力一律走**端口注入**（如签名
+   SDK 的 `keyProvider` / `signer`，日志 SDK 的 transport / buffer / clock）。`turbo.json` tags 为
+   `kind-lib` + `platform-any`，依赖面只许 `platform-any` 包。
+3. **是 SDK 而不是普通纯函数**：有稳定的公共 API 面、协议 / 版本语义、端口或适配器接缝，可能带
+   多形态产物（ESM / CJS / `.d.ts` / IIFE 等）。只有纯函数、无协议 / 端口面的 → 仍归
+   [`packages/platform-any/utils-core`](../utils-core/README.md)。
+4. **是 SDK 而不是机制层**：axios 实例 / 拦截器 / 重试 / 信封解包归 [`@walnut/http`](../http/README.md)；
+   SDK 只产出签名、事件 / 日志等，不接管请求生命周期，也不读宿主存储。
+5. **都不命中 → 留端 / 放进既有包 / 不建**：不要为了「归组」造空壳包；风控 SDK 仍按 ADR 0051
+   不立项（服务端是安全判定方）。
+
+## 3. 子包规则
+
+### 3.1 目录与命名
+
+- 目录 `sdk/<主题>/`，主题用短名词（`sign` 是基准样本）。
+- 包名不要求与目录同名：现有 `sign/` → `@walnut/sign-sdk`（沿用迁移前包名）；`utils-core/` →
+  `@walnut/utils` 说明「目录名 ≠ 包名」在本仓有先例。后续认证 / 日志 SDK 的**完整包名仍待路线图
+  拍板**（候选 `auth-flow` / `logging`，见 §5），落地时以 `package.json` 的 `name` 为准并同步登记。
+- 子包必须有自己的 `package.json` / `turbo.json` / `tsconfig.json` / `README.md`；
+  包级 README 写目录事实、导出面、构建、安全边界与已知限制，组级规则只写在本文件。
+
+### 3.2 依赖与导出
+
+- 只允许依赖 `platform-any` 包；复用 `@walnut/contract` / `@walnut/utils` 走 `workspace:*`。
+- **不得用相对路径跨子包 import**：需要跨 SDK 复用的纯函数先下沉到 `@walnut/utils`（或 `@walnut/contract`
+  的契约常量），不做兄弟子包互引；SDK 之间的编排依赖（若将来出现）显式写进 `dependencies`，
+  方向由 boundaries 与评审共同约束。
+- 根入口桶只在**有真实消费者**时保留（`@walnut/sign-sdk` 的根桶是四端公共面）；协议 / 运行时形态
+  差异走子路径导出（如 `/native`、`/browser`、`/hmac`、`/nonce`、`/sign-raw`），不用 `export *`。
+- 不建 facade / barrel 把多个 SDK 聚合导出。
+
+### 3.3 形态与构建
+
+- 容器**不需要** `tsconfig.json`：UI 容器那份 tsconfig 是给 Vite / rolldown 解析 `.vue` transform
+  用的（会越包根再找一层），SDK 子包是纯 TS，类型检查真源就是子包自己的 `tsconfig.json`
+  （经 `@walnut/tsconfig/ts.json`，同其他 platform-any 包）。将来若引入会经 Vite 编译的 `.vue`，
+  那已经违反平台无关准入，另案处理。
+- 构建按子包需要自持（`@walnut/sign-sdk` 用 `tsdown` + 混淆/验证脚本，产出 ESM / CJS / `.d.ts` /
+  IIFE 到 gitignored 的 `dist/`）；不要求 SDK 共用构建脚本。构建配置里的 workspace 依赖 alias
+  要按**新目录深度**写相对路径（`sdk/sign` 到 `utils-core` 是 `../../utils-core`），不要依赖旧层级。
+- 安全边界老样子：密钥 / 会话 / 存储由宿主注入，SDK 不缓存、不落盘、不打印凭据与签名原文。
+
+### 3.4 现有子包
+
+| 子包                        | 包名               | 说明                                                                                                                                              |
+| --------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`sign/`](./sign/README.md) | `@walnut/sign-sdk` | 请求签名 SDK：签名原文规范化、HMAC-SHA256（WebCrypto 优先 / 纯 JS 回退）、native 会话签名、浏览器 AES/HKDF 签名原语；多端 ESM/CJS + 单文件 IIFE。 |
+
+## 4. 新建本组子包必须过的登记面
+
+1. **`pnpm-workspace.yaml`**：`packages` 已有 `packages/platform-any/sdk/*`（新增子包只需落目录）；
+   把新包名加入 `versioning.fixed` —— `versioning-config.test.ts` 会核对组成员与有 version 的包
+   逐名相等。注意保留 `packages/platform-any/*` 给 contract / http / types / utils-core，两个 glob
+   不能互相替代。
+2. **子包 `turbo.json`**：`extends: ["//"]`，tags 用三轴口径 `["kind-lib", "platform-any"]`（可加
+   `layer-infra`）。根 `turbo.json` 的 `platform-any` tag 规则与 `lint:turbo-cache` 的前缀断言都按
+   `packages/platform-any/` 匹配，**嵌套子包自动生效**；新增子包时在
+   `tooling/scripts/src/ci/__tests__/check-turbo-cache.test.ts` 补一条 `packages/platform-any/sdk/<name>`
+   夹具用例（与 UI 容器 `packages/platform-web/ui/base` 的用例同型）。
+3. **`knip.config.ts`**：`workspaces` 加 `'packages/platform-any/sdk/<name>'`（并写 `project`，需要时
+   写 `entry`）；`pnpm walnut knip:packages` 的 `./packages/*/*/*` 已覆盖三级目录，命令表无需再加。
+4. **`tooling/commitlint-config/index.ts`**：`SCOPES` 加**最终包名的 scope 段**（`@walnut/<x>` →
+   `<x>`）。若该包也要走 scope 兜底归属，在 `tooling/release/src/release/attribution.ts` 的
+   `SCOPE_TO_PACKAGE` 加 `'<x>': '@walnut/<x>'`；`attribution.test.ts` 会要求其值必须是真实存在的
+   workspace 包（因此**不要预留尚未创建包的 scope 映射**）。路径归属由 workspace 包的目录自动
+   得出（最长前缀），不需要手写路径映射表。
+5. **消费方**：`apps/*/package.json` 按需加 `"@walnut/<x>": "workspace:*"`；pnpm 会按新的
+   workspace 路径重建链接，`pnpm-lock.yaml` 的 workspace 路径随之更新。
+6. **文档**：包 README（必须）、本文件 §3.4 子包表、[文档站请求签名 SDK 页](../../../apps/docs/src/zh-CN/content/shared/sign-sdk.md)
+   同族页面、[架构页](../../../apps/docs/src/zh-CN/content/monorepo/architecture.md)目录树 /
+   包表、[knip 文档](../../../apps/docs/src/zh-CN/content/monorepo/knip.md) 等活文档；跑
+   `pnpm walnut lint:docs-refs` / `lint:doc-ts` / `lint:adr` 与 `pnpm walnut format:check`。
+   `check-doc-refs.ts` 的 `ALLOWED_MISSING_PACKAGES` **只**用于「文档先于包落地」的窗口，包落地后
+   应删除对应豁免。
+7. **`tsconfig`**：子包 `extends: "@walnut/tsconfig/ts.json"`，`devDependencies` 加 `@walnut/tsconfig`。
+
+## 5. 后续 SDK 的放置约定（认证 / 日志，未创建）
+
+- **认证 / 会话编排**：落 `sdk/auth`（建议目录；包名以路线图拍板为准 —— 现有候选是 `auth-flow`，若改为
+  `-sdk` 后缀则包名为 auth-sdk）。密钥 / 会话的「单飞签发 + 缓存」可作为端口编排放进来，
+  但具体存储实现（wxStorage / Keystore / localStorage）与 signKey 生命周期策略**仍留端**；
+  `@walnut/sign-sdk` 不因此改包名或挪位置，认证 SDK 可按需依赖它。
+- **日志 / 可观测**：纯核心落 `sdk/logging`（候选包名 `logging`）；浏览器 / WebView 适配仍归
+  `packages/platform-web`（候选 `logging-web`），不属本组；隐私 / 脱敏 / 采集边界按
+  [日志与可观测 SDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/logging-sdk.md) 的 L1 结论走。
+- **落地时要同步的预留项**（按最终包名）：
+  - `pnpm-workspace.yaml`：无需新增 glob（`packages/platform-any/sdk/*` 已覆盖）；只需把包名加进
+    `versioning.fixed`。
+  - `tooling/commitlint-config/index.ts` 的 `SCOPES`：加最终包名的 scope 段（候选：`auth-flow` /
+    `logging`；若命名改为 `-sdk` 后缀则是 `auth-sdk` / `session-sdk` / `log-sdk` —— 以落地时的
+    `package.json` 为准）。
+  - `tooling/release/src/release/attribution.ts` 的 `SCOPE_TO_PACKAGE`：加最终 scope 到真实包名的映射。
+  - `knip.config.ts` 的 `workspaces` 加 `'packages/platform-any/sdk/<dir>'`；`turbo.json` tags 用
+    `kind-lib` + `platform-any`。
+  - 本轮**刻意没有**在 commitlint / attribution 里预占 `auth-sdk` / `session-sdk` 等幽灵 scope：
+    attribution 的 `SCOPE_TO_PACKAGE` 值必须是真实包（单测钉住），且路线图候选名尚未拍板；预留空
+    scope 只会让提交看起来像「包已存在」。
+- **不要放进来**：风控 SDK（ADR 0051：不立项，服务端判定）、通用 `AuthClient` 大框架、transport /
+  storage 抽象统一、`@walnut/http` 的拦截器策略。
+
+## 6. 相关
+
+- [sign 子包](./sign/README.md)（`@walnut/sign-sdk`）
+- [请求签名 SDK（文档站）](../../../apps/docs/src/zh-CN/content/shared/sign-sdk.md)
+- [四端客户端 JSSDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/client-sdk.md) ·
+  [日志与可观测 SDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/logging-sdk.md)
+- [ADR 0051：客户端 SDK 的认证 / 日志下沉边界](../../../apps/docs/src/zh-CN/content/adr/0051-client-sdk-auth-and-logging-boundaries.md)
+- [UI 目录组容器（形态先例）](../../platform-web/ui/README.md)
+- [platform-any 名录](../../../README.md)（仓库根目录树）

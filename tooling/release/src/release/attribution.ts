@@ -31,6 +31,8 @@ export const SCOPE_TO_PACKAGE: Record<string, string> = {
   utils: '@walnut/utils',
   contract: '@walnut/contract',
   types: '@walnut/types',
+  // 请求签名 SDK 在 SDK 目录组容器 `packages/platform-any/sdk/sign` 下；归属由路径最长前缀命中，
+  // 这条 scope 兜底只给「改了 manifest 之外的仓库级文件但写了 sign-sdk scope」用。
   'sign-sdk': '@walnut/sign-sdk',
   // platform-web
   client: '@walnut/client',

@@ -819,7 +819,7 @@ export const COMMANDS: readonly Command[] = [
     id: 'knip:packages',
     group: '依赖',
     label: '只扫 packages / tooling 两组（knip --workspace）',
-    why: '大仓整跑很慢；改共享包时缩到这两组。packages 要同时给两级与三级 glob：UI 组子包在 `packages/platform-web/ui/*`，只写 `packages/*/*` 会把 @walnut/ui-* 整块漏出扫描面。',
+    why: '大仓整跑很慢；改共享包时缩到这两组。packages 要同时给两级与三级 glob：UI 组子包在 `packages/platform-web/ui/*`、SDK 组子包在 `packages/platform-any/sdk/*`，只写 `packages/*/*` 会把 @walnut/ui-* 与 @walnut/sign-sdk 整块漏出扫描面。',
     argv: [
       'exec',
       'cross-env',

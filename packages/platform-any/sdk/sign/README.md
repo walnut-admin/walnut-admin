@@ -1,13 +1,14 @@
 # `@walnut/sign-sdk`
 
 > 前端请求签名 JS SDK：把「签名原文规范化 → HMAC-SHA256 → 协议头」收口成一份多端可用的纯 TS 实现。
-> 2026-12-19 起作为四端客户端 JSSDK 的**签名试点**落地（[ADR 0051](../../../apps/docs/src/zh-CN/content/adr/0051-client-sdk-auth-and-logging-boundaries.md) 的实现进展，
-> 边界仍以 [ADR 0026](../../../apps/docs/src/zh-CN/content/adr/0026-shared-sign-raw-across-frontend-and-backend.md) 的 wire 同源为底线）。
-> 文档站入口：[共享能力 · 请求签名 SDK](../../../apps/docs/src/zh-CN/content/shared/sign-sdk.md)。
+> 2026-12-19 起作为四端客户端 JSSDK 的**签名试点**落地（[ADR 0051](../../../../apps/docs/src/zh-CN/content/adr/0051-client-sdk-auth-and-logging-boundaries.md) 的实现进展，
+> 边界仍以 [ADR 0026](../../../../apps/docs/src/zh-CN/content/adr/0026-shared-sign-raw-across-frontend-and-backend.md) 的 wire 同源为底线）。
+> 文档站入口：[共享能力 · 请求签名 SDK](../../../../apps/docs/src/zh-CN/content/shared/sign-sdk.md)。
+> 2026-12-19 起迁入 [SDK 目录组容器](../README.md)（`packages/platform-any/sdk/`）；**包名 `@walnut/sign-sdk` 与消费方均不变**。
 
 |               |                                                                                                                                                                                                  |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 目录          | `packages/platform-any/sign-sdk`                                                                                                                                                                 |
+| 目录          | `packages/platform-any/sdk/sign`（[SDK 目录组容器](../README.md)子包）                                                                                                                           |
 | 包名 / 版本   | `@walnut/sign-sdk` · `0.2.8`（private，随仓库单一 fixed 组发版，不单独升版本）                                                                                                                   |
 | 平台 / 运行时 | `platform: any` · `type: sdk` · `runtime: web-crypto`（WebCrypto 优先，缺失 / 抛错时回落纯 JS HMAC）                                                                                             |
 | 消费方式      | 双模：`exports` 的 `source` / `types` 指向 `src`（TS / Vite source 条件直接消费）；`import` / `require` 指向 `dist`（tsdown 产物）；另有单文件 IIFE + 单行混淆产物供浏览器 / 外部端 / 小程序加载 |
@@ -155,7 +156,7 @@ const syncHeaders = buildNativeSignHeadersSync({
 ### 浏览器 / 外部端 / 小程序：单文件 IIFE
 
 ```html
-<!-- 文件来自 packages/platform-any/sign-sdk/dist/walnut-sign-sdk.min.js（gitignored，构建后存在） -->
+<!-- 文件来自 packages/platform-any/sdk/sign/dist/walnut-sign-sdk.min.js（gitignored，构建后存在） -->
 <script src="/static/walnut-sign-sdk.min.js"></script>
 <script>
   const { buildNativeSignHeaders, buildNativeSignHeadersSync } = globalThis.WalnutSignSdk
@@ -288,9 +289,10 @@ tsdown 的能力边界：**能出 IIFE（`format: 'iife'` + `globalName`），�
 
 ## 相关
 
-- [ADR 0026 签名原文跨端统一](../../../apps/docs/src/zh-CN/content/adr/0026-shared-sign-raw-across-frontend-and-backend.md)
-- [ADR 0051 客户端 SDK 下沉边界（Implementation Progress）](../../../apps/docs/src/zh-CN/content/adr/0051-client-sdk-auth-and-logging-boundaries.md)
-- [共享能力 · 请求签名 SDK（文档站）](../../../apps/docs/src/zh-CN/content/shared/sign-sdk.md)
-- [四端客户端 JSSDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/client-sdk.md)
-- [服务端 SignGuard](../../../apps/server/libs/guards/src/guards/sign.guard.ts) ｜ [契约 RequestHeaders](../../../packages/platform-any/contract/src/http.ts)
-- [签名原文真源](../../../packages/platform-any/utils-core/src/sign-raw.ts) ｜ [HTTP 机制层](../http/README.md)
+- [ADR 0026 签名原文跨端统一](../../../../apps/docs/src/zh-CN/content/adr/0026-shared-sign-raw-across-frontend-and-backend.md)
+- [ADR 0051 客户端 SDK 下沉边界（Implementation Progress）](../../../../apps/docs/src/zh-CN/content/adr/0051-client-sdk-auth-and-logging-boundaries.md)
+- [共享能力 · 请求签名 SDK（文档站）](../../../../apps/docs/src/zh-CN/content/shared/sign-sdk.md)
+- [四端客户端 JSSDK 路线图](../../../../apps/docs/src/zh-CN/content/roadmap/client-sdk.md)
+- [SDK 目录组容器](../README.md)
+- [服务端 SignGuard](../../../../apps/server/libs/guards/src/guards/sign.guard.ts) ｜ [契约 RequestHeaders](../../contract/src/http.ts)
+- [签名原文真源](../../utils-core/src/sign-raw.ts) ｜ [HTTP 机制层](../../http/README.md)

@@ -19,7 +19,7 @@
 
 ## Monorepo Structure
 
-15 个 workspace 包，按**目录组**分成 apps / platform-any / platform-web / generated / tooling 五组（**包数以 `pnpm-workspace.yaml` 的 `packages` 字段为判据**，分组以目录结构为判据 —— 这里刻意不写每组的个数），同属 `pnpm-workspace.yaml` 的单一 `versioning.fixed` 组：
+workspace 包按**目录组**分成 apps / platform-any / platform-web / generated / tooling 五组（**包数以 `pnpm-workspace.yaml` 的 `packages` 字段为判据**，分组以目录结构为判据 —— 这里刻意不写每组的个数），同属 `pnpm-workspace.yaml` 的单一 `versioning.fixed` 组：
 
 ```
 walnut-admin/
@@ -32,7 +32,8 @@ walnut-admin/
 │   │   ├── contract/    @walnut/contract   — 类型与常量（响应码、枚举、分页、路由契约）
 │   │   ├── types/       @walnut/types      — 纯类型声明（只有前端消费）
 │   │   ├── utils-core/  @walnut/utils      — 两端同源的纯函数（签名原文、对象扁平化）
-│   │   └── sign-sdk/    @walnut/sign-sdk   — 请求签名 JS SDK（多端 ESM/CJS + 单文件 IIFE）
+│   │   └── sdk/                            — SDK 目录组容器（无 package.json；后续认证 / 日志 SDK 同形）
+│   │       └── sign/    @walnut/sign-sdk   — 请求签名 JS SDK（多端 ESM/CJS + 单文件 IIFE）
 │   ├── platform-web/                — 浏览器 / Vue（源码直消费，不构建）
 │   │   ├── client/      @walnut/client     — 浏览器工具 + Vue composables + store 工厂
 │   │   └── http/        @walnut/http       — HTTP 客户端框架（实例 + 适配器）

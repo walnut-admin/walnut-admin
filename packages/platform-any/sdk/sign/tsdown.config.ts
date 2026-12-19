@@ -11,8 +11,9 @@ import { defineConfig } from 'tsdown'
 const root = import.meta.dirname
 
 const alias = {
-  '@walnut/utils/sign-raw': resolve(root, '../utils-core/src/sign-raw.ts'),
-  '@walnut/contract/http': resolve(root, '../contract/src/http.ts'),
+  // 本包在目录组容器内（`packages/platform-any/sdk/sign`），依赖仍是 platform-any 下一级。
+  '@walnut/utils/sign-raw': resolve(root, '../../utils-core/src/sign-raw.ts'),
+  '@walnut/contract/http': resolve(root, '../../contract/src/http.ts'),
 }
 
 const shared = {
