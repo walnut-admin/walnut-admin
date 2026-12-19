@@ -76,6 +76,7 @@ export type {
   V1KeyMaterial,
   V1RequestEnvelope,
   V1ResponseEnvelope,
+  V1ResponsePrivateKey,
 } from './v1'
 
 export type { CipherEnvelope, CipherResponseEnvelope } from '@walnut/contract/crypto-wire'

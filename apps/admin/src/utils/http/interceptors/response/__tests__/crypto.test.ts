@@ -12,8 +12,10 @@ import {
   base64ToUint8Array,
   uint8ArrayToBase64,
 } from '@walnut/client/browser/crypto/transformer'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { generateRsaOaepKeyPair } from '@walnut/crypto-sdk'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { decryptResponseValue, ResponseDecryptError } from '../crypto'
+import { withResponseDecryptKeys } from '../decrypt-key-override'
 
 /**
  * 响应字段解密的失败语义（fail-closed）。
@@ -23,11 +25,23 @@ import { decryptResponseValue, ResponseDecryptError } from '../crypto'
  * 信封（与 server 同 wire），只替换私钥来源（store getter）；不含任何真实密钥。
  */
 
-const mockState = vi.hoisted(() => ({ clientPrivKey: '' }))
+const mockState = vi.hoisted(() => ({
+  clientPrivKey: '',
+  responseKeys: null as null | Array<CryptoKey | string>,
+  refresh: null as null | (() => Promise<void>),
+}))
 
 vi.mock('@/store/modules/app/app-security', () => ({
   useAppStoreSecurity: () => ({
-    getClientPrivKey: mockState.clientPrivKey,
+    get getClientPrivKey() {
+      return mockState.clientPrivKey
+    },
+    get getClientResponsePrivateKeys() {
+      return mockState.responseKeys
+    },
+    async refreshDeviceRsaKeyPairFromStorage() {
+      if (mockState.refresh) await mockState.refresh()
+    },
   }),
 }))
 
@@ -42,6 +56,7 @@ let clientKeyPair: CryptoKeyPair
 let otherKeyPair: CryptoKeyPair
 let clientPrivPem = ''
 let otherPrivPem = ''
+let nonExtractablePair: { publicKey: CryptoKey; privateKey: CryptoKey }
 
 /**
  * 与服务端 `encryptResponseValueWithClientRsaPubKey` 同形态：
@@ -104,11 +119,21 @@ beforeAll(async () => {
   otherKeyPair = await generateRsaOaepKeyPairCore()
   clientPrivPem = await exportKeyToPEM(clientKeyPair.privateKey, 'private')
   otherPrivPem = await exportKeyToPEM(otherKeyPair.privateKey, 'private')
+  nonExtractablePair = await generateRsaOaepKeyPair({ extractable: false })
 })
 
 beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto)
   mockState.clientPrivKey = clientPrivPem
+  mockState.responseKeys = null
+  mockState.refresh = null
+})
+
+// 共享 vitest worker（isolate:false）：doUnmock + resetModules 防止本文件的 app-security mock
+// 污染后续测试文件（曾导致 session-ensure-sign-material 3 例失败）。
+afterAll(() => {
+  vi.doUnmock('@/store/modules/app/app-security')
+  vi.resetModules()
 })
 
 describe('decryptResponseValue：成功路径保持', () => {
@@ -182,5 +207,68 @@ describe('decryptResponseValue：失败必须 fail-closed（不再吞成 null）
 
     const error = await captureDecryptError(decryptResponseValue(encoded), 'aes')
     expect(error.stage).toBe('aes')
+  })
+})
+
+describe('decryptResponseValue：Phase B 双读（v2 non-extractable 优先 / 旧 PEM 兜底）', () => {
+  it('新装只用不可导出 CryptoKey 解开新公钥响应；exportKey 被拒', async () => {
+    mockState.clientPrivKey = ''
+    mockState.responseKeys = [nonExtractablePair.privateKey]
+    await expect(
+      globalThis.crypto.subtle.exportKey('pkcs8', nonExtractablePair.privateKey),
+    ).rejects.toThrow()
+
+    const { encoded } = await buildEncryptedEnvelope(
+      nonExtractablePair.publicKey,
+      'v2-new-install-response',
+    )
+    await expect(decryptResponseValue(encoded)).resolves.toBe('v2-new-install-response')
+  })
+
+  it('双读：新公钥响应由 v2 解；旧公钥在途响应由旧 PEM 兜底', async () => {
+    mockState.responseKeys = [nonExtractablePair.privateKey, clientPrivPem]
+
+    const newEnvelope = await buildEncryptedEnvelope(
+      nonExtractablePair.publicKey,
+      'v2-new-key-response',
+    )
+    await expect(decryptResponseValue(newEnvelope.encoded)).resolves.toBe('v2-new-key-response')
+
+    // 服务端仍用旧公钥加密（迁移前在途响应 / 服务端尚未切新 key）：新 CryptoKey 失败 → 旧 PEM 兜底。
+    const oldEnvelope = await buildEncryptedEnvelope(clientKeyPair.publicKey, 'legacy-fallback')
+    await expect(decryptResponseValue(oldEnvelope.encoded)).resolves.toBe('legacy-fallback')
+  })
+
+  it('老标签读时收敛：首轮只有旧 PEM 失败 → refresh 读到新槽位 → 用新 CryptoKey 重试成功', async () => {
+    mockState.clientPrivKey = clientPrivPem
+    mockState.responseKeys = [clientPrivPem]
+    let refreshCalls = 0
+    mockState.refresh = async () => {
+      refreshCalls += 1
+      mockState.responseKeys = [nonExtractablePair.privateKey, clientPrivPem]
+    }
+
+    const { encoded } = await buildEncryptedEnvelope(
+      nonExtractablePair.publicKey,
+      'adopted-after-refresh',
+    )
+    await expect(decryptResponseValue(encoded)).resolves.toBe('adopted-after-refresh')
+    expect(refreshCalls).toBe(1)
+  })
+
+  it('withResponseDecryptKeys 限制单把旧 PEM 时不会用 v2 兜底成功（迁移验证语义）', async () => {
+    mockState.responseKeys = [nonExtractablePair.privateKey, clientPrivPem]
+    const { encoded } = await buildEncryptedEnvelope(
+      nonExtractablePair.publicKey,
+      'v2-only-response',
+    )
+
+    const error = await withResponseDecryptKeys([clientPrivPem], () =>
+      captureDecryptError(decryptResponseValue(encoded), 'rsa'),
+    )
+    expect(error.stage).toBe('rsa')
+
+    // 同一信封在正常双读下可解（确认上面失败仅因显式限制，不是信封问题）。
+    await expect(decryptResponseValue(encoded)).resolves.toBe('v2-only-response')
   })
 })

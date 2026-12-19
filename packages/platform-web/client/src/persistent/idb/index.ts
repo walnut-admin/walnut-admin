@@ -56,6 +56,15 @@ function getDb(): Promise<IDBPDatabase> {
 }
 
 /**
+ * 共享的 `vault` IDB 连接（供持久化 non-extractable CryptoKey 句柄的槽位使用）。
+ * 不改变 DB version / object store：设备 RSA 密钥对记录是 `keyStore` 里的新 key
+ * （`rsa-key-pair-v2`），避免旧标签仍打开 v1 时 versionchange 阻塞升级。
+ */
+export async function getVaultDatabase(): Promise<IDBPDatabase> {
+  return await getDb()
+}
+
+/**
  * IndexedDB 上的 `WebVaultKeyringPort`。所有读改写都在一个 readwrite 事务内二次检查，
  * 因此「两标签同时首启 / 同时 rotate」只有一个候选能落库（另一个按 CAS 失败重读）。
  */
