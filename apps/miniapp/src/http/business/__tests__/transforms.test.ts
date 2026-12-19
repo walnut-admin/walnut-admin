@@ -13,7 +13,11 @@ import {
 } from '@walnut/crypto-sdk'
 import { createPureJsRsaProvider } from '@walnut/crypto-sdk/rsa-purejs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearCachedServerRsaPubKey } from '../transforms'
+import {
+  clearCachedServerRsaPubKey,
+  createMiniAppTransforms as createTransforms,
+  createServerRsaPubKeyLoader,
+} from '../transforms'
 
 /**
  * 字段加密 transforms 单测（v1 信封 + 40011/40012 自愈）：
@@ -21,7 +25,7 @@ import { clearCachedServerRsaPubKey } from '../transforms'
  * - afterSuccess 用设备 RSA 私钥解 v1 响应信封；
  * - 40011 清/重取 server 公钥；40012 重新 PoP 登记；40012 由 `/sign/aes-key` 嵌套请求走
  *   runtime 的 crypto replay（预算 1）。
- * 设备端口 / 重新登记用 vi.mock 注入（不跑真实 keygen）；RSA/AES 用真实纯 JS / WebCrypto 对拍。
+ * 设备端口 / 重新登记用依赖注入替身（不跑真实 keygen）；RSA/AES 用真实纯 JS / WebCrypto 对拍。
  */
 
 const hoisted = vi.hoisted(() => ({
@@ -32,20 +36,22 @@ const hoisted = vi.hoisted(() => ({
   ),
 }))
 
-vi.mock('@/utils/device-rsa', () => ({
-  getDeviceRsaProvider: () => hoisted.provider,
-  fillDeviceRandomBytes: async (length: number) => {
-    const { randomBytes: nodeRandomBytes } = await import('node:crypto')
-    return new Uint8Array(nodeRandomBytes(length))
-  },
-  ensureDeviceRsa: async () => hoisted.session,
-}))
-
-vi.mock('@/api/sign-handshake', () => ({
-  recoverDeviceRegistration: () => hoisted.recoverDeviceRegistration(),
-}))
-
-const { createMiniAppTransforms, createServerRsaPubKeyLoader } = await import('../transforms')
+/**
+ * 依赖注入替身（isolate:false 下 vi.mock 是共享的、会随文件顺序失效；按 vitest-config
+ * 指引改由 `createMiniAppTransforms(deps)` 注入真实端口；真实 `device-rsa` 模块不再被 mock）。
+ */
+function createMiniAppTransforms(deps: { getServerRsaPubKey: () => Promise<string> }) {
+  return createTransforms({
+    ...deps,
+    getDeviceRsaProvider: () => hoisted.provider as never,
+    fillDeviceRandomBytes: async (length: number) => {
+      const { randomBytes: nodeRandomBytes } = await import('node:crypto')
+      return new Uint8Array(nodeRandomBytes(length))
+    },
+    ensureDeviceRsa: async () => hoisted.session as never,
+    recoverDeviceRegistration: () => hoisted.recoverDeviceRegistration(),
+  })
+}
 
 function state() {
   return {

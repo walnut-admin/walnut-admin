@@ -68,6 +68,11 @@ function writePath(root: Record<string, unknown>, path: string, value: unknown):
 export interface MiniAppTransformsDeps {
   /** GET `/security/rsa/public-key`（经同一 request runtime，sign-free）；可注入测试替身。 */
   getServerRsaPubKey: () => Promise<string>
+  /** 可选测试注入（isolate:false 下不依赖 vi.mock；默认用真实设备端口 / 重新登记）。 */
+  getDeviceRsaProvider?: typeof getDeviceRsaProvider
+  fillDeviceRandomBytes?: typeof fillDeviceRandomBytes
+  ensureDeviceRsa?: typeof ensureDeviceRsa
+  recoverDeviceRegistration?: typeof recoverDeviceRegistration
 }
 
 /** 默认 server 公钥来源：axios GET（SIGN_FREE + auth auto，带 AT / deviceId）。 */
@@ -89,6 +94,10 @@ export function clearCachedServerRsaPubKey(): void {
 }
 
 export function createMiniAppTransforms(deps: MiniAppTransformsDeps): RequestTransforms {
+  const getProvider = deps.getDeviceRsaProvider ?? getDeviceRsaProvider
+  const fillRandomBytes = deps.fillDeviceRandomBytes ?? fillDeviceRandomBytes
+  const ensureDevice = deps.ensureDeviceRsa ?? ensureDeviceRsa
+  const recoverRegistration = deps.recoverDeviceRegistration ?? recoverDeviceRegistration
   return {
     async beforeSign(draft: RequestDraft, state: RequestState): Promise<void> {
       const keys = keyList(cryptoFlags(draft.source)._autoEncryptRequestData)
@@ -104,7 +113,7 @@ export function createMiniAppTransforms(deps: MiniAppTransformsDeps): RequestTra
       const plainBody = cloneJson(draft.data) as Record<string, unknown>
       state.plainBody = plainBody
       const body = cloneJson(plainBody)
-      const provider = getDeviceRsaProvider()
+      const provider = getProvider()
       const publicKeyPem = await deps.getServerRsaPubKey()
 
       let changed = false
@@ -112,12 +121,7 @@ export function createMiniAppTransforms(deps: MiniAppTransformsDeps): RequestTra
         const plain = readPath(body, key)
         // 缺键 / null / 空串不加密（与 admin 同条件：锁屏 prefs 等可能不带字段）。
         if (typeof plain === 'string' && plain !== '') {
-          const cipher = await encryptV1RequestField(
-            plain,
-            publicKeyPem,
-            provider,
-            fillDeviceRandomBytes,
-          )
+          const cipher = await encryptV1RequestField(plain, publicKeyPem, provider, fillRandomBytes)
           writePath(body, key, cipher)
           changed = true
         }
@@ -129,7 +133,7 @@ export function createMiniAppTransforms(deps: MiniAppTransformsDeps): RequestTra
       const keys = keyList(cryptoFlags(context.source)._autoDecryptResponseData)
       if (keys.length === 0 || data === null || typeof data !== 'object') return data
 
-      const session = await ensureDeviceRsa()
+      const session = await ensureDevice()
       const output = cloneJson(data) as Record<string, unknown>
       for (const key of keys) {
         const value = readPath(output, key)
@@ -162,7 +166,7 @@ export function createMiniAppTransforms(deps: MiniAppTransformsDeps): RequestTra
       if (error.code === 40012) {
         // server 丢了客户端公钥 → 重新 PoP 登记；重放后签名用同一 aesKey（若 server 也丢了
         // aesKey 会 40113 → sign 通道重取）。预算由 runtime 的 crypto/sign 各 1 控制。
-        await recoverDeviceRegistration()
+        await recoverRegistration()
         return true
       }
       return false
