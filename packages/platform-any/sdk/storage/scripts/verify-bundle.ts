@@ -51,7 +51,6 @@ const PUBLIC_APIS = [
   'assertKeyringState',
   'Keyring',
   'zeroizeBytes',
-  'decryptLegacyValue',
   'assertKid',
   'assertNamespace',
   'assertRecordKey',
@@ -72,9 +71,6 @@ const PUBLIC_APIS = [
   'STORAGE_RECORD_VERSION',
   'STORAGE_TAG_BYTES',
   'SecureVault',
-  'createNonExtractableVaultKey',
-  'openWebStorageVault',
-  'WebStorageVault',
 ] as const
 
 const NAMESPACE = 'walnut-verify'

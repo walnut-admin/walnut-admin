@@ -1,5 +1,14 @@
 import { CryptoError } from './errors'
 
+/**
+ * Cross-realm-safe Uint8Array check (VM / iframe / worker arrays still pass the
+ * strict runtime type gate; strings/numbers/null/ArrayBuffer/DataView do not).
+ */
+export function isUint8Array(value: unknown): value is Uint8Array {
+  if (value instanceof Uint8Array) return true
+  return ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === '[object Uint8Array]'
+}
+
 /** Byte array that always owns an `ArrayBuffer` (accepted by WebCrypto). */
 export type Bytes = Uint8Array<ArrayBuffer>
 

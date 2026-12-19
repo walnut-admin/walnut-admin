@@ -3,7 +3,7 @@ import type { Bytes } from './encoding'
 import type { CryptoProviderInput } from './provider'
 import { AES_GCM_WIRE } from '@walnut/contract/crypto-wire'
 import { aesGcmDecrypt, aesGcmEncrypt, exportAesKeyToRaw, generateAes256Key } from './aes-gcm'
-import { base64ToBytes, bytesToBase64, bytesToUtf8, concatBytes, utf8ToBytes } from './encoding'
+import { base64ToBytes, bytesToBase64, bytesToUtf8, concatBytes, isUint8Array, utf8ToBytes } from './encoding'
 import { CryptoError } from './errors'
 import { resolveCryptoProvider } from './provider'
 import { rsaOaepDecrypt, rsaOaepEncrypt } from './rsa-oaep'
@@ -213,7 +213,7 @@ export function decodeV1ResponseEnvelope(encoded: string): CipherResponseEnvelop
 }
 
 function splitKeyBlob(blob: Uint8Array): V1KeyMaterial {
-  if (!(blob instanceof Uint8Array) || blob.length !== V1_KEY_BLOB_BYTES) {
+  if (!(isUint8Array(blob)) || blob.length !== V1_KEY_BLOB_BYTES) {
     throw new CryptoError('decrypt-failed', { stage: 'aes' })
   }
   const keyEnd = AES_GCM_WIRE.KEY_LENGTH
@@ -235,11 +235,11 @@ export async function wrapV1KeyMaterial(
   options: V1CryptoOptions = {},
 ): Promise<string> {
   if (
-    !(material.key instanceof Uint8Array) ||
+    !(isUint8Array(material.key)) ||
     material.key.length !== AES_GCM_WIRE.KEY_LENGTH ||
-    !(material.iv instanceof Uint8Array) ||
+    !(isUint8Array(material.iv)) ||
     material.iv.length !== AES_GCM_WIRE.IV_LENGTH ||
-    !(material.tag instanceof Uint8Array) ||
+    !(isUint8Array(material.tag)) ||
     material.tag.length !== AES_GCM_WIRE.TAG_LENGTH
   ) {
     throw invalid('aes')
@@ -293,7 +293,7 @@ async function sealV1EnvelopeInternal(
   try {
     if (overrides.key !== undefined) {
       if (
-        !(overrides.key instanceof Uint8Array) ||
+        !(isUint8Array(overrides.key)) ||
         overrides.key.length !== AES_GCM_WIRE.KEY_LENGTH
       ) {
         throw invalid('aes')
@@ -346,10 +346,10 @@ export async function sealV1EnvelopeForKAT(
   input: SealV1EnvelopeKatInput,
 ): Promise<CipherEnvelope> {
   if (typeof input !== 'object' || input === null) throw invalid('aes')
-  if (!(input.key instanceof Uint8Array) || input.key.length !== AES_GCM_WIRE.KEY_LENGTH) {
+  if (!(isUint8Array(input.key)) || input.key.length !== AES_GCM_WIRE.KEY_LENGTH) {
     throw invalid('aes')
   }
-  if (!(input.iv instanceof Uint8Array) || input.iv.length !== AES_GCM_WIRE.IV_LENGTH) {
+  if (!(isUint8Array(input.iv)) || input.iv.length !== AES_GCM_WIRE.IV_LENGTH) {
     throw invalid('aes')
   }
   return sealV1EnvelopeInternal(input, { key: input.key, iv: input.iv })

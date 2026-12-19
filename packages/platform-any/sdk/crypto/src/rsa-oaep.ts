@@ -1,6 +1,6 @@
 import type { Bytes } from './encoding'
 import type { CryptoProvider, CryptoProviderInput } from './provider'
-import { base64ToBytes, bytesToBase64, utf8ToBytes } from './encoding'
+import { base64ToBytes, bytesToBase64, isUint8Array, utf8ToBytes } from './encoding'
 import { CryptoError, isCryptoError } from './errors'
 import { assertSubtleMethod, resolveCryptoProvider } from './provider'
 
@@ -276,7 +276,7 @@ export async function generateRsaOaepKeyPairPem(
  */
 function normalizeRsaPlaintext(plaintext: string | Uint8Array): Bytes {
   if (typeof plaintext === 'string') return utf8ToBytes(plaintext)
-  if (plaintext instanceof Uint8Array) return new Uint8Array(plaintext)
+  if (isUint8Array(plaintext)) return new Uint8Array(plaintext)
   throw new CryptoError('invalid-input', { stage: 'rsa' })
 }
 
@@ -330,7 +330,7 @@ export async function rsaOaepDecrypt(
   const algorithm = assertRsaOaepKey(key, 'private')
   assertSubtleMethod(provider, 'decrypt')
 
-  if (!(ciphertext instanceof Uint8Array) || ciphertext.length === 0) {
+  if (!(isUint8Array(ciphertext)) || ciphertext.length === 0) {
     throw new CryptoError('invalid-input', { stage: 'rsa' })
   }
 

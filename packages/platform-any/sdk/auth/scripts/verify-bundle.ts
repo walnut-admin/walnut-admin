@@ -6,7 +6,7 @@
  *    TextEncoder/crypto）后跑最小会话场景。
  * 3. 同行为：createAuthClient（login / 并发 refresh 单飞 / clearSession 清理与 version / 事件 / step-up）
  *    与 createSingleFlight（复用 / invalidate / generation / flush）在 ESM dist 与 VM IIFE 上观测一致；
- *    另测 createNoopLock / isRotateRaceError / decodeJwtPayload。读数写 dist/auth-sdk-artifacts.json。
+ *    另测 createNoopLock / decodeJwtPayload。读数写 dist/auth-sdk-artifacts.json。
  */
 import { Buffer } from 'node:buffer'
 import { webcrypto } from 'node:crypto'
@@ -78,7 +78,6 @@ interface AuthModule {
   createSingleFlight: <T>() => SingleFlightLike<T>
   createStepUpTracker: (options: Record<string, unknown>) => StepUpTrackerLike
   createNoopLock: () => { runExclusive: <T>(task: () => Promise<T>) => Promise<T> }
-  isRotateRaceError: (error: unknown) => boolean
   decodeJwtPayload: (token: string) => Record<string, unknown> | null
   AuthSessionError: new (...args: never[]) => Error
 }
@@ -86,7 +85,6 @@ interface AuthModule {
 const PUBLIC_APIS = [
   'createAuthClient',
   'createNoopLock',
-  'isRotateRaceError',
   'toSessionPort',
   'buildAuthSessionView',
   'decodeJwtPayload',
@@ -291,10 +289,8 @@ async function runScenario(api: AuthModule): Promise<Record<string, unknown>> {
     return 'C'
   })
 
-  // 无锁端口与 40102-rotate 判定小向量。
+  // 无锁端口与 JWT 解码小向量（40102-rotate 判定已上移到 @walnut/request 业务层）。
   const noopLockResult = await api.createNoopLock().runExclusive(async () => 42)
-  const rotateRace = api.isRotateRaceError({ code: 40102, meta: { revokeReason: 'rotate' } })
-  const otherError = api.isRotateRaceError({ code: 40101 })
   const decoded = api.decodeJwtPayload(LOGIN_JWT)
 
   return {
@@ -352,8 +348,6 @@ async function runScenario(api: AuthModule): Promise<Record<string, unknown>> {
     },
     helpers: {
       noopLockResult,
-      rotateRace,
-      otherError,
       decodedSid: decoded?.sid ?? null,
       decodedUserName: decoded?.userName ?? null,
       decodedClientType: decoded?.ct ?? null,
@@ -575,12 +569,10 @@ async function main(): Promise<void> {
   )
   v.check(
     helpers.noopLockResult === 42 &&
-      helpers.rotateRace === true &&
-      helpers.otherError === false &&
       helpers.decodedSid === 'sid-1' &&
       helpers.decodedUserName === 'tester' &&
       helpers.decodedClientType === CLIENT,
-    'createNoopLock / isRotateRaceError / decodeJwtPayload 最小向量正确',
+    'createNoopLock / decodeJwtPayload 最小向量正确',
   )
 
   // ---------- 4. 读数 ----------
