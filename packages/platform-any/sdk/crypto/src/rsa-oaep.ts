@@ -330,7 +330,7 @@ export async function rsaOaepDecrypt(
   const algorithm = assertRsaOaepKey(key, 'private')
   assertSubtleMethod(provider, 'decrypt')
 
-  if (!(isUint8Array(ciphertext)) || ciphertext.length === 0) {
+  if (!isUint8Array(ciphertext) || ciphertext.length === 0) {
     throw new CryptoError('invalid-input', { stage: 'rsa' })
   }
 

@@ -1,5 +1,5 @@
-import { CryptoError } from './errors'
 import { isUint8Array } from './encoding'
+import { CryptoError } from './errors'
 
 /**
  * Minimal structural WebCrypto provider.
@@ -84,7 +84,7 @@ export function randomBytes(
   // non-mutating provider only when it returns a correct-length fresh buffer;
   // never silently return `bytes` when it may still be all zeros.
   if (filled === bytes) return bytes
-  if (!(isUint8Array(filled)) || filled.length !== length) {
+  if (!isUint8Array(filled) || filled.length !== length) {
     throw new CryptoError('unsupported')
   }
   return new Uint8Array(filled)

@@ -456,7 +456,9 @@ describe('v1 hardening: strict inputs, KAT gate, typed open errors (audit P2-2/P
 
   it('rejects null / undefined / number plaintext instead of sealing an empty string', async () => {
     for (const badPlaintext of [null, undefined, 7, true, [1, 2], {}]) {
-      const fieldError = await captureError(encryptRequestField(badPlaintext as never, server.publicKey))
+      const fieldError = await captureError(
+        encryptRequestField(badPlaintext as never, server.publicKey),
+      )
       expect(fieldError.code, String(badPlaintext)).toBe('invalid-input')
       expect(fieldError.stage).toBe('aes')
 
@@ -470,7 +472,12 @@ describe('v1 hardening: strict inputs, KAT gate, typed open errors (audit P2-2/P
       expect(envelopeError.stage).toBe('aes')
     }
     // Empty string remains a valid plaintext.
-    expect(await openV1Envelope(decodeV1RequestEnvelope(await encryptRequestField('', server.publicKey)), server.privateKey)).toBe('')
+    expect(
+      await openV1Envelope(
+        decodeV1RequestEnvelope(await encryptRequestField('', server.publicKey)),
+        server.privateKey,
+      ),
+    ).toBe('')
   })
 
   it('openV1Envelope(null / undefined / primitive / array) is a typed parse error, not TypeError', async () => {

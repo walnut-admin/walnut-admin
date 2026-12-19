@@ -152,7 +152,7 @@ export async function importAesGcmKey(
   rawKey: Uint8Array,
   options: GenerateAes256KeyOptions = {},
 ): Promise<CryptoKey> {
-  if (!(isUint8Array(rawKey)) || rawKey.length !== AES_GCM_WIRE.KEY_LENGTH) {
+  if (!isUint8Array(rawKey) || rawKey.length !== AES_GCM_WIRE.KEY_LENGTH) {
     throw new CryptoError('invalid-input', { stage: 'aes' })
   }
   const provider = resolveCryptoProvider(options.crypto)
@@ -223,11 +223,7 @@ export async function aesGcmDecrypt(input: AesGcmDecryptInput): Promise<Bytes> {
   const key = await resolveAesKey(input.key, provider)
   assertSubtleMethod(provider, 'decrypt')
 
-  if (
-    !(isUint8Array(input.iv)) ||
-    !(isUint8Array(input.ct)) ||
-    !(isUint8Array(input.tag))
-  ) {
+  if (!isUint8Array(input.iv) || !isUint8Array(input.ct) || !isUint8Array(input.tag)) {
     throw new CryptoError('invalid-input', { stage: 'aes' })
   }
   assertIv(input.iv)
@@ -259,7 +255,7 @@ export function concatAesGcmParts(parts: AesGcmParts): Bytes {
 
 /** Split combined `iv(12) | ct | tag(16)` bytes. Length < 28 is invalid input. */
 export function splitAesGcmPayload(payload: Uint8Array): AesGcmParts {
-  if (!(isUint8Array(payload)) || payload.length < AES_GCM_WIRE.MIN_PAYLOAD_LENGTH) {
+  if (!isUint8Array(payload) || payload.length < AES_GCM_WIRE.MIN_PAYLOAD_LENGTH) {
     throw new CryptoError('invalid-input', { stage: 'aes' })
   }
   const iv = payload.slice(0, AES_GCM_WIRE.IV_LENGTH)

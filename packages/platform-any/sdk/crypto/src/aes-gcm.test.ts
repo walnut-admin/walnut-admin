@@ -262,9 +262,7 @@ describe('aes-256-gcm runtime type hardening (audit P2-2)', () => {
     expect(withString.tag).toEqual(withBytes.tag)
     expect(withString.tag).not.toEqual(withoutAad.tag)
 
-    expect(
-      bytesToUtf8(await aesGcmDecrypt({ key: KEY, ...withString, aad: aadText })),
-    ).toBe('x')
+    expect(bytesToUtf8(await aesGcmDecrypt({ key: KEY, ...withString, aad: aadText }))).toBe('x')
     expect(
       (await captureError(aesGcmDecrypt({ key: KEY, ...withString, aad: 'other' }))).code,
     ).toBe('decrypt-failed')

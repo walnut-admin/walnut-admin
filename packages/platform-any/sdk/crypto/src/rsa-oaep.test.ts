@@ -281,9 +281,7 @@ describe('rsa v1 profile enforcement on import / use (audit P2-1)', () => {
 
   it('rejects null / undefined / number / array plaintext instead of encrypting empty', async () => {
     for (const badPlaintext of [null, undefined, 7, true, [1, 2], {}, new ArrayBuffer(4)]) {
-      const error = await captureError(
-        rsaOaepEncrypt(sdkKeyPair.publicKey, badPlaintext as never),
-      )
+      const error = await captureError(rsaOaepEncrypt(sdkKeyPair.publicKey, badPlaintext as never))
       expect(error.code, String(badPlaintext)).toBe('invalid-input')
       expect(error.stage).toBe('rsa')
     }

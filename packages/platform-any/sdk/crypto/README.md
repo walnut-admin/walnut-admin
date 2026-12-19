@@ -168,7 +168,7 @@ export type CryptoErrorStage = 'parse' | 'rsa' | 'aes' | 'key'
 | 用公钥 seal 请求字段                 | `encryptRequestField` / `sealV1Envelope`                                              |
 | 用设备私钥 open 响应 / 受保护字段    | `decryptResponseField` / `openV1Envelope`                                             |
 | 包裹 / 解包 AES 密钥材料（60B blob） | `wrapV1KeyMaterial` / `unwrapV1KeyMaterial`                                           |
-| 确定性向量（**仅 KAT/测试**）         | `sealV1EnvelopeForKAT`（普通 `sealV1Envelope` 无 key/iv 覆盖）                         |
+| 确定性向量（**仅 KAT/测试**）        | `sealV1EnvelopeForKAT`（普通 `sealV1Envelope` 无 key/iv 覆盖）                        |
 
 **自动策略仍归 admin / `@walnut/request`**：何时 `force` 重登记、40011 后清公钥并重放、40012 重登记、`/sign/aes-key`
 解密失败自愈（`sign-aes-key-recovery.ts`）、40119 step-up、重试预算，均不在 SDK。
@@ -209,7 +209,7 @@ export type CryptoErrorStage = 'parse' | 'rsa' | 'aes' | 'key'
 | v1 请求      | 固定 AES key/IV 的 `ct` / `tag` 与 Node 逐字节一致；`encodeV1RequestEnvelope` === `Buffer.from(JSON.stringify(envelope)).toString('base64')`（旧 `btoa` 同口径）；字段顺序 `enc,key,iv,ct,tag`；`RSA 包裹=32B KAT key`；服务端参考解密可解 SDK 密文；旧 admin 形状（Node 复刻）可被 SDK 打开 |
 | v1 响应      | 服务端参考（Node）加密 → SDK `decryptResponseField` 成功（含 unicode / 空串）；60B blob 布局由 Node 解包验证；`wrapV1KeyMaterial` / `unwrapV1KeyMaterial` 往返；`encodeV1ResponseEnvelope` 逐字节对拍                                                                                        |
 | v1 失败      | 坏 base64 / 坏 JSON / 错 `enc` / 缺字段 / 错 iv/tag 长度 → stage `parse`；错私钥 → stage `rsa`；短 blob / 篡改密文 → stage `aes`；错误 message / stack 不含明文、密文、wrapped key、PEM                                                                                                      |
-| 运行时硬化   | Round5 审计修复：`aad` 仅 `Uint8Array|string`（string 为 UTF-8，其他类型 `invalid-input`，不再静默变空）；`plaintext` 仅 `string|Uint8Array`（拒绝 `null/undefined/数字`）；`iv` 必须 `Uint8Array`；RSA import / 直接 `CryptoKey` 强制 2048+ / 65537（1024、e=3 → `invalid-input`）；`randomBytes` 校验 provider 返回值/长度（非原地写 provider 可用、错误返回 → `unsupported`，不返回全零）；partial `subtle` → `unsupported`；普通 `sealV1Envelope` 拒 `key/iv`，KAT 走 `sealV1EnvelopeForKAT`；`openV1Envelope(null/undefined)` → typed `parse`；`sealV1Envelope` 一次性 raw key `finally fill(0)` |
+| 运行时硬化   | Round5 审计修复：`aad` 仅 `Uint8Array                                                                                                                                                                                                                                                        | string`（string 为 UTF-8，其他类型 `invalid-input`，不再静默变空）；`plaintext`仅`string | Uint8Array`（拒绝 `null/undefined/数字`）；`iv`必须`Uint8Array`；RSA import / 直接 `CryptoKey`强制 2048+ / 65537（1024、e=3 →`invalid-input`）；`randomBytes`校验 provider 返回值/长度（非原地写 provider 可用、错误返回 →`unsupported`，不返回全零）；partial `subtle`→`unsupported`；普通 `sealV1Envelope`拒`key/iv`，KAT 走 `sealV1EnvelopeForKAT`；`openV1Envelope(null/undefined)`→ typed`parse`；`sealV1Envelope`一次性 raw key`finally fill(0)` |
 | 红线         | 源文件静态扫描：只允许 relative + `@walnut/contract/crypto-wire`；无 DOM/wx/Capacitor/Node/存储/HTTP/console/业务码/端点/retry/force；deps 仅 contract                                                                                                                                       |
 
 ## 6. 命令
