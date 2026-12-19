@@ -7520,9 +7520,9 @@ export interface components {
             /** stable catalog hash */
             hash: string;
             /** policy family descriptors */
-            descriptors: (string | number | boolean | unknown[] | {
+            descriptors: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
-            })[] | null;
+            })) | null;
         };
         PolicyCenterDTOEffectiveResponse: {
             /** catalog version */
@@ -7532,15 +7532,15 @@ export interface components {
             /** any read failed (fail-closed) */
             readFailed: boolean;
             /** effective values / sources / versions */
-            items: (string | number | boolean | unknown[] | {
+            items: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
-            })[] | null;
+            })) | null;
         };
         PolicyCenterDTOExceptionsResponse: {
             /** time-bound exception entries */
-            items: (string | number | boolean | unknown[] | {
+            items: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
-            })[] | null;
+            })) | null;
             /** expired count */
             expiredCount: number;
             /** active count */
@@ -7548,9 +7548,9 @@ export interface components {
         };
         PolicyCenterDTORevisionListResponse: {
             /** revisions */
-            data: (string | number | boolean | unknown[] | {
+            data: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
-            })[] | null;
+            })) | null;
             /** total */
             total: number;
         };
@@ -7609,9 +7609,9 @@ export interface components {
                 [key: string]: unknown;
             }) | null;
             /** per-sample before/after */
-            samples: (string | number | boolean | unknown[] | {
+            samples: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
-            })[] | null;
+            })) | null;
             /** validation errors */
             validationErrors: string[];
         };
@@ -7622,33 +7622,33 @@ export interface components {
              */
             matrix?: boolean;
             /** draft client policy patches: { realm, clientType, patch }[] */
-            clientPolicies: (string | number | boolean | unknown[] | {
+            clientPolicies: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
-            })[] | null;
+            })) | null;
             /** draft app setting / family values: { key, value }[] */
-            appSettings: (string | number | boolean | unknown[] | {
+            appSettings: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
-            })[] | null;
+            })) | null;
             /** login entry samples */
-            loginEntries: (string | number | boolean | unknown[] | {
+            loginEntries: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
-            })[] | null;
+            })) | null;
             /** registration samples */
-            registrations: (string | number | boolean | unknown[] | {
+            registrations: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
-            })[] | null;
+            })) | null;
             /** obligation samples */
-            obligations: (string | number | boolean | unknown[] | {
+            obligations: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
-            })[] | null;
+            })) | null;
             /** MFA samples */
-            mfa: (string | number | boolean | unknown[] | {
+            mfa: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
-            })[] | null;
+            })) | null;
             /** QR confirmation samples */
-            qrConfirmations: (string | number | boolean | unknown[] | {
+            qrConfirmations: (unknown[] & (string | number | boolean | unknown[] | {
                 [key: string]: unknown;
-            })[] | null;
+            })) | null;
             /**
              * include capabilities view comparison
              * @default false
