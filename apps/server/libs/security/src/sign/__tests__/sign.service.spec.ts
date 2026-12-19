@@ -873,20 +873,18 @@ describe('r2-b sign/reset（已认证 + 高敏验证 / 重新登录证明）', (
     expect(rsa.keys.has(RESET_DEVICE)).toBe(true)
   })
 
-  it('reset + 已有 sensitive 授权（ACCOUNT_CRITICAL + IDENTITY_MANAGE）→ 成功且授权被一次性撤销', async () => {
+  it('reset：遗留 sensitive 授权（15 分钟 grant）不再放行 → 40119，不消费、不清缓存（P0 一次性 ticket 替代）', async () => {
     const { rsa, service, sensitive, auditEvents } = await seedRegisteredDevice()
     sensitive.grants.add(`${RESET_USER}:${RESET_DEVICE}:account_critical`)
 
-    await expect(service.reset(resetActor(), {} as never)).resolves.toBe(true)
-    expect(rsa.keys.has(RESET_DEVICE)).toBe(false)
-    expect(sensitive.revokeCalls).toEqual([
-      { userId: RESET_USER, deviceId: RESET_DEVICE, level: 'account_critical' },
-    ])
-    expect(sensitive.grants.size).toBe(0)
+    await expectCode(service.reset(resetActor(), {} as never), 40119)
+    expect(rsa.keys.has(RESET_DEVICE)).toBe(true)
+    expect(sensitive.grants.size).toBe(1)
+    expect(sensitive.revokeCalls).toEqual([])
     expect(auditEvents.at(-1)).toMatchObject({
       type: 'sign_key_reset',
-      outcome: 'success',
-      reason: 'sensitive-grant',
+      outcome: 'failure',
+      reason: 'step-up-required',
     })
   })
 
@@ -914,10 +912,8 @@ describe('r2-b sign/reset（已认证 + 高敏验证 / 重新登录证明）', (
       service.reset(resetActor(), { method: 'mfa', credential: '123456' } as never),
     ).resolves.toBe(true)
     expect(rsa.keys.has(RESET_DEVICE)).toBe(false)
-    expect(sensitive.grantCalls.at(-1)).toMatchObject({
-      level: 'account_critical',
-      operationType: 'identity_manage',
-    })
+    // 新模型：内联凭据仅做单次校验，不写任何持久 sensitive 授权
+    expect(sensitive.grantCalls).toEqual([])
   })
 
   it('reset + 未开放的验证方式（password / 未绑定 mfa）→ 40000 method-not-allowed；不清缓存', async () => {

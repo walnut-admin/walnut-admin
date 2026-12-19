@@ -103,14 +103,16 @@ describe('sensitive-ticket 格式：随机性 / 过期内嵌 / hash 存储 / 头
     expect(t1).not.toBe(t2)
     expect(isSensitiveTicketFormat(t1)).toBe(true)
     expect(t1.startsWith(`st_${expiresAt.toString(36)}_`)).toBe(true)
-    expect(t1.split('_')[2]?.length).toBe(43)
+    // base64url 随机段本身可以含 `_`，不能用 `_` 分列；用完整格式正则捕获。
+    expect(/^st_[0-9a-z]+_([\w-]+)$/.exec(t1)?.[1]?.length).toBe(43)
     expect(readSensitiveTicketEmbeddedExpiry(t1)).toBe(expiresAt)
   })
 
   it('tamper 内嵌过期时间 / 随机段 → 不再匹配原 hash、格式校验失败', () => {
     const expiresAt = Date.now() + 45_000
     const ticket = generateSensitiveTicket(expiresAt)
-    const tampered = `st_${(expiresAt + 3_600_000).toString(36)}_${ticket.split('_')[2]}`
+    const randomPart = /^st_[0-9a-z]+_([\w-]+)$/.exec(ticket)?.[1] ?? ''
+    const tampered = `st_${(expiresAt + 3_600_000).toString(36)}_${randomPart}`
     expect(hashSensitiveTicket(tampered)).not.toBe(hashSensitiveTicket(ticket))
     expect(isSensitiveTicketFormat('st_bad')).toBe(false)
     expect(isSensitiveTicketFormat('')).toBe(false)

@@ -38,7 +38,7 @@ import {
  * 2. 已认证但「非重新登录 + 无敏感授权 + 无凭据」→ 40119，RSA 公钥 / aesKey / ticket 全部不动；
  * 3. 重新登录证明（刚登录的会话 `createdAt` 在窗口内）→ 20000，清 RSA 公钥 + aesKey + ticket；
  *    旧 cookie 仍可用 → 新公钥 force 首次登记（无需旧 proof）→ /aes-key 可用；
- * 4. 既有 sensitive 授权（ACCOUNT_CRITICAL + IDENTITY_MANAGE）→ 20000，且授权被一次性撤销；
+ * 4. 遗留 `sensitive_op:*` 15 分钟设备级授权不再放行（P0 一次性 ticket 已替代）→ 40119；
  * 5. 内联验证方式不在可用集（无 TOTP 的 mfa / password）→ 40000；
  * 6. 审计 `sign_key_reset` success / failure 都有，且不含凭据。
  */
@@ -330,7 +330,7 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
     expect(plain).toBe(await cache.get<string>(aesKeyKey(api.deviceId)))
   })
 
-  it('已有 sensitive 授权（account_critical + identity_manage）→ 20000，授权被一次性撤销；随后无证明 → 40119', async () => {
+  it('遗留 15 分钟 sensitive 授权不再放行（P0 一次性 ticket 替代）→ 40119；不消费、不改签名状态', async () => {
     // 先把新会话 createdAt 改成窗口外，避免走重新登录证明
     await setSessionCreatedAt(
       fixture.userId,
@@ -350,17 +350,15 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
       { EX: 900 },
     )
 
+    const beforeRsa = await cache.get<string>(rsaKeyKey(api.deviceId))
     const reset = await api.root('POST', apiPath('/security/sign/reset'), {})
-    expectOk(reset, 'reset with sensitive grant')
-    expect(bodyOf<boolean>(reset).data).toBe(true)
-    expect(await cache.get<string>(rsaKeyKey(api.deviceId))).toBeNull()
-    expect(await redis.exists(grantKey)).toBe(0)
-
-    // 授权已消费 + 非重新登录：再 reset → 40119
-    const again = await api.root('POST', apiPath('/security/sign/reset'), {})
-    expect(bodyOf(again as never).code).toBe(
+    expect(bodyOf(reset as never).code).toBe(
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
     )
+    // 遗留 grant 不被读取/消费；RSA 公钥原样
+    expect(await redis.exists(grantKey)).toBe(1)
+    expect(await cache.get<string>(rsaKeyKey(api.deviceId))).toBe(beforeRsa)
+    await redis.del(grantKey)
   })
 
   it('内联验证方式不在可用集（无 TOTP 的 mfa / password）→ 40000；不污染状态', async () => {
@@ -411,7 +409,7 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
     expectOk(right, 'reset with inline email code')
     expect(bodyOf<boolean>(right).data).toBe(true)
     expect(await cache.get<string>(rsaKeyKey(api.deviceId))).toBeNull()
-    // 内联验证成功后同样的敏感授权键被写入随即撤销（一次性）
+    // 新的 P0 模型：内联凭据只做单次校验，不再写任何旧 `sensitive_op:*` 持久授权
     expect(
       await redis.exists(`sensitive_op:${fixture.userId}:${api.deviceId}:account_critical`),
     ).toBe(0)

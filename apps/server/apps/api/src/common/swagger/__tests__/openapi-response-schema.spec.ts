@@ -42,7 +42,11 @@ import { WalnutPGConnectionName } from '@walnut-server/db'
 import { WALNUT_ADMIN_AUTHORIZATION_PROVIDER } from '@walnut-server/guards'
 import { WALNUT_ADMIN_IP_LOCATION_RESOLVER } from '@walnut-server/ip'
 import { SecurityRsaService } from '@walnut-server/rsa'
-import { SecurityCapService, SecuritySignService } from '@walnut-server/security'
+import {
+  SecurityCapService,
+  SecuritySensitiveService,
+  SecuritySignService,
+} from '@walnut-server/security'
 import { SecurityRiskFailedLoginService } from '@walnut-server/security/risk/modules/failedLogin.service'
 import { AppTechSseService } from '@walnut-server/sse'
 import { SysDeletedService, SysLogAuthSharedService } from '@walnut-server/system'
@@ -100,6 +104,7 @@ describe('补齐的 200 schema 端点（f-18 / DOC-07）', () => {
         { provide: AppTechCacheService, useValue: {} },
         { provide: SysDeletedService, useValue: {} },
         { provide: SecurityCapService, useValue: {} },
+        { provide: SecuritySensitiveService, useValue: {} },
         { provide: SecurityRsaService, useValue: {} },
         { provide: SecuritySignService, useValue: {} },
         { provide: ConfigService, useValue: {} },

@@ -8,7 +8,6 @@
  */
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync } from 'node:crypto'
-import process from 'node:process'
 import {
   findResponseSignRule,
   isResponseSignRequired,

@@ -326,16 +326,11 @@ export class SecuritySignService {
     // 2) 高敏验证
     let stepUp: SignResetStepUp | null = null
 
-    if (
-      await this.sensitiveService.hasPermissionForOperation(
-        actor.userId,
-        actor.deviceId,
-        level,
-        operationType,
-      )
-    ) {
-      stepUp = 'sensitive-grant'
-    } else if (await this.isFreshLogin(actor)) {
+    // P0 ticket 之后不再有「15 分钟设备级 sensitive 授权」可复用；reset 的证明只剩：
+    //   ① 刚重新登录（会话 createdAt 在窗口内）——无需签名通道即可证明；
+    //   ② 内联凭据（mfa/sms/email 的单次验证）——由服务端直接校验，不落持久授权。
+    // 这两种都不依赖旧 grant；遗留 `sensitive_op:*` 键不会被读取/放行。
+    if (await this.isFreshLogin(actor)) {
       stepUp = 'fresh-login'
     } else if (
       payload.method !== null &&
@@ -361,13 +356,6 @@ export class SecuritySignService {
         this.emitResetAudit(actor, 'failure', 'verification-failed', { method })
         throw new WalnutAdminExceptionBadRequest({ errMsg: 'business.auth.verificationFailed' })
       }
-      await this.sensitiveService.grantPermission(
-        actor.userId,
-        actor.deviceId,
-        level,
-        operationType,
-        method,
-      )
       stepUp = method
     } else {
       const meta = await this.sensitiveService.checkVerificationStatus(
@@ -375,7 +363,6 @@ export class SecuritySignService {
         actor.deviceId,
         level,
         strategy.supportedMethods,
-        operationType,
       )
       this.emitResetAudit(actor, 'failure', 'step-up-required', { level, operationType })
       throw new WalnutAdminExceptionSensitiveVerificationFailed({
@@ -387,14 +374,7 @@ export class SecuritySignService {
     const hadRsaKey = await this.cacheRsaService.delRsaPubKeyCache(actor.deviceId)
     await this.cacheSignService.resetSignHandshakeState(actor.deviceId)
 
-    // 4) 一次性消费本次高敏授权（避免同一份 15 分钟授权在窗口内反复清通道）
-    try {
-      await this.sensitiveService.revokePermission(actor.userId, actor.deviceId, level)
-    } catch {
-      this.logger.warn(`sign reset: failed to revoke sensitive grant for user=${actor.userId}`)
-    }
-
-    this.emitResetAudit(actor, 'success', stepUp ?? 'sensitive-grant', {
+    this.emitResetAudit(actor, 'success', stepUp ?? 'fresh-login', {
       stepUp,
       hadRsaKey,
     })

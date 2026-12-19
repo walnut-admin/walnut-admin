@@ -124,12 +124,15 @@ describe('security/sensitive verify：MFA verify 指标（仅 method=mfa）', ()
   } as never
 
   function makeController(metrics?: { recordMfaVerify: ReturnType<typeof vi.fn> }) {
-    const verifyAndGrantPermission = vi.fn(async () => undefined)
+    const verifyAndIssueTicket = vi.fn(async () => ({
+      ticket: 'st_test-ticket',
+      expiresAt: Date.now() + 45_000,
+    }))
     const controller = new SecuritySensitiveController(
-      { verifyAndGrantPermission } as never,
+      { verifyAndIssueTicket } as never,
       metrics as never,
     )
-    return { controller, verifyAndGrantPermission, metrics }
+    return { controller, verifyAndIssueTicket, metrics }
   }
 
   function request(): IWalnutAdminExpressRequest {
@@ -140,11 +143,13 @@ describe('security/sensitive verify：MFA verify 指标（仅 method=mfa）', ()
 
   it('mfa 校验成功 → factor=totp / success', async () => {
     const metrics = { recordMfaVerify: vi.fn() }
-    const { controller, verifyAndGrantPermission } = makeController(metrics)
+    const { controller, verifyAndIssueTicket } = makeController(metrics)
 
-    await expect(controller.verify(USER, { em: {} } as never, request(), DTO)).resolves.toBe(true)
+    await expect(
+      controller.verify(USER, { em: {} } as never, request(), DTO),
+    ).resolves.toMatchObject({ ticket: 'st_test-ticket' })
 
-    expect(verifyAndGrantPermission).toHaveBeenCalledOnce()
+    expect(verifyAndIssueTicket).toHaveBeenCalledOnce()
     expect(metrics.recordMfaVerify).toHaveBeenCalledExactlyOnceWith({
       realm: 'admin',
       clientType: 'admin-web',
@@ -172,9 +177,9 @@ describe('security/sensitive verify：MFA verify 指标（仅 method=mfa）', ()
 
   it('mfa 失败 → 记 failure 并原样抛回异常；缺 realm/ct 时回落请求 AuthContext', async () => {
     const metrics = { recordMfaVerify: vi.fn() }
-    const { controller, verifyAndGrantPermission } = makeController(metrics)
+    const { controller, verifyAndIssueTicket } = makeController(metrics)
     const boom = new Error('sensitive mfa rejected')
-    verifyAndGrantPermission.mockRejectedValueOnce(boom)
+    verifyAndIssueTicket.mockRejectedValueOnce(boom)
     const req = {
       ...request(),
       auth: { subject: { realm: 'admin', clientType: 'miniapp' } },
@@ -199,7 +204,7 @@ describe('security/sensitive verify：MFA verify 指标（仅 method=mfa）', ()
 
   it('非 mfa 方式不记 MFA verify 指标', async () => {
     const metrics = { recordMfaVerify: vi.fn() }
-    const { controller, verifyAndGrantPermission } = makeController(metrics)
+    const { controller, verifyAndIssueTicket } = makeController(metrics)
 
     await controller.verify(USER, { em: {} } as never, request(), {
       ...(DTO as Record<string, unknown>),
@@ -207,7 +212,7 @@ describe('security/sensitive verify：MFA verify 指标（仅 method=mfa）', ()
       credential: '123456',
     } as never)
 
-    expect(verifyAndGrantPermission).toHaveBeenCalledOnce()
+    expect(verifyAndIssueTicket).toHaveBeenCalledOnce()
     expect(metrics.recordMfaVerify).not.toHaveBeenCalled()
   })
 })
