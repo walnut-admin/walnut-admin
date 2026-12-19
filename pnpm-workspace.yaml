@@ -34,13 +34,6 @@ trustPolicyExclude:
   # 发布（2.79.2 之后的新补丁），pnpm 的 no-downgrade 把它判成可信度下降。**只豁免这一个精确
   # 版本**，策略本身不关；它只在 spectral 装载 ruleset 时参与打包，不进入任何运行时产物。
   - rollup@2.80.0
-  # vite 5.4.21：docs 站 vitepress 的 `vite: ^5.4.14` 唯一可达的 5.x 末版（发布），
-  # 由 vitebot 发布并带 SLSA provenance + npm publish attestation（workflow = vitejs/vite
-  # publish.yml，与锁内 5.4.19/5.4.20 的证据形状完全一致）。no-downgrade 判成 possible package
-  # takeover，是因为更早发布的 7.1.3-7.1.5 走了 GitHub Actions OIDC trusted publishing（证据更强）
-  # ——与 tsrs 条目同型的「发布者身份切换」误判。**只豁免这一个精确版本**，策略本身不关；
-  # 它只在 docs 站构建期执行，不进入任何发布产物。
-  - vite@5.4.21
 # deps-round2：两条上游 peer 范围尚未覆盖但实测通过，显式放行并登记（见 reports/deps-residuals-round2.md）。
 # - renderer 1.2.3 peer 仅 `^11 || ^12`，mermaid 13.0.0 在 docs 的 34 页 / 84 张图上全部渲染成功；
 # - vite 8.4.0 optional peer 仍写 sass ^1.70.0，sass 2.1.0 走 Vite 现代 API（initAsyncCompiler），
@@ -49,6 +42,9 @@ peerDependencyRules:
   allowedVersions:
     vite>sass: '2'
     vitepress-mermaid-renderer>mermaid: '13'
+    # docs 的 vite override 是跨 major（vitepress 1.6.4 声明 ^5.4.14 → 实装 6.4.6）：
+    # 显式放行并在 docs build / types:check / audit 上实测过，不靠 strictPeerDependencies:false 静默。
+    vitepress>vite: '6'
 # 以下 4 项是 pnpm 设置，必须写在 pnpm-workspace.yaml：
 # pnpm 只从 .npmrc 读取 auth/registry，其余设置不会生效。
 #
@@ -433,6 +429,22 @@ overrides:
   # `require('uuid')` 的 CJS 消费者；11.1.1 的 exports 同时提供 require/import，恰好是
   # 「修掉通告且 CJS 可加载」的最低版本。验收：server 队列单测（入队/执行真实回归）。
   uuid: 11.1.1
+  # vitepress>vite：docs 站 VitePress 1.6.4 声明 `vite: ^5.4.14`，锁内落到 5.4.21。
+  # 5.4.21 命中 GHSA-p4f5-76q4-ffq7（critical，网络暴露的 dev server RCE；OSV 范围
+  # `>=4.0.0 <6.4.6`，5.x 线已 EOL、无 patched 版本）+ 同组 8 条 patched 在 6.4.2–6.4.4 的
+  # advisory（GHSA-4w7w-66w2-5vf9 / 587h-7wmj-h5pm / 698v-4r3x-3vcv / 9jrq-w75r-8gcw /
+  # fx2h-pf6j-xcff / r825-w8mm-5pxw / rq7h-c2jc-7f22 / v6wh-96g9-6wx3）。VitePress 稳定线
+  # 最新仍是 1.6.4（兼容的 VitePress 2 只有 alpha，不是本次可用的稳定升级），故按
+  # 治理三档的「override 钉版」把其 vite 副本抬到能同时覆盖全部 9 条的最低 patched 版本
+  # 6.4.6（Vite 6 仍在维护，dist-tag previous；不是 8.x，也不动 admin 的 vite 8.4.4）。
+  # VitePress 1.6.4 的依赖范围不包含 6.x，这是跨 major 强抬；其用到的 Vite API 面
+  # （build / createServer / config 解析）在 6.x 保持兼容，`@vitejs/plugin-vue@5.2.x` 的
+  # peer 也显式允许 `^6.0.0`；esbuild 随之到 >=0.25（GHSA-67mh-4wv8-2f99 一并消失）。
+  # 验收：干净 install（过 minimumReleaseAge / trustPolicy）+ `pnpm -C apps/docs build`
+  # （含死链 / pagefind / mermaid / tabs）+ docs types:check / lint + audit:check 绿。
+  # 回退：docs build 出现 Vite 6 不兼容（如插件用了 Vite 5 私有 API）则删本条，按判据转登记，
+  # 等 vitepress 2 stable。
+  vitepress>vite: 6.4.6
   # vue-command-palette>nanoid：docs(dev) → vitepress-plugin-pagefind → vue-command-palette。
   # 锁内 nanoid@4.0.2 命中 4 条（GHSA-mwcw-c2x4-8c55 moderate、GHSA-28wg-ghj8-5hjv /
   # GHSA-2v37-7h3g-55p8 / GHSA-xwg4-73v4-xw9w high，最高 patched >=5.1.16）。
@@ -873,8 +885,9 @@ catalog:
   vite-plugin-restart: 2.0.0
   vite-plugin-vue-devtools: 8.2.1
   vite-tsconfig-paths: 6.1.1
-  # 1.x 末版补丁（1.6.3 → 1.6.4，依赖面不变、vite 仍是 `^5.4.14`）；升 2.x / Vite 8 是独立批次。
-  # 本批的锁内 vite refresh（5.4.19 → 5.4.21）在此范围的补丁槽位内完成。
+  # 1.6.4 是稳定线最新（2.x 只有 alpha，稳定升级尚无门）；其声明的 `vite: ^5.4.14` 副本由 overrides 的
+  # `vitepress>vite: 6.4.6` 跨 major 抬到 patched 版本（见 overrides 与 dependency-security 页）。
+  # 升 vitepress 2 stable（Vite 8）仍是独立批次，届时删除该 override。
   vitepress: 1.6.4
   # 1.2.3：peer 新增 ^12、新增 12+ 的懒渲染/自动 fit；docs 侧用 `static: true` 规避 50vh 容器压缩长图
   # （默认交互模式在 1440×1100 下把长 sequence 压到 112px 宽，见报告）。构建 + 34 页浏览器验证通过。

@@ -204,6 +204,7 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
 | `simple-git`                                                                  | 跨 major 钉版 + **真实构建验证**（unplugin-info 的 branch / log / rev-parse 调用面）                        |
 | `uuid`                                                                        | 不追最新：选「修掉通告且 CJS 可加载」的最低版本（bull 是 `require('uuid')`）                                |
 | `sanitize-html`                                                               | 消费者钉 `~2.13.0`，但运行期 XSS 面必须 override 到 2.x 最新补丁                                            |
+| `vitepress>vite`                                                              | 稳定版 VitePress 只声明 vite `^5.4.14`（5.x 线无 patched）；override 到最低 patched 6.4.6 + 真实 docs build |
 | `mongoose` / `moment` / `ip-address` / `nodemailer` / `preview-email` / `zod` | 可选 peer、日志轮转、SDK 传递链的「统一副本 + 清通告」低风险收敛                                            |
 
 ### 5.2 残余（不进例外登记）
@@ -241,11 +242,16 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
 - audit 快照的复核：与例外登记同期做；`audit:check` 提示「快照里已无命中」时，
   删除对应条目并提交（那就是清账动作）。`audit:check` 运行 `pnpm audit` 全量后先扣除
   例外登记覆盖的 GHSA，只与快照比较待处理集合（只减不增语义不变）。
-  **2026-12-19 现状（未清，不要写成已清零）**：依赖升级批次（deps round2）在 worktree 与 `496d8cca`
-  基线实测 `pnpm walnut audit:check` 均 exit 1；除例外登记覆盖的命中外，仍有未覆盖的待处理
-  `GHSA-p4f5-76q4-ffq7 / vite [critical]`（`apps/docs` 的 VitePress 1.6.4 锁定 vite 5.4.21，不在该批可升范围）。
-  该批未新增例外、未改 `audit-baseline.json`，也没有把它洗绿；集成回归未重跑 `audit:check`。后续由 docs / 安全
-  owner 评估升级 VitePress / vite（带修复版本）或按三档登记例外并更新快照；在此之前不得把 `audit:check` 写成已通过。
+  **2026-12-19 现状（round3 已清）**：`pnpm walnut audit:check` 在 `03e70d35` 基线为 exit 1
+  （命中 14 条：例外 13、待处理 1 = `GHSA-p4f5-76q4-ffq7 / vite [critical]`；`apps/docs` 的
+  VitePress 1.6.4 声明 `vite: ^5.4.14`，锁内落到 5.4.21）。round3 按「升级 → override → 例外」第二档处置：
+  VitePress 稳定线最新仍是 1.6.4、2.x 只有 alpha，没有兼容 patched vite 的稳定版；故以
+  `vitepress>vite: 6.4.6` override 把 docs 的 vite 抬到同时覆盖 9 条 vite 通告的最低 patched 版本
+  （5.x 无补丁、6.4.6 仍在维护），其 peer 范围用 `peerDependencyRules` 显式放行。同批删除已不再命中的
+  `docs-vitepress-vite`（8 条）与 `build-esbuild`（1 条）例外、`vite@5.4.21` 的 `trustPolicyExclude`，
+  并重生成投影。修后 `audit:check` exit 0：命中 4 条（例外覆盖 4、待处理 0、快照 0），13 条例外 → 4 条；
+  docs build 330 页 / pagefind / mermaid 渲染、docs types:check / lint 与 `@walnut/scripts` 全量单测均通过。
+  证据见 `verification-artifacts/2026-12-19-round3/reports/audit-vite.md`。
 - 投影的复核：改 `dependency-exceptions.yaml` 或快照后重跑 `pnpm walnut security:reconcile
   --emit-osv-config` 与 `--emit-triage-rule`（`osv-config.test.ts` / `triage-rule.test.ts`
   会拦「真源改了、投影没重生成」）；`effectiveUntil` 到期复红是设计信号，续期前先按判据复核条目仍成立。
