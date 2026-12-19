@@ -28,8 +28,13 @@ import {
   WalnutAdminDecoratorVisitorDeny,
   WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
+  WalnutAdminGuardRequireSensitive,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
+import {
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+} from '@walnut-server/security'
 import {
   assembleSysDevice,
   SysDeviceDTOInitialRequest,
@@ -218,6 +223,11 @@ export class SysDeviceController {
     operateType: WalnutAdminConstDecoratorLogOperateType.DEVICE_LOCK,
   })
   @RequireRealm(Realm.ADMIN)
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    allowChoose: true,
+  })
   async lock(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -253,6 +263,11 @@ export class SysDeviceController {
     operateType: WalnutAdminConstDecoratorLogOperateType.DEVICE_UNLOCK,
   })
   @RequireRealm(Realm.ADMIN)
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    allowChoose: true,
+  })
   async unlock(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -288,6 +303,11 @@ export class SysDeviceController {
     operateType: WalnutAdminConstDecoratorLogOperateType.DEVICE_BAN,
   })
   @RequireRealm(Realm.ADMIN)
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    allowChoose: true,
+  })
   async ban(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
@@ -323,6 +343,11 @@ export class SysDeviceController {
     operateType: WalnutAdminConstDecoratorLogOperateType.DEVICE_UNBAN,
   })
   @RequireRealm(Realm.ADMIN)
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    allowChoose: true,
+  })
   async unban(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,

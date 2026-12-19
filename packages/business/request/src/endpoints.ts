@@ -26,6 +26,12 @@ function lifecycleRule(path: string, extra: Partial<EndpointPolicy> = {}): Endpo
 export const DEFAULT_ENDPOINT_RULES: readonly EndpointRule[] = [
   lifecycleRule(AuthRoutes.REFRESH, { refresh: 'none', signRetry: 'none' }),
   lifecycleRule(AuthRoutes.SIGNOUT, { refresh: 'none', signRetry: 'none' }),
+  // 40119 验证端点自身绝不能触发 step-up（防递归弹窗）：它的失败（验证码错 / challenge 失效）
+  // 由 VerifyAuth 弹窗原地承接；40119 的 step-up 预算只属于**目标高敏请求**。
+  {
+    path: SecurityRoutes.SENSITIVE_VERIFY,
+    policy: { stepUpRetry: 'none' },
+  },
   lifecycleRule(SecurityRoutes.SIGN_AES_KEY, {
     sign: 'none',
     refresh: 'auto',

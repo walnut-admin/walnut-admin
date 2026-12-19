@@ -14,6 +14,7 @@ import {
   registerRootUserFixture,
 } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
+import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 
 /**
  * C 段：`system/user/mfa/totp` 真实闭环 + `system/user/mfa/webauthn` 形状/错误路径。
@@ -69,6 +70,9 @@ describe('C 段：system/user/mfa totp 闭环 + webauthn 形状（真实 HTTP �
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round7：TOTP 解绑后仍需可用验证方式（email 锚点）才能让后续 status/unbind 通过
+    // 敏感 step-up 挑战；本 spec 只测 MFA 生命周期语义，不测验证方式枚举。
+    await seedSensitiveEmailAnchor(app, fixture.userId, 'user-mfa')
     enrollTicket = await freshEnrollTicket()
   })
 

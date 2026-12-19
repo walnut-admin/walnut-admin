@@ -59,7 +59,12 @@ import {
   WalnutAdminDecoratorThrottle,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardMFAFree,
+  WalnutAdminGuardRequireSensitive,
 } from '@walnut-server/guards'
+import {
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+} from '@walnut-server/security'
 import { SysLogAuthSharedService } from '@walnut-server/system'
 import { digestLogIdentifier } from '@walnut-server/utils/mask'
 import { AuthRoutes, ClientType, Realm } from '@walnut/contract'
@@ -431,6 +436,11 @@ export class AuthOpaqueUserController {
     ClientType.MINIAPP,
     ClientType.MOBILE_APP,
   )
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.PASSWORD_CHANGE,
+    allowChoose: true,
+  })
   async changePasswordFinish(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutAdminDecoratorDeviceId() deviceId: string,

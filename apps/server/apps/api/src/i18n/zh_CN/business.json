@@ -46,6 +46,8 @@
     "noVerifyMethodAvailable": "没有可用的验证方式，请先绑定安全手机或邮箱",
     "verifyMethodNotAllowed": "该验证方式不可用",
     "verificationFailed": "验证失败",
+    "sensitiveChallengeInvalid": "验证请求已过期或无效，请重新发起操作后再验证",
+    "sensitiveChallengeMismatch": "验证请求与当前操作不匹配，请重新发起操作",
     "sensitiveVerificationRequired": "敏感操作需要额外验证",
     "unbindAtLeastOneLoginMethodRequired": "解绑失败：至少需要保留一种可用的登录方式（已验证的手机、邮箱或密码）",
     "profileFieldNotEditable": "该个人资料字段不支持自助修改",

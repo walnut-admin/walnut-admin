@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { sendSecurityCodeAPI, verifySensitiveAPI } from '@/api/sensitive'
 import {
   MOBILE_STEP_UP_FALLBACK_MESSAGE,
   readMobileStepUpState,
@@ -8,15 +9,19 @@ import {
 } from '@/http/business/flows'
 
 /**
- * 40119（敏感操作 step-up）可操作指引页（mobile-app）。
+ * 40119（敏感操作 step-up）验证页（mobile-app）。
  *
- * 与登录 MFA（40114/40115）是不同流程：40119 的挑战描述符来自响应 `meta`（level /
- * operationType / availableMethods），由 `StepUpPort` push 进入本页。native 没有 Web 的
- * VerifyAuth 凭据弹窗，本页只提供两个明确选择：
- * - 「我已验证，继续」→ 结清 true → runtime 用 stepUp 预算重放原请求**一次**（仍 40119 则不再弹）；
- * - 「暂不继续」/ 返回 → 结清 false → 不重放，错误由调用页面 inline 呈现；
- * - 页面卸载未选择 → 自动按 false 结清，避免请求悬挂 / 静默成功。
+ * Round7 P0：服务端不再接受「设备级 15 分钟授权后无票重放」。本页按 40119 `meta` 的
+ * `level / operationType / challengeId / availableMethods` 采集验证码，调
+ * `POST /security/sensitive/verify` 换一次性 `{ ticket, expiresAt }`；成功后结清
+ * `StepUpPort`，runtime 自动带 `X-Sign-Ticket` 重放目标请求一次（消费即焚）。
+ *
+ * - 可用方式来自服务端（mfa → TOTP / 备用码；sms / email 先发码到安全身份）；
+ * - 验证失败停留在本页可重试（challenge 不消费）；取消 / 返回 / 卸载 → false 不重放；
+ * - 重放后仍 40119 → stepUp 预算耗尽，不再弹页、不再循环（需用户重新发起操作）。
  */
+
+type StepUpMethod = 'mfa' | 'sms' | 'email'
 
 const OPERATION_LABELS: Readonly<Record<string, string>> = {
   password_change: '修改密码',
@@ -30,8 +35,7 @@ const OPERATION_LABELS: Readonly<Record<string, string>> = {
   user_admin_manage: '管理员敏感操作',
 }
 
-const METHOD_LABELS: Readonly<Record<string, string>> = {
-  password: '账号密码',
+const METHOD_LABELS: Readonly<Record<StepUpMethod, string>> = {
   sms: '短信验证码',
   email: '邮箱验证码',
   mfa: 'MFA 验证码',
@@ -46,7 +50,24 @@ const LEVEL_LABELS: Readonly<Record<string, string>> = {
 
 const router = useRouter()
 const state = ref(readMobileStepUpState())
+const selectedMethod = ref<StepUpMethod | null>(null)
+const code = ref('')
+const sending = ref(false)
+const sent = ref(false)
 const busy = ref(false)
+const errorMessage = ref('')
+
+const methods = computed<StepUpMethod[]>(() => {
+  const list = state.value?.challenge.availableMethods ?? []
+  return list.filter(
+    (method): method is StepUpMethod => method === 'mfa' || method === 'sms' || method === 'email',
+  )
+})
+
+const preferred = state.value?.challenge.preferredMethod
+if (preferred === 'mfa' || preferred === 'sms' || preferred === 'email') {
+  selectedMethod.value = preferred
+}
 
 const operationLabel = computed(() => {
   const operationType = state.value?.challenge.operationType
@@ -58,21 +79,87 @@ const levelLabel = computed(() => {
   return level === undefined ? '' : (LEVEL_LABELS[level] ?? level)
 })
 
-const methodsLabel = computed(() => {
-  const methods = state.value?.challenge.availableMethods ?? []
-  if (methods.length === 0) return '按服务端提示完成验证'
-  return methods.map((method) => METHOD_LABELS[method] ?? method).join(' / ')
-})
-
-const preferredLabel = computed(() => {
-  const preferred = state.value?.challenge.preferredMethod
-  return preferred === undefined ? '' : (METHOD_LABELS[preferred] ?? preferred)
+const challengeMissing = computed(() => {
+  const challengeId = state.value?.challenge.challengeId
+  return typeof challengeId !== 'string' || challengeId === ''
 })
 
 onBeforeUnmount(() => {
   // 未点按钮直接返回 / 被路由替换：按取消结清，绝不让 StepUpPort 悬空。
   if (state.value !== null) resolveMobileStepUp(state.value.id, false)
 })
+
+function selectMethod(method: StepUpMethod): void {
+  if (busy.value) return
+  selectedMethod.value = method
+  code.value = ''
+  sent.value = false
+  errorMessage.value = ''
+}
+
+async function sendCode(): Promise<void> {
+  const method = selectedMethod.value
+  if (sending.value || busy.value || (method !== 'sms' && method !== 'email')) return
+  sending.value = true
+  errorMessage.value = ''
+  try {
+    await sendSecurityCodeAPI(method)
+    sent.value = true
+  } catch {
+    sent.value = false
+    errorMessage.value = '验证码发送失败，请稍后重试'
+  } finally {
+    sending.value = false
+  }
+}
+
+async function submit(): Promise<void> {
+  const active = state.value
+  const method = selectedMethod.value
+  if (active === null || method === null || busy.value) return
+
+  const challengeId = active.challenge.challengeId
+  if (typeof challengeId !== 'string' || challengeId === '') {
+    errorMessage.value = '验证请求已失效，请返回上一页重新操作'
+    return
+  }
+
+  const credential = code.value.trim()
+  if (credential === '') {
+    errorMessage.value = '请输入验证码'
+    return
+  }
+
+  // 短信 / 邮箱必须先发码（与 admin VerifyAuth 同一 `send-code` 端点）；
+  // 未点发码直接提交时由这里补发一次并提示用户查收。
+  if (method !== 'mfa' && !sent.value) {
+    await sendCode()
+    if (!sent.value) return
+    return
+  }
+
+  busy.value = true
+  errorMessage.value = ''
+  try {
+    const issued = await verifySensitiveAPI({
+      level: active.challenge.level,
+      operationType: active.challenge.operationType,
+      method,
+      credential,
+      challengeId,
+    })
+    if (typeof issued?.ticket !== 'string' || issued.ticket === '') {
+      throw new Error('missing sensitive ticket')
+    }
+    resolveMobileStepUp(active.id, { ticket: issued.ticket, expiresAt: issued.expiresAt })
+    state.value = null
+    leave()
+  } catch {
+    // 验证码错 / challenge 失效：停在验证步可重试（40119 → 重新发起操作获得新 challenge）
+    errorMessage.value = '验证失败，请检查验证码后重试'
+    busy.value = false
+  }
+}
 
 function leave(): void {
   if (window.history.length > 1) {
@@ -82,11 +169,11 @@ function leave(): void {
   void router.replace({ name: 'home' })
 }
 
-function finish(ok: boolean): void {
+function cancel(): void {
   if (busy.value) return
   busy.value = true
   if (state.value !== null) {
-    resolveMobileStepUp(state.value.id, ok)
+    resolveMobileStepUp(state.value.id, false)
     state.value = null
   }
   leave()
@@ -119,39 +206,77 @@ function finish(ok: boolean): void {
             <dt>安全等级</dt>
             <dd>{{ levelLabel }}</dd>
           </div>
-          <div class="row">
-            <dt>可用方式</dt>
-            <dd>{{ methodsLabel }}</dd>
-          </div>
-          <div v-if="preferredLabel !== ''" class="row">
-            <dt>推荐方式</dt>
-            <dd>{{ preferredLabel }}</dd>
-          </div>
         </dl>
-        <p class="hint">
-          请按服务端提示完成敏感操作验证（与登录 MFA / 40115
-          是不同流程，不能共用验证码）。完成后点击「我已验证，继续」，本次操作只会重试一次；若仍未通过，将直接提示失败而不会再次弹窗。
+
+        <p v-if="challengeMissing" class="error" data-testid="step-up-expired">
+          验证请求已失效，请返回上一页重新操作。
         </p>
-        <div class="actions">
-          <button
-            type="button"
-            class="primary"
-            :disabled="busy"
-            data-testid="step-up-confirm"
-            @click="finish(true)"
-          >
-            我已验证，继续
-          </button>
-          <button
-            type="button"
-            class="secondary"
-            :disabled="busy"
-            data-testid="step-up-cancel"
-            @click="finish(false)"
-          >
-            暂不继续
-          </button>
-        </div>
+
+        <template v-else>
+          <div class="methods">
+            <button
+              v-for="method in methods"
+              :key="method"
+              type="button"
+              class="method"
+              :class="{ 'method--active': selectedMethod === method }"
+              :data-testid="`step-up-method-${method}`"
+              @click="selectMethod(method)"
+            >
+              {{ METHOD_LABELS[method] }}
+            </button>
+          </div>
+
+          <div v-if="selectedMethod !== null" class="field">
+            <input
+              v-model="code"
+              class="code-input"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              :placeholder="
+                selectedMethod === 'mfa' ? '请输入 MFA 验证码 / 备用码' : '请输入验证码'
+              "
+              data-testid="step-up-code"
+            />
+            <button
+              v-if="selectedMethod !== 'mfa'"
+              type="button"
+              class="send"
+              :disabled="sending || busy"
+              data-testid="step-up-send"
+              @click="sendCode"
+            >
+              {{ sent ? '重新发送验证码' : '发送验证码' }}
+            </button>
+            <p v-if="sent" class="hint">验证码已发送，请查收后输入。</p>
+          </div>
+
+          <p v-if="errorMessage !== ''" class="error" data-testid="step-up-error">
+            {{ errorMessage }}
+          </p>
+
+          <div class="actions">
+            <button
+              type="button"
+              class="primary"
+              :disabled="busy || sending || selectedMethod === null || code.trim() === ''"
+              data-testid="step-up-submit"
+              @click="submit"
+            >
+              {{ busy ? '验证中…' : '验证并继续' }}
+            </button>
+            <button
+              type="button"
+              class="secondary"
+              :disabled="busy"
+              data-testid="step-up-cancel"
+              @click="cancel"
+            >
+              暂不继续
+            </button>
+          </div>
+        </template>
       </template>
     </section>
   </main>
@@ -225,6 +350,68 @@ function finish(ok: boolean): void {
   color: #e2e8f0;
   text-align: right;
   word-break: break-word;
+}
+
+.methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.method {
+  padding: 8px 14px;
+  border: 1px solid #475569;
+  border-radius: 999px;
+  background: transparent;
+  color: #e2e8f0;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.method--active {
+  border-color: #0ea5e9;
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.16);
+}
+
+.field {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 12px;
+}
+
+.code-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 12px;
+  border: 1px solid #475569;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.75);
+  color: #f1f5f9;
+  font-size: 14px;
+}
+
+.send {
+  padding: 10px 12px;
+  border: 1px solid #475569;
+  border-radius: 10px;
+  background: #334155;
+  color: #e2e8f0;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.send:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.error {
+  margin: 0 0 12px;
+  color: #f87171;
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .hint {

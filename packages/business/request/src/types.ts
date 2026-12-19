@@ -92,6 +92,11 @@ export interface RequestState {
   /** 本次实际发出的 AT（每次 prepare 更新；stale 守卫比对用）。 */
   readonly sentAccessToken: string | null
   readonly sentSessionVersion: number | null
+  /**
+   * 40119 step-up 成功后拿到的一次性票据（`X-Sign-Ticket`）。只存活于本次请求的重放：
+   * 重放 prepare 把它写进请求头（在签名之前），目标高敏守卫消费即焚；不落持久存储、不写日志。
+   */
+  readonly sensitiveTicket?: string
   /** admin：本次 body 是否已加密（已加密的重放不重复加密）。 */
   encrypted?: boolean
   /** admin：明文（40011 恢复后下一轮重新加密 / 普通重放来源）。 */
@@ -434,8 +439,23 @@ export interface CapPort {
 }
 
 export interface StepUpPort {
-  verify: (input: { meta?: Record<string, unknown>; code: number }) => Promise<boolean>
+  /**
+   * 40119 二次验证。返回 `true` 表示旧式「已验证、可重放」；返回 `{ ticket }` 表示服务端签发了
+   * 一次性 step-up ticket（runtime 会带 `X-Sign-Ticket` 重放一次）。`false` / `null` = 取消或失败。
+   */
+  verify: (input: {
+    meta?: Record<string, unknown>
+    code: number
+  }) => Promise<StepUpResult> | StepUpResult
 }
+
+/** 一次性高风险 step-up ticket（`POST /security/sensitive/verify` 的响应）。 */
+export interface StepUpTicket {
+  ticket: string
+  expiresAt?: number
+}
+
+export type StepUpResult = boolean | StepUpTicket | null | undefined
 
 export interface DeviceResetPort {
   reset: () => Promise<void>

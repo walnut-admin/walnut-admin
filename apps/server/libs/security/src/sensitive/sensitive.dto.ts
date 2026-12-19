@@ -124,6 +124,19 @@ export class SecuritySensitiveVerifyRequestDTO {
   })
   credential: string
 
+  /**
+   * 40119 `meta.challengeId`：服务端在拒绝目标请求时签发的短时挑战（绑定本次 action / resource /
+   * body / user / device / sid / realm）。verify 必须回传同一 challenge，凭据验证通过后才为
+   * **这个目标请求**签发一次性 ticket（不再写设备级 15 分钟授权）。
+   */
+  @WalnutAdminDecoratorFieldString({
+    swaggerOptions: {
+      title: 'sensitive challenge id (from 40119 meta.challengeId)',
+      description: 'one-time challenge bound to the exact target request; from 40119 meta',
+    },
+  })
+  challengeId: string
+
   // F-28：字段可选性只由装饰器的 `default` 表达（AGENTS 硬规矩：DTO 不写 ? 与 !）——原先写 `operationType?` 且无 default，等于给「可空」造了第二个真源，调用侧只能靠
   // 非空断言（sensitive.controller 的 `dto.operationType!`）把它压回非空。
   // 语义：缺省 = 按 level 的整档策略（getOperationStrategy 的 operationType 参数可选）。
@@ -135,4 +148,30 @@ export class SecuritySensitiveVerifyRequestDTO {
     },
   })
   operationType: IWalnutAdminConstSecuritySensitiveType | null
+}
+
+/**
+ * `POST /security/sensitive/verify` 成功后的 wire 响应。
+ * `ticket` 为一次性高熵票据（只回给当前客户端一次；服务端只存 hash）；目标请求以
+ * `X-Sign-Ticket: <ticket>` 重放一次，TTL 45s、消费即焚。`expiresAt` 为 epoch ms。
+ */
+export class SecuritySensitiveVerifyResponseDTO {
+  constructor(partial?: Partial<SecuritySensitiveVerifyResponseDTO>) {
+    Object.assign(this, partial)
+  }
+
+  @WalnutAdminDecoratorFieldString({
+    swaggerOptions: {
+      title: 'one-time sensitive ticket',
+      description: 'send back in X-Sign-Ticket on the single target-request replay',
+    },
+  })
+  ticket: string
+
+  @WalnutAdminDecoratorFieldNumber({
+    swaggerOptions: {
+      title: 'ticket expires at (epoch ms)',
+    },
+  })
+  expiresAt: number
 }

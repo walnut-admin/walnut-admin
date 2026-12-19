@@ -137,21 +137,24 @@ async function onVerifyCode(code: string) {
 
   try {
     if (sensitive) {
-      // 40119：把码交给敏感验证端点（授权写 Redis，原请求由拦截器重放）。
+      // 40119：把码 + challengeId 交给敏感验证端点，成功后拿一次性 ticket（原请求由 runtime 重放）。
       // 注意服务端的 method 词表是 password/sms/mfa/email —— 组件的 totp 对应 mfa。
       //
-      await verifySensitiveAPI({
+      const issued = await verifySensitiveAPI({
         level: sensitive.level,
         operationType: sensitive.operationType,
         method: toServerVerifyMethod(method.type),
         credential: code,
+        challengeId: sensitive.challengeId,
       })
 
-      // 成功：关弹窗 + 结清（40119 接线据此重放原请求）
+      // 成功：关弹窗 + 结清（40119 接线据此带 X-Sign-Ticket 重放原请求一次）
       compStoreVerifyAuth.onVerifiedVerifyAuthModal({
         verified: true,
         method: method.type,
         trusted: false,
+        sensitiveTicket: issued.ticket,
+        sensitiveTicketExpiresAt: issued.expiresAt,
       })
     } else if (mode === 'bind' && (method.type === 'sms' || method.type === 'email')) {
       // Bind mode: bind then verify

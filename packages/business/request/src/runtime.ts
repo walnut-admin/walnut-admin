@@ -21,6 +21,7 @@ import type {
   TransportResponse,
 } from './types'
 import { resolveSignV2WireBody } from '@walnut/utils/sign-raw'
+import { RequestHeaders } from '@walnut/contract'
 import { classifyHttpStatus, errorKindForPolicy, resolveCodePolicy } from './code-policy'
 import { createSessionEndCoordinator } from './end-session'
 import { createEndpointResolver, isRetryAllowed } from './endpoints'
@@ -274,6 +275,17 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
               if (headerValue !== undefined) nextDraft.headers[name] = headerValue
             }
           }
+        }
+
+        // 40119 step-up 重放：把一次性 ticket 写进 `X-Sign-Ticket`（必须在签名之前 —— Sign v2
+        // canonical 的 ticketId 来自这个头；v1 不覆盖 header，无冲突）。只来自本次请求 state，
+        // 不读全局、不落盘、不写日志。
+        if (
+          typeof state.sensitiveTicket === 'string' &&
+          state.sensitiveTicket !== '' &&
+          nextDraft.headers[RequestHeaders.SIGN_TICKET] === undefined
+        ) {
+          nextDraft.headers[RequestHeaders.SIGN_TICKET] = state.sensitiveTicket
         }
 
         // 读取会话凭据：只在这里与 stale/refresh 守卫处读；禁止日志/遥测/错误。
@@ -721,16 +733,32 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
           if (!options.stepUp || !allowed('stepUp')) break
           const next = spend('stepUp')
           if (!next) break
-          let verified = false
+          let verified: boolean | { ticket: string } = false
           try {
-            verified = await options.stepUp.verify({
+            const outcome = await options.stepUp.verify({
               ...(error.meta === undefined ? {} : { meta: error.meta }),
               code: error.code,
             })
+            if (outcome === true) {
+              verified = true
+            } else if (
+              typeof outcome === 'object' &&
+              outcome !== null &&
+              typeof outcome.ticket === 'string' &&
+              outcome.ticket !== ''
+            ) {
+              verified = { ticket: outcome.ticket }
+            } else {
+              verified = false
+            }
           } catch {
             verified = false
           }
-          if (verified) return replayResult('stepUp', next)
+          if (verified === true) return replayResult('stepUp', next)
+          if (verified !== false) {
+            // 一次性 ticket 仅附加到本次重放的 state；下一次重放（若仍 40119）预算已耗尽。
+            return replayResult('stepUp', { ...next, sensitiveTicket: verified.ticket })
+          }
           break
         }
 

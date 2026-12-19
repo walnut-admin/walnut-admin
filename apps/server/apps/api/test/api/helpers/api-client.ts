@@ -11,6 +11,7 @@ import { WalnutPGConnectionName } from '@walnut-server/db'
 import supertest from 'supertest'
 
 import { getWalnutPgAdminDataSource } from '../../integration/helpers/create-integration-app'
+import { challengeIdOf, issueSensitiveTicketFromChallenge } from './sensitive-ticket'
 import {
   buildSignRaw,
   buildSignV2TestHeaders,
@@ -78,6 +79,12 @@ export class WalnutApiClient {
   private _deviceId = ''
   private _capToken = ''
   private _lastSignHeaders: Record<string, string> = {}
+  /**
+   * 测试夹具开关（默认关）：开启后，`execute` 收到 40119（带 meta.challengeId）时，
+   * 自动为本次请求签发一张测试 ticket 并带 `X-Sign-Ticket` 重放**一次**。
+   * 只用于不测试 step-up 流程的既有 spec；断言 40119 的用例不要开启（或临时关掉）。
+   */
+  private sensitiveAutoStepUp = false
 
   private constructor(
     private readonly app: NestExpressApplication,
@@ -210,6 +217,11 @@ export class WalnutApiClient {
     client.aesKey = decryptAesKeyEnvelope(privateKeyPem, aesKeyData.aesKey)
     client.hkdfInfo = aesKeyData.hkdfInfo
 
+    // 测试夹具默认开启：既有 spec（不专门测试 40119）遇到 40119 时自动从 challenge 发一张
+    // 测试 ticket 并带 `X-Sign-Ticket` 重放一次，避免每个碰高敏端点的 spec 都手工验证。
+    // 专门测试 40119 / verify 的 spec 在创建 client 后显式 `enableSensitiveAutoStepUp(false)`。
+    client.enableSensitiveAutoStepUp()
+
     return client
   }
 
@@ -258,6 +270,11 @@ export class WalnutApiClient {
    */
   get lastSignHeaders(): Readonly<Record<string, string>> {
     return { ...this._lastSignHeaders }
+  }
+
+  /** 测试夹具：自动完成 40119 → 测试 ticket → 重放（默认关；见字段注释）。 */
+  enableSensitiveAutoStepUp(enabled = true): void {
+    this.sensitiveAutoStepUp = enabled
   }
 
   /** 已登录请求（双因子签名 + Authorization）；extraHeaders 供 guard 矩阵定制请求头（如 XFF） */
@@ -517,6 +534,28 @@ export class WalnutApiClient {
 
     const res = await test
     this.captureCookies(res)
+
+    // 测试夹具：仅当调用方未显式带 X-Sign-Ticket 时，自动完成「40119 → ticket → 重放一次」。
+    // 生产客户端走 `@walnut/request` 的 StepUpPort（真实 verify 返回 ticket）。
+    if (
+      this.sensitiveAutoStepUp &&
+      opts.headers?.['X-Sign-Ticket'] === undefined &&
+      res.body !== null &&
+      typeof res.body === 'object' &&
+      (res.body as { code?: unknown }).code === 40119
+    ) {
+      const challengeId = challengeIdOf(res.body)
+      if (challengeId !== null) {
+        const ticket = await issueSensitiveTicketFromChallenge(this.app, challengeId)
+        if (ticket !== null) {
+          return this.execute({
+            ...opts,
+            headers: { ...(opts.headers ?? {}), 'X-Sign-Ticket': ticket },
+          })
+        }
+      }
+    }
+
     return res
   }
 

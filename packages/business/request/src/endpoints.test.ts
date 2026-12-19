@@ -74,6 +74,17 @@ describe('默认端点表（由 contract 路由常量生成）', () => {
     })
   })
 
+  it('40119 verify 端点自身不触发 step-up（防递归弹窗）；其它端点默认 auto', () => {
+    expect(resolveEndpointPolicy('POST', SecurityRoutes.SENSITIVE_VERIFY)).toMatchObject({
+      stepUpRetry: 'none',
+      sign: 'auto',
+      auth: 'auto',
+    })
+    expect(
+      resolveEndpointPolicy('DELETE', '/system/user/identity/unbind/emailAddress/security'),
+    ).toMatchObject({ stepUpRetry: 'auto' })
+  })
+
   it('query 与尾斜杠归一化后匹配；method 不匹配不命中', () => {
     expect(resolveEndpointPolicy('post', `${AuthRoutes.REFRESH}?t=1`).sessionLifecycle).toBe(true)
     expect(resolveEndpointPolicy('POST', `${AuthRoutes.REFRESH}/`).sessionLifecycle).toBe(true)

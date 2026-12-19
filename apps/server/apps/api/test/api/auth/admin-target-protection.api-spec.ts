@@ -4,8 +4,8 @@ import type { SeedPermissionChainFixture } from '../helpers/seed-permissions'
 import { randomUUID } from 'node:crypto'
 import * as opaque from '@serenity-kit/opaque'
 import { AuthAuditService } from '@walnut-server/auth'
+import { AppTechRedisService } from '@walnut-server/cache'
 import { SysUserIdentitySharedService, SysUserSharedService } from '@walnut-server/identity'
-import { SecuritySensitiveService } from '@walnut-server/security'
 import {
   SystemPermissions,
   WalnutAdminConstSecurityLevel,
@@ -83,20 +83,50 @@ describe('目标保护：非 root ALL 管理员不能操作 root 目标；root �
   }
 
   /**
-   * root 完成一次真实的 step-up：`POST /security/sensitive/verify`（TOTP）。
-   * 不直接写 Redis 授权键 —— 验证链本身（含 operationType 落库）也要被覆盖。
+   * Round7：root 完成一次真实的 step-up —— 目标请求先拿 40119 challengeId，
+   * 再用 TOTP + challengeId 调 `/security/sensitive/verify` 换一次性 ticket
+   * （不直接写 Redis 授权键 —— 验证链与 challenge 绑定本身也要被覆盖）。
    */
-  async function grantStepUp(client: WalnutApiClient): Promise<void> {
+  async function issueTicketForChallenge(
+    client: WalnutApiClient,
+    challengeId: string,
+    operationType: string = WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+  ): Promise<string> {
     // TOTP 时间步重放守卫：多例连续 step-up 会复用同一 30s 时间步，清掉本用户的
     // 防重放键后再现算码（重放拒绝语义由 user-mfa-backup-codes spec 单独覆盖）。
     await client.cleanupWalnutCacheKeys(`AUTH:MFA:TOTP_STEP:${rootActorFixture.userId}`)
     const res = await client.root('POST', client.apiPath('/security/sensitive/verify'), {
       level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
-      operationType: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+      operationType,
       method: 'mfa',
       credential: await generate({ strategy: 'totp', secret: rootTotpSecret }),
+      challengeId,
     })
     expectOk(res, 'root completes step-up via TOTP')
+    return bodyOf<{ ticket: string }>(res).data.ticket
+  }
+
+  /**
+   * 走完整的一次性 ticket 流程：目标请求（无票）→ 读取 40119 meta.challengeId →
+   * TOTP verify 换 ticket → 带 `X-Sign-Ticket` 重放一次（一次性，消费即焚）。
+   */
+  async function rootWithStepUp(
+    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'GET',
+    url: string,
+    body?: unknown,
+  ) {
+    const first = await rootClient.root(method, url, body)
+    const firstBody = bodyOf(first)
+    if (
+      firstBody.code !==
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED
+    ) {
+      return first
+    }
+    const challengeId = (firstBody.meta as { challengeId?: string }).challengeId
+    expect(challengeId).toMatch(/^sc_/)
+    const ticket = await issueTicketForChallenge(rootClient, challengeId!)
+    return rootClient.root(method, url, body, { 'X-Sign-Ticket': ticket })
   }
 
   function registrationRequest(): string {
@@ -138,6 +168,8 @@ describe('目标保护：非 root ALL 管理员不能操作 root 目标；root �
 
     // root 操作者 + root 目标（两个独立用户，共用 seed root 角色行）
     rootClient = await WalnutApiClient.create(app)
+    // 本 spec 断言未 step-up → 40119 并手工走真实 TOTP 换票；关闭自动补票。
+    rootClient.enableSensitiveAutoStepUp(false)
     deviceIds.push(rootClient.deviceId)
     rootActorFixture = await registerRootUserFixture(
       app,
@@ -343,6 +375,36 @@ describe('目标保护：非 root ALL 管理员不能操作 root 目标；root �
     expectStepUpRequiredAudit(spy, rootTargetFixture.userId)
   })
 
+  it('旧 15 分钟设备级授权键（sensitive_op:*）不再放行：手工种入后仍 40119（必须 ticket）', async () => {
+    const redis = app.get(AppTechRedisService).getClient()
+    const legacyKey = `sensitive_op:${rootActorFixture.userId}:${rootClient.deviceId}:admin_critical`
+    await redis.setEx(
+      legacyKey,
+      900,
+      JSON.stringify({
+        operationType: 'user_admin_manage',
+        verifyMethod: 'email',
+        grantedAt: Date.now(),
+        expiresAt: Date.now() + 900_000,
+      }),
+    )
+    try {
+      const res = await rootClient.root(
+        'PUT',
+        rootClient.apiPath(`/system/user/${rootTargetFixture.userId}`),
+        { status: false },
+      )
+      const body = bodyOf<null>(res)
+      expect(body.code).toBe(
+        WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+      )
+      expect((body.meta as { reason?: string }).reason).toBe('ticket_missing')
+      expect((body.meta as { challengeId?: string }).challengeId).toMatch(/^sc_/)
+    } finally {
+      await redis.del(legacyKey)
+    }
+  })
+
   it('root 操作 root：普通字段更新（status: true）不触发 step-up → 20000，且不产生 admin_sensitive', async () => {
     const spy = captureAudit()
     const res = await rootClient.root(
@@ -356,9 +418,8 @@ describe('目标保护：非 root ALL 管理员不能操作 root 目标；root �
 
   it('root 操作 root：step-up 后改密 → 20000，且审计记录通过事件', async () => {
     const spy = captureAudit()
-    await grantStepUp(rootClient)
 
-    const res = await rootClient.root(
+    const res = await rootWithStepUp(
       'POST',
       rootClient.apiPath('/auth/opaque/admin/password/update/start'),
       { id: rootTargetFixture.userId, start: registrationRequest() },
@@ -378,7 +439,7 @@ describe('目标保护：非 root ALL 管理员不能操作 root 目标；root �
 
   it('root 操作 root：step-up 后清密 → 20000，业务审计带机器原因', async () => {
     const spy = captureAudit()
-    const res = await rootClient.root(
+    const res = await rootWithStepUp(
       'POST',
       rootClient.apiPath('/auth/opaque/admin/password/clear'),
       { id: rootTargetFixture.userId, reason: '工单 SEC-7' },
@@ -398,7 +459,7 @@ describe('目标保护：非 root ALL 管理员不能操作 root 目标；root �
 
   it('root 操作 root：step-up 后重置锁屏 → 20000，业务审计带 query reason', async () => {
     const spy = captureAudit()
-    const res = await rootClient.root(
+    const res = await rootWithStepUp(
       'PUT',
       rootClient.apiPath(`/system/user/lock/reset/${rootTargetFixture.userId}?reason=ops-reset`),
     )
@@ -416,7 +477,7 @@ describe('目标保护：非 root ALL 管理员不能操作 root 目标；root �
 
   it('root 操作 root：step-up 后禁用 → 20000，随后恢复启用', async () => {
     const spy = captureAudit()
-    const disable = await rootClient.root(
+    const disable = await rootWithStepUp(
       'PUT',
       rootClient.apiPath(`/system/user/${rootTargetFixture.userId}`),
       { status: false },
@@ -441,15 +502,6 @@ describe('目标保护：非 root ALL 管理员不能操作 root 目标；root �
   })
 
   it('普通目标不受影响：root 改普通用户口令 update/start → 20000（不要求 step-up）', async () => {
-    // 先清掉 root 的 step-up 授权，证明普通目标不依赖它
-    await app
-      .get(SecuritySensitiveService)
-      .revokePermission(
-        rootActorFixture.userId,
-        rootClient.deviceId,
-        WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
-      )
-
     const res = await rootClient.root(
       'POST',
       rootClient.apiPath('/auth/opaque/admin/password/update/start'),

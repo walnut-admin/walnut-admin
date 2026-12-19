@@ -1532,7 +1532,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Verify identity and grant sensitive permission */
+        /** Verify identity for the pending sensitive request and issue a one-time X-Sign-Ticket */
         post: operations["SecuritySensitiveController_verify"];
         delete?: never;
         options?: never;
@@ -6030,6 +6030,15 @@ export interface components {
              */
             preferredMethod: "password" | "sms" | "mfa" | "email";
         };
+        SecuritySensitiveVerifyResponseDTO: {
+            /**
+             * one-time sensitive ticket
+             * @description send back in X-Sign-Ticket on the single target-request replay
+             */
+            ticket: string;
+            /** ticket expires at (epoch ms) */
+            expiresAt: number;
+        };
         SecuritySensitiveVerifyRequestDTO: {
             /**
              * security level
@@ -6043,6 +6052,11 @@ export interface components {
             method: "password" | "sms" | "mfa" | "email";
             /** credential */
             credential: string;
+            /**
+             * sensitive challenge id (from 40119 meta.challengeId)
+             * @description one-time challenge bound to the exact target request; from 40119 meta
+             */
+            challengeId: string;
             /**
              * operation type
              * @description sensitive operation type; omitted => use the level strategy
@@ -14747,14 +14761,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Verify identity and grant sensitive permission */
+            /** @description Verify identity for the pending sensitive request and issue a one-time X-Sign-Ticket */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data?: boolean;
+                        data?: components["schemas"]["SecuritySensitiveVerifyResponseDTO"];
                         /**
                          * @description response code (20000 = success; other values follow HTTP-status semantics), see `WalnutAdminConstAppResponseCode` for more details
                          * @default 20000

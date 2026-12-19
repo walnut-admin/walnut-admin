@@ -21,6 +21,7 @@ import {
   registerRootUserFixture,
 } from '../../helpers/auth-login'
 import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
+import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 
 /**
  * app_setting ↔ Policy Center 迁移边界（真实 HTTP + PG/Redis）：
@@ -119,6 +120,8 @@ describe('app_setting ↔ Policy Center 迁移边界（真实 HTTP 全链）', (
     tokens = await performHttpOpaqueLogin(api, app, rootFixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(rootFixture.userId)
+    // Round7：policy-center app-settings 写走 admin_critical step-up。
+    await seedSensitiveEmailAnchor(app, rootFixture.userId, 'pc-setting')
   })
 
   afterEach(async () => {

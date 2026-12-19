@@ -21,6 +21,7 @@ import {
   cleanupPermissionChainSeed,
   seedPermissionChainUser,
 } from '../../../helpers/seed-permissions'
+import { seedSensitiveEmailAnchor } from '../../../helpers/sensitive-availability'
 
 /**
  * B 段：`app/monitor/user` —— CRUD list/read + `POST state`（Sign/Jwt/Cap/Device 全 Free 的匿名上报，deviceId 取签名 cookie；**F-47 起** body 里的 userId 不再被采信，只有携带验签通过的 AT 才会把 user_id 落库）+ `DELETE force-quit/:id`（@WalnutTx，admin-kick 撤销该用户该设备的 refresh token；socket 未装配时 sendToRoom 走 `socket?.` 空安全，在线踢下线在测试环境为 no-op）。
@@ -115,6 +116,9 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round7：force-quit 走 admin_critical step-up；给 root 操作者与受限管理员各一个
+    // 可用验证方式锚点（不改变权限 / 数据权限断言；40105 仍由业务数据权限腿抛出）。
+    await seedSensitiveEmailAnchor(app, fixture.userId, 'mu')
 
     // 受限管理员：非 root、持 force-quit 权限。用来证明 admin kick 也走数据权限
     // （root 目标保护：非 root 操作者一律 40105）。
@@ -131,6 +135,7 @@ describe('B 段：app/monitor/user state/list/read/force-quit（真实 HTTP 全�
     )
     restrictedAdminClient.setAuth(restrictedTokens)
     await restrictedAdminClient.seedMfaVerifiedCache(restrictedAdmin.userId)
+    await seedSensitiveEmailAnchor(app, restrictedAdmin.userId, 'mu-restricted')
   })
 
   afterEach(async () => {

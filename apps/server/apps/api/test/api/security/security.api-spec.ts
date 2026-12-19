@@ -27,18 +27,6 @@ interface CapChallengeBody {
   expires: number
 }
 
-/** 短轮询：sensitive_op 授权键出现/消失（grant 是同步写，轮询仅兜 fire-and-forget 时序） */
-async function pollUntil(fn: () => Promise<boolean>, timeoutMs = 5000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (await fn()) {
-      return
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  }
-  expect(await fn()).toBe(true)
-}
-
 describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive check/verify（真实 HTTP 全链）', () => {
   let app: NestExpressApplication
   let api: WalnutApiClient
@@ -53,6 +41,7 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
   beforeAll(async () => {
     app = await createApiApp()
     api = await WalnutApiClient.create(app)
+    api.enableSensitiveAutoStepUp(false)
     verifyCodeService = app.get(AppTechCacheVerifyCodeService)
 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `security-${seed8}`)
@@ -195,12 +184,22 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
     expect(data.preferredMethod).toBe('sms')
   })
 
-  it('sensitive verify：password 通道不可用 → 40000（P1-5：已从可用方式摘除，闸口 verifyMethodNotAllowed）', async () => {
+  it('sensitive verify：password 通道不可用 → 40000 verifyMethodNotAllowed（需带有效 challengeId）', async () => {
+    // 先对受保护端点发起请求拿 challenge（email_status_toggle：策略 [email, mfa]）
+    const denied = await api.root(
+      'PUT',
+      api.apiPath('/system/user/identity/status/emailAddress/security'),
+      { status: false },
+    )
+    const challenge = bodyOf<null>(denied).meta as { challengeId: string }
+    expect(challenge.challengeId).toMatch(/^sc_/)
+
     const res = await api.root('POST', api.apiPath('/security/sensitive/verify'), {
-      level: 'basic',
-      operationType: 'password_change',
+      level: 'account_critical',
+      operationType: 'email_status_toggle',
       method: 'password',
       credential: fixture!.password,
+      challengeId: challenge.challengeId,
     })
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
     expect((bodyOf(res) as unknown as { _devMsg?: string })._devMsg).toBe(
@@ -209,9 +208,11 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
 
     const redis = app.get(AppTechRedisService).getClient()
     expect(await redis.exists(`sensitive_op:${fixture!.userId}:${api.deviceId}:basic`)).toBe(0)
+    // 不可用方式不消费 challenge
+    expect(await redis.exists(`SECURITY:SENSITIVE:CHALLENGE:${challenge.challengeId}`)).toBe(1)
   })
 
-  it('sensitive verify email 错码 → 40000 且不授权', async () => {
+  it('sensitive verify email 错码 → 40000 且不发 ticket、不写授权键；challenge 保留可重试', async () => {
     await verifyCodeService.setVerifyCodeForAuthUserCache(
       fixture!.userId,
       securityEmail,
@@ -220,19 +221,28 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
       'identity:security',
     )
 
+    const denied = await api.root(
+      'PUT',
+      api.apiPath('/system/user/identity/status/emailAddress/security'),
+      { status: false },
+    )
+    const { challengeId } = bodyOf<null>(denied).meta as { challengeId: string }
+
     const res = await api.root('POST', api.apiPath('/security/sensitive/verify'), {
-      level: 'basic',
-      operationType: 'password_change',
+      level: 'account_critical',
+      operationType: 'email_status_toggle',
       method: 'email',
       credential: '111222',
+      challengeId,
     })
     expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
 
     const redis = app.get(AppTechRedisService).getClient()
     expect(await redis.exists(`sensitive_op:${fixture!.userId}:${api.deviceId}:basic`)).toBe(0)
+    expect(await redis.exists(`SECURITY:SENSITIVE:CHALLENGE:${challengeId}`)).toBe(1)
   })
 
-  it('sensitive verify email 对码 → true + 授权键落 Redis；check 翻转 needsVerification=false + remainingSeconds', async () => {
+  it('sensitive verify email 对码 → {ticket, expiresAt}（45s、Redis 只存 hash）→ 目标请求带 X-Sign-Ticket 成功；重放被拒', async () => {
     await verifyCodeService.setVerifyCodeForAuthUserCache(
       fixture!.userId,
       securityEmail,
@@ -241,76 +251,107 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
       'identity:security',
     )
 
-    const res = await api.root('POST', api.apiPath('/security/sensitive/verify'), {
-      level: 'basic',
-      operationType: 'password_change',
-      method: 'email',
-      credential: '778899',
-    })
-    expectOk(res, 'sensitive verify')
-    expect(bodyOf<boolean>(res).data).toBe(true)
-
-    const redis = app.get(AppTechRedisService).getClient()
-    await pollUntil(
-      async () =>
-        (await redis.exists(`sensitive_op:${fixture!.userId}:${api.deviceId}:basic`)) === 1,
-    )
-
-    const checkRes = await api.root('GET', api.apiPath('/security/sensitive/check?level=basic'))
-    expectOk(checkRes, 'sensitive check after grant')
-    const granted = bodyOf<{ needsVerification: boolean; remainingSeconds?: number }>(checkRes).data
-    expect(granted.needsVerification).toBe(false)
-    expect(granted.remainingSeconds).toBeGreaterThan(0)
-  })
-
-  it('sensitive verify 参数面：basic 策略不含 mfa 且用户未绑定 ⇒ 40000 verifyMethodNotAllowed', async () => {
-    const res = await api.root('POST', api.apiPath('/security/sensitive/verify'), {
-      level: 'basic',
-      operationType: 'password_change',
-      method: 'mfa',
-      credential: '000000',
-    })
-    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
-  })
-
-  it('G6 授权按 level 生效：basic 已授权不放行 account_critical；verify account_critical 后受控端点 20000', async () => {
-    const redis = app.get(AppTechRedisService).getClient()
-    const criticalKey = `sensitive_op:${fixture!.userId}:${api.deviceId}:account_critical`
-
-    // 前置：本文件前面的用例只在 basic 级授权；account_critical 键不存在
-    expect(await redis.exists(criticalKey)).toBe(0)
-
-    // ① level 隔离：basic 的授权键不能让 account_critical 守卫放行 —— 40119 且 meta 带可验证面
-    // （identity status 的 operationType=email_status_toggle 策略覆盖为 EMAIL 通道）
     const denied = await api.root(
       'PUT',
       api.apiPath('/system/user/identity/status/emailAddress/security'),
-      {
-        status: false,
-      },
+      { status: false },
     )
-    expect(bodyOf(denied).code).toBe(
+    const { challengeId } = bodyOf<null>(denied).meta as { challengeId: string }
+
+    const res = await api.root('POST', api.apiPath('/security/sensitive/verify'), {
+      level: 'account_critical',
+      operationType: 'email_status_toggle',
+      method: 'email',
+      credential: '778899',
+      challengeId,
+    })
+    expectOk(res, 'sensitive verify')
+    const issued = bodyOf<{ ticket: string; expiresAt: number }>(res).data
+    expect(issued.ticket).toMatch(/^st_[0-9a-z]{1,12}_[\w-]{43}$/)
+    expect(issued.expiresAt).toBeGreaterThan(Date.now())
+    expect(Object.keys(bodyOf(res).data)).toEqual(['ticket', 'expiresAt'])
+
+    const redis = app.get(AppTechRedisService).getClient()
+    // 旧 15 分钟设备级授权不写；ticket hash 落库（TTL ≤ 45s）
+    expect(await redis.exists(`sensitive_op:${fixture!.userId}:${api.deviceId}:basic`)).toBe(0)
+    expect(await redis.exists(`SECURITY:SENSITIVE:TICKET:${issued.ticket}`)).toBe(0)
+    expect(await redis.ttl(`SECURITY:SENSITIVE:TICKET:${issued.ticket}`)).toBeLessThanOrEqual(0)
+    expect(await redis.keys('SECURITY:SENSITIVE:TICKET:*')).toContainEqual(
+      expect.stringMatching(/^SECURITY:SENSITIVE:TICKET:[0-9a-f]{64}$/),
+    )
+
+    // check 恒 needsVerification=true（ticket 一次一证，不是设备级持久授权）
+    const checkRes = await api.root('GET', api.apiPath('/security/sensitive/check?level=basic'))
+    expectOk(checkRes, 'sensitive check after verify')
+    const afterCheck = bodyOf<{ needsVerification: boolean }>(checkRes).data
+    expect(afterCheck.needsVerification).toBe(true)
+
+    // 目标请求带 ticket → 20000（不是旧式「无票重放原请求」）
+    const targetPath = '/system/user/identity/status/emailAddress/security'
+    const noTicketReplay = await api.root('PUT', api.apiPath(targetPath), { status: false })
+    expect(bodyOf(noTicketReplay).code).toBe(
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
     )
 
-    // ①' 挑战描述符完整性（前端 40119 接线的 wire 契约）：verify 端点的两个必填入参
-    // level / operationType 必须随 meta 下发 —— 客户端推导不出它们（level/type 只在服务端
-    // 装饰器元数据里），猜错就是「验证通过了但授权键落在别的 level，原请求仍 40119」。availableMethods / preferredMethod 同属描述符，一并钉住。
-    const challenge = bodyOf<null>(denied).meta as {
-      needsVerification?: boolean
-      availableMethods?: string[]
-      preferredMethod?: string
-      level?: string
-      operationType?: string
-    }
+    const okRes = await api.root(
+      'PUT',
+      api.apiPath(targetPath),
+      { status: false },
+      { 'X-Sign-Ticket': issued.ticket },
+    )
+    expectOk(okRes, 'identity status with one-time ticket')
 
-    expect(challenge.needsVerification).toBe(true)
-    expect(challenge.availableMethods).toEqual(['email'])
-    expect(challenge.preferredMethod).toBe('email')
-    expect(challenge.level).toBe('account_critical')
-    expect(challenge.operationType).toBe('email_status_toggle')
+    const identityRows: Array<{ status: boolean }> = await api.pgDataSource.query(
+      'SELECT status FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
+      [fixture!.userId, 'emailAddress', 'security'],
+    )
+    expect(identityRows[0]?.status).toBe(false)
 
-    // ② verify account_critical（email 对码）→ 授权键落在 account_critical 级
+    // 恢复 security email 启用：email_status_toggle 的策略只支持 email/mfa（本用户未绑 TOTP）；
+    // 关闭后若不恢复，后续用例的 40119 挑战会因「无可用验证方式」落到 40000。
+    await api.pgDataSource.query(
+      `UPDATE sys_user_identity SET status = true
+        WHERE user_id = $1 AND type = 'emailAddress' AND purpose = 'security'`,
+      [fixture!.userId],
+    )
+
+    // 同一 ticket 重放 → 40119 meta.reason=ticket_replayed
+    const replay = await api.root(
+      'PUT',
+      api.apiPath(targetPath),
+      { status: false },
+      { 'X-Sign-Ticket': issued.ticket },
+    )
+    const replayBody = bodyOf<null>(replay)
+    expect(replayBody.code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+    )
+    expect((replayBody.meta as { reason?: string }).reason).toBe('ticket_replayed')
+    expect((replayBody.meta as { challengeId?: string }).challengeId).toMatch(/^sc_/)
+  })
+
+  it('sensitive verify 参数面：basic 策略不含 mfa 且用户未绑定 ⇒ 40000 verifyMethodNotAllowed', async () => {
+    // 拿一个 identity_manage challenge（策略含 mfa，但本用户未绑定 TOTP → 不可用）
+    const denied = await api.root(
+      'DELETE',
+      api.apiPath('/system/user/identity/unbind/emailAddress/security'),
+    )
+    const { challengeId } = bodyOf<null>(denied).meta as { challengeId: string }
+    const res = await api.root('POST', api.apiPath('/security/sensitive/verify'), {
+      level: 'account_critical',
+      operationType: 'identity_manage',
+      method: 'mfa',
+      credential: '000000',
+      challengeId,
+    })
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.BAD_REQUEST)
+    expect((bodyOf(res) as unknown as { _devMsg?: string })._devMsg).toBe(
+      'business.auth.verifyMethodNotAllowed',
+    )
+  })
+
+  it('ticket 绑定本次操作：同 level 的 A 操作 ticket 不能用于 B 操作（binding mismatch → 已焚）；L1：缺 challengeId → 40000', async () => {
+    // 为 email_status_toggle 签发票
     await verifyCodeService.setVerifyCodeForAuthUserCache(
       fixture!.userId,
       securityEmail,
@@ -318,29 +359,56 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
       300,
       'identity:security',
     )
+    const denied = await api.root(
+      'PUT',
+      api.apiPath('/system/user/identity/status/emailAddress/security'),
+      { status: true },
+    )
+    const { challengeId } = bodyOf<null>(denied).meta as { challengeId: string }
     const verifyRes = await api.root('POST', api.apiPath('/security/sensitive/verify'), {
       level: 'account_critical',
       operationType: 'email_status_toggle',
       method: 'email',
       credential: '667788',
+      challengeId,
     })
-    expectOk(verifyRes, 'sensitive verify account_critical')
-    await pollUntil(async () => (await redis.exists(criticalKey)) === 1)
+    expectOk(verifyRes, 'sensitive verify for binding test')
+    const { ticket } = bodyOf<{ ticket: string }>(verifyRes).data
 
-    // ③ 回打挂 RequireSensitive(account_critical) 的端点 → 20000，且业务腿真实执行（status=false 落库）
-    const okRes = await api.root(
+    // ① A ticket 打 B 操作（同 account_critical，但 action/resource/operationType 不同）→ 40119 + binding mismatch
+    const mismatch = await api.root(
+      'DELETE',
+      api.apiPath('/system/user/identity/unbind/phoneNumber/security'),
+      undefined,
+      { 'X-Sign-Ticket': ticket },
+    )
+    const mismatchBody = bodyOf<null>(mismatch)
+    expect(mismatchBody.code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+    )
+    expect((mismatchBody.meta as { reason?: string }).reason).toBe('ticket_binding_mismatch')
+
+    // ② 被 mismatch 消费过的票再打原操作 → ticket_replayed（消费即焚，不可复用）
+    const replay = await api.root(
       'PUT',
       api.apiPath('/system/user/identity/status/emailAddress/security'),
-      {
-        status: false,
-      },
+      { status: true },
+      { 'X-Sign-Ticket': ticket },
     )
-    expectOk(okRes, 'identity status with account_critical grant')
+    expect(bodyOf(replay).code).toBe(
+      WalnutAdminConstAppResponseCode.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+    )
+    expect((bodyOf<null>(replay).meta as { reason?: string }).reason).toBe('ticket_replayed')
 
-    const identityRows: Array<{ status: boolean }> = await api.pgDataSource.query(
-      'SELECT status FROM sys_user_identity WHERE user_id = $1 AND type = $2 AND purpose = $3',
-      [fixture!.userId, 'emailAddress', 'security'],
+    // ③ verify 缺 challengeId → 40099（DTO 必填；旧无 challenge 的 verify 调用不再可用）
+    const missingChallenge = await api.root('POST', api.apiPath('/security/sensitive/verify'), {
+      level: 'account_critical',
+      operationType: 'email_status_toggle',
+      method: 'email',
+      credential: '667788',
+    })
+    expect(bodyOf(missingChallenge).code).toBe(
+      WalnutAdminConstAppResponseCode.BAD_REQUEST_DATA_ERROR,
     )
-    expect(identityRows[0]?.status).toBe(false)
   })
 })

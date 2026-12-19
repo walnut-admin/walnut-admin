@@ -24,6 +24,7 @@ export * from './risk/risk.service'
 
 export * from './security.module'
 
+export * from './sensitive/sensitive-ticket'
 export * from './sensitive/sensitive.config'
 export * from './sensitive/sensitive.const'
 export * from './sensitive/sensitive.dto'

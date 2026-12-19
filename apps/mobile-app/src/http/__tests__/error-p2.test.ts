@@ -22,6 +22,7 @@ import {
   createRecordingFetch,
   createTestStore,
   failure,
+  headerOf,
   jsonResponse,
   success,
   TEST_NOW,
@@ -155,6 +156,36 @@ describe('错误码收尾（mobile-app）：40118 锁定页 / 40119 step-up / 40
     expect(verify).toHaveBeenCalledWith({ meta: STEP_UP_META, code: 40119 })
     expect(businessCalls).toBe(2) // 首次 + 一次重放
     expect(notify).not.toHaveBeenCalled()
+  })
+
+  it('40119：StepUpPort 返回一次性 ticket → 重放请求带 X-Sign-Ticket（一次重放后随 state 消失）', async () => {
+    const { store } = createTestStore({ realm: 'admin', withSession: true })
+    const verify = vi.fn(async () => ({
+      ticket: 'st_mobile_ticket',
+      expiresAt: Date.now() + 45_000,
+    }))
+    let businessCalls = 0
+    const { client, calls } = createClient(
+      store,
+      () => {
+        businessCalls += 1
+        return businessCalls === 1
+          ? jsonResponse(
+              { code: 40119, msg: '敏感操作需要确认', data: null, meta: STEP_UP_META },
+              401,
+            )
+          : jsonResponse(success({ ok: true }))
+      },
+      { stepUp: { verify } },
+    )
+
+    await expect(client.get({ url: '/system/user/me' })).resolves.toEqual({ ok: true })
+
+    expect(verify).toHaveBeenCalledTimes(1)
+    expect(businessCalls).toBe(2)
+    // 首次请求不带票；重放请求在签名前写入 X-Sign-Ticket
+    expect(headerOf(calls[0]!, 'X-Sign-Ticket')).toBeUndefined()
+    expect(headerOf(calls[1]!, 'X-Sign-Ticket')).toBe('st_mobile_ticket')
   })
 
   it('40119：StepUpPort 返回 false → 不重放、notify 一次、错误为 step-up', async () => {

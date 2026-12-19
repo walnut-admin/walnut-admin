@@ -17,6 +17,7 @@ import {
 } from '../../helpers/auth-login'
 import { createApiApp } from '../../helpers/create-api-app'
 import { cleanupPermissionChainSeed, seedPermissionChainUser } from '../../helpers/seed-permissions'
+import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 import { WALNUT_TEST_USER_AGENT } from '../../helpers/sign-handshake'
 
 /**
@@ -70,6 +71,9 @@ describe('C 段：system/device initial/read/list/lock-ban 四件（真实 HTTP 
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round7：设备 lock/unlock/ban/unban 走 admin_critical step-up；给 root 操作者一个
+    // 可用验证方式锚点（权限 / 角色 / 业务断言不变）。
+    await seedSensitiveEmailAnchor(app, fixture.userId, 'device')
 
     const deviceRows: Array<{ id: string }> = await api.pgDataSource.query(
       'SELECT id FROM sys_device WHERE device_id = $1',

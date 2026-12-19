@@ -145,14 +145,29 @@ async function countSecurityIdentity(userId: string, type: IdentityType): Promis
   })
 }
 
-/** 该设备在 account_critical 级的敏感授权键是否存在（服务端 `sensitive_op:<userId>:<deviceId>:<level>`） */
+/**
+ * Round7：敏感操作改为一次性 step-up ticket（`X-Sign-Ticket`，消费即焚）。
+ * 验证通过并重放成功后应满足：
+ * - 旧 `sensitive_op:<userId>:<deviceId>:<level>` 设备级授权键**不存在**（已下线）；
+ * - `SECURITY:SENSITIVE:TICKET:USED:<sha256>` 墓碑存在（ticket 已签发并原子消费的证据）。
+ */
 async function hasSensitiveGrant(userId: string, deviceId: string): Promise<boolean> {
-  return withRedis(
-    async (redis) =>
-      (await redis.exists(
-        `${SENSITIVE_OP_KEY_PREFIX}:${userId}:${deviceId}:${SENSITIVE_LEVEL}`,
-      )) === 1,
-  )
+  return withRedis(async (redis) => {
+    const legacy = await redis.exists(
+      `${SENSITIVE_OP_KEY_PREFIX}:${userId}:${deviceId}:${SENSITIVE_LEVEL}`,
+    )
+    if (legacy === 1) return false
+
+    let consumed = 0
+    for await (const batch of redis.scanIterator({
+      MATCH: 'SECURITY:SENSITIVE:TICKET:USED:*',
+      COUNT: 100,
+    })) {
+      const keys = Array.isArray(batch) ? batch : [batch]
+      consumed += keys.filter((key): key is string => typeof key === 'string').length
+    }
+    return consumed > 0
+  })
 }
 
 /**
@@ -326,10 +341,10 @@ test.describe('敏感操作二次验证（40119）', { tag: '@risk' }, () => {
           WalnutAdminConstAppResponseCode.SUCCESS,
         ])
 
-        // ⑦ 授权键落在本设备 + 本 level 上（服务端行为，不是前端伪造的放行）
+        // ⑦ 一次性 ticket 已签发并消费（USED 墓碑）；旧 15 分钟设备级授权键不存在
         expect(
           await hasSensitiveGrant(user.userId, deviceId),
-          '验证通过后应有 sensitive_op 授权键',
+          '验证通过后应有已消费 ticket（USED 墓碑）且不得出现旧 sensitive_op 授权键',
         ).toBe(true)
 
         // ⑧ UI 状态跟着变：邮箱行回到「未绑定」（操作菜单消失）

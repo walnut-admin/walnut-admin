@@ -38,6 +38,13 @@ export const WalnutAdminAuthAuditEvent = {
   MFA_CREDENTIAL_BIND: 'mfa_credential_bind',
   /** 用户自助解绑 MFA 凭证（如 WebAuthn passkey） */
   MFA_CREDENTIAL_UNBIND: 'mfa_credential_unbind',
+  /**
+   * 一次性高风险 step-up ticket 生命周期（Round7）：challenge 签发 / 验证成功签发 ticket /
+   * 目标请求原子消费成功 / 各类拒绝（缺失、过期、重放、绑定不符、challenge 失效）。
+   * 只记录 userId / deviceId / sessionId / realm / reason / action / hash 前缀，
+   * **不记录 ticket 原文、验证码、口令、请求体或 PII**。
+   */
+  SENSITIVE_TICKET: 'sensitive_ticket',
   /** 用户自助重新生成 TOTP 备用码（旧码立即失效；只记标识，不记录备用码 / 验证码） */
   MFA_BACKUP_CODES_REGENERATE: 'mfa_backup_codes_regenerate',
   /**

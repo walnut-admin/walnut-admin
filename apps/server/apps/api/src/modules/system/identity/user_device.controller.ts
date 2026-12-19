@@ -9,6 +9,7 @@ import {
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorUser,
+  WalnutAdminGuardRequireSensitive,
 } from '@walnut-server/guards'
 
 import {
@@ -18,6 +19,10 @@ import {
   SysUserLockUnLockDto,
 } from '@walnut-server/identity'
 import { WalnutAdminPipeDeviceId } from '@walnut-server/pipes'
+import {
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+} from '@walnut-server/security'
 import { Realm, SystemPermissions, SystemRoutes } from '@walnut/contract'
 import { plainToInstance } from 'class-transformer'
 
@@ -73,6 +78,11 @@ export class SysUserDeviceController {
   @ApiWalnutOkResponse({
     description: 'force quit user device',
     primitive: 'boolean',
+  })
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE,
+    allowChoose: true,
   })
   async forceQuitUserDevice(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,

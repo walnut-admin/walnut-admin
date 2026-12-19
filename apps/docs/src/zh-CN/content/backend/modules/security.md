@@ -96,14 +96,28 @@ effective 角色集合**恰好只有 visitor** → 40105（通过 `Authorization
 导航需求 —— 导航来自 `/auth/permissions`）与设备敏感读端点（P0-B）。
 
 **敏感操作守卫** `WalnutAdminGuardSensitive`（`@WalnutAdminGuardRequireSensitive({ level,
-type })`）：要求已登录；Redis 键 `sensitive_op:<userId>:<deviceId>:<level>` 存在即放行
-（TTL 15 分钟），否则 40119 并在 `meta` 里带 `checkVerificationStatus` 的结果
-（是否需要验证、剩余秒数、可用方式、首选方式）**外加 `level` 与 `operationType`** ——
-后两个是 `POST /security/sensitive/verify` 的必填入参，客户端从请求自身推导不出来，必须随
-挑战描述符下发。敏感级别的验证方式策略在
-`sensitive.config.ts` 的 `SECURITY_LEVEL_STRATEGIES`；`POST /security/sensitive/verify`
-成功后才写授权键（没有 ticket / 一次性凭证：授权是设备级的，客户端验证通过后**重放原请求**
-即可放行）。
+type })`）与 `WalnutAdminGuardSensitiveTarget`（`@WalnutAdminGuardRequireSensitiveForTarget`）：
+要求已登录；**Round7 P0（2026-12-20）起校验一次性 step-up ticket**（请求头 `X-Sign-Ticket`），
+不再读写旧 `sensitive_op:<userId>:<deviceId>:<level>`（15 分钟设备级授权已下线，遗留键不放行）。
+判定 / 挑战生成共用 `guards/sensitive-step-up.ts` 的 `assertSensitiveTicket`：
+
+1. 绑定由**服务端请求事实**构造：`userId / deviceId / sid / realm / action`（`METHOD + route
+   pattern`）/ `resourceHash`（route params + query 稳定序列化）/ `bodyHash`（请求体稳定 JSON 的
+   SHA-256）；
+2. 无票 / 票无效 / 过期 / 重放 / 绑定不符 → 签发 `SECURITY:SENSITIVE:CHALLENGE:<challengeId>`
+   （TTL 120s，绑定上述事实 + `level / operationType`）→ 40119，`meta` 带 `needsVerification /
+   level / operationType / availableMethods / preferredMethod / challengeId / challengeExpiresAt /
+   reason`；
+3. `POST /security/sensitive/verify` 用 `challengeId` + 凭据校验 → `GETDEL` 原子消费 challenge →
+   返回一次性 `{ ticket, expiresAt }`（TTL 45s，随机 256bit，Redis 只存 `sha256(ticket)`）；
+4. 目标请求带 ticket 重放 → Lua 原子 `GET + DEL + 写 USED 墓碑`，再逐字段核对绑定 → 放行
+   （**消费即焚**：handler 前已消费，业务失败需重新验证）。
+
+验证方式策略在 `sensitive.config.ts` 的 `SECURITY_LEVEL_STRATEGIES`；`40119` / verify 的
+细分错误语义、覆盖清单、审计与客户端重试语义见
+[设备与请求安全 §5.5](../permissions/request-security.md#sensitive)。旧 OPAQUE reauth ticket
+（`AUTH_REAUTH_TICKET`，300s，涉及 `POST /auth/opaque/user/reauth/*`）与 `MFA_ENROLL` ticket
+仍用于改密 start / 首次绑定 MFA，属于独立再认证，与 step-up ticket 叠加（不互相替代）。
 
 **functional 守卫**（`WalnutAdminGuardFunctional`，经
 `@WalnutAdminDecoratorFunctionalGuard(KEY, detailKey?, options?)`）：读 `APP:SETTING`。

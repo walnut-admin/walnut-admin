@@ -5,19 +5,27 @@ import { getAppAxios } from '@/utils/http/instance'
 /**
  * @description 完成敏感操作二次验证（POST /security/sensitive/verify）
  *
- * 成功后服务端把授权写进 Redis（`sensitive_op:<userId>:<deviceId>:<level>`，15 分钟），
- * **没有返回凭证** —— 放行原操作靠「同一设备 + 同一 level 重新打一次」，这正是 40119 接线的
+ * Round7 P0：成功响应返回**一次性 step-up ticket**（`{ ticket, expiresAt }`，TTL 45s）——
+ * 服务端把它绑定到 40119 challenge 记录的 user/device/sid/realm/action/resource/bodyHash，
+ * 客户端把它放进 `X-Sign-Ticket` 重放原请求一次；目标守卫原子消费（消费即焚）。
+ * 不再写 15 分钟设备级授权键，也不再靠「同一设备 + 同一 level 重新打一次」放行。
  */
+export interface VerifySensitiveResult {
+  ticket: string
+  expiresAt: number
+}
+
 export function verifySensitiveAPI(
   data: components['schemas']['SecuritySensitiveVerifyRequestDTO'],
 ) {
-  return getAppAxios().post<boolean>({
+  return getAppAxios().post<VerifySensitiveResult>({
     url: SecurityRoutes.SENSITIVE_VERIFY satisfies ApiPath,
     data: {
       level: data.level,
       operationType: data.operationType,
       method: data.method,
       credential: data.credential,
+      challengeId: data.challengeId,
     },
   })
 }

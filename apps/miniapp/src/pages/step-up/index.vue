@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { MiniAppStepUpState } from '@/http/business/step-up'
+import type { WdInputEvent } from '@/types/wot-events'
 import { definePageJson } from 'weapp-vite/json'
 import { computed, onLoad, onShow, onUnload, ref } from 'wevu'
+import { sendSecurityCodeAPI, verifySensitiveAPI } from '@/api/sensitive'
 import PageShell from '@/components/PageShell/index.vue'
 import {
   MINIAPP_STEP_UP_FALLBACK_MESSAGE,
@@ -12,16 +14,19 @@ import {
 import { usePageTitle } from '@/i18n/app-chrome'
 import { useTheme } from '@/i18n/theme'
 import { guardProtectedPageOnShow } from '@/pages/login/guard'
+import { readWotInputValue } from '@/utils/wot-event'
 
 /**
- * 40119（敏感操作 step-up）可操作指引页（miniapp）。
+ * 40119（敏感操作 step-up）验证页（miniapp）。
  *
- * 只承接 `StepUpPort` 打开的那一次挑战；不采集验证码 / 不做 `/security/sensitive/verify`
- * （native 无 VerifyAuth 凭据采集 UI；凭证验证仍由 Web 管理面或后续专门页面承接）。页面只提供
- * 两个明确选择：
- * - 「我已验证，继续」→ 结清 `true` → runtime 用 stepUp 预算**重放原请求 1 次**（仍 40119 则不再弹）；
- * - 「暂不继续」/ 返回 → 结清 `false` → 不重放，错误由调用页面 inline 呈现；
- * - 页面关闭（onUnload）自动按 `false` 结清，避免请求悬挂 / 静默成功。
+ * Round7 P0：服务端已下线「15 分钟设备级授权后无票重放」。本页按 40119 `meta` 的
+ * `level / operationType / challengeId / availableMethods` 采集验证码，调
+ * `POST /security/sensitive/verify` 换一次性 `{ ticket, expiresAt }`；成功后结清
+ * `StepUpPort`，runtime 自动带 `X-Sign-Ticket` 重放目标请求一次（消费即焚）。
+ *
+ * - 可用方式来自服务端（mfa → TOTP / 备用码；sms / email 先发码到安全身份）；
+ * - 验证失败停留在本页可重试（challenge 不消费）；取消 / 返回 / 卸载 → false 不重放；
+ * - 重放后仍 40119 → stepUp 预算耗尽，不再弹页、不再循环（需用户重新发起操作）。
  */
 definePageJson({
   navigationBarTitleText: '二次验证',
@@ -29,6 +34,8 @@ definePageJson({
     'page-shell': '/components/PageShell/index',
   },
 })
+
+type StepUpMethod = 'mfa' | 'sms' | 'email'
 
 const OPERATION_LABELS: Readonly<Record<string, string>> = {
   password_change: '修改密码',
@@ -42,8 +49,7 @@ const OPERATION_LABELS: Readonly<Record<string, string>> = {
   user_admin_manage: '管理员敏感操作',
 }
 
-const METHOD_LABELS: Readonly<Record<string, string>> = {
-  password: '账号密码',
+const METHOD_LABELS: Readonly<Record<StepUpMethod, string>> = {
   sms: '短信验证码',
   email: '邮箱验证码',
   mfa: 'MFA 验证码',
@@ -60,10 +66,26 @@ const { themeClass } = useTheme()
 usePageTitle('miniapp.stepUp.title', MINIAPP_STEP_UP_TITLE)
 
 const state = ref<MiniAppStepUpState | null>(null)
+const selectedMethod = ref<StepUpMethod | null>(null)
+const code = ref('')
+const sending = ref(false)
+const sent = ref(false)
 const busy = ref(false)
+const errorMessage = ref('')
+
+const methods = computed<StepUpMethod[]>(() => {
+  const list = state.value?.challenge.availableMethods ?? []
+  return list.filter(
+    (method): method is StepUpMethod => method === 'mfa' || method === 'sms' || method === 'email',
+  )
+})
 
 onLoad(() => {
   state.value = readMiniAppStepUpState()
+  const preferred = state.value?.challenge.preferredMethod
+  if (preferred === 'mfa' || preferred === 'sms' || preferred === 'email') {
+    selectedMethod.value = preferred
+  }
 })
 
 onShow(() => {
@@ -85,16 +107,86 @@ const levelLabel = computed(() => {
   return level === undefined ? '' : (LEVEL_LABELS[level] ?? level)
 })
 
-const methodsLabel = computed(() => {
-  const methods = state.value?.challenge.availableMethods ?? []
-  if (methods.length === 0) return '按服务端提示完成验证'
-  return methods.map((method) => METHOD_LABELS[method] ?? method).join(' / ')
+const challengeMissing = computed(() => {
+  const challengeId = state.value?.challenge.challengeId
+  return typeof challengeId !== 'string' || challengeId === ''
 })
 
-const preferredLabel = computed(() => {
-  const preferred = state.value?.challenge.preferredMethod
-  return preferred === undefined ? '' : (METHOD_LABELS[preferred] ?? preferred)
-})
+function selectMethod(method: StepUpMethod): void {
+  if (busy.value) return
+  selectedMethod.value = method
+  code.value = ''
+  sent.value = false
+  errorMessage.value = ''
+}
+
+function onCodeInput(event: WdInputEvent): void {
+  code.value = readWotInputValue(event)
+}
+
+async function sendCode(): Promise<void> {
+  const method = selectedMethod.value
+  if (sending.value || busy.value || (method !== 'sms' && method !== 'email')) return
+  sending.value = true
+  errorMessage.value = ''
+  try {
+    await sendSecurityCodeAPI(method)
+    sent.value = true
+  } catch {
+    sent.value = false
+    errorMessage.value = '验证码发送失败，请稍后重试'
+  } finally {
+    sending.value = false
+  }
+}
+
+async function submit(): Promise<void> {
+  const active = state.value
+  const method = selectedMethod.value
+  if (active === null || method === null || busy.value) return
+
+  const challengeId = active.challenge.challengeId
+  if (typeof challengeId !== 'string' || challengeId === '') {
+    errorMessage.value = '验证请求已失效，请返回上一页重新操作'
+    return
+  }
+
+  const credential = code.value.trim()
+  if (credential === '') {
+    errorMessage.value = '请输入验证码'
+    return
+  }
+
+  // 短信 / 邮箱必须先发码（与 admin VerifyAuth 同一 `send-code` 端点）；
+  // 未点发码直接提交时由这里补发一次并提示用户查收，不静默失败。
+  if (method !== 'mfa' && !sent.value) {
+    await sendCode()
+    if (!sent.value) return
+    return
+  }
+
+  busy.value = true
+  errorMessage.value = ''
+  try {
+    const issued = await verifySensitiveAPI({
+      level: active.challenge.level,
+      operationType: active.challenge.operationType,
+      method,
+      credential,
+      challengeId,
+    })
+    if (typeof issued?.ticket !== 'string' || issued.ticket === '') {
+      throw new Error('missing sensitive ticket')
+    }
+    resolveMiniAppStepUp(active.id, { ticket: issued.ticket, expiresAt: issued.expiresAt })
+    state.value = null
+    goBack()
+  } catch {
+    // 验证码错 / challenge 失效：停在验证步可重试（40119 → 重新发起操作获得新 challenge）
+    errorMessage.value = '验证失败，请检查验证码后重试'
+    busy.value = false
+  }
+}
 
 function goBack(): void {
   const pages = getCurrentPages()
@@ -105,11 +197,11 @@ function goBack(): void {
   wx.reLaunch({ url: '/pages/home/index' })
 }
 
-function finish(ok: boolean): void {
+function cancel(): void {
   if (busy.value) return
   busy.value = true
   if (state.value !== null) {
-    resolveMiniAppStepUp(state.value.id, ok)
+    resolveMiniAppStepUp(state.value.id, false)
     state.value = null
   }
   goBack()
@@ -142,25 +234,68 @@ function finish(ok: boolean): void {
             <text class="step-up__label">安全等级</text>
             <text class="step-up__value">{{ levelLabel }}</text>
           </view>
-          <view class="step-up__row">
-            <text class="step-up__label">可用方式</text>
-            <text class="step-up__value">{{ methodsLabel }}</text>
-          </view>
-          <view v-if="preferredLabel !== ''" class="step-up__row">
-            <text class="step-up__label">推荐方式</text>
-            <text class="step-up__value">{{ preferredLabel }}</text>
-          </view>
         </view>
-        <text class="step-up__hint">
-          请按服务端提示完成敏感操作验证（与登录 MFA / 40115
-          是不同流程，不能共用验证码）。完成后点击「我已验证，继续」，本次操作只会重试一次；若仍未通过，将直接提示失败而不会再次弹窗。
+
+        <text v-if="challengeMissing" class="step-up__error" data-testid="step-up-expired">
+          验证请求已失效，请返回上一页重新操作。
         </text>
-        <view class="step-up__actions">
-          <wd-button type="primary" block :disabled="busy" @click="finish(true)">
-            我已验证，继续
-          </wd-button>
-          <wd-button block :disabled="busy" @click="finish(false)">暂不继续</wd-button>
-        </view>
+
+        <template v-else>
+          <view class="step-up__methods">
+            <view
+              v-for="method in methods"
+              :key="method"
+              class="step-up__method"
+              :class="{ 'step-up__method--active': selectedMethod === method }"
+              :data-testid="`step-up-method-${method}`"
+              @tap="selectMethod(method)"
+            >
+              <text class="step-up__method-label">{{ METHOD_LABELS[method] }}</text>
+            </view>
+          </view>
+
+          <view v-if="selectedMethod !== null" class="step-up__field">
+            <wd-input
+              :model-value="code"
+              :placeholder="
+                selectedMethod === 'mfa' ? '请输入 MFA 验证码 / 备用码' : '请输入验证码'
+              "
+              clearable
+              data-testid="step-up-code"
+              @input="onCodeInput"
+            />
+            <view v-if="selectedMethod !== 'mfa'" class="step-up__send-row">
+              <wd-button
+                size="small"
+                :disabled="sending || busy"
+                data-testid="step-up-send"
+                @click="sendCode"
+              >
+                {{ sent ? '重新发送验证码' : '发送验证码' }}
+              </wd-button>
+            </view>
+            <text v-if="sent" class="step-up__hint">验证码已发送，请查收后输入。</text>
+          </view>
+
+          <text v-if="errorMessage !== ''" class="step-up__error" data-testid="step-up-error">
+            {{ errorMessage }}
+          </text>
+
+          <view class="step-up__actions">
+            <wd-button
+              type="primary"
+              block
+              :disabled="busy || sending || selectedMethod === null || code.trim() === ''"
+              data-testid="step-up-submit"
+              @click="submit"
+            >
+              {{ busy ? '验证中…' : '验证并继续' }}
+            </wd-button>
+            <wd-button block :disabled="busy" data-testid="step-up-cancel" @click="cancel">
+              暂不继续
+            </wd-button>
+          </view>
+        </template>
       </view>
     </PageShell>
   </view>
@@ -209,12 +344,49 @@ function finish(ok: boolean): void {
   font-size: 26rpx;
 }
 
+.step-up__methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-top: 28rpx;
+}
+
+.step-up__method {
+  padding: 16rpx 28rpx;
+  border: 1rpx solid var(--app-border);
+  border-radius: 999rpx;
+  color: var(--app-text);
+  font-size: 26rpx;
+}
+
+.step-up__method--active {
+  border-color: #0ea5e9;
+  background-color: rgba(14, 165, 233, 0.12);
+  color: #0ea5e9;
+}
+
+.step-up__field {
+  margin-top: 24rpx;
+}
+
+.step-up__send-row {
+  margin-top: 20rpx;
+}
+
 .step-up__hint {
   display: block;
-  margin-top: 24rpx;
+  margin-top: 16rpx;
   color: var(--app-text-secondary);
   font-size: 24rpx;
   line-height: 1.65;
+}
+
+.step-up__error {
+  display: block;
+  margin-top: 20rpx;
+  color: #ef4444;
+  font-size: 24rpx;
+  line-height: 1.6;
 }
 
 .step-up__actions {

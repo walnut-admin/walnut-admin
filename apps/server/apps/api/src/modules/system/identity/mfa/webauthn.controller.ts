@@ -33,6 +33,7 @@ import {
   WalnutAdminDecoratorVisitorDeny,
   WalnutAdminGuardLockFree,
   WalnutAdminGuardMFAFree,
+  WalnutAdminGuardRequireSensitive,
 } from '@walnut-server/guards'
 import {
   SysUserMfaWebauthnAuthenticateOptionsDTO,
@@ -45,6 +46,10 @@ import {
   SysUserMfaWebauthnService,
 } from '@walnut-server/identity'
 import { AuthMetricsService } from '@walnut-server/observability'
+import {
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+} from '@walnut-server/security'
 import { ClientType, Realm, SystemRoutes } from '@walnut/contract'
 
 @Controller(SystemRoutes.USER_MFA_WEBAUTHN)
@@ -100,6 +105,11 @@ export class SysUserMfaWebauthnController {
     description:
       'unbind one own WebAuthn credential (requires existing-factor proof when MFA is configured)',
     primitive: 'boolean',
+  })
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ACCOUNT_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.IDENTITY_MANAGE,
+    allowChoose: true,
   })
   @WalnutAdminDecoratorVisitorDeny()
   async unbindCredential(

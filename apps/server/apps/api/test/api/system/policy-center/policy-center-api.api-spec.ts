@@ -21,6 +21,7 @@ import {
   WALNUT_DEFAULT_VISITOR_ROLE_UUID,
 } from '../../helpers/auth-login'
 import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
+import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 
 /**
  * Policy Center Admin API（真实 HTTP + PG/Redis）：只覆盖跨批次稳定的 wire 契约：
@@ -205,6 +206,8 @@ describe('Policy Center Admin API（真实 HTTP 全链）', () => {
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
+    // Round7：policy-center 写走 admin_critical step-up；给各角色一个可用验证方式锚点。
+    await seedSensitiveEmailAnchor(app, fixture.userId, 'pc')
     return tokens
   }
 

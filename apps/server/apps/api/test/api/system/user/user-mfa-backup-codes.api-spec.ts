@@ -253,6 +253,9 @@ describe('TOTP 防重放与备用码重新生成（真实 PG + Redis）', () => 
       WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS,
     )
 
+    // Round7：每次敏感调用现在含「40119 首腿 + 带 ticket 重放」两次 HTTP，各占一次
+    // 同 IP 限流配额；分步清计数，避免前一子用例吃掉后一子用例的预算（限流本身另测）。
+    await clearThrottlerState(app)
     const invalid = await api.root('POST', api.apiPath(REGENERATE_PATH), {
       reauthToken: 'not-a-real-ticket',
       code: await currentTotp(),
@@ -264,6 +267,7 @@ describe('TOTP 防重放与备用码重新生成（真实 PG + Redis）', () => 
     // 真实票据签发后清掉 Redis 键 = 过期 / 不可用
     const expiredTicket = await freshTicket()
     await deleteReauthTickets()
+    await clearThrottlerState(app)
     const expired = await api.root('POST', api.apiPath(REGENERATE_PATH), {
       reauthToken: expiredTicket,
       code: await currentTotp(),
@@ -279,7 +283,9 @@ describe('TOTP 防重放与备用码重新生成（真实 PG + Redis）', () => 
   it('重新生成限流：同 IP 60s 内第 5 次请求 → 42900（批量生成码被限频）', async () => {
     const code = await currentTotp()
 
-    for (let attempt = 0; attempt < 4; attempt += 1) {
+    // 每次敏感调用 = 40119 首腿 + 带 ticket 重放（2 次 HTTP，均消耗同 IP 配额）。
+    // 2 次完整尝试 = 4 次请求；第 5 次请求（下一轮首腿）即 42900。
+    for (let attempt = 0; attempt < 2; attempt += 1) {
       const res = await api.root('POST', api.apiPath(REGENERATE_PATH), { code })
       expect(bodyOf(res).code).toBe(
         WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_CREDENTIALS,

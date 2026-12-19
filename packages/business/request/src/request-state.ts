@@ -15,6 +15,7 @@ export function createRequestState(initial: Partial<RequestState> = {}): Request
     sentSessionVersion: initial.sentSessionVersion ?? null,
     ...(initial.encrypted === undefined ? {} : { encrypted: initial.encrypted }),
     ...(initial.plainBody === undefined ? {} : { plainBody: initial.plainBody }),
+    ...(initial.sensitiveTicket === undefined ? {} : { sensitiveTicket: initial.sensitiveTicket }),
     ...(initial.maxTotalAttempts === undefined
       ? {}
       : { maxTotalAttempts: initial.maxTotalAttempts }),

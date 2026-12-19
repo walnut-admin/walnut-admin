@@ -44,9 +44,14 @@ import {
   WalnutAdminDecoratorVisitorDeny,
   WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
+  WalnutAdminGuardRequireSensitive,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
 import { AuthMetricsService } from '@walnut-server/observability'
+import {
+  WalnutAdminConstSecurityLevel,
+  WalnutAdminConstSecuritySensitiveType,
+} from '@walnut-server/security'
 import { AppTokenService } from '@walnut-server/token'
 import { AppPermissions, AppRoutes, ClientType, Realm } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
@@ -169,6 +174,11 @@ export class AppMonitorUserController {
     operateType: WalnutAdminConstDecoratorLogOperateType.APP_MONITOR_USER_FORCE_QUIT,
   })
   @RequireRealm(Realm.ADMIN)
+  @WalnutAdminGuardRequireSensitive({
+    level: WalnutAdminConstSecurityLevel.ADMIN_CRITICAL,
+    type: WalnutAdminConstSecuritySensitiveType.USER_ADMIN_MANAGE,
+    allowChoose: true,
+  })
   async forceQuit(
     @WalnutAdminDecoratorUser() user: IWalnutAdminAccessTokenPayload,
     @WalnutTxSession() ctx: WalnutTxContext,
