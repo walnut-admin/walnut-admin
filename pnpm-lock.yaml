@@ -577,8 +577,8 @@ catalogs:
       specifier: 6.1.0
       version: 6.1.0
     electron:
-      specifier: 45.6.0
-      version: 45.6.0
+      specifier: 45.8.2
+      version: 45.8.2
     electron-builder:
       specifier: 26.18.1
       version: 26.18.1
@@ -1379,13 +1379,13 @@ importers:
         version: link:../../tooling/vitest-config
       electron:
         specifier: 'catalog:'
-        version: 45.6.0(supports-color@10.2.2)
+        version: 45.8.2(supports-color@10.2.2)
       electron-builder:
         specifier: 'catalog:'
         version: 26.18.1(electron-builder-squirrel-windows@26.18.1)(supports-color@10.2.2)
       electron-vite:
         specifier: 'catalog:'
-        version: 6.0.0(@swc/core@1.16.31)(electron@45.6.0(supports-color@10.2.2))(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass@2.1.0)(terser@5.51.4)(yaml@2.9.1))
+        version: 6.0.0(@swc/core@1.16.31)(electron@45.8.2(supports-color@10.2.2))(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass@2.1.0)(terser@5.51.4)(yaml@2.9.1))
       eslint:
         specifier: 'catalog:'
         version: 10.16.0(jiti@2.7.0)(supports-color@10.2.2)
@@ -12106,8 +12106,8 @@ packages:
     resolution: {integrity: sha512-bO3y10YikuUwUuDUQRM4KfwNkKhnpVO7IPdbsrejwN9/AABJzzTQ4GeHwyzNSrVO+tEH3/Np255a3sVZpZDjvg==}
     engines: {node: '>=8.0.0'}
 
-  electron@45.6.0:
-    resolution: {integrity: sha512-VdYIieKa8Ym/xH5PSaxguULWw1UA8MI9/EJO3h7H/JkUMNKAPhHoeEj4E/qEleexDBADoyhLcvpJ/KKdZ0LBBg==}
+  electron@45.8.2:
+    resolution: {integrity: sha512-m8Nk0X0bvjDBzMiFaOAW55ZuL/Bd8E76RpWfKCLDnQSNck+pVjAVybLfSAd5ju6boPpZsetOKpTs/7/RND9mTQ==}
     engines: {node: '>= 22.12.0'}
     hasBin: true
 
@@ -27349,12 +27349,12 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  electron-vite@6.0.0(@swc/core@1.16.31)(electron@45.6.0(supports-color@10.2.2))(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass@2.1.0)(terser@5.51.4)(yaml@2.9.1)):
+  electron-vite@6.0.0(@swc/core@1.16.31)(electron@45.8.2(supports-color@10.2.2))(supports-color@10.2.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass@2.1.0)(terser@5.51.4)(yaml@2.9.1)):
     dependencies:
       '@babel/core': 7.29.17(supports-color@10.2.2)
       '@babel/plugin-transform-arrow-functions': 7.29.17(@babel/core@7.29.17(supports-color@10.2.2))
       cac: 7.1.1
-      electron: 45.6.0(supports-color@10.2.2)
+      electron: 45.8.2(supports-color@10.2.2)
       magic-string: 1.4.5
       picocolors: 1.1.1
       rolldown: 1.2.19
@@ -27376,7 +27376,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  electron@45.6.0(supports-color@10.2.2):
+  electron@45.8.2(supports-color@10.2.2):
     dependencies:
       '@electron-internal/extract-zip': 1.0.11
       '@electron/get': 5.1.0(supports-color@10.2.2)
