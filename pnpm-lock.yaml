@@ -1522,6 +1522,9 @@ importers:
       '@walnut/contract':
         specifier: workspace:*
         version: link:../../packages/platform-any/contract
+      '@walnut/crypto-sdk':
+        specifier: workspace:*
+        version: link:../../packages/platform-any/sdk/crypto
       '@walnut/http':
         specifier: workspace:*
         version: link:../../packages/platform-any/http

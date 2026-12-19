@@ -1,6 +1,5 @@
 import type { RequestDraft, RequestEnvPort, SignerPort } from '@walnut/request/types'
 import type { MiniAppRequestFlags } from './policy'
-import type { SignCredentials } from '@/api/auth-token'
 import {
   ClientType,
   Locale,
@@ -8,8 +7,8 @@ import {
   WalnutAdminConstAuthHeaderKeys,
 } from '@walnut/contract'
 import { getDeviceId, getRefreshToken } from '@/api/auth-token'
+import { buildMiniAppSignHeaders } from '@/api/browser-sign'
 import { capTokenClient } from '@/api/cap'
-import { buildMiniAppSignHeaders } from '@/api/wechat-sign'
 import { serializeMiniAppQuery } from '@/http/params'
 import { LOCALE_STORAGE_KEY } from '@/i18n/locale-key'
 import { wxStorage } from '@/utils/storage'
@@ -74,21 +73,25 @@ export function createMiniAppEnvPort(): RequestEnvPort {
 }
 
 /**
- * miniapp 签名端口：把 runtime 交给的 sign material（per-session signKey）交给共享 `@walnut/sign-sdk`
- * 的 HMAC 头构造器。算法 / 原文 / nonce / 头格式完全未改：`X-Sign: v1.<kid>.<hmac>` + X-Timestamp +
- * X-Nonce。sign-free 端点由端点策略挡在 runtime 之外；未登录（无 AT）时旧层也不签，这里返回空头。
+ * 浏览器式签名端口：material = 握手得到的 `{ aesKey, hkdfInfo, sessionKey }`（aesKey 内存、
+ * sessionKey 加密落盘），交 `@/api/browser-sign`（sign-sdk browser 规则 + 纯 JS HKDF/HMAC）产
+ * `X-Sign` 裸 64 hex + `X-Timestamp` + `X-Nonce`（raw UA 固定 `MINIAPP_SIGN_UA`，无 Mode/Key-Id）。
+ * sign-free 端点由端点策略挡在 runtime 之外；未登录（material 为 null）返回空头，不降级。
  */
 export function createMiniAppSigner(): SignerPort {
   return {
-    sign: (input) => {
+    sign: async (input) => {
       if (!input.material || SIGN_FREE_URLS.has(input.url)) return {}
-      // 无 AT 时旧层不签发 / 不签名（"只要已登录的业务请求必须带签名"）。
-      const credentials = input.material as Partial<SignCredentials>
+      const credentials = input.material as Partial<{
+        aesKey: string
+        hkdfInfo: string
+        sessionKey: string
+      }>
       if (
-        typeof credentials.signKey !== 'string' ||
-        credentials.signKey === '' ||
-        typeof credentials.signKeyId !== 'string' ||
-        credentials.signKeyId === ''
+        typeof credentials.aesKey !== 'string' ||
+        credentials.aesKey === '' ||
+        typeof credentials.sessionKey !== 'string' ||
+        credentials.sessionKey === ''
       ) {
         return {}
       }
@@ -99,9 +102,12 @@ export function createMiniAppSigner(): SignerPort {
         method: input.method,
         url: input.url,
         ...(serializedParams === '' ? {} : { query: serializedParams }),
-        data: input.body,
-        signKey: credentials.signKey,
-        signKeyId: credentials.signKeyId,
+        ...(input.body === undefined ? {} : { data: input.body }),
+        aesKey: credentials.aesKey,
+        sessionKey: credentials.sessionKey,
+        ...(typeof credentials.hkdfInfo === 'string' && credentials.hkdfInfo !== ''
+          ? { hkdfInfo: credentials.hkdfInfo }
+          : {}),
       })
     },
   }

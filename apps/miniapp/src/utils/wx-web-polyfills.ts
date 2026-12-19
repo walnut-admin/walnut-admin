@@ -157,6 +157,27 @@ function decodeBase64(input: string): string {
   return result
 }
 
+/**
+ * 二进制字符串 → 标准 Base64（`btoa` 语义，输入每个 UTF-16 单元按低 8 位取值）。
+ * `node-rsa` 的 browser 入口在**模块加载期**就会用 `atob`/`btoa` 解析 PEM，所以必须
+ * 在 crypto-sdk 子路径求值之前安装（`device-rsa.ts` 第一条 import 即本模块）。
+ */
+function encodeBase64(input: string): string {
+  let result = ''
+  for (let index = 0; index < input.length; index += 3) {
+    const b0 = input.charCodeAt(index) & 0xff
+    const hasB1 = index + 1 < input.length
+    const hasB2 = index + 2 < input.length
+    const b1 = hasB1 ? input.charCodeAt(index + 1) & 0xff : 0
+    const b2 = hasB2 ? input.charCodeAt(index + 2) & 0xff : 0
+    result += BASE64_ALPHABET[b0 >>> 2] ?? ''
+    result += BASE64_ALPHABET[((b0 & 0x03) << 4) | (b1 >>> 4)] ?? ''
+    result += hasB1 ? (BASE64_ALPHABET[((b1 & 0x0f) << 2) | (b2 >>> 6)] ?? '') : '='
+    result += hasB2 ? (BASE64_ALPHABET[b2 & 0x3f] ?? '') : '='
+  }
+  return result
+}
+
 let installed = false
 
 /** 幂等安装缺失的 Web 文本 API；返回本次是否做了改动。 */
@@ -168,6 +189,7 @@ export function installWxWebPolyfills(): boolean {
     TextEncoder?: unknown
     TextDecoder?: unknown
     atob?: unknown
+    btoa?: unknown
   }
 
   let changed = false
@@ -187,6 +209,12 @@ export function installWxWebPolyfills(): boolean {
 
   if (typeof runtime.atob !== 'function') {
     runtime.atob = decodeBase64
+    changed = true
+  }
+
+  // node-rsa@2.1.0 browser 入口加载期调用 btoa（PEM → DER）；微信 AppService 原生没有。
+  if (typeof runtime.btoa !== 'function') {
+    runtime.btoa = encodeBase64
     changed = true
   }
 

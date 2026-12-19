@@ -2,7 +2,7 @@ import { AuthSessionError } from '@walnut/auth-sdk'
 import { ClientType } from '@walnut/contract'
 import { getMiniAppAuthClient } from '@/http/business/auth-client'
 import { getSessionDataKey, setSessionDataKey } from '@/utils/session-data-key'
-import { decodeAccessTokenPayload, getAuthSession, setSignCredentials } from './auth-token'
+import { decodeAccessTokenPayload, getAuthSession } from './auth-token'
 
 /**
  * 登录成功后的端侧会话落盘（OTP / 基础 openid 共用）。
@@ -101,19 +101,6 @@ export async function applyAuthTokenPayload(
     })
   } catch (error) {
     throw toMiniAppAuthError(error)
-  }
-
-  if (
-    payload.signKey &&
-    payload.signKeyId &&
-    typeof payload.signKeyExpiresAt === 'number' &&
-    Number.isFinite(payload.signKeyExpiresAt)
-  ) {
-    setSignCredentials({
-      signKey: payload.signKey,
-      signKeyId: payload.signKeyId,
-      expiresAt: payload.signKeyExpiresAt,
-    })
   }
 
   const stored = getAuthSession()

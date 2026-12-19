@@ -12,20 +12,23 @@ import {
   getAccessToken,
   getAuthSession,
   getRefreshToken,
-  getSignCredentials,
   setAuthSession,
   setRefreshToken,
-  setSignCredentials,
 } from '@/api/auth-token'
 import { subscribeAuthSessionChange } from '@/api/session-events'
+import {
+  configureMiniAppSignHandshake,
+  getCachedSigningCredentials,
+  resetMiniAppSignHandshakeForTests,
+} from '@/api/sign-handshake'
 import { axiosInstance } from '@/http/axios-client'
-import { MiniAppHttpError, MiniAppSignChannelUnavailableError } from '@/http/http-client'
+import { MiniAppHttpError } from '@/http/http-client'
 import { getMiniAppAuthClient, resetMiniAppAuthClientForTests } from '../auth-client'
 
 /**
  * miniapp 的 auth-sdk 接入回归（`business/auth-client.ts` + `business/session.ts`）：
- * refresh 单飞 / 40102-rotate 单端终态 / 40122 保留 / signKey 单飞与 force / version 陈旧守卫 /
- * 清理（AT/RT/signKey/keep-alive/logout/路由）/ 冷启动恢复。存储用真实 wx 适配层的内存兜底
+ * refresh 单飞 / 40102-rotate 单端终态 / 40122 保留 / 浏览器式签名材料单飞与 force / version 陈旧守卫 /
+ * 清理（AT/RT/sessionKey/keep-alive/logout/路由）/ 冷启动恢复。存储用真实 wx 适配层的内存兜底
  * （Node 无 wx → `@/utils/storage` 自动退内存），HTTP 用 `axiosInstance.post` 替身。
  */
 
@@ -81,6 +84,7 @@ describe('miniapp auth-sdk 会话接入', () => {
     clearAuthSession()
     clearDeviceId()
     resetMiniAppAuthClientForTests()
+    resetMiniAppSignHandshakeForTests()
     events.length = 0
     unsubscribe = subscribeAuthSessionChange((reason) => events.push(reason))
   })
@@ -94,18 +98,14 @@ describe('miniapp auth-sdk 会话接入', () => {
     resetMiniAppAuthClientForTests()
   })
 
-  it('登录提交：AT/RT/sessionKey 落 wx 存储、旧 signKey 清掉、version 1、发 login 事件', async () => {
-    setSignCredentials({
-      signKey: 'old-key',
-      signKeyId: 'old-id',
-      expiresAt: NOW_SEC * 1000 + 1000,
-    })
+  it('登录提交：AT/RT/sessionKey 落 wx 存储、旧签名材料清掉、version 1、发 login 事件', async () => {
+    configureFakeHandshake()
     const { client, accessToken } = await login({ sessionKey: 'sk-login' })
 
     expect(getAccessToken()).toBe(accessToken)
     expect(getRefreshToken()).toBe('rt-1')
     expect(getAuthSession()).toMatchObject({ sessionKey: 'sk-login', userName: 'alice' })
-    expect(getSignCredentials()).toBeNull()
+    expect(getCachedSigningCredentials()).toBeNull()
     expect(events).toEqual(['login'])
 
     const snapshot = client.getSnapshot()
@@ -163,10 +163,9 @@ describe('miniapp auth-sdk 会话接入', () => {
     expect(events).toEqual(['login', 'role-change'])
   })
 
-  it('40102 + revokeReason=rotate：miniapp 单端终态 —— 不宽限重试、清 AT/RT/signKey、logout 事件、reLaunch', async () => {
+  it('40102 + revokeReason=rotate：miniapp 单端终态 —— 不宽限重试、清 AT/RT/sessionKey、logout 事件、reLaunch', async () => {
     const wx = setStubWx()
     const { client } = await login()
-    setSignCredentials({ signKey: 'k', signKeyId: 'kid', expiresAt: NOW_SEC * 1000 + 3_600_000 })
     const postSpy = vi.spyOn(axiosInstance, 'post').mockRejectedValue(
       new MiniAppHttpError(Code.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED, 'rotate grace', {
         meta: { revokeReason: 'rotate' },
@@ -180,15 +179,14 @@ describe('miniapp auth-sdk 会话接入', () => {
     expect(postSpy).toHaveBeenCalledTimes(1)
     expect(getAccessToken()).toBe('')
     expect(getRefreshToken()).toBe('')
-    expect(getSignCredentials()).toBeNull()
+    expect(getAuthSession()).toBeNull()
     expect(events).toEqual(['login', 'logout'])
     expect(client.getSnapshot()).toMatchObject({ status: 'anonymous', version: 2 })
     expect(wx.reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
   })
 
-  it('40122 能力拒绝：保留 AT/RT/signKey，不清态、不 reLaunch、不 logout', async () => {
+  it('40122 能力拒绝：保留 AT/RT/sessionKey，不清态、不 reLaunch、不 logout', async () => {
     const { client } = await login()
-    setSignCredentials({ signKey: 'k', signKeyId: 'kid', expiresAt: NOW_SEC * 1000 + 3_600_000 })
     vi.spyOn(axiosInstance, 'post').mockRejectedValue(
       new MiniAppHttpError(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 'not allowed', {
         kind: 'capability',
@@ -201,7 +199,7 @@ describe('miniapp auth-sdk 会话接入', () => {
 
     expect(getAccessToken()).not.toBe('')
     expect(getRefreshToken()).toBe('rt-1')
-    expect(getSignCredentials()?.signKey).toBe('k')
+    expect(getAuthSession()?.sessionKey).toBe('sk-1')
     expect(events).toEqual(['login'])
   })
 
@@ -219,52 +217,64 @@ describe('miniapp auth-sdk 会话接入', () => {
     expect(client.getSnapshot().status).toBe('anonymous')
   })
 
-  it('signKey：ensure(false) 单飞签发并落盘，命中缓存不再签发；force 重新签发', async () => {
+  it('浏览器式签名材料：ensure(false) 单飞握手（challenge→initial→aes-key），命中内存缓存不再请求；force 重新握手', async () => {
     const { client } = await login()
-    const first = deferred<{ signKey: string; signKeyId: string; expiresAt: number }>()
-    const postSpy = vi.spyOn(axiosInstance, 'post').mockReturnValue(first.promise as never)
+    const calls = configureFakeHandshake({ aesKey: 'aes-key-from-server' })
 
     const pending = [client.ensureSignMaterial(false), client.ensureSignMaterial(false)]
-    await Promise.resolve()
-    expect(postSpy).toHaveBeenCalledTimes(1)
-    expect(postSpy).toHaveBeenCalledWith({ url: SecurityRoutes.SIGN_MINIAPP_KEY })
-
-    const expiresAt = NOW_SEC * 1000 + 3_600_000
-    first.resolve({ signKey: 'k1', signKeyId: 'kid1', expiresAt })
     const [m1, m2] = await Promise.all(pending)
-    expect(m1).toMatchObject({ signKey: 'k1', signKeyId: 'kid1', expiresAt })
-    expect(m2).toMatchObject({ signKey: 'k1', signKeyId: 'kid1', expiresAt })
-    expect(getSignCredentials()).toEqual({ signKey: 'k1', signKeyId: 'kid1', expiresAt })
+    expect(m1).toMatchObject({
+      kind: 'miniapp-browser-sign',
+      aesKey: 'aes-key-from-server',
+      hkdfInfo: 'walnut-admin-api-sign-v1',
+      sessionKey: 'sk-1',
+    })
+    expect(m2).toEqual(m1)
+    expect(calls.map((call) => call.url)).toEqual([
+      SecurityRoutes.SIGN_CHALLENGE,
+      SecurityRoutes.SIGN_INITIAL,
+      SecurityRoutes.SIGN_AES_KEY,
+    ])
+    expect(calls[0]?.data).toEqual({
+      rsaPubKey: '-----BEGIN PUBLIC KEY-----\nFAKE\n-----END PUBLIC KEY-----',
+      force: true,
+    })
+    expect(calls[1]?.data).toMatchObject({
+      force: true,
+      challengeId: 'challenge-id-1',
+      nonce: 'nonce-from-challenge',
+    })
+    expect(getCachedSigningCredentials()).toEqual({
+      aesKey: 'aes-key-from-server',
+      hkdfInfo: 'walnut-admin-api-sign-v1',
+    })
+    expect(JSON.stringify(getCachedSigningCredentials())).not.toContain('sk-1')
 
-    // 取消缓存命中：非 force 直接复用（不再发签发请求）。
+    // 缓存命中：非 force 直接复用（不再请求）。
     await client.ensureSignMaterial(false)
-    expect(postSpy).toHaveBeenCalledTimes(1)
+    expect(calls).toHaveLength(3)
 
-    // force：重新签发并覆盖存储。
-    postSpy.mockResolvedValueOnce({ signKey: 'k2', signKeyId: 'kid2', expiresAt })
+    // force：重新走一遍握手（40112/40113 自愈），覆盖内存 aesKey。
     const forced = await client.ensureSignMaterial(true)
-    expect(forced).toMatchObject({ signKey: 'k2', signKeyId: 'kid2' })
-    expect(postSpy).toHaveBeenCalledTimes(2)
-    expect(getSignCredentials()?.signKeyId).toBe('kid2')
+    expect(forced).toMatchObject({ kind: 'miniapp-browser-sign', sessionKey: 'sk-1' })
+    expect(calls).toHaveLength(6)
+    expect(calls.filter((call) => call.url === SecurityRoutes.SIGN_CHALLENGE)).toHaveLength(2)
   })
 
-  it('signKey 签发 40122（缓存过期后的常规签发）⇒ 包装为能力错误、保留会话与旧 signKey', async () => {
+  it('握手被 40122 能力拒绝 ⇒ 原样抛错、保留会话（不落 signKey / 不清态）', async () => {
     const { client } = await login()
-    // 旧 signKey 已过期（不是 force：force 按协调器语义先 clear 旧材料再签）。
-    const old = { signKey: 'old-key', signKeyId: 'old-id', expiresAt: 1 }
-    setSignCredentials(old)
-    vi.spyOn(axiosInstance, 'post').mockRejectedValue(
-      new MiniAppHttpError(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 'not allowed', {
+    configureFakeHandshake({
+      challengeError: new MiniAppHttpError(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 'not allowed', {
         kind: 'capability',
       }),
-    )
+    })
 
     const error = await client.ensureSignMaterial(false).catch((reason: unknown) => reason)
 
-    expect(error).toBeInstanceOf(MiniAppSignChannelUnavailableError)
     expect(error).toMatchObject({ code: Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED })
     expect(getAccessToken()).not.toBe('')
-    expect(getSignCredentials()).toEqual(old)
+    expect(getCachedSigningCredentials()).toBeNull()
+    expect(getAuthSession()?.sessionKey).toBe('sk-1')
   })
 
   it('version 陈旧：刷新在途时重新登录，旧刷新响应被丢弃，不覆盖新会话、不跑 version++', async () => {
@@ -300,16 +310,19 @@ describe('miniapp auth-sdk 会话接入', () => {
     expect(events).toEqual(['login', 'login'])
   })
 
-  it('clearSession：清 AT/RT/signKey + logout 事件 + reLaunch；幂等且 version 递增', async () => {
+  it('clearSession：清 AT/RT/sessionKey + 内存签名材料 + logout 事件 + reLaunch；幂等且 version 递增', async () => {
     const wx = setStubWx()
+    configureFakeHandshake()
     const { client } = await login()
-    setSignCredentials({ signKey: 'k', signKeyId: 'kid', expiresAt: NOW_SEC * 1000 + 3_600_000 })
+    await client.ensureSignMaterial(false)
+    expect(getCachedSigningCredentials()).not.toBeNull()
 
     await client.clearSession('unauthenticated')
 
     expect(getAccessToken()).toBe('')
     expect(getRefreshToken()).toBe('')
-    expect(getSignCredentials()).toBeNull()
+    expect(getAuthSession()).toBeNull()
+    expect(getCachedSigningCredentials()).toBeNull()
     expect(events).toEqual(['login', 'logout'])
     expect(client.getSnapshot()).toMatchObject({ status: 'anonymous', version: 2 })
     expect(wx.reLaunch).toHaveBeenCalledTimes(1)
@@ -359,4 +372,44 @@ function setStubWx(): { reLaunch: ReturnType<typeof vi.fn> } {
   const reLaunch = vi.fn()
   vi.stubGlobal('wx', { reLaunch })
   return { reLaunch }
+}
+
+interface FakeHandshakeOptions {
+  aesKey?: string
+  hkdfInfo?: string
+  challengeError?: unknown
+}
+
+/** 假设备端口（不做 keygen）+ 假握手服务端：记录 challenge→initial→aes-key 调用顺序。 */
+function configureFakeHandshake(options: FakeHandshakeOptions = {}) {
+  const calls: Array<{ url: string; data?: unknown }> = []
+  configureMiniAppSignHandshake({
+    post: async (config) => {
+      calls.push(config)
+      if (config.url === SecurityRoutes.SIGN_CHALLENGE) {
+        if (options.challengeError !== undefined) throw options.challengeError
+        return {
+          challengeId: 'challenge-id-1',
+          challenge: 'Y2hhbGxlbmdl',
+          expiresAt: Date.now() + 120_000,
+        }
+      }
+      if (config.url === SecurityRoutes.SIGN_INITIAL) return true
+      if (config.url === SecurityRoutes.SIGN_AES_KEY) {
+        return {
+          aesKey: 'ZW5jcnlwdGVk',
+          hkdfInfo: options.hkdfInfo ?? 'walnut-admin-api-sign-v1',
+        }
+      }
+      throw new Error(`unexpected handshake url: ${config.url}`)
+    },
+    devicePort: {
+      ensure: async () => ({
+        publicKeyPem: '-----BEGIN PUBLIC KEY-----\nFAKE\n-----END PUBLIC KEY-----',
+        decryptChallenge: async () => 'nonce-from-challenge',
+        decryptResponseField: async () => options.aesKey ?? 'aes-key-from-server',
+      }),
+    },
+  })
+  return calls
 }

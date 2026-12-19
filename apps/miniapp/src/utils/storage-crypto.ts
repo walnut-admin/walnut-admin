@@ -49,14 +49,27 @@ const KEYRING_ANCHOR_SUFFIX = '.anchor'
 
 /** 当前根密钥使用超过该时长后，下次启动触发轮换（配合 rotateStorageVaultIfDue）。 */
 export const VAULT_KEY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
+
 /**
- * 凭据存储中会被加密的键（与 `api/auth-token.ts` 的 ACCESS / REFRESH / SIGN_KEY_STORAGE_KEY
- * 一致）。轮换重加密只碰这些键，不枚举 / 改写其它 storage 条目。
+ * 设备 RSA 私钥记录（PKCS#8 PEM + SPKI PEM 的 JSON）的加密存储键（设备级身份）。
+ * 与 AT/RT/sessionKey 分键：登出不清、显式 reset / 损坏才重建；记录整体走 v2 AES-GCM
+ * + AAD（`walnut-miniapp.credential-store` namespace）。**best-effort**：keyring 与密文同在
+ * 小程序沙箱，只防存储快照，不是 OS Keystore 级隔离（M1，不夸大）。
+ */
+export const DEVICE_RSA_STORAGE_KEY = 'WALNUT_MINI_DEVICE_RSA_KEY'
+
+/** 旧 per-session signKey 槽（Round6 起退役）：只用于旧装清理；不再读取 / 不再签发。 */
+export const LEGACY_SIGN_KEY_STORAGE_KEY = 'WALNUT_MINI_SIGN_KEY'
+
+/**
+ * 凭据存储中会被加密的键（`api/auth-token.ts` 的 ACCESS / REFRESH、设备 RSA 记录、旧 signKey
+ * 清理槽）一致。轮换重加密只碰这些键，不枚举 / 改写其它 storage 条目。
  */
 export const MINIAPP_CREDENTIAL_STORAGE_KEYS = [
   WalnutAdminConstAppTokenKey.ACCESS,
   WalnutAdminConstAppTokenKey.REFRESH,
-  'WALNUT_MINI_SIGN_KEY',
+  DEVICE_RSA_STORAGE_KEY,
+  LEGACY_SIGN_KEY_STORAGE_KEY,
 ] as const
 
 export interface KeyringRecoveryRecord {
