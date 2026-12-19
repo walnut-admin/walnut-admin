@@ -61,6 +61,7 @@
     "@walnut/api-types": "workspace:*",
     "@walnut/client": "workspace:*",
     "@walnut/contract": "workspace:*",
+    "@walnut/crypto-sdk": "workspace:*",
     "@walnut/hoc": "workspace:*",
     "@walnut/http": "workspace:*",
     "@walnut/request": "workspace:*",

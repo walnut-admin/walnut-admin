@@ -167,6 +167,7 @@ versioning:
       - '@walnut/http'
       - '@walnut/request'
       - '@walnut/sign-sdk'
+      - '@walnut/crypto-sdk'
       - '@walnut/hoc'
       - '@walnut/ui'
       - '@walnut/ui-composite'

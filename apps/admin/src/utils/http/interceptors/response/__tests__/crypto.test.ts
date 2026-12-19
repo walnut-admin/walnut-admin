@@ -145,9 +145,10 @@ describe('decryptResponseValue：失败必须 fail-closed（不再吞成 null）
     expect(error.message).not.toContain(PLAINTEXT)
     expect(error.message).not.toContain(tampered)
     expect(error.message).not.toContain(envelope.cipher)
-    // 旧实现会在这里 console.error 后 resolve(null)；现在不走日志吞错路径。
+    // 旧实现会在这里 console.error 后 resolve(null)；现在走 SDK typed error →
+    // ResponseDecryptError，不吞错、不把密文/密钥写日志（SDK 自身也不打日志）。
     expect(errorSpy).not.toHaveBeenCalled()
-    expect(warnSpy).toHaveBeenCalled() // aesGcmDecrypt 的通用告警仍在，但不含密文 / 密钥
+    expect(warnSpy).not.toHaveBeenCalled()
     expect(warnSpy.mock.calls.flat().map(String).join('\n')).not.toContain(tampered)
   })
 

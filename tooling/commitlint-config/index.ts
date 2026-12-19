@@ -18,6 +18,8 @@ const SCOPES = [
   'types',
   // 请求签名 SDK（packages/platform-any/sdk/sign → @walnut/sign-sdk）
   'sign-sdk',
+  // 无状态密码学机制 SDK（packages/platform-any/sdk/crypto → @walnut/crypto-sdk）
+  'crypto-sdk',
   // business（packages/business/request → @walnut/request；跨端业务请求编排层）
   'request',
   // platform-web
