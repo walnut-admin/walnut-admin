@@ -8,8 +8,11 @@ import {
   createStorageVault,
   createWxVaultHost,
   ENCRYPTED_VALUE_PREFIX,
+  isStorageKeyRotationDue,
+  rotateStorageVaultIfDue,
   STORAGE_NAMESPACE,
   VAULT_KEY_FILE_NAME,
+  VAULT_KEY_MAX_AGE_MS,
   VAULT_KEYRING_FILE_NAME,
 } from './storage-crypto'
 
@@ -72,10 +75,14 @@ function createMemoryStorage(initial: Record<string, string> = {}) {
 
 interface HostControls {
   keyring: string | null
+  keyringBackup: string | null
+  keyringAnchor: string | null
   keyHex: string | null
   failRandom: boolean
   failKeyringWrite: boolean
   failKeyringRead: boolean
+  failAnchorRead: boolean
+  failAnchorWrite: boolean
   randomCalls: number[]
   keyringWrites: number
 }
@@ -83,20 +90,28 @@ interface HostControls {
 function createFakeHost(
   options: {
     keyring?: string | null
+    keyringBackup?: string | null
+    keyringAnchor?: string | null
     keyHex?: string | null
     failRandom?: boolean
     failKeyringWrite?: boolean
     failKeyringRead?: boolean
+    failAnchorRead?: boolean
+    failAnchorWrite?: boolean
     seed?: number
   } = {},
 ) {
   let seed = options.seed ?? 7
   const controls: HostControls = {
     keyring: options.keyring ?? null,
+    keyringBackup: options.keyringBackup ?? null,
+    keyringAnchor: options.keyringAnchor ?? null,
     keyHex: options.keyHex ?? null,
     failRandom: options.failRandom ?? false,
     failKeyringWrite: options.failKeyringWrite ?? false,
     failKeyringRead: options.failKeyringRead ?? false,
+    failAnchorRead: options.failAnchorRead ?? false,
+    failAnchorWrite: options.failAnchorWrite ?? false,
     randomCalls: [],
     keyringWrites: 0,
   }
@@ -114,6 +129,21 @@ function createFakeHost(
       if (controls.failKeyringWrite) return false
       controls.keyringWrites += 1
       controls.keyring = json
+      // 与真实 host 一致：主文件提交成功后 .bak 提升为最新已提交 keyring（last-known-good）。
+      controls.keyringBackup = json
+      return true
+    },
+    readKeyringBackup: () => {
+      if (controls.failKeyringRead) throw new Error('io backup read failure')
+      return controls.keyringBackup
+    },
+    readKeyringAnchor: () => {
+      if (controls.failAnchorRead) throw new Error('io anchor read failure')
+      return controls.keyringAnchor
+    },
+    writeKeyringAnchor: (json) => {
+      if (controls.failAnchorWrite) return false
+      controls.keyringAnchor = json
       return true
     },
     randomBytes: async (length) => {
@@ -444,6 +474,329 @@ describe('createStorageVault：storage-sdk v2 记录 + keyring + AAD', () => {
         crypto: provider,
       }),
     ).rejects.toMatchObject({ code: 'corrupt' })
+  })
+})
+
+describe('keyring .bak 自动恢复 + 单调锚点（anti-rollback）', () => {
+  const CORRUPT_MAIN =
+    '{"v":1,"revision":1,"currentKid":"k1-0011223344556677","nextGeneration":2,"keys":['
+
+  async function seeded() {
+    const mem = createMemoryStorage({})
+    const fake = createFakeHost()
+    const vault = createStorageVault(fake.host)
+    await expect(vault.prepare()).resolves.toBe(true)
+    const encrypted = createEncryptedStorage(mem.storage, vault)
+    expect(encrypted.setItem(ACCESS_KEY, 'session-secret')).toBe(true)
+    const goodKeyring = fake.controls.keyring!
+    const record = mem.map.get(ACCESS_KEY)!
+    return { mem, fake, vault, encrypted, goodKeyring, record }
+  }
+
+  it('主 keyring 损坏 / 为空 / 截断 → 从 .bak 自动恢复、回写主文件并记录；旧记录仍可读', async () => {
+    for (const badMain of [CORRUPT_MAIN, '', '   ', '{"v":1}', 'not-json']) {
+      const { mem, fake, vault, record } = await seeded()
+      await expect(vault.rotate()).resolves.toBe(true)
+      const current = fake.controls.keyring!
+      expect(fake.controls.keyringBackup).toBe(current)
+      const writesBefore = fake.controls.keyringWrites
+      fake.controls.keyring = badMain
+
+      const recovered = createStorageVault(fake.host)
+      await expect(recovered.prepare()).resolves.toBe(true)
+      expect(fake.controls.keyring).toBe(current)
+      expect(fake.controls.keyringBackup).toBe(current)
+      expect(fake.controls.keyringWrites).toBe(writesBefore + 1)
+      expect(recovered.lastRecovery()).toMatchObject({
+        source: 'backup',
+        mainProblem: 'corrupt',
+        revision: 2,
+        anchorRevision: 2,
+      })
+      // 恢复后的 keyring 仍能解旧 kid 记录（rotate 未重加密时的双读基线）。
+      expect(recovered.decrypt(ACCESS_KEY, record)).toBe('session-secret')
+      expect(createEncryptedStorage(mem.storage, recovered).getItem(ACCESS_KEY)).toBe(
+        'session-secret',
+      )
+    }
+  })
+
+  it('主好备坏：以有效主文件为准，绝不用坏备份覆盖；不记录恢复', async () => {
+    const { fake } = await seeded()
+    const good = fake.controls.keyring!
+    fake.controls.keyringBackup = '{"broken":'
+    const vault = createStorageVault(fake.host)
+    await expect(vault.prepare()).resolves.toBe(true)
+    expect(fake.controls.keyring).toBe(good)
+    expect(vault.lastRecovery()).toBeNull()
+  })
+
+  it('主 + 备都坏：fail-closed，不静默重建新 keyring，也不覆盖坏文件', async () => {
+    const { fake } = await seeded()
+    fake.controls.keyring = CORRUPT_MAIN
+    fake.controls.keyringBackup = '{"v":1,"revision":1'
+    const writesBefore = fake.controls.keyringWrites
+    const vault = createStorageVault(fake.host)
+    await expect(vault.prepare()).resolves.toBe(false)
+    expect(fake.controls.keyring).toBe(CORRUPT_MAIN)
+    expect(fake.controls.keyringBackup).toBe('{"v":1,"revision":1')
+    expect(fake.controls.keyringWrites).toBe(writesBefore)
+    expect(vault.currentKid()).toBeNull()
+    expect(vault.encrypt(ACCESS_KEY, 'x')).toBeNull()
+    expect(vault.lastRecovery()).toBeNull()
+  })
+
+  it('备份不覆盖新版本：主文件 rev2 有效 + .bak 是旧 rev1 → 用主文件，不恢复旧版本', async () => {
+    const { fake, vault } = await seeded()
+    const rev1 = fake.controls.keyring!
+    await expect(vault.rotate()).resolves.toBe(true)
+    const rev2 = fake.controls.keyring!
+    fake.controls.keyringBackup = rev1
+
+    const reopened = createStorageVault(fake.host)
+    await expect(reopened.prepare()).resolves.toBe(true)
+    expect(fake.controls.keyring).toBe(rev2)
+    expect(reopened.currentKid()).toBe(keyringFromHost(fake.controls).currentKid)
+    expect(reopened.lastRecovery()).toBeNull()
+    expect(JSON.parse(fake.controls.keyringAnchor!).revision).toBe(2)
+  })
+
+  it('过期/被回滚的 .bak 不自动恢复：锚点 rev2 但 backup rev1 → fail-closed（不降级覆盖）', async () => {
+    const { fake, vault } = await seeded()
+    const rev1 = fake.controls.keyring!
+    await expect(vault.rotate()).resolves.toBe(true)
+    const rev2 = fake.controls.keyring!
+    fake.controls.keyring = CORRUPT_MAIN
+    fake.controls.keyringBackup = rev1
+    const writesBefore = fake.controls.keyringWrites
+
+    const reopened = createStorageVault(fake.host)
+    await expect(reopened.prepare()).resolves.toBe(false)
+    expect(fake.controls.keyring).toBe(CORRUPT_MAIN)
+    expect(fake.controls.keyringBackup).toBe(rev1)
+    expect(fake.controls.keyringWrites).toBe(writesBefore)
+    expect(reopened.lastRecovery()).toBeNull()
+    expect(JSON.parse(fake.controls.keyringAnchor!).revision).toBe(2)
+    expect(rev2).not.toBe(rev1)
+  })
+
+  it('主文件被回滚到旧 revision（锚点/备份是新的）→ 自动恢复最新已提交 keyring 并记录 rolled-back', async () => {
+    const { fake, vault } = await seeded()
+    const rev1 = fake.controls.keyring!
+    await expect(vault.rotate()).resolves.toBe(true)
+    const rev2 = fake.controls.keyring!
+    fake.controls.keyring = rev1 // 仅主文件回滚；.bak 与锚点仍为 rev2
+
+    const reopened = createStorageVault(fake.host)
+    await expect(reopened.prepare()).resolves.toBe(true)
+    expect(fake.controls.keyring).toBe(rev2)
+    expect(reopened.lastRecovery()).toMatchObject({ mainProblem: 'rolled-back', revision: 2 })
+  })
+
+  it('主 + 备一起回滚（锚点仍 rev2）→ fail-closed；不恢复过期备份', async () => {
+    const { fake, vault } = await seeded()
+    const rev1 = fake.controls.keyring!
+    await expect(vault.rotate()).resolves.toBe(true)
+    fake.controls.keyring = rev1
+    fake.controls.keyringBackup = rev1
+    const writesBefore = fake.controls.keyringWrites
+
+    const reopened = createStorageVault(fake.host)
+    await expect(reopened.prepare()).resolves.toBe(false)
+    expect(fake.controls.keyring).toBe(rev1)
+    expect(fake.controls.keyringWrites).toBe(writesBefore)
+    expect(reopened.lastRecovery()).toBeNull()
+  })
+
+  it('无 .bak 的首启：生成 rev1、写入 .bak 与不含 key 材料的锚点', async () => {
+    const fake = createFakeHost()
+    const vault = createStorageVault(fake.host)
+    await expect(vault.prepare()).resolves.toBe(true)
+    expect(fake.controls.keyringBackup).toBe(fake.controls.keyring)
+    const anchor = JSON.parse(fake.controls.keyringAnchor ?? '{}') as Record<string, unknown>
+    expect(anchor).toMatchObject({ v: 1, revision: 1, nextGeneration: 2 })
+    expect(fake.controls.keyringAnchor).not.toContain('keyHex')
+    expect(fake.controls.keyringAnchor).not.toContain(
+      keyringFromHost(fake.controls).keys[0]!.keyHex,
+    )
+  })
+
+  it('旧装升级（无锚点）+ 主坏 + 备好 → 恢复一次并补写锚点', async () => {
+    const { fake, vault } = await seeded()
+    await expect(vault.rotate()).resolves.toBe(true)
+    const good = fake.controls.keyring!
+    fake.controls.keyringAnchor = null
+    fake.controls.keyring = CORRUPT_MAIN
+
+    const reopened = createStorageVault(fake.host)
+    await expect(reopened.prepare()).resolves.toBe(true)
+    expect(fake.controls.keyring).toBe(good)
+    expect(reopened.lastRecovery()).toMatchObject({ mainProblem: 'corrupt', anchorRevision: null })
+    expect(JSON.parse(fake.controls.keyringAnchor!).revision).toBe(2)
+  })
+
+  it('锚点自身损坏 / 读失败 → fail-closed（不信任无法校验单调性的状态）', async () => {
+    const first = await seeded()
+    await expect(first.vault.rotate()).resolves.toBe(true)
+    first.fake.controls.keyringAnchor = '{bad-anchor'
+    const writesBefore = first.fake.controls.keyringWrites
+    const badAnchor = createStorageVault(first.fake.host)
+    await expect(badAnchor.prepare()).resolves.toBe(false)
+    expect(first.fake.controls.keyringWrites).toBe(writesBefore)
+
+    const second = await seeded()
+    second.fake.controls.failAnchorRead = true
+    const unreadable = createStorageVault(second.fake.host)
+    await expect(unreadable.prepare()).resolves.toBe(false)
+    expect(second.fake.controls.keyringWrites).toBe(1)
+  })
+})
+
+describe('kid 轮换接线：reencryptAll / rotateKeys / 到期触发 / closeMemory', () => {
+  function seedCredentials() {
+    const mem = createMemoryStorage({
+      [ACCESS_KEY]: '{"accessToken":"at-1"}',
+      [REFRESH_KEY]: 'rt-1',
+      [SIGN_KEY]: '{"signKey":"sk","signKeyId":"id","expiresAt":1}',
+    })
+    const fake = createFakeHost()
+    const vault = createStorageVault(fake.host)
+    const encrypted = createEncryptedStorage(mem.storage, vault)
+    return { mem, fake, vault, encrypted }
+  }
+
+  it('rotateKeys：轮换 → 重加密全部凭据 → 全部成功才退役旧 generation', async () => {
+    const { mem, fake, vault, encrypted } = seedCredentials()
+    await expect(vault.prepare()).resolves.toBe(true)
+    expect(encrypted.migrateLegacyKeys([ACCESS_KEY, REFRESH_KEY, SIGN_KEY])).toEqual({
+      migrated: 3,
+      failed: 0,
+      missing: 0,
+    })
+    const oldKid = vault.currentKid()!
+    const oldRecord = mem.map.get(ACCESS_KEY)!
+
+    const result = await encrypted.rotateKeys([ACCESS_KEY, REFRESH_KEY, SIGN_KEY])
+    expect(result).toMatchObject({
+      rotated: true,
+      reencrypted: 3,
+      alreadyCurrent: 0,
+      failed: 0,
+      missing: 0,
+      retired: 1,
+      retireFailed: 0,
+    })
+    const newKid = vault.currentKid()!
+    expect(newKid).not.toBe(oldKid)
+    for (const key of [ACCESS_KEY, REFRESH_KEY, SIGN_KEY]) {
+      expect(parseRecord(mem.map.get(key)!).kid).toBe(newKid)
+    }
+    // 旧 generation 已退役：keyring 只剩当前 key；旧 kid 密文 fail-closed。
+    const ring = keyringFromHost(fake.controls)
+    expect(ring.keys).toHaveLength(1)
+    expect(ring.currentKid).toBe(newKid)
+    expect(ring.revision).toBe(3)
+    expect(vault.decrypt(ACCESS_KEY, oldRecord)).toBeNull()
+    expect(encrypted.getItem(ACCESS_KEY)).toBe('{"accessToken":"at-1"}')
+    expect(encrypted.getItem(REFRESH_KEY)).toBe('rt-1')
+    expect(parseRecord(mem.map.get(SIGN_KEY)!).kid).toBe(newKid)
+
+    // 幂等：再次 reencryptAll 全部 alreadyCurrent；不写记录、不退役。
+    expect(encrypted.reencryptAll([ACCESS_KEY, REFRESH_KEY, SIGN_KEY])).toEqual({
+      reencrypted: 0,
+      alreadyCurrent: 3,
+      failed: 0,
+      missing: 0,
+    })
+  })
+
+  it('rotateKeys 重加密任一失败 → 保留旧 generation 供双读，修复后可重试并退役', async () => {
+    const { mem, fake, vault, encrypted } = seedCredentials()
+    await expect(vault.prepare()).resolves.toBe(true)
+    encrypted.migrateLegacyKeys([ACCESS_KEY, REFRESH_KEY, SIGN_KEY])
+    const oldKid = vault.currentKid()!
+    const oldRecord = mem.map.get(ACCESS_KEY)!
+    const signRaw = mem.map.get(SIGN_KEY)!
+    // 破坏 SIGN 记录使其无法解密（parse version 错）。
+    mem.map.set(SIGN_KEY, signRaw.replace('"v":2', '"v":3'))
+
+    const result = await encrypted.rotateKeys([ACCESS_KEY, REFRESH_KEY, SIGN_KEY])
+    expect(result).toMatchObject({
+      rotated: true,
+      reencrypted: 2,
+      failed: 1,
+      missing: 0,
+      retired: 0,
+    })
+    // 旧 key 未退役：ring 里仍是 2 把；旧 kid 记录仍可双读。
+    const ring = keyringFromHost(fake.controls)
+    expect(ring.keys).toHaveLength(2)
+    expect(vault.currentKid()).not.toBe(oldKid)
+    expect(vault.decrypt(ACCESS_KEY, oldRecord)).toBe('{"accessToken":"at-1"}')
+    expect(parseRecord(mem.map.get(REFRESH_KEY)!).kid).toBe(vault.currentKid())
+
+    // 修复损坏记录（原 old-kid 密文）→ 重跑 reencryptAll 成功，再显式退役。
+    mem.map.set(SIGN_KEY, signRaw)
+    expect(encrypted.reencryptAll([ACCESS_KEY, REFRESH_KEY, SIGN_KEY])).toMatchObject({
+      failed: 0,
+      alreadyCurrent: 2,
+      reencrypted: 1,
+    })
+    await expect(vault.retireOldKeys()).resolves.toEqual({ retired: 1, failed: 0 })
+    expect(keyringFromHost(fake.controls).keys).toHaveLength(1)
+  })
+
+  it('rotateStorageVaultIfDue：未到期不轮换；到期后轮换 + 重加密 + 退役（默认 30 天策略）', async () => {
+    const { vault, encrypted, mem } = seedCredentials()
+    await expect(vault.prepare()).resolves.toBe(true)
+    encrypted.migrateLegacyKeys([ACCESS_KEY, REFRESH_KEY, SIGN_KEY])
+    const oldKid = vault.currentKid()!
+
+    await expect(
+      rotateStorageVaultIfDue({
+        vault,
+        encrypted,
+        now: Date.now(),
+        keys: [ACCESS_KEY, REFRESH_KEY, SIGN_KEY],
+      }),
+    ).resolves.toBeNull()
+    expect(vault.currentKid()).toBe(oldKid)
+    expect(isStorageKeyRotationDue(vault, { now: Date.now() })).toBe(false)
+
+    const dueAt = Date.now() + VAULT_KEY_MAX_AGE_MS + 1_000
+    expect(isStorageKeyRotationDue(vault, { now: dueAt })).toBe(true)
+    const result = await rotateStorageVaultIfDue({
+      vault,
+      encrypted,
+      now: dueAt,
+      keys: [ACCESS_KEY, REFRESH_KEY, SIGN_KEY],
+    })
+    expect(result).toMatchObject({ rotated: true, reencrypted: 3, failed: 0, retired: 1 })
+    expect(vault.currentKid()).not.toBe(oldKid)
+    expect(parseRecord(mem.map.get(ACCESS_KEY)!).kid).toBe(vault.currentKid())
+    expect(encrypted.getItem(ACCESS_KEY)).toBe('{"accessToken":"at-1"}')
+  })
+
+  it('closeMemory：明细文缓存 + 零化 raw key，close 后同步读写 fail-closed；重新 prepare 从 keyring 文件恢复', async () => {
+    const { fake, vault, encrypted } = await preparedVault()
+    expect(encrypted.setItem(ACCESS_KEY, 'session-secret')).toBe(true)
+    expect(encrypted.getItem(ACCESS_KEY)).toBe('session-secret')
+    const kidBefore = vault.currentKid()
+    const writesBefore = fake.controls.keyringWrites
+
+    vault.closeMemory()
+    encrypted.clearMemory()
+    expect(vault.currentKid()).toBeNull()
+    expect(vault.rotationInfo()).toBeNull()
+    expect(vault.decrypt(ACCESS_KEY, fake.controls.keyring ?? '')).toBeNull()
+    expect(encrypted.getItem(ACCESS_KEY)).toBeNull()
+    expect(encrypted.setItem(ACCESS_KEY, 'after-close')).toBe(false)
+    // 磁盘 keyring 未动；重新 prepare 重新从文件加载并可读回。
+    expect(fake.controls.keyringWrites).toBe(writesBefore)
+
+    await expect(vault.prepare()).resolves.toBe(true)
+    expect(vault.currentKid()).toBe(kidBefore)
+    expect(encrypted.getItem(ACCESS_KEY)).toBe('session-secret')
   })
 })
 
@@ -839,7 +1192,7 @@ describe('createWxVaultHost（wx 文件 keyring + getRandomValues）', () => {
     }
   })
 
-  it('keyring 原子写：.tmp 回读 → rename 覆盖；旧主文件备份到 .bak，成功后无 .tmp', async () => {
+  it('keyring 原子写：.tmp 回读 → rename 覆盖；成功后 .bak = 最新已提交 keyring（last-known-good）', async () => {
     const { files, keyringPath, legacyPath } = stubWxFileHost()
     try {
       const vault = createStorageVault(createWxVaultHost())
@@ -848,7 +1201,7 @@ describe('createWxVaultHost（wx 文件 keyring + getRandomValues）', () => {
       await expect(vault.rotate()).resolves.toBe(true)
       const second = files.get(keyringPath)!
       expect(second).not.toBe(first)
-      expect(files.get(`${keyringPath}.bak`)).toBe(first)
+      expect(files.get(`${keyringPath}.bak`)).toBe(second)
       expect(files.has(`${keyringPath}.tmp`)).toBe(false)
       expect(files.has(legacyPath)).toBe(false)
       expect(JSON.parse(second).revision).toBe(2)
@@ -865,7 +1218,7 @@ describe('createWxVaultHost（wx 文件 keyring + getRandomValues）', () => {
       const first = files.get(keyringPath)!
       await expect(vault.rotate()).resolves.toBe(true)
       expect(files.get(keyringPath)).not.toBe(first)
-      expect(files.get(`${keyringPath}.bak`)).toBe(first)
+      expect(files.get(`${keyringPath}.bak`)).toBe(files.get(keyringPath))
       expect(files.has(`${keyringPath}.tmp`)).toBe(false)
     } finally {
       vi.unstubAllGlobals()
@@ -879,6 +1232,79 @@ describe('createWxVaultHost（wx 文件 keyring + getRandomValues）', () => {
       expect(() => host.readKeyHex()).toThrow(/legacy key read failed/)
       await expect(createStorageVault(host).prepare()).resolves.toBe(false)
       expect(files.has(keyringPath)).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('真实 wx FS：主 keyring 损坏 / 清空 → 从 .bak 自动恢复并回写主文件 + .anchor；记录可解', async () => {
+    for (const corruption of ['', '{"v":1,"revision":2,"keys":[']) {
+      const { files, keyringPath } = stubWxFileHost()
+      try {
+        const vault = createStorageVault(createWxVaultHost())
+        await expect(vault.prepare()).resolves.toBe(true)
+        const record = vault.encrypt(ACCESS_KEY, 'before-corruption') ?? ''
+        await expect(vault.rotate()).resolves.toBe(true)
+        const good = files.get(keyringPath)!
+        expect(files.get(`${keyringPath}.bak`)).toBe(good)
+        expect(files.has(`${keyringPath}.anchor`)).toBe(true)
+        expect(files.get(`${keyringPath}.anchor`)).not.toContain('keyHex')
+
+        files.set(keyringPath, corruption)
+        const recovered = createStorageVault(createWxVaultHost())
+        await expect(recovered.prepare()).resolves.toBe(true)
+        expect(files.get(keyringPath)).toBe(good)
+        expect(files.get(`${keyringPath}.bak`)).toBe(good)
+        expect(files.has(`${keyringPath}.tmp`)).toBe(false)
+        expect(recovered.lastRecovery()).toMatchObject({
+          source: 'backup',
+          mainProblem: 'corrupt',
+          revision: 2,
+        })
+        expect(recovered.decrypt(ACCESS_KEY, record)).toBe('before-corruption')
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  })
+
+  it('真实 wx FS：主 + .bak 都损坏 → fail-closed（不生成新 keyring、不覆盖）；首装同时写 .bak/.anchor', async () => {
+    const { files, keyringPath } = stubWxFileHost()
+    try {
+      const first = createStorageVault(createWxVaultHost())
+      await expect(first.prepare()).resolves.toBe(true)
+      expect(files.get(`${keyringPath}.bak`)).toBe(files.get(keyringPath))
+      expect(JSON.parse(files.get(`${keyringPath}.anchor`)!).revision).toBe(1)
+
+      const goodMain = files.get(keyringPath)!
+      files.set(keyringPath, '{"v":1')
+      files.set(`${keyringPath}.bak`, '{"v":1')
+      const bad = createStorageVault(createWxVaultHost())
+      await expect(bad.prepare()).resolves.toBe(false)
+      expect(files.get(keyringPath)).toBe('{"v":1')
+      expect(files.get(`${keyringPath}.bak`)).toBe('{"v":1')
+      expect(bad.encrypt(ACCESS_KEY, 'x')).toBeNull()
+      expect(goodMain).toContain('currentKid')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('真实 wx FS：主 + .bak 被一起回滚到旧 revision → 锚点检测 fail-closed', async () => {
+    const { files, keyringPath } = stubWxFileHost()
+    try {
+      const vault = createStorageVault(createWxVaultHost())
+      await expect(vault.prepare()).resolves.toBe(true)
+      const rev1 = files.get(keyringPath)!
+      await expect(vault.rotate()).resolves.toBe(true)
+      const rev2 = files.get(keyringPath)!
+      files.set(keyringPath, rev1)
+      files.set(`${keyringPath}.bak`, rev1)
+      const rolledBack = createStorageVault(createWxVaultHost())
+      await expect(rolledBack.prepare()).resolves.toBe(false)
+      expect(files.get(keyringPath)).toBe(rev1)
+      expect(JSON.parse(files.get(`${keyringPath}.anchor`)!).revision).toBe(2)
+      expect(rev2).not.toBe(rev1)
     } finally {
       vi.unstubAllGlobals()
     }
