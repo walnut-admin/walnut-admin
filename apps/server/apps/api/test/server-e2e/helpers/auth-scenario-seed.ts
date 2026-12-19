@@ -164,7 +164,7 @@ export async function seedAuthScenario(
     await trustDeviceRow(pg, seedSnapshot.id, bootstrapClient.serverDeviceId)
     await bootstrapClient.refresh()
     activeRootClient = bootstrapClient
-    // 临时提升的 seed admin 也在 seed 阶段执行 policy-center 写入（P0 ticket 需可用验证方式）。
+    // 临时提升的 seed admin 也在 seed 阶段执行 policy-center 写入（一次性 ticket 需可用验证方式）。
     await seedServerE2eSecurityEmailAnchor(pg, seedSnapshot.id)
 
     // ── 2. 部门 / 自定义角色 / 菜单 矩阵 ───────────────────────────────────────
@@ -201,7 +201,7 @@ export async function seedAuthScenario(
     seedAdminElevated = false
 
     // ── 6. 独立 root 账号登录（测试期所有 root 操作的通道）─────────────────────
-    // P0 ticket：root 需有可用验证方式才能拿 40119 challenge；既有场景用例不测身份绑定，
+    // 一次性 ticket：root 需有可用验证方式才能拿 40119 challenge；既有场景用例不测身份绑定，
     // 以最小 security email 锚点 + sensitiveAutoStepUp 夹具补票（真实验证流由 API spec 覆盖）。
     await seedServerE2eSecurityEmailAnchor(pg, SCENARIO_IDS.users.root)
     const rootClient = await createWebClient()

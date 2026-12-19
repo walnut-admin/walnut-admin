@@ -301,7 +301,7 @@ export async function createMatrixUsers(options: CreateMatrixUsersOptions): Prom
   )
   await bumpAuthzVersion(redis, identity, seedAdmin.id)
 
-  // P0 ticket：root 需有可用验证方式才能拿 40119 challenge（见 sensitive-ticket 夹具注释）。
+  // 一次性 ticket：root 需有可用验证方式才能拿 40119 challenge（见 sensitive-ticket 夹具注释）。
   {
     const { seedServerE2eSecurityEmailAnchor } = await import('./sensitive-ticket')
     await seedServerE2eSecurityEmailAnchor(pg, seedAdmin.id)
