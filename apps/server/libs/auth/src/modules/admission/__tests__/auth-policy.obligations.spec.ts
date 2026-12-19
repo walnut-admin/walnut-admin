@@ -692,7 +692,7 @@ describe('auth policy obligations · Sign', () => {
     expect(decision.source).toBe('native-pre-auth')
   })
 
-  it('native 登录入口没有 @NativePreAuth → 按声明端读 (app, miniapp) 并仍要求签名（mode=session）', async () => {
+  it('native 登录入口没有 @NativePreAuth → 按声明端读 (app, miniapp) 并仍要求 browser-style 签名', async () => {
     const { policy, resolveWithMeta } = createPolicy()
     const decision = await policy.evaluateSign({
       stage: 'pre-auth',
@@ -703,11 +703,11 @@ describe('auth policy obligations · Sign', () => {
     })
 
     expect(decision.requireSign).toBe(true)
-    expect(decision.mode).toBe('session')
+    expect(decision.mode).toBe('anonymous')
     expect(resolveWithMeta).toHaveBeenCalledWith('app', ClientType.MINIAPP)
   })
 
-  it('登录后 native 仍要 signKey（mode=session）', async () => {
+  it('登录后 native 与四端同走 browser-style 双因子签名（mode=anonymous）', async () => {
     const { policy } = createPolicy()
     const decision = await policy.evaluateSign({
       stage: 'post-auth',
@@ -718,11 +718,11 @@ describe('auth policy obligations · Sign', () => {
     })
 
     expect(decision.requireSign).toBe(true)
-    expect(decision.mode).toBe('session')
-    expect(decision.obligations).toEqual([{ type: 'sign', mode: 'session' }])
+    expect(decision.mode).toBe('anonymous')
+    expect(decision.obligations).toEqual([{ type: 'sign', mode: 'anonymous' }])
   })
 
-  it('k7c：mobile-app 登录入口 pre-auth 免签；登录后仍 mode=session', async () => {
+  it('k7c：mobile-app 登录入口 pre-auth 免签；登录后统一 mode=anonymous', async () => {
     const { policy } = createPolicy()
 
     await expect(
@@ -745,8 +745,8 @@ describe('auth policy obligations · Sign', () => {
       }),
     ).resolves.toMatchObject({
       requireSign: true,
-      mode: 'session',
-      obligations: [{ type: 'sign', mode: 'session' }],
+      mode: 'anonymous',
+      obligations: [{ type: 'sign', mode: 'anonymous' }],
     })
   })
 
@@ -814,7 +814,7 @@ describe('auth policy obligations · pre-auth Sign/Device 按声明端读策略'
     })
 
     expect(decision.requireSign).toBe(true)
-    expect(decision.mode).toBe('session')
+    expect(decision.mode).toBe('anonymous')
     expect(resolveWithMeta).toHaveBeenCalledWith('app', ClientType.MINIAPP)
     expect(resolveWithMeta).not.toHaveBeenCalledWith('admin', ClientType.ADMIN_WEB)
   })
@@ -1249,7 +1249,7 @@ describe('auth policy obligations · admin realm × native 载体（不按 app �
         endpoint: { signFree: false, nativePreAuth: false },
         isPostman: false,
       }),
-    ).resolves.toMatchObject({ requireSign: true, mode: 'session' })
+    ).resolves.toMatchObject({ requireSign: true, mode: 'anonymous' })
 
     await expect(
       policy.evaluateDevice({

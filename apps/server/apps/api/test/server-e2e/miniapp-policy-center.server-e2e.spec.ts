@@ -546,7 +546,7 @@ describe('server-e2e：miniapp auth / Policy Center API / origin guard（真实�
         clientType: 'miniapp',
         capSolver: 'cap-wx',
         refreshToken: 'body',
-        sign: 'session',
+        sign: 'browser',
         opaqueClient: true,
       })
       expect(caps.channels.opaque.enabled).toBe(true)

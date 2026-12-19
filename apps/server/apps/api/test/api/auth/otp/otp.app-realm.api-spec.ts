@@ -1,7 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../../helpers/auth-login'
 import { Buffer } from 'node:buffer'
-import { createHash, createHmac, randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { AuthClientPolicyService } from '@walnut-server/auth'
 import { AppTechCacheVerifyCodeService, AppTechRedisService } from '@walnut-server/cache'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
@@ -17,7 +17,11 @@ import { cleanupRootUserFixture, registerRootUserFixture } from '../../helpers/a
 import { OPAQUE_SETTING_KEY, opaqueSetting } from '../../helpers/auth-policy-fixtures'
 import { createApiApp } from '../../helpers/create-api-app'
 import { clearOtpSendQuota } from '../../helpers/otp-abuse'
-import { generateNonce } from '../../helpers/sign-handshake'
+import {
+  computeDualFactorSign,
+  deriveApiSignKey,
+  generateNonce,
+} from '../../helpers/sign-handshake'
 
 /**
  * B2 · app realm OTP（手机 / 邮箱）真实 HTTP 全链（计划 auth-app-realm-otp-plan §10.2）。
@@ -196,13 +200,14 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
   }
 
   /**
-   * 登录后无 cookie 的 miniapp 签名请求：`X-Sign-*`（HMAC over buildSignRaw）+
-   * Bearer AT + `x-device-id`。用于证明 CAP 预认证 / Sign 在 native 通道上不误拦。
+   * 登录后无 cookie 的 miniapp browser-style 双因子签名请求（Round6：旧 signKey 已退役）：
+   * `X-Sign` 裸 64hex（HMAC over buildSignRaw，UA 固定 MINIAPP_SIGN_UA）+ Bearer AT +
+   * `x-device-id`；设备 aesKey 来自 `native` 客户端的设备握手，sessionKey 来自登录响应。
    */
   async function nativeSignedRequest(
     method: 'GET' | 'POST',
     path: string,
-    auth: { accessToken: string; signKey: string; signKeyId: string },
+    auth: { accessToken: string; sessionKey: string },
     body?: unknown,
   ): ReturnType<WalnutApiClient['unsigned']> {
     const timestamp = Date.now()
@@ -215,15 +220,16 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
       nonce,
       ua: MINIAPP_SIGN_UA,
     })
-    const sign = createHmac('sha256', auth.signKey).update(raw, 'utf8').digest('hex')
+    const sign = computeDualFactorSign(
+      raw,
+      deriveApiSignKey(auth.sessionKey, native.handshakeAesKey, native.handshakeHkdfInfo),
+    )
 
     return withoutCookies(async () =>
       native.unsigned(method, native.apiPath(path), body, {
         authorization: `Bearer ${auth.accessToken}`,
         'x-client-type': ClientType.MINIAPP,
         'x-device-id': native.deviceId,
-        'x-sign-mode': 'miniapp',
-        'x-sign-key-id': auth.signKeyId,
         'x-sign': sign,
         'x-nonce': nonce,
         'x-timestamp': String(timestamp),
@@ -364,23 +370,12 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
     expect(rows[0]?.msg).not.toMatch(/\d{6}/)
   })
 
-  it('登录后无 cookie：signKey + `/auth/permissions` / `/system/user/me/profile` 不被 CAP 预认证误拦', async () => {
+  it('登录后无 cookie：browser-style 双因子签名 + `/auth/permissions` / `/system/user/me/profile` 不被 CAP 预认证误拦', async () => {
     expect(nativeSession, '前置 verify 用例必须已写入 nativeSession').not.toBeNull()
 
-    const keyRes = await withoutCookies(async () =>
-      native.unsigned('POST', native.apiPath('/security/sign/miniapp/key'), undefined, {
-        authorization: `Bearer ${nativeSession!.accessToken}`,
-        'x-client-type': ClientType.MINIAPP,
-        'x-device-id': native.deviceId,
-      }),
-    )
-    expectOk(keyRes, 'miniapp signKey issue')
-
-    const keyData = bodyOf<{ signKey: string; signKeyId: string }>(keyRes).data
     const auth = {
       accessToken: nativeSession!.accessToken,
-      signKey: keyData.signKey,
-      signKeyId: keyData.signKeyId,
+      sessionKey: nativeSession!.sessionKey,
     }
 
     for (const path of ['/auth/permissions', '/system/user/me/profile']) {
@@ -802,7 +797,7 @@ describe('B2 · auth/otp app realm（无 cookie 原生客户端 + 跨 realm + �
       clientType: 'miniapp',
       refreshToken: 'body',
       capSolver: 'cap-wx',
-      sign: 'session',
+      sign: 'browser',
       opaqueClient: true,
     })
     expect(miniData.channels.opaque.enabled).toBe(true)

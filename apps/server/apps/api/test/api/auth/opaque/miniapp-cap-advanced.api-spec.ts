@@ -451,7 +451,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         clientType: 'miniapp',
         refreshToken: 'body',
         capSolver: 'cap-wx',
-        sign: 'session',
+        sign: 'browser',
         mfaFactorUi: true,
         qrConfirmUi: true,
         opaqueClient: true,
@@ -478,7 +478,7 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         capSolver: 'cap-js',
         opaqueClient: true,
         refreshToken: 'body',
-        sign: 'session',
+        sign: 'browser',
       })
 
       // 旧 /auth/app/capabilities 兼容形状：password 恒 false、只回布尔

@@ -86,11 +86,6 @@ const BOUNDARIES: Record<string, IOptionalDependencyBoundary[]> = {
         '按最严 fallback：requireSign = 非 SignFree 且非 Postman；读失败不跳过（source=policy-failure）',
       failClosed: true,
     },
-    {
-      dep: 'miniAppSignService',
-      missingBehavior: 'native per-session signKey 缺失时 native 请求 fail-closed 40112',
-      failClosed: true,
-    },
   ],
 }
 
@@ -149,6 +144,5 @@ describe('f-09 · @Optional 依赖边界登记（策略 / 守卫）', () => {
 
     const signGuard = BOUNDARIES['libs/guards/src/guards/sign.guard.ts']
     expect(signGuard?.find((entry) => entry.dep === 'authPolicyService')?.failClosed).toBe(true)
-    expect(signGuard?.find((entry) => entry.dep === 'miniAppSignService')?.failClosed).toBe(true)
   })
 })

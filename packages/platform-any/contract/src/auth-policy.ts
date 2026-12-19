@@ -75,7 +75,7 @@ export type IWalnutAdminCarrierCapabilityKey =
  * - `refreshToken`：RT 交付通道（cookie / body）；
  * - `capSolver`：人机验证求解能力（ADR 0044：admin-web / admin-desktop / mobile-app 为 `cap-js`；
  *   miniapp 为 `cap-wx`（WXWebAssembly 适配的 cap.js 求解器，cap-wasm 二进制 + 路径加载 glue））；
- * - `sign`：请求签名通道（浏览器匿名 / 原生 per-session signKey）；
+ * - `sign`：请求签名通道（Round6 起四端统一 `browser`：浏览器式 HMAC + X-Timestamp + X-Nonce）；
  * - `mfaFactorUi`：载体是否具备 MFA 因子 UI（能力与是否被要求 MFA 正交）；
  * - `qrConfirmUi`：载体是否具备 QR 确认 UI；
  * - `opaqueClient`：载体是否具备 OPAQUE 客户端运行期（WASM / WebCrypto）。
@@ -84,6 +84,11 @@ export interface IWalnutAdminCarrierCapabilities {
   clientType: IWalnutAdminClientType
   refreshToken: IWalnutAdminRefreshTokenTransport
   capSolver: 'cap-js' | 'cap-wx' | null
+  /**
+   * 请求签名通道。Round6 起四端统一 `browser`（浏览器式 X-Sign + X-Timestamp + X-Nonce）；
+   * `'session'`（native per-session signKey）已退役，仅保留在联合类型里兼容旧读端，
+   * 不再由任何载体声明，也不被 SignGuard 接受。
+   */
   sign: 'browser' | 'session'
   mfaFactorUi: boolean
   qrConfirmUi: boolean
@@ -123,7 +128,7 @@ export const CLIENT_CAPABILITIES: Readonly<
     refreshToken: 'body',
     // 小程序经 WXWebAssembly 适配 cap.js 求解器（cap_wasm_bg.wasm）
     capSolver: 'cap-wx',
-    sign: 'session',
+    sign: 'browser',
     mfaFactorUi: true,
     qrConfirmUi: true,
     // 小程序经 WXWebAssembly 承载 @serenity-kit/opaque 客户端协议
@@ -133,7 +138,7 @@ export const CLIENT_CAPABILITIES: Readonly<
     clientType: ClientType.MOBILE_APP,
     refreshToken: 'body',
     capSolver: 'cap-js',
-    sign: 'session',
+    sign: 'browser',
     mfaFactorUi: true,
     qrConfirmUi: true,
     opaqueClient: true,
@@ -188,6 +193,14 @@ export function isBrowserCapability(clientType: IWalnutAdminClientType): boolean
   return (
     isWalnutAdminClientType(clientType) && CLIENT_CAPABILITIES[clientType].refreshToken === 'cookie'
   )
+}
+
+/**
+ * 载体是否为原生端（无 cookie jar：当前为 miniapp / mobile-app）。
+ * 以 RT 交付通道（非 cookie）为判据，不依赖 `sign` 通道值（该值四端已统一为 browser）。
+ */
+export function isNativeCapability(clientType: IWalnutAdminClientType): boolean {
+  return isWalnutAdminClientType(clientType) && !isBrowserCapability(clientType)
 }
 
 /**

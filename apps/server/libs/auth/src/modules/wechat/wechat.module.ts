@@ -42,8 +42,8 @@ import { WechatSettingService } from './wechat.setting.service'
     WechatTicketService,
     WechatAuthService,
   ],
-  // MiniAppSignModule 一并转出：SignGuard（AppModule 的 APP_GUARD）要注入 MiniAppSignService，
-  // 而 APP_GUARD 的依赖在 AppModule 上下文解析。
+  // MiniAppSignModule 仍转出（微信登录响应里的过渡 signKey 字段仍在签发）；
+  // Round6 起 SignGuard 已不再注入 MiniAppSignService —— 旧 signKey 通道不被接受。
   exports: [MiniAppSignModule, WechatApiService, WechatAuthService, WechatSettingService],
 })
 export class AuthWechatModule {}

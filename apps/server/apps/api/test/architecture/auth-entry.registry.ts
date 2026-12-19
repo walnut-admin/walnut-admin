@@ -321,25 +321,28 @@ export const AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS: readonly IAuthPublicClientTypeE
   },
   {
     handler: 'SecurityRsaController.getPublicKey',
-    reason: 'RSA 公钥材料，登录前加密用',
+    reason: 'RSA 公钥材料，四端统一字段加密用（admin/desktop 匿名；native 登录后即可取）',
     owner: 'auth-kernel/security-rsa',
     expiresAt: '2027-12-31',
   },
   {
     handler: 'SecuritySignController.initial',
-    reason: '请求签名握手：匿名注册设备公钥',
+    reason:
+      '请求签名握手 PoP：注册/覆盖设备公钥（admin/desktop 签名 cookie；native 登录后 AT + x-device-id 绑定）',
     owner: 'auth-kernel/security-sign',
     expiresAt: '2027-12-31',
   },
   {
     handler: 'SecuritySignController.getChallenge',
-    reason: '请求签名握手 R2 PoP：签发一次性挑战（匿名，但已收窄 Web / Desktop + 签名设备 cookie）',
+    reason:
+      '请求签名握手 R2 PoP：签发一次性挑战（四端；admin/desktop 签名 cookie，native 登录后 AT + x-device-id 绑定）',
     owner: 'auth-kernel/security-sign',
     expiresAt: '2027-12-31',
   },
   {
     handler: 'SecuritySignController.getAesKey',
-    reason: '请求签名握手第二步',
+    reason:
+      '请求签名握手第二步：四端同一 deviceId 来源规则（admin/desktop cookie；native AT+header）',
     owner: 'auth-kernel/security-sign',
     expiresAt: '2027-12-31',
   },

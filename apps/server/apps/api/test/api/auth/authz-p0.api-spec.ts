@@ -1,12 +1,8 @@
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import type { WalnutRootUserFixture } from '../helpers/auth-login'
 import { Buffer } from 'node:buffer'
-import { createHmac, randomBytes, randomUUID } from 'node:crypto'
-import {
-  AuthRefreshSharedService,
-  AuthSessionService,
-  MiniAppSignService,
-} from '@walnut-server/auth'
+import { randomUUID } from 'node:crypto'
+import { AuthRefreshSharedService, AuthSessionService } from '@walnut-server/auth'
 import {
   AppTechCacheAuthzService,
   AppTechCacheMfaService,
@@ -38,6 +34,7 @@ import {
   registerRootUserFixture,
 } from '../helpers/auth-login'
 import { createApiApp } from '../helpers/create-api-app'
+import { computeDualFactorSign, deriveApiSignKey, generateNonce } from '../helpers/sign-handshake'
 
 /**
  * 安全止血的**真实 HTTP 全链**回归。
@@ -60,18 +57,20 @@ function decodePayload(token: string): Record<string, unknown> {
 }
 
 /**
- * miniapp native sign 通道：admin realm 原生端不回落浏览器签名，必须是
- * `X-Sign-Mode: native` + per-session signKey 的 HMAC（SignGuard 按 AT `ct`
- * 选择 `MINIAPP_SIGN_UA` 通道）。这里按 guard 的 raw 口径
- * （`buildSignRaw` + `MINIAPP_SIGN_UA`，path 已剥 API 前缀）生成头。
+ * Round6：miniapp 原生端与四端统一 browser-style 双因子签名（旧 per-session signKey 已退役）。
+ * 这里按 guard 的 raw 口径（`buildSignRaw` + 固定 `MINIAPP_SIGN_UA`，path 已剥 API 前缀 +
+ * HKDF(SHA256(sessionKey), aesKey, hkdfInfo)）生成头。
  */
-function nativeSignHeaders(
-  signKeyId: string,
-  signKey: string,
-  options: { method: 'GET' | 'POST'; path: string; body?: unknown },
-): Record<string, string> {
+function nativeBrowserSignHeaders(options: {
+  method: 'GET' | 'POST'
+  path: string
+  body?: unknown
+  sessionKey: string
+  aesKey: string
+  hkdfInfo: string
+}): Record<string, string> {
   const timestamp = Date.now()
-  const nonce = randomBytes(16).toString('hex')
+  const nonce = generateNonce()
   const raw = buildSignRaw({
     method: options.method,
     path: options.path,
@@ -82,9 +81,10 @@ function nativeSignHeaders(
   })
 
   return {
-    'x-sign-mode': 'native',
-    'x-sign-key-id': signKeyId,
-    'x-sign': createHmac('sha256', signKey).update(raw, 'utf8').digest('hex'),
+    'x-sign': computeDualFactorSign(
+      raw,
+      deriveApiSignKey(options.sessionKey, options.aesKey, options.hkdfInfo),
+    ),
     'x-nonce': nonce,
     'x-timestamp': String(timestamp),
   }
@@ -281,16 +281,9 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
       { clientType: 'miniapp', realm: 'admin' },
     )
 
-    // miniapp 请求必须带 per-session signKey（guard native 分支不回落浏览器的
-    // cookie + RSA/AES，缺签名是 40112 的 fail-closed 语义）。signKey 由会话 hash 派生，
-    // 与下面手工构造的 miniapp AT 同一 sid；UA 按 AT ct 走 miniapp 通道。
-    const nativeSignKey = await app.get(MiniAppSignService).issue({
-      userId: fixture.userId,
-      deviceId: api.deviceId,
-      sessionId: nativeSid,
-      ttlSeconds: 600,
-    })
-
+    // Round6：miniapp 与四端统一 browser-style 双因子签名（旧 signKey 通道已退役）。
+    // 设备握手材料复用 api 客户端（同一 deviceId；handshakeAesKey / hkdfInfo 由 /aes-key 得来），
+    // 双因子 IKM 是刚创建的 native 会话 sessionKey（authSessionKey）。
     const user = await userRepo.findUserByUserId(fixture.userId)
     if (user === null) throw new Error('fixture user must exist')
     const payload = await userShared.getAccessTokenPayloadWhenUserExisted(
@@ -335,10 +328,13 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
           'x-client-type': 'miniapp',
           'x-refresh-token': parentJti,
           'x-device-id': api.deviceId,
-          ...nativeSignHeaders(nativeSignKey.signKeyId, nativeSignKey.signKey, {
+          ...nativeBrowserSignHeaders({
             method: 'POST',
             path: '/auth/mfa/verify',
             body: { trusted: false },
+            sessionKey: authSessionKey.toString('base64'),
+            aesKey: api.handshakeAesKey,
+            hkdfInfo: api.handshakeHkdfInfo,
           }),
         },
       )

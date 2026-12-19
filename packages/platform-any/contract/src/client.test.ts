@@ -70,24 +70,24 @@ describe('载体画像 CLIENT_PROFILES：四端矩阵', () => {
     })
   })
 
-  it('miniapp：body RT + cap-wx（WXWebAssembly 适配）+ session 签名 + 可 MFA / QR，静态上限 admin + app', () => {
+  it('miniapp：body RT + cap-wx（WXWebAssembly 适配）+ browser 签名 + 可 MFA / QR，静态上限 admin + app', () => {
     expect(CLIENT_PROFILES[ClientType.MINIAPP]).toEqual({
       clientType: ClientType.MINIAPP,
       refreshToken: 'body',
       cap: 'cap-wx',
-      sign: 'session',
+      sign: 'browser',
       mfaVerify: true,
       qrConfirm: true,
       allowedRealms: [Realm.ADMIN, Realm.APP],
     })
   })
 
-  it('mobile-app：body RT + cap-js + session 签名 + 可 MFA / QR，静态上限 admin + app', () => {
+  it('mobile-app：body RT + cap-js + browser 签名 + 可 MFA / QR，静态上限 admin + app', () => {
     expect(CLIENT_PROFILES[ClientType.MOBILE_APP]).toEqual({
       clientType: ClientType.MOBILE_APP,
       refreshToken: 'body',
       cap: 'cap-js',
-      sign: 'session',
+      sign: 'browser',
       mfaVerify: true,
       qrConfirm: true,
       allowedRealms: [Realm.ADMIN, Realm.APP],
