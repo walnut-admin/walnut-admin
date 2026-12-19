@@ -67,8 +67,6 @@ function setup(
     policy?: Parameters<typeof createAuthClient>[0]['policy']
     lock?: RefreshLockPort
     withStepUp?: boolean
-    /** 40102-rotate 匹配器：由端 / 业务层注入（SDK 不内置码表）。 */
-    isRotateRaceError?: (error: unknown) => boolean
   } = {},
 ) {
   const persistence = createFakePersistence(options.initial ?? null)
@@ -90,21 +88,10 @@ function setup(
     ...(options.lock ? { lock: options.lock } : {}),
     ...(stepUp ? { stepUp: stepUp.tracker } : {}),
     ...(options.policy ? { policy: options.policy } : {}),
-    ...(options.isRotateRaceError ? { isRotateRaceError: options.isRotateRaceError } : {}),
     clock: { now: () => NOW },
     onEvent: collected.onEvent,
   })
   return { client, persistence, transport, sign, stepUp, events: collected.events }
-}
-
-function errorCode(error: unknown): number | undefined {
-  return (error as { code?: number } | null)?.code
-}
-
-/** 测试用的 rotate 匹配器；生产注入 `@walnut/request/code-policy#isRotateRaceError`。 */
-function isRotateRace(error: unknown): boolean {
-  const meta = (error as { meta?: { revokeReason?: unknown } } | null)?.meta
-  return errorCode(error) === 40102 && meta?.revokeReason === 'rotate'
 }
 
 describe('authClient commitAuthResponse', () => {
@@ -195,7 +182,7 @@ describe('authClient commitAuthResponse', () => {
     expect(events).toContainEqual({ type: 'session:refreshed', version: 1, reason: 'expired' })
   })
 
-  it('refresh response without RT: requireRefreshTokenOnRefresh defaults to true -> MISSING_REFRESH_TOKEN; no clear by default', async () => {
+  it('refresh response without RT: requireRefreshToken defaults to true -> MISSING_REFRESH_TOKEN; no clear by default', async () => {
     const { client, persistence, events } = setup({
       initial: {
         accessToken: freshAt(),
@@ -252,55 +239,12 @@ describe('authClient refresh single-flight / lock / races', () => {
     expect(persistence.record?.refreshToken).toBe('rt-2')
   })
 
-  it('40102 + meta.revokeReason=rotate retries once and emits refresh:rotate-race', async () => {
-    let call = 0
-    const { client, transport, events, persistence } = setup({
-      initial: { accessToken: freshAt(), refreshToken: 'rt-old', sessionKey: 'sk', userName: 'u' },
-      isRotateRaceError: isRotateRace,
-      transport: async () => {
-        call += 1
-        if (call === 1) {
-          throw Object.assign(new Error('rotate race'), {
-            code: 40102,
-            meta: { revokeReason: 'rotate' },
-          })
-        }
-        return { accessToken: freshAt(900_000), refreshToken: 'rt-2' }
-      },
-    })
-    const snapshot = await client.refresh()
-    expect(transport.calls).toHaveLength(2)
-    expect(snapshot.version).toBe(1)
-    expect(persistence.record?.refreshToken).toBe('rt-2')
-    expect(events).toContainEqual({ type: 'refresh:rotate-race', attempt: 1 })
-    expect(events.filter((event) => event.type === 'session:cleared')).toHaveLength(0)
-  })
-
-  it('40102-rotate twice: retries only once, rethrows the original error, does not clear', async () => {
+  it('40102-rotate 原样抛且只 issue 一次：重试 / 分类清态在 @walnut/request/refresh-policy', async () => {
     const rotateError = Object.assign(new Error('rotate race'), {
       code: 40102,
       meta: { revokeReason: 'rotate' },
     })
     const { client, transport, events, persistence } = setup({
-      initial: { accessToken: freshAt(), refreshToken: 'rt-old', sessionKey: 'sk', userName: 'u' },
-      isRotateRaceError: isRotateRace,
-      transport: async () => {
-        throw rotateError
-      },
-    })
-    await expect(client.refresh()).rejects.toBe(rotateError)
-    expect(transport.calls).toHaveLength(2)
-    expect(events.filter((event) => event.type === 'refresh:rotate-race')).toHaveLength(1)
-    expect(events.some((event) => event.type === 'session:cleared')).toBe(false)
-    expect(persistence.record).not.toBeNull()
-  })
-
-  it('auth-sdk 不内置 40102-rotate 码表：未注入匹配器时不重试（策略由 request/business 注入）', async () => {
-    const rotateError = Object.assign(new Error('rotate race'), {
-      code: 40102,
-      meta: { revokeReason: 'rotate' },
-    })
-    const { client, transport, events } = setup({
       initial: { accessToken: freshAt(), refreshToken: 'rt-old', sessionKey: 'sk', userName: 'u' },
       transport: async () => {
         throw rotateError
@@ -308,66 +252,31 @@ describe('authClient refresh single-flight / lock / races', () => {
     })
     await expect(client.refresh()).rejects.toBe(rotateError)
     expect(transport.calls).toHaveLength(1)
-    expect(events.some((event) => event.type === 'refresh:rotate-race')).toBe(false)
+    expect(events.some((event) => event.type === 'session:cleared')).toBe(false)
+    expect(persistence.record).not.toBeNull()
   })
 
-  it('plain 40102 / 40124 is not retried and not cleared by default; only an adapter classifier clears it', async () => {
-    const terminal = Object.assign(new Error('rt reused'), { code: 40124 })
-    const plain = setup({
-      initial: { accessToken: freshAt(), refreshToken: 'rt-old', sessionKey: 'sk', userName: 'u' },
-      transport: async () => {
-        throw terminal
-      },
-    })
-    await expect(plain.client.refresh()).rejects.toBe(terminal)
-    expect(plain.transport.calls).toHaveLength(1)
-    expect(plain.persistence.record).not.toBeNull()
-    expect(plain.events.some((event) => event.type === 'session:cleared')).toBe(false)
-
-    const classified = setup({
-      initial: { accessToken: freshAt(), refreshToken: 'rt-old', sessionKey: 'sk', userName: 'u' },
-      transport: async () => {
-        throw terminal
-      },
-      policy: {
-        classifyRefreshFailure: (error) => (errorCode(error) === 40124 ? 'rt-reuse' : null),
-      },
-    })
-    await expect(classified.client.refresh()).rejects.toBe(terminal)
-    expect(classified.persistence.record).toBeNull()
-    expect(classified.events).toContainEqual({
-      type: 'session:cleared',
-      reason: 'rt-reuse',
-      version: 1,
-    })
-  })
-
-  it('clearOnRefreshFailure=true clears on network errors; a per-call clearOnFailure=false overrides to keep', async () => {
-    const network = new Error('offline')
-    const cleared = setup({
-      initial: { accessToken: freshAt(), refreshToken: 'rt-old', sessionKey: 'sk', userName: 'u' },
-      transport: async () => {
-        throw network
-      },
-      policy: { clearOnRefreshFailure: true },
-    })
-    await expect(cleared.client.refresh()).rejects.toBe(network)
-    expect(cleared.persistence.record).toBeNull()
-    expect(cleared.events).toContainEqual({
-      type: 'session:cleared',
-      reason: 'expired',
-      version: 1,
-    })
-
-    const kept = setup({
-      initial: { accessToken: freshAt(), refreshToken: 'rt-old', sessionKey: 'sk', userName: 'u' },
-      transport: async () => {
-        throw network
-      },
-      policy: { clearOnRefreshFailure: true },
-    })
-    await expect(kept.client.refresh({ clearOnFailure: false })).rejects.toBe(network)
-    expect(kept.persistence.record).not.toBeNull()
+  it('refresh 失败不清态：40124 / 网络错误都保留会话（清态策略在组合根外壳）', async () => {
+    for (const error of [
+      Object.assign(new Error('rt reused'), { code: 40124 }),
+      new Error('offline'),
+    ]) {
+      const h = setup({
+        initial: {
+          accessToken: freshAt(),
+          refreshToken: 'rt-old',
+          sessionKey: 'sk',
+          userName: 'u',
+        },
+        transport: async () => {
+          throw error
+        },
+      })
+      await expect(h.client.refresh()).rejects.toBe(error)
+      expect(h.transport.calls).toHaveLength(1)
+      expect(h.persistence.record).not.toBeNull()
+      expect(h.events.some((event) => event.type === 'session:cleared')).toBe(false)
+    }
   })
 
   it('re-login during refresh: the stale response is discarded and does not overwrite the new session', async () => {
@@ -674,7 +583,7 @@ describe('authClient restore', () => {
     expect(events.filter((event) => event.type === 'session:restored')).toHaveLength(1)
   })
 
-  it('offline (network error) -> offline with session kept; terminal classification -> expired and cleared', async () => {
+  it('refresh 失败 → offline 且保留会话；SDK 不分类 / 不清态（策略在组合根外壳）', async () => {
     const offline = setup({
       initial: {
         accessToken: makeJwt({ ct: CLIENT, exp: Math.floor((NOW + 10_000) / 1000) }),
@@ -699,12 +608,28 @@ describe('authClient restore', () => {
       transport: async () => {
         throw Object.assign(new Error('rt reused'), { code: 40124 })
       },
-      policy: {
-        classifyRefreshFailure: (error) => (errorCode(error) === 40124 ? 'expired' : null),
-      },
     })
-    await expect(terminal.client.restore()).resolves.toBe('expired')
-    expect(terminal.persistence.record).toBeNull()
+    await expect(terminal.client.restore()).resolves.toBe('offline')
+    expect(terminal.persistence.record).not.toBeNull()
+  })
+
+  it('canRestore 由 adapter 注入：cookie 记录允许空 RT 恢复；默认 record 模式空 RT 不恢复', async () => {
+    const cookieClient = createAuthClient({
+      clientType: CLIENT,
+      persistence: createFakePersistence({
+        accessToken: makeJwt({ ct: CLIENT, exp: Math.floor((NOW + 10_000) / 1000) }),
+        refreshToken: '',
+        sessionKey: 'sk',
+        userName: 'u',
+      }).port,
+      refreshTransport: createTransport(async () => ({
+        accessToken: freshAt(),
+        refreshToken: '',
+      })).port,
+      clock: { now: () => NOW },
+      canRestore: () => true,
+    })
+    await expect(cookieClient.restore({ requireRefreshToken: false })).resolves.toBe('restored')
   })
 })
 

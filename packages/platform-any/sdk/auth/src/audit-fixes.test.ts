@@ -1,5 +1,5 @@
 import type { AuthSessionRecord, SessionPersistencePort } from './index'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { createFakePersistence, deferred, makeJwt } from './__tests__/fakes'
 import {
   AuthSessionError,
@@ -156,59 +156,33 @@ describe('a2 · clearSession 异步窗口内新登录入队', () => {
   })
 })
 
-describe('a3 · 40102-rotate 宽限等待期间重新登录', () => {
-  it('不再发起第二次 refresh', async () => {
+describe('a3 · 40102-rotate 重试 / 等待期间重新登录（已上移到 @walnut/request/refresh-policy）', () => {
+  it('sdk 只 issue 一次并原样抛；不重试、不等待、不清态（组合根外壳负责）', async () => {
     let calls = 0
-    const firstCalled = deferred<void>()
     const persistence = createFakePersistence(OLD)
-    const client = makeClient(
-      persistence.port,
-      {
-        issueRefresh: async () => {
-          calls += 1
-          if (calls === 1) {
-            firstCalled.resolve()
-            throw rotateError()
-          }
-          return { accessToken: freshAt({ userName: 'refreshed' }), refreshToken: 'rt-refreshed' }
-        },
+    const client = makeClient(persistence.port, {
+      issueRefresh: async () => {
+        calls += 1
+        throw rotateError()
       },
-      { retryRotateRace: true, rotateRetryDelayMs: 30 },
-      {
-        // 40102-rotate 判定已上移业务层（`@walnut/request/code-policy`）；单测显式注入匹配器。
-        isRotateRaceError: (error: unknown) => (error as { code?: number }).code === 40102,
-      },
-    )
+    })
 
-    const refreshing = client.refresh()
-    await firstCalled.promise
-    const loginToken = freshAt({ userName: 'new-login', sid: 'sid-new' })
-    await client.commitAuthResponse(
-      { accessToken: loginToken, refreshToken: 'rt-new-login', sessionKey: 'sk-new' },
-      { mode: 'login' },
-    )
-    await refreshing
-
+    await expect(client.refresh()).rejects.toMatchObject({ code: 40102 })
     expect(calls).toBe(1)
-    expect(persistence.record?.accessToken).toBe(loginToken)
+    expect(persistence.record).toEqual(OLD)
   })
 })
 
-describe('a4 · afterCommit 失败不进入刷新失败分类 / rotate 重试', () => {
-  it('a4a: 抛 rotate 形状错误 → 只 1 次 refresh、错误外抛、classifier 不调用', async () => {
+describe('a4 · afterCommit 失败不进入刷新失败分类 / rotate 重试（外壳一并覆盖）', () => {
+  it('a4a: 抛 rotate 形状错误 → 只 1 次 refresh、错误外抛、记录已提交', async () => {
     let calls = 0
-    const classifier = vi.fn(() => null)
     const persistence = createFakePersistence(OLD)
-    const client = makeClient(
-      persistence.port,
-      {
-        issueRefresh: async () => {
-          calls += 1
-          return { accessToken: freshAt({ userName: 'refreshed' }), refreshToken: 'rt-refreshed' }
-        },
+    const client = makeClient(persistence.port, {
+      issueRefresh: async () => {
+        calls += 1
+        return { accessToken: freshAt({ userName: 'refreshed' }), refreshToken: 'rt-refreshed' }
       },
-      { retryRotateRace: true, rotateRetryDelayMs: 0, classifyRefreshFailure: classifier },
-    )
+    })
     const hookError = rotateError()
     await expect(
       client.refresh({
@@ -219,19 +193,19 @@ describe('a4 · afterCommit 失败不进入刷新失败分类 / rotate 重试', 
     ).rejects.toBe(hookError)
 
     expect(calls).toBe(1)
-    expect(classifier).not.toHaveBeenCalled()
     expect(persistence.record?.refreshToken).toBe('rt-refreshed')
     expect(client.getSnapshot().version).toBe(1)
   })
 
-  it('a4b: 抛普通错误 → classifier 不调用、错误外抛', async () => {
-    const classifier = vi.fn(() => null)
+  it('a4b: 抛普通错误 → 错误外抛、不再 refresh', async () => {
+    let calls = 0
     const persistence = createFakePersistence(OLD)
-    const client = makeClient(
-      persistence.port,
-      { issueRefresh: async () => ({ accessToken: freshAt(), refreshToken: 'rt-refreshed' }) },
-      { retryRotateRace: true, classifyRefreshFailure: classifier },
-    )
+    const client = makeClient(persistence.port, {
+      issueRefresh: async () => {
+        calls += 1
+        return { accessToken: freshAt(), refreshToken: 'rt-refreshed' }
+      },
+    })
     const hookError = new Error('AppCoreFn1 failed')
     await expect(
       client.refresh({
@@ -241,7 +215,7 @@ describe('a4 · afterCommit 失败不进入刷新失败分类 / rotate 重试', 
       }),
     ).rejects.toBe(hookError)
 
-    expect(classifier).not.toHaveBeenCalled()
+    expect(calls).toBe(1)
     expect(persistence.record?.refreshToken).toBe('rt-refreshed')
   })
 })

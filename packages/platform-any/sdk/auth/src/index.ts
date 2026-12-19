@@ -18,7 +18,6 @@ export { createNoopLock } from './ports'
 export type {
   AuthStoragePort,
   ClockPort,
-  RefreshFailureClassifier,
   RefreshLockPort,
   RefreshTransportPort,
   SessionPersistencePort,

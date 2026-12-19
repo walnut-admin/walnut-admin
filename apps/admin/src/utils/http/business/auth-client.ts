@@ -1,7 +1,9 @@
 import type {
   AuthClient,
   AuthSessionRecord,
+  AuthSnapshot,
   RefreshLockPort,
+  RefreshOptions,
   SessionPersistencePort,
   SignMaterial,
   SignMaterialProvider,
@@ -9,6 +11,7 @@ import type {
 import { createAuthClient } from '@walnut/auth-sdk'
 import { ClientType } from '@walnut/contract'
 import { isRotateRaceError } from '@walnut/request/code-policy'
+import { refreshWithPolicy } from '@walnut/request/refresh-policy'
 import { refreshTokenAPI } from '@/api/auth'
 import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 import { useAppStoreSecurity } from '@/store/modules/app/app-security'
@@ -146,9 +149,39 @@ export function createAdminRefreshLock(): RefreshLockPort {
 
 let adminAuthClient: AuthClient<AdminSignMaterial> | null = null
 
+/**
+ * admin 的 refresh 业务外壳（从 SDK 迁出）：40102-rotate 等 60ms 重试一次；失败不清态
+ * （终态 / 保留交给 request `handleRefreshFailure`）。`afterCommit` 的错误不重试 / 不分类。
+ */
+export async function refreshAdminAuth(
+  client: AuthClient<AdminSignMaterial>,
+  options: RefreshOptions = {},
+): Promise<AuthSnapshot> {
+  return refreshWithPolicy({
+    refresh: (afterCommit) =>
+      client.refresh({
+        ...options,
+        ...(afterCommit === undefined ? {} : { afterCommit }),
+        // cookie RT：响应只回 AT，不要求回新 RT。
+        requireRefreshToken: false,
+      }),
+    ...(options.afterCommit === undefined ? {} : { afterCommit: options.afterCommit }),
+    readGuard: () => ({
+      version: client.getSnapshot().version,
+      accessToken: client.getAccessToken(),
+    }),
+    readSnapshot: () => client.getSnapshot(),
+    clearSession: (reason) => client.clearSession(reason),
+    shouldRetry: isRotateRaceError,
+    retryDelayMs: 60,
+    clearOnFailure: false,
+  })
+}
+
 /** 懒创建单例：不在模块求值期读 store（bootstrap 的 store-hydration 之前不允许访问 auth store）。 */
 export function getAdminAuthClient(): AuthClient<AdminSignMaterial> {
-  adminAuthClient ??= createAuthClient<AdminSignMaterial>({
+  if (adminAuthClient !== null) return adminAuthClient
+  const sdk = createAuthClient<AdminSignMaterial>({
     clientType: ClientType.ADMIN_WEB,
     persistence: createAdminSessionPersistence(),
     refreshTransport: {
@@ -161,26 +194,24 @@ export function getAdminAuthClient(): AuthClient<AdminSignMaterial> {
     },
     signMaterial: createAdminSignMaterialProvider(),
     lock: createAdminRefreshLock(),
-    // 40102-rotate 判定由业务层提供（SDK 不内置码表）。
-    isRotateRaceError,
+    // admin 的 RT 在 HttpOnly cookie，会话记录里的 refreshToken 恒为空串 → restore 可尝试刷新。
+    canRestore: () => true,
     clock: { now: () => Date.now() },
     policy: {
       expectedClientType: ClientType.ADMIN_WEB,
       // 桌面壳复用同一份 admin 产物：loopback 把 x-client-type 纠正为 admin-desktop，
       // 服务端签发的 AT `ct` 因此是 admin-desktop；防串端仍只放行 admin 这两个端。
       allowedClientTypes: [ClientType.ADMIN_DESKTOP],
-      refreshTokenMode: 'cookie',
-      requireRefreshTokenOnRefresh: false,
-      // 多标签并发刷新撞上 40102(rotate) 宽限期：等 60ms 重试一次（旧 business/session.ts 语义）。
-      retryRotateRace: true,
-      rotateRetryDelayMs: 60,
-      // 刷新失败是否清态由 request 层按码表决定（共享层收紧：5xx / 网络保留会话）；SDK 不自动清。
-      clearOnRefreshFailure: false,
       // admin 的 aesKey 是设备级材料：登录换会话 / 本地清理都不清（旧行为）；40112/40113 显式 invalidate。
       clearSignMaterialOnLogin: false,
       clearSignMaterialOnSessionEnd: false,
     },
   })
+  // SDK 只做一次 issue + merge + 版本 / 陈旧守卫 + 单飞；重试 / 失败清态在 request 外壳。
+  adminAuthClient = {
+    ...sdk,
+    refresh: (options = {}) => refreshAdminAuth(sdk, options),
+  }
   return adminAuthClient
 }
 

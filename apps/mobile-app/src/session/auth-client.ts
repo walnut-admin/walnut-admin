@@ -3,12 +3,15 @@ import type {
   AuthClient,
   AuthClientPolicy,
   AuthEvent,
+  SessionEndReason as AuthSessionEndReason,
   AuthSessionRecord,
-  RefreshFailureClassifier,
-  SessionEndReason,
+  AuthSnapshot,
+  RefreshOptions,
   StepUpTracker,
 } from '@walnut/auth-sdk'
 import type { BusinessFetchRequestConfig } from '@walnut/request/fetch'
+import type { RefreshFailureClassifier } from '@walnut/request/refresh-policy'
+import type { SessionEndReason } from '@walnut/request/types'
 import type { AuthTokenResponseLike, SessionStore, SignCredentials } from './session'
 import { AuthSessionError, createAuthClient } from '@walnut/auth-sdk'
 import {
@@ -16,7 +19,8 @@ import {
   WalnutAdminConstAppResponseCode as Code,
   SecurityRoutes,
 } from '@walnut/contract'
-import { isRotateRaceError, resolveCodePolicy } from '@walnut/request/code-policy'
+import { resolveCodePolicy } from '@walnut/request/code-policy'
+import { refreshWithPolicy } from '@walnut/request/refresh-policy'
 import { MOBILE_CODE_OVERRIDES } from '@/http/business/policy'
 import { MOBILE_APP_CLIENT_TYPE } from '@/http/clientType'
 import { FetchHttpError, SignChannelUnavailableError } from '@/http/errors'
@@ -91,7 +95,7 @@ async function issueSignKey(request: MobileRequest): Promise<SignCredentials> {
   }
 }
 
-function mapClearedReason(reason: SessionEndReason): MobileSessionClearedReason {
+function mapClearedReason(reason: AuthSessionEndReason): MobileSessionClearedReason {
   if (reason === 'duplicate-auth' || reason === 'duplicate') return 'duplicate'
   if (reason === 'client-mismatch') return 'client-mismatch'
   return 'expired'
@@ -114,11 +118,11 @@ export const classifyMobileRefreshFailure: RefreshFailureClassifier = (
   { clearOnFailure },
 ): SessionEndReason | null => {
   if (error instanceof AuthSessionError) {
-    return error.code === 'CLIENT_MISMATCH' ? 'client-mismatch' : 'expired'
+    return error.code === 'CLIENT_MISMATCH' ? 'client-mismatch' : 'refresh-expired'
   }
   if (!clearOnFailure) return null
   if (error instanceof FetchHttpError && isKeptRefreshFailurePolicy(error)) return null
-  return 'expired'
+  return 'refresh-expired'
 }
 
 /** 直接 refresh 的终态 / 重复认证失败（`clearOnFailure:false` 时也清态——恢复路径旧语义）。 */
@@ -128,20 +132,52 @@ export function isTerminalMobileRefreshError(error: unknown): boolean {
   return policy.action === 'terminal' || policy.action === 'duplicateAuth'
 }
 
-export function createMobileAuthClient(deps: MobileAuthClientDeps): AuthClient<SignCredentials> {
+export interface MobileRefreshOptions extends RefreshOptions {
+  /** 单次 refresh 失败是否按 classifier 清态（旧 SDK 的 clearOnFailure；默认 false）。 */
+  clearOnFailure?: boolean
+}
+
+/**
+ * mobile 的 refresh 业务外壳（从 SDK 迁出）：40102-rotate **不重试**（单实例），失败按
+ * `classifyMobileRefreshFailure` 清态（clearOnFailure=true 时能力拒绝 / CAP / refreshRace 保留，其余清态；
+ * AuthSessionError 缺 RT / 串端必清）。SDK 只做一次 issue + merge + 单飞 + 版本 / 陈旧守卫。
+ */
+export async function refreshMobileAuth(
+  client: AuthClient<SignCredentials>,
+  options: MobileRefreshOptions = {},
+): Promise<AuthSnapshot> {
+  const { clearOnFailure, ...sdkOptions } = options
+  return refreshWithPolicy({
+    refresh: (afterCommit) =>
+      client.refresh({
+        ...sdkOptions,
+        ...(afterCommit === undefined ? {} : { afterCommit }),
+        requireRefreshToken: true,
+      }),
+    ...(sdkOptions.afterCommit === undefined ? {} : { afterCommit: sdkOptions.afterCommit }),
+    readGuard: () => ({
+      version: client.getSnapshot().version,
+      accessToken: client.getAccessToken(),
+    }),
+    readSnapshot: () => client.getSnapshot(),
+    clearSession: (reason) => client.clearSession(reason),
+    classifyFailure: classifyMobileRefreshFailure,
+    clearOnFailure: clearOnFailure ?? false,
+  })
+}
+
+/** 组合根返回的 client：refresh 带上从 SDK 迁出的 `clearOnFailure` 策略选项。 */
+export type MobileAuthClient = AuthClient<SignCredentials> & {
+  refresh: (options?: MobileRefreshOptions) => Promise<AuthSnapshot>
+}
+
+export function createMobileAuthClient(deps: MobileAuthClientDeps): MobileAuthClient {
   const { store, now, request } = deps
   const stepUp = deps.stepUp ?? mfaStepUpTracker
 
   const policy: AuthClientPolicy = {
     expectedClientType: MOBILE_APP_CLIENT_TYPE,
     signMaterialSkewMs: 60_000,
-    refreshTokenMode: 'record',
-    requireRefreshTokenOnRefresh: true,
-    // 单端单实例：没有 admin 多标签的 40102-rotate 宽限重试；终态由 request 层 / 直接 refresh 收口。
-    retryRotateRace: false,
-    // 刷新失败收口走 `classifyMobileRefreshFailure`（旧失败矩阵由 adapter 注入）。
-    clearOnRefreshFailure: false,
-    classifyRefreshFailure: classifyMobileRefreshFailure,
     // signKey 是会话级材料：登录换会话 / 本地清理都要清（旧 clearAuthSession 语义）。
     clearSignMaterialOnLogin: true,
     clearSignMaterialOnSessionEnd: true,
@@ -154,7 +190,7 @@ export function createMobileAuthClient(deps: MobileAuthClientDeps): AuthClient<S
     deps.onCleared?.(mapClearedReason(event.reason))
   }
 
-  return createAuthClient<SignCredentials>({
+  const sdk = createAuthClient<SignCredentials>({
     clientType: MOBILE_APP_CLIENT_TYPE,
     persistence: {
       readSession(): AuthSessionRecord | null {
@@ -178,6 +214,13 @@ export function createMobileAuthClient(deps: MobileAuthClientDeps): AuthClient<S
     },
     refreshTransport: {
       async issueRefresh({ refreshToken }): Promise<AuthTokenResponseLike> {
+        // record 模式：没有 RT 时由传输层拒绝（旧 SDK 的 MISSING_REFRESH_TOKEN 前置检查迁到这里）。
+        if (refreshToken === '') {
+          throw new AuthSessionError(
+            'MISSING_REFRESH_TOKEN',
+            'no refresh token available for this session',
+          )
+        }
         // RT 只放 body：不进 URL、不进日志；endSession:'none' 防 40102 重入等待自己。
         return request<AuthTokenResponseLike>({
           url: AuthRoutes.REFRESH,
@@ -203,12 +246,15 @@ export function createMobileAuthClient(deps: MobileAuthClientDeps): AuthClient<S
       },
     },
     stepUp,
-    // 40102-rotate 判定由业务层提供（SDK 不内置码表）；mobile 不重试 rotate。
-    isRotateRaceError,
     clock: { now },
     policy,
     onEvent: handleEvent,
   })
+  // 重试（mobile 无）/ 失败分类清态（classifier）在 request 外壳；SDK 只做一次 issue + 单飞 + 版本守卫。
+  return {
+    ...sdk,
+    refresh: (options = {}) => refreshMobileAuth(sdk, options),
+  }
 }
 
 const mobileAuthClients = new WeakMap<SessionStore, Map<string, AuthClient<SignCredentials>>>()
