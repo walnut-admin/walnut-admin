@@ -32,6 +32,7 @@ export * from './sensitive/sensitive.service'
 export * from './sensitive/sensitive.type'
 
 export * from './sign/sign-pop'
+export * from './sign/sign-v2'
 export * from './sign/sign.dto'
 export * from './sign/sign.module'
 export * from './sign/sign.service'

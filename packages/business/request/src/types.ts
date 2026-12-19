@@ -376,6 +376,12 @@ export interface RequestDraft {
   query?: string
   params?: Record<string, unknown>
   data?: unknown
+  /**
+   * Sign v2：请求层按 `resolveSignV2WireBody` 归一后的**实际 wire body 文本**。
+   * `null` = 无 body；`undefined` = 未归一（未签名请求 / 旧路径，adapter 走原序列化）。
+   * 签名与发送必须用同一份字节（body hash 基于它），adapter 不再二次 JSON.stringify。
+   */
+  wireBody?: string | null
   headers: Record<string, string>
   policy?: RequestPolicy
   /** adapter 的原始 config（opaque）：仅端口的 env/transforms 读取，core 不解释。 */
@@ -405,6 +411,8 @@ export interface SignerInput {
   query?: string
   params?: Record<string, unknown>
   body?: unknown
+  /** Sign v2：已归一的实际 wire body 文本（`null` = 无 body；`undefined` = 旧路径未归一）。 */
+  wireBody?: string | null
   headers: Record<string, string>
   material: unknown
   now: number

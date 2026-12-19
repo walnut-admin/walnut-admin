@@ -1,11 +1,21 @@
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync } from 'node:crypto'
-import { buildRequestRaw, deriveAdminSignKey, MINIAPP_SIGN_UA } from '@walnut/sign-sdk'
+import {
+  buildRequestRaw,
+  buildSignV2Raw,
+  deriveAdminSignKey,
+  deriveSignV2RequestKey,
+  MINIAPP_SIGN_UA,
+  SIGN_V2_EPOCH_MS,
+  signV2EpochForTimestamp,
+} from '@walnut/sign-sdk'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildBrowserSignHeaders,
   computeBrowserSignature,
+  computeBrowserSignatureV2,
   deriveBrowserSignKeyWebCrypto,
+  deriveSignV2KeyWebCrypto,
 } from './sign-engine'
 import { MOBILE_REQUIRED_SUBTLE_METHODS, probeMobileWebCrypto } from './webcrypto'
 
@@ -37,6 +47,67 @@ function nodeExpectedSignature(
     ),
   )
   return createHmac('sha256', key).update(raw, 'utf8').digest('hex')
+}
+
+/** v2 双因子 / 单因子 expected signature（Node crypto 独立复算）。 */
+function nodeExpectedV2Signature(
+  raw: string,
+  timestamp: number,
+  sessionKey: string | null = SESSION_KEY,
+  aesKey = AES_KEY,
+): string {
+  const epoch = signV2EpochForTimestamp(timestamp)
+  let key: Buffer
+  if (sessionKey !== null) {
+    const sessionKeyHash = createHash('sha256').update(Buffer.from(sessionKey, 'base64')).digest()
+    key = Buffer.from(
+      hkdfSync(
+        'sha256',
+        sessionKeyHash,
+        Buffer.from(aesKey, 'utf8'),
+        Buffer.from(`walnut-reqsign-v2:req:${epoch}`, 'utf8'),
+        32,
+      ),
+    )
+  } else {
+    const aes = Buffer.from(aesKey, 'utf8')
+    key = Buffer.from(
+      hkdfSync(
+        'sha256',
+        createHash('sha256').update(aes).digest(),
+        aes,
+        Buffer.from(`walnut-reqsign-v2:anon:req:${epoch}`, 'utf8'),
+        32,
+      ),
+    )
+  }
+  return createHmac('sha256', key).update(raw, 'utf8').digest('hex')
+}
+
+function expectedV2Raw(params: {
+  method: string
+  path: string
+  query?: string
+  body?: unknown
+  timestamp?: number
+  nonce?: string
+  ua?: string
+}): string {
+  const timestamp = params.timestamp ?? TIMESTAMP
+  const wire = params.body === undefined ? null : JSON.stringify(params.body)
+  return buildSignV2Raw({
+    method: params.method,
+    path: params.path,
+    ...(params.query === undefined ? {} : { query: params.query }),
+    ...(wire === null ? {} : { contentType: 'application/json' }),
+    bodySha256Hex: createHash('sha256')
+      .update(wire ?? '', 'utf8')
+      .digest('hex'),
+    timestamp,
+    nonce: params.nonce ?? NONCE,
+    kid: `e${signV2EpochForTimestamp(timestamp)}`,
+    ua: params.ua ?? MINIAPP_SIGN_UA,
+  })
 }
 
 describe('browser-style 签名向量（与 admin / server 同口径）', () => {
@@ -120,7 +191,7 @@ describe('browser-style 签名向量（与 admin / server 同口径）', () => {
     ).resolves.toBe(expected)
   })
 
-  it('headers 只有 X-Sign / X-Timestamp / X-Nonce：裸 64hex、无旧 X-Sign-Mode / X-Sign-Key-Id', async () => {
+  it('v2 headers：X-Sign-Version: 2 + X-Sign: v2.<kid>.<hmac> + X-Timestamp/X-Nonce；无旧头', async () => {
     const headers = await buildBrowserSignHeaders({
       mode: 'webcrypto',
       method: 'GET',
@@ -131,22 +202,25 @@ describe('browser-style 签名向量（与 admin / server 同口径）', () => {
       nonce: NONCE,
     })
 
-    expect(Object.keys(headers).sort()).toEqual(['X-Nonce', 'X-Sign', 'X-Timestamp'])
+    expect(Object.keys(headers).sort()).toEqual([
+      'X-Nonce',
+      'X-Sign',
+      'X-Sign-Version',
+      'X-Timestamp',
+    ])
+    expect(headers['X-Sign-Version']).toBe('2')
     expect(headers['X-Timestamp']).toBe(String(TIMESTAMP))
     expect(headers['X-Nonce']).toBe(NONCE)
-    expect(headers['X-Sign']).toMatch(/^[0-9a-f]{64}$/)
+    const kid = `e${signV2EpochForTimestamp(TIMESTAMP)}`
+    const raw = expectedV2Raw({ method: 'GET', path: '/auth/permissions' })
+    const expected = nodeExpectedV2Signature(raw, TIMESTAMP)
+    expect(headers['X-Sign']).toBe(`v2.${kid}.${expected}`)
+    expect(headers['X-Sign']).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
     expect(headers).not.toHaveProperty('X-Sign-Mode')
     expect(headers).not.toHaveProperty('X-Sign-Key-Id')
-
-    const raw = buildRequestRaw(
-      { method: 'GET', path: '/auth/permissions' },
-      { timestamp: TIMESTAMP, nonce: NONCE },
-      MINIAPP_SIGN_UA,
-    )
-    expect(headers['X-Sign']).toBe(nodeExpectedSignature(raw))
   })
 
-  it('带 query / body 的 headers 与 Node 独立重算一致（含 params 预序列化后的 wire query）', async () => {
+  it('v2 带 query / body 的 headers 与 Node 独立重算一致（含 params 预序列化后的 wire query）', async () => {
     const headers = await buildBrowserSignHeaders({
       mode: 'pure-js',
       method: 'POST',
@@ -158,18 +232,85 @@ describe('browser-style 签名向量（与 admin / server 同口径）', () => {
       timestamp: TIMESTAMP,
       nonce: NONCE,
     })
-    const raw = buildRequestRaw(
-      {
-        method: 'POST',
-        path: '/system/user/list',
-        query: 'page=1&q=x+y',
-        body: { filters: { active: true } },
-      },
-      { timestamp: TIMESTAMP, nonce: NONCE },
-      MINIAPP_SIGN_UA,
+    const raw = expectedV2Raw({
+      method: 'POST',
+      path: '/system/user/list',
+      query: 'page=1&q=x+y',
+      body: { filters: { active: true } },
+    })
+    expect(raw).toContain(`\n${Buffer.byteLength('/system/user/list')}:/system/user/list\n`)
+    expect(raw).toContain(`\n${Buffer.byteLength('page=1&q=x+y')}:page=1&q=x+y\n`)
+    expect(raw).toContain(
+      `\n64:${createHash('sha256')
+        .update(JSON.stringify({ filters: { active: true } }), 'utf8')
+        .digest('hex')}\n`,
     )
-    expect(raw.split('|')[1]).toBe('/system/user/list?page=1&q=x+y')
-    expect(headers['X-Sign']).toBe(nodeExpectedSignature(raw))
+    expect(raw).not.toContain('"filters"')
+    expect(headers['X-Sign']).toBe(
+      `v2.e${signV2EpochForTimestamp(TIMESTAMP)}.${nodeExpectedV2Signature(raw, TIMESTAMP)}`,
+    )
+  })
+
+  it('v2 WebCrypto / pure-js 两条路径一致，且 HKDF 与 sign-sdk pure JS / Node 对拍', async () => {
+    const raw = expectedV2Raw({
+      method: 'POST',
+      path: '/system/user/update',
+      body: { profile: { name: '张三' } },
+    })
+    const epoch = signV2EpochForTimestamp(TIMESTAMP)
+    const expected = nodeExpectedV2Signature(raw, TIMESTAMP)
+
+    const pure = await computeBrowserSignatureV2(
+      'pure-js',
+      raw,
+      SESSION_KEY,
+      {
+        aesKey: AES_KEY,
+        hkdfInfo: HKDF_INFO,
+      },
+      epoch,
+    )
+    const web = await computeBrowserSignatureV2(
+      'webcrypto',
+      raw,
+      SESSION_KEY,
+      {
+        aesKey: AES_KEY,
+        hkdfInfo: HKDF_INFO,
+      },
+      epoch,
+    )
+    expect(pure).toBe(expected)
+    expect(web).toBe(expected)
+
+    const webKey = await deriveSignV2KeyWebCrypto(SESSION_KEY, AES_KEY, epoch)
+    const pureKey = deriveSignV2RequestKey(SESSION_KEY, AES_KEY, epoch)
+    expect(Array.from(webKey)).toEqual(Array.from(pureKey))
+  })
+
+  it('v2 单因子（无 sessionKey）：anon:req 域，与 Node / pure-js / webcrypto 一致', async () => {
+    const raw = expectedV2Raw({ method: 'GET', path: '/auth/permissions' })
+    const epoch = signV2EpochForTimestamp(TIMESTAMP)
+    const expected = nodeExpectedV2Signature(raw, TIMESTAMP, null)
+    await expect(
+      computeBrowserSignatureV2(
+        'pure-js',
+        raw,
+        null,
+        { aesKey: AES_KEY, hkdfInfo: HKDF_INFO },
+        epoch,
+      ),
+    ).resolves.toBe(expected)
+    await expect(
+      computeBrowserSignatureV2(
+        'webcrypto',
+        raw,
+        '',
+        { aesKey: AES_KEY, hkdfInfo: HKDF_INFO },
+        epoch,
+      ),
+    ).resolves.toBe(expected)
+    expect(SIGN_V2_EPOCH_MS).toBe(12 * 60 * 60 * 1000)
   })
 
   it('webCrypto 缺失 → 抛错，不静默回退 pure-js（即便纯 JS 实现可用）', async () => {

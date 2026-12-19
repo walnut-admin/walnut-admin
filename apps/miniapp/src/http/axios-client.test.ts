@@ -11,7 +11,7 @@ import {
   WalnutAdminConstAuthHeaderKeys,
 } from '@walnut/contract'
 import { Axios } from '@walnut/http/instance'
-import { buildSignRaw } from '@walnut/sign-sdk/sign-raw'
+import { buildSignV2Raw } from '@walnut/sign-sdk/sign-raw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearAuthSession,
@@ -799,7 +799,7 @@ describe('miniapp 浏览器式签名通道（自动握手 / 40112·40113 自愈 
     vi.unstubAllGlobals()
   })
 
-  it('已登录业务请求自动握手并带浏览器式三头（X-Sign 裸 64 hex / X-Timestamp / X-Nonce），无旧头', async () => {
+  it('已登录业务请求自动握手并带 Sign v2 四头（X-Sign-Version: 2 + v2.<kid>.<hmac>），无旧头', async () => {
     const handshakeCalls = installFakeHandshake()
     const { client, captured } = createSigningClient(() => ({
       status: 200,
@@ -818,7 +818,8 @@ describe('miniapp 浏览器式签名通道（自动握手 / 40112·40113 自愈 
     expect(captured).toHaveLength(1)
     const sent = captured[0]!
     const headers = sent.headers
-    expect(headers['X-Sign']).toMatch(/^[0-9a-f]{64}$/)
+    expect(headers['X-Sign']).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
+    expect(headers['X-Sign-Version']).toBe('2')
     expect(headers['X-Nonce']).toMatch(/^[0-9a-f]{32}$/)
     expect(headers['X-Timestamp']).toBe(String(Number(headers['X-Timestamp'])))
     expect(headers).not.toHaveProperty('X-Sign-Mode')
@@ -826,16 +827,22 @@ describe('miniapp 浏览器式签名通道（自动握手 / 40112·40113 自愈 
     expect(headers[WalnutAdminConstAuthHeaderKeys.DEVICE_ID]).toBe('d1_sign_device')
     expect(headers[WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]).toBe(ClientType.MINIAPP)
 
-    // 与 server SignGuard 的 raw / HKDF / HMAC 同向量（UA 固定 MINIAPP_SIGN_UA，query 为 wire 序列化）。
-    const raw = buildSignRaw({
+    // 与 server SignGuard v2 的 canonical / HKDF(epoch) / HMAC 同向量（UA 固定 MINIAPP_SIGN_UA，query 为 wire 序列化）。
+    const timestamp = Number(headers['X-Timestamp'])
+    const nonce = String(headers['X-Nonce'])
+    const epoch = Math.floor(timestamp / (12 * 60 * 60 * 1000))
+    const kid = `e${epoch}`
+    const raw = buildSignV2Raw({
       method: 'GET',
       path: AuthRoutes.WECHAT_STATUS,
       query: 'a=1&b=x%20y',
-      timestamp: Number(headers['X-Timestamp']),
-      nonce: String(headers['X-Nonce']),
+      bodySha256Hex: createHash('sha256').update('').digest('hex'),
+      timestamp,
+      nonce,
+      kid,
       ua: 'walnut-miniapp',
     })
-    expect(headers['X-Sign']).toBe(dualFactorSign(raw, SESSION_KEY, AES_KEY, HKDF_INFO))
+    expect(headers['X-Sign']).toBe(`v2.${kid}.${dualFactorSign(raw, SESSION_KEY, AES_KEY, epoch)}`)
 
     // 第二次请求命中内存 aesKey / sessionKey 缓存：不再握手，只换 nonce / timestamp 重签。
     await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('ok')
@@ -1024,10 +1031,16 @@ describe('miniapp 浏览器式签名通道（自动握手 / 40112·40113 自愈 
   })
 })
 
-function dualFactorSign(raw: string, sessionKey: string, aesKey: string, hkdfInfo: string): string {
+function dualFactorSign(raw: string, sessionKey: string, aesKey: string, epoch: number): string {
   const ikm = createHash('sha256').update(Buffer.from(sessionKey, 'base64')).digest()
   const key = Buffer.from(
-    hkdfSync('sha256', ikm, Buffer.from(aesKey, 'utf8'), Buffer.from(hkdfInfo, 'utf8'), 32),
+    hkdfSync(
+      'sha256',
+      ikm,
+      Buffer.from(aesKey, 'utf8'),
+      Buffer.from(`walnut-reqsign-v2:req:${epoch}`, 'utf8'),
+      32,
+    ),
   )
   return createHmac('sha256', key).update(raw, 'utf8').digest('hex')
 }

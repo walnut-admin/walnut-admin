@@ -14,6 +14,7 @@ import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { createApiApp } from '../helpers/create-api-app'
 import {
   buildSignRaw,
+  buildSignV2TestHeaders,
   computeSingleFactorSign,
   generateNonce,
   WALNUT_TEST_USER_AGENT,
@@ -158,6 +159,202 @@ describe('A 路 · Sign 家族：40113 握手态 / ticket 校验 / 时间窗边�
       } finally {
         api.setCookie(WalnutAdminConstCookieKeys.SIGN_TICKET, saved)
       }
+    })
+
+    /**
+     * Round7 · Sign v2 真实 HTTP（隔离 PG / Redis）：
+     * 版本分派 / 时间窗 40113 / kid / rawBody hash / v2 nonce 命名空间 / ticketId canonical /
+     * 短双读（v1 仍在普通端点被接受）。
+     */
+    describe('Sign v2 真实 HTTP：版本 / 时间窗 / kid / raw body / nonce 命名空间', () => {
+      let apiPrefix = ''
+      let apiVersion: string | number = ''
+
+      beforeAll(() => {
+        const configService = app.get(ConfigService)
+        apiPrefix = configService.get<string>('app.api.prefix')!
+        apiVersion = configService.get<string>('app.api.version')!
+      })
+
+      function v2Headers(
+        options: {
+          method?: 'GET' | 'POST'
+          url?: string
+          body?: unknown
+          timestamp?: number
+          nonce?: string
+          ticketId?: string
+        } = {},
+      ): Record<string, string> {
+        return buildSignV2TestHeaders({
+          method: options.method ?? 'GET',
+          url: options.url ?? api.apiPath('/'),
+          ...(options.body === undefined ? {} : { body: options.body }),
+          aesKey: api.handshakeAesKey,
+          ...(options.timestamp === undefined ? {} : { timestamp: options.timestamp }),
+          ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
+          ...(options.ticketId === undefined ? {} : { ticketId: options.ticketId }),
+          ua: WALNUT_TEST_USER_AGENT,
+          apiPrefix,
+          apiVersion,
+        }).headers
+      }
+
+      it('v2 匿名单因子通过；v1 在普通端点仍被接受（短双读）', async () => {
+        expectOk(await api.anon('GET', api.apiPath('/')), 'v2 anon default helper')
+        expectOk(await api.anonV1('GET', api.apiPath('/')), 'v1 dual-read on non-required endpoint')
+      })
+
+      it('v2 时间窗 past 120s / future 60s：内通过；外 → 40113（不是 40112）', async () => {
+        const now = Date.now()
+        const inPast = await api.unsigned(
+          'GET',
+          api.apiPath('/'),
+          undefined,
+          v2Headers({ timestamp: now - 119_000 }),
+        )
+        expectOk(inPast, 'v2 past 119s inside window')
+
+        const inFuture = await api.unsigned(
+          'GET',
+          api.apiPath('/'),
+          undefined,
+          v2Headers({ timestamp: now + 59_000 }),
+        )
+        expectOk(inFuture, 'v2 future 59s inside window')
+
+        const tooOld = await api.unsigned(
+          'GET',
+          api.apiPath('/'),
+          undefined,
+          v2Headers({ timestamp: now - 121_000 }),
+        )
+        expect(bodyOf(tooOld).code).toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
+        )
+
+        const tooFuture = await api.unsigned(
+          'GET',
+          api.apiPath('/'),
+          undefined,
+          v2Headers({ timestamp: now + 61_000 }),
+        )
+        expect(bodyOf(tooFuture).code).toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
+        )
+      })
+
+      it('v2 版本 / 形态不一致、未知版本、错 kid → 40112（不降级 v1）', async () => {
+        const url = api.apiPath('/')
+        const valid = v2Headers()
+
+        const unknownVersion = await api.unsigned('GET', url, undefined, {
+          ...valid,
+          'X-Sign-Version': '3',
+        })
+        expect(bodyOf(unknownVersion).code).toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+        )
+
+        const bareHexWithV2 = await api.unsigned('GET', url, undefined, {
+          ...valid,
+          'X-Sign': 'a'.repeat(64),
+        })
+        expect(bodyOf(bareHexWithV2).code).toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+        )
+
+        const v2EnvelopeWithoutVersion = { ...valid }
+        delete v2EnvelopeWithoutVersion['X-Sign-Version']
+        const noVersion = await api.unsigned('GET', url, undefined, v2EnvelopeWithoutVersion)
+        expect(bodyOf(noVersion).code).toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+        )
+
+        // 错 kid（旧 epoch）但时间窗/格式都合法 → 40112（kid 白名单先于验签）。
+        const epoch = Math.floor(Date.now() / (12 * 60 * 60 * 1000))
+        const [, , hmac] = valid['X-Sign']!.split('.')
+        const wrongKid = await api.unsigned('GET', url, undefined, {
+          ...valid,
+          'X-Sign': `v2.e${epoch - 3}.${hmac}`,
+        })
+        expect(bodyOf(wrongKid).code).toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+        )
+      })
+
+      it('v2 raw body hash：body 与签名不一致 → 40112（签的是实际 wire 字节）', async () => {
+        const url = api.apiPath('/')
+        const signedBody = { probe: 'signed' }
+        const headers = v2Headers({ method: 'GET', url, body: signedBody })
+
+        // 同一 headers、换 body → rawBody hash 不符 → 40112。
+        const tampered = await api.unsigned('GET', url, { probe: 'tampered' }, headers)
+        expect(bodyOf(tampered).code).toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+        )
+
+        // 原封不动（含 body）→ 通过。
+        const ok = await api.unsigned(
+          'GET',
+          url,
+          signedBody,
+          v2Headers({ method: 'GET', url, body: signedBody }),
+        )
+        expectOk(ok, 'v2 GET with body hash')
+      })
+
+      it('v2 nonce 命名空间：同 kid+nonce 重放 → 40112；Redis 键 / TTL 240s；v1 同 nonce 独立', async () => {
+        const url = api.apiPath('/')
+        const nonce = 'ab'.repeat(16)
+        const headers = v2Headers({ nonce })
+        const kid = headers['X-Sign']!.split('.')[1]!
+
+        expectOk(await api.unsigned('GET', url, undefined, headers), 'first v2 nonce use')
+        const nonceKey = `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_NONCE}:V2:${kid}:${nonce}`
+        expect(await api.hasWalnutCacheKey(nonceKey)).toBe(true)
+        const ttl = await api.getWalnutCacheTtl(nonceKey)
+        expect(ttl).toBeGreaterThan(0)
+        expect(ttl).toBeLessThanOrEqual(240)
+
+        const replay = await api.unsigned('GET', url, undefined, v2Headers({ nonce }))
+        expect(bodyOf(replay).code).toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+        )
+
+        // 同 nonce 的 v1 请求：独立命名空间 `SECURITY:SIGN:NONCE:<nonce>`，仍可通过。
+        const timestamp = Date.now()
+        const raw = buildSignRaw({
+          method: 'GET',
+          routePath: '/',
+          body: undefined,
+          timestamp,
+          nonce,
+          ua: WALNUT_TEST_USER_AGENT,
+        })
+        const v1 = await api.unsigned('GET', url, undefined, {
+          'X-Sign': computeSingleFactorSign(raw, api.handshakeAesKey),
+          'X-Timestamp': String(timestamp),
+          'X-Nonce': nonce,
+        })
+        expectOk(v1, 'v1 same nonce isolated from v2 namespace')
+      })
+
+      it('v2 X-Sign-Ticket 原值进入 canonical：带票签名后改票 → 40112', async () => {
+        const url = api.apiPath('/')
+        const ticketId = 'st_unit_v2_ticket_1'
+        expectOk(
+          await api.unsigned('GET', url, undefined, v2Headers({ ticketId })),
+          'v2 request with ticketId bound in canonical',
+        )
+        const tampered = await api.unsigned('GET', url, undefined, {
+          ...v2Headers({ ticketId }),
+          'X-Sign-Ticket': 'st_other_ticket',
+        })
+        expect(bodyOf(tampered).code).toBe(
+          WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+        )
+      })
     })
   })
 

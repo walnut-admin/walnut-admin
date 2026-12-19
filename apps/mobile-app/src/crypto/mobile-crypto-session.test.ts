@@ -5,7 +5,7 @@ import type { MobileCryptoRuntime } from './runtime'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac, hkdfSync } from 'node:crypto'
 import { AuthRoutes, SecurityRoutes } from '@walnut/contract'
-import { buildRequestRaw, MINIAPP_SIGN_UA } from '@walnut/sign-sdk'
+import { buildSignV2Raw, MINIAPP_SIGN_UA, signV2EpochForTimestamp } from '@walnut/sign-sdk'
 import { describe, expect, it, vi } from 'vitest'
 import { accessTokenFor, TEST_NOW } from '@/http/__tests__/test-utils'
 import { createSessionStore, SESSION_STORAGE_KEYS } from '@/session/session'
@@ -251,23 +251,42 @@ function expectedSignature(
   sessionKey: string,
   material: MobileSigningMaterial,
 ): string {
-  const raw = buildRequestRaw(
-    {
-      method: input.method,
-      path: input.path,
-      ...(input.query === undefined ? {} : { query: input.query }),
-      ...(input.body === undefined ? {} : { body: input.body }),
-    },
-    { timestamp: TEST_NOW, nonce: NONCE },
-    MINIAPP_SIGN_UA,
+  // v2（Round7）：canonical 用 `input.wireBody`（若有）或按实际 JSON.stringify 归一。
+  const wireBody =
+    input.wireBody !== undefined
+      ? input.wireBody === null || input.wireBody === ''
+        ? null
+        : input.wireBody
+      : input.body === undefined || input.body === null || input.body === ''
+        ? null
+        : typeof input.body === 'string'
+          ? input.body
+          : JSON.stringify(input.body)
+  const epoch = signV2EpochForTimestamp(TEST_NOW)
+  const ticketEntry = Object.entries(input.headers ?? {}).find(
+    ([name]) => name.toLowerCase() === 'x-sign-ticket',
   )
+  const raw = buildSignV2Raw({
+    method: input.method,
+    path: input.path,
+    ...(input.query === undefined ? {} : { query: input.query }),
+    ...(wireBody === null ? {} : { contentType: 'application/json' }),
+    bodySha256Hex: createHash('sha256')
+      .update(wireBody ?? '', 'utf8')
+      .digest('hex'),
+    timestamp: TEST_NOW,
+    nonce: NONCE,
+    kid: `e${epoch}`,
+    ...(ticketEntry === undefined ? {} : { ticketId: ticketEntry[1] }),
+    ua: MINIAPP_SIGN_UA,
+  })
   const sessionKeyHash = createHash('sha256').update(Buffer.from(sessionKey, 'base64')).digest()
   const key = Buffer.from(
     hkdfSync(
       'sha256',
       sessionKeyHash,
       Buffer.from(material.aesKey, 'utf8'),
-      Buffer.from(material.hkdfInfo, 'utf8'),
+      Buffer.from(`walnut-reqsign-v2:req:${epoch}`, 'utf8'),
       32,
     ),
   )
@@ -316,11 +335,18 @@ describe('rSA 握手 + 浏览器式签名（fake server / fake runtime）', () =
       now: TEST_NOW,
     }
     const headers = await session.sign(input)
-    expect(headers['X-Sign']).toBe(expectedSignature(input, SESSION_KEY, material))
-    expect(headers['X-Sign']).toMatch(/^[0-9a-f]{64}$/)
+    const kid = `e${signV2EpochForTimestamp(TEST_NOW)}`
+    expect(headers['X-Sign']).toBe(`v2.${kid}.${expectedSignature(input, SESSION_KEY, material)}`)
+    expect(headers['X-Sign']).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
+    expect(headers['X-Sign-Version']).toBe('2')
     expect(headers['X-Timestamp']).toBe(String(TEST_NOW))
     expect(headers['X-Nonce']).toBe(NONCE)
-    expect(Object.keys(headers).sort()).toEqual(['X-Nonce', 'X-Sign', 'X-Timestamp'])
+    expect(Object.keys(headers).sort()).toEqual([
+      'X-Nonce',
+      'X-Sign',
+      'X-Sign-Version',
+      'X-Timestamp',
+    ])
     expect(headers['X-Sign-Mode']).toBeUndefined()
     expect(headers['X-Sign-Key-Id']).toBeUndefined()
   })

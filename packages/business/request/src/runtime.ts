@@ -20,6 +20,7 @@ import type {
   SessionEndResult,
   TransportResponse,
 } from './types'
+import { resolveSignV2WireBody } from '@walnut/utils/sign-raw'
 import { classifyHttpStatus, errorKindForPolicy, resolveCodePolicy } from './code-policy'
 import { createSessionEndCoordinator } from './end-session'
 import { createEndpointResolver, isRetryAllowed } from './endpoints'
@@ -79,6 +80,27 @@ function safeCall(fn: (() => void | Promise<void>) | undefined): Promise<void> {
   return Promise.resolve()
     .then(fn)
     .catch(() => undefined)
+}
+
+/** 大小写不敏感读请求头（admin 的 header 键大小写混杂：X-* / x-* 都有）。 */
+function readHeaderIgnoreCase(headers: Record<string, string>, name: string): string | undefined {
+  const lower = name.toLowerCase()
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === lower) return value
+  }
+  return undefined
+}
+
+/** 大小写不敏感写请求头：已有同义键时改原键，避免出现 `Content-Type` + `content-type` 两份。 */
+function setHeaderIgnoreCase(headers: Record<string, string>, name: string, value: string): void {
+  const lower = name.toLowerCase()
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() === lower) {
+      headers[key] = value
+      return
+    }
+  }
+  headers[name] = value
 }
 
 function sessionIsStale(state: RequestState, session: BusinessRuntimeOptions['session']): boolean {
@@ -305,6 +327,18 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
         }
 
         if (signAllowed && options.signer) {
+          // Sign v2：签名前把 body 归一到实际 wire 文本（axios/fetch 都读 draft.wireBody），
+          // 只有拿到签名材料的请求才归一；FormData / 二进制 / 非 JSON → 明确 prepare 失败。
+          if (signMaterial !== undefined && signMaterial !== null && signMaterial !== '') {
+            const headerContentType = readHeaderIgnoreCase(nextDraft.headers, 'content-type')
+            const resolved = resolveSignV2WireBody(nextDraft.data, headerContentType)
+            if (!resolved.ok) throw new Error(`[request] ${resolved.reason}`)
+            nextDraft.wireBody = resolved.body.text
+            if (resolved.body.contentType !== '') {
+              setHeaderIgnoreCase(nextDraft.headers, 'Content-Type', resolved.body.contentType)
+            }
+          }
+
           const headers = await options.signer.sign({
             method,
             url: nextDraft.url,
@@ -312,6 +346,7 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
             ...(nextDraft.query === undefined ? {} : { query: nextDraft.query }),
             ...(nextDraft.params === undefined ? {} : { params: nextDraft.params }),
             ...(nextDraft.data === undefined ? {} : { body: nextDraft.data }),
+            ...(nextDraft.wireBody === undefined ? {} : { wireBody: nextDraft.wireBody }),
             headers: { ...nextDraft.headers },
             material: signMaterial,
             now: Date.now(),

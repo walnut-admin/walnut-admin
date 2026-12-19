@@ -306,7 +306,16 @@ export function createBusinessFetchClient(options: BusinessFetchOptions): Busine
     const { prepared, config } = context
     const draft = prepared.draft
     const headers: Record<string, string> = { ...draft.headers }
-    const body = draft.data === undefined ? undefined : JSON.stringify(draft.data)
+    // Sign v2：`wireBody` 是请求层与签名同一份字节（string 原样发；null = 无 body）。
+    // 未归一（未签名 / 无签名材料 / 旧路径）时沿用 JSON.stringify(data)。
+    const body =
+      draft.wireBody !== undefined
+        ? draft.wireBody === null
+          ? undefined
+          : draft.wireBody
+        : draft.data === undefined
+          ? undefined
+          : JSON.stringify(draft.data)
     if (body !== undefined && !hasHeader(headers, 'Content-Type')) {
       headers['Content-Type'] = 'application/json'
     }

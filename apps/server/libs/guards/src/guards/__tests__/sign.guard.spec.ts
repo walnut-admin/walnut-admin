@@ -1,12 +1,12 @@
 import type { ExecutionContext } from '@nestjs/common'
 import { Buffer } from 'node:buffer'
-import { createHmac } from 'node:crypto'
+import { createHash, createHmac, hkdfSync } from 'node:crypto'
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 import {
   WalnutAdminExceptionExpiredSignature,
   WalnutAdminExceptionInvalidSignature,
 } from '@walnut-server/exceptions/business/auth'
-import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
+import { buildSignRaw, buildSignV2Raw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { describe, expect, it, vi } from 'vitest'
 import { WalnutAdminGuardSign } from '../sign.guard'
 
@@ -32,7 +32,9 @@ interface SignGuardMocks {
   setSignTicketCache: ReturnType<typeof vi.fn>
   getAesKeyCache: ReturnType<typeof vi.fn>
   setNonceCache: ReturnType<typeof vi.fn>
+  setNonceCacheV2: ReturnType<typeof vi.fn>
   deriveApiSignKey: ReturnType<typeof vi.fn>
+  getAuthSessionKeyHash: ReturnType<typeof vi.fn>
   runWithLock: ReturnType<typeof vi.fn>
   setResponseCookie: ReturnType<typeof vi.fn>
 }
@@ -42,8 +44,12 @@ interface CreateGuardOptions {
   aesKey?: string | null
   deriveKey?: Buffer | null
   nonceRecorded?: boolean
+  /** v2 nonce 是否记录成功（默认 true；false = 重放 / 已占用） */
+  nonceV2Recorded?: boolean
   /** F-05：注入策略服务，断言 guard 原样透传声明（不自行解释端） */
   authPolicyService?: { evaluateSign: ReturnType<typeof vi.fn> }
+  /** app.signV2（undefined → 默认 dual + 默认高敏清单） */
+  signV2?: { mode?: string; requiredPaths?: string[]; shadowSampleRate?: number }
 }
 
 function createGuard(options: CreateGuardOptions = {}): {
@@ -55,9 +61,11 @@ function createGuard(options: CreateGuardOptions = {}): {
     setSignTicketCache: vi.fn(async () => undefined),
     getAesKeyCache: vi.fn(async () => (options.aesKey === undefined ? AES_KEY : options.aesKey)),
     setNonceCache: vi.fn(async () => options.nonceRecorded ?? true),
+    setNonceCacheV2: vi.fn(async () => options.nonceV2Recorded ?? true),
     deriveApiSignKey: vi.fn(async () =>
       options.deriveKey === undefined ? NATIVE_DERIVED_KEY : options.deriveKey,
     ),
+    getAuthSessionKeyHash: vi.fn(async () => Buffer.alloc(32, 9)),
     runWithLock: vi.fn(async (_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()),
     setResponseCookie: vi.fn(),
   }
@@ -67,7 +75,12 @@ function createGuard(options: CreateGuardOptions = {}): {
   const cacheRsaService = { getRsaPubKeyCache: vi.fn(async () => 'rsa-pub-key') }
   const configService = {
     // 与 app.config.ts 同口径：version 是数字（stripApiPrefix 自己拼 `v${version}`）
-    get: (key: string) => (key === 'app.api.prefix' ? 'w' : 1),
+    get: (key: string) => {
+      if (key === 'app.api.prefix') return 'w'
+      if (key === 'app.api.version') return 1
+      if (key === 'app.signV2') return options.signV2
+      return undefined
+    },
   }
   const tokenService = { getAccessTokenExpireSeconds: () => 3600 }
 
@@ -78,10 +91,14 @@ function createGuard(options: CreateGuardOptions = {}): {
       setSignTicketCache: mocks.setSignTicketCache,
       getAesKeyCache: mocks.getAesKeyCache,
       setNonceCache: mocks.setNonceCache,
+      setNonceCacheV2: mocks.setNonceCacheV2,
     } as never,
     cookieService as never,
     cacheRsaService as never,
-    { deriveApiSignKey: mocks.deriveApiSignKey } as never,
+    {
+      deriveApiSignKey: mocks.deriveApiSignKey,
+      getAuthSessionKeyHash: mocks.getAuthSessionKeyHash,
+    } as never,
     configService as never,
     { runWithLock: mocks.runWithLock } as never,
     tokenService as never,
@@ -653,5 +670,492 @@ describe('sign guard native browser-only：miniapp / mobile-app', () => {
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
       WalnutAdminExceptionInvalidSignature,
     )
+  })
+})
+
+/**
+ * Round7 Sign v2：显式版本分派 / 长度前缀 canonical（rawBody hash）/ epoch kid / 时间窗
+ * past120+future60（40113）/ v2 nonce 命名空间 / 端点清单与灰度 / 无静默降级。
+ */
+describe('sign guard v2：版本 / canonical / kid / 时间窗 / 灰度', () => {
+  const V2_UA = 'g3-unit-ua'
+  const V2_DEFAULT_PATH = '/system/user/lock/read'
+  const V2_SESSION_HASH = Buffer.alloc(32, 9)
+  const EPOCH_MS = 12 * 60 * 60 * 1000
+
+  interface V2ContextOptions {
+    user?: { userId: string; sid: string } | null
+    nativeClientType?: 'miniapp' | 'mobile-app'
+    method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+    path?: string
+    timestamp?: number
+    nonce?: string
+    ticketId?: string
+    rawBody?: Buffer
+    body?: unknown
+    extraHeaders?: Record<string, string>
+    versionHeader?: string | null
+    signOverride?: string
+    omitSign?: boolean
+    kidOverride?: string
+    sessionKeyHash?: Buffer | null
+  }
+
+  function v2Key(epoch: number, dual: boolean): Buffer {
+    if (dual) {
+      return Buffer.from(
+        hkdfSync(
+          'sha256',
+          V2_SESSION_HASH,
+          Buffer.from(AES_KEY, 'utf8'),
+          Buffer.from(`walnut-reqsign-v2:req:${epoch}`, 'utf8'),
+          32,
+        ),
+      )
+    }
+    const aes = Buffer.from(AES_KEY, 'utf8')
+    return Buffer.from(
+      hkdfSync(
+        'sha256',
+        createHash('sha256').update(aes).digest(),
+        aes,
+        Buffer.from(`walnut-reqsign-v2:anon:req:${epoch}`, 'utf8'),
+        32,
+      ),
+    )
+  }
+
+  function toContext(request: Record<string, unknown>): ExecutionContext {
+    return {
+      switchToHttp: () => ({ getRequest: () => request }),
+      getHandler: () => function signGuardV2SpecHandler() {},
+      getClass: () => class SignGuardV2SpecController {},
+    } as unknown as ExecutionContext
+  }
+
+  function buildV2Context(options: V2ContextOptions = {}): {
+    context: ExecutionContext
+    request: Record<string, unknown>
+    timestamp: number
+    nonce: string
+    kid: string
+  } {
+    const native = options.nativeClientType
+    const method = options.method ?? 'GET'
+    const fullPath = options.path ?? V2_DEFAULT_PATH
+    const [pathOnly = '/', ...rest] = fullPath.split('?')
+    const query = rest.length > 0 ? rest.join('?') : undefined
+    const timestamp = options.timestamp ?? Date.now()
+    const nonce = options.nonce ?? NONCE
+    const epoch = Math.floor(timestamp / EPOCH_MS)
+    const kid = options.kidOverride ?? `e${epoch}`
+    const dual = options.user !== null && options.user !== undefined
+    const ua = native ? MINIAPP_SIGN_UA : V2_UA
+    const rawBody =
+      options.rawBody ??
+      (options.body === undefined ? undefined : Buffer.from(JSON.stringify(options.body), 'utf8'))
+    const hasBody = rawBody !== undefined && rawBody.length > 0
+    const bodySha256Hex = createHash('sha256')
+      .update(rawBody ?? Buffer.alloc(0))
+      .digest('hex')
+    const raw = buildSignV2Raw({
+      method,
+      path: pathOnly || '/',
+      ...(query === undefined ? {} : { query }),
+      ...(hasBody ? { contentType: 'application/json' } : {}),
+      bodySha256Hex,
+      timestamp,
+      nonce,
+      kid,
+      ...(options.ticketId === undefined ? {} : { ticketId: options.ticketId }),
+      ua,
+    })
+    const hmac = createHmac('sha256', v2Key(epoch, dual)).update(raw).digest('hex')
+    const headers: Record<string, string> = {
+      'x-nonce': nonce,
+      'x-timestamp': String(timestamp),
+      'user-agent': native ? 'g3-native-network-ua' : V2_UA,
+      ...(hasBody ? { 'content-type': 'application/json' } : {}),
+      ...(options.ticketId === undefined ? {} : { 'x-sign-ticket': options.ticketId }),
+      ...(native ? { 'x-device-id': NATIVE_DEVICE_ID } : {}),
+      ...(options.versionHeader === null ? {} : { 'x-sign-version': options.versionHeader ?? '2' }),
+      ...(options.omitSign ? {} : { 'x-sign': options.signOverride ?? `v2.${kid}.${hmac}` }),
+      ...(options.extraHeaders ?? {}),
+    }
+    const signedCookies: Record<string, string> = native
+      ? {}
+      : {
+          [WalnutAdminConstCookieKeys.DEVICE_ID]: DEVICE_ID,
+          [WalnutAdminConstCookieKeys.SIGN_TICKET]: SIGN_TICKET,
+        }
+    const rawUser =
+      native === undefined
+        ? (options.user ?? null)
+        : options.user === undefined
+          ? { userId: 'native-user', sid: 'native-sid' }
+          : options.user
+    const user =
+      rawUser === null ? null : { ...rawUser, ...(native === undefined ? {} : { ct: native }) }
+    const request: Record<string, unknown> = {
+      method,
+      url: `/w/v1${fullPath}`,
+      body: options.body ?? {},
+      headers,
+      signedCookies,
+      user,
+      ...(rawBody === undefined ? {} : { rawBody }),
+      ...(native === undefined
+        ? {}
+        : {
+            auth: {
+              declaration: {
+                clientType: native,
+                raw: native,
+                source: 'header' as const,
+                valid: true,
+              },
+              subject: { deviceId: NATIVE_DEVICE_ID, clientType: native },
+            },
+          }),
+    }
+
+    return { context: toContext(request), request, timestamp, nonce, kid }
+  }
+
+  /** v1 请求（旧端兼容 / 双读 / 端点清单用）：裸 hex + ±5min 语义。 */
+  function buildV1Context(path: string, method: 'GET' | 'POST' = 'GET'): ExecutionContext {
+    const timestamp = Date.now()
+    const raw = buildSignRaw({
+      method,
+      path,
+      timestamp,
+      nonce: NONCE,
+      ua: V2_UA,
+    })
+    const sign = createHmac('sha256', AES_KEY).update(raw, 'utf8').digest('hex')
+    return toContext({
+      method,
+      url: `/w/v1${path}`,
+      body: {},
+      headers: {
+        'x-sign': sign,
+        'x-timestamp': String(timestamp),
+        'x-nonce': NONCE,
+        'user-agent': V2_UA,
+      },
+      signedCookies: {
+        [WalnutAdminConstCookieKeys.DEVICE_ID]: DEVICE_ID,
+        [WalnutAdminConstCookieKeys.SIGN_TICKET]: SIGN_TICKET,
+      },
+      user: null,
+    })
+  }
+
+  it('v2 双因子：X-Sign-Version: 2 + v2.<kid>.<hmac>，rawBody hash canonical → 通过并挂 walnutSignV2', async () => {
+    const { guard, mocks } = createGuard({ signTicketCache: SIGN_TICKET })
+    const { context, request, kid, nonce } = buildV2Context({
+      user: { userId: 'v2-user', sid: 'v2-sid' },
+      method: 'POST',
+      body: { a: 1, nested: { b: '中文' } },
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+
+    expect(mocks.getAuthSessionKeyHash).toHaveBeenCalledWith('v2-user', DEVICE_ID, 'v2-sid')
+    expect(mocks.deriveApiSignKey).not.toHaveBeenCalled()
+    expect(mocks.setNonceCacheV2).toHaveBeenCalledWith(kid, nonce)
+    expect(mocks.setNonceCache).not.toHaveBeenCalled()
+    expect(request.walnutSignV2).toMatchObject({
+      version: 2,
+      kid,
+      epoch: expect.any(Number),
+      factor: 'dual-factor',
+      ticketId: '',
+      aesKey: AES_KEY,
+      nonce,
+    })
+    expect((request.walnutSignV2 as { sessionKeyHash: Buffer }).sessionKeyHash).toEqual(
+      V2_SESSION_HASH,
+    )
+  })
+
+  it('v2 单因子匿名：无 req.user → anon:req 域（非 v1 HMAC(aesKey)）→ 通过，factor=single-factor', async () => {
+    const { guard, mocks } = createGuard({ signTicketCache: SIGN_TICKET })
+    const { context, request } = buildV2Context({
+      user: null,
+      method: 'POST',
+      body: { userName: 'admin' },
+    })
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+    expect(request.walnutSignV2).toMatchObject({
+      version: 2,
+      factor: 'single-factor',
+      sessionKeyHash: null,
+    })
+    expect(mocks.getAuthSessionKeyHash).not.toHaveBeenCalled()
+  })
+
+  it.each(['miniapp', 'mobile-app'] as const)(
+    '%s v2：AT 绑定 x-device-id + 固定 MINIAPP_SIGN_UA，无 cookie / signTicket → 通过',
+    async (nativeClientType) => {
+      const { guard, mocks } = createGuard({ signTicketCache: SIGN_TICKET })
+      const { context, request } = buildV2Context({
+        nativeClientType,
+        user: { userId: 'native-user', sid: 'native-sid' },
+        body: { a: 1 },
+        method: 'POST',
+      })
+
+      await expect(guard.canActivate(context)).resolves.toBe(true)
+      expect(request.walnutSignV2).toMatchObject({ factor: 'dual-factor', kid: expect.any(String) })
+      expect(mocks.getSignTicketCache).not.toHaveBeenCalled()
+    },
+  )
+
+  it('v2 时间窗：past 120s / future 60s 内通过；越窗 → 40113（仅时间窗，不消费 nonce）', async () => {
+    const now = Date.now()
+    const okPast = buildV2Context({ timestamp: now - 119_000 })
+    await expect(
+      createGuard({ signTicketCache: SIGN_TICKET }).guard.canActivate(okPast.context),
+    ).resolves.toBe(true)
+    const okFuture = buildV2Context({ timestamp: now + 59_000 })
+    await expect(
+      createGuard({ signTicketCache: SIGN_TICKET }).guard.canActivate(okFuture.context),
+    ).resolves.toBe(true)
+
+    const tooOld = buildV2Context({ timestamp: now - 121_000 })
+    const oldGuard = createGuard({ signTicketCache: SIGN_TICKET })
+    await expect(oldGuard.guard.canActivate(tooOld.context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionExpiredSignature,
+    )
+    expect(oldGuard.mocks.setNonceCacheV2).not.toHaveBeenCalled()
+
+    const tooFuture = buildV2Context({ timestamp: now + 61_000 })
+    const futureGuard = createGuard({ signTicketCache: SIGN_TICKET })
+    await expect(futureGuard.guard.canActivate(tooFuture.context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionExpiredSignature,
+    )
+    expect(futureGuard.mocks.setNonceCacheV2).not.toHaveBeenCalled()
+  })
+
+  it('v2 非法时间戳格式 → 40112（不是 40113）', async () => {
+    const { guard } = createGuard({ signTicketCache: SIGN_TICKET })
+    const { context, request } = buildV2Context()
+    ;(request.headers as Record<string, string>)['x-timestamp'] = 'not-a-number'
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionInvalidSignature,
+    )
+  })
+
+  it('v2 kid 白名单：旧 epoch kid / 未来 epoch kid → 40112；不消费 nonce', async () => {
+    const now = Date.now()
+    const epoch = Math.floor(now / EPOCH_MS)
+    for (const kidOverride of [`e${epoch - 3}`, `e${epoch + 2}`, `e${epoch + 100}`]) {
+      const { guard, mocks } = createGuard({ signTicketCache: SIGN_TICKET })
+      const { context } = buildV2Context({ timestamp: now, kidOverride })
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionInvalidSignature,
+      )
+      expect(mocks.setNonceCacheV2).not.toHaveBeenCalled()
+    }
+  })
+
+  it('版本 / 形态不一致与未知版本一律 40112；不静默降级 v1、不消费 nonce', async () => {
+    const cases: V2ContextOptions[] = [
+      { versionHeader: '3' },
+      { versionHeader: '2.0' },
+      { versionHeader: '2', signOverride: 'a'.repeat(64) },
+      { versionHeader: '2', signOverride: `v1.e1.${'a'.repeat(64)}` },
+      { versionHeader: null, signOverride: `v2.e41498.${'a'.repeat(64)}` },
+      { versionHeader: '1', signOverride: `v2.e41498.${'a'.repeat(64)}` },
+      { versionHeader: '2', omitSign: true },
+    ]
+    for (const options of cases) {
+      const { guard, mocks } = createGuard({ signTicketCache: SIGN_TICKET })
+      const { context } = buildV2Context({ user: { userId: 'u', sid: 's' }, ...options })
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionInvalidSignature,
+      )
+      expect(mocks.setNonceCacheV2).not.toHaveBeenCalled()
+    }
+  })
+
+  it('v2 携带退役旧头 X-Sign-Key-Id / X-Sign-Mode → 40112', async () => {
+    const legacyCases: Array<Record<string, string>> = [
+      { 'x-sign-key-id': 'kid' },
+      { 'x-sign-mode': 'native' },
+    ]
+    for (const extraHeaders of legacyCases) {
+      const { guard } = createGuard({ signTicketCache: SIGN_TICKET })
+      const { context } = buildV2Context({ user: { userId: 'u', sid: 's' }, extraHeaders })
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionInvalidSignature,
+      )
+    }
+  })
+
+  it('rawBody 是 hash 的唯一来源：篡改 rawBody（不改 body 对象）→ 40112；缺失 / 非 JSON → 40112', async () => {
+    // 正对照：body {a:1} + rawBody '{"a":1}'
+    const ok = buildV2Context({
+      user: { userId: 'u', sid: 's' },
+      method: 'POST',
+      body: { a: 1 },
+    })
+    await expect(
+      createGuard({ signTicketCache: SIGN_TICKET }).guard.canActivate(ok.context),
+    ).resolves.toBe(true)
+
+    // 同一 body 对象、rawBody 换成带空格 / 不同字节：hash 不同 → 40112（不重新 JSON.stringify）。
+    const tampered = buildV2Context({
+      user: { userId: 'u', sid: 's' },
+      method: 'POST',
+      body: { a: 1 },
+    })
+    ;(tampered.request as { rawBody?: Buffer }).rawBody = Buffer.from('{ "a": 1 }', 'utf8')
+    await expect(
+      createGuard({ signTicketCache: SIGN_TICKET }).guard.canActivate(tampered.context),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+
+    // 声明了 body（content-length > 0）但拿不到 rawBody → 40112（不猜 / 不 stringify）。
+    const missingRaw = buildV2Context({
+      user: { userId: 'u', sid: 's' },
+      method: 'POST',
+      extraHeaders: { 'content-length': '7', 'content-type': 'application/json' },
+    })
+    await expect(
+      createGuard({ signTicketCache: SIGN_TICKET }).guard.canActivate(missingRaw.context),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+
+    // 非 application/json content-type + 非空 body → 40112（v2 只签 JSON / 空 body）。
+    const textBody = buildV2Context({
+      user: { userId: 'u', sid: 's' },
+      method: 'POST',
+      rawBody: Buffer.from('hello', 'utf8'),
+    })
+    ;(textBody.request.headers as Record<string, string>)['content-type'] = 'text/plain'
+    await expect(
+      createGuard({ signTicketCache: SIGN_TICKET }).guard.canActivate(textBody.context),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+  })
+
+  it('v2 X-Sign-Ticket 原值进入 canonical 的 ticketId 并挂到上下文；改票 → 40112', async () => {
+    const signed = buildV2Context({
+      user: { userId: 'u', sid: 's' },
+      method: 'POST',
+      body: { a: 1 },
+      ticketId: 'st_unit_ticket_1',
+    })
+    await expect(
+      createGuard({ signTicketCache: SIGN_TICKET }).guard.canActivate(signed.context),
+    ).resolves.toBe(true)
+    expect(signed.request.walnutSignV2).toMatchObject({ ticketId: 'st_unit_ticket_1' })
+
+    const swapped = buildV2Context({
+      user: { userId: 'u', sid: 's' },
+      method: 'POST',
+      body: { a: 1 },
+      ticketId: 'st_unit_ticket_1',
+    })
+    ;(swapped.request.headers as Record<string, string>)['x-sign-ticket'] = 'st_other_ticket'
+    await expect(
+      createGuard({ signTicketCache: SIGN_TICKET }).guard.canActivate(swapped.context),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+  })
+
+  it('v2 nonce 重放（缓存已占用）→ 40112；校验先于签名比较', async () => {
+    const { guard, mocks } = createGuard({
+      signTicketCache: SIGN_TICKET,
+      nonceV2Recorded: false,
+    })
+    const { context } = buildV2Context({ user: { userId: 'u', sid: 's' } })
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionInvalidSignature,
+    )
+    expect(mocks.setNonceCacheV2).toHaveBeenCalledTimes(1)
+    expect(mocks.getAesKeyCache).not.toHaveBeenCalled()
+  })
+
+  it('v2 已登录但会话不存在（sessionKeyHash=null）→ 40112，不回落单因子 / v1', async () => {
+    const { guard, mocks } = createGuard({ signTicketCache: SIGN_TICKET, nonceV2Recorded: true })
+    mocks.getAuthSessionKeyHash.mockResolvedValueOnce(null)
+    const { context } = buildV2Context({ user: { userId: 'u', sid: 's' } })
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionInvalidSignature,
+    )
+  })
+
+  it('端点清单 / 灰度：默认 dual 下高敏 v1 被拒；observe 放行；required 全量要求 v2；off 回滚仅 v1', async () => {
+    // 默认 dual + 高敏清单：`/auth/keys` 的 v1 请求 → 40112（不消费 nonce / 不查 aesKey）
+    const dualGuard = createGuard({ signTicketCache: SIGN_TICKET })
+    await expect(dualGuard.guard.canActivate(buildV1Context('/auth/keys'))).rejects.toBeInstanceOf(
+      WalnutAdminExceptionInvalidSignature,
+    )
+    expect(dualGuard.mocks.setNonceCache).not.toHaveBeenCalled()
+
+    // 普通端点：默认 dual 仍接受 v1（短双读）
+    const normal = createGuard({ signTicketCache: SIGN_TICKET })
+    await expect(normal.guard.canActivate(buildV1Context('/'))).resolves.toBe(true)
+
+    // observe：高敏端点也接受 v1（双读观察期）
+    const observe = createGuard({
+      signTicketCache: SIGN_TICKET,
+      signV2: { mode: 'observe' },
+    })
+    await expect(observe.guard.canActivate(buildV1Context('/auth/keys'))).resolves.toBe(true)
+
+    // required：普通端点也拒 v1，只收 v2
+    const required = createGuard({
+      signTicketCache: SIGN_TICKET,
+      signV2: { mode: 'required' },
+    })
+    await expect(required.guard.canActivate(buildV1Context('/'))).rejects.toBeInstanceOf(
+      WalnutAdminExceptionInvalidSignature,
+    )
+    const requiredV2 = createGuard({
+      signTicketCache: SIGN_TICKET,
+      signV2: { mode: 'required' },
+    })
+    const v2ctx = buildV2Context({ user: { userId: 'u', sid: 's' } })
+    await expect(requiredV2.guard.canActivate(v2ctx.context)).resolves.toBe(true)
+
+    // off：回滚仅 v1 —— v2 请求被拒，v1 放行
+    const off = createGuard({ signTicketCache: SIGN_TICKET, signV2: { mode: 'off' } })
+    const offCtx = buildV2Context({ user: { userId: 'u', sid: 's' } })
+    await expect(off.guard.canActivate(offCtx.context)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionInvalidSignature,
+    )
+    const offV1 = createGuard({ signTicketCache: SIGN_TICKET, signV2: { mode: 'off' } })
+    await expect(offV1.guard.canActivate(buildV1Context('/auth/keys'))).resolves.toBe(true)
+  })
+
+  it('env 覆盖清单：SIGN_V2_REQUIRED_PATHS 通配 / 空清单 / 非法 mode fail-closed 为 required', async () => {
+    const custom = createGuard({
+      signTicketCache: SIGN_TICKET,
+      signV2: { mode: 'dual', requiredPaths: ['/system/user/*'] },
+    })
+    await expect(
+      custom.guard.canActivate(buildV1Context('/system/user/lock/read')),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+    const overridden = createGuard({
+      signTicketCache: SIGN_TICKET,
+      signV2: { mode: 'dual', requiredPaths: [] },
+    })
+    await expect(overridden.guard.canActivate(buildV1Context('/auth/keys'))).resolves.toBe(true)
+    const invalidMode = createGuard({
+      signTicketCache: SIGN_TICKET,
+      signV2: { mode: 'duall' },
+    })
+    await expect(invalidMode.guard.canActivate(buildV1Context('/'))).rejects.toBeInstanceOf(
+      WalnutAdminExceptionInvalidSignature,
+    )
+  })
+
+  it('影子采样（shadowSampleRate=1）不改变 v1 放行结果、不抛错', async () => {
+    const { guard } = createGuard({
+      signTicketCache: SIGN_TICKET,
+      signV2: { mode: 'observe', shadowSampleRate: 1 },
+    })
+    await expect(guard.canActivate(buildV1Context('/'))).resolves.toBe(true)
   })
 })

@@ -324,7 +324,12 @@ export function createMobileCryptoSession(deps: MobileCryptoSessionDeps): Mobile
       method: input.method,
       path: input.path,
       ...(input.query === undefined ? {} : { query: input.query }),
-      ...(input.body === undefined ? {} : { body: input.body }),
+      ...(input.wireBody === undefined
+        ? input.body === undefined
+          ? {}
+          : { body: input.body }
+        : { wireBody: input.wireBody }),
+      headers: input.headers,
       sessionKey: session.sessionKey,
       material: signingMaterial,
       timestamp,
