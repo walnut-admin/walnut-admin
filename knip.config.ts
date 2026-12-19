@@ -155,6 +155,10 @@ const config: KnipConfig = {
       project: ['src/**/*.ts', 'scripts/**/*.ts'],
       entry: ['src/iife.ts'],
     },
+    // 无状态密码学机制 SDK（纯 source-first；无 IIFE / 构建脚本）。入口由 `exports` 推导。
+    'packages/platform-any/sdk/crypto': {
+      project: ['src/**/*.ts'],
+    },
     // 纯 `.ts`（WithValue 的 `.tsx` 已于 删除）：不写 `entry`，
     // `./valueCodec` 与 `./*` 两个 exports 会按 client / http 口径推导公共面。
     'packages/platform-web/hoc': {

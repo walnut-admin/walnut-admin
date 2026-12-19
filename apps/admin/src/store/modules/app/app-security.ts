@@ -1,12 +1,12 @@
 import type { AxiosRequestConfig } from 'axios'
 import type { Ref } from 'vue'
 import type { IStoreApp } from '@/store/types'
-import { generateRsaOaepKeyPair } from '@walnut/client/browser/crypto/asymmetric/rsa-oaep'
 import { enhancedAesGcmLocalStorage } from '@walnut/client/persistent/enhance/index'
 import { getStorageKey } from '@walnut/client/persistent/shared'
 import { useAppStorageAsync } from '@walnut/client/persistent/storage/async'
 import { asyncSessionStorage } from '@walnut/client/persistent/storage/sessionStorage'
 import { SingletonPromise } from '@walnut/client/queue'
+import { generateRsaOaepKeyPairPem } from '@walnut/crypto-sdk'
 import {
   buildSignRaw,
   deriveAdminSignKey,
@@ -195,10 +195,10 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
 
     async setupSign() {
       if (!this.getClientPrivKey || !this.getClientRsaPubKey) {
-        // setup RSA key pair
-        const keyPair = await generateRsaOaepKeyPair()
-        this.clientRsaPrivKey = keyPair?.privateKey as string
-        this.clientRsaPubKey = keyPair?.publicKey as string
+        // setup RSA key pair（SDK 生成 2048-bit RSA-OAEP-SHA256 并导出既有 PEM 记录形状）
+        const keyPair = await generateRsaOaepKeyPairPem()
+        this.clientRsaPrivKey = keyPair.privateKey
+        this.clientRsaPubKey = keyPair.publicKey
 
         await this.sendRsaPubKeyToServer(false)
       }

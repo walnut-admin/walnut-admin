@@ -1,36 +1,14 @@
-import type { CipherEnvelope } from '@walnut/contract/crypto-wire'
-import {
-  exportAesKeyToRaw,
-  generateAes256Key,
-  importRsaPublicKey,
-  rsaOaepEncrypt,
-} from '@walnut/client/browser/crypto/shared'
-import { aesGcmEncrypt } from '@walnut/client/browser/crypto/symmetric/aes-gcm'
-import { arrayBufferToBase64, uint8ArrayToBase64 } from '@walnut/client/browser/crypto/transformer'
+import { encryptRequestField } from '@walnut/crypto-sdk'
 import { useAppStoreSecurity } from '@/store/modules/app/app-security'
 
+/**
+ * admin 请求字段加密 adapter（v1 wire 不变）：store 取服务端 RSA 公钥 →
+ * `@walnut/crypto-sdk` 的 `encryptRequestField`（一次性 AES-256-GCM key +
+ * RSA-OAEP-SHA256 包裹 + `base64(JSON{enc,key,iv,ct,tag})`）。
+ * 加密仍在签名之前；重试 / 40011 策略仍归 request 层。
+ */
 export async function encryptRequestValue(value: string) {
-  // 1. Generate AES-256 key
-  const aesKey = await generateAes256Key()
-
-  // 2. AES-GCM encrypt plaintext to get IV, ciphertext and tag
-  const { iv, ciphertext, tag } = await aesGcmEncrypt(aesKey, value, true)
-
-  // 3. Export raw AES key and encrypt with RSA
-  const rawAesKey = await exportAesKeyToRaw(aesKey)
   const appStoreSecurity = useAppStoreSecurity()
   const serverRsaPubKey = await appStoreSecurity.getServerRsaPubKey()
-  const rsaPublicKey = await importRsaPublicKey(serverRsaPubKey)
-  const encryptedAesKey = await rsaOaepEncrypt(rsaPublicKey, rawAesKey)
-
-  // 4. Assemble encryption envelope
-  const envelope: CipherEnvelope = {
-    enc: 'AES_256_GCM',
-    key: arrayBufferToBase64(encryptedAesKey),
-    iv: uint8ArrayToBase64(iv),
-    ct: uint8ArrayToBase64(ciphertext),
-    tag: uint8ArrayToBase64(tag),
-  }
-
-  return btoa(JSON.stringify(envelope))
+  return encryptRequestField(value, serverRsaPubKey)
 }

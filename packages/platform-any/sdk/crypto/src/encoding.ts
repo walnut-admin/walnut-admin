@@ -1,0 +1,110 @@
+import { CryptoError } from './errors'
+
+/** Byte array that always owns an `ArrayBuffer` (accepted by WebCrypto). */
+export type Bytes = Uint8Array<ArrayBuffer>
+
+/**
+ * UTF-8 encode. `TextEncoder` / `TextDecoder` exist in browsers and Node 24,
+ * and are not DOM-only APIs. No Node runtime globals are used.
+ */
+export function utf8ToBytes(text: string): Bytes {
+  if (typeof text !== 'string') throw new CryptoError('invalid-input')
+  return new TextEncoder().encode(text) as Bytes
+}
+
+export function bytesToUtf8(bytes: Uint8Array): string {
+  return new TextDecoder().decode(bytes)
+}
+
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+const BASE64_LOOKUP = new Int16Array(128).fill(-1)
+for (let index = 0; index < BASE64_ALPHABET.length; index += 1) {
+  BASE64_LOOKUP[BASE64_ALPHABET.charCodeAt(index)] = index
+}
+
+/**
+ * Standard Base64 (RFC 4648 §4: `+` / `/`, padded with `=`) — byte-for-byte
+ * identical to the existing `btoa` / js-base64 wire encoding used by v1.
+ */
+export function bytesToBase64(bytes: Uint8Array): string {
+  let output = ''
+  for (let index = 0; index < bytes.length; index += 3) {
+    const b0 = bytes[index] ?? 0
+    const b1 = bytes[index + 1]
+    const b2 = bytes[index + 2]
+
+    output += BASE64_ALPHABET[b0 >> 2]
+    output += BASE64_ALPHABET[((b0 & 0x03) << 4) | ((b1 ?? 0) >> 4)]
+    output += b1 === undefined ? '=' : BASE64_ALPHABET[((b1 & 0x0f) << 2) | ((b2 ?? 0) >> 6)]
+    output += b2 === undefined ? '=' : BASE64_ALPHABET[b2 & 0x3f]
+  }
+  return output
+}
+
+/**
+ * Strict standard Base64 decode. Rejects non-canonical alphabets (URL-safe
+ * `-` / `_`), missing padding, whitespace, and malformed lengths with a typed
+ * `invalid-input` error instead of silently dropping characters.
+ */
+export function base64ToBytes(input: string): Bytes {
+  if (typeof input !== 'string') throw new CryptoError('invalid-input')
+  if (input.length === 0) return new Uint8Array(0)
+  if (input.length % 4 !== 0 || !/^[a-z0-9+/]*={0,2}$/i.test(input)) {
+    throw new CryptoError('invalid-input')
+  }
+
+  const padding = input.endsWith('==') ? 2 : input.endsWith('=') ? 1 : 0
+  if (padding > 0 && input.slice(0, -padding).includes('=')) {
+    throw new CryptoError('invalid-input')
+  }
+
+  const output = new Uint8Array((input.length / 4) * 3 - padding)
+  let outOffset = 0
+
+  for (let index = 0; index < input.length; index += 4) {
+    const c0 = input.charCodeAt(index)
+    const c1 = input.charCodeAt(index + 1)
+    const c2 = input.charCodeAt(index + 2)
+    const c3 = input.charCodeAt(index + 3)
+
+    const v0 = c0 < 128 ? BASE64_LOOKUP[c0] : -1
+    const v1 = c1 < 128 ? BASE64_LOOKUP[c1] : -1
+    if (v0 === undefined || v0 < 0 || v1 === undefined || v1 < 0) {
+      throw new CryptoError('invalid-input')
+    }
+
+    output[outOffset++] = (v0 << 2) | (v1 >> 4)
+
+    if (c2 === 0x3d) {
+      if (c3 !== 0x3d || index + 4 !== input.length) throw new CryptoError('invalid-input')
+      continue
+    }
+
+    const v2 = c2 < 128 ? BASE64_LOOKUP[c2] : -1
+    if (v2 === undefined || v2 < 0) throw new CryptoError('invalid-input')
+    output[outOffset++] = ((v1 & 0x0f) << 4) | (v2 >> 2)
+
+    if (c3 === 0x3d) {
+      if (index + 4 !== input.length) throw new CryptoError('invalid-input')
+      continue
+    }
+
+    const v3 = c3 < 128 ? BASE64_LOOKUP[c3] : -1
+    if (v3 === undefined || v3 < 0) throw new CryptoError('invalid-input')
+    output[outOffset++] = ((v2 & 0x03) << 6) | v3
+  }
+
+  return output
+}
+
+/** Concatenate byte arrays into one `ArrayBuffer`-backed `Uint8Array`. */
+export function concatBytes(...parts: Uint8Array[]): Bytes {
+  const total = parts.reduce((sum, part) => sum + part.length, 0)
+  const output = new Uint8Array(total)
+  let offset = 0
+  for (const part of parts) {
+    output.set(part, offset)
+    offset += part.length
+  }
+  return output
+}

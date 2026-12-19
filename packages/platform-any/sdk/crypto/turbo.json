@@ -1,0 +1,4 @@
+{
+  "extends": ["//"],
+  "tags": ["kind-lib", "platform-any", "layer-infra"]
+}

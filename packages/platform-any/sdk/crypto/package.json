@@ -1,0 +1,52 @@
+{
+  "name": "@walnut/crypto-sdk",
+  "version": "0.2.8",
+  "private": true,
+  "description": "无状态密码学机制 SDK：AES-256-GCM、RSA-OAEP-SHA256、编码、v1 字段信封编解码与混合信封 seal/open、typed errors。不读存储、不发 HTTP、不含业务码 / 重试策略。",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./src/index.ts",
+  "module": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "echo 'crypto-sdk: pure source, no build needed'",
+    "lint": "eslint . --concurrency=4",
+    "lint:fix": "eslint . --fix --concurrency=4",
+    "types:check": "tsrs --noEmit --pretty",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "rimraf dist",
+    "clean:all": "rimraf dist node_modules"
+  },
+  "dependencies": {
+    "@walnut/contract": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@walnut/tsconfig": "workspace:*",
+    "@walnut/vitest-config": "workspace:*",
+    "rimraf": "catalog:",
+    "tsrs": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.24.0",
+    "pnpm": ">=12.10.0"
+  },
+  "walnut": {
+    "platform": "any",
+    "type": "sdk",
+    "runtime": [
+      "web-crypto"
+    ]
+  }
+}
