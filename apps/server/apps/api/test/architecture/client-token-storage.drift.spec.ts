@@ -87,9 +87,11 @@ describe('3A 端侧凭据存储门禁', () => {
   it('启动序列初始化 BroadcastChannel，user-auth 广播登录 / 登出 / 刷新', () => {
     const bootstrap = readAdmin('App/src/bootstrap.ts')
     const userAuth = readAdmin('store/modules/user/user-auth.ts')
+    const authClient = readAdmin('utils/http/business/auth-client.ts')
 
     expect(bootstrap, 'bootstrap 未初始化 session-key-sync').toContain('initSessionKeySync')
-    expect(userAuth, '登录成功后未广播 sessionKey').toContain('publishSessionKey')
+    // auth-sdk 接入后 sessionKey 落盘由 auth-client 的 persistence.writeSession 广播。
+    expect(authClient, '登录成功后未广播 sessionKey').toContain('publishSessionKey')
     expect(userAuth, '登出时未广播').toContain('publishSignout')
     expect(userAuth, 'peer 登出必须避免广播回环').toContain('SignoutFromPeer')
     expect(userAuth, 'clearTokens 必须同步清 HAS_SESSION').toContain('clearSessionMarker')
