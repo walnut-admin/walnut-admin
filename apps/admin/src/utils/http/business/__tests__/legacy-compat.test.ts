@@ -1,6 +1,7 @@
 import type { SessionPort } from '@walnut/request/types'
 import type { AxiosAdapter, AxiosResponse } from 'axios'
 import { createBusinessAxiosClient } from '@walnut/request/axios'
+import { BusinessRequestError } from '@walnut/request/errors'
 import { describe, expect, it, vi } from 'vitest'
 import { ADMIN_CODE_OVERRIDES, ADMIN_ENDPOINTS } from '../overrides'
 
@@ -107,5 +108,96 @@ describe('旧调用点兼容：_duplicateAuthRetried / _carryToken', () => {
     })
     await client.post({ url: '/auth/public', data: {}, _carryToken: false })
     expect(seenAuthorization).toBeUndefined()
+  })
+})
+
+/**
+ * 40122 是能力拒绝（capability-denied）：只拒绝本次请求、保留登录态 —— 不清本地会话、
+ * 不撤 RT、不跳登录页、不误触发 refresh/sign 重放（与 miniapp / mobile-app 一致）。
+ * 旧回滚拦截器（USE_LEGACY_INTERCEPTORS=true）保留 legacy 终态。
+ */
+describe('40122 新管线（canonical capability）：保留会话、只拒绝本次请求', () => {
+  const NOT_ALLOWED_MESSAGE = '当前登录入口不支持该客户端类型'
+
+  function capabilityClient(adapter: AxiosAdapter) {
+    const fake = createFakeSession()
+    const revoke = vi.fn(async () => undefined)
+    const onSessionExpired = vi.fn()
+    const onCapabilityDenied = vi.fn()
+    const notify = vi.fn()
+    const client = createBusinessAxiosClient({
+      profile: 'admin-web',
+      originalConfig: { adapter },
+      session: fake.session,
+      revokeServerSession: revoke,
+      codeOverrides: ADMIN_CODE_OVERRIDES,
+      endpoints: ADMIN_ENDPOINTS,
+      effects: { notify, onCapabilityDenied, onSessionExpired },
+    })
+    return { client, fake, revoke, onSessionExpired, onCapabilityDenied, notify }
+  }
+
+  it('40122 → capability 错误 + 服务端文案可读；不清态 / 不 revoke / 不跳登录 / 不 notify', async () => {
+    const adapter: AxiosAdapter = async (config) =>
+      ({
+        data: { code: 40122, msg: NOT_ALLOWED_MESSAGE, data: null },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      }) as AxiosResponse
+
+    const h = capabilityClient(adapter)
+    const error = await h.client.get({ url: '/system/user/me/profile' }).catch((e: unknown) => e)
+
+    expect(error).toMatchObject({
+      code: 40122,
+      msg: NOT_ALLOWED_MESSAGE,
+      kind: 'capability',
+      path: '/system/user/me/profile',
+    })
+    expect((error as Error).message).toContain(NOT_ALLOWED_MESSAGE)
+    expect((error as Error).message).not.toBe('Session Ended')
+
+    // 保留会话：不清本地、不撤 RT、不跳登录（onSessionExpired 是清态后的回调）
+    expect(h.revoke).not.toHaveBeenCalled()
+    expect(h.fake.counters.clears).toBe(0)
+    expect(h.onSessionExpired).not.toHaveBeenCalled()
+    // 用户可见反馈走 onCapabilityDenied（runtime 对 capability 不自动 notify）
+    expect(h.onCapabilityDenied).toHaveBeenCalledTimes(1)
+    expect(h.onCapabilityDenied).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 40122, msg: NOT_ALLOWED_MESSAGE }),
+    )
+    expect(h.notify).not.toHaveBeenCalled()
+  })
+
+  it('40101 → refresh 失败为 40122：保留会话，不 revoke/清态（不误当终态）', async () => {
+    const adapter: AxiosAdapter = async (config) =>
+      ({
+        data: { code: 40101, msg: 'access expired' },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      }) as AxiosResponse
+
+    const h = capabilityClient(adapter)
+    vi.mocked(h.fake.session.refresh).mockRejectedValueOnce(
+      new BusinessRequestError({
+        code: 40122,
+        msg: NOT_ALLOWED_MESSAGE,
+        kind: 'capability',
+      }),
+    )
+
+    const error = await h.client.get({ url: '/system/user/me/profile' }).catch((e: unknown) => e)
+
+    expect(error).toMatchObject({ code: 40122, msg: NOT_ALLOWED_MESSAGE, kind: 'capability' })
+    expect(h.revoke).not.toHaveBeenCalled()
+    expect(h.fake.counters.clears).toBe(0)
+    expect(h.onSessionExpired).not.toHaveBeenCalled()
+    expect(h.notify).not.toHaveBeenCalled()
+    // refresh 只尝试一次：40122 不触发 refresh 重试 / sign 重放
+    expect(h.fake.session.refresh).toHaveBeenCalledTimes(1)
   })
 })

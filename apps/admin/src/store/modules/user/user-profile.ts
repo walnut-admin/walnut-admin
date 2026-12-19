@@ -68,7 +68,7 @@ const useAppStoreUserProfileInside = defineStore(StoreKeys.USER_PROFILE, {
       const appStoreLock = useAppStoreLock()
 
       // app realm 会话只走自助面：锁屏 / 私有前端设置 / admin socket 仍是 admin-only 端点，
-      // 调用会被 40122 拒绝并触发终态登出。缺 realm claim 的历史 token 按 admin 处理。
+      // 调用会被 40122 拒绝（能力拒绝：只拒本次请求、保留会话）。缺 realm claim 的历史 token 按 admin 处理。
       if (!shouldInitAdminSessionCapabilities(getCurrentSessionRealm())) {
         appStoreLock.$patch({ enable: false, locked: false, lockRoute: {} })
         return

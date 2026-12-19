@@ -751,7 +751,7 @@ export function createBusinessRuntime(options: BusinessRuntimeOptions): Business
       ): BusinessRequestError {
         if (isBusinessRequestError(refreshError)) {
           // 嵌套 refresh 请求已被同一套 override 解析过；若外层 refresh 失败矩阵的 policy 另有文案
-          // （如 admin 40122 legacy 的 Session Ended / 40102 的 Refresh Token Expired），以 policy 为准。
+          // （如 40102 的 Refresh Token Expired），以 policy 为准。
           return effective?.message !== undefined
             ? patchBusinessError(refreshError, { message: effective.message })
             : refreshError

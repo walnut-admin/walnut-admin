@@ -28,24 +28,13 @@ export const ADMIN_NOT_ALLOWED_ROUTE_MAP: Readonly<Record<number, string>> = {
 }
 
 /**
- * admin 首版兼容覆盖（行为对齐优先；裁决后逐项删除）：
- * 40122 legacy（终态 + 撤 RT + 清态 + Session Ended）；40100 legacy（只提示，不清态）；
- * 40111 → forbidden(capjsTokenInvalid)；42900 → forbidden(tooManyRequests)；40113 re-key；
- * 固定文案（MFA Required / MFA Verified / User Locked / Not Allowed / Refresh Token Expired /
- * Session Ended / Refresh Token Reuse Detected / 40109 自愈文案）保持字符串流程信号兼容；
- * not-allowed 路由集合统一 Not Allowed；40112/40113 耗尽不清态由 signRetryExhausted='business'。
+ * admin 兼容覆盖（行为对齐优先；裁决后逐项删除）：
+ * 40100 legacy（只提示，不清态）；40111 / 42900 → forbidden；40113 re-key；固定文案保持字符串信号兼容；
  * 40102-rotate / 陈旧守卫 / 40116+40011+40012 预算 / 中间重试不 notify 是共享层安全收紧。
+ * 40122 已裁决删除 legacy 终态 override，走 canonical capability-denied（保留会话、不 revoke/清态/跳登录）；
+ * 仅旧回滚管线（`USE_LEGACY_INTERCEPTORS=true`）保留 legacy 终态（见 `response/interceptor.ts`）。
  */
 export const ADMIN_CODE_OVERRIDES: readonly CodePolicyOverride[] = [
-  {
-    code: Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
-    class: 'auth-session-terminal',
-    action: 'terminal',
-    endReason: 'client-not-allowed',
-    revoke: true,
-    notify: 'never',
-    message: getTerminalAuthErrorMessage(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED),
-  },
   { code: Code.UNAUTHORIZED, class: 'business', action: 'business', notify: 'auto' },
   {
     code: Code.UNAUTHORIZED_BOT_VERIFY_FAILED,

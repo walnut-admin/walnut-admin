@@ -14,21 +14,22 @@ describe('admin 兼容覆盖（ADMIN_CODE_OVERRIDES）与旧行为 parity', () =
   const resolve = (code: number, meta?: Record<string, unknown>) =>
     resolveCodePolicy(code, 'admin-web', ADMIN_CODE_OVERRIDES, meta)
 
-  it('40122 legacy（D1）：终态 + revoke + Session Ended；canonical 仍为能力拒绝', () => {
-    expect(resolve(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED)).toMatchObject({
-      class: 'auth-session-terminal',
-      action: 'terminal',
-      endReason: 'client-not-allowed',
-      revoke: true,
+  it('40122 已裁决（D1）：admin 不再 override → canonical 能力拒绝（保留会话、不 revoke、无终态文案）', () => {
+    const policy = resolve(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
+    expect(policy).toMatchObject({
+      class: 'capability-denied',
+      action: 'capability',
+      reason: 'notAllowed',
       notify: 'never',
-      message: getTerminalAuthErrorMessage(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED),
-      source: 'override',
+      source: 'builtin',
     })
-    expect(resolve(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED).message).toBe('Session Ended')
-    // 不带 admin 覆盖时仍是 canonical capability
-    expect(resolveCodePolicy(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 'admin-web').action).toBe(
-      'capability',
-    )
+    // 终态/revoke/固定文案字段均不再存在：runtime 不会 endSession、不会端上提示 Session Ended。
+    expect(policy.endReason).toBeUndefined()
+    expect(policy.revoke).toBeUndefined()
+    expect(policy.message).toBeUndefined()
+    // 与不带 admin 覆盖的 canonical 解一致
+    expect(policy).toEqual(resolveCodePolicy(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 'admin-web'))
+    // 旧回滚管线仍由 @walnut/client 的 LEGACY 判定保留 40122 终态（回滚窗口；见 auth-error.test.ts）
   })
 
   it('40100 legacy：business（toast + 抛错，不主动清态）; 40112/40113 重放耗尽由 signRetryExhausted=business 保 legacy', () => {

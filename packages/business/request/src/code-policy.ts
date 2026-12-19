@@ -19,7 +19,7 @@ function forbidden(reason: PolicySeed['reason']): PolicySeed {
 /**
  * canonical 码表（唯一错误 → 动作 owner = 业务层）。
  * 未列出的码默认 `business`：不自动清态 / 刷新 / 重试 —— 新码不会把用户登出。
- * 40122 canonical = 能力拒绝、保留会话；admin 首版用 `codeOverrides` 保留 legacy 终态。
+ * 40122 canonical = 能力拒绝、保留会话；admin 新管线也走 canonical，仅旧回滚拦截器保留 legacy 终态。
  */
 export const DEFAULT_CODE_POLICY: Readonly<Record<number, PolicySeed>> = {
   [Code.SUCCESS]: { class: 'success', action: 'success' },
@@ -86,7 +86,7 @@ export const DEFAULT_CODE_POLICY: Readonly<Record<number, PolicySeed>> = {
     revoke: false,
     notify: 'never',
   },
-  // 能力拒绝（40122）：canonical 保留会话、不重试、不清态；admin 首版 override 为 legacy 终态。
+  // 能力拒绝（40122）：canonical 保留会话、不重试、不清态；admin 已删除 legacy 终态 override。
   [Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED]: {
     class: 'capability-denied',
     action: 'capability',

@@ -3,8 +3,8 @@ import type { AxiosResponse } from 'axios'
 import type { IAppResponseError } from '@/utils/http/types'
 import {
   getTerminalAuthErrorMessage,
-  isTerminalAuthErrorCode,
-  shouldRevokeServerSessionOnTerminalAuthError,
+  isLegacyTerminalAuthErrorCode,
+  shouldRevokeServerSessionOnLegacyTerminalAuthError,
 } from '@walnut/client/auth-error'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { removeCurrentPageRequests } from '@walnut/http/adapters/cancel'
@@ -170,15 +170,15 @@ export async function responseInterceptors(res: AxiosResponse<ResponseBase<{ id:
   }
 
   /**
-   * 多端内核的终态错误（复审）：40121/40122/40123/40124 都不能靠
-   * refresh 自愈 —— 40121/40122 是端不匹配（换端重登），40123/40124 是会话绝对过期 /
-   * RT 重用（服务端已撤销会话）。旧实现没有分支 → 只弹 toast、token 与路由都不清，
-   * 形成「提示但永不登出」的循环。40121/40122 说明端不对但服务端 RT 仍现役 ——
-   * 必须 `Signout(true)` 调 signout API 撤 RT，否则同设备重登撞 40109；
-   * 40123/40124 服务端会话已撤销，只做本地登出。
+   * 旧回滚管线（`USE_LEGACY_INTERCEPTORS=true`）的终态错误：40121/40122/40123/40124。
+   * 这是 legacy 行为 —— 默认新管线里 40122 已是 capability-denied（只拒本次请求、
+   * 保留会话，见 `@walnut/request` + `ADMIN_CODE_OVERRIDES`）；只有切回旧拦截器时
+   * 才继续按终态处理 40122：`Signout(true)` 撤 RT + `Session Ended`。
+   * 40121 服务端 RT 仍现役 → `Signout(true)` 撤 RT；40123/40124 服务端会话已撤销，
+   * 只做本地登出。
    */
-  if (isTerminalAuthErrorCode(code)) {
-    await useAppStoreUserAuth().Signout(shouldRevokeServerSessionOnTerminalAuthError(code))
+  if (isLegacyTerminalAuthErrorCode(code)) {
+    await useAppStoreUserAuth().Signout(shouldRevokeServerSessionOnLegacyTerminalAuthError(code))
     return Promise.reject(new Error(getTerminalAuthErrorMessage(code)))
   }
 

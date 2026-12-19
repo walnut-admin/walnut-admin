@@ -127,6 +127,15 @@ export function createAdminEffectPorts(): EffectPorts {
       return true
     },
 
+    /**
+     * 40122（能力拒绝）：只拒绝本次请求，**保留登录态**（不清本地会话、不撤 RT、
+     * 不跳登录页，与 miniapp / mobile-app 一致）。runtime 对 capability 不自动 notify，
+     * 这里用服务端文案做一次错误提示，保证「业务失败可读」。
+     */
+    onCapabilityDenied: ({ msg }) => {
+      useAppMsgError(msg || 'Not Allowed')
+    },
+
     onTransportError: async ({ kind }) => {
       // 旧 catch.ts：Network Error → /500；超时 / 其它 → 502 通知。
       if (kind === 'network') {

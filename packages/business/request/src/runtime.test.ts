@@ -84,17 +84,11 @@ function createEffects() {
   return effects as unknown as EffectPorts & typeof effects
 }
 
-/** 与 admin 首版兼容覆盖同型的测试替身（真实 admin 集合在 apps/admin 的测试里验证）。 */
+/**
+ * 与 admin 现行覆盖同型的测试替身（真实 admin 集合在 apps/admin 的测试里验证）。
+ * 40122 已裁决删除 legacy 终态 override：这里也不含 40122，走 canonical capability。
+ */
 const ADMIN_LIKE: readonly CodePolicyOverride[] = [
-  {
-    code: Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
-    class: 'auth-session-terminal',
-    action: 'terminal',
-    endReason: 'client-not-allowed',
-    revoke: true,
-    notify: 'never',
-    message: 'Session Ended',
-  },
   { code: Code.UNAUTHORIZED, class: 'business', action: 'business', notify: 'auto' },
   {
     code: Code.UNAUTHORIZED_BOT_VERIFY_FAILED,
@@ -447,7 +441,7 @@ describe('runtime：40101 / 40120 刷新重放与每类一次预算', () => {
     expect(h.effects.notify).not.toHaveBeenCalled()
   })
 
-  it('40122 canonical（能力拒绝）：刷新失败保留会话；admin override → legacy 终态 + revoke', async () => {
+  it('40122 canonical（能力拒绝）：刷新失败保留会话；admin 同型 override 也不再改回终态 + revoke', async () => {
     const canonical = createHarness()
     vi.mocked(canonical.session.refresh).mockRejectedValueOnce(
       new BusinessRequestError({ code: 40122, msg: 'not allowed', kind: 'capability' }),
@@ -456,17 +450,15 @@ describe('runtime：40101 / 40120 刷新重放与每类一次预算', () => {
     expect(canonical.counters.clears).toBe(0)
     expect(canonical.revoke).not.toHaveBeenCalled()
 
-    const legacy = createHarness({ admin: true })
-    vi.mocked(legacy.session.refresh).mockRejectedValueOnce(
+    const admin = createHarness({ admin: true })
+    vi.mocked(admin.session.refresh).mockRejectedValueOnce(
       new BusinessRequestError({ code: 40122, msg: 'not allowed', kind: 'capability' }),
     )
-    const error = await expectThrow(legacy.runtime.interpret(envelope(40101), context()))
-    expect(error.message).toBe('Session Ended')
-    expect(legacy.revoke).toHaveBeenCalledTimes(1)
-    expect(legacy.counters.clears).toBe(1)
-    expect(legacy.effects.onSessionExpired).toHaveBeenCalledWith(
-      expect.objectContaining({ reason: 'client-not-allowed' }),
-    )
+    const error = await expectThrow(admin.runtime.interpret(envelope(40101), context()))
+    expect(error).toMatchObject({ code: 40122, kind: 'capability' })
+    expect(admin.revoke).not.toHaveBeenCalled()
+    expect(admin.counters.clears).toBe(0)
+    expect(admin.effects.onSessionExpired).not.toHaveBeenCalled()
   })
 
   it('并发刷新失败 40121 → 单飞 endSession：revoke / clear / 回调各一次', async () => {
@@ -649,7 +641,7 @@ describe('runtime：终态 / 能力拒绝 / 流程信号', () => {
     }
   })
 
-  it('40122 canonical → onCapabilityDenied（保留会话、不 revoke、不 notify）；admin override → legacy 终态', async () => {
+  it('40122 canonical → onCapabilityDenied（保留会话、不 revoke、不 notify）；admin 同型 override 同 canonical', async () => {
     const canonical = createHarness()
     const capError = await expectThrow(canonical.runtime.interpret(envelope(40122), context()))
     expect(capError.kind).toBe('capability')
@@ -659,13 +651,12 @@ describe('runtime：终态 / 能力拒绝 / 流程信号', () => {
     expect(canonical.effects.notify).not.toHaveBeenCalled()
 
     const admin = createHarness({ admin: true })
-    const legacyError = await expectThrow(admin.runtime.interpret(envelope(40122), context()))
-    expect(legacyError.message).toBe('Session Ended')
-    expect(admin.revoke).toHaveBeenCalledTimes(1)
-    expect(admin.counters.clears).toBe(1)
-    expect(admin.effects.onSessionExpired).toHaveBeenCalledWith(
-      expect.objectContaining({ reason: 'client-not-allowed' }),
-    )
+    const adminError = await expectThrow(admin.runtime.interpret(envelope(40122), context()))
+    expect(adminError).toMatchObject({ code: 40122, kind: 'capability' })
+    expect(admin.effects.onCapabilityDenied).toHaveBeenCalledTimes(1)
+    expect(admin.revoke).not.toHaveBeenCalled()
+    expect(admin.counters.clears).toBe(0)
+    expect(admin.effects.onSessionExpired).not.toHaveBeenCalled()
     expect(admin.effects.notify).not.toHaveBeenCalled()
   })
 

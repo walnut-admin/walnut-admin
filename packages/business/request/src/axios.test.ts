@@ -121,15 +121,6 @@ function createEffects() {
 }
 
 const ADMIN_LIKE: readonly CodePolicyOverride[] = [
-  {
-    code: Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
-    class: 'auth-session-terminal',
-    action: 'terminal',
-    endReason: 'client-not-allowed',
-    revoke: true,
-    notify: 'never',
-    message: 'Session Ended',
-  },
   { code: Code.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED, message: 'Refresh Token Expired' },
 ]
 

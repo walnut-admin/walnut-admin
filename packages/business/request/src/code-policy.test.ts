@@ -183,15 +183,6 @@ describe('40102 + revokeReason=rotate（多标签宽限期）', () => {
 
 describe('admin 兼容覆盖（不污染 canonical）', () => {
   const adminLike: readonly CodePolicyOverride[] = [
-    {
-      code: Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
-      class: 'auth-session-terminal',
-      action: 'terminal',
-      endReason: 'client-not-allowed',
-      revoke: true,
-      notify: 'never',
-      message: 'Session Ended',
-    },
     { code: Code.UNAUTHORIZED, class: 'business', action: 'business', notify: 'auto' },
     {
       code: Code.UNAUTHORIZED_BOT_VERIFY_FAILED,
@@ -209,17 +200,39 @@ describe('admin 兼容覆盖（不污染 canonical）', () => {
     { code: Code.NOT_ACCEPTABLE, message: 'Not Allowed' },
   ]
 
-  it('40122 legacy：终态 + revoke + Session Ended（canonical 仍是 capability）', () => {
+  it('40122 已裁决：admin 现行覆盖不再含 40122 → canonical capability；显式 override 机制本身仍可用', () => {
     const admin = resolveCodePolicy(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 'admin-web', adminLike)
     expect(admin).toMatchObject({
+      class: 'capability-denied',
+      action: 'capability',
+      reason: 'notAllowed',
+      source: 'builtin',
+    })
+    expect(admin.endReason).toBeUndefined()
+    expect(admin.revoke).toBeUndefined()
+    expect(admin.message).toBeUndefined()
+    expect(resolveCodePolicy(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 'admin-web')).toEqual(admin)
+
+    // 覆盖机制仍可显式把码改为终态（仅证明 override 能力仍在；admin 已不再这样配置）。
+    const legacyOnly: readonly CodePolicyOverride[] = [
+      {
+        code: Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+        class: 'auth-session-terminal',
+        action: 'terminal',
+        endReason: 'client-not-allowed',
+        revoke: true,
+        notify: 'never',
+        message: 'Session Ended',
+      },
+    ]
+    expect(
+      resolveCodePolicy(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 'admin-web', legacyOnly),
+    ).toMatchObject({
       action: 'terminal',
       revoke: true,
       message: 'Session Ended',
       source: 'override',
     })
-    expect(resolveCodePolicy(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 'admin-web').action).toBe(
-      'capability',
-    )
   })
 
   it('40111 → forbidden(capjsTokenInvalid)；40100 → business；40113 → re-key；文案保留', () => {

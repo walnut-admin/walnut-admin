@@ -451,7 +451,7 @@ export interface BusinessRuntimeOptions {
    * signout 自身返回 40102 时会重入 endSession 等待自己（死锁）。
    */
   revokeServerSession?: (input: SessionEndInput) => Promise<unknown> | unknown
-  /** 端兼容覆盖（如 admin 的 40122 legacy / 40111 not-allowed）。 */
+  /** 端兼容覆盖（如 admin 的 40111 not-allowed / 固定文案）。40122 已走 canonical capability。 */
   codeOverrides?: readonly CodePolicyOverride[]
   /** 端点策略覆盖（默认表 = contract 路由常量）。 */
   endpoints?: readonly EndpointRule[]

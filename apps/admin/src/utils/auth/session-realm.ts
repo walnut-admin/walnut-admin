@@ -44,8 +44,7 @@ export function getCurrentSessionRealm(): IWalnutAdminRealm | null {
 
 /**
  * 是否初始化 admin 专属的客户端能力（锁屏 / 私有前端设置 / admin socket）。
- *
- * app realm 会话只拥有自助面，调用 admin-only 端点会被 40122 拒绝并触发终态登出；
+ * app realm 会话只拥有自助面，admin-only 端点会被 40122 能力拒绝（保留会话、不终态登出）；
  * 缺 realm claim 的历史 token 按 admin 处理（零回归）。
  */
 export function shouldInitAdminSessionCapabilities(realm: IWalnutAdminRealm | null): boolean {
