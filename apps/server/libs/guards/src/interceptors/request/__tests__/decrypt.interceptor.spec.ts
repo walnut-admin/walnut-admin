@@ -10,19 +10,18 @@ import {
   randomBytes,
 } from 'node:crypto'
 
+import { WalnutAdminConstDecoratorEncryptMetadataKey } from '@walnut-server/const/decorator/encrypt'
+import { WalnutAdminExceptionRsaDecryptFailed } from '@walnut-server/exceptions/business/rsa'
 import { SecurityRsaService } from '@walnut-server/rsa'
 import { describe, expect, it, vi } from 'vitest'
 
 import { WalnutAdminInterceptorRequestDecrypt } from '../decrypt.interceptor'
 
 /**
- * q10「信封最后一公里」的单测（机制层，不起 Nest）。
- *
- * 钉三件事：
- * 1. 信封识别（`isCipherEnvelope`）只认 admin `encryptRequestValue` 的 wire 形状；
- * 2. **解密后的明文真的换掉 `request.body`**（旧实现只写 `_decryptedBody`，
- * `@Body` + ValidationPipe 拿到密文）；
- * 3. 非信封值原样透传（灰度期兼容），信封解不开时异常向上冒（40011 语义由 rsa.service 保证）。
+ * q10「信封最后一公里」+ strict 严格信封的单测（机制层，不起 Nest）：① 信封识别只认 admin 的 wire 形状；
+ * ② 解密明文真的换掉 `request.body`（`@Body` + ValidationPipe 取值源）；③ 默认非严格：非信封透传、
+ * 坏信封异常上冒（40011 由 rsa.service 保证）；④ strict：非空非信封 → 40011、缺省 / null / '' 放行、
+ * 先整体校验再解密（无部分解密中间态）、`isPostman` dev 例外保留。
  */
 
 interface ShimRequest {
@@ -44,7 +43,6 @@ function makeRequest(body: Record<string, unknown>): ShimRequest {
   }
 }
 
-/** reflector 的桩：直接返回装饰器登记的字段（与 @WalnutAdminDecoratorDecryptRequest 同语义） */
 function makeContext() {
   return {
     switchToHttp: () => ({ getRequest: () => currentRequest }),
@@ -53,8 +51,19 @@ function makeContext() {
   } as never
 }
 
-function makeInterceptor(fields: string | string[], decrypt: (v: string) => Promise<string>) {
-  const reflector = { getAllAndOverride: () => fields }
+/**
+ * reflector 的桩：按 metadata key 返回装饰器登记的值（与 `@WalnutAdminDecoratorDecryptRequest`
+ * 的 `REQ_DECRYPT` / `REQ_DECRYPT_STRICT` 同语义）。`strict` 缺省 false = 非严格。
+ */
+function makeInterceptor(
+  fields: string | string[],
+  decrypt: (v: string) => Promise<string>,
+  strict = false,
+) {
+  const reflector = {
+    getAllAndOverride: (key: string) =>
+      key === WalnutAdminConstDecoratorEncryptMetadataKey.REQ_DECRYPT ? fields : strict,
+  }
   const rsa = { decryptRequestValueWIthServerRsaPrivKey: vi.fn(decrypt) }
   const interceptor = new WalnutAdminInterceptorRequestDecrypt(reflector as never, rsa as never)
   return { interceptor, rsa }
@@ -157,6 +166,127 @@ describe('拦截器 WalnutAdminInterceptorRequestDecrypt（信封最后一公里
 
     expect(rsa.decryptRequestValueWIthServerRsaPrivKey).not.toHaveBeenCalled()
     expect(currentRequest.body.lockPwdHash).toBe(envelope)
+  })
+})
+
+/**
+ * R4：严格信封（`@WalnutAdminDecoratorDecryptRequest(fields, { strict: true })`）。
+ * 用户明确要求锁屏口令必须加密：非空且非信封 => 40011（不是 40000 / 静默透传）。
+ */
+describe('拦截器 WalnutAdminInterceptorRequestDecrypt（strict 严格信封）', () => {
+  it('非空明文 → 40011（WalnutAdminExceptionRsaDecryptFailed），不解密、不改 body', async () => {
+    currentRequest = makeRequest({ lockPwdHash: 'plain-pwd-1', lockMode: 'security' })
+
+    const { interceptor, rsa } = makeInterceptor(
+      ['lockPwdHash'],
+      async () => 'should-not-be-used',
+      true,
+    )
+
+    const error = await interceptor.intercept(makeContext(), noopHandler).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(WalnutAdminExceptionRsaDecryptFailed)
+    expect(error).toMatchObject({ response: { errCode: 40011 } })
+
+    expect(rsa.decryptRequestValueWIthServerRsaPrivKey).not.toHaveBeenCalled()
+    expect(currentRequest.body).toEqual({ lockPwdHash: 'plain-pwd-1', lockMode: 'security' })
+    expect(currentRequest._decryptedBody).toBeUndefined()
+  })
+
+  it('缺省 / null / 空串视为「未提交」：允许，不调用解密（非 security 模式不带密码）', async () => {
+    for (const body of [
+      { lockMode: 'default' },
+      { lockPwdHash: null, lockMode: 'default' },
+      { lockPwdHash: '', lockMode: 'default' },
+    ]) {
+      currentRequest = makeRequest(body)
+
+      const { interceptor, rsa } = makeInterceptor(['lockPwdHash'], async () => 'unused', true)
+      await expect(interceptor.intercept(makeContext(), noopHandler)).resolves.toBeDefined()
+
+      expect(rsa.decryptRequestValueWIthServerRsaPrivKey).not.toHaveBeenCalled()
+      expect(currentRequest.body).toEqual(body)
+      expect(currentRequest._decryptedBody).toEqual(body)
+    }
+  })
+
+  it('严格模式下信封照常解密并替换 body', async () => {
+    const envelope = fakeEnvelope()
+    currentRequest = makeRequest({ lockPwdHash: envelope, lockMode: 'security' })
+
+    const { interceptor, rsa } = makeInterceptor(['lockPwdHash'], async () => 'plain-pwd-1', true)
+    await interceptor.intercept(makeContext(), noopHandler)
+
+    expect(rsa.decryptRequestValueWIthServerRsaPrivKey).toHaveBeenCalledWith(envelope)
+    expect(currentRequest.body).toEqual({ lockPwdHash: 'plain-pwd-1', lockMode: 'security' })
+  })
+
+  it('坏信封 / 非字符串（number / object）→ 40011，不调用 RSA 解密', async () => {
+    const malformed = Buffer.from(
+      JSON.stringify({ enc: 'AES_256_GCM', key: 'k', iv: 'i', ct: 'c' }),
+    ).toString('base64')
+
+    for (const value of [malformed, 123, { enc: 'AES_256_GCM' }, '  ']) {
+      currentRequest = makeRequest({ lockPwdHash: value })
+
+      const { interceptor, rsa } = makeInterceptor(['lockPwdHash'], async () => 'unused', true)
+      await expect(interceptor.intercept(makeContext(), noopHandler)).rejects.toBeInstanceOf(
+        WalnutAdminExceptionRsaDecryptFailed,
+      )
+      expect(rsa.decryptRequestValueWIthServerRsaPrivKey).not.toHaveBeenCalled()
+      expect(currentRequest.body.lockPwdHash).toBe(value)
+    }
+  })
+
+  it('多字段严格：任一字段非信封整体拒绝，先校验后解密（不留部分解密中间态）', async () => {
+    const envelope = fakeEnvelope()
+    currentRequest = makeRequest({ lockPwdHash: envelope, other: 'plain-other' })
+
+    const { interceptor, rsa } = makeInterceptor(
+      ['lockPwdHash', 'other'],
+      async () => 'plain',
+      true,
+    )
+    await expect(interceptor.intercept(makeContext(), noopHandler)).rejects.toBeInstanceOf(
+      WalnutAdminExceptionRsaDecryptFailed,
+    )
+
+    expect(rsa.decryptRequestValueWIthServerRsaPrivKey).not.toHaveBeenCalled()
+    expect(currentRequest.body).toEqual({ lockPwdHash: envelope, other: 'plain-other' })
+    expect(currentRequest._decryptedBody).toBeUndefined()
+  })
+
+  it('严格模式只约束声明字段：未声明字段明文不受影响', async () => {
+    const envelope = fakeEnvelope()
+    currentRequest = makeRequest({ lockPwdHash: envelope, lockRoute: { name: 'keep' } })
+
+    const { interceptor } = makeInterceptor(['lockPwdHash'], async () => 'plain-pwd-1', true)
+    await interceptor.intercept(makeContext(), noopHandler)
+
+    expect(currentRequest.body).toEqual({
+      lockPwdHash: 'plain-pwd-1',
+      lockRoute: { name: 'keep' },
+    })
+  })
+
+  it('strict + isPostman 仍跳过（dev 噪声过滤，非安全边界；生产 isPostman 恒 false）', async () => {
+    currentRequest = makeRequest({ lockPwdHash: 'plain-postman' })
+    currentRequest.isPostman = true
+
+    const { interceptor, rsa } = makeInterceptor(['lockPwdHash'], async () => 'unused', true)
+    await expect(interceptor.intercept(makeContext(), noopHandler)).resolves.toBeDefined()
+
+    expect(rsa.decryptRequestValueWIthServerRsaPrivKey).not.toHaveBeenCalled()
+    expect(currentRequest.body.lockPwdHash).toBe('plain-postman')
+  })
+
+  it('非严格（缺省）模式保持旧语义：非信封原样透传（对照）', async () => {
+    currentRequest = makeRequest({ lockPwdHash: 'plain-legacy' })
+
+    const { interceptor, rsa } = makeInterceptor(['lockPwdHash'], async () => 'unused', false)
+    await interceptor.intercept(makeContext(), noopHandler)
+
+    expect(rsa.decryptRequestValueWIthServerRsaPrivKey).not.toHaveBeenCalled()
+    expect(currentRequest.body.lockPwdHash).toBe('plain-legacy')
   })
 })
 

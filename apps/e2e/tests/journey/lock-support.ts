@@ -58,12 +58,22 @@ export async function openLoggedInDevice(
   return session
 }
 
-/** 写锁屏偏好（协议侧；`lockPwdHash` 明文由服务端 bcrypt） */
+/**
+ * 写锁屏偏好（协议侧）。R4 严格请求信封：`lockPwdHash` 非空时必须用服务端 RSA 公钥包成
+ * `base64(JSON{enc,key,iv,ct,tag})`（admin 的 `_autoEncryptRequestData` 同形），明文会被
+ * 服务端 40011 拒绝；缺省 / ''（非 security 模式不提交密码）原样发送。
+ */
 export async function setLockPreference(
   client: WalnutProtocolClient,
   payload: Record<string, unknown>,
 ): Promise<void> {
-  await client.root('PATCH', SystemEndpointRoutes.USER_LOCK_PREFERENCE, payload)
+  const pwd = payload.lockPwdHash
+  const body =
+    typeof pwd === 'string' && pwd !== ''
+      ? { ...payload, lockPwdHash: await client.encryptRequestField(pwd) }
+      : payload
+
+  await client.root('PATCH', SystemEndpointRoutes.USER_LOCK_PREFERENCE, body)
 }
 
 /** security 模式的最小偏好 payload（跨设备开关由调用方覆盖） */
@@ -92,12 +102,14 @@ export async function lockDevice(client: WalnutProtocolClient, routeName = 'Me')
   })
 }
 
-/** 用锁屏密码解除当前协议设备的锁 */
+/** 用锁屏密码解除当前协议设备的锁（R4：先换成请求信封，明文会被 40011 拒绝） */
 export async function unlockDevice(
   client: WalnutProtocolClient,
   lockPwdHash: string,
 ): Promise<void> {
-  await client.root('PATCH', SystemEndpointRoutes.USER_LOCK_UNLOCK, { lockPwdHash })
+  await client.root('PATCH', SystemEndpointRoutes.USER_LOCK_UNLOCK, {
+    lockPwdHash: await client.encryptRequestField(lockPwdHash),
+  })
 }
 
 /** 新设备 + 真实登录 + 设备级 TOTP 验证（J4 的第二台 / 第三台设备） */
