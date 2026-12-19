@@ -28,6 +28,7 @@ import {
   computeSingleFactorSign,
   decryptAesKeyEnvelope,
   deriveApiSignKey,
+  encryptRequestEnvelope,
   generateClientRsaKeyPair,
   generateNonce,
   SIGN_USER_AGENT,
@@ -117,6 +118,8 @@ export class WalnutProtocolClient {
   private hkdfInfo = ''
   private auth: WalnutAuthTokens | null = null
   private _deviceId = ''
+  /** R4 严格请求信封：服务端 RSA 公钥（`/security/rsa/public-key`）懒取缓存 */
+  private serverRsaPubKeyPem: string | null = null
   /** 登录口令：MFA 首绑等敏感操作需要再用旧口令换一次性再认证 ticket */
   private credential: { userName: string; password: string } | null = null
 
@@ -313,6 +316,20 @@ export class WalnutProtocolClient {
 
     this.captureCookies(response)
     return response
+  }
+
+  /**
+   * 构造请求字段信封（R4 严格模式）：锁屏口令三端点（`lock/preference`、`lock/unlock`、
+   * `device/unlock/:deviceId`）只收 `base64(JSON{enc,key,iv,ct,tag})`；协议侧调用方
+   * （lock-support）用本方法把手上的明文口令换成信封再发（与 admin 同一 wire 形状）。
+   * 服务端公钥经 `/security/rsa/public-key` 懒取（sign-free / cap-free / jwt-free）。
+   */
+  async encryptRequestField(plaintext: string): Promise<string> {
+    if (this.serverRsaPubKeyPem === null) {
+      const res = await this.request<string>('GET', SecurityRoutes.RSA_PUBLIC_KEY, { sign: false })
+      this.serverRsaPubKeyPem = res.data
+    }
+    return encryptRequestEnvelope(this.serverRsaPubKeyPem, plaintext)
   }
 
   /** 回写 cookie jar（服务端 cookie 全部 signed：值里带 `s%3A` 前缀，原样回传即可） */
