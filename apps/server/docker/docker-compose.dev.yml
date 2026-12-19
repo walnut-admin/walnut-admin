@@ -2,8 +2,9 @@ services:
   postgres:
     restart: always
     container_name: dev-single-postgres
-    # postgres 19 尚未 GA（官方镜像只有 19rc1，latest 为 18.x），19 GA 镜像发布后升 tag
-    image: docker.io/library/postgres:18-alpine
+    # PostgreSQL 19.0 已 GA（2026-11-19）；本机经可达镜像源拉取官方镜像后以本 tag 引用
+    # （本地 WSL 升级记录/回滚方案见 verification-artifacts/2026-12-19-round3/reports/pg19-upgrade.md）
+    image: docker.io/library/postgres:19-alpine
     environment:
       - POSTGRES_USER=walnut
       - POSTGRES_PASSWORD=123456
