@@ -36,10 +36,13 @@ walnut-admin/
 │   │   ├── types/       @walnut/types      — 纯类型声明（只有前端消费）
 │   │   ├── utils-core/  @walnut/utils      — 两端同源的纯函数（签名原文、对象扁平化）
 │   │   ├── http/        @walnut/http       — axios 机制层（实例 + adapter 链；不认识业务码）
-│   │   └── sdk/                            — SDK 目录组容器（无 package.json；现有子包仅 sign）
-│   │       └── sign/    @walnut/sign-sdk   — 请求签名 JS SDK（多端 ESM/CJS + 单文件 IIFE；native v1 三头）
+│   │   └── sdk/                            — SDK 目录组容器（无 package.json；sign / crypto / storage / auth）
+│   │       ├── sign/    @walnut/sign-sdk   — 请求签名 JS SDK（多端 ESM/CJS + 单文件 IIFE；native v1 三头）
+│   │       ├── crypto/  @walnut/crypto-sdk — 无状态密码学机制 SDK（AES-GCM / RSA-OAEP / v1 信封 / KAT；admin + Web）
+│   │       ├── storage/ @walnut/storage-sdk— 加密 KV / keyring / 记录 v2 + AAD / rotation（Web/admin）
+│   │       └── auth/    @walnut/auth-sdk   — 认证 / 会话编排 SDK（单飞 / version / 签名材料 / 清理；admin / miniapp / mobile）
 │   ├── business/                    — 业务封装层目录组（与 platform-any / platform-web 同级；跨端业务编排，不含 UI）
-│   │   └── request/     @walnut/request    — 业务请求层（响应码策略 / 重试预算 / 单飞 / 陈旧守卫 / 40102-rotate；admin 已接入；源码直消费，不是 SDK）
+│   │   └── request/     @walnut/request    — 业务请求层（响应码策略 / 重试预算 / 单飞 / 陈旧守卫 / 40102-rotate；admin / miniapp / mobile 已接入；源码直消费，不是 SDK）
 │   ├── platform-web/                — 浏览器 / Vue（源码直消费，不构建）
 │   │   ├── client/      @walnut/client     — 浏览器工具 + Vue composables
 │   │   ├── hoc/         @walnut/hoc        — 值语义 codec 与乐观壳异步组件
@@ -59,8 +62,9 @@ walnut-admin/
 ```
 
 > 说明：业务层 `packages/business/` 与 `platform-any` / `platform-web` 同级（判据见其 README，决策见 ADR 0052）；`@walnut/request` 仍是
-> `kind-lib` + `platform-any` + `layer-infra`，不新造 platform tag。SDK 目录组当前只有 `sdk/sign`（`@walnut/sign-sdk`）；认证 SDK 原型已暂停
-> 并移出 workspace（未落地）；`crypto-sdk` / `storage-sdk` 仅调研与计划（未创建，见 [存储 / 加密 / 密钥 SDK 计划](./apps/docs/src/zh-CN/content/plans/storage-crypto-sdk-plan.md)）。
+> `kind-lib` + `platform-any` + `layer-infra`，不新造 platform tag。SDK 目录组现有 `sdk/sign`、`sdk/crypto`、`sdk/storage`、`sdk/auth`
+> 四个已落地子包（`@walnut/sign-sdk` / `@walnut/crypto-sdk` / `@walnut/storage-sdk` / `@walnut/auth-sdk`）；`auth` 已接 admin / miniapp / mobile，`storage` 已接 Web / admin / miniapp / mobile；见 [ADR 0053](./apps/docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md) 与
+> [存储 / 加密 / 密钥 SDK 计划](./apps/docs/src/zh-CN/content/plans/storage-crypto-sdk-plan.md)。
 
 > 架构决策见 [`apps/docs/src/zh-CN/content/`](./apps/docs/src/zh-CN/content/)：
 > [monorepo 架构](./apps/docs/src/zh-CN/content/monorepo/) · [ADR](./apps/docs/src/zh-CN/content/adr/) ·

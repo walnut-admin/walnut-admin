@@ -178,6 +178,11 @@ automator 也按同样方式打开应用根目录。
 `src/http/business/*`）；`@walnut/http` 的 Axios 实例/传输、CAP raw 通道、wx 存储、signKey / `X-Sign v1`
 算法、路由与通知仍留在端侧，**不改服务端 / 签名 / 密钥协议**。
 
+> **2026-12-19 Round4 状态**：`@walnut/auth-sdk` 已接入（`business/auth-client.ts` 组合根；`session.ts` 为 `SessionPort` 薄适配；
+> `applyAuthTokenPayload` 改 async → `commitAuthResponse`；`retryRotateRace:false`；`MINIAPP_CODE_OVERRIDES` 的 40102-rotate 单端终态保留）。
+> `storage-sdk` 已接（`1d90e755`：记录 v2 + keyring + AAD、v1 双读迁移、旧明文 vault 不可用 fail-closed、纯 JS AES-GCM-AAD；同步 API 保留）；Round4 未重跑 DevTools / 真实后端 e2e；真实相册 QR 只在 Android APP 验证。
+> 见 [小程序路线图](../docs/src/zh-CN/content/roadmap/miniapp.md) 与 [ADR 0053](../docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md)。
+
 - **组合根**：`business/layer.ts` → `createMiniAppBusinessLayer(getAxiosInstance)` 创建 runtime + 三拦截器；
   请求侧 `runtime.prepare`（env headers → auth → signKey 材料 → signer → sent 会话 state），响应侧
   `runtime.interpret`（码策略 / 预算 / 单飞 endSession / 陈旧守卫 / 错误归一）→ 重放或抛错；传输错误走

@@ -504,6 +504,10 @@ const sidebar: DefaultTheme.Sidebar = {
           text: '0052 业务请求层与 business 目录组',
           link: '/content/adr/0052-client-business-request-layer-and-business-group',
         },
+        {
+          text: '0053 客户端 SDK 四包与会话 / 密钥策略',
+          link: '/content/adr/0053-client-sdk-four-packages-and-session-key-policies',
+        },
         { text: 'Zod vs class-validator 评估', link: '/content/adr/zod-evaluation' },
       ],
     },
@@ -659,6 +663,10 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '存储 / 加密 / 密钥 SDK 调研结论与实施计划',
           link: '/content/plans/storage-crypto-sdk-plan',
+        },
+        {
+          text: 'F-09 大文件清单与 @Optional 边界',
+          link: '/content/plans/f09-large-files-inventory',
         },
         {
           text: 'Auth 全链路执行清单（2026-12-12）',
@@ -877,6 +885,14 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '存储 / 加密 / 密钥 SDK 行业调研（2026-12-19）',
           link: '/content/industry-research/storage-crypto-sdk-research',
+        },
+        {
+          text: 'Electron 体积与运行时选型调研（2026-12-19）',
+          link: '/content/industry-research/electron-size-and-runtime-research-2026-12-19',
+        },
+        {
+          text: '移动端一号码与指纹调研（2026-12-19）',
+          link: '/content/industry-research/mobile-number-auth-and-biometric-research-2026-12-19',
         },
       ],
     },

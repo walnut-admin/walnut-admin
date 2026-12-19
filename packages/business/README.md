@@ -41,8 +41,8 @@ UI 层（apps/admin · apps/miniapp · apps/mobile-app · apps/desktop 渲染层
 - **不含 UI 框架 / 路由 / store / i18n / 弹窗 / 平台 API**：不 import `vue`、`vue-router`、`pinia`、`naive-ui`、
   `vue-i18n`、`wx`、`@/` 别名、`apps/*` 源码；core 不读 DOM 全局（`./axios` / `./fetch` 入口仅在缺省传输时
   读标准全局，且 `FetchLike` / `AbortController` 可注入；`lib: DOM` 仅类型面）。
-- **不依赖未来认证/会话 SDK / `@walnut/sign-sdk`**（首版零 import）：业务层定义 `SessionPort` / `SignerPort` 等端口，
-  由端适配器桥接；未来认证 SDK（原型暂停、**未落地**）结构实现 `SessionPort` 即可替换。依赖方向见 `request/README.md`。
+- **不依赖认证/会话 SDK / `@walnut/sign-sdk`**（零 import）：业务层定义 `SessionPort` / `SignerPort` 等端口，
+  由端适配器桥接；`@walnut/auth-sdk` 已落地并三端接入，结构实现 `SessionPort`，但不被 request 反向依赖。依赖方向见 `request/README.md`。
 - **不做接口/协议/算法实现**：登录协议（OPAQUE/MFA/QR）、签名算法、加密实现、存储、CAP 求解、VerifyAuth 弹窗、
   权限/菜单投影、socket、业务 API 函数（`*API`）全部留在端或 SDK。
 - **不做通用事件总线 / 不传 UI 对象**：只允许 typed effect ports（纯数据 / 回调 / 回执）。
@@ -52,9 +52,9 @@ UI 层（apps/admin · apps/miniapp · apps/mobile-app · apps/desktop 渲染层
 
 ## 4. 当前子包
 
-| 子包              | 目录                              | 说明                                                                                                                                   |
-| ----------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `@walnut/request` | [`request/`](./request/README.md) | 业务请求层：响应码策略、重试预算、单飞 endSession、陈旧守卫、typed ports、`./axios`（admin）与 `./fetch`（mobile-app，默认启用）适配器 |
+| 子包              | 目录                              | 说明                                                                                                                                                                               |
+| ----------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@walnut/request` | [`request/`](./request/README.md) | 业务请求层：响应码策略、重试预算、单飞 endSession、陈旧守卫、typed ports；admin（`./axios`）、mobile-app（`./fetch`）、miniapp（`createBusinessRuntime` + axios 胶水）三端默认接入 |
 
 后续若出现第二个真正跨端共享的业务编排包，再在本目录组下新增子包；不要预建空包。
 
@@ -70,10 +70,10 @@ UI 层（apps/admin · apps/miniapp · apps/mobile-app · apps/desktop 渲染层
 - `tooling/scripts/src/ci/check-cycles.ts`：`SCAN_ROOTS` + `WORKSPACE_SOURCES` 加本目录组的源码树（白名单式，漏了就不进循环门禁）。
 - 文档：根 `AGENTS.md` 仓库结构行、根 `README.md` 目录树、docs 包表/架构图、ADR（业务层已由 [ADR 0052](../../apps/docs/src/zh-CN/content/adr/0052-client-business-request-layer-and-business-group.md) `Accepted` 固化）、`packages/platform-any/sdk/README.md` 的「不要放进来」清单。
 
-> **2026-12-19 Round3 状态**：本组当前唯一子包是 `@walnut/request`（已落地；admin 默认接入、mobile-app 经 `./fetch`
-> 默认接入；miniapp 由本轮并行变更经 `createBusinessRuntime` + axios 胶水接入）。
-> 认证 SDK 原型已暂停并移出 workspace（未落地，目标 `sdk/auth`，不在本组）；`crypto-sdk` / `storage-sdk` 仅调研 + 计划
-> （未创建，目标 `packages/platform-any/sdk/*`，不在本组）。业务层不因 SDK 规划改变准入——只收真实跨端业务编排。
+> **2026-12-19 Round4 状态**：本组当前唯一子包是 `@walnut/request`（三端默认接入：admin `./axios`、mobile-app `./fetch`、
+> miniapp `createBusinessRuntime` + axios 胶水；admin / miniapp 旧拦截器仅作 `USE_LEGACY_INTERCEPTORS` 回滚窗口）。
+> 认证 / 加密 / 存储 SDK 均已落地在 `packages/platform-any/sdk/{auth,crypto,storage}`（不在本组）；`@walnut/auth-sdk`
+> 三端接入并实现 request 的 `SessionPort`，业务层不反向依赖它。业务层不因 SDK 落地改变准入——只收真实跨端业务编排。
 
 ## 6. 与其他目录组的对照
 

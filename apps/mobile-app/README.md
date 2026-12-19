@@ -7,6 +7,13 @@ Vue 3 + Vite 的 web 内核 + Capacitor Android 壳。客户端只有一个载�
 密码 tab 由 `GET /auth/capabilities` 的 `channels.opaque.enabled` 控制显隐（探测失败 fail-closed 隐藏）。
 AT/RT/sessionKey 与 signKey 在 Android Keystore 安全存储（AES-256-GCM，见「安全存储与备份」）。
 
+> **2026-12-19 Round4 状态**：已接入 `@walnut/request`（`./fetch` 适配器，默认启用、无 legacy 开关）与 `@walnut/auth-sdk`
+> （`session/auth-client.ts` + `http/business/session.ts` 桥；RT 只走 body）；新增**指纹 App 锁（L1）**（`walnut_biometric_v1` 独立
+> key + 32B 本机解锁令牌；AT/RT/sessionKey/signKey 仍留 `WalnutSecureStorage`，不是服务端认证因子；真机 / OEM 未验证）；
+> 真实相册 QR 登录闭环已在 AVD 走通。`storage-sdk` native adapter 已接（`1d90e755`：Android Keystore 保根 + 记录 v2 规范 AAD；旧记录可读并迁移；未重打 APK）；一号码（运营商）一键登录未做、需外部
+> （阿里云 PNVS / 真实 SIM / 正式签名）。真机 Keystore / 商店发布 / 完整真机矩阵仍待人工；见
+> [移动端路线图](../docs/src/zh-CN/content/roadmap/mobile-app.md) 与 [移动端一号码与指纹调研](../docs/src/zh-CN/content/industry-research/mobile-number-auth-and-biometric-research-2026-12-19.md)。
+
 **服务端现状（K7c 已完成）**：服务端 `admin-mobile` 载体、策略行、签名通道与 e2e suite 已全部删除
 （无兼容层）；`miniapp` / `mobile-app` 的 `allowedRealms` 同时包含 `app` / `admin`，管理员账号
 OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫码确认允许集也已放开。真实设备 /

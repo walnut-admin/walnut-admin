@@ -22,7 +22,7 @@ Node >= 24.24.0 ｜ pnpm >= 12.10.0 ｜ TypeScript TNB（6.0.3 外壳 + tsgo 7.0
 
 ```
 # 各 app 的包名与技术栈见上面「技术栈与版本」表，这里不重复
-packages/platform-any/   contract · types · utils-core · http · sdk/sign  ← 平台无关（双模构建 / 纯类型 / 纯工具 / axios 机制层 / SDK 目录组）
+packages/platform-any/   contract · types · utils-core · http · sdk/{sign,crypto,storage,auth}  ← 平台无关（机制层 / SDK 目录组）
 packages/business/       request                              ← 业务封装层（与 platform-any/web 同级；跨端业务编排、不含 UI；判据见其 README；@walnut/request）
 packages/platform-web/   client · hoc · ui                    ← 浏览器/Vue（源码直消费，不构建）
 packages/generated/      api-types                        ← 生成物（openapi-typescript 从 server 的 openapi.json 产出，零手写）

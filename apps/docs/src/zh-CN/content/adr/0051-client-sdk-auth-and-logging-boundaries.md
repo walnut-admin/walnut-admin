@@ -226,6 +226,16 @@
   详见 [ADR 0052](./0052-client-business-request-layer-and-business-group.md) Decision 3 追记与
   [认证台账](../plans/auth-module-audit-2026-12-15-ledger.md) §11。
 
+### 2026-12-19 · Round4（四 SDK 落地；Status 仍为 `Proposed`）
+
+- **用户批准并落地四个 SDK 包**：`@walnut/sign-sdk`（已有）、`@walnut/crypto-sdk`（无状态密码学机制）、`@walnut/storage-sdk`（记录 v2 / AAD / keyring / rotation + Web adapter）、`@walnut/auth-sdk`（会话状态机 + 端口注入）。包级规则、依赖方向与不变量见 [ADR 0053](./0053-client-sdk-four-packages-and-session-key-policies.md) 与 [SDK 目录组 README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-any/sdk/README.md)；落地记录见 `crypto-sdk-implementation.md`、`storage-sdk-implementation.md`、`auth-sdk-implementation.md`、`auth-sdk-miniapp-mobile.md`（gitignored）。
+- **认证 / 会话编排按新形态落地，而非原 Decision 2 的 `auth-flow` 单包**：`auth-sdk` 在 Decision 1 的端口编排边界内实现了会话记录 / version / refresh 单飞 / 签名材料协调 / 清理 / step-up 事件，**不拥有**错误码表 / 重试预算 / revoke / `endSession`（这些留给 `@walnut/request`）；**不依赖** crypto / storage / request / sign。admin（含 desktop 渲染层，`allowedClientTypes:['admin-desktop']`）、miniapp、mobile-app 均已真实接入；`SessionPort` 结构镜像由 `@walnut/request` 定义。A1 的 `auth-flow` 路径按 [ADR 0052](./0052-client-business-request-layer-and-business-group.md) 已不再另起；A2 的「session」能力由 auth-sdk 承接，路由 / 恢复 / 守卫决策仍留端。
+- **`@walnut/request` 三端真实接入**：admin `./axios`、mobile `./fetch`、miniapp `createBusinessRuntime` + axios 胶水；旧 admin / miniapp 拦截器仅作回滚窗口。详见 ADR 0052 的 Round4 追记与 [客户端 JSSDK 路线图](../roadmap/client-sdk.md)。
+- **存储 / 加密 / 密钥 SDK 从「调研」进入实现**：Web vault 主密钥改为 non-extractable + 旧数据迁移（Phase A，已接 admin）；设备 RSA 私钥改为 non-extractable CryptoKey 新槽位（Phase B，新装默认、旧装一次性显式开关灰度，**默认不自动迁移**）；v1 wire / server / DB 未改。`storage-sdk` 的 miniapp / mobile adapter 已并入（`1d90e755`，合并 `6b8070bc`）：miniapp 记录 v2 + keyring + AAD + v1 双读迁移；mobile 原生 Keystore 保根 + 记录 v2 规范 AAD；真实 DevTools / 真机 / APK 重打未做。
+- **与 0051 的关系**：Decision 1 的「纯编排下沉、UI / 路由 / 传输 / 存储实现留端」与「不建通用认证框架」仍成立；Decision 2 的 `auth-flow` 单包与 A1 路径被 0052 / 0053 取代；Decision 3（40122）已裁决；Decision 5 的「不建风控 SDK」不变（签名 SDK 已单独落地）。**`Status` 仍为 `Proposed`**：Decision 4 的日志可观测线（L1+）仍未开工，Decision 1 中「auth-sdk 仅做纯编排、不接管协议」仍只是现行实现而非终局评审；`logging` / `logging-web` 尚未创建。
+- **未做 / 未验证**：日志 L1+；RSA Phase B 旧装默认自动迁移与真实多标签 / 真实后端全链路 E2E；旧拦截器退役与 legacy A/B；miniapp / mobile 真机（本轮为单测 / 类型 / 构建 / miniapp headless runtime）；桌面跨端 CUA 待报告；storage adapter 的真实 DevTools / 真机 / APK 重打与 mobile kid 轮换。不得把这些写成通过。
+- **证据**：[ADR 0053](./0053-client-sdk-four-packages-and-session-key-policies.md) · [台账 §13](../plans/auth-module-audit-2026-12-15-ledger.md) · gitignored `verification-artifacts/2026-12-19-round3/reports/`（`crypto-sdk-implementation.md`、`storage-sdk-implementation.md`、`auth-sdk-implementation.md`、`auth-sdk-miniapp-mobile.md`、`web-rsa-nonextractable.md`、`real-boundary-integration.md`、`qr-album-e2e.md`、`final-round4-summary.md`）。
+
 ## Related
 
 - [ADR 0001 包命名](./0001-package-naming.md) — 候选包名不使用 `core` / `shared`
@@ -237,4 +247,5 @@
 - [日志与可观测 SDK 路线图](../roadmap/logging-sdk.md) — 现状、行业参考、L0–L6 与隐私基线
 - [权限与认证（Auth）路线图](../roadmap/auth.md) — §2.8 客户端认证编排 SDK（C0–C4）
 - [ADR 0052 客户端业务请求层与 business 目录组](./0052-client-business-request-layer-and-business-group.md) — 部分取代本 ADR Decision 1 / 2 的落地路径
+- [ADR 0053 客户端 SDK 四包落地](./0053-client-sdk-four-packages-and-session-key-policies.md) — 四包落地、40122 / 同端替换与密钥迁移的现行策略
 - [存储 / 加密 / 密钥 SDK 计划](../plans/storage-crypto-sdk-plan.md) · [行业调研](../industry-research/storage-crypto-sdk-research.md) — 相邻低层 SDK 的先调研后实施

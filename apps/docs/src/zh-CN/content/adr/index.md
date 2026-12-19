@@ -119,6 +119,7 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 | [0050](./0050-database-data-planes-demo-prod-sync.md)                  | 数据库数据平面——Demo ↔ Prod 受控双向同步、可加性 schema、Prod 真实数据回灌与日期化 migration                  | Accepted |
 | [0051](./0051-client-sdk-auth-and-logging-boundaries.md)               | 客户端 SDK 的下沉边界——认证编排与日志可观测的纯内核 + 端适配                                                  | Proposed |
 | [0052](./0052-client-business-request-layer-and-business-group.md)     | 客户端业务请求层——`business` 目录组、`@walnut/request` 三层与端口边界                                         | Accepted |
+| [0053](./0053-client-sdk-four-packages-and-session-key-policies.md)    | 客户端 SDK 四包落地——四包分层、40122 / 同端替换与会话 / 密钥策略                                              | Accepted |
 
 > 已登记的 ADR 除 [0051](./0051-client-sdk-auth-and-logging-boundaries.md) 为 `Proposed`（**2026-12-19 签名 SDK 试点已实现**；认证编排与日志可观测仍按方向 / 未开工）外均为 `Accepted`。其中 [0014](./0014-eslint-config-strategy.md) 的
 > Decision 2 / 3（「不引入 oxlint」「格式化由 ESLint stylistic 承担」）已被
@@ -158,6 +159,8 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 > 补记持久 Demo 库与 `--privacy redact` 真实 apply、日期化 migration 的隔离库验证（状态仍 `Accepted`）。
 >
 > **2026-12-19 Round3 追记**：新增 [0052](./0052-client-business-request-layer-and-business-group.md)（**Accepted**）——客户端业务请求层与 `business` 目录组：`@walnut/http` → `@walnut/request`（`packages/business/request`）→ UI 三层、`packages/business/` 与 platform-any / platform-web 同级、不新增 platform tag、`SessionPort` 归业务层且零 import 认证 / 签名 SDK、40102-rotate / 重放预算 / 陈旧守卫 / 40122 兼容 override 与 `USE_LEGACY_INTERCEPTORS` 回滚；真实 Web 28/28、Desktop 安装版 18/18 + 12/12 验证。它**部分取代** 0051 Decision 1 / 2 的落地路径，0051 的 `Status` 保持 `Proposed`（签名 SDK 试点已实现；认证编排原型已暂停并移出 workspace、未落地；日志 / 存储加密未开工）。存储 / 加密 / 密钥 SDK 的行业调研与分期见 [计划](../plans/storage-crypto-sdk-plan.md) 与 [行业调研](../industry-research/storage-crypto-sdk-research.md)（均「先调研、未实施」）。**后续裁决**：40122 终态语义已拍板为 capability-denied（admin 已删 legacy override；旧回滚拦截器保留 legacy 终态窗口），详见 0052 Decision 3 追记 / 台账 §11。
+>
+> **2026-12-19 Round4 追记**：新增 [0053](./0053-client-sdk-four-packages-and-session-key-policies.md)（**Accepted**）——四个 SDK 包已落地（`sign` / `crypto` / `storage` / `auth`）；`@walnut/request` 已接 admin / miniapp / mobile（`./axios` + `./fetch`）；`40122` capability 保留会话、同端新设备默认 `replace`；Web vault 主密钥 non-extractable（Phase A）已启用、设备 RSA 私钥（Phase B）新装默认 + 旧装显式灰度（默认不自动迁移）。它**部分修订** 0051 的「auth-sdk 暂停 / crypto / storage 未创建」与 0052 的「本期仅 admin / `./fetch` 未写」；0051 `Status` 保持 `Proposed`（日志线与通用认证框架未落地），0052 保持 `Accepted`。storage-sdk 的 miniapp / mobile adapter 已并入（`1d90e755`）；RSA 默认迁移、旧拦截器退役与真实端 E2E 未做，见 0053 Decision 5。
 
 ## 补充文档
 

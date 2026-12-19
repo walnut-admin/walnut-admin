@@ -7,6 +7,8 @@
 > **调研时点**：2026-12-19（Asia/Shanghai）。**性质**：公开资料调研 + 本仓代码核查；**不是合规评估，也不是第三方
 > 安全审计**；不构成对任何框架 / 产品的认证。
 >
+> **2026-12-19 Round4 状态**：本页是调研时点快照；依据它落地的 `@walnut/crypto-sdk` / `@walnut/storage-sdk` / `@walnut/auth-sdk` 已并入（[ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)），Web / admin / miniapp / mobile 接入与未做项以 [计划](../plans/storage-crypto-sdk-plan.md) 与 [路线图](../roadmap/client-sdk.md) 为准；下文「规划 / 未创建」不再代表现状。
+>
 > **工程落点**：[存储 / 加密 / 密钥 SDK 调研结论与实施计划](../plans/storage-crypto-sdk-plan.md)（下称「计划」）。
 > 完整逐文件证据 / 调用链 / API 草案见 gitignored 的
 > `verification-artifacts/2026-12-19-round3/reports/storage-crypto-sdk-design.md`；本页是可长期维护的行业调研版，

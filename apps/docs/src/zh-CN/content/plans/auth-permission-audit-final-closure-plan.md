@@ -448,3 +448,51 @@ admin / desktop / miniapp / mobile-app 客户端、真实后端测试与三端�
 - 真实回归采集于 `8e368ca9`（Desktop 含工作树修复）；`9bef81e9` 仅 admin + 1 测试，不改 server / miniapp / mobile；`28f339fd` 为 miniapp 登出修复（真实验证于 `9bef81e9` + 工作树修复，现已提交）。
 - **miniapp 登出修复（`miniapp-signout-2`）**：`apps/miniapp` 5 个 tracked 文件 + 3 个新文件，**已提交 `28f339fd`**（`fix(miniapp): revoke session on logout before local clear`；`git show --stat` 8 files / +473 / -21）；详见台账 §10.4。
 - `verification-artifacts/` gitignored；原始日志 / 截图 / 凭据不提交；最终 HEAD 的 e2e 结论与发布门禁由 lead 汇总。
+
+## 11. 2026-12-19 Round4 收口
+
+> 本轮把 Round3 遗留的「pending」逐项推进为落地：四个客户端 SDK、request 三端、`40122` / 同端替换、Web 密钥迁移、真实多标签 / 相册 QR、指纹 App 锁、PG19 E2E / CI、Monitor 迁 36、cache 白名单、Electron 45.8.2、F-09 清单。**现行决策**以 [ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md) 为准；台账见 [§13](./auth-module-audit-2026-12-15-ledger.md)。
+
+### 11.1 新增 / 关闭项（Round4）
+
+| 项                                  | 状态（2026-12-19）                                                                                                                                                                                                             | 证据                                                                                                                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `40122` capability + 同端 `replace` | 已裁决 / 落地：canonical 终态 40121/40123/40124；默认 `onNewLogin=replace`、`replaceScope=same_client`；无迁移；旧回滚拦截器保留 40122 legacy 窗口                                                                             | §11（本页 / 台账）、`policy-40122-replace.md`、真实 API 11/11                                                                                                |
+| 客户端 SDK 四包                     | `sign` / `crypto` / `storage` / `auth` 全部落地；边界、依赖与例外见 ADR 0053；`crypto` 仅 admin / Web（用户批准例外）；`storage` 三端（Web/admin + miniapp 记录 v2 / keyring / AAD + mobile Keystore / 规范 AAD）；`auth` 三端 | `crypto-sdk-implementation.md`、`storage-sdk-implementation.md`、`storage-sdk-miniapp-mobile.md`、`auth-sdk-implementation.md`、`auth-sdk-miniapp-mobile.md` |
+| request 三端 + `./fetch`            | admin `./axios`；mobile `./fetch`；miniapp runtime + axios 胶水；旧 admin / miniapp 拦截器保留；三端默认启用                                                                                                                   | `request-miniapp-integration.md`、`request-mobile-integration.md`                                                                                            |
+| Web non-extractable 迁移            | Phase A 主密钥（新装 + 旧数据迁移）已启用；Phase B 设备 RSA 新装默认 + 旧装一次性显式开关（默认不自动迁）；v1 wire / server / DB 不改                                                                                          | `web-rsa-nonextractable.md`、`storage-sdk-implementation.md`                                                                                                 |
+| 40102 / 40011 / 40122 真实集成      | **60/60**（23 + 22 + 15），真实浏览器 + 真实 dev + 真实后端 + 隔离 PG / Redis，HEAD `0d952a7c`                                                                                                                                 | `real-boundary-integration.md`                                                                                                                               |
+| 真实相册 QR                         | PASS：Web QR → Android 15 Photo Picker → jsQR → 确认 → exchange → TOTP → `/home`（HEAD `5d8c614d`）                                                                                                                            | `qr-album-e2e.md`                                                                                                                                            |
+| 指纹 App 锁                         | L1 已实现（AVD 实测：冷启动 / 取消 / 30s grace / 关闭）；AT/RT 留 `WalnutSecureStorage`；非服务端认证因子                                                                                                                      | `mobile-biometric-implementation.md`、`a030fd4d`                                                                                                             |
+| 一号码一键登录                      | **未做、需外部**（阿里云 PNVS / 真实 SIM / 正式签名；AVD 不可测）；调研见行研页                                                                                                                                                | `mobile-special-research.md`                                                                                                                                 |
+| PG19                                | dev 5432 已 19.0；E2E / CI 5433 已 `postgres:19-alpine`（`77c7aade`）；**生产仍 18**；回滚卷 / 容器保留                                                                                                                        | `pg19-upgrade.md`、`backend/postgresql.md`、`apps/e2e/README.md`                                                                                             |
+| Monitor 去唯一                      | 已迁移（36）；`visitor_id` 可空 + 普通索引；真实 API 16/16、集成 40/40、monitor 35/35                                                                                                                                          | `monitor-schema-unique-removal.md`、台账 §12                                                                                                                 |
+| cache 白名单                        | `cache-manager 7.2.12` / `@keyv/redis 6.2.0` 已升；精确豁免 2 条，**12-20 08:45 +08 后移除**；真实 Redis 20/20、server 全量绿                                                                                                  | `cache-keyv-upgrade.md`、`dependency-security.md` §5.5                                                                                                       |
+| Electron 45.8.2                     | 已升级（`c9e0576a`）；desktop 15 / 218；NSIS 111.38 MiB；win-unpacked CDP 19/19；未升 46 / 未安装 NSIS                                                                                                                         | `electron-45.8.2-upgrade.md`、`electron-size-summary.md`                                                                                                     |
+| 行业调研                            | Electron 体积 / 运行时选型；移动端一号码 + 指纹；已落 tracked 精炼页                                                                                                                                                           | 行研页、`electron-size-industry-research.md`、`mobile-special-research.md`                                                                                   |
+| F-09                                | **仍为部分**：大文件未拆；`@Optional` 4/12 已登记 vs 26/40 实际（22/28 未登记）；tracked 清单 / Top 20 / 先拆 3 项已落                                                                                                         | `plans/f09-large-files-inventory.md`、`f09-file-list.md`                                                                                                     |
+
+### 11.2 验证（Round4 最终口径，详见台账 §13.2）
+
+- 单测（按报告）：crypto 5 / 43、storage 5 / 54 → 57、auth 6 / 65；admin 51 / 427 → 52 / 438；miniapp 59 / 583 → 597；mobile 33 / 287 → 295（指纹锁分支另为 36 / 361）；client 19 / 103 → 20 / 109。合并后总数未统一重跑。
+- 真实：多标签 / 40011 / 40122 = 60/60；相册 QR PASS；指纹 AVD PASS；RSA 能力 smoke PASS；`auth-policy-live-session` 11/11。
+- 运行：PG19 dev 22/22 smoke、E2E / CI 镜像升 19；Monitor 36 迁移；cache 真实 Redis 20/20；Electron 45.8.2 win-unpacked 19/19。
+- 文档门禁：`docs-round4-final-report.md`（ignored）为准。
+
+### 11.3 剩余 / 未决（不写成已关闭）
+
+1. **storage-sdk 的 miniapp / mobile adapter 已并入（`1d90e755`，合并 `6b8070bc`），真实端未验证**：miniapp 记录 v2 / keyring / AAD / v1 双读迁移、旧明文 vault 不可用 fail-closed；mobile Keystore + 规范 AAD（kid 固定，无轮换）；未做微信 DevTools / 真机、APK 重打、mobile kid 轮换。三端存储仍是三种实现。
+2. **RSA Phase B**：旧装默认自动迁移、真实多标签 / 真实后端全链路 E2E、BroadcastChannel、损坏 v2 体验 / 放量未做。
+3. **旧拦截器 / legacy A/B**：admin / miniapp `USE_LEGACY_INTERCEPTORS` 保留；旧拦截器删除未做；mobile 回滚只能 revert。
+4. **真实端 E2E**：miniapp Round4 未重跑 DevTools / 后端；mobile 未重打 APK / 未上模拟器 / 未真机；**桌面跨端准备 READY**（`desktop-crossend-prep.md`：`6b8070bc` 重建、developer 真登录 7/7、Web 入口 5/5、预检 8/8），但人工「允许」+ attach / approve / claim 未执行（留 lead CUA），跨端流程未通过。
+5. **F-09**：大文件未拆；`@Optional` 22 文件 / 28 处未登记；`roleRepoService` 的 `failClosed:true` 语义高估。
+6. **一号码**：未做、需外部资质 / 真机 / 签名 / 隐私合规；指纹真机 / OEM / INVALIDATED 干净证据未得。
+7. **PG19**：生产仍 18；生产升级 / 回滚演练 / 外部发布门禁未做；`pg19-ci-e2e.md` 报告未出现在本次 reports 目录（以 commit `77c7aade` 与 tracked 文档为证）。
+8. **cache 白名单**：12-20 08:45 +08 后必须移除并重跑 `pnpm install`；cache-manager 8 未发布。
+9. **日志 L1+ / 外部发布门禁**：日志线未开工；真机 / 商店 / LNA / SmartScreen / 自动更新首 tag / 多副本 / 30 天观察 / 外部安全审计仍待外部。
+
+### 11.4 提交状态
+
+- 文档收口开始 HEAD：`b20d8364`（本地 `main`，未 push）；Round4 代码 / 依赖改动已由 lead 分批合并到本地 `main`。
+- 本轮只改 tracked 文档 / README / AGENTS / sidebar，**未 commit / 未 push**（lead 统一提交）；gitignored 报告（`final-round4-summary.md`、`docs-round4-final-report.md` 等）不入库。
+- 代码提交清单见台账 §13.4；完整证据在 gitignored `verification-artifacts/2026-12-19-round3/reports/`。

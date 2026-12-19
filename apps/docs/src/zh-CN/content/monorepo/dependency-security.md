@@ -251,6 +251,16 @@ Renovate（免费 Community 计划）。Mend 免费版仅提供 Renovate（升�
 - **`@nestjs/cache-manager` 不是 blocker**：最新 `12.0.5`（2026-11-13，已满龄）；本仓传 `createKeyv()` 返回的 Keyv 实例，不受 `#1261` 二次包裹 bug 影响。
 - 升级后按 `cache-keyv-recheck.md` §7 的操作清单重放（含重新生成 auth manifest / 全量单测 / 真实 Redis 探针），不要把本轮 worktree 的补丁在未重放的情况下直接套到已前进的 `main`。
 
+### 5.5 白名单升级已落地：`cache-manager 7.2.12` / `@keyv/redis 6.2.0`（2026-12-19 Round4）
+
+> 结论：**已按 24h 满龄 + 精确版本最小豁免落地**（`95803a06`，本地未 push）：`cache-manager` 7.2.9 → **7.2.12**、`@keyv/redis` 5.1.6 → **6.2.0**；`keyv` 不在 catalog（由 `@keyv/redis@6.2.0` 的 peer 解析到 `keyv@6.2.0`）；`@nestjs/cache-manager` 保持 12.0.5。`CacheConfigService` 按 7.2.12 适配显式 `RedisClientOptions` / `password` 泛型 / `createKeyv(connection)` / `keyvInst.ttl`，并重新生成 auth 准入清单。**未关闭 24h 策略、未用名称通配**。
+
+- **白名单（精确版本，临时）**：`pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 只有两项：`cache-manager@7.2.12` 与 `@cacheable/utils@2.5.2`（`@cacheable/utils` 为 `cache-manager@7.2.12` 的传递依赖）。两条都于 **2026-12-20** 满 24h（05:21 / 08:39 +08）；注释 `review-by: 2026-12-20`。
+- **到期移除（必须）**：**2026-12-20 08:45 +08 之后**，确认两包仍存在、未被 yank 且已满龄后，删除 `minimumReleaseAgeExclude` 整块并重跑 `pnpm install` 更新 lock；**不得让豁免长期驻留**（该豁免只覆盖这两个精确版本，不含未来新版本）。若 7.2.12 在满龄前被 yank，按报告回滚。
+- **仍是过渡态**：`cache-manager@7.2.12` 仍声明 `keyv ^5.6.0` → 安装树同时有嵌套 `keyv@5.6.0`（`cache-manager` / `@cacheable/utils`）与 peer `keyv@6.2.0`（`@keyv/redis` / `@nestjs/cache-manager`）；原生 keyv 6 的 cache-manager 8 仍无发布。7.2.12 的 `getRaw()` step 0 兼容让本仓 Nest 路径工作。**等 cache-manager 8 发布（并满龄）后再评估**，不因双副本长期改 catalog 结构。
+- **验证读数（2026-12-19，按日口径）**：`pnpm install --no-frozen-lockfile` / `--frozen-lockfile --offline --ignore-scripts` 通过；真实 Redis 隔离探针 20/20（`set/get/mget/mset/del/ttl/wrap`、Nest CacheModule、wrap 3 次 loader 只 1 次、TTL 绝对时间、`APP_CACHE_TTL=0` 不过期、`=1500` 生效；未 FLUSH）；server 全量单测 / build / types 通过；`audit:check`（当前 4 条均在例外登记内、待处理 0、快照 0）、`lint:lockfile`、`syncpack:lint`、`dedupe:check`、改动文件 ESLint / oxfmt 全过。逐项见 gitignored `verification-artifacts/2026-12-19-round3/reports/cache-keyv-upgrade.md`。
+- **回滚**：catalog 改回 7.2.9 / 5.1.6 + 删除白名单整块 + 还原 `CacheConfigService` 与 auth 清单 + 重跑 `pnpm install`；不要只回 catalog 而留新 lock。
+
 ## 6. 运维口径（防退化）
 
 - `minimumReleaseAge`（24h 冷却）的 `minimumReleaseAgeExclude` **加条目必须带理由**；

@@ -35,6 +35,8 @@
 > （506 文件）；优化后 Electron 壳仍占 **94–96%**（安装态约 95.7%），打包配置无法把安装体积做到 300 MiB 以下；
 > `compression: maximum` 无效已回退；opt-in 进一步裁剪（如换大版本 / 运行时）可再评估（`desktop-size.md`）。
 > 证据：gitignored `verification-artifacts/2026-12-19-round3/reports/e2e-round3-desktop.md`、`desktop-size.md`、`final-round3-summary.md`。
+>
+> **2026-12-19 Round4 追记**：① **Electron 45.6.0 → 45.8.2 已升级**（catalog 单点，`c9e0576a`；45 支持线至 2027-04-27；不升 46 beta，46 移除同步 `safeStorage` 需先做异步迁移）。desktop 单测 15 files / 218 tests、types / lint 通过；`dist:pack` 产出 NSIS 116,785,508 B / 111.38 MiB（较 Round3 +0.20 MiB）；`win-unpacked` 真启动 CDP 19/19（登录页渲染、`electron=45.8.2 / chrome=156.0.8078.159 / node=24.24.0`、loopback 诊断、updater）。**未安装 NSIS、未跑完整登录 / Policy E2E、未升 46**。② **渲染层随 admin 接入新 SDK**：`@walnut/request`（`./axios`）+ `@walnut/auth-sdk`（`allowedClientTypes` 含 `admin-desktop`）+ `@walnut/crypto-sdk` / `@walnut/storage-sdk`（经 `@walnut/client`）；真实多标签 40102 / 40011 / 40122 集成 60/60 在 admin 渲染层验证。③ **体积 / 运行时调研**：见 [Electron 体积与运行时选型调研](../industry-research/electron-size-and-runtime-research-2026-12-19.md)——本仓约 309 MiB 壳 / 111 MiB NSIS 已属 Electron 精简档；Brotli 静态服务约 9.5 MiB 上限可评估；**Tauri 不迁移**（WebView2 离线安装 +约 127–180 MB、无体积优势，重写 ≥4–8 人周），仅硬指标时做 1–2 周 spike。④ **桌面跨端准备 READY（`desktop-crossend-prep.md`，16:36）**：admin / desktop 在 `6b8070bc` 重建（内置当前 admin index）；隔离后端 3320 / 5220、clone 36 migrations、Redis DB15、Web 3100 headed Chromium、桌面 win-unpacked（Electron 45.8.2）；desktop developer 真登录 **7/7**（OPAQUE + TOTP → `/home`、loopback 47823、无 40608 / 40109 / 40102）；Web 入口就绪 **5/5**；finish 脚本预检 **8/8**；敏感扫描 0。**人工跨端「允许」+ attach / approve / claim 尚未执行（留给 lead CUA），跨端流程未通过**；真实安装版登录回归 / 自动更新 / SmartScreen 仍为人工门禁；storage-sdk adapter 不涉及桌面（桌面渲染层即 admin）。
 
 ## 0. 定位与边界
 

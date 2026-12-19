@@ -150,6 +150,8 @@
 > 响应解密 fail-closed（`ResponseDecryptError`；`/sign/aes-key` 自愈保留）、Web vault 初始化多标签竞态（IDB 单事务二次检查）；
 > 40011 已由 `@walnut/request` 修（新旧路径）；`extractable` / 存储 v2 / 密钥对单记录 / 小程序旧明文迁移未做。
 > 详见 `verification-artifacts/2026-12-19-round3/reports/crypto-prefixes.md` 与 `storage-crypto-summary.md`。
+>
+> **2026-12-19 Round4 追记**：① **四 SDK 已落地**：`@walnut/crypto-sdk`、`@walnut/storage-sdk`、`@walnut/auth-sdk`（+ 既有 `sign-sdk`）；`auth-sdk` 已接 admin / miniapp / mobile，不拥有错误码表 / 预算 / revoke，`endSession` 单飞仍在 request；② **`@walnut/request` 三端**（admin `./axios` / mobile `./fetch` / miniapp runtime + axios 胶水）；③ **`40122` capability 保留会话**、**同端新设备默认 `replace`**（`replace_scope=same_client`，无迁移）已落地并真实验证（多标签 40102 / 40011 / 40122 = 60/60）；④ **Web 主密钥 non-extractable（Phase A）+ RSA Phase B 灰度**；⑤ PG19 E2E / CI、Monitor 36、cache 白名单、Electron 45.8.2、指纹 App 锁（L1）已落地；一号码未做 / 需外部；F-09 仅边界登记。见 [ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md) 与 [台账 §13](../plans/auth-module-audit-2026-12-15-ledger.md)。**上文 Round3 的「未落地」仅为当时快照。**
 
 ## 1. 设计原则
 
@@ -258,7 +260,7 @@
 - **T2 / 最终 Review**：K 完成后对所有端、所有登录方式、扫码、快捷登录、跨 realm、错误码、
   装饰器元数据、刷新 / 踢人 / 绝对过期做系统性真实集成测试与独立 Review。
 
-### 2.8 C · 客户端认证编排 SDK（原型暂停；未落地）
+### 2.8 C · 客户端认证编排 SDK（`@walnut/auth-sdk` 已落地；三端接入）
 
 > **定位**：Auth 的**客户端**共享层，不是新的登录协议，也不改变服务端 Auth 内核。可行性与边界见
 > [四端客户端 JSSDK 路线图](./client-sdk.md)；执行批次与验收口径以该页与后续 ADR 为准。
@@ -268,14 +270,16 @@
 > `40102-rotate` / `40122` 兼容 override；**认证 SDK 原型已暂停并移出 workspace（未落地）**，C1 不再另起 `auth-flow` 包；
 > C1–C4 未开工；`40122` 终态语义 **2026-12-19 已裁决**（admin 新管线 capability-denied、删除 legacy override；旧回滚拦截器保留 legacy 终态窗口；见 ADR 0052 追记 / 台账 §11）。
 > 存储 / 加密 / 密钥 SDK 先调研后实施（[计划](../plans/storage-crypto-sdk-plan.md)）。签名 / 请求层落地不改变本节的认证编排批次状态。
+>
+> **2026-12-19 Round4 更新**：`@walnut/auth-sdk` 已落地（`sdk/auth`，6 files / 65 tests）并完成 admin / miniapp / mobile 三端真实接入（三端 `SessionPort` adapter；`allowedClientTypes` 含桌面 `admin-desktop`）；`crypto-sdk` / `storage-sdk` 也已落地（Web / admin；storage 的 miniapp / mobile adapter 也已并入 `1d90e755`）。C 节按现行做法改写：**C1 的 `auth-flow` 不再另起**，错误语义 / 重试规划由 request 承担；**C2 的 session 由 auth-sdk 承接**，guard / 恢复 / 路由决策仍留端；C3 登记；C4 依赖日志线（未开工）。**不拥有**错误码表 / 重试预算 / revoke / `endSession`；真实多标签 40102 / 40011 / 40122 集成 60/60。见 [ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)。
 
-| 批次   | 目标                                                                                                    | 状态                           |
-| ------ | ------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| **C0** | 四端现状矩阵、可下沉 / 不可下沉边界、包分层、接口草案、ROI / 风险 / 测试策略（A0 调研）                 | **已完成（2026-12-18，调研）** |
-| **C1** | `auth-flow`（候选包名）的 `errors` + `retry`；admin / miniapp / mobile 接线；跨端决策矩阵与 parity 测试 | **计划（暂停；未落地）**       |
-| **C2** | 认证边界 `guard` 决策 + `session` 刷新单飞 / 版本协调（ports）                                          | **计划（P1/P2）**              |
-| **C3** | OPAQUE 登录多步协议编排（仅 ports；加密 / WASM 留端）                                                   | **登记**                       |
-| **C4** | 认证事件接入日志 SDK（不含凭据），用于排障与 4012x 观察                                                 | **计划（与日志 L2/L3 同步）**  |
+| 批次   | 目标                                                                                                    | 状态                                                                   |
+| ------ | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| **C0** | 四端现状矩阵、可下沉 / 不可下沉边界、包分层、接口草案、ROI / 风险 / 测试策略（A0 调研）                 | **已完成（2026-12-18，调研）**                                         |
+| **C1** | `auth-flow`（候选包名）的 `errors` + `retry`；admin / miniapp / mobile 接线；跨端决策矩阵与 parity 测试 | **已被取代（不另起包）**；错误语义 / 重试规划由 `@walnut/request` 承担 |
+| **C2** | 认证边界 `guard` 决策 + `session` 刷新单飞 / 版本协调（ports）                                          | **session 已落地（`@walnut/auth-sdk` 三端）；guard / 恢复决策留端**    |
+| **C3** | OPAQUE 登录多步协议编排（仅 ports；加密 / WASM 留端）                                                   | **登记**                                                               |
+| **C4** | 认证事件接入日志 SDK（不含凭据），用于排障与 4012x 观察                                                 | **计划（与日志 L2/L3 同步）**                                          |
 
 - **可下沉**：错误码 → 语义分类、每类最多一次的重试规划、登录边界守卫决策、刷新单飞 / 迟到响应保护、
   会话清理顺序（端口编排）、认证事件（枚举 + reason，无凭据）。
@@ -286,7 +290,7 @@
 - **前置（已裁决，2026-12-19）**：`40122` 统一为 **capability-denied（保留会话）**；admin 删除 legacy override，
   `@walnut/client/auth-error.ts` canonical 终态收窄为 40121/40123/40124；仅旧回滚拦截器经 `LEGACY_*` 保留 40122 终态。
   新管线与 miniapp / mobile 对齐；详见 ADR 0052 Decision 3 追记与台账 §11。
-- **建议包**：请求策略已由 `@walnut/request`（`packages/business/request`，ADR 0052）承担，不再另起 `auth-flow` 包；认证 SDK 目标落 `sdk/auth`（候选名 `auth-sdk`，原型暂停、未创建；命名避开 ADR 0001 反对的 `core` / `shared`）。边界见 [ADR 0051](../adr/0051-client-sdk-auth-and-logging-boundaries.md)（`Proposed`）；A1 起仍未落地。
+- **建议包（现行）**：请求策略已由 `@walnut/request`（`packages/business/request`，ADR 0052）承担，不再另起 `auth-flow` 包；认证 SDK 已落 `sdk/auth`（`@walnut/auth-sdk`；命名避开 ADR 0001 反对的 `core` / `shared`）。边界见 [ADR 0051](../adr/0051-client-sdk-auth-and-logging-boundaries.md)（`Proposed`）与 [ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)（`Accepted`）。
 - **量级与排期**：C1 约 2–4 人日（含跨端决策矩阵、三端回归）；C2 约 3–5 天起（先一端试点，admin 可后接）；
   C3 只在触发条件成立时立项。**不追求三端一次性统一**，每端替换独立可回滚。
 
@@ -388,7 +392,7 @@
     [决策 O-11 / O-12](../plans/auth-module-audit-2026-12-15-decisions.md)、
     [app_setting 迁移计划](../plans/auth-config-policy-center-migration-plan.md) 与
     [env 治理计划](../plans/backend-env-config-governance-plan.md)（AU-28 / AU-29 / AU-31 / AU-32 / AU-33 关闭；AU-30 工程关闭、30 天观察待外部执行；多实例工程前置闭环，真机 / 旧行清理 / 实际多副本部署等外部门禁见台账与 [决策 O-13](../plans/auth-module-audit-2026-12-15-decisions.md#o-13)）。
-13. **40122 终态语义与客户端认证 SDK（2026-12-18 登记；2026-12-19 Round3 更新 + 后续裁决）**：canonical 按「能力拒绝、保留会话」实现；**2026-12-19 后续裁决：admin 删除 `overrides.ts` 的 40122 legacy terminal override，新管线走 capability-denied（保留会话、不 revoke/清态/跳登录）；仅 `USE_LEGACY_INTERCEPTORS=true` 旧回滚拦截器保留 legacy 终态 + revoke 窗口**（ADR 0052 追记 / 台账 §11）。认证 SDK 原型已暂停并移出 workspace（未落地）；请求策略由 `@walnut/request` 承担（[ADR 0052](../adr/0052-client-business-request-layer-and-business-group.md)），认证 SDK 目标落 `sdk/auth`（候选名 `auth-sdk`，未创建），不再另起 `auth-flow`。C1 仍暂停（40122 不再是阻塞项，认证 SDK 范围仍待拍板）。边界见 [ADR 0051](../adr/0051-client-sdk-auth-and-logging-boundaries.md)（`Proposed`）。详见 [四端客户端 JSSDK 路线图](./client-sdk.md) §5。
+13. **40122 终态语义与客户端认证 SDK（2026-12-18 登记；2026-12-19 Round3 更新 + 后续裁决 + Round4 落地）**：canonical 按「能力拒绝、保留会话」实现；**2026-12-19 后续裁决：admin 删除 `overrides.ts` 的 40122 legacy terminal override，新管线走 capability-denied（保留会话、不 revoke/清态/跳登录）；仅 `USE_LEGACY_INTERCEPTORS=true` 旧回滚拦截器保留 legacy 终态 + revoke 窗口**（ADR 0052 追记 / 台账 §11）。**Round4**：认证 SDK 已以 `@walnut/auth-sdk` 落地并接 admin / miniapp / mobile；请求策略由 `@walnut/request` 承担（[ADR 0052](../adr/0052-client-business-request-layer-and-business-group.md)），不再另起 `auth-flow`；`40122` 不再待拍板；同端新设备默认 `replace` 已落地。边界见 [ADR 0051](../adr/0051-client-sdk-auth-and-logging-boundaries.md)（`Proposed`）与 [ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)（`Accepted`）。详见 [四端客户端 JSSDK 路线图](./client-sdk.md) §5。
 14. **日志 / 可观测优先级与边界（2026-12-18，待裁）**：Sentry v11 的 `dataCollection` / `beforeSend` 未配置，
     建议先做隐私收紧小 PR；日志 SDK 建包、采集边界（假名 hash / 匿名登录前事件 / 保留期）与 owner 见
     [日志与可观测 SDK 路线图](./logging-sdk.md) §8。

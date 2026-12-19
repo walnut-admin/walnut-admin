@@ -129,11 +129,13 @@ pnpm --filter @walnut/desktop dist:pack
 
 ### 体积构成（为什么安装后 300+ MB）
 
-安装体积的大头是 **Electron 官方运行时本身**，不是业务代码：Electron 45.6.0 x64 解压后约
+安装体积的大头是 **Electron 官方运行时本身**，不是业务代码：Electron 45.x（2026-12-19 起 catalog 为 45.8.2）x64 解压后约
 357 MiB（`Walnut Admin.exe` 约 239 MiB + `dxcompiler.dll` 24.6 + `resources.pak` 12.8 +
 `icudtl.dat` 10.3 + 其余 DLL / Chromium 资源），应用增量（admin dist + `app.asar` + 托盘 /
 更新清单）仅约 22 MiB。所以安装包压缩后约 110–130 MiB、安装后约 320–380 MiB 是正常量级；
 要进一步显著降低，只能换 Electron 大版本或换运行时，靠打包配置做不到。
+
+> 体积 / 运行时选型的行业依据（2026-12-19）：[Electron 体积与运行时选型调研](../docs/src/zh-CN/content/industry-research/electron-size-and-runtime-research-2026-12-19.md)。当前约 309 MiB 壳 / 111 MiB NSIS 已属 Electron 精简档；**不迁移 Tauri**（离线 WebView2 成本 + 重写量），仅硬指标时做 1–2 周 spike；46 移除同步 `safeStorage`，升 46 前先做异步迁移评估。
 
 当前打包已做的安全裁剪（见 `build/electron-builder.yml`）：
 

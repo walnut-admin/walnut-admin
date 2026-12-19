@@ -1,31 +1,33 @@
 # 存储 / 加密 / 密钥 SDK 调研结论与实施计划
 
-> **状态**：**调研完成、计划待评审；SDK 未实施**（2026-12-19 Round3）。
+> **状态（2026-12-19 Round4）**：**Round4 已实施**——`@walnut/crypto-sdk` / `@walnut/storage-sdk` / `@walnut/auth-sdk` 三个包已落地（加上既有的 `@walnut/sign-sdk` 即四 SDK）；Web / admin 已接 crypto + storage（non-extractable vault 主密钥迁移）；storage 的 miniapp / mobile adapter 也已并入（`1d90e755`，合并 `6b8070bc`）；auth 已接 admin / miniapp / mobile；request 已三端接入；RSA Phase B 为「新装默认 + 旧装显式灰度」。**仍待用户 / 未做**：RSA 旧装默认自动迁移、真实多标签 / 真实后端 RSA E2E、旧拦截器退役、日志线；一号码 / 指纹调研另见行研页（指纹已做 L1；一号码需外部资质）。**用户已批准**四包、Web 密钥迁移、40122 capability 与同端 replace 默认（[ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)）。
+>
+> 本文是 [存储 / 加密 / 密钥 SDK 行业调研](../industry-research/storage-crypto-sdk-research.md) 的工程落点：
+> 回答「目标包结构与分层、加密两层、密钥两层、现状缺陷与已修前置、未做项、分阶段路线、测试矩阵、
+> 工作量、待用户拍板」。**现行状态以本节 + §1.2 / §6 / §7 的 Round4 标注为准**；Round3 的「未实施」段落仅作历史设计依据。
 > 本文是 [存储 / 加密 / 密钥 SDK 行业调研](../industry-research/storage-crypto-sdk-research.md) 的工程落点：
 > 回答「目标包结构与分层、加密两层、密钥两层、现状缺陷与已修前置、未做项、分阶段路线、测试矩阵、
 > 工作量、待用户拍板」。
 >
-> **口径**：本轮只写 tracked 文档；**未新增 SDK 包、未改业务源码 / 依赖 / DB / wire**。auth-sdk 原型已暂停并移出
-> workspace（未落地）；只有 `@walnut/sign-sdk` 与 `@walnut/request` 已实现。详细逐文件证据、调用链行号与威胁模型在
-> gitignored 的 `verification-artifacts/2026-12-19-round3/reports/storage-crypto-sdk-design.md`（下称「设计报告」）
-> 与 `storage-crypto-summary.md`；本文不复制全文。
+> **Round4 口径（2026-12-19）**：crypto / storage / auth 三包已实现并登记（[ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)）；v1 wire / server / DB **未改**；Web 存储从 extractable 主密钥升级到 non-extractable + 记录 v2（Phase A），设备 RSA 私钥为 Phase B（新装默认、旧装显式灰度）。详细逐文件证据在 gitignored 的 `verification-artifacts/2026-12-19-round3/reports/`：`storage-crypto-sdk-design.md`（设计）、`crypto-sdk-implementation.md`、`storage-sdk-implementation.md`、`auth-sdk-implementation.md`、`auth-sdk-miniapp-mobile.md`、`web-rsa-nonextractable.md`、`final-round4-summary.md`；本文不复制全文。
 >
 > **相关决策**：[ADR 0051](../adr/0051-client-sdk-auth-and-logging-boundaries.md)（客户端 SDK 下沉边界，`Proposed`）、
 > [ADR 0052](../adr/0052-client-business-request-layer-and-business-group.md)（业务请求层，`Accepted`）。
-> 本计划**不是 ADR**：SDK 包结构、准入例外与「永不进 SDK」修订等，待用户拍板后再按需立 ADR。
+> 本计划**不是 ADR**：SDK 包结构 / 准入例外 / 四包落地与 40122 / 同端替换已由 [ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md) 固化；本文保留设计与分期依据。
 
 ## 0. 结论速览
 
 1. **业务层放 `packages/business/request` 是对的**（已由 ADR 0052 固化）；SDK 目标态是 **sign + auth + crypto + storage 四个包 + 一个业务层**，不做 `secure-sdk` / `keystore-sdk` / 聚合 facade，不新造 platform tag。
-   - **已有**：`@walnut/sign-sdk`（`packages/platform-any/sdk/sign`，已落地）、`@walnut/request`（业务层，不是 SDK，已落地）。
-   - **未落地 / 规划**：认证 SDK（原型已暂停并移出 workspace，建议落 `sdk/auth`）、`crypto-sdk`（无状态机制，PoC/内部 core 优先）、`storage-sdk`（加密 KV / keyring / 记录 / rotation）。
+   - **已落地（Round4）**：`@walnut/sign-sdk`（`sdk/sign`）、`@walnut/crypto-sdk`（`sdk/crypto`，无状态机制）、`@walnut/storage-sdk`（`sdk/storage`，记录 v2 / AAD / keyring / rotation + Web adapter）、`@walnut/auth-sdk`（`sdk/auth`，会话编排；admin / miniapp / mobile 接入）、`@walnut/request`（业务层，三端接入）。
+   - **已并入**：`storage-sdk` 的 miniapp / mobile adapter（`1d90e755`：miniapp 记录 v2 / keyring / AAD + v1 双读迁移；mobile native Keystore + 规范 AAD）。
+   - **未落地**：日志 `sdk/logging`（不在本计划）；RSA 旧装默认自动迁移 / 放量；storage adapter 的真实 DevTools / 真机 / APK 重打。
 2. **加密两层合理，但切分轴是「机制 vs 策略」**，不是「低风险 vs 高风险」：`crypto-sdk` 只做密码学原语、信封编解码、单步握手与 KAT；哪些端点 / 字段加密、何时加密与签名、40011 / 40012 / 40112 / 40113 的重试预算、`force` / 重登记 / 轮换 / fail-closed、40119 的 UI 与重放，全部归 `@walnut/request` + 端适配。
 3. **40119 不是密码学**：它是服务端 `SensitiveGuard` 授权的敏感操作 step-up（Redis `sensitive_op` 15min），客户端弹 VerifyAuth；**不进 crypto-sdk**，近期留 admin / request + UI；出现第二个真实消费者前不抽通用 SDK。
 4. **密钥是两层，不是一条链**：L1 本地保护层（vault root key、generation / kid、客户端设备 RSA 私钥，本机生成）与 L2 服务端签发凭据 / 协议材料（`sessionKey`、native `signKey` / kid、浏览器签名 `aesKey`、AT / RT；`deviceId` 是绑定标识非密钥）。**`aesKey` 实为浏览器签名 secret**（HMAC / HKDF），不是 AES 数据密钥，新 SDK / 文档建议改名 `signSecret` / `browserSignSecret`，wire 旧字段兼容保留。
-5. **不要借 SDK 化顺手大改**：先用户评审与拍板（§10），再做 PoC / 影子（§7）；`crypto-sdk` 目前只有 admin 一个真实客户端消费者，按 SDK 准入应先做 PoC / 内部 core（或由用户明确批准例外）；`storage-sdk` 有 Web + 小程序多端需求，可先立项。Android 保留原生 Keystore 实现，不重写为 JS 加密；小程序首轮不做 RSA 请求加密。
-6. **Round3 已修的前置缺陷**：服务端 sign.cache 日志脱敏、响应解密 fail-closed、Web vault 初始化竞态、40011（由 request 层修，新旧路径都修）；**未改** `extractable=true`、密钥对单记录、存储格式 v2 / AAD / kid / rotation、小程序旧明文迁移。已修的写入 §1，未做的写入 §6。
+5. **不要借 SDK 化顺手大改**：用户已批准（Round4）落地；`crypto-sdk` 只有 admin 一个真实客户端消费者，按 SDK 准入属**用户批准的例外**（后续若无第二消费者需复核准入）；`storage-sdk` 有 Web + 小程序多端需求，已先落 Web；Android 保留原生 Keystore 实现，不重写为 JS 加密；小程序首轮不做 RSA 请求加密。
+6. **Round3 已修的前置缺陷 + Round4 落地**：服务端 sign.cache 日志脱敏、响应解密 fail-closed、Web vault 初始化竞态、40011（request 层）；Round4 进一步完成 `extractable` 主密钥迁移（Phase A）与设备 RSA 私钥 Phase B（新装默认 + 旧装显式灰度）、存储 v2 / AAD / kid / rotation、Web 旧数据迁移；**仍未做**：小程序 v1 → v2 迁移 / mobile adapter、RSA 旧装默认迁移、小程序旧明文 `return raw` 修正、外部审计。已做的写入 §1.2，未做的写入 §6。
 
-## 1. 现状：已修前置与仍未做（截至 2026-12-19 Round3）
+## 1. 现状：已修前置与仍未做（截至 2026-12-19 Round4）
 
 > 设计报告 §2.6 列出的风险中，本轮修复了高优先级的 4 项（其中 40011 由 request 层完成）；其余仍登记，不写成已关闭。
 
@@ -40,16 +42,16 @@
 
 ### 1.2 仍未做 / 继续登记
 
-| 项                                                                        | 现状                                                                                                                                                              | 处置建议                                                                                                                                            |
-| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Web 主密钥 / 设备 RSA 私钥 `extractable=true`                             | 未改（按 lead 指示只评估）；共享 `generateAes256Key` 同时服务「请求一次性 AES key（必须可导出以 RSA 包裹）」                                                      | 见 §6.1：先做方案 A（新 vault 主密钥 non-extractable），方案 B（设备 RSA 私钥）另立专项                                                             |
-| 设备 RSA 密钥对两字段独立写 + debounce（崩溃可留半对）                    | 未做                                                                                                                                                              | B 的前置：单记录、写后校验、先写新再切读                                                                                                            |
-| 多标签刷新无互斥                                                          | request 层已做 `refreshRace`（40102-rotate 不终态）+ `SessionPort.refresh` 进程内单飞 + `navigator.locks` 跨标签串行；`auth-sdk` 原型暂停未落地                   | 真实多标签验证未做；auth-sdk 若要恢复，必须实现 `SessionPort`（ADR 0052），不反向依赖 request                                                       |
-| 存储格式无版本 / `kid` / AAD / 轮换                                       | 未做；Web 同 origin 单 key 无 AAD，小程序 `base64(iv\|ct\|tag)` 无 AAD，Android 有 AAD=key 名但 alias 固定                                                        | storage-sdk 的 P2 核心（记录 v2：`v/alg/kid/nonce/ct/tag` + AAD + generation 轮换）                                                                 |
-| 小程序旧明文迁移在 vault 不可用时 `return raw`；key 文件与 storage 同沙箱 | 未做                                                                                                                                                              | 登记；新写入 fail-closed、无明文回退；是否修正旧迁移单独评审                                                                                        |
-| Android 无用户认证 / StrongBox / 系统化 rotation                          | 现状保留（Keystore AES-256-GCM、不可导出、备份排除、`loggingBehavior:none` 已做得不错）                                                                           | 不重写为 JS 加密；可包 `SecureVault` 端口 / 加 `kid`；生物识别不要绑定 RT（后台刷新会失效）                                                         |
-| 认证 SDK / 会话编排                                                       | **未落地**：原型（5 files / 55 tests，当时全绿）已暂停并移到 gitignored `prototypes/auth-sdk/`，workspace 登记面全部还原为 0 diff，SDK 组的 `sdk/auth` 目录不存在 | 认证编排需求另见 [路线图 client-sdk](../roadmap/client-sdk.md) / [roadmap/auth](../roadmap/auth.md)；本计划的 `sdk/auth` 只是目标落点，不代表已创建 |
-| 服务端 / DB                                                               | 本计划不纳入：v1 无服务端改动；v2 / 跨端若需服务端双读，另立项（server 先上线 → 客户端 → 旧端退场）                                                               | 不与 SDK 重构绑在同一发布                                                                                                                           |
+| 项                                                                        | 现状                                                                                                                                                                                                                                                                                                                                          | 处置建议                                                                                                                                                                |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web 主密钥 / 设备 RSA 私钥 `extractable=true`                             | **Phase A 已做**：vault 主密钥改 non-extractable + 旧 extractable 数据迁移 / 双读 / 失败重试（Web / admin）。**Phase B 已做（灰度）**：设备 RSA 私钥新槽位 non-extractable；新装默认，旧装**显式一次性开关**才迁移，默认不自动迁                                                                                                              | 旧装默认自动迁移、放量 / 真实多标签 E2E 未做；共享 `generateAes256Key` 默认仍 `extractable:true`（请求一次性 key 必须可导出）                                           |
+| 设备 RSA 密钥对两字段独立写 + debounce（崩溃可留半对）                    | **部分已做**：Phase B 用新槽位 `rsa-key-pair-v2` 单记录 + pending/active + `createIfAbsent` / CAS；旧 PEM 两字段保留兼容，pending 续完 / 回滚；旧 `app-security` 记录形状 / 30 天 TTL 未变                                                                                                                                                    | 旧装默认迁移 / 强制重登记仍不做；真实多标签 + 真实后端 E2E 未跑                                                                                                         |
+| 多标签刷新无互斥                                                          | request 层 `refreshRace`（40102-rotate 不终态）+ `navigator.locks` + auth-sdk 三端接入（refresh 单飞 / 版本 / 陈旧守卫）                                                                                                                                                                                                                      | 真实多标签 40102 / 40011 / 40122 已 60/60；**RSA 迁移多标签全链路 E2E 未做**；Web Locks 缺失退化为进程内队列（IDB CAS 仍保首启 / rotate 单 key）                        |
+| 存储格式无版本 / `kid` / AAD / 轮换                                       | **已做（三端）**：Web 记录 v2（`v/alg/kid/ns/iv/ct/tag/exp?`，AAD 绑定 ns + key + kid + 版本 + 算法 + exp）、keyring generation 轮换 / retire、双读单写、旧 extractable 迁移；miniapp 记录 v2 + keyring + AAD + v1 双读迁移；mobile Keystore 保根 + AAD 升级为 `buildRecordAad` 规范（旧 AAD=key 名可读迁移，kid 固定 `k1-android-keystore`） | Android 有 AAD=key 名但 alias 固定；小程序旧 v1 双读迁移已做（单向 v2）；mobile kid 轮换 / 多代未做                                                                     |
+| 小程序旧明文迁移在 vault 不可用时 `return raw`；key 文件与 storage 同沙箱 | **已改**（`1d90e755`）：旧明文在 vault 不可用 / 写失败 / 回读不一致时 **fail-closed 返回 null 且保留旧值**；prepare 后读即迁移 v2；v1 损坏值不删；keyring 文件含 raw key hex（同沙箱，未降级）                                                                                                                                                | `storage-crypto.test.ts` 21 条 + runtime 种子改 v2；真实 DevTools / 真机 / 清缓存 / v1 旧安装升级未跑                                                                   |
+| Android 无用户认证 / StrongBox / 系统化 rotation                          | 现状保留（Keystore AES-256-GCM、不可导出、备份排除、`loggingBehavior:none` 已做得不错）；**指纹 App 锁（L1）已在 `walnut_biometric_v1` 独立 key 落地**（不绑 AT/RT）                                                                                                                                                                          | 不重写为 JS 加密；可包 `SecureVault` 端口 / 加 `kid`；生物识别不要绑定 RT（后台刷新会失效）；真机 / OEM 未验证                                                          |
+| 认证 SDK / 会话编排                                                       | **已落地（Round4）**：`@walnut/auth-sdk` @ `sdk/auth`；admin / miniapp / mobile 三端真实接入；不拥有错误码表 / 预算 / revoke / `endSession`                                                                                                                                                                                                   | 详见 [ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md) / [路线图 client-sdk](../roadmap/client-sdk.md)；本计划不再把 `sdk/auth` 写成目标落点 |
+| 服务端 / DB                                                               | **未改**：v1 wire / server / DB 零改动；40122 / 同端 replace 属策略变更（不在本计划）；v2 / 跨端若需服务端双读，另立项（server 先上线 → 客户端 → 旧端退场）                                                                                                                                                                                   | 不与 SDK 重构绑在同一发布                                                                                                                                               |
 
 ## 2. 目标架构：四个 SDK 包 + 业务层
 
@@ -58,21 +60,22 @@ apps（UI / 路由 / 平台 adapter / 组合根）
   └─ @walnut/request（packages/business/request；策略、重试、重放、错误表；已落地）
         ├─ @walnut/http（机制；不动）
         └─ 端口：SessionPort / SignerPort / RequestCryptoPort / CapPort / StepUpPort …
-                 ├─ sign-sdk（已落地；即 @walnut/sign-sdk）
-                 ├─ auth-sdk（规划，建议 sdk/auth；仅端口/编排；原型暂停）
-                 ├─ crypto-sdk（规划，建议 sdk/crypto；无状态机制）
-                 └─ storage-sdk（规划，建议 sdk/storage；加密 KV / keyring / rotation）
+                 ├─ sign-sdk（已落地；@walnut/sign-sdk）
+                 ├─ auth-sdk（已落地；@walnut/auth-sdk；仅端口/编排；三端接）
+                 ├─ crypto-sdk（已落地；@walnut/crypto-sdk；无状态机制；admin/Web）
+                 └─ storage-sdk（已落地；@walnut/storage-sdk；加密 KV / keyring / rotation；Web/admin）
                         └─ crypto-sdk
+                 ├─ 端 adapter 注入：auth-sdk 实现 SessionPort；不反向依赖 request
                  └─ 平台 adapter：WebCrypto + IDB / Android Keystore（保留原生）/ 小程序 key 文件 + wx storage
 ```
 
-| 包 / 位置                                              | 状态                                                   | 职责                                                                                                                                                                      | 准入 / 约束                                                                                                                                                                                                 |
-| ------------------------------------------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@walnut/sign-sdk`（`packages/platform-any/sdk/sign`） | **已落地**（0.2.8；native v1 三头已收口）              | 签名原文规范化、HMAC-SHA256（WebCrypto 优先 / 纯 JS 回退）、native 会话签名、浏览器 AES/HKDF 签名原语；多形态产物                                                         | 已有 admin / mobile / miniapp 真实消费；不因新 SDK 改包名或挪位置                                                                                                                                           |
-| 认证 SDK（建议 `sdk/auth`；包名待拍板）                | **未落地**（原型暂停；SDK 组的 `sdk/auth` 目录不存在） | 会话 / 刷新 / 签名材料编排、单飞、step-up 状态；仅端口，不接 HTTP / 路由 / UI / 存储实现                                                                                  | 保持 `sdk/auth` 而不是 `business/auth`（ADR 0051/0052）；若它将来拥有错误表 / 重试 / UI，那部分才拆 business                                                                                                |
-| `crypto-sdk`（建议 `sdk/crypto`）                      | **未创建 / 未实施**；当前只建议 PoC 或内部 core        | AES-GCM / RSA-OAEP-SHA256 / CSPRNG / 编码；v1 字段信封编解码；混合信封 seal/open；单步握手命令（生成 / 登记设备密钥、取 / 失效服务端公钥、解保护字段）；KAT、typed errors | **无状态**：不读存储、不发 HTTP、不自动 force、不自动重试、不自动降级、不认识 40011 / 40012 / 40119 / 端点 / UI；当前只有 admin 一个真实客户端消费者 → 不满足准入第 1 条，先 PoC / 内部 core 或用户批准例外 |
-| `storage-sdk`（建议 `sdk/storage`）                    | **未创建 / 未实施**；可先立项做 core + PoC             | 加密 KV / keyring / `EncryptedRecord` v2（`v/alg/kid/nonce/ct/tag` + AAD）、generation 轮换、并发 / 崩溃恢复、迁移                                                        | **不知道 token / session 语义**；Web + 小程序至少两端有本地加密存储事实，基本满足准入；Android 只作强 adapter，不强制统一                                                                                   |
-| `@walnut/request`（`packages/business/request`）       | **已落地**（ADR 0052；admin 默认启用）                 | 请求生命周期策略与编排（响应码、预算、单飞、陈旧守卫、`40102-rotate`、`40122` override、notify / effect）                                                                 | **不是 SDK**；不实现密码学 / 存储 / 密钥生命周期；源码直消费；端口由业务层定义                                                                                                                              |
+| 包 / 位置                                              | 状态                                                        | 职责                                                                                                                                                                     | 准入 / 约束                                                                                                                                                                   |
+| ------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@walnut/sign-sdk`（`packages/platform-any/sdk/sign`） | **已落地**（0.2.8；native v1 三头已收口）                   | 签名原文规范化、HMAC-SHA256（WebCrypto 优先 / 纯 JS 回退）、native 会话签名、浏览器 AES/HKDF 签名原语；多形态产物                                                        | 已有 admin / mobile / miniapp 真实消费；不因新 SDK 改包名或挪位置                                                                                                             |
+| 认证 SDK（`sdk/auth` → `@walnut/auth-sdk`）            | **已落地（Round4）**；admin / miniapp / mobile 真实接入     | 会话 / 刷新 / 签名材料编排、单飞、step-up 状态；仅端口，不接 HTTP / 路由 / UI / 存储实现；**不拥有错误码表 / 预算 / revoke / endSession**                                | 保持 `sdk/auth` 而不是 `business/auth`（ADR 0051/0052/0053）；不依赖 crypto / storage / request / sign；若它将来拥有错误表 / 重试 / UI，那部分才拆 business                   |
+| `@walnut/crypto-sdk`（`sdk/crypto`）                   | **已落地（Round4）**；admin / Web 真实消费（用户批准例外）  | AES-GCM / RSA-OAEP-SHA256 / CSPRNG / 编码；v1 字段信封编解码；混合信封 seal/open；单步握手命令；KAT、typed errors                                                        | **无状态**：不读存储、不发 HTTP、不自动 force、不自动重试、不自动降级、不认识 40011 / 40012 / 40119 / 端点 / UI；当前只有 admin 一个真实客户端消费者 → 用户批准例外，后续复核 |
+| `@walnut/storage-sdk`（`sdk/storage`）                 | **已落地（Round4）**；Web / admin / miniapp / mobile 均已接 | 加密 KV / keyring / 记录 v2（`v/alg/kid/ns/iv/ct/tag/exp?` + AAD）、generation 轮换、并发 / 崩溃恢复、Web 旧数据迁移；raw key 泛型 / `Keyring.restore`、`buildRecordAad` | **不知道 token / session 语义**；仅依赖 crypto-sdk；Android 只作强 adapter（Keystore 保根），不强制统一；小程序纯 JS AES-GCM + sync API                                       |
+| `@walnut/request`（`packages/business/request`）       | **已落地**（ADR 0052 / 0053；三端默认启用）                 | 请求生命周期策略与编排（响应码、预算、单飞、陈旧守卫、`40102-rotate`、notify / effect）                                                                                  | **不是 SDK**；不实现密码学 / 存储 / 密钥生命周期；源码直消费；端口由业务层定义；零 import 认证 / 签名 SDK                                                                     |
 
 **不变量（评审 / 测试逐条验）**：
 
@@ -84,7 +87,9 @@ apps（UI / 路由 / 平台 adapter / 组合根）
 
 ## 3. 加密两层：机制（crypto-sdk）vs 策略（request + adapter）
 
-| 关注点        | 机制层（crypto-sdk，规划）                                                                                           | 策略层（`@walnut/request` + 端 adapter，已落地一部分）                                                    |
+> **Round4 状态**：机制层 `crypto-sdk` 已落地（admin / Web 真实消费）；策略层由 `@walnut/request` + 端 adapter 承担。**三层边界**：storage-sdk（记录 / keyring / 迁移，不知道会话语义）→ crypto-sdk（无状态原语 / v1 编解码）；auth-sdk（会话状态机）与 crypto / storage 互不依赖，只由端 adapter 组合。`aesKey` 是**会话 / 签名材料**（auth-sdk 的 SignMaterialProvider 管其协调；实际是浏览器 HMAC / HKDF 签名 secret，不是 AES 密钥），不进 L1 keyring。
+
+| 关注点        | 机制层（crypto-sdk，已落地）                                                                                         | 策略层（`@walnut/request` + 端 adapter）                                                                  |
 | ------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | 原语          | AES-GCM、RSA-OAEP-SHA256、CSPRNG、编码、KAT / 向量                                                                   | 不实现原语                                                                                                |
 | 信封          | v1 字段信封编解码（请求 `{enc,key,iv,ct,tag}` / 响应 `{cipher,key}` 60B blob）、混合信封 seal/open、版本 / AAD 支持  | 哪些端点 / 字段加密（当前只有 `lockPwdHash` 等少数，响应仅 `aesKey` / `B` / Ali STS 等，不是全量）        |
@@ -123,33 +128,38 @@ apps（UI / 路由 / 平台 adapter / 组合根）
 
 **威胁模型口径（不可夸大）**：客户端字段加密是**字段级补充机密性**，当前只覆盖少数端点 / 字段，不是全量加密、不是用户认证、不防主动 MITM（TLS 之外）、不防 XSS、不解决重放 / 回滚。真正的安全边界是 TLS + CSP / 依赖治理 + 服务端撤销 / 短 TTL + OS 密钥库；Android 保留原生；小程序首轮不为「统一」硬凑 RSA。
 
-## 6. 未做 / `extractable` 评估
+## 6. `extractable` 迁移（Round4 状态）与其它未做
 
 ### 6.1 Web 主密钥 / 设备 RSA 私钥 `extractable=true`
 
-现状：`generateAes256Key()` 与 `generateRsaOaepKeyPairCore()` 均以 `extractable = true` 生成；vault master key 存 IDB，设备 RSA 私钥导成 PEM 存在 master key 加密的 localStorage 两字段；响应解密时 `importRsaPrivateKey(pem)` 已按 `extractable=false` 导入。
+**Round3 现状（历史）**：`generateAes256Key()` 与 `generateRsaOaepKeyPairCore()` 均以 `extractable = true` 生成；vault master key 存 IDB，设备 RSA 私钥导成 PEM 存在 master key 加密的 localStorage 两字段。**Round4 已实施**：
 
-| 方案                                                                                  | 改动范围                                                                                              | 旧数据兼容                                                          | 风险 / 代价                                                                   | 建议                                        |
-| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------- |
-| **A. 仅新安装 vault 主密钥改 non-extractable**（新增 vault 专用生成器，不改共享默认） | 小                                                                                                    | 旧 IDB 里的 `CryptoKey` 保留自身 flag，仍可加解密；新安装才不可导出 | 旧安装仍 extractable；需确认无主密钥导出 / 备份流程；请求临时 key 仍须可导出  | **先做**：最小、无迁移 / 无重登风险、可灰度 |
-| **B. 设备 RSA 私钥迁 non-extractable `CryptoKey`（新 IDB 槽位）**                     | 中到大：生成 / 存储 / 读取 / 响应解密 / 登记 / 轮换；需双读（新槽位优先、旧 PEM 兜底）与 force 重登记 | 旧 PEM 不能直接转成不可导出 key；需重新生成密钥对并 force 重登记    | 涉及 wire 密钥登记时序、多标签、旧公钥失效；可能短时 40011 / 错误屏           | **另立专项**；前置：密钥对单记录 + 写后校验 |
-| C. 生成后用 master key 包装 pkcs8 存旧字段                                            | 中                                                                                                    | 需迁移 / 双读                                                       | 原始私钥字节仍出现在 JS 内存，离线提取面改善有限                              | 不建议                                      |
-| D. 保持现状                                                                           | 无                                                                                                    | —                                                                   | 拿到 profile + 同源脚本可导出 master key 离线解 RSA 私钥；但 XSS 本就可调 key | 仅作基线                                    |
+- **Phase A（已启用，Web / admin）**：`@walnut/storage-sdk` Web adapter 新装生成 `extractable:false` vault 根密钥（`vault-keyring-v2`，复用现有 IDB `vault` / `keyStore`，不升 DB version）；旧 `aes-gcm-master` 密文按白名单（RSA 两 PEM + `WA__REMEMBER`）迁移到记录 v2、校验后删旧 key，失败保留旧 key 双读 / 可重试 / 幂等；`enhancedAesGcmLocalStorage(true)` + `app-security` 经 enhanced store 自动接入，逻辑 / PEM 形状 / 30 天 TTL 不变。
+- **Phase B（新装默认 + 旧装显式灰度）**：设备 RSA 私钥新槽位 `rsa-key-pair-v2`（`v`/`kid`/`publicKeyPem`/`privateKey: CryptoKey extractable:false`/`createdAt`/`expiresAt`/`status`），复用 IDB `vault` / `keyStore`，不升版本；新装默认走 v2；旧装默认保持旧 PEM，**只有** `localStorage.setItem('WA__DEVICE_RSA_KEYPAIR_V2_MIGRATION','1')` 后刷新触发（读取即移除）：生成 pending → force 登记新公钥 → 只用新私钥解 `/security/sign/aes-key` 验证 → active + 清旧 PEM；失败保留 pending / 旧 PEM 续完 / 回滚旧公钥；响应解密 v2 优先 + 旧 PEM 兜底 + 读时 refresh；40011 / 40012 / 40112 / 40113 预算与 wire 不变。
+- **未做 / 不动**：旧装**默认自动迁移**、真实多标签 / 真实后端全链路 E2E、BroadcastChannel 失效通知、放量策略；共享 `generateAes256Key` / `generateRsaOaepKeyPairCore` 默认保持 `extractable:true`（请求一次性 AES key 必须可导出以 RSA 包裹）；non-extractable 不防 XSS，不替代 CSP / 服务端撤销 / 短 TTL。
+
+| 方案（原设计）                                                                  | Round4 状态                                                                                        | 旧数据兼容                                                                       | 风险 / 代价                                                                                      | 结论                                         |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| **A. 新 vault 主密钥改 non-extractable**（新增 vault 专用生成器，不改共享默认） | **已实施**：新装 non-extractable；旧 extractable 主密钥数据迁移 / 双读 / 重试；记录 v2 + AAD / kid | 旧 `aes-gcm-master` 经白名单迁移，失败保留旧 key 双读；`WA__REMEMBER` 自动走新层 | 迁移失败会保留旧 key；损坏 v2 记录会 fail-closed（bootstrap 报错屏）；v2 单向升级（回滚 = 重登） | 已做；真实浏览器多标签仍建议发布前补 E2E     |
+| **B. 设备 RSA 私钥迁 non-extractable `CryptoKey`（新 IDB 槽位）**               | **已实施（灰度）**：新装默认；旧装显式一次性开关；pending / 验证 / 回滚 / 双读 / 读时 refresh      | 旧 PEM 不能直接转；显式迁移时重新生成密钥对并 force 重登记；失败保留旧 PEM       | 迁移时序 / 多标签 / 旧公钥失效；默认不自动迁，暂无自动放量                                       | 新装默认 + 旧装显式灰度；自动迁移 / E2E 待补 |
+| C. 生成后用 master key 包装 pkcs8 存旧字段                                      | 中                                                                                                 | 需迁移 / 双读                                                                    | 原始私钥字节仍出现在 JS 内存，离线提取面改善有限                                                 | 不建议                                       |
+| D. 保持现状                                                                     | 无                                                                                                 | —                                                                                | 拿到 profile + 同源脚本可导出 master key 离线解 RSA 私钥；但 XSS 本就可调 key                    | 仅作基线                                     |
 
 **关键约束**：共享 `generateAes256Key()` 的默认不能改成不可导出——请求字段加密的一次性 AES key 必须 `exportKey` 才能被服务端 RSA 公钥包裹。因此 A 必须新增 vault 专用生成器 / 参数，不能动共享默认。non-extractable 不防 XSS / 不防恶意脚本调用 decrypt；迁移可能需重登 / 重建设备密钥，须先定发布与回滚策略。
 
 ### 6.2 其它未做
 
-- 存储格式 v2（`v/alg/kid/nonce/ct/tag` + AAD 绑定命名空间 / 记录 key / 版本 / key 代）+ generation 轮换；双读单写迁移。
-- Web RSA 密钥对单记录、写后校验、`debounce` 写入原子化。
-- 小程序旧明文迁移 `return raw` 修正；v1 → v2 迁移与回滚 / 强制更新策略。
-- Android `kid` / rotation / StrongBox / 用户认证评估（不改写现有加密；RT 不绑生物识别）。
+- **`storage-sdk` 的 miniapp / mobile adapter 已并入（`1d90e755`，合并 `6b8070bc`），但端到端未验证**：miniapp 记录 v2 + keyring + AAD + v1 双读迁移、旧明文 vault 不可用 fail-closed、纯 JS AES-GCM-AAD（同步 API 保留，未用异步 `SecureVault`）；mobile native Keystore 保根 + `buildRecordAad` 规范 AAD（旧 AAD=key 名可读迁移；kid 固定 `k1-android-keystore`，无轮换）。**未做 / 待 lead**：微信 DevTools / iOS·Android 真机（随机数、文件 API、清缓存、v1 旧安装升级）；Android 模拟器 / 真机 / APK 重打 / 与指纹 App 锁联调；小程序 v1→v2 单向升级与回滚 / 强制更新策略；mobile kid 轮换 / 多代 / 渐进重加密。
+- **RSA 旧装默认自动迁移 / 放量**：未做；Phase B 只有显式一次性开关；真实多标签 + 真实后端全链路 E2E 未跑；无 BroadcastChannel，跨标签靠 Web Lock + IDB CAS + 读时 refresh。
+- **Android `kid` / rotation / StrongBox / 用户认证评估**：未做（不改写现有加密；RT 不绑生物识别）；指纹 App 锁独立 key 另见行研页。
+- **Web 兼容 / 损坏启动体验**：v2 损坏记录 fail-closed；是否在 app 层加「重置本机密钥 / 清本地加密字段」入口未定。
+- **性能**：每次 `resolveKey` 读一次 IDB（换取跨标签权威）；记录仍存 localStorage（略大于旧格式）；可接受，未压测。
 - cache 面日志脱敏门禁覆盖（`libs/cache/src` 未在 `log-redaction.drift.spec.ts` 的 `SCAN_ROOTS`）；`cache.service` 错误日志的 cacheKey / verifyCode identifier PII。
 - 真实浏览器多标签 / 真实设备矩阵 / 外部安全审计。
 
 ## 7. 分阶段迁移路线
 
-> 推荐顺序与设计报告 §6 一致，按 Round3 已落地情况调整状态。**不马上三端大改**；每阶段独立可回滚、有退出标准。
+> 推荐顺序与设计报告 §6 一致。**Round4 状态**：P0（ADR 0053 已接受）、P0.5（四项前置 + 密钥对 / 多标签补齐）、P1（crypto-sdk 落地 + admin 真实消费）、P2（storage-sdk + Web adapter + Phase A）、P3（admin 加密切换到 crypto-sdk / v1 wire 保持）均已完成；**P4**：Web 旧主密钥 + 设备 RSA（新装默认 / 旧装灰度）已做；**小程序 v1 → v2 / mobile native adapter 已并入**（`1d90e755`：miniapp 记录 v2 + 双读迁移；mobile Keystore + 规范 AAD；真实端 E2E 未做）；**P5** 未动。每阶段独立可回滚、有退出标准；未做项不写成完成。
 
 | 阶段                                 | 范围                                                                                                                                                                 | 入口条件                                                    | 退出条件 / 证据                                                                                                        | 回滚                                                                                          |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -170,9 +180,9 @@ apps（UI / 路由 / 平台 adapter / 组合根）
 - **不删旧 key / 旧数据直到验证完成**；迁移失败保留旧数据可重试；记录摘要 / 进度不含密钥。
 - **不把服务端 / DB 纳入本路线**：v1 无服务端改动；v2 / 跨端双读另立项（先服务端、再客户端、再旧端退场）。
 
-## 8. 测试矩阵（实施阶段最低验收）
+## 8. 测试矩阵（实施阶段最低验收；Round4 已跑读数）
 
-> 本轮未运行实现测试；以下为实施阶段的最低验收矩阵。测试夹具不得含真实密钥 / token；固定测试向量明确标注，生产 key 一律生成，日志 / 断言只打摘要。
+> **Round4 已执行的读数**（2026-12-19，gitignored 报告）：crypto-sdk 5 files / 43 tests（后 Web RSA 分支到 44）；storage-sdk 5 files / 54 → 57 tests（storage adapter 分支）；client 19 files / 103 tests（后 RSA 分支 20 / 109）；admin 50 files / 418 tests（后 auth-sdk 51 / 427、Web RSA 52 / 438）；auth-sdk 6 / 65；miniapp 59 / 583 → 597（storage adapter；runtime 7 / 25）；mobile 33 / 287 → 295（storage adapter；指纹锁分支另为 36 / 361，合并后未统一重跑）；`boundaries`、types / lint / oxfmt、admin build、release 登记与 turbo-cache 夹具均通过。真实浏览器：Web RSA 能力级 smoke（non-extractable RSA CryptoKey 存 IDB、重开连接仍不可导出、60B RSA-OAEP 往返、Web Locks 可用）；**真实多标签 RSA 迁移 / 真实后端全链路 E2E 未跑**。以下矩阵仍是后续（尤其小程序 / mobile adapter 与 Phase B 放量）的最低验收口径；测试夹具不得含真实密钥 / token；固定测试向量明确标注，生产 key 一律生成，日志 / 断言只打摘要。
 
 ### 8.1 单元 / 协议向量（无平台）
 
@@ -233,11 +243,13 @@ apps（UI / 路由 / 平台 adapter / 组合根）
 | Android `SecureVault` 适配（只包端口 / 不重写）                   | 2–4          | 可后置；native keyId / rotation 另算                                                                      |
 | 集成 / E2E / 真机 / 文档 / 评审                                   | 5–10         | 不含外部审计 / 发布排期                                                                                   |
 
-**最小可交付 PoC**（不迁移凭据、不改线上 wire）：P0.5 余项 + crypto core + admin shadow + storage core + Web 非凭据 PoC ≈ **24–40 人日**（量级估计，含本轮已修项则略低）。**完整目标态**（admin 加密切换 + Web / miniapp 凭据迁移）≈ **40–70+ 人日**，不含 v2 / 跨端泛化 / Android 原生升级 / 外部审计。用于排期讨论，不是承诺。
+**Round4 已投入的实际范围**（crypto + storage + auth 三包、Web / admin 接入、auth 三端、RSA Phase B、v1 检查与测试 / 真实边界）大于原「最小 PoC」；**完整目标态的未做部分**（RSA 自动迁移 / 放量、跨端 v2 / 外部审计、适配真实端验证 / mobile kid 轮换）仍按原估，不做新的承诺。上表估时仅作后续排期参考。
 
-## 10. 待用户拍板
+## 10. 决策记录（Round4 已拍板项标注）
 
-| #   | 决策                                                                                  | 建议                                                                                                        | 不拍板的后果                                      |
+> **Round4 结论**：D1（分开 crypto + storage）、D2（crypto 例外落地）、D3（`sdk/auth`）、D4（40119 不进 crypto）、D5（首期 admin + Web）、D7（Web non-extractable 分阶段）、D8（v2 单向升级 / 回滚需重登）、D11（前置优先）、D12（business 目录组）、D13（不夸大安全口径）均已按建议落地 / 接受；D6（v1 兼容）保持；D9 / D10 / D14 仍待后续（轮换 / Android / 小程序需求 / 外部审计）。详见 [ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md) 与台账 §13。
+
+| #   | 决策                                                                                  | 建议 / Round4 状态                                                                                          | 不拍板的后果                                      |
 | --- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
 | D1  | 目标包结构：分开 crypto-sdk + storage-sdk，还是合并 secure-sdk？                      | **分开为主**；预算只够一个时次选 `secure-sdk` 的 `/crypto`、`/storage` 子路径；不建 `keystore-sdk` / facade | 包名 / 路径 / 发布面未定，无法开工                |
 | D2  | crypto-sdk 准入：当前只有 admin 一个真实客户端消费者，是否作例外先做 PoC？            | **先 PoC / 内部 core，不承诺稳定公开 SDK API**；等第二消费者或用户明确例外；storage-sdk 可先立项            | 违反 SDK 准入或阻塞验证                           |
@@ -256,6 +268,8 @@ apps（UI / 路由 / 平台 adapter / 组合根）
 
 **请优先拍板**：D1、D2、D3、D4、D5、D7、D8、D11（其余可后置；完整 14 项见设计报告 §8.3）。
 
+> **Round4 更新**：上表「请优先拍板」的项已按用户 2026-12-19 决定落地（见本节顶部）；D9 / D10 / D14 仍待后续。D6（v1 兼容）继续有效。
+
 ## 11. 不做 / 触发条件
 
 - **不做**：全量加密（当前只少数端点 / 字段）；把 40119 放进 crypto-sdk；把请求 / 响应信封扩成三端统一 RSA 协议；小程序首轮纯 JS RSA；Web pinning；key escrow / 备份；用 JS storage-sdk 替换 Android Keystore；建 `keystore-sdk` / facade / 通用 AuthClient 大框架；把 admin v1 的 `force` / 无 aesKey 空签 / 无 AAD 当 SDK 默认。
@@ -264,7 +278,7 @@ apps（UI / 路由 / 平台 adapter / 组合根）
 ## 12. 相关文档与证据
 
 - [存储 / 加密 / 密钥 SDK 行业调研](../industry-research/storage-crypto-sdk-research.md) — 行业依据、来源与结论（本计划的依据）。
-- [ADR 0051 客户端 SDK 下沉边界](../adr/0051-client-sdk-auth-and-logging-boundaries.md) · [ADR 0052 业务请求层](../adr/0052-client-business-request-layer-and-business-group.md)。
+- [ADR 0051 客户端 SDK 下沉边界](../adr/0051-client-sdk-auth-and-logging-boundaries.md) · [ADR 0052 业务请求层](../adr/0052-client-business-request-layer-and-business-group.md) · [ADR 0053 四包落地与会话 / 密钥策略](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)。
 - [四端客户端 JSSDK 路线图](../roadmap/client-sdk.md) — 认证 / 日志 / 签名 / 请求层总图；[Auth 路线图](../roadmap/auth.md) · [日志与可观测 SDK 路线图](../roadmap/logging-sdk.md)。
 - [最终收口计划](./auth-permission-audit-final-closure-plan.md) · [审计台账](./auth-module-audit-2026-12-15-ledger.md) · [Auth 内核重构计划](./auth-kernel-refactor-plan.md)。
-- 逐文件证据与完整设计：gitignored 的 `verification-artifacts/2026-12-19-round3/reports/storage-crypto-sdk-design.md`、`storage-crypto-summary.md`、`crypto-prefixes.md`、`sdk-layout.md`、`request-layer-implementation.md`、`remaining-issues.md`；本轮收口索引见同目录 `final-round3-summary.md`。
+- 逐文件证据与完整设计：gitignored 的 `verification-artifacts/2026-12-19-round3/reports/storage-crypto-sdk-design.md`、`storage-crypto-summary.md`、`crypto-prefixes.md`、`sdk-layout.md`、`request-layer-implementation.md`、`remaining-issues.md`；Round4 实现与收口：`crypto-sdk-implementation.md`、`storage-sdk-implementation.md`、`auth-sdk-implementation.md`、`auth-sdk-miniapp-mobile.md`、`web-rsa-nonextractable.md`、`final-round4-summary.md`。

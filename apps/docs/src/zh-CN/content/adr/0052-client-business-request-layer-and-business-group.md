@@ -47,6 +47,8 @@
 - **存储 / 加密 / 密钥 SDK 先调研后实施**：加密与存储仍留端；`crypto-sdk` / `storage-sdk` 目前只是规划（另见 [存储 / 加密 / 密钥 SDK 计划](../plans/storage-crypto-sdk-plan.md) 与 [行业调研](../industry-research/storage-crypto-sdk-research.md)），不在本 ADR 中创建；40119 是敏感操作 step-up（服务端授权状态），不属密码学，不放进未来 crypto SDK。
 - **与 ADR 0051 的关系**：本 ADR **部分取代** ADR 0051 Decision 1 / 2 的落地路径——请求生命周期编排不再留端，也不再先落 `auth-flow` 包；改由 `@walnut/request`（业务层，不是 SDK）拥有策略与端口编排，认证 SDK 暂停。ADR 0051 的其余结论继续有效：认证 / 日志 / 存储 / 加密 / UI 不整体下沉；**`40122` 终态语义已于 2026-12-19 裁决为 capability-denied（见 Decision 3 追记）**；风控 SDK 不立项；签名 SDK 试点不因本 ADR 改变。ADR 0051 的 `Status` 仍为 `Proposed`，不因本 ADR 改写。
 
+> **2026-12-19 Round4 追记（本节「本期范围」与「认证 / 存储 SDK 未落地」已被取代）**：三端接入、`auth-sdk` 与 `crypto-sdk` / `storage-sdk` 均已落地——`@walnut/request` 现为 **admin（`./axios`）+ mobile-app（`./fetch`，默认启用）+ miniapp（`createBusinessRuntime` + axios 胶水，默认启用）**；`auth-sdk` 已在 admin / miniapp / mobile 真实接入（`SessionPort` 结构镜像、不反向依赖 request）；`crypto-sdk` / `storage-sdk` 已创建并接入 Web/admin；`storage-sdk` 的 miniapp / mobile adapter 也已并入（`1d90e755` / 合并 `6b8070bc`：miniapp 记录 v2 / keyring / AAD，mobile native Keystore + 规范 AAD）。**本 ADR 的 Decision 1–3 仍有效**（三层、端口归属、回滚开关与 40122 canonical）；三端范围与四包策略以 [ADR 0053](./0053-client-sdk-four-packages-and-session-key-policies.md) 为准。旧 admin / miniapp 拦截器仍保留为回滚窗口；mobile 无 legacy 开关（回滚 = revert 接入提交）。
+
 ## Alternatives considered
 
 - **继续让拦截器 / 错误码策略留在各端（现状）**：三端三套 `if` 顺序与重试预算，已导致 40011 无预算死循环、40102-rotate 误登出等真实缺陷；继续留端只会重复修复。拒绝。
@@ -86,10 +88,12 @@
 - **真实阻断与修复（如实记录，不是一次全绿）**：新管线首次真实 Web 运行卡在 splash——`ensureSignMaterial(false)` 在已有 aesKey 时仍 `SingletonPromiseSign()`，与嵌套 `/security/sign/aes-key` 自等待死锁，登录表单 30s 不出现（该次 0/1 fatal）；`9bef81e9` 改为只读 `getSignAesSecretKey || null` + 4 回归测试后 28/28。Desktop 缺该修复的首个安装包同样失败（归档 `pre-fix-build/`），重建 admin / desktop 后 18/18 + 12/12。旧拦截器与回滚开关保留；legacy A/B 未执行。
 - **未做**：miniapp / mobile 接入、`./fetch` 适配器、真实多标签与 40011 / 40012 / 40122 / legacy A/B E2E、notify 去重窗口；`40122` admin override 已由下方后续裁决删除；auth-sdk 原型暂停（未落地）；存储 / 加密 / 密钥 SDK 仅调研 + 计划（未实施）。
 - **2026-12-19 · 后续裁决（D1：40122 对齐）**：删除 admin 的 40122 legacy terminal override → 新管线走 canonical `capability-denied`（只拒本次请求、保留会话；`onCapabilityDenied` 在 admin 端显示服务端文案；不清态 / 不 revoke / 不跳登录）。`@walnut/client/auth-error.ts` 的 canonical 终态集合改为 40121/40123/40124；旧回滚拦截器经 legacy 专属集合保留 40122 终态 + revoke（回滚窗口）。测试与证据：request 6 files / 147 tests（含 admin 同型 override 不再把 40122 改回终态）、client 18 files / 99 tests、admin http 7 files / 48 tests；详见 gitignored 报告 `policy-40122-replace.md`。**未做**：浏览器级 40122 真实注入 E2E。
+- **2026-12-19 · Round4 追记（三端接入 / `./fetch` / 真实边界 / 相邻 SDK）**：① 请求层三端已接：mobile 走 `createBusinessFetchClient`（`./fetch`；`fetch-client.ts` 只留传输 / ports / 组合根；无 legacy 开关），miniapp 走 `createBusinessRuntime` + axios 胶水（`USE_LEGACY_INTERCEPTORS` 可回滚），admin 默认 `./axios` 不变。② `./fetch` 适配器（`packages/business/request/src/fetch.ts`）复用 `createBusinessRuntime`，不依赖 axios / `@walnut/http` / DOM；请求包单测含 `fetch.test.ts` 17 条、mobile 新增 `fetch-client.request-layer.test.ts` 16 条。③ **真实边界验证**：真实多标签 40102-rotate 23/23、40011 真实注入 22/22、40122 保留会话 15/15，合计 **60/60**（真实浏览器 + 真实 admin dev + 真实后端 + 隔离 PG / Redis，HEAD `0d952a7c`；证据 `real-boundary-integration.md`）。④ 同端新设备默认替换（`onNewLogin=replace`、`replaceScope=same_client`）由 contract 默认生效，无迁移；40122 已裁决。⑤ **相邻 SDK 均已落地**：`crypto-sdk` / `storage-sdk` / `auth-sdk`（三端接入）；`auth-sdk` 不拥有码表 / 预算 / endSession，`endSession` 单飞仍在 request。⑥ 未做：notify 去重窗口；旧 admin / miniapp 拦截器删除与 legacy A/B；mobile / miniapp 真机真后端 E2E（留 lead 总回归）；storage-sdk 的 miniapp / mobile adapter；RSA 旧装默认自动迁移。见 [ADR 0053](./0053-client-sdk-four-packages-and-session-key-policies.md) 与台账 §13。
 
 ## Related
 
 - [ADR 0051 客户端 SDK 的下沉边界](./0051-client-sdk-auth-and-logging-boundaries.md) — 本 ADR 部分取代其 Decision 1 / 2 的落地路径，`Status` 仍 `Proposed`
+- [ADR 0053 客户端 SDK 四包落地](./0053-client-sdk-four-packages-and-session-key-policies.md) — 三端接入、四包边界与 40122 / 同端替换 / 密钥迁移的现行策略
 - [ADR 0041 `@walnut/http` 上收](./0041-http-uplift-to-platform-any.md) — 机制层边界
 - [ADR 0035 platform-any 纯度准入](./0035-platform-any-purity-admission.md) — `platform-any` 的可移植性含义
 - [四端客户端 JSSDK 路线图](../roadmap/client-sdk.md) — 认证 / 日志 / 签名与请求层的分工

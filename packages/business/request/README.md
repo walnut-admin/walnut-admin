@@ -3,6 +3,11 @@
 > 放在传输机制（`@walnut/http` / 原生 fetch）之上、各端 UI 之下的**跨端业务请求编排运行时**。
 > 它认识业务码（`20000` / `40102` / `40122`…），负责「请求怎么组装、响应码变成什么动作、失败后怎么自愈/清态/提示」；
 > 它**不是** SDK、不打包、不含 UI，源码直消费（`exports: { "./*": "./src/*.ts" }`、`sideEffects: false`）。
+>
+> **2026-12-19 Round4 状态**：**admin（`./axios`）、mobile-app（`./fetch`）、miniapp（`createBusinessRuntime` + axios 胶水）三端已默认接入**；
+> 旧 admin / miniapp 拦截器仅作回滚窗口（`USE_LEGACY_INTERCEPTORS`），mobile 无 legacy 开关。`@walnut/auth-sdk` 已落地并实现 `SessionPort`
+> （admin / miniapp / mobile adapter 注入），但本包仍**零 import** 认证 / 签名 SDK；`40122` 已裁决为 capability 保留会话，同端新设备默认 `replace`。
+> 决策见 [ADR 0052](../../../apps/docs/src/zh-CN/content/adr/0052-client-business-request-layer-and-business-group.md) / [ADR 0053](../../../apps/docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md)。
 
 目录组与职责分层见 [`packages/business/README.md`](../README.md)；架构设计与决策记录见本轮报告
 `verification-artifacts/2026-12-19-round3/reports/business-layer-design.md` 与 `request-layer-implementation.md`
@@ -28,12 +33,12 @@ apps/admin（UI：路由/通知/弹窗/store/i18n/登录协议/业务 API 函数
 
 - **只依赖** `@walnut/contract`（码 / 路由常量 / ResponseBase）、`@walnut/utils`（`http-envelope` 纯函数）、
   `@walnut/http`（仅 `./axios` 入口）。**不依赖** Vue / Naive UI / vue-router / Pinia / vue-i18n / `@walnut/client` /
-  未来认证/会话 SDK（尚未落地）/ `@walnut/sign-sdk` / `apps/*`。
+  认证/会话 SDK（`@walnut/auth-sdk` 已落地，但由端适配器注入，不在本包 import）/ `@walnut/sign-sdk` / `apps/*`。
 - **core 零 axios / 零 DOM**：`code-policy / endpoints / envelope / request-state / errors / end-session / runtime` 不 import axios、
   `@walnut/http` 或 DOM 全局；`src/axios.ts` 只接触 `@walnut/http` 与 axios 类型，`src/fetch.ts` 只用可注入的
   `FetchLike` / `AbortController`（缺省时读标准 `globalThis.fetch` / `AbortController`，不依赖 DOM 对象模型）。
 - **无模块级可变状态**：`createBusinessRuntime` / `createSessionEndCoordinator` 都是 per-client 实例；
-  刷新 / 签名材料的单飞在 `SessionPort` 实现里（admin 首版桥接旧 store 单飞；未来认证/会话 SDK 实现）。
+  刷新 / 签名材料的单飞在 `SessionPort` 实现里（admin / miniapp / mobile 已由各端 adapter 接 `@walnut/auth-sdk`；`endSession` 单飞仍在本包）。
 - **UI 副作用全部经 typed callbacks/ports**：通知文案、路由名、弹窗、i18n、CAP 交互、VerifyAuth、store 清理都在端；
   共享层只给 `code / kind / reason / meta`。
 
@@ -150,7 +155,7 @@ getAppAxios().request({ url, _walnut: { policy: { response: 'raw', auth: 'none',
   - 旧 `/utils/http/interceptors/response/__tests__/authRetry|duplicateAuth` 测试继续覆盖旧实现；新 policy/runtime 的
     等价决策由 `packages/business/request/src/*.test.ts` 覆盖。
 - **admin 兼容覆盖**（`business/overrides.ts`；D1/D4 裁决后逐项删）：
-  - 40122 legacy：终态 + revoke + `Session Ended`（canonical 保留会话；D1 待裁决）；
+  - ~~40122 legacy：终态 + revoke + `Session Ended`~~ **已删**（2026-12-19 D1 裁决：canonical capability 保留会话；只有旧回滚拦截器经 `LEGACY_*` 保留 legacy 终态窗口）；
   - 40100 legacy：business（只提示 + 抛错，不主动清态）；
   - 40111 → `forbidden('capjsTokenInvalid')`、42900 → `forbidden('tooManyRequests')`：保留旧 not-allowed 路由；
   - 40113 → re-key（`invalidateSignMaterial: true`），与旧 admin 一致；
@@ -189,6 +194,18 @@ getAppAxios().request({ url, _walnut: { policy: { response: 'raw', auth: 'none',
 - 端上仍未接：`onNotify` 只提供可选回调（mobile 旧端没有 toast，默认不展示）；`onMfaRequired` 等 MFA 路由仍由
   登录页按错误码分流；Android 真机 / 真后端 e2e 未在本轮重跑（见 §9）。
 
+### 7.2 miniapp 接入（runtime + axios 胶水，默认启用）
+
+- 组合根：`apps/miniapp/src/http/business/layer.ts` 的 `createMiniAppBusinessLayer(getAxiosInstance)` →
+  `createBusinessRuntime` + 请求 / 响应 / catch 三拦截器；`axios-client.ts` 默认启用，`USE_LEGACY_INTERCEPTORS` 改
+  `true` 即走旧拦截器（回滚窗口保留全部旧实现）。
+- 端侧 ports：`business/{request,session,effects,overrides,routes,context,policy,errors}.ts`；
+  `session.ts` 现为 auth-sdk 驱动的 `SessionPort` 薄适配；`ensureSignKey` / CAP / 路由 / 页面文案仍在端。
+- `MINIAPP_CODE_OVERRIDES`：`40102 + revokeReason=rotate` 仍为单端 `terminal`（无宽限重试）；`40122` 保留会话；
+  `SIGNOUT` 走 `duplicateAuthHeal:'auto'`；`40112` / `40113` 预算与重签由 request 判定。
+- 与 mobile 的差别：miniapp 复用 `@walnut/http` 的 axios 实例、CAP raw 通道、`x-refresh-token` 头；不消费 `./fetch`。
+  见 `request-miniapp-integration.md` / `auth-sdk-miniapp-mobile.md`（gitignored）。
+
 ## 8. 测试与门禁
 
 ```bash
@@ -214,18 +231,18 @@ mock 传输）：首次 `enc:k0:p@ss` → 40011 → 重放 `enc:k1:p@ss`（新�
 
 ## 9. 未做 / 后续
 
-- **miniapp / mobile 接入**：mobile 已接 `./fetch`（默认启用，见 §7.1）；miniapp 并行变更已接 `createBusinessRuntime`
-  - 端内 axios 拦截器胶水（不走 `./fetch`，详见其端内 README / AGENTS）。`./axios` 仍只被 admin 消费。
-- **未依赖未来认证/会话 SDK**：首版 `SessionPort` 由 admin 桥接旧 store；认证/会话 SDK 落地后替换 `business/session.ts`。
-- **未做真实 Web 28/28 回归**：本轮 PG 正在升级 / 数据库不可用；由后续 E2E Agent 用本分支复跑（登录/刷新/签名/角色切换/登出验证）。
-- **未做 mobile 真机 / 真后端 e2e**：本轮为 mobile 32/273 单测（含 `runtime.test.ts` 本地真实 HTTP server +
-  `fetch-client.request-layer.test.ts` 16 条）、`types:check`、`build`；Android 真机 / 真实后端登录→MFA→profile→
-  refresh→signout 留 follow-up（同一 3314/5214/5554 流程可复用）。
-- **未做**：网络瞬断自动重试（仅自愈重放）；notify 去重窗口（`dedupeMs` 可选项未实现，admin 保持每次失败一次 toast）；
-  旧拦截器删除（E2E 绿后 C3）；`_autoEncrypt*` 等旧字段迁入 `_walnut.policy`；`apps/docs` 正文/ADR 0052 落盘；
-  共享默认表尚未含 mobile 的 unsigned / RT-header 白名单（mobile 端内 `business/policy.ts` 维护；miniapp 自有表）。
+- **三端已接**：admin `./axios`；mobile `./fetch`（§7.1）；miniapp `createBusinessRuntime` + axios 胶水（§7.2）；`./axios` 只被 admin 消费。
+- **认证 / 会话 SDK 已落地并接入**：`@walnut/auth-sdk` 实现 `SessionPort`（admin / miniapp / mobile adapter 注入）；
+  `endSession` 单飞 / revoke / 错误码表 / 重试预算仍在 request，未复制进 SDK。
+- **真实边界已补**：多标签 40102-rotate 23/23、40011 真实注入 22/22、40122 保留会话 15/15，合计 **60/60**
+  （真实浏览器 + 真实 dev + 真实后端 + 隔离 PG / Redis；`real-boundary-integration.md`）；同端替换默认 + 40122 裁决见 `policy-40122-replace.md`。
+- **未做**：notify 去重窗口（`dedupeMs` 可选项未实现，admin 保持每次失败一次 toast）；旧拦截器删除与 legacy A/B；
+  40012 / 40122 之外的注入矩阵与 stale-session 真实 E2E；`_autoEncrypt*` 等旧字段迁入 `_walnut.policy`；
+  共享默认表尚未含 mobile 的 unsigned / RT-header 白名单（mobile 端内 `business/policy.ts` 维护；miniapp 自有表）；
+  miniapp / mobile 真机与真实后端 E2E；桌面跨端 CUA（待报告）。
+- **仍待观察**：mobile 无 legacy 开关（回滚 = revert 接入提交）；admin / miniapp `USE_LEGACY_INTERCEPTORS` 默认 `false`，旧拦截器保留。
 - **已知边界**：无信封非 2xx 的展示文案由 admin `notify` 用 `msg`（`HTTP 502`）而非旧 i18n `app.ajax.502`（网关异常页路径；
   业务码信封路径文案不变）；40109 在 heal 被禁用时的 reject 文案统一为 `DUPLICATE_AUTH_HEALED_MESSAGE`（旧为 `[40109] msg`，
   当前无调用方依赖该字符串）；40116 交互取消 / 40011 自愈失败的 notify 时机较旧实现略保守（失败才提示）。
-- **回滚**：admin 改 `USE_LEGACY_INTERCEPTORS = true` 重新构建；mobile `git revert` 本次接入提交。新包为 additive，
+- **回滚**：admin / miniapp 改 `USE_LEGACY_INTERCEPTORS = true` 重新构建；mobile `git revert` 本次接入提交。新包为 additive，
   无 DB / 契约 / 服务端变更。

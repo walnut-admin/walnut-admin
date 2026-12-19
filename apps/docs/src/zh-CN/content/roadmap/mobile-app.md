@@ -39,6 +39,8 @@
 > 40102=0；`mobile-app-sign.api-spec` 10/10 + 静态协议检查 38/38。仍为 AVD 模拟器 + stock debug APK，真机 Keystore /
 > 真机矩阵 / 商店发布未做；**未接入 `@walnut/request`**（仍走 fetch 请求链）；认证 SDK 原型暂停（未落地）。
 > 证据：`e2e-round3-mobile.md`、`sign-headers.md`、`final-round3-summary.md`。
+>
+> **2026-12-19 Round4 追记**：① **`@walnut/request` 已接**（`./fetch` 适配器，默认启用、无 legacy 开关；`fetch-client.ts` 只留传输 / ports / 组合根；见 `request-mobile-integration.md`）；② **`@walnut/auth-sdk` 已接**（`session/auth-client.ts` + `http/business/session.ts` 桥；`retryRotateRace:false`；RT 只走 body；`restore()` / 显式 `clearAuthSession()` 保留旧矩阵；33 files / 287 tests，含 14 条 adapter 测试）；③ **指纹 App 锁（L1）已实现并真实 AVD 验证**（`a030fd4d`；`androidx.biometric` + AndroidKeyStore auth-per-use AES 解封 32B 本机解锁令牌；AT/RT/sessionKey/signKey 仍留 `WalnutSecureStorage`，**不是服务端认证因子**；mobile 单测 36 files / 361 tests；冷启动锁屏 / `home` 不 mount / 取消 / 后台 30s grace / 关闭后直进首页走通）；④ **真实相册 QR 登录闭环 PASS**（Android 15 原生 Photo Picker + Capacitor Camera `chooseFromGallery` + jsQR → 确认 → Web exchange → TOTP → `/home`；见 `qr-album-e2e.md`）；⑤ **未做**：一号码（运营商）一键登录**未做、需外部**（阿里云 PNVS / 真实 SIM / 正式签名，AVD 不可测；调研见 [移动端一号码与指纹调研](../industry-research/mobile-number-auth-and-biometric-research-2026-12-19.md)）；⑤ **storage-sdk native adapter 已接**（`1d90e755`：Android Keystore 保根、AAD 升级为 storage-sdk 记录 v2 规范 `buildRecordAad`、旧 AAD=key 名记录可读并迁移；不重写加密、不改 alias / `v1:` 密文格式；mobile 34 files / 295 tests、Kotlin 编译通过；**未重打 APK**）；⑥ **未做**：真机 / 商店发布 / 真机 Keystore 矩阵；真机 E2E 与桌面跨端 CUA 待报告；mobile kid 轮换未做。
 
 ## 0. 定位与边界
 
