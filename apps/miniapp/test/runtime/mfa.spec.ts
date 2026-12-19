@@ -45,7 +45,11 @@ async function renderMfaPage() {
   }
   const original = proto.reLaunch
   const runtimeSeed = await createRuntimeSessionSeed(
-    JSON.stringify({ accessToken: 'test-access-token', sessionKey: '', userName: 'admin' }),
+    JSON.stringify({
+      accessToken: 'test-access-token',
+      sessionKey: 'test-session-key',
+      userName: 'admin',
+    }),
   )
   proto.reLaunch = function (this: SessionLike, route: string) {
     seedRuntimeSession(this, runtimeSeed)

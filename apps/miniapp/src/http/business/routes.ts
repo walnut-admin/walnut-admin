@@ -1,4 +1,4 @@
-import { AuthRoutes, SecurityRoutes, SystemEndpointRoutes } from '@walnut/contract'
+import { AuthRoutes, Locale, SecurityRoutes, SystemEndpointRoutes } from '@walnut/contract'
 
 /**
  * 小程序端路由分类（端点知识；策略动作仍归 `@walnut/request` 的 canonical 码表）。
@@ -33,6 +33,10 @@ export const SIGN_FREE_URLS: ReadonlySet<string> = new Set([
   AuthRoutes.PASSWORD_STRENGTH_CHECK,
   AuthRoutes.APP_CAPABILITIES,
   AuthRoutes.CAPABILITIES,
+  // 服务端 `GET /system/locale/message/:locale` 是 @Public + @SignFree（登录页/i18n 启动用）；
+  // 客户端不签，避免登录后首屏语言包请求触发不必要的设备握手。
+  `${SystemEndpointRoutes.LOCALE_MESSAGE}/${Locale.zh_CN}`,
+  `${SystemEndpointRoutes.LOCALE_MESSAGE}/${Locale.en_US}`,
   AuthRoutes.REFRESH,
   AuthRoutes.SIGNOUT,
   SecurityRoutes.CAP_CHALLENGE,

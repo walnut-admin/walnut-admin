@@ -27,7 +27,8 @@ const LOCALE_RESPONSE = {
 
 const TEST_SESSION = {
   accessToken: 'test-access-token',
-  sessionKey: '',
+  // Round6 浏览器式双因子签名需要 sessionKey（随 ACCESS 加密持久化）；空值会触发重新登录守卫。
+  sessionKey: 'test-session-key',
   userName: 'tester',
 }
 
