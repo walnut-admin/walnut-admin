@@ -126,6 +126,6 @@ export const MOBILE_ENDPOINT_RULES: readonly EndpointRule[] = [
     // R2-B reset 的 40119 没有 challengeId（仅 fresh-login / 显式内联凭据），
     // 不交给通用 step-up 页；签名通道可能正坏着，必须免签。
     path: SecurityRoutes.SIGN_RESET,
-    policy: { sign: 'none', signRetry: 'none', stepUpRetry: 'none', notify: 'none' },
+    policy: { sign: 'none', signRetry: 'none', stepUpRetry: 'none', silent: true },
   },
 ]

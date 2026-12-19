@@ -1,8 +1,8 @@
 import type { CodePolicyOverride, EndpointRule } from '@walnut/request/types'
 import {
   AuthRoutes,
-  SecurityRoutes,
   WalnutAdminConstAppResponseCode as Code,
+  SecurityRoutes,
 } from '@walnut/contract'
 import { SIGN_FREE_URLS } from './routes'
 

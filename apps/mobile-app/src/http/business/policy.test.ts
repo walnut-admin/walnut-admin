@@ -11,7 +11,7 @@ describe('mobile R2-B reset endpoint policy', () => {
       sign: 'none',
       signRetry: 'none',
       stepUpRetry: 'none',
-      notify: 'none',
+      silent: true,
     })
   })
 
