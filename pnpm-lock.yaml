@@ -717,6 +717,9 @@ catalogs:
     node-modules-inspector:
       specifier: 2.7.0
       version: 2.7.0
+    node-rsa:
+      specifier: 2.1.0
+      version: 2.1.0
     object-sizeof:
       specifier: 3.0.1
       version: 3.0.1
@@ -2198,6 +2201,9 @@ importers:
       '@walnut/contract':
         specifier: workspace:*
         version: link:../../contract
+      node-rsa:
+        specifier: 'catalog:'
+        version: 2.1.0
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -14811,6 +14817,10 @@ packages:
   node-releases@2.0.66:
     resolution: {integrity: sha512-uSMWN9/XtWzxaE0d9ZNHe00Hda6028AXH3WRjTsK71neiPCSeL5nGSD9MXTQX/6Qx0k7Op1AyyinmIUw9fBzrg==}
     engines: {node: '>=18'}
+
+  node-rsa@2.1.0:
+    resolution: {integrity: sha512-9qSnw99WpaCPWOgOumlO22JhUhp4Gj+SrbSl1RyhacraW225kGc/tFiiVNl8Kj4eAnskSVbjCHnug72gl/a1wQ==}
+    engines: {node: '>=20'}
 
   node-sarif-builder@2.0.3:
     resolution: {integrity: sha512-Pzr3rol8fvhG/oJjIq2NTVB0vmdNNlz22FENhhPojYRZ4/ee08CfK4YuKmuL54V9MLhI1kpzxfOJ/63LzmZzDg==}
@@ -30613,6 +30623,10 @@ snapshots:
       verkit: 0.4.1
 
   node-releases@2.0.66: {}
+
+  node-rsa@2.1.0:
+    dependencies:
+      '@noble/hashes': 2.5.0
 
   node-sarif-builder@2.0.3:
     dependencies:

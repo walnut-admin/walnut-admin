@@ -810,6 +810,10 @@ catalog:
   # 新依赖里的 @devframes/agentic 走 @modelcontextprotocol/{client,server} 新版（无 hono）。
   # 发布、已满 24h 龄期。验收：pnpm exec node-modules-inspector --help + 本地出图。
   node-modules-inspector: 2.7.0
+  # 纯 JS RSA 兜底（`@walnut/crypto-sdk/rsa-purejs` 唯一消费者）：WebCrypto 不可用时由端显式注入。
+  # 精确钉 2.1.0：2.x 是 TS 重写（browser 入口纯 BigInt、无 node:crypto），MIT；唯一依赖 @noble/hashes。
+  # Wrapper 必须显式 OAEP/PSS sha256 + PSS saltLength 32（库默认 OAEP sha1 / PSS salt 20）；升级前重跑互操作/对抗测试。
+  node-rsa: 2.1.0
   # 3.0.1：仅 cache 监视页 valueBytes 展示用；v3 改为跨端一致的「数据字节」口径（数值会变小、
   # 空值 0、失败 -1），不参与限额判定。验收：cache list 单测 + cache monitor 接口。
   object-sizeof: 3.0.1

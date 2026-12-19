@@ -30,6 +30,15 @@ const contents = files.map((file) => ({
   text: readFileSync(file, 'utf8'),
 }))
 
+function importedSpecifiers(text: string): string[] {
+  return Array.from(
+    text.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)['"]([^'"]+)['"]/g),
+    (match) => match[1] ?? '',
+  )
+}
+
+const PURE_JS_ENTRY = 'rsa-purejs.ts'
+
 describe('crypto-sdk red lines', () => {
   it('scans a non-trivial source set', () => {
     expect(files.length).toBeGreaterThanOrEqual(7)
@@ -39,16 +48,64 @@ describe('crypto-sdk red lines', () => {
   it('imports only relative modules and @walnut/contract/crypto-wire', () => {
     const allowed = new Set(['@walnut/contract/crypto-wire'])
     for (const { file, text } of contents) {
-      const specifiers = Array.from(
-        text.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)['"]([^'"]+)['"]/g),
-        (match) => match[1] ?? '',
-      )
+      const specifiers = importedSpecifiers(text)
       for (const specifier of specifiers) {
         if (specifier.startsWith('./')) continue
+        // node-rsa is allowed only in the explicit pure-JS subpath entry.
+        if (file === PURE_JS_ENTRY && specifier === 'node-rsa') continue
         expect(allowed.has(specifier), `${file} imports ${specifier}`).toBe(true)
       }
       expect(text, `${file} uses dynamic import`).not.toMatch(/import\s*\(/)
     }
+  })
+
+  it('keeps node-rsa isolated in the explicit rsa-purejs subpath (not re-exported / auto-imported)', () => {
+    const nodeRsaImporters = contents
+      .filter(({ text }) => importedSpecifiers(text).includes('node-rsa'))
+      .map(({ file }) => file)
+    expect(nodeRsaImporters).toEqual([PURE_JS_ENTRY])
+
+    const fallbackImporters = contents
+      .filter(
+        ({ file, text }) =>
+          file !== PURE_JS_ENTRY &&
+          importedSpecifiers(text).some((specifier) => specifier.includes('rsa-purejs')),
+      )
+      .map(({ file }) => file)
+    expect(fallbackImporters).toEqual([])
+
+    // The WebCrypto provider / public entry / IIFE entry must not reference
+    // the fallback entry at all (import graph check above is complemented by
+    // the bundle-level "main dist has no node-rsa" checks in verify-bundle).
+    const entryFiles = contents.filter(({ file }) =>
+      ['index.ts', 'iife.ts', 'rsa-provider.ts'].includes(file),
+    )
+    expect(entryFiles.length).toBe(3)
+    for (const { file, text } of entryFiles) {
+      expect(
+        importedSpecifiers(text).some((s) => s.includes('rsa-purejs') || s === 'node-rsa'),
+        `${file} must not import the fallback`,
+      ).toBe(false)
+    }
+  })
+
+  it('declares the rsa-purejs subpath and pins node-rsa via the workspace catalog', () => {
+    const manifest = JSON.parse(readFileSync(join(SRC_DIR, '..', 'package.json'), 'utf8')) as {
+      exports?: Record<string, Record<string, string>>
+      dependencies?: Record<string, string>
+    }
+    const subpath = manifest.exports?.['./rsa-purejs']
+    expect(subpath).toBeDefined()
+    expect(subpath?.source).toBe('./src/rsa-purejs.ts')
+    expect(subpath?.types).toBe('./src/rsa-purejs.ts')
+    expect(subpath?.import).toBe('./dist/rsa-purejs/index.js')
+    expect(subpath?.require).toBe('./dist/rsa-purejs/index.cjs')
+    expect(manifest.dependencies?.['node-rsa']).toBe('catalog:')
+    const workspace = readFileSync(
+      join(SRC_DIR, '..', '..', '..', '..', '..', 'pnpm-workspace.yaml'),
+      'utf8',
+    )
+    expect(workspace).toMatch(/^\s{2}node-rsa: 2\.1\.0$/m)
   })
 
   it('has no DOM / wx / Capacitor / Node-runtime / storage / HTTP / UI globals', () => {
@@ -103,12 +160,15 @@ describe('crypto-sdk red lines', () => {
     }
   })
 
-  it('package manifest only depends on @walnut/contract and declares platform-any SDK', () => {
+  it('package manifest depends only on @walnut/contract + catalog node-rsa and declares platform-any SDK', () => {
     const manifest = JSON.parse(readFileSync(join(SRC_DIR, '..', 'package.json'), 'utf8')) as {
       dependencies?: Record<string, string>
       walnut?: { platform?: string; type?: string }
     }
-    expect(Object.keys(manifest.dependencies ?? {})).toEqual(['@walnut/contract'])
+    expect(Object.keys(manifest.dependencies ?? {}).sort()).toEqual([
+      '@walnut/contract',
+      'node-rsa',
+    ])
     expect(manifest.walnut?.platform).toBe('any')
     expect(manifest.walnut?.type).toBe('sdk')
   })

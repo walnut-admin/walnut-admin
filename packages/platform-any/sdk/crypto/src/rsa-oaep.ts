@@ -23,6 +23,16 @@ export interface RsaOaepKeyOptions {
   crypto?: CryptoProviderInput
 }
 
+export interface RsaKeyImportOptions extends RsaOaepKeyOptions {
+  /**
+   * Whether an imported PEM key may be exported again via `exportKeyToPem`.
+   * Default `false` (least privilege). The RsaProvider imports public keys as
+   * extractable (they are public) and only makes private keys extractable when
+   * the caller explicitly asks.
+   */
+  extractable?: boolean
+}
+
 export interface GenerateRsaOaepKeyPairOptions extends RsaOaepKeyOptions {
   /** Default `false` (least privilege). Use `generateRsaOaepKeyPairPem` to export PEM. */
   extractable?: boolean
@@ -86,6 +96,16 @@ function isCryptoKeyLike(value: unknown): value is CryptoKey {
   )
 }
 
+/**
+ * Provider-only helper: validate an existing CryptoKey against the v1
+ * RSA-OAEP profile without importing it. Not re-exported from the package
+ * entry (internal sharing with `rsa-provider.ts`).
+ */
+export function assertRsaOaepCryptoKey(key: unknown, type: 'public' | 'private'): void {
+  if (!isCryptoKeyLike(key)) throw new CryptoError('key-unavailable', { stage: 'rsa' })
+  assertRsaOaepKey(key, type)
+}
+
 function assertRsaOaepKey(key: CryptoKey, type: 'public' | 'private'): RsaOaepKeyAlgorithm {
   const algorithm = key.algorithm as unknown as RsaOaepKeyAlgorithm
   if (
@@ -108,6 +128,7 @@ async function importPemKey(
   pem: string,
   type: 'public' | 'private',
   provider: CryptoProvider,
+  extractable = false,
 ): Promise<CryptoKey> {
   if (typeof pem !== 'string' || pem.trim() === '') {
     throw new CryptoError('key-unavailable', { stage: 'rsa' })
@@ -141,7 +162,7 @@ async function importPemKey(
       format,
       der,
       { name: 'RSA-OAEP', hash: RSA_OAEP_HASH },
-      false,
+      extractable,
       usages,
     )
     // A structurally valid PEM can still be a weak key (1024-bit) or use a
@@ -155,25 +176,27 @@ async function importPemKey(
 }
 
 /**
- * Import an RSA public key from SPKI PEM. Always non-extractable, usage `encrypt`.
+ * Import an RSA public key from SPKI PEM. Non-extractable by default (usage
+ * `encrypt`); `extractable: true` is only for callers that must re-export PEM.
  */
 export async function importRsaPublicKey(
   pem: string,
-  options: RsaOaepKeyOptions = {},
+  options: RsaKeyImportOptions = {},
 ): Promise<CryptoKey> {
   const provider = resolveCryptoProvider(options.crypto)
-  return importPemKey(pem, 'public', provider)
+  return importPemKey(pem, 'public', provider, options.extractable ?? false)
 }
 
 /**
- * Import an RSA private key from PKCS#8 PEM. Always non-extractable, usage `decrypt`.
+ * Import an RSA private key from PKCS#8 PEM. Non-extractable by default (usage
+ * `decrypt`); `extractable: true` is for explicit PEM export / re-import flows.
  */
 export async function importRsaPrivateKey(
   pem: string,
-  options: RsaOaepKeyOptions = {},
+  options: RsaKeyImportOptions = {},
 ): Promise<CryptoKey> {
   const provider = resolveCryptoProvider(options.crypto)
-  return importPemKey(pem, 'private', provider)
+  return importPemKey(pem, 'private', provider, options.extractable ?? false)
 }
 
 /** Import a PEM pair produced by `generateRsaOaepKeyPairPem` / the legacy admin store. */
