@@ -4,7 +4,8 @@ import { utf8Bytes } from './hmac-sha256'
 /**
  * 纯 JS 的 AES-256-GCM（小程序无 WebCrypto）。线格式与前端 WebCrypto 侧一致：
  * `base64(iv(12) || ciphertext || tag(16))`，常量来自 contract 的 AES_GCM_WIRE。
- * 无 AAD；解密先做常量时间 tag 校验，任何失败返回 null（fail-closed）。
+ * 默认无 AAD（v1 兼容）；`aesGcmSealParts` / `aesGcmOpenParts` 支持 AAD（storage v2）。
+ * 解密先做常量时间 tag 校验，任何失败返回 null（fail-closed）。
  * 交叉验证见 aes-gcm.test.ts 的 Node crypto 固定向量 + NIST 零 key/iv 向量。
  */
 
@@ -191,8 +192,14 @@ function writeUint32BE(target: Uint8Array, offset: number, value: number): void 
   target[offset + 3] = value & 0xff
 }
 
-function ghash(hashSubkey: Uint8Array, ciphertext: Uint8Array): Uint8Array {
+function ghash(hashSubkey: Uint8Array, ciphertext: Uint8Array, aad: Uint8Array): Uint8Array {
   const y = new Uint8Array(16)
+  for (let offset = 0; offset < aad.length; offset += 16) {
+    const block = new Uint8Array(16)
+    block.set(aad.subarray(offset, offset + 16))
+    xorInto(y, block)
+    y.set(gfMul128(y, hashSubkey))
+  }
   for (let offset = 0; offset < ciphertext.length; offset += 16) {
     const block = new Uint8Array(16)
     block.set(ciphertext.subarray(offset, offset + 16))
@@ -201,6 +208,9 @@ function ghash(hashSubkey: Uint8Array, ciphertext: Uint8Array): Uint8Array {
   }
 
   const lengths = new Uint8Array(16)
+  const aadBits = aad.length * 8
+  writeUint32BE(lengths, 0, Math.floor(aadBits / 0x100000000))
+  writeUint32BE(lengths, 4, aadBits % 0x100000000)
   const bits = ciphertext.length * 8
   const high = Math.floor(bits / 0x100000000)
   const low = bits % 0x100000000
@@ -215,9 +225,10 @@ function computeTag(
   hashSubkey: Uint8Array,
   j0: Uint8Array,
   ciphertext: Uint8Array,
+  aad: Uint8Array,
 ): Uint8Array {
   const tagMask = encryptBlock(roundKeys, j0)
-  const auth = ghash(hashSubkey, ciphertext)
+  const auth = ghash(hashSubkey, ciphertext, aad)
   const tag = new Uint8Array(TAG_LENGTH)
   for (let index = 0; index < TAG_LENGTH; index += 1) {
     tag[index] = (tagMask[index] ?? 0) ^ (auth[index] ?? 0)
@@ -310,7 +321,7 @@ function createBase64Lookup(): Int8Array {
   return lookup
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
+export function bytesToBase64(bytes: Uint8Array): string {
   let output = ''
   for (let index = 0; index < bytes.length; index += 3) {
     const b0 = bytes[index] ?? 0
@@ -324,7 +335,7 @@ function bytesToBase64(bytes: Uint8Array): string {
   return output
 }
 
-function base64ToBytes(value: string): Uint8Array | null {
+export function base64ToBytes(value: string): Uint8Array | null {
   if (value.length === 0) return new Uint8Array(0)
   if (
     value.length % 4 !== 0 ||
@@ -364,25 +375,83 @@ function assertKeyAndIv(key: Uint8Array, iv: Uint8Array): void {
   if (iv.length !== IV_LENGTH) throw new TypeError('AES-256-GCM requires a 12-byte IV')
 }
 
-/** 加密为 `base64(iv || ciphertext || tag)`；调用方提供 12 字节 IV。 */
-export function aesGcmEncrypt(key: Uint8Array, plaintext: string, iv: Uint8Array): string {
+export interface AesGcmParts {
+  iv: Uint8Array
+  ct: Uint8Array
+  tag: Uint8Array
+}
+
+/** 加密并返回分段 `{ iv, ct, tag }`（v2 记录用）；`aad` 为空时等价于 v1。 */
+export function aesGcmSealParts(
+  key: Uint8Array,
+  plaintext: string,
+  iv: Uint8Array,
+  aad: Uint8Array = new Uint8Array(0),
+): AesGcmParts {
   assertKeyAndIv(key, iv)
   const roundKeys = expandKey(key)
   const hashSubkey = encryptBlock(roundKeys, new Uint8Array(16))
   const j0 = buildJ0(iv)
   const plaintextBytes = utf8Bytes(plaintext)
   const ciphertext = cryptCtr(roundKeys, j0, plaintextBytes)
-  const tag = computeTag(roundKeys, hashSubkey, j0, ciphertext)
+  const tag = computeTag(roundKeys, hashSubkey, j0, ciphertext, aad)
+  return { iv: new Uint8Array(iv), ct: ciphertext, tag }
+}
 
-  const payload = new Uint8Array(IV_LENGTH + ciphertext.length + TAG_LENGTH)
-  payload.set(iv)
-  payload.set(ciphertext, IV_LENGTH)
-  payload.set(tag, IV_LENGTH + ciphertext.length)
+/** 解密分段 `{ iv, ct, tag }`（可带 AAD）；认证失败 / 格式错误一律 null。 */
+export function aesGcmOpenParts(
+  key: Uint8Array,
+  parts: AesGcmParts,
+  aad: Uint8Array = new Uint8Array(0),
+): string | null {
+  if (key.length !== KEY_LENGTH) return null
+  if (
+    parts.iv.length !== IV_LENGTH ||
+    parts.tag.length !== TAG_LENGTH ||
+    parts.ct.length > 512 * 1024
+  ) {
+    return null
+  }
+
+  try {
+    const roundKeys = expandKey(key)
+    const hashSubkey = encryptBlock(roundKeys, new Uint8Array(16))
+    const j0 = buildJ0(parts.iv)
+    const expected = computeTag(roundKeys, hashSubkey, j0, parts.ct, aad)
+    let diff = 0
+    for (let index = 0; index < TAG_LENGTH; index += 1) {
+      diff |= (expected[index] ?? 0) ^ (parts.tag[index] ?? 0)
+    }
+    if (diff !== 0) return null
+
+    const plaintext = cryptCtr(roundKeys, j0, parts.ct)
+    return utf8Decode(plaintext)
+  } catch {
+    return null
+  }
+}
+
+/** 加密为 `base64(iv || ciphertext || tag)`；调用方提供 12 字节 IV；可选 AAD。 */
+export function aesGcmEncrypt(
+  key: Uint8Array,
+  plaintext: string,
+  iv: Uint8Array,
+  aad: Uint8Array = new Uint8Array(0),
+): string {
+  const parts = aesGcmSealParts(key, plaintext, iv, aad)
+  const payload = new Uint8Array(IV_LENGTH + parts.ct.length + TAG_LENGTH)
+  payload.set(parts.iv)
+  payload.set(parts.ct, IV_LENGTH)
+  payload.set(parts.tag, IV_LENGTH + parts.ct.length)
   return bytesToBase64(payload)
 }
 
-/** 解密 `base64(iv || ciphertext || tag)`；认证失败 / 格式错误一律 null。 */
-export function aesGcmDecrypt(key: Uint8Array, encoded: string): string | null {
+/** 解密 `base64(iv || ciphertext || tag)`；认证失败 / 格式错误一律 null；可选 AAD。 */
+export function aesGcmDecrypt(
+  key: Uint8Array,
+  encoded: string,
+  aad: Uint8Array = new Uint8Array(0),
+): string | null {
   if (key.length !== KEY_LENGTH) return null
   const payload = base64ToBytes(encoded)
   if (payload === null || payload.length < IV_LENGTH + TAG_LENGTH) return null
@@ -390,21 +459,5 @@ export function aesGcmDecrypt(key: Uint8Array, encoded: string): string | null {
   const iv = payload.subarray(0, IV_LENGTH)
   const ciphertext = payload.subarray(IV_LENGTH, payload.length - TAG_LENGTH)
   const tag = payload.subarray(payload.length - TAG_LENGTH)
-
-  try {
-    const roundKeys = expandKey(key)
-    const hashSubkey = encryptBlock(roundKeys, new Uint8Array(16))
-    const j0 = buildJ0(iv)
-    const expected = computeTag(roundKeys, hashSubkey, j0, ciphertext)
-    let diff = 0
-    for (let index = 0; index < TAG_LENGTH; index += 1) {
-      diff |= (expected[index] ?? 0) ^ (tag[index] ?? 0)
-    }
-    if (diff !== 0) return null
-
-    const plaintext = cryptCtr(roundKeys, j0, ciphertext)
-    return utf8Decode(plaintext)
-  } catch {
-    return null
-  }
+  return aesGcmOpenParts(key, { iv, ct: ciphertext, tag }, aad)
 }

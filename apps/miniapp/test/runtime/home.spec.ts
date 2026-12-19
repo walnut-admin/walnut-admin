@@ -1,8 +1,10 @@
 import type { MiniProgramTestProject } from 'weapp-vite/test'
+import type { RuntimeSessionSeed, SeedableRuntimeSession } from './runtime-session-seed'
 import path from 'node:path'
-import { WalnutAdminConstAppResponseCode, WalnutAdminConstAppTokenKey } from '@walnut/contract'
+import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
+import { createRuntimeSessionSeed, seedRuntimeSession } from './runtime-session-seed'
 
 /**
  * 首页 headless 渲染（/ S9）：真实编译产物 + `@mpcore/test` 模拟器，网络走 `host.request` mock。
@@ -31,8 +33,9 @@ const TEST_SESSION = {
 
 let project: MiniProgramTestProject | undefined
 let restoreSessionSeed: (() => void) | undefined
+let runtimeSeed: RuntimeSessionSeed | undefined
 
-interface SessionLike {
+interface SessionLike extends SeedableRuntimeSession {
   reLaunch: (route: string) => unknown
   callWxMethod: (name: string, ...args: unknown[]) => unknown
 }
@@ -76,6 +79,9 @@ beforeAll(async () => {
     },
   })
 
+  // 会话种子 = storage-sdk v2 密文 + 固定 test-only keyring 文件（旧明文不再被读取路径长期返回）。
+  runtimeSeed = await createRuntimeSessionSeed(JSON.stringify(TEST_SESSION))
+
   // 模拟器每个 render 新建独立 session（含 storage），没有「渲染前写 storage」的公开选项。
   // 通过 session 原型的 reLaunch（render 的入口）在首次导航前种下 AT，让页面守卫看到
   // 已登录会话；用例结束/afterAll 恢复原型，避免影响同进程其他套件。
@@ -86,11 +92,7 @@ beforeAll(async () => {
   }
   const originalReLaunch = prototype.reLaunch
   prototype.reLaunch = function (this: SessionLike, route: string) {
-    this.callWxMethod(
-      'setStorageSync',
-      WalnutAdminConstAppTokenKey.ACCESS,
-      JSON.stringify(TEST_SESSION),
-    )
+    seedRuntimeSession(this, runtimeSeed!)
     return originalReLaunch.call(this, route)
   }
   restoreSessionSeed = () => {

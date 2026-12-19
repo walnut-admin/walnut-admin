@@ -1,8 +1,10 @@
 import type { MiniProgramTestProject } from 'weapp-vite/test'
+import type { SeedableRuntimeSession } from './runtime-session-seed'
 import path from 'node:path'
-import { WalnutAdminConstAppResponseCode, WalnutAdminConstAppTokenKey } from '@walnut/contract'
+import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
+import { createRuntimeSessionSeed, seedRuntimeSession } from './runtime-session-seed'
 
 /**
  * MFA 页 Wot 事件回归：wevu 把 Wot UI 自定义组件的 `event.detail` 直接作为 handler
@@ -31,7 +33,7 @@ let project: MiniProgramTestProject | undefined
 let verifyBodies: unknown[] = []
 let verifyMode: 'success' | 'invalid' = 'success'
 
-interface SessionLike {
+interface SessionLike extends SeedableRuntimeSession {
   callWxMethod: (name: string, ...args: unknown[]) => unknown
 }
 
@@ -42,12 +44,11 @@ async function renderMfaPage() {
     reLaunch: (this: SessionLike, route: string) => unknown
   }
   const original = proto.reLaunch
+  const runtimeSeed = await createRuntimeSessionSeed(
+    JSON.stringify({ accessToken: 'test-access-token', sessionKey: '', userName: 'admin' }),
+  )
   proto.reLaunch = function (this: SessionLike, route: string) {
-    this.callWxMethod(
-      'setStorageSync',
-      WalnutAdminConstAppTokenKey.ACCESS,
-      JSON.stringify({ accessToken: 'test-access-token', sessionKey: '', userName: 'admin' }),
-    )
+    seedRuntimeSession(this, runtimeSeed)
     return original.call(this, route)
   }
   await probe.close()

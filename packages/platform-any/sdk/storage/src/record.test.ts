@@ -415,3 +415,29 @@ describe('record v2: strict parsing', () => {
     )
   })
 })
+
+describe('record v2: raw 32-byte key input (adapter key representation)', () => {
+  it('sealRecord/openRecord accept raw Uint8Array keys; Web CryptoKey path is unchanged and interoperable', async () => {
+    const rawKey = Uint8Array.from({ length: 32 }, (_, index) => (index * 3) & 0xff)
+    const encoded = await sealRecord({
+      key: rawKey,
+      kid: KID,
+      namespace: NS,
+      recordKey: RECORD_KEY,
+      plaintext: 'raw-key',
+    })
+    await expect(
+      openRecord({ encoded, namespace: NS, recordKey: RECORD_KEY, key: rawKey }),
+    ).resolves.toBe('raw-key')
+    const wrong = Uint8Array.from(rawKey, (byte, index) => (index === 0 ? byte ^ 1 : byte))
+    await expectStorageError(
+      openRecord({ encoded, namespace: NS, recordKey: RECORD_KEY, key: wrong }),
+      'corrupt',
+      'authentication-failed',
+    )
+    const cryptoKey = await importAesGcmKey(rawKey)
+    await expect(
+      openRecord({ encoded, namespace: NS, recordKey: RECORD_KEY, key: cryptoKey }),
+    ).resolves.toBe('raw-key')
+  })
+})

@@ -32,6 +32,7 @@
     "@walnut/contract": "workspace:*",
     "@walnut/request": "workspace:*",
     "@walnut/sign-sdk": "workspace:*",
+    "@walnut/storage-sdk": "workspace:*",
     "@walnut/utils": "workspace:*",
     "jsqr": "catalog:",
     "vue": "catalog:",

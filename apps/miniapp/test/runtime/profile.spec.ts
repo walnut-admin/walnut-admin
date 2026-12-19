@@ -1,8 +1,10 @@
 import type { MiniProgramTestProject } from 'weapp-vite/test'
+import type { SeedableRuntimeSession } from './runtime-session-seed'
 import path from 'node:path'
-import { WalnutAdminConstAppResponseCode, WalnutAdminConstAppTokenKey } from '@walnut/contract'
+import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
+import { createRuntimeSessionSeed, seedRuntimeSession } from './runtime-session-seed'
 
 /**
  * 「我的」页偏好设置回归：语言切换（运行期语言包）与亮/暗切换（wot-theme-* class）。
@@ -67,7 +69,7 @@ const AUTH_CAPABILITIES_RESPONSE = {
 let project: MiniProgramTestProject | undefined
 let artifact: Awaited<ReturnType<typeof buildTestArtifact>> | undefined
 
-interface SessionLike {
+interface SessionLike extends SeedableRuntimeSession {
   callWxMethod: (name: string, ...args: unknown[]) => unknown
 }
 
@@ -82,12 +84,11 @@ async function renderProfilePage(target: MiniProgramTestProject = project!) {
     reLaunch: (this: SessionLike, route: string) => unknown
   }
   const original = proto.reLaunch
+  const runtimeSeed = await createRuntimeSessionSeed(
+    JSON.stringify({ accessToken: 'test-access-token', sessionKey: '', userName: 'tester' }),
+  )
   proto.reLaunch = function (this: SessionLike, route: string) {
-    this.callWxMethod(
-      'setStorageSync',
-      WalnutAdminConstAppTokenKey.ACCESS,
-      JSON.stringify({ accessToken: 'test-access-token', sessionKey: '', userName: 'tester' }),
-    )
+    seedRuntimeSession(this, runtimeSeed)
     return original.call(this, route)
   }
   await probe.close()

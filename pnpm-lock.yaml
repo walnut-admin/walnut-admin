@@ -1528,6 +1528,9 @@ importers:
       '@walnut/sign-sdk':
         specifier: workspace:*
         version: link:../../packages/platform-any/sdk/sign
+      '@walnut/storage-sdk':
+        specifier: workspace:*
+        version: link:../../packages/platform-any/sdk/storage
       '@walnut/types':
         specifier: workspace:*
         version: link:../../packages/platform-any/types
@@ -1631,6 +1634,9 @@ importers:
       '@walnut/sign-sdk':
         specifier: workspace:*
         version: link:../../packages/platform-any/sdk/sign
+      '@walnut/storage-sdk':
+        specifier: workspace:*
+        version: link:../../packages/platform-any/sdk/storage
       '@walnut/utils':
         specifier: workspace:*
         version: link:../../packages/platform-any/utils-core

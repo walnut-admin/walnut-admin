@@ -1,8 +1,10 @@
 import type { MiniProgramTestProject } from 'weapp-vite/test'
+import type { SeedableRuntimeSession } from './runtime-session-seed'
 import path from 'node:path'
-import { WalnutAdminConstAppResponseCode, WalnutAdminConstAppTokenKey } from '@walnut/contract'
+import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
+import { createRuntimeSessionSeed, seedRuntimeSession } from './runtime-session-seed'
 
 /**
  * 账号密码页 Wot 事件回归：输入事件既可能收到 wevu 直接传入的 `{ value }`，也可能
@@ -36,7 +38,7 @@ type PasswordStatusMode = 'change' | 'set'
 let statusMode: PasswordStatusMode = 'change'
 let project: MiniProgramTestProject | undefined
 
-interface SessionLike {
+interface SessionLike extends SeedableRuntimeSession {
   callWxMethod: (name: string, ...args: unknown[]) => unknown
 }
 
@@ -47,12 +49,11 @@ async function renderPasswordPage() {
     reLaunch: (this: SessionLike, route: string) => unknown
   }
   const original = proto.reLaunch
+  const runtimeSeed = await createRuntimeSessionSeed(
+    JSON.stringify({ accessToken: 'test-access-token', sessionKey: '', userName: 'tester' }),
+  )
   proto.reLaunch = function (this: SessionLike, route: string) {
-    this.callWxMethod(
-      'setStorageSync',
-      WalnutAdminConstAppTokenKey.ACCESS,
-      JSON.stringify({ accessToken: 'test-access-token', sessionKey: '', userName: 'tester' }),
-    )
+    seedRuntimeSession(this, runtimeSeed)
     return original.call(this, route)
   }
   await probe.close()

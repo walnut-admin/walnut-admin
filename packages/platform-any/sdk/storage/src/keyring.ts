@@ -5,43 +5,46 @@ import { assertKid } from './record'
 
 /**
  * Keyring — generation / `kid` bookkeeping for the local vault root key.
- * Keys are crypto-sdk AES-256-GCM `CryptoKey` handles (`extractable:false`);
- * persistence is a caller-supplied `KeyringPort` (no raw key bytes kept).
- * `rotate()` keeps old keys for dual read; `retire(kid)` removes a non-current
- * key after re-encryption; `clearMemory()` drops handles (browser-held key
- * material cannot be zeroed; dropping + retiring is the available semantic).
- * Multi-tab: atomic `createIfAbsent` / `replace(expectedRevision, next)` — two
- * tabs converge on one key; concurrent rotations yield one generation. README.md §3
+ * Keys: crypto-sdk AES-256-GCM `CryptoKey` (`extractable:false`) by default for
+ * Web; raw-key adapters (miniapp: wx files, no WebCrypto) may inject 32-byte
+ * `Uint8Array` keys via `generateKey` + raw-aware port — Web defaults stay
+ * non-extractable `CryptoKey`. `rotate()` keeps old keys for dual read;
+ * `retire(kid)` drops a non-current key; `clearMemory()` drops handles.
+ * Multi-tab: atomic `createIfAbsent` / `replace(revision)` — tabs converge on
+ * one key; concurrent rotations yield one generation. README.md §3
  */
 
-export interface KeyringKeyRecord {
+/** AES-256-GCM key material accepted by the keyring: Web `CryptoKey` or raw 32-byte key. */
+export type StorageKey = CryptoKey | Uint8Array
+
+export interface KeyringKeyRecord<K extends StorageKey = CryptoKey> {
   kid: string
   generation: number
   createdAt: number
-  key: CryptoKey
+  key: K
 }
 
-export interface KeyringState {
+export interface KeyringState<K extends StorageKey = CryptoKey> {
   /** Monotonic CAS revision; bumped on every persisted mutation. */
   revision: number
   currentKid: string
   nextGeneration: number
-  keys: KeyringKeyRecord[]
+  keys: KeyringKeyRecord<K>[]
 }
 
-export interface KeyringPort {
+export interface KeyringPort<K extends StorageKey = CryptoKey> {
   /** Load the persisted ring, or null when none exists yet. */
-  load: () => Promise<KeyringState | null>
+  load: () => Promise<KeyringState<K> | null>
   /** Atomically persist `candidate` only when nothing exists; returns the winner. */
-  createIfAbsent: (candidate: KeyringState) => Promise<KeyringState>
+  createIfAbsent: (candidate: KeyringState<K>) => Promise<KeyringState<K>>
   /** Atomic compare-and-swap on `revision`; false when another writer won. */
-  replace: (expectedRevision: number, next: KeyringState) => Promise<boolean>
+  replace: (expectedRevision: number, next: KeyringState<K>) => Promise<boolean>
 }
 
-export interface KeyringOptions {
-  port: KeyringPort
+export interface KeyringOptions<K extends StorageKey = CryptoKey> {
+  port: KeyringPort<K>
   /** Defaults to crypto-sdk `generateAes256Key({ extractable: false })`. */
-  generateKey?: () => Promise<CryptoKey>
+  generateKey?: () => Promise<K>
   randomBytes?: (length: number) => Uint8Array
   now?: () => number
   crypto?: CryptoProviderInput
@@ -76,7 +79,16 @@ function isCryptoKeyLike(value: unknown): value is CryptoKey {
   )
 }
 
-function assertAesKey(value: unknown, context: string): CryptoKey {
+function assertAesKey(value: unknown, context: string): StorageKey {
+  if (value instanceof Uint8Array) {
+    if (value.length !== 32) {
+      throw new StorageError('corrupt', {
+        operation: 'keyring-load',
+        reason: `${context}-invalid-key`,
+      })
+    }
+    return value
+  }
   if (!isCryptoKeyLike(value)) {
     throw new StorageError('corrupt', { operation: 'keyring-load', reason: `${context}-not-a-key` })
   }
@@ -97,11 +109,13 @@ function assertAesKey(value: unknown, context: string): CryptoKey {
 }
 
 /** Validate a persisted keyring state; fail-closed on any malformed shape. */
-export function assertKeyringState(value: unknown): KeyringState {
+export function assertKeyringState<K extends StorageKey = CryptoKey>(
+  value: unknown,
+): KeyringState<K> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new StorageError('corrupt', { operation: 'keyring-load', reason: 'not-an-object' })
   }
-  const state = value as Partial<KeyringState>
+  const state = value as Partial<KeyringState<StorageKey>>
   if (
     typeof state.revision !== 'number' ||
     !Number.isSafeInteger(state.revision) ||
@@ -129,11 +143,12 @@ export function assertKeyringState(value: unknown): KeyringState {
   const kids = new Set<string>()
   const generations = new Set<number>()
   let maxGeneration = 0
+  const keys: KeyringKeyRecord<StorageKey>[] = []
   for (const entry of state.keys as unknown[]) {
     if (typeof entry !== 'object' || entry === null) {
       throw new StorageError('corrupt', { operation: 'keyring-load', reason: 'invalid-key-entry' })
     }
-    const record = entry as Partial<KeyringKeyRecord>
+    const record = entry as Partial<KeyringKeyRecord<StorageKey>>
     if (typeof record.kid !== 'string' || typeof record.generation !== 'number') {
       throw new StorageError('corrupt', { operation: 'keyring-load', reason: 'invalid-key-entry' })
     }
@@ -157,7 +172,12 @@ export function assertKeyringState(value: unknown): KeyringState {
     if (typeof record.createdAt !== 'number' || !Number.isFinite(record.createdAt)) {
       throw new StorageError('corrupt', { operation: 'keyring-load', reason: 'invalid-created-at' })
     }
-    assertAesKey(record.key, 'entry')
+    keys.push({
+      kid: record.kid,
+      generation: record.generation,
+      createdAt: record.createdAt,
+      key: assertAesKey(record.key, 'entry'),
+    })
     kids.add(record.kid)
     generations.add(record.generation)
     maxGeneration = Math.max(maxGeneration, record.generation)
@@ -174,7 +194,7 @@ export function assertKeyringState(value: unknown): KeyringState {
     revision: state.revision,
     currentKid: state.currentKid,
     nextGeneration: state.nextGeneration,
-    keys: (state.keys as KeyringKeyRecord[]).map((entry) => ({ ...entry })),
+    keys: keys as KeyringKeyRecord<K>[],
   }
 }
 
@@ -194,20 +214,20 @@ function formatKid(generation: number, bytes: Uint8Array): string {
   return `k${generation}-${hex}`
 }
 
-export class Keyring {
-  private stateValue: KeyringState
+export class Keyring<K extends StorageKey = CryptoKey> {
+  private stateValue: KeyringState<K>
   private disposed = false
-  private readonly port: KeyringPort
-  private readonly generateKeyFn: () => Promise<CryptoKey>
+  private readonly port: KeyringPort<K>
+  private readonly generateKeyFn: () => Promise<K>
   private readonly randomBytesFn: (length: number) => Uint8Array
   private readonly nowFn: () => number
   private readonly maxConflictRetries: number
 
   private constructor(
-    options: KeyringOptions,
-    state: KeyringState,
+    options: KeyringOptions<K>,
+    state: KeyringState<K>,
     defaults: {
-      generateKey: () => Promise<CryptoKey>
+      generateKey: () => Promise<K>
       randomBytes: (length: number) => Uint8Array
       now: () => number
     },
@@ -225,33 +245,35 @@ export class Keyring {
    * `KeyringPort.createIfAbsent`; if another tab won, its state is adopted and
    * the locally generated candidate key is discarded.
    */
-  static async open(options: KeyringOptions): Promise<Keyring> {
+  static async open<K extends StorageKey = CryptoKey>(
+    options: KeyringOptions<K>,
+  ): Promise<Keyring<K>> {
     const generateKeyFn =
       options.generateKey ??
-      (() => generateAes256Key({ extractable: false, crypto: options.crypto }))
+      (() => generateAes256Key({ extractable: false, crypto: options.crypto }) as Promise<K>)
     const randomBytesFn =
       options.randomBytes ?? ((length: number) => randomBytes(length, { crypto: options.crypto }))
     const nowFn = options.now ?? (() => Date.now())
     const defaults = { generateKey: generateKeyFn, randomBytes: randomBytesFn, now: nowFn }
 
-    let loaded: KeyringState | null
+    let loaded: KeyringState<K> | null
     try {
       loaded = await options.port.load()
     } catch (error) {
       throw toStorageError(error, 'keyring-load')
     }
     if (loaded !== null) {
-      return new Keyring(options, assertKeyringState(loaded), defaults)
+      return new Keyring(options, assertKeyringState<K>(loaded), defaults)
     }
 
-    let key: CryptoKey
+    let key: K
     try {
       key = await generateKeyFn()
     } catch (error) {
       throw toStorageError(error, 'keyring-load')
     }
 
-    let candidate: KeyringState
+    let candidate: KeyringState<K>
     try {
       const generation = 1
       const kid = formatKid(generation, randomBytesFn(8))
@@ -266,13 +288,35 @@ export class Keyring {
       throw toStorageError(error, 'keyring-load')
     }
 
-    let winner: KeyringState
+    let winner: KeyringState<K>
     try {
       winner = await options.port.createIfAbsent(candidate)
     } catch (error) {
       throw toStorageError(error, 'keyring-load')
     }
-    return new Keyring(options, assertKeyringState(winner), defaults)
+    return new Keyring(options, assertKeyringState<K>(winner), defaults)
+  }
+
+  /**
+   * Build a keyring from an already loaded + validated state without touching
+   * the port (sync adapters such as the miniapp file keyring restore the ring
+   * synchronously on cold start). The state is re-validated before use.
+   */
+  static restore<K extends StorageKey = CryptoKey>(
+    options: KeyringOptions<K>,
+    state: KeyringState<K>,
+  ): Keyring<K> {
+    const generateKeyFn =
+      options.generateKey ??
+      (() => generateAes256Key({ extractable: false, crypto: options.crypto }) as Promise<K>)
+    const randomBytesFn =
+      options.randomBytes ?? ((length: number) => randomBytes(length, { crypto: options.crypto }))
+    const nowFn = options.now ?? (() => Date.now())
+    return new Keyring(options, assertKeyringState<K>(state), {
+      generateKey: generateKeyFn,
+      randomBytes: randomBytesFn,
+      now: nowFn,
+    })
   }
 
   private assertUsable(operation: StorageError['operation']): void {
@@ -282,7 +326,7 @@ export class Keyring {
   }
 
   /** Current ring snapshot (treat as read-only; key handles are live). */
-  get state(): KeyringState {
+  get state(): KeyringState<K> {
     return this.stateValue
   }
 
@@ -294,12 +338,12 @@ export class Keyring {
     return this.keyRecord(this.stateValue.currentKid).generation
   }
 
-  currentKey(): CryptoKey {
+  currentKey(): K {
     this.assertUsable('vault-get')
     return this.keyRecord(this.stateValue.currentKid).key
   }
 
-  private keyRecord(kid: string): KeyringKeyRecord {
+  private keyRecord(kid: string): KeyringKeyRecord<K> {
     const record = this.stateValue.keys.find((entry) => entry.kid === kid)
     if (!record) {
       throw new StorageError('missing-key', {
@@ -312,7 +356,7 @@ export class Keyring {
   }
 
   /** Resolve a key by kid; undefined when the generation was retired/unknown. */
-  getKey(kid: string): CryptoKey | undefined {
+  getKey(kid: string): K | undefined {
     if (this.disposed) return undefined
     return this.stateValue.keys.find((entry) => entry.kid === kid)?.key
   }
@@ -322,9 +366,9 @@ export class Keyring {
    * visible in this realm. Adopts newer revisions; a missing persisted ring is
    * a `missing-key` error (the persisted state is the source of truth).
    */
-  async refresh(): Promise<KeyringState> {
+  async refresh(): Promise<KeyringState<K>> {
     this.assertUsable('keyring-load')
-    let loaded: KeyringState | null
+    let loaded: KeyringState<K> | null
     try {
       loaded = await this.port.load()
     } catch (error) {
@@ -336,7 +380,7 @@ export class Keyring {
         reason: 'keyring-missing',
       })
     }
-    const state = assertKeyringState(loaded)
+    const state = assertKeyringState<K>(loaded)
     if (state.revision >= this.stateValue.revision) this.stateValue = state
     return this.stateValue
   }
@@ -347,7 +391,7 @@ export class Keyring {
    * retirement authoritative (old kid rejected) without relying on
    * BroadcastChannel messages. Undefined when the kid is unknown / retired.
    */
-  async resolveKey(kid: string): Promise<CryptoKey | undefined> {
+  async resolveKey(kid: string): Promise<K | undefined> {
     if (this.disposed) return undefined
     await this.refresh()
     return this.getKey(kid)
@@ -375,7 +419,7 @@ export class Keyring {
     const generation = this.stateValue.nextGeneration
     const createdAt = this.nowFn()
 
-    let key: CryptoKey
+    let key: K
     let kid: string
     try {
       key = await this.generateKeyFn()
@@ -387,7 +431,7 @@ export class Keyring {
 
     let state = this.stateValue
     for (let attempt = 0; attempt < this.maxConflictRetries; attempt += 1) {
-      const next: KeyringState = {
+      const next: KeyringState<K> = {
         revision: state.revision + 1,
         currentKid: kid,
         nextGeneration: generation + 1,
@@ -404,7 +448,7 @@ export class Keyring {
         return { kid, generation, rotated: true }
       }
 
-      let latest: KeyringState | null
+      let latest: KeyringState<K> | null
       try {
         latest = await this.port.load()
       } catch (error) {
@@ -416,7 +460,7 @@ export class Keyring {
           reason: 'keyring-missing',
         })
       }
-      this.stateValue = assertKeyringState(latest)
+      this.stateValue = assertKeyringState<K>(latest)
       if (this.stateValue.currentKid !== observedCurrentKid) {
         const winner = this.keyRecord(this.stateValue.currentKid)
         return { kid: winner.kid, generation: winner.generation, rotated: false }
@@ -443,7 +487,7 @@ export class Keyring {
 
     let state = this.stateValue
     for (let attempt = 0; attempt < this.maxConflictRetries; attempt += 1) {
-      const next: KeyringState = {
+      const next: KeyringState<K> = {
         revision: state.revision + 1,
         currentKid: state.currentKid,
         nextGeneration: state.nextGeneration,
@@ -459,7 +503,7 @@ export class Keyring {
         this.stateValue = next
         return
       }
-      let latest: KeyringState | null
+      let latest: KeyringState<K> | null
       try {
         latest = await this.port.load()
       } catch (error) {
@@ -471,7 +515,7 @@ export class Keyring {
           reason: 'keyring-missing',
         })
       }
-      this.stateValue = assertKeyringState(latest)
+      this.stateValue = assertKeyringState<K>(latest)
       if (this.stateValue.currentKid === kid) {
         throw new StorageError('invalid-input', {
           operation: 'keyring-retire',

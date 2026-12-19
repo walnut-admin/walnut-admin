@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aesGcmDecrypt, aesGcmEncrypt } from './aes-gcm'
+import { aesGcmDecrypt, aesGcmEncrypt, aesGcmOpenParts, aesGcmSealParts } from './aes-gcm'
 
 /**
  * 固定向量由 Node `crypto.createCipheriv('aes-256-gcm')` 生成（见注释 key/iv/明文），
@@ -119,5 +119,57 @@ describe('aes-gcm（AES-256-GCM 纯 JS，Node crypto 固定向量）', () => {
     expect(aesGcmDecrypt(new Uint8Array(16), aesGcmEncrypt(KEY, 'x', IV))).toBeNull()
     expect(() => aesGcmEncrypt(new Uint8Array(16), 'x', IV)).toThrow(TypeError)
     expect(() => aesGcmEncrypt(KEY, 'x', new Uint8Array(16))).toThrow(TypeError)
+  })
+})
+
+describe('aes-gcm AAD（storage-sdk v2 记录 AAD，Node crypto 固定向量）', () => {
+  // 固定 AAD = buildRecordAad({ namespace: 'walnut-miniapp.credential-store',
+  // recordKey: 'WALNUT_MINI_ACCESS_TOKEN', kid: 'k1-0123456789abcdef', version: 2,
+  // alg: 'AES-256-GCM', exp: null }) 的规范 JSON UTF-8 字节。
+  const AAD_JSON =
+    '["walnut-storage-record-v2","walnut-miniapp.credential-store","WALNUT_MINI_ACCESS_TOKEN","k1-0123456789abcdef",2,"AES-256-GCM",null]'
+  const AAD = Uint8Array.from(AAD_JSON, (char) => char.charCodeAt(0))
+  const PLAINTEXT = 'walnut-mini-storage-aad'
+  // key=00..1f, iv=01..0c, aad 如上；Node createCipheriv('aes-256-gcm').setAAD 产出。
+  const EXPECTED = 'AQIDBAUGBwgJCgsMcos2u5ng3eslzApqY2eFWiMkhNP2DDT/Psk8Z4hcCeBSm7OceqzO'
+
+  it('aad 参与 tag 计算：与 Node 固定向量逐字节一致', () => {
+    expect(aesGcmEncrypt(KEY, PLAINTEXT, IV, AAD)).toBe(EXPECTED)
+    expect(aesGcmDecrypt(KEY, EXPECTED, AAD)).toBe(PLAINTEXT)
+  })
+
+  it('aad 不同 / 缺省 / 被篡改 ⇒ 认证失败返回 null（不返回明文）', () => {
+    const wrongAad = new Uint8Array(AAD)
+    wrongAad[wrongAad.length - 2] = (wrongAad[wrongAad.length - 2] ?? 0) ^ 1
+    expect(aesGcmDecrypt(KEY, EXPECTED, wrongAad)).toBeNull()
+    expect(aesGcmDecrypt(KEY, EXPECTED)).toBeNull()
+    expect(aesGcmDecrypt(KEY, aesGcmEncrypt(KEY, PLAINTEXT, IV), AAD)).toBeNull()
+    expect(aesGcmDecrypt(KEY, aesGcmEncrypt(KEY, PLAINTEXT, IV, AAD), AAD)).toBe(PLAINTEXT)
+  })
+
+  it('分段 seal/open（v2 记录 iv/ct/tag）：带 AAD 往返；换 AAD 拒绝', () => {
+    const parts = aesGcmSealParts(KEY, PLAINTEXT, IV, AAD)
+    expect(parts.iv).toEqual(IV)
+    expect(parts.tag.length).toBe(16)
+    expect(parts.ct.length).toBe(PLAINTEXT.length)
+    expect(aesGcmOpenParts(KEY, parts, AAD)).toBe(PLAINTEXT)
+    expect(aesGcmOpenParts(KEY, parts)).toBeNull()
+    expect(
+      aesGcmOpenParts(
+        KEY,
+        {
+          ...parts,
+          tag: Uint8Array.from(parts.tag, (byte, index) => (index === 0 ? byte ^ 1 : byte)),
+        },
+        AAD,
+      ),
+    ).toBeNull()
+  })
+
+  it('空 AAD 与无 AAD 等价（v1 兼容）；空明文带 AAD 也可往返', () => {
+    expect(aesGcmEncrypt(KEY, 'v1', IV, new Uint8Array(0))).toBe(aesGcmEncrypt(KEY, 'v1', IV))
+    const empty = aesGcmSealParts(KEY, '', IV, AAD)
+    expect(empty.ct.length).toBe(0)
+    expect(aesGcmOpenParts(KEY, empty, AAD)).toBe('')
   })
 })
