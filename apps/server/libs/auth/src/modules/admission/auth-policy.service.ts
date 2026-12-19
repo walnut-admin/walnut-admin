@@ -22,9 +22,9 @@ import {
   assertCarrierAllowsRealm,
   CARRIER_REALM_CEILING,
   DefaultClientType,
-  getCarrierCapabilities,
   getRealmByClientType,
   isBrowserCapability,
+  isNativeCapability,
   isWalnutAdminClientType,
   isWalnutAdminRealm,
   LoginChannel,
@@ -221,7 +221,10 @@ export interface IWalnutAdminAuthCapDecision extends IWalnutAdminAuthObligationD
     | 'policy-failure'
 }
 
-/** Sign 义务决策：`mode=session` 表示 native per-session signKey 通道 */
+/**
+ * Sign 义务决策。`mode='session'` 是已退役的 native per-session signKey 通道，仅保留类型
+ * 兼容；`resolveSignChannelMode` 不再返回它（四端统一 `anonymous` = browser-style 分支）。
+ */
 export interface IWalnutAdminAuthSignDecision extends IWalnutAdminAuthObligationDecisionBase {
   requireSign: boolean
   mode: 'anonymous' | 'session'
@@ -843,15 +846,10 @@ export class AuthPolicyService {
 
     const declaredClientType = input.declaration?.clientType ?? null
     const declarationValid = input.declaration?.valid ?? true
-    const declaredCapabilities =
-      declaredClientType !== null && isWalnutAdminClientType(declaredClientType)
-        ? getCarrierCapabilities(declaredClientType)
-        : null
+    // native 载体 = 无 cookie jar 的 miniapp / mobile-app（以 RT 通道判据，不依赖已退役的
+    // `sign='session'`）。CAP 的 native 预认证分支仍按载体事实判定，与签名通道选择解耦。
     const nativeDeclared =
-      declaredClientType !== null &&
-      declarationValid &&
-      declaredCapabilities !== null &&
-      declaredCapabilities.sign === 'session'
+      declaredClientType !== null && declarationValid && isNativeCapability(declaredClientType)
     const declaredRealm =
       declaredClientType === null ? null : getRealmByClientType(declaredClientType)
 
@@ -981,8 +979,8 @@ export class AuthPolicyService {
   }
 
   /**
-   * Sign 义务：`@SignFree` / Postman 跳过；`@NativePreAuth` 的 native 登录入口
-   * pre-auth 免签，登录后 native 仍要 `mode=session`（signKey）。
+   * Sign 义务：@SignFree / Postman 跳过；@NativePreAuth 的 native 登录入口 pre-auth 免签
+   * （登录前没有 aesKey/sessionKey；登录后统一 browser-style 双因子，mode='anonymous' 即 browser 分支）。
    * 策略读失败不跳过（fail-closed）。
    */
   async evaluateSign(
@@ -996,14 +994,15 @@ export class AuthPolicyService {
       return this.signDecision(false, 'postman', 'postman')
     }
 
-    // native 登录入口按 @NativePreAuth 免签（只对有 per-session 签名通道的声明端）。
+    // native 登录入口按 @NativePreAuth 免签：判据是「原生载体」（无 cookie jar），不再是
+    // 已退役的 sign 通道模式。登录后仍走统一 browser-style 签名（见下方 client-policy 判定）。
     if (
       input.stage === 'pre-auth' &&
       input.endpoint.nativePreAuth &&
       input.declaration !== null &&
       input.declaration.valid &&
       input.declaration.clientType !== null &&
-      resolveSignChannelMode(input.declaration.clientType) === 'session'
+      isNativeCapability(input.declaration.clientType)
     ) {
       return this.signDecision(false, 'native-pre-auth', 'native_pre_auth')
     }

@@ -1464,7 +1464,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app, admin or app realm); 40101/40122/50302 */
+        /**
+         * DEPRECATED / retired: native per-session signKey is no longer issued (always 40122). Upgrade to device RSA + PoP + browser-style HMAC signing (X-Sign raw hex + X-Timestamp + X-Nonce).
+         * @deprecated
+         */
         post: operations["SecuritySignMiniAppController_issueKey"];
         delete?: never;
         options?: never;
@@ -14613,7 +14616,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app, admin or app realm); 40101/40122/50302 */
+            /** @description DEPRECATED / retired: native per-session signKey is no longer issued (always 40122). Upgrade to device RSA + PoP + browser-style HMAC signing (X-Sign raw hex + X-Timestamp + X-Nonce). */
             200: {
                 headers: {
                     [name: string]: unknown;

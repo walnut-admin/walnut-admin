@@ -335,9 +335,7 @@ SSE **不含** `exportKey`（也不含旧名 `sessionDataKey` / `sessionExportKe
 **后续（未做 / 待拍板）**：
 
 - S1 消费方：业务端使用 `exportKey` / `deriveExportKeySubkey` 的会话内加密流待按需求接入。
-- S2 本地持久 KEK：OPAQUE `exportKey` 稳定（可作未来 vault 稳定根：`deriveExportKeySubkey({ purpose, realm,
-  userId, deviceId })`）；非 OPAQUE 的本地随机 `exportKey` 每次登录变，**不能**做持久 keyring 根（沿用设备根
-  / Android Keystore / miniapp keyring / Web non-extractable，或待 app 级解锁方案）；冷启动 / 重验证待定。
+- S2 本地持久 KEK：**不按登录方式分叉**。OPAQUE 的 `exportKey` 跨登录稳定、其他登录的本地随机 `exportKey` 每次登录变，这只是密码学来源差异，**不设 OPAQUE 专用 vault 路线**；当前普通数据继续设备根（Android Keystore / miniapp keyring / Web non-extractable），高价值 vault 若需要用户秘密，统一采用 app 级解锁（本地 PIN / 生物识别门禁，冷启动或超时后解锁一次），不特化登录方式；当前未接。
 - S3 OPAQUE 改密 / 重注册：`exportKey` 变化 → 未来基于它的 vault 需重包 / crypto-erase；当前未接入无迁移负担。
 - 参考：[认证后加密 key 调研（OPAQUE/Signal/Telegram/WhatsApp）](../industry-research/auth-remember-me-credential-storage-research-2026-12-16.md)
   与 Round6 调研报告（gitignored）。
@@ -444,7 +442,7 @@ SSE **不含** `exportKey`（也不含旧名 `sessionDataKey` / `sessionExportKe
 14. **日志 / 可观测优先级与边界（2026-12-18，待裁）**：Sentry v11 的 `dataCollection` / `beforeSend` 未配置，
     建议先做隐私收紧小 PR；日志 SDK 建包、采集边界（假名 hash / 匿名登录前事件 / 保留期）与 owner 见
     [日志与可观测 SDK 路线图](./logging-sdk.md) §8。
-15. **客户端 `exportKey` 的消费与本地 KEK（2026-12-19 Round6 最终口径，待裁）**：`exportKey` 统一在客户端获得（OPAQUE 用 `finishOpaqueLogin().exportKey`；其他登录成功本地 CSPRNG 生成 64B），服务端不签发 / 不返回（DTO / SSE 无字段）；四端同字段同消费 / 派生（`deriveExportKeySubkey`）。是否 / 何时消费它做会话内加密、本地高价值 vault 的 KEK（OPAQUE 稳定根 vs 非 OPAQUE 每次登录随机 → 只能设备根 / 待 app 级解锁）、以及 OPAQUE 改密后的重包策略，待后续需求与用户拍板。详见 §2.9。
+15. **客户端 `exportKey` 的消费与本地 KEK（2026-12-19 Round6 最终口径，待裁）**：`exportKey` 统一在客户端获得（OPAQUE 用 `finishOpaqueLogin().exportKey`；其他登录成功本地 CSPRNG 生成 64B），服务端不签发 / 不返回（DTO / SSE 无字段）；四端同字段同消费 / 派生（`deriveExportKeySubkey`）。是否 / 何时消费它做会话内加密、本地高价值 vault 的统一 app 级解锁方案（**不按登录方式分叉**；OPAQUE exportKey 跨登录稳定、其他登录本地随机只是来源差异），待后续需求与用户拍板。详见 §2.9。
 
 ## 6. 里程碑与验收
 

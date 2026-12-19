@@ -19363,12 +19363,18 @@
             }
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {}
+        ],
         "summary": "issue a one-time proof-of-possession challenge for signing public-key registration (required for first registration and force overwrite)",
         "tags": [
           "security/sign"
         ],
         "x-walnut-guards": {
-          "jwt": "free",
+          "jwt": "optional",
           "device": "free",
           "sign": "free",
           "cap": "free",
@@ -19612,12 +19618,18 @@
             }
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {}
+        ],
         "summary": "Register the client RSA public key for request signing",
         "tags": [
           "security/sign"
         ],
         "x-walnut-guards": {
-          "jwt": "free",
+          "jwt": "optional",
           "device": "free",
           "sign": "free",
           "cap": "free",
@@ -19842,12 +19854,18 @@
             }
           }
         },
+        "security": [
+          {
+            "bearer": []
+          },
+          {}
+        ],
         "summary": "get security sign session AES key (aesKey is an RSA envelope payload string)",
         "tags": [
           "security/sign"
         ],
         "x-walnut-guards": {
-          "jwt": "free",
+          "jwt": "optional",
           "device": "free",
           "sign": "free",
           "cap": "free",
@@ -19858,11 +19876,12 @@
     },
     "/security/sign/miniapp/key": {
       "post": {
+        "deprecated": true,
         "operationId": "SecuritySignMiniAppController_issueKey",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app, admin or app realm); 40101/40122/50302",
+            "description": "DEPRECATED / retired: native per-session signKey is no longer issued (always 40122). Upgrade to device RSA + PoP + browser-style HMAC signing (X-Sign raw hex + X-Timestamp + X-Nonce).",
             "content": {
               "application/json": {
                 "schema": {
@@ -20077,7 +20096,7 @@
             "bearer": []
           }
         ],
-        "summary": "Issue (or re-issue) a per-session native signKey for the current AT/session (miniapp / mobile-app, admin or app realm); 40101/40122/50302",
+        "summary": "DEPRECATED / retired: native per-session signKey is no longer issued (always 40122). Upgrade to device RSA + PoP + browser-style HMAC signing (X-Sign raw hex + X-Timestamp + X-Nonce).",
         "tags": [
           "security/sign"
         ],

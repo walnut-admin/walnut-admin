@@ -937,6 +937,7 @@ exports[`contract snapshots > public API surface stays stable 1`] = `
   "isBrowserClientType",
   "isChannelAllowedForRealm",
   "isChannelAllowedOnCarrier",
+  "isNativeCapability",
   "isUuid",
   "isValidAllowedLoginChannels",
   "isWalnutAdminClientType",

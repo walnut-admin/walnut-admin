@@ -238,6 +238,11 @@ export class WalnutApiClient {
     return this.aesKey
   }
 
+  /** 握手响应返回的 HKDF info（`walnut-admin-api-sign-v1`；手工构造双因子签名时复用） */
+  get handshakeHkdfInfo(): string {
+    return this.hkdfInfo
+  }
+
   getAuth(): WalnutAuthTokens | null {
     return this.auth
   }

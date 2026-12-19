@@ -1,15 +1,14 @@
 import { CallHandler, ExecutionContext, Injectable, Logger, NestInterceptor } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
-import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 
 import { WalnutAdminConstDecoratorEncryptMetadataKey } from '@walnut-server/const/decorator/encrypt'
-import { getWalnutAdminCookie } from '@walnut-server/cookie'
 import { SecurityRsaService } from '@walnut-server/rsa'
 import { Recordable } from 'easy-fns-ts'
 import isNil from 'lodash/isNil.js'
 import omit from 'lodash/omit.js'
 import { from, Observable } from 'rxjs'
 import { switchMap, tap } from 'rxjs/operators'
+import { resolveSignDeviceSource } from '../../guards/sign-device-source'
 
 @Injectable()
 export class WalnutAdminInterceptorResponseEncrypt implements NestInterceptor {
@@ -36,8 +35,19 @@ export class WalnutAdminInterceptorResponseEncrypt implements NestInterceptor {
       return data
     }
 
-    // need to get from cookie
-    const deviceId = getWalnutAdminCookie(request, WalnutAdminConstCookieKeys.DEVICE_ID)
+    // Round6：deviceId 来源与 SignGuard / 握手同一判定（admin/desktop 签名 cookie；native 用
+    // AT 绑定的 x-device-id header；/aes-key 可选 JWT 已写入 req.user/auth.subject）。解析失败
+    // 用空 deviceId 走缓存查询 → 40012（不吞、不发明文）。
+    const deviceResolution = resolveSignDeviceSource(request)
+    const deviceId = deviceResolution.ok ? deviceResolution.deviceId : ''
+
+    if (!deviceResolution.ok) {
+      this.logger.warn(
+        `Cannot resolve device for response encryption: reason=${deviceResolution.reason}, ` +
+          `client=${deviceResolution.profile.clientType}, native=${deviceResolution.profile.native}`,
+      )
+    }
+
     const fieldsArray = Array.isArray(fields) ? fields : [fields]
 
     this.logger.log(

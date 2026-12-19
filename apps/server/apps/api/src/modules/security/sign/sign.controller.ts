@@ -1,8 +1,6 @@
 import type { SchemaObject } from '@nestjs/swagger'
-import { Body, Controller, HttpCode, HttpStatus, Post, Req } from '@nestjs/common'
+import { Body, Controller, HttpCode, HttpStatus, Logger, Post, Req } from '@nestjs/common'
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger'
-import { isValidDeviceId } from '@walnut-server/const/app/device'
-import { getWalnutAdminDeviceIdWithSource } from '@walnut-server/cookie'
 import {
   ApiWalnutOkResponse,
   WalnutAdminSwaggerResponseSuccessSchemeData,
@@ -11,6 +9,7 @@ import { WalnutAdminExceptionDeviceNotAcceptable } from '@walnut-server/exceptio
 import {
   Public,
   RequireClientType,
+  resolveSignDeviceSource,
   WalnutAdminDecoratorEncryptResponse,
   WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
@@ -46,27 +45,38 @@ const SIGN_INITIAL_DATA_SCHEMA: SchemaObject = {
 }
 
 /**
- * `/security/sign/*` 只服务 Web / Desktop 的浏览器签名（R1）：native 走 `/sign/miniapp/key` 的
- * per-session signKey。R2 PoP：`initial` 写路径（首次登记 / force 覆盖）必须先 `POST challenge`
- * 拿一次性 RSA-OAEP 挑战、私钥解 nonce 回传（证明持有**本次提交的**私钥；用户拍板 A）。
- * deviceId 只认**签名 cookie**（Web/Desktop 唯一合法载体）：本控制器 DeviceFree，若仍接受
- * `x-device-id` header，知道 deviceId 的匿名请求就能绕过 cookie 进入换钥流程 → 一律 40605。
+ * `/security/sign/*`：Round6 四端统一 RSA + PoP + aes-key 握手（旧 native signKey 通道退役）。
+ * R2 PoP：initial 写路径必须先 POST challenge 拿一次性 RSA-OAEP 挑战、私钥解 nonce 回传。
+ * deviceId 来源由 `resolveSignDeviceSource` 按 clientType/上下文解析（不写死在 PoP 原语）：
+ * - admin-web / admin-desktop：只认签名 DEVICE_ID cookie（匿名 PoP）；header-only 仍 40605；
+ * - miniapp / mobile-app：登录后带**有效 AT** + `x-device-id`（`@Public({ auth: 'optional' })` 走
+ *   同一 JWT 校验内核），且 `auth.subject.deviceId === x-device-id`（AT 无 deviceId claim，绑定由
+ *   `(userId, deviceId, sid)` 会话键证明）。匿名 / 无 AT / 错配 → 拒绝（不回落 cookie）。
  */
 @Controller(SecurityRoutes.SIGN)
 @ApiTags('security/sign')
 @WalnutAdminGuardSignFree()
 @WalnutAdminGuardCapFree()
 @Public({
+  // 可选 JWT：admin/desktop 匿名 PoP（无 AT）；native 登录后带 AT 绑定（见上方 deviceId 规则）。
+  auth: 'optional',
   reason:
-    'request-signing handshake: RSA public-key registration with proof of possession (anonymous bootstrap)',
+    'request-signing handshake: RSA public-key registration with proof of possession; admin/desktop anonymous via signed device cookie, native authenticated via AT-bound x-device-id',
 })
-@RequireClientType(ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP)
+@RequireClientType(
+  ClientType.ADMIN_WEB,
+  ClientType.ADMIN_DESKTOP,
+  ClientType.MINIAPP,
+  ClientType.MOBILE_APP,
+)
 @WalnutAdminGuardLockFree()
 @WalnutAdminGuardDeviceFree()
 // **撤掉类级 @WalnutAdminGuardIpFree()** —— IP 黑名单没有中间件兜底，IpFree 就是端点上显式放弃 IP 维度风控的缺口。同族端点
 // `device/initial`（同为 DeviceFree 的引导端点）一直没跳 IP 且工作正常 ⇒ 握手端点
 // 不需要这个豁免。回归钉子见 api-spec 的 G14。
 export class SecuritySignController {
+  private readonly logger = new Logger(SecuritySignController.name)
+
   constructor(private readonly securitySignService: SecuritySignService) {}
 
   /**
@@ -87,7 +97,7 @@ export class SecuritySignController {
     @Req() req: IWalnutAdminExpressRequest,
     @Body() payload: SecuritySignChallengeRequestDTO,
   ) {
-    return this.securitySignService.challenge(this.requireSignedDeviceId(req), payload)
+    return this.securitySignService.challenge(this.requireSignDeviceId(req), payload)
   }
 
   @Post('initial')
@@ -104,7 +114,7 @@ export class SecuritySignController {
     @Req() req: IWalnutAdminExpressRequest,
     @Body() payload: SecuritySignHandShakeRequestDTO,
   ) {
-    return this.securitySignService.initial(this.requireSignedDeviceId(req), payload)
+    return this.securitySignService.initial(this.requireSignDeviceId(req), payload)
   }
 
   @Post('aes-key')
@@ -115,23 +125,23 @@ export class SecuritySignController {
   })
   @WalnutAdminDecoratorEncryptResponse<SecuritySignSessionKeyResponseDTO>('aesKey')
   async getAesKey(@Req() req: IWalnutAdminExpressRequest) {
-    const res = await this.securitySignService.getAesKey(this.requireSignedDeviceId(req))
+    const res = await this.securitySignService.getAesKey(this.requireSignDeviceId(req))
     return new SecuritySignSessionKeyResponseDTO(res)
   }
 
   /**
-   * 只认签名 cookie 里的 deviceId（形态 `d1_` + 32 hex）。
-   * 不走 `x-device-id` header：本控制器只开放 Web / Desktop（`@RequireClientType`），
-   * 而浏览器 / 桌面壳的合法设备身份只有签名 cookie 这一条腿。
+   * 解析并校验 deviceId（形态 `d1_` + 32 hex）：来源 / AT 绑定规则由 `resolveSignDeviceSource`
+   * 按 clientType/上下文统一裁决；本控制器只把拒绝映射成既有 40605（admin header-only 历史口径，
+   * native 匿名 / 无 AT / 错配同码，不区分原因避免泄露 AT 有效性）。
    */
-  private requireSignedDeviceId(req: IWalnutAdminExpressRequest): string {
-    const resolution = getWalnutAdminDeviceIdWithSource(req)
+  private requireSignDeviceId(req: IWalnutAdminExpressRequest): string {
+    const resolution = resolveSignDeviceSource(req, { validateDeviceId: true })
 
-    if (
-      resolution === undefined ||
-      resolution.source !== 'cookie' ||
-      !isValidDeviceId(resolution.deviceId)
-    ) {
+    if (!resolution.ok) {
+      this.logger.warn(
+        `Sign handshake device rejected: reason=${resolution.reason}, ` +
+          `client=${resolution.profile.clientType}, native=${resolution.profile.native}`,
+      )
       throw new WalnutAdminExceptionDeviceNotAcceptable()
     }
 
