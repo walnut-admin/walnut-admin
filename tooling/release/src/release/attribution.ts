@@ -36,6 +36,8 @@ export const SCOPE_TO_PACKAGE: Record<string, string> = {
   'sign-sdk': '@walnut/sign-sdk',
   // 无状态密码学机制 SDK（packages/platform-any/sdk/crypto → @walnut/crypto-sdk）。
   'crypto-sdk': '@walnut/crypto-sdk',
+  // 本地加密存储 SDK（packages/platform-any/sdk/storage → @walnut/storage-sdk）。
+  'storage-sdk': '@walnut/storage-sdk',
   // business（packages/business/request → @walnut/request；路径归属由最长前缀命中，这条兜底）
   request: '@walnut/request',
   // platform-web

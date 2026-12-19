@@ -1,106 +1,27 @@
-import type { IDBPDatabase } from 'idb'
-import { describe, expect, it, vi } from 'vitest'
-import { getOrCreateStorageIdbKey } from './index'
+import { aesGcmEncrypt, bytesToBase64, concatBytes, generateAes256Key } from '@walnut/crypto-sdk'
+import { isStorageError, parseRecord, STORAGE_RECORD_PREFIX } from '@walnut/storage-sdk'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createFakeVault } from './__tests__/fake-idb'
+import {
+  createIdbKeyringPort,
+  createStorageVault,
+  ENHANCED_STORAGE_NAMESPACE,
+  LEGACY_MASTER_KEY_ID,
+  VAULT_KEYRING_KEY,
+} from './index'
 
 /**
- * Web vault 主密钥初始化的多标签竞态回归（无需 fake-indexeddb / 真实浏览器）。
- *
- * 修复前 `get → generateKey → put` 无锁：两个标签同时首启会各生成候选并先后 put，
- * 后写者覆盖先写者，先写入标签的数据用另一把 key 解不开。fake 模拟两个标签
- * （独立连接共享存储）并按 IDB 规范串行 readwrite 事务；`generateKey` 用栅栏让
- * 两边都越过快速路径，稳定复现竞态窗口。退回旧写法本组必红。
+ * Web vault（IndexedDB keyring + localStorage v2 records）的初始化 / 迁移 / 轮换回归。
+ * 真实 WebCrypto（jsdom 的 globalThis.crypto.subtle 在 Node 24 下可用），fake IDB +
+ * jsdom localStorage；不依赖 fake-indexeddb / 浏览器。
  */
 
-const KEY_ID = 'aes-gcm-master'
-
-/** 仅用于身份比较的 key 替身（不参与任何真实加解密）。 */
-function keyOf(id: string): CryptoKey {
-  return { __id: id } as unknown as CryptoKey
+/** 旧 `enhancedAesGcmLocalStorage` 密文形状：base64(iv | ct | tag)，无 AAD。 */
+async function encodeLegacyValue(key: CryptoKey, plaintext: string): Promise<string> {
+  const { iv, ct, tag } = await aesGcmEncrypt({ key, plaintext })
+  return bytesToBase64(concatBytes(iv, ct, tag))
 }
 
-interface IFakeVault {
-  values: Map<string, unknown>
-  writes: string[]
-  readwriteTransactions: () => number
-  /** 模拟一个标签页自己的 IDB 连接（与其它连接共享底层存储）。 */
-  connect: () => IDBPDatabase
-}
-
-function createFakeVault(): IFakeVault {
-  const values = new Map<string, unknown>()
-  const writes: string[] = []
-  let transactionCount = 0
-
-  // 同 scope 的 readwrite 事务串行：后创建的事务等前一个 `done` 释放后才执行。
-  let lockTail: Promise<void> = Promise.resolve()
-
-  function connect(): IDBPDatabase {
-    const connection = {
-      // 快速路径 / 旧实现的单次读：readonly，无互斥。
-      async get(_store: string, key: string) {
-        return values.get(key)
-      },
-      // 旧实现无事务直接 put；保留它，使「退回旧写法」时并发用例能暴露覆盖。
-      async put(_store: string, value: unknown, key: string) {
-        values.set(key, value)
-        writes.push(key)
-      },
-      transaction(_store: string, mode: string) {
-        if (mode !== 'readwrite') throw new Error(`unexpected transaction mode: ${mode}`)
-        transactionCount += 1
-
-        const previous = lockTail
-        let release!: () => void
-        lockTail = new Promise<void>((resolve) => {
-          release = resolve
-        })
-
-        let chain: Promise<unknown> = previous
-        const enqueue = <T>(operation: () => T | Promise<T>): Promise<T> => {
-          const result = chain.then(operation)
-          // 失败也不能卡住后续事务；错误由 result 自己抛给调用方。
-          chain = result.then(
-            () => undefined,
-            () => undefined,
-          )
-          return result
-        }
-
-        const store = {
-          get: (key: string) => enqueue(() => values.get(key)),
-          put: (value: unknown, key: string) =>
-            enqueue(() => {
-              values.set(key, value)
-              writes.push(key)
-            }),
-        }
-
-        return {
-          store,
-          get done() {
-            return chain.then(() => {
-              release()
-            })
-          },
-        }
-      },
-    }
-
-    return connection as unknown as IDBPDatabase
-  }
-
-  return {
-    values,
-    writes,
-    readwriteTransactions: () => transactionCount,
-    connect,
-  }
-}
-
-/**
- * 候选 key 工厂：两个调用都进入后才同时放行，确保两个标签都已通过快速路径
- * 检查（都看到空库）后才继续到「二次检查 + 写入」阶段。
- */
 function createGatedKeyFactory() {
   let calls = 0
   let releaseBoth!: () => void
@@ -108,115 +29,175 @@ function createGatedKeyFactory() {
     releaseBoth = resolve
   })
   const candidates: CryptoKey[] = []
-
   const generateKey = vi.fn(async () => {
     calls += 1
-    const candidate = keyOf(`candidate-${calls}`)
+    const candidate = await generateAes256Key({ extractable: false })
     candidates.push(candidate)
     if (calls === 2) releaseBoth()
     await bothRequested
     return candidate
   })
-
-  return { generateKey, candidates }
+  return { generateKey, candidates, calls: () => calls }
 }
 
-describe('getOrCreateStorageIdbKey：多标签首启只产生一把主密钥', () => {
-  it('两个标签并发首启 ⇒ 返回同一把 key，库里只有先提交的那把，后写者不覆盖', async () => {
-    const vault = createFakeVault()
-    const tabA = vault.connect()
-    const tabB = vault.connect()
+async function expectCode(promise: Promise<unknown>, code: string): Promise<void> {
+  try {
+    await promise
+    throw new Error('expected reject')
+  } catch (error) {
+    expect(isStorageError(error)).toBe(true)
+    if (isStorageError(error)) expect(error.code).toBe(code)
+  }
+}
+
+beforeEach(() => {
+  localStorage.clear()
+})
+
+describe('createStorageVault：新安装直接 non-extractable', () => {
+  it('生成不可导出根密钥（exportKey 失败），keyring 存 IDB、记录存 localStorage v2', async () => {
+    const vault = await createStorageVault(createFakeVault().connect())
+    const key = vault.keyring.currentKey()
+    expect(key.extractable).toBe(false)
+    await expect(globalThis.crypto.subtle.exportKey('raw', key)).rejects.toThrow()
+    expect(vault.getMigrationState().status).toBe('no-legacy')
+
+    await vault.set('WA__RSA_PRIVATE_KEY', 'pem-private')
+    const raw = localStorage.getItem('WA__RSA_PRIVATE_KEY')!
+    expect(raw.startsWith(STORAGE_RECORD_PREFIX)).toBe(true)
+    const record = parseRecord(raw)
+    expect(record.kid).toBe(vault.keyring.currentKid)
+    expect(record.ns).toBe(ENHANCED_STORAGE_NAMESPACE)
+    expect(raw).not.toContain('pem-private')
+    await expect(vault.get('WA__RSA_PRIVATE_KEY')).resolves.toBe('pem-private')
+  })
+
+  it('两个标签同时首启 ⇒ 只生成一把主密钥（IDB 事务二次检查 + CAS）', async () => {
+    const fake = createFakeVault()
     const { generateKey, candidates } = createGatedKeyFactory()
-
-    const [keyA, keyB] = await Promise.all([
-      getOrCreateStorageIdbKey(tabA, generateKey),
-      getOrCreateStorageIdbKey(tabB, generateKey),
+    const [tabA, tabB] = await Promise.all([
+      createStorageVault(fake.connect(), { generateKey }),
+      createStorageVault(fake.connect(), { generateKey }),
     ])
 
-    // 两个标签都先用自己预生成的候选尝试，但只有一个提交成功；双方都拿到它。
     expect(generateKey).toHaveBeenCalledTimes(2)
-    expect(candidates).toHaveLength(2)
-    expect(keyA).toBe(keyB)
-    expect(vault.values.get(KEY_ID)).toBe(keyA)
-    expect(vault.values.size).toBe(1)
-    // 只写一次（覆盖只会发生在无事务二次检查的旧实现上）——后到者丢弃自己的候选。
-    expect(vault.writes).toEqual([KEY_ID])
-    expect(candidates.filter((candidate) => candidate === keyA)).toHaveLength(1)
-    expect(vault.readwriteTransactions()).toBe(2)
+    expect(tabA.keyring.currentKid).toBe(tabB.keyring.currentKid)
+    expect(tabA.keyring.currentKey()).toBe(tabB.keyring.currentKey())
+    expect(fake.writes).toEqual([VAULT_KEYRING_KEY])
+    expect(fake.values.has(LEGACY_MASTER_KEY_ID)).toBe(false)
+    const persisted = fake.values.get(VAULT_KEYRING_KEY) as { keys: unknown[] }
+    expect(persisted.keys).toHaveLength(1)
+    expect(candidates.filter((candidate) => candidate === tabA.keyring.currentKey())).toHaveLength(
+      1,
+    )
+
+    await tabA.set('WA__REMEMBER', 'remember-from-a')
+    await expect(tabB.get('WA__REMEMBER')).resolves.toBe('remember-from-a')
+    await tabB.set('WA__RSA_PUBLIC_KEY', 'pub-from-b')
+    await expect(tabA.get('WA__RSA_PUBLIC_KEY')).resolves.toBe('pub-from-b')
   })
 
-  it('首次启动（无并发）⇒ 生成并持久化唯一 key，第二次调用复用同一 key', async () => {
-    const vault = createFakeVault()
-    const generateKey = vi.fn(async () => keyOf('first-key'))
+  it('两标签并发 rotate ⇒ 只产生一个新 generation，失败方采用 winner 的 kid', async () => {
+    const fake = createFakeVault()
+    const tabA = await createStorageVault(fake.connect())
+    const tabB = await createStorageVault(fake.connect())
+    await tabA.set('WA__RSA_PRIVATE_KEY', 'pem')
+    const oldKid = tabA.keyring.currentKid
 
-    const first = await getOrCreateStorageIdbKey(vault.connect(), generateKey)
-    const second = await getOrCreateStorageIdbKey(vault.connect(), generateKey)
+    const [ra, rb] = await Promise.all([tabA.rotate(), tabB.rotate()])
+    expect([ra.rotated, rb.rotated].filter(Boolean)).toHaveLength(1)
+    expect(ra.kid).toBe(rb.kid)
+    expect(ra.kid).not.toBe(oldKid)
+    const persisted = fake.values.get(VAULT_KEYRING_KEY) as {
+      currentKid: string
+      keys: unknown[]
+      nextGeneration: number
+    }
+    expect(persisted.currentKid).toBe(ra.kid)
+    expect(persisted.keys).toHaveLength(2)
+    expect(persisted.nextGeneration).toBe(3)
 
-    expect(first).toBe(second)
-    expect(generateKey).toHaveBeenCalledTimes(1)
-    expect(vault.values.get(KEY_ID)).toBe(first)
-    expect(vault.writes).toEqual([KEY_ID])
-    expect(vault.readwriteTransactions()).toBe(1)
+    // winner re-encrypted the record; both tabs read it and converge on the new key
+    expect(parseRecord(localStorage.getItem('WA__RSA_PRIVATE_KEY')!).kid).toBe(ra.kid)
+    await expect(tabA.get('WA__RSA_PRIVATE_KEY')).resolves.toBe('pem')
+    await expect(tabB.get('WA__RSA_PRIVATE_KEY')).resolves.toBe('pem')
+    await expect(tabB.keyring.resolveKey(oldKid)).resolves.toBeDefined()
+  })
+})
+
+describe('createStorageVault：旧 extractable 安装迁移', () => {
+  it('旧 aes-gcm-master 值 → 新 non-extractable v2 → 旧 key 删除；值保持可读', async () => {
+    const legacyKey = await generateAes256Key({ extractable: true })
+    expect(legacyKey.extractable).toBe(true)
+    localStorage.setItem('WA__RSA_PRIVATE_KEY', await encodeLegacyValue(legacyKey, 'pem-private'))
+    localStorage.setItem('WA__RSA_PUBLIC_KEY', await encodeLegacyValue(legacyKey, 'pem-public'))
+    localStorage.setItem('WA__REMEMBER', await encodeLegacyValue(legacyKey, 'remember-json'))
+    localStorage.setItem('WA__LOCALE', 'zh_CN') // unrelated plaintext
+    const fake = createFakeVault({ [LEGACY_MASTER_KEY_ID]: legacyKey })
+
+    const vault = await createStorageVault(fake.connect())
+    const state = vault.getMigrationState()
+    expect(state.status).toBe('complete')
+    expect(state.migrated.sort()).toEqual(
+      ['WA__RSA_PUBLIC_KEY', 'WA__RSA_PRIVATE_KEY', 'WA__REMEMBER'].sort(),
+    )
+    expect(state.legacyKeyRetired).toBe(true)
+    expect(fake.values.has(LEGACY_MASTER_KEY_ID)).toBe(false)
+    expect(fake.deletes).toContain(LEGACY_MASTER_KEY_ID)
+
+    const newKey = vault.keyring.currentKey()
+    expect(newKey).not.toBe(legacyKey)
+    expect(newKey.extractable).toBe(false)
+    await expect(globalThis.crypto.subtle.exportKey('raw', newKey)).rejects.toThrow()
+
+    for (const key of ['WA__RSA_PUBLIC_KEY', 'WA__RSA_PRIVATE_KEY', 'WA__REMEMBER']) {
+      expect(localStorage.getItem(key)!.startsWith(STORAGE_RECORD_PREFIX)).toBe(true)
+    }
+    await expect(vault.get('WA__RSA_PRIVATE_KEY')).resolves.toBe('pem-private')
+    await expect(vault.get('WA__RSA_PUBLIC_KEY')).resolves.toBe('pem-public')
+    await expect(vault.get('WA__REMEMBER')).resolves.toBe('remember-json')
+    expect(localStorage.getItem('WA__LOCALE')).toBe('zh_CN')
   })
 
-  it('旧数据兼容：库里已有旧 key ⇒ 并发两个标签都原样返回它，不生成、不覆盖、不开写事务', async () => {
-    const vault = createFakeVault()
-    const legacyKey = keyOf('legacy-master-key')
-    vault.values.set(KEY_ID, legacyKey)
-    const generateKey = vi.fn(async () => keyOf('must-not-be-used'))
+  it('迁移失败 ⇒ 旧 key 保留（双读）、好值已 v2、坏值抛错；修复后重试幂等完成', async () => {
+    const legacyKey = await generateAes256Key({ extractable: true })
+    localStorage.setItem('WA__RSA_PUBLIC_KEY', await encodeLegacyValue(legacyKey, 'pem-public'))
+    localStorage.setItem('WA__RSA_PRIVATE_KEY', 'AAAA-broken-legacy')
+    const fake = createFakeVault({ [LEGACY_MASTER_KEY_ID]: legacyKey })
 
-    const [keyA, keyB] = await Promise.all([
-      getOrCreateStorageIdbKey(vault.connect(), generateKey),
-      getOrCreateStorageIdbKey(vault.connect(), generateKey),
-    ])
+    const vault = await createStorageVault(fake.connect())
+    const failedState = vault.getMigrationState()
+    expect(failedState.status).toBe('failed')
+    expect(failedState.legacyKeyRetired).toBe(false)
+    expect(failedState.failed).toEqual(['WA__RSA_PRIVATE_KEY'])
+    expect(fake.values.has(LEGACY_MASTER_KEY_ID)).toBe(true)
+    await expect(vault.get('WA__RSA_PUBLIC_KEY')).resolves.toBe('pem-public')
+    await expectCode(vault.get('WA__RSA_PRIVATE_KEY'), 'corrupt')
 
-    expect(keyA).toBe(legacyKey)
-    expect(keyB).toBe(legacyKey)
-    expect(generateKey).not.toHaveBeenCalled()
-    expect(vault.values.get(KEY_ID)).toBe(legacyKey)
-    expect(vault.writes).toEqual([])
-    expect(vault.readwriteTransactions()).toBe(0)
+    // fix the bad legacy value, then retry; old key removed only after full verification
+    localStorage.setItem('WA__RSA_PRIVATE_KEY', await encodeLegacyValue(legacyKey, 'pem-private'))
+    const retried = await vault.migrateLegacy()
+    expect(retried.status).toBe('complete')
+    expect(retried.legacyKeyRetired).toBe(true)
+    expect(fake.values.has(LEGACY_MASTER_KEY_ID)).toBe(false)
+    await expect(vault.get('WA__RSA_PRIVATE_KEY')).resolves.toBe('pem-private')
   })
 
-  it('候选已生成但写入失败 ⇒ reject，不把未落库的候选当主密钥返回', async () => {
-    const candidate = keyOf('orphan-candidate')
-    const quotaError = new Error('QuotaExceededError')
-    const failingDb = {
-      get: async () => undefined,
-      transaction: () => ({
-        store: {
-          get: async () => undefined,
-          put: async () => {
-            throw quotaError
-          },
-        },
-        done: Promise.resolve(),
-      }),
-    } as unknown as IDBPDatabase
-
-    const generateKey = vi.fn(async () => candidate)
-
-    await expect(getOrCreateStorageIdbKey(failingDb, generateKey)).rejects.toBe(quotaError)
-  })
-
-  it('二次检查发现前一个标签已写入（即使快速路径曾读空）⇒ 复用已存 key，不覆盖', async () => {
-    // 直接模拟：快速路径 get 返回 undefined，但事务内 get 已能看到 key。
-    const storedKey = keyOf('winner-key')
-    const db = {
-      get: async () => undefined,
-      transaction: () => ({
-        store: {
-          get: async () => storedKey,
-          put: async () => {
-            throw new Error('must not overwrite an existing key')
-          },
-        },
-        done: Promise.resolve(),
-      }),
-    } as unknown as IDBPDatabase
-    const generateKey = vi.fn(async () => keyOf('loser-candidate'))
-
-    await expect(getOrCreateStorageIdbKey(db, generateKey)).resolves.toBe(storedKey)
-    expect(generateKey).toHaveBeenCalledTimes(1)
+  it('createIdbKeyringPort.replace 是 revision CAS（旧 revision 拒绝）', async () => {
+    const fake = createFakeVault()
+    const vault = await createStorageVault(fake.connect())
+    const port = createIdbKeyringPort(fake.connect())
+    const state = (await port.load())!
+    expect(state.revision).toBe(1)
+    const next = {
+      ...state,
+      revision: state.revision + 1,
+      nextGeneration: state.nextGeneration + 1,
+    }
+    expect(await port.replace(0, next)).toBe(false)
+    expect(await port.replace(1, next)).toBe(true)
+    expect(await port.replace(1, { ...next, revision: 3 })).toBe(false)
+    expect((await port.load())?.revision).toBe(2)
+    void vault
   })
 })

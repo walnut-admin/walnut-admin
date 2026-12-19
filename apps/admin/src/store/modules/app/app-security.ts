@@ -65,6 +65,8 @@ export function hydrateAppSecurityStorage() {
       onMigrated: () => setSessionMarker(true),
     })
 
+    // RSA 两字段经 `enhancedAesGcmLocalStorage(true)` 落到 storage-sdk Web vault：新装 non-extractable
+    // keyring + v2；旧装首读把 `aes-gcm-master` 密文迁移成 v2 并删旧 key。PEM 形状 / 30 天 TTL / 字段名不变。
     ;[clientRsaPubKeyStorage, clientRsaPrivKeyStorage, sessionKeyStorage] = await Promise.all([
       useAppStorageAsync(AppConstPersistKey.RSA_PUBLIC_KEY, '', {
         expire: 30 * 24 * 60 * 60 * 1000,

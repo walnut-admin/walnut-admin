@@ -402,6 +402,15 @@ describe('tags —— 形态 / 平台一致 / 三轴覆盖 / 三轴取值 / 反�
     ).toContain('platform-tag-matches-dir')
   })
 
+  it('platform-any 目录组容器下的嵌套子包（sdk/storage）同样要求 platform-any', () => {
+    expect(
+      rulesOf(fixture('packages/platform-any/sdk/storage', ['kind-lib', 'platform-any'])),
+    ).toEqual([])
+    expect(
+      rulesOf(fixture('packages/platform-any/sdk/storage', ['kind-lib', 'platform-web'])),
+    ).toContain('platform-tag-matches-dir')
+  })
+
   it('platform-web 目录下的包必须同时含 kind-lib 与 platform-web（漏 kind-lib 也要报）', () => {
     expect(rulesOf(fixture('packages/platform-web/ui/base', ['kind-lib', 'platform-web']))).toEqual(
       [],

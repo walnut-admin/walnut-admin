@@ -159,6 +159,10 @@ const config: KnipConfig = {
     'packages/platform-any/sdk/crypto': {
       project: ['src/**/*.ts'],
     },
+    // 本地加密存储 SDK（纯 source-first；平台能力走注入端口，不碰 DOM / wx）。
+    'packages/platform-any/sdk/storage': {
+      project: ['src/**/*.ts'],
+    },
     // 纯 `.ts`（WithValue 的 `.tsx` 已于 删除）：不写 `entry`，
     // `./valueCodec` 与 `./*` 两个 exports 会按 client / http 口径推导公共面。
     'packages/platform-web/hoc': {
