@@ -179,7 +179,7 @@ WXS 运行在视图层，用于模板内的少量数据处理与事件响应；�
 但小程序**没有标准 WebCrypto**：官方 API 面只有 `wx.getRandomValues` 这一条密码学随机数接口，
 没有 `crypto.subtle` 的等价物；`@wevu/web-apis` 也不注入 WebCrypto。本仓因此在小程序侧手写了
 `apps/miniapp/src/utils/hmac-sha256.ts`（纯 JS SHA-256/HMAC，仅依赖 `Uint8Array`/`DataView`），
-并在 `apps/miniapp/src/api/wechat-sign.ts` 用它做 per-session 签名。这是「纯 JS 密码学在小程序
+并在 `旧 wechat-sign 兼容模块（Round7 已删除）` 用它做 per-session 签名。这是「纯 JS 密码学在小程序
 可行」的先例，但 HMAC-SHA256 的复杂度与 PAKE 完全不是一个量级。
 
 存储方面：`wx.setStorage` 是应用沙箱内的本地存储，**不是加密存储**，也没有 Keychain 等价物。
@@ -1095,7 +1095,7 @@ realm 判定统一收口，**不得在旧接缝上新增第三处 realm 比较**
 - `apps/miniapp/src/api/auth.ts`（OPAQUE 运行期探测、登录流程、记住我只存用户名）
 - `apps/miniapp/src/utils/hmac-sha256.ts`（纯 JS HMAC 先例）
 - `apps/miniapp/src/api/device.ts`（设备登记）
-- `apps/miniapp/src/api/wechat-sign.ts`（per-session signKey）
+- `旧 wechat-sign 兼容模块（Round7 已删除）`（per-session signKey）
 - `apps/miniapp/scripts/check-main-package-size.ts`（主包 2MB 门禁）
 - `apps/docs/src/zh-CN/content/industry-research/miniapp-login-research.md`（WXWebAssembly 实测与工作量）
 - `apps/docs/src/zh-CN/content/plans/auth-app-realm-otp-plan.md`（B2–B4 计划、§9 密码方案）

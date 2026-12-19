@@ -17,7 +17,7 @@ import {
 } from './storage-crypto'
 
 const ACCESS_KEY = 'WALNUT_MINI_ACCESS_TOKEN'
-const SIGN_KEY = 'WALNUT_MINI_SIGN_KEY'
+const EXTRA_KEY = 'WALNUT_MINI_EXTRA_CREDENTIAL'
 const REFRESH_KEY = 'WALNUT_MINI_REFRESH_TOKEN'
 const LEGACY_KEY = Uint8Array.from({ length: 32 }, (_, index) => index + 1)
 const LEGACY_KEY_HEX = Array.from(LEGACY_KEY, (byte) => byte.toString(16).padStart(2, '0')).join('')
@@ -657,7 +657,7 @@ describe('kid 轮换接线：reencryptAll / rotateKeys / 到期触发 / closeMem
     const mem = createMemoryStorage({
       [ACCESS_KEY]: '{"accessToken":"at-1"}',
       [REFRESH_KEY]: 'rt-1',
-      [SIGN_KEY]: '{"signKey":"sk","signKeyId":"id","expiresAt":1}',
+      [EXTRA_KEY]: 'extra-credential-value',
     })
     const fake = createFakeHost()
     const vault = createStorageVault(fake.host)
@@ -668,7 +668,7 @@ describe('kid 轮换接线：reencryptAll / rotateKeys / 到期触发 / closeMem
   it('rotateKeys：轮换 → 重加密全部凭据 → 全部成功才退役旧 generation', async () => {
     const { mem, fake, vault, encrypted } = seedCredentials()
     await expect(vault.prepare()).resolves.toBe(true)
-    expect(encrypted.migrateLegacyKeys([ACCESS_KEY, REFRESH_KEY, SIGN_KEY])).toEqual({
+    expect(encrypted.migrateLegacyKeys([ACCESS_KEY, REFRESH_KEY, EXTRA_KEY])).toEqual({
       migrated: 3,
       failed: 0,
       missing: 0,
@@ -676,7 +676,7 @@ describe('kid 轮换接线：reencryptAll / rotateKeys / 到期触发 / closeMem
     const oldKid = vault.currentKid()!
     const oldRecord = mem.map.get(ACCESS_KEY)!
 
-    const result = await encrypted.rotateKeys([ACCESS_KEY, REFRESH_KEY, SIGN_KEY])
+    const result = await encrypted.rotateKeys([ACCESS_KEY, REFRESH_KEY, EXTRA_KEY])
     expect(result).toMatchObject({
       rotated: true,
       reencrypted: 3,
@@ -688,7 +688,7 @@ describe('kid 轮换接线：reencryptAll / rotateKeys / 到期触发 / closeMem
     })
     const newKid = vault.currentKid()!
     expect(newKid).not.toBe(oldKid)
-    for (const key of [ACCESS_KEY, REFRESH_KEY, SIGN_KEY]) {
+    for (const key of [ACCESS_KEY, REFRESH_KEY, EXTRA_KEY]) {
       expect(parseRecord(mem.map.get(key)!).kid).toBe(newKid)
     }
     // 旧 generation 已退役：keyring 只剩当前 key；旧 kid 密文 fail-closed。
@@ -699,10 +699,10 @@ describe('kid 轮换接线：reencryptAll / rotateKeys / 到期触发 / closeMem
     expect(vault.decrypt(ACCESS_KEY, oldRecord)).toBeNull()
     expect(encrypted.getItem(ACCESS_KEY)).toBe('{"accessToken":"at-1"}')
     expect(encrypted.getItem(REFRESH_KEY)).toBe('rt-1')
-    expect(parseRecord(mem.map.get(SIGN_KEY)!).kid).toBe(newKid)
+    expect(parseRecord(mem.map.get(EXTRA_KEY)!).kid).toBe(newKid)
 
     // 幂等：再次 reencryptAll 全部 alreadyCurrent；不写记录、不退役。
-    expect(encrypted.reencryptAll([ACCESS_KEY, REFRESH_KEY, SIGN_KEY])).toEqual({
+    expect(encrypted.reencryptAll([ACCESS_KEY, REFRESH_KEY, EXTRA_KEY])).toEqual({
       reencrypted: 0,
       alreadyCurrent: 3,
       failed: 0,
@@ -713,14 +713,14 @@ describe('kid 轮换接线：reencryptAll / rotateKeys / 到期触发 / closeMem
   it('rotateKeys 重加密任一失败 → 保留旧 generation 供双读，修复后可重试并退役', async () => {
     const { mem, fake, vault, encrypted } = seedCredentials()
     await expect(vault.prepare()).resolves.toBe(true)
-    encrypted.migrateLegacyKeys([ACCESS_KEY, REFRESH_KEY, SIGN_KEY])
+    encrypted.migrateLegacyKeys([ACCESS_KEY, REFRESH_KEY, EXTRA_KEY])
     const oldKid = vault.currentKid()!
     const oldRecord = mem.map.get(ACCESS_KEY)!
-    const signRaw = mem.map.get(SIGN_KEY)!
+    const signRaw = mem.map.get(EXTRA_KEY)!
     // 破坏 SIGN 记录使其无法解密（parse version 错）。
-    mem.map.set(SIGN_KEY, signRaw.replace('"v":2', '"v":3'))
+    mem.map.set(EXTRA_KEY, signRaw.replace('"v":2', '"v":3'))
 
-    const result = await encrypted.rotateKeys([ACCESS_KEY, REFRESH_KEY, SIGN_KEY])
+    const result = await encrypted.rotateKeys([ACCESS_KEY, REFRESH_KEY, EXTRA_KEY])
     expect(result).toMatchObject({
       rotated: true,
       reencrypted: 2,
@@ -736,8 +736,8 @@ describe('kid 轮换接线：reencryptAll / rotateKeys / 到期触发 / closeMem
     expect(parseRecord(mem.map.get(REFRESH_KEY)!).kid).toBe(vault.currentKid())
 
     // 修复损坏记录（原 old-kid 密文）→ 重跑 reencryptAll 成功，再显式退役。
-    mem.map.set(SIGN_KEY, signRaw)
-    expect(encrypted.reencryptAll([ACCESS_KEY, REFRESH_KEY, SIGN_KEY])).toMatchObject({
+    mem.map.set(EXTRA_KEY, signRaw)
+    expect(encrypted.reencryptAll([ACCESS_KEY, REFRESH_KEY, EXTRA_KEY])).toMatchObject({
       failed: 0,
       alreadyCurrent: 2,
       reencrypted: 1,
@@ -749,7 +749,7 @@ describe('kid 轮换接线：reencryptAll / rotateKeys / 到期触发 / closeMem
   it('rotateStorageVaultIfDue：未到期不轮换；到期后轮换 + 重加密 + 退役（默认 30 天策略）', async () => {
     const { vault, encrypted, mem } = seedCredentials()
     await expect(vault.prepare()).resolves.toBe(true)
-    encrypted.migrateLegacyKeys([ACCESS_KEY, REFRESH_KEY, SIGN_KEY])
+    encrypted.migrateLegacyKeys([ACCESS_KEY, REFRESH_KEY, EXTRA_KEY])
     const oldKid = vault.currentKid()!
 
     await expect(
@@ -757,7 +757,7 @@ describe('kid 轮换接线：reencryptAll / rotateKeys / 到期触发 / closeMem
         vault,
         encrypted,
         now: Date.now(),
-        keys: [ACCESS_KEY, REFRESH_KEY, SIGN_KEY],
+        keys: [ACCESS_KEY, REFRESH_KEY, EXTRA_KEY],
       }),
     ).resolves.toBeNull()
     expect(vault.currentKid()).toBe(oldKid)
@@ -769,7 +769,7 @@ describe('kid 轮换接线：reencryptAll / rotateKeys / 到期触发 / closeMem
       vault,
       encrypted,
       now: dueAt,
-      keys: [ACCESS_KEY, REFRESH_KEY, SIGN_KEY],
+      keys: [ACCESS_KEY, REFRESH_KEY, EXTRA_KEY],
     })
     expect(result).toMatchObject({ rotated: true, reencrypted: 3, failed: 0, retired: 1 })
     expect(vault.currentKid()).not.toBe(oldKid)
@@ -891,17 +891,17 @@ describe('createStorageVault：旧 v1 双读与迁移', () => {
     const mem = createMemoryStorage({
       [ACCESS_KEY]: v1Value('at-v1'),
       [REFRESH_KEY]: 'rt-plain',
-      [SIGN_KEY]: '{"signKey":"sk","signKeyId":"id","expiresAt":1}',
+      [EXTRA_KEY]: 'extra-credential-value',
     })
     const vault = createStorageVault(fake.host)
     await expect(vault.prepare()).resolves.toBe(true)
     const encrypted = createEncryptedStorage(mem.storage, vault)
     // 先把 SIGN 写成 v2，验证已迁移的也算 OK。
-    encrypted.setItem(SIGN_KEY, '{"signKey":"sk","signKeyId":"id","expiresAt":1}')
+    encrypted.setItem(EXTRA_KEY, 'extra-credential-value')
 
-    const result = encrypted.migrateLegacyKeys([ACCESS_KEY, REFRESH_KEY, SIGN_KEY, 'MISSING_KEY'])
+    const result = encrypted.migrateLegacyKeys([ACCESS_KEY, REFRESH_KEY, EXTRA_KEY, 'MISSING_KEY'])
     expect(result).toEqual({ migrated: 3, failed: 0, missing: 1 })
-    for (const key of [ACCESS_KEY, REFRESH_KEY, SIGN_KEY]) {
+    for (const key of [ACCESS_KEY, REFRESH_KEY, EXTRA_KEY]) {
       expect(mem.map.get(key)?.startsWith('walnut-storage:v2:')).toBe(true)
     }
     expect(encrypted.getItem(ACCESS_KEY)).toBe('at-v1')

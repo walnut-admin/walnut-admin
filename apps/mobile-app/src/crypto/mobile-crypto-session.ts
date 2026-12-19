@@ -73,7 +73,6 @@ const HANDSHAKE_PATHS: ReadonlySet<string> = new Set([
   SecurityRoutes.SIGN_CHALLENGE,
   SecurityRoutes.SIGN_INITIAL,
   SecurityRoutes.SIGN_AES_KEY,
-  SecurityRoutes.SIGN_MINIAPP_KEY,
 ])
 
 interface SignChallengeResponse {

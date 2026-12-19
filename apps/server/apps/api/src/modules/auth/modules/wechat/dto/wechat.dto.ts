@@ -194,31 +194,6 @@ export class AuthWechatLoginResponseDTO {
     swaggerOptions: { required: false, title: 'client type' },
   })
   clientType?: IWalnutAdminClientType
-
-  @WalnutAdminDecoratorFieldString({
-    validateOptions: { optional: true },
-    transformOptions: RESPONSE_STRING_TRANSFORM,
-    swaggerOptions: {
-      required: false,
-      title: 'miniapp sign key',
-      description:
-        'Per-session HMAC key for X-Sign. Server stores no plaintext key (derived from the session key hash).',
-    },
-  })
-  signKey?: string
-
-  @WalnutAdminDecoratorFieldString({
-    validateOptions: { optional: true },
-    transformOptions: RESPONSE_STRING_TRANSFORM,
-    swaggerOptions: { required: false, title: 'sign key id (X-Sign-Key-Id)' },
-  })
-  signKeyId?: string
-
-  @WalnutAdminDecoratorFieldNumber({
-    validateOptions: { optional: true },
-    swaggerOptions: { required: false, title: 'sign key expiry (epoch ms)' },
-  })
-  signKeyExpiresAt?: number
 }
 
 /** `/auth/wechat/status` 与 bind 的响应（只回掩码） */
@@ -262,26 +237,4 @@ export class AuthWechatStatusResponseDTO {
     swaggerOptions: { required: false, title: 'first binding time (ISO string)', nullable: true },
   })
   boundAt: string | null
-}
-
-/** `POST /security/sign/miniapp/key` 响应 */
-export class AuthMiniAppSignKeyResponseDTO {
-  constructor(partial: Partial<AuthMiniAppSignKeyResponseDTO>) {
-    Object.assign(this, partial)
-  }
-
-  @WalnutAdminDecoratorFieldString({
-    swaggerOptions: { title: 'miniapp sign key (HMAC key, store it with the session)' },
-  })
-  signKey: string
-
-  @WalnutAdminDecoratorFieldString({
-    swaggerOptions: { title: 'sign key id (X-Sign-Key-Id)' },
-  })
-  signKeyId: string
-
-  @WalnutAdminDecoratorFieldNumber({
-    swaggerOptions: { title: 'expiry (epoch ms)' },
-  })
-  expiresAt: number
 }

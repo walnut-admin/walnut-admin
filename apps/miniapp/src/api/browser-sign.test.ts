@@ -237,14 +237,3 @@ describe('generateMiniAppSignNonce', () => {
     expect(first).not.toBe(second)
   })
 })
-
-describe('wechat-sign 兼容导出（旧模块名不再含 signKey 路径）', () => {
-  it('不再导出 ensureSignKey / SIGN_KEY_*；旧 wechat-sign 导出等于 browser-sign', async () => {
-    const legacy = await import('./wechat-sign')
-    expect(legacy.buildMiniAppSignHeaders).toBe(buildMiniAppSignHeaders)
-    expect(legacy.buildMiniAppSignRaw).toBe(buildMiniAppSignRaw)
-    expect('ensureSignKey' in legacy).toBe(false)
-    expect('SIGN_KEY_EXPIRY_SKEW_MS' in legacy).toBe(false)
-    expect('requestSignKeyCredentials' in legacy).toBe(false)
-  })
-})

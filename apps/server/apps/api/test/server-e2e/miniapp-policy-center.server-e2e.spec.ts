@@ -555,8 +555,8 @@ describe('server-e2e：miniapp auth / Policy Center API / origin guard（真实�
 
       const session = await loginMiniWithOpaque(mini, appUser!.userName, appUser!.password)
       mini.setSession(session)
-      const keys = await mini.issueSignKey()
-      expect(keys.signKeyId.length).toBeGreaterThan(0)
+      const handshake = await mini.ensureSignHandshake()
+      expect(handshake.aesKey.length).toBeGreaterThan(0)
 
       const status = await mini.signed('GET', '/auth/opaque/user/status')
       expectCode(status, CODE.SUCCESS, 'miniapp signed opaque status')
@@ -576,7 +576,7 @@ describe('server-e2e：miniapp auth / Policy Center API / origin guard（真实�
         // 若上一用例因顺序独立执行：重新登录
         const fresh = await loginMiniWithOpaque(mini, appUser!.userName, appUser!.password)
         mini.setSession(fresh)
-        await mini.issueSignKey()
+        await mini.ensureSignHandshake()
       }
       const current = mini.currentSession!
       await pg.query(

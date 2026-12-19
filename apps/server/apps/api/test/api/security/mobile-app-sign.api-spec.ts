@@ -368,16 +368,16 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
     }
   })
 
-  it('旧 native signKey 拒绝：/security/sign/miniapp/key → 40122（不再签发）；v1 信封 / X-Sign-Key-Id / X-Sign-Mode → 40112', async () => {
+  it('旧 native signKey 彻底删除：/security/sign/miniapp/key → 40400（路由不存在）；v1 信封 / X-Sign-Key-Id / X-Sign-Mode → 40112', async () => {
     expect(session, '登录用例必须先通过').not.toBeNull()
 
     const retired = await mobileRequest('POST', '/security/sign/miniapp/key', undefined, {
       authorization: `Bearer ${session!.accessToken}`,
     })
-    expect(bodyOf(retired).code, 'retired native signKey endpoint').toBe(
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
+    // 路由 / controller 已删除（不再是 40122 的保留端点）：全局异常壳 → 40400（NOT_FOUND）。
+    expect(bodyOf(retired).code, 'removed native signKey endpoint').toBe(
+      WalnutAdminConstAppResponseCode.NOT_FOUND,
     )
-    expect((bodyOf(retired).data ?? null) as unknown).toBeNull()
 
     // 旧 v1 信封：v1.<kid>.<hmac>（HMAC 用旧 signKey 口径的任意 key；服务端应在格式闸拒绝）
     const timestamp = Date.now()

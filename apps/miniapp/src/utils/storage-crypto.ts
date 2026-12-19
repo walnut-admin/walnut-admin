@@ -31,7 +31,7 @@ import { wxStorage } from './storage'
  * 且**不删除**旧值（恢复后下次读取重试）；新写只写 v2，永不写明文。同步 API 用纯 JS AES-GCM
  * （支持 AAD）；storage-sdk `sealRecord`/`openRecord`（Promise）仅测试互操作对拍。
  * 密钥边界不变：raw key / 密文同在小程序沙箱（文件 + wx storage），防「只拿到 storage 快照」，
- * 不是 OS Keystore 级隔离；存储键语义（AT / RT / signKey）不变。
+ * 不是 OS Keystore 级隔离；存储键语义（AT / RT / 设备 RSA）不变。
  */
 
 export const ENCRYPTED_VALUE_PREFIX = 'WALNUT_MINI_ENC_V1:'
@@ -58,18 +58,14 @@ export const VAULT_KEY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
  */
 export const DEVICE_RSA_STORAGE_KEY = 'WALNUT_MINI_DEVICE_RSA_KEY'
 
-/** 旧 per-session signKey 槽（Round6 起退役）：只用于旧装清理；不再读取 / 不再签发。 */
-export const LEGACY_SIGN_KEY_STORAGE_KEY = 'WALNUT_MINI_SIGN_KEY'
-
 /**
- * 凭据存储中会被加密的键（`api/auth-token.ts` 的 ACCESS / REFRESH、设备 RSA 记录、旧 signKey
- * 清理槽）一致。轮换重加密只碰这些键，不枚举 / 改写其它 storage 条目。
+ * 凭据存储中会被加密的键（`api/auth-token.ts` 的 ACCESS / REFRESH、设备 RSA 记录）。
+ * 轮换重加密只碰这些键，不枚举 / 改写其它 storage 条目。
  */
 export const MINIAPP_CREDENTIAL_STORAGE_KEYS = [
   WalnutAdminConstAppTokenKey.ACCESS,
   WalnutAdminConstAppTokenKey.REFRESH,
   DEVICE_RSA_STORAGE_KEY,
-  LEGACY_SIGN_KEY_STORAGE_KEY,
 ] as const
 
 export interface KeyringRecoveryRecord {
@@ -1411,7 +1407,7 @@ export function prepareStorageVault(): Promise<boolean> {
   return getStorageVault().prepare()
 }
 
-/** 凭据存储用的加密适配层（AT / RT / signKey；deviceId 等非敏感项仍走明文 wxStorage）。 */
+/** 凭据存储用的加密适配层（AT / RT / 设备 RSA；deviceId 等非敏感项仍走明文 wxStorage）。 */
 export const wxEncryptedStorage: EncryptedStorage = createEncryptedStorage(
   wxStorage,
   getStorageVault(),

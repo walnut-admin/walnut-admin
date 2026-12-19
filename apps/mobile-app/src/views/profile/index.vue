@@ -382,8 +382,8 @@ onMounted(() => {
       </div>
 
       <p class="security-note">
-        指纹解锁只保护「进入 App」这一步（本机 UX 门禁），不替代服务端认证；
-        AT/RT/sessionKey/signKey 仍在原安全存储中，不绑定生物识别。请妥善保留验证码 / 密码登录方式。
+        指纹解锁只保护「进入 App」这一步（本机 UX 门禁），不替代服务端认证； AT/RT/sessionKey
+        仍在原安全存储中，不绑定生物识别。请妥善保留验证码 / 密码登录方式。
       </p>
     </section>
   </main>

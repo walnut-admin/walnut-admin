@@ -133,9 +133,6 @@ export * from './modules/shared/shared.service'
 export * from './modules/shared/welcome/welcome.module'
 export * from './modules/shared/welcome/welcome.service'
 
-// 小程序 per-session 签名密钥（SignGuard native 分支 / 登录签发 / 换绑撤销）
-export * from './modules/sign/index'
-
 export * from './modules/signout/signout.module'
 export * from './modules/signout/signout.service'
 

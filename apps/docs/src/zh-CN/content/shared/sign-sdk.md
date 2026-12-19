@@ -98,9 +98,9 @@ const syncHeaders = buildNativeSignHeadersSync({
 })
 ```
 
-mobile-app 的 `apps/mobile-app/src/http/sign.ts` 保留既有导出名并 re-export SDK（`fetch-client` 调用点不变）；
-miniapp 的 `apps/miniapp/src/api/wechat-sign.ts` 只保留 `ensureSignKey` 单飞 / 加密存储 / 40122 包装，
-签名头与 raw 走 SDK 同步入口；两端的 `hmac-sha256.ts` 均改为 SDK 的兼容 re-export，不再维护重复实现。
+mobile-app 的浏览器式签名在 `apps/mobile-app/src/crypto/sign-engine.ts`（`http/fetch-client.ts` 调用），
+miniapp 的浏览器式签名在 `apps/miniapp/src/api/browser-sign.ts`，设备 RSA/握手在 `apps/miniapp/src/api/sign-handshake.ts`；
+Round7 已删除两端旧 signKey 兼容入口（`http/sign.ts` / `wechat-sign.ts`）。两端不再维护重复 HMAC 实现，统一走 SDK。
 
 ### 浏览器 / admin
 

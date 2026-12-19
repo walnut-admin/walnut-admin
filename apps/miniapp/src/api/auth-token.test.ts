@@ -17,7 +17,6 @@ import {
   getRememberedUserName,
   isCurrentSessionRoot,
   isRootAccessToken,
-  LEGACY_SIGN_KEY_STORAGE_KEY,
   REMEMBER_USERNAME_KEY,
   setAuthSession,
   setDeviceId,
@@ -181,19 +180,6 @@ describe('authTokenStore（wx storage key 用 contract 常量）', () => {
     })
   })
 
-  it('clear 一并删除旧 signKey 残留槽（不再读写该槽）', () => {
-    const storage = createMemoryStorage({
-      [LEGACY_SIGN_KEY_STORAGE_KEY]: JSON.stringify({ signKey: 'old-key', signKeyId: 'k' }),
-    })
-    const store = createAuthTokenStore(storage)
-    store.set({ accessToken: 'at', sessionKey: 'sk', userName: 'admin' })
-
-    store.clear()
-
-    expect(storage.map.has(WalnutAdminConstAppTokenKey.ACCESS)).toBe(false)
-    expect(storage.map.has(LEGACY_SIGN_KEY_STORAGE_KEY)).toBe(false)
-  })
-
   it('写失败时内存态优先，且显式清掉旧持久化会话（重启后不复活旧账号）', () => {
     const storage = createFailingWriteStorage({
       [WalnutAdminConstAppTokenKey.ACCESS]: JSON.stringify({
@@ -216,7 +202,7 @@ describe('authTokenStore（wx storage key 用 contract 常量）', () => {
     expect(createAuthTokenStore(storage).get()).toBeNull()
   })
 
-  it('login 模式 replacePersisted：写失败前先清旧 ACCESS / RT / 旧 signKey，模拟重启读不到旧会话', () => {
+  it('login 模式 replacePersisted：写失败前先清旧 ACCESS / RT，模拟重启读不到旧会话', () => {
     const storage = createFailingWriteStorage({
       [WalnutAdminConstAppTokenKey.ACCESS]: JSON.stringify({
         accessToken: 'old-at',
@@ -224,11 +210,6 @@ describe('authTokenStore（wx storage key 用 contract 常量）', () => {
         userName: 'old-user',
       }),
       [WalnutAdminConstAppTokenKey.REFRESH]: 'old-rt',
-      [LEGACY_SIGN_KEY_STORAGE_KEY]: JSON.stringify({
-        signKey: 'old-key',
-        signKeyId: 'old-id',
-        expiresAt: 1,
-      }),
     })
     const tokenStore = createAuthTokenStore(storage)
     const credentialStore = createAuthCredentialStore(storage)
@@ -243,7 +224,6 @@ describe('authTokenStore（wx storage key 用 contract 常量）', () => {
     expect(tokenStore.get()?.accessToken).toBe('new-at')
     expect(storage.map.has(WalnutAdminConstAppTokenKey.ACCESS)).toBe(false)
     expect(storage.map.has(WalnutAdminConstAppTokenKey.REFRESH)).toBe(false)
-    expect(storage.map.has(LEGACY_SIGN_KEY_STORAGE_KEY)).toBe(false)
 
     // 模拟重启：内存态丢失，新 store 从同一 storage 读不到旧会话。
     expect(createAuthTokenStore(storage).get()).toBeNull()
@@ -366,16 +346,6 @@ describe('authCredentialStore（RT / deviceId 独立于 AT）', () => {
       expect(storage.map.has(WalnutAdminConstAppTokenKey.REFRESH), raw).toBe(false)
     }
   })
-
-  it('signKey 槽已退役：AuthCredentialStore 不再暴露 signKey 读写 API', () => {
-    const store = createAuthCredentialStore(createMemoryStorage()) as unknown as Record<
-      string,
-      unknown
-    >
-    expect('getSignCredentials' in store).toBe(false)
-    expect('setSignCredentials' in store).toBe(false)
-    expect('clearSignCredentials' in store).toBe(false)
-  })
 })
 
 describe('clearAuthSession 与 wx 适配层集成（fail-closed / 会话边界）', () => {
@@ -454,11 +424,9 @@ describe('clearAuthSession 与 wx 适配层集成（fail-closed / 会话边界�
       sessionKey: '',
       userName: 'old',
     })
-    const oldLegacySign = JSON.stringify({ signKey: 'failclosed-old-sign-key', signKeyId: 'id' })
     const map = new Map<string, string>([
       [WalnutAdminConstAppTokenKey.ACCESS, oldAccess],
       [WalnutAdminConstAppTokenKey.REFRESH, 'failclosed-old-rt'],
-      [LEGACY_SIGN_KEY_STORAGE_KEY, oldLegacySign],
     ])
     vi.stubGlobal('wx', {
       getStorageSync: (key: string) => map.get(key) ?? '',
@@ -476,14 +444,12 @@ describe('clearAuthSession 与 wx 适配层集成（fail-closed / 会话边界�
       expect(getRefreshToken()).toBe('')
       expect(map.get(WalnutAdminConstAppTokenKey.ACCESS)).toBe(oldAccess)
       expect(map.get(WalnutAdminConstAppTokenKey.REFRESH)).toBe('failclosed-old-rt')
-      expect(map.get(LEGACY_SIGN_KEY_STORAGE_KEY)).toBe(oldLegacySign)
 
       clearAuthSession()
 
       // 物理层仍留着旧值（宿主异常），但当前 AppService 必须 fail-closed 视为空。
       expect(map.get(WalnutAdminConstAppTokenKey.ACCESS)).toBe(oldAccess)
       expect(map.get(WalnutAdminConstAppTokenKey.REFRESH)).toBe('failclosed-old-rt')
-      expect(map.get(LEGACY_SIGN_KEY_STORAGE_KEY)).toBe(oldLegacySign)
       expect(getAccessToken()).toBe('')
       expect(getRefreshToken()).toBe('')
     } finally {

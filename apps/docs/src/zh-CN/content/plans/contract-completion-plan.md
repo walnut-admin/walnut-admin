@@ -116,7 +116,7 @@
 **死物清理**：
 
 13. 删除 `apps/admin/src/utils/persistent/migrate.ts` 的 `/api/reset-cookies` 调用（server 无此路由，每次升级白打 404）。
-14. `apps/admin/src/utils/http/interceptors/response/catch.ts` 的 `{ name: '500' }` 改 `layoutConst.serverError.name`（`'500'` 不是任何内置路由名）。
+14. `旧 admin catch 拦截器（Round7 已删除）` 的 `{ name: '500' }` 改 `layoutConst.serverError.name`（`'500'` 不是任何内置路由名）。
 15. 删除 `apps/admin/src/const/app.ts` 的 `AppConstFontSize`（名为 FontSize 实为 Locale、全仓零消费）与 `apps/admin/src/socket/event.ts` 的 `AppSocketRooms` 死导出。
 16. `apps/server/apps/api/src/socket/socket.gateway.ts` 的 dev 遗留事件（`hello` / `onMessage`，注释自认不在类型定义中）删除或标注 dev-only，批内定。
 17. `apps/server/libs/const/src/app/task.ts` 两个零注册 cron 名（`AUTH_STATE` / `SYS_INIT_DEVICE_ID_LIST`）删除或注明保留理由。

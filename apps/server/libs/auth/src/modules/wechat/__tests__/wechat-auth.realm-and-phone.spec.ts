@@ -111,14 +111,6 @@ function makeService(options: {
     })),
     compensateIssuedSession: vi.fn(async () => undefined),
   }
-  const miniAppSign = {
-    issue: vi.fn(async () => ({ signKey: 'sign-key', signKeyId: 'key-id', expiresAt: 123456 })),
-  }
-  const clientPolicy = {
-    resolve: vi.fn(async () => ({})),
-    resolveAbsoluteTtlSeconds: vi.fn(async () => 3600),
-  }
-  const tokenService = { getRefreshTokenExpireSeconds: () => 3600 }
   const authSignoutService = {
     doSignout: vi.fn(async (..._args: unknown[]) => undefined),
   }
@@ -133,9 +125,6 @@ function makeService(options: {
     identityShared as never,
     wechatRepo as never,
     authShared as never,
-    miniAppSign as never,
-    clientPolicy as never,
-    tokenService as never,
     authSignoutService as never,
     { emit: vi.fn() } as never,
     new AuthPolicyService(undefined, {
@@ -157,7 +146,6 @@ function makeService(options: {
     identityShared,
     wechatRepo,
     authShared,
-    miniAppSign,
     authSignoutService,
     setting,
   }
@@ -367,30 +355,6 @@ describe('wechatAuthService.changePhone：换绑写腿必须是 upsert', () => {
       preserveSessionIds: Set<string>
     }
     expect(options.preserveSessionIds.size).toBe(0)
-  })
-
-  it('signKey 签发失败 → 补偿删除刚建 Redis 会话', async () => {
-    const { service, miniAppSign, authShared } = makeService({
-      realm: Realm.APP,
-      phones: { 'old-code': '13900139000', 'new-code': '13800138000' },
-    })
-    miniAppSign.issue.mockRejectedValueOnce(new Error('sign key down'))
-
-    await expect(
-      service.changePhone(
-        'user-1',
-        { newPhoneCode: 'new-code', oldPhoneCode: 'old-code' },
-        'device-1',
-        MINIAPP_CONTEXT,
-        EM,
-      ),
-    ).rejects.toThrow('sign key down')
-
-    expect(authShared.compensateIssuedSession).toHaveBeenCalledExactlyOnceWith(
-      'user-1',
-      'device-1',
-      'newsid0000000000000000000000000',
-    )
   })
 })
 

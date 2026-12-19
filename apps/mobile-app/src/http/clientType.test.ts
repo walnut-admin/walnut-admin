@@ -65,7 +65,7 @@ describe('assertRealmAllowsRequest（按会话 realm 的端点约束）', () => 
     expect(() => assertRealmAllowsRequest(null, '/auth/refresh')).not.toThrow()
     expect(() => assertRealmAllowsRequest(null, '/auth/signout')).not.toThrow()
     expect(() => assertRealmAllowsRequest(null, '/system/device/initial')).not.toThrow()
-    expect(() => assertRealmAllowsRequest(null, '/security/sign/miniapp/key')).not.toThrow()
+    expect(() => assertRealmAllowsRequest(null, '/security/sign/challenge')).not.toThrow()
 
     expect(() => assertRealmAllowsRequest(null, '/auth/qr/scan')).toThrow(MobileRealmEndpointError)
     expect(() => assertRealmAllowsRequest(null, '/auth/opaque/user/status')).toThrow(

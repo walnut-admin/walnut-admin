@@ -41,7 +41,7 @@ import { toMobileRequestError } from './errors'
  * LINK: self-built-qr-device-login-plan.md §5.2/§5.3 ｜ auth-realm-from-account-plan.md §2
  */
 
-export { FetchHttpError, SignChannelUnavailableError } from './errors'
+export { FetchHttpError } from './errors'
 
 export interface FetchHttpClientOptions {
   /** 空串 = 同源相对路径（浏览器开发经 Vite proxy）；绝对地址用于原生壳 / 生产。 */

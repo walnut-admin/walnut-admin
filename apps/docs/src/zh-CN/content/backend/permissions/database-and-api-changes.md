@@ -437,7 +437,7 @@ erDiagram
 
 > 完整目录（含 `meta`、可重试性与日志注意）见 [认证与权限错误码目录](./error-codes.md#catalog)；本表只列多端改造新增或受影响的码。
 
-证据：`packages/platform-any/contract/src/response-code.ts`；异常映射见 `apps/server/libs/exceptions/src/business/auth.ts`。admin 新管线（默认）只把 **40121 / 40123 / 40124** 当终态（40121 revoke、40123/40124 本地登出）；**40122 为 canonical capability-denied**（`@walnut/request` 的 `capability-denied` / `capability`，保留会话、不清态、不 revoke）。旧回滚拦截器（`USE_LEGACY_INTERCEPTORS=true`）仍保留 40121/40122/40123/40124 终态 + 40121/40122 `Signout(true)` 的 legacy 行为（`packages/platform-web/client/src/auth-error.ts` 的 `LEGACY_TERMINAL_AUTH_ERROR_CODES`；`apps/admin/src/utils/http/interceptors/response/interceptor.ts`）。
+证据：`packages/platform-any/contract/src/response-code.ts`；异常映射见 `apps/server/libs/exceptions/src/business/auth.ts`。admin 新管线（默认）只把 **40121 / 40123 / 40124** 当终态（40121 revoke、40123/40124 本地登出）；**40122 为 canonical capability-denied**（`@walnut/request` 的 `capability-denied` / `capability`，保留会话、不清态、不 revoke）。旧回滚拦截器（`USE_LEGACY_INTERCEPTORS=true`）仍保留 40121/40122/40123/40124 终态 + 40121/40122 `Signout(true)` 的 legacy 行为（`packages/platform-web/client/src/auth-error.ts` 的 `LEGACY_TERMINAL_AUTH_ERROR_CODES`；`旧 admin 响应拦截器（Round7 已删除）`）。
 
 ### 3.7 AT / RT claims 字段 {#token-claims}
 

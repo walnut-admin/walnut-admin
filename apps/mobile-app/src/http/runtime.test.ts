@@ -31,7 +31,7 @@ import { createFetchHttpClient } from './fetch-client'
  *   裸 64hex X-Sign + X-Timestamp + X-Nonce，raw UA 固定 MINIAPP_SIGN_UA，双因子 HKDF；
  * - 冷启动（新 store / 新 client 读同一存储）仍能用已持久化的设备 RSA 重握手并签名；
  * - AT 过期（optional JWT 被吞成匿名 → 40605）→ 主动 refresh 后重试握手；40112/40012/40113 自愈重放一次。
- * 旧 `/security/sign/miniapp/key` 若被调用则服务端 40122，并断言调用次数恒为 0。
+ * 旧 `/security/sign/miniapp/key` 已彻底删除（不再有调用 / 旧 v1 头）。
  */
 
 const DEVICE_ID = `d1_${'d'.repeat(32)}`
@@ -98,7 +98,6 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     { nonce: string; rsaPubKey: string; force: boolean; expiresAt: number }
   >()
   let challengeSeq = 0
-  let legacySignKeyCalls = 0
   let challengeCalls = 0
   let initialCalls = 0
   let aesKeyCalls = 0
@@ -115,7 +114,6 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     currentAesKey = ''
     challenges.clear()
     challengeSeq = 0
-    legacySignKeyCalls = 0
     challengeCalls = 0
     initialCalls = 0
     aesKeyCalls = 0
@@ -257,13 +255,6 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
             clientType: 'mobile-app',
           },
         })
-        return
-      }
-
-      // ---- 旧 native signKey 通道：已退役；任何调用都 40122 并计入断言 ----
-      if (record.method === 'POST' && path === '/w/v1/security/sign/miniapp/key') {
-        legacySignKeyCalls += 1
-        sendJson(res, { code: 40122, msg: 'client not allowed', data: null }, 401)
         return
       }
 
@@ -536,9 +527,8 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     const me = await client.get<{ id: string }>({ url: '/system/user/me' })
     expect(me).toEqual({ id: 'u1', userName: 'runtime-user' })
 
-    // 冷启动复用了同一把设备 RSA：重新握手后服务端登记的公钥没变；旧 signKey 通道从未被调用。
+    // 冷启动复用了同一把设备 RSA：重新握手后服务端登记的公钥没变。
     expect(registeredRsaPem).toBe(rsaPemAfterColdStart)
-    expect(legacySignKeyCalls).toBe(0)
     expect(challengeCalls).toBe(2)
     expect(aesKeyCalls).toBe(2)
 
@@ -791,8 +781,8 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
     expect(store.getSession()).not.toBeNull()
   })
 
-  it('旧 signKey 彻底退役：整个运行过程 /sign/miniapp/key 调用次数为 0，头中无旧字段', () => {
-    expect(legacySignKeyCalls).toBe(0)
+  it('旧 v1 签名头不再出现：全程无 X-Sign-Key-Id / X-Sign-Mode', () => {
+    expect(requests.length).toBeGreaterThan(0)
     for (const request of requests) {
       expect(header(request.headers, 'x-sign-key-id')).toBe('')
       expect(header(request.headers, 'x-sign-mode')).toBe('')

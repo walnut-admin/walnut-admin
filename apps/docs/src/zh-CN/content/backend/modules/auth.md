@@ -634,8 +634,8 @@ socket 主动断开已落地：`AuthSessionService.revokeSession` 发 `AUTH_SESS
 前端（admin）新管线：40121 终态 + `Signout(true)` 撤 RT；40123 / 40124 终态本地登出（40124 额外提示
 「RT 重用」）；**40122 是能力拒绝（canonical capability-denied）** —— 只拒绝本次请求、保留登录态
 （不清态 / 不 revoke / 不跳登录页，与服务端文案一起抛错 + 端上提示），与 miniapp / mobile-app 一致。
-仅 `USE_LEGACY_INTERCEPTORS=true` 的旧回滚拦截器仍按 40121/40122/40123/40124 统一 `Signout` 并跳登录页
-（回滚窗口）。40123 不再出现「toast 但永不登出」。
+旧回滚拦截器与 `USE_LEGACY_INTERCEPTORS` 开关已在 Round7 删除（`LEGACY_TERMINAL_AUTH_ERROR_CODES` 一并移除）；
+唯一管线是 `@walnut/request`，40122 在 admin 也走 canonical capability。40123 不再出现「toast 但永不登出」。
 
 K6 起准入只有一个开关 `AUTH_ADMISSION_MODE`（`observe/entry/all/default-deny`）。
 **`NODE_ENV=production` 只接受 `all` / `default-deny`；未设置、显式 `observe` 或 `entry`

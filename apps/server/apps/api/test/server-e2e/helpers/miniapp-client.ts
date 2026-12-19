@@ -1,20 +1,21 @@
-import { createHmac } from 'node:crypto'
-
 import type { ServerE2eHttpResponse } from './client'
 import { WalnutAdminConstAppResponseCode } from '@walnut/contract/response-code'
 import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import {
   buildSignRaw,
+  computeDualFactorSign,
+  deriveApiSignKey,
   generateNonce,
   solveCapChallenge,
   WALNUT_TEST_USER_AGENT,
 } from '../../api/helpers/sign-handshake'
+import { performNativeSignHandshake } from './native-sign-handshake'
 
 /**
  * 真实 server e2e 的 **miniapp 无 cookie 客户端**（B4）。
  *
  * 与 native-client（无 cookie 原生客户端）同形但独立：`x-client-type: miniapp`、
- * per-session signKey 走 `/security/sign/miniapp/key`，签名 UA 用 `MINIAPP_SIGN_UA`。
+ * 登录后走设备 RSA 握手 + browser-style 双因子签名，签名 UA 用 `MINIAPP_SIGN_UA`。
  * miniapp 经 WXWebAssembly（cap-wx）走标准 CAP：CAP 错误时求解一次并以 X-Cap-Token 重试。
  * 刻意不共享 M0b helper，避免两个并行批次互相改同一个测试夹具。
  */
@@ -55,8 +56,8 @@ const CAP_RETRY_CODES: ReadonlySet<number> = new Set([
 export class ServerE2eMiniAppClient {
   private readonly deviceId: string
   private session: ServerE2eMiniAppSession | null = null
-  private signKey = ''
-  private signKeyId = ''
+  private aesKey = ''
+  private hkdfInfo = ''
   private capToken = ''
 
   private constructor(
@@ -183,8 +184,8 @@ export class ServerE2eMiniAppClient {
       }
 
       if (options.sign === true) {
-        if (this.session === null || this.signKey === '' || this.signKeyId === '') {
-          throw new Error('[miniapp-client] sign request 需要先登录并取得 signKey')
+        if (this.session === null || this.aesKey === '') {
+          throw new Error('[miniapp-client] sign request 需要先登录并完成签名握手')
         }
 
         const timestamp = Date.now()
@@ -198,9 +199,10 @@ export class ServerE2eMiniAppClient {
           ua: MINIAPP_SIGN_UA,
         })
 
-        headers['x-sign-mode'] = 'native'
-        headers['x-sign-key-id'] = this.signKeyId
-        headers['x-sign'] = createHmac('sha256', this.signKey).update(raw, 'utf8').digest('hex')
+        headers['x-sign'] = computeDualFactorSign(
+          raw,
+          deriveApiSignKey(this.session.sessionKey, this.aesKey, this.hkdfInfo),
+        )
         headers['x-nonce'] = nonce
         headers['x-timestamp'] = String(timestamp)
       }
@@ -264,25 +266,25 @@ export class ServerE2eMiniAppClient {
     this.session = session
   }
 
-  /** 登录后签发 per-session signKey（SignFree + CapFree，要求 AT/Device） */
-  async issueSignKey(): Promise<{ signKey: string; signKeyId: string }> {
+  /**
+   * 登录后完成设备 RSA/browser-style 签名握手（幂等：同一客户端只握手一次）。
+   * AT 绑定 `x-device-id`；sign 端点 SignFree/CapFree。
+   */
+  async ensureSignHandshake(): Promise<{ aesKey: string; hkdfInfo: string }> {
     if (this.session === null) {
-      throw new Error('[miniapp-client] issueSignKey 需要先登录')
+      throw new Error('[miniapp-client] ensureSignHandshake 需要先登录')
     }
 
-    const response = await this.authed('POST', '/security/sign/miniapp/key')
-    const body = response.body as Envelope<{ signKey?: string; signKeyId?: string }>
-    if (
-      body.code !== 20000 ||
-      typeof body.data?.signKey !== 'string' ||
-      typeof body.data?.signKeyId !== 'string'
-    ) {
-      throw new Error(`[miniapp-client] signKey 签发失败：code=${String(body.code)}`)
+    if (this.aesKey === '') {
+      const material = await performNativeSignHandshake({
+        label: 'miniapp-client',
+        call: async (method, path, body, headers) => this.authed(method, path, body, headers),
+      })
+      this.aesKey = material.aesKey
+      this.hkdfInfo = material.hkdfInfo
     }
 
-    this.signKey = body.data.signKey
-    this.signKeyId = body.data.signKeyId
-    return { signKey: body.data.signKey, signKeyId: body.data.signKeyId }
+    return { aesKey: this.aesKey, hkdfInfo: this.hkdfInfo }
   }
 }
 

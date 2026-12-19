@@ -14,7 +14,7 @@ import { cloneRequestState, withSentSession } from '@walnut/request/request-stat
 import { createBusinessRuntime, splitUrl } from '@walnut/request/runtime'
 import { getRefreshToken } from '@/api/auth-token'
 import { configureMiniAppSignHandshake } from '@/api/sign-handshake'
-import { MiniAppHttpError, MiniAppSignChannelUnavailableError } from '@/http/http-client'
+import { MiniAppHttpError } from '@/http/http-client'
 import { configureMiniAppAuthClient } from './auth-client'
 import { currentRequestContext, runWithRequestContext } from './context'
 import { createMiniAppCapPort, createMiniAppEffectPorts, createMiniAppStepUpPort } from './effects'
@@ -292,9 +292,7 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
     // cancel 原样透传（旧 axios CanceledError），不做任何 effect。
     if (isCanceledError(error)) throw error
     // request 拦截器抛出的端侧错误 / 响应拦截器已归一的 MiniAppHttpError：直接透传。
-    if (error instanceof MiniAppHttpError || error instanceof MiniAppSignChannelUnavailableError) {
-      throw error
-    }
+    if (error instanceof MiniAppHttpError) throw error
     if (isBusinessRequestError(error)) {
       if (error.kind !== 'prepare') throw toMiniAppHttpError(error)
       throw normalizeThrownError(error)

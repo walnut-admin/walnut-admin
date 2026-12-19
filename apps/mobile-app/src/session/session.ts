@@ -39,14 +39,9 @@ export const SESSION_STORAGE_KEYS = {
   SESSION: 'WALNUT_MOBILE_APP_SESSION',
   DEVICE_ID: 'WALNUT_MOBILE_APP_DEVICE_ID',
   /**
-   * 旧 native per-session signKey 安全槽：Round6 起 `/sign/miniapp/key` 与 signKey 通道退役，
-   * 客户端不再读写该键；键名与安全槽登记保留，仅用于旧记录兼容（不参与签名）。
-   */
-  SIGN_CREDENTIALS: 'WALNUT_MOBILE_APP_SIGN_KEY',
-  /**
    * 设备级 RSA 私钥记录（PKCS#8 PEM + SPKI PEM，JSON；Keystore AES-GCM 包裹的安全槽，
    * 见 secure-storage.ts）。**登出 / 清会话不清**；仅显式 reset 或损坏时重新生成。
-   * 与 SESSION / SIGN_CREDENTIALS / EXPORT_KEY 分键，不混用。
+   * 与 SESSION / EXPORT_KEY 分键，不混用。
    */
   DEVICE_RSA_KEY: 'WALNUT_MOBILE_APP_DEVICE_RSA_KEY',
   /**

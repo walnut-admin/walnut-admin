@@ -211,7 +211,7 @@ fetch('/api/auth/refresh', {
 
 ### P1-6 真实客户端与 OAuth 入口没有接三维模型
 
-- **客户端**：`apps/admin/src/utils/http/interceptors/request/interceptor.ts:16` 没有 `x-client-type`；`apps/miniapp/src/http/axios-client.ts:39` 只取 Bearer；`apps/desktop/src/main/loopback.ts:147` 只注入 XFF/Proto。全仓 `apps/admin/src`、`apps/desktop/src`、`apps/miniapp/src` 内没有 `ClientType`/`x-client-type` 生产代码命中。
+- **客户端**：`旧 admin 请求拦截器（Round7 已删除）:16` 没有 `x-client-type`；`apps/miniapp/src/http/axios-client.ts:39` 只取 Bearer；`apps/desktop/src/main/loopback.ts:147` 只注入 XFF/Proto。全仓 `apps/admin/src`、`apps/desktop/src`、`apps/miniapp/src` 内没有 `ClientType`/`x-client-type` 生产代码命中。
 - **OAuth**：`apps/server/libs/auth/src/modules/google/google.service.ts:211`、`apps/server/apps/api/src/modules/auth/modules/oauth/github/github.controller.ts:157`、`.../gitee/gitee.controller.ts:157` 都调用 `generateAuthTokens(user, deviceId, ctx.em)`，不传 `clientContext`；三个 controller 也没有 `assertEndpointClientAllowed`。
 
 **影响**：`admin-desktop` 的独立 clientType/`require_cap=false` 档位从未在真实桌面壳生效；「四端矩阵」「端可识别」「端级审计」在部署侧不成立；OAuth 是唯一能自助建号的三条链，却完全不受端白名单约束。miniapp 无 RT 存储、无 cookie jar，刷新必 40102。

@@ -182,7 +182,9 @@ automator 也按同样方式打开应用根目录。
 > `storage-sdk` 已接（`1d90e755`：记录 v2 + keyring + AAD、v1 双读迁移、旧明文 vault 不可用 fail-closed、纯 JS AES-GCM-AAD；同步 API 保留）；Round4 未重跑 DevTools / 真实后端 e2e；真实相册 QR 只在 Android APP 验证。
 > 见 [小程序路线图](../docs/src/zh-CN/content/roadmap/miniapp.md) 与 [ADR 0053](../docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md)。
 >
-> **2026-12-19 Round6 状态**：**native 设备 RSA / 浏览器式签名已落地** —— 纯 JS RSA（`@walnut/crypto-sdk/rsa-purejs` / `node-rsa@2.1.0`；`src/utils/device-rsa.ts`，PKCS#8 用 storage-sdk v2 AES-256-GCM+AAD 包裹于 `WALNUT_MINI_DEVICE_RSA_KEY`，30 天 TTL、损坏 / 过期重建、登出不清、`onHide` 丢内存引用；**同沙箱 best-effort，非 OS Keystore**）；登录后 `challenge {force:true}` → `initial` → `/aes-key`（v1 响应信封：RSA 解 60B key|iv|tag + 纯 JS AES-GCM）→ 内存 `aesKey`；每请求 `X-Sign` 裸 64 hex + `X-Timestamp` + `X-Nonce`，双因子 `HKDF-SHA256(SHA256(sessionKey), aesKey, hkdfInfo)`（与 admin 同口径）；UA 固定 `walnut-miniapp`、`x-device-id` 与 AT 绑定、跳过 signTicket。**旧 `signKey` 存储 / 签发 / `/sign/miniapp/key` 调用 / 40112 自愈 / 回滚拦截器已移除**（服务端旧 v1 头 40112、`/sign/miniapp/key` 40122）；`sessionKey` 随 `ACCESS` 记录加密落盘（冷启动恢复），`exportKey` 独立内存态（`getExportKey`；refresh 保留、清态清空）。**storage**：`.bak` 自动恢复 + `.anchor` + 30 天 rotate → reencryptAll → retire、`onHide` 零化、`sealRecordSync`；**error P2**：40118 锁定页、40119 `StepUpPort` 指引页（不采集验证码）、40100 `business`、notify 3s 去重；**auth P2**：MFA 要求轮换 RT、`restore()` 移除、`SessionEndReason`、refresh 15s timeout。构建需 `--minify`（主包 **1357.7 / 2048 KB**；未 minify 超限约 91 KB）；单测 **66 files / 665**；`test:runtime` 4/7 files / 15/25（MCPCore 缺 `wx.getRandomValues` + 旧 mock；非门禁）。**未做**：真实微信 DevTools / 真机 / 真实后端全链 E2E；字段加密 v1 通用 transform 未接（仅 `/aes-key` 信封）；`40122` / `40109` / `40121` 真实 DevTools 注入；miniapp 录屏。详见 [Round6 实现摘要](../docs/src/zh-CN/content/monorepo/round6-native-rsa-exportkey.md)。
+> **2026-12-19 Round6 状态**：**native 设备 RSA / 浏览器式签名已落地** —— 纯 JS RSA（`@walnut/crypto-sdk/rsa-purejs` / `node-rsa@2.1.0`；`src/utils/device-rsa.ts`，PKCS#8 用 storage-sdk v2 AES-256-GCM+AAD 包裹于 `WALNUT_MINI_DEVICE_RSA_KEY`，30 天 TTL、损坏 / 过期重建、登出不清、`onHide` 丢内存引用；**同沙箱 best-effort，非 OS Keystore**）；登录后 `challenge {force:true}` → `initial` → `/aes-key`（v1 响应信封：RSA 解 60B key|iv|tag + 纯 JS AES-GCM）→ 内存 `aesKey`；每请求 `X-Sign` 裸 64 hex + `X-Timestamp` + `X-Nonce`，双因子 `HKDF-SHA256(SHA256(sessionKey), aesKey, hkdfInfo)`（与 admin 同口径）；UA 固定 `walnut-miniapp`、`x-device-id` 与 AT 绑定、跳过 signTicket。**旧 `signKey` 存储 / 签发 / `/sign/miniapp/key` 调用 / 40112 自愈 / 回滚拦截器已移除**；`sessionKey` 随 `ACCESS` 记录加密落盘（冷启动恢复），`exportKey` 独立内存态（`getExportKey`；refresh 保留、清态清空）。**storage**：`.bak` 自动恢复 + `.anchor` + 30 天 rotate → reencryptAll → retire、`onHide` 零化、`sealRecordSync`；**error P2**：40118 锁定页、40119 `StepUpPort` 指引页（不采集验证码）、40100 `business`、notify 3s 去重；**auth P2**：MFA 要求轮换 RT、`restore()` 移除、`SessionEndReason`、refresh 15s timeout。构建需 `--minify`（主包 **1357.7 / 2048 KB**；未 minify 超限约 91 KB）；单测 **66 files / 665**；`test:runtime` 4/7 files / 15/25（MCPCore 缺 `wx.getRandomValues` + 旧 mock；非门禁）。**未做**：真实微信 DevTools / 真机 / 真实后端全链 E2E；字段加密 v1 通用 transform 未接（仅 `/aes-key` 信封）；`40122` / `40109` / `40121` 真实 DevTools 注入；miniapp 录屏。详见 [Round6 实现摘要](../docs/src/zh-CN/content/monorepo/round6-native-rsa-exportkey.md)。
+>
+> **2026-12-20 Round7 状态**：旧 signKey 通道**彻底删除** —— 服务端 `MiniAppSignService` / `NativeSignService` / `/security/sign/miniapp/key` 路由与 `SIGN_MINIAPP*` 契约常量已删除（请求该路径为 404）；miniapp 的旧 `signKey` 类型字段、旧存储清理槽 `WALNUT_MINI_SIGN_KEY`、`wechat-sign.ts` 兼容模块与 `MiniAppSignChannelUnavailableError` 均已删除；旧拦截器回滚开关不适用于 miniapp（唯一管线是 `@walnut/request`）。
 
 - **组合根**：`business/layer.ts` → `createMiniAppBusinessLayer(getAxiosInstance)` 创建 runtime + 三拦截器；
   请求侧 `runtime.prepare`（env headers → auth → 设备 RSA 握手 / `aesKey` 材料 → 浏览器式 signer → sent 会话 state），响应侧
@@ -194,15 +196,14 @@ automator 也按同样方式打开应用根目录。
   `onSessionExpired` reLaunch；`overrides.ts` 的码/端点覆盖；`routes.ts` 的 CAP bypass / sign-free / RT 白名单。
 - **错误**：`MiniAppHttpError` 继承 `BusinessRequestError`（保留 `code / message / name`，并带
   `kind / meta / sessionEnded`），页面既有 `instanceof MiniAppHttpError` + code 映射不变；
-  `MiniAppSignChannelUnavailableError`（旧 signKey 通道 40122 包装；Round6 起 `/sign/miniapp/key` 恒 40122）仍原样抛出。
+  40122 作为 canonical 能力拒绝由请求层原样透传。
 - **行为对齐**：40101/40120 刷新重放一次；Round6 起 40112 失效 `aesKey` + 重握手重放、40113 重握手重放（旧 signKey 语义已退役），耗尽清态；
   40111/40116/40117 CAP 求解重放（RAW CAP 端点绕过信封/码策略）；40109 / 40121 单飞撤 RT → 清态 → 回登录；
   40122 保留会话；40102（含 `revokeReason=rotate`）按 miniapp 旧行为清态；40100/40123/40124 终态清态；
   迟到响应受 `sentAccessToken` / version 陈旧守卫保护（不刷新 / 不重放 / 不清态 / 不提示）；未知新码不会登出。
 - **旧 flag 兼容**：`__authRetried / __signRetried / __capRetried` 读入预算、重放时回写；`__rawResponse /
   __capRequest` 走 raw；旧 `_duplicateAuthRetried` / `_carryToken` 口径沿用 shared adapter。
-- **回滚开关**：`axios-client.ts` 顶部 `USE_LEGACY_INTERCEPTORS = false` → 改 `true` 重新构建即切回旧
-  request/response 拦截器（旧实现与旧测试完整保留，`miniappLegacyTransformers` 供回滚回归单测直接驱动）。
+- **无回滚开关**：唯一管线是 `@walnut/request` 业务层；旧 request/response 拦截器与 `USE_LEGACY_INTERCEPTORS` 已删除（Round7）。
 - **未接点**：不改 `@walnut/http` 机制层字段 / cache / throttle（miniapp 未使用）；无 `./fetch` 适配器
   （mobile 另批）；不接管登录协议 / CAP 求解器 / WASM / 加密存储 / 页面文案 i18n。
 

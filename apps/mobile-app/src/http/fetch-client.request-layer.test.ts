@@ -142,7 +142,7 @@ describe('fetch-client × @walnut/request：响应码策略对齐', () => {
   )
 
   it.each([40123, 40124])(
-    '%s 终态：清 AT/RT/signKey + 清 MFA 标记 + await flush + 回调 expired',
+    '%s 终态：清 AT/RT/sessionKey + 清 MFA 标记 + await flush + 回调 expired',
     async (code) => {
       const { store, flush } = createFlushStore()
       const cleared = vi.fn()

@@ -199,7 +199,7 @@ function registerSessionListener(): void {
       return
     }
 
-    // 延后一个微任务：登录 / 刷新先完成凭据落盘（AT / RT / signKey），导航请求再发。
+    // 延后一个微任务：登录 / 刷新先完成凭据落盘（AT / RT / sessionKey），导航请求再发。
     // `login` / `role-change`（含 av 变化）立即重拉；`refresh`（角色签名未变）节流。
     void Promise.resolve()
       .then(() => (reason === 'refresh' ? refreshNavigationIfStale() : refreshNavigation()))

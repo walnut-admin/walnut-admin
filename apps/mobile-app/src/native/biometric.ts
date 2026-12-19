@@ -5,7 +5,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
  *
  * L1 本机指纹锁：原生端用 AndroidKeyStore auth-bound AES-256-GCM key + BiometricPrompt(CryptoObject)
  * 解封一个 32B 随机本机解锁令牌；JS 只拿 `ok` 结果，**永远拿不到令牌**。
- * 它只是本机 UX 门禁，不能替代服务端认证；AT/RT/sessionKey/signKey 仍在 WalnutSecureStorage。
+ * 它只是本机 UX 门禁，不能替代服务端认证；AT/RT/sessionKey 仍在 WalnutSecureStorage。
  *
  * 本文件不依赖 Vue，可在 Node / jsdom 下用注入的 fake port 单测；原生接口以
  * `infra/native/android/app/src/main/java/com/walnut/mobile/WalnutBiometricPlugin.kt` 为准。

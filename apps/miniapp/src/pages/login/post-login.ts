@@ -44,14 +44,14 @@ export function resolvePostLoginRoute(
 export interface MfaSetupRequiredFlowDeps {
   /** best-effort 撤服务端 RT（通常传 `api/auth` 的 signout：吞网络错误并清本地）。 */
   signout: () => Promise<void>
-  /** 兜底清本地会话（确保任何路径都不保留 AT/RT/signKey）。 */
+  /** 兜底清本地会话（确保任何路径都不保留 AT/RT/sessionKey）。 */
   clearSession: () => void
   /** 留在登录页展示提示（不得导航首页）。 */
   notify: () => void
 }
 
 /**
- * 策略要求 MFA 首绑（未绑定）时的收口：先撤服务端 RT、再清本地 AT/RT/signKey，
+ * 策略要求 MFA 首绑（未绑定）时的收口：先撤服务端 RT、再清本地 AT/RT/sessionKey，
  * 留在登录页提示去 Web / App 账号中心绑定；绝不带着「业务端点必 40114」的会话进首页。
  */
 export async function handleMfaSetupRequired(deps: MfaSetupRequiredFlowDeps): Promise<void> {

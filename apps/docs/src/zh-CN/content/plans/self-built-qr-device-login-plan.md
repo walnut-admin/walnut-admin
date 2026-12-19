@@ -1346,8 +1346,8 @@ apps/server/libs/auth/src/modules/login-intent/device-key.repo.ts    新（纯�
 
 # 原生签名参数化（并入 K；K 不覆盖时作为 M0b 前置）
 apps/server/libs/guards/src/guards/sign.guard.ts                     改（native 参数化）
-apps/server/libs/auth/src/modules/sign/native-sign.service.ts         新（从 miniapp 抽出）
-apps/server/libs/auth/src/modules/sign/miniapp-sign.service.ts        改（薄适配，行为不变）
+旧 NativeSignService（Round7 已删除）         新（从 miniapp 抽出）
+旧 MiniAppSignService（Round7 已删除）        改（薄适配，行为不变）
 packages/platform-any/utils-core/src/sign-raw.ts                     改（按端 UA 常量）
 apps/server/libs/guards/src/guards/__tests__/sign.guard.spec.ts      改
 

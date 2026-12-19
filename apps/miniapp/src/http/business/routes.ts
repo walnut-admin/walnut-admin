@@ -8,7 +8,7 @@ import { AuthRoutes, Locale, SecurityRoutes, SystemEndpointRoutes } from '@walnu
  *   · `SIGN_FREE_URLS` —— 不参与 miniapp 签名的端点（登录 / 能力探测 / 刷新 / 登出 / 握手 + 服务端 RSA 公钥 / CAP / 设备登记）；
  *   · `REFRESH_TOKEN_URLS` —— 允许携带 RT jti 的端点（刷新 / 登出 / 第二因子验证）。
  *
- * 旧拦截器（回滚路径）与新业务层适配器共用同一份分类，避免回滚时白名单漂移。
+ * 分类由端侧端口与 `@walnut/request` 端点解析共用。
  */
 export const CAP_BYPASS_URLS: ReadonlySet<string> = new Set([
   SecurityRoutes.CAP_CHALLENGE,
@@ -18,8 +18,7 @@ export const CAP_BYPASS_URLS: ReadonlySet<string> = new Set([
 /**
  * 不参与 miniapp 签名的端点：
  *   · 登录 / 绑定票据（`@NativePreAuth` / SignFree；登录前没有 AT＋aesKey）、能力探测、刷新 / 登出、
- *     设备登记（匿名）、握手三端点 + `/security/rsa/public-key`（建立签名 / 加密材料，自身不能要签名）；
- *   · 旧 signKey 重发端点（已退役，留着只防旧代码误签，不再调用）。
+ *     设备登记（匿名）、握手三端点 + `/security/rsa/public-key`（建立签名 / 加密材料，自身不能要签名）。
  * 其余业务端点只要已登录就必须带签名（浏览器式双因子）；未登录（无 AT）时也不签（没有密钥可签）。
  */
 export const SIGN_FREE_URLS: ReadonlySet<string> = new Set([
@@ -45,8 +44,6 @@ export const SIGN_FREE_URLS: ReadonlySet<string> = new Set([
   SecurityRoutes.SIGN_INITIAL,
   SecurityRoutes.SIGN_AES_KEY,
   SecurityRoutes.RSA_PUBLIC_KEY,
-  // 旧 signKey 端点已退役（server 已 40112 / 下线）；保留集合项防旧调用误签。
-  SecurityRoutes.SIGN_MINIAPP_KEY,
   SystemEndpointRoutes.DEVICE_INITIAL,
 ])
 

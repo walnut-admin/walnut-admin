@@ -40,7 +40,7 @@ describe('createSessionStore：持久化与边界', () => {
     expect(reopened.hasSession()).toBe(true)
   })
 
-  it('clearAuthSession 清 AT/RT/signKey，保留 deviceId / fingerprint', () => {
+  it('clearAuthSession 清 AT/RT/sessionKey，保留 deviceId / fingerprint', () => {
     const store = createSessionStore(createMemoryStorage())
     store.setDeviceId(`d1_${'a'.repeat(32)}`)
     store.setSession({

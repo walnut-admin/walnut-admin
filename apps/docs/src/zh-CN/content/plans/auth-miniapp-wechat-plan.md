@@ -960,7 +960,7 @@ raw = buildSignRaw({
 - apps/server/libs/auth/src/modules/wechat/wechat.setting.service.ts
 - apps/server/libs/auth/src/modules/wechat/dto/wechat.dto.ts
 - apps/server/libs/auth/src/modules/sign/miniapp-sign.module.ts
-- apps/server/libs/auth/src/modules/sign/miniapp-sign.service.ts
+- 旧 MiniAppSignService（Round7 已删除）
 - apps/server/apps/api/src/modules/auth/modules/wechat/wechat.controller.ts
 - apps/server/apps/api/src/modules/auth/modules/wechat/dto/wechat.dto.ts
 - apps/server/apps/api/migrations/1793490000000-AuthWechatMiniapp.ts
@@ -983,7 +983,7 @@ raw = buildSignRaw({
 建议新增（小程序）：
 
 - apps/miniapp/src/api/wechat.ts
-- apps/miniapp/src/api/wechat-sign.ts
+- 旧 wechat-sign 兼容模块（Round7 已删除）
 - apps/miniapp/src/api/wechat.test.ts
 - apps/miniapp/src/api/wechat-sign.test.ts
 - apps/miniapp/src/utils/hmac-sha256.ts（若不用 `@noble/hashes`）
@@ -1655,9 +1655,9 @@ pnpm walnut format:check
 | #   | 位置                                                                               | 说明 / 影响                                                                                                                                                                                         | 建议                                                                   |
 | --- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | 1   | `apps/miniapp/src/utils/hmac-sha256.ts:183`                                        | 生产 key 恰为 64 字节（`hex(authSessionKeyHash)`），而阈值是 `> BLOCK_SIZE`；现有向量用 20/131/15 字节 key，**唯一能锁住 64 字节边界的只有生产数据**。把 `>` 误改成 `>=` 会全量签名失败且无测试报警 | 补一条 64 字节 key 的 RFC 2104 边界向量（与 65 字节成对）              |
-| 2   | `apps/miniapp/src/api/wechat-sign.ts:70-80`                                        | `normalizeBody` 只对字符串 body 做 JSON 解析；对象里的 `undefined` / `Date` / `NaN` 会与 wire 上 `JSON.stringify` 后的 body 不同 → 40112。当前调用方全部用条件展开，无实际触发                      | 若出现此类调用方，签名前做一次 `JSON.parse(JSON.stringify(data))` 归一 |
+| 2   | `旧 wechat-sign 兼容模块（Round7 已删除）:70-80`                                   | `normalizeBody` 只对字符串 body 做 JSON 解析；对象里的 `undefined` / `Date` / `NaN` 会与 wire 上 `JSON.stringify` 后的 body 不同 → 40112。当前调用方全部用条件展开，无实际触发                      | 若出现此类调用方，签名前做一次 `JSON.parse(JSON.stringify(data))` 归一 |
 | 3   | `apps/miniapp/src/http/axios-client.ts:219-224` + `wechat-sign.ts:163-181`         | signKey 签发失败（网络抖动 / 42901）一律 `endAuthSession()` 登出；签发只在 key 缺失或临近过期时发生，概率低但失败代价大（有效 AT/RT 被清）                                                          | 区分「可重试网络错误」与终态 401xx；至少把 42901 按可重试处理          |
-| 4   | `apps/miniapp/src/api/wechat-sign.ts:166-180`                                      | `ensureSignKey(..., { force })` 无生产调用方（40112 走「先清存储再签」），属未被使用的 API 面                                                                                                       | 删除 `force` 或让 40112 分支显式用它                                   |
+| 4   | `旧 wechat-sign 兼容模块（Round7 已删除）:166-180`                                 | `ensureSignKey(..., { force })` 无生产调用方（40112 走「先清存储再签」），属未被使用的 API 面                                                                                                       | 删除 `force` 或让 40112 分支显式用它                                   |
 | 5   | `apps/miniapp/src/pages/login/wechat-error.ts:24-32`                               | 40131 的文案固定为「重新点击微信一键登录」，但 `/phone` 的 phone code 失效同样返回 40131；此时正确动作是重点手机号按钮（客户端可自动取 loginCode 走短路径）                                         | 文案同时提「手机号快速验证」与「微信一键登录」两个按钮                 |
 | 6   | `apps/miniapp/src/api/wechat.ts:68-80`                                             | 40121 / 40122 / 40105 / 40109 未映射，落到 `UNKNOWN` 并透出服务端英文 message；40122 在 admin AT 误入小程序存储时才可达                                                                             | 至少把 40121/40122 映射为「当前端不可用，请重新登录」                  |
 | 7   | `apps/miniapp/src/http/axios-client.ts:93-103`                                     | skip 列表含 `AuthRoutes.OPAQUE_USER_LOGIN_*`，但服务端这三个端点**不是** SignFree（native 无 AT 必 40112）；今天 OPAQUE 在小程序不可用所以无影响，但列表注释「服务端 SignFree」不成立               | 从列表移除并注明「无 AT 无法签」，或等 OPAQUE 端策略落地再对齐         |

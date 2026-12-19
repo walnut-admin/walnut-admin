@@ -983,7 +983,7 @@ describe('miniapp 浏览器式签名通道（自动握手 / 40112·40113 自愈 
     expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
   })
 
-  it('全程不调用旧 /sign/miniapp/key（旧 signKey 通道已退役）', async () => {
+  it('全程不调用旧 /sign/miniapp/key，也不发旧 v1 签名头（旧 signKey 通道已删除）', async () => {
     const handshakeCalls = installFakeHandshake()
     const { client, captured } = createSigningClient(() => ({
       status: 200,
@@ -992,8 +992,13 @@ describe('miniapp 浏览器式签名通道（自动握手 / 40112·40113 自愈 
 
     await client.get({ url: AuthRoutes.WECHAT_STATUS })
 
-    expect(handshakeCalls.some((call) => call.url === SecurityRoutes.SIGN_MINIAPP_KEY)).toBe(false)
-    expect(captured.some((request) => request.url === SecurityRoutes.SIGN_MINIAPP_KEY)).toBe(false)
+    const legacyPath = '/security/sign/miniapp/key'
+    expect(handshakeCalls.some((call) => call.url === legacyPath)).toBe(false)
+    expect(captured.some((request) => request.url === legacyPath)).toBe(false)
+    for (const request of captured) {
+      expect(request.headers?.['x-sign-mode']).toBeUndefined()
+      expect(request.headers?.['x-sign-key-id']).toBeUndefined()
+    }
   })
 
   it('40012（server 丢客户端公钥）⇒ recoverCrypto 重新 PoP 登记（challenge→initial）→ 重放一次成功', async () => {

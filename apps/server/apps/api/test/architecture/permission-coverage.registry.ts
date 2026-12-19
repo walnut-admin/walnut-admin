@@ -574,15 +574,6 @@ export const AUTH_COVERAGE_REGISTRY: IAuthCoverageRegistryItem[] = [
     reason: 'self-scoped: returns the current user own WeChat binding status (masked)',
     expiresAt: '2027-06-30',
   },
-  {
-    kind: 'permission-exemption',
-    handler: 'SecuritySignMiniAppController.issueKey',
-    owner: 'security/sign',
-    reason:
-      'self-scoped: issues a per-session HMAC key for the current miniapp AT (bound to user/device/session)',
-    expiresAt: '2027-06-30',
-  },
-
   // ── @AuthenticatedOnly 账本（明确两端共用的自助端点；逐条 owner/reason/expiresAt） ──
   {
     kind: 'authenticated-only',

@@ -142,7 +142,7 @@
 
 ### 2.3 错误码处理
 
-`apps/admin/src/utils/http/interceptors/response/interceptor.ts` 是统一分流点：
+`旧 admin 响应拦截器（Round7 已删除）` 是统一分流点：
 
 - 40101 / 40120 → 刷新并重放（第 98-107 行）。
 - 40102 → 本地登出（第 116-120 行）。
@@ -589,7 +589,7 @@ apps/desktop/src/main/auth-ticket.ts                      # 建议新增：ticke
 apps/desktop/src/preload/index.ts                         # 可选：不暴露认证，保持最小面
 
 apps/miniapp/src/api/wechat.ts                            # wx.login / getPhoneNumber 端口
-apps/miniapp/src/api/wechat-sign.ts                       # HMAC-SHA256 / signKey
+旧 wechat-sign 兼容模块（Round7 已删除）                       # HMAC-SHA256 / signKey
 apps/miniapp/src/pages/login/index.vue                    # 微信一键 / 手机号按钮
 apps/miniapp/src/api/auth-token.ts                        # signKey 槽
 apps/miniapp/src/http/axios-client.ts                     # 自动签名 / 40131-40136
@@ -669,8 +669,8 @@ apps/miniapp/src/http/axios-client.ts                     # 自动签名 / 40131
 - `apps/admin/src/views/auth/src/hooks/useGoogleOneTap.ts`
 - `apps/admin/src/store/modules/user/user-auth.ts`
 - `apps/admin/src/store/modules/app/app-setting-backend.ts`
-- `apps/admin/src/utils/http/interceptors/request/interceptor.ts`
-- `apps/admin/src/utils/http/interceptors/response/interceptor.ts`
+- `旧 admin 请求拦截器（Round7 已删除）`
+- `旧 admin 响应拦截器（Round7 已删除）`
 - `apps/admin/src/router/routes/mainout.ts`
 - `apps/desktop/src/main/loopback.ts`
 - `apps/desktop/src/main/security.ts`

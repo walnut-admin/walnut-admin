@@ -34,7 +34,7 @@ describe('admin 兼容覆盖（ADMIN_CODE_OVERRIDES）与旧行为 parity', () =
     expect(policy.message).toBeUndefined()
     // 与不带 admin 覆盖的 canonical 解一致
     expect(policy).toEqual(resolveCodePolicy(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED, 'admin-web'))
-    // 旧回滚管线仍由 @walnut/client 的 LEGACY 判定保留 40122 终态（回滚窗口；见 auth-error.test.ts）
+    // 旧回滚管线与 @walnut/client 的 LEGACY 终态集合已删除（见 auth-error.test.ts）
   })
 
   it('40100 legacy：business（toast + 抛错，不主动清态）; 40112/40113 重放耗尽由 signRetryExhausted=business 保 legacy', () => {
