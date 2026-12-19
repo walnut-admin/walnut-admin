@@ -84,6 +84,8 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
   let securityEmail = ''
   let extraDeviceId = ''
   let extraCookie = ''
+  /** 上一用例 reset 后重新登记的旧私钥：下一用例 force 换钥时用作 previousChallenge 证明。 */
+  let lastRegisteredPrivateKeyPem = ''
 
   const seed8 = randomUUID().slice(0, 8)
   const rsaKeyKey = (deviceId: string) =>
@@ -145,6 +147,7 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
     deviceCookie: string,
     key: { publicKeyPem: string; privateKeyPem: string },
     force: boolean,
+    previousPrivateKeyPem: string = key.privateKeyPem,
   ) {
     const challenge = await rawRequest('POST', apiPath('/security/sign/challenge'), {
       cookie: cookieHeader(deviceCookie),
@@ -172,7 +175,10 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
         ...(typeof data.previousChallenge !== 'string' || data.previousChallenge === ''
           ? {}
           : {
-              previousNonce: decryptSignInitialChallenge(key.privateKeyPem, data.previousChallenge),
+              previousNonce: decryptSignInitialChallenge(
+                previousPrivateKeyPem,
+                data.previousChallenge,
+              ),
             }),
       },
     })
@@ -186,7 +192,9 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
     http = supertest(app.getHttpServer()) as unknown as SuperTest<Test>
     api = await WalnutApiClient.create(app)
 
-    fixture = await registerRootUserFixture(app, api.pgDataSource, `sign-reset-${seed8}`)
+    fixture = await registerRootUserFixture(app, api.pgDataSource, `sign-reset-${seed8}`, {
+      seedSecurityEmail: false,
+    })
     tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
     await api.seedMfaVerifiedCache(fixture.userId)
@@ -318,6 +326,7 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
     const registered = await registerKeyWithProof(tenantCookie, newKey, true)
     expect(registered.challenge.previousChallenge ?? null).toBeNull()
     expectOk(registered.initial as never, 'first registration after reset')
+    lastRegisteredPrivateKeyPem = newKey.privateKeyPem
     expect(await cache.get<string>(rsaKeyKey(api.deviceId))).toBe(newKey.publicKeyPem.trim())
 
     // 新公钥可用：/aes-key 信封能用新私钥解开
@@ -379,7 +388,12 @@ describe('R2-B · /security/sign/reset（旧钥丢失安全重置，真实 HTTP 
     // 重新登记一把公钥（首次登记，无 previousChallenge），用于验证「清掉」的效果
     const tenantCookie = api.getCookie(WalnutAdminConstCookieKeys.DEVICE_ID)!
     const key = generateClientRsaKeyPair()
-    const registered = await registerKeyWithProof(tenantCookie, key, true)
+    const registered = await registerKeyWithProof(
+      tenantCookie,
+      key,
+      true,
+      lastRegisteredPrivateKeyPem,
+    )
     expectOk(registered.initial as never, 're-register before inline email reset')
     expect(await cache.get<string>(rsaKeyKey(api.deviceId))).toBe(key.publicKeyPem.trim())
 

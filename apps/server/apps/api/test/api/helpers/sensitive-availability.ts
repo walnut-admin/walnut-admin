@@ -14,6 +14,14 @@ export async function seedSensitiveEmailAnchor(
   tag = 'sens-anchor',
 ): Promise<string> {
   const identityShared = app.get(SysUserIdentitySharedService)
+  // 幂等：root fixture 默认已带锚点；显式再 seed 的既有 spec 复用同一 verified email，
+  // 避免 uq_identity 冲突，也避免可用方式集合出现两条 email。
+  try {
+    const existing = await identityShared.getDecryptedIdentifier(userId, 'emailAddress', 'security')
+    if (typeof existing === 'string' && existing !== '') return existing
+  } catch {
+    // 未绑定 → 继续创建
+  }
   const email = `${tag}-${randomUUID().slice(0, 8)}@walnut.local`
   await identityShared.createIdentity(userId, 'emailAddress', 'security', email)
   await identityShared.verifyIdentity(userId, 'emailAddress', 'security')

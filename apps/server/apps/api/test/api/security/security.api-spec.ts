@@ -44,7 +44,9 @@ describe('D 段：security rsa/public-key + cap challenge/redeem + sensitive che
     api.enableSensitiveAutoStepUp(false)
     verifyCodeService = app.get(AppTechCacheVerifyCodeService)
 
-    fixture = await registerRootUserFixture(app, api.pgDataSource, `security-${seed8}`)
+    fixture = await registerRootUserFixture(app, api.pgDataSource, `security-${seed8}`, {
+      seedSecurityEmail: false,
+    })
     securityEmail = `security-${seed8}@walnut.local`
 
     const tokens = await performHttpOpaqueLogin(api, app, fixture)

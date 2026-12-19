@@ -3,13 +3,17 @@ import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract
 import type { IWalnutAdminConstVerifyMethod } from '../sensitive/sensitive.const'
 import type { ISignInitialChallengeRecord } from './sign-pop'
 import { randomBytes } from 'node:crypto'
-import { HttpException, Inject, Injectable, Logger } from '@nestjs/common'
+import { HttpException, Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import {
   AuthAuditService,
   AuthSessionService,
   WalnutAdminAuthAuditEvent,
 } from '@walnut-server/auth'
-import { AppTechCacheRsaService, AppTechCacheSignService } from '@walnut-server/cache'
+import {
+  AppTechCacheMfaService,
+  AppTechCacheRsaService,
+  AppTechCacheSignService,
+} from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { isValidDeviceId } from '@walnut-server/const/app/device'
 import { WalnutAdminConstCryptoHKDFInfo } from '@walnut-server/const/app/setting'
@@ -84,6 +88,7 @@ export class SecuritySignService {
     private readonly sensitiveService: SecuritySensitiveService,
     private readonly authSessionService: AuthSessionService,
     private readonly authAuditService: AuthAuditService,
+    @Optional() private readonly cacheMfaService?: AppTechCacheMfaService,
   ) {}
 
   /**
@@ -396,7 +401,19 @@ export class SecuritySignService {
       // 刚完成第一因子但 MFA 尚未验证（mfaSetup 已开）的会话不算「重新登录证明」：
       // reset 位于 MFAFree 控制器，若只看 createdAt 会让 MFA-pending 会话无凭据 reset 签名密钥。
       // `mfaSetup=false`（未启用 MFA）允许；测试/旧 payload 缺字段时保持兼容，不额外收紧。
-      if (actor.mfaVerified === false && actor.mfaSetup !== false) return false
+      if (actor.mfaVerified === false && actor.mfaSetup !== false) {
+        // MFA guard 允许「设备级 verified 缓存」放行（AT payload 的 mfaVerified 仍是 false）；
+        // fresh-login 判定必须同口径，否则刚验过 MFA 的会话会被 reset 误拒。
+        const verified =
+          this.cacheMfaService === undefined
+            ? false
+            : await this.cacheMfaService.getVerifiedCache(
+                actor.userId,
+                actor.deviceId,
+                actor.sessionId,
+              )
+        if (!verified) return false
+      }
       const age = Date.now() - session.createdAt
       return age >= 0 && age <= SIGN_RESET_FRESH_LOGIN_WINDOW_MS
     } catch {

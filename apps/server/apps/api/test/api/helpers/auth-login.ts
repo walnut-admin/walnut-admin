@@ -10,6 +10,7 @@ import { SysUserSharedService } from '@walnut-server/identity'
 import { Role } from '@walnut/contract'
 
 import { bodyOf } from './api-client'
+import { seedSensitiveEmailAnchor } from './sensitive-availability'
 
 /**
  * 真实 opaque 注册/登录助手（API 级测试）。
@@ -79,6 +80,7 @@ export async function registerRootUserFixture(
   app: NestExpressApplication,
   pgDataSource: DataSource,
   userNamePrefix: string,
+  options: { seedSecurityEmail?: boolean } = {},
 ): Promise<WalnutRootUserFixture> {
   const configService = app.get(ConfigService)
   const opaqueCore = app.get(AuthOpaqueCoreService)
@@ -147,6 +149,11 @@ export async function registerRootUserFixture(
     'UPDATE sys_user SET mfa_setup = true, role_mode = $2, current_role_id = $3 WHERE id = $1',
     [userId, WalnutAdminConstRoleMode.COMBINE, roleId],
   )
+  // 一次性 ticket 夹具：root 用例普遍会触发高敏写；默认挂一条 security email 锚点，
+  // 让既有测试可通过 auto-step-up 拿 ticket。显式测「无验证方式 → 40000」的用例 opt-out。
+  if (options.seedSecurityEmail !== false) {
+    await seedSensitiveEmailAnchor(app, userId, `${userNamePrefix}-anchor`)
+  }
 
   return { userId, userName, password, roleId, rootRoleCreated }
 }

@@ -77,7 +77,12 @@ describe('F 段：再认证功能开关 / OTP 通道 / 设备绑定 / 限流', (
     verifyCodeService = app.get(AppTechCacheVerifyCodeService)
 
     fixture = await registerRootUserFixture(app, api.pgDataSource, `reauth-${seed8}`)
-    noIdentityFixture = await registerRootUserFixture(app, api.pgDataSource, `reauth-noid-${seed8}`)
+    noIdentityFixture = await registerRootUserFixture(
+      app,
+      api.pgDataSource,
+      `reauth-noid-${seed8}`,
+      { seedSecurityEmail: false },
+    )
     userIds.push(fixture.userId, noIdentityFixture.userId)
 
     // 已绑定且已验证的登录邮箱（reauth OTP 只发往账号上已存在的地址）
@@ -297,6 +302,11 @@ describe('F 段：再认证功能开关 / OTP 通道 / 设备绑定 / 限流', (
   })
 
   it('reauth 动态限流 4/60s：第 5 次 reauth/finish → 42900 且 Retry-After 反映封禁窗口', async () => {
+    // 前面的 OTP reauth 用例可能已把 api 的旧会话全端下线；重新登录拿新 AT 再测限流，
+    // 否则会先撞 40101（访问令牌失效）而不是 reauth/finish 的 40103。
+    api.setAuth(null)
+    api.setAuth(await performHttpOpaqueLogin(api, app, fixture))
+    await api.seedMfaVerifiedCache(fixture.userId)
     const statuses: number[] = []
     let lastRetryAfter = 0
 

@@ -10,6 +10,7 @@ import {
 import { bodyOf, expectOk, WalnutApiClient } from '../helpers/api-client'
 import { loginFixtureOnClient } from '../helpers/client-login'
 import { createApiApp } from '../helpers/create-api-app'
+import { seedSensitiveEmailAnchor } from '../helpers/sensitive-availability'
 
 /**
  * F 段：管理面（role/menu/user/device 之外的）关键拒绝面与撤销即时性。
@@ -43,6 +44,9 @@ describe('F 段：管理面 40106 / 40105 / 撤销即时性（account-matrix）'
   beforeAll(async () => {
     app = await createApiApp()
     matrix = await seedAccountMatrix(app)
+    // 一次性 ticket：admin 账号也会访问 MFA status 等高敏端点；挂 security email 锚点后
+    // auto-step-up 才可走 40119→ticket→重放，最终命中权限拒绝 40105（不再是 40000）。
+    await seedSensitiveEmailAnchor(app, matrix.accounts.admin.userId, 'admin-surface')
 
     rootClient = await WalnutApiClient.create(app)
     adminClient = await WalnutApiClient.create(app)

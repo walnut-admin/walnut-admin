@@ -23,7 +23,9 @@ import {
 } from '../../helpers/auth-login'
 import { clearThrottlerState, createApiApp } from '../../helpers/create-api-app'
 import { clearOtpSendQuota } from '../../helpers/otp-abuse'
+import { seedSensitiveEmailAnchor } from '../../helpers/sensitive-availability'
 import {
+  buildSignV2TestHeaders,
   computeDualFactorSign,
   deriveApiSignKey,
   solveCapChallenge,
@@ -298,6 +300,38 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         'x-sign': sign,
         'x-nonce': nonce,
         'x-timestamp': String(timestamp),
+        ...extraHeaders,
+      },
+    })
+  }
+
+  /** Round7：`/security/sensitive/verify` 在 required-v2 清单中，单独走 v2 签名。 */
+  async function miniappSignedV2Request(
+    method: 'GET' | 'POST',
+    path: string,
+    auth: { accessToken: string; sessionKey: string },
+    capToken: string | null,
+    body?: unknown,
+    extraHeaders: Record<string, string> = {},
+  ) {
+    const signed = buildSignV2TestHeaders({
+      method,
+      url: path,
+      body,
+      sessionKey: auth.sessionKey,
+      aesKey: api.handshakeAesKey,
+      ua: MINIAPP_SIGN_UA,
+      apiPrefix: 'w',
+      apiVersion: '1',
+    })
+    return miniappRequest(method, path, body, {
+      capToken,
+      authToken: auth.accessToken,
+      headers: {
+        'x-sign-version': signed.headers['X-Sign-Version'] ?? '2',
+        'x-sign': signed.headers['X-Sign'] ?? '',
+        'x-nonce': signed.headers['X-Nonce'] ?? '',
+        'x-timestamp': signed.headers['X-Timestamp'] ?? '',
         ...extraHeaders,
       },
     })
@@ -612,6 +646,9 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
   describe('miniapp 统一 OPAQUE：login / OTP reauth 首设 / 改密 / status / 边界', () => {
     it('OTP reauth 首设口令 → 全端下线 → 新口令登录 → 改密 → 旧口令失效', async () => {
       const user = await createAppUser('mini-set-change', PASSWORD)
+      // 一次性 ticket：改密 finish 需高敏验证；给该 app 用户挂 security email 锚点，
+      // 下面通过真实 verify（email 码）拿 ticket 后重放一次（不再有 15 分钟旧授权）。
+      const anchorEmail = await seedSensitiveEmailAnchor(app, user.userId, 'mini-set-change')
 
       // 1) 首设前用初始口令（fixture 已写 opaque-v1）登录并检查 status
       const session1 = await signedSessionFor(user.userName, PASSWORD)
@@ -788,7 +825,8 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
         password: CHANGE_PASSWORD,
         identifiers: { client: user.userName, server: appName },
       }).registrationRecord
-      const changeFinish = await miniappSignedRequest(
+      const changeFinishBody = { finish: changeRecord, reauthToken: changeTicket }
+      const changeFinishDenied = await miniappSignedRequest(
         'POST',
         '/auth/opaque/user/change-password/finish',
         {
@@ -796,7 +834,63 @@ describe('小程序 cap-wx / OPAQUE / refresh / origin-guard 边界（真实 HTT
           sessionKey: session2.sessionKey,
         },
         cap4,
-        { finish: changeRecord, reauthToken: changeTicket },
+        changeFinishBody,
+      )
+      const deniedBody = bodyOf<{
+        code: number
+        meta?: {
+          challengeId?: string
+          level?: string
+          operationType?: string
+          availableMethods?: string[]
+        }
+      }>(changeFinishDenied)
+      expect(deniedBody.code, '改密 finish 缺一次性 ticket → 40119').toBe(
+        CODE.UNAUTHORIZED_SENSITIVE_VERIFICATION_REQUIRED,
+      )
+      const challengeId = deniedBody.meta?.challengeId ?? ''
+      expect(challengeId).not.toBe('')
+      expect(deniedBody.meta?.availableMethods ?? []).toContain('email')
+
+      // 真实 verify：写入 security email 验证码 → /security/sensitive/verify → ticket。
+      const emailCode = 246810
+      await verifyCodeService.setVerifyCodeForAuthUserCache(
+        user.userId,
+        anchorEmail,
+        emailCode,
+        300,
+        'identity:security',
+      )
+      const verifyTicket = await miniappSignedV2Request(
+        'POST',
+        '/security/sensitive/verify',
+        {
+          accessToken: session2.accessToken,
+          sessionKey: session2.sessionKey,
+        },
+        await mintRawCapToken(),
+        {
+          level: deniedBody.meta?.level ?? 'account_critical',
+          operationType: deniedBody.meta?.operationType ?? 'password_change',
+          method: 'email',
+          credential: String(emailCode),
+          challengeId,
+        },
+      )
+      expectOk(verifyTicket, 'miniapp sensitive verify email')
+      const ticket = bodyOf<{ ticket: string }>(verifyTicket).data.ticket
+      expect(ticket).toMatch(/^st_/)
+
+      const changeFinish = await miniappSignedRequest(
+        'POST',
+        '/auth/opaque/user/change-password/finish',
+        {
+          accessToken: session2.accessToken,
+          sessionKey: session2.sessionKey,
+        },
+        await mintRawCapToken(),
+        changeFinishBody,
+        { 'x-sign-ticket': ticket },
       )
       expectOk(changeFinish, 'miniapp change-password finish')
       expect(bodyOf<boolean>(changeFinish).data).toBe(true)

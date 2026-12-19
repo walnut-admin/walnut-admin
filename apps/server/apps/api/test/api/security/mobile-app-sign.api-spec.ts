@@ -536,13 +536,22 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
       authHeaders,
     )
     expectOk(challengeRes, 'native challenge with AT + x-device-id')
-    const challengeData = bodyOf<{ challengeId: string; challenge: string; expiresAt: number }>(
-      challengeRes,
-    ).data
+    const challengeData = bodyOf<{
+      challengeId: string
+      challenge: string
+      expiresAt: number
+      previousChallenge?: string
+    }>(challengeRes).data
     expect(challengeData.challengeId).toBeTruthy()
     expect(challengeData.expiresAt).toBeGreaterThan(Date.now())
+    // R2-B：force 覆盖不同旧公钥，必须同时证明旧私钥持有 → 解 previousChallenge。
+    expect(challengeData.previousChallenge).toBeTruthy()
 
     const nonce = decryptSignInitialChallenge(key.privateKeyPem, challengeData.challenge)
+    const previousNonce = decryptSignInitialChallenge(
+      client.clientRsaPrivateKeyPem,
+      challengeData.previousChallenge!,
+    )
 
     const initialRes = await mobileRequest(
       'POST',
@@ -552,6 +561,7 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
         force: true,
         challengeId: challengeData.challengeId,
         nonce,
+        previousNonce,
       },
       authHeaders,
     )
@@ -567,6 +577,7 @@ describe('mobile-app browser-only 签名通道（Round6：四端统一 A/B）', 
         force: true,
         challengeId: challengeData.challengeId,
         nonce,
+        previousNonce,
       },
       authHeaders,
     )

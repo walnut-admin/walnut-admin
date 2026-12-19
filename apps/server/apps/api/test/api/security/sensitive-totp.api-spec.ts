@@ -157,7 +157,9 @@ describe('C10-1 + Round7：敏感操作 TOTP 一次性 ticket 全链（40119 →
     api.enableSensitiveAutoStepUp(false)
     identityShared = app.get(SysUserIdentitySharedService)
 
-    fixture = await registerRootUserFixture(app, api.pgDataSource, `sens-totp-${seed8}`)
+    fixture = await registerRootUserFixture(app, api.pgDataSource, `sens-totp-${seed8}`, {
+      seedSecurityEmail: false,
+    })
 
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)

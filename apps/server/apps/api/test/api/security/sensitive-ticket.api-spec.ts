@@ -151,7 +151,9 @@ describe('Round7：一次性 step-up ticket 绑定 / 原子消费 / 重放 / 过
     })
 
     await policyFixture.setColumns('admin', 'admin-web', { on_new_login: 'allow' })
-    fixtureA = await registerRootUserFixture(app, api.pgDataSource, `ticket-a-${seed8}`)
+    fixtureA = await registerRootUserFixture(app, api.pgDataSource, `ticket-a-${seed8}`, {
+      seedSecurityEmail: false,
+    })
     await createSecurityEmail(fixtureA.userId, emailA)
     const tokensA = await performHttpOpaqueLogin(api, app, fixtureA)
     api.setAuth(tokensA)
@@ -167,7 +169,9 @@ describe('Round7：一次性 step-up ticket 绑定 / 原子消费 / 重放 / 过
     // 第二个用户（用于跨 userId / sid 绑定与 challenge 跨用户校验）
     apiB = await WalnutApiClient.create(app)
     apiB.enableSensitiveAutoStepUp(false)
-    fixtureB = await registerRootUserFixture(app, apiB.pgDataSource, `ticket-b-${seed8}`)
+    fixtureB = await registerRootUserFixture(app, apiB.pgDataSource, `ticket-b-${seed8}`, {
+      seedSecurityEmail: false,
+    })
     await createSecurityEmail(fixtureB.userId, emailB)
     const tokensB = await performHttpOpaqueLogin(apiB, app, fixtureB)
     apiB.setAuth(tokensB)

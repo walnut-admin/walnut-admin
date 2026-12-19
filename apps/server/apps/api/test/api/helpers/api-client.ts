@@ -559,6 +559,9 @@ export class WalnutApiClient {
     // 生产客户端走 `@walnut/request` 的 StepUpPort（真实 verify 返回 ticket）。
     if (
       this.sensitiveAutoStepUp &&
+      // 只有签名请求才能自动重放：raw/unsigned 的签名头是调用方预先算好的，原样重放会撞
+      // nonce 重放（40112）且签名绑定旧 body；这类负路径由用例自己走 verify→ticket。
+      opts.sign === true &&
       opts.headers?.['X-Sign-Ticket'] === undefined &&
       res.body !== null &&
       typeof res.body === 'object' &&
