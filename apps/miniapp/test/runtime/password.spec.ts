@@ -50,7 +50,11 @@ async function renderPasswordPage() {
   }
   const original = proto.reLaunch
   const runtimeSeed = await createRuntimeSessionSeed(
-    JSON.stringify({ accessToken: 'test-access-token', sessionKey: '', userName: 'tester' }),
+    JSON.stringify({
+      accessToken: 'test-access-token',
+      sessionKey: 'test-session-key',
+      userName: 'tester',
+    }),
   )
   proto.reLaunch = function (this: SessionLike, route: string) {
     seedRuntimeSession(this, runtimeSeed)

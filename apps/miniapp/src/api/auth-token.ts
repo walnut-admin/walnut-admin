@@ -8,12 +8,13 @@ import { wxEncryptedStorage } from '@/utils/storage-crypto'
 import { emitAuthSessionChange } from './session-events'
 
 /**
- * 登录会话本地存储（AT + 内存 sessionKey + 用户名）；ACCESS 键用 contract 常量。
- *
- * 安全口径（AU-12 / W-23）：AT/RT/signKey 走 `@/utils/storage-crypto` 的 AES-256-GCM
- * 加密适配层（密钥在独立文件、密文在 wx storage；失败 fail-closed，不写明文）；sessionKey
- * 只放内存（本端签名用服务端 signKey；旧落盘值读取时抹掉）。平台限制与残余风险见
- * storage-crypto.ts；会话边界统一清 AT + RT + signKey；deviceId / 偏好保持明文。
+ * 登录会话本地存储（AT + sessionKey + 用户名）；ACCESS 键用 contract 常量。
+ * 安全口径（AU-12 / W-23）：AT/RT/sessionKey 走 `@/utils/storage-crypto` 的 AES-256-GCM
+ * 加密适配层（密钥在独立文件、密文在 wx storage；失败 fail-closed，不写明文）。
+ * Round6 起 `sessionKey` **随 ACCESS 记录整体加密持久化**（浏览器式双因子签名需要跨冷启动 /
+ * 刷新可用；没有服务端 signKey 可替代）。`exportKey`（客户端加密根）仍是独立内存态。
+ * 边界：keyring 与密文同在小程序沙箱（best-effort，不能防同沙箱 / root）；旧 per-session
+ * signKey 槽只清理、不再读写。会话边界清 AT + RT + sessionKey；deviceId / 设备 RSA 登出不清。
  */
 
 export const REMEMBER_USERNAME_KEY = 'WALNUT_MINI_REMEMBER_USERNAME'
@@ -21,19 +22,14 @@ export const REMEMBER_USERNAME_KEY = 'WALNUT_MINI_REMEMBER_USERNAME'
 /** 服务端 `/system/device/initial` 签发的设备 id（`d1_...`）的本地存储键。 */
 export const DEVICE_ID_STORAGE_KEY = 'WALNUT_MINI_DEVICE_ID'
 
-/**
- * 小程序 per-session 签名密钥（signKey + keyId + 过期时间）的本地存储键。
- *
- * 与 AT / RT **分键**：signKey 绑定「用户 + 设备 + 会话」，登出 / 踢人 / 换绑后必须
- * 一起失效；单独一个键才能在不碰 AT/RT 的情况下按 40112 精确重签。
- */
-export const SIGN_KEY_STORAGE_KEY = 'WALNUT_MINI_SIGN_KEY'
+/** 旧 per-session signKey 槽（已退役）：仅清理旧装残留，不再读取 / 签发。 */
+export const LEGACY_SIGN_KEY_STORAGE_KEY = 'WALNUT_MINI_SIGN_KEY'
 
 export interface AuthSession {
   accessToken: string
   /**
-   * 会话签名根密钥（登录时一次性下发）。本端只内存持有：不落 storage，冷启动后为空；
-   * 当前服务端 AT 必带 `sid`（导航会话身份用它），miniapp 签名走服务端 signKey。
+   * 会话签名根密钥（登录时一次性下发，base64 32B）。随 ACCESS 记录 AES-GCM 加密落盘，
+   * 冷启动自动恢复 → 与设备 aesKey 经 HKDF 派生双因子 HMAC key；登出 / 清态即删。
    */
   sessionKey: string
   userName: string
@@ -44,8 +40,6 @@ export type AuthStorage = KeyValueStorage
 
 const MAX_ACCESS_TOKEN_LENGTH = 64 * 1024
 const MAX_SESSION_KEY_LENGTH = 4 * 1024
-const MAX_SIGN_KEY_LENGTH = 4 * 1024
-const MAX_SIGN_KEY_ID_LENGTH = 512
 const MAX_USER_NAME_LENGTH = 512
 const MAX_REFRESH_TOKEN_LENGTH = 4 * 1024
 const MAX_DEVICE_ID_LENGTH = 512
@@ -74,7 +68,8 @@ function parseAuthSession(value: unknown): AuthSession | null {
     return null
   }
 
-  // 新版本不落盘 sessionKey，接受缺省 / 空串；旧版本的明文值允许读入后迁移抹掉。
+  // sessionKey 随 ACCESS 记录加密落盘（浏览器式双因子签名需要跨冷启动）；缺省 / 空串兼容
+  // 旧记录（升级前的旧会话没有持久化 sessionKey → 首笔签名请求前会提示重新登录）。
   const sessionKey = candidate.sessionKey === undefined ? '' : candidate.sessionKey
   if (
     typeof sessionKey !== 'string' ||
@@ -88,18 +83,16 @@ function parseAuthSession(value: unknown): AuthSession | null {
 
 /**
  * token store：storage 为唯一真源（不做会话 memo；外部清 cache 立即未登录）；只保留
- * 写失败时的内存兜底与 sessionKey 内存副本（不参与 AT 存在性判断）。
+ * 写失败时的内存兜底。sessionKey 与 AT 同记录（加密存储），冷启动可恢复。
  */
 export function createAuthTokenStore(storage: AuthStorage) {
   let unsavedSession: AuthSession | null = null
-  /** sessionKey 只与当前 AT 绑定存内存；storage 外的外部写入会让 AT 不匹配而自动失效。 */
-  let memorySessionKey: { accessToken: string; value: string } | null = null
 
-  /** 落盘 JSON 永远不带 sessionKey 明文（保留空字段兼容旧读取方）。 */
+  /** 落盘（由 storage 适配层整体 AES-GCM 加密）的 JSON 形状；sessionKey 同记录保护。 */
   function serialize(session: AuthSession): string {
     return JSON.stringify({
       accessToken: session.accessToken,
-      sessionKey: '',
+      sessionKey: session.sessionKey,
       userName: session.userName,
     })
   }
@@ -124,17 +117,7 @@ export function createAuthTokenStore(storage: AuthStorage) {
       return null
     }
 
-    // 旧版本把 sessionKey 明文写进 storage：迁到内存并重写脱敏 JSON（写失败不影响本次读取）。
-    if (session.sessionKey !== '') {
-      memorySessionKey = { accessToken: session.accessToken, value: session.sessionKey }
-      storage.setItem(key, serialize(session))
-    }
-
-    const sessionKey =
-      memorySessionKey !== null && memorySessionKey.accessToken === session.accessToken
-        ? memorySessionKey.value
-        : session.sessionKey
-    return { ...session, sessionKey }
+    return session
   }
 
   return {
@@ -149,11 +132,6 @@ export function createAuthTokenStore(storage: AuthStorage) {
     },
 
     set(session: AuthSession, options: { replacePersisted?: boolean } = {}): void {
-      memorySessionKey =
-        session.sessionKey === ''
-          ? null
-          : { accessToken: session.accessToken, value: session.sessionKey }
-
       if (options.replacePersisted === true) {
         // 登录换会话：先清掉旧持久化 AT，写失败退化为内存态时旧会话也不会在重启后复活。
         storage.removeItem(WalnutAdminConstAppTokenKey.ACCESS)
@@ -178,10 +156,11 @@ export function createAuthTokenStore(storage: AuthStorage) {
 
     clear(): void {
       unsavedSession = null
-      memorySessionKey = null
       // 会话加密 key（含 OPAQUE 稳定根 / 存储 KEK）只在内存态：会话边界一起清空并零化。
       clearExportKey()
       storage.removeItem(WalnutAdminConstAppTokenKey.ACCESS)
+      // 旧装 per-session signKey 槽（Round6 已退役）：登出 / 换会话时一并清掉，避免残留密钥。
+      storage.removeItem(LEGACY_SIGN_KEY_STORAGE_KEY)
     },
   }
 }
@@ -236,98 +215,11 @@ function createStringCredentialSlot(storage: AuthStorage, key: string, maxLength
   return { get, set, clear }
 }
 
-/** 小程序 per-session 签名凭据（服务端登录/重发端点签发，客户端只做存储与过期判断）。 */
-export interface SignCredentials {
-  /** hex(authSessionKeyHash)，HMAC-SHA256 的 key */
-  signKey: string
-  /** 签名密钥 ID：新格式嵌入 `X-Sign: v1.<kid>.<hmac>` 的 kid（旧版单独走 `X-Sign-Key-Id`） */
-  signKeyId: string
-  /** epoch 毫秒 */
-  expiresAt: number
-}
-
-function parseSignCredentials(value: unknown): SignCredentials | null {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
-
-  const candidate = value as Partial<SignCredentials>
-  if (
-    typeof candidate.signKey !== 'string' ||
-    candidate.signKey.length === 0 ||
-    !isSafeCredentialString(candidate.signKey, MAX_SIGN_KEY_LENGTH) ||
-    typeof candidate.signKeyId !== 'string' ||
-    candidate.signKeyId.length === 0 ||
-    !isSafeCredentialString(candidate.signKeyId, MAX_SIGN_KEY_ID_LENGTH) ||
-    typeof candidate.expiresAt !== 'number' ||
-    !Number.isFinite(candidate.expiresAt)
-  ) {
-    return null
-  }
-
-  return {
-    signKey: candidate.signKey,
-    signKeyId: candidate.signKeyId,
-    expiresAt: candidate.expiresAt,
-  }
-}
-
-/**
- * 结构化凭证槽（JSON 包）：storage 为唯一真源，写失败退化为内存态。
- * 坏 JSON / 缺字段 / 非法字符一律视为「没有签名凭据」并清掉脏条目（下一次业务请求重签）。
- */
-function createSignCredentialSlot(storage: AuthStorage, key: string) {
-  let unsavedValue: SignCredentials | null = null
-
-  function get(): SignCredentials | null {
-    if (unsavedValue !== null) return unsavedValue
-
-    const raw = storage.getItem(key)
-    if (!raw) return null
-
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(raw)
-    } catch {
-      storage.removeItem(key)
-      return null
-    }
-
-    const credentials = parseSignCredentials(parsed)
-    if (!credentials) {
-      storage.removeItem(key)
-      return null
-    }
-
-    return credentials
-  }
-
-  function clear(): void {
-    unsavedValue = null
-    storage.removeItem(key)
-  }
-
-  function set(credentials: SignCredentials): void {
-    const normalized = parseSignCredentials(credentials)
-    if (!normalized) {
-      clear()
-      return
-    }
-
-    if (storage.setItem(key, JSON.stringify(normalized))) {
-      unsavedValue = null
-    } else {
-      // 写失败：清掉旧持久化值，避免重启后旧 signKey 复活；本次值仅内存兜底。
-      storage.removeItem(key)
-      unsavedValue = normalized
-    }
-  }
-
-  return { get, set, clear }
-}
-
 /**
  * RT jti 与设备 id 的本地存储，**与 AT 分键**（非浏览器端没有 cookie jar）。
- * RT / signKey 走加密 storage；deviceId 是设备级身份（非密钥，跨会话复用），可传明文
- * 独立存储（登录登记阶段不依赖 vault 预热），只在显式重置设备时清。
+ * RT 走加密 storage；deviceId 是设备级身份（非密钥，跨会话复用），可传明文独立存储
+ * （登录登记阶段不依赖 vault 预热），只在显式重置设备时清。设备 RSA（`WALNUT_MINI_DEVICE_RSA_KEY`）
+ * 单独由 `utils/device-rsa.ts` 管理，不在这里（登出不清）。
  */
 export function createAuthCredentialStore(
   storage: AuthStorage,
@@ -343,8 +235,6 @@ export function createAuthCredentialStore(
     DEVICE_ID_STORAGE_KEY,
     MAX_DEVICE_ID_LENGTH,
   )
-  const signKey = createSignCredentialSlot(storage, SIGN_KEY_STORAGE_KEY)
-
   return {
     getRefreshToken: refreshToken.get,
     setRefreshToken: refreshToken.set,
@@ -352,9 +242,6 @@ export function createAuthCredentialStore(
     getDeviceId: deviceId.get,
     setDeviceId: deviceId.set,
     clearDeviceId: deviceId.clear,
-    getSignCredentials: signKey.get,
-    setSignCredentials: signKey.set,
-    clearSignCredentials: signKey.clear,
   }
 }
 
@@ -386,19 +273,6 @@ export function clearDeviceId(): void {
   authCredentialStore.clearDeviceId()
 }
 
-/** 登录 / 重发端点签发的签名凭据（未登录或尚未签发时返回 null）。 */
-export function getSignCredentials(): SignCredentials | null {
-  return authCredentialStore.getSignCredentials()
-}
-
-export function setSignCredentials(credentials: SignCredentials): void {
-  authCredentialStore.setSignCredentials(credentials)
-}
-
-export function clearSignCredentials(): void {
-  authCredentialStore.clearSignCredentials()
-}
-
 export function getAuthSession(): AuthSession | null {
   return authTokenStore.get()
 }
@@ -416,13 +290,13 @@ export function setAuthSession(
 }
 
 /**
- * 只清持久化层里的会话凭据（AT / RT / signKey），不动内存兜底、不广播登出。
+ * 只清持久化层里的会话凭据（AT / RT / 旧 signKey 残留），不动内存兜底、不广播登出。
  * vault 不可用 / 轮换写前失败时用于保证「重启后旧会话不可读」。
  */
 export function clearPersistedAuthCredentials(): void {
   wxEncryptedStorage.removeItem(WalnutAdminConstAppTokenKey.ACCESS)
   wxEncryptedStorage.removeItem(WalnutAdminConstAppTokenKey.REFRESH)
-  wxEncryptedStorage.removeItem(SIGN_KEY_STORAGE_KEY)
+  wxEncryptedStorage.removeItem(LEGACY_SIGN_KEY_STORAGE_KEY)
 }
 
 export function updateAccessToken(accessToken: string): void {
@@ -473,15 +347,14 @@ export function isCurrentSessionRoot(): boolean {
 }
 
 /**
- * 会话边界：清 AT + RT + signKey 与 keep-alive 缓存（页面缓存里有身份数据）。
- * RT / signKey 都属于会话，必须一起清，否则 40102 后还会拿已撤销的 jti 反复刷新，
- * 或拿已撤销的 signKey 继续签名；deviceId 是设备身份，跨会话复用，不在这里清。
+ * 会话边界：清 AT（含 sessionKey）+ RT + 旧 signKey 残留与 keep-alive 缓存（页面缓存里有
+ * 身份数据）；40102 后不能拿已撤销 jti 反复刷新。deviceId 与设备 RSA 是设备身份，跨会话
+ * 复用，**不在这里清**（`utils/device-rsa.ts` 独立生命周期）。
  */
 export function clearAuthSession(): void {
   clearKeepAlive()
   authTokenStore.clear()
   authCredentialStore.clearRefreshToken()
-  authCredentialStore.clearSignCredentials()
   emitAuthSessionChange('logout')
 }
 

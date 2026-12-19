@@ -1,82 +1,87 @@
-import { createHmac } from 'node:crypto'
-import { RequestHeaders } from '@walnut/contract'
-import { NATIVE_SIGN_V1_PREFIX } from '@walnut/sign-sdk/native'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  clearSignCredentials,
-  createAuthCredentialStore,
-  getSignCredentials,
-  setSignCredentials,
-} from './auth-token'
+import { Buffer } from 'node:buffer'
+import { createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto'
+import { deriveAdminSignKey, hkdfSha256 } from '@walnut/sign-sdk'
+import { buildSignRaw } from '@walnut/sign-sdk/sign-raw'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   buildMiniAppSignHeaders,
   buildMiniAppSignRaw,
-  ensureSignKey,
-  generateMiniAppNonce,
-  isSignCredentialsUsable,
-  MINIAPP_SIGN_KEY_ID_HEADER,
-  MINIAPP_SIGN_MODE_HEADER,
-  MINIAPP_SIGN_MODE_VALUE,
-  SIGN_KEY_EXPIRY_SKEW_MS,
-} from './wechat-sign'
+  generateMiniAppSignNonce,
+  MINIAPP_SIGN_HEX_PATTERN,
+} from './browser-sign'
 
-function createMemoryStorage(initial: Record<string, string> = {}) {
-  const map = new Map(Object.entries(initial))
-
-  return {
-    map,
-    getItem: (key: string) => map.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      map.set(key, value)
-      return true
-    },
-    removeItem: (key: string) => {
-      map.delete(key)
-    },
-  }
-}
+/**
+ * Round6 浏览器式签名向量（miniapp）：
+ * - raw 与 server `buildSignRaw` / admin 同一口径，UA 固定 `MINIAPP_SIGN_UA`；
+ * - 双因子 key = HKDF-SHA256(SHA256(base64decode(sessionKey)), aesKey, hkdfInfo)；
+ * - 头只有 X-Sign（裸 64 hex）/ X-Nonce / X-Timestamp；无 X-Sign-Mode / X-Sign-Key-Id；
+ * - 纯 JS HKDF 与 Node `hkdfSync` 对拍（证明无 crypto.subtle 也能签）。
+ */
 
 const FIXED_TIMESTAMP = 1_700_000_000_000
 const FIXED_NONCE = '0123456789abcdef0123456789abcdef'
-const SIGN_KEY = 'sign-key-测试'
+const SESSION_KEY = Buffer.alloc(32, 9).toString('base64')
+const AES_KEY = Buffer.alloc(32, 3).toString('base64url')
+const HKDF_INFO = 'walnut-admin-api-sign-v1'
 
-describe('原生签名头名（与 CORS allowHeader 同一真源）', () => {
-  it('旧头名常量 X-Sign-Mode / X-Sign-Key-Id 仍取自 @walnut/contract RequestHeaders（兼容导出 / CORS 保留）', () => {
-    expect(MINIAPP_SIGN_MODE_HEADER).toBe(RequestHeaders.SIGN_MODE)
-    expect(MINIAPP_SIGN_KEY_ID_HEADER).toBe(RequestHeaders.SIGN_KEY_ID)
-    expect(MINIAPP_SIGN_MODE_HEADER).toBe('X-Sign-Mode')
-    expect(MINIAPP_SIGN_KEY_ID_HEADER).toBe('X-Sign-Key-Id')
-    expect(MINIAPP_SIGN_MODE_VALUE).toBe('miniapp')
-    expect(NATIVE_SIGN_V1_PREFIX).toBe('v1.')
-  })
+function nodeDeriveKey(sessionKey = SESSION_KEY, aesKey = AES_KEY, hkdfInfo = HKDF_INFO): Buffer {
+  return Buffer.from(
+    hkdfSync(
+      'sha256',
+      createHash('sha256').update(Buffer.from(sessionKey, 'base64')).digest(),
+      Buffer.from(aesKey, 'utf8'),
+      Buffer.from(hkdfInfo, 'utf8'),
+      32,
+    ),
+  )
+}
+
+function nodeSign(
+  raw: string,
+  sessionKey = SESSION_KEY,
+  aesKey = AES_KEY,
+  info = HKDF_INFO,
+): string {
+  return createHmac('sha256', nodeDeriveKey(sessionKey, aesKey, info))
+    .update(raw, 'utf8')
+    .digest('hex')
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
-describe('buildMiniAppSignRaw（与服务端 buildSignRaw 同口径）', () => {
-  it('path + 扁平化 body + 固定 UA', () => {
-    expect(
-      buildMiniAppSignRaw(
-        { method: 'POST', url: '/auth/wechat/status', data: { a: 1, b: '中文' } },
-        FIXED_TIMESTAMP,
-        FIXED_NONCE,
-      ),
-    ).toBe(
+describe('buildMiniAppSignRaw（与服务端 buildSignRaw / admin 同口径）', () => {
+  it('path + 扁平化 body + 固定 MINIAPP_SIGN_UA', () => {
+    const raw = buildMiniAppSignRaw(
+      { method: 'POST', url: '/auth/wechat/status', data: { a: 1, b: '中文' } },
+      FIXED_TIMESTAMP,
+      FIXED_NONCE,
+    )
+    expect(raw).toBe(
       'POST|/auth/wechat/status|a=1&b=中文|timestamp=1700000000000|nonce=0123456789abcdef0123456789abcdef|ua=walnut-miniapp',
     )
-  })
-
-  it('url 自带 query 时拆到 path / query，不产生双问号', () => {
-    expect(
-      buildMiniAppSignRaw(
-        { method: 'get', url: '/auth/wechat/status?x=1&y=2' },
-        FIXED_TIMESTAMP,
-        FIXED_NONCE,
-      ),
-    ).toBe(
-      'GET|/auth/wechat/status?x=1&y=2||timestamp=1700000000000|nonce=0123456789abcdef0123456789abcdef|ua=walnut-miniapp',
+    expect(raw).toBe(
+      buildSignRaw({
+        method: 'POST',
+        path: '/auth/wechat/status',
+        body: { a: 1, b: '中文' },
+        timestamp: FIXED_TIMESTAMP,
+        nonce: FIXED_NONCE,
+        ua: 'walnut-miniapp',
+      }),
     )
   })
 
-  it('字符串 body 按 JSON 解析（axios 重放时 data 可能已被序列化）', () => {
+  it('url 自带 query 拆到 path / query，显式 query 按 & 合并', () => {
+    const request = { method: 'get', url: '/x?y=1', query: 'a=1&b=x%20y' }
+    const raw = buildMiniAppSignRaw(request, FIXED_TIMESTAMP, FIXED_NONCE)
+    expect(raw.split('|')[1]).toBe('/x?y=1&a=1&b=x%20y')
+    expect(raw.split('|')[2]).toBe('')
+    expect(raw.endsWith('|ua=walnut-miniapp')).toBe(true)
+  })
+
+  it('字符串 body 按 JSON 解析（axios 重放 data 可能已序列化）', () => {
     expect(
       buildMiniAppSignRaw(
         { method: 'POST', url: '/x', data: '{"a":1}' },
@@ -89,212 +94,157 @@ describe('buildMiniAppSignRaw（与服务端 buildSignRaw 同口径）', () => {
   })
 })
 
-describe('buildMiniAppSignHeaders（固定向量，Node crypto 生成）', () => {
-  it('默认最小三头：x-sign = v1.<kid>.<HMAC-SHA256(raw, signKey) hex>，不发 Mode / KeyId', () => {
-    const headers = buildMiniAppSignHeaders({
+describe('纯 JS HKDF / 双因子 key（无 crypto.subtle 也能签）', () => {
+  it('deriveAdminSignKey 与 Node hkdfSync 逐字节一致（ikm=SHA256(base64decode(sessionKey))）', () => {
+    const expected = nodeDeriveKey()
+    expect(Buffer.from(deriveAdminSignKey(SESSION_KEY, AES_KEY, HKDF_INFO)).toString('hex')).toBe(
+      expected.toString('hex'),
+    )
+    // 显式 hkdfSha256 入口使用同一 ikm / salt / info：与 admin / server 向量对齐。
+    const ikm = createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest()
+    expect(
+      Buffer.from(
+        hkdfSha256(
+          new Uint8Array(ikm),
+          Buffer.from(AES_KEY, 'utf8'),
+          Buffer.from(HKDF_INFO, 'utf8'),
+          32,
+        ),
+      ).toString('hex'),
+    ).toBe(expected.toString('hex'))
+  })
+
+  it('无 crypto.subtle（模拟小程序）时 buildMiniAppSignHeaders 仍产出 Node 同向量', async () => {
+    vi.stubGlobal('crypto', {
+      getRandomValues: (target: Uint8Array) => {
+        target.set(randomBytes(target.length))
+        return target
+      },
+    })
+    const headers = await buildMiniAppSignHeaders({
       method: 'POST',
       url: '/auth/wechat/status',
       data: { a: 1, b: '中文' },
-      signKey: SIGN_KEY,
-      signKeyId: 'key-id-1',
+      aesKey: AES_KEY,
+      sessionKey: SESSION_KEY,
+      hkdfInfo: HKDF_INFO,
       timestamp: FIXED_TIMESTAMP,
       nonce: FIXED_NONCE,
     })
-
-    expect(headers).toEqual({
-      'X-Sign': 'v1.key-id-1.a26b3151d60866a7e30a3fea538eff590281bc1bdf35ebaa3a287f0de9149d9a',
-      'X-Nonce': FIXED_NONCE,
-      'X-Timestamp': String(FIXED_TIMESTAMP),
-    })
-    expect(Object.keys(headers).sort()).toEqual(['X-Nonce', 'X-Sign', 'X-Timestamp'])
-    expect(headers).not.toHaveProperty(MINIAPP_SIGN_MODE_HEADER)
-    expect(headers).not.toHaveProperty(MINIAPP_SIGN_KEY_ID_HEADER)
-  })
-
-  it('get 无 body（手机号登录端点向量）', () => {
-    const headers = buildMiniAppSignHeaders({
-      method: 'POST',
-      url: '/auth/wechat/phone',
-      data: { phoneCode: 'p1' },
-      signKey: SIGN_KEY,
-      signKeyId: 'key-id-1',
-      timestamp: FIXED_TIMESTAMP,
-      nonce: FIXED_NONCE,
-    })
-
-    expect(headers['X-Sign']).toBe(
-      'v1.key-id-1.438d6fbff999ffb9f48cd61a8e9825746b3a65e3f02c926e3a630c7f4b426868',
+    const raw = buildMiniAppSignRaw(
+      { method: 'POST', url: '/auth/wechat/status', data: { a: 1, b: '中文' } },
+      FIXED_TIMESTAMP,
+      FIXED_NONCE,
     )
-  })
-
-  it('显式 query（params 序列化结果）与 url 自带 query 按 & 合并进 raw（与服务端 req.url 一致）', () => {
-    const request = { method: 'GET', url: '/x?y=1', query: 'a=1&b=x%20y' }
-    const raw = buildMiniAppSignRaw(request, FIXED_TIMESTAMP, FIXED_NONCE)
-    const headers = buildMiniAppSignHeaders({
-      ...request,
-      signKey: SIGN_KEY,
-      signKeyId: 'key-id-1',
-      timestamp: FIXED_TIMESTAMP,
-      nonce: FIXED_NONCE,
-    })
-
-    expect(raw.split('|')[1]).toBe('/x?y=1&a=1&b=x%20y')
-    expect(headers['X-Sign']).toBe(
-      `v1.key-id-1.${createHmac('sha256', SIGN_KEY).update(raw, 'utf8').digest('hex')}`,
-    )
-  })
-
-  it('生产路径自动生成 32 位 hex nonce 与当前时间戳', () => {
-    const headers = buildMiniAppSignHeaders({
-      method: 'GET',
-      url: '/x',
-      signKey: SIGN_KEY,
-      signKeyId: 'k',
-    })
-
-    expect(headers['X-Nonce']).toMatch(/^[0-9a-f]{32}$/)
-    expect(Number(headers['X-Timestamp'])).toBeGreaterThan(0)
-    expect(headers['X-Sign']).toMatch(/^v1\.k\.[0-9a-f]{64}$/)
-    expect(headers).not.toHaveProperty(MINIAPP_SIGN_MODE_HEADER)
-    expect(headers).not.toHaveProperty(MINIAPP_SIGN_KEY_ID_HEADER)
+    expect(headers['X-Sign']).toBe(nodeSign(raw))
+    expect(headers['X-Sign']).toMatch(MINIAPP_SIGN_HEX_PATTERN)
+    expect(headers['X-Sign']).toHaveLength(64)
+    expect(headers['X-Nonce']).toBe(FIXED_NONCE)
+    expect(headers['X-Timestamp']).toBe(String(FIXED_TIMESTAMP))
   })
 })
 
-describe('generateMiniAppNonce', () => {
-  it('固定 32 位小写 hex，且连续调用不重复', () => {
-    const first = generateMiniAppNonce(FIXED_TIMESTAMP)
-    const second = generateMiniAppNonce(FIXED_TIMESTAMP)
+describe('buildMiniAppSignHeaders（浏览器式三头）', () => {
+  it('只发 X-Sign / X-Nonce / X-Timestamp；无 X-Sign-Mode / X-Sign-Key-Id，裸 hex 不是 v1.', async () => {
+    const headers = await buildMiniAppSignHeaders({
+      method: 'POST',
+      url: '/auth/wechat/status',
+      data: { a: 1, b: '中文' },
+      aesKey: AES_KEY,
+      sessionKey: SESSION_KEY,
+      hkdfInfo: HKDF_INFO,
+      timestamp: FIXED_TIMESTAMP,
+      nonce: FIXED_NONCE,
+    })
+    expect(Object.keys(headers).sort()).toEqual(['X-Nonce', 'X-Sign', 'X-Timestamp'])
+    expect(headers).not.toHaveProperty('X-Sign-Mode')
+    expect(headers).not.toHaveProperty('X-Sign-Key-Id')
+    expect(headers['X-Sign'].startsWith('v1.')).toBe(false)
+    expect(headers['X-Sign']).toBe(
+      nodeSign(
+        buildMiniAppSignRaw(
+          { method: 'POST', url: '/auth/wechat/status', data: { a: 1, b: '中文' } },
+          FIXED_TIMESTAMP,
+          FIXED_NONCE,
+        ),
+      ),
+    )
+  })
 
+  it('缺省 hkdfInfo 用服务端默认 walnut-admin-api-sign-v1；自定义 hkdfInfo 会改变签名', async () => {
+    const base = await buildMiniAppSignHeaders({
+      method: 'GET',
+      url: '/x',
+      aesKey: AES_KEY,
+      sessionKey: SESSION_KEY,
+      timestamp: FIXED_TIMESTAMP,
+      nonce: FIXED_NONCE,
+    })
+    const custom = await buildMiniAppSignHeaders({
+      method: 'GET',
+      url: '/x',
+      aesKey: AES_KEY,
+      sessionKey: SESSION_KEY,
+      hkdfInfo: 'custom-info',
+      timestamp: FIXED_TIMESTAMP,
+      nonce: FIXED_NONCE,
+    })
+    expect(base['X-Sign']).toBe(
+      nodeSign(
+        'GET|/x||timestamp=1700000000000|nonce=0123456789abcdef0123456789abcdef|ua=walnut-miniapp',
+      ),
+    )
+    expect(custom['X-Sign']).not.toBe(base['X-Sign'])
+    expect(custom['X-Sign']).toBe(
+      nodeSign(
+        'GET|/x||timestamp=1700000000000|nonce=0123456789abcdef0123456789abcdef|ua=walnut-miniapp',
+        SESSION_KEY,
+        AES_KEY,
+        'custom-info',
+      ),
+    )
+  })
+
+  it('缺 aesKey / sessionKey 直接拒绝（不产半签名头）', async () => {
+    await expect(
+      buildMiniAppSignHeaders({ method: 'GET', url: '/x', aesKey: '', sessionKey: SESSION_KEY }),
+    ).rejects.toThrow('aesKey')
+    await expect(
+      buildMiniAppSignHeaders({ method: 'GET', url: '/x', aesKey: AES_KEY, sessionKey: '' }),
+    ).rejects.toThrow('sessionKey')
+  })
+
+  it('不传 nonce / timestamp 时：nonce 为 32 hex（wx 随机池 / Node CSPRNG）、timestamp 为当前毫秒', async () => {
+    const before = Date.now()
+    const headers = await buildMiniAppSignHeaders({
+      method: 'GET',
+      url: '/x',
+      aesKey: AES_KEY,
+      sessionKey: SESSION_KEY,
+    })
+    expect(headers['X-Nonce']).toMatch(/^[0-9a-f]{32}$/)
+    expect(Number(headers['X-Timestamp'])).toBeGreaterThanOrEqual(before)
+    expect(headers['X-Sign']).toMatch(MINIAPP_SIGN_HEX_PATTERN)
+  })
+})
+
+describe('generateMiniAppSignNonce', () => {
+  it('固定 32 位小写 hex，连续调用不重复', async () => {
+    const first = await generateMiniAppSignNonce()
+    const second = await generateMiniAppSignNonce()
     expect(first).toMatch(/^[0-9a-f]{32}$/)
     expect(second).toMatch(/^[0-9a-f]{32}$/)
     expect(first).not.toBe(second)
   })
 })
 
-describe('signKey 存储（分键、可清理）', () => {
-  it('用独立键写 JSON，可与 AT/RT 并存且互不覆盖', () => {
-    const storage = createMemoryStorage()
-    const store = createAuthCredentialStore(storage)
-
-    store.setSignCredentials({ signKey: 'sk-1', signKeyId: 'kid-1', expiresAt: 123 })
-
-    expect(JSON.parse(storage.map.get('WALNUT_MINI_SIGN_KEY') ?? '')).toEqual({
-      signKey: 'sk-1',
-      signKeyId: 'kid-1',
-      expiresAt: 123,
-    })
-    expect(store.getSignCredentials()).toEqual({
-      signKey: 'sk-1',
-      signKeyId: 'kid-1',
-      expiresAt: 123,
-    })
-  })
-
-  it('坏 JSON / 缺字段视为没有签名凭据（不抛）', () => {
-    for (const raw of ['not-json', JSON.stringify({ signKey: 'sk' }), 'null']) {
-      const store = createAuthCredentialStore(createMemoryStorage({ WALNUT_MINI_SIGN_KEY: raw }))
-      expect(store.getSignCredentials()).toBeNull()
-    }
-  })
-})
-
-describe('ensureSignKey（单飞 / 复用 / 过期重签）', () => {
-  beforeEach(() => {
-    clearSignCredentials()
-  })
-
-  afterEach(() => {
-    clearSignCredentials()
-    vi.restoreAllMocks()
-  })
-
-  const validResponse = {
-    signKey: 'new-sign-key',
-    signKeyId: 'new-key-id',
-    expiresAt: Date.now() + 3_600_000,
-  }
-
-  it('无缓存时调签发端点并落盘；第二次直接复用', async () => {
-    const requester = vi.fn().mockResolvedValue(validResponse)
-
-    await expect(ensureSignKey(requester)).resolves.toEqual({
-      signKey: 'new-sign-key',
-      signKeyId: 'new-key-id',
-      expiresAt: validResponse.expiresAt,
-    })
-    expect(requester).toHaveBeenCalledTimes(1)
-    expect(getSignCredentials()?.signKey).toBe('new-sign-key')
-
-    await ensureSignKey(requester)
-    expect(requester).toHaveBeenCalledTimes(1)
-  })
-
-  it('缓存在 1 分钟余量内视为过期，会重新签发', async () => {
-    setSignCredentials({
-      signKey: 'stale',
-      signKeyId: 'stale-id',
-      expiresAt: Date.now() + SIGN_KEY_EXPIRY_SKEW_MS - 1,
-    })
-    const requester = vi.fn().mockResolvedValue(validResponse)
-
-    await ensureSignKey(requester)
-
-    expect(requester).toHaveBeenCalledTimes(1)
-    expect(getSignCredentials()?.signKey).toBe('new-sign-key')
-  })
-
-  it('并发调用单飞：只发一次签发请求', async () => {
-    let resolveRequester: ((value: typeof validResponse) => void) | undefined
-    const requester = vi.fn(
-      () =>
-        new Promise<typeof validResponse>((resolve) => {
-          resolveRequester = resolve
-        }),
-    )
-
-    const first = ensureSignKey(requester)
-    const second = ensureSignKey(requester)
-    resolveRequester?.(validResponse)
-
-    await expect(Promise.all([first, second])).resolves.toHaveLength(2)
-    expect(requester).toHaveBeenCalledTimes(1)
-  })
-
-  it('签发响应缺字段时抛错且不写坏值', async () => {
-    const requester = vi.fn().mockResolvedValue({ signKey: '', signKeyId: '', expiresAt: 0 })
-
-    await expect(ensureSignKey(requester)).rejects.toThrow('sign key endpoint')
-    expect(getSignCredentials()).toBeNull()
-  })
-
-  it('force=true 忽略缓存（40112 重签路径）', async () => {
-    setSignCredentials({
-      signKey: 'old',
-      signKeyId: 'old-id',
-      expiresAt: Date.now() + 3_600_000,
-    })
-    const requester = vi.fn().mockResolvedValue(validResponse)
-
-    await ensureSignKey(requester, { force: true })
-
-    expect(requester).toHaveBeenCalledTimes(1)
-    expect(getSignCredentials()?.signKey).toBe('new-sign-key')
-  })
-
-  it('isSignCredentialsUsable 边界：过期前 1 分钟即不可用', () => {
-    const now = 1_700_000_000_000
-    expect(isSignCredentialsUsable(null, now)).toBe(false)
-    expect(
-      isSignCredentialsUsable(
-        { signKey: 'k', signKeyId: 'i', expiresAt: now + SIGN_KEY_EXPIRY_SKEW_MS },
-        now,
-      ),
-    ).toBe(false)
-    expect(
-      isSignCredentialsUsable(
-        { signKey: 'k', signKeyId: 'i', expiresAt: now + SIGN_KEY_EXPIRY_SKEW_MS + 1 },
-        now,
-      ),
-    ).toBe(true)
+describe('wechat-sign 兼容导出（旧模块名不再含 signKey 路径）', () => {
+  it('不再导出 ensureSignKey / SIGN_KEY_*；旧 wechat-sign 导出等于 browser-sign', async () => {
+    const legacy = await import('./wechat-sign')
+    expect(legacy.buildMiniAppSignHeaders).toBe(buildMiniAppSignHeaders)
+    expect(legacy.buildMiniAppSignRaw).toBe(buildMiniAppSignRaw)
+    expect('ensureSignKey' in legacy).toBe(false)
+    expect('SIGN_KEY_EXPIRY_SKEW_MS' in legacy).toBe(false)
+    expect('requestSignKeyCredentials' in legacy).toBe(false)
   })
 })

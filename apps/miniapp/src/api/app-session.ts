@@ -2,7 +2,7 @@ import { AuthSessionError } from '@walnut/auth-sdk'
 import { ClientType } from '@walnut/contract'
 import { getMiniAppAuthClient } from '@/http/business/auth-client'
 import { createLocalExportKey, getExportKey, setExportKey } from '@/utils/export-key'
-import { decodeAccessTokenPayload, getAuthSession, setSignCredentials } from './auth-token'
+import { decodeAccessTokenPayload, getAuthSession } from './auth-token'
 
 /**
  * 登录成功后的端侧会话落盘（OTP / 基础 openid 共用）。
@@ -21,6 +21,7 @@ export interface AuthTokenPayloadLike {
   sessionKey?: string
   refreshToken?: string
   clientType?: string
+  /** 旧服务端可能仍回的三件套：类型保留兼容，客户端不再保存 / 不再使用（signKey 通道已退役）。 */
   signKey?: string
   signKeyId?: string
   signKeyExpiresAt?: number
@@ -52,7 +53,7 @@ export class MiniAppAuthError extends Error {
 
 export interface ApplyAuthTokenPayloadOptions {
   /**
-   * `login`（OTP / 密码 / 微信登录 / 换绑手机号）：换会话 —— 先清旧 RT / signKey，
+   * `login`（OTP / 密码 / 微信登录 / 换绑手机号）：换会话 —— 先清旧 RT / sessionKey / 旧 signKey 残留，
    * 响应缺 RT 时绝不继承上一个会话的 jti（旧账号 / 已撤销会话不能复活）。
    * `rotate`（默认，MFA 第二因子等）：同一会话内轮换 AT / RT，响应缺 RT 时保留现有值。
    */
@@ -79,8 +80,8 @@ function toMiniAppAuthError(error: unknown): unknown {
 
 /**
  * 登录 / 刷新 / MFA 轮换响应交给 `@walnut/auth-sdk` 的 `commitAuthResponse`：`clientType` / AT `ct`
- * 校验、记录合并（`login` 不继承旧 RT / sessionKey；`rotate` 缺值回落）、`login` 清旧会话 + signKey、
- * 写 wx 加密存储 + `version++` 全在 SDK；signKey 三件套（微信登录响应）在提交后写入签名凭据槽。
+ * 校验、记录合并（`login` 不继承旧 RT / sessionKey；`rotate` 缺值回落）、`login` 清旧会话、
+ * 写 wx 加密存储 + `version++` 全在 SDK；旧服务端的 signKey 三件套不再落盘 / 不再使用。
  * `clientType` 存在时必须 miniapp；校验失败不清旧会话。
  */
 export async function applyAuthTokenPayload(
@@ -104,19 +105,6 @@ export async function applyAuthTokenPayload(
     })
   } catch (error) {
     throw toMiniAppAuthError(error)
-  }
-
-  if (
-    payload.signKey &&
-    payload.signKeyId &&
-    typeof payload.signKeyExpiresAt === 'number' &&
-    Number.isFinite(payload.signKeyExpiresAt)
-  ) {
-    setSignCredentials({
-      signKey: payload.signKey,
-      signKeyId: payload.signKeyId,
-      expiresAt: payload.signKeyExpiresAt,
-    })
   }
 
   const stored = getAuthSession()

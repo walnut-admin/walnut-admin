@@ -14,58 +14,60 @@ import type { Axios } from '@walnut/http/instance'
 import type { RefreshFailureClassifier } from '@walnut/request/refresh-policy'
 import type { BusinessRuntime } from '@walnut/request/runtime'
 import type { SessionEndReason } from '@walnut/request/types'
-import type { SignCredentials } from '@/api/auth-token'
-import type { MiniAppSignKeyResponse, SignKeyRequester } from '@/api/wechat-sign'
 import { AuthSessionError, createAuthClient } from '@walnut/auth-sdk'
-import {
-  AuthRoutes,
-  ClientType,
-  WalnutAdminConstAppResponseCode as Code,
-  SecurityRoutes,
-} from '@walnut/contract'
+import { AuthRoutes, ClientType, WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
 import { DEFAULT_REFRESH_TIMEOUT_MS, refreshWithPolicy } from '@walnut/request/refresh-policy'
 import {
   authCredentialStore,
   authTokenStore,
   clearPersistedAuthCredentials,
-  clearSignCredentials,
+  getAuthSession,
   getDeviceId,
-  getSignCredentials,
   roleSignatureFromToken,
-  setSignCredentials,
 } from '@/api/auth-token'
 import { emitAuthSessionChange } from '@/api/session-events'
-import { requestSignKeyCredentials, SIGN_KEY_EXPIRY_SKEW_MS } from '@/api/wechat-sign'
+import {
+  clearSignHandshakeMemory,
+  ensureSigningCredentials,
+  getCachedSigningCredentials,
+  SignHandshakeError,
+} from '@/api/sign-handshake'
 import { clearKeepAlive } from '@/composables/keep-alive'
 import { getCurrentRoute, isLoginRoute, reLaunchToLogin } from '@/pages/login/guard'
 import { prepareStorageVault } from '@/utils/storage-crypto'
 import { isClientNotAllowedError, readErrorCode } from './errors'
 
 /**
- * miniapp 的 `@walnut/auth-sdk` 组合根（端口实现 + 懒创建单例）：SDK 拥有会话记录 / version /
- * refresh 单飞 / 陈旧守卫 / signKey 单飞与 force / 清理顺序 / 事件；本文件只做 wx 加密存储读写、
- * 内存 sessionKey、bare refresh 传输、signKey 签发落盘、keep-alive / 会话事件 / 路由 reLaunch。
- *
- * 不变量：AT / RT / signKey 分键加密存储，sessionKey 只内存（读不出 AT 即无记录）；写会话前先预热
- * vault（不可用则清持久化旧值、只留内存兜底）；刷新失败收口沿用 40122 保留 / 其余清态（classifier
- * 注入 SDK），响应码 → 动作 / 重试 / endSession 单飞仍在 `@walnut/request`；`session:cleared` 事件
- * 承载旧 `clearAuthSession()` 的端侧收尾（keep-alive / logout 事件 / reLaunch）。
+ * miniapp 的 `@walnut/auth-sdk` 组合根：SDK 拥有会话记录 / version / refresh 单飞 / 陈旧守卫 /
+ * 签名材料协调（单飞与 force）/ 清理顺序 / 事件；本文件只做 wx 加密存储读写（sessionKey 随
+ * ACCESS 加密落盘）、bare refresh 传输、设备 RSA/PoP/aesKey 握手材料、keep-alive / 事件 / reLaunch。
+ * 不变量：AT（含 sessionKey）/ RT 加密存储（读不出 AT 即无记录）；写会话前预热 vault（不可用则清
+ * 持久化旧值、只留内存兜底）；刷新失败收口沿用 40122 保留 / 其余清态（classifier 注入 SDK）；
+ * 响应码 → 动作 / 重试 / endSession 单飞仍在 `@walnut/request`；`session:cleared` 承载旧
+ * `clearAuthSession()` 端侧收尾（keep-alive / logout 事件 / reLaunch）。
  */
 
-/** miniapp 的 native 签名材料：per-session signKey（含 keyId + 过期时间）。 */
+/**
+ * miniapp 的签名材料（Round6 浏览器式）：设备 aesKey + hkdfInfo + 当前 session 的 sessionKey。
+ * 前两者由 `/sign/aes-key` 握手得到（只内存）；sessionKey 来自登录响应（已加密落盘）。
+ * 40112/40113 的失效由 SDK 的签名材料协调器 force 重取（→ `/sign/aes-key` 重新握手）。
+ */
 export interface MiniAppSignMaterial extends SignMaterial {
-  readonly kind: 'miniapp-sign-key'
-  readonly signKey: string
-  readonly signKeyId: string
-  readonly expiresAt: number
+  readonly kind: 'miniapp-browser-sign'
+  readonly aesKey: string
+  readonly hkdfInfo: string
+  readonly sessionKey: string
 }
 
-function toSignMaterial(credentials: SignCredentials): MiniAppSignMaterial {
+function toSignMaterial(
+  credentials: { aesKey: string; hkdfInfo: string },
+  sessionKey: string,
+): MiniAppSignMaterial {
   return {
-    kind: 'miniapp-sign-key',
-    signKey: credentials.signKey,
-    signKeyId: credentials.signKeyId,
-    expiresAt: credentials.expiresAt,
+    kind: 'miniapp-browser-sign',
+    aesKey: credentials.aesKey,
+    hkdfInfo: credentials.hkdfInfo,
+    sessionKey,
   }
 }
 
@@ -109,7 +111,7 @@ export function createMiniAppSessionPersistence(): SessionPersistencePort {
     },
 
     clearSession(): void {
-      // 只清凭据（AT + 内存 sessionKey + RT）；signKey 由 SDK 的 signMaterial provider.clear() 清，
+      // 只清凭据（AT 含 sessionKey + RT）；aesKey 由 SDK 的 signMaterial provider.clear() 清，
       // keep-alive / logout 事件 / 路由由 `session:cleared` 事件收尾（登录时 SDK 不走这里清旧会话）。
       authTokenStore.clear()
       authCredentialStore.clearRefreshToken()
@@ -125,28 +127,44 @@ export function createMiniAppSessionPersistence(): SessionPersistencePort {
   }
 }
 
-/** miniapp signKey provider：单飞 / force / 代际作废由 SDK 签名材料协调器拥有；这里只签发 + 落盘。 */
-export function createMiniAppSignMaterialProvider(
-  getRequester: () => SignKeyRequester,
-): SignMaterialProvider<MiniAppSignMaterial> {
+/**
+ * miniapp 签名材料 provider（浏览器式）：单飞 / force / 代际作废由 SDK 签名材料协调器拥有；
+ * `issue` = 设备 RSA → PoP challenge/initial → `/aes-key` 解 v1 信封（`sign-handshake.ts`）。
+ * aesKey 只内存（不落盘）；sessionKey 从当前会话读取（登录已加密持久化），换会话 / 清态后
+ * `isUsable` 判定旧材料失效 → 下次 ensure 重新取。
+ */
+export function createMiniAppSignMaterialProvider(): SignMaterialProvider<MiniAppSignMaterial> {
   return {
     read() {
-      const credentials = getSignCredentials()
-      return credentials === null ? null : toSignMaterial(credentials)
+      const credentials = getCachedSigningCredentials()
+      const sessionKey = getAuthSession()?.sessionKey ?? ''
+      if (credentials === null || sessionKey === '') return null
+      return toSignMaterial(credentials, sessionKey)
     },
-    async issue() {
-      return toSignMaterial(await requestSignKeyCredentials(getRequester()))
+    isUsable(material) {
+      return (
+        material.aesKey !== '' &&
+        material.hkdfInfo !== '' &&
+        material.sessionKey !== '' &&
+        material.sessionKey === (getAuthSession()?.sessionKey ?? '')
+      )
     },
-    async persist(material) {
-      await prepareStorageVault()
-      setSignCredentials({
-        signKey: material.signKey,
-        signKeyId: material.signKeyId,
-        expiresAt: material.expiresAt,
-      })
+    async issue({ force }) {
+      const sessionKey = getAuthSession()?.sessionKey ?? ''
+      if (sessionKey === '') {
+        throw new SignHandshakeError(
+          'session-unavailable',
+          '[miniapp] session has no signing root (sessionKey); login is required',
+        )
+      }
+      const credentials = await ensureSigningCredentials({ force })
+      return toSignMaterial(credentials, sessionKey)
+    },
+    persist() {
+      // aesKey 已由 `ensureSigningCredentials` 写入内存单例；不落盘（onHide / 冷启动重取）。
     },
     clear() {
-      clearSignCredentials()
+      clearSignHandshakeMemory()
     },
   }
 }
@@ -243,13 +261,10 @@ export function createMiniAppAuthClient(
   deps: Partial<MiniAppAuthClientRuntimeDeps> = {},
 ): AuthClient<MiniAppSignMaterial> {
   const getClient = resolveGetClient(deps)
-  const requester: SignKeyRequester = () =>
-    getClient().post<MiniAppSignKeyResponse>({ url: SecurityRoutes.SIGN_MINIAPP_KEY })
 
   const policy: AuthClientPolicy = {
     expectedClientType: ClientType.MINIAPP,
-    signMaterialSkewMs: SIGN_KEY_EXPIRY_SKEW_MS,
-    // signKey 是会话级材料：登录换会话 / 本地清理都要清（旧 clearSignCredentials 语义）。
+    // aesKey 是设备级材料，但本会话的签名材料（sessionKey 绑定）登录换会话 / 本地清理都要清。
     clearSignMaterialOnLogin: true,
     clearSignMaterialOnSessionEnd: true,
   }
@@ -274,7 +289,7 @@ export function createMiniAppAuthClient(
         })
       },
     },
-    signMaterial: createMiniAppSignMaterialProvider(() => requester),
+    signMaterial: createMiniAppSignMaterialProvider(),
     clock: { now: () => Date.now() },
     policy,
     onEvent: handleAuthEvent,

@@ -3,12 +3,12 @@ import { AuthRoutes, WalnutAdminConstAppResponseCode as Code } from '@walnut/con
 import { SIGN_FREE_URLS } from './routes'
 
 /**
- * miniapp 码策略兼容覆盖（canonical 码表之外的端差异）。
- * 1) `40102 + meta.revokeReason='rotate'` → terminal(refresh-expired)：单端单实例无多标签宽限，
- *    旧行为任何 40102 都清态回登录（admin 的 refreshRace 不受影响）。
- * 2) `40100` → `business`：三端对齐（admin / mobile 同口径；canonical 是 terminal）。该码无生产
- *    抛出点，统一 `business + notify:auto`（Web toast；native 页面 catch 内联），
- *    保证 class / action / kind / notify 三端一致。见 error-code-matrix §3.2。
+ * miniapp 码策略兼容覆盖（canonical 码表之外的端差异）：
+ * 1) `40102 + meta.revokeReason='rotate'` → terminal(refresh-expired)（单端单实例无多标签宽限）。
+ * 2) `40100` → `business`（三端对齐；该码无生产抛出点，统一 business + notify:auto）。
+ * 3) `40113`（ExpiredSignature）：Round6 浏览器式下 = server `aesKey` cache 缺失 → 与 40112 一样
+ *    失效内存 aesKey 并重取 `/sign/aes-key`（server 无 cache 会新发）后重放一次；否则重放必再 40113。
+ *    预算仍由 runtime 的 sign 重试各 1 次控制，不死循环。
  */
 export const MINIAPP_CODE_OVERRIDES: readonly CodePolicyOverride[] = [
   { code: Code.UNAUTHORIZED, class: 'business', action: 'business', notify: 'auto' },
@@ -20,6 +20,10 @@ export const MINIAPP_CODE_OVERRIDES: readonly CodePolicyOverride[] = [
     endReason: 'refresh-expired',
     revoke: false,
     notify: 'never',
+  },
+  {
+    code: Code.UNAUTHORIZED_EXPIRED_SIGNATURE,
+    invalidateSignMaterial: true,
   },
 ]
 

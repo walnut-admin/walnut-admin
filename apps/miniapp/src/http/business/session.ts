@@ -2,6 +2,7 @@ import type { Axios } from '@walnut/http/instance'
 import type { BusinessRuntime } from '@walnut/request/runtime'
 import type { SessionCredentials, SessionPort, SessionSnapshot } from '@walnut/request/types'
 import { WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
+import { getAuthSession } from '@/api/auth-token'
 import { MiniAppHttpError } from '@/http/http-client'
 import { getMiniAppAuthClient } from './auth-client'
 import { isClientNotAllowedError } from './errors'
@@ -14,9 +15,10 @@ export interface MiniAppSessionDeps {
 }
 
 /**
- * miniapp `SessionPort`：由 auth-sdk 会话状态机驱动（薄适配；refresh 单飞 / 陈旧守卫 / signKey 协调器在
- * SDK，响应码 → 动作 / 重试 / endSession 单飞仍在 request）。端侧保留：无 AT 不签发（force 清态 + 抛
- * 签名错误）；40122 保留；签发失败（非 40122）且会话仍存活 → `runtime.endSession` 旧收口。
+ * miniapp `SessionPort`：auth-sdk 会话状态机薄适配（refresh 单飞 / 陈旧守卫 / 签名材料协调在 SDK，
+ * 码 → 动作 / 重试 / endSession 单飞在 request）。`ensureSignMaterial` = 握手得到的 aesKey +
+ * sessionKey；无 AT 不签（force 清态 + 抛错）；**旧记录缺 sessionKey** → 清态重登，不降级单因子 /
+ * 明文；40122 保留会话；握手失败不缓存半成品，下一次请求可重试。
  */
 export function createMiniAppSessionPort(deps: MiniAppSessionDeps): SessionPort {
   const client = () => getMiniAppAuthClient()
@@ -45,7 +47,7 @@ export function createMiniAppSessionPort(deps: MiniAppSessionDeps): SessionPort 
       const accessTokenAtStart = authClient.getAccessToken()
       if (accessTokenAtStart === '') {
         if (!force) return null
-        // 本地已清态（迟到 40112/40113 + 无可用会话）：旧层直接清态回登录、不重放无签名请求。
+        // 本地已清态（迟到 40112/40113 + 无可用会话）：直接清态回登录、不重放无签名请求。
         await deps.getRuntime().endSession({ reason: 'signature-invalid', revoke: false })
         throw new MiniAppHttpError(
           Code.UNAUTHORIZED_INVALID_SIGNATURE,
@@ -53,19 +55,23 @@ export function createMiniAppSessionPort(deps: MiniAppSessionDeps): SessionPort 
         )
       }
 
+      if ((getAuthSession()?.sessionKey ?? '') === '') {
+        // 旧版本 sessionKey 只内存 → 升级后冷启动读不到；浏览器式双因子无法派生。fail-closed：
+        // 清会话让用户重登（新登录响应会重新持久化 sessionKey），不退回单因子 / signKey。
+        await deps.getRuntime().endSession({ reason: 'signature-invalid', revoke: false })
+        throw new MiniAppHttpError(
+          Code.UNAUTHORIZED_INVALID_SIGNATURE,
+          '当前会话缺少签名密钥，请重新登录',
+        )
+      }
+
       try {
         return await authClient.ensureSignMaterial(force)
       } catch (error) {
-        // 40122 能力拒绝：保留 AT/RT 与已有 signKey，错误原样抛给上层（对齐 mobile-app）。
+        // 40122 能力拒绝：保留 AT/RT 与已有材料，错误原样抛给上层（对齐 mobile-app）。
         if (isClientNotAllowedError(error)) throw error
-        // 其它签发失败：终态码已由嵌套 signKey 请求 / 40112 自愈在 request 层收口（清态）；这里只对
-        // 仍存活、且未被重登替换的会话补旧端「签发失败 = 会话不可用」的收口（网络 / 5xx）。
-        if (
-          authClient.getAccessToken() !== '' &&
-          authClient.getAccessToken() === accessTokenAtStart
-        ) {
-          await deps.getRuntime().endSession({ reason: 'signature-invalid', revoke: false })
-        }
+        // 握手失败（PoP / 网络 / 设备 RSA / 随机池）不主动清会话：错误抛给上层，下一次请求重试。
+        // 终态认证码由嵌套请求的 runtime 自行 endSession；40112 重放耗尽由最外层 runtime 清态。
         throw error
       }
     },

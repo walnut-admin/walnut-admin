@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer'
+import { createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto'
 import {
   AuthRoutes,
   ClientType,
@@ -9,26 +11,25 @@ import {
   WalnutAdminConstAuthHeaderKeys,
 } from '@walnut/contract'
 import { Axios } from '@walnut/http/instance'
+import { buildSignRaw } from '@walnut/sign-sdk/sign-raw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearAuthSession,
   clearDeviceId,
   getAccessToken,
+  getAuthSession,
   getRefreshToken,
-  getSignCredentials,
   setAuthSession,
   setDeviceId,
   setRefreshToken,
-  setSignCredentials,
 } from '@/api/auth-token'
 import {
-  buildMiniAppSignRaw,
-  MINIAPP_SIGN_KEY_ID_HEADER,
-  MINIAPP_SIGN_MODE_HEADER,
-} from '@/api/wechat-sign'
-import { hmacSha256Hex } from '@/utils/hmac-sha256'
+  configureMiniAppSignHandshake,
+  resetMiniAppSignHandshakeForTests,
+} from '@/api/sign-handshake'
+import { resetMiniAppAuthClientForTests } from '@/http/business/auth-client'
 import { axiosInstance, httpClient, miniappAxiosConfig } from './axios-client'
-import { MiniAppHttpError, MiniAppSignChannelUnavailableError } from './http-client'
+import { MiniAppHttpError } from './http-client'
 
 /**
  * axios 传输层的**接缝测试**：不 mock `axios` 模块（共享 vitest 预设 `isolate: false`，
@@ -502,14 +503,9 @@ describe('40120 刷新与 40121-40124 终态登出', () => {
     expect(postSpy).not.toHaveBeenCalled()
   })
 
-  it('40122 来自普通业务请求 ⇒ 保留会话 / signKey，不清态也不撤会话', async () => {
-    setAuthSession({ accessToken: 'current-token', sessionKey: '', userName: 'me' })
+  it('40122 来自普通业务请求 ⇒ 保留会话 / sessionKey，不清态也不撤会话', async () => {
+    setAuthSession({ accessToken: 'current-token', sessionKey: 'sk-keep', userName: 'me' })
     setRefreshToken('current-jti')
-    setSignCredentials({
-      signKey: 'keep-key',
-      signKeyId: 'keep-id',
-      expiresAt: Date.now() + 3_600_000,
-    })
     const reLaunch = vi.fn()
     vi.stubGlobal('wx', { reLaunch })
     const postSpy = vi.spyOn(axiosInstance, 'post').mockResolvedValue(true)
@@ -526,7 +522,7 @@ describe('40120 刷新与 40121-40124 终态登出', () => {
 
     expect(getAccessToken()).toBe('current-token')
     expect(getRefreshToken()).toBe('current-jti')
-    expect(getSignCredentials()?.signKey).toBe('keep-key')
+    expect(getAuthSession()?.sessionKey).toBe('sk-keep')
     expect(reLaunch).not.toHaveBeenCalled()
     expect(postSpy).not.toHaveBeenCalled()
   })
@@ -684,7 +680,7 @@ describe('40109 重复认证：撤旧 RT 后清态回登录', () => {
   })
 })
 
-describe('miniapp 签名通道（自动签名 / signKey 单飞 / 40112·40113 重放）', () => {
+describe('miniapp 浏览器式签名通道（自动握手 / 40112·40113 自愈 / 40122 / 旧 signKey 不调用）', () => {
   interface CapturedRequest {
     url?: string
     method?: string
@@ -700,16 +696,44 @@ describe('miniapp 签名通道（自动签名 / signKey 单飞 / 40112·40113 �
     return JSON.stringify({ code, msg: `code ${code}` })
   }
 
-  const issued = {
-    signKey: 'server-sign-key',
-    signKeyId: 'server-sign-key-id',
-    expiresAt: Date.now() + 3_600_000,
+  const AES_KEY = 'aes-key-from-server'
+  const SESSION_KEY = 'sk-sign-session-1'
+  const HKDF_INFO = 'walnut-admin-api-sign-v1'
+
+  /** 假设备端 + 假握手服务端（记录 challenge→initial→aes-key 调用顺序；不做真实 keygen）。 */
+  function installFakeHandshake(options: { aesKey?: string; challengeError?: unknown } = {}) {
+    const handshakeCalls: Array<{ url: string; data?: unknown }> = []
+    configureMiniAppSignHandshake({
+      post: async (config) => {
+        handshakeCalls.push(config)
+        if (config.url === SecurityRoutes.SIGN_CHALLENGE) {
+          if (options.challengeError !== undefined) throw options.challengeError
+          return {
+            challengeId: 'challenge-id-1',
+            challenge: 'Y2hhbGxlbmdl',
+            expiresAt: Date.now() + 120_000,
+          }
+        }
+        if (config.url === SecurityRoutes.SIGN_INITIAL) return true
+        if (config.url === SecurityRoutes.SIGN_AES_KEY) {
+          return { aesKey: 'ZW5jcnlwdGVk', hkdfInfo: HKDF_INFO }
+        }
+        throw new Error(`unexpected handshake url: ${config.url}`)
+      },
+      devicePort: {
+        ensure: async () => ({
+          publicKeyPem: '-----BEGIN PUBLIC KEY-----\nFAKE\n-----END PUBLIC KEY-----',
+          decryptChallenge: async () => 'nonce-from-challenge',
+          decryptResponseField: async () => options.aesKey ?? AES_KEY,
+        }),
+      },
+    })
+    return handshakeCalls
   }
 
   /**
    * 真实拦截器 + adapter 替身：等价于「wx.request 收到的最终 header」。
-   * 拦截器重放走全局单例，这里把全局 `request` 委派回测试 client ——
-   * 签发 key 的内层请求直接返回固定凭据，业务重放继续走完整签名链。
+   * 握手 / sign-free 用 installFakeHandshake；业务请求重放继续走完整签名链。
    */
   function createSigningClient(
     handler: (
@@ -721,7 +745,7 @@ describe('miniapp 签名通道（自动签名 / signKey 单飞 / 40112·40113 �
     },
   ) {
     const captured: CapturedRequest[] = []
-    const keyRequests: string[] = []
+    let sourceClient: Axios | null = null
 
     const client = new Axios({
       originalConfig: {
@@ -734,166 +758,161 @@ describe('miniapp 签名通道（自动签名 / signKey 单飞 / 40112·40113 �
             headers: { ...(config.headers as unknown as Record<string, unknown>) },
             data: config.data,
           }
-          const result = handler(request, captured)
+          const previous = [...captured]
           captured.push(request)
-
+          const result = handler(request, previous)
           return {
-            data: result.data,
             status: result.status,
             statusText: '',
             headers: {},
             config,
+            data: result.data,
           }
         },
       },
       transformers: miniappAxiosConfig.transformers,
     })
+    sourceClient = client
+    void sourceClient
 
-    vi.spyOn(axiosInstance, 'request').mockImplementation(((config: { url?: string }) => {
-      if (config.url === SecurityRoutes.SIGN_MINIAPP_KEY) {
-        if (config.url) keyRequests.push(config.url)
-        return Promise.resolve(issued)
-      }
-      return client.request(config)
-    }) as never)
+    vi.spyOn(axiosInstance, 'request').mockImplementation(((config: { url?: string }) =>
+      client.request(config as never)) as never)
 
-    return { client, captured, keyRequests }
+    return { client, captured }
   }
 
   beforeEach(() => {
     clearAuthSession()
     clearDeviceId()
+    resetMiniAppAuthClientForTests()
+    resetMiniAppSignHandshakeForTests()
     setDeviceId('d1_sign_device')
-    setAuthSession({ accessToken: 'at-sign', sessionKey: '', userName: 'me' })
+    setAuthSession({ accessToken: 'at-sign', sessionKey: SESSION_KEY, userName: 'me' })
   })
 
   afterEach(() => {
     clearAuthSession()
     clearDeviceId()
+    resetMiniAppAuthClientForTests()
+    resetMiniAppSignHandshakeForTests()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
 
-  it('已登录业务请求只带最小三头（X-Sign 为 v1.<kid>.<hmac>），不发 Mode / KeyId', async () => {
-    setSignCredentials({
-      signKey: 'cached-sign-key',
-      signKeyId: 'cached-key-id',
-      expiresAt: Date.now() + 3_600_000,
-    })
-
+  it('已登录业务请求自动握手并带浏览器式三头（X-Sign 裸 64 hex / X-Timestamp / X-Nonce），无旧头', async () => {
+    const handshakeCalls = installFakeHandshake()
     const { client, captured } = createSigningClient(() => ({
       status: 200,
       data: envelope('ok'),
     }))
 
-    await client.get({ url: AuthRoutes.WECHAT_STATUS })
+    await expect(
+      client.get({ url: AuthRoutes.WECHAT_STATUS, params: { a: 1, b: 'x y' } }),
+    ).resolves.toBe('ok')
 
-    expect(captured).toHaveLength(1)
-    const request = captured[0]
-    if (!request) throw new Error('request not captured')
-
-    expect(request.headers[MINIAPP_SIGN_MODE_HEADER]).toBeUndefined()
-    expect(request.headers[MINIAPP_SIGN_KEY_ID_HEADER]).toBeUndefined()
-    expect(request.headers['X-Nonce']).toMatch(/^[0-9a-f]{32}$/)
-
-    const timestamp = Number(request.headers['X-Timestamp'])
-    const nonce = String(request.headers['X-Nonce'])
-    const raw = buildMiniAppSignRaw({ method: request.method, url: request.url }, timestamp, nonce)
-    expect(request.headers['X-Sign']).toBe(
-      `v1.cached-key-id.${hmacSha256Hex(raw, 'cached-sign-key')}`,
-    )
-    // 与签名相关的头只有 X-Sign（旧 X-Sign-Mode / X-Sign-Key-Id 不再发送）。
-    expect(Object.keys(request.headers).filter((key) => /^x-sign/i.test(key))).toEqual(['X-Sign'])
-  })
-
-  it('signFree 端点（登录 / 刷新 / 设备登记 / 签发 key）不加签名头', async () => {
-    setSignCredentials(issued)
-
-    const { client, captured } = createSigningClient((config) => ({
-      status: 200,
-      data: envelope(config.url === SecurityRoutes.SIGN_MINIAPP_KEY ? issued : 'ok'),
-    }))
-
-    await client.post({ url: AuthRoutes.WECHAT_LOGIN, data: { code: 'c' } })
-    await client.post({ url: AuthRoutes.OTP_SEND, data: { type: 'sms', identifier: '138' } })
-    await client.post({ url: AuthRoutes.OTP_VERIFY, data: { type: 'sms' } })
-    await client.get({ url: AuthRoutes.APP_CAPABILITIES })
-    await client.post({ url: AuthRoutes.REFRESH })
-    await client.post({ url: SecurityRoutes.SIGN_MINIAPP_KEY })
-    await client.post({ url: AuthRoutes.SIGNOUT })
-
-    expect(captured).toHaveLength(7)
-    for (const request of captured) {
-      expect(request.headers['X-Sign']).toBeUndefined()
-      expect(request.headers[MINIAPP_SIGN_MODE_HEADER]).toBeUndefined()
-      expect(request.headers[MINIAPP_SIGN_KEY_ID_HEADER]).toBeUndefined()
-      // OTP send/verify / capabilities 也逐笔声明端（服务端据此推导 realm / 白名单）。
-      expect(request.headers[WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]).toBe(ClientType.MINIAPP)
-    }
-  })
-
-  it('signKey 缺失时先单飞签发，再签业务请求（并发只签发一次）', async () => {
-    const { client, captured, keyRequests } = createSigningClient(() => ({
-      status: 200,
-      data: envelope('ok'),
-    }))
-
-    await Promise.all([
-      client.get({ url: AuthRoutes.WECHAT_STATUS }),
-      client.get({ url: '/system/locale/message/zh_CN' }),
+    expect(handshakeCalls.map((call) => call.url)).toEqual([
+      SecurityRoutes.SIGN_CHALLENGE,
+      SecurityRoutes.SIGN_INITIAL,
+      SecurityRoutes.SIGN_AES_KEY,
     ])
+    expect(captured).toHaveLength(1)
+    const sent = captured[0]!
+    const headers = sent.headers
+    expect(headers['X-Sign']).toMatch(/^[0-9a-f]{64}$/)
+    expect(headers['X-Nonce']).toMatch(/^[0-9a-f]{32}$/)
+    expect(headers['X-Timestamp']).toBe(String(Number(headers['X-Timestamp'])))
+    expect(headers).not.toHaveProperty('X-Sign-Mode')
+    expect(headers).not.toHaveProperty('X-Sign-Key-Id')
+    expect(headers[WalnutAdminConstAuthHeaderKeys.DEVICE_ID]).toBe('d1_sign_device')
+    expect(headers[WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]).toBe(ClientType.MINIAPP)
 
-    expect(keyRequests).toHaveLength(1)
-    expect(getSignCredentials()?.signKey).toBe(issued.signKey)
+    // 与 server SignGuard 的 raw / HKDF / HMAC 同向量（UA 固定 MINIAPP_SIGN_UA，query 为 wire 序列化）。
+    const raw = buildSignRaw({
+      method: 'GET',
+      path: AuthRoutes.WECHAT_STATUS,
+      query: 'a=1&b=x%20y',
+      timestamp: Number(headers['X-Timestamp']),
+      nonce: String(headers['X-Nonce']),
+      ua: 'walnut-miniapp',
+    })
+    expect(headers['X-Sign']).toBe(dualFactorSign(raw, SESSION_KEY, AES_KEY, HKDF_INFO))
 
+    // 第二次请求命中内存 aesKey / sessionKey 缓存：不再握手，只换 nonce / timestamp 重签。
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('ok')
+    expect(handshakeCalls).toHaveLength(3)
     expect(captured).toHaveLength(2)
-    for (const request of captured) {
-      expect(request.headers[MINIAPP_SIGN_KEY_ID_HEADER]).toBeUndefined()
-      expect(request.headers[MINIAPP_SIGN_MODE_HEADER]).toBeUndefined()
-      expect(String(request.headers['X-Sign'])).toMatch(
-        new RegExp(`^v1\\.${issued.signKeyId}\\.[0-9a-f]{64}$`),
-      )
-    }
+    expect(captured[1]!.headers['X-Nonce']).not.toBe(headers['X-Nonce'])
   })
 
-  it('40112 ⇒ 丢掉旧 signKey、重签后重放一次', async () => {
-    setSignCredentials({
-      signKey: 'stale-key',
-      signKeyId: 'stale-id',
-      expiresAt: Date.now() + 3_600_000,
+  it('sign-free 端点（设备登记等）不带 X-Sign，也不触发握手', async () => {
+    const handshakeCalls = installFakeHandshake()
+    const { client, captured } = createSigningClient(() => ({
+      status: 200,
+      data: envelope({ deviceId: 'd1_sign_device' }),
+    }))
+
+    await client.post({ url: SystemEndpointRoutes.DEVICE_INITIAL, data: {} })
+
+    expect(handshakeCalls).toHaveLength(0)
+    expect(captured).toHaveLength(1)
+    expect(captured[0]!.headers).not.toHaveProperty('X-Sign')
+    expect(captured[0]!.headers).not.toHaveProperty('X-Nonce')
+    expect(captured[0]!.headers).not.toHaveProperty('X-Timestamp')
+  })
+
+  it('40112：失效内存 aesKey → 重新握手（challenge→initial→aes-key）→ 重放一次成功', async () => {
+    const handshakeCalls = installFakeHandshake()
+    let attempts = 0
+    const { client, captured } = createSigningClient(() => {
+      attempts += 1
+      if (attempts === 1) {
+        return {
+          status: 401,
+          data: errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE),
+        }
+      }
+      return { status: 200, data: envelope('recovered') }
     })
 
-    let statusAttempts = 0
-    const { client, keyRequests } = createSigningClient(() => {
-      statusAttempts += 1
-      return statusAttempts === 1
-        ? {
-            status: 401,
-            data: errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE),
-          }
-        : { status: 200, data: envelope('replayed') }
-    })
-
-    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('replayed')
-
-    expect(statusAttempts).toBe(2)
-    expect(keyRequests).toHaveLength(1)
-    expect(getSignCredentials()?.signKey).toBe(issued.signKey)
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('recovered')
+    expect(attempts).toBe(2)
+    expect(captured).toHaveLength(2)
+    expect(captured[1]!.headers['X-Nonce']).not.toBe(captured[0]!.headers['X-Nonce'])
+    expect(handshakeCalls.filter((call) => call.url === SecurityRoutes.SIGN_AES_KEY)).toHaveLength(
+      2,
+    )
     expect(getAccessToken()).toBe('at-sign')
   })
 
-  it('40112 连续两次 ⇒ 清会话回登录（不无限重放）', async () => {
-    setSignCredentials({
-      signKey: 'stale-key',
-      signKeyId: 'stale-id',
-      expiresAt: Date.now() + 3_600_000,
-    })
-    const reLaunch = vi.fn()
-    vi.stubGlobal('wx', { reLaunch })
-
-    let statusAttempts = 0
+  it('40113：同样失效 aesKey 重取 → 重放一次成功（不无限重放）', async () => {
+    const handshakeCalls = installFakeHandshake()
+    let attempts = 0
     const { client } = createSigningClient(() => {
-      statusAttempts += 1
+      attempts += 1
+      if (attempts === 1) {
+        return {
+          status: 401,
+          data: errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE),
+        }
+      }
+      return { status: 200, data: envelope('recovered') }
+    })
+
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('recovered')
+    expect(attempts).toBe(2)
+    expect(handshakeCalls.filter((call) => call.url === SecurityRoutes.SIGN_AES_KEY)).toHaveLength(
+      2,
+    )
+    expect(getAccessToken()).toBe('at-sign')
+  })
+
+  it('40112 连续两次 ⇒ 预算耗尽清会话回登录（不无限重放、不降级明文）', async () => {
+    const reLaunch = vi.fn()
+    stubWxForSigning(reLaunch)
+    installFakeHandshake()
+    let attempts = 0
+    const { client } = createSigningClient(() => {
+      attempts += 1
       return {
         status: 401,
         data: errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE),
@@ -904,181 +923,130 @@ describe('miniapp 签名通道（自动签名 / signKey 单飞 / 40112·40113 �
       code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
     })
 
-    expect(statusAttempts).toBe(2)
+    expect(attempts).toBe(2)
     expect(getAccessToken()).toBe('')
-    expect(getSignCredentials()).toBeNull()
+    expect(getAuthSession()).toBeNull()
     expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
-    vi.unstubAllGlobals()
   })
 
-  it('40113（时间戳越窗）⇒ 用新时间戳重放一次，不重签', async () => {
-    setSignCredentials({
-      signKey: 'cached-sign-key',
-      signKeyId: 'cached-key-id',
-      expiresAt: Date.now() + 3_600_000,
-    })
-    let statusAttempts = 0
-    const { client, keyRequests } = createSigningClient(() => {
-      statusAttempts += 1
-      return statusAttempts === 1
-        ? {
-            status: 401,
-            data: errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE),
-          }
-        : { status: 200, data: envelope('ok') }
-    })
-
-    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('ok')
-
-    expect(statusAttempts).toBe(2)
-    expect(keyRequests).toHaveLength(0)
-    expect(getSignCredentials()?.signKey).toBe('cached-sign-key')
-    expect(getAccessToken()).toBe('at-sign')
-  })
-
-  it('40113 连续两次 ⇒ 清会话回登录（不无限重放）', async () => {
-    setSignCredentials({
-      signKey: 'cached-sign-key',
-      signKeyId: 'cached-key-id',
-      expiresAt: Date.now() + 3_600_000,
-    })
-    const reLaunch = vi.fn()
-    vi.stubGlobal('wx', { reLaunch })
-
-    let statusAttempts = 0
+  it('40122（能力拒绝）⇒ 保留会话、不重试、不降级', async () => {
+    installFakeHandshake()
+    let attempts = 0
     const { client } = createSigningClient(() => {
-      statusAttempts += 1
+      attempts += 1
       return {
         status: 401,
-        data: errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE),
+        data: errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED),
       }
     })
+    const reLaunch = vi.fn()
+    stubWxForSigning(reLaunch)
 
     await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).rejects.toMatchObject({
-      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
-    })
-
-    expect(statusAttempts).toBe(2)
-    expect(getAccessToken()).toBe('')
-    expect(getSignCredentials()).toBeNull()
-    expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
-  })
-
-  it('本地清空会话后迟到的 40112 / 40113 不无签名重放（P2-8）', async () => {
-    clearAuthSession()
-    const requestSpy = vi.spyOn(axiosInstance, 'request').mockResolvedValue(undefined)
-
-    for (const code of [
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
-      WalnutAdminConstAppResponseCode.UNAUTHORIZED_EXPIRED_SIGNATURE,
-    ]) {
-      await expect(
-        throughInterceptor(401, errorEnvelope(code), {
-          url: AuthRoutes.WECHAT_STATUS,
-          headers: { Authorization: 'Bearer old-token' },
-        }),
-      ).rejects.toMatchObject({ code })
-    }
-
-    expect(requestSpy).not.toHaveBeenCalled()
-  })
-
-  it('签发 signKey 返回 40122 ⇒ 保留会话与已有 signKey，抛出签名通道不可用错误', async () => {
-    setRefreshToken('rt-keep')
-    const stale = {
-      signKey: 'expired-key',
-      signKeyId: 'expired-id',
-      expiresAt: Date.now() - 1,
-    }
-    setSignCredentials(stale)
-    const reLaunch = vi.fn()
-    vi.stubGlobal('wx', { reLaunch })
-
-    const captured: CapturedRequest[] = []
-    const client = new Axios({
-      originalConfig: {
-        baseURL: 'http://miniapp.test',
-        validateStatus: () => true,
-        adapter: async (config) => {
-          const request: CapturedRequest = {
-            url: config.url,
-            method: config.method,
-            headers: { ...(config.headers as unknown as Record<string, unknown>) },
-            data: config.data,
-          }
-          captured.push(request)
-          const isSignKey = request.url === SecurityRoutes.SIGN_MINIAPP_KEY
-          return {
-            data: isSignKey
-              ? errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
-              : envelope('ok'),
-            status: isSignKey ? 401 : 200,
-            statusText: '',
-            headers: {},
-            config,
-          }
-        },
-      },
-      transformers: miniappAxiosConfig.transformers,
-    })
-
-    // 业务请求走测试 client；其 requestInterceptor 里签发 signKey 通过全局单例 → 委派回
-    // 同一 client（该路由 signFree，不会递归签发）。
-    vi.spyOn(axiosInstance, 'request').mockImplementation(((config: { url?: string }) =>
-      client.request(config)) as never)
-
-    const error = await client
-      .get({ url: AuthRoutes.WECHAT_STATUS })
-      .catch((reason: unknown) => reason)
-
-    expect(error).toBeInstanceOf(MiniAppSignChannelUnavailableError)
-    expect(error).toMatchObject({
-      name: 'MiniAppSignChannelUnavailableError',
       code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED,
     })
-    expect((error as Error).message).toContain('签名通道')
-    expect(captured.some((item) => item.url === SecurityRoutes.SIGN_MINIAPP_KEY)).toBe(true)
+    expect(attempts).toBe(1)
     expect(getAccessToken()).toBe('at-sign')
-    expect(getRefreshToken()).toBe('rt-keep')
-    expect(getSignCredentials()).toEqual(stale)
+    expect(getAuthSession()?.sessionKey).toBe(SESSION_KEY)
     expect(reLaunch).not.toHaveBeenCalled()
   })
 
-  it('签发 signKey 自身 40112 ⇒ 不重签（防单飞死锁），直接清会话', async () => {
-    setSignCredentials({
-      signKey: 'stale-key',
-      signKeyId: 'stale-id',
-      expiresAt: Date.now() + 3_600_000,
-    })
-    const reLaunch = vi.fn()
-    vi.stubGlobal('wx', { reLaunch })
-
-    const { client } = createSigningClient(() => ({
-      status: 401,
-      data: errorEnvelope(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE),
+  it('设备 RSA 尚不可用（存储/随机池失败）⇒ 不签不发（fail-closed，无 X-Sign 的请求不出网）', async () => {
+    installFakeHandshake({ challengeError: new Error('challenge unavailable') })
+    const { client, captured } = createSigningClient(() => ({
+      status: 200,
+      data: envelope('should-not-happen'),
     }))
 
-    await expect(client.post({ url: SecurityRoutes.SIGN_MINIAPP_KEY })).rejects.toMatchObject({
-      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
-    })
-
-    expect(getAccessToken()).toBe('')
-    expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
-    vi.unstubAllGlobals()
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).rejects.toThrow(
+      'challenge unavailable',
+    )
+    expect(captured).toHaveLength(0)
+    expect(getAccessToken()).toBe('at-sign')
   })
 
-  it('未登录（无 AT）的匿名请求不尝试签发 / 签名', async () => {
-    clearAuthSession()
+  it('旧会话缺 sessionKey（升级前仅内存）⇒ 清态要求重新登录，不单因子 / 不 signKey', async () => {
+    installFakeHandshake()
+    setAuthSession({ accessToken: 'at-sign', sessionKey: '', userName: 'me' })
+    const reLaunch = vi.fn()
+    vi.stubGlobal('wx', { reLaunch })
+    const { client, captured } = createSigningClient(() => ({
+      status: 200,
+      data: envelope('should-not-happen'),
+    }))
 
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).rejects.toMatchObject({
+      code: WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE,
+    })
+    expect(captured).toHaveLength(0)
+    expect(getAccessToken()).toBe('')
+    expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
+  })
+
+  it('全程不调用旧 /sign/miniapp/key（旧 signKey 通道已退役）', async () => {
+    const handshakeCalls = installFakeHandshake()
     const { client, captured } = createSigningClient(() => ({
       status: 200,
       data: envelope('ok'),
     }))
 
-    await client.get({ url: '/system/locale/message/zh_CN' })
+    await client.get({ url: AuthRoutes.WECHAT_STATUS })
 
-    expect(captured).toHaveLength(1)
-    expect(captured[0]?.headers['X-Sign']).toBeUndefined()
-    expect(getSignCredentials()).toBeNull()
+    expect(handshakeCalls.some((call) => call.url === SecurityRoutes.SIGN_MINIAPP_KEY)).toBe(false)
+    expect(captured.some((request) => request.url === SecurityRoutes.SIGN_MINIAPP_KEY)).toBe(false)
+  })
+
+  it('40012（server 丢客户端公钥）⇒ recoverCrypto 重新 PoP 登记（challenge→initial）→ 重放一次成功', async () => {
+    const handshakeCalls = installFakeHandshake()
+    let attempts = 0
+    const { client } = createSigningClient(() => {
+      attempts += 1
+      if (attempts === 1) {
+        return {
+          status: 400,
+          data: errorEnvelope(WalnutAdminConstAppResponseCode.BAD_REQUEST_RSA_PUB_KEY_NOT_FOUND),
+        }
+      }
+      return { status: 200, data: envelope('recovered-40012') }
+    })
+
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('recovered-40012')
+    expect(attempts).toBe(2)
+    // 初始握手 1 轮 + 40012 重新登记 1 轮；重新登记只 challenge+initial（aesKey 仍缓存）。
+    expect(handshakeCalls.map((call) => call.url)).toEqual([
+      SecurityRoutes.SIGN_CHALLENGE,
+      SecurityRoutes.SIGN_INITIAL,
+      SecurityRoutes.SIGN_AES_KEY,
+      SecurityRoutes.SIGN_CHALLENGE,
+      SecurityRoutes.SIGN_INITIAL,
+    ])
+    expect(getAccessToken()).toBe('at-sign')
   })
 })
+
+function dualFactorSign(raw: string, sessionKey: string, aesKey: string, hkdfInfo: string): string {
+  const ikm = createHash('sha256').update(Buffer.from(sessionKey, 'base64')).digest()
+  const key = Buffer.from(
+    hkdfSync('sha256', ikm, Buffer.from(aesKey, 'utf8'), Buffer.from(hkdfInfo, 'utf8'), 32),
+  )
+  return createHmac('sha256', key).update(raw, 'utf8').digest('hex')
+}
+
+/** 新签名测试里 stub wx：只给 reLaunch + wx.getRandomValues（nonce 走 wx 随机池路径）。 */
+function stubWxForSigning(reLaunch: ReturnType<typeof vi.fn>): void {
+  vi.stubGlobal('wx', {
+    reLaunch,
+    getRandomValues: (input: {
+      length: number
+      success: (result: { randomValues: ArrayBuffer }) => void
+    }) => {
+      const bytes = randomBytes(input.length)
+      input.success({
+        randomValues: bytes.buffer.slice(
+          bytes.byteOffset,
+          bytes.byteOffset + bytes.byteLength,
+        ) as ArrayBuffer,
+      })
+    },
+  })
+}

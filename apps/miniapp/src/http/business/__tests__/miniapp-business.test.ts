@@ -145,7 +145,13 @@ describe('miniapp 业务层策略（@walnut/request core + 端覆盖）', () => 
     ).toMatchObject({ response: 'raw', auth: 'none', sign: 'none', capRetry: 'none' })
     expect(
       resolveEndpointPolicy('GET', '/system/locale/message/zh_CN', MINIAPP_ENDPOINTS),
-    ).toMatchObject({ sign: 'auto', refresh: 'auto', duplicateAuthHeal: 'auto' })
+    ).toMatchObject({ sign: 'none', refresh: 'auto', duplicateAuthHeal: 'auto' })
+    // 其余已登录业务端点（如权限投影）仍必须签名。
+    expect(resolveEndpointPolicy('GET', '/auth/permissions', MINIAPP_ENDPOINTS)).toMatchObject({
+      sign: 'auto',
+      refresh: 'auto',
+      duplicateAuthHeal: 'auto',
+    })
   })
 
   it('请求策略：raw flag、信封默认、旧 retried 标记与 _carryToken 兼容', () => {

@@ -14,10 +14,8 @@ import {
   getAccessToken,
   getAuthSession,
   getRefreshToken,
-  getSignCredentials,
   setAuthSession,
   setRefreshToken,
-  setSignCredentials,
 } from './auth-token'
 
 /**
@@ -91,9 +89,9 @@ describe('applyAuthTokenPayload（登录响应落 AT + RT）', () => {
     expect(getRefreshToken()).toBe('new-jti')
   })
 
-  it('login 模式换会话：响应缺 RT / signKey 时清掉旧凭据，不继承上一会话', async () => {
+  it('login 模式换会话：响应缺 RT 时清掉旧 RT，sessionKey 用新响应（不继承上一会话）', async () => {
+    setAuthSession({ accessToken: 'at-old', sessionKey: 'old-sk', userName: 'old-user' })
     setRefreshToken('old-rt')
-    setSignCredentials({ signKey: 'old-key', signKeyId: 'old-id', expiresAt: 1 })
 
     await applyAuthTokenPayload(
       { accessToken: 'at-login', sessionKey: 'new-sk', refreshToken: 'new-rt' },
@@ -104,8 +102,8 @@ describe('applyAuthTokenPayload（登录响应落 AT + RT）', () => {
 
     expect(getAccessToken()).toBe('at-login')
     expect(getRefreshToken()).toBe('new-rt')
-    // 响应不带 signKey 三件套 ⇒ 旧 signKey 必须清掉（下一笔业务请求重新签发）。
-    expect(getSignCredentials()).toBeNull()
+    // sessionKey 落加密存储（随 ACCESS 记录），新登录不继承旧会话的 sessionKey。
+    expect(getAuthSession()?.sessionKey).toBe('new-sk')
 
     // 响应也不带 refreshToken 的换会话（如换绑返回缺字段）：旧 RT 不复活。
     await applyAuthTokenPayload({ accessToken: 'at-login-2', sessionKey: 'sk' }, 'new-user', '', {
@@ -115,15 +113,13 @@ describe('applyAuthTokenPayload（登录响应落 AT + RT）', () => {
   })
 })
 
-describe('applyAuthTokenPayload（clientType / signKey）', () => {
+describe('applyAuthTokenPayload（clientType / 旧 signKey 字段失效）', () => {
   afterEach(() => {
     clearAuthSession()
     resetMiniAppAuthClientForTests()
   })
 
-  it('clientType=miniapp + signKey 三件套 ⇒ 写入签名凭据槽', async () => {
-    const expiresAt = Date.now() + 3_600_000
-
+  it('旧服务端仍回 signKey 三件套：只落 AT/sessionKey/RT，不再保存 signKey（不再产生 signKey 请求）', async () => {
     await applyAuthTokenPayload(
       {
         accessToken: 'at-wechat',
@@ -132,25 +128,19 @@ describe('applyAuthTokenPayload（clientType / signKey）', () => {
         clientType: 'miniapp',
         signKey: 'sign-key',
         signKeyId: 'sign-key-id',
-        signKeyExpiresAt: expiresAt,
+        signKeyExpiresAt: Date.now() + 3_600_000,
       },
       'wechat-user',
     )
-
-    expect(getSignCredentials()).toEqual({
-      signKey: 'sign-key',
-      signKeyId: 'sign-key-id',
-      expiresAt,
-    })
-  })
-
-  it('signKey 三件套不齐时跳过（不写半套凭据）', async () => {
-    await applyAuthTokenPayload(
-      { accessToken: 'at', clientType: 'miniapp', signKey: 'k', signKeyId: 'id' },
-      'u',
-    )
-
-    expect(getSignCredentials()).toBeNull()
+    expect(getAuthSession()).toMatchObject({ accessToken: 'at-wechat', sessionKey: 'sk' })
+    // AuthCredentialStore 已无 signKey API（旧槽只在清理时删除）。
+    const { createAuthCredentialStore } = await import('./auth-token')
+    const store = createAuthCredentialStore({
+      getItem: () => null,
+      setItem: () => true,
+      removeItem: () => {},
+    }) as unknown as Record<string, unknown>
+    expect('getSignCredentials' in store).toBe(false)
   })
 
   it('clientType 非 miniapp ⇒ CLIENT_MISMATCH（不落任何 token）', async () => {

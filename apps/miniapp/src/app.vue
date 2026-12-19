@@ -3,11 +3,13 @@ import type { App } from 'weapp-vite/json'
 import { defineAppJson } from 'weapp-vite/json'
 import { onHide, onLaunch, onShow, onThemeChange } from 'wevu'
 import { getAccessToken } from '@/api/auth-token'
+import { clearSignHandshakeMemory } from '@/api/sign-handshake'
 import { initI18n } from '@/i18n'
 import { applyTabBarTexts } from '@/i18n/app-chrome'
 import { handleSystemThemeChange, initTheme } from '@/i18n/theme'
 import { initNavigation, refreshNavigationIfStale, syncCustomTabBar } from '@/navigation/navigation'
 import { getCurrentRoute, reLaunchToLogin, shouldRedirectToLogin } from '@/pages/login/guard'
+import { closeDeviceRsaMemory } from '@/utils/device-rsa'
 import {
   closeStorageVaultMemory,
   prepareStorageVault,
@@ -103,8 +105,12 @@ onShow(() => {
 })
 
 onHide(() => {
-  // 进入后台：零化 keyring 内存 raw key + 清明文缓存（磁盘 keyring 不变，下次 onShow 重新加载）。
+  // 进入后台：零化 keyring 内存 raw key + 清明文缓存（磁盘 keyring 不变，下次 onShow 重新加载）；
+  // 同时丢弃设备 RSA 私钥句柄 / PEM 与内存 aesKey（JS 字符串无法可靠擦除，只能丢引用；
+  // 回前台后 ensureDeviceRsa 重新读盘解密，签名请求会重新 `/sign/aes-key`）。
   closeStorageVaultMemory()
+  closeDeviceRsaMemory()
+  clearSignHandshakeMemory()
 })
 
 onThemeChange(({ theme }) => {

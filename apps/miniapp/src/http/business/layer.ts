@@ -13,6 +13,7 @@ import { isBusinessRequestError, isCanceledError, patchBusinessError } from '@wa
 import { cloneRequestState, withSentSession } from '@walnut/request/request-state'
 import { createBusinessRuntime, splitUrl } from '@walnut/request/runtime'
 import { getRefreshToken } from '@/api/auth-token'
+import { configureMiniAppSignHandshake } from '@/api/sign-handshake'
 import { MiniAppHttpError, MiniAppSignChannelUnavailableError } from '@/http/http-client'
 import { configureMiniAppAuthClient } from './auth-client'
 import { currentRequestContext, runWithRequestContext } from './context'
@@ -28,6 +29,7 @@ import {
 } from './policy'
 import { createMiniAppEnvPort, createMiniAppSigner } from './request'
 import { createMiniAppSessionPort } from './session'
+import { createMiniAppTransforms, createServerRsaPubKeyLoader } from './transforms'
 
 type MiniAppConfig = InternalAxiosRequestConfig & {
   _walnut?: WalnutRequestOptions
@@ -168,6 +170,11 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
   // `@walnut/auth-sdk` 组合根在拿到 client / runtime 访问器后配置（懒创建单例在首次使用时组装）；
   // 登录落盘（`api/app-session.ts`）与 SessionPort 共用同一份会话状态机。
   configureMiniAppAuthClient({ getClient, getRuntime })
+  // 浏览器式签名材料握手（challenge → initial → aes-key）用同一个 axios 实例；
+  // 握手三端点已列入 SIGN_FREE_URLS（自身不签名），带 AT + x-device-id。
+  configureMiniAppSignHandshake({
+    post: (config) => getClient().post(config),
+  })
 
   const session = createMiniAppSessionPort({
     getClient,
@@ -180,6 +187,10 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
     session,
     env: createMiniAppEnvPort(),
     signer: createMiniAppSigner(),
+    // 字段加密 / 解密（v1 信封）+ 40011 / 40012 自愈（与 admin transforms 同语义）。
+    transforms: createMiniAppTransforms({
+      getServerRsaPubKey: createServerRsaPubKeyLoader(getClient),
+    }),
     cap: createMiniAppCapPort(),
     stepUp: createMiniAppStepUpPort(),
     effects: createMiniAppEffectPorts(),

@@ -7,12 +7,11 @@ import {
   clearAuthSession,
   clearDeviceId,
   getAccessToken,
+  getAuthSession,
   getDeviceId,
   getRefreshToken,
-  getSignCredentials,
   setAuthSession,
   setRefreshToken,
-  setSignCredentials,
 } from './auth-token'
 import {
   bindWechat,
@@ -163,7 +162,7 @@ describe('parsePhoneNumberEvent（detail.code / deny / 额度不足）', () => {
 })
 
 describe('loginWithWechat（wx.login → /auth/wechat/login）', () => {
-  it('已绑定：AT / RT / signKey 落盘，返回 bound', async () => {
+  it('已绑定：AT / RT / sessionKey 落盘，返回 bound（旧 signKey 三件套不再保存）', async () => {
     const post = mockPostRoutes({
       [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_test' },
       [AuthRoutes.WECHAT_LOGIN]: WECHAT_TOKEN_RESPONSE,
@@ -178,11 +177,7 @@ describe('loginWithWechat（wx.login → /auth/wechat/login）', () => {
     })
     expect(getAccessToken()).toBe(JWT)
     expect(getRefreshToken()).toBe('rt-jti-1')
-    expect(getSignCredentials()).toEqual({
-      signKey: 'sign-key-1',
-      signKeyId: 'sign-key-id-1',
-      expiresAt: WECHAT_TOKEN_RESPONSE.signKeyExpiresAt,
-    })
+    expect(getAuthSession()?.sessionKey).toBe('app-session-key')
     expect(getDeviceId()).toBe('d1_test')
   })
 
@@ -207,12 +202,12 @@ describe('loginWithWechat（wx.login → /auth/wechat/login）', () => {
     })
     expect(getAccessToken()).toBe('')
     expect(getRefreshToken()).toBe('')
-    expect(getSignCredentials()).toBeNull()
+    expect(getAuthSession()).toBeNull()
     // bindTicket 只留在页面状态：storage 里不能出现原文。
     expect([...map.values()].some((value) => value.includes(ticket))).toBe(false)
   })
 
-  it('首登闭环：/login 返回 ticket → /phone 用同一 ticket 换到 AT/RT/signKey', async () => {
+  it('首登闭环：/login 返回 ticket → /phone 用同一 ticket 换到 AT/RT/sessionKey', async () => {
     const ticket = 'bind-ticket-e2e'
     const post = mockPostRoutes({
       [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_test' },
@@ -236,7 +231,7 @@ describe('loginWithWechat（wx.login → /auth/wechat/login）', () => {
     })
     expect(getAccessToken()).toBe(JWT)
     expect(getRefreshToken()).toBe('rt-jti-1')
-    expect(getSignCredentials()?.signKey).toBe('sign-key-1')
+    expect(getAuthSession()?.sessionKey).toBe('app-session-key')
   })
 
   it('phone_required 但缺 bindTicket ⇒ WECHAT_BIND_TICKET_INVALID', async () => {
@@ -252,7 +247,7 @@ describe('loginWithWechat（wx.login → /auth/wechat/login）', () => {
 })
 
 describe('loginWithWechatPhone（bindTicket / loginCode 两条路径）', () => {
-  it('带 bindTicket：请求体含 ticket，成功后 token + signKey 落盘', async () => {
+  it('带 bindTicket：请求体含 ticket，成功后 token + sessionKey 落盘', async () => {
     const post = mockPostRoutes({
       [SystemEndpointRoutes.DEVICE_INITIAL]: { deviceId: 'd1_test' },
       [AuthRoutes.WECHAT_PHONE]: WECHAT_TOKEN_RESPONSE,
@@ -267,7 +262,7 @@ describe('loginWithWechatPhone（bindTicket / loginCode 两条路径）', () => 
       data: { phoneCode: 'p1', bindTicket: 'ticket-1' },
     })
     expect(getAccessToken()).toBe(JWT)
-    expect(getSignCredentials()?.signKeyId).toBe('sign-key-id-1')
+    expect(getAuthSession()?.sessionKey).toBe('app-session-key')
   })
 
   it('无 bindTicket 时自动取 wx.login code（短路径）', async () => {
@@ -367,17 +362,16 @@ describe('绑定 / 解绑 / 换绑 / 状态', () => {
     })
   })
 
-  it('unbindWechat 成功 ⇒ 服务端已撤会话，本地 AT/RT/signKey 一起清', async () => {
-    setAuthSession({ accessToken: JWT, sessionKey: '', userName: 'admin' })
+  it('unbindWechat 成功 ⇒ 服务端已撤会话，本地 AT/RT/sessionKey 一起清', async () => {
+    setAuthSession({ accessToken: JWT, sessionKey: 'sk', userName: 'admin' })
     setRefreshToken('rt')
-    setSignCredentials({ signKey: 'k', signKeyId: 'i', expiresAt: Date.now() + 1000 })
     mockPostRoutes({ [AuthRoutes.WECHAT_UNBIND]: true })
 
     await expect(unbindWechat('p1')).resolves.toBe(true)
 
     expect(getAccessToken()).toBe('')
     expect(getRefreshToken()).toBe('')
-    expect(getSignCredentials()).toBeNull()
+    expect(getAuthSession()).toBeNull()
   })
 
   it('unbindWechat 返回 false ⇒ 保留本地会话（服务端未执行解绑）', async () => {
@@ -388,10 +382,9 @@ describe('绑定 / 解绑 / 换绑 / 状态', () => {
     expect(getAccessToken()).toBe(JWT)
   })
 
-  it('changeWechatPhone 用新响应替换 AT/RT/signKey', async () => {
-    setAuthSession({ accessToken: 'old-at', sessionKey: '', userName: 'admin' })
+  it('changeWechatPhone 用新响应替换 AT/RT/sessionKey', async () => {
+    setAuthSession({ accessToken: 'old-at', sessionKey: 'old-sk', userName: 'admin' })
     setRefreshToken('old-rt')
-    setSignCredentials({ signKey: 'old-key', signKeyId: 'old-id', expiresAt: 1 })
     const post = mockPostRoutes({ [AuthRoutes.WECHAT_PHONE_CHANGE]: WECHAT_TOKEN_RESPONSE })
 
     await changeWechatPhone({ newPhoneCode: 'new-p', oldPhoneCode: 'old-p' })
@@ -402,11 +395,11 @@ describe('绑定 / 解绑 / 换绑 / 状态', () => {
     })
     expect(getAccessToken()).toBe(JWT)
     expect(getRefreshToken()).toBe('rt-jti-1')
-    expect(getSignCredentials()?.signKey).toBe('sign-key-1')
+    expect(getAuthSession()?.sessionKey).toBe('app-session-key')
   })
 
-  it('changeWechatPhone 响应缺 signKey 时旧 signKey 也被清（不留已撤销凭据）', async () => {
-    setSignCredentials({ signKey: 'old-key', signKeyId: 'old-id', expiresAt: 1 })
+  it('changeWechatPhone 响应带新 sessionKey ⇒ 覆盖旧会话值（rotate 带值优先）', async () => {
+    setAuthSession({ accessToken: 'old-at', sessionKey: 'old-sk', userName: 'admin' })
     mockPostRoutes({
       [AuthRoutes.WECHAT_PHONE_CHANGE]: {
         status: 'bound',
@@ -420,7 +413,7 @@ describe('绑定 / 解绑 / 换绑 / 状态', () => {
     await changeWechatPhone({ newPhoneCode: 'new-p', oldPhoneCode: 'old-p' })
 
     expect(getAccessToken()).toBe(JWT)
-    expect(getSignCredentials()).toBeNull()
+    expect(getAuthSession()?.sessionKey).toBe('s')
   })
 
   it('changeWechatPhone 提供 oldPhoneCode 时不再额外取 wx.login code', async () => {
