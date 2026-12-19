@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common'
 import { ConfigModule, ConfigService } from '@nestjs/config'
 import { MurLockModule } from 'murlock'
+import { MURLOCK_LOCK_OPTIONS } from './lock.options'
 import { WALNUT_ADMIN_LOCK } from './lock.port'
 import { MurLockAdapter } from './murlock.adapter'
 
@@ -27,12 +28,8 @@ import { MurLockAdapter } from './murlock.adapter'
           // DB 0；murlock 5 升级时按 redis 选项契约改正，默认 0 时生产行为不变。
           database: configService.get<number>('app.redis.db') ?? 0,
         },
-        wait: 100,
-        maxAttempts: 50,
-        logLevel: 'warn',
-        ignoreUnlockFail: false,
-        failFastOnRedisError: false,
-        blocking: true,
+        // 续期 + unlock 失败容忍：理由与并发互斥语义见 lock.options.ts（F2 回归）
+        ...MURLOCK_LOCK_OPTIONS,
       }),
       inject: [ConfigService],
     }),
