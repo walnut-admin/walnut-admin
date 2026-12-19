@@ -1,5 +1,9 @@
 import type { CodePolicyOverride, EndpointRule } from '@walnut/request/types'
-import { AuthRoutes, WalnutAdminConstAppResponseCode as Code } from '@walnut/contract'
+import {
+  AuthRoutes,
+  SecurityRoutes,
+  WalnutAdminConstAppResponseCode as Code,
+} from '@walnut/contract'
 import { SIGN_FREE_URLS } from './routes'
 
 /**
@@ -36,6 +40,12 @@ export const MINIAPP_CODE_OVERRIDES: readonly CodePolicyOverride[] = [
  */
 export const MINIAPP_ENDPOINTS: readonly EndpointRule[] = [
   ...[...SIGN_FREE_URLS].map((path): EndpointRule => ({ path, policy: { sign: 'none' } })),
+  {
+    // R2-B reset 的 40119 没有 challengeId（只支持 fresh-login / 显式内联凭据），
+    // 不能交给通用 step-up 页（会因无 challengeId 无法提交）；原样交给调用方/恢复 UI。
+    path: SecurityRoutes.SIGN_RESET,
+    policy: { sign: 'none', signRetry: 'none', stepUpRetry: 'none' },
+  },
   {
     path: AuthRoutes.SIGNOUT,
     policy: { duplicateAuthHeal: 'auto' },

@@ -98,11 +98,11 @@ export const DEFAULT_SIGN_V2_REQUIRED_PATHS: readonly string[] = Object.freeze([
   '/auth/sessions/revoke-all',
   '/auth/device/key/rotate',
   '/auth/device/key/revoke',
-  '/system/user/device/force-quit',
-  '/system/user/device/lock',
+  '/system/user/device/force-quit/*',
+  '/system/user/device/lock/*',
   '/system/user/mfa/totp/unbind',
-  '/system/user/mfa/webauthn/unbind',
-  '/system/user/lock/reset',
+  '/system/user/mfa/webauthn/unbind/*',
+  '/system/user/lock/reset/*',
 ])
 
 export interface ISignV2Config {
@@ -155,14 +155,28 @@ export function resolveSignV2Config(raw?: {
   return { mode, requiredPaths: parseRequiredPaths(raw?.requiredPaths), shadowSampleRate }
 }
 
-/** 路径是否命中 required-v2 清单（支持 `*` 通配；业务路径不含 query）。 */
+/**
+ * 路径归一（只用于策略匹配，不参与 canonical / 日志）：
+ * Express 路由默认大小写不敏感、忽略尾斜杠；若这里不做同口径归一，
+ * `/AUTH/KEYS`、`/auth/keys/` 会命中同一 handler 却绕过 required-v2 / 响应签名。
+ */
+function normalizeSignV2PolicyPath(path: string): string {
+  const noQuery = path.split('?')[0] ?? '/'
+  const noTrailingSlash = noQuery.replace(/\/+$/, '')
+  return (noTrailingSlash === '' ? '/' : noTrailingSlash).toLowerCase()
+}
+
+/** 路径是否命中 required-v2 清单（支持 `*` 通配；业务路径不含 query；大小写/尾斜杠归一）。 */
 export function isSignV2RequiredPath(path: string, config: ISignV2Config): boolean {
   if (config.mode === 'required') return true
   if (config.mode !== 'dual') return false
-  const normalized = path === '' ? '/' : path
+  const normalized = normalizeSignV2PolicyPath(path)
   return config.requiredPaths.some((pattern) => {
-    if (!pattern.includes('*')) return normalized === pattern
-    const regex = new RegExp(`^${pattern.split('*').map(escapeRegExp).join('.*')}$`)
+    const normalizedPattern = normalizeSignV2PolicyPath(pattern)
+    if (!normalizedPattern.includes('*')) return normalized === normalizedPattern
+    const regex = new RegExp(
+      `^${normalizedPattern.split('*').map(escapeRegExp).join('.*')}$`,
+    )
     return regex.test(normalized)
   })
 }

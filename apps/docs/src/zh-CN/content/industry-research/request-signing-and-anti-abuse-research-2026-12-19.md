@@ -344,8 +344,8 @@ Walnut 现状（Android AVD / iOS 模拟器为主、真机未验、miniapp 无 O
 - **P2 可选、需拍板**：Play Integrity / App Attest / DeviceCheck；第三方 WAF / Bot Management / CAPTCHA；
   WASM / native signer（只提逆向成本）；DPoP / RFC 9421 / mTLS 路线 B；全量载荷加密 / 真 E2E 另立线。
 - **明确不做**：1:1 白盒 / VM / 自定义算法复刻；指纹身份；把签名当唯一安全边界；把 CAP / attestation 当授权。
-- 参考决策：[ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)；现状 / 尚未实施章节：
-  [设备与请求安全](../backend/permissions/request-security.md) §9。
+- 参考决策：[ADR 0054（Accepted，Round7 已落地 P0 + R2-B）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)；现状 / 已实施与剩余章节：
+  [设备与请求安全](../backend/permissions/request-security.md) §9（P1/P2 仅文档、未实施）。
 
 ## 7. 来源与可信度
 

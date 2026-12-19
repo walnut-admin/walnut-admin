@@ -170,8 +170,15 @@ describe('高敏端点清单（isSignV2RequiredPath）', () => {
       '/shared/ali/sts',
       '/security/sensitive/verify',
       '/auth/sessions/revoke-all',
-      '/system/user/lock/reset',
-      '/system/user/device/force-quit',
+      '/system/user/lock/reset/u1',
+      '/system/user/device/force-quit/d1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      '/system/user/device/lock/d1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      '/system/user/mfa/totp/unbind',
+      '/system/user/mfa/webauthn/unbind/abc',
+      // Express 大小写不敏感 + 忽略尾斜杠：策略匹配必须同口径（否则同一 handler 绕过 required）
+      '/AUTH/KEYS',
+      '/auth/keys/',
+      '/system/user/device/force-quit/d1_x/',
     ]) {
       expect(isSignV2RequiredPath(path, dual), path).toBe(true)
     }
@@ -184,6 +191,16 @@ describe('高敏端点清单（isSignV2RequiredPath）', () => {
     ]) {
       expect(isSignV2RequiredPath(path, dual), path).toBe(false)
     }
+  })
+
+  it('高敏清单用真实参数路由（`*` 通配），裸前缀不是漏网路由', () => {
+    expect(isSignV2RequiredPath('/system/user/device/force-quit', dual)).toBe(false)
+    expect(
+      isSignV2RequiredPath('/system/user/device/force-quit/d1_abc', dual),
+    ).toBe(true)
+    expect(isSignV2RequiredPath('/system/user/device/lock/d1_abc', dual)).toBe(true)
+    expect(isSignV2RequiredPath('/system/user/mfa/webauthn/unbind/id1', dual)).toBe(true)
+    expect(isSignV2RequiredPath('/system/user/lock/reset/u1', dual)).toBe(true)
   })
 
   it('observe 不强制（高敏端点也双读）；required 全量；off 不强制', () => {

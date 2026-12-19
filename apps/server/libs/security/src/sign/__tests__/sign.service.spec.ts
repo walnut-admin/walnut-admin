@@ -873,6 +873,21 @@ describe('r2-b sign/reset（已认证 + 高敏验证 / 重新登录证明）', (
     expect(rsa.keys.has(RESET_DEVICE)).toBe(true)
   })
 
+  it('reset 拒绝 MFA-pending 的刚登录会话（mfaVerified=false & mfaSetup=true）→ 40119', async () => {
+    const { rsa, service, sessions } = await seedRegisteredDevice()
+    sessions.set(`${RESET_USER}:${RESET_DEVICE}:${RESET_SESSION}`, {
+      createdAt: Date.now() - 1000,
+    })
+    await expectCode(
+      service.reset(
+        { ...resetActor(), mfaVerified: false, mfaSetup: true },
+        {} as never,
+      ),
+      40119,
+    )
+    expect(rsa.keys.has(RESET_DEVICE)).toBe(true)
+  })
+
   it('reset：遗留 sensitive 授权（15 分钟 grant）不再放行 → 40119，不消费、不清缓存（P0 一次性 ticket 替代）', async () => {
     const { rsa, service, sensitive, auditEvents } = await seedRegisteredDevice()
     sensitive.grants.add(`${RESET_USER}:${RESET_DEVICE}:account_critical`)

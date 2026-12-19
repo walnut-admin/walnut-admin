@@ -68,6 +68,9 @@ export interface ISignResetActor {
   deviceId: string
   realm?: IWalnutAdminRealm
   clientType?: IWalnutAdminClientType
+  /** JWT payload 的 MFA 状态；MFA-pending（第一因子后）的新登录会话不能当作 fresh-login 证明。 */
+  mfaVerified?: boolean
+  mfaSetup?: boolean
 }
 
 @Injectable()
@@ -390,6 +393,10 @@ export class SecuritySignService {
         actor.sessionId,
       )
       if (session === null || typeof session.createdAt !== 'number') return false
+      // 刚完成第一因子但 MFA 尚未验证（mfaSetup 已开）的会话不算「重新登录证明」：
+      // reset 位于 MFAFree 控制器，若只看 createdAt 会让 MFA-pending 会话无凭据 reset 签名密钥。
+      // `mfaSetup=false`（未启用 MFA）允许；测试/旧 payload 缺字段时保持兼容，不额外收紧。
+      if (actor.mfaVerified === false && actor.mfaSetup !== false) return false
       const age = Date.now() - session.createdAt
       return age >= 0 && age <= SIGN_RESET_FRESH_LOGIN_WINDOW_MS
     } catch {

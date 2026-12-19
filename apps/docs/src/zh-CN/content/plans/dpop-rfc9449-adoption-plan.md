@@ -3,7 +3,7 @@
 > **状态**：**Proposed / 待 2026-12-21 用户拍板；本轮不实施**（不改业务代码、token、contract、DB、端点）。
 > 本文是 [DPoP 调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) 的计划配套；调研负责标准、字段、与 OPAQUE / 现有签名 /
 > 四端 / 网关的对比，本文只回答「做不做、做到哪、先做什么、怎么退」。
-> **口径**：Round7 P0（Sign v2 / ticket / 响应签 / R2-B）仍在其它工作树实施中；DPoP **不替代** X-Sign v2 的 body 完整性覆盖，
+> **口径**：Round7 P0（Sign v2 / ticket / 响应签 / R2-B）**已落地**（收口 `b6c56772`）；DPoP **不替代** X-Sign v2 的 body 完整性覆盖，
 > DPoP 与 OPAQUE 无关、不是「OPAQUE 推荐流程」。本文的工作量为粗估（推断），须 PoC 校准。
 >
 > **相关**：[P1/P2 与长期路线](./request-signing-p1-p2-longterm-plan.md) ｜ [四端 SDK 架构与 Sign v2 数据流](./request-signing-architecture.md) ｜
@@ -67,7 +67,7 @@
 - DPoP 不覆盖 body / headers，**不能减少 X-Sign v2 的工作**；两套机制叠加会增加复杂度与排障面；
 - 当前没有「token 被窃跨端重放」的已量化事件；按「先用监控回答哪类攻击在发生」的原则，不应无数据地复杂化；
 - 若用户明天希望快速验证价值，**B′** 只在 token endpoint 验证、不改 API 请求 / 网关 / CORS 全域，能用最小改动回答「RT 窃取防护值不值得继续」；
-  同时**不破坏**已规划 / 实施中的 v2。B 的 per-request proof 代价高得多，先不默认。
+  同时**不破坏**已实施的 v2。B 的 per-request proof 代价高得多，先不默认。
 
 ## 3. 若选 B′ / B：最小试点计划
 

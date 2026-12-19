@@ -140,6 +140,11 @@ describe('miniapp 业务层策略（@walnut/request core + 端覆盖）', () => 
     expect(
       resolveEndpointPolicy('POST', SecurityRoutes.CAP_CHALLENGE, MINIAPP_ENDPOINTS),
     ).toMatchObject({ response: 'raw', auth: 'none', sign: 'none', capRetry: 'none' })
+    // R2-B reset：旧私钥丢失时签名通道可能正坏着，必须免签；40119 无 challengeId，
+    // 不交给通用 step-up 页（fresh-login 才自动成功，内联凭据走显式入口）。
+    expect(
+      resolveEndpointPolicy('POST', SecurityRoutes.SIGN_RESET, MINIAPP_ENDPOINTS),
+    ).toMatchObject({ sign: 'none', signRetry: 'none', stepUpRetry: 'none' })
     expect(
       resolveEndpointPolicy('GET', '/system/locale/message/zh_CN', MINIAPP_ENDPOINTS),
     ).toMatchObject({ sign: 'none', refresh: 'auto', duplicateAuthHeal: 'auto' })

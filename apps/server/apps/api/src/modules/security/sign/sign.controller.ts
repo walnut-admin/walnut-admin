@@ -193,6 +193,8 @@ export class SecuritySignController {
         deviceId,
         realm: subject?.realm ?? user.realm,
         clientType: subject?.clientType ?? user.ct,
+        mfaVerified: user.mfaVerified,
+        mfaSetup: user.mfaSetup,
       },
       payload,
     )

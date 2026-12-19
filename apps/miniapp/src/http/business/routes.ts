@@ -43,6 +43,9 @@ export const SIGN_FREE_URLS: ReadonlySet<string> = new Set([
   SecurityRoutes.SIGN_CHALLENGE,
   SecurityRoutes.SIGN_INITIAL,
   SecurityRoutes.SIGN_AES_KEY,
+  // R2-B 丢钥重置：签名通道本身可能已坏（旧私钥丢失），不能反过来要求签名；
+  // 服务端仍强制有效 AT + 设备绑定 + 高敏验证（fresh-login / 内联凭据）。
+  SecurityRoutes.SIGN_RESET,
   SecurityRoutes.RSA_PUBLIC_KEY,
   SystemEndpointRoutes.DEVICE_INITIAL,
 ])

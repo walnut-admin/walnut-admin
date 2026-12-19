@@ -74,6 +74,9 @@ describe('response-sign 共享契约', () => {
     // sign-free / 普通读 / 普通业务
     ['GET', '/system/user/preference/basic'],
     ['GET', '/system/user/list'],
+    ['POST', '/system/user/list'],
+    ['POST', '/system/role/list'],
+    ['POST', '/system/user/export'],
     ['GET', '/system/user/u1'],
     ['GET', '/system/role'],
     ['GET', '/system/role/r1'],
@@ -102,7 +105,9 @@ describe('response-sign 共享契约', () => {
     expect(isResponseSignRequired('GET', '/auth/keys/?x=y')).toBe(true)
     expect(isResponseSignRequired(undefined, '/auth/keys')).toBe(true)
     expect(normalizeResponseSignPath('/system/user/lock/')).toBe('/system/user/lock')
+    expect(normalizeResponseSignPath('/AUTH/KEYS/?x=1')).toBe('/auth/keys')
     expect(normalizeResponseSignPath('/')).toBe('/')
+    expect(isResponseSignRequired('GET', '/AUTH/KEYS')).toBe(true)
   })
 
   it('白名单 id 唯一（防复制粘贴重复规则）', () => {

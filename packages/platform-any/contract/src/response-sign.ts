@@ -102,7 +102,8 @@ export const RESPONSE_SIGN_WHITELIST: readonly ResponseSignWhitelistRule[] = [
   },
   {
     id: 'role-switch',
-    pattern: /^\/system\/user\/me\/(?:role|roleMode)\/switch(?:\/|$)/,
+    // 路径已被 normalizeResponseSignPath 转小写，正则也必须是全小写。
+    pattern: /^\/system\/user\/me\/(?:role|rolemode)\/switch(?:\/|$)/,
     note: '当前用户角色 / 角色模式切换',
   },
   {
@@ -117,23 +118,28 @@ export const RESPONSE_SIGN_WHITELIST: readonly ResponseSignWhitelistRule[] = [
   },
   {
     id: 'admin-user-write',
-    pattern: /^\/system\/user(?:\/[^/]+)?$/,
+    // `/list` 等是 POST 查询入口，不是管理写；不得只因方法为 POST 就纳入响应签名。
+    pattern: /^\/system\/user(?:\/(?!(?:list|export|import|template)$)[^/]+)?$/,
     methods: ['POST', 'PUT', 'PATCH', 'DELETE'],
     note: '后台用户管理写（创建 / 更新 / 删除 / 重置类）',
   },
   {
     id: 'admin-role-write',
-    pattern: /^\/system\/role(?:\/[^/]+)?$/,
+    pattern: /^\/system\/role(?:\/(?!(?:list|export|import|template)$)[^/]+)?$/,
     methods: ['POST', 'PUT', 'PATCH', 'DELETE'],
     note: '后台角色管理写（创建 / 更新 / 删除 / 权限分配）',
   },
 ]
 
-/** 归一化业务路径：去 query、去尾斜杠（根路径保留 `/`）。 */
+/**
+ * 归一化业务路径：去 query、去尾斜杠（根路径保留 `/`）、转小写。
+ * Express 路由默认大小写不敏感、忽略尾斜杠；不转小写会让 `/AUTH/KEYS` 等同一 handler
+ * 绕过共享响应签名白名单（服务端不签/客户端不要求）。
+ */
 export function normalizeResponseSignPath(path: string): string {
   const noQuery = path.split('?')[0] ?? ''
-  if (noQuery === '' || noQuery === '/') return '/'
-  return noQuery.endsWith('/') ? noQuery.replace(/\/+$/, '') || '/' : noQuery
+  const trimmed = noQuery.replace(/\/+$/, '')
+  return (trimmed === '' ? '/' : trimmed).toLowerCase()
 }
 
 /**
