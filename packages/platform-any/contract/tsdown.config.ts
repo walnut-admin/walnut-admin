@@ -37,6 +37,7 @@ const entries = {
   role: resolve(import.meta.dirname, 'src/role.ts'),
   routes: resolve(import.meta.dirname, 'src/routes.ts'),
   security: resolve(import.meta.dirname, 'src/security.ts'),
+  'session-end': resolve(import.meta.dirname, 'src/session-end.ts'),
   setting: resolve(import.meta.dirname, 'src/setting.ts'),
   socket: resolve(import.meta.dirname, 'src/socket.ts'),
   sse: resolve(import.meta.dirname, 'src/sse.ts'),
