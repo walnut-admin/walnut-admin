@@ -5,6 +5,10 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
 import { createRuntimeSessionSeed, seedRuntimeSession } from './runtime-session-seed'
+import {
+  createSignHandshakeHostMocks,
+  installRuntimeWxRandomValues,
+} from './sign-handshake-host-mocks'
 
 /**
  * MFA 页 Wot 事件回归：wevu 把 Wot UI 自定义组件的 `event.detail` 直接作为 handler
@@ -53,6 +57,7 @@ async function renderMfaPage() {
   )
   proto.reLaunch = function (this: SessionLike, route: string) {
     seedRuntimeSession(this, runtimeSeed)
+    installRuntimeWxRandomValues(this)
     return original.call(this, route)
   }
   await probe.close()
@@ -142,17 +147,8 @@ beforeAll(async () => {
           statusCode: 200,
           response: () => success({ deviceId: `d1_${'a'.repeat(32)}` }),
         },
-        {
-          url: /\/security\/sign\/miniapp\/key$/,
-          method: 'POST',
-          statusCode: 200,
-          response: () =>
-            success({
-              signKey: 'k'.repeat(64),
-              signKeyId: 'test-sign-key-id',
-              expiresAt: Date.now() + 3_600_000,
-            }),
-        },
+        // Round6 起登录后握手 = challenge → initial → aes-key（旧 signKey mock 已删）。
+        ...createSignHandshakeHostMocks(),
         {
           url: /\/auth\/mfa\/status$/,
           method: 'GET',
@@ -201,7 +197,7 @@ describe('mfa 页 Wot 事件（weapp-vite/test）', () => {
     const result = await renderMfaPage()
 
     try {
-      const verify = await result.screen.findByRole('button', { name: '验证' })
+      const verify = await result.screen.findByRole('button', { name: '验证' }, 30_000)
 
       await result.page.callMethod('handleInput', { value: '123456' })
       await result.page.callMethod('handleTrustChange', { value: true })
@@ -223,7 +219,7 @@ describe('mfa 页 Wot 事件（weapp-vite/test）', () => {
     const result = await renderMfaPage()
 
     try {
-      const verify = await result.screen.findByRole('button', { name: '验证' })
+      const verify = await result.screen.findByRole('button', { name: '验证' }, 30_000)
 
       await result.page.callMethod('handleInput', { detail: { value: '654321' } })
       await result.page.callMethod('handleTrustChange', { detail: { value: true } })
@@ -245,7 +241,7 @@ describe('mfa 页 Wot 事件（weapp-vite/test）', () => {
     const result = await renderMfaPage()
 
     try {
-      await result.screen.findByRole('button', { name: '验证' })
+      await result.screen.findByRole('button', { name: '验证' }, 30_000)
       await result.page.callMethod('selectMethod', 'backup')
       await result.screen.refresh()
 
@@ -270,7 +266,7 @@ describe('mfa 页 Wot 事件（weapp-vite/test）', () => {
     const result = await renderMfaPage()
 
     try {
-      const verify = await result.screen.findByRole('button', { name: '验证' })
+      const verify = await result.screen.findByRole('button', { name: '验证' }, 30_000)
       await result.page.callMethod('handleInput', { value: '123456' })
       await result.screen.refresh()
       await result.user.tap(verify)

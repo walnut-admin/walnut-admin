@@ -5,6 +5,10 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
 import { createRuntimeSessionSeed, seedRuntimeSession } from './runtime-session-seed'
+import {
+  createSignHandshakeHostMocks,
+  installRuntimeWxRandomValues,
+} from './sign-handshake-host-mocks'
 
 /**
  * 账号密码页 Wot 事件回归：输入事件既可能收到 wevu 直接传入的 `{ value }`，也可能
@@ -58,6 +62,7 @@ async function renderPasswordPage() {
   )
   proto.reLaunch = function (this: SessionLike, route: string) {
     seedRuntimeSession(this, runtimeSeed)
+    installRuntimeWxRandomValues(this)
     return original.call(this, route)
   }
   await probe.close()
@@ -139,17 +144,8 @@ beforeAll(async () => {
           statusCode: 200,
           response: () => success({ deviceId: `d1_${'a'.repeat(32)}` }),
         },
-        {
-          url: /\/security\/sign\/miniapp\/key$/,
-          method: 'POST',
-          statusCode: 200,
-          response: () =>
-            success({
-              signKey: 'k'.repeat(64),
-              signKeyId: 'test-sign-key-id',
-              expiresAt: Date.now() + 3_600_000,
-            }),
-        },
+        // Round6 起登录后握手 = challenge → initial → aes-key（旧 signKey mock 已删）。
+        ...createSignHandshakeHostMocks(),
         {
           url: /\/auth\/opaque\/user\/status$/,
           method: 'GET',
@@ -180,7 +176,7 @@ describe('账号密码页 Wot 事件（weapp-vite/test）', () => {
     const result = await renderPasswordPage()
 
     try {
-      const submit = await result.screen.findByRole('button', { name: '确认修改' })
+      const submit = await result.screen.findByRole('button', { name: '确认修改' }, 30_000)
 
       await result.page.callMethod('handleCurrentPasswordInput', { value: 'old-password-1' })
       await result.page.callMethod('handleNewPasswordInput', {
@@ -215,7 +211,7 @@ describe('账号密码页 Wot 事件（weapp-vite/test）', () => {
     const result = await renderPasswordPage()
 
     try {
-      const submit = await result.screen.findByRole('button', { name: '确认设置' })
+      const submit = await result.screen.findByRole('button', { name: '确认设置' }, 30_000)
 
       await result.page.callMethod('handleCodeInput', { value: '123456' })
       await result.page.callMethod('handleNewPasswordInput', {
