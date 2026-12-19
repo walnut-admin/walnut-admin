@@ -22,6 +22,7 @@ import { signAesKeyAPI, signInitialAPI } from '@/api/security/sign'
 import { AppConstRequestHeaders } from '@/const/app'
 import { AppConstPersistKey } from '@/const/persistent'
 import { migrateLegacySessionKeyStorage } from '@/store/modules/app/session-key-storage'
+import { fetchSignAesKeyPayload } from '@/store/modules/app/sign-aes-key-recovery'
 import { setSessionMarker } from '@/store/modules/user/session-marker'
 import { AxiosQsParamsSerializer } from '@/utils/http/params'
 import { StoreKeys } from '../../constant'
@@ -208,7 +209,11 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
     },
 
     async getSignAesKey() {
-      const { aesKey, hkdfInfo } = await signAesKeyAPI()
+      // 响应解密失败（服务端缓存的客户端 RSA 公钥与本机私钥不匹配）按「aesKey 为空」
+      // 处理：沿用下面的 force 重登记公钥自愈。其它错误（网络 / 业务码）继续抛出。
+      const payload = await fetchSignAesKeyPayload(signAesKeyAPI)
+      const aesKey = payload?.aesKey
+      const hkdfInfo = payload?.hkdfInfo
       if (!aesKey) {
         // if logic go here, is mostly like user has a new rsa pair key that does not match ths rsa pub key in backend redis
         // we need to call initial rsa pub key again to update the rsa pub key in backend redis
@@ -216,8 +221,8 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
         return null
       }
       this.signAesSecretKey = aesKey
-      this.signHKDFInfo = hkdfInfo
-      return aesKey!
+      this.signHKDFInfo = hkdfInfo!
+      return aesKey
     },
 
     /**
