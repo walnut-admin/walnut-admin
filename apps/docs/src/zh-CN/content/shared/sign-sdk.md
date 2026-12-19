@@ -39,6 +39,12 @@ Vite 配置（如小程序的 `weapp-vite`）直接编译源码；其余消费�
 > 下文「native 会话签名 / `X-Sign: v1.<kid>.<hmac>`」构造器仅保留为兼容 / 历史测试入口；服务端已对旧 `v1.<kid>.<hmac>` 统一 40112、`/sign/miniapp/key` 恒 40122。
 > v2 方向（canonical v2 / raw body hash / 版本头 / 响应签名）见[计划](../plans/request-signing-hardening-plan.md)与 [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)；未实施。
 
+> **2026-12-20 Round7 追记**：Round7 P0（Sign v2 / 一次性 ticket / 响应签名 / R2-B）在其它 worktree 实施中，**完成本文时 main 仍为 `4143628c`、未合入**；
+> 本页仍以 Round6 已落地的签名内核（canonical / HMAC / HKDF / nonce / 协议头）为准，v2 接入后的 SDK 形态以最终 main 为准。
+> 四端封装架构 + Sign v2 / ticket / 响应签时序见 [四端 SDK 架构与 Sign v2 数据流](../plans/request-signing-architecture.md)；
+> 长期路线（per-session 非对称 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b）见 [P1/P2 与长期路线](../plans/request-signing-p1-p2-longterm-plan.md)、
+> [DPoP 计划](../plans/dpop-rfc9449-adoption-plan.md)、[RFC 9421 迁移计划](../plans/rfc9421-http-message-signatures-migration-plan.md)。均未实施。
+
 ### 1. native 会话签名（miniapp / mobile-app）
 
 ```text

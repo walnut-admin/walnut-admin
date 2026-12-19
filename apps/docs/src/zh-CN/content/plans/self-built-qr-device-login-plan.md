@@ -1442,7 +1442,7 @@ apps/mobile-app/src/api/auth.ts                              新
 apps/mobile-app/src/api/qr.ts                                新
 apps/mobile-app/src/http/fetch-client.ts                     改（固定 x-client-type: admin-mobile）
 apps/mobile-app/src/http/clientType.ts                       新（ADMIN_MOBILE 常量 + 禁 mobile-app）
-apps/mobile-app/src/http/sign.ts                             新（原生签名）
+旧 mobile 签名兼容入口（Round7 已删除）                             新（原生签名）
 apps/mobile-app/src/views/login/**                           新
 apps/mobile-app/src/views/scan/**                            新（M2）
 apps/mobile-app/capacitor.config.ts                          改（深链 / 相机 / 相册权限；M2）

@@ -10,6 +10,8 @@
 > **Round6 native browser-only 已合并**：miniapp / mobile 也走设备 RSA + PoP + `/aes-key` + browser-style HMAC；旧 `X-Sign: v1.<kid>.<hmac>` `signKey` 已退役（40112）。
 > 现行口径以[设备与请求安全](../backend/permissions/request-security.md)、[四端签名与加密覆盖矩阵](./sign-four-end-coverage.md)、
 > [请求签名 SDK](./sign-sdk.md) 为准；v2 方向见 [计划](../plans/request-signing-hardening-plan.md) / [ADR 0054](../adr/0054-request-signing-hardening-v2-and-device-proof.md)（Proposed，未实施）。
+> **Round7 追记（2026-12-20）**：架构与 v2 数据流见 [四端 SDK 架构与 Sign v2 数据流](../plans/request-signing-architecture.md)；
+> 长期路线（per-session 非对称 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b）见 [P1/P2 与长期路线](../plans/request-signing-p1-p2-longterm-plan.md)；均未实施。
 
 ## 介绍
 

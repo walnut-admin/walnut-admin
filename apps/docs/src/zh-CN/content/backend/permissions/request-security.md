@@ -304,6 +304,11 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 > [ADR 0054（Proposed）](../../adr/0054-request-signing-hardening-v2-and-device-proof.md)；行业依据见
 > [请求签名与反爬行业调研（2026-12-19）](../../industry-research/request-signing-and-anti-abuse-research-2026-12-19.md)。
 > **本轮不改业务代码、不新增 contract 错误码 / 路由 / DB 迁移 / 缓存结构。**
+>
+> **Round7 追记（2026-12-20）**：Round7 P0（Sign v2 / 一次性 ticket / 响应签名 / R2-B）正由其它任务在 worktree 实施中；
+> 完成本页时 main 仍为 `4143628c`、**尚未合入**，故 §9.2 表仍按「未实施」记录，最终以 main / ADR 追记 / Round7 报告为准。
+> 同日新增的长期路线与专项见 §9.5：[四端 SDK 架构与 Sign v2 数据流](../../plans/request-signing-architecture.md)、
+> [P1/P2 与长期路线](../../plans/request-signing-p1-p2-longterm-plan.md)、DPoP / RFC 9421 / 开源自托管专项。
 
 ### 9.1 为什么还要做
 
@@ -345,3 +350,20 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
   `apps/server/apps/api/test/api/security/sign-guard.api-spec.ts`、`sign-initial-pop.api-spec.ts`、`packages/platform-any/sdk/sign/src/*.test.ts`。
 - v2 验收矩阵、回滚 / 停止条件、工作量与必须用户拍板的 12 项见[计划](../../plans/request-signing-hardening-plan.md) §5–§7；
   未拍板前不进入实施。
+
+### 9.5 P1/P2 与长期路线（2026-12-20 Round7 文档，未实施） {#planned-sign-longterm}
+
+> **仅调研 / 计划，未实施、不是现状、不是必选**；按条件触发或用户拍板。完整内容见 [P1/P2 与长期路线](../../plans/request-signing-p1-p2-longterm-plan.md)；
+> 架构与 v2 数据流（Mermaid）见 [四端 SDK 架构与 Sign v2 数据流](../../plans/request-signing-architecture.md)。
+
+| 候选                                                                             | 定位 / 阶段                                                                     | 当前结论（未实施）                                                                                                                                                                                                            | 专项                                                                                                                                                                      |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| per-session 非对称密钥（P-256 / Ed25519）                                        | 请求签名 / token 绑定；**P2 / 长期、条件触发**                                  | 现有设备 RSA 是 RSA-OAEP 解密 / 包裹密钥，**不能用于签名**；需要新签名密钥与签名原语。先 Web/Desktop P-256 试点；不把「已有设备 RSA」当已实现                                                                                 | [长期路线 §1](../../plans/request-signing-p1-p2-longterm-plan.md#per-session-asym)                                                                                        |
+| RFC 9449 DPoP                                                                    | OAuth token sender-constraining；**2026-12-21 待用户决定**；完整 RFC 9449 属 P2 | 不覆盖 body / headers、**不能替代 X-Sign v2**；不是 client authentication、与 OPAQUE 无关。若明天做，首选 **B′ refresh-token-only 最小试点**（public client RT 绑定 P-256 公钥，AT 仍短寿 Bearer）；自定义 API 只叫 DPoP-like | [调研](../../industry-research/dpop-rfc9449-research-2026-12-20.md) · [计划](../../plans/dpop-rfc9449-adoption-plan.md)                                                   |
+| RFC 9421 + RFC 9530 Content-Digest                                               | 标准 HTTP 消息签名格式；**后续架构升级选项**（非本轮）                          | 需先定 profile（覆盖组件 / 参数 / 算法 / keyid / tag / 重放 / 响应绑定）；`@path` 是实际完整绝对 path、`Content-Digest` 固定 actual content（标准 base64）等不能沿用 v2 假设；先 R0 profile + 向量 → R1 服务端双读 PoC        | [调研](../../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) · [迁移计划](../../plans/rfc9421-http-message-signatures-migration-plan.md)        |
+| mTLS                                                                             | 传输层客户端证书；**特定场景**（S2S / 企业内网 / 托管桌面）                     | 浏览器 / 小程序 / 普通移动端不适合，**不是四端主路径**；与请求签名互补、不替代每请求完整性                                                                                                                                    | [长期路线 §2](../../plans/request-signing-p1-p2-longterm-plan.md#mtls)                                                                                                    |
+| 开源自托管反滥用（P2）                                                           | 反自动化 / 边缘；**P2，有真实滥用再做**                                         | **不做云端第三方**；现有自托管 Cap（cap.js）为先；按层选一个（Anubis / ALTCHA / mCaptcha / CrowdSec / Coraza / ModSecurity+CRS / BunkerWeb / SafeLine 等）；先 observe → 小流量 enforce；自托管≠零成本                        | [长期路线 §4](../../plans/request-signing-p1-p2-longterm-plan.md#self-hosted) · [调研](../../industry-research/self-hosted-open-source-anti-abuse-research-2026-12-20.md) |
+| R1b 权限范围（app realm 是否授 `app:shared:ali:sts` / `app:shared:vendor:keys`） | 权限 / 治理；**待用户拍板**                                                     | Round6 已落地同 controller 跨 realm + app realm 默认拒绝 + 可显式授予；**本轮不改权限 / seed / DB**；建议继续默认拒绝；见 §9.5 之外：[长期路线 §5](../../plans/request-signing-p1-p2-longterm-plan.md#r1b-permission)         | [长期路线 §5](../../plans/request-signing-p1-p2-longterm-plan.md#r1b-permission)                                                                                          |
+
+> 相关风险与成本、触发条件、待用户拍板清单见长期路线计划 §3 / §6；DPoP 的 B′ / B / C 选项见 [DPoP 计划 §2](../../plans/dpop-rfc9449-adoption-plan.md#options)。
+> 这些内容**不改变** §5.4 的现行 v1 实现口径，也不提前宣称 Round7 P0 已合入。

@@ -22,6 +22,15 @@
 > 后续签名 v2 / 一次性 ticket / 响应签名 / 设备证明方向见 [请求签名加固与 Sign v2 简化目标计划](../plans/request-signing-hardening-plan.md) 与
 > [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)（仅方案，未实施）。
 
+> **2026-12-20 Round7 追记**：Round7 P0（Sign v2 / 一次性 ticket / 响应签名 / R2-B）正由其它任务在 worktree 实施中，**本文完成时 main 仍为 `4143628c`、未合入**；
+> 正文 §1–§6 的 Round5 时点 / 页首 Round6 追记仍是现行实现口径，v2 仍按设计记录。新增：
+> [四端 SDK 架构与 Sign v2 数据流](../plans/request-signing-architecture.md)（总图 + 签名材料 / v2 时序）·
+> [P1/P2 与长期路线](../plans/request-signing-p1-p2-longterm-plan.md)（per-session 非对称 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b）·
+> [DPoP 调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) · [DPoP 计划](../plans/dpop-rfc9449-adoption-plan.md)（2026-12-21 待决定；首选 B′ refresh-token-only）·
+> [RFC 9421 调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) · [RFC 9421 迁移计划](../plans/rfc9421-http-message-signatures-migration-plan.md) ·
+> [开源自托管反滥用调研](../industry-research/self-hosted-open-source-anti-abuse-research-2026-12-20.md)（不做云端第三方）。
+> 长期路线均**未实施、不是必选**；最终字段 / 状态以 lead 收口的 main 与 Round7 报告为准。
+
 ## 1. 四端通道总表
 
 | 项                             | Web（`admin-web`）                                                                                                        | Desktop（`admin-desktop`）                                                   | Miniapp（`miniapp`）                                                                   | Mobile（`mobile-app`）                     |

@@ -118,6 +118,37 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
 - [ADR 0045](./0045-internal-typed-policy-center-evolution.md) / [ADR 0047](./0047-auth-multi-instance-readiness-shared-state.md)：
   v2 的配置先走轻量开关，nonce / ticket / challenge 必须走共享 Redis，保持多实例正确性。
 
+## Decision 7: 长期标准路线（per-session 非对称 / DPoP / RFC 9421 / mTLS）按条件触发，不是必选
+
+> 来源：[P1/P2 与长期路线计划](../plans/request-signing-p1-p2-longterm-plan.md) ·
+> [DPoP 调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) · [DPoP 计划](../plans/dpop-rfc9449-adoption-plan.md) ·
+> [RFC 9421 调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) · [RFC 9421 迁移计划](../plans/rfc9421-http-message-signatures-migration-plan.md)。
+
+- **per-session 非对称密钥（P-256 / Ed25519）**：长期最值得保留的「共享 secret 不落客户端」方向，但属 **P2 / 长期、条件触发**，不是 P0/P1 默认项。
+  已有设备 RSA 是 **RSA-OAEP 解密 / 包裹密钥，不能用于签名**；需要新的签名密钥对与签名原语。可复用的是 PoP 模式、加密槽与验证器骨架，
+  **不是「已实现 per-session 非对称请求签名」**。若立项先做 Web / Desktop + server 的 P-256 试点，与 v2 双读；token 绑定、响应签、轮换 / 撤销另设计。
+- **RFC 9449 DPoP**：解决「token 被窃后的 sender-constraining」，**不覆盖 body / headers、不能替代 X-Sign v2**；**不是 client authentication**，与 OPAQUE 无关
+  （不是「OPAQUE 推荐流程」）。2026-12-21 由用户决定是否做：若做，首选 **B′ refresh-token-only 最小试点**（只把 public client 的 refresh token 绑定到
+  P-256 公钥；AT 仍短寿 Bearer；不改 API 路径 / 网关 / 错误码 / DB），是 **DPoP-like 自定义 profile**，不宣称完整 RFC 9449 合规；
+  B（资源访问每请求 proof）范围更大；完整 RFC 9449 / OAuth 兼容属 P2 另立 ADR。
+- **RFC 9421 HTTP Message Signatures（+ RFC 9530 Content-Digest）**：**后续架构升级选项**（先 profile + 双读 PoC，再分期；本轮不实施）。
+  可替代自定义 `X-Sign` canonical / 响应签名格式，但需要 profile（覆盖组件、参数、算法、keyid、tag、重放 / 时间窗、响应绑定）；
+  `@path` 是实际完整绝对 path（不是 v2 剥离前缀后的业务 path）、`Content-Digest` 固定对 actual content（content-coding 后，标准 base64）等不能沿用 v2 假设；
+  **不是安全能力自动升级**，不是必选。
+- **mTLS**：传输层客户端证书，仅 server-to-server / 企业内网 / 托管桌面等场景；浏览器 / 小程序 / 普通移动端不适合，**不是四端主路径**；与请求签名互补，不替代每请求完整性。
+- 以上均为**条件触发选项**（触发条件 / 阶段 / 成本见长期路线计划 §3）；本轮只落文档，不改业务代码 / contract / DB。
+
+## Decision 8: P2 反滥用只评估开源自托管（不做云端第三方）；R1b 权限范围维持现状、留待用户
+
+- **P2 第三方反滥用**：按用户决定，**不做云端第三方**（WAF / DataDome / Akamai / HUMAN / Kasada / 云验证码等）；**开源且可自托管**组件可评估
+  （Cap 已在用；Anubis / ALTCHA / mCaptcha / CrowdSec / Coraza / ModSecurity+CRS / BunkerWeb / SafeLine 等）。
+  「开源自托管优先」：先用足现有自托管 Cap + Risk + 限流；有真实滥用再做、按层选一个、只 observe → 小流量 enforce、保留回滚与数据主权
+  （关闭 CrowdSec 社区 / Central 上报）；自托管≠零成本，仍需运维 / 误杀 / 合规评估。详见长期路线计划 §4 与
+  [开源自托管反滥用调研](../industry-research/self-hosted-open-source-anti-abuse-research-2026-12-20.md)。
+- **R1b 权限**：Round6 已落地「同一 controller 跨 realm、app realm 默认拒绝、可显式授予」；app realm 是否授予 `app:shared:ali:sts` / `app:shared:vendor:keys`、
+  Ali STS app 权限范围（F-12）、旧库 `db:seed:pg` 重播、native 加密响应消费**留待用户拍板**，本轮不改权限 / seed / DB；
+  建议维持默认拒绝（明确用例再最小化开放）。详见长期路线计划 §5 与 [授权文档](../backend/permissions/authorization.md)。
+
 ## Alternatives considered
 
 - **只把 HMAC 换得更强 / 加盐，不改 canonical**：无法解决 `P2-5` 的 body 歧义、响应完整性、服务端 challenge 与版本治理；拒绝作为唯一方案。
@@ -134,6 +165,11 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
 - **只做 WAF / 验证码，不做签名 v2**：把判定全部交给外部黑盒，协议歧义 / 版本 / 响应问题仍在；拒绝。
 - **全量载荷加密 / 真 E2E**：威胁模型不同（需要「服务端不可信」），成本高；另立线（OPAQUE `exportKey` 等），不塞进 v2。
 - **什么都不做**：`P2-5`、无响应签名、无版本 / 回滚等风险长期暴露；拒绝作为完整方案（P0 小项可单独先做，但仍建议纳入 v2）。
+- **立刻做 per-session 非对称 / 完整 RFC 9449 / RFC 9421 / mTLS**：长期有价值，但工程量 / 密钥生命周期 / 四端与网关兼容 / 迁移成本明显大于当前 v2；
+  在 v2 尚未稳定、无明确触发（共享 secret 提取 / token 窃取 / 外部互通 / PKI 需求）前不立项；拒绝作为首选。
+- **接入云端 WAF / Bot Management / 云验证码**：用户已明确不做；改为评估开源自托管方案（见 Decision 8），且只在真实滥用时。
+- **用 DPoP 替代 X-Sign v2**：DPoP 不覆盖 body / headers，只覆盖 method + URI（+ `ath` / `nonce`）；不能替代 v2 的 body / query / ticket / 响应签；拒绝。
+- **把 RFC 9421 当安全升级 / 直接改头名**：RFC 9421 是签名格式与 canonical 标准，需要 profile 与密钥 / 重放 / ticket 等应用层语义；不是「换头就安全」；拒绝。
 
 ## Consequences
 
@@ -172,6 +208,17 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
 - **2026-12-19 · Round6 文档收口追记（HEAD `fa6d86a3`；仅文档，不改业务代码）**：
   - `pnpm prepush` **40/40（202.9s）**；`pnpm test` **40/40**；`openapi:check` / `auth:manifest` / `format:check` / `lint` / `types:check` / `build` 通过（详见 prepush log 与 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md)）。
   - 最终文档对齐：`exportKey` 客户端口径（`sessionDataKey` / `sessionExportKey` 移除、`sessionKey` 签名根不变）已同步到本 ADR 与计划；`R1b`（`/auth/keys` 权限门 `app:shared:vendor:keys`、shared `RequireRealm(admin, app)`）、`R4`（锁屏 strict 信封）、`error P2`、native RSA / storage / auth P2 摘要见 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md)。**0054 仍为 `Proposed`，v2 仍未实施。**
+- **2026-12-20 · Round7 P1/P2 与标准路线文档（仅文档，不改业务代码）**：
+  - 新增 [四端 SDK 架构与 Sign v2 数据流](../plans/request-signing-architecture.md)（Mermaid 架构 + 签名材料 + Sign v2 / ticket / 响应签时序）、
+    [P1/P2 与长期路线](../plans/request-signing-p1-p2-longterm-plan.md)、[DPoP 调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) · [DPoP 计划](../plans/dpop-rfc9449-adoption-plan.md)（2026-12-21 待用户决定；首选 B′ refresh-token-only）、
+    [RFC 9421 调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) · [RFC 9421 迁移计划](../plans/rfc9421-http-message-signatures-migration-plan.md)（后续架构升级选项）、
+    [开源自托管反滥用调研](../industry-research/self-hosted-open-source-anti-abuse-research-2026-12-20.md)（不做云端第三方）。
+  - 同步更新：[请求签名加固计划](../plans/request-signing-hardening-plan.md)、[request-security §9](../backend/permissions/request-security.md#planned-sign-v2)、
+    [架构待办](../monorepo/architecture-todo.md)、[四端 JSSDK 路线图](../roadmap/client-sdk.md)、[四端覆盖矩阵](../shared/sign-four-end-coverage.md)、
+    [sign-sdk](../shared/sign-sdk.md)、[授权](../backend/permissions/authorization.md)、[共享模块](../backend/modules/app-shared.md)、错误码目录 / 矩阵、index / sidebar。
+  - **Round7 P0（Sign v2 / 一次性 ticket / 响应签名 / R2-B）正由其它任务实施中；本文完成时 main 仍为 `4143628c`，未合并**；
+    本 ADR 仍为 `Proposed`，v2 未实施。最终字段 / 状态以 lead 收口后的 main 与 Round7 追记更新为准。
+  - 门禁与报告：`verification-artifacts/2026-12-20-round7/reports/p1p2-docs.md`（gitignored）。
 
 ## Related
 
@@ -182,3 +229,5 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
 - [ADR 0051 客户端 SDK 下沉边界](./0051-client-sdk-auth-and-logging-boundaries.md) · [ADR 0045 策略中心](./0045-internal-typed-policy-center-evolution.md) · [ADR 0047 多实例就绪](./0047-auth-multi-instance-readiness-shared-state.md)
 - [四端签名与加密覆盖矩阵](../shared/sign-four-end-coverage.md) · [请求签名 SDK](../shared/sign-sdk.md) · [Round5 四 SDK 审计](../monorepo/sdk-audit-round5.md)
 - [设备与请求安全 §9（尚未实施）](../backend/permissions/request-security.md) · [安全与 guard 链 §2](../backend/modules/security.md)
+- [四端 SDK 架构与 Sign v2 数据流](../plans/request-signing-architecture.md) · [P1/P2 与长期路线](../plans/request-signing-p1-p2-longterm-plan.md)
+- [DPoP 调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) · [DPoP 计划](../plans/dpop-rfc9449-adoption-plan.md) · [RFC 9421 调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) · [RFC 9421 迁移计划](../plans/rfc9421-http-message-signatures-migration-plan.md) · [开源自托管反滥用调研](../industry-research/self-hosted-open-source-anti-abuse-research-2026-12-20.md)

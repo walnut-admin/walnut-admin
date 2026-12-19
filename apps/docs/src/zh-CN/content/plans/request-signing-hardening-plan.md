@@ -15,6 +15,15 @@
 > 旧 native `signKey`（`X-Sign: v1.<kid>.<hmac>` / `X-Sign-Key-Id` / `X-Sign-Mode`）已退役（统一 40112）、`/security/sign/miniapp/key` 恒 40122。
 > `exportKey` 最终统一为**客户端加密根**（`48e50c47` 等；所有认证方式在客户端获得；服务端不再签发 `sessionDataKey` / `sessionExportKey`；`sessionKey` 仍为签名根）；见 [Auth 路线图 §2.9](../roadmap/auth.md)。
 > **本轮 v2 方案尚未实施**；v2 首版只覆盖已认证浏览器通道（admin-web / admin-desktop），native 四端 v2 接入放 P1。
+>
+> **Round7 追记（2026-12-20）**：Round7 P0（Sign v2 / 一次性 ticket / 响应签名 / R2-B）正由其它任务在 worktree 实施中，
+> **本文完成时 main 仍为 `4143628c`，未合入**；本文与相关页面仍按设计口径记录，**不把实施中的代码写成已完成**。
+> 同日新增 / 更新：[四端 SDK 架构与 Sign v2 数据流](./request-signing-architecture.md)（Mermaid 总图 + 签名材料 / v2 时序）、
+> [P1/P2 与长期路线](./request-signing-p1-p2-longterm-plan.md)（per-session 非对称 / mTLS / 开源自托管 / R1b 权限）、
+> [DPoP 调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) · [DPoP 计划](./dpop-rfc9449-adoption-plan.md)（2026-12-21 待用户决定；首选 B′ refresh-token-only）、
+> [RFC 9421 调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) · [RFC 9421 迁移计划](./rfc9421-http-message-signatures-migration-plan.md)（后续架构升级选项）、
+> [开源自托管反滥用调研](../industry-research/self-hosted-open-source-anti-abuse-research-2026-12-20.md)（不做云端第三方）。
+> 本轮 docs 任务只改 tracked 文档（不改业务代码 / 权限 / DB）；最终字段、状态与读数以 lead 收口的 main + ADR 追记 + Round7 报告为准。
 
 ## 0. 结论速览
 
@@ -439,6 +448,9 @@ X-Response-Sign: v2.e20452.<64 hex HMAC>
 - SignGuard 拆分（F-09）：纯 canonical / 验证 / ticket / 版本 dispatch 分层，便于测试与增量。
 - 验收：四端真实环境 E2E（Web / Desktop / miniapp DevTools / Android AVD），旧端升级矩阵，旧 APK 升级 E2E（若涉及）。
 
+> **长期项与 P1 分开**：per-session 非对称、DPoP、RFC 9421、mTLS、开源自托管反滥用、R1b 权限范围**不归入 P1 必做**；
+> 它们按触发条件 / 用户拍板另行立项，见 [P1/P2 与长期路线](./request-signing-p1-p2-longterm-plan.md) 与 [DPoP 计划](./dpop-rfc9449-adoption-plan.md)（2026-12-21 待决定）。
+
 ### 4.3 P2 —— 「复杂版」路线（15–30+ 人日 + 外部依赖）
 
 若用户要把复杂度继续往上做，按**收益 / 成本**排序：
@@ -447,17 +459,20 @@ X-Response-Sign: v2.e20452.<64 hex HMAC>
    - 前提：真实设备矩阵、Google Play Console / Apple 开发者账号、服务端校验、隐私声明 / 合规；AVD / 模拟器 / 侧载 / Web / 小程序不适用。
    - 设计：登录或高风险操作前用 server challenge 取 token → 服务端校验 → 写会话 / 设备信任等级 → 高风险路由按等级 allow / step-up / deny；
      定期复验；失败不直接封号，降级到 CAP / step-up。
-2. **第三方 WAF / Bot Management / CAPTCHA**：Cloudflare（Bot Management / Turnstile）、Akamai Bot Manager、DataDome、HUMAN、Kasada 等；
-   在边缘做 TLS / HTTP2 指纹、设备指纹、行为 / ML 风险分；本仓保留自有签名 + 服务端决策，不把判定全部外包。
-   - 成本：订阅 / 流量计费、接入与规则运营、数据出境 / 隐私合规（PIPL / GDPR 等，按部署地域评估）、供应商锁定；
-     需先做小流量 PoC 再定。公开价示例（2026-12-19）：DataDome Essentials **$3,830/月**、Advanced **$8,670/月**；
-     Cloudflare / Akamai / HUMAN / Kasada 为 Enterprise 询价；国内可评估阿里云 WAF / 腾讯天御 / 数美 / 极验（商务询价，注意数据境内与合规）。
-     **不是 80% 必选项**；无实际滥用时可延后。
+2. **P2 反滥用（用户已明确：不做云端第三方）**：不接 Cloudflare / Akamai / DataDome / HUMAN / Kasada / 云验证码等云端服务；
+   改为评估**开源且可自托管**组件（现有自托管 Cap 已在用；Anubis / ALTCHA / mCaptcha / CrowdSec / Coraza / ModSecurity+CRS / BunkerWeb / SafeLine 等）。
+   原则：先量滥用 → 用足现有 Cap / Risk / 限流 → 按层只选一个、先 observe → 小流量 enforce，保留回滚与数据主权（关闭 CrowdSec 社区 / Central 上报）；
+   **自托管≠零成本**（CPU / 运维 / 误杀 / 合规仍要付）。详见 [P1/P2 与长期路线 §4](./request-signing-p1-p2-longterm-plan.md#self-hosted) 与
+   [开源自托管反滥用调研](../industry-research/self-hosted-open-source-anti-abuse-research-2026-12-20.md)。**不是 80% 必选项**；无实际滥用时可延后。
 3. **标准化的强绑定路线（路线 B）**：把 HMAC 共享密钥升级为 per-session 非对称密钥 —— WebCrypto 生成不可导出 P-256 / Ed25519
    会话密钥（或设备密钥），每会话登记公钥，请求用私钥签名；标准形态参考 OAuth **DPoP**（RFC 9449）或 **HTTP Message Signatures**
    （RFC 9421）；native 可用 Keystore / TEE 保管。优势：私钥不离开密钥存储、服务端只存公钥、天然抗「共享密钥拖库」；
-   代价：密钥生命周期 / 注册 / 轮换 / 吊销 / 多端兼容 / 性能，明显大于 80% 目标；不建议作为首版。
-4. **mTLS / 设备证书**：适合内部 / 原生客户端与有 PKI 的组织；浏览器 / 小程序不可行，运维与吊销成本高。
+   代价：密钥生命周期 / 注册 / 轮换 / 吊销 / 多端兼容 / 性能，明显大于 80% 目标；**不建议作为首版**。
+   - per-session 非对称（P-256 / Ed25519）：[长期路线 §1](./request-signing-p1-p2-longterm-plan.md#per-session-asym)（P2 / 条件触发；现有设备 RSA 是 RSA-OAEP 密钥，不能用于签名）。
+   - **DPoP**：[调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) · [计划](./dpop-rfc9449-adoption-plan.md)（2026-12-21 待用户决定；首选 B′ refresh-token-only 最小试点；**不替代 X-Sign v2 的 body 覆盖**）。
+   - **RFC 9421 + RFC 9530**：[调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) · [迁移计划](./rfc9421-http-message-signatures-migration-plan.md)（后续架构升级选项；先 profile + 双读 PoC；不是必选）。
+4. **mTLS / 设备证书**：适合内部服务 / server-to-server / 企业内网 / 托管桌面等有 PKI 的场景；浏览器 / 小程序 / 普通移动端不可行或成本过高，**不是四端主路径**；
+   与请求签名互补、不替代每请求完整性。详见 [长期路线 §2](./request-signing-p1-p2-longterm-plan.md#mtls)。
 5. **WASM / native signer / 白盒**：若目标是「提高逆向成本」，可评估 WASM（Rust / AssemblyScript）或原生桥签名器 + 完整性校验；
    收益有限、持续维护成本高；不承诺防逆向；不 1:1 复刻 TikTok 自定义 VM / 白盒算法。商业加固 / RASP（如 Jscrambler、Guardsquare、AppSealing）
    同属 cost-raising，按逆向 / 合规预算评估，不作为安全边界。
@@ -526,20 +541,22 @@ native 四端 browser-only（Round6 已合并）；四端真机 / 真环境 E2E 
 
 ## 7. 必须用户拍板
 
-| #   | 决策                                        | 选项 / 建议                                                                                           | 不拍板的后果                             |
-| --- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| 1   | **目标与威胁模型**                          | 80% 简化版（建议）vs 只修 P2-5 / 只做小项 vs 做复杂版（设备证明 + 第三方 WAF）                        | 范围与投入无法定                         |
-| 2   | **R2 残余 / 旧钥 proof**                    | 仅新钥 PoP（现状）→ 可被 cookie 窃取者覆盖；旧钥 proof 或「已认证会话 + AT 换钥」（建议，需恢复路径） | cookie 泄露后换钥面仍在；非阻断但残余    |
-| 3   | **旧端升级 / 强制升级窗口**                 | native browser-only 已合入（旧 `X-Sign: v1.*` 已 40112）；是否强制旧 APK / 小程序升级、给多长窗口     | 旧端仍撞 40112；v2 无法收口四端          |
-| 4   | **一次性 ticket 范围**                      | 高风险操作（建议，80% 首版）；全部请求（批量预取，P1）；不做                                          | 不拍板只能默认高风险白名单               |
-| 5   | **时间窗 / UA**                             | v2 past 120s / future 60s + 去掉 UA（建议）；保留 ±5m / UA 兼容                                       | 40113 与兼容性难平衡                     |
-| 6   | **响应签名范围**                            | 成功 JSON（建议先）；错误壳 / 全部 JSON；仅高价值端点                                                 | 客户端验签与拦截器范围不明               |
-| 7   | **第三方 WAF / CAPTCHA / 风控预算与合规**   | 不接（80%）；PoC 小流量（P2）；全面接入                                                               | 是否采购 / 数据出境 / 合规无法推进       |
-| 8   | **Play Integrity / App Attest**             | 不做（80%）；只做 Android 或 iOS；两端都做（P2）                                                      | 需要 Google / Apple 账号、真机、隐私声明 |
-| 9   | **WASM / native signer / 反 tamper**        | 不做（建议）；仅针对特定端做成本提升（P2）                                                            | 可能把预算投向低 ROI 的逆向对抗          |
-| 10  | **非对称会话密钥 / DPoP / RFC 9421 / mTLS** | 不作为首版；若长期要「密钥不出设备」再立 ADR（路线 B）                                                | 复杂度与排期不确定                       |
-| 11  | **错误码 / contract**                       | 本轮不新增；ticket / 响应签名复用 40112/40113 / 40119 或后续新增 401xx                                | 客户端重试与可观测语义未定               |
-| 12  | **灰度 / sunset / 指标 owner**              | 建议 2 个发布窗口 + ≥7 天观察；按端 / 版本指标；谁 on-call                                            | 旧版永不退场、双轨长期化                 |
+| #   | 决策                                             | 选项 / 建议                                                                                                                                                       | 不拍板的后果                                |
+| --- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| 1   | **目标与威胁模型**                               | 80% 简化版（建议）vs 只修 P2-5 / 只做小项 vs 做复杂版（设备证明 + 第三方 WAF）                                                                                    | 范围与投入无法定                            |
+| 2   | **R2 残余 / 旧钥 proof**                         | 仅新钥 PoP（现状）→ 可被 cookie 窃取者覆盖；旧钥 proof 或「已认证会话 + AT 换钥」（建议，需恢复路径）                                                             | cookie 泄露后换钥面仍在；非阻断但残余       |
+| 3   | **旧端升级 / 强制升级窗口**                      | native browser-only 已合入（旧 `X-Sign: v1.*` 已 40112）；是否强制旧 APK / 小程序升级、给多长窗口                                                                 | 旧端仍撞 40112；v2 无法收口四端             |
+| 4   | **一次性 ticket 范围**                           | 高风险操作（建议，80% 首版）；全部请求（批量预取，P1）；不做                                                                                                      | 不拍板只能默认高风险白名单                  |
+| 5   | **时间窗 / UA**                                  | v2 past 120s / future 60s + 去掉 UA（建议）；保留 ±5m / UA 兼容                                                                                                   | 40113 与兼容性难平衡                        |
+| 6   | **响应签名范围**                                 | 成功 JSON（建议先）；错误壳 / 全部 JSON；仅高价值端点                                                                                                             | 客户端验签与拦截器范围不明                  |
+| 7   | **P2 反滥用：只做开源自托管（不做云端第三方）**  | 用户已明确不做云 WAF / 云 CAP / 云 bot；先量滥用 → 用足 Cap / Risk / 限流 → 按层选一个自托管开源组件（P2）                                                        | 是否批准 PoC / 运维与误杀成本 / 数据主权    |
+| 8   | **Play Integrity / App Attest**                  | 不做（80%）；只做 Android 或 iOS；两端都做（P2）                                                                                                                  | 需要 Google / Apple 账号、真机、隐私声明    |
+| 9   | **WASM / native signer / 反 tamper**             | 不做（建议）；仅针对特定端做成本提升（P2）                                                                                                                        | 可能把预算投向低 ROI 的逆向对抗             |
+| 10  | **非对称会话密钥 / DPoP / RFC 9421 / mTLS**      | 不作为首版。per-session 非对称 / mTLS：P2 / 条件触发；**DPoP 2026-12-21 待决定**（首选 B′ RT-only 最小试点）；RFC 9421：后续架构升级选项（先 profile + 双读 PoC） | 复杂度与排期不确定；详见长期路线 / 专项计划 |
+| 11  | **错误码 / contract**                            | 本轮不新增；ticket / 响应签名复用 40112/40113 / 40119 或后续新增 401xx                                                                                            | 客户端重试与可观测语义未定                  |
+| 12  | **灰度 / sunset / 指标 owner**                   | 建议 2 个发布窗口 + ≥7 天观察；按端 / 版本指标；谁 on-call                                                                                                        | 旧版永不退场、双轨长期化                    |
+| 13  | **开源自托管反滥用（P2）**                       | 不做（默认）；有真实滥用数据后按层选一个自托管开源组件（Anubis / WAF / CrowdSec / ALTCHA）；不接云第三方                                                          | 没有 owner / 运维时不应引入新网关           |
+| 14  | **R1b 权限：app realm 是否授 STS / vendor keys** | 建议维持默认拒绝；有明确用例再按 F-12 最小化 + 加密响应能力 + 审计开放；旧库需重播 `db:seed:pg`                                                                   | app 默认 40105；有需求时另立单              |
 
 ## 8. 与现有文档 / ADR 的关系
 
@@ -553,6 +570,10 @@ native 四端 browser-only（Round6 已合并）；四端真机 / 真环境 E2E 
 - [设备与请求安全](../backend/permissions/request-security.md) §9、[安全与 guard 链](../backend/modules/security.md)、
   [架构待办](../monorepo/architecture-todo.md)、[四端客户端 JSSDK 路线图](../roadmap/client-sdk.md)：已登记「尚未实施 / 规划中」条目与反向链接。
 - 外部依据：[请求签名与反爬行业调研（2026-12-19）](../industry-research/request-signing-and-anti-abuse-research-2026-12-19.md)。
+- **Round7 新增**：[四端 SDK 架构与 Sign v2 数据流](./request-signing-architecture.md) ｜ [P1/P2 与长期路线](./request-signing-p1-p2-longterm-plan.md) ｜
+  [DPoP 调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) · [DPoP 计划](./dpop-rfc9449-adoption-plan.md) ｜
+  [RFC 9421 调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) · [RFC 9421 迁移计划](./rfc9421-http-message-signatures-migration-plan.md) ｜
+  [开源自托管反滥用调研](../industry-research/self-hosted-open-source-anti-abuse-research-2026-12-20.md)
 
 ## 9. 本轮交付与未做
 
@@ -582,3 +603,19 @@ native 四端 browser-only（Round6 已合并）；四端真机 / 真环境 E2E 
 - 本仓 v1 / PoP 单测：`apps/server/libs/guards/src/guards/__tests__/sign.guard.spec.ts`、
   `apps/server/apps/api/test/api/security/sign-guard.api-spec.ts`、`apps/server/apps/api/test/api/security/sign-initial-pop.api-spec.ts`。
 - 最终主树 `fa6d86a3`（Round6 收口；初始读码基线 `c9bbdb39`，收口时 `314ec391`）；native browser-only 已合并（`ea4ae5dd` / `674037e5` / `544fd985` / `52d2c34f`），`exportKey` 客户端口径已合并（`48e50c47` 等），v2 未实现。
+
+## 11. Round7 追记（2026-12-20，仅文档）
+
+- **基线 / 状态**：Round7 读码 / 写作基线 `main` @ `4143628c`；Round7 P0（Sign v2 / 一次性 ticket / 响应签名 / R2-B）由其它任务在 worktree 实施中，
+  **本文完成时尚未合入 main**，最终字段 / 状态 / 读数以 lead 收口后的 main 与 ADR 追记为准（尤其 canonical 是否含 UA、头名 / ticket 端点 / 响应签范围）。
+- **新增文档**：[四端 SDK 架构与 Sign v2 数据流](./request-signing-architecture.md)、[P1/P2 与长期路线](./request-signing-p1-p2-longterm-plan.md)、
+  [DPoP 调研](../industry-research/dpop-rfc9449-research-2026-12-20.md) · [DPoP 计划](./dpop-rfc9449-adoption-plan.md)、
+  [RFC 9421 调研](../industry-research/rfc9421-http-message-signatures-research-2026-12-20.md) · [RFC 9421 迁移计划](./rfc9421-http-message-signatures-migration-plan.md)、
+  [开源自托管反滥用调研](../industry-research/self-hosted-open-source-anti-abuse-research-2026-12-20.md)。
+- **长期路线结论**：per-session 非对称（P2 / 条件触发，现有设备 RSA 是 RSA-OAEP 密钥不能用于签名）、mTLS（特定场景，不是四端主路径）、
+  DPoP（2026-12-21 待用户决定；首选 B′ refresh-token-only 最小试点，AT 仍 Bearer；不替代 X-Sign v2）、
+  RFC 9421 + RFC 9530（后续架构升级选项，先 profile + 双读 PoC；不是必选）、P2 只评估开源自托管（不做云端第三方）、
+  R1b 权限决定留待用户（本轮不改权限 / seed / DB）。详见长期路线计划。
+- **本轮不做**：未改业务代码 / contract / 错误码 / DB / 权限实现；未实施 DPoP / RFC 9421 / per-session 非对称 / mTLS / 新反滥用组件；
+  未合并 Round7 P0 代码；未新增媒体文件（媒体链接由 lead / media 任务收口）。
+- **门禁 / 报告**：见 `verification-artifacts/2026-12-20-round7/reports/p1p2-docs.md`（gitignored）。

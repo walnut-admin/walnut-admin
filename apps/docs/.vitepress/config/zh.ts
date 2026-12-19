@@ -691,6 +691,22 @@ const sidebar: DefaultTheme.Sidebar = {
           link: '/content/plans/request-signing-hardening-plan',
         },
         {
+          text: '四端 SDK 架构与 Sign v2 数据流（2026-12-20）',
+          link: '/content/plans/request-signing-architecture',
+        },
+        {
+          text: '请求签名 P1/P2 与长期路线（2026-12-20）',
+          link: '/content/plans/request-signing-p1-p2-longterm-plan',
+        },
+        {
+          text: 'DPoP（RFC 9449）采纳计划（2026-12-21 待决定）',
+          link: '/content/plans/dpop-rfc9449-adoption-plan',
+        },
+        {
+          text: 'RFC 9421 HTTP Message Signatures 迁移计划（2026-12-20）',
+          link: '/content/plans/rfc9421-http-message-signatures-migration-plan',
+        },
+        {
           text: 'F-09 大文件清单与 @Optional 边界',
           link: '/content/plans/f09-large-files-inventory',
         },
@@ -923,6 +939,18 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '请求签名与反爬行业调研（2026-12-19）',
           link: '/content/industry-research/request-signing-and-anti-abuse-research-2026-12-19',
+        },
+        {
+          text: 'DPoP（RFC 9449）调研（2026-12-20）',
+          link: '/content/industry-research/dpop-rfc9449-research-2026-12-20',
+        },
+        {
+          text: 'RFC 9421 HTTP Message Signatures 调研（2026-12-20）',
+          link: '/content/industry-research/rfc9421-http-message-signatures-research-2026-12-20',
+        },
+        {
+          text: '开源自托管反滥用调研（2026-12-20）',
+          link: '/content/industry-research/self-hosted-open-source-anti-abuse-research-2026-12-20',
         },
       ],
     },

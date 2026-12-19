@@ -236,6 +236,10 @@ walnut-admin/                        ← Turborepo + pnpm workspace（外层）
 > **Round5 构建 / 审计**：四包统一 tsdown 双配置（ESM + CJS + `.d.ts` + IIFE）+ 混淆单行 `.min.js` + `verify-bundle`（`ec1c561e`；version 0.2.8；VM 全局键恰为各自命名空间）；运行时 `source` 条件保留，admin / miniapp 源码直消费、mobile 未配 `source` 走 dist（turbo `^build` 先构建）。**storage Web adapter（`web.ts` / `legacy.ts` + 旧主密钥迁移）已迁 `@walnut/client/persistent/storage-vault/`**（`af240b4d`），SDK 只留核心；**auth P1-5 已落地**（`5d16f00f`：新增 `@walnut/request/refresh-policy`；错误码 / 重试 / 失败清态归 request；auth-sdk 只留一次 issue + merge + version/stale/单飞/清理/事件/signMaterial；`restore()` 留作机制无生产调用）；**RSA R1 已落地**（`2d0f8b16`：3 个握手 / 公钥端点收窄 Web / Desktop + 非 AuthFlow Public 声明端 enforce；R1b 候选 `/auth/keys`、`/shared/ali/sts`；R2–R4 保留）。逐项见 [Round5 四 SDK 独立审计与加固摘要](./sdk-audit-round5.md)。
 >
 > **Round6 更新（2026-12-19，最终 HEAD `fa6d86a3`；详见 [Round6 实现摘要](./round6-native-rsa-exportkey.md)）**：crypto-sdk 增 `RsaProvider`（WebCrypto 优先）+ 可选子路径 `@walnut/crypto-sdk/rsa-purejs`（`node-rsa@2.1.0` 纯 JS fallback，失败不降级）；miniapp / mobile 接入设备 RSA + PoP + `/aes-key`，**四端统一 browser-style 签名**（旧 native `signKey` 退役，40112 / `/sign/miniapp/key` 40122）；`exportKey` 统一为**客户端加密根**（服务端不签发；旧 `sessionDataKey` / `sessionExportKey` 已移除；`sessionKey` 仍是签名根）；auth-sdk `restore()` 已移出 SDK、A7 跨实例 refresh 共享、`SessionEndReason` 统一到 `@walnut/contract`；storage-sdk 增 `.bak` 自动恢复 / `.anchor` / 同步记录层（`sealRecordSync` / `openRecordSync`）与零化 best-effort。
+>
+> **Round7 更新（2026-12-20，仅文档；P0 实施中）**：Round7 P0（Sign v2 / 一次性 ticket / 响应签名 / R2-B）正由其它任务在 worktree 实施中，**完成本文时 main 仍为 `4143628c`、未合入**；本页的「已落地」以 Round6 为基线。
+> 封装架构与 v2 数据流（Mermaid：四端 → SDK 机制层 → `@walnut/request` → server SignGuard）见 [四端 SDK 架构与 Sign v2 数据流](../plans/request-signing-architecture.md)；
+> 长期路线（per-session 非对称 / DPoP / RFC 9421 / mTLS / 开源自托管 / R1b 权限范围）见 [P1/P2 与长期路线](../plans/request-signing-p1-p2-longterm-plan.md)，均**未实施、不是必选**。
 
 ### 各包职责
 
