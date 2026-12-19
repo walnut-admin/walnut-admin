@@ -107,6 +107,53 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
   let missingPubKeyOnce = false
   let missingAesKeyOnce = false
 
+  /**
+   * 高价值响应签名（`X-Response-Sign`，v2 dual-factor）：与 `@walnut/request/response-sign` 同公式，
+   * 模拟真实服务端在成功响应上签发（客户端默认 enforce 会验签）。仅当本次请求是 v2 签名信封时签。
+   */
+  function signResponseHeader(
+    record: RuntimeRequest,
+    bodyText: string,
+    status = 200,
+  ): string | null {
+    const sign = header(record.headers, 'x-sign')
+    const nonce = header(record.headers, 'x-nonce')
+    const kid = /^v2\.(e\d+)\.[0-9a-f]{64}$/.exec(sign)?.[1]
+    if (kid === undefined || nonce === '' || currentAesKey === '') return null
+    const epoch = Number(kid.slice(1))
+    const sessionKeyHash = createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest()
+    const key = Buffer.from(
+      hkdfSync(
+        'sha256',
+        sessionKeyHash,
+        Buffer.from(currentAesKey, 'utf8'),
+        Buffer.from(`walnut-reqsign-v2:resp:${epoch}`, 'utf8'),
+        32,
+      ),
+    )
+    const bodyHash = createHash('sha256').update(bodyText, 'utf8').digest('hex')
+    const raw =
+      `resp-v2\n${Buffer.byteLength(nonce, 'utf8')}:${nonce}\n` +
+      `${Buffer.byteLength(String(status), 'utf8')}:${status}\n64:${bodyHash}\n`
+    return `v2.${kid}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`
+  }
+
+  /** 成功信封 + 带签响应（仅白名单端点用；错误壳仍走 `sendJson`，不签）。 */
+  function sendSignedJson(
+    res: ServerResponse,
+    record: RuntimeRequest,
+    body: unknown,
+    status = 200,
+  ): void {
+    const text = JSON.stringify(body)
+    const signature = signResponseHeader(record, text, status)
+    res.writeHead(status, {
+      'Content-Type': 'application/json',
+      ...(signature === null ? {} : { 'X-Response-Sign': signature, 'Cache-Control': 'no-store' }),
+    })
+    res.end(text)
+  }
+
   function resetServerState(): void {
     requests.length = 0
     realmByRefreshToken.clear()
@@ -435,7 +482,8 @@ describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握
         currentRtByRealm.set('admin', rotated)
         realmByRefreshToken.set(rotated, 'admin')
         currentAt = issueAccessToken('admin', 'admin-user')
-        sendJson(res, {
+        // 白名单端点（/system/user/mfa/totp/verify）的成功响应：带 X-Response-Sign（客户端默认 enforce）。
+        sendSignedJson(res, record, {
           code: 20000,
           msg: 'ok',
           data: {

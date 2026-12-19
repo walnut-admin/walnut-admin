@@ -240,6 +240,28 @@ describe('response-sign 服务端 helper（canonical / kResp / 跨端向量）',
     expect(readResponseSignV2Context({ walnutSignV2: makeSignV2({ kid: '' }) })).toBeNull()
     expect(readResponseSignV2Context({ walnutSignV2: makeSignV2({ epoch: 1.5 }) })).toBeNull()
   })
+
+  it('会话 hash 经 Redis JSON 往返后的 {type:"Buffer",data:[…]} 也接受并归一为 Buffer', () => {
+    // 真实 API 发现的形状：getAuthSessionKeyHash 从 JSON 缓存读出后不是 Uint8Array。
+    const jsonHash = JSON.parse(JSON.stringify(SESSION_KEY_HASH)) as {
+      type: string
+      data: number[]
+    }
+    expect(jsonHash).toMatchObject({ type: 'Buffer' })
+    const context = readResponseSignV2Context({
+      walnutSignV2: makeSignV2({ sessionKeyHash: jsonHash }),
+    })
+    expect(context).not.toBeNull()
+    expect(context!.sessionKeyHash?.toString('hex')).toBe(SESSION_KEY_HASH.toString('hex'))
+    // 归一后的 hash 派生出的 kResp 与 Buffer 形状一致
+    expect(
+      deriveResponseSignKey({
+        authSessionKeyHash: context!.sessionKeyHash!,
+        aesKey: AES_KEY,
+        epoch: EPOCH,
+      }).toString('hex'),
+    ).toBe(VECTOR_KEY_HEX)
+  })
 })
 
 describe('response-sign 拦截器：白名单 + v2 dual-factor 成功响应才签', () => {

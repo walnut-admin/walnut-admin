@@ -1,5 +1,10 @@
-import { Buffer } from 'node:buffer'
-import { createHash, createHmac, hkdfSync } from 'node:crypto'
+import {
+  base64ToBytes,
+  hkdfSha256,
+  hmacSha256Bytes,
+  sha256Bytes,
+  utf8Bytes,
+} from '@walnut/sign-sdk'
 import { describe, expect, it } from 'vitest'
 import {
   AXIOS_RAW_RESPONSE_BODY_KEY,
@@ -24,8 +29,8 @@ import {
  * 错 kid / epoch 窗 / 缺头 fail-closed / 普通端点不要求 / 原始文本捕获。
  */
 
-const SESSION_KEY_BYTES = Buffer.from('response-sign-session-root-32bytes!!', 'utf8')
-const SESSION_KEY = SESSION_KEY_BYTES.toString('base64')
+const SESSION_KEY = 'cmVzcG9uc2Utc2lnbi1zZXNzaW9uLXJvb3QtMzJieXRlcyEh'
+const SESSION_KEY_BYTES = base64ToBytes(SESSION_KEY)
 const AES_KEY = 'aes-key-for-response-sign-test'
 const EPOCH = 20452
 const NOW = EPOCH * 12 * 60 * 60 * 1000 + 60_000
@@ -33,7 +38,17 @@ const NONCE = '0123456789abcdef0123456789abcdef'
 const BODY_TEXT = '{"data":{"ok":true,"n":1},"code":20000,"msg":"response.20000","requestId":"r1"}'
 const KID = `e${EPOCH}`
 
-/** 测试侧独立实现（Node crypto）：模拟服务端签名，不 import 被测 helper。 */
+function hexOf(bytes: Uint8Array): string {
+  let out = ''
+  for (const byte of bytes) out += byte.toString(16).padStart(2, '0')
+  return out
+}
+
+/**
+ * 测试侧按协议另行拼装（用 sign-sdk 原语，不调用被测 `buildResponseSignRaw` /
+ * `deriveResponseSignKey` / `verifyResponseSignature`）；固定向量由服务端 spec 的 Node crypto
+ * 独立算出，双方硬编码同值对拍。
+ */
 function serverSign(input: {
   bodyText: string
   nonce: string
@@ -45,24 +60,22 @@ function serverSign(input: {
 }): string {
   const epoch = input.epoch ?? EPOCH
   const kid = input.kid ?? `e${epoch}`
-  const sessionBytes = Buffer.from(input.sessionKey ?? SESSION_KEY, 'base64')
-  const ikm = createHash('sha256').update(sessionBytes).digest()
-  const key = Buffer.from(
-    hkdfSync(
-      'sha256',
-      ikm,
-      Buffer.from(input.aesKey ?? AES_KEY, 'utf8'),
-      Buffer.from(`walnut-reqsign-v2:resp:${epoch}`, 'utf8'),
-      32,
-    ),
+  const sessionBytes = base64ToBytes(input.sessionKey ?? SESSION_KEY)
+  const key = hkdfSha256(
+    sha256Bytes(sessionBytes),
+    utf8Bytes(input.aesKey ?? AES_KEY),
+    utf8Bytes(`walnut-reqsign-v2:resp:${epoch}`),
+    32,
   )
-  const bodyHash = createHash('sha256').update(input.bodyText, 'utf8').digest('hex')
+  const bodyHash = hexOf(sha256Bytes(utf8Bytes(input.bodyText)))
+  const nonce = input.nonce
+  const status = String(input.status)
   const raw =
     `resp-v2\n` +
-    `${Buffer.byteLength(input.nonce, 'utf8')}:${input.nonce}\n` +
-    `${Buffer.byteLength(String(input.status), 'utf8')}:${input.status}\n` +
+    `${utf8Bytes(nonce).length}:${nonce}\n` +
+    `${utf8Bytes(status).length}:${status}\n` +
     `${bodyHash.length}:${bodyHash}\n`
-  const hmac = createHmac('sha256', key).update(raw, 'utf8').digest('hex')
+  const hmac = hexOf(hmacSha256Bytes(raw, key))
   return `v2.${kid}.${hmac}`
 }
 
@@ -83,35 +96,32 @@ describe('response-sign canonical / 派生', () => {
   })
 
   it('kResp 派生 = HKDF(SHA256(base64decode(sessionKey)), aesKey, "walnut-reqsign-v2:resp:"+epoch)', () => {
-    const derived = Buffer.from(deriveResponseSignKey(SESSION_KEY, AES_KEY, EPOCH)).toString('hex')
-    const ikm = createHash('sha256').update(SESSION_KEY_BYTES).digest()
-    const expected = Buffer.from(
-      hkdfSync(
-        'sha256',
-        ikm,
-        Buffer.from(AES_KEY, 'utf8'),
-        Buffer.from(`walnut-reqsign-v2:resp:${EPOCH}`, 'utf8'),
+    const derived = hexOf(deriveResponseSignKey(SESSION_KEY, AES_KEY, EPOCH))
+    const expected = hexOf(
+      hkdfSha256(
+        sha256Bytes(SESSION_KEY_BYTES),
+        utf8Bytes(AES_KEY),
+        utf8Bytes(`walnut-reqsign-v2:resp:${EPOCH}`),
         32,
       ),
-    ).toString('hex')
+    )
     expect(derived).toBe(expected)
     expect(derived).toHaveLength(64)
   })
 
   it('kResp 与请求签名 key / exportKey 分域：不同 epoch 得到不同 key', () => {
-    const a = Buffer.from(deriveResponseSignKey(SESSION_KEY, AES_KEY, EPOCH)).toString('hex')
-    const b = Buffer.from(deriveResponseSignKey(SESSION_KEY, AES_KEY, EPOCH + 1)).toString('hex')
+    const a = hexOf(deriveResponseSignKey(SESSION_KEY, AES_KEY, EPOCH))
+    const b = hexOf(deriveResponseSignKey(SESSION_KEY, AES_KEY, EPOCH + 1))
     expect(a).not.toBe(b)
     // 不同 info 域（请求 v1 / 请求 v2）必然不同：这里只校验与 v1 sign key 不同。
-    const v1 = Buffer.from(
-      hkdfSync(
-        'sha256',
-        createHash('sha256').update(SESSION_KEY_BYTES).digest(),
-        Buffer.from(AES_KEY, 'utf8'),
-        Buffer.from('walnut-admin-api-sign-v1', 'utf8'),
+    const v1 = hexOf(
+      hkdfSha256(
+        sha256Bytes(SESSION_KEY_BYTES),
+        utf8Bytes(AES_KEY),
+        utf8Bytes('walnut-admin-api-sign-v1'),
         32,
       ),
-    ).toString('hex')
+    )
     expect(a).not.toBe(v1)
   })
 
@@ -121,7 +131,7 @@ describe('response-sign canonical / 派生', () => {
     expect(sha256HexOfText(body)).toBe(
       '417e7e9964e8814713f40501414bdd1c4dfea934b167d48fad0797df89cec9bd',
     )
-    expect(Buffer.from(deriveResponseSignKey(SESSION_KEY, AES_KEY, EPOCH)).toString('hex')).toBe(
+    expect(hexOf(deriveResponseSignKey(SESSION_KEY, AES_KEY, EPOCH))).toBe(
       'fe086b85df5f8c32eb4eeba2681ccd2ffd30665b5525042e3db9ac657e5207f6',
     )
     const header = serverSign({ bodyText: body, nonce: NONCE, status: 200 })
@@ -211,7 +221,7 @@ describe('verifyResponseSignature：成功与各类篡改均 fail-closed', () =>
     expect(
       verifyResponseSignature(
         { ...baseInput, responseSignHeader },
-        { ...CREDS, sessionKey: Buffer.from('another-session-key-32-bytes!!!').toString('base64') },
+        { ...CREDS, sessionKey: 'YW5vdGhlci1zZXNzaW9uLWtleS0zMi1ieXRlcyEhIQ==' },
         { now },
       ).failure,
     ).toBe('bad-signature')

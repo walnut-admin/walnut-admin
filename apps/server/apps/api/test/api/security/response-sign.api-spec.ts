@@ -1,0 +1,217 @@
+import type { NestExpressApplication } from '@nestjs/platform-express'
+import type { WalnutApiClient } from '../helpers/api-client'
+import type { WalnutRootUserFixture } from '../helpers/auth-login'
+import { Buffer } from 'node:buffer'
+import { createHash, createHmac, hkdfSync, randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { bodyOf, expectOk, WalnutApiClient as WalnutApiClientClass } from '../helpers/api-client'
+import {
+  cleanupRootUserFixture,
+  performHttpOpaqueLogin,
+  registerRootUserFixture,
+} from '../helpers/auth-login'
+import { createApiApp } from '../helpers/create-api-app'
+
+/**
+ * 高价值响应签名（X-Response-Sign）真实 HTTP 全链（隔离 PG + Redis，Round7 task-54）：
+ * 已登录 root 走 sign-v2 dual-factor 请求 → 白名单端点（/auth/sessions、/auth/keys 字段加密响应）
+ * 响应带 `X-Response-Sign: v2.<kid>.<hmac>` 且 HMAC 覆盖「请求 nonce + status + 实际响应文本」；
+ * 客户端侧 helper 用同一公式验签通过；篡改 body / 换 nonce / 换 status → 验签失败；
+ * 非白名单端点 / 错误壳不签；带签响应 `Cache-Control: no-store`。
+ *
+ * 测试侧用 Node crypto 独立实现校验（不 import 客户端 helper），与 `@walnut/request` 的
+ * response-sign 单测共享同一协议与固定向量 —— 证明真实服务端 wire 与客户端约定逐字节一致。
+ */
+
+const RESPONSE_SIGN_HEADER = 'x-response-sign'
+const EPOCH_MS = 12 * 60 * 60 * 1000
+const ENVELOPE_PATTERN = /^v2\.(e\d+)\.([0-9a-f]{64})$/
+
+function verifyResponseSign(input: {
+  header: string | undefined
+  rawBody: string
+  nonce: string
+  status: number
+  sessionKey: string
+  aesKey: string
+  now?: number
+}): { ok: boolean; reason?: string } {
+  const matched = ENVELOPE_PATTERN.exec(input.header ?? '')
+  if (matched === null) return { ok: false, reason: 'malformed' }
+  const kid = matched[1]!
+  const hmac = matched[2]!
+  const epoch = Number(kid.slice(1))
+  const nowEpoch = Math.floor((input.now ?? Date.now()) / EPOCH_MS)
+  if (Math.abs(nowEpoch - epoch) > 1) return { ok: false, reason: 'epoch-out-of-window' }
+
+  const ikm = createHash('sha256').update(Buffer.from(input.sessionKey, 'base64')).digest()
+  const key = Buffer.from(
+    hkdfSync(
+      'sha256',
+      ikm,
+      Buffer.from(input.aesKey, 'utf8'),
+      Buffer.from(`walnut-reqsign-v2:resp:${epoch}`, 'utf8'),
+      32,
+    ),
+  )
+  const bodyHash = createHash('sha256').update(input.rawBody, 'utf8').digest('hex')
+  const raw =
+    `resp-v2\n${Buffer.byteLength(input.nonce, 'utf8')}:${input.nonce}\n` +
+    `${Buffer.byteLength(String(input.status), 'utf8')}:${input.status}\n` +
+    `${Buffer.byteLength(bodyHash, 'utf8')}:${bodyHash}\n`
+  const expected = createHmac('sha256', key).update(raw, 'utf8').digest('hex')
+  return expected === hmac ? { ok: true } : { ok: false, reason: 'bad-signature' }
+}
+
+describe('高价值响应签名 X-Response-Sign（真实 HTTP / 隔离 PG+Redis）', () => {
+  let app: NestExpressApplication
+  let api: WalnutApiClient
+  let fixture: WalnutRootUserFixture
+  const seed8 = randomUUID().slice(0, 8)
+
+  beforeAll(async () => {
+    app = await createApiApp()
+    api = await WalnutApiClientClass.create(app)
+    fixture = await registerRootUserFixture(app, api.pgDataSource, `resp-sign-${seed8}`)
+    api.setAuth(await performHttpOpaqueLogin(api, app, fixture))
+    await api.seedMfaVerifiedCache(fixture.userId)
+  })
+
+  afterAll(async () => {
+    if (api !== undefined) {
+      const pg = api.pgDataSource
+      await pg.query('DELETE FROM sys_user WHERE id = $1', [fixture.userId])
+      await pg.query('DELETE FROM sys_device WHERE device_id = $1', [api.deviceId])
+      await cleanupRootUserFixture(pg, fixture)
+      await api.cleanupWalnutCacheKeys(seed8, api.deviceId, fixture.userId)
+    }
+    await app?.close()
+  })
+
+  it('GET /auth/sessions（白名单）→ X-Response-Sign 验签通过 + Cache-Control: no-store', async () => {
+    const res = await api.root('GET', api.apiPath('/auth/sessions'))
+    expectOk(res, 'list sessions')
+
+    const sign = api.lastSignHeaders
+    const auth = api.getAuth()
+    expect(auth?.sessionKey).toBeTruthy()
+    expect(sign['X-Nonce']).toMatch(/^[0-9a-f]{32}$/)
+    expect(sign['X-Sign-Version']).toBe('2')
+    expect(sign['X-Sign']).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
+
+    const header = res.headers[RESPONSE_SIGN_HEADER]
+    expect(header).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
+    // 响应 kid 与请求信封 kid 一致
+    const requestKid = /^v2\.(e\d+)\./.exec(sign['X-Sign']!)?.[1]
+    const responseKid = /^v2\.(e\d+)\./.exec(header!)?.[1]
+    expect(responseKid).toBe(requestKid)
+
+    expect(
+      verifyResponseSign({
+        header,
+        rawBody: res.text,
+        nonce: sign['X-Nonce']!,
+        status: res.status,
+        sessionKey: auth!.sessionKey,
+        aesKey: api.handshakeAesKey,
+      }),
+    ).toEqual({ ok: true })
+    expect(res.headers['cache-control']).toBe('no-store')
+  })
+
+  it('GET /auth/keys（白名单 + 字段 RSA 信封加密）→ 签名覆盖加密后的最终 wire 文本', async () => {
+    const res = await api.root('GET', api.apiPath('/auth/keys'))
+    expectOk(res, 'get vendor keys')
+
+    const data = bodyOf<{ B?: unknown }>(res).data
+    // B 是 RSA 信封加密后的密文串（字段加密发生在响应拦截器里，签名必须覆盖加密后的最终 body）
+    expect(typeof data.B).toBe('string')
+    expect((data.B as string).length).toBeGreaterThan(0)
+
+    const sign = api.lastSignHeaders
+    const auth = api.getAuth()
+    const header = res.headers[RESPONSE_SIGN_HEADER]
+    expect(header).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
+    expect(
+      verifyResponseSign({
+        header,
+        rawBody: res.text,
+        nonce: sign['X-Nonce']!,
+        status: res.status,
+        sessionKey: auth!.sessionKey,
+        aesKey: api.handshakeAesKey,
+      }),
+    ).toEqual({ ok: true })
+
+    // 篡改 body（哪怕只加一个空格）/ 换 nonce / 换 status → 验签失败
+    expect(
+      verifyResponseSign({
+        header,
+        rawBody: `${res.text} `,
+        nonce: sign['X-Nonce']!,
+        status: res.status,
+        sessionKey: auth!.sessionKey,
+        aesKey: api.handshakeAesKey,
+      }).ok,
+    ).toBe(false)
+    expect(
+      verifyResponseSign({
+        header,
+        rawBody: res.text,
+        nonce: 'ffffffffffffffffffffffffffffffff',
+        status: res.status,
+        sessionKey: auth!.sessionKey,
+        aesKey: api.handshakeAesKey,
+      }).ok,
+    ).toBe(false)
+    expect(
+      verifyResponseSign({
+        header,
+        rawBody: res.text,
+        nonce: sign['X-Nonce']!,
+        status: 201,
+        sessionKey: auth!.sessionKey,
+        aesKey: api.handshakeAesKey,
+      }).ok,
+    ).toBe(false)
+  })
+
+  it('跨请求重放：把上一次响应头配到新请求 nonce → 验签失败（nonce 绑定本次请求）', async () => {
+    const first = await api.root('GET', api.apiPath('/auth/sessions'))
+    expectOk(first, 'first sessions call')
+    const firstHeader = first.headers[RESPONSE_SIGN_HEADER]
+    const firstNonce = api.lastSignHeaders['X-Nonce']!
+
+    const second = await api.root('GET', api.apiPath('/auth/sessions'))
+    expectOk(second, 'second sessions call')
+    const secondNonce = api.lastSignHeaders['X-Nonce']!
+    expect(secondNonce).not.toBe(firstNonce)
+
+    const auth = api.getAuth()
+    expect(
+      verifyResponseSign({
+        header: firstHeader,
+        rawBody: first.text,
+        nonce: secondNonce,
+        status: first.status,
+        sessionKey: auth!.sessionKey,
+        aesKey: api.handshakeAesKey,
+      }).ok,
+    ).toBe(false)
+  })
+
+  it('非白名单端点（GET /auth/permissions）→ 无 X-Response-Sign，无 no-store', async () => {
+    const res = await api.root('GET', api.apiPath('/auth/permissions'))
+    expectOk(res, 'permissions')
+    expect(res.headers[RESPONSE_SIGN_HEADER]).toBeUndefined()
+    expect(res.headers['cache-control']).not.toBe('no-store')
+  })
+
+  it('白名单路径的错误壳（HTTP 200 + code != 20000）→ 不签（错误响应不签）', async () => {
+    const res = await api.root('PATCH', api.apiPath(`/system/user/me/role/switch/${randomUUID()}`))
+    const body = bodyOf<{ code?: number }>(res)
+    expect(body.code).not.toBe(20000)
+    expect(res.headers[RESPONSE_SIGN_HEADER]).toBeUndefined()
+    expect(res.headers['cache-control']).not.toBe('no-store')
+  })
+})

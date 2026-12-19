@@ -977,6 +977,8 @@ exports[`contract snapshots > request header names never change silently 1`] = `
   "SIGN": "X-Sign",
   "SIGN_KEY_ID": "X-Sign-Key-Id",
   "SIGN_MODE": "X-Sign-Mode",
+  "SIGN_TICKET": "X-Sign-Ticket",
+  "SIGN_VERSION": "X-Sign-Version",
   "TIMESTAMP": "X-Timestamp",
   "TIMEZONE": "X-Timezone",
   "USER_AGENT": "user-agent",

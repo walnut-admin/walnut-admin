@@ -41,6 +41,9 @@ function createClient(
     signing,
     language: () => 'zh_CN',
     onSessionCleared,
+    // 本文件聚焦 RT / 刷新 / 错误语义，mock 响应不签发 X-Response-Sign；响应签名由
+    // `response-sign.test.ts` 专门覆盖（默认 enforce）。这里显式关闭，避免白名单 MFA 端点误伤。
+    responseSign: null,
   })
   return { client, calls: recording.calls, signing }
 }
