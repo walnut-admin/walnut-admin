@@ -3,18 +3,17 @@ import { exportKeyToPem, generateRsaOaepKeyPair } from '@walnut/crypto-sdk'
 import { getVaultDatabase, VAULT_STORE_NAME } from '../idb'
 
 /**
- * Web 设备 RSA 私钥 non-extractable 槽位：既有 `vault/keyStore` 的新 key `rsa-key-pair-v2`
- * （不升 DB version，避免旧标签阻塞）。record 存 non-extractable CryptoKey + 公钥 PEM
- * + 30 天 TTL（与旧字段一致）；`active` = 当前密钥，`pending` = 旧 PEM 迁移候选。
- * 生成 / 持久化 / 校验在此；登记与 force 策略留在 admin。
+ * Web 设备 RSA 私钥 non-extractable 槽位：既有 `vault/keyStore` 的 key `rsa-key-pair-v2`
+ * （不升 DB version，避免旧标签阻塞）。记录存 non-extractable CryptoKey + 公钥 PEM
+ * + 30 天 TTL；私钥唯一来源是这里的 CryptoKey。
+ *
+ * 开发阶段不保留旧装迁移：不读取可导出 PEM 私钥、不保留 pending 迁移态、不做双读。
+ * 生成 / 持久化 / 校验在此；登记与 force 重登记策略留在 admin。
  */
 
 export const DEVICE_RSA_KEYPAIR_STORAGE_KEY = 'rsa-key-pair-v2'
 export const DEVICE_RSA_KEYPAIR_VERSION = 2
 export const DEVICE_RSA_KEYPAIR_TTL_MS = 30 * 24 * 60 * 60 * 1000
-export const DEVICE_RSA_KEYPAIR_LOCK_NAME = 'walnut-admin:device-rsa-keypair-migration'
-
-export type DeviceRsaKeyPairStatus = 'pending' | 'active'
 
 export interface DeviceRsaKeyPairRecord {
   v: typeof DEVICE_RSA_KEYPAIR_VERSION
@@ -26,7 +25,6 @@ export interface DeviceRsaKeyPairRecord {
   privateKey: CryptoKey
   createdAt: number
   expiresAt: number
-  status: DeviceRsaKeyPairStatus
 }
 
 export type DeviceRsaKeyPairErrorCode = 'corrupt' | 'unsupported' | 'storage'
@@ -63,7 +61,6 @@ export function isValidDeviceRsaKeyPairRecord(value: unknown): value is DeviceRs
   ) {
     return false
   }
-  if (record.status !== 'pending' && record.status !== 'active') return false
   if (!Number.isFinite(record.createdAt) || !Number.isFinite(record.expiresAt)) return false
   if ((record.expiresAt as number) <= (record.createdAt as number)) return false
 
@@ -94,7 +91,6 @@ function newKid(): string {
 }
 
 export interface GenerateDeviceRsaKeyPairCandidateOptions {
-  status: DeviceRsaKeyPairStatus
   now?: () => number
   ttlMs?: number
 }
@@ -102,10 +98,10 @@ export interface GenerateDeviceRsaKeyPairCandidateOptions {
 /**
  * 生成新设备 RSA 密钥对：private 始终 `extractable:false`；public 按 WebCrypto 规范
  * 仍可导出 SPKI（RSA 公钥不是秘密），导出后只保留 PEM 文本 + private CryptoKey。
- * 不落的任何数据由调用方通过 `createIfAbsent` 写入；失败抛 typed error（无密钥材料）。
+ * 不落任何数据由调用方通过 `createIfAbsent` 写入；失败抛 typed error（无密钥材料）。
  */
 export async function generateDeviceRsaKeyPairCandidate(
-  options: GenerateDeviceRsaKeyPairCandidateOptions,
+  options: GenerateDeviceRsaKeyPairCandidateOptions = {},
 ): Promise<DeviceRsaKeyPairRecord> {
   let pair: { publicKey: CryptoKey; privateKey: CryptoKey }
   try {
@@ -132,14 +128,12 @@ export async function generateDeviceRsaKeyPairCandidate(
     privateKey: pair.privateKey,
     createdAt,
     expiresAt: createdAt + ttlMs,
-    status: options.status,
   }
 }
 
 export interface DeviceRsaKeyPairStore {
   load: () => Promise<DeviceRsaKeyPairRecord | null>
   createIfAbsent: (candidate: DeviceRsaKeyPairRecord) => Promise<DeviceRsaKeyPairRecord>
-  setStatus: (kid: string, status: DeviceRsaKeyPairStatus) => Promise<DeviceRsaKeyPairRecord | null>
   remove: (kid?: string) => Promise<boolean>
 }
 
@@ -193,30 +187,6 @@ export function createDeviceRsaKeyPairStore(
       }
     },
 
-    async setStatus(kid, status) {
-      const tx = db.transaction(VAULT_STORE_NAME, 'readwrite')
-      try {
-        const existing = await tx.store.get(DEVICE_RSA_KEYPAIR_STORAGE_KEY)
-        if (existing === undefined || existing === null) {
-          await tx.done
-          return null
-        }
-        const record = assertRecord(existing)
-        if (record.kid !== kid) {
-          await tx.done
-          return null
-        }
-        const next: DeviceRsaKeyPairRecord = { ...record, status }
-        await tx.store.put(next, DEVICE_RSA_KEYPAIR_STORAGE_KEY)
-        await tx.done
-        return next
-      } catch (error) {
-        await tx.done.catch(() => undefined)
-        if (isDeviceRsaKeyPairError(error)) throw error
-        throw new DeviceRsaKeyPairError('storage')
-      }
-    },
-
     async remove(kid) {
       try {
         if (kid !== undefined) {
@@ -246,27 +216,4 @@ export function getDeviceRsaKeyPairStore(): Promise<DeviceRsaKeyPairStore> {
       throw error instanceof DeviceRsaKeyPairError ? error : new DeviceRsaKeyPairError('storage')
     })
   return defaultStore
-}
-
-const inProcessLockTail: { current: Promise<unknown> } = { current: Promise.resolve() }
-
-/**
- * 迁移 / 激活的跨标签互斥：有 Web Locks 用 Web Locks，否则退化进程内队列。
- * 只串行「迁移状态机」，不锁普通读写；多标签读靠 IDB CAS + 读时 refresh。
- */
-export async function runWithDeviceRsaKeyPairLock<T>(task: () => Promise<T>): Promise<T> {
-  const locks =
-    typeof navigator === 'undefined'
-      ? undefined
-      : (navigator as Navigator & { locks?: LockManager }).locks
-  if (locks && typeof locks.request === 'function') {
-    return (await locks.request(DEVICE_RSA_KEYPAIR_LOCK_NAME, () => task())) as T
-  }
-
-  const run = inProcessLockTail.current.then(task, task)
-  inProcessLockTail.current = run.then(
-    () => undefined,
-    () => undefined,
-  )
-  return run
 }

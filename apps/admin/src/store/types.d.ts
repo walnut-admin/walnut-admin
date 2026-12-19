@@ -144,8 +144,6 @@ export namespace IStoreApp {
    */
   export interface Security {
     serverRsaPubKey: string
-    clientRsaPubKey: Ref<Nullable<string>>
-    clientRsaPrivKey: Ref<Nullable<string>>
     signAesSecretKey: string
     signHKDFInfo: string
     sessionKey: Ref<Nullable<string>>

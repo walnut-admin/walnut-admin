@@ -19,6 +19,7 @@ import {
 /**
  * Web 设备 RSA non-extractable 槽位（`vault/keyStore` → `rsa-key-pair-v2`）单测。
  * 真实 WebCrypto（Node 24 `crypto.subtle`）+ fake IDB；不触碰真实凭据，不落盘密钥。
+ * 只有新装单一形态（无 pending / 旧 PEM / 双读）。
  */
 
 async function sealResponseFor(publicKeyPem: string, plaintext: string): Promise<string> {
@@ -32,12 +33,11 @@ async function sealResponseFor(publicKeyPem: string, plaintext: string): Promise
   })
 }
 
-describe('generateDeviceRsaKeyPairCandidate：新装即 non-extractable', () => {
+describe('generateDeviceRsaKeyPairCandidate：唯一形态即 non-extractable', () => {
   it('private extractable=false 且 exportKey 被拒绝；public PEM 可导出/用于服务端响应加密', async () => {
-    const record = await generateDeviceRsaKeyPairCandidate({ status: 'active' })
+    const record = await generateDeviceRsaKeyPairCandidate()
 
     expect(record.v).toBe(2)
-    expect(record.status).toBe('active')
     expect(record.kid).toMatch(/^rsa2-[0-9a-f]{16}$/)
     expect(record.publicKeyPem.startsWith('-----BEGIN PUBLIC KEY-----')).toBe(true)
     expect(record.privateKey.type).toBe('private')
@@ -52,15 +52,14 @@ describe('generateDeviceRsaKeyPairCandidate：新装即 non-extractable', () => 
     expect(isValidDeviceRsaKeyPairRecord(record)).toBe(true)
   })
 
-  it('tTL 默认 30 天（与旧 PEM 字段一致）', async () => {
+  it('tTL 默认 30 天（新装单一 TTL；没有迁移状态）', async () => {
     const now = 1_700_000_000_000
-    const record = await generateDeviceRsaKeyPairCandidate({
-      status: 'pending',
-      now: () => now,
-    })
+    const record = await generateDeviceRsaKeyPairCandidate({ now: () => now })
     expect(record.createdAt).toBe(now)
     expect(record.expiresAt).toBe(now + 30 * 24 * 60 * 60 * 1000)
-    expect(record.status).toBe('pending')
+    expect(Object.keys(record).sort()).toEqual(
+      ['createdAt', 'expiresAt', 'kid', 'privateKey', 'publicKeyPem', 'v'].sort(),
+    )
   })
 })
 
@@ -68,8 +67,8 @@ describe('createDeviceRsaKeyPairStore：CAS 写入 / 读取 / 过期 / 损坏', 
   it('createIfAbsent 首次写入，第二次并发（两标签）均返回同一把 key，只写一次', async () => {
     const fake = createFakeVault()
     const [first, second] = await Promise.all([
-      generateDeviceRsaKeyPairCandidate({ status: 'active' }),
-      generateDeviceRsaKeyPairCandidate({ status: 'active' }),
+      generateDeviceRsaKeyPairCandidate(),
+      generateDeviceRsaKeyPairCandidate(),
     ])
     const [tabA, tabB] = [
       createDeviceRsaKeyPairStore(fake.connect()),
@@ -89,28 +88,28 @@ describe('createDeviceRsaKeyPairStore：CAS 写入 / 读取 / 过期 / 损坏', 
     expect(reloaded?.publicKeyPem).toBe(a.publicKeyPem)
   })
 
-  it('setStatus 以 kid CAS：匹配才更新，不匹配返回 null；remove 同理', async () => {
+  it('remove 以 kid CAS：不匹配返回 false，匹配才删除；无参 remove 清槽位', async () => {
     const fake = createFakeVault()
     const store = createDeviceRsaKeyPairStore(fake.connect())
-    const record = await generateDeviceRsaKeyPairCandidate({ status: 'pending' })
+    const record = await generateDeviceRsaKeyPairCandidate()
     await store.createIfAbsent(record)
 
-    await expect(store.setStatus('rsa2-other', 'active')).resolves.toBeNull()
-    const active = await store.setStatus(record.kid, 'active')
-    expect(active?.status).toBe('active')
-    expect((await store.load())?.status).toBe('active')
-
     await expect(store.remove('rsa2-other')).resolves.toBe(false)
+    await expect(store.load()).resolves.toMatchObject({ kid: record.kid })
     await expect(store.remove(record.kid)).resolves.toBe(true)
+    await expect(store.load()).resolves.toBeNull()
+
+    const second = await generateDeviceRsaKeyPairCandidate()
+    await store.createIfAbsent(second)
+    await expect(store.remove()).resolves.toBe(true)
     await expect(store.load()).resolves.toBeNull()
   })
 
-  it('过期记录 load 返回 null 并清掉（保留 30 天旧语义）', async () => {
+  it('过期记录 load 返回 null 并清掉（30 天 TTL）', async () => {
     const fake = createFakeVault()
     let now = 1_000
     const store = createDeviceRsaKeyPairStore(fake.connect(), { now: () => now })
     const record = await generateDeviceRsaKeyPairCandidate({
-      status: 'active',
       now: () => now,
       ttlMs: 100,
     })
@@ -151,7 +150,6 @@ describe('createDeviceRsaKeyPairStore：CAS 写入 / 读取 / 过期 / 损坏', 
         privateKey: extractable.privateKey,
         createdAt: 1,
         expiresAt: 2,
-        status: 'active',
       }),
     ).toBe(false)
 

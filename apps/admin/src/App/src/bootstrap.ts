@@ -1,5 +1,5 @@
 import type { App } from 'vue'
-import { getStorageKey, removeStorageItemsContaining } from '@walnut/client/persistent/shared'
+import { getStorageKey } from '@walnut/client/persistent/shared'
 import { UI_ACCESSIBILITY_SEAT } from '@walnut/ui/accessibility'
 import { UI_I18N_SEAT } from '@walnut/ui/i18n'
 import { UI_LOCALE_SEAT } from '@walnut/ui/locale'
@@ -368,9 +368,9 @@ export function renderBootstrapFailure(problem: BootstrapProblem): void {
 
   wrap.append(title, where, detail, hint, retry)
 
-  //sign 是 blocking 步骤，但有一类失败**刷新治不好** —— 服务端丢了
-  // 「客户端 RSA 公钥」（Redis flush / 驱逐 / 无持久化重启）而本机还留着 30 天密钥对时，
-  // setupSign 只在「本地没有密钥对」时才登记（store/modules/app/app-security.ts:114-122），
+  // sign 是 blocking 步骤。服务端丢了「客户端 RSA 公钥」时 40012 自愈会重发当前公钥；
+  // 但本机 v2 槽位损坏 / 与登记材料不一致时，提供显式的「重置本机密钥」出口：
+  // 只删 IDB `rsa-key-pair-v2`（不存在旧 PEM 字段 / 迁移路径），下次启动重新生成并登记。
   if (problem.step === 'sign') {
     const resetKeys = document.createElement('button')
     resetKeys.textContent = '重置本机密钥并重试'
@@ -379,20 +379,21 @@ export function renderBootstrapFailure(problem: BootstrapProblem): void {
       'style',
       'padding:8px 20px;border:1px solid #4a4a4a;border-radius:6px;background:transparent;color:#f0f0f0;cursor:pointer;',
     )
-    resetKeys.addEventListener('click', () => {
-      const removed = [
-        ...removeStorageItemsContaining(localStorage, AppConstPersistKey.RSA_PUBLIC_KEY),
-        ...removeStorageItemsContaining(localStorage, AppConstPersistKey.RSA_PRIVATE_KEY),
-      ]
-      console.info('[bootstrap] 已清除本机 RSA 密钥对，下一次启动会重新生成并登记', removed)
+    resetKeys.addEventListener('click', async () => {
+      try {
+        await useAppStoreSecurity().resetDeviceRsaKeyPair()
+        console.info('[bootstrap] 已清除本机设备 RSA 密钥对，下一次启动会重新生成并登记')
+      } catch {
+        console.warn('[bootstrap] 清除本机设备 RSA 密钥对失败；请清除本站点数据后重试')
+      }
       location.reload()
     })
 
     const resetHint = document.createElement('div')
     resetHint.setAttribute('style', 'max-width:min(760px,90vw);opacity:.6;font-size:12px;')
     resetHint.textContent =
-      '「重置本机密钥」只清本机保存的 RSA 密钥对（不动其它数据）。' +
-      '若服务端 Redis 被清空过（公钥登记丢了），这一步通常就能恢复。'
+      '「重置本机密钥」只清本机 IDB 里的设备 RSA 密钥对（不动其它数据）。' +
+      '服务端公钥丢失通常由 40012 自愈重发；重置用于本机密钥损坏或与登记材料不一致。'
 
     wrap.append(resetKeys, resetHint)
   }

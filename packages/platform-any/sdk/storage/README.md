@@ -125,7 +125,7 @@ await vault.reencryptAll()                         // 渐进轮换：旧 kid 记
 ## 7. 边界 / 未做（如实）
 
 - **不是 XSS 边界**：non-extractable 只降低离线导出面；同源脚本 / XSS 仍可调用 `CryptoKey` 解密（CryptoKey handle 存 IDB 的可用性正是 XSS 模型）。真正边界是 CSP / 依赖治理 / 服务端撤销 / 短 TTL；Android Keystore 是 OS 级，Web 不是。
-- **Phase B 未做**：设备 RSA 私钥仍是 master key 加密的 PEM 两字段（`app-security` 形状保持），未迁到 non-extractable `CryptoKey` 新 IDB 槽位；因此也未做 RSA 双读 / `force` 重登记。原因：需改登记时序 / 多标签 / 回滚策略，风险与时间大；见计划 §6.1 方案 B（另立专项）。本轮完成的是 **A：master key + 旧数据可读迁移**。
+- **设备 RSA（Phase B）不在本包**：本包只负责 Web vault（主密钥 / 记录 v2 / 旧主密钥迁移）。设备 RSA 私钥由 `@walnut/client` 的 `persistent/rsa-keypair`（IDB `rsa-key-pair-v2`，non-extractable `CryptoKey`）与 admin `app-security` 负责；**Round5 起只有新装唯一路径**（旧装迁移 / pending / 旧 PEM 双读已删除；生成或落盘失败 fail-closed），见计划 §6.1 与 [四端签名与加密覆盖矩阵](../../../../apps/docs/src/zh-CN/content/shared/sign-four-end-coverage.md)。**RSA 只在 Web / Desktop**；miniapp / mobile 没有设备 RSA / 字段加密，走 TLS + per-session `signKey` HMAC + CAP / Device。
 - **小程序 adapter 已接**（`apps/miniapp/src/utils/storage-crypto.ts`）：记录 v2 + AAD + raw-key `Keyring`（文件 keyring / 旧 v1 key 只读迁移）+ v1 双读 + 旧明文 fail-closed 迁移；纯 JS AES-GCM 增加 AAD 并与 Node / storage-sdk `sealRecord`/`openRecord` 对拍。`KeyValueStorage` 仍是同步 API，所以同步路径用 storage-sdk 的记录层函数 + 纯 JS AES；`SecureVault`/`sealRecord`（Promise）未在同步路径使用。详见 §10。
 - **mobile 已做 native adapter**（`apps/mobile-app/src/session/secure-storage.ts` + `SecureStore.kt` / `WalnutSecureStoragePlugin.kt` 可选 AAD）：**不重写 Keystore**、根 key 仍不可导出、JS 不接触 key/密文；GCM AAD 从 key 名升级为 storage-sdk 记录 v2 规范 AAD（经 Capacitor 端口可选字段传给原生）；旧 v1 记录可读并回写迁移；未做原生 kid 轮换（另立）、未重打 APK / 真机回归。详见 §10。
 - **无 escrow / 备份**：根密钥丢失（IDB 清空）→ 旧 v2 记录不可读 → 重建设备密钥 / 重登；与既有约束一致（不做 key escrow）。

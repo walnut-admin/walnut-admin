@@ -553,6 +553,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: 'Cap.js 简易人机验证', link: '/content/shared/capjs' },
         { text: '接口签名安全防护', link: '/content/shared/sign' },
         { text: '请求签名 SDK', link: '/content/shared/sign-sdk' },
+        { text: '四端签名与加密覆盖矩阵', link: '/content/shared/sign-four-end-coverage' },
         { text: 'OPAQUE 认证', link: '/content/shared/opaque' },
         {
           text: 'Shared 文档编写规范',

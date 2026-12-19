@@ -1,25 +1,16 @@
 import type { DeviceRsaKeyPairRecord } from '@walnut/client/persistent/rsa-keypair/index'
 import type { AxiosRequestConfig } from 'axios'
 import type { Ref } from 'vue'
-import type {
-  DeviceRsaKeyPairMigrationPorts,
-  DeviceRsaKeyPairMigrationResult,
-  LegacyDeviceRsaKeyPair,
-} from './device-rsa-keypair-migration'
 import type { IStoreApp } from '@/store/types'
-import type { ResponseDecryptKey } from '@/utils/http/interceptors/response/decrypt-key-override'
-import { enhancedAesGcmLocalStorage } from '@walnut/client/persistent/enhance/index'
 import {
   generateDeviceRsaKeyPairCandidate,
   getDeviceRsaKeyPairStore,
   isDeviceRsaKeyPairError,
-  runWithDeviceRsaKeyPairLock,
 } from '@walnut/client/persistent/rsa-keypair/index'
 import { getStorageKey } from '@walnut/client/persistent/shared'
 import { useAppStorageAsync } from '@walnut/client/persistent/storage/async'
 import { asyncSessionStorage } from '@walnut/client/persistent/storage/sessionStorage'
 import { SingletonPromise } from '@walnut/client/queue'
-import { generateRsaOaepKeyPairPem } from '@walnut/crypto-sdk'
 import {
   buildSignRaw,
   deriveAdminSignKey,
@@ -37,27 +28,20 @@ import { AppConstPersistKey } from '@/const/persistent'
 import { migrateLegacySessionKeyStorage } from '@/store/modules/app/session-key-storage'
 import { fetchSignAesKeyPayload } from '@/store/modules/app/sign-aes-key-recovery'
 import { setSessionMarker } from '@/store/modules/user/session-marker'
-import { withResponseDecryptKeys } from '@/utils/http/interceptors/response/decrypt-key-override'
 import { AxiosQsParamsSerializer } from '@/utils/http/params'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
-import { takeDeviceRsaKeyPairMigrationFlag } from './device-rsa-keypair-flag'
-import { migrateLegacyDeviceRsaKeyPair as runLegacyDeviceRsaKeyPairMigration } from './device-rsa-keypair-migration'
 
 type StorageRef = Ref<string | null>
 
 /**
- * 三个持久化字段（客户端 RSA 密钥对 / 会话密钥）的 **占位 ref**：
- * `hydrateAppSecurityStorage()` 会把 `useAppStorageAsync` 返回的、带写穿透 watcher 的 ref 换上来
- * （与原实现「state 里直接放 storage ref」同一形态）。
+ * 会话密钥（`sessionKey`）的持久化占位 ref：`hydrateAppSecurityStorage()` 会把
+ * `useAppStorageAsync` 返回的、带写穿透 watcher 的 ref 换上来。
  *
  * 改造前这里是模块顶层 `await`：整张 import 图（含 `api/**` → `utils/http` → 拦截器）都要等
- * IndexedDB + AES 读完成后才能求值，模块图里的环全靠这层「隐式同步点」掩盖顺序问题。
+ * IndexedDB / storage 读完成后才能求值，模块图里的环全靠这层「隐式同步点」掩盖顺序问题。
  */
-let clientRsaPubKeyStorage: StorageRef = ref('')
-let clientRsaPrivKeyStorage: StorageRef = ref('')
 let sessionKeyStorage: StorageRef = ref('')
-
 let storageHydrated = false
 let storageHydration: Promise<void> | null = null
 
@@ -65,22 +49,21 @@ let storageHydration: Promise<void> | null = null
  * 设备 RSA non-extractable 槽位（`vault/keyStore` → `rsa-key-pair-v2`）的**运行时**状态。
  * 不用 Pinia state 持有：`DeviceRsaKeyPairRecord.privateKey` 是 `CryptoKey`，不能被 Vue
  * proxy 包一层；`shallowRef` 只替换整个 record 引用，且 getter 可正常追踪。
+ *
+ * 这是设备 RSA 私钥的**唯一来源**：没有旧 PEM 字段、没有 pending 迁移态、没有字符串私钥回退。
  */
-let vaultStorage: ReturnType<typeof enhancedAesGcmLocalStorage> | null = null
 const clientRsaKeyPairState = shallowRef<DeviceRsaKeyPairRecord | null>(null)
-/** 成功迁移后仍为**本页在途响应**保留的旧 PEM（只在内存；刷新页面即消失）。 */
-const legacyRsaPrivateKeyFallbackState = shallowRef('')
 
 async function loadStoredDeviceRsaKeyPair(): Promise<DeviceRsaKeyPairRecord | null> {
   try {
     return await (await getDeviceRsaKeyPairStore()).load()
   } catch (error) {
     if (isDeviceRsaKeyPairError(error) && error.code === 'corrupt') {
-      // 损坏的 v2 记录无法使用；清掉后走旧 PEM / 新装路径。错误对象不含密钥材料。
+      // 损坏的 v2 记录无法使用；清掉后由下一次 setupSign 重新生成 / 登记（错误对象不含密钥材料）。
       try {
         await (await getDeviceRsaKeyPairStore()).remove()
       } catch {
-        // 清不掉也不阻塞启动；后续写槽位会再次失败并回退旧路径。
+        // 清不掉也不阻塞启动；后续生成 / 写入会再次失败并让启动失败（不降级到可导出 PEM）。
       }
     }
     throw error
@@ -90,15 +73,15 @@ async function loadStoredDeviceRsaKeyPair(): Promise<DeviceRsaKeyPairRecord | nu
 /**
  * 读出本 store 的持久化字段，幂等。
  *
- * **语义与改造前的三处模块顶层 await 完全等价**：同样的 key / 初始值 / 过期策略 / 加密存储。
- * 关键在**时机**：`setupSign()`（bootstrap 的 blocking 步骤）会先读 `getClientPrivKey` /
+ * **时序**：`setupSign()`（bootstrap 的 blocking 步骤）依赖这里先恢复 `sessionKey` 与设备 RSA
+ * 槽位；早于 hydrate 访问 store 会抛错（见 `requireStorageHydrated`）。
  */
 export function hydrateAppSecurityStorage() {
   storageHydration ??= (async () => {
     /**
      * 3A 一次性迁移：旧版本把 sessionKey 存在 localStorage（与 AT 同一层）。这里把它搬进
      * sessionStorage 并删掉磁盘上的旧值；sessionStorage 不可用时只删旧值（宁可要求重登，
-     * 也不把签名材料继续留在 localStorage）。
+     * 也不把签名材料继续留在 localStorage）。这是 sessionKey 存储位置迁移，与设备 RSA 无关。
      */
     migrateLegacySessionKeyStorage({
       local: localStorage,
@@ -107,45 +90,23 @@ export function hydrateAppSecurityStorage() {
       onMigrated: () => setSessionMarker(true),
     })
 
-    // RSA 两字段经 `enhancedAesGcmLocalStorage(true)` 落到 storage-sdk Web vault：新装 non-extractable
-    // keyring + v2；旧装首读把 `aes-gcm-master` 密文迁移成 v2 并删旧 key。PEM 形状 / 30 天 TTL / 字段名不变。
-    const secureStorage = enhancedAesGcmLocalStorage(true)
-    const [rsaPubStorage, rsaPrivStorage, sessionStorageRef] = await Promise.all([
-      useAppStorageAsync(AppConstPersistKey.RSA_PUBLIC_KEY, '', {
-        expire: 30 * 24 * 60 * 60 * 1000,
-        storage: secureStorage,
-      }),
-      useAppStorageAsync(AppConstPersistKey.RSA_PRIVATE_KEY, '', {
-        expire: 30 * 24 * 60 * 60 * 1000,
-        storage: secureStorage,
-      }),
-      // 3A：sessionKey 只存 sessionStorage（同标签页刷新可恢复，关标签页即消失），
-      // TTL 仍是 24h 滑动。**不要**换回 localStorage。
-      useAppStorageAsync(AppConstPersistKey.AUTH_SESSION_KEY, '', {
-        expire: 24 * 60 * 60 * 1000,
-        ttlMode: 'sliding',
-        storage: asyncSessionStorage,
-      }),
-    ])
-    clientRsaPubKeyStorage = rsaPubStorage
-    clientRsaPrivKeyStorage = rsaPrivStorage
-    sessionKeyStorage = sessionStorageRef
-    vaultStorage = secureStorage
+    // 3A：sessionKey 只存 sessionStorage（同标签页刷新可恢复，关标签页即消失），
+    // TTL 仍是 24h 滑动。**不要**换回 localStorage。
+    sessionKeyStorage = await useAppStorageAsync(AppConstPersistKey.AUTH_SESSION_KEY, '', {
+      expire: 24 * 60 * 60 * 1000,
+      ttlMode: 'sliding',
+      storage: asyncSessionStorage,
+    })
 
-    // Phase B：读新 non-extractable 槽位（不升 IDB version；缺失/过期/损坏 → null）。
-    legacyRsaPrivateKeyFallbackState.value = ''
+    // 设备 RSA：读 `rsa-key-pair-v2`（非可导出 CryptoKey）。缺失 / 过期 / 损坏 → null，
+    // 由 setupSign 生成新 non-extractable keypair 并登记公钥；不读写任何旧 PEM 字段。
+    clientRsaKeyPairState.value = null
     try {
       clientRsaKeyPairState.value = await loadStoredDeviceRsaKeyPair()
     } catch {
-      clientRsaKeyPairState.value = null
-      console.warn('[app-security] device RSA v2 slot unreadable; fallback to legacy PEM path')
-    }
-
-    // 旧 PEM 只在「v2 pending 迁移中」或「迁移成功但本页仍有在途响应」时作内存兜底；
-    // 新装（无旧 PEM）不产生任何 fallback，旧 PEM 成功清理后也不再被持久化。
-    const legacyPrivate = clientRsaPrivKeyStorage.value ?? ''
-    if (legacyPrivate && (clientRsaPubKeyStorage.value || clientRsaKeyPairState.value)) {
-      legacyRsaPrivateKeyFallbackState.value = legacyPrivate
+      console.warn(
+        '[app-security] device RSA v2 slot unreadable; next setup will generate a new non-extractable key pair',
+      )
     }
 
     storageHydrated = true
@@ -179,10 +140,6 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
     return {
       // get from API
       serverRsaPubKey: '',
-      // 30 days
-      clientRsaPubKey: clientRsaPubKeyStorage,
-      // 30 days
-      clientRsaPrivKey: clientRsaPrivKeyStorage,
       // in memory
       signAesSecretKey: '',
       // in memory
@@ -197,30 +154,18 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
       return state.serverRsaPubKey
     },
 
-    /** 当前用于登记 / 40012 重发的公钥：v2（active 或迁移 pending）优先，旧 PEM 兜底。 */
-    getClientRsaPubKey(state) {
-      return clientRsaKeyPairState.value?.publicKeyPem || state.clientRsaPubKey || ''
+    /** 当前登记 / 40012 重发的公钥：只来自 v2 槽位的公钥 PEM（服务端加密响应字段用）。 */
+    getClientRsaPubKey(): string {
+      return clientRsaKeyPairState.value?.publicKeyPem || ''
     },
 
-    /** 仅旧 PEM 路径的私钥（兼容旧调用/测试）；双读请用 `getClientResponsePrivateKeys`。 */
-    getClientPrivKey(state) {
-      return state.clientRsaPrivKey || ''
-    },
-
-    getClientRsaKeyPair() {
+    getClientRsaKeyPair(): DeviceRsaKeyPairRecord | null {
       return clientRsaKeyPairState.value
     },
 
-    /**
-     * 响应解密候选私钥（按优先级）：v2 non-extractable CryptoKey → 旧 PEM 兜底。
-     * 旧 PEM 来自持久化旧字段；成功迁移后旧字段被清空，仅本页在途响应仍可用内存副本。
-     */
-    getClientResponsePrivateKeys(state): ResponseDecryptKey[] {
-      const keys: ResponseDecryptKey[] = []
-      if (clientRsaKeyPairState.value) keys.push(clientRsaKeyPairState.value.privateKey)
-      const legacyFallback = legacyRsaPrivateKeyFallbackState.value || state.clientRsaPrivKey || ''
-      if (legacyFallback) keys.push(legacyFallback)
-      return keys
+    /** 响应受保护字段解密的唯一私钥：v2 的非可导出 CryptoKey（不再接受 PEM 字符串）。 */
+    getClientResponsePrivateKey(): CryptoKey | null {
+      return clientRsaKeyPairState.value?.privateKey ?? null
     },
 
     getSignAesSecretKey(state) {
@@ -271,8 +216,8 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
     },
 
     /**
-     * 读一次 IDB 新槽位并采用（另一标签完成迁移 / 新装并发首启后的读时收敛）。
-     * 旧 PEM 在内存中转为 fallback，供本页在途（仍用旧公钥加密的）响应解密。
+     * 读一次 IDB 新槽位并采用（另一标签新建 / 重建密钥后，本页读时收敛；也在响应解密失败时
+     * 重读一次）。旧 PEM 不参与；无槽位时保持现有状态。
      */
     async refreshDeviceRsaKeyPairFromStorage(): Promise<DeviceRsaKeyPairRecord | null> {
       let stored: DeviceRsaKeyPairRecord | null
@@ -284,178 +229,71 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
       if (!stored) return clientRsaKeyPairState.value
 
       const current = clientRsaKeyPairState.value
-      if (!current || current.kid !== stored.kid || current.status !== stored.status) {
-        if (!current) {
-          const legacyPrivate = this.getClientPrivKey
-          if (legacyPrivate) legacyRsaPrivateKeyFallbackState.value = legacyPrivate
-        }
+      if (!current || current.kid !== stored.kid) {
         clientRsaKeyPairState.value = stored
       }
       return clientRsaKeyPairState.value
     },
 
-    getLegacyDeviceRsaKeyPair(): LegacyDeviceRsaKeyPair | null {
-      const publicKeyPem = this.clientRsaPubKey ?? ''
-      const privateKeyPem = this.clientRsaPrivKey ?? ''
-      return publicKeyPem && privateKeyPem ? { publicKeyPem, privateKeyPem } : null
-    },
-
     /**
-     * 清掉持久化的旧 PEM 字段。`keepFallback=true` 时保留内存副本（本页在途响应）；
-     * 新装清理半对旧字段时用 `keepFallback=false`，不把无效旧值带进候选。
+     * 显式重置本机设备 RSA 密钥对：删 v2 槽位并清内存态（bootstrap 错误屏「重置本机密钥」出口；
+     * 下次 setupSign 会重新生成 non-extractable keypair 并登记公钥）。不动其它本机数据。
      */
-    async clearLegacyRsaKeyPairStorage(options: { keepFallback?: boolean } = {}) {
-      const privatePem = this.getClientPrivKey
-      if (options.keepFallback !== false) {
-        if (privatePem) legacyRsaPrivateKeyFallbackState.value = privatePem
-      } else {
-        legacyRsaPrivateKeyFallbackState.value = ''
-      }
-
-      this.clientRsaPubKey = null
-      this.clientRsaPrivKey = null
-      if (vaultStorage) {
-        await Promise.all([
-          vaultStorage.removeItem(getStorageKey(AppConstPersistKey.RSA_PUBLIC_KEY)),
-          vaultStorage.removeItem(getStorageKey(AppConstPersistKey.RSA_PRIVATE_KEY)),
-        ]).catch(() => undefined)
-      }
-    },
-
-    /**
-     * 迁移验证/回滚专用：只允许给定单把私钥解 `/security/sign/aes-key` 响应。
-     * 成功则把新签发的 aesKey/hkdfInfo 写回内存。任何失败（含网络/40012）→ false。
-     */
-    async verifySignAesKeyWithPrivateKey(privateKey: CryptoKey | string): Promise<boolean> {
-      return await withResponseDecryptKeys([privateKey], async () => {
-        try {
-          const payload = await fetchSignAesKeyPayload(signAesKeyAPI)
-          if (!payload?.aesKey) return false
-          this.signAesSecretKey = payload.aesKey
-          this.signHKDFInfo = payload.hkdfInfo!
-          return true
-        } catch {
-          return false
-        }
-      })
-    },
-
-    /**
-     * Phase B 迁移状态机（显式开关 / pending 续完）：旧 PEM → 新 non-extractable keypair。
-     * 详细顺序与回滚见 `device-rsa-keypair-migration.ts` 顶部注释。
-     */
-    async migrateLegacyDeviceRsaKeyPair(): Promise<DeviceRsaKeyPairMigrationResult> {
-      const ports: DeviceRsaKeyPairMigrationPorts = {
-        runExclusive: runWithDeviceRsaKeyPairLock,
-        readLegacy: async () => this.getLegacyDeviceRsaKeyPair(),
-        readStored: async () => {
-          const stored = await loadStoredDeviceRsaKeyPair()
-          if (stored) {
-            if (!clientRsaKeyPairState.value) {
-              const legacyPrivate = this.getClientPrivKey
-              if (legacyPrivate) legacyRsaPrivateKeyFallbackState.value = legacyPrivate
-            }
-            clientRsaKeyPairState.value = stored
-          }
-          return stored
-        },
-        createPendingCandidate: async () =>
-          await generateDeviceRsaKeyPairCandidate({ status: 'pending' }),
-        storePendingIfAbsent: async (candidate) => {
-          const record = await (await getDeviceRsaKeyPairStore()).createIfAbsent(candidate)
-          clientRsaKeyPairState.value = record
-          return record
-        },
-        forceRegister: async (publicKeyPem) => {
-          await signInitialAPI(publicKeyPem, true)
-        },
-        verifyPrivateKey: async (privateKey) =>
-          await this.verifySignAesKeyWithPrivateKey(privateKey),
-        activate: async (record, legacyPrivateKeyPem) => {
-          const updated = await (await getDeviceRsaKeyPairStore()).setStatus(record.kid, 'active')
-          if (!updated) throw new Error('device RSA key pair activation CAS conflict')
-          clientRsaKeyPairState.value = updated
-          if (legacyPrivateKeyPem) legacyRsaPrivateKeyFallbackState.value = legacyPrivateKeyPem
-          await this.clearLegacyRsaKeyPairStorage({ keepFallback: true })
-        },
-        rollback: async (kid, legacyPrivateKeyPem) => {
-          await (await getDeviceRsaKeyPairStore()).remove(kid)
-          clientRsaKeyPairState.value = null
-          if (legacyPrivateKeyPem) legacyRsaPrivateKeyFallbackState.value = legacyPrivateKeyPem
-        },
-      }
-      return await runLegacyDeviceRsaKeyPairMigration(ports)
-    },
-
-    /** 新装：直接生成 non-extractable keypair 并写入 v2 槽位（多标签 CAS 只留一份）。 */
-    async createFreshDeviceRsaKeyPair(): Promise<DeviceRsaKeyPairRecord | null> {
+    async resetDeviceRsaKeyPair(): Promise<void> {
       try {
-        const candidate = await generateDeviceRsaKeyPairCandidate({ status: 'active' })
-        const record = await (await getDeviceRsaKeyPairStore()).createIfAbsent(candidate)
-        clientRsaKeyPairState.value = record
-        return record
-      } catch {
-        console.warn(
-          '[app-security] device RSA v2 generation/storage failed; falling back to legacy extractable PEM',
-        )
-        return null
+        await (await getDeviceRsaKeyPairStore()).remove()
+      } finally {
+        clientRsaKeyPairState.value = null
+        this.clearSignAesKey()
       }
     },
 
     /**
-     * `setupSign()` 的密钥对准备：pending → 续完；active → 清残留旧 PEM；完整旧 PEM 默认不迁；
-     * 都没有 → 新装 non-extractable v2（失败才回退旧 PEM）。灰度开关只对完整旧 PEM 生效。
+     * 新装 / 过期 / 损坏后重建的唯一路径：生成 non-extractable keypair（`extractable:false`）并
+     * 写入 v2 槽位（多标签 CAS 只留一份）。生成或落盘失败**直接抛错**（fail-closed）：
+     * 不再回退到可导出 PEM 私钥。
+     */
+    async createFreshDeviceRsaKeyPair(): Promise<DeviceRsaKeyPairRecord> {
+      let candidate: DeviceRsaKeyPairRecord
+      try {
+        candidate = await generateDeviceRsaKeyPairCandidate()
+      } catch {
+        throw new Error(
+          '[app-security] 无法生成不可导出的设备 RSA 密钥对（WebCrypto RSA 不可用）；已拒绝降级为可导出 PEM',
+        )
+      }
+
+      let record: DeviceRsaKeyPairRecord
+      try {
+        record = await (await getDeviceRsaKeyPairStore()).createIfAbsent(candidate)
+      } catch {
+        throw new Error('[app-security] 设备 RSA 密钥对无法写入 IndexedDB；已拒绝降级为可导出 PEM')
+      }
+
+      clientRsaKeyPairState.value = record
+      return record
+    },
+
+    /**
+     * `setupSign()` 的密钥对准备：本地已有 v2 keypair → 复用（服务端丢公钥时由 40012 自愈
+     * 重发当前公钥）；没有 → 生成 non-extractable keypair 并登记公钥。
      */
     async prepareDeviceRsaKeyPairForSign(): Promise<void> {
-      if (clientRsaKeyPairState.value?.status === 'pending') {
-        await this.migrateLegacyDeviceRsaKeyPair()
-      }
-
-      if (clientRsaKeyPairState.value?.status === 'active') {
-        if (this.getLegacyDeviceRsaKeyPair()) {
-          await this.clearLegacyRsaKeyPairStorage({ keepFallback: true })
-        }
-        return
-      }
-
-      const legacy = this.getLegacyDeviceRsaKeyPair()
-      if (legacy && !clientRsaKeyPairState.value) {
-        if (takeDeviceRsaKeyPairMigrationFlag()) {
-          await this.migrateLegacyDeviceRsaKeyPair()
-        }
-        return
-      }
-
+      await this.refreshDeviceRsaKeyPairFromStorage()
       if (clientRsaKeyPairState.value) return
 
-      const created = await this.createFreshDeviceRsaKeyPair()
-      if (created) {
-        // 半对/过期旧字段不能留作 fallback（旧代码在此场景会重新生成一对）。
-        if (this.clientRsaPubKey || this.clientRsaPrivKey) {
-          await this.clearLegacyRsaKeyPairStorage({ keepFallback: false })
-        }
-        if (created.status === 'pending') {
-          await this.migrateLegacyDeviceRsaKeyPair()
-          return
-        }
-        await this.sendRsaPubKeyToServer(false)
-        return
-      }
-
-      // 仅当新槽位生成/持久化失败（旧浏览器 / IDB 不可用）才回退旧的可导出 PEM 生成。
-      const keyPair = await generateRsaOaepKeyPairPem()
-      this.clientRsaPrivKey = keyPair.privateKey
-      this.clientRsaPubKey = keyPair.publicKey
-      legacyRsaPrivateKeyFallbackState.value = keyPair.privateKey
+      await this.createFreshDeviceRsaKeyPair()
       await this.sendRsaPubKeyToServer(false)
     },
 
+    /**
+     * 登记 / 重发当前客户端公钥。`force=true` 用于 `/security/sign/aes-key` 响应解密失败
+     * （服务端缓存的是旧公钥）：强制用当前公钥覆盖服务端缓存。没有 keypair 时先按新装路径生成。
+     */
     async sendRsaPubKeyToServer(force: boolean) {
-      // 先读持久槽位：另一个标签可能已完成迁移；pending 时续完迁移（而不是把旧公钥 force 回去）。
       await this.refreshDeviceRsaKeyPairFromStorage()
-      if (clientRsaKeyPairState.value?.status === 'pending') {
-        await this.migrateLegacyDeviceRsaKeyPair()
-        return
+      if (!clientRsaKeyPairState.value) {
+        await this.createFreshDeviceRsaKeyPair()
       }
       await signInitialAPI(this.getClientRsaPubKey, force)
     },
@@ -469,7 +307,7 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
     },
 
     async getSignAesKey() {
-      // 响应解密失败＝服务端公钥不匹配：force 当前公钥后只重取一次；两次都失败抛受控错误
+      // 响应解密失败＝服务端缓存公钥不匹配：force 登记当前公钥后只重取一次；两次都失败抛受控错误
       // （不在 SingletonPromise 任务内递归，避免旧实现的自我等待死锁）。
       let payload = await fetchSignAesKeyPayload(signAesKeyAPI)
       if (!payload?.aesKey) {
