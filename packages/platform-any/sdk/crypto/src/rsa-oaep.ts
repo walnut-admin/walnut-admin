@@ -2,7 +2,7 @@ import type { Bytes } from './encoding'
 import type { CryptoProvider, CryptoProviderInput } from './provider'
 import { base64ToBytes, bytesToBase64, utf8ToBytes } from './encoding'
 import { CryptoError, isCryptoError } from './errors'
-import { resolveCryptoProvider } from './provider'
+import { assertSubtleMethod, resolveCryptoProvider } from './provider'
 
 /**
  * RSA-OAEP-SHA256 primitives (v1 profile: 2048-bit modulus, exponent 65537,
@@ -45,6 +45,35 @@ interface RsaOaepKeyAlgorithm {
   name?: string
   modulusLength?: number
   hash?: { name?: string }
+  publicExponent?: Uint8Array | number[]
+}
+
+/**
+ * v1 profile invariant: RSA >= 2048-bit and public exponent 65537. Enforced on
+ * every CryptoKey that reaches encrypt / decrypt, including imported PEMs and
+ * caller-supplied CryptoKeys — not only on generation.
+ */
+function assertRsaOaepProfile(algorithm: RsaOaepKeyAlgorithm): void {
+  if (algorithm.modulusLength !== undefined) {
+    if (
+      !Number.isInteger(algorithm.modulusLength) ||
+      algorithm.modulusLength < RSA_OAEP_MODULUS_LENGTH ||
+      algorithm.modulusLength % 8 !== 0
+    ) {
+      throw new CryptoError('invalid-input', { stage: 'rsa' })
+    }
+  }
+  if (algorithm.publicExponent !== undefined) {
+    let exponent: number[]
+    try {
+      exponent = Array.from(algorithm.publicExponent as ArrayLike<number>)
+    } catch {
+      throw new CryptoError('invalid-input', { stage: 'rsa' })
+    }
+    if (exponent.length !== 3 || exponent[0] !== 1 || exponent[1] !== 0 || exponent[2] !== 1) {
+      throw new CryptoError('invalid-input', { stage: 'rsa' })
+    }
+  }
 }
 
 function isCryptoKeyLike(value: unknown): value is CryptoKey {
@@ -66,6 +95,7 @@ function assertRsaOaepKey(key: CryptoKey, type: 'public' | 'private'): RsaOaepKe
   ) {
     throw new CryptoError('invalid-input', { stage: 'rsa' })
   }
+  assertRsaOaepProfile(algorithm)
   return algorithm
 }
 
@@ -105,15 +135,21 @@ async function importPemKey(
   const format = type === 'public' ? 'spki' : 'pkcs8'
   const usages: Array<'encrypt' | 'decrypt'> = type === 'public' ? ['encrypt'] : ['decrypt']
 
+  assertSubtleMethod(provider, 'importKey')
   try {
-    return await provider.subtle.importKey(
+    const imported = await provider.subtle.importKey(
       format,
       der,
       { name: 'RSA-OAEP', hash: RSA_OAEP_HASH },
       false,
       usages,
     )
-  } catch {
+    // A structurally valid PEM can still be a weak key (1024-bit) or use a
+    // non-65537 exponent; both violate the v1 profile → invalid-input.
+    assertRsaOaepKey(imported, type)
+    return imported
+  } catch (error) {
+    if (isCryptoError(error)) throw error
     throw new CryptoError('invalid-input', { stage: 'rsa' })
   }
 }
@@ -160,6 +196,7 @@ export async function exportKeyToPem(
   options: RsaOaepKeyOptions = {},
 ): Promise<string> {
   const provider = resolveCryptoProvider(options.crypto)
+  assertSubtleMethod(provider, 'exportKey')
   const format = type === 'public' ? 'spki' : 'pkcs8'
   let exported: ArrayBuffer
   try {
@@ -193,6 +230,7 @@ export async function generateRsaOaepKeyPair(
     throw new CryptoError('invalid-input', { stage: 'key' })
   }
 
+  assertSubtleMethod(provider, 'generateKey')
   try {
     const result = await provider.subtle.generateKey(
       {
@@ -233,6 +271,16 @@ export async function generateRsaOaepKeyPairPem(
 }
 
 /**
+ * Runtime-strict plaintext: only `string` (UTF-8) or `Uint8Array`. `null` /
+ * `undefined` / numbers used to be coerced to an empty or zero-filled buffer.
+ */
+function normalizeRsaPlaintext(plaintext: string | Uint8Array): Bytes {
+  if (typeof plaintext === 'string') return utf8ToBytes(plaintext)
+  if (plaintext instanceof Uint8Array) return new Uint8Array(plaintext)
+  throw new CryptoError('invalid-input', { stage: 'rsa' })
+}
+
+/**
  * RSA-OAEP-SHA256 encrypt. Accepts a CryptoKey or a SPKI PEM string. Rejects
  * plaintext longer than the OAEP limit for the key (190 bytes for 2048-bit)
  * with `payload-too-large` before calling WebCrypto.
@@ -249,9 +297,9 @@ export async function rsaOaepEncrypt(
       : publicKey
   if (!isCryptoKeyLike(key)) throw new CryptoError('key-unavailable', { stage: 'rsa' })
   const algorithm = assertRsaOaepKey(key, 'public')
+  assertSubtleMethod(provider, 'encrypt')
 
-  const data: Bytes =
-    typeof plaintext === 'string' ? utf8ToBytes(plaintext) : new Uint8Array(plaintext)
+  const data = normalizeRsaPlaintext(plaintext)
   if (data.length > maxOaepPlaintextLength(algorithm)) {
     throw new CryptoError('payload-too-large', { stage: 'rsa' })
   }
@@ -280,6 +328,7 @@ export async function rsaOaepDecrypt(
       : privateKey
   if (!isCryptoKeyLike(key)) throw new CryptoError('key-unavailable', { stage: 'rsa' })
   const algorithm = assertRsaOaepKey(key, 'private')
+  assertSubtleMethod(provider, 'decrypt')
 
   if (!(ciphertext instanceof Uint8Array) || ciphertext.length === 0) {
     throw new CryptoError('invalid-input', { stage: 'rsa' })

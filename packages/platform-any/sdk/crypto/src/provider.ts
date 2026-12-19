@@ -28,6 +28,8 @@ export function resolveCryptoProvider(provider?: CryptoProviderInput): CryptoPro
     candidate === undefined ||
     candidate === null ||
     candidate.subtle === undefined ||
+    candidate.subtle === null ||
+    typeof candidate.subtle !== 'object' ||
     typeof candidate.getRandomValues !== 'function'
   ) {
     throw new CryptoError('unsupported')
@@ -36,7 +38,28 @@ export function resolveCryptoProvider(provider?: CryptoProviderInput): CryptoPro
   return candidate
 }
 
-/** CSPRNG bytes. Throws `unsupported` when no WebCrypto provider is available. */
+/**
+ * Internal guard: a provider may expose only the `subtle` operations it can
+ * actually perform (e.g. a pure-JS test provider that only implements
+ * `importKey` / `encrypt` / `decrypt`). An operation that needs a missing
+ * method is `unsupported`, never a raw TypeError or `invalid-input`.
+ */
+export function assertSubtleMethod(
+  provider: CryptoProvider,
+  method: 'encrypt' | 'decrypt' | 'generateKey' | 'importKey' | 'exportKey',
+): void {
+  const subtle = provider.subtle as unknown as Record<string, unknown>
+  if (typeof subtle[method] !== 'function') {
+    throw new CryptoError('unsupported')
+  }
+}
+
+/**
+ * CSPRNG bytes. Throws `unsupported` when no WebCrypto provider is available,
+ * when the provider's `getRandomValues` throws, or when it does not yield a
+ * correctly sized random buffer (a provider must either fill `array` in place
+ * and return it, or return a fresh `Uint8Array` of the requested length).
+ */
 export function randomBytes(
   length: number,
   options: { crypto?: CryptoProviderInput } = {},
@@ -47,6 +70,21 @@ export function randomBytes(
 
   const provider = resolveCryptoProvider(options.crypto)
   const bytes = new Uint8Array(length)
-  if (length > 0) provider.getRandomValues(bytes)
-  return bytes
+  if (length === 0) return bytes
+
+  let filled: unknown
+  try {
+    filled = provider.getRandomValues(bytes)
+  } catch {
+    throw new CryptoError('unsupported')
+  }
+
+  // WebCrypto fills the supplied buffer in place and returns it. Accept a
+  // non-mutating provider only when it returns a correct-length fresh buffer;
+  // never silently return `bytes` when it may still be all zeros.
+  if (filled === bytes) return bytes
+  if (!(filled instanceof Uint8Array) || filled.length !== length) {
+    throw new CryptoError('unsupported')
+  }
+  return new Uint8Array(filled)
 }

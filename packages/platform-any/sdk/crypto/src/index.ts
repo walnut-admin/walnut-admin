@@ -65,6 +65,7 @@ export {
   encryptRequestField,
   openV1Envelope,
   sealV1Envelope,
+  sealV1EnvelopeForKAT,
   unwrapV1KeyMaterial,
   V1_KEY_BLOB_BYTES,
   V1_REQUEST_ENC,
@@ -72,6 +73,7 @@ export {
 } from './v1'
 export type {
   SealV1EnvelopeInput,
+  SealV1EnvelopeKatInput,
   V1CryptoOptions,
   V1KeyMaterial,
   V1RequestEnvelope,

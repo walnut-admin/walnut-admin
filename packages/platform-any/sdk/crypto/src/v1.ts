@@ -45,13 +45,19 @@ export type V1ResponsePrivateKey = CryptoKey | string
 export interface SealV1EnvelopeInput extends V1CryptoOptions {
   plaintext: string
   recipientPublicKeyPem: string
-  /**
-   * KAT / deterministic-vector only. Default: fresh random 32-byte AES key per call.
-   * Never reuse a supplied key/IV across messages in production.
-   */
-  key?: Uint8Array
-  /** KAT / deterministic-vector only. Default: fresh random 12-byte IV per call. */
-  iv?: Uint8Array
+}
+
+/**
+ * Deterministic-vector input for `sealV1EnvelopeForKAT` ONLY. The ordinary
+ * `sealV1Envelope` / `encryptRequestField` APIs have no key/IV override: they
+ * always generate a fresh 32-byte AES key and a fresh 12-byte IV per call.
+ * Never reuse a supplied key/IV across messages in production.
+ */
+export interface SealV1EnvelopeKatInput extends V1CryptoOptions {
+  plaintext: string
+  recipientPublicKeyPem: string
+  key: Uint8Array
+  iv: Uint8Array
 }
 
 function invalid(stage: 'parse' | 'rsa' | 'aes'): CryptoError {
@@ -85,6 +91,9 @@ interface ParsedRequestEnvelope {
 }
 
 function parseRequestEnvelopeObject(record: Record<string, unknown>): ParsedRequestEnvelope {
+  if (typeof record !== 'object' || record === null || Array.isArray(record)) {
+    throw invalid('parse')
+  }
   const { enc, key, iv, ct, tag } = record
   if (
     enc !== V1_REQUEST_ENC ||
@@ -136,6 +145,9 @@ interface ParsedResponseEnvelope {
 }
 
 function parseResponseEnvelopeObject(record: Record<string, unknown>): ParsedResponseEnvelope {
+  if (typeof record !== 'object' || record === null || Array.isArray(record)) {
+    throw invalid('parse')
+  }
   const { cipher, key } = record
   if (typeof cipher !== 'string' || typeof key !== 'string' || key.length === 0) {
     throw invalid('parse')
@@ -260,39 +272,87 @@ export async function unwrapV1KeyMaterial(
   return splitKeyBlob(blob)
 }
 
+interface SealOverrides {
+  key?: Uint8Array
+  iv?: Uint8Array
+}
+
 /**
- * Low-level seal for the v1 request envelope object. Generates a fresh AES-256
- * key + 12B IV per call unless KAT-only overrides are supplied.
+ * Shared seal body. `sealV1Envelope` never supplies overrides (fresh key + IV
+ * every call); only `sealV1EnvelopeForKAT` passes deterministic key/IV.
+ * The raw one-time AES key is best-effort zeroized in `finally`.
+ */
+async function sealV1EnvelopeInternal(
+  input: SealV1EnvelopeInput,
+  overrides: SealOverrides = {},
+): Promise<CipherEnvelope> {
+  const provider = resolveCryptoProvider(input.crypto)
+  if (typeof input.plaintext !== 'string') throw invalid('aes')
+
+  let rawKey: Bytes | undefined
+  try {
+    if (overrides.key !== undefined) {
+      if (
+        !(overrides.key instanceof Uint8Array) ||
+        overrides.key.length !== AES_GCM_WIRE.KEY_LENGTH
+      ) {
+        throw invalid('aes')
+      }
+      rawKey = new Uint8Array(overrides.key)
+    } else {
+      const aesKey = await generateAes256Key({ extractable: true, crypto: provider })
+      rawKey = await exportAesKeyToRaw(aesKey, { crypto: provider })
+    }
+
+    const { iv, ct, tag } = await aesGcmEncrypt({
+      key: rawKey,
+      plaintext: input.plaintext,
+      iv: overrides.iv,
+      crypto: provider,
+    })
+    const wrapped = await rsaOaepEncrypt(input.recipientPublicKeyPem, rawKey, {
+      crypto: provider,
+    })
+
+    return {
+      enc: V1_REQUEST_ENC,
+      key: bytesToBase64(wrapped),
+      iv: bytesToBase64(iv),
+      ct: bytesToBase64(ct),
+      tag: bytesToBase64(tag),
+    }
+  } finally {
+    rawKey?.fill(0)
+  }
+}
+
+/**
+ * Low-level seal for the v1 request envelope object. Always generates a fresh
+ * AES-256 key + 12B IV per call. Deterministic vectors go through the separate
+ * `sealV1EnvelopeForKAT` API; passing `key` / `iv` here is rejected.
  */
 export async function sealV1Envelope(input: SealV1EnvelopeInput): Promise<CipherEnvelope> {
-  const provider = resolveCryptoProvider(input.crypto)
+  if (typeof input !== 'object' || input === null) throw invalid('aes')
+  if ('key' in input || 'iv' in input) throw invalid('aes')
+  return sealV1EnvelopeInternal(input)
+}
 
-  let rawKey: Bytes
-  if (input.key !== undefined) {
-    if (!(input.key instanceof Uint8Array) || input.key.length !== AES_GCM_WIRE.KEY_LENGTH) {
-      throw invalid('aes')
-    }
-    rawKey = new Uint8Array(input.key)
-  } else {
-    const aesKey = await generateAes256Key({ extractable: true, crypto: provider })
-    rawKey = await exportAesKeyToRaw(aesKey, { crypto: provider })
+/**
+ * KAT / deterministic-vector-only seal. Uses a caller-supplied 32-byte AES key
+ * and 12-byte IV; NEVER call this with production plaintext or a reused IV.
+ * Ordinary flows must use `sealV1Envelope` / `encryptRequestField`.
+ */
+export async function sealV1EnvelopeForKAT(
+  input: SealV1EnvelopeKatInput,
+): Promise<CipherEnvelope> {
+  if (typeof input !== 'object' || input === null) throw invalid('aes')
+  if (!(input.key instanceof Uint8Array) || input.key.length !== AES_GCM_WIRE.KEY_LENGTH) {
+    throw invalid('aes')
   }
-
-  const { iv, ct, tag } = await aesGcmEncrypt({
-    key: rawKey,
-    plaintext: input.plaintext,
-    iv: input.iv,
-    crypto: provider,
-  })
-  const wrapped = await rsaOaepEncrypt(input.recipientPublicKeyPem, rawKey, { crypto: provider })
-
-  return {
-    enc: V1_REQUEST_ENC,
-    key: bytesToBase64(wrapped),
-    iv: bytesToBase64(iv),
-    ct: bytesToBase64(ct),
-    tag: bytesToBase64(tag),
+  if (!(input.iv instanceof Uint8Array) || input.iv.length !== AES_GCM_WIRE.IV_LENGTH) {
+    throw invalid('aes')
   }
+  return sealV1EnvelopeInternal(input, { key: input.key, iv: input.iv })
 }
 
 /** Low-level open for the v1 request envelope object (inverse of `sealV1Envelope`). */
