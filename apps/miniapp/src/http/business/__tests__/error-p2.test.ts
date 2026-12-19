@@ -155,7 +155,7 @@ describe('错误码收尾（miniapp）：40118 锁定页 / 40119 step-up / 40100
       preferredMethod: 'mfa',
     })
 
-    // Round7 P0：验证成功返回一次性 ticket（StepUpPort 的 `{ ticket, expiresAt }`）→ runtime
+    // Round7：验证成功返回一次性 ticket（StepUpPort 的 `{ ticket, expiresAt }`）→ runtime
     // 把它挂到重放 state（prepare 阶段写 `X-Sign-Ticket`，在签名之前）。
     resolveMiniAppStepUp(state!.id, { ticket: 'st_miniapp_ticket', expiresAt: 1 })
     await expect(pending).resolves.toBe('replayed')

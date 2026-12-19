@@ -12,7 +12,7 @@ import {
 import { httpClient } from '@/http/axios-client'
 
 /**
- * Round7 P0：一次性高风险 step-up ticket（miniapp）。
+ * Round7：一次性高风险 step-up ticket（miniapp）。
  *
  * 40119 的 `meta.challengeId` 由守卫在拒绝目标请求时签发（绑定 user/device/sid/realm/
  * action/resource/bodyHash）。凭证通过 `POST /security/sensitive/verify` 换取一次性
