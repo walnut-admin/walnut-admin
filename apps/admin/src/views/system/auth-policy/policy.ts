@@ -228,10 +228,15 @@ export function validateLoginChannelsValue(
   return null
 }
 
-/** 校验编辑态中显式配置字段的值域（继承字段的值不参与校验） */
+/**
+ * 校验编辑态中显式配置字段的值域（继承字段不参与校验）。
+ * `status=true` 时额外拦住 requireDevice / requireSign=false（与 server validation 同口径，
+ * F-05）：启用端锁定后仍在提交前拦截绕过 UI 的直接写入。
+ */
 export function validatePolicyEditorValues(
   state: PolicyEditorState,
   t: PolicyTranslator = defaultPolicyTranslator,
+  status?: boolean,
 ): string[] {
   const errors: string[] = []
 
@@ -248,6 +253,14 @@ export function validatePolicyEditorValues(
   if (state.allowedLoginChannels.override) {
     const error = validateLoginChannelsValue(state.allowedLoginChannels.value, t)
     if (error) errors.push(error)
+  }
+
+  if (
+    status === true &&
+    ((state.requireDevice.override && !state.requireDevice.value) ||
+      (state.requireSign.override && !state.requireSign.value))
+  ) {
+    errors.push(t('validationRequireDeviceSignLocked'))
   }
 
   return errors
@@ -317,7 +330,7 @@ export function buildPolicyUpdateRequest(
   const reasonError = validateReason(reason, t)
   if (reasonError) errors.push(reasonError)
 
-  errors.push(...validatePolicyEditorValues(state, t))
+  errors.push(...validatePolicyEditorValues(state, t, view.status))
 
   const changes = collectPolicyChanges(view, state)
   const changedFields = Object.keys(changes) as PolicyConfigField[]

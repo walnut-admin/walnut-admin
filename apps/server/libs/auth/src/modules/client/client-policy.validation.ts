@@ -83,11 +83,18 @@ export function validateClientPolicyCandidate(
     })
   }
 
-  // 在线端不允许降级为无设备 / 无签名（停用端可豁免：status=false 时无流量）
-  if (candidate.status && (!candidate.requireDevice || !candidate.requireSign)) {
+  // 在线端不允许降级为无设备 / 无签名（停用端可豁免：status=false 时无流量）。
+  // 分别点名各自字段：requireSign=false 不能只报 requireDevice。
+  if (candidate.status && !candidate.requireDevice) {
     issues.push({
       field: 'requireDevice',
-      message: 'status=true 的端必须 requireDevice=true 且 requireSign=true（停用端可豁免）',
+      message: 'status=true 的端必须 requireDevice=true（停用端可豁免）',
+    })
+  }
+  if (candidate.status && !candidate.requireSign) {
+    issues.push({
+      field: 'requireSign',
+      message: 'status=true 的端必须 requireSign=true（停用端可豁免）',
     })
   }
 

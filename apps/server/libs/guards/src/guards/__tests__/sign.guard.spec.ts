@@ -39,6 +39,8 @@ interface CreateGuardOptions {
   aesKey?: string | null
   deriveKey?: Buffer | null
   nonceRecorded?: boolean
+  /** F-05：注入策略服务，断言 guard 原样透传声明（不自行解释端） */
+  authPolicyService?: { evaluateSign: ReturnType<typeof vi.fn> }
   /** native 分支的 signKey 校验结果（undefined = 按 signKey 重算 HMAC；未给 signKey 时恒 true） */
   nativeKeyValid?: boolean
   /** native 分支（miniapp / mobile-app 共用通道）单测的 signKey：给值时按真实 HMAC 校验 raw */
@@ -93,7 +95,7 @@ function createGuard(options: CreateGuardOptions = {}): {
     configService as never,
     { runWithLock: mocks.runWithLock } as never,
     tokenService as never,
-    undefined,
+    options.authPolicyService as never,
     options.nativeKeyValid === undefined && options.nativeSignKey === undefined
       ? undefined
       : ({ verify: mocks.verifySignKey } as never),
@@ -197,6 +199,38 @@ describe('sign guard G3：拒绝分支（头/时间戳/ticket/AES/timing-safe）
 
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
       WalnutAdminExceptionInvalidSignature,
+    )
+  })
+})
+
+describe('sign guard：F-05 pre-auth 声明端透传', () => {
+  it('sign guard：匿名 miniapp 声明原样传给 evaluateSign（不自行降为 admin-web 浏览器签名）', async () => {
+    const declaration = {
+      clientType: 'miniapp' as const,
+      raw: 'miniapp',
+      source: 'header' as const,
+      valid: true,
+    }
+    const evaluateSign = vi.fn(async () => ({
+      requireSign: false,
+      mode: 'anonymous' as const,
+      source: 'endpoint-free' as const,
+      reason: 'endpoint_free' as const,
+    }))
+    const { guard } = createGuard({ authPolicyService: { evaluateSign } })
+    const context = createContext()
+    const request = context.switchToHttp().getRequest<Record<string, unknown>>()
+    request.auth = { declaration }
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
+
+    expect(evaluateSign).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stage: 'pre-auth',
+        subject: null,
+        declaration,
+        isPostman: false,
+      }),
     )
   })
 })

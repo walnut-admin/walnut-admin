@@ -85,6 +85,9 @@ const formError = ref('')
 
 const title = computed(() => (props.editable ? tr('editorTitleEdit') : tr('editorTitleRead')))
 const disabled = computed(() => !props.editable || props.saving)
+// F-05：启用端必须 requireDevice+requireSign（服务端 validation 拒写），UI 在启用态锁定
+// 两个开关，避免展示「看起来能关、实际关不掉」的死开关。
+const deviceSignLocked = computed(() => props.policy?.status === true)
 
 const onNewLoginOptions = computed(() =>
   Object.values(ClientPolicyOnNewLogin).map((value) => ({
@@ -123,6 +126,11 @@ function resetEditorFromPolicy(policy: AuthClientPolicyView | null) {
   if (!policy) return
 
   syncPolicyEditorState(state, policy)
+  // 启用端锁定为 true：即使历史非法行里是 false，也按安全下限展示并在保存时纠正。
+  if (policy.status) {
+    state.requireDevice.value = true
+    state.requireSign.value = true
+  }
   formError.value = ''
 }
 
@@ -475,13 +483,13 @@ function onSave() {
             <n-switch
               v-model:value="state.requireDevice.override"
               size="small"
-              :disabled="disabled"
+              :disabled="disabled || deviceSignLocked"
             />
           </div>
           <div class="mt-2 flex items-center gap-3">
             <n-switch
               v-model:value="state.requireDevice.value"
-              :disabled="disabled || !state.requireDevice.override"
+              :disabled="disabled || !state.requireDevice.override || deviceSignLocked"
             />
             <n-text depth="3" class="text-xs">
               {{
@@ -491,6 +499,9 @@ function onSave() {
               }}
             </n-text>
           </div>
+          <n-text v-if="deviceSignLocked" depth="3" class="mt-1 block text-xs">
+            {{ tr('validationRequireDeviceSignLocked') }}
+          </n-text>
         </div>
 
         <div class="border border-gray-3 rounded-md border-solid p-3">
@@ -508,13 +519,13 @@ function onSave() {
             <n-switch
               v-model:value="state.requireSign.override"
               size="small"
-              :disabled="disabled"
+              :disabled="disabled || deviceSignLocked"
             />
           </div>
           <div class="mt-2 flex items-center gap-3">
             <n-switch
               v-model:value="state.requireSign.value"
-              :disabled="disabled || !state.requireSign.override"
+              :disabled="disabled || !state.requireSign.override || deviceSignLocked"
             />
             <n-text depth="3" class="text-xs">
               {{
@@ -524,6 +535,9 @@ function onSave() {
               }}
             </n-text>
           </div>
+          <n-text v-if="deviceSignLocked" depth="3" class="mt-1 block text-xs">
+            {{ tr('validationRequireDeviceSignLocked') }}
+          </n-text>
         </div>
 
         <div class="border border-gray-3 rounded-md border-solid p-3">

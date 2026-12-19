@@ -12,6 +12,7 @@ import { DefaultClientType, isWalnutAdminClientType, Realm } from '@walnut/contr
 import { resolveAuthCapabilities, toPolicySnapshot } from '../admission/auth-policy.resolver'
 import { AuthClientPolicyService } from '../client/client-policy.service'
 import { LoginIntentSettingService } from '../login-intent/login-intent.setting.service'
+import { isOtpProviderConfigured } from '../otp/otp-provider.config'
 import { OtpSettingService } from '../otp/otp.setting.service'
 import {
   AppAuthCapabilitiesDTO,
@@ -283,28 +284,6 @@ export class AppAuthCapabilitiesService implements OnApplicationBootstrap {
 
   /** 供应商凭据是否就绪（存在性判断，不回值、不读模板配置） */
   private isConfigured(type: IOtpType): boolean {
-    if (type === 'sms') {
-      const id = this.configService.get<string>('vendor.ali.OSS.id')
-      const secret = this.configService.get<string>('vendor.ali.OSS.secret')
-      return (
-        typeof id === 'string' &&
-        id.trim() !== '' &&
-        typeof secret === 'string' &&
-        secret.trim() !== ''
-      )
-    }
-
-    const host = this.configService.get<string>('email.host')
-    const user = this.configService.get<string>('email.auth.user')
-    const from = this.configService.get<string>('email.defaults.from.address')
-
-    return (
-      typeof host === 'string' &&
-      host.trim() !== '' &&
-      typeof user === 'string' &&
-      user.trim() !== '' &&
-      typeof from === 'string' &&
-      from.trim() !== ''
-    )
+    return isOtpProviderConfigured(this.configService, type)
   }
 }

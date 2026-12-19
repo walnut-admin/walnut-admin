@@ -1209,6 +1209,93 @@ describe('policy center service · simulate / dry-run', () => {
     expect(result.samples.length).toBeGreaterThan(40)
   })
 
+  // F-06：simulate 的 configured 必须与真实 /auth/capabilities 同源，不写死 true。
+  it('capabilities 样本的 email/sms configured 来自真实凭据配置（缺凭据=false，齐全=true）', async () => {
+    const otpDraft = [
+      {
+        key: 'app.auth.email',
+        value: {
+          authEnable: 1,
+          sendEnable: 1,
+          verifyFigure: 6,
+          verifyTtl: 300,
+          sendLimit: 5,
+          sendTtl: 600,
+          newUserSignup: 0,
+          dailyLimit: 0,
+        },
+      },
+      {
+        key: 'app.auth.phone',
+        value: {
+          authEnable: 1,
+          sendEnable: 1,
+          verifyFigure: 6,
+          verifyTtl: 300,
+          sendLimit: 5,
+          sendTtl: 600,
+          newUserSignup: 0,
+          dailyLimit: 0,
+        },
+      },
+    ]
+
+    const capabilities = async (config?: Record<string, unknown>) => {
+      const h = createHarness({ config })
+      const result = await h.service.simulate({ capabilities: true, appSettings: otpDraft })
+      return result.samples.filter((sample) => sample.kind === 'capabilities')
+    }
+
+    const configuredOf = (
+      sample: { before: unknown; after: unknown },
+      phase: 'before' | 'after',
+    ) => {
+      const value = sample[phase] as {
+        channels: { otp: { email: { configured: boolean }; sms: { configured: boolean } } }
+      }
+      return {
+        email: value.channels.otp.email.configured,
+        sms: value.channels.otp.sms.configured,
+      }
+    }
+
+    // 无凭据：即使草稿把通道 authEnable/sendEnable 都设为 1，configured 仍必须为 false
+    const noCreds = await capabilities()
+    expect(noCreds.length).toBe(ClientTypeList.length)
+    for (const sample of noCreds) {
+      expect(configuredOf(sample, 'before')).toEqual({ email: false, sms: false })
+      expect(configuredOf(sample, 'after')).toEqual({ email: false, sms: false })
+    }
+
+    // 只配短信凭据 → 仅 sms=true；只配邮件凭据 → 仅 email=true
+    const smsOnlyConfig = {
+      'vendor.ali.OSS.id': 'sms-access-key',
+      'vendor.ali.OSS.secret': 'sms-secret',
+    }
+    for (const sample of await capabilities(smsOnlyConfig)) {
+      expect(configuredOf(sample, 'after')).toEqual({ email: false, sms: true })
+    }
+    const emailOnlyConfig = {
+      'email.host': 'smtp.example.com',
+      'email.auth.user': 'noreply@example.com',
+      'email.defaults.from.address': 'noreply@example.com',
+    }
+    for (const sample of await capabilities(emailOnlyConfig)) {
+      expect(configuredOf(sample, 'after')).toEqual({ email: true, sms: false })
+    }
+
+    // 凭据齐全 → 两个通道 configured=true
+    const fullConfig = {
+      'vendor.ali.OSS.id': 'sms-access-key',
+      'vendor.ali.OSS.secret': 'sms-secret',
+      ...emailOnlyConfig,
+    }
+    for (const sample of await capabilities(fullConfig)) {
+      expect(configuredOf(sample, 'before')).toEqual({ email: true, sms: true })
+      expect(configuredOf(sample, 'after')).toEqual({ email: true, sms: true })
+    }
+  })
+
   it('simulate 的 client-policy 基线读失败 → 受控 50301，不把默认策略当 before 继续 dry-run', async () => {
     const h = createHarness({ clientPolicyReadThrows: true })
     const error = await h.service

@@ -112,7 +112,7 @@ const VISITOR_USER = {
 }
 
 describe('mfa guard：短路腿（MFAFree / 未登录 / visitor）', () => {
-  it('app realm 原生端（miniapp）且未配置 MFA：放行（无因子通道）', async () => {
+  it('策略服务未装配（fail-closed）：app realm miniapp 未绑定 MFA → 40114（不再放行）', async () => {
     const { guard } = createGuard()
 
     await expect(
@@ -122,7 +122,7 @@ describe('mfa guard：短路腿（MFAFree / 未登录 / visitor）', () => {
           deviceId: 'device-1',
         }),
       ),
-    ).resolves.toBe(true)
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionMfaRequired)
   })
 
   it('admin realm × miniapp 且未配置 MFA：fallback 用 user.realm → 仍 40114（K7b）', async () => {
@@ -405,21 +405,19 @@ describe('mfa guard：AuthPolicyService 未装配时按 realm fail-closed', () =
     expect(error).toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
   })
 
-  it('app realm 保持基线：miniapp visitor-only 仍豁免；mobile-app 未配置 MFA 仍跳过', async () => {
+  it('缺失 AuthPolicyService 时 app realm 也 fail-closed（visitor 不豁免 / 未绑 MFA 40114）', async () => {
     const visitor = createGuard({ provider: visitorProvider() })
 
     await expect(
       visitor.guard.canActivate(
         createContext({
-          user: { ...VISITOR_USER, realm: 'app', ct: ClientType.MINIAPP },
+          user: { ...VISITOR_USER, realm: 'app', ct: ClientType.MINIAPP, mfaSetup: false },
           deviceId: 'device-1',
         }),
       ),
-    ).resolves.toBe(true)
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionMfaRequired)
     expect(visitor.mocks.getVerifiedCache).not.toHaveBeenCalled()
 
-    // 非 visitor：必须命中「app realm requireMfa=false + 非浏览器端」的 native 跳过腿，
-    // 不能靠 visitorExempt 提前返回（否则这条用例是假绿）。
     const native = createGuard({ provider: nonVisitorProvider() })
 
     await expect(
@@ -434,8 +432,128 @@ describe('mfa guard：AuthPolicyService 未装配时按 realm fail-closed', () =
           deviceId: 'device-1',
         }),
       ),
-    ).resolves.toBe(true)
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionMfaRequired)
     expect(native.mocks.getVerifiedCache).not.toHaveBeenCalled()
+  })
+
+  it('缺失 AuthPolicyService 时 app realm 已绑 MFA 但未验证 → 40115（不豁免）', async () => {
+    const visitor = createGuard({ provider: visitorProvider() })
+
+    await expect(
+      visitor.guard.canActivate(
+        createContext({
+          user: { ...VISITOR_USER, realm: 'app', ct: ClientType.MINIAPP, mfaSetup: true },
+          deviceId: 'device-1',
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
+  })
+})
+
+describe('mfa guard：app realm 的 MFA 策略边界（正常显式配置 / 读失败 / 未绑 MFA）', () => {
+  function createPolicyService(options: {
+    readFailed?: boolean
+    requireMfa?: boolean
+    requireMfaSetup?: boolean
+  }): AuthPolicyService {
+    return new AuthPolicyService(undefined, {
+      resolveWithMeta: async () => ({
+        policy: {
+          status: true,
+          requireMfa: options.requireMfa ?? false,
+          requireMfaSetup: options.requireMfaSetup ?? false,
+        },
+        readFailed: options.readFailed ?? false,
+        source: 'default' as const,
+        version: 0,
+      }),
+    } as never)
+  }
+
+  function appUser(overrides: Record<string, unknown> = {}) {
+    return {
+      ...UNVERIFIED_USER,
+      realm: 'app',
+      ct: ClientType.MINIAPP,
+      mfaSetup: false,
+      ...overrides,
+    }
+  }
+
+  it('正常策略显式 require_mfa=false / require_mfa_setup=false → 未绑 MFA 的 app 用户放行', async () => {
+    const { guard, mocks } = createGuard({
+      policy: createPolicyService({ requireMfa: false, requireMfaSetup: false }),
+    })
+
+    await expect(
+      guard.canActivate(createContext({ user: appUser(), deviceId: 'device-1' })),
+    ).resolves.toBe(true)
+    expect(mocks.getVerifiedCache).not.toHaveBeenCalled()
+  })
+
+  it('正常策略显式 require_mfa=true → 未绑 MFA 的 app 用户 40114（requireMfa 同时要求 setup）', async () => {
+    const { guard, mocks } = createGuard({
+      policy: createPolicyService({ requireMfa: true, requireMfaSetup: false }),
+    })
+
+    await expect(
+      guard.canActivate(createContext({ user: appUser(), deviceId: 'device-1' })),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionMfaRequired)
+    expect(mocks.getVerifiedCache).not.toHaveBeenCalled()
+  })
+
+  it('策略读失败 → 未绑 MFA 的 app 用户 40114（不能靠 mfaSetup=false 绕过）', async () => {
+    const { guard, mocks } = createGuard({
+      policy: createPolicyService({ readFailed: true, requireMfa: false, requireMfaSetup: false }),
+    })
+
+    await expect(
+      guard.canActivate(createContext({ user: appUser(), deviceId: 'device-1' })),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionMfaRequired)
+    expect(mocks.getVerifiedCache).not.toHaveBeenCalled()
+  })
+
+  it('策略读失败 → 已绑 MFA 但本次未验证的 app 用户 40115（走设备缓存校验）', async () => {
+    const { guard, mocks } = createGuard({
+      policy: createPolicyService({ readFailed: true, requireMfa: false, requireMfaSetup: false }),
+    })
+
+    await expect(
+      guard.canActivate(
+        createContext({ user: appUser({ mfaSetup: true }), deviceId: 'device-1' }),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionMfaVerifyFailed)
+    expect(mocks.getVerifiedCache).toHaveBeenCalledTimes(1)
+  })
+
+  it('策略读失败 → app visitor-only 不豁免（即使是 visitor，也要 MFA）', async () => {
+    const provider = {
+      getRoles: async () => ({
+        roleIds: ['role-visitor'],
+        roleNames: [Role.VISITOR],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.SWITCH,
+        currentRole: 'role-visitor',
+        currentRoleName: Role.VISITOR,
+        mfaSetup: false,
+        realm: 'app',
+      }),
+      getPermissions: async () => [],
+      getDataScope: async () => ({ mode: 'ALL', deptIds: [] }),
+    }
+    const { guard } = createGuard({
+      policy: createPolicyService({ readFailed: true, requireMfa: false, requireMfaSetup: false }),
+      provider,
+    })
+
+    await expect(
+      guard.canActivate(
+        createContext({
+          user: { ...VISITOR_USER, realm: 'app', ct: ClientType.MINIAPP, mfaSetup: false },
+          deviceId: 'device-1',
+        }),
+      ),
+    ).rejects.toBeInstanceOf(WalnutAdminExceptionMfaRequired)
   })
 })
 

@@ -19,7 +19,12 @@ interface IPolicyOptions {
       Partial<
         Pick<
           IWalnutAdminClientPolicy,
-          'requireCap' | 'requireSign' | 'requireMfa' | 'requireDevice' | 'status'
+          | 'requireCap'
+          | 'requireSign'
+          | 'requireMfa'
+          | 'requireMfaSetup'
+          | 'requireDevice'
+          | 'status'
         >
       >
     >
@@ -687,8 +692,8 @@ describe('auth policy obligations · Sign', () => {
     expect(decision.source).toBe('native-pre-auth')
   })
 
-  it('native 登录入口没有 @NativePreAuth → 仍按 admin-web 档位要求签名', async () => {
-    const { policy } = createPolicy()
+  it('native 登录入口没有 @NativePreAuth → 按声明端读 (app, miniapp) 并仍要求签名（mode=session）', async () => {
+    const { policy, resolveWithMeta } = createPolicy()
     const decision = await policy.evaluateSign({
       stage: 'pre-auth',
       subject: null,
@@ -698,7 +703,8 @@ describe('auth policy obligations · Sign', () => {
     })
 
     expect(decision.requireSign).toBe(true)
-    expect(decision.mode).toBe('anonymous')
+    expect(decision.mode).toBe('session')
+    expect(resolveWithMeta).toHaveBeenCalledWith('app', ClientType.MINIAPP)
   })
 
   it('登录后 native 仍要 signKey（mode=session）', async () => {
@@ -782,6 +788,184 @@ describe('auth policy obligations · Sign', () => {
         isPostman: false,
       }),
     ).resolves.toMatchObject({ requireSign: false, reason: 'endpoint_free' })
+  })
+})
+
+// F-05：pre-auth Sign/Device 按声明端读策略（批次编号留在注释，标题只描述行为）。
+describe('auth policy obligations · pre-auth Sign/Device 按声明端读策略', () => {
+  const invalidDeclaration = {
+    clientType: null,
+    raw: 'bogus-client',
+    source: 'header' as const,
+    valid: false,
+  }
+
+  it('sign pre-auth：声明 miniapp 读 (app, miniapp)，不读 admin-web 行', async () => {
+    const { policy, resolveWithMeta } = createPolicy({
+      overrides: { 'admin:admin-web': { requireSign: false } },
+    })
+
+    const decision = await policy.evaluateSign({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.MINIAPP),
+      endpoint: { signFree: false, nativePreAuth: false },
+      isPostman: false,
+    })
+
+    expect(decision.requireSign).toBe(true)
+    expect(decision.mode).toBe('session')
+    expect(resolveWithMeta).toHaveBeenCalledWith('app', ClientType.MINIAPP)
+    expect(resolveWithMeta).not.toHaveBeenCalledWith('admin', ClientType.ADMIN_WEB)
+  })
+
+  it('device pre-auth：声明 mobile-app 读 (app, mobile-app)，不读 admin-web 行', async () => {
+    const { policy, resolveWithMeta } = createPolicy({
+      overrides: { 'admin:admin-web': { requireDevice: false } },
+    })
+
+    const decision = await policy.evaluateDevice({
+      stage: 'pre-auth',
+      subject: null,
+      declaration: declaration(ClientType.MOBILE_APP),
+      endpoint: { deviceFree: false },
+    })
+
+    expect(decision.requireDevice).toBe(true)
+    expect(resolveWithMeta).toHaveBeenCalledWith('app', ClientType.MOBILE_APP)
+    expect(resolveWithMeta).not.toHaveBeenCalledWith('admin', ClientType.ADMIN_WEB)
+  })
+
+  it('声明 admin-desktop → 读 (admin, admin-desktop)，不借用 admin-web 行', async () => {
+    const { policy, resolveWithMeta } = createPolicy({
+      overrides: {
+        'admin:admin-web': { requireSign: false, requireDevice: false },
+        'admin:admin-desktop': { requireSign: true, requireDevice: true },
+      },
+    })
+
+    await expect(
+      policy.evaluateSign({
+        stage: 'pre-auth',
+        subject: null,
+        declaration: declaration(ClientType.ADMIN_DESKTOP),
+        endpoint: { signFree: false, nativePreAuth: false },
+        isPostman: false,
+      }),
+    ).resolves.toMatchObject({ requireSign: true, mode: 'anonymous' })
+
+    await expect(
+      policy.evaluateDevice({
+        stage: 'pre-auth',
+        subject: null,
+        declaration: declaration(ClientType.ADMIN_DESKTOP),
+        endpoint: { deviceFree: false },
+      }),
+    ).resolves.toMatchObject({ requireDevice: true })
+
+    expect(resolveWithMeta).toHaveBeenCalledWith('admin', ClientType.ADMIN_DESKTOP)
+    expect(resolveWithMeta).not.toHaveBeenCalledWith('admin', ClientType.ADMIN_WEB)
+  })
+
+  it('未声明 / 声明缺失 → 回落最严 (admin, admin-web)', async () => {
+    for (const missing of [null, declaration(null)]) {
+      const { policy, resolveWithMeta } = createPolicy()
+
+      await expect(
+        policy.evaluateSign({
+          stage: 'pre-auth',
+          subject: null,
+          declaration: missing,
+          endpoint: { signFree: false, nativePreAuth: false },
+          isPostman: false,
+        }),
+      ).resolves.toMatchObject({ requireSign: true, mode: 'anonymous' })
+      await expect(
+        policy.evaluateDevice({
+          stage: 'pre-auth',
+          subject: null,
+          declaration: missing,
+          endpoint: { deviceFree: false },
+        }),
+      ).resolves.toMatchObject({ requireDevice: true })
+
+      expect(resolveWithMeta).toHaveBeenCalledWith('admin', ClientType.ADMIN_WEB)
+      expect(resolveWithMeta).not.toHaveBeenCalledWith('app', ClientType.MINIAPP)
+    }
+  })
+
+  it('非法声明（valid=false）→ 回落最严 (admin, admin-web)，不按 raw 串选端', async () => {
+    const { policy, resolveWithMeta } = createPolicy()
+    const forgedInvalid = { ...invalidDeclaration, raw: 'miniapp' }
+
+    await expect(
+      policy.evaluateSign({
+        stage: 'pre-auth',
+        subject: null,
+        declaration: forgedInvalid,
+        endpoint: { signFree: false, nativePreAuth: false },
+        isPostman: false,
+      }),
+    ).resolves.toMatchObject({ requireSign: true, mode: 'anonymous' })
+    await expect(
+      policy.evaluateDevice({
+        stage: 'pre-auth',
+        subject: null,
+        declaration: forgedInvalid,
+        endpoint: { deviceFree: false },
+      }),
+    ).resolves.toMatchObject({ requireDevice: true })
+
+    expect(resolveWithMeta).toHaveBeenCalledWith('admin', ClientType.ADMIN_WEB)
+    expect(resolveWithMeta).not.toHaveBeenCalledWith('app', ClientType.MINIAPP)
+  })
+
+  it('伪造声明选到停用端 / 读取失败端 → 仍要求 Sign 与 Device（不降档）', async () => {
+    const disabled = createPolicy({
+      overrides: {
+        'app:miniapp': { status: false },
+        'app:mobile-app': { status: false },
+      },
+    })
+
+    for (const forged of [ClientType.MINIAPP, ClientType.MOBILE_APP]) {
+      await expect(
+        disabled.policy.evaluateSign({
+          stage: 'pre-auth',
+          subject: null,
+          declaration: declaration(forged),
+          endpoint: { signFree: false, nativePreAuth: false },
+          isPostman: false,
+        }),
+      ).resolves.toMatchObject({ requireSign: true })
+      await expect(
+        disabled.policy.evaluateDevice({
+          stage: 'pre-auth',
+          subject: null,
+          declaration: declaration(forged),
+          endpoint: { deviceFree: false },
+        }),
+      ).resolves.toMatchObject({ requireDevice: true })
+    }
+
+    const failing = createPolicy({ readFailedByKey: { 'app:miniapp': true } })
+    await expect(
+      failing.policy.evaluateSign({
+        stage: 'pre-auth',
+        subject: null,
+        declaration: declaration(ClientType.MINIAPP),
+        endpoint: { signFree: false, nativePreAuth: false },
+        isPostman: false,
+      }),
+    ).resolves.toMatchObject({ requireSign: true, source: 'client-policy' })
+    await expect(
+      failing.policy.evaluateDevice({
+        stage: 'pre-auth',
+        subject: null,
+        declaration: declaration(ClientType.MINIAPP),
+        endpoint: { deviceFree: false },
+      }),
+    ).resolves.toMatchObject({ requireDevice: true })
   })
 })
 
@@ -897,7 +1081,7 @@ describe('auth policy obligations · MFA（effective 集合）', () => {
     expect(decision.visitorExempt).toBe(true)
   })
 
-  it('策略读失败 → app realm（miniapp）保持既有基线（不因策略抖动新增 MFA）', async () => {
+  it('策略读失败 → app realm（miniapp）fail-closed：要求 MFA + setup，visitor 不豁免', async () => {
     const { policy } = createPolicy({ readFailed: true })
     const decision = await policy.evaluateMfa({
       subject: { realm: 'app', clientType: ClientType.MINIAPP },
@@ -905,7 +1089,54 @@ describe('auth policy obligations · MFA（effective 集合）', () => {
       endpoint: { mfaFree: false },
     })
 
+    expect(decision.requireMfa).toBe(true)
+    // 未绑 MFA 的 app 用户不能在读失败窗口穿过 MfaGuard：requireMfaSetup 必须为 true
+    expect(decision.requireMfaSetup).toBe(true)
+    expect(decision.visitorExempt).toBe(false)
+    expect(decision.obligations).toEqual([{ type: 'mfa' }])
+  })
+
+  it('策略读失败 → app realm 非 visitor（mobile-app）同样要求 MFA + setup', async () => {
+    const { policy } = createPolicy({ readFailed: true })
+    const decision = await policy.evaluateMfa({
+      subject: { realm: 'app', clientType: ClientType.MOBILE_APP },
+      effectiveRoleNames: [Role.ADMIN],
+      endpoint: { mfaFree: false },
+    })
+
+    expect(decision.requireMfa).toBe(true)
+    expect(decision.requireMfaSetup).toBe(true)
+    expect(decision.visitorExempt).toBe(false)
+  })
+
+  it('app realm 正常策略显式 require_mfa=false → 按配置不要求 MFA / setup', async () => {
+    const { policy } = createPolicy({
+      overrides: { 'app:miniapp': { requireMfa: false, requireMfaSetup: false } },
+    })
+    const decision = await policy.evaluateMfa({
+      subject: { realm: 'app', clientType: ClientType.MINIAPP },
+      effectiveRoleNames: [Role.VISITOR],
+      endpoint: { mfaFree: false },
+    })
+
     expect(decision.requireMfa).toBe(false)
+    expect(decision.requireMfaSetup).toBe(false)
+    expect(decision.visitorExempt).toBe(true)
+  })
+
+  it('app realm 正常策略显式 require_mfa=true → 即使行内 require_mfa_setup=false 也要求 setup', async () => {
+    const { policy } = createPolicy({
+      overrides: { 'app:miniapp': { requireMfa: true, requireMfaSetup: false } },
+    })
+    const decision = await policy.evaluateMfa({
+      subject: { realm: 'app', clientType: ClientType.MINIAPP },
+      effectiveRoleNames: [Role.VISITOR],
+      endpoint: { mfaFree: false },
+    })
+
+    expect(decision.requireMfa).toBe(true)
+    expect(decision.requireMfaSetup).toBe(true)
+    expect(decision.visitorExempt).toBe(false)
   })
 
   it('@MFAFree 与匿名两端都不受 fail-closed 影响', async () => {

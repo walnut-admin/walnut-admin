@@ -69,6 +69,7 @@ import {
   Realm,
   RealmList,
 } from '@walnut/contract'
+import { OtpType } from '@walnut/contract/identity'
 import {
   resolveAuthCapabilities,
   resolveLoginEntry,
@@ -82,6 +83,7 @@ import { AuthAuditService, WalnutAdminAuthAuditEvent } from '../audit/auth-audit
 import { AuthClientPolicyAdminService } from '../client/client-policy-admin.service'
 import { AuthClientPolicyService } from '../client/client-policy.service'
 import { validateClientPolicyCandidate } from '../client/client-policy.validation'
+import { isOtpProviderConfigured } from '../otp/otp-provider.config'
 import { PolicyCenterRuntimeCache } from './policy-center-runtime.cache'
 import {
   AUTH_OBSERVATION_THRESHOLD_DEFAULTS,
@@ -2183,12 +2185,19 @@ export class PolicyCenterService implements OnModuleDestroy {
     }
 
     if (input.capabilities === true) {
+      // F-06：`configured` 与真实 `/auth/capabilities` 同源（AppAuthCapabilitiesService →
+      // isOtpProviderConfigured）；缺凭据 / 未注入 ConfigService 时一律 false，不写死 true。
+      const otpConfigured = {
+        email: isOtpProviderConfigured(this.configService, OtpType.EMAIL),
+        sms: isOtpProviderConfigured(this.configService, OtpType.SMS),
+      }
       const beforeSettings = buildCapabilitiesSettings(
         new Map(effectiveBefore.items.map((item) => [item.key, item.value])),
+        otpConfigured,
       )
       const afterValues = new Map(effectiveBefore.items.map((item) => [item.key, item.value]))
       for (const [key, value] of draftAppSettings) afterValues.set(key, value)
-      const afterSettings = buildCapabilitiesSettings(afterValues)
+      const afterSettings = buildCapabilitiesSettings(afterValues, otpConfigured)
       for (const clientType of ClientTypeList) {
         const before = resolveCapabilitiesSafe(clientType, beforeSettings, basePolicies)
         const after = resolveCapabilitiesSafe(clientType, afterSettings, draftPolicies)
@@ -2411,6 +2420,7 @@ function toFlag(value: unknown): boolean {
 
 function buildCapabilitiesSettings(
   values: ReadonlyMap<string, unknown>,
+  otpConfigured: { email: boolean; sms: boolean },
 ): IWalnutAdminAuthCapabilitiesSettings {
   const read = (key: string) => {
     const value = values.get(key)
@@ -2430,13 +2440,13 @@ function buildCapabilitiesSettings(
       email: {
         enabled: toFlag(email.authEnable),
         sendEnabled: toFlag(email.sendEnable),
-        configured: true,
+        configured: otpConfigured.email,
         newUserSignup: toFlag(email.newUserSignup),
       },
       sms: {
         enabled: toFlag(sms.authEnable),
         sendEnabled: toFlag(sms.sendEnable),
-        configured: true,
+        configured: otpConfigured.sms,
         newUserSignup: toFlag(sms.newUserSignup),
       },
     },

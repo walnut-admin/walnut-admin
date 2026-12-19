@@ -1110,6 +1110,20 @@ export class AuthRefreshSharedService {
     const rowClientType = record.clientType ?? 'admin-web'
     const rowRealm = record.realm ?? 'admin'
     const requestClientType = options?.clientType
+
+    // F-04：端策略读失败必须受控 40122，不能回落内置默认（status=true）继续轮换。
+    // 在读 shareToken / 一致性之前判断：共享读腿失败同样 40122，不把读失败误报成 40121。
+    // 读失败结果不写 60s 缓存（BE-15），恢复后首个成功读取即恢复轮换。
+    const policyMeta = await this.clientPolicyService.resolveWithMeta(rowRealm, rowClientType)
+    if (policyMeta.readFailed) {
+      this.logger.warn(
+        `Refresh denied: client policy read failed ` +
+          `(jti=${digestLogIdentifier(record.jti)}, realm=${rowRealm}, client=${rowClientType})`,
+      )
+      throw new WalnutAdminExceptionClientNotAllowed()
+    }
+    const policy = policyMeta.policy
+
     const shareAllowed =
       requestClientType !== undefined && requestClientType !== rowClientType
         ? await this.clientPolicyService.isShareTokenAllowed(rowRealm, rowClientType)
@@ -1131,7 +1145,6 @@ export class AuthRefreshSharedService {
       throw new WalnutAdminExceptionClientMismatch()
     }
 
-    const policy = await this.clientPolicyService.resolve(rowRealm, rowClientType)
     if (!policy.status) {
       throw new WalnutAdminExceptionClientNotAllowed()
     }

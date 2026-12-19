@@ -51,7 +51,12 @@ function createController(options: { session?: Record<string, unknown> | null } 
     { isVersionCurrent, getLiveSnapshot } as unknown as AppTechCacheAuthzService,
     {
       isShareTokenAllowed: async () => false,
-      resolve: async () => ({ status: true }),
+      resolveWithMeta: async () => ({
+        policy: { status: true },
+        readFailed: false,
+        source: 'default' as const,
+        version: 0,
+      }),
     } as unknown as AuthClientPolicyService,
     new AuthPolicyService(),
   )

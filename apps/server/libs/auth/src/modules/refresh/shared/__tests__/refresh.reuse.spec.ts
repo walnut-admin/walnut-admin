@@ -65,6 +65,7 @@ function makeService(
     graceSeconds?: number
     shareToken?: boolean
     policyStatus?: boolean
+    policyReadFailed?: boolean
     policyRequireCap?: boolean
     activeRows?: AuthRefreshTokenEntity[]
     metrics?: AuthMetricsService
@@ -155,10 +156,18 @@ function makeService(
   }
   const clientPolicyService = {
     getReuseGraceSeconds: () => options.graceSeconds ?? 10,
-    isShareTokenAllowed: async () => options.shareToken === true,
-    resolve: async () => ({
-      status: options.policyStatus ?? true,
-      requireCap: options.policyRequireCap ?? false,
+    isShareTokenAllowed: async () => {
+      calls.push({ method: 'isShareTokenAllowed', args: [] })
+      return options.shareToken === true
+    },
+    resolveWithMeta: async () => ({
+      policy: {
+        status: options.policyStatus ?? true,
+        requireCap: options.policyRequireCap ?? false,
+      },
+      readFailed: options.policyReadFailed ?? false,
+      source: 'default' as const,
+      version: 0,
     }),
     resolveAbsoluteTtlSeconds: async () => 3600,
   }
@@ -610,6 +619,50 @@ describe('authRefreshSharedService.getNewAccessToken：端策略停用', () => {
   })
 })
 
+describe('authRefreshSharedService.getNewAccessToken：端策略读失败 fail-closed', () => {
+  it('readFailed=true → 40122，不回落默认 status=true，不轮换 / 不撤销 / 不建新行', async () => {
+    const { service, updates, saves, creates } = makeService({
+      record: row(),
+      policyReadFailed: true,
+      policyStatus: true,
+    })
+
+    try {
+      await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager)
+      throw new Error('expected throw')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
+    }
+
+    expect(updates).toEqual([])
+    expect(saves).toEqual([])
+    expect(creates).toEqual([])
+  })
+
+  it('请求 clientType 与行不一致 + readFailed=true → 40122（不是 40121），shareToken 读腿不参与', async () => {
+    const { service, saves, creates, calls } = makeService({
+      record: row({ clientType: 'admin-web' }),
+      shareToken: true,
+      policyReadFailed: true,
+    })
+
+    try {
+      await service.getNewAccessToken('jti-old', DEVICE_ID, SESSION_HEX, {} as EntityManager, {
+        clientType: 'admin-desktop',
+      })
+      throw new Error('expected throw')
+    } catch (error) {
+      expect(error).toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+      expect(codeOf(error)).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED)
+    }
+
+    expect(calls.some((call) => call.method === 'isShareTokenAllowed')).toBe(false)
+    expect(saves).toEqual([])
+    expect(creates).toEqual([])
+  })
+})
+
 /**
  * 墓碑语义（6）：撤销原因必须能从 40102 的 `meta.revokeReason` 区分
  * （replace / kick / 设备封禁 / 改密），否则客户端无法区分「过期」与「被顶/被踢」。
@@ -761,7 +814,12 @@ describe('authRefreshSharedService：reuse detection 撤销范围跨端', () => 
       {
         getReuseGraceSeconds: () => 10,
         isShareTokenAllowed: async () => false,
-        resolve: async () => ({ status: true }),
+        resolveWithMeta: async () => ({
+          policy: { status: true },
+          readFailed: false,
+          source: 'default' as const,
+          version: 0,
+        }),
         resolveAbsoluteTtlSeconds: async () => 3600,
       } as never,
       { emit: () => undefined } as never,

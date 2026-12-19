@@ -23,6 +23,7 @@ import {
   isWalnutAdminLoginChannel,
   isWalnutAdminRealm,
   LOGIN_CHANNEL_POLICY,
+  Realm,
   REALM_POLICY,
   REGISTRATION_POLICY,
   resolveAllowedLoginChannelsForClient,
@@ -376,7 +377,11 @@ function failureModeOf(realm: IWalnutAdminRealm): IWalnutAdminRealmPolicyFailure
 function failureRequiresMfa(realm: IWalnutAdminRealm): boolean {
   const realmPolicy = REALM_POLICY[realm]
   if (realmPolicy === undefined) return true
-  return realmPolicy.policyFailureMode === 'strict' ? true : realmPolicy.securityFloor.requireMfa
+  if (realmPolicy.policyFailureMode === 'strict') return true
+  // AUTH-SEC-03：MFA 读失败一律 fail-closed。app realm 已具备 MFA 通道，
+  // “app 无 MFA 通道 ⇒ 读失败回落 requireMfa=false”的旧前提已过时；floor
+  // 只继续约束 Sign / Device 等非 MFA 义务的最低要求。
+  return realm === Realm.APP || realmPolicy.securityFloor.requireMfa
 }
 
 /**
@@ -391,9 +396,9 @@ export function resolveMfaSetupRequiredByPolicy(policy: {
 }
 
 /**
- * MFA 义务：strict 域读失败 / status=false 要求 MFA；floor 域按安全下限。
- * requireMfaSetup = 策略字段（或 realm 默认）OR requireMfa；
- * visitor 豁免仅在 requireMfa=false 且 effective 集合恰为 visitor（null 不豁免）。
+ * MFA 义务：读失败时所有 realm（含 app）要求 MFA 且 requireMfaSetup=true
+ * （否则 MfaGuard 会因未绑 MFA 且不要求 setup 而放行）；visitor 仅在
+ * requireMfa=false 且 effective 恰为 visitor 时豁免；status=false 按 failure mode。
  */
 export function resolveMfaDecision(input: {
   realm: IWalnutAdminRealm
@@ -427,7 +432,9 @@ export function resolveMfaDecision(input: {
 
   const requireMfaSetup =
     policyUnavailable || policyDisabled
-      ? (realmPolicy?.mfaSetupRequired ?? true)
+      ? // 读失败/停用回落时也必须把“要求 MFA”翻译成“未绑 MFA 即 40114”：
+        // app realm 的 mfaSetupRequired 默认 false，不能让它抵消 requireMfa=true。
+        requireMfa || (realmPolicy?.mfaSetupRequired ?? true)
       : snapshotMfaSetupRequired(snapshot, realm) || requireMfa
 
   const visitorExempt =

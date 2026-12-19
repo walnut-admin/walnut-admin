@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import process from 'node:process'
 import { DataSource } from 'typeorm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { RefreshTokenActiveExpiredIndex2026121900000 } from '../../../migrations/20261219-RefreshTokenActiveExpiredIndex'
 import { AuthWechatMiniapp1793490000000 } from '../../../migrations/1793490000000-AuthWechatMiniapp'
 import { PolicyCenter1793610000000 } from '../../../migrations/1793610000000-PolicyCenter'
 import { PolicyCenterBackfill1793630000000 } from '../../../migrations/1793630000000-PolicyCenterBackfill'
@@ -539,7 +540,8 @@ describe('179363 Policy Center legacy app_setting 回填（真实 PG，事务回
         [...subset],
       ])
       const rows: Array<[string, string, string]> = [
-        // 空数组违反 osWhiteList minItems=1 → failClosedValue []
+        // 空白名单：179363（冻结）按 minItems=1 判非法 → 持久化 failClosedValue []（语义仍 = 全部拒绝）；
+        // registry F-06 已把 minItems 改为 0，空数组本身合法。
         ['app.global.osWhiteList', '[]', 'global'],
         // 空对象 → 全部门控 0，调参 default
         ['app.auth.email', '{}', 'auth'],
@@ -587,6 +589,57 @@ describe('179363 Policy Center legacy app_setting 回填（真实 PG，事务回
         loginLimit: 20,
         loginTtl: 60,
       })
+    })
+  })
+})
+
+describe('20261219 refresh token 未撤销过期部分索引（真实 PG，事务回滚）', () => {
+  const INDEX_NAME = 'idx_rt_active_expired'
+
+  async function indexDef(name: string): Promise<string | null> {
+    const rows = (await runner.query(
+      `SELECT pg_get_indexdef(indexrelid) AS def
+         FROM pg_index
+        WHERE indexrelid = to_regclass($1)`,
+      [`public.${name}`],
+    )) as Array<{ def: string | null }>
+    return rows[0]?.def ?? null
+  }
+
+  it('新库迁移后部分索引存在且只收 revoked=false；既有普通 idx_rt_expired 保留', async () => {
+    await withTransaction(async () => {
+      const def = await indexDef(INDEX_NAME)
+      expect(def).not.toBeNull()
+      expect(def).toContain('ON public.auth_refresh_token USING btree (expired_at)')
+      expect(def).toContain('WHERE (revoked = false)')
+      expect(await indexDef('idx_rt_expired')).not.toBeNull()
+    })
+  })
+
+  it('down 删除 → down 幂等 → up 重建 → up 幂等；过期清理查询命中部分索引', async () => {
+    await withTransaction(async () => {
+      const migration = new RefreshTokenActiveExpiredIndex2026121900000()
+
+      await migration.down(runner)
+      expect(await indexDef(INDEX_NAME)).toBeNull()
+      expect(await indexDef('idx_rt_expired')).not.toBeNull()
+      await expect(migration.down(runner)).resolves.toBeUndefined()
+
+      await migration.up(runner)
+      await migration.up(runner)
+      expect(await indexDef(INDEX_NAME)).toContain('WHERE (revoked = false)')
+
+      // 与 refresh.repo.service 的过期清理 SQL 同形：revoked=false + expired_at<now() + ORDER BY expired_at。
+      // 小样本表默认会选 seqscan，这里按事务局部关闭 seqscan 以验证索引本身可用。
+      await runner.query('SET LOCAL enable_seqscan = off')
+      const plan: unknown = await runner.query(
+        `EXPLAIN (FORMAT JSON)
+         SELECT id FROM auth_refresh_token
+          WHERE revoked = false AND expired_at < now()
+          ORDER BY expired_at
+          LIMIT 1000`,
+      )
+      expect(JSON.stringify(plan)).toContain(INDEX_NAME)
     })
   })
 })

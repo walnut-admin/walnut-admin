@@ -62,6 +62,7 @@ function createStrategy(
     sessionHash?: boolean
     session?: { realm?: string; clientType?: string }
     policyStatus?: boolean
+    policyReadFailed?: boolean
     authz?: Partial<IAuthzStub>
     metrics?: AuthMetricsService
   } = {},
@@ -93,9 +94,14 @@ function createStrategy(
       authzService as never,
       {
         isShareTokenAllowed: async () => false,
-        resolve: async (realm: string, clientType: string) => {
+        resolveWithMeta: async (realm: string, clientType: string) => {
           policyChecks.push(`${realm}:${clientType}`)
-          return { status: options.policyStatus ?? true }
+          return {
+            policy: { status: options.policyStatus ?? true },
+            readFailed: options.policyReadFailed ?? false,
+            source: 'default' as const,
+            version: 0,
+          }
         },
       } as never,
       new AuthPolicyService(),
@@ -349,6 +355,30 @@ describe('jwt-access.strategy：端策略停用作用于已签发 AT', () => {
     })
 
     expect(outcome.kind).toBe('success')
+  })
+
+  it('端策略读失败（readFailed=true）→ 40122，不回落默认策略放行', async () => {
+    const { strategy, policyChecks } = createStrategy({
+      sessionHash: true,
+      session: { realm: 'admin', clientType: 'admin-desktop' },
+      policyStatus: true,
+      policyReadFailed: true,
+    })
+
+    const outcome = await authenticate(strategy, {
+      ...BASE_PAYLOAD,
+      realm: 'admin',
+      ct: 'admin-desktop',
+    })
+
+    expect(outcome.kind).toBe('error')
+    expect(outcome.payload).toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+    const errCode = (
+      outcome.payload as { getResponse?: () => { errCode?: number } }
+    )?.getResponse?.().errCode
+    expect(errCode).toBe(40122)
+    // 仍按会话记录（服务端权威值）读策略
+    expect(policyChecks).toEqual(['admin:admin-desktop'])
   })
 })
 

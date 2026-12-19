@@ -360,6 +360,29 @@ function deny(
 }
 
 /**
+ * pre-auth 义务（Sign / Device）的「按声明端读策略」目标（F-05）：已声明且合法 → 该端自身
+ * `(realm, clientType)`；未声明 / 非法声明 → 最严兜底 `(admin, admin-web)`。
+ * 声明只是客户端自报（不是身份）：启用端由 validation 强制 requireDevice+requireSign，
+ * 停用端 resolver 恒要求、读失败 fail-closed，因此伪造声明不能降档。
+ */
+function resolvePreAuthPolicyTarget(declaration: IWalnutAdminAuthDeclarationFacts | null): {
+  realm: IWalnutAdminRealm
+  clientType: IWalnutAdminClientType
+} {
+  const declaredClientType = declaration?.clientType ?? null
+
+  if (
+    declaration?.valid !== true ||
+    declaredClientType === null ||
+    !isWalnutAdminClientType(declaredClientType)
+  ) {
+    return { realm: Realm.ADMIN, clientType: DefaultClientType }
+  }
+
+  return { realm: getRealmByClientType(declaredClientType), clientType: declaredClientType }
+}
+
+/**
  * 准入 PDP（Policy Decision Point）。
  * 只做 realm / clientType / 声明合法性 / 端策略 status 决策，不验证 JWT / 会话 / av；
  * 不 import guards（依赖只能 guards → auth），RealmGuard 与刷新入口共用本 service。
@@ -976,9 +999,13 @@ export class AuthPolicyService {
       return this.signDecision(false, 'native-pre-auth', 'native_pre_auth')
     }
 
+    // F-05：post-auth 以 AT 的 `(realm, ct)` 为权威；pre-auth 没有账号域，按声明端读
+    // 自身策略（未声明 / 非法声明 → `(admin, admin-web)` 最严兜底），不再固定借 admin-web 行。
+    const preAuthTarget =
+      input.stage === 'pre-auth' ? resolvePreAuthPolicyTarget(input.declaration) : null
     const subject = input.stage === 'post-auth' ? input.subject : null
-    const clientType = subject?.clientType ?? DefaultClientType
-    const realm = subject?.realm ?? Realm.ADMIN
+    const clientType = subject?.clientType ?? preAuthTarget?.clientType ?? DefaultClientType
+    const realm = subject?.realm ?? preAuthTarget?.realm ?? Realm.ADMIN
     const meta = await this.readPolicyMeta(realm, clientType)
     const signMode = resolveSignChannelMode(clientType)
     const obligation = resolveObligationDecision({
@@ -1008,9 +1035,8 @@ export class AuthPolicyService {
   }
 
   /**
-   * MFA 义务：visitor 豁免只看 effective 集合恰为 visitor（null = memo 失败，不豁免）。
-   * admin realm 在策略不可用（readFailed / meta=null / status=false）时 fail-closed：
-   * 一律要求 MFA 且不允许 visitor 豁免；app realm 无 MFA 通道，保持既有基线。
+   * MFA 义务：visitor 豁免只看 effective 集合恰为 visitor（null = memo 失败）。
+   * 策略不可用（含 app 读失败/未装配）一律要求 MFA + setup 且不豁免；status=false 按 failure mode。
    * LINK: auth-kernel-refactor-plan §1.5.3
    */
   async evaluateMfa(input: IWalnutAdminAuthMfaPolicyInput): Promise<IWalnutAdminAuthMfaDecision> {
@@ -1048,9 +1074,13 @@ export class AuthPolicyService {
       return this.deviceDecision(false, 'endpoint_free')
     }
 
+    // F-05：pre-auth 按声明端读自身策略（未声明 / 非法声明 → `(admin, admin-web)` 最严兜底）；
+    // post-auth 仍以 AT 的 `(realm, ct)` 为准。
+    const preAuthTarget =
+      input.stage === 'pre-auth' ? resolvePreAuthPolicyTarget(input.declaration) : null
     const subject = input.stage === 'post-auth' ? input.subject : null
-    const clientType = subject?.clientType ?? DefaultClientType
-    const realm = subject?.realm ?? Realm.ADMIN
+    const clientType = subject?.clientType ?? preAuthTarget?.clientType ?? DefaultClientType
+    const realm = subject?.realm ?? preAuthTarget?.realm ?? Realm.ADMIN
     const meta = await this.readPolicyMeta(realm, clientType)
     const obligation = resolveObligationDecision({
       realm,

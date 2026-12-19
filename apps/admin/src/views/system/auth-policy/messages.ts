@@ -248,6 +248,11 @@ export const POLICY_TEXTS = {
     '策略状态未变化',
     'Policy status is unchanged',
   ],
+  validationRequireDeviceSignLocked: [
+    'sys.authPolicy.validation.requireDeviceSignLocked',
+    '启用端必须保持设备证明与请求签名开启（不可关闭）；如需关闭请先停用该端。',
+    'Enabled clients must keep device proof and request signature on; disable the client first to turn them off.',
+  ],
   ttlDay: ['sys.authPolicy.ttl.day', '{count} 天', '{count} day(s)'],
   ttlHour: ['sys.authPolicy.ttl.hour', '{count} 小时', '{count} hour(s)'],
   ttlMinute: ['sys.authPolicy.ttl.minute', '{count} 分', '{count} minute(s)'],

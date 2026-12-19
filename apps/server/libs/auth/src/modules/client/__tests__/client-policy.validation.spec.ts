@@ -1,5 +1,11 @@
 import type { IWalnutAdminClientPolicy } from '@walnut/contract'
-import { ClientType, createDefaultClientPolicy, LoginChannel } from '@walnut/contract'
+import {
+  ClientType,
+  ClientTypeList,
+  createDefaultClientPolicy,
+  LoginChannel,
+  RealmList,
+} from '@walnut/contract'
 import { describe, expect, it } from 'vitest'
 import { validateClientPolicyCandidate } from '../client-policy.validation'
 
@@ -60,6 +66,27 @@ describe('validateClientPolicyCandidate：单字段边界', () => {
         candidate({ status: false, requireDevice: false, requireSign: false }),
       ),
     ).toEqual([])
+  })
+
+  // F-05 安全下限：启用端不允许通过任何 realm × clientType 组合降级 device/sign。
+  it('所有 realm × clientType：status=true 均拒写 requireDevice=false / requireSign=false', () => {
+    for (const realm of RealmList) {
+      for (const clientType of ClientTypeList) {
+        const active = { ...createDefaultClientPolicy(realm, clientType), status: true }
+
+        const deviceIssues = validateClientPolicyCandidate({ ...active, requireDevice: false })
+        expect(
+          deviceIssues.some((issue) => issue.field === 'requireDevice'),
+          `${realm}:${clientType} requireDevice`,
+        ).toBe(true)
+
+        const signIssues = validateClientPolicyCandidate({ ...active, requireSign: false })
+        expect(
+          signIssues.some((issue) => issue.field === 'requireSign'),
+          `${realm}:${clientType} requireSign`,
+        ).toBe(true)
+      }
+    }
   })
 
   it('admin 原生载体 status=true 时 requireMfa=false → issue；admin-web / 停用端豁免', () => {

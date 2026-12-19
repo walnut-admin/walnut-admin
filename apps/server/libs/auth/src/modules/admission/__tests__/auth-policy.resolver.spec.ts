@@ -405,11 +405,10 @@ describe('resolver · MFA floor / visitor / require_mfa_setup / failure mode', (
     }
   })
 
-  it('app floor：读失败 / status=false 保持基线（requireMfa=false；visitor 可豁免）', () => {
+  it('app floor：读失败 / 未装配 → MFA fail-closed（requireMfa + requireMfaSetup，visitor 不豁免）', () => {
     for (const policy of [
       null,
       policyInput(Realm.APP, ClientType.MINIAPP, {}, true),
-      policyInput(Realm.APP, ClientType.MINIAPP, { status: false }),
     ]) {
       const decision = resolveMfaDecision({
         realm: Realm.APP,
@@ -417,11 +416,43 @@ describe('resolver · MFA floor / visitor / require_mfa_setup / failure mode', (
         effectiveRoleNames: visitor,
         policy,
       })
-      expect(decision.requireMfa).toBe(false)
-      expect(decision.requireMfaSetup).toBe(false)
-      expect(decision.visitorExempt).toBe(true)
+      expect(decision.requireMfa).toBe(true)
+      // 未绑 MFA 的 app 用户必须被 40114 拦住（不能只靠 requireMfa=true）
+      expect(decision.requireMfaSetup).toBe(true)
+      expect(decision.visitorExempt).toBe(false)
       expect(decision.failureMode).toBe('floor')
     }
+  })
+
+  it('app floor：status=false 维持非读失败基线（requireMfa=false；visitor 可豁免）', () => {
+    const decision = resolveMfaDecision({
+      realm: Realm.APP,
+      clientType: ClientType.MINIAPP,
+      effectiveRoleNames: visitor,
+      policy: policyInput(Realm.APP, ClientType.MINIAPP, { status: false }),
+    })
+    expect(decision.requireMfa).toBe(false)
+    expect(decision.requireMfaSetup).toBe(false)
+    expect(decision.visitorExempt).toBe(true)
+    expect(decision.failureMode).toBe('floor')
+  })
+
+  it('app 正常策略 require_mfa=false → 按显式配置（不要求 MFA / setup）', () => {
+    const decision = resolveMfaDecision({
+      realm: Realm.APP,
+      clientType: ClientType.MINIAPP,
+      effectiveRoleNames: ['admin'],
+      policy: policyInput(Realm.APP, ClientType.MINIAPP, {
+        requireMfa: false,
+        requireMfaSetup: false,
+      }),
+    })
+    expect(decision).toMatchObject({
+      requireMfa: false,
+      requireMfaSetup: false,
+      visitorExempt: false,
+      policyUnavailable: false,
+    })
   })
 
   it('require_mfa_setup 端级覆盖：app 行显式 true → 未绑定会被拦；app require_mfa=true 同样要求 setup', () => {

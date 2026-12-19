@@ -328,6 +328,49 @@ describe('policy center registry / catalog', () => {
     ).toBeGreaterThan(0)
   })
 
+  // F-06：所有策略族的 failClosedValue 必须通过自身 schema（含白名单空数组 = 全部拒绝）。
+  it('所有策略族的 failClosedValue 都通过自身 schema 校验（normalizeFamilyValue(...).ok）', () => {
+    for (const family of POLICY_FAMILIES) {
+      const normalized = normalizeFamilyValue(family, family.failClosedValue)
+      const detail = normalized.issues.map((issue) => `${issue.path}: ${issue.message}`).join('; ')
+      expect(normalized.ok, `${family.descriptor.key} failClosedValue schema: ${detail}`).toBe(true)
+    }
+
+    // 追加一道更严格的直接 schema 校验：除 3 个只读不变量族外，failClosedValue 必须逐字段通过。
+    // 这 3 族的 schema 是「空字段对象」占位（payload 为 opaque 记录：注册策略 / 错误码归属 / env 存在性），
+    // 既不可编辑也不经写路径 normalize；`normalizeFamilyValue(failClosedValue).ok` 已在上面全部断言。
+    const opaqueInvariantKeys = new Set([
+      'auth.registration-policy',
+      'auth.kernel-error-ownership',
+      'auth.bootstrap.env-presence',
+    ])
+    const directFailures = POLICY_FAMILIES.filter(
+      (family) =>
+        !opaqueInvariantKeys.has(family.descriptor.key) &&
+        validatePolicyValue(family, family.failClosedValue).length > 0,
+    ).map((family) => family.descriptor.key)
+    expect(directFailures).toEqual([])
+  })
+
+  it('白名单空数组合法且语义 = 全部拒绝（OS / browser 的 failClosedValue=[] 自洽）', () => {
+    for (const key of ['app.global.osWhiteList', 'app.global.browserWhiteList']) {
+      const family = POLICY_FAMILY_BY_KEY.get(key)!
+      expect(family.failClosedValue, key).toEqual([])
+      expect((family.descriptor.schema as { minItems?: number }).minItems, key).toBe(0)
+      expect(validatePolicyValue(family, []), key).toEqual([])
+      expect(normalizeFamilyValue(family, []), key).toEqual({ ok: true, value: [], issues: [] })
+      expect(normalizeFamilyValue(family, family.failClosedValue).ok, key).toBe(true)
+      expect(validatePolicyValue(family, ['Windows']), key).toEqual([])
+
+      // 空名单是合法的「全部拒绝」；非法元素 / 超上限仍被 schema 拒绝
+      expect(validatePolicyValue(family, [1]).length, key).toBeGreaterThan(0)
+      expect(
+        validatePolicyValue(family, Array.from({ length: 201 }).fill('x')).length,
+        key,
+      ).toBeGreaterThan(0)
+    }
+  })
+
   it('normalizeFamilyValue：对象 schema 缺失字段按类型补齐（门控 failClosed / 调参 descriptor 默认）；required 缺失仍拒绝', () => {
     const observation = POLICY_FAMILY_BY_KEY.get('auth.observation.thresholds')!
     expect(normalizeFamilyValue(observation, { windowDays: 14 })).toEqual({

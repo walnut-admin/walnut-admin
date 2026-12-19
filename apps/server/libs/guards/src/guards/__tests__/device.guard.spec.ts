@@ -1,5 +1,8 @@
 import type { ExecutionContext } from '@nestjs/common'
-import { createAuthContext } from '@walnut-server/auth/modules/context/auth-context.writer'
+import {
+  createAuthContext,
+  setAuthContextDeclaration,
+} from '@walnut-server/auth/modules/context/auth-context.writer'
 import { AppTechCacheDeviceService, AppTechCacheService } from '@walnut-server/cache'
 import {
   WalnutAdminConstAppCacheKeys,
@@ -176,6 +179,15 @@ interface IGuardEnvOptions {
   cached?: IDeviceState
   realIp?: string
   isPostman?: boolean
+  /** F-05：请求声明的端（默认不声明） */
+  declaration?: {
+    clientType: 'admin-web' | 'admin-desktop' | 'miniapp' | 'mobile-app' | null
+    raw: string | null
+    source: 'header' | 'body' | 'query' | 'none'
+    valid: boolean
+  }
+  /** F-05：注入策略服务，断言 guard 原样透传声明（不自行解释端） */
+  authPolicyService?: { evaluateDevice: ReturnType<typeof vi.fn> }
 }
 
 interface IGuardEnv {
@@ -232,6 +244,12 @@ async function createEnv(options: IGuardEnvOptions = {}): Promise<IGuardEnv> {
       path: '/device-guard-spec',
     }),
   }
+  if (options.declaration !== undefined) {
+    setAuthContextDeclaration(
+      request.auth as Parameters<typeof setAuthContextDeclaration>[0],
+      options.declaration,
+    )
+  }
 
   const context = {
     switchToHttp: () => ({
@@ -249,6 +267,7 @@ async function createEnv(options: IGuardEnvOptions = {}): Promise<IGuardEnv> {
       runWithLock: async (_key: string, _ttl: number, fn: () => Promise<unknown>) => fn(),
     } as never,
     new AppTechCookieService(),
+    options.authPolicyService as never,
   )
 
   if (options.cached !== undefined) {
@@ -619,5 +638,33 @@ describe('device guard：AuthContext device facts（K0 只写不读）', () => {
       source: 'cookie',
       verified: false,
     })
+  })
+})
+
+describe('device guard：F-05 pre-auth 声明端透传', () => {
+  it('device guard：匿名 miniapp 声明原样传给 evaluateDevice，不自行按 admin-web 解释', async () => {
+    const declaration = {
+      clientType: 'miniapp' as const,
+      raw: 'miniapp',
+      source: 'header' as const,
+      valid: true,
+    }
+    const evaluateDevice = vi.fn(async () => ({
+      requireDevice: false,
+      source: 'client-policy' as const,
+      reason: 'allowed' as const,
+    }))
+    const env = await createEnv({ declaration, authPolicyService: { evaluateDevice } })
+
+    await expect(env.guard.canActivate(env.context)).resolves.toBe(true)
+
+    expect(evaluateDevice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stage: 'pre-auth',
+        subject: null,
+        declaration,
+        endpoint: { deviceFree: false },
+      }),
+    )
   })
 })

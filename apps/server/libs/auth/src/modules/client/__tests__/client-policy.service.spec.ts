@@ -18,6 +18,7 @@ interface IConfigValues {
 
 afterEach(() => {
   vi.unstubAllEnvs()
+  vi.restoreAllMocks()
 })
 
 function makeService(
@@ -474,6 +475,33 @@ describe('authClientPolicyService：绝对上限与开关', () => {
     const on = makeService({ row: policyRow({ shareToken: true }) })
     await expect(on.isShareTokenAllowed('admin', 'admin-web')).resolves.toBe(true)
     await expect(on.isShareTokenAllowed('app', 'miniapp')).resolves.toBe(false)
+  })
+
+  it('读失败（readFailed=true）时 isShareTokenAllowed 必须返回 false，不能当允许共享', async () => {
+    const service = makeService()
+    // 即便回落策略本身带 status=true / share_token=true，readFailed 也必须压过字段值
+    const resolveWithMetaSpy = vi.spyOn(service, 'resolveWithMeta').mockResolvedValue({
+      policy: {
+        ...service.resolveInheritedPolicy('admin', 'admin-web'),
+        status: true,
+        shareToken: true,
+      },
+      readFailed: true,
+      source: 'default',
+      version: 0,
+    })
+
+    await expect(service.isShareTokenAllowed('admin', 'admin-web')).resolves.toBe(false)
+    expect(resolveWithMetaSpy).toHaveBeenCalledWith('admin', 'admin-web')
+  })
+
+  it('底层读异常时 isShareTokenAllowed 不抛裸错、返回 false（fail-closed）', async () => {
+    const service = makeService({
+      row: policyRow({ shareToken: true, status: true }),
+      throwOnRead: true,
+    })
+
+    await expect(service.isShareTokenAllowed('admin', 'admin-web')).resolves.toBe(false)
   })
 })
 

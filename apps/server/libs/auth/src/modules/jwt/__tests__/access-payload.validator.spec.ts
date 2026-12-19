@@ -44,6 +44,8 @@ interface IDepsOptions {
   session?: Record<string, unknown> | null
   shareToken?: boolean
   policyStatus?: boolean
+  /** F-04：策略读取失败（resolveWithMeta.readFailed=true） */
+  policyReadFailed?: boolean
   versionCurrent?: boolean
   snapshot?: Record<string, unknown> | null
 }
@@ -70,9 +72,14 @@ function createDeps(options: IDepsOptions = {}) {
         calls.share += 1
         return options.shareToken ?? false
       },
-      resolve: async () => {
+      resolveWithMeta: async () => {
         calls.resolve += 1
-        return { status: options.policyStatus ?? true }
+        return {
+          policy: { status: options.policyStatus ?? true },
+          readFailed: options.policyReadFailed ?? false,
+          source: 'default' as const,
+          version: 0,
+        }
       },
     },
     authPolicyService: new AuthPolicyService(),
@@ -315,6 +322,37 @@ describe('access-payload.validator facts：失败路径不产出 facts，401xx �
       WalnutAdminExceptionClientNotAllowed,
     )
     expect(facts).toEqual([])
+  })
+
+  it('端策略读失败（readFailed=true）→ 40122，不回落默认放行，无 facts', async () => {
+    const { deps, facts } = createDeps({
+      policyReadFailed: true,
+      policyStatus: true,
+      shareToken: true,
+    })
+
+    const error = await validateAccessPayload(BASE_PAYLOAD, DEVICE, deps).catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+    expect(codeOf(error)).toBe(40122)
+    expect(facts).toEqual([])
+  })
+
+  it('同 realm / ct 不一致 + 策略读失败 → 40122（不是 40121，share 读腿不参与放行）', async () => {
+    const { deps, facts, calls } = createDeps({
+      policyReadFailed: true,
+      policyStatus: true,
+      shareToken: true,
+    })
+
+    const payload = { ...BASE_PAYLOAD, realm: 'admin' as const, ct: 'admin-desktop' as const }
+    const error = await validateAccessPayload(payload, DEVICE, deps).catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(WalnutAdminExceptionClientNotAllowed)
+    expect(codeOf(error)).toBe(40122)
+    expect(facts).toEqual([])
+    // 读失败在读 shareToken 之前即拒绝：不会因共享读腿失败/默认值落到 40121 或放行
+    expect(calls.share).toBe(0)
   })
 
   it('浏览器 AT 只带 header device → 40101，无 facts', async () => {

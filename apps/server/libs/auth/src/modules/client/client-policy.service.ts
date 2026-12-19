@@ -343,13 +343,16 @@ export class AuthClientPolicyService
   }
 
   /**
-   * 该端策略是否允许 token 跨端共享（`share_token=true` 且策略启用）。
-   * 默认 false —— 跨端混用一律拒绝；开启后只放宽「token 的 ct 与会话记录不一致」，
-   * 不改 realm 绑定（跨账号域仍然拒绝）。
+   * 该端策略是否允许 token 跨端共享（`share_token=true` 且策略启用；默认 false，
+   * 只放宽同 realm 的 ct 不一致）。F-04：读失败（`readFailed=true`）不能当允许共享
+   * —— fail-closed 返回 false；调用方已更早用 `resolveWithMeta` 把读失败收敛为 40122。
    */
   async isShareTokenAllowed(realm: IWalnutAdminRealm, clientType: IWalnutAdminClientType) {
-    const policy = await this.resolve(realm, clientType)
-    return policy.status && policy.shareToken
+    const meta = await this.resolveWithMeta(realm, clientType)
+    if (meta.readFailed) {
+      return false
+    }
+    return meta.policy.status && meta.policy.shareToken
   }
 
   /**

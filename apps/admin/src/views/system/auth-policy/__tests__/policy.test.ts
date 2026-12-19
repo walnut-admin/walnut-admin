@@ -279,6 +279,30 @@ describe('认证策略：编辑态与部分更新载荷', () => {
     expect(result.errors.length).toBeGreaterThanOrEqual(2)
   })
 
+  // F-05：启用端锁定 device/sign；绕过 UI 直接写 false 仍被前端校验拦截。
+  it('启用端锁定：绕过 UI 写入 requireDevice/requireSign=false 会被拦截；停用端允许降档', () => {
+    const lockedMessage = translatePolicyFallback('validationRequireDeviceSignLocked', {}, 'zh_CN')
+    const activeView = makeView({
+      status: true,
+      sources: { ...defaultSources(), requireDevice: ClientPolicySource.ROW },
+    })
+    const activeState = createPolicyEditorState(activeView)
+    activeState.requireDevice.value = false
+    const active = buildPolicyUpdateRequest(activeView, activeState, '关闭设备校验')
+    expect(active.payload).toBeNull()
+    expect(active.errors).toContain(lockedMessage)
+
+    const disabledView = makeView({
+      status: false,
+      sources: { ...defaultSources(), requireDevice: ClientPolicySource.ROW },
+    })
+    const disabledState = createPolicyEditorState(disabledView)
+    disabledState.requireDevice.value = false
+    const disabled = buildPolicyUpdateRequest(disabledView, disabledState, '停用端降档')
+    expect(disabled.errors).toEqual([])
+    expect(disabled.payload).toMatchObject({ requireDevice: false })
+  })
+
   it('allowedLoginChannels / requireMfaSetup 按 row 来源初始化，数组浅拷贝且通道按 contract 顺序', () => {
     const view = makeView({
       allowedLoginChannels: ['qr', 'otp'],

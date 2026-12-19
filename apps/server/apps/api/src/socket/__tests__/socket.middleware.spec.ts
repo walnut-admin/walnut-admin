@@ -136,7 +136,12 @@ function createMiddleware(
     } as never,
     {
       isShareTokenAllowed: async () => false,
-      resolve: async () => ({ status: true }),
+      resolveWithMeta: async () => ({
+        policy: { status: true },
+        readFailed: false,
+        source: 'default' as const,
+        version: 0,
+      }),
     } as never,
     new AuthPolicyService(),
   )

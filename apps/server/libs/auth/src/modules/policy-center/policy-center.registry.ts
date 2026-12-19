@@ -38,8 +38,11 @@ import {
   WalnutAdminConstAppSettingScopeType,
 } from '@walnut/contract'
 
-/** 目录版本（描述符结构与元数据的版本；变更描述符必须 bump） */
-export const POLICY_CENTER_CATALOG_VERSION = '1.2.0'
+/**
+ * 目录版本（描述符结构与元数据的版本；变更描述符必须 bump）。
+ * 1.3.0：F-06 whitelist `minItems` 1 → 0（空数组 = 全部拒绝，与 failClosedValue 自洽）。
+ */
+export const POLICY_CENTER_CATALOG_VERSION = '1.3.0'
 
 export interface IPolicyFieldSpec {
   type: 'boolean' | 'number' | 'string' | 'enum' | 'array'
@@ -771,7 +774,9 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     boundaryClass: PolicyCenterBoundaryClass.BOUNDED_TUNABLE,
     scopeDimensions: ['global'],
     valueType: 'array',
-    schema: { kind: 'array', items: 'string', minItems: 1, maxItems: 200 },
+    // F-06：`[]` 是 failClosedValue（全部拒绝）且语义合法，schema 必须允许空数组
+    // （SecurityGuard.isInWhiteList 对空名单恒 false → 全拒绝），不能 minItems:1 自相矛盾。
+    schema: { kind: 'array', items: 'string', minItems: 0, maxItems: 200 },
     defaultValue: ['Mobile', 'Mac OS', 'Windows', 'UNIX', 'Linux', 'iOS', 'Android', 'Ubuntu'],
     failClosedValue: [],
     priority: ['policy-center', 'default'],
@@ -788,7 +793,8 @@ export const POLICY_FAMILIES: readonly IPolicyFamilyDefinition[] = Object.freeze
     boundaryClass: PolicyCenterBoundaryClass.BOUNDED_TUNABLE,
     scopeDimensions: ['global'],
     valueType: 'array',
-    schema: { kind: 'array', items: 'string', minItems: 1, maxItems: 200 },
+    // F-06：同 OS 白名单，空数组 = 全部拒绝，是合法的 failClosedValue。
+    schema: { kind: 'array', items: 'string', minItems: 0, maxItems: 200 },
     defaultValue: [
       'IE',
       'Safari',

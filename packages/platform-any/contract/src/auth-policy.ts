@@ -231,7 +231,10 @@ export interface IWalnutAdminRealmPolicy {
   mfaSetupRequired: boolean
   /** 当策略 requireMfa=false 时，visitor-only 是否豁免（requireMfa=true 时绝不豁免） */
   visitorMfaExempt: boolean
-  /** 策略读取失败时的语义（未知值按 strict） */
+  /**
+   * 策略读取失败时的语义（未知值按 strict）。MFA 是独立安全底线：任何 realm
+   * （含 app floor）读失败都必须要求 MFA；floor 只影响 Sign / Device 等非 MFA 义务。
+   */
   policyFailureMode: IWalnutAdminRealmPolicyFailureMode
   /** 默认绝对会话上限（秒） */
   defaultSessionTtlSeconds: number
