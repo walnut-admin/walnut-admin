@@ -71,12 +71,21 @@ import {
   resetDesktopQrDeepLinkOnPrincipalChange,
   resetDesktopQrDeepLinkState,
 } from '@/utils/desktop/qr-deep-link-install'
-import { getAdminAuthClient } from '@/utils/http/business/auth-client'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
 
 /** 同一次登出的单飞闸（见 signout-single-flight.ts）：socket FORCE_QUIT / 广播 / 40102 并发不重入。 */
 const runSignoutSingleFlight = createSignoutSingleFlight()
+
+/**
+ * `auth-client` 的存储端口要读本 store，静态 import 会形成 user-auth ↔ auth-client 运行时环
+ * （check-cycles 新增互引即红）。登录 / 刷新 / 换角色热路径本来就要等网络，首次动态 import
+ * 只多一次已缓存模块解析；之后走 Vite 模块缓存。
+ */
+async function loadAdminAuthClient() {
+  const { getAdminAuthClient } = await import('@/utils/http/business/auth-client')
+  return getAdminAuthClient()
+}
 
 /** 从 JWT payload 解 userId（只解码不验签；仅用于判断登录主体是否变化）。 */
 function decodeTokenUserId(token: string | null | undefined): string | null {
@@ -200,7 +209,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
      * `AppCoreFn1()` 不在这里：由 `SessionPort.refresh` 的 afterCommit / 旧拦截器在刷新后自行调用。
      */
     async GetNewATWithRT(): Promise<string> {
-      const client = getAdminAuthClient()
+      const client = await loadAdminAuthClient()
       await client.refresh()
       return client.getAccessToken()
     },
@@ -274,7 +283,9 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       // 账号切换判断要用登录前的 AT 主体，必须在 commit 写回新 AT 之前取。
       const previousAccessToken = getAccessTokenValue()
       const sessionKeyIssued = typeof sessionKey === 'string' && sessionKey !== ''
-      await getAdminAuthClient().commitAuthResponse(
+      await (
+        await loadAdminAuthClient()
+      ).commitAuthResponse(
         { accessToken: at, ...(sessionKeyIssued ? { sessionKey } : {}) },
         // 登录响应带新 sessionKey → 新会话（不继承旧值）；MFA 轮换等只回 AT → rotate（保留旧 sessionKey / RT）
         { mode: sessionKeyIssued ? 'login' : 'rotate' },
