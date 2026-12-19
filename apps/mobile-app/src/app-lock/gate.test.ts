@@ -4,6 +4,7 @@ import type { AppLockState } from './state'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h, nextTick, reactive } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { appLock } from '@/app-lock'
 import AppView from '@/App.vue'
 import { createInitialAppLockState } from './state'
 import { enabledBiometricStatus } from './test-helpers'
@@ -11,7 +12,8 @@ import { enabledBiometricStatus } from './test-helpers'
 /**
  * App.vue 顶层门禁测试：锁屏盖住 RouterView 时 `/home` 组件根本不会 mount
  * （即不会提前跑 sessionApi.restore / refresh 等业务副作用）。
- * app-lock 单例用 mock 驱动；LockScreen / App.vue 的接线是真实的。
+ * isolate:false 下 vi.mock 不是文件私有的；这里改为对真实 appLock 单例做 spy，
+ * 避免其它文件先 import 真实模块后 mock 失效（CI 顺序相关 flake）。
  */
 
 const mocks = vi.hoisted(() => ({
@@ -19,17 +21,6 @@ const mocks = vi.hoisted(() => ({
   verify: vi.fn(async () => ({ ok: true })),
   useAnotherWay: vi.fn(async () => undefined),
   retryAfterBlock: vi.fn(async () => ({ ok: false, reason: 'LOCKOUT' })),
-}))
-
-vi.mock('@/app-lock', () => ({
-  appLock: {
-    get state() {
-      return mocks.state
-    },
-    verify: mocks.verify,
-    useAnotherWay: mocks.useAnotherWay,
-    retryAfterBlock: mocks.retryAfterBlock,
-  },
 }))
 
 function makeState(overrides: Partial<AppLockState> = {}): AppLockState {
@@ -95,6 +86,10 @@ beforeEach(() => {
   mocks.verify.mockClear()
   mocks.useAnotherWay.mockClear()
   mocks.retryAfterBlock.mockClear()
+  vi.spyOn(appLock, 'state', 'get').mockImplementation(() => mocks.state as unknown as AppLockState)
+  vi.spyOn(appLock, 'verify').mockImplementation(mocks.verify as never)
+  vi.spyOn(appLock, 'useAnotherWay').mockImplementation(mocks.useAnotherWay as never)
+  vi.spyOn(appLock, 'retryAfterBlock').mockImplementation(mocks.retryAfterBlock as never)
 })
 
 afterEach(() => {
@@ -102,6 +97,7 @@ afterEach(() => {
   mountedApp = null
   container?.remove()
   container = null
+  vi.restoreAllMocks()
 })
 
 describe('app 顶层指纹门禁（App.vue）', () => {
