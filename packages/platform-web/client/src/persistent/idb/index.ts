@@ -1,20 +1,18 @@
-import type {
-  KeyringState,
-  WebLockRunner,
-  WebStorageVault,
-  WebVaultKeyringPort,
-} from '@walnut/storage-sdk'
+import type { KeyringState } from '@walnut/storage-sdk'
 import type { IDBPDatabase } from 'idb'
-import { openWebStorageVault } from '@walnut/storage-sdk'
+import type { WebLockRunner, WebStorageVault, WebVaultKeyringPort } from '../storage-vault/web'
 import { openDB } from 'idb'
+import { openWebStorageVault } from '../storage-vault/web'
 
 /**
  * Web vault 持久化接缝（IDB `vault/keyStore`）：`vault-keyring-v2` = keyring state
  * （CryptoKey handles + currentKid/revision/nextGeneration；新装由 crypto-sdk 以
  * `extractable:false` 生成）；旧 `aes-gcm-master` 仅作迁移只读来源，成功后删除。
- * 旧 `base64(iv|ct|tag)` 值由 storage-sdk Web adapter 迁成 v2（AAD 绑定 ns/key/kid/版本/exp），
+ * 旧 `base64(iv|ct|tag)` 值由 Web 端 `storage-vault` adapter 迁成 v2（AAD 绑定 ns/key/kid/版本/exp），
  * 失败保留旧 key 双读。多标签：`createIdbKeyringPort` 在单 readwrite 事务内二次 get +
  * 条件 put（`createIfAbsent` / `replace` CAS），Web Locks（若存在）再串起初始化/轮换/迁移。
+ * Web adapter / 迁移状态机在 `../storage-vault`（platform-web 适配层）；storage-sdk 只保留
+ * 记录 v2 / AAD / keyring / SecureVault 核心。下方 admin 业务常量属端配置，不进入 SDK。
  */
 
 export const VAULT_DB_NAME = 'vault'

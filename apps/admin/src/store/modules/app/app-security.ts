@@ -107,7 +107,7 @@ export function hydrateAppSecurityStorage() {
       onMigrated: () => setSessionMarker(true),
     })
 
-    // RSA 两字段经 `enhancedAesGcmLocalStorage(true)` 落到 storage-sdk Web vault：新装 non-extractable
+    // RSA 两字段经 `enhancedAesGcmLocalStorage(true)` 落到 Web 端 storage vault（`@walnut/client` adapter + storage-sdk 核心）：新装 non-extractable
     // keyring + v2；旧装首读把 `aes-gcm-master` 密文迁移成 v2 并删旧 key。PEM 形状 / 30 天 TTL / 字段名不变。
     const secureStorage = enhancedAesGcmLocalStorage(true)
     const [rsaPubStorage, rsaPrivStorage, sessionStorageRef] = await Promise.all([

@@ -1,9 +1,10 @@
-import type { KeyringState, VaultStoragePort, WebLockRunner, WebVaultKeyringPort } from '../index'
-import { aesGcmEncrypt, bytesToBase64, concatBytes, generateAes256Key } from '@walnut/crypto-sdk'
+import type { KeyringPort, KeyringState, VaultStoragePort } from '../index'
+import { generateAes256Key } from '@walnut/crypto-sdk'
 
 /**
- * Test doubles for the storage SDK — no real secrets, no DOM / IndexedDB.
- * `__tests__` is excluded from the red-line source scan.
+ * Test doubles for the storage SDK core — no real secrets, no DOM / IndexedDB.
+ * Web-specific doubles (legacy master key, shared lock, migration helpers) live
+ * with the Web adapter in `@walnut/client/persistent/storage-vault`.
  */
 
 export interface MemoryStorage extends VaultStoragePort {
@@ -42,19 +43,15 @@ export function createMemoryStorage(initial: Record<string, string> = {}): Memor
 
 export interface SharedKeyringStore {
   keyring: KeyringState | null
-  legacyKey: CryptoKey | null
   keyringWrites: number
-  legacyDeletes: number
 }
 
 export function createSharedKeyringStore(
-  init: Partial<Pick<SharedKeyringStore, 'keyring' | 'legacyKey'>> = {},
+  init: Partial<Pick<SharedKeyringStore, 'keyring'>> = {},
 ): SharedKeyringStore {
   return {
     keyring: init.keyring ?? null,
-    legacyKey: init.legacyKey ?? null,
     keyringWrites: 0,
-    legacyDeletes: 0,
   }
 }
 
@@ -63,11 +60,11 @@ function cloneState(state: KeyringState): KeyringState {
 }
 
 /**
- * In-memory implementation of the IDB-backed `WebVaultKeyringPort` contract,
- * with the same atomicity semantics: `createIfAbsent` / `replace` run as if in
- * a single readwrite IDB transaction.
+ * In-memory implementation of the `KeyringPort` contract, with the same atomicity
+ * semantics: `createIfAbsent` / `replace` run as if in a single readwrite IDB
+ * transaction.
  */
-export function createMemoryKeyringPort(shared: SharedKeyringStore): WebVaultKeyringPort {
+export function createMemoryKeyringPort(shared: SharedKeyringStore): KeyringPort {
   return {
     async load() {
       return shared.keyring === null ? null : cloneState(shared.keyring)
@@ -84,25 +81,7 @@ export function createMemoryKeyringPort(shared: SharedKeyringStore): WebVaultKey
       shared.keyringWrites += 1
       return true
     },
-    async loadLegacyKey() {
-      return shared.legacyKey
-    },
-    async deleteLegacyKey() {
-      shared.legacyKey = null
-      shared.legacyDeletes += 1
-    },
   }
-}
-
-/** Old `enhancedAesGcmLocalStorage` ciphertext: base64(iv | ct | tag), no AAD. */
-export async function encodeLegacyValue(key: CryptoKey, plaintext: string): Promise<string> {
-  const { iv, ct, tag } = await aesGcmEncrypt({ key, plaintext })
-  return bytesToBase64(concatBytes(iv, ct, tag))
-}
-
-/** Old master key: extractable AES-256-GCM (the thing migration must replace). */
-export function createLegacyMasterKey(): Promise<CryptoKey> {
-  return generateAes256Key({ extractable: true })
 }
 
 /**
@@ -125,17 +104,4 @@ export function createGatedKeyFactory() {
     return candidate
   }
   return { generateKey, candidates, calls: () => calls }
-}
-
-/** Serial lock runner that mimics `navigator.locks` across two vault instances. */
-export function createSharedLock(): WebLockRunner {
-  let tail: Promise<void> = Promise.resolve()
-  return <T>(_name: string, run: () => Promise<T>): Promise<T> => {
-    const result = tail.then(run, run)
-    tail = result.then(
-      () => undefined,
-      () => undefined,
-    )
-    return result
-  }
 }

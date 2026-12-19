@@ -12,7 +12,9 @@ import {
 } from './record'
 
 /**
- * Encrypted KV / SecureVault over a sync KV port (localStorage / wx storage / test double).
+ * Encrypted KV / SecureVault over an injected sync string KV port. Platform adapters
+ * (Web localStorage, wx storage, native secure store, test double) implement
+ * `VaultStoragePort`; the core makes no DOM / platform assumptions.
  * Records are v2 with AAD; `set` encrypts with the current kid, writes, reads back and
  * decrypt-verifies, rolling back the previous raw value and throwing `write-failed` on any
  * failure. Writes are serialized in-process; missing → null; corrupt / wrong key / unknown

@@ -39,7 +39,7 @@ walnut-admin/
 │   │   └── sdk/                            — SDK 目录组容器（无 package.json；sign / crypto / storage / auth）
 │   │       ├── sign/    @walnut/sign-sdk   — 请求签名 JS SDK（多端 ESM/CJS + 单文件 IIFE；native v1 三头）
 │   │       ├── crypto/  @walnut/crypto-sdk — 无状态密码学机制 SDK（AES-GCM / RSA-OAEP / v1 信封 / KAT；admin + Web）
-│   │       ├── storage/ @walnut/storage-sdk— 加密 KV / keyring / 记录 v2 + AAD / rotation（Web/admin）
+│   │       ├── storage/ @walnut/storage-sdk— 加密 KV / keyring / 记录 v2 + AAD / rotation 核心（Web adapter / 旧主密钥迁移在 @walnut/client）
 │   │       └── auth/    @walnut/auth-sdk   — 认证 / 会话编排 SDK（单飞 / version / 签名材料 / 清理；admin / miniapp / mobile）
 │   ├── business/                    — 业务封装层目录组（与 platform-any / platform-web 同级；跨端业务编排，不含 UI）
 │   │   └── request/     @walnut/request    — 业务请求层（响应码策略 / 重试预算 / 单飞 / 陈旧守卫 / 40102-rotate；admin / miniapp / mobile 已接入；源码直消费，不是 SDK）

@@ -16,7 +16,7 @@ beforeEach(() => {
   localStorage.clear()
 })
 
-describe('enhancedAesGcmLocalStorage → storage-sdk Web adapter', () => {
+describe('enhancedAesGcmLocalStorage → Web storage vault adapter', () => {
   it('旧安装：读取时自动迁移为 non-extractable v2 记录，写入/读取/删除/清理走 vault', async () => {
     const legacyKey = await generateAes256Key({ extractable: true })
     localStorage.setItem('WA__RSA_PRIVATE_KEY', await encodeLegacyValue(legacyKey, 'pem-private'))

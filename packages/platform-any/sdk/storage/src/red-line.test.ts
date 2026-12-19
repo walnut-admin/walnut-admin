@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest'
  * no DOM globals, no wx / Capacitor, no HTTP, no UI / business codes / endpoints,
  * no console logging, no raw-key export, no `extractable: true` default;
  * runtime imports are relative modules or `@walnut/crypto-sdk` only.
+ * Web adapter / legacy migration is platform-web code and must not come back:
+ * it lives in `@walnut/client/src/persistent/storage-vault`.
  */
 
 const SRC_DIR = import.meta.dirname
@@ -43,12 +45,34 @@ const nonComment = contents.map(({ file, text }) => ({
 }))
 
 describe('storage-sdk red lines', () => {
-  it('scans a non-trivial source set (core + web adapter)', () => {
-    expect(files.length).toBeGreaterThanOrEqual(7)
+  it('scans a non-trivial core-only source set (Web adapter moved to @walnut/client)', () => {
+    expect(files.length).toBeGreaterThanOrEqual(5)
     expect(contents.every((entry) => entry.text.length > 0)).toBe(true)
-    expect(contents.some((entry) => entry.file === 'web.ts')).toBe(true)
     expect(contents.some((entry) => entry.file === 'record.ts')).toBe(true)
     expect(contents.some((entry) => entry.file === 'keyring.ts')).toBe(true)
+    expect(contents.some((entry) => entry.file === 'vault.ts')).toBe(true)
+    expect(contents.some((entry) => entry.file === 'web.ts' || entry.file === 'legacy.ts')).toBe(
+      false,
+    )
+  })
+
+  it('public API no longer exports Web adapter or legacy migration', () => {
+    const index = readFileSync(join(SRC_DIR, 'index.ts'), 'utf8')
+    const webOnlyNames = [
+      'WebStorageVault',
+      'openWebStorageVault',
+      'createNonExtractableVaultKey',
+      'WebVaultKeyringPort',
+      'WebLockRunner',
+      'WebRotateResult',
+      'MigrationResult',
+      'MigrationStatus',
+      'decryptLegacyValue',
+      'DecryptLegacyValueOptions',
+    ]
+    for (const name of webOnlyNames) {
+      expect(index, `index.ts still exports ${name}`).not.toContain(name)
+    }
   })
 
   it('runtime imports are relative or @walnut/crypto-sdk only (no node:*, no HTTP, no UI)', () => {
@@ -94,6 +118,8 @@ describe('storage-sdk red lines', () => {
       /\b40102\b/,
       /\b40119\b/,
       /\b40122\b/,
+      /\bWA__/,
+      /walnut-admin/,
       /\/sign\/aes-key/,
       /\/security\//,
     ]

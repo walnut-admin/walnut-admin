@@ -23,9 +23,9 @@ import {
   STORAGE_RECORD_VERSION,
 } from './record'
 
-const NS = 'walnut-admin.local-storage'
+const NS = 'test.local-storage'
 const KID = 'k1-0123456789abcdef'
-const RECORD_KEY = 'WA__RSA_PRIVATE_KEY'
+const RECORD_KEY = 'secret-key'
 
 /** Test-only KAT key (00..1f) and IV (00..0b) — never used outside tests. */
 async function katKey(): Promise<CryptoKey> {
@@ -226,7 +226,7 @@ describe('record v2: AAD binding rejects substitution', () => {
   it('moving the ciphertext to another record key fails authentication', async () => {
     const { key, encoded } = await sealed()
     await expectStorageError(
-      openRecord({ encoded, namespace: NS, recordKey: 'WA__RSA_PUBLIC_KEY', key }),
+      openRecord({ encoded, namespace: NS, recordKey: 'secret-key-2', key }),
       'corrupt',
       'authentication-failed',
     )
