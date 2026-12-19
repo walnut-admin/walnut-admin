@@ -1,6 +1,14 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { Buffer } from 'node:buffer'
-import { createHmac } from 'node:crypto'
+import {
+  constants,
+  createCipheriv,
+  createHash,
+  createHmac,
+  hkdfSync,
+  publicEncrypt,
+  randomBytes,
+} from 'node:crypto'
 import { createServer } from 'node:http'
 import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -15,9 +23,22 @@ import { resolveMfaVerifyTransition } from '@/views/login/login-flow'
 import { MobileRealmEndpointError } from './clientType'
 import { createFetchHttpClient } from './fetch-client'
 
+/**
+ * 真实 fetch + 本地 fake server（无真实后端）的 Round6 mobile 集成：
+ * - 真实 WebCrypto 设备 RSA（2048 / OAEP-SHA256）生成 → 落「安全存储」（内存）→ PoP challenge/initial；
+ * - `/sign/aes-key` 返回 v1 响应信封（Node crypto 用设备公钥封：RSA-OAEP 60B key|iv|tag + AES-GCM）；
+ * - 服务端用 Node `hkdfSync` + `createHmac` 按四端统一 browser-style 规则验签：
+ *   裸 64hex X-Sign + X-Timestamp + X-Nonce，raw UA 固定 MINIAPP_SIGN_UA，双因子 HKDF；
+ * - 冷启动（新 store / 新 client 读同一存储）仍能用已持久化的设备 RSA 重握手并签名；
+ * - AT 过期（optional JWT 被吞成匿名 → 40605）→ 主动 refresh 后重试握手；40112/40012/40113 自愈重放一次。
+ * 旧 `/security/sign/miniapp/key` 若被调用则服务端 40122，并断言调用次数恒为 0。
+ */
+
 const DEVICE_ID = `d1_${'d'.repeat(32)}`
-const SIGN_KEY = '9'.repeat(64)
 const RUNTIME_EXP_SECONDS = Math.floor(Date.now() / 1000) + 3600
+const HKDF_INFO = 'walnut-admin-api-sign-v1'
+/** 合法的 base64 32B 会话签名根（与服务端 `randomBytes(32).toString('base64')` 同形）。 */
+const SESSION_KEY = Buffer.from('runtime-session-key-0123456789abcdef').toString('base64')
 
 type HeaderBag = IncomingMessage['headers']
 type RuntimeRealm = 'admin' | 'app'
@@ -48,49 +69,144 @@ function header(headers: HeaderBag, name: string): string {
   return typeof value === 'string' ? value : Array.isArray(value) ? (value[0] ?? '') : ''
 }
 
-function verifyNativeSignature(req: RuntimeRequest): boolean {
-  // Round 3 新格式：默认只发 X-Sign（v1.<kid>.<hmac>）/ X-Nonce / X-Timestamp；
-  // Mode 与 KeyId 两个旧头必须缺席，否则本地校验器直接拒绝。
-  if (header(req.headers, 'x-sign-mode') !== '' || header(req.headers, 'x-sign-key-id') !== '') {
-    return false
-  }
-  const timestamp = header(req.headers, 'x-timestamp')
-  const nonce = header(req.headers, 'x-nonce')
-  const signHeader = header(req.headers, 'x-sign')
-  if (!signHeader.startsWith('v1.')) return false
-  const rest = signHeader.slice('v1.'.length)
-  const separator = rest.indexOf('.')
-  if (separator === -1) return false
-  const signKeyId = rest.slice(0, separator)
-  const signature = rest.slice(separator + 1)
-
-  if (signKeyId !== 'runtime-kid' || timestamp === '' || nonce === '' || signature === '') {
-    return false
-  }
-
-  const path = req.url.replace('/w/v1', '')
-  const raw = buildSignRaw({
-    method: req.method,
-    path,
-    body: req.body,
-    timestamp: Number(timestamp),
-    nonce,
-    ua: MINIAPP_SIGN_UA,
-  })
-  const expected = createHmac('sha256', SIGN_KEY).update(raw, 'utf8').digest('hex')
-  return signature === expected
-}
-
 function realmFromIdentifier(value: unknown): RuntimeRealm {
   return value === 'admin@example.com' ? 'admin' : 'app'
 }
 
-describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () => {
+function issueAccessToken(realm: RuntimeRealm, userName?: string): string {
+  return accessTokenFor({
+    clientType: 'mobile-app',
+    realm,
+    ...(userName === undefined ? {} : { userName }),
+    expSeconds: RUNTIME_EXP_SECONDS,
+  })
+}
+
+describe('runtime：真实 fetch + 本地 HTTP server + 真实 WebCrypto RSA 握手（无真实后端）', () => {
   let server: Server
   let baseURL: string
   const requests: RuntimeRequest[] = []
   const realmByRefreshToken = new Map<string, RuntimeRealm>()
   const currentRtByRealm = new Map<RuntimeRealm, string>()
+
+  // ---- fake server 的 PoP / aesKey / 验签状态 ----
+  let currentAt = ''
+  let registeredRsaPem = ''
+  let currentAesKey = ''
+  const challenges = new Map<
+    string,
+    { nonce: string; rsaPubKey: string; force: boolean; expiresAt: number }
+  >()
+  let challengeSeq = 0
+  let legacySignKeyCalls = 0
+  let challengeCalls = 0
+  let initialCalls = 0
+  let aesKeyCalls = 0
+  let failNextSignature = false
+  let missingPubKeyOnce = false
+  let missingAesKeyOnce = false
+
+  function resetServerState(): void {
+    requests.length = 0
+    realmByRefreshToken.clear()
+    currentRtByRealm.clear()
+    currentAt = ''
+    registeredRsaPem = ''
+    currentAesKey = ''
+    challenges.clear()
+    challengeSeq = 0
+    legacySignKeyCalls = 0
+    challengeCalls = 0
+    initialCalls = 0
+    aesKeyCalls = 0
+    failNextSignature = false
+    missingPubKeyOnce = false
+    missingAesKeyOnce = false
+  }
+
+  function isAuthedNative(record: RuntimeRequest): boolean {
+    return (
+      header(record.headers, 'authorization') === `Bearer ${currentAt}` &&
+      header(record.headers, 'x-device-id') === DEVICE_ID &&
+      header(record.headers, 'x-client-type') === 'mobile-app'
+    )
+  }
+
+  /** 与 server SignGuard / `@walnut/utils/sign-raw` 同源的浏览器式验签。 */
+  function verifyBrowserSignature(record: RuntimeRequest): boolean {
+    // 旧 native signKey 头一律拒绝（不解析、不回落）。
+    if (
+      header(record.headers, 'x-sign-key-id') !== '' ||
+      header(record.headers, 'x-sign-mode') !== ''
+    ) {
+      return false
+    }
+    if (header(record.headers, 'x-device-id') !== DEVICE_ID) return false
+    if (header(record.headers, 'cookie') !== '') return false
+    const sign = header(record.headers, 'x-sign')
+    if (!/^[0-9a-f]{64}$/.test(sign)) return false
+    const timestamp = Number(header(record.headers, 'x-timestamp'))
+    if (!Number.isFinite(timestamp) || Math.abs(Date.now() - timestamp) > 5 * 60 * 1000)
+      return false
+    const nonce = header(record.headers, 'x-nonce')
+    if (!/^[0-9a-f]{32}$/i.test(nonce)) return false
+
+    const pathWithQuery = record.url.replace('/w/v1', '')
+    const qIndex = pathWithQuery.indexOf('?')
+    const path = qIndex === -1 ? pathWithQuery : pathWithQuery.slice(0, qIndex)
+    const query = qIndex === -1 ? undefined : pathWithQuery.slice(qIndex + 1)
+    const raw = buildSignRaw({
+      method: record.method,
+      path,
+      ...(query === undefined ? {} : { query }),
+      body: record.body,
+      timestamp,
+      nonce,
+      ua: MINIAPP_SIGN_UA,
+    })
+    const sessionKeyHash = createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest()
+    const derived = Buffer.from(
+      hkdfSync(
+        'sha256',
+        sessionKeyHash,
+        Buffer.from(currentAesKey, 'utf8'),
+        Buffer.from(HKDF_INFO, 'utf8'),
+        32,
+      ),
+    )
+    const expected = createHmac('sha256', derived).update(raw, 'utf8').digest('hex')
+    return sign === expected
+  }
+
+  /** 用当前已登记的设备公钥封一个 v1 响应信封（`{cipher, key}` → base64(JSON)）。 */
+  function sealAesKeyEnvelope(plaintext: string): string {
+    const dataKey = randomBytes(32)
+    const iv = randomBytes(12)
+    const cipher = createCipheriv('aes-256-gcm', dataKey, iv)
+    const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
+    const tag = cipher.getAuthTag()
+    const blob = Buffer.concat([dataKey, iv, tag])
+    const wrapped = publicEncrypt(
+      { key: registeredRsaPem, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' },
+      blob,
+    )
+    return Buffer.from(
+      JSON.stringify({ cipher: ct.toString('base64'), key: wrapped.toString('base64') }),
+      'utf8',
+    ).toString('base64')
+  }
+
+  function requireSigned(record: RuntimeRequest, res: ServerResponse): boolean {
+    if (header(record.headers, 'authorization') !== `Bearer ${currentAt}`) {
+      sendJson(res, { code: 40101, msg: 'access token expired', data: null }, 401)
+      return false
+    }
+    if (!verifyBrowserSignature(record)) {
+      sendJson(res, { code: 40112, msg: 'invalid signature', data: null }, 401)
+      return false
+    }
+    return true
+  }
 
   beforeAll(async () => {
     server = createServer(async (req, res) => {
@@ -130,43 +246,140 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
         const refreshToken = `rt-login-${realm}`
         realmByRefreshToken.set(refreshToken, realm)
         currentRtByRealm.set(realm, refreshToken)
+        currentAt = issueAccessToken(realm, `${realm}-user`)
         sendJson(res, {
           code: 20000,
           msg: 'ok',
           data: {
-            accessToken: accessTokenFor({
-              clientType: 'mobile-app',
-              realm,
-              userName: `${realm}-user`,
-              expSeconds: RUNTIME_EXP_SECONDS,
-            }),
+            accessToken: currentAt,
             refreshToken,
-            sessionKey: 'runtime-session-key',
+            sessionKey: SESSION_KEY,
             clientType: 'mobile-app',
           },
         })
         return
       }
 
+      // ---- 旧 native signKey 通道：已退役；任何调用都 40122 并计入断言 ----
       if (record.method === 'POST' && path === '/w/v1/security/sign/miniapp/key') {
+        legacySignKeyCalls += 1
+        sendJson(res, { code: 40122, msg: 'client not allowed', data: null }, 401)
+        return
+      }
+
+      // ---- Round6 四端统一 RSA 握手（native：必须有效 AT + x-device-id 绑定）----
+      if (record.method === 'POST' && path === '/w/v1/security/sign/challenge') {
+        challengeCalls += 1
+        if (!isAuthedNative(record)) {
+          sendJson(res, { code: 40605, msg: 'device not acceptable', data: null }, 406)
+          return
+        }
+        const payload = body as { rsaPubKey?: string; force?: boolean } | undefined
+        if (typeof payload?.rsaPubKey !== 'string' || payload.rsaPubKey === '') {
+          sendJson(res, { code: 40099, msg: 'invalid rsaPubKey', data: null }, 400)
+          return
+        }
+        const nonce = randomBytes(24).toString('base64url')
+        const challengeId = `ch_${++challengeSeq}_${randomBytes(6).toString('hex')}`
+        challenges.set(challengeId, {
+          nonce,
+          rsaPubKey: payload.rsaPubKey,
+          force: payload.force === true,
+          expiresAt: Date.now() + 120_000,
+        })
+        const challenge = publicEncrypt(
+          {
+            key: payload.rsaPubKey,
+            padding: constants.RSA_PKCS1_OAEP_PADDING,
+            oaepHash: 'sha256',
+          },
+          Buffer.from(nonce, 'utf8'),
+        ).toString('base64')
         sendJson(res, {
           code: 20000,
           msg: 'ok',
-          data: { signKey: SIGN_KEY, signKeyId: 'runtime-kid', expiresAt: Date.now() + 3_600_000 },
+          data: { challengeId, challenge, expiresAt: Date.now() + 120_000 },
         })
         return
       }
 
+      if (record.method === 'POST' && path === '/w/v1/security/sign/initial') {
+        initialCalls += 1
+        if (!isAuthedNative(record)) {
+          sendJson(res, { code: 40605, msg: 'device not acceptable', data: null }, 406)
+          return
+        }
+        const payload = body as
+          | { rsaPubKey?: string; force?: boolean; challengeId?: string; nonce?: string }
+          | undefined
+        const challenge =
+          payload?.challengeId === undefined ? undefined : challenges.get(payload.challengeId)
+        challenges.delete(payload?.challengeId ?? '')
+        if (
+          challenge === undefined ||
+          challenge.expiresAt < Date.now() ||
+          challenge.nonce !== payload?.nonce ||
+          challenge.rsaPubKey !== payload?.rsaPubKey ||
+          challenge.force !== (payload?.force === true) ||
+          typeof payload?.rsaPubKey !== 'string'
+        ) {
+          sendJson(res, { code: 40099, msg: 'invalid proof of possession', data: null }, 400)
+          return
+        }
+        if (registeredRsaPem !== payload.rsaPubKey) {
+          registeredRsaPem = payload.rsaPubKey
+          currentAesKey = '' // 换钥：旧 aesKey / 签名材料立即失效（force 覆盖）。
+        }
+        sendJson(res, { code: 20000, msg: 'ok', data: true })
+        return
+      }
+
+      if (record.method === 'POST' && path === '/w/v1/security/sign/aes-key') {
+        aesKeyCalls += 1
+        if (!isAuthedNative(record)) {
+          sendJson(res, { code: 40605, msg: 'device not acceptable', data: null }, 406)
+          return
+        }
+        if (registeredRsaPem === '') {
+          sendJson(res, { code: 40012, msg: 'rsa public key not found', data: null }, 400)
+          return
+        }
+        if (currentAesKey === '') currentAesKey = randomBytes(32).toString('base64url')
+        sendJson(res, {
+          code: 20000,
+          msg: 'ok',
+          data: { aesKey: sealAesKeyEnvelope(currentAesKey), hkdfInfo: HKDF_INFO },
+        })
+        return
+      }
+
+      // ---- 已登录业务端点（四端统一 browser-style 双因子验签）----
       if (record.method === 'GET' && path === '/w/v1/system/user/me') {
-        if (!verifyNativeSignature(record)) {
+        if (missingPubKeyOnce) {
+          missingPubKeyOnce = false
+          registeredRsaPem = ''
+          currentAesKey = ''
+          sendJson(res, { code: 40012, msg: 'rsa public key not found', data: null }, 400)
+          return
+        }
+        if (missingAesKeyOnce) {
+          missingAesKeyOnce = false
+          currentAesKey = ''
+          sendJson(res, { code: 40113, msg: 'missing aes key', data: null }, 401)
+          return
+        }
+        if (failNextSignature) {
+          failNextSignature = false
           sendJson(res, { code: 40112, msg: 'invalid signature', data: null }, 401)
           return
         }
+        if (!requireSigned(record, res)) return
         sendJson(res, { code: 20000, msg: 'ok', data: { id: 'u1', userName: 'runtime-user' } })
         return
       }
 
       if (record.method === 'GET' && path === '/w/v1/auth/mfa/status') {
+        if (!requireSigned(record, res)) return
         sendJson(res, {
           code: 20000,
           msg: 'ok',
@@ -176,7 +389,11 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
       }
 
       if (record.method === 'POST' && path === '/w/v1/system/user/mfa/totp/verify') {
-        if (!verifyNativeSignature(record)) {
+        if (header(record.headers, 'authorization') !== `Bearer ${currentAt}`) {
+          sendJson(res, { code: 40101, msg: 'access token expired', data: null }, 401)
+          return
+        }
+        if (!verifyBrowserSignature(record)) {
           sendJson(res, { code: 40112, msg: 'invalid signature', data: null }, 401)
           return
         }
@@ -204,16 +421,12 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
         const rotated = 'rt-mfa-rotated'
         currentRtByRealm.set('admin', rotated)
         realmByRefreshToken.set(rotated, 'admin')
+        currentAt = issueAccessToken('admin', 'admin-user')
         sendJson(res, {
           code: 20000,
           msg: 'ok',
           data: {
-            accessToken: accessTokenFor({
-              clientType: 'mobile-app',
-              realm: 'admin',
-              userName: 'admin-user',
-              expSeconds: RUNTIME_EXP_SECONDS,
-            }),
+            accessToken: currentAt,
             refreshToken: rotated,
             clientType: 'mobile-app',
           },
@@ -227,16 +440,12 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
         const rotated = `rt-rotated-from-${refreshToken || 'none'}`
         realmByRefreshToken.set(rotated, realm)
         currentRtByRealm.set(realm, rotated)
+        currentAt = issueAccessToken(realm, `${realm}-user`)
         sendJson(res, {
           code: 20000,
           msg: 'ok',
           data: {
-            accessToken: accessTokenFor({
-              clientType: 'mobile-app',
-              realm,
-              userName: `${realm}-user`,
-              expSeconds: RUNTIME_EXP_SECONDS,
-            }),
+            accessToken: currentAt,
             refreshToken: rotated,
             clientType: 'mobile-app',
           },
@@ -269,10 +478,8 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     })
   })
 
-  it('admin realm：设备登记 → OTP → 签名业务请求 → body RT 刷新 → 登出', async () => {
-    requests.length = 0
-    realmByRefreshToken.clear()
-    currentRtByRealm.clear()
+  it('admin realm：设备登记 → OTP → 真实 RSA PoP 握手 → 双因子浏览器式签名业务请求 → 冷启动恢复 → refresh → 登出', async () => {
+    resetServerState()
     const storage = createMemoryStorage()
     const store = createSessionStore(storage)
     const client = createFetchHttpClient({
@@ -301,21 +508,49 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     expect(session.userName).toBe('admin-user')
     expect(store.getSession()).toMatchObject({
       refreshToken: 'rt-login-admin',
-      sessionKey: 'runtime-session-key',
+      sessionKey: SESSION_KEY,
     })
 
-    // 杀进程恢复：换一个 store 实例读同一份 storage。
-    expect(createSessionStore(storage).getSession()?.refreshToken).toBe('rt-login-admin')
+    // 登录完成后、第一个业务请求前没有额外预请求（握手在 prepare 内按需触发，3 个端点各 1 次）。
+    expect(challengeCalls).toBe(0)
+    expect(aesKeyCalls).toBe(0)
+
+    // 杀进程恢复：换一个 store / client 实例读同一份 storage（设备 RSA 已持久化在安全槽）。
+    const coldStore = createSessionStore(storage)
+    expect(coldStore.getSession()?.refreshToken).toBe('rt-login-admin')
+    const coldClient = createFetchHttpClient({
+      baseURL,
+      sessionStore: coldStore,
+      language: () => 'zh_CN',
+    })
+
+    const coldMe = await coldClient.get<{ id: string }>({ url: '/system/user/me' })
+    expect(coldMe).toEqual({ id: 'u1', userName: 'runtime-user' })
+    const rsaPemAfterColdStart = registeredRsaPem
+    expect(rsaPemAfterColdStart).toContain('BEGIN PUBLIC KEY')
+    expect(coldStore.getDeviceRsaKey()).toContain('BEGIN PRIVATE KEY')
+    expect(challengeCalls).toBe(1)
+    expect(initialCalls).toBe(1)
+    expect(aesKeyCalls).toBe(1)
 
     const me = await client.get<{ id: string }>({ url: '/system/user/me' })
     expect(me).toEqual({ id: 'u1', userName: 'runtime-user' })
 
+    // 冷启动复用了同一把设备 RSA：重新握手后服务端登记的公钥没变；旧 signKey 通道从未被调用。
+    expect(registeredRsaPem).toBe(rsaPemAfterColdStart)
+    expect(legacySignKeyCalls).toBe(0)
+    expect(challengeCalls).toBe(2)
+    expect(aesKeyCalls).toBe(2)
+
     const meCall = requests.find((request) => request.url === '/w/v1/system/user/me')!
     expect(header(meCall.headers, 'x-sign-mode')).toBe('')
     expect(header(meCall.headers, 'x-sign-key-id')).toBe('')
-    expect(header(meCall.headers, 'x-sign')).toMatch(/^v1\.runtime-kid\.[0-9a-f]{64}$/)
+    expect(header(meCall.headers, 'x-sign')).toMatch(/^[0-9a-f]{64}$/)
+    expect(header(meCall.headers, 'x-device-id')).toBe(DEVICE_ID)
     expect(header(meCall.headers, 'x-client-type')).toBe('mobile-app')
     expect(header(meCall.headers, 'cookie')).toBe('')
+    expect(header(meCall.headers, 'x-timestamp')).not.toBe('')
+    expect(header(meCall.headers, 'x-nonce')).toMatch(/^[0-9a-f]{32}$/)
 
     // 启动恢复：AT 仍可用 → 不刷新。
     await expect(sessionApi.restore()).resolves.toBe('restored')
@@ -327,8 +562,17 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     expect(refreshCall.url).not.toContain('rt-login-admin')
     expect(header(refreshCall.headers, 'x-refresh-token')).toBe('')
 
+    // refresh 后 sessionKey 保留；再次业务请求仍可双因子签名（aesKey 为设备级，无需重新握手）。
+    await expect(client.get({ url: '/system/user/me' })).resolves.toEqual({
+      id: 'u1',
+      userName: 'runtime-user',
+    })
+    expect(store.getSession()?.sessionKey).toBe(SESSION_KEY)
+
     await client.signout()
     expect(store.getSession()).toBeNull()
+    // 设备 RSA 私钥跨登出保留（设备级）。
+    expect(store.getDeviceRsaKey()).toContain('BEGIN PRIVATE KEY')
     const signoutCall = requests.find((request) => request.url === '/w/v1/auth/signout')!
     expect(signoutCall.body).toEqual({
       refreshToken: 'rt-rotated-from-rt-login-admin',
@@ -337,10 +581,8 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     expect(header(signoutCall.headers, 'x-refresh-token')).toBe('')
   })
 
-  it('app realm：OTP 登录固定 mobile-app 端，MFA 自助端点可用，body RT 刷新可用', async () => {
-    requests.length = 0
-    realmByRefreshToken.clear()
-    currentRtByRealm.clear()
+  it('app realm：OTP 登录固定 mobile-app 端，MFA 自助端点可用（双因子签名），body RT 刷新可用', async () => {
+    resetServerState()
     const store = createSessionStore(createMemoryStorage())
     const client = createFetchHttpClient({
       baseURL,
@@ -356,6 +598,7 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
 
     const verifyCall = requests.find((request) => request.url === '/w/v1/auth/otp/verify')!
     expect(header(verifyCall.headers, 'x-client-type')).toBe('mobile-app')
+    expect(verifyCall.url).toContain('/w/v1/auth/otp/verify')
 
     const verifyBody = verifyCall.body as {
       clientType?: string
@@ -369,6 +612,8 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
       { type: 'totp', enabled: true },
     ])
     expect(requests.filter((request) => request.url === '/w/v1/auth/mfa/status')).toHaveLength(1)
+    expect(challengeCalls).toBe(1)
+    expect(aesKeyCalls).toBe(1)
     const requestCountAfterMfa = requests.length
 
     // 管理员口令管理面仍是 admin-only：app realm 在客户端本地拒绝、不发网络请求
@@ -382,9 +627,7 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
   })
 
   it('admin realm MFA verify：真实 HTTP 带 x-refresh-token 轮换 RT；40102 清态并退回登录步骤', async () => {
-    requests.length = 0
-    realmByRefreshToken.clear()
-    currentRtByRealm.clear()
+    resetServerState()
     const flush = vi.fn(async () => undefined)
     const store = createSessionStore({ ...createMemoryStorage(), flush })
     const client = createFetchHttpClient({
@@ -404,7 +647,7 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     const updated = await mfa.verifyTotp('123456', true)
     expect(updated.refreshToken).toBe('rt-mfa-rotated')
     expect(store.getSession()?.refreshToken).toBe('rt-mfa-rotated')
-    expect(store.getSession()?.sessionKey).toBe('runtime-session-key')
+    expect(store.getSession()?.sessionKey).toBe(SESSION_KEY)
     expect(flush.mock.calls.length).toBeGreaterThan(flushCallsAfterLogin)
 
     const verifyCall = requests.find(
@@ -414,10 +657,10 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     expect(header(verifyCall.headers, 'cookie')).toBe('')
     expect(header(verifyCall.headers, 'x-sign-mode')).toBe('')
     expect(header(verifyCall.headers, 'x-sign-key-id')).toBe('')
-    expect(header(verifyCall.headers, 'x-sign')).toMatch(/^v1\.runtime-kid\.[0-9a-f]{64}$/)
+    expect(header(verifyCall.headers, 'x-sign')).toMatch(/^[0-9a-f]{64}$/)
     expect(verifyCall.body).toEqual({ code: '123456', trusted: true })
 
-    // 验证失败（40115）：保留会话，留在 MFA 步骤重试。
+    // 验证失败（40115）：保留会话，留在 MFA 步骤重试（此时握手材料 / aesKey 已验证可复用）。
     const failedCode = await mfa.verifyTotp('111111').catch((error: unknown) => error)
     expect(failedCode).toMatchObject({ code: 40115 })
     expect(store.getSession()?.refreshToken).toBe('rt-mfa-rotated')
@@ -437,5 +680,122 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     })
     expect(transition.step).toBe('login')
     expect(transition.error).toContain('重新登录')
+  })
+
+  it('aT 过期（/sign/* optional JWT 吞成匿名 → 40605）：握手前主动 refresh 一次后重试成功', async () => {
+    resetServerState()
+    const store = createSessionStore(createMemoryStorage())
+    const client = createFetchHttpClient({
+      baseURL,
+      sessionStore: store,
+      language: () => 'zh_CN',
+    })
+    const identity = { clientType: 'mobile-app' } as const
+    const device = createDeviceApi({ client, store })
+    const otp = createOtpApi({ client, store, identity, device })
+    await otp.login({ type: 'email', identifier: 'admin@example.com', verifyCode: '123456' })
+
+    // 模拟服务端判定旧 AT 已过期：currentAt 指向另一个新 AT（旧 AT 的 40101 由业务入口返回，
+    // 而 /sign/* 是 optional JWT，会把旧 AT 当匿名 → 40605，需要握手侧先 refresh）。
+    currentAt = accessTokenFor({
+      clientType: 'mobile-app',
+      realm: 'admin',
+      userName: 'admin-user',
+      expSeconds: RUNTIME_EXP_SECONDS - 10,
+    })
+
+    await expect(client.get({ url: '/system/user/me' })).resolves.toEqual({
+      id: 'u1',
+      userName: 'runtime-user',
+    })
+    const refreshCalls = requests.filter((request) => request.url === '/w/v1/auth/refresh')
+    expect(refreshCalls).toHaveLength(1)
+    expect(store.getSession()?.refreshToken).toBe('rt-rotated-from-rt-login-admin')
+    // 握手重试发生在 refresh 之后：challenge 先 40605 一次，再用新 AT 成功。
+    expect(challengeCalls).toBe(2)
+    expect(initialCalls).toBe(1)
+    expect(aesKeyCalls).toBe(1)
+  })
+
+  it('40112（验签失败）：失效签名材料 + 重新握手（force）后重放一次成功', async () => {
+    resetServerState()
+    const store = createSessionStore(createMemoryStorage())
+    const client = createFetchHttpClient({
+      baseURL,
+      sessionStore: store,
+      language: () => 'zh_CN',
+    })
+    const identity = { clientType: 'mobile-app' } as const
+    const device = createDeviceApi({ client, store })
+    const otp = createOtpApi({ client, store, identity, device })
+    await otp.login({ type: 'email', identifier: 'admin@example.com', verifyCode: '123456' })
+
+    failNextSignature = true
+    await expect(client.get({ url: '/system/user/me' })).resolves.toEqual({
+      id: 'u1',
+      userName: 'runtime-user',
+    })
+    expect(requests.filter((request) => request.url === '/w/v1/system/user/me')).toHaveLength(2)
+    expect(challengeCalls).toBe(2)
+    expect(aesKeyCalls).toBe(2)
+    expect(store.getSession()).not.toBeNull()
+  })
+
+  it('40012（服务端无设备公钥）：recoverCrypto 重新 challenge/initial/aes-key 后重放一次成功', async () => {
+    resetServerState()
+    const store = createSessionStore(createMemoryStorage())
+    const client = createFetchHttpClient({
+      baseURL,
+      sessionStore: store,
+      language: () => 'zh_CN',
+    })
+    const identity = { clientType: 'mobile-app' } as const
+    const device = createDeviceApi({ client, store })
+    const otp = createOtpApi({ client, store, identity, device })
+    await otp.login({ type: 'email', identifier: 'admin@example.com', verifyCode: '123456' })
+
+    // 首次业务请求：握手先完成（challenge/initial/aes-key），随后服务端「刚好」丢了公钥 → 40012。
+    missingPubKeyOnce = true
+    await expect(client.get({ url: '/system/user/me' })).resolves.toEqual({
+      id: 'u1',
+      userName: 'runtime-user',
+    })
+    expect(requests.filter((request) => request.url === '/w/v1/system/user/me')).toHaveLength(2)
+    expect(challengeCalls).toBe(2)
+    expect(initialCalls).toBe(2)
+    expect(aesKeyCalls).toBe(2)
+    expect(store.getSession()).not.toBeNull()
+  })
+
+  it('40113（缺 aesKey）：失效材料 + 重取 /aes-key（重新握手）后重放一次成功', async () => {
+    resetServerState()
+    const store = createSessionStore(createMemoryStorage())
+    const client = createFetchHttpClient({
+      baseURL,
+      sessionStore: store,
+      language: () => 'zh_CN',
+    })
+    const identity = { clientType: 'mobile-app' } as const
+    const device = createDeviceApi({ client, store })
+    const otp = createOtpApi({ client, store, identity, device })
+    await otp.login({ type: 'email', identifier: 'admin@example.com', verifyCode: '123456' })
+
+    missingAesKeyOnce = true
+    await expect(client.get({ url: '/system/user/me' })).resolves.toEqual({
+      id: 'u1',
+      userName: 'runtime-user',
+    })
+    expect(requests.filter((request) => request.url === '/w/v1/system/user/me')).toHaveLength(2)
+    expect(challengeCalls).toBe(2)
+    expect(aesKeyCalls).toBe(2)
+    expect(store.getSession()).not.toBeNull()
+  })
+
+  it('旧 signKey 彻底退役：整个运行过程 /sign/miniapp/key 调用次数为 0，头中无旧字段', () => {
+    expect(legacySignKeyCalls).toBe(0)
+    for (const request of requests) {
+      expect(header(request.headers, 'x-sign-key-id')).toBe('')
+      expect(header(request.headers, 'x-sign-mode')).toBe('')
+    }
   })
 })

@@ -1,4 +1,3 @@
-import type { components } from '@walnut/api-types'
 import type {
   AuthClient,
   AuthClientPolicy,
@@ -12,32 +11,27 @@ import type {
 import type { BusinessFetchRequestConfig } from '@walnut/request/fetch'
 import type { RefreshFailureClassifier } from '@walnut/request/refresh-policy'
 import type { SessionEndReason } from '@walnut/request/types'
-import type { AuthTokenResponseLike, SessionStore, SignCredentials } from './session'
+import type { AuthTokenResponseLike, SessionStore } from './session'
 import { AuthSessionError, createAuthClient } from '@walnut/auth-sdk'
-import {
-  AuthRoutes,
-  WalnutAdminConstAppResponseCode as Code,
-  SecurityRoutes,
-} from '@walnut/contract'
+import { AuthRoutes } from '@walnut/contract'
 import { resolveCodePolicy } from '@walnut/request/code-policy'
 import { DEFAULT_REFRESH_TIMEOUT_MS, refreshWithPolicy } from '@walnut/request/refresh-policy'
 import { MOBILE_CODE_OVERRIDES } from '@/http/business/policy'
 import { MOBILE_APP_CLIENT_TYPE } from '@/http/clientType'
-import { FetchHttpError, SignChannelUnavailableError } from '@/http/errors'
+import { FetchHttpError } from '@/http/errors'
 import { mfaStepUpTracker } from './mfa-step-up'
 
 /**
  * mobile-app 的 `@walnut/auth-sdk` 组合根（每 `SessionStore` 一个 AuthClient 实例）：SDK 拥有会话
- * 记录校验 / 合并、`version` 陈旧守卫、refresh 单飞、signKey 协调器、清理顺序与事件；本文件只注入：
- * `SessionStore`（wire 形状不变）、body RT `POST /auth/refresh`（auth/sign/endSession/notify 全 none）、
- * signKey 签发 + 落盘 + 40122 包装、`mfaStepUpTracker`、`session:cleared` → `onCleared`。
- *
+ * 记录校验 / 合并、`version` 陈旧守卫、refresh 单飞、清理顺序与事件；本文件只注入：
+ * `SessionStore`、body RT `POST /auth/refresh`（auth/sign/endSession/notify 全 none）、
+ * `mfaStepUpTracker`、`session:cleared` → `onCleared`。
+ * Round6：旧 native signKey（`/security/sign/miniapp/key` + 协调器 + 落盘）已退役；登录后 RSA
+ * 握手 / aesKey / 浏览器式签名由 `crypto/mobile-crypto-session.ts` 负责，不再配置 signMaterial。
  * 不变量：响应码 → 动作 / 重试 / endSession 单飞仍在 `@walnut/request`；刷新失败分类由
- * `classifyMobileRefreshFailure` 注入（能力拒绝 / CAP / refreshRace 保留；其余按 clearOnFailure；
- * 缺 RT / 串端 / 落盘失败必清）；直接 `client.refresh()` 的终态由 bridge 补收口。
+ * `classifyMobileRefreshFailure` 注入；直接 `client.refresh()` 的终态由 bridge 补收口。
  */
 
-export type MobileSignKeyResponse = components['schemas']['AuthMiniAppSignKeyResponseDTO']
 type MobileRequest = <T = unknown>(config: BusinessFetchRequestConfig) => Promise<T>
 
 /** 端清理回调的三个理由（旧 `SessionClearedReason`：duplicate / client-mismatch / expired）。 */
@@ -46,53 +40,12 @@ export type MobileSessionClearedReason = 'duplicate' | 'client-mismatch' | 'expi
 export interface MobileAuthClientDeps {
   store: SessionStore
   now: () => number
-  /** 已归一的请求函数（同一个 fetch 适配器客户端）；refresh / signKey 也走它。 */
+  /** 已归一的请求函数（同一个 fetch 适配器客户端）；refresh 也走它。 */
   request: MobileRequest
   /** 会话被清空时的回调（旧 `notifyCleared` / `notifySessionExpired` 口径；`logout` 不回调）。 */
   onCleared?: (reason: MobileSessionClearedReason) => void
   /** 默认 `mfaStepUpTracker`（单测可注入隔离实例）。 */
   stepUp?: StepUpTracker
-}
-
-function toSignCredentials(response: MobileSignKeyResponse): SignCredentials {
-  if (
-    typeof response?.signKey !== 'string' ||
-    response.signKey === '' ||
-    typeof response.signKeyId !== 'string' ||
-    response.signKeyId === '' ||
-    typeof response.expiresAt !== 'number' ||
-    !Number.isFinite(response.expiresAt)
-  ) {
-    throw new Error('[mobile-app] sign key endpoint returned a malformed payload')
-  }
-
-  return {
-    signKey: response.signKey,
-    signKeyId: response.signKeyId,
-    expiresAt: response.expiresAt,
-  }
-}
-
-/** 单次 signKey 签发（不读写存储、不做单飞——协调器在 SDK）；40122 → 端能力错误。 */
-async function issueSignKey(request: MobileRequest): Promise<SignCredentials> {
-  try {
-    // SignFree + JWT + Device：还没有 signKey 时也要能签发（不能再走签名）。
-    const response = await request<MobileSignKeyResponse>({
-      url: SecurityRoutes.SIGN_MINIAPP_KEY,
-      method: 'POST',
-      _walnut: { policy: { auth: 'auto', sign: 'none', notify: 'none' } },
-    })
-    return toSignCredentials(response)
-  } catch (error) {
-    if (error instanceof FetchHttpError && error.code === Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED) {
-      // 服务端拒绝该载体的 sign 通道（例如部署版本未开）：会话有效，不能清态。
-      throw new SignChannelUnavailableError(
-        error.code,
-        'server has no native sign channel for this client',
-      )
-    }
-    throw error
-  }
 }
 
 function mapClearedReason(reason: AuthSessionEndReason): MobileSessionClearedReason {
@@ -143,7 +96,7 @@ export interface MobileRefreshOptions extends RefreshOptions {
  * AuthSessionError 缺 RT / 串端必清）。SDK 只做一次 issue + merge + 单飞 + 版本 / 陈旧守卫。
  */
 export async function refreshMobileAuth(
-  client: AuthClient<SignCredentials>,
+  client: AuthClient,
   options: MobileRefreshOptions = {},
 ): Promise<AuthSnapshot> {
   const { clearOnFailure, ...sdkOptions } = options
@@ -169,7 +122,7 @@ export async function refreshMobileAuth(
 }
 
 /** 组合根返回的 client：refresh 带上从 SDK 迁出的 `clearOnFailure` 策略选项。 */
-export type MobileAuthClient = AuthClient<SignCredentials> & {
+export type MobileAuthClient = AuthClient & {
   refresh: (options?: MobileRefreshOptions) => Promise<AuthSnapshot>
 }
 
@@ -179,10 +132,6 @@ export function createMobileAuthClient(deps: MobileAuthClientDeps): MobileAuthCl
 
   const policy: AuthClientPolicy = {
     expectedClientType: MOBILE_APP_CLIENT_TYPE,
-    signMaterialSkewMs: 60_000,
-    // signKey 是会话级材料：登录换会话 / 本地清理都要清（旧 clearAuthSession 语义）。
-    clearSignMaterialOnLogin: true,
-    clearSignMaterialOnSessionEnd: true,
   }
 
   function handleEvent(event: AuthEvent): void {
@@ -192,7 +141,8 @@ export function createMobileAuthClient(deps: MobileAuthClientDeps): MobileAuthCl
     deps.onCleared?.(mapClearedReason(event.reason))
   }
 
-  const sdk = createAuthClient<SignCredentials>({
+  // 不配置 signMaterial：旧 native signKey 协调器已退役；浏览器式签名材料由 crypto session 管。
+  const sdk = createAuthClient({
     clientType: MOBILE_APP_CLIENT_TYPE,
     persistence: {
       readSession(): AuthSessionRecord | null {
@@ -207,7 +157,7 @@ export function createMobileAuthClient(deps: MobileAuthClientDeps): MobileAuthCl
         })
       },
       clearSession(): void {
-        // 只清会话记录（AT / RT / sessionKey）；signKey 由 SDK 的 signMaterial.clear 清。
+        // 只清会话记录（AT / RT / sessionKey）；设备 RSA 私钥保留（设备级）。
         store.clearSession()
       },
       flush: () => store.flush(),
@@ -235,19 +185,6 @@ export function createMobileAuthClient(deps: MobileAuthClientDeps): MobileAuthCl
         })
       },
     },
-    signMaterial: {
-      read: () => store.getSignCredentials(),
-      issue: () => issueSignKey(request),
-      async persist(credentials) {
-        store.setSignCredentials(credentials)
-        // signKey 也是机密：安全存储写完再继续请求（写失败会降级为内存态）。
-        await store.flush()
-      },
-      async clear() {
-        store.clearSignCredentials()
-        await store.flush()
-      },
-    },
     stepUp,
     clock: { now },
     policy,
@@ -260,9 +197,9 @@ export function createMobileAuthClient(deps: MobileAuthClientDeps): MobileAuthCl
   }
 }
 
-const mobileAuthClients = new WeakMap<SessionStore, Map<string, AuthClient<SignCredentials>>>()
+const mobileAuthClients = new WeakMap<SessionStore, Map<string, AuthClient>>()
 
-function clientBucket(store: SessionStore): Map<string, AuthClient<SignCredentials>> {
+function clientBucket(store: SessionStore): Map<string, AuthClient> {
   let bucket = mobileAuthClients.get(store)
   if (bucket === undefined) {
     bucket = new Map()
@@ -273,7 +210,7 @@ function clientBucket(store: SessionStore): Map<string, AuthClient<SignCredentia
 
 export function registerMobileAuthClient(
   store: SessionStore,
-  client: AuthClient<SignCredentials>,
+  client: AuthClient,
   clientType: string = MOBILE_APP_CLIENT_TYPE,
 ): void {
   clientBucket(store).set(clientType, client)
@@ -286,7 +223,7 @@ export function registerMobileAuthClient(
 export function getMobileAuthClientForStore(
   store: SessionStore,
   clientType: string = MOBILE_APP_CLIENT_TYPE,
-): AuthClient<SignCredentials> {
+): AuthClient {
   const bucket = clientBucket(store)
   let client = bucket.get(clientType)
   if (client === undefined) {

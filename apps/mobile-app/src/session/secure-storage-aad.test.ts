@@ -158,6 +158,41 @@ describe('storage-sdk AAD 适配（mobile native adapter）', () => {
     })
   })
 
+  it('设备 RSA 私钥槽：同一 v2 AAD（recordKey 绑定）→ 重开可读；clearAuthSession / 登出不清设备密钥', async () => {
+    const DEVICE_KEY = SESSION_STORAGE_KEYS.DEVICE_RSA_KEY
+    const { port, records } = createAadEnforcingPort()
+    const storage = createSecureSessionStorage(secureOptions(port))
+    const store = createSessionStore(storage)
+    await expect(storage.ready).resolves.toBe('secure')
+
+    const deviceRecord = JSON.stringify({
+      v: 1,
+      publicKeyPem: 'pub',
+      privateKeyPem: 'priv',
+      createdAt: 1,
+    })
+    expect(store.setDeviceRsaKey(deviceRecord)).toBe(true)
+    await store.flush()
+
+    // 新增设备密钥走现成安全槽 + 规范 AAD；AAD 绑定 key（与 SESSION 的 AAD 不同）。
+    expect(records.get(DEVICE_KEY)).toEqual({
+      aad: secureStorageAad(DEVICE_KEY),
+      value: deviceRecord,
+    })
+    expect(records.get(DEVICE_KEY)?.aad).not.toBe(SESSION_KEY)
+
+    // 杀进程重开：新 storage / store 按 v2 AAD 恢复设备 RSA 记录。
+    const reopened = createSessionStore(createSecureSessionStorage(secureOptions(port)))
+    await reopened.flush()
+    expect(reopened.getDeviceRsaKey()).toBe(deviceRecord)
+
+    // 会话边界 clearAuthSession 只清会话级 key；设备 RSA 私钥记录保留。
+    reopened.clearAuthSession()
+    await reopened.flush()
+    expect(reopened.getDeviceRsaKey()).toBe(deviceRecord)
+    expect(records.get(DEVICE_KEY)?.value).toBe(deviceRecord)
+  })
+
   it('旧 walnut_secure_store_v1 记录（AAD = key 名）可读并迁移到 v2 AAD；再启动只走 v2', async () => {
     const { port, records, sets, gets } = createAadEnforcingPort({
       [SESSION_KEY]: { aad: SESSION_KEY, value: OLD_SESSION },

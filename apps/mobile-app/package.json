@@ -30,6 +30,7 @@
     "@walnut/auth-sdk": "workspace:*",
     "@walnut/client": "workspace:*",
     "@walnut/contract": "workspace:*",
+    "@walnut/crypto-sdk": "workspace:*",
     "@walnut/request": "workspace:*",
     "@walnut/sign-sdk": "workspace:*",
     "@walnut/storage-sdk": "workspace:*",

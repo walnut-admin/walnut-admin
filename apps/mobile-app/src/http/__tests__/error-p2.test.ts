@@ -17,6 +17,7 @@ import {
 } from '../business/flows'
 import { MOBILE_CODE_OVERRIDES } from '../business/policy'
 import { createFetchHttpClient } from '../fetch-client'
+import { createTestSigningPort } from './test-signing'
 import {
   createRecordingFetch,
   createTestStore,
@@ -28,15 +29,6 @@ import {
 
 const BASE_URL = 'https://api.example/w/v1'
 const FIXED_NONCE = 'f'.repeat(32)
-const SIGN_KEY = 'e'.repeat(64)
-
-function signKeyPayload(keyId = 'kid-1') {
-  return { signKey: SIGN_KEY, signKeyId: keyId, expiresAt: TEST_NOW + 3_600_000 }
-}
-
-function isSignKey(call: { url: string }): boolean {
-  return call.url.includes('/security/sign/miniapp/key')
-}
 
 function createClient(
   store: ReturnType<typeof createTestStore>['store'],
@@ -48,12 +40,18 @@ function createClient(
   } = {},
 ) {
   const recording = createRecordingFetch(handler)
+  const signing = createTestSigningPort({
+    store,
+    now: () => TEST_NOW,
+    nonce: () => FIXED_NONCE,
+  })
   const client = createFetchHttpClient({
     baseURL: BASE_URL,
     sessionStore: store,
     fetch: recording.fetch,
     now: () => TEST_NOW,
     nonce: () => FIXED_NONCE,
+    signing,
     language: () => 'zh_CN',
     ...(extra.onAccountLocked === undefined ? {} : { onAccountLocked: extra.onAccountLocked }),
     ...(extra.onNotify === undefined ? {} : { onNotify: extra.onNotify }),
@@ -90,8 +88,7 @@ describe('错误码收尾（mobile-app）：40118 锁定页 / 40119 step-up / 40
     const businessCalls: number[] = []
     const { client } = createClient(
       store,
-      ({ url }) => {
-        if (isSignKey({ url })) return jsonResponse(success(signKeyPayload()))
+      () => {
         businessCalls.push(1)
         return jsonResponse(failure(40118, '账号已被锁定'), 401)
       },
@@ -140,8 +137,7 @@ describe('错误码收尾（mobile-app）：40118 锁定页 / 40119 step-up / 40
     let businessCalls = 0
     const { client } = createClient(
       store,
-      ({ url }) => {
-        if (isSignKey({ url })) return jsonResponse(success(signKeyPayload()))
+      () => {
         businessCalls += 1
         return businessCalls === 1
           ? jsonResponse(
@@ -168,8 +164,7 @@ describe('错误码收尾（mobile-app）：40118 锁定页 / 40119 step-up / 40
     let businessCalls = 0
     const { client } = createClient(
       store,
-      ({ url }) => {
-        if (isSignKey({ url })) return jsonResponse(success(signKeyPayload()))
+      () => {
         businessCalls += 1
         return jsonResponse(
           { code: 40119, msg: '敏感操作需要确认', data: null, meta: STEP_UP_META },
@@ -193,10 +188,7 @@ describe('错误码收尾（mobile-app）：40118 锁定页 / 40119 step-up / 40
     const verify = vi.fn(async () => true)
     const { client } = createClient(
       store,
-      ({ url }) =>
-        isSignKey({ url })
-          ? jsonResponse(success(signKeyPayload()))
-          : jsonResponse(failure(40115, 'MFA Verified'), 401),
+      () => jsonResponse(failure(40115, 'MFA Verified'), 401),
       { stepUp: { verify } },
     )
 

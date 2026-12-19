@@ -1,8 +1,7 @@
 /**
- * native per-session 签名（mobile-app 侧兼容入口）：纯签名已收口到 `@walnut/sign-sdk/native`
- * （miniapp / mobile-app 共用，与服务端 SignGuard 同口径）；本文件只保留既有导出名与调用形态。
- * 端侧继续负责 ensureSignKey() 的单飞签发 / 安全存储；path 用业务路由（不含 /api 或 /w/v1），baseURL 不参与签名。
- * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md §5.2
+ * 旧 native per-session signKey 签名（`X-Sign: v1.<kid>.<hmac>`）的编译兼容入口。
+ * Round6 起 mobile 运行时已切 browser-style 签名（`crypto/sign-engine.ts`），**不再 import 本文件**；
+ * 仅保留既有导出名供旧调用方 / 旧单测编译（不会再发旧 header 或调用 signKey 端点）。
  * LINK: apps/docs/src/zh-CN/content/shared/sign-sdk.md
  */
 export {

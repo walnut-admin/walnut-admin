@@ -9,7 +9,6 @@ import {
   getCurrentSessionRealm,
   getSessionRealm,
   isAdminRealmSession,
-  isSignCredentialsUsable,
   isStoredSessionForIdentity,
   MobileSessionError,
   SESSION_STORAGE_KEYS,
@@ -49,13 +48,16 @@ describe('createSessionStore：持久化与边界', () => {
       sessionKey: 'sk',
       userName: 'alice',
     })
-    store.setSignCredentials({ signKey: 'k', signKeyId: 'kid', expiresAt: TEST_NOW + 10_000 })
+    store.setDeviceRsaKey('device-rsa-record')
+    store.setSessionDataKey('data-key-1')
 
     const fingerprint = store.getFingerprint()
     store.clearAuthSession()
 
     expect(store.getSession()).toBeNull()
-    expect(store.getSignCredentials()).toBeNull()
+    expect(store.getSessionDataKey()).toBe('')
+    // 设备级 RSA 私钥记录跨登出保留（Round6：登出不清设备密钥）。
+    expect(store.getDeviceRsaKey()).toBe('device-rsa-record')
     expect(store.getDeviceId()).toBe(`d1_${'a'.repeat(32)}`)
     expect(store.getFingerprint()).toBe(fingerprint)
     expect(fingerprint).toMatch(/^[0-9a-f]{32}$/)
@@ -64,12 +66,17 @@ describe('createSessionStore：持久化与边界', () => {
   it('坏 JSON / 缺字段按「没有」处理，不抛', () => {
     const storage = createMemoryStorage({
       [SESSION_STORAGE_KEYS.SESSION]: '{bad json',
-      [SESSION_STORAGE_KEYS.SIGN_CREDENTIALS]: '{"signKey":""}',
+      [SESSION_STORAGE_KEYS.DEVICE_RSA_KEY]: '{bad rsa',
     })
     const store = createSessionStore(storage)
 
     expect(store.getSession()).toBeNull()
-    expect(store.getSignCredentials()).toBeNull()
+    // 安全槽里的原始文本原样返回；解析 / 损坏重建由 device-rsa manager 负责（fail-closed）。
+    expect(store.getDeviceRsaKey()).toBe('{bad rsa')
+    expect(store.setDeviceRsaKey('rebuilt')).toBe(true)
+    expect(store.getDeviceRsaKey()).toBe('rebuilt')
+    store.clearDeviceRsaKey()
+    expect(store.getDeviceRsaKey()).toBeNull()
   })
 
   it('写失败时退化为内存态（当前会话仍可用）', () => {
@@ -98,19 +105,23 @@ describe('createSessionStore：持久化与边界', () => {
     expect(flush).toHaveBeenCalledTimes(1)
   })
 
-  it('signKey 距过期不足 1 分钟视为不可用', () => {
-    expect(
-      isSignCredentialsUsable(
-        { signKey: 'k', signKeyId: 'kid', expiresAt: TEST_NOW + 59_000 },
-        TEST_NOW,
-      ),
-    ).toBe(false)
-    expect(
-      isSignCredentialsUsable(
-        { signKey: 'k', signKeyId: 'kid', expiresAt: TEST_NOW + 61_000 },
-        TEST_NOW,
-      ),
-    ).toBe(true)
+  it('device RSA 记录：写入后可跨 store 重新读取；写失败退化为内存态；clearDeviceRsaKey 才删', () => {
+    const storage = createMemoryStorage()
+    const store = createSessionStore(storage)
+    expect(store.getDeviceRsaKey()).toBeNull()
+    expect(store.setDeviceRsaKey('rsa-record-1')).toBe(true)
+    expect(store.getDeviceRsaKey()).toBe('rsa-record-1')
+    expect(createSessionStore(storage).getDeviceRsaKey()).toBe('rsa-record-1')
+
+    const memoryOnly = createSessionStore({
+      getItem: () => null,
+      setItem: () => false,
+      removeItem: () => undefined,
+    })
+    expect(memoryOnly.setDeviceRsaKey('rsa-memory')).toBe(false)
+    expect(memoryOnly.getDeviceRsaKey()).toBe('rsa-memory')
+    memoryOnly.clearDeviceRsaKey()
+    expect(memoryOnly.getDeviceRsaKey()).toBeNull()
   })
 })
 
@@ -215,7 +226,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
     ).rejects.toThrow(/sessionKey/)
   })
 
-  it('login 模式：不沿用旧 RT / sessionKey，并清掉旧 signKey', async () => {
+  it('login 模式：不沿用旧 RT / sessionKey；设备 RSA 私钥保留（登出 / 换登录不清设备密钥）', async () => {
     const store = createSessionStore(createMemoryStorage())
     store.setSession({
       accessToken: accessTokenFor({ clientType: 'mobile-app', realm: 'app' }),
@@ -223,7 +234,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
       sessionKey: 'sk-old',
       userName: 'old-user',
     })
-    store.setSignCredentials({ signKey: 'sign-old', signKeyId: 'kid-old', expiresAt: 1 })
+    store.setDeviceRsaKey('device-rsa-old')
 
     const nextAt = accessTokenFor({
       clientType: 'mobile-app',
@@ -244,7 +255,7 @@ describe('applyAuthResponse：只校验 clientType，不写死 realm', () => {
       userName: 'new-user',
     })
     expect(store.getSession()).toEqual(session)
-    expect(store.getSignCredentials()).toBeNull()
+    expect(store.getDeviceRsaKey()).toBe('device-rsa-old')
   })
 
   it('login 模式：响应缺 sessionKey 时不能沿用旧会话的 sessionKey', async () => {

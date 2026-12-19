@@ -1,9 +1,10 @@
 import type { BusinessFetchRequestConfig } from '@walnut/request/fetch'
 import type { SessionClearedReason } from './session'
-import { AuthRoutes, SecurityRoutes } from '@walnut/contract'
+import { AuthRoutes } from '@walnut/contract'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createTestSigningPort, TEST_AES_KEY, TEST_HKDF_INFO } from '@/http/__tests__/test-signing'
 import { accessTokenFor, authSuccess, makeJwt, TEST_NOW } from '@/http/__tests__/test-utils'
-import { FetchHttpError, SignChannelUnavailableError } from '@/http/errors'
+import { FetchHttpError } from '@/http/errors'
 import { mfaStepUpTracker } from '@/session/mfa-step-up'
 import { applyAuthResponse, createSessionStore, SESSION_STORAGE_KEYS } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
@@ -11,12 +12,11 @@ import { createMobileSessionBridge } from './session'
 
 /**
  * mobile-app 的 auth-sdk 接入回归（`session/auth-client.ts` + `business/session.ts`）：
- * refresh 单飞 / 陈旧守卫 / 40102-rotate 保留 / 直接 refresh 失败矩阵 / signKey 单飞与 force /
+ * refresh 单飞 / 陈旧守卫 / 40102-rotate 保留 / 直接 refresh 失败矩阵 / 签名端口转发 /
  * 清理 + step-up 标记 / 登录提交通过往返。request 用路由替身（不启动 fetch / 网络）。
  */
 
 const IDENTITY = { clientType: 'mobile-app' } as const
-const SIGN_KEY = 'e'.repeat(64)
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -26,10 +26,6 @@ function deferred<T>() {
     reject = rej
   })
   return { promise, resolve, reject }
-}
-
-function signKeyPayload(kid = 'kid-1') {
-  return { signKey: SIGN_KEY, signKeyId: kid, expiresAt: TEST_NOW + 3_600_000 }
 }
 
 /** 带 `sid` / `exp` 的 mobile-app AT（step-up 标记需要 sid）。 */
@@ -60,16 +56,19 @@ function createBridge(
   const flush = vi.fn(async () => undefined)
   const store = createSessionStore({ ...createMemoryStorage(), flush })
   store.setDeviceId(`d1_${'a'.repeat(32)}`)
+  store.setDeviceRsaKey('device-rsa-record')
   const request = vi.fn(async (_config: BusinessFetchRequestConfig): Promise<unknown> => {
     throw new Error('unexpected request in test')
   })
+  const signing = createTestSigningPort({ store, now: () => TEST_NOW })
   const bridge = createMobileSessionBridge({
     store,
     now: () => TEST_NOW,
     request: request as never,
+    signing,
     ...(options.onCleared === undefined ? {} : { onCleared: options.onCleared }),
   })
-  return { store, flush, request, bridge }
+  return { store, flush, request, bridge, signing }
 }
 
 async function login(
@@ -96,16 +95,15 @@ beforeEach(() => {
 })
 
 describe('mobile auth-sdk 会话接入', () => {
-  it('登录提交走 SDK：写会话、清旧 signKey、version 1、snapshot 无密', async () => {
+  it('登录提交走 SDK：写会话（不碰设备 RSA 私钥）、version 1、snapshot 无密', async () => {
     const { store, bridge } = createBridge()
-    store.setSignCredentials({ signKey: 'old', signKeyId: 'old-kid', expiresAt: 1 })
     const at = sessionToken()
 
     const session = await login(store, at)
 
     expect(session).toMatchObject({ accessToken: at, refreshToken: 'rt-1', sessionKey: 'sk-1' })
     expect(store.getSession()).toEqual(session)
-    expect(store.getSignCredentials()).toBeNull()
+    expect(store.getDeviceRsaKey()).toBe('device-rsa-record')
     expect(bridge.authClient.getSnapshot()).toMatchObject({
       status: 'authenticated',
       version: 1,
@@ -207,12 +205,11 @@ describe('mobile auth-sdk 会话接入', () => {
     const clearedCb = vi.fn()
     const cleared = createBridge({ onCleared: clearedCb })
     await login(cleared.store, sessionToken())
-    cleared.store.setSignCredentials(signKeyPayload())
     cleared.request.mockRejectedValue(new FetchHttpError(0, 'offline', { kind: 'transport' }))
 
     await expect(cleared.bridge.refresh()).rejects.toMatchObject({ code: 0, kind: 'transport' })
     expect(cleared.store.getSession()).toBeNull()
-    expect(cleared.store.getSignCredentials()).toBeNull()
+    expect(cleared.store.getDeviceRsaKey()).toBe('device-rsa-record')
     expect(clearedCb).toHaveBeenCalledWith('expired')
   })
 
@@ -245,56 +242,24 @@ describe('mobile auth-sdk 会话接入', () => {
     expect(onCleared).toHaveBeenCalledWith('client-mismatch')
   })
 
-  it('signKey：ensure(false) 并发单飞，落安全存储 + flush；force 重签；40122 保留会话', async () => {
-    const { store, bridge, request, flush } = createBridge()
+  it('sessionPort.ensureSignMaterial / invalidateSignMaterial 转发签名端口；绝不调用旧 signKey HTTP 端点', async () => {
+    const { store, bridge, request, signing } = createBridge()
     await login(store, sessionToken())
-    const pending = deferred<unknown>()
-    request.mockImplementation(async (config: BusinessFetchRequestConfig) => {
-      if (config.url === SecurityRoutes.SIGN_MINIAPP_KEY) return pending.promise
-      throw new Error(`unexpected ${config.url}`)
-    })
-
-    const both = [bridge.ensureSignKey(), bridge.port.ensureSignMaterial(false)]
-    await Promise.resolve()
-    expect(request).toHaveBeenCalledTimes(1)
-    expect(request).toHaveBeenCalledWith({
-      url: SecurityRoutes.SIGN_MINIAPP_KEY,
-      method: 'POST',
-      _walnut: { policy: { auth: 'auto', sign: 'none', notify: 'none' } },
-    })
-    flush.mockClear()
-    pending.resolve(signKeyPayload('kid-1'))
-    const [first, second] = await Promise.all(both)
-    expect(first).toMatchObject({ signKey: SIGN_KEY, signKeyId: 'kid-1' })
-    expect(second).toMatchObject({ signKeyId: 'kid-1' })
-    expect(store.getSignCredentials()).toEqual(signKeyPayload('kid-1'))
-    expect(flush).toHaveBeenCalled()
-
-    // 缓存命中不再签发。
-    await bridge.ensureSignKey()
-    expect(request).toHaveBeenCalledTimes(1)
-
-    // force 重签并覆盖。
-    request.mockResolvedValueOnce(signKeyPayload('kid-2'))
-    await expect(bridge.port.ensureSignMaterial(true)).resolves.toMatchObject({
-      signKeyId: 'kid-2',
-    })
-    expect(store.getSignCredentials()?.signKeyId).toBe('kid-2')
-
-    // 40122 → SignChannelUnavailableError，会话与已有 signKey 保留（缓存已过期的常规签发，非 force：
-    // force 按协调器语义会先 clear 旧材料）。
-    const stale = { signKey: 'keep', signKeyId: 'keep-kid', expiresAt: TEST_NOW - 1 }
-    store.setSignCredentials(stale)
-    request.mockRejectedValueOnce(new FetchHttpError(40122, 'not allowed', { kind: 'capability' }))
-    await expect(bridge.ensureSignKey()).rejects.toBeInstanceOf(SignChannelUnavailableError)
-    expect(store.getSession()).not.toBeNull()
-    expect(store.getSignCredentials()).toEqual(stale)
+    const first = await bridge.port.ensureSignMaterial(false)
+    expect(first).toMatchObject({ aesKey: TEST_AES_KEY, hkdfInfo: TEST_HKDF_INFO })
+    await bridge.port.ensureSignMaterial(true)
+    expect(signing.calls.ensure).toEqual([false, true])
+    await bridge.port.invalidateSignMaterial()
+    expect(signing.calls.invalidate).toBe(1)
+    // 端口内不直接发任何 HTTP；旧 /security/sign/miniapp/key 不再调用、signKey 不再出现。
+    expect(request).not.toHaveBeenCalled()
   })
 
-  it('无会话 / 无 AT 时 ensureSignMaterial(false) 返回 null，不签发 signKey', async () => {
-    const { store, bridge, request } = createBridge()
+  it('无会话 / 无 AT 时 ensureSignMaterial(false) 返回 null，不触发 RSA 握手', async () => {
+    const { store, bridge, request, signing } = createBridge()
     expect(await bridge.port.ensureSignMaterial(false)).toBeNull()
     expect(request).not.toHaveBeenCalled()
+    expect(signing.calls.ensure).toEqual([])
 
     store.setSession({
       accessToken: '',
@@ -304,13 +269,13 @@ describe('mobile auth-sdk 会话接入', () => {
     })
     expect(await bridge.port.ensureSignMaterial(false)).toBeNull()
     expect(request).not.toHaveBeenCalled()
+    expect(signing.calls.ensure).toEqual([])
   })
 
-  it('clearSession：清会话 / signKey / step-up 标记 + flush + onCleared（映射 client-mismatch）', async () => {
+  it('clearSession：清会话 / 内存签名材料 / step-up 标记 + flush + onCleared；设备 RSA 保留', async () => {
     const onCleared = vi.fn()
-    const { store, bridge, flush } = createBridge({ onCleared })
+    const { store, bridge, flush, signing } = createBridge({ onCleared })
     await login(store, liveSessionToken())
-    store.setSignCredentials(signKeyPayload())
     expect(mfaStepUpTracker.markVerified(store.getSession())).toBe(true)
     expect(bridge.authClient.isStepUpVerified()).toBe(true)
     flush.mockClear()
@@ -318,7 +283,8 @@ describe('mobile auth-sdk 会话接入', () => {
     await bridge.port.clearSession('client-mismatch')
 
     expect(store.getSession()).toBeNull()
-    expect(store.getSignCredentials()).toBeNull()
+    expect(store.getDeviceRsaKey()).toBe('device-rsa-record')
+    expect(signing.calls.invalidate).toBe(1)
     expect(mfaStepUpTracker.isVerified(store.getSession())).toBe(false)
     expect(bridge.authClient.isStepUpVerified()).toBe(false)
     expect(flush).toHaveBeenCalled()
@@ -344,9 +310,9 @@ describe('mobile auth-sdk 会话接入', () => {
     expect(bridge.authClient.isStepUpVerified()).toBe(false)
   })
 
-  it('signout：body RT 撤会话（best-effort）→ SDK 清态 + flush；不回调 onCleared', async () => {
+  it('signout：body RT 撤会话（best-effort）→ SDK 清态 + flush；不回调 onCleared；设备 RSA 保留', async () => {
     const onCleared = vi.fn()
-    const { store, bridge, request } = createBridge({ onCleared })
+    const { store, bridge, request, signing } = createBridge({ onCleared })
     await login(store, sessionToken())
     mfaStepUpTracker.markVerified(store.getSession())
     request.mockImplementation(async (config: BusinessFetchRequestConfig) => {
@@ -363,7 +329,8 @@ describe('mobile auth-sdk 会话接入', () => {
       _walnut: { policy: { auth: 'none', sign: 'none', endSession: 'none', notify: 'none' } },
     })
     expect(store.getSession()).toBeNull()
-    expect(store.getSignCredentials()).toBeNull()
+    expect(store.getDeviceRsaKey()).toBe('device-rsa-record')
+    expect(signing.calls.invalidate).toBe(1)
     expect(mfaStepUpTracker.isVerified(store.getSession())).toBe(false)
     expect(onCleared).not.toHaveBeenCalled()
   })
@@ -413,6 +380,7 @@ describe('mobile auth-sdk 会话接入', () => {
       request: (async () => {
         throw new Error('unused')
       }) as never,
+      signing: createTestSigningPort({ store: broken, now: () => TEST_NOW }),
     })
     await expect(
       login(broken, sessionToken(), { refreshToken: 'rt-x', sessionKey: 'sk-x' }),
