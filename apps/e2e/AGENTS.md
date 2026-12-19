@@ -165,6 +165,39 @@ pnpm --filter @walnut/e2e lint && pnpm --filter @walnut/e2e types:check
     no-op，当时只能按 `finishRegister` 口径直写库）。之后**必须走真实协议登录**。不要伪造 AT / 会话
     去换权限断言 —— 那会把 JWT / 会话 / MFA 三条守卫一起绕掉，测出来的「权限生效」没有意义。
 
+## 单标签页与浏览器生命周期（硬规则）
+
+> 用户要求：**不要总开那么多选项卡**；dev server 已有多余旧标签时先关掉；新开 / 重启 dev server 时旧选项卡关掉，尽量一直保持一个选项卡。
+> 适用于 Playwright、`agent-browser`、Computer Use（CUA）与任何对 dev server / stage 静态代理 / 桌面 loopback 的浏览器验证。
+
+1. **一个激活的 dev server（或一套 stage 栈）只保留一个页面 / 标签页**。验证项之间复用同一页：
+   `page.goto()` / 应用内路由 / 刷新；不要每测一项就 `newPage()`、`window.open()` 或新开标签。
+   需要多账号 / 多设备身份时用独立 `browser.newContext()`（cookie/存储彼此隔离），而不是在同一 context 里加页。
+2. **重启或切换 dev server，先关旧页面再开新**：先按 page → context → browser 关闭旧自动化页（或把唯一页导航到
+   新地址并换新 context 清态），确认旧自动化窗口 / 标签已关，再起新服务或新栈；不要把旧端口的页面挂在后台。
+   同一时间只保留当前被验证栈的一页。
+3. **只操作自己的自动化浏览器，绝不碰用户个人 Chrome**。归属看可执行文件路径 + `--user-data-dir`：
+   `...\ms-playwright\...\chrome.exe` 且 `--user-data-dir` 指向 `%TEMP%\playwright_chromiumdev_profile-*`
+   （或我们启动的 `agent-browser` 隔离 profile）才是我们的。`C:\Program Files\Google\Chrome\Application\chrome.exe`
+   / `Google\Chrome\User Data` 是用户 Chrome（可能开着 Mend、其他项目）：不关闭、不导航、不复用、不 `connectOverCDP`，
+   也不删它的用户数据。CUA 先 `cua.getCapabilities()` 确认可用；浏览器验证优先用隔离的自动化浏览器
+   （Playwright / `agent-browser` 自己的窗口），不要把 CUA 指向个人 Chrome 标签，也不要为每个检查点新开标签。
+4. **每次验证有始有终（finally 收口）**：独立脚本 / CUA 会话结束按 page → context → browser 关闭；失败、超时、
+   中断也要走 finally；**先留截图 / 日志再关**。不要用 `process.exit()` 跳过 finally。共用封装见 `lib/single-page.ts`：
+   `withSinglePage(browser, openContext, run)`（默认连 browser 一起关）、`ensureSinglePage(context)`、
+   `closeExtraPages(context, keep)`；单测 `lib/single-page.test.ts`。
+5. **Playwright test 的既有边界**：内置 `page` fixture、`openDevice()` / `loginDevice()` 的 session、`authedPage`
+   都在 teardown 关页；自己 `browser.newContext()` 的必须在 `finally` 里 `context.close()`。worker 级 `authedContext`
+   为 sessionKey 的 BroadcastChannel 刻意保留 `holder` + 当前用例 2 页（headless 会话通道，不是用户标签页），
+   不得再加第 3 页；`authedPage` 用完即关。`workers: 1` / `retries: 0` 不变。
+6. **失败 / 强杀后的残留**：超时或被杀的 run 可能留下 `ms-playwright` 渲染进程（父进程已死）与
+   `%TEMP%\playwright_chromiumdev_profile-*` / `playwright-artifacts-*`。只清理「路径属于 ms-playwright / 临时 profile
+   **且** 无活跃 Playwright 进程引用」的残留：先记录 PID / 目录 / 大小，再结束进程、删目录；
+   `playwright-transform-cache` 与已安装的 `ms-playwright\chromium-*` 不删（后者是测试依赖）。
+   **绝不按 `chrome.exe` 进程名批量杀**。每轮把清理前后读数写进该轮
+   `verification-artifacts/<date>-.../e2e/logs/browser-residue-{before,after}.txt`；脚本与用例见 round3 的
+   `e2e/scripts/cleanup-playwright-residue.ps1`（ignored，只存本机）。
+
 ## 排障
 
 - **静态代理端口被残留进程占用（实测案例，default 是 4173）**：默认**不复用**已监听的进程
