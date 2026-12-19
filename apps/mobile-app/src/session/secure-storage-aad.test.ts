@@ -244,7 +244,7 @@ describe('storage-sdk AAD 适配（mobile native adapter）', () => {
     await writer.flush()
     const v2Record = v2Port.records.get(SESSION_KEY)
 
-    // 把 SESSION 的 v2 密文搬到 SIGN 名下（原生 prefs key 改了，密文/AAD 没变）。
+    // 把 SESSION 的 v2 密文搬到 EXPORT 名下（原生 prefs key 改了，密文/AAD 没变）。
     const copiedV2 = createAadEnforcingPort({ [SIGN_KEY]: { ...(v2Record as NativeRecord) } })
     const v2Storage = createSecureSessionStorage(secureOptions(copiedV2.port))
     await expect(v2Storage.ready).resolves.toBe('degraded')
@@ -252,7 +252,7 @@ describe('storage-sdk AAD 适配（mobile native adapter）', () => {
     expect(v2Storage.getItem(SIGN_KEY)).toBeNull()
     expect(copiedV2.records.get(SIGN_KEY)).toEqual(v2Record) // fail-closed 保留旧值
 
-    // 旧 v1 密文（AAD = SESSION key 名）搬到 SIGN 名下 ⇒ v2 读 / legacy 读都失败。
+    // 旧 v1 密文（AAD = SESSION key 名）搬到 EXPORT 名下 ⇒ v2 读 / legacy 读都失败。
     const copiedV1 = createAadEnforcingPort({
       [SIGN_KEY]: { aad: SESSION_KEY, value: OLD_SESSION },
     })

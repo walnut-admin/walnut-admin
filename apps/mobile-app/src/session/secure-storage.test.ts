@@ -90,7 +90,7 @@ function secureOptions(
 }
 
 describe('createSecureSessionStorage：迁移 legacy 明文', () => {
-  it('安全存储可用：导入会话 / 签名凭据，删除 legacy 并打迁移标记', async () => {
+  it('安全存储可用：导入会话 / 导出密钥，删除 legacy 并打迁移标记', async () => {
     const legacy = createMemoryStorage({
       [SESSION_KEY]: OLD_SESSION,
       [SIGN_KEY]: '{"signKey":"k","signKeyId":"kid","expiresAt":1}',
@@ -147,7 +147,7 @@ describe('createSecureSessionStorage：迁移 legacy 明文', () => {
     expect(legacy.getItem(SIGN_KEY)).toBeNull()
   })
 
-  it('原生端安全存储不可用：删除 legacy 会话 / 签名，保留设备身份，不落明文', async () => {
+  it('原生端安全存储不可用：删除 legacy 会话 / 导出密钥，保留设备身份，不落明文', async () => {
     const legacy = createMemoryStorage({
       [SESSION_KEY]: OLD_SESSION,
       [SIGN_KEY]: 'legacy-sign',
@@ -291,9 +291,9 @@ describe('createSecureSessionStorage：解密 / 写失败', () => {
   })
 
   it('单条解密失败不连带清掉另一条可读值（原生不再 reset 清空全部）', async () => {
-    const signValue = '{"signKey":"k","signKeyId":"kid","expiresAt":1}'
+    const secretValue = '{"signKey":"k","signKeyId":"kid","expiresAt":1}'
     const { port, values } = createFakePort({
-      initial: { [SESSION_KEY]: 'corrupt-cipher', [SIGN_KEY]: signValue },
+      initial: { [SESSION_KEY]: 'corrupt-cipher', [SIGN_KEY]: secretValue },
     })
     vi.mocked(port.get).mockImplementation(async (options) => {
       if (options.key === SESSION_KEY) throw new Error('E_DECRYPT_FAILED')
@@ -304,10 +304,10 @@ describe('createSecureSessionStorage：解密 / 写失败', () => {
     await expect(storage.ready).resolves.toBe('degraded')
     expect(storage.getItem(SESSION_KEY)).toBeNull()
     // 另一个 key 继续 hydrate，不被单条损坏连带清空。
-    expect(storage.getItem(SIGN_KEY)).toBe(signValue)
+    expect(storage.getItem(SIGN_KEY)).toBe(secretValue)
     // 原生记录保留（本次降级为无值，下次可重试/可被新登录覆盖）。
     expect(values.get(SESSION_KEY)).toBe('corrupt-cipher')
-    expect(values.get(SIGN_KEY)).toBe(signValue)
+    expect(values.get(SIGN_KEY)).toBe(secretValue)
   })
 
   it('写失败 → 删除旧密文 + 清缓存，状态 degraded（旧会话不复活）', async () => {
@@ -365,7 +365,7 @@ describe('createSecureSessionStorage：解密 / 写失败', () => {
     const storage = createSecureSessionStorage(secureOptions(port))
     await storage.ready
 
-    // 先占住队列，让 SIGN 的写还没开始执行；随后把它移除（generation++）。
+    // 先占住队列，让 EXPORT 的写还没开始执行；随后把它移除（generation++）。
     storage.setItem(SESSION_KEY, NEW_SESSION)
     storage.setItem(SIGN_KEY, 'late-sign')
     storage.removeItem(SIGN_KEY)
