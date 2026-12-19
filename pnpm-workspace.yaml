@@ -722,8 +722,9 @@ catalog:
   easy-fns-ts: 2.1.1
   echarts: 6.1.0
   # ── 桌面壳（apps/desktop）──
-  # Electron 45 是当前稳定大版本线；45.6.0 发布于，已过 minimumReleaseAge（24h）。
-  electron: 45.6.0
+  # Electron 45 是当前稳定大版本线；45 线最新补丁为 45.8.2（Node 24.24.0 / Chromium 156.0.8078.159），
+  # 45.6.0 已落后于本线最新补丁（官方只支持每线最新 minor）。46 仍为 beta 且移除同步 safeStorage，暂不升。
+  electron: 45.8.2
   # electron-builder / electron-updater 走 26.x 稳定线（当前 26.18.1 / 6.8.12）——
   # `latest` dist-tag 仍指 26.18.0 / 6.8.11，但 v26 tag 是同一稳定线的新补丁，
   # 两者都发布于，已过冷却期。27.x 是 alpha， 前再评估（计划 §5 U2）。
