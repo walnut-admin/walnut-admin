@@ -60,6 +60,7 @@ import {
 import { executeRoleModeSwitch, executeRoleSwitch } from '@/store/modules/user/role-switch'
 import { publishSessionKey, publishSignout } from '@/store/modules/user/session-key-sync'
 import { clearSessionMarker, setSessionMarker } from '@/store/modules/user/session-marker'
+import { createSignoutSingleFlight } from '@/store/modules/user/signout-single-flight'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
@@ -72,6 +73,9 @@ import {
 } from '@/utils/desktop/qr-deep-link-install'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
+
+/** 同一次登出的单飞闸（见 signout-single-flight.ts）：socket FORCE_QUIT / 广播 / 40102 并发不重入。 */
+const runSignoutSingleFlight = createSignoutSingleFlight()
 
 /** 从 JWT payload 解 userId（只解码不验签；仅用于判断登录主体是否变化）。 */
 function decodeTokenUserId(token: string | null | undefined): string | null {
@@ -636,80 +640,84 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
 
     /**
      * @description signout, need to clean lots of state
+     * 单飞：socket FORCE_QUIT / 多标签广播 / 40102 清理可能并发进入，只允许一条链路执行，
+     * 避免已撤 RT 后再发 `POST /auth/signout` → 40102；结束（含失败）后闸门复位。
      */
     async Signout(callApi = true, broadcast = true) {
-      const userStoreProfile = useAppStoreUserProfile()
-      const userStorePermission = useAppStoreUserPermission()
-      const appStoreMenu = useAppStoreMenu()
-      const appStoreTab = useAppStoreTab()
-      const compStoreCapJS = useStoreCompCapJS()
-      const appStoreCachedViews = useAppStoreCachedViews()
-      const appStoreLock = useAppStoreLock()
-      const appStoreRoute = useAppStoreRoute()
-      const userStorePreference = useAppStoreUserPreference()
-      const appStoreSecurity = useAppStoreSecurity()
+      return runSignoutSingleFlight(async () => {
+        const userStoreProfile = useAppStoreUserProfile()
+        const userStorePermission = useAppStoreUserPermission()
+        const appStoreMenu = useAppStoreMenu()
+        const appStoreTab = useAppStoreTab()
+        const compStoreCapJS = useStoreCompCapJS()
+        const appStoreCachedViews = useAppStoreCachedViews()
+        const appStoreLock = useAppStoreLock()
+        const appStoreRoute = useAppStoreRoute()
+        const userStorePreference = useAppStoreUserPreference()
+        const appStoreSecurity = useAppStoreSecurity()
 
-      // 同源其它标签页同步登出（只广播意图；本地清理在 finally 里照常执行）。
-      // `SignoutFromPeer` 传 broadcast=false，避免「收到广播 → 再广播」的环。
-      if (broadcast) publishSignout()
+        // 同源其它标签页同步登出（只广播意图；本地清理在 finally 里照常执行）。
+        // `SignoutFromPeer` 传 broadcast=false，避免「收到广播 → 再广播」的环。
+        if (broadcast) publishSignout()
 
-      try {
-        // call signout to remove refresh_token
-        if (callApi) {
-          // 已是登出链，signout 自身返回 40109 时不得再触发 40109 自愈（防重复撤会话）
-          await signoutAPI({ _duplicateAuthRetried: true })
+        try {
+          // call signout to remove refresh_token
+          if (callApi) {
+            // 已是登出链，signout 自身返回 40109 时不得再触发 40109 自愈（防重复撤会话）
+            await signoutAPI({ _duplicateAuthRetried: true })
+          }
+        } catch {
+          // 网络失败（离线 / 后端不可达 / 5xx）不能阻断本地登出：服务端 RT 可能仍现役，
+          // 下次登录按 40109 处理即可；本地态必须清干净，否则界面停留在“已登录”假象。
+        } finally {
+          // clear tokens
+          this.clearTokens()
+
+          // remove dynamic permission routes + dynamic auth routes so stale paths 404
+          appDynamicRoutes.teardown()
+          appStoreRoute.resetDynamicAuthRoutes()
+          appStoreRoute.$reset()
+
+          // clear session key
+          appStoreSecurity.clearSessionKey()
+
+          // clear capjs token
+          compStoreCapJS.$reset()
+
+          // clear user profile
+          userStoreProfile.$reset()
+
+          // clear menus
+          appStoreMenu.$reset()
+
+          // clear permissions
+          userStorePermission.$reset()
+
+          // clear tab
+          appStoreTab.$reset()
+
+          // clear cached views
+          appStoreCachedViews.$reset()
+
+          // clear preference
+          userStorePreference.$reset()
+
+          // clear lock
+          appStoreLock.$reset()
+
+          // disconnect socket
+          destroySocket()
+
+          // send beacon
+          sendUserMonitorBeacon({ userId: null, auth: false })
+
+          const id = setTimeout(async () => {
+            // push to signin page
+            await useAppRouterPush({ name: mainoutConst.auth.name, replace: true, force: true })
+            clearTimeout(id)
+          }, 200)
         }
-      } catch {
-        // 网络失败（离线 / 后端不可达 / 5xx）不能阻断本地登出：服务端 RT 可能仍现役，
-        // 下次登录按 40109 处理即可；本地态必须清干净，否则界面停留在“已登录”假象。
-      } finally {
-        // clear tokens
-        this.clearTokens()
-
-        // remove dynamic permission routes + dynamic auth routes so stale paths 404
-        appDynamicRoutes.teardown()
-        appStoreRoute.resetDynamicAuthRoutes()
-        appStoreRoute.$reset()
-
-        // clear session key
-        appStoreSecurity.clearSessionKey()
-
-        // clear capjs token
-        compStoreCapJS.$reset()
-
-        // clear user profile
-        userStoreProfile.$reset()
-
-        // clear menus
-        appStoreMenu.$reset()
-
-        // clear permissions
-        userStorePermission.$reset()
-
-        // clear tab
-        appStoreTab.$reset()
-
-        // clear cached views
-        appStoreCachedViews.$reset()
-
-        // clear preference
-        userStorePreference.$reset()
-
-        // clear lock
-        appStoreLock.$reset()
-
-        // disconnect socket
-        destroySocket()
-
-        // send beacon
-        sendUserMonitorBeacon({ userId: null, auth: false })
-
-        const id = setTimeout(async () => {
-          // push to signin page
-          await useAppRouterPush({ name: mainoutConst.auth.name, replace: true, force: true })
-          clearTimeout(id)
-        }, 200)
-      }
+      })
     },
 
     /**
