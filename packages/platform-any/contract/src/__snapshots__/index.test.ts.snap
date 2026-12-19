@@ -603,6 +603,9 @@ exports[`contract snapshots > permission codes never change silently 1`] = `
         "CHILDREN_LIST": "app:shared:area:children:list",
         "FEEDBACK_LIST": "app:shared:area:feedback:list",
       },
+      "VENDOR": {
+        "KEYS": "app:shared:vendor:keys",
+      },
     },
   },
   "SystemPermissions": {

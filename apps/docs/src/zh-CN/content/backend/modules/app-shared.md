@@ -286,6 +286,9 @@ list 行与 read 响应都没有 `id` 字段（P3-14），前端以 `filePath` �
 | `GET /shared/area/children?pcode=` | `app:shared:area:children:list` | 查一层子节点（`pcode` 必填，`WalnutAdminPipeAreaPcode` 只收 1–12 位数字）      |
 | `GET /shared/area/feedback?codes=` | `app:shared:area:feedback:list` | 按一个或多个 code 回显「祖先链 + 同级兄弟」组成的树，节点带 `depth` / `isLeaf` |
 
+两个端点同属 `SharedAreaController`（`@RequireRealm(admin, app)`，不按端复制），访问由权限点默认拒绝：
+app realm 当前没有对应菜单 / 授权 → 40105，需显式授予才可用；无响应加密，也不依赖 `@RequireClientType`。
+
 **日常路径是单层查询 + 层级缓存**，不是每请求建整树：
 
 - `getChildrenByPcodeWithCache(pcode)`：按 pcode 长度选缓存键（`SHARED:AREA:PROVINCE` /
@@ -327,20 +330,20 @@ list 行与 read 响应都没有 `id` 字段（P3-14），前端以 `filePath` �
 **加密信封不属于这个模块**：`@WalnutAdminDecoratorEncryptResponse` 是
 `decorators/walnut/crypto.decorator.ts` 的响应拦截器，用「一次性 AES-256-GCM 密钥 + IV + tag
 拼 60 字节 blob，再用**客户端**在上报的 RSA 公钥加密该 blob」；`/security/sign/aes-key`、
-`/auth/keys`、`/shared/ali/sts` 都用同一格式。请求方向的对应物是
+`/auth/keys`、`/shared/ali/sts` 都用同一格式（`/auth/keys` 的 vendor keys 用独立权限 `app:shared:vendor:keys`，`@RequireRealm(admin, app)`；app realm 默认无权限；加密响应能力仍由客户端 RSA 公钥决定）。请求方向的对应物是
 `@WalnutAdminDecoratorDecryptRequest`，用**服务端**当前 RSA 私钥解密（与 key 轮转的兼容性
 问题见 §1.3 / P2-30）。
 
 ### 2.3 ali：外部依赖边界
 
-`GET /shared/ali/sts`（权限 `app:shared:ali:sts`，全链）向阿里云 STS 发 `AssumeRole`：
+`GET /shared/ali/sts`（`@RequireRealm(admin, app)` + 权限 `app:shared:ali:sts`，全链，同一个 `SharedAliController`）向阿里云 STS 发 `AssumeRole`：
 
 - 凭证与目标来自 env `vendor.ali.OSS`（`id` / `secret` / `endPoint` / `roleArn` /
   `roleSessionName` / `region` / `bucket`）；`@alicloud/sts20150401` + `@alicloud/openapi-client`；
-- 访客角色（`currentRoleName === visitor`）额外带只读 policy：`oss:GetObject` +
-  `oss:ListObjects`，`Resource: '*'`；其余角色用 role 自身的权限；
+- **最小权限 policy（F-12）**：所有签发都带 policy，资源一律收窄到本 bucket。`visitor` 只读（`oss:GetObject` + `oss:ListObjects`）；**其余任何角色**（含 app realm 角色）为只读 + 上传（`oss:GetObject` / `oss:PutObject` / `oss:AbortMultipartUpload` / `oss:ListParts`）；当前 `objectKeyPrefix` 传 `null`（bucket 级、无用户前缀），且不含 `oss:DeleteObject`。**因此 app realm 要被授予 STS 前，需另行决定其角色应只读还是上传、是否加用户前缀**，不能只加权限点；
 - 响应只保留 `accessKeyId` / `accessKeySecret` / `stsToken` / `region` / `bucket`，前三个经
-  `@WalnutAdminDecoratorEncryptResponse` 用客户端 RSA 信封加密；
+  `@WalnutAdminDecoratorEncryptResponse` 用客户端 RSA 信封加密；加密依赖客户端 RSA 公钥（当前仅 Web / Desktop 具备，native 调会 40012，能力未就绪不代表可用）；
+- 默认拒绝：app realm 默认没有 `app:shared:ali:sts`（app realm 菜单目前只有自助页 3 行）；要授予须在 **app realm** 建同权限菜单行并授给 app realm 角色（`sys_menu.realm` / `sys_role.realm` 同域，不能复用 admin 菜单），并同步 `seed-permission-parity` 的内置角色覆盖治理；
 - **外部依赖边界**：env 配了 key 就会发真实外网请求，结果取决于阿里云凭证有效性与网络；
   SDK 异常没有映射成受控业务码，未命中时由全局兜底成 50000（P3-6）。API 回归只断言
   「20000 信封形状 XOR 50000 兜底」两态。
@@ -432,9 +435,9 @@ indicator 自身抛异常（如 `disk` 路径不存在）才走全局兜底 5000
 
 | 方法 / 路径                   | 守卫链                              | 权限点                          | 请求 → 响应                             |
 | ----------------------------- | ----------------------------------- | ------------------------------- | --------------------------------------- |
-| GET `/shared/area/children`   | 全链                                | `app:shared:area:children:list` | `?pcode=` → 子节点行数组                |
-| GET `/shared/area/feedback`   | 全链                                | `app:shared:area:feedback:list` | `?codes=a,b` → 树（`depth` / `isLeaf`） |
-| GET `/shared/ali/sts`         | 全链                                | `app:shared:ali:sts`            | — → STS 凭证（三敏感字段加密）          |
+| GET `/shared/area/children`   | 全链 + realm(admin, app)            | `app:shared:area:children:list` | `?pcode=` → 子节点行数组                |
+| GET `/shared/area/feedback`   | 全链 + realm(admin, app)            | `app:shared:area:feedback:list` | `?codes=a,b` → 树（`depth` / `isLeaf`） |
+| GET `/shared/ali/sts`         | 全链 + realm(admin, app)            | `app:shared:ali:sts`            | — → STS 凭证（三敏感字段加密）          |
 | GET `/`                       | DeviceFree + JwtFree（Sign 仍生效） | 无                              | — → i18n hello                          |
 | GET `/auth`                   | 类级 DeviceFree                     | 无                              | — → i18n hello.user（JWT 必填）         |
 | GET `/deps`                   | 类级 DeviceFree                     | 无                              | — → package.json 依赖清单（JWT 必填）   |
@@ -443,6 +446,8 @@ indicator 自身抛异常（如 `disk` 路径不存在）才走全局兜底 5000
 | GET `/app/health/memory-heap` | 同左                                | `app:health:memory-heap`        | — → indicator（200 MB）                 |
 | GET `/app/health/memory-rss`  | 同左                                | `app:health:memory-rss`         | — → indicator（200 MB）                 |
 | GET `/app/health/disk`        | 同左                                | `app:health:disk`               | — → indicator（75%，按平台取根）        |
+
+shared 三端点不挂 `@RequireClientType`：加密响应能力由 `EncryptResponse` 在缺少客户端 RSA 公钥时 fail-closed（40012），不按 admin / desktop 端名收窄；同一 controller 服务所有端。规范见 [授权](../permissions/authorization.md) §8 的 Round6 说明。
 
 ## 6. 已知行为注记
 

@@ -728,7 +728,7 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
     expect(sessionRecord).toBeNull()
   })
 
-  it('otp-single-use-and-keys-role：同一码第二次使用 → 40000；visitor /auth/keys → 40106', async () => {
+  it('otp-single-use-and-keys-permission：同一码第二次使用 → 40000；visitor /auth/keys → 40105', async () => {
     restoreSettings = await overrideAppSettings(app, {
       [OTP_EMAIL_SETTING_KEY]: JSON.stringify({
         authEnable: 1,
@@ -743,7 +743,7 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
     })
 
     // 共享 OTP 入口不再自动建 admin 账号；这里预置一个 admin realm 的 visitor 用户，
-    // 保留「同一码第二次使用 → 40000 / visitor 访问 /auth/keys → 40106」的回归断言。
+    // 保留「同一码第二次使用 → 40000 / visitor 访问 /auth/keys → 40105」的回归断言。
     const identityShared = app.get(SysUserIdentitySharedService)
     const userShared = app.get(SysUserSharedService)
     const otpUser = await userShared.createForAuthUser(
@@ -787,7 +787,7 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
 
     // 共享库里的默认角色可能被别的 spec 用非 visitor 名字占用 ⇒ MFA guard 先于角色守卫
     // 拦 40114。这里把该用户补成 mfa_setup=true 并 refresh（新 AT 带 mfaSetup=true），
-    // 再种 verified 缓存，让请求真正走到 /auth/keys 的角色守卫（断言 40106）。
+    // 再种 verified 缓存，让请求真正走到 /auth/keys 的权限守卫（断言 40105）。
     const otpUserId = String(payload.userId)
     await api.pgDataSource.query('UPDATE sys_user SET mfa_setup = true WHERE id = $1', [otpUserId])
     const refreshed = await anonClient.root('POST', anonClient.apiPath('/auth/refresh'))
@@ -802,9 +802,9 @@ describe('安全止血：真实 HTTP 全链（MFA / 撤销 / update-root / OTP�
       String(decodePayload(anonClient.getAuth()!.accessToken).sid),
     )
 
-    // 非 root/developer 访问 vendor key 端点 → 角色守卫 40106
+    // 未被授予 app:shared:vendor:keys 的 visitor 访问 vendor key 端点 → 权限守卫 40105
     const keys = await anonClient.root('GET', anonClient.apiPath('/auth/keys'))
-    expect(bodyOf(keys).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_ROLE_PERMISSION)
+    expect(bodyOf(keys).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_NO_PERMISSION)
   })
 
   it('B2 otp-app-entry-before-consume：miniapp OTP verify（无码）→ 40000，且不建 user/identity', async () => {

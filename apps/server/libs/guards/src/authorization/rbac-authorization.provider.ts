@@ -17,7 +17,7 @@ import {
   SysRoleRepoService,
   WALNUT_DATA_SCOPE_DENY,
 } from '@walnut-server/system'
-import { AppPermissions, Role } from '@walnut/contract'
+import { AppPermissions, Realm, Role } from '@walnut/contract'
 
 /**
  * 默认 RBAC 实现。
@@ -414,6 +414,12 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
     if (snapshot.roleNames.includes(Role.VISITOR)) {
       const visibleMenus = await this.menuRepoService.findVisibleMenusByRealm(snapshot.realm)
       for (const menu of visibleMenus) {
+        // ALI STS 的 visitor 自动只读授权只属于 admin realm 历史语义；app realm 即使有可见
+        // STS 菜单，也不得经 visitor 可见菜单派生自动授权，必须由角色菜单显式授予。
+        if (menu.permission === AppPermissions.SHARED.ALI.STS && snapshot.realm !== Realm.ADMIN) {
+          continue
+        }
+
         if (
           typeof menu.permission === 'string' &&
           menu.permission !== '' &&
@@ -422,7 +428,9 @@ export class RbacAuthorizationProvider implements IWalnutAdminAuthorizationProvi
           permissions.add(menu.permission)
         }
       }
-      permissions.add(AppPermissions.SHARED.ALI.STS)
+      if (snapshot.realm === Realm.ADMIN) {
+        permissions.add(AppPermissions.SHARED.ALI.STS)
+      }
     }
 
     for (const [index, roleId] of snapshot.roleIds.entries()) {

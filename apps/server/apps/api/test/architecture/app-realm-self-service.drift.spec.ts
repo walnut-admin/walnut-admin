@@ -8,7 +8,8 @@ import { AUTHENTICATED_ONLY_LEDGER } from './permission-coverage.registry'
  * miniapp / mobile-app 登录后必须能拿 `/auth/permissions` 与 `/system/user/me/*`；
  * 这些入口一旦回退成 `@RequireRealm(Realm.ADMIN)`，app realm 会在准入层被 40122 拒绝。
  * 判据：扫描结果必须是 authenticated-only（非 Public、无 realm），且逐 handler 有账本登记；
- * `/auth/keys` 不在自助面内，必须保持 admin realm + 角色限制。
+ * `/auth/keys` 仍不是自助入口：Round6 起它跨 admin / app 两域、由独立权限点
+ * `app:shared:vendor:keys` 默认拒绝（不再用 admin-only realm + root/developer 角色门）。
  */
 
 const handlers = scanAuthMetadataHandlers()
@@ -54,11 +55,11 @@ describe('b2 · app realm 自助入口（K3.5 修正防回归）', () => {
     })
   }
 
-  it('/auth/keys 仍是 admin-only（本次修正不扩大自助面）', () => {
+  it('/auth/keys 不是自助入口，但跨 admin / app 两域且不再 admin-only', () => {
     expect(byHandler.get('AuthController.getSecretKeys')).toMatchObject({
       isPublic: false,
       authenticatedOnly: false,
-      realms: ['admin'],
+      realms: ['admin', 'app'],
     })
   })
 })

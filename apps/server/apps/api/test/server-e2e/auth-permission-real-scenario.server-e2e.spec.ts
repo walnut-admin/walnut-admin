@@ -1424,8 +1424,8 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
       )
       expectCode(
         await login.client.root('GET', '/auth/keys'),
-        CODE.UNAUTHORIZED_NO_ROLE_PERMISSION,
-        'visitor role-protected auth keys',
+        CODE.UNAUTHORIZED_NO_PERMISSION,
+        'visitor no vendor-keys permission',
       )
     })
 
@@ -1593,8 +1593,8 @@ describe('真实场景认证与权限模拟（seeded matrix + 真实 HTTP）', (
         )
         expectCode(
           await login.client.root('GET', '/auth/keys'),
-          CODE.UNAUTHORIZED_NO_ROLE_PERMISSION,
-          'SWITCH current visitor role-protected endpoint',
+          CODE.UNAUTHORIZED_NO_PERMISSION,
+          'SWITCH current visitor no vendor-keys permission',
         )
 
         // SWITCH 模式下不在 junction 的角色拒绝 40000

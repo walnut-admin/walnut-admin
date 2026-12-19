@@ -627,6 +627,38 @@ describe('rbacAuthorizationProvider：visitor 只读语义（2026-12-11）', () 
     expect(permissions).toEqual(['menu:admin:read', 'menu:admin:write'])
     expect(ctx.menuRepo.findVisibleMenusByRealm).not.toHaveBeenCalled()
   })
+
+  it('app realm 的 visitor 不自动获得 ALI STS（shared 端点跨 realm 后必须显式授权）', async () => {
+    const ctx = createProvider({
+      roles,
+      menuRealm: 'app',
+      visibleMenus: [
+        { permission: 'system:user:list' },
+        { permission: 'system:user:create' },
+        // 即便 app realm 存在可见的 STS 菜单（角色显式授予用），visitor 也不得自动派生它。
+        { permission: 'app:shared:ali:sts' },
+      ],
+      snapshot: {
+        av: 3,
+        roleIds: [ROLE_ADMIN], // 由 menuRealm='app' 模拟 app realm 的 role_menu
+        roleNames: [Role.VISITOR],
+        roleMode: WalnutAdminConstRoleMode.SWITCH,
+        effectiveRoleMode: WalnutAdminConstRoleMode.COMBINE,
+        currentRole: ROLE_ADMIN,
+        currentRoleName: Role.VISITOR,
+        mfaSetup: true,
+        realm: 'app',
+      },
+    })
+
+    const permissions = await ctx.provider.getPermissions(USER_ID, 'app', 'miniapp')
+
+    // visitor 只读后缀仍从 app realm 可见菜单派生，但 ALI STS 的自动授权只属于 admin realm。
+    expect(permissions).toEqual(expect.arrayContaining(['system:user:list']))
+    expect(permissions).not.toContain('system:user:create')
+    expect(permissions).not.toContain('app:shared:ali:sts')
+    expect(ctx.menuRepo.findVisibleMenusByRealm).toHaveBeenCalledWith('app')
+  })
 })
 
 /**
