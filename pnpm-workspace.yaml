@@ -41,6 +41,14 @@ trustPolicyExclude:
   # ——与 tsrs 条目同型的「发布者身份切换」误判。**只豁免这一个精确版本**，策略本身不关；
   # 它只在 docs 站构建期执行，不进入任何发布产物。
   - vite@5.4.21
+# deps-round2：两条上游 peer 范围尚未覆盖但实测通过，显式放行并登记（见 reports/deps-residuals-round2.md）。
+# - renderer 1.2.3 peer 仅 `^11 || ^12`，mermaid 13.0.0 在 docs 的 34 页 / 84 张图上全部渲染成功；
+# - vite 8.4.0 optional peer 仍写 sass ^1.70.0，sass 2.1.0 走 Vite 现代 API（initAsyncCompiler），
+#   miniapp build / 单测 / types:check 与 admin build（Vite 8）均通过。
+peerDependencyRules:
+  allowedVersions:
+    vite>sass: '2'
+    vitepress-mermaid-renderer>mermaid: '13'
 # 以下 4 项是 pnpm 设置，必须写在 pnpm-workspace.yaml：
 # pnpm 只从 .npmrc 读取 auth/registry，其余设置不会生效。
 #
@@ -201,6 +209,11 @@ packages:
 # 只改 catalog 时，未在 package.json 直接声明 typescript 的包仍会解析到 stock TS
 # （catalog 只管显式写 `catalog:` 的声明）；nest CLI 从仓库根解析，必须拿到 TNB 外壳。
 overrides:
+  # @alicloud/credentials：@alicloud/dypnsapi20170525@3 拉起的 @alicloud/openapi-core@1.0.11 要求
+  # credentials ^2.4.8，而 @alicloud/openapi-client@0.4.15 在锁内仍解析旧副本 2.4.5 —— 两份
+  # credentials 的私有属性 `load` 使两边的 Config 结构不兼容（TS2345）。统一到 2.4.8
+  # （openapi-client 声明 ^2.4.2，可容纳）。验收：server types:check + sms 服务导入冒烟。
+  '@alicloud/credentials': 2.4.8
   # @babel/core：Babel 7 链（vite-config → @vitejs/plugin-legacy / plugin-vue-jsx /
   # vite-plugin-vue-devtools 的 preset-env / preset-typescript 子树）统一钉在 7.29.17。
   # **必须 scoped 到 `@babel/core@^7`**：weapp-vite 声明 ^8，全局钉 7.x 会把它强制降级、
@@ -213,11 +226,6 @@ overrides:
   # 同一条 fork 线补丁，CJS 产物与 API 未变。
   # 验收：干净 install + server build（swc 二进制解压路径）。
   '@xhmikosr/decompress': 11.1.4
-  # @alicloud/credentials：@alicloud/dypnsapi20170525@3 拉起的 @alicloud/openapi-core@1.0.11 要求
-  # credentials ^2.4.8，而 @alicloud/openapi-client@0.4.15 在锁内仍解析旧副本 2.4.5 —— 两份
-  # credentials 的私有属性 `load` 使两边的 Config 结构不兼容（TS2345）。统一到 2.4.8
-  # （openapi-client 声明 ^2.4.2，可容纳）。验收：server types:check + sms 服务导入冒烟。
-  '@alicloud/credentials': 2.4.8
   # axios：docs 站 vitepress 1.6.x → @vueuse/integrations（optional peer）的副本，锁文件里是 1.16.0
   # （20 条 GHSA：6 high + 14 moderate，GHSA-3pq3-5fj3-cg6v / GHSA-42h9-826w-cgv3 / GHSA-44g4-m2mj-wpvx 等）。
   # catalog 的 axios 已是 1.21.1（server 生产同版本已验证），peer 范围 `^1` 容纳，override 把
@@ -262,12 +270,6 @@ overrides:
   # 不跨 6.x 是刻意的，6.0 会超出 svelte 声明的 API 面（本 override 只改 svelte 内部副本的解析）。
   # 验收：admin build + e2e smoke + JSON 编辑器页面（系统工具 → JSON 编辑器）实际打开核验。
   devalue: 5.9.4
-  # dompurify：docs 站 vitepress-mermaid-renderer → mermaid 的渲染净化子树（单副本，前 mermaid 批次已接受 5 条）。
-  # 锁内 3.4.12 还带两条 open：GHSA-hrxw-jjj6-2g2j（<3.5.0）与 GHSA-qm7q-q8h9-jg8q（<3.4.18）。
-  # 升 mermaid 时 pnpm 会复用锁内满足 `^3.3.3` 的旧解析（body-parser 先例），不显式钉则这组不会消失；
-  # 3.5.1（发布、已满 24h 龄期）同时覆盖 <3.5.0 与 <3.4.18 两条线，避免 3.4.18 中间态。
-  # 验收：pnpm -C apps/docs why dompurify = 3.5.1 + docs build + mermaid 图页面预览。
-  dompurify: 3.5.1
   # engine.io：socket.io 4.8.4 的 ~6.6.0 允许 6.6.13；锁文件里仍是 6.6.9
   # （Engine.IO 协议修订号不匹配 DoS，patched >=6.6.10），用 override 强制重解析。
   engine.io: 6.6.13
@@ -452,14 +454,14 @@ overrides:
 # 声明为 peer 后 pnpm 会像 @nestjs/core 一样把工作区的 rxjs 链进同一虚拟存储目录。
 # 位置由 `yaml/sort-keys`（@antfu/eslint-config 的 pnpm-workspace 顺序）限定：必须在 catalog 之后。
 packageExtensions:
-  '@nestjs/platform-express':
-    peerDependencies:
-      rxjs: '*'
   # @nestjs-modules/mailer@4.0.0 的 dist/mailer-event.service.js **静态 require('rxjs')**（`Subject`），
   # 但 package.json 的 dependencies / peerDependencies 都没有 rxjs —— hoist: false 下从该包位置
   # 解析不到，启动即 `Cannot find module 'rxjs'`（e2e-auth 真实启动实测）。声明为 peer 后 pnpm 会把
   # 工作区的 rxjs 链进同一虚拟存储目录（与上面 platform-express 同款修法）。
   '@nestjs-modules/mailer':
+    peerDependencies:
+      rxjs: '*'
+  '@nestjs/platform-express':
     peerDependencies:
       rxjs: '*'
   # electron-vite@6.0.0 在自己的产物里 `require.resolve('electron/package.json')`（读 Electron 大版本
@@ -742,12 +744,13 @@ catalog:
   madge: 8.0.0
   markdown-it: 15.0.3
   mathjs: 15.3.0
-  # docs 站图表渲染（apps/docs → vitepress-mermaid-renderer；锁内 1.1.5 peer `^11.0.0`）。
-  # **v13 不升**：renderer 最新 1.2.3 的 peer 仍是 `^11.0.0 || ^12.0.0`；v13 重写引擎/主题/插件，
-  # 还要显式注册 HTML-label 等插件、移除默认 DOMPurify —— 生态未就绪，待 renderer 支持 v13 再升。
-  # 12.x 同为 breaking（ELK 默认布局 + 新 theme/look，既有图会重排重着色），本批不跨越；见升级报告。
-  # 11.16.1 保留：parser 已换代 @mermaid-js/parser ^1.2.0，lodash-es 2 与旧 dompurify 副本已清。
-  mermaid: 11.16.1
+  # docs 站图表渲染（apps/docs → vitepress-mermaid-renderer；锁内 1.2.3 peer `^11.0.0 || ^12.0.0`）。
+  # deps-round2 升 13.0.0（上游尚未声明 13，顶部 peerDependencyRules 显式放行）：v13 重写引擎/主题/插件，
+  # 本仓 docs 实际只用到 flowchart/sequence/state/er/graph；34 页 84 张图真实浏览器验证全部渲染、
+  # 0 个 error 容器（见 reports/deps-residuals-round2.md）。新 dark/forest 配色与原 v11 不同，主题切换正常。
+  # 必须配合 renderer 1.2.3 + theme 的 `static: true`：默认模式把容器限制在 20rem/50vh，长图会被压到
+  # 41–120px 宽；static 下恢复全宽（≥317px）且不再提供交互工具条。dompurify 子树已随 mermaid 13 消失。
+  mermaid: 13.0.0
   mind-elixir: 6.0.3
   # 微信小程序 API 类型基线；wevu 7.13.0 的依赖范围是 ^5.3.1，取同版免去第二副本。
   miniprogram-api-typings: 5.3.1
@@ -784,7 +787,7 @@ catalog:
   passport-jwt: 4.0.1
   passport-local: 1.0.0
   passport-oauth2: 1.8.0
-  # 8.23.1 = registry latest（2026-09-30），Mend 未列 pg 更新；`@types/pg` 同为 8.23.1。无需变更。
+  # 8.23.1 = registry latest（node-postgres 最新），Mend 未列 pg 更新；`@types/pg` 同为 8.23.1。无需变更。
   pg: 8.23.1
   pinia: 4.1.0
   qrcode: 1.5.4
@@ -797,11 +800,12 @@ catalog:
   response-time: 2.3.4
   rimraf: 6.1.4
   rxjs: 7.8.2
-  # weapp-vite 的 WXSS 方言转换与 SFC `<style lang="scss">` 需要；锁内已有 1.108.2 副本
-  # （vite 的可选 peer），catalog 取同版，避免双副本。
-  # 2.x 评估跳过：Dart Sass 2.0（2026-12-16）移除 legacy JS API、把 1.x 弃用升级为错误；本仓只经
-  # Vite/weapp-vite 间接消费、第三方 Wot UI SCSS 未审计 ⇒ 留待单独批次（见升级报告）。
-  sass: 1.108.2
+  # weapp-vite 的 WXSS 方言转换与 SFC `<style lang="scss">` 需要；root hoist 一份，避免双副本。
+  # deps-round2 升 2.1.0：Dart Sass 2 移除 legacy JS API、把 1.x 弃用升级为错误；Vite 8 走现代 API
+  # （initAsyncCompiler），Wot UI 2.5.1 的 theme/index.scss 与 theme-dark.scss 全 `@use`、无弃用 API。
+  # miniapp build / 542 单测 / types:check 与 admin build（Vite 8）均通过。Vite 8.4.0 optional peer 仍写
+  # `^1.70.0`，顶部 peerDependencyRules 显式放行 `vite>sass`。
+  sass: 2.1.0
   serve-favicon: 2.5.1
   sharp: 0.35.6
   signature_pad: 5.1.8
@@ -863,7 +867,9 @@ catalog:
   # 1.x 末版补丁（1.6.3 → 1.6.4，依赖面不变、vite 仍是 `^5.4.14`）；升 2.x / Vite 8 是独立批次。
   # 本批的锁内 vite refresh（5.4.19 → 5.4.21）在此范围的补丁槽位内完成。
   vitepress: 1.6.4
-  vitepress-mermaid-renderer: 1.1.5
+  # 1.2.3：peer 新增 ^12、新增 12+ 的懒渲染/自动 fit；docs 侧用 `static: true` 规避 50vh 容器压缩长图
+  # （默认交互模式在 1440×1100 下把长 sequence 压到 112px 宽，见报告）。构建 + 34 页浏览器验证通过。
+  vitepress-mermaid-renderer: 1.2.3
   vitepress-plugin-pagefind: 0.4.14
   vitepress-plugin-tabs: 0.7.3
   # 5.x 与 Vite 8 同一条线（vite 是它的 peer）；4.1.2 → 5.1.2 的 breaking 逐条核对与验收判据见
