@@ -19,9 +19,12 @@ import { getSignCredentials, setSignCredentials } from './auth-token'
 /** 服务端 `AuthMiniAppSignKeyResponseDTO`（`POST /security/sign/miniapp/key`）。 */
 export type MiniAppSignKeyResponse = components['schemas']['AuthMiniAppSignKeyResponseDTO']
 
-/** native 签名分支要求的固定头名（guard 按小写读取，HTTP 头本身大小写不敏感）。 */
-export const MINIAPP_SIGN_MODE_HEADER = 'X-Sign-Mode'
-export const MINIAPP_SIGN_KEY_ID_HEADER = 'X-Sign-Key-Id'
+/**
+ * native 签名分支要求的固定头名（guard 按小写读取，HTTP 头本身大小写不敏感）。
+ * 取自 @walnut/contract 的 RequestHeaders：服务端 CORS allowHeader 由同一常量生成（F1）。
+ */
+export const MINIAPP_SIGN_MODE_HEADER = RequestHeaders.SIGN_MODE
+export const MINIAPP_SIGN_KEY_ID_HEADER = RequestHeaders.SIGN_KEY_ID
 export const MINIAPP_SIGN_MODE_VALUE = 'miniapp'
 
 /** 距过期不足 1 分钟就提前重签：避免请求在途跨过 expiresAt 被 40112。 */

@@ -19,6 +19,14 @@ export const RequestHeaders = {
   REPO_VERSION: 'X-Repo-Version',
   FINGERPRINT: 'X-Fingerprint',
   SIGN: 'X-Sign',
+  /**
+   * 原生签名通道声明（mobile-app / miniapp：native）。
+   * 服务端 CORS allowHeader 由 `Object.values(RequestHeaders)` 生成：头名必须收进这里，
+   * 否则浏览器在预检阶段会以 `Request header field x-sign-mode is not allowed ...` 拒掉请求。
+   */
+  SIGN_MODE: 'X-Sign-Mode',
+  /** 原生签名通道的 per-session 密钥 ID（同样必须进 CORS allowHeader）。 */
+  SIGN_KEY_ID: 'X-Sign-Key-Id',
   SERIAL: 'X-Serial',
   TIMESTAMP: 'X-Timestamp',
   NONCE: 'X-Nonce',

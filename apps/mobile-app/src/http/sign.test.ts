@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto'
+import { RequestHeaders } from '@walnut/contract'
 import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 import { describe, expect, it, vi } from 'vitest'
 import { hmacSha256Hex } from '@/utils/hmac-sha256'
@@ -6,10 +7,20 @@ import {
   buildNativeSignHeaders,
   buildNativeSignRaw,
   generateSignNonce,
+  NATIVE_SIGN_KEY_ID_HEADER,
   NATIVE_SIGN_MODE_HEADER,
   NATIVE_SIGN_MODE_VALUE,
   signHmacSha256Hex,
 } from './sign'
+
+describe('原生签名头名（与 CORS allowHeader 同一真源）', () => {
+  it('签名头 X-Sign-Mode / X-Sign-Key-Id 取自 @walnut/contract RequestHeaders', () => {
+    expect(NATIVE_SIGN_MODE_HEADER).toBe(RequestHeaders.SIGN_MODE)
+    expect(NATIVE_SIGN_KEY_ID_HEADER).toBe(RequestHeaders.SIGN_KEY_ID)
+    expect(NATIVE_SIGN_MODE_HEADER).toBe('X-Sign-Mode')
+    expect(NATIVE_SIGN_KEY_ID_HEADER).toBe('X-Sign-Key-Id')
+  })
+})
 
 describe('hmacSha256Hex（纯 JS 兜底）', () => {
   it('与 Node createHmac 的结果一致（RFC 4231 形态）', () => {

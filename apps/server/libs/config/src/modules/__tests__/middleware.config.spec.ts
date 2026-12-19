@@ -1,3 +1,4 @@
+import { RequestHeaders, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildMiddlewareConfig } from '../middleware.config'
 
@@ -93,5 +94,53 @@ describe('middleware.cors.allowOrigin：显式源白名单（F-43）', () => {
 
     expect(allowMethod).toEqual(['GET', 'POST', 'DELETE', 'PUT', 'PATCH'])
     expect(allowHeader).toContain('Authorization')
+  })
+})
+
+/**
+ * F1（stock APK 真实 Android 回归）：原生签名请求在 CORS preflight 被拒 ——
+ * `Request header field x-sign-key-id is not allowed by Access-Control-Allow-Headers`。
+ * 根因是 `X-Sign-Mode` / `X-Sign-Key-Id` 两个签名头不在 allowHeader 中。
+ * 守三件事：1) 两个头都在 allowHeader；2) RequestHeaders 与凭据头常量全部被带入（含
+ * x-device-id / x-refresh-token / x-client-type / x-cap-token）；3) prod 与 dev 无分叉。
+ */
+describe('middleware.cors.allowHeader：原生签名头（F1）', () => {
+  it('包含 X-Sign-Mode 与 X-Sign-Key-Id', () => {
+    const { allowHeader } = loadCorsConfig()
+
+    expect(allowHeader).toContain('X-Sign-Mode')
+    expect(allowHeader).toContain('X-Sign-Key-Id')
+  })
+
+  it('所有 RequestHeaders 与凭据头常量都进入 allowHeader（原生端实发头无遗漏）', () => {
+    const { allowHeader } = loadCorsConfig()
+
+    for (const header of [
+      ...Object.values(RequestHeaders),
+      ...Object.values(WalnutAdminConstAuthHeaderKeys),
+    ]) {
+      expect(allowHeader).toContain(header)
+    }
+
+    expect(allowHeader).toEqual(
+      expect.arrayContaining([
+        'X-Sign',
+        'X-Nonce',
+        'X-Timestamp',
+        'X-Sign-Mode',
+        'X-Sign-Key-Id',
+        'x-device-id',
+        'x-refresh-token',
+        'x-client-type',
+        'x-cap-token',
+      ]),
+    )
+  })
+
+  it('生产与开发环境的 allowHeader 同样包含两个签名头（不按环境裁剪）', () => {
+    const prod = loadCorsConfig({ prod: true }).allowHeader
+
+    expect(prod).toContain('X-Sign-Mode')
+    expect(prod).toContain('X-Sign-Key-Id')
   })
 })

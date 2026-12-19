@@ -1,3 +1,4 @@
+import { RequestHeaders } from '@walnut/contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearSignCredentials,
@@ -36,6 +37,15 @@ function createMemoryStorage(initial: Record<string, string> = {}) {
 const FIXED_TIMESTAMP = 1_700_000_000_000
 const FIXED_NONCE = '0123456789abcdef0123456789abcdef'
 const SIGN_KEY = 'sign-key-测试'
+
+describe('原生签名头名（与 CORS allowHeader 同一真源）', () => {
+  it('签名头 X-Sign-Mode / X-Sign-Key-Id 取自 @walnut/contract RequestHeaders', () => {
+    expect(MINIAPP_SIGN_MODE_HEADER).toBe(RequestHeaders.SIGN_MODE)
+    expect(MINIAPP_SIGN_KEY_ID_HEADER).toBe(RequestHeaders.SIGN_KEY_ID)
+    expect(MINIAPP_SIGN_MODE_HEADER).toBe('X-Sign-Mode')
+    expect(MINIAPP_SIGN_KEY_ID_HEADER).toBe('X-Sign-Key-Id')
+  })
+})
 
 describe('buildMiniAppSignRaw（与服务端 buildSignRaw 同口径）', () => {
   it('path + 扁平化 body + 固定 UA', () => {

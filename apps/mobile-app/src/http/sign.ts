@@ -13,8 +13,10 @@ import { hmacSha256Hex } from '@/utils/hmac-sha256'
  *
  * LINK: apps/docs/src/zh-CN/content/plans/self-built-qr-device-login-plan.md §5.2
  */
-export const NATIVE_SIGN_MODE_HEADER = 'X-Sign-Mode'
-export const NATIVE_SIGN_KEY_ID_HEADER = 'X-Sign-Key-Id'
+// 头名唯一真源是 @walnut/contract 的 RequestHeaders：服务端 CORS allowHeader 由
+// Object.values(RequestHeaders) 生成，写死字面量会让预检再次漏头（F1）。
+export const NATIVE_SIGN_MODE_HEADER = RequestHeaders.SIGN_MODE
+export const NATIVE_SIGN_KEY_ID_HEADER = RequestHeaders.SIGN_KEY_ID
 export const NATIVE_SIGN_MODE_VALUE = 'native'
 
 export interface SignableRequest {
