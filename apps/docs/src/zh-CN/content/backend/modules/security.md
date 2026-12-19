@@ -200,8 +200,9 @@ CUSTOM 改为部门清单后，角色成员变化不再影响同角色其他成�
 
 ## 2. 签名体系
 
-> **2026-12-19 Round6 现状（`main` @ `314ec391`）**：R2 PoP（`/security/sign/challenge` + `/initial`，四端开放；native 需 AT + `x-device-id` 绑定）、
-> `sessionDataKey` 更名、**native browser-only**（server `674037e5` / merge `ea4ae5dd`；miniapp `544fd985`；mobile `52d2c34f`）已合并；旧 `signKey` 退役（40112 / `/sign/miniapp/key` 40122）。
+> **2026-12-19 Round6 现状（最终 main `fa6d86a3`）**：R2 PoP（`/security/sign/challenge` + `/initial`，四端开放；native 需 AT + `x-device-id` 绑定）、
+> **native browser-only**（server `674037e5` / merge `ea4ae5dd`；miniapp `544fd985`；mobile `52d2c34f`）已合并；旧 `signKey` 退役（40112 / `/sign/miniapp/key` 40122）。
+> `exportKey` 最终统一为**客户端加密根**（`48e50c47` 等；服务端不再签发 `sessionDataKey` / `sessionExportKey`；`sessionKey` 仍为签名根）。
 > **v2 仅调研 / 计划，未实施**：
 > 规划见[设备与请求安全 §9](../permissions/request-security.md#planned-sign-v2)、
 > [请求签名加固与 Sign v2 简化目标计划](../../plans/request-signing-hardening-plan.md) 与
@@ -238,9 +239,7 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态body排序串|timestamp=<ms>|n
   该 hash 作为 ikm（等价于 `SHA256(sessionKey)` 再派生）；客户端持有原始 sessionKey。
 - 已登录请求的双因子派生失败**不再降级单因子**（P0-2 修复）：直接 40112。未登录请求仍走
   单因子，登录/握手端点因此可用。
-- **`sessionKey` vs `sessionDataKey`**：`sessionKey` 是签名根（仅登录响应返回；Redis 存 hash）；Round6 新增
-  `sessionDataKey` 是 per-session 加密用途的独立随机 32B（server-visible、登录时下发、refresh / MFA 不重发、
-  **不参与签名派生**，也不属于本页签名链）。
+- **`sessionKey` vs `exportKey`**：`sessionKey` 是签名根（仅登录响应返回；Redis 存 hash）；`exportKey` 是**客户端加密根**（所有认证方式在客户端获得：OPAQUE 用 `finishOpaqueLogin().exportKey`，其他登录本地 CSPRNG 生成；服务端不签发 / 不返回；旧 `sessionDataKey` / `sessionExportKey` 已移除；**不参与签名派生**，也不属于本页签名链）。v2 不消费 `exportKey`。详见 [Auth 路线图 §2.9](../../roadmap/auth.md)。
 - **R2 PoP（Round6）**：`POST /security/sign/challenge` 发 120s 一次性 RSA-OAEP 挑战（绑定 deviceId + 公钥指纹 + force）；
   `POST /security/sign/initial` 的首次登记与 `force` 覆盖都要回传解出的 nonce；`challenge` / `initial` / `aes-key` 为 `@Public({ auth: 'optional' })` + 四端开放：
   admin/desktop 的 deviceId 只认签名 `DEVICE_ID` cookie；native 必须带**有效 AT + `x-device-id` 且与会话绑定**（匿名 / 错配拒绝，不回落 cookie）。

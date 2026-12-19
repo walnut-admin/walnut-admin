@@ -5,11 +5,11 @@
 
 ## Context
 
-当前（`main` @ `314ec391`，2026-12-19 Round6 收口）的请求签名是 v1：**四端已统一 browser-style** —— 用
+当前（最终主树 `fa6d86a3`，2026-12-19 Round6 收口）的请求签名是 v1：**四端已统一 browser-style** —— 用
 `HMAC(raw, aesKey)`（未登录）/ `HMAC(raw, HKDF(SHA256(sessionKey), aesKey, hkdfInfo))`（已登录），`X-Sign` 裸 64 hex +
 `X-Timestamp` + `X-Nonce`；native 登录后设备 RSA + PoP + `/aes-key` 取 `aesKey`，旧 `signKey` / `X-Sign: v1.<kid>.<hmac>` 已退役（40112）。
-Round6 已合并 R2 PoP（`challenge` + `initial`，`8a158302`；四端开放，native 需 AT + `x-device-id` 绑定）、per-session `sessionDataKey`
-（`82c4c38f` / `c9bbdb39`）、native browser-only（`ea4ae5dd` / `674037e5`）、miniapp RSA（`544fd985`）、mobile RSA（`52d2c34f`）。
+Round6 已合并 R2 PoP（`challenge` + `initial`，`8a158302`；四端开放，native 需 AT + `x-device-id` 绑定）、native browser-only（`ea4ae5dd` / `674037e5`）、miniapp RSA（`544fd985`）、mobile RSA（`52d2c34f`）。
+`exportKey` 最终统一为**客户端加密根**（所有认证方式在客户端获得、服务端不签发；旧 `sessionDataKey` / `sessionExportKey` 已移除；`sessionKey` 仍为签名根）；`exportKey` 不参与签名，v2 也不消费它（见 [Auth 路线图 §2.9](../roadmap/auth.md)）。
 v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop 设备级 `SIGN_TICKET`（native 跳过）、RSA-OAEP 设备密钥、CAP / Device / Risk / Lock / 限流与权限链。
 
 但 Round5 审计与 Round6 调研暴露/确认了一批问题，用户也明确要「先把调研与计划落实好，给一个大概方向：
@@ -40,7 +40,7 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
 2. **显式版本 + 信封**：`X-Sign-Version: 2`，缺省 = v1；`X-Sign: v2.<kid>.<hmac>`（kid = epoch；沿用 v1 信封思路）；服务端按版本显式分派、
    校验版本头与信封前缀一致、未知版本 fail-closed、**不静默降级**；双读观察窗口 + 指标 + 回滚开关。
 3. **per-session / per-epoch / per-purpose HKDF 分域**：`kReq` / `kResp` 由 `sessionKey` hash + `aesKey` + epoch 派生；
-   `kid = e<epoch>`；不新增持久密钥、不新增 DB 状态；`sessionDataKey` 不参与签名派生。
+   `kid = e<epoch>`；不新增持久密钥、不新增 DB 状态；`exportKey`（客户端加密根，非签名根）不参与签名派生。
 4. **高风险操作一次性 ticket + CAP / Risk 绑定（替代敏感操作 15 分钟重放）**：`POST /security/sign/ticket` 发 30–60s、一次性、绑定
    `userId/sid/deviceId/kid/action/method/path/resourceHash/bodyHash` 的票；签发以当前请求通过 CAP / step-up（按路由要求）为前提，ticket 记录 `riskDecisionId` / step-up 等级；
    请求带 `X-Sign-Ticket` 并写入 canonical；`GETDEL` 消费。优先落在 `@Sensitive` / 40119 流程，替代「15 分钟设备级授权后重放原请求」；
@@ -103,16 +103,16 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
 - 签名只解决「请求是否持有密钥、是否被改、是否新鲜」；不解决「操作者是不是人、有没有权限、数据该不该返回」。
   TLS、AT 会话、RBAC、CAP、Risk、Rate、Lock、审计仍是主边界；v2 是加深而不是替代。
 - 不承诺防 XSS / 同源脚本 / root / 越狱 / 本机恶意程序 / 被攻陷的服务端 / 持有合法会话的自动化；不承诺 E2E 机密性。
-- `sessionDataKey` 是 **server-visible** 的 per-session 加密 key，不是 E2E；OPAQUE `exportKey` 本轮不消费、不用于签名。
+- 服务端不再签发会话加密 key（旧 `sessionDataKey` / `sessionExportKey` 已移除）；`exportKey` 是**客户端单端本地根**（OPAQUE 口令派生 / 其他登录本地随机），同一客户端侧也不等于 E2E，本轮不消费、不用于签名。
   响应签名的对象是「成功 JSON 响应 + 请求 nonce + status」，不保护响应头其他字段、不防完全被攻陷的服务端。
 - 不宣称响应签名 / ticket / 设备证明能「彻底防爬」；它们是提高成本、缩小暴露面与可观测的层，不能替代业务风控与运营。
 
 ## Decision 6: 与 ADR 0026 / 0051 / 0053 的关系
 
 - [ADR 0026](./0026-shared-sign-raw-across-frontend-and-backend.md)（v1 canonical 跨端同源）继续有效；v2 是新增协议，不修改其 v1 结论。
-- [ADR 0053](./0053-client-sdk-four-packages-and-session-key-policies.md) 的四包分层、`sessionKey`（签名根）/ `sessionDataKey`（会话加密）用途分离继续有效；
-  v2 复用 `sessionKey` hash + `aesKey` 派生，不改变 `sessionDataKey` 的语义，不新增 SDK 包 / 不打破分层。
-  0053 Decision 5 中「R2 未修 / native `signKey` 为主」等时点描述已在 Round6 变化（R2 PoP 已合并、native browser-only 已合并且旧 `signKey` 退役、`sessionDataKey` 已更名），
+- [ADR 0053](./0053-client-sdk-four-packages-and-session-key-policies.md) 的四包分层、`sessionKey`（签名根）/ `exportKey`（客户端加密根）用途分离继续有效；
+  v2 复用 `sessionKey` hash + `aesKey` 派生，不消费 `exportKey`，不新增 SDK 包 / 不打破分层。
+  0053 Decision 5 中「R2 未修 / native `signKey` 为主」等时点描述已在 Round6 变化（R2 PoP 已合并、native browser-only 已合并且旧 `signKey` 退役、`exportKey` 统一为客户端加密根且旧 `sessionDataKey` / `sessionExportKey` 移除），
   本条与计划按当前 main 记录；0053 已落地结论不回退。
 - [ADR 0051](./0051-client-sdk-auth-and-logging-boundaries.md) 的 SDK 下沉边界继续有效；本 ADR 不新开通用认证 / 风控 SDK。
 - [ADR 0045](./0045-internal-typed-policy-center-evolution.md) / [ADR 0047](./0047-auth-multi-instance-readiness-shared-state.md)：
@@ -164,17 +164,21 @@ v1 已有时间戳 ±5 分钟、一次性 nonce（TTL 660s）、admin/desktop �
     [请求签名与反爬行业调研（2026-12-19）](../industry-research/request-signing-and-anti-abuse-research-2026-12-19.md)。
   - 更新 [设备与请求安全](../backend/permissions/request-security.md) §9「尚未实施」、[安全与 guard 链](../backend/modules/security.md)、
     [架构待办](../monorepo/architecture-todo.md)、[四端客户端 JSSDK 路线图](../roadmap/client-sdk.md)、各 index / sidebar 与相关 ADR 反向链接。
-  - 记录现状：`main` @ `314ec391`（Round6 收口；初始读码基线 `c9bbdb39`）；R2 PoP（`8a158302`）、`sessionDataKey`（`82c4c38f` / `c9bbdb39`）、
+  - 记录现状：初始读码基线 `c9bbdb39`；收口时 `main` @ `314ec391`；**最终本地 main `fa6d86a3`**。R2 PoP（`8a158302`）、
     native browser-only（`ea4ae5dd` / `674037e5`）、miniapp RSA（`544fd985`）、mobile RSA（`52d2c34f`）已合并；
+    `exportKey` 最终统一为客户端加密根（`48e50c47` 等；服务端不再签发 `sessionDataKey` / `sessionExportKey`；`sessionKey` 仍为签名根）。
     v2 **未实现**，未新增错误码 / contract / DB 迁移。
   - 门禁与报告：见 gitignored `verification-artifacts/2026-12-19-round6/reports/signing-plan.md`。
+- **2026-12-19 · Round6 文档收口追记（HEAD `fa6d86a3`；仅文档，不改业务代码）**：
+  - `pnpm prepush` **40/40（202.9s）**；`pnpm test` **40/40**；`openapi:check` / `auth:manifest` / `format:check` / `lint` / `types:check` / `build` 通过（详见 prepush log 与 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md)）。
+  - 最终文档对齐：`exportKey` 客户端口径（`sessionDataKey` / `sessionExportKey` 移除、`sessionKey` 签名根不变）已同步到本 ADR 与计划；`R1b`（`/auth/keys` 权限门 `app:shared:vendor:keys`、shared `RequireRealm(admin, app)`）、`R4`（锁屏 strict 信封）、`error P2`、native RSA / storage / auth P2 摘要见 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md)。**0054 仍为 `Proposed`，v2 仍未实施。**
 
 ## Related
 
 - [请求签名加固与 Sign v2 简化目标计划](../plans/request-signing-hardening-plan.md) — 现状基线、候选矩阵、80% 目标、阶段 / 验收 / 估算 / 拍板项
 - [请求签名与反爬行业调研（2026-12-19）](../industry-research/request-signing-and-anti-abuse-research-2026-12-19.md) — TikTok / 淘宝 / 京东 / 小红书 / 海外大厂 / 设备证明
 - [ADR 0026 请求签名原文跨端统一](./0026-shared-sign-raw-across-frontend-and-backend.md) — v1 canonical；本条不改其结论
-- [ADR 0053 客户端 SDK 四包与会话 / 密钥策略](./0053-client-sdk-four-packages-and-session-key-policies.md) — 四包分层与 `sessionKey` / `sessionDataKey` 分离
+- [ADR 0053 客户端 SDK 四包与会话 / 密钥策略](./0053-client-sdk-four-packages-and-session-key-policies.md) — 四包分层与 `sessionKey`（签名根）/ `exportKey`（客户端加密根）分离
 - [ADR 0051 客户端 SDK 下沉边界](./0051-client-sdk-auth-and-logging-boundaries.md) · [ADR 0045 策略中心](./0045-internal-typed-policy-center-evolution.md) · [ADR 0047 多实例就绪](./0047-auth-multi-instance-readiness-shared-state.md)
 - [四端签名与加密覆盖矩阵](../shared/sign-four-end-coverage.md) · [请求签名 SDK](../shared/sign-sdk.md) · [Round5 四 SDK 审计](../monorepo/sdk-audit-round5.md)
 - [设备与请求安全 §9（尚未实施）](../backend/permissions/request-security.md) · [安全与 guard 链 §2](../backend/modules/security.md)

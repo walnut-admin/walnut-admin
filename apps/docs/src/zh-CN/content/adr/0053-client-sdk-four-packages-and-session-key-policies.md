@@ -3,6 +3,8 @@
 **Date:** 2026-12-19
 **Status:** Accepted
 
+> **2026-12-19 Round6 追记**：四包继续沿用；Round6 新增 native 四端 browser-only（设备 RSA + PoP + `/aes-key` + 浏览器式 HMAC）、`exportKey` 统一为**客户端加密根**（服务端不签发；旧 `sessionDataKey` / `sessionExportKey` 已移除，`sessionKey` 仍为签名根）、crypto-sdk `RsaProvider` + 纯 JS fallback、storage-sdk `.bak` / `.anchor` / 同步记录层、auth-sdk `restore()` 移除 / A7 跨实例刷新共享 / `SessionEndReason` 统一。§8 的「native 无设备 RSA / 走 `signKey`」、Decision 5 的「R2–R4 / R1b 未做」等为 Round5 时点，现行见文末 [Round6 追记](#round6) 与 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md)。
+
 ## Context
 
 [ADR 0051](./0051-client-sdk-auth-and-logging-boundaries.md) 与 [ADR 0052](./0052-client-business-request-layer-and-business-group.md) 把「可下沉的客户端逻辑」收口为请求业务层 + 纯编排 SDK。2026-12-19 Round4 用户批准并实际落地了四个 SDK 包与一批安全 / 会话策略，原有几处「计划 / 暂停 / 待裁决」口径已不再成立：
@@ -125,13 +127,22 @@
 - **与 0051 / 0052 的关系**：本 ADR 记录已落地的四包与策略，**部分修订 0051 的「auth-sdk 暂停 / crypto / storage 未创建」与 0052 的「本期仅 admin、`./fetch` 未写」**；0051 的日志线 / 通用认证框架 / 风控 SDK 不做结论仍有效，0052 的三层 / 端口 / business 目录组结论仍有效。0051 `Status` 保持 `Proposed`（日志与 A1/A2 原路径未全部落地）；0052 `Status` 保持 `Accepted`。
 - **未做 / 需补**：见 Decision 5。**真实 CUA 未获授权**（桌面跨端由替代自动化验证 17/17，不写成 CUA 通过；真实安装版完整登录回归仍为人工门禁）；miniapp / mobile 最终 HEAD 真实端 E2E 已通过（DevTools / AVD 模拟器，**非真机**；miniapp 真实 bug 已修 `bfd5b2b0`）；**真机（iOS / Android 实机）、miniapp `40122` 真 DevTools 注入、旧拦截器退役、mobile kid 轮换、正式签名 / 商店发布尚未完成，不得写成已通过**。RSA 旧装迁移已按用户口径删除，不再是待办。
 
+### 2026-12-19 · Round6 追记（native RSA / exportKey / auth P2 / storage 加固；Status 仍为 `Accepted`）{#round6}
+
+- **`exportKey` 最终口径（`48e50c47` 等）**：所有认证方式的 `exportKey` 都在**客户端**获得（OPAQUE 用 `finishOpaqueLogin().exportKey`；其他登录成功本地 CSPRNG 生成 64B）；服务端登录响应 / SSE / OpenAPI 无字段；旧 `sessionDataKey` / `sessionExportKey` 与 OPAQUE 专用派生 helper 已移除。**`sessionKey` 仍是签名根**；`exportKey` 是客户端加密根（四端同字段 / 同 helper：`generateExportKey` / `isExportKey` / `deriveExportKeySubkey`）。本地持久 vault 不按登录方式分叉（高价值 vault 走统一 app 级解锁或设备根；当前未接）。详见 [Auth 路线图 §2.9](../roadmap/auth.md)。
+- **native RSA / 四端 browser-only**：crypto-sdk `RsaProvider`（WebCrypto 优先）+ `@walnut/crypto-sdk/rsa-purejs`（`node-rsa@2.1.0` 纯 JS fallback，失败不降级）；server 四端同一 browser-style 通道（`X-Sign` 裸 hex + timestamp + nonce、native 登录后 AT + `x-device-id` 握手、旧 `signKey` 40112、`/sign/miniapp/key` 40122）；miniapp 纯 JS 设备 RSA（storage-sdk v2 包裹）、mobile WebCrypto + Keystore 包裹；旧 `signKey` 退役。**本 ADR 的「native 无设备 RSA」为 Round5 时点，以本条为准**。详见 [四端覆盖矩阵](../shared/sign-four-end-coverage.md) 与 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md)。
+- **R2 PoP / R1b / R4**：`challenge` + `initial` 要新私钥 PoP（120s / `GETDEL`）；R1 的「收窄 Web / Desktop」在 Round6 已放开为四端开放；R1b 用**同一 controller 跨 realm**（`RequireRealm(admin, app)`；`/auth/keys` 改权限 `app:shared:vendor:keys`，默认拒绝）；R4 锁屏 3 端点 strict 信封（非空非信封 → 40011）。R2-B 旧钥 proof / 设备绑定未做。
+- **auth P2 / storage**：A7 跨实例 refresh 共享（BroadcastChannel 内存、不落盘 AT）；`restore()` 移除；`SessionEndReason` 统一到 contract；refresh timeout / abort 15s；signMaterial persist 串行。storage：`.bak` last-known-good 自动恢复 + `.anchor` 单调 + 零化 best-effort + `sealRecordSync` / `openRecordSync`；旧 v0.2.8 APK → 新桥接真实 AVD 升级 E2E PASS（升级后需重验 TOTP；CAP 未覆盖；未在最终 HEAD 重打重跑）。详见 [存储 / 加密 SDK 计划](../plans/storage-crypto-sdk-plan.md) 与 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md) §5–§6。
+- **最终读数（HEAD `fa6d86a3`）**：`pnpm prepush` 40/40（202.9s）；`pnpm test` 40/40；sign-sdk 7/78、crypto-sdk 7/91、storage-sdk 4/52、client 22/130、auth-sdk 8/77、request 10/196；admin 56/494、miniapp 66/665、mobile 44/447；server 363 files / 3659 passed / 6 skipped。**未做**：真实 DevTools / 真机 / 真实后端全链；old APK 在最终 HEAD 重打重跑；mobile 真 Keystore RSA / kid 轮换；miniapp 字段加密 v1 未接；旧拦截器退役；日志 L1+。
+- **证据**：gitignored `verification-artifacts/2026-12-19-round6/reports/`（`export-key-unified.md`、`native-server-browser.md`、`native-miniapp-rsa.md`、`native-mobile-rsa.md`、`r2-sign-initial.md`、`r1b-r4.md`、`realm-shared-review.md`、`auth-p2-refresh.md`、`storage-hardening.md`、`storage-upgrade-e2e.md`、`rsa-provider-impl.md`、`final-round6-summary.md`）· [台账 §15](../plans/auth-module-audit-2026-12-15-ledger.md)。
+
 ## Related
 
-- [ADR 0054 请求签名 v2 与设备证明方向](./0054-request-signing-hardening-v2-and-device-proof.md)（Proposed，仅方案）—— 后续请求签名加固；复用本条已落地的 `sessionKey` / `sessionDataKey` 用途分离与四包分层，不改本条结论。Round6 已合并 R2 PoP（`8a158302`）、`sessionDataKey` 更名（`82c4c38f` / `c9bbdb39`）、native browser-only（`ea4ae5dd` / `674037e5`）、miniapp RSA（`544fd985`）、mobile RSA（`52d2c34f`）；四端已 browser-style、旧 native `signKey` 退役（40112）
+- [ADR 0054 请求签名 v2 与设备证明方向](./0054-request-signing-hardening-v2-and-device-proof.md)（Proposed，仅方案）—— 后续请求签名加固；复用本条已落地的 `sessionKey`（签名根）/ 客户端 `exportKey`（加密根）分离与四包分层，不改本条结论。Round6 已合并 R2 PoP（`8a158302`）、native browser-only（`ea4ae5dd` / `674037e5`）、miniapp RSA（`544fd985`）、mobile RSA（`52d2c34f`）；四端已 browser-style、旧 native `signKey` 退役（40112）；`sessionDataKey` / `sessionExportKey` 已移除（旧名不再存在）。
 - [ADR 0051 客户端 SDK 的下沉边界](./0051-client-sdk-auth-and-logging-boundaries.md) — 边界总纲；本条修订其落地状态
 - [ADR 0052 客户端业务请求层与 business 目录组](./0052-client-business-request-layer-and-business-group.md) — 三层 / 端口 / 回滚
 - [四端客户端 JSSDK 路线图](../roadmap/client-sdk.md) — 四包与请求层的现行状态与未做
-- [四端请求签名与字段加密覆盖矩阵](../shared/sign-four-end-coverage.md) — Web / Desktop RSA 与 miniapp / mobile native `signKey` 的逐项覆盖、等价性与缺口
+- [四端请求签名与字段加密覆盖矩阵](../shared/sign-four-end-coverage.md) — 四端覆盖、等价性与缺口（Round6 起四端统一 browser-style；旧 native `signKey` 已退役）
 - [存储 / 加密 / 密钥 SDK 计划](../plans/storage-crypto-sdk-plan.md) · [行业调研](../industry-research/storage-crypto-sdk-research.md)
 - [认证台账](../plans/auth-module-audit-2026-12-15-ledger.md) §11–§13 · [最终收口计划](../plans/auth-permission-audit-final-closure-plan.md) §11
 - [package 级证据 README](https://github.com/walnut-admin/walnut-admin/blob/main/packages/platform-any/sdk/README.md)

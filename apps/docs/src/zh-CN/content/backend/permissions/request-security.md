@@ -170,8 +170,9 @@ JWT 内部的实际判定顺序（`apps/server/libs/auth/src/modules/jwt/access-
 
 ### 5.4 签名 {#signing}
 
-> **2026-12-19 Round6 现状（`main` @ `314ec391`）**：已合并 R2 PoP（`/security/sign/challenge` + `/initial`，四端开放；native 需 AT + `x-device-id` 绑定）、
-> `sessionDataKey` 更名、**native browser-only**（server `674037e5` / merge `ea4ae5dd`；miniapp `544fd985`；mobile `52d2c34f`）、旧 native `signKey` 退役（40112 / `/sign/miniapp/key` 40122）。
+> **2026-12-19 Round6 现状（最终 main `fa6d86a3`）**：已合并 R2 PoP（`/security/sign/challenge` + `/initial`，四端开放；native 需 AT + `x-device-id` 绑定）、
+> **native browser-only**（server `674037e5` / merge `ea4ae5dd`；miniapp `544fd985`；mobile `52d2c34f`）、旧 native `signKey` 退役（40112 / `/sign/miniapp/key` 40122）。
+> `exportKey` 最终统一为**客户端加密根**（`48e50c47` 等；所有认证方式在客户端获得；服务端不再签发 `sessionDataKey` / `sessionExportKey`；`sessionKey` 仍为签名根）。
 > **v2 方案尚未实施**，规划见 §9。
 
 v1 签名原文固定为：
@@ -196,8 +197,8 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
   admin/desktop 的 deviceId 只认签名 `DEVICE_ID` cookie；native 必须带**有效 AT + `x-device-id` 且与会话绑定**（匿名 / 错配拒绝，不回落 cookie）；
   同钥 force 幂等；换钥成功清旧 `aesKey` + sign ticket。PoP-A 只证明持有新私钥，不防 admin 侧持签名 cookie + 自有 keypair 的覆盖（B 类，未做）。
 - **旧 native `signKey` 已退役**：`X-Sign: v1.<kid>.<hmac>`、裸 hex + `X-Sign-Key-Id`、带 `X-Sign-Mode` 的请求一律 40112（不回落）；`/security/sign/miniapp/key` 恒 40122；`@NativePreAuth` 仅保留给登录 / refresh 等 pre-auth。
-- **`sessionKey` 与 `sessionDataKey`**：`sessionKey` 是签名根（Redis 只存 hash）；`sessionDataKey` 是 Round6 新增的 per-session 加密用途 key
-  （服务端可见、登录响应下发、refresh / MFA 不重发、**不参与签名派生**）。v2 的 `kReq` / `kResp` 由 `sessionKey` hash + `aesKey` + epoch 派生（规划）。
+- **`sessionKey` 与 `exportKey`**：`sessionKey` 是签名根（Redis 只存 hash；登录响应返回，refresh / MFA 不重发）；`exportKey` 是**客户端加密根**（所有认证方式在客户端获得：OPAQUE 用 `finishOpaqueLogin().exportKey`，其他登录本地 CSPRNG 生成；服务端不签发 / 不返回 / 不参与；旧 `sessionDataKey` / `sessionExportKey` 已移除；**不参与签名派生**）。
+  v2 的 `kReq` / `kResp` 由 `sessionKey` hash + `aesKey` + epoch 派生（规划），不消费 `exportKey`。详见 [Auth 路线图 §2.9](../../roadmap/auth.md)。
 
 ### 5.5 敏感操作 {#sensitive}
 
@@ -321,7 +322,7 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
 | canonical v2 + raw body hash | 长度前缀字段（含 content-type）+ 实际请求体字节 SHA-256；不再扁平化；去掉 UA；一次性修 P2-5                                                                                                                                    | **未实施**                                                 |
 | 版本协商                     | `X-Sign-Version: 2`（缺省 = v1）+ `X-Sign: v2.<kid>.<hmac>` 信封；服务端显式分派、版本 / 前缀不一致 fail-closed、无静默降级；双读 + 指标 + 回滚                                                                                | **未实施**                                                 |
-| epoch / purpose HKDF 分域    | `kReq` / `kResp` = `HKDF(sessionKeyHash, salt=aesKey, info="walnut-reqsign-v2:{req,resp}:"+epoch)`；`kid = e<epoch>`；`sessionDataKey` 不参与                                                                                  | **未实施**                                                 |
+| epoch / purpose HKDF 分域    | `kReq` / `kResp` = `HKDF(sessionKeyHash, salt=aesKey, info="walnut-reqsign-v2:{req,resp}:"+epoch)`；`kid = e<epoch>`；`exportKey`（客户端加密根）不参与                                                                        | **未实施**                                                 |
 | 一次性 ticket（高风险操作）  | `POST /security/sign/ticket` → 60s、一次性、绑定 `sid/deviceId/kid/method/path/bodyHash`；签发以 CAP / step-up 通过为前提并记录 `riskDecisionId`；`X-Sign-Ticket` + `GETDEL` 消费；**端点保护清单（sign tier）**声明哪些路由要 | **未实施**；不做每请求全量 ticket（批量预取 P1 可选）      |
 | 响应签名                     | `X-Response-Sign: v2.<kid>.<hmac>`；签名 `requestNonce + status + bodyHash`；先成功 JSON，客户端 fail-closed；SSE / 文件 / CAP / 错误壳首版不签                                                                                | **未实施**                                                 |
 | v2 nonce / 时间窗            | `SECURITY:SIGN:V2:NONCE:<kid>:<nonce>`；v2 past 120s / future 60s（可配置）；v1 ±5 分钟 / 660s 不变                                                                                                                            | **未实施**                                                 |
@@ -335,7 +336,7 @@ METHOD|PATH(去 /{prefix}/v{version})|扁平静态 body 排序串|timestamp=<ms>
 - 不把浏览器指纹 / 行为埋点当设备身份；不默认上第三方 WAF / Play Integrity / App Attest；不做全量载荷加密 / 真 E2E。
 - 首版 v2 只覆盖**已认证请求**；pre-auth 登录链继续 v1 + CAP / Risk / Device / PoP。匿名 v2 留 P1 评估。
 - 不承诺防 XSS / 同源脚本 / root / 本机恶意程序 / 合法会话自动化 / 被完全攻陷的服务端；不承诺「绝对防爬」。
-- 不解决 R2 残留 B 类（旧钥 proof / 设备绑定）除非用户拍板（P1）；`sessionDataKey` 是 server-visible，不是 E2E。
+- 不解决 R2 残留 B 类（旧钥 proof / 设备绑定）除非用户拍板（P1）；服务端不持有客户端 `exportKey`（旧 `sessionDataKey` 已移除），但 v2 不是 E2E、也不承诺对服务端保密。
 - **本轮不新增错误码 / contract**：ticket / 响应签名失败的客户端语义先复用 40112 / 40113（或 40119 step-up）；是否新增 401xx 后续拍板。
 
 ### 9.4 回归 / 验收入口（实施时才有）

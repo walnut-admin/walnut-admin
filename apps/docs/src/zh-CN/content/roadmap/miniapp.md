@@ -60,6 +60,8 @@
 > 完全移除，无兼容层。
 >
 > **2026-12-19 Round5 追记**：**miniapp 没有设备 RSA**（RSA 只在 Web / Desktop），走 TLS + per-session `signKey` + CAP / Device（[四端覆盖矩阵](../shared/sign-four-end-coverage.md)）。**storage 审计 P1-2 已修**（`e0fb1d24`）：空 / 截断 keyring 不再当首次安装覆盖，只有 ENOENT 才视为缺失；keyring 写改 `.tmp` 回读 + `renameSync` + `.bak`；**`.bak` 只写不自动恢复**。**sign 审计 P2-3 已修**（`8de04de2`）：miniapp signer 把 `input.params` 序列化进签名 query，与 wire 共用同一 serializer。**auth 审计 P1-4 已修**（`a2118928`：`prepare` 复核会话）、P1-1~3 同批；**P1-5 已落地**（`5d16f00f`：`refreshMiniAppAuth` → `@walnut/request/refresh-policy`；classifier 保留 40122 保留 / 其余清态，不重试 rotate；transport 补空 RT 检查）；miniapp MFA 轮换缺 `requireRefreshToken` 等 P2 未做。**RSA R1 已落地**（`2d0f8b16`）：miniapp 已认证 / 匿名调 3 个 RSA 握手 / 公钥端点 → **40122**；`/security/sign/miniapp/key` 通道不变；**R1b 候选** `/auth/keys`、`/shared/ali/sts`；R2–R4 保留。**Round5 未录 miniapp 视频**（无导出录屏接口，未用截图假冒；截图仍入 [图库](../monorepo/four-end-screenshot-gallery.md)）；**40122 / 40109 / 40121 真实 DevTools 注入、TOTP `mfa_verify`、真机仍为未做**。当前单测 miniapp 61 / 610（HEAD `aea31caa`）。见 [Round5 四 SDK 独立审计](../monorepo/sdk-audit-round5.md)。
+>
+> **2026-12-19 Round6 追记**：**「miniapp 没有设备 RSA」已被 Round6 取代** —— miniapp 接入纯 JS 设备 RSA（`@walnut/crypto-sdk/rsa-purejs` / `node-rsa@2.1.0`，PKCS#8 用 storage-sdk v2 AES-256-GCM+AAD 包裹，30 天 TTL、损坏 / 过期重建、登出不清；**同沙箱包裹 best-effort，非 OS Keystore**）→ 登录后 `challenge {force:true}` → `initial` → `/aes-key` 解 v1 响应信封 → 浏览器式签名（`X-Sign` 裸 64 hex + timestamp + nonce；UA 固定 `walnut-miniapp`、`x-device-id` 与 AT 绑定、跳过 signTicket；双因子 HKDF 与 admin 同口径）。旧 `signKey` 退役（40112；`/sign/miniapp/key` 40122）；`sessionKey` 随 ACCESS 加密落盘、`exportKey` 独立内存；`onHide` 丢内存引用。**storage**：`.bak` last-known-good 自动恢复 + `.anchor`、30 天 rotate → reencryptAll → retire、`onHide` 零化、`sealRecordSync`。**auth P2**：MFA 要求轮换 RT、`restore()` 移除、`SessionEndReason`、refresh timeout 已落地；**error P2**：40118 锁定页、40119 `StepUpPort` 指引页（不采集验证码）、40100 `business`、notify 3s 去重。构建：`--minify` 后主包 **1357.7 / 2048 KB**；单测 **66 files / 665**；`test:runtime` 4/7 files / 15/25（MCPCore 缺 `wx.getRandomValues` + 旧 mock；非门禁）。**未做**：真实微信 DevTools / 真机 / 真实后端全链 E2E；字段加密 v1 通用 transform 未接（仅 `/aes-key` 信封）；R1b 后 shared 端点默认无 app 授权；miniapp 录屏仍未录。详见 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md)。
 
 ## 0. 定位与边界
 
@@ -211,4 +213,4 @@
 - **本端开发约束**：仓库内 `apps/miniapp/AGENTS.md`。
 - **客户端共享 SDK**：[四端客户端 JSSDK 路线图](./client-sdk.md) ｜
   [日志与可观测 SDK 路线图](./logging-sdk.md)。miniapp 只可消费 `platform-any`；认证 A1 是三端消费者之一，
-  日志先接平台实时日志兜底（L4），包体预算与真机门禁不放松；Round5 审计 / 打包 / 覆盖见 [审计摘要](../monorepo/sdk-audit-round5.md)。
+  日志先接平台实时日志兜底（L4），包体预算与真机门禁不放松；Round5 审计 / 打包 / 覆盖见 [审计摘要](../monorepo/sdk-audit-round5.md)；Round6 见 [实现摘要](../monorepo/round6-native-rsa-exportkey.md)。

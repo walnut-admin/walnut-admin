@@ -763,3 +763,40 @@
 - **追补后测（HEAD `aea31caa`）**：`pnpm test` **40/40**（55.5s，18 cached；`logs/merge5-test7.log`）：server **3631 passed / 6 skipped**、request **8 / 181**、auth-sdk **7 / 73**、admin **52 / 450**、miniapp **61 / 610**、mobile **39 / 390**，其余不变。**全仓 prepush 未在追补后重跑**（主收口 `29736f64` 的 prepush 40/40（151.9s）/ types 30/30 / build 26/26 / lint 30/30 保留为当日读数；追补的定向 types / lint / build / API 见报告）。
 - **剩余（追补后真实口径）**：R1b（`/auth/keys`、`/shared/ali/sts`）；R2 公钥登记无 PoP / 匿名 header 自报；R3 native `signKey` 明文 TLS 内 / miniapp 非 OS Keystore；R4 admin-only 加密端点未标 browser-only；锁屏 `@DecryptRequest` 是否 browser-only 待产品决策；`restore()` 移出 SDK / `SessionEndReason` 词表统一（A6）；A7；miniapp MFA `requireRefreshToken`；mobile 直清 store；refresh timeout / 取消；signMaterial persist-invalidate 边角；旧 APK 升级 E2E、真机、miniapp 录屏、旧拦截器退役、RSA 新装唯一路径真实多标签 + 真实后端 E2E、日志 L1+。**`40/40` 仍不覆盖旧 APK 升级 / 真机 / miniapp 录屏**。
 - **追补证据**：`auth-layer-complete.md`、`rsa-r1-client-type.md`、`logs/merge5-test7.log`、`logs/rsa-r1/`；文档门禁见 `docs-round5-followup-report.md`。
+
+## 15. 2026-12-19 Round6（native RSA / exportKey / realm 复用 / R2 PoP / R4 / auth P2 / storage / error P2）
+
+> 最终本地 main **HEAD `fa6d86a3`**（clean；未 push）；`pnpm prepush` **40/40（202.9s）**；`pnpm test` **40/40**；`openapi:check` 通过；`auth:manifest` 最新。Round6 主题实现摘要见 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md)；逐项证据在 gitignored `verification-artifacts/2026-12-19-round6/reports/`。
+
+### 15.1 本轮落地 / 关闭
+
+- **`exportKey` 统一为客户端加密根（`48e50c47` 等）**：所有认证方式的 `exportKey` 都在客户端获得（OPAQUE `finishOpaqueLogin().exportKey`；OTP / Google / GitHub / Gitee / 微信 / QR / device claim 登录成功本地 CSPRNG 生成 64B）；服务端登录响应 / SSE / OpenAPI **无该字段**；旧 `sessionDataKey` / `sessionExportKey` / `deriveOpaque*` / `deriveStorageKek` 全部移除；`sessionKey` 仍为签名根。四端统一状态：admin 内存、miniapp 内存、mobile Keystore 槽；refresh / rotate 保留、logout 清。通用 helper：`generateExportKey` / `isExportKey` / `deriveExportKeySubkey`。本地持久 vault **统一 app 级解锁 / 设备根，不按登录方式分叉**；当前未接消费。
+- **native RSA / 四端 browser-only**：crypto-sdk `RsaProvider`（WebCrypto 优先）+ `@walnut/crypto-sdk/rsa-purejs`（`node-rsa@2.1.0` 纯 JS fallback，失败不降级）；server 四端同一 browser-style 通道（`X-Sign` 裸 64 hex + timestamp / nonce；native 登录后 AT + `x-device-id`；旧 native `signKey` 40112、`/sign/miniapp/key` 40122）；miniapp 纯 JS RSA + storage-sdk v2 包裹（`544fd985`）；mobile WebCrypto + Keystore AES 包裹（`52d2c34f`）；`CLIENT_CAPABILITIES` 四端 `sign:'browser'`。
+- **R2 PoP（`8a158302` / `2400137d`）**：`POST /security/sign/challenge` → `/initial`；首次登记与 `force` 覆盖都要新私钥 PoP；challenge 120s / `GETDEL` 一次性；`/system/device/initial` 对 header 复用者不再签签名 cookie；`/security/sign/*` 四端开放。**残留**：R2-B 旧钥 proof / 设备绑定未做。
+- **R1b / realm 复用（`2709b306`）**：不复制 controller；`/shared/ali/sts`、`/shared/area/*` → `RequireRealm(admin, app)`；`/auth/keys` → `RequireRealm(admin, app)` + 新权限 `app:shared:vendor:keys`（原角色门 40106 → 40105）；app realm 4 个隐藏可授予菜单、默认不授（40105）；修 visitor 自动授权 STS 仅 admin；app 默认拒绝；既有库需重播 `db:seed:pg`（未加 migration）；app 是否显式授予 STS / keys 待产品拍板。
+- **R4 锁屏 strict 信封（`34c4890a`）**：3 个端点（`lock/preference`、`lock/unlock`、`device/unlock/:id`）；非空非信封 → 40011；缺省 / `null` / `''` 放行；`PATCH /lock` 无 `lockPwdHash` 不挂；admin / desktop 自动加密；miniapp 无锁屏、mobile 本地指纹锁不调服务端。
+- **auth P2 / RT**：A7 跨实例 refresh 共享（admin BroadcastChannel 纯内存、不落盘 AT）；`restore()` 移出 SDK；`SessionEndReason` 统一到 `@walnut/contract`；miniapp MFA `requireRefreshToken`；mobile 失败清态走 SDK；refresh timeout / abort 15s；signMaterial persist 串行 + clear 失败 best-effort。**真实 `node:http` + request / auth-sdk 三端集成测试 28 条**；真实 Nest / 真实浏览器多标签 / 真机 E2E 未做。
+- **storage**：`.bak` last-known-good 自动恢复 + `.anchor` 单调（防损坏 / 误回滚，不防同沙箱全回滚）；miniapp 30 天 rotate → reencryptAll → retire、`onHide` 零化；Web rotate / retire / close；`sealRecordSync` / `openRecordSync` 同步记录层；**旧 v0.2.8 APK → 新桥接真实 AVD 升级 E2E PASS**（升级后需重验一次 TOTP、CAP 未覆盖、未在最终 HEAD 重打重跑；旧 APK logcat 有旧缺陷）。
+- **error P2（`ac9ff7a8` 等）**：40118 native 锁定页；40119 native `StepUpPort` 指引页（不采集验证码、不调 `/security/sensitive/verify`）；40100 三端统一 `business` override；notify 3s 短窗口去重（40122 / 40118 / 40119 / 40114 / 40115 例外；单 runtime 内存级、不跨标签）。`error-code-matrix.md` / `error-codes.md` 已合并 realm 的 40105 / `app:shared:vendor:keys` / 40122 `realm_not_allowed` 与 error P2 状态。
+- **签名调研 / 计划 / ADR 0054（`716e4c61` / `38bbbd92`）**：`request-signing-hardening-plan.md`、`industry-research/request-signing-and-anti-abuse-research-2026-12-19.md`、ADR 0054（**Proposed，未实施**）；P0 = 一次性高风险 ticket（最高 ROI）/ Sign v2 canonical + raw body hash + 版本双读 / HKDF purpose+epoch / 响应签名 / 端点保护清单；80% 简化版 13–20 人日；R2-B、风险分层、Passkey 为 P1；WASM / 白盒 / VM 不建议。
+
+### 15.2 验证读数（最终，HEAD `fa6d86a3`）
+
+- **门禁**：`pnpm prepush` **40/40（202.9s）**；`pnpm test` **40/40**；`openapi:check` 通过；`auth:manifest` 已刷新；`format:check` / `lint` / `types:check` / `build` 随 prepush 通过。
+- **单测（`main6-test2.log`）**：server **363 files（3 skipped）/ 3659 passed、6 skipped**；admin **56 / 494**；miniapp **66 / 665**；mobile **44 / 447**；contract 8 / 156；sign-sdk **7 / 78**；crypto-sdk **7 / 91**；storage-sdk **4 / 52**；client **22 / 130**；request **10 / 196**；auth-sdk **8 / 77**；desktop 15 / 218；e2e 20 / 296。
+- **真实端 / 证据**：miniapp 纯 JS RSA + browser-only 单测 / 构建通过，**真实 DevTools / 真机 / 真后端 E2E 未做**；mobile AVD WebView WebCrypto 探针 + 本地 fake server PoP 集成通过，**无真实后端登录全链**；旧 APK 升级 E2E 在 AVD（`36b808c1` 构建的 APK → 升级）通过，未在最终 HEAD 重打重跑。
+- **文档门禁**：docs-refs / adr / doc-ts / doc-budget / build:docs / format / `git diff --check` 见 `docs-round6-final-report.md`（ignored）。
+
+### 15.3 未做 / 风险（不写成已通过）
+
+1. **真实端 / 真机**：miniapp 真实 DevTools + 真机 + 真后端；mobile 真实后端全链；真实 Nest / 真实浏览器多标签 refresh E2E；真实多标签 RSA 新装 E2E；旧 APK 在最终 HEAD 重打重跑；native HTTP E2E。
+2. **安全残余**：R2-B 旧钥 proof / 设备绑定；`x-client-type` 自报；native 40119 不采集凭据；notify 不跨标签；miniapp 设备 RSA 同沙箱 best-effort；API35+ 真 Keystore RSA 未做；mobile kid 轮换 / anti-rollback 未做；admin 40111 / 42900 legacy override 保留。
+3. **产品 / 授权待拍**：app realm 是否显式授予 STS / keys（默认不授）；Ali STS app 权限范围 F-12；`exportKey` 消费与本地 vault 统一 app 级解锁；`sign v2` 计划 §7 的 12 项拍板；旧端强制升级窗口。
+4. **签名 v2**：**未实施**（ADR 0054 保持 `Proposed`）；无 ticket / 响应签名 / epoch 分域 / 旧钥 proof / 设备证明 / 第三方 WAF。
+5. **其它**：旧 admin / miniapp 拦截器退役与 legacy A/B；miniapp 录屏；日志 L1+；真实部署 / 商店 / 外部安全审计。**`40/40` 不覆盖以上任一项**。
+
+### 15.4 提交 / 证据
+
+- **提交（本地 main，未 push）**：exportKey `48e50c47`；native server `674037e5`（merge `ea4ae5dd`）；miniapp `544fd985`（merge `b48971dc`）；mobile `52d2c34f`（merge `efc420a3`）；R2 PoP `8a158302` / `2400137d`；R1b / R4 `34c4890a`（merge `895669e6`）；realm shared `2709b306`（merge `7afa875d`）；crypto `RsaProvider` `f5f0fd1d`（merge `7e5b1988`）；auth P2 `fef8ed6f`…`631a2767`；error P2 `ac9ff7a8` 等；sign plan docs `716e4c61` / `38bbbd92`（merge `fa6d86a3`）；storage hardening `8748366f` / `7115f9e4` / `a10e113b`。
+- **证据（gitignored `verification-artifacts/2026-12-19-round6/reports/`）**：`export-key-unified.md`、`native-server-browser.md`、`native-miniapp-rsa.md`、`native-mobile-rsa.md`、`r2-sign-initial.md`、`r1b-r4.md`、`realm-shared-review.md`、`auth-p2-refresh.md`、`storage-hardening.md`、`storage-upgrade-e2e.md`、`error-p2.md`、`rsa-provider-impl.md`、`research-purejs-rsa.md`、`research-e2e-apps.md`、`research-tiktok-signing.md`、`research-bigtech-signing.md`、`signing-plan.md`、`final-round6-summary.md`、`docs-round6-final-report.md`。
+- **关联**：[Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md)、[ADR 0054](../adr/0054-request-signing-hardening-v2-and-device-proof.md)、[最终收口计划 §13](./auth-permission-audit-final-closure-plan.md)、[错误码矩阵](../backend/permissions/error-code-matrix.md)、[四端覆盖矩阵](../shared/sign-four-end-coverage.md)、[架构待办](../monorepo/architecture-todo.md)。

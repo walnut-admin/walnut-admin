@@ -288,8 +288,7 @@ const sig = await rsa.signPss?.({ privateKey: pair.privateKey, message }) // 仅
 
 **mobile-app / miniapp 未接本包**：它们当前无 RSA 请求加密 / 各自有纯 JS AES 存储（小程序）；后续由 storage-sdk / auth-sdk 复用本包，
 不在 Round3 强接。`@walnut/client` 与 `@walnut/admin` 已加 `@walnut/crypto-sdk: workspace:*`。
-**Round6 补充**：`RsaProvider` 与 `./rsa-purejs` 子路径已就绪（§2.6），但本轮不改 admin / miniapp / mobile 调用点；
-admin 继续走旧 `rsaOaep*` / v1 函数，Web/Desktop 不 import fallback（`node-rsa` 不进 admin 包，见 Round6 报告）。
+**Round6 补充**：`RsaProvider` 与 `./rsa-purejs` 子路径已就绪（§2.6）；miniapp 以静态注入 `rsa-purejs`（`wx.getRandomValues` 随机池）使用，mobile 以 WebCrypto 优先 + 动态 import 纯 JS fallback 使用（Round6 native 四端 browser-only）；admin / Web 继续走旧 `rsaOaep*` / v1 函数、不 import fallback（`node-rsa` 不进 admin 包，见 Round6 报告）。
 
 ## 5. KAT / 对拍 / 验证矩阵
 

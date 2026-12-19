@@ -23,6 +23,8 @@
 >
 > **2026-12-19 Round5 追记**：**mobile 没有设备 RSA**（RSA 只在 Web / Desktop），走 TLS + per-session `signKey` + CAP / Device；`SignGuard` 不回落另一通道（[四端覆盖矩阵](../shared/sign-four-end-coverage.md)）。**storage 审计 P0-1 已修**（`b0e5f9df`）：`SecureStore.get` 解密失败只抛 `E_DECRYPT_FAILED`、不再 `reset()` 清空全部；显式 `clear()`；JS 单条失败只清该 key 缓存；AVD instrumentation **7/7**。**auth 审计 P1-1~4 已修**（`d8f25937` / `a2118928`；`prepare` 复核会话对 mobile 生效）；**P1-5 已落地**（`5d16f00f`：`refreshMobileAuth` → `@walnut/request/refresh-policy`；classifier 用 request 词表 `refresh-expired`；不重试 rotate；transport 补空 RT 检查；auth-sdk 只留机制；`restore()` 留作机制无生产调用）；A7 跨实例只串行不去重、mobile 直清 store、refresh timeout 等 P2 未做。**RSA R1 已落地**（`2d0f8b16`）：mobile 已认证 AT 与匿名调 `/security/sign/initial`、`/security/sign/aes-key`、`/security/rsa/public-key` 均 **40122**；`/security/sign/miniapp/key` 通道不变；**R1b 候选** `/auth/keys`、`/shared/ali/sts`；R2–R4 保留。**仍保留**：旧 v0.2.8 APK 数据 → 新桥接完整升级 E2E **未做**（当前证据 = Kotlin instrumentation + JS 单测；不能拿 Round4 的旧 APK 兼容窗口当升级 E2E）；mobile kid 轮换 / 零化 / anti-rollback、真机未做。Round5 录屏含 mobile（25.80s，[视频页](../monorepo/four-end-video-demos.md)）；当前单测 mobile 39 / 390（HEAD `aea31caa`）。见 [Round5 四 SDK 独立审计](../monorepo/sdk-audit-round5.md)。
 >
+> **2026-12-19 Round6 追记**：**「mobile 没有设备 RSA」已被 Round6 取代** —— mobile 接入设备 RSA + PoP（`challenge` → `initial`）+ `/aes-key` + 浏览器式 HMAC（旧 `signKey` 退役；`/sign/miniapp/key` 恒 40122；`X-Sign` 裸 64 hex + timestamp + nonce；UA 固定 `walnut-miniapp`、`x-device-id` 与 AT 绑定）。WebCrypto 优先 + 纯 JS fallback（动态 chunk）；AVD Android 15 WebView 实测 `https://localhost` / `http://localhost` 均 secureContext + subtle 可用，RSA keygen 90 ms、与 Node 向量一致；设备 RSA PKCS#8 用 Keystore AES 包裹槽（M1；API35+ 真 Keystore RSA 未做）；`exportKey` 统一客户端加密根（Keystore 独立槽）。**storage** 同源加固 + 旧 v0.2.8 APK → 新桥接 AVD 升级 E2E PASS（升级后需重验一次 TOTP；CAP 未覆盖；未在最终 HEAD 重打重跑）。**auth P2**：A7 跨实例、`restore()` 移除、`SessionEndReason`、refresh timeout、mobile 失败清态走 SDK 已落地。**error P2**：40118 锁定页、40119 `StepUpPort` 指引页（不采集验证码）、40100 `business`、notify 3s 去重。单测 **44 files / 447**。**未做**：真机 / 真实后端全链；字段加密 v1 请求 / 响应 transform 未接（仅 `/aes-key` 信封）；pure-js fallback 在 AVD 实际运行；真 Keystore RSA；mobile kid 轮换 / anti-rollback。详见 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md)。
+>
 > **2026-12-19 Round2 追记**：Android 模拟器 + stock debug APK（直连隔离后端 3314）真实复测修复并闭环：
 > F1 CORS 预检缺 `X-Sign-Mode` / `X-Sign-Key-Id`（契约 `RequestHeaders` 补两常量、CORS allowHeader 自动派生；
 > 重建 contract + server dist 后通过）；F2 冷设备首登风险锁 unlock 失败 40667（murlock 全局 `autoExtend` /
@@ -206,6 +208,6 @@
 - **验收清单**：[移动端真机 / 现实环境验收清单](../plans/mobile-app-real-device-acceptance-checklist.md)。
 - **本机命令与现状边界**：仓库内 `apps/mobile-app/README.md`（已同步单载体与安全存储现状）。
 - **客户端共享 SDK**：[四端客户端 JSSDK 路线图](./client-sdk.md) ｜
-  [日志与可观测 SDK 路线图](./logging-sdk.md) ｜ [Round5 四 SDK 独立审计](../monorepo/sdk-audit-round5.md) ｜
+  [日志与可观测 SDK 路线图](./logging-sdk.md) ｜ [Round5 四 SDK 独立审计](../monorepo/sdk-audit-round5.md) ｜ [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md) ｜
   [四端签名与加密覆盖矩阵](../shared/sign-four-end-coverage.md)。mobile-app 是认证 SDK 的三端消费者之一；日志适配在 L4，
   原生崩溃 / 日志桥为登记项。

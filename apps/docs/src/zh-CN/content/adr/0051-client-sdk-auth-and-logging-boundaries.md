@@ -4,6 +4,8 @@
 **Status:** Proposed
 
 > **2026-12-19 Round5 追记**：`Status` 仍为 `Proposed`（日志 L1+ 未开工；通用认证框架 / 风控 SDK 不做）。Decision 2 的 `auth-flow` 单包路径已被 ADR 0052 / 0053 取代；四个 SDK 已落地，Round5 完成独立审计与加固（见 [Round5 四 SDK 独立审计](../monorepo/sdk-audit-round5.md)）。本文 Round3 / Round4 的「未落地 / 未接入 / 当前仅 admin」是当时快照，现行状态以 Round4 / Round5 追记与 ADR 0053 为准。
+>
+> **2026-12-19 Round6 追记**：`exportKey` 最终统一为**客户端加密根**（所有认证方式在客户端获得，服务端不签发；旧 `sessionDataKey` / `sessionExportKey` 已移除）；native 四端统一 browser-only（设备 RSA + PoP + `/aes-key`）；auth-sdk 的 A7 跨实例 refresh 去重 / `restore()` 移除 / `SessionEndReason` 统一到 contract 已落地；sign-sdk 增 `exportKey` 通用 helper、crypto-sdk 增 `RsaProvider` + 纯 JS fallback、storage-sdk 增 `.bak` 自动恢复 / `.anchor` / 同步记录层。摘要见 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md) 与 [台账 §15](../plans/auth-module-audit-2026-12-15-ledger.md)。
 
 ## Context
 
@@ -244,6 +246,17 @@
 - **对本 ADR Decision 的影响**：Decision 1 的「纯编排下沉、UI / 路由 / 传输 / 存储实现留端」与「不建通用认证框架」仍成立；Decision 2 的 `auth-flow` 路径由 ADR 0052 / 0053 取代；Decision 3（40122）已裁决；Decision 5 的「不建风控 SDK」不变（签名 SDK 已落地）。**auth-sdk 现已只做纯编排机制**：错误码 / 重试 / 失败清态迁 `@walnut/request/refresh-policy`（`5d16f00f`）；`restore()` 保留为机制、无生产调用；`SessionEndReason` 词表仍手抄、A7 跨实例锁只串行不去重仍是残余（见 [审计摘要](../monorepo/sdk-audit-round5.md)）。
 - **未做 / 未验证**：日志 L1+；真机、旧 v0.2.8 APK → 新桥接完整升级 E2E、miniapp 录屏、旧拦截器退役；RSA 新装唯一路径真实多标签 + 真实后端 E2E；**R1 已落地**（`2d0f8b16`：三个握手 / 公钥端点收窄 Web / Desktop + 非 AuthFlow Public 声明端 enforce），**R1b 候选** `/auth/keys`、`/shared/ali/sts`，**R2–R4** 见 [四端覆盖矩阵](../shared/sign-four-end-coverage.md)；锁屏 `@DecryptRequest` 不盲目收窄；`x-client-type` 仍是自报。
 - **证据**：`verification-artifacts/2026-12-19-round5/reports/`（`sdk-audit-*.md`、`*-audit-fixes.md`、`auth-layer-complete.md`、`rsa-r1-client-type.md`、`sdk-build-consistency.md`、`sdk-layering.md`、`error-code-matrix.md`、`rsa-four-end-coverage.md`、`final-round5-summary.md`；gitignored）· [台账 §14](../plans/auth-module-audit-2026-12-15-ledger.md) · [ADR 0053](./0053-client-sdk-four-packages-and-session-key-policies.md)。
+
+### 2026-12-19 · Round6（native RSA / exportKey / auth P2 / storage 加固；Status 仍为 `Proposed`）
+
+- **auth-sdk（只机制，边界不变）**：A7 跨实例 refresh 共享新增可选 `RefreshSharePort`（admin 以同源 `BroadcastChannel` 纯内存实现，不落盘 AT）；`restore()` 连同 `RestoreOptions` / `SessionRestoreResult` / `canRestore` 等**移出 SDK**（三端恢复各归端）；`SessionEndReason` 唯一真源迁 `@walnut/contract`（pure type）；refresh 增 `timeoutMs` / `signal`（三端默认 15s）；signMaterial persist 串行 + clear 失败 best-effort。auth-sdk **仍不拥有**错误码表 / 重试 / 失败清态 / revoke / `endSession`（在 `@walnut/request`）。单测 **8 files / 77**。
+- **sign-sdk**：`exportKey` 通用 helper（`generateExportKey` / `isExportKey` / `deriveExportKeySubkey`，无 OPAQUE 特化；CSPRNG fail-closed）；旧 `session-key.ts` / `sessionExportKey` / `sessionDataKey` 口径移除。单测 **7 files / 78**。详见 [Auth 路线图 §2.9](../roadmap/auth.md)。
+- **crypto-sdk**：新增 `RsaProvider`（WebCrypto 优先）+ 可选子路径 `@walnut/crypto-sdk/rsa-purejs`（`node-rsa@2.1.0` 纯 JS 兜底；WebCrypto 操作失败不降级）；主入口 / 主 IIFE 不加载 node-rsa。单测 **7 files / 91**。
+- **storage-sdk / client**：`.bak` last-known-good 自动恢复 + `.anchor` 单调检测（本地一致性，不宣称 anti-rollback 安全边界）；`sealRecordSync` / `openRecordSync` 泛化到同步记录层（miniapp 注入纯 JS AES）；`clearMemory` / `retire` 零化 raw key best-effort；miniapp 30 天 rotate → reencryptAll → retire；Web `rotate({ retireOldKeys: true })` / `retireOldKeys()` / `closeStorageVault()`。storage-sdk **4 / 52**、client **22 / 130**。
+- **native 四端 browser-only**：miniapp / mobile 登录后设备 RSA + PoP + `/aes-key` + 浏览器式 HMAC；旧 native `signKey` 退役（40112 / `/sign/miniapp/key` 40122）；`exportKey` 与 `sessionKey` 分离（前者客户端加密根、后者签名根）见 [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md) §2–§3。
+- **对本 ADR Decision 的影响**：Decision 1 的「纯编排下沉、UI / 路由 / 传输 / 存储实现留端」与「不建通用认证框架」仍成立；Decision 4 的日志 L1+ 仍未开工；Decision 5 的「不建风控 SDK」不变。**`Status` 仍为 `Proposed`**。
+- **未做 / 未验证**：日志 L1+；真实 DevTools / 真机 / 真实浏览器多标签 refresh E2E；旧 v0.2.8 APK 已在 AVD 做升级 E2E（升级后需重验 TOTP、CAP 未覆盖、未在最终 HEAD 重打重跑）；旧拦截器退役与 legacy A/B；miniapp 字段加密 v1 未接；mobile 真 Keystore RSA 未做。
+- **证据**：gitignored `verification-artifacts/2026-12-19-round6/reports/`（`auth-p2-refresh.md`、`export-key-unified.md`、`rsa-provider-impl.md`、`native-miniapp-rsa.md`、`native-mobile-rsa.md`、`native-server-browser.md`、`storage-hardening.md`、`storage-upgrade-e2e.md`、`final-round6-summary.md`）· [台账 §15](../plans/auth-module-audit-2026-12-15-ledger.md) · [Round6 实现摘要](../monorepo/round6-native-rsa-exportkey.md)。
 
 ## Related
 

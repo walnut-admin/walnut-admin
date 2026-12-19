@@ -258,10 +258,10 @@ pnpm --filter @walnut/request test        # 10 files / 196 tests（2026-12-19 Ro
                                           # 类型 / login-intent / rotate 匹配器、refresh-policy 9 条、notify-dedupe 6 条、
                                           # sensitive-challenge 4 条、runtime 63 条等）
 pnpm --filter @walnut/request types:check
-pnpm --filter @walnut/mobile-app test     # 40 files / 397 tests（2026-12-19 Round6 口径）
+pnpm --filter @walnut/mobile-app test     # 44 files / 447 tests（2026-12-19 Round6 最终口径）
 pnpm --filter @walnut/mobile-app types:check
 pnpm --filter @walnut/mobile-app build
-pnpm --filter @walnut/admin test          # 52 files / 450 tests（2026-12-19 最终口径）
+pnpm --filter @walnut/admin test          # 56 files / 494 tests（2026-12-19 Round6 最终口径）
 pnpm --filter @walnut/admin types:check
 pnpm --filter @walnut/admin build
 pnpm walnut boundaries

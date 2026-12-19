@@ -124,14 +124,14 @@ Web adapter **不再从 SDK 导出**，完整实现与状态机在 `packages/pla
 
 ## 8. 测试与门禁（worktree 内实测）
 
-> **Round5 审计修复（HEAD `29736f64`）**：P0-1 mobile AAD 失败不再 `reset()` 清空全部（`b0e5f9df`）；P1-1 admin 坏值当缺失重建（`837c953d`）；P1-2 miniapp 空 / 截断 keyring fail-closed + 原子写 / `.bak`（`e0fb1d24`）；另修 `maxPlaintextBytes > 512KiB` 契约、`assertKeyringState`、rotate 写前校验（`e2580bb9`）。**Round6**：miniapp `.bak` 自动恢复 + `.anchor` 单调检测、同步记录层泛化（`sealRecordSync`/`openRecordSync`）、`clearMemory`/`retire` 零化 raw key、miniapp/Web 轮换重加密 + 退役接线。**仍未做**：mobile kid 轮换（新 alias / 旧 alias 双读）、mobile anti-rollback、miniapp KEK 登录派生（与 task-40 协同）、真实浏览器多标签 / 微信真机 / 旧 APK 升级 E2E。见 Round6 报告 `verification-artifacts/2026-12-19-round6/reports/storage-hardening.md`。
+> **Round5 审计修复（HEAD `29736f64`）**：P0-1 mobile AAD 失败不再 `reset()` 清空全部（`b0e5f9df`）；P1-1 admin 坏值当缺失重建（`837c953d`）；P1-2 miniapp 空 / 截断 keyring fail-closed + 原子写 / `.bak`（`e0fb1d24`）；另修 `maxPlaintextBytes > 512KiB` 契约、`assertKeyringState`、rotate 写前校验（`e2580bb9`）。**Round6**：miniapp `.bak` 自动恢复 + `.anchor` 单调检测、同步记录层泛化（`sealRecordSync`/`openRecordSync`）、`clearMemory`/`retire` 零化 raw key、miniapp/Web 轮换重加密 + 退役接线。**仍未做**：mobile kid 轮换（新 alias / 旧 alias 双读）、mobile anti-rollback、真实浏览器多标签 / 微信真机。**Round6 旧 v0.2.8 APK → 新桥接真实 AVD 升级 E2E PASS**（升级后需重验一次 TOTP；CAP 未覆盖；未在最终 HEAD 重打重跑；见 `storage-upgrade-e2e.md`）。本地持久 vault 最终统一 **app 级解锁 / 设备根，不按登录方式分叉**（`exportKey` 只是客户端加密根 helper；当前未接消费）。见 Round6 报告 `verification-artifacts/2026-12-19-round6/reports/storage-hardening.md`。
 
 ```bash
 pnpm --filter @walnut/storage-sdk test        # 4 files / 52 tests（record 15 / keyring 13 / vault 17 / red-line 7；Round6 口径）
 pnpm --filter @walnut/storage-sdk types:check
 pnpm --filter @walnut/client test             # 含 Web adapter 13 + idb/enhance 10（Round6 定向 23 tests）
 pnpm --filter @walnut/client types:check
-pnpm --filter @walnut/admin test              # 52 files / 450 tests
+pnpm --filter @walnut/admin test              # 56 files / 494 tests（2026-12-19 Round6 最终口径）
 ```
 
 - 用例矩阵：`record.test.ts`（KAT / AAD / 篡改 / 严格解析 / 超限）、`keyring.test.ts`（不可导出 / 并发首启 / 并发 rotate / retire / 跨标签 resolve / 畸形状态 / clearMemory）、`vault.test.ts`（KV / 过期 / 写失败回滚 / 回读回滚 / 写顺序 / 轮换+渐进重加密 / 旧 key 退役 / AAD 替换）、`red-line.test.ts`（导入白名单 / 无 DOM/wx/HTTP/console / 无业务码 / 无 admin key / 不导出 Web adapter / 无原始 key 导出 / 无 `extractable:true`）。

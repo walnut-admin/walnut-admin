@@ -4,6 +4,8 @@
 > 逐项细节在 gitignored 的 `verification-artifacts/2026-12-19-round5/reports/`（下表「证据」列），本文不复制密钥、凭据或攻击细节。
 >
 > **口径**：审计基线 `main` @ `731cdb88`；Round5 主收口 HEAD `29736f64`；**收口追补后本地 `main` HEAD 为 `aea31caa`**（含 `5d16f00f` auth P1-5、`2d0f8b16` RSA R1；未 push）。文中测试 / 门禁读数是 2026-12-19 当天的本地口径，不是上线验收或长期承诺；**真机、旧 APK 升级 E2E、小程序录屏等边界见 §8，不写成已通过**。
+>
+> **Round6 追记（2026-12-19，最终 HEAD `fa6d86a3`）**：本页是 Round5 时点快照（审计 / 修复 / 打包 / 错误码 / RSA 四端）。Round6 已关闭或改写其中多项「未做」：**native 四端 browser-only**（旧 `signKey` 退役；设备 RSA + PoP；crypto-sdk `RsaProvider` + 纯 JS fallback）、**`exportKey` 统一为客户端加密根**（旧 `sessionDataKey` / `sessionExportKey` 移除）、**R2 PoP / R1b realm 复用 / R4 strict**、**auth P2**（A7 / `restore()` 移出 / 词表 / timeout / MFA RT / mobile 清态）、**storage** `.bak` 自动恢复 / `.anchor` / 轮换接线、旧 v0.2.8 APK → 新桥接 AVD 升级 E2E、**error P2**（40118 / 40119 / 40100 / notify 去重）；签名 v2 方向见 [ADR 0054](../adr/0054-request-signing-hardening-v2-and-device-proof.md)（Proposed，未实施）。**现行状态以 [Round6 实现摘要](./round6-native-rsa-exportkey.md) 与各 ADR Round6 追记为准**；本页 §7.1 / §7.2 / §8 的「未做」清单保留为 Round5 历史，不再作为当前待办。
 > **关联**：[ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md) · [四端签名与加密覆盖矩阵](../shared/sign-four-end-coverage.md) · [四端错误码决策矩阵](../backend/permissions/error-code-matrix.md) · [存储 / 加密 / 密钥 SDK 计划](../plans/storage-crypto-sdk-plan.md) · [四端客户端 JSSDK 路线图](../roadmap/client-sdk.md) · [认证台账 §14](../plans/auth-module-audit-2026-12-15-ledger.md)。
 
 ## 0. 结论速览
@@ -138,7 +140,7 @@
 - **逐码四端决策落页**：新增 tracked [四端错误码决策矩阵](../backend/permissions/error-code-matrix.md)（85 行；6 组：类型 / 自动动作 / Web / Desktop / 小程序 / 手机 APP / notify / 文案来源 / 备注），并重写 [error-codes §4](../backend/permissions/error-codes.md)。
 - **实际 UX 修复**：`40050–40066`（扫码 / 本机一键登录）改 `login-intent` + `notify:never`；Web 侧 `/auth/qr/*`、`/auth/device/intent/*`、`/auth/device/key*` 端点 `silent:true`；`40109` / `42901` / `50301` 在 QR / device 页面不再全局 toast + inline 双提示。
 - **auth 错误策略迁出（已完整落地）**：`isRotateRaceError` 迁到 `@walnut/request/code-policy`（`f276dbf4`）；**P1-5 `5d16f00f`**：`@walnut/request/refresh-policy` 承接 40102-rotate 重试（`shouldRetry: isRotateRaceError` + 60ms + 一次，仅 admin）与失败清态（classifier / `clearOnFailure`），三端组合根 `refreshAdminAuth` / `refreshMiniAppAuth` / `refreshMobileAuth` 包装；auth-sdk 不再含 401xx 码值 / 重试 / 分类 / 清态选项，`refresh()` 只做一次 issue + merge + version/stale/单飞/清理/事件；`restore()` 机制化、无生产调用。见 §4。
-- **未决（不写成已统一）**：miniapp / mobile 的 `40118` 无专用锁定页（Web 走 `/lock`）；`40119` 无 `StepUpPort`（proposed）；`40100` 三端 override 不一致（admin / mobile business，miniapp terminal，无生产抛出点）；notify 去重窗口（`dedupeMs`）未实现；admin 的 `40111` / `42900` 仍走 legacy override；`40011` / `40012` / `40605` 仅 Web。
+- **未决（不写成已统一；Round5 时点）**：miniapp / mobile 的 `40118` 无专用锁定页（Web 走 `/lock`）；`40119` 无 `StepUpPort`（proposed）；`40100` 三端 override 不一致（admin / mobile business，miniapp terminal，无生产抛出点）；notify 去重窗口（`dedupeMs`）未实现；admin 的 `40111` / `42900` 仍走 legacy override；`40011` / `40012` / `40605` 仅 Web。**→ Round6 已收口 40118 / 40119 / 40100 / notify 去重（见 [Round6 实现摘要](./round6-native-rsa-exportkey.md) §7 与 [错误码矩阵](../backend/permissions/error-code-matrix.md)）；仍留 admin `40111` / `42900` legacy override、native 40119 不采集凭据、notify 不跨标签。**
 
 ### 7.2 RSA 签密 / 签发四端覆盖与去 legacy（`479026ec`）
 

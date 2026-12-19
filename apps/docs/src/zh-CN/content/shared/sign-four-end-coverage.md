@@ -16,7 +16,9 @@
 > **native browser-only 已合并**（server `674037e5` / merge `ea4ae5dd`；miniapp `544fd985`；mobile `52d2c34f`）：四端统一 browser-style —— `X-Sign` 裸 64 hex + `X-Timestamp` + `X-Nonce`；
 > native 登录后设备 RSA + PoP + `/aes-key` + 与 admin 同一双因子 HKDF；UA 固定 `walnut-miniapp`、`x-device-id` 与 AT 绑定、跳过 signTicket、无 cookie。
 > **旧 native `signKey`（`X-Sign: v1.<kid>.<hmac>` / `X-Sign-Key-Id` / `X-Sign-Mode`）统一 40112；`/security/sign/miniapp/key` 恒 40122**；正文「native `signKey` 通道」不再适用。
-> `sessionDataKey` 由 `sessionExportKey` 更名（`82c4c38f` / `c9bbdb39`；server-visible per-session 加密 key，不参与签名）。R4 加密响应仍主要是 Web / Desktop 消费。
+> **`exportKey` 最终口径（`48e50c47` 等）**：所有认证方式的 `exportKey` 都在客户端获得（OPAQUE 用 `finishOpaqueLogin().exportKey`，其他登录本地 CSPRNG 生成 64B）；服务端登录响应 / SSE 无该字段，旧 `sessionDataKey` / `sessionExportKey` 已移除；`sessionKey` 仍是签名根，`exportKey` 不参与签名（详见 [Auth 路线图 §2.9](../roadmap/auth.md)）。
+> **R4（Round6 已实现）**：`PATCH /system/user/lock/preference`、`PATCH /system/user/lock/unlock`、`PUT /system/user/device/unlock/:deviceId` 的 `lockPwdHash` 用 strict 信封：非空且非信封 → 40011，缺省 / `null` / `''` 放行；admin / desktop 自动加密；`PATCH /system/user/lock` 不挂；miniapp 无锁屏、mobile 本地指纹锁不调服务端 lock 端点。R1b 后 shared 加密响应端点已同 controller 跨 realm（见 §1 / §4），native 具备 v1 信封解码能力但字段加密 v1 当前 API 未打标使用。
+> **R3 已由 native browser-only 取代**：四端均设备 RSA + PoP + `/aes-key`；旧 native `signKey` 退役。
 > 后续签名 v2 / 一次性 ticket / 响应签名 / 设备证明方向见 [请求签名加固与 Sign v2 简化目标计划](../plans/request-signing-hardening-plan.md) 与
 > [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)（仅方案，未实施）。
 

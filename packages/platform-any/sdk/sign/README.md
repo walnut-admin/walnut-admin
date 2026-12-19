@@ -5,6 +5,8 @@
 > 边界仍以 [ADR 0026](../../../../apps/docs/src/zh-CN/content/adr/0026-shared-sign-raw-across-frontend-and-backend.md) 的 wire 同源为底线）。
 > 文档站入口：[共享能力 · 请求签名 SDK](../../../../apps/docs/src/zh-CN/content/shared/sign-sdk.md)。
 > 2026-12-19 起迁入 [SDK 目录组容器](../README.md)（`packages/platform-any/sdk/`）；**包名 `@walnut/sign-sdk` 与消费方均不变**。
+>
+> **2026-12-19 Round6 现状**：四端已统一 **browser-style**（native 登录后设备 RSA + PoP + `/aes-key`，走 `@walnut/sign-sdk/browser` 的 `buildBrowserSignHeaders` / `signBrowserSession`；旧 native `signKey` / `X-Sign: v1.<kid>.<hmac>` 已退役，服务端 40112）。下方「native 会话签名」/ native 端口为**兼容窗口保留**，不再由 miniapp / mobile 生产调用。新增 **`exportKey` 通用 helper**（`EXPORT_KEY_BYTES` / `EXPORT_KEY_LENGTH` / `isExportKey` / `generateExportKey` / `deriveExportKeySubkey` / `bytesToBase64Url`；无 OPAQUE 特化）—— `exportKey` 是客户端加密根（服务端不签发；`sessionKey` 仍为签名根），见 [Auth 路线图 §2.9](../../../../apps/docs/src/zh-CN/content/roadmap/auth.md)。单测 **7 files / 78**；Round6 摘要见 [Round6 实现摘要](../../../../apps/docs/src/zh-CN/content/monorepo/round6-native-rsa-exportkey.md)。
 
 |               |                                                                                                                                                                                                  |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -19,13 +21,14 @@
 
 - 与服务端 `SignGuard` **逐字节同源**的签名原文构造：直接复用 `@walnut/utils/sign-raw`（不复制实现），
   只在其上补 body JSON 归一、path/query 合并、时钟 / nonce 与协议头。
-- 两套**现行协议**的可复用实现：
-  1. **native 会话签名**（miniapp / mobile-app）：固定 UA `walnut-miniapp`；默认最小三头
+- 两套协议的可复用实现：
+  1. **native 会话签名（legacy 兼容窗口；Round6 起生产已退役，四端统一走 browser-style）**：原 miniapp / mobile-app；固定 UA `walnut-miniapp`；最小三头
      `X-Sign: v1.<kid>.<hmac>`（`kid` = `signKeyId`，`hmac = hex(HMAC-SHA256(raw, signKey))`）/
      `X-Nonce` / `X-Timestamp`，不再发送 `X-Sign-Mode` / `X-Sign-Key-Id`；
      旧五头构造器（`buildNativeSignHeadersLegacy*` / `format: 'legacy'`）仅保留给兼容窗口与迁移测试；
-  2. **浏览器 admin 形态**（AES key + sessionKey）：未登录单因子 `HMAC(raw, aesKey)`、已登录双因子
-     `HMAC(raw, HKDF-SHA256(SHA256(sessionKey), aesKey, hkdfInfo))`，头为 `X-Sign` / `X-Nonce` / `X-Timestamp`。
+  2. **浏览器形态（Round6 起四端现行）**：未登录单因子 `HMAC(raw, aesKey)`、已登录双因子
+     `HMAC(raw, HKDF-SHA256(SHA256(sessionKey), aesKey, hkdfInfo))`，头为 `X-Sign` / `X-Nonce` / `X-Timestamp`；
+     native 登录后也用同一 browser 形态（固定 UA `walnut-miniapp`）。
 - 可插拔的 **`keyProvider` + `signer` 端口**（`createRequestSigner`），以及 native / browser 两个端口版工厂；
   后续日志、风控等签名可复用同一套规范化与时钟口径，只替换端口实现。
 - 两套 HMAC 入口：`signHmacSha256Hex`（WebCrypto 优先）与 `hmacSha256Hex` / `buildNativeSignHeadersSync`
@@ -44,14 +47,15 @@
 
 `exports` 提供根入口（SDK 公共 API，有真实消费者，保留桶）与按协议裁剪的子路径：
 
-| 入口                        | 源码                     | 内容                                                                                                                                                                                                                                                     |
-| --------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@walnut/sign-sdk`          | `src/index.ts`           | 全部公共 API / 类型的桶（SDK 的稳定公共面；不使用 `export *`）                                                                                                                                                                                           |
-| `@walnut/sign-sdk/native`   | `src/native-session.ts`  | native 会话签名：`buildNativeSignRaw`、`buildNativeSignHeaders`、`buildNativeSignHeadersSync`、`signNativeSession`、`createNativeSessionSigner`、v1 信封常量 / `formatNativeSignHeaderValue` / `parseNativeSignHeaderValue`、legacy 五头构造器与旧头常量 |
-| `@walnut/sign-sdk/browser`  | `src/browser-session.ts` | admin / 浏览器形态：`signBrowserSession`、`buildBrowserSignHeaders`、`createBrowserSessionSigner`、`resolveBrowserSignKey`、类型                                                                                                                         |
-| `@walnut/sign-sdk/hmac`     | `src/hmac-sha256.ts`     | 纯 JS `sha256Bytes` / `utf8Bytes` / `hmacSha256Hex`、`hmacSha256Bytes`、WebCrypto 优先 `signHmacSha256Hex`                                                                                                                                               |
-| `@walnut/sign-sdk/nonce`    | `src/nonce.ts`           | `generateSignNonce`（native 口径）、`generateNonce`（admin 口径）、`isValidSignNonce`、`SIGN_NONCE_PATTERN`                                                                                                                                              |
-| `@walnut/sign-sdk/sign-raw` | `src/sign-raw.ts`        | `buildSignRaw` / `splitPathAndQuery` / `stripApiPrefix`（委托 `@walnut/utils/sign-raw`）、`MINIAPP_SIGN_UA`、`normalizeSignBody`、`normalizeRequestTarget`                                                                                               |
+| 入口                        | 源码                     | 内容                                                                                                                                                                                                                                                                                                             |
+| --------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@walnut/sign-sdk`          | `src/index.ts`           | 全部公共 API / 类型的桶（SDK 的稳定公共面；不使用 `export *`）                                                                                                                                                                                                                                                   |
+| `@walnut/sign-sdk/native`   | `src/native-session.ts`  | native 会话签名：`buildNativeSignRaw`、`buildNativeSignHeaders`、`buildNativeSignHeadersSync`、`signNativeSession`、`createNativeSessionSigner`、v1 信封常量 / `formatNativeSignHeaderValue` / `parseNativeSignHeaderValue`、legacy 五头构造器与旧头常量                                                         |
+| `@walnut/sign-sdk/browser`  | `src/browser-session.ts` | admin / 浏览器形态：`signBrowserSession`、`buildBrowserSignHeaders`、`createBrowserSessionSigner`、`resolveBrowserSignKey`、类型                                                                                                                                                                                 |
+| `@walnut/sign-sdk/hmac`     | `src/hmac-sha256.ts`     | 纯 JS `sha256Bytes` / `utf8Bytes` / `hmacSha256Hex`、`hmacSha256Bytes`、WebCrypto 优先 `signHmacSha256Hex`                                                                                                                                                                                                       |
+| `@walnut/sign-sdk/nonce`    | `src/nonce.ts`           | `generateSignNonce`（native 口径）、`generateNonce`（admin 口径）、`isValidSignNonce`、`SIGN_NONCE_PATTERN`                                                                                                                                                                                                      |
+| `@walnut/sign-sdk/sign-raw` | `src/sign-raw.ts`        | `buildSignRaw` / `splitPathAndQuery` / `stripApiPrefix`（委托 `@walnut/utils/sign-raw`）、`MINIAPP_SIGN_UA`、`normalizeSignBody`、`normalizeRequestTarget`                                                                                                                                                       |
+| 根导出（`export-key`）      | `src/export-key.ts`      | **Round6 `exportKey` 通用 helper**（无 OPAQUE 特化）：`EXPORT_KEY_BYTES` / `EXPORT_KEY_LENGTH` / `EXPORT_KEY_SUBKEY_BYTES` / `EXPORT_KEY_SUBKEY_LENGTH`、`isExportKey`、`generateExportKey`（CSPRNG，可注入随机源；失败 fail-closed）、`deriveExportKeySubkey`（HKDF-SHA256，32B base64url）、`bytesToBase64Url` |
 
 `package.json` 的每个入口都同时给 `source`、`types`（→ `src/*.ts`）与 `import` / `require` / `default`（→ `dist/*.js` / `dist/*.cjs`）。
 `dist` 的 `.d.ts` / `.d.cts` 是给独立消费方的可选产物；本仓 `types:check` 仍走 `types` → `src`（ADR 0002 口径）。
@@ -229,7 +233,7 @@ Round5 起，混淆策略 / seed / 单行与全局名硬约束收敛在 `@walnut
 
 ```bash
 pnpm --filter @walnut/sign-sdk build       # tsdown → obfuscate → verify-bundle（任一步失败即非 0）
-pnpm --filter @walnut/sign-sdk test        # 6 files / 69 tests（RFC 4231 / 协议固定向量 / 端口 / admin 对拍；2026-12-19 最终口径）
+pnpm --filter @walnut/sign-sdk test        # 7 files / 78 tests（RFC 4231 / 协议固定向量 / 端口 / admin 对拍 / exportKey helper；2026-12-19 Round6 最终口径）
 pnpm --filter @walnut/sign-sdk test:bundle # 只重跑产物验证（需 dist 已存在）
 pnpm --filter @walnut/sign-sdk types:check
 ```

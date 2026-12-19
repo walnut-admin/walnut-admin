@@ -353,6 +353,10 @@ const sidebar: DefaultTheme.Sidebar = {
           text: 'Round5 四 SDK 独立审计与加固摘要',
           link: '/content/monorepo/sdk-audit-round5',
         },
+        {
+          text: 'Round6 实现摘要（native RSA / exportKey / realm / storage / error）',
+          link: '/content/monorepo/round6-native-rsa-exportkey',
+        },
         { text: '与参考仓 Z 的基建交叉对比', link: '/content/monorepo/reference-repo-comparison' },
         { text: '架构待办事项', link: '/content/monorepo/architecture-todo' },
         {

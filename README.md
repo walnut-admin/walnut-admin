@@ -66,6 +66,7 @@ walnut-admin/
 > 四个已落地子包（`@walnut/sign-sdk` / `@walnut/crypto-sdk` / `@walnut/storage-sdk` / `@walnut/auth-sdk`）；`auth` 已接 admin / miniapp / mobile，`storage` 已接 Web / admin / miniapp / mobile；见 [ADR 0053](./apps/docs/src/zh-CN/content/adr/0053-client-sdk-four-packages-and-session-key-policies.md) 与
 > [存储 / 加密 / 密钥 SDK 计划](./apps/docs/src/zh-CN/content/plans/storage-crypto-sdk-plan.md)。
 > Round5 已完成四 SDK 独立审计与加固、四包统一 tsdown 打包（ESM / CJS / `.d.ts` / IIFE / 混淆单行 `.min.js` / verify，version 0.2.8）与 85 码错误码矩阵；入口见 [Round5 四 SDK 独立审计](./apps/docs/src/zh-CN/content/monorepo/sdk-audit-round5.md)、[四端签名与加密覆盖矩阵](./apps/docs/src/zh-CN/content/shared/sign-four-end-coverage.md) 与 [四端错误码决策矩阵](./apps/docs/src/zh-CN/content/backend/permissions/error-code-matrix.md)。
+> **Round6（最终 HEAD `fa6d86a3`）** 已完成 native 四端 browser-only（设备 RSA + PoP）、`exportKey` 客户端统一、R1b realm 复用、R2 PoP、R4 strict、auth P2 / RT、storage 加固 + 旧 APK 升级 E2E、error P2，并落页签名 v2 调研 / 计划 / ADR 0054（Proposed，未实施）；入口见 [Round6 实现摘要](./apps/docs/src/zh-CN/content/monorepo/round6-native-rsa-exportkey.md)、[请求签名加固计划](./apps/docs/src/zh-CN/content/plans/request-signing-hardening-plan.md) 与 [ADR 0054](./apps/docs/src/zh-CN/content/adr/0054-request-signing-hardening-v2-and-device-proof.md)。
 
 > 架构决策见 [`apps/docs/src/zh-CN/content/`](./apps/docs/src/zh-CN/content/)：
 > [monorepo 架构](./apps/docs/src/zh-CN/content/monorepo/) · [ADR](./apps/docs/src/zh-CN/content/adr/) ·

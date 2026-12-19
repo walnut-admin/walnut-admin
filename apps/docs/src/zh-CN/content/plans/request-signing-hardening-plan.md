@@ -1,7 +1,7 @@
 # 请求签名加固与 Sign v2 简化目标计划（2026-12-19）
 
 > **定位**：回答「现有请求签名还能优化什么、做复杂版大概什么路线、80% 简化版做到哪、需要哪些依赖和拍板」。
-> 本文是**方案 / 调研文档，尚未实施**；初始读码基线 `main` @ `c9bbdb39`，收口时 `main` 已推进到 **`314ec391`**（2026-12-19，本地未 push）。
+> 本文是**方案 / 调研文档，尚未实施**；初始读码基线 `main` @ `c9bbdb39`，收口时 `main` 已推进到 **`314ec391`**，最终本地 main 为 **`fa6d86a3`**（2026-12-19，未 push）。
 > 不把规划中的协议写成已实现；Round6 已合并的代码（含 native browser-only）按已落地记录，未做的仍写未实施。
 >
 > **配套**：[ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md) ｜
@@ -9,10 +9,11 @@
 > [设备与请求安全](../backend/permissions/request-security.md)（§9 为尚未实施章节）｜
 > [四端签名与加密覆盖矩阵](../shared/sign-four-end-coverage.md) ｜ [Round5 四 SDK 审计](../monorepo/sdk-audit-round5.md)。
 >
-> **基线口径（`main` @ `314ec391`）**：已并入 R2 PoP（`8a158302`）、`sessionDataKey` 更名（`82c4c38f` / `c9bbdb39`）、
+> **基线口径（最终主树 `fa6d86a3`；收口时 `314ec391`）**：已并入 R2 PoP（`8a158302`）、
 > **native browser-only**（`ea4ae5dd` / `674037e5`）、miniapp RSA（`544fd985`）、mobile RSA（`52d2c34f`）、R1b/R4（`895669e6`）、
 > realm shared（`7afa875d`）、纯 JS RSA 兜底（`7e5b1988`）与严格锁屏信封。**四端已统一 browser-style 签名通道**；
 > 旧 native `signKey`（`X-Sign: v1.<kid>.<hmac>` / `X-Sign-Key-Id` / `X-Sign-Mode`）已退役（统一 40112）、`/security/sign/miniapp/key` 恒 40122。
+> `exportKey` 最终统一为**客户端加密根**（`48e50c47` 等；所有认证方式在客户端获得；服务端不再签发 `sessionDataKey` / `sessionExportKey`；`sessionKey` 仍为签名根）；见 [Auth 路线图 §2.9](../roadmap/auth.md)。
 > **本轮 v2 方案尚未实施**；v2 首版只覆盖已认证浏览器通道（admin-web / admin-desktop），native 四端 v2 接入放 P1。
 
 ## 0. 结论速览
@@ -42,7 +43,7 @@
    时间窗与 UA 移除、是否上第三方 WAF / Play Integrity / App Attest 及预算 / 合规、是否做 WASM / native signer、
    响应签名范围、是否新增错误码 / contract、灰度与 sunset owner。详见 §7。
 
-## 1. 现状基线（`main` @ `314ec391`，Round6 收口）
+## 1. 现状基线（最终主树 `fa6d86a3`；读码时 `314ec391`，Round6 收口）
 
 ### 1.1 已实现（均有代码 / 测试证据）
 
@@ -53,12 +54,12 @@
 | native 签名（Round6 已统一） | `apps/server/libs/guards/src/guards/sign.guard.ts:130-260`（四端同一浏览式分支）、`sign-device-source.ts:62-130`；`apps/server/apps/api/src/modules/security/sign/sign.controller.ts:52-140`；客户端 `apps/miniapp/src/**/device-rsa*`、`apps/mobile-app/src/crypto/**` | **四端统一 browser-style**：`X-Sign` 裸 64 hex + `X-Timestamp` + `X-Nonce`；native 登录后用设备 RSA + PoP + `/aes-key` 得 `aesKey`，双因子 HKDF 同 admin；UA 固定 `walnut-miniapp`、`x-device-id` 与 AT 绑定、跳过 signTicket、无 cookie。**旧 `X-Sign: v1.<kid>.<hmac>` / `X-Sign-Key-Id` / `X-Sign-Mode` 一律 40112；`/security/sign/miniapp/key` 恒 40122**（退役）                                                           |
 | 设备 RSA / PoP（R2）         | `sign.controller.ts:58-140`、`libs/security/src/sign/sign.service.ts:34-175`、`sign-pop.ts:21-136`；客户端 `apps/admin/src/store/modules/app/sign-initial-pop.ts`；native 见 `native-miniapp-rsa.md` / `native-mobile-rsa.md`                                           | Round6 已合并（`8a158302` + `ea4ae5dd`/`674037e5` 等）：`POST /security/sign/challenge` → `/initial`（首次登记与 `force` 覆盖都要新私钥 PoP；challenge 120s、`GETDEL` 一次性）；`@Public({ auth: 'optional' })`，`@RequireClientType` **四端开放**；admin/desktop 匿名 = 签名 `DEVICE_ID` cookie；native = 登录后**有效 AT + `x-device-id` 且与会话绑定**（匿名 / 错配拒绝，不回落 cookie）；换钥成功清旧 `aesKey` + sign ticket |
 | 时间窗 / nonce / ticket      | `sign.guard.ts:62,177-185,340-370`；`apps/server/libs/cache/src/service/sign.cache.ts:18,109-114`；`sign.guard.ts:373-420`                                                                                                                                              | 四端统一 browser 语义：时间窗 ±5 分钟，越窗 / 格式错 **40112**；nonce 32 hex、`SET NX EX`、TTL 660s（P2-6）；四端均先记 nonce 后验签（P3-1，native 旧「验签后写」已随统一分支移除）；`SIGN_TICKET` 是**设备级长期 cookie**（admin/desktop；首次自动签发、缓存与 cookie 不一致 40112），**native 完全跳过 signTicket**；不是一次性票据                                                                                            |
-| 双因子 / 会话密钥            | `apps/server/libs/auth/src/modules/session/session.service.ts:277-315`；`apps/server/libs/auth/src/modules/shared/shared.service.ts:122,230`；`apps/server/libs/auth/src/dto/auth.dto.ts:68-98`                                                                         | `sessionKey` = 签名根（Redis 只存 hash）；Round6 新增 `sessionDataKey` = 每会话加密用途随机 32B（server-visible、登录响应下发、refresh/MFA 不重发、不参与签名）；二者不得混用                                                                                                                                                                                                                                                    |
+| 双因子 / 会话密钥            | `apps/server/libs/auth/src/modules/session/session.service.ts:277-315`；`apps/server/libs/auth/src/modules/shared/shared.service.ts:122,230`；`apps/server/libs/auth/src/dto/auth.dto.ts:68-98`                                                                         | `sessionKey` = 签名根（Redis 只存 hash）；Round6 最终 **`exportKey` = 客户端加密根**（所有认证方式在客户端获得；服务端不签发、不落库、不返回；旧 `sessionDataKey` / `sessionExportKey` 已移除；不参与签名）；二者不得混用。v2 只用 `sessionKey` hash + `aesKey` 派生，不消费 `exportKey`                                                                                                                                         |
 | Guard 链 / 机器人防护        | `apps/server/libs/guards/src/guards/{cap,device,risk,lock,sign}.guard.ts`；`risk.sensitivity.ts`；`apps/server/libs/auth/src/modules/admission/auth-policy.service.ts:986`                                                                                              | IP → Security → Device → Risk → CAP → JWT → Realm → Risk → CAP → MFA → Sign → Lock → Throttler → Authorization；`/security/sign/*` 在风险敏感度表 fail-close；CAP 由 Risk 推荐触发（不直接阻塞）；风控 / CAP 只做升级挑战                                                                                                                                                                                                        |
 | 客户端重放预算               | `packages/business/request/src/runtime.ts`（`replayResult` / `sign` 分支）                                                                                                                                                                                              | 40112 / 40113 最多重放一次；40011 / 40012 由 request 层预算；40122 保留会话；`signRetryExhausted` 端语义不同                                                                                                                                                                                                                                                                                                                     |
 | 字段级信封                   | `apps/admin/src/utils/http/interceptors/request/crypto.ts`、`.../response/crypto.ts`；`apps/server/libs/guards/src/interceptors/response/encrypt.interceptor.ts`                                                                                                        | 仅少量字段（锁屏口令、`aes-key`、`/auth/keys`、`/shared/ali/sts`）；**不是全量加密**，也不等于响应签名；Round6 `r1b-r4` 已加强锁屏严格信封；native 已具备 v1 信封解码能力（`/aes-key` 必用），但字段加密 transforms 当前 API 未打标使用（未验证）                                                                                                                                                                                |
 | SDK / 构建                   | `packages/platform-any/sdk/sign/`；`packages/platform-any/sdk/sign/scripts/verify-bundle.ts`                                                                                                                                                                            | 四端共用签名内核；tsdown ESM/CJS/IIFE + javascript-obfuscator + verify-bundle；**混淆只提高逆向成本，不是安全边界**                                                                                                                                                                                                                                                                                                              |
-| 测试                         | `apps/server/libs/guards/src/guards/__tests__/sign.guard.spec.ts`、`apps/server/apps/api/test/api/security/sign-guard.api-spec.ts`、`.../sign-initial-pop.api-spec.ts`、`.../mobile-app-sign.api-spec.ts`、`packages/platform-any/sdk/sign/src/*.test.ts`               | 现有单测 / API spec 覆盖 v1、PoP 与四端 browser-only（Round6 报告：server 3648 passed / 6 skipped；miniapp 66 files / 665 tests；mobile 44 files / 447 tests）；v2 尚无任何实现或测试                                                                                                                                                                                                                                            |
+| 测试                         | `apps/server/libs/guards/src/guards/__tests__/sign.guard.spec.ts`、`apps/server/apps/api/test/api/security/sign-guard.api-spec.ts`、`.../sign-initial-pop.api-spec.ts`、`.../mobile-app-sign.api-spec.ts`、`packages/platform-any/sdk/sign/src/*.test.ts`               | 现有单测 / API spec 覆盖 v1、PoP 与四端 browser-only（Round6 最终：server 3659 passed / 6 skipped；miniapp 66 files / 665 tests；mobile 44 files / 447 tests）；v2 尚无任何实现或测试                                                                                                                                                                                                                                            |
 
 ### 1.2 审计已确认的 P2/P3 与未做（不写成已修）
 
@@ -81,17 +82,17 @@
 
 ### 1.3 威胁模型：v1 挡什么、不挡什么
 
-| 威胁                                       | v1 现状                                                                                 | 说明                                                                               |
-| ------------------------------------------ | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| 无密钥伪造请求 / 改 method/path/query/body | 基本挡（TLS 内 HMAC；双因子还绑会话根）                                                 | 密钥 / 会话材料泄露则失效；body 扁平碰撞是边界缺口                                 |
-| 捕获请求重放                               | 普通请求：nonce + 660s TTL；**敏感操作：15 分钟设备级授权可重放原请求 / 换 body**       | `SIGN_TICKET` 可重放但不是请求凭证；敏感授权不是一次性；跨设备 / 换 body 无绑定    |
-| 跨会话冒用 / 旧会话继续用                  | 双因子绑定 `sessionKey`；会话撤销后 `deriveApiSignKey` 失败直接 40112                   | 仅持 `aesKey` 伪造不了双因子；已登录请求不降级单因子（P0-2 已修）                  |
-| 设备公钥被匿名覆盖 / 拿 aesKey             | Round6 PoP-A 防「注册自己解不开的公钥」；`device/initial` 不再给 header 复用者签 cookie | **不防**持签名 cookie + 自有 keypair 的 force 覆盖（B 类）                         |
-| XSS / 同源脚本 / 本机恶意程序              | 不挡                                                                                    | 可读内存/`sessionKey`/AT，可调用 CryptoKey；non-extractable 只降低离线导出面       |
-| 响应被篡改 / 跨请求替换                    | **不挡（无响应签名）**                                                                  | TLS 终结代理、被攻陷的中间层可改响应；字段解密只保护个别字段                       |
-| 自动化 / 撞库 / 爬虫                       | CAP + Risk + Device + IP 限流 + 签名提高门槛                                            | 签名本身不判断「人 / 机器人」；有合法会话的自动化仍能通过；Rate/Risk 是主边界      |
-| 定向逆向 / 白盒                            | 不挡；混淆只是成本                                                                      | 前端密钥对同源脚本可见；没有 1:1 复刻 TikTok 的必要，也做不到「绝对防逆向」        |
-| 服务端 / Redis / 数据库被攻陷              | 不在本方案边界                                                                          | 服务端可见的 `sessionDataKey` 不是 E2E；真 E2E 属另一条线（OPAQUE `exportKey` 等） |
+| 威胁                                       | v1 现状                                                                                 | 说明                                                                                                                    |
+| ------------------------------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 无密钥伪造请求 / 改 method/path/query/body | 基本挡（TLS 内 HMAC；双因子还绑会话根）                                                 | 密钥 / 会话材料泄露则失效；body 扁平碰撞是边界缺口                                                                      |
+| 捕获请求重放                               | 普通请求：nonce + 660s TTL；**敏感操作：15 分钟设备级授权可重放原请求 / 换 body**       | `SIGN_TICKET` 可重放但不是请求凭证；敏感授权不是一次性；跨设备 / 换 body 无绑定                                         |
+| 跨会话冒用 / 旧会话继续用                  | 双因子绑定 `sessionKey`；会话撤销后 `deriveApiSignKey` 失败直接 40112                   | 仅持 `aesKey` 伪造不了双因子；已登录请求不降级单因子（P0-2 已修）                                                       |
+| 设备公钥被匿名覆盖 / 拿 aesKey             | Round6 PoP-A 防「注册自己解不开的公钥」；`device/initial` 不再给 header 复用者签 cookie | **不防**持签名 cookie + 自有 keypair 的 force 覆盖（B 类）                                                              |
+| XSS / 同源脚本 / 本机恶意程序              | 不挡                                                                                    | 可读内存/`sessionKey`/AT，可调用 CryptoKey；non-extractable 只降低离线导出面                                            |
+| 响应被篡改 / 跨请求替换                    | **不挡（无响应签名）**                                                                  | TLS 终结代理、被攻陷的中间层可改响应；字段解密只保护个别字段                                                            |
+| 自动化 / 撞库 / 爬虫                       | CAP + Risk + Device + IP 限流 + 签名提高门槛                                            | 签名本身不判断「人 / 机器人」；有合法会话的自动化仍能通过；Rate/Risk 是主边界                                           |
+| 定向逆向 / 白盒                            | 不挡；混淆只是成本                                                                      | 前端密钥对同源脚本可见；没有 1:1 复刻 TikTok 的必要，也做不到「绝对防逆向」                                             |
+| 服务端 / Redis / 数据库被攻陷              | 不在本方案边界                                                                          | 签名 / 响应签名不解决 E2E；服务端不持有客户端 `exportKey`（旧 `sessionDataKey` 已移除），v2 不改变这一点；真 E2E 另立线 |
 
 ## 2. 候选优化矩阵
 
@@ -153,7 +154,7 @@
 
 - 不 1:1 复刻 TikTok / 抖音的多签名、白盒、自定义 VM；不把「逆向难度」当安全保证。
 - 不把浏览器指纹 / 行为埋点当设备身份；最多作风控信号（且需隐私评审）。
-- 本轮不做全量载荷加密、不做真 E2E 密钥（`sessionDataKey` 是 server-visible，不是 E2E；OPAQUE `exportKey` 消费另立线）。
+- 本轮不做全量载荷加密、不做真 E2E 密钥（客户端 `exportKey` 服务端不可见但不等于 E2E；本轮不消费 `exportKey`，另立线）。
 - 不在 80% 首版上第三方 WAF / 设备证明 / WASM signer；它们是 P2 可选项（需预算 / 合规 / 真机验证）。
 - native browser-only 已在 Round6 落地（miniapp 纯 JS `node-rsa` + AES-GCM 包裹；mobile WebCrypto + Keystore 包裹）；不再回退 `signKey`，也不为「四端一致」再叠白盒 / 设备证明。
 
@@ -187,7 +188,7 @@ sequenceDiagram
     participant C as 客户端（sign-sdk）
     participant S as 服务端（SignGuard v2）
     C->>C: sessionKey → sessionRoot；aesKey（已握手）
-    C->>S: 登录（已有；返回 sessionKey / sessionDataKey）
+    C->>S: 登录（已有；返回 sessionKey；exportKey 由客户端本地获得）
     S-->>C: 已有 session；后续请求走 v2
     C->>C: epoch = floor(timestamp / 12h)；kid = e<epoch>
     C->>C: kReq = HKDF(sessionRoot, salt=aesKey, info=req:epoch)
@@ -259,7 +260,7 @@ v2\n
   - `kResp = HKDF-SHA256(同 ikm/salt, info = "walnut-reqsign-v2:resp:" + epoch, 32)`
   - 客户端从 `sessionKey` 计算 `sessionRoot`；服务端用已存的 `authSessionKeyHash`（`session.service.ts:277-315` 同口径）。
     salt 仍是 `aesKey`（设备因子），**不新增持久密钥**。
-- 请求 / 响应 / （未来）ticket 密钥因 info 不同而不可互用；v1 的 `walnut-admin-api-sign-v1` 保持不变；`sessionDataKey` 不参与派生。
+- 请求 / 响应 / （未来）ticket 密钥因 info 不同而不可互用；v1 的 `walnut-admin-api-sign-v1` 保持不变；`exportKey`（客户端加密根）不参与派生。
 - v2 nonce 缓存键独立：`SECURITY:SIGN:V2:NONCE:<kid>:<nonce>`，TTL = `pastSkew + futureSkew + grace`（建议 120 + 60 + 60 = 240s）；
   v1 继续 `SECURITY:SIGN:NONCE:<nonce>` / 660s。这样 v2 缩短窗口不影响 v1，也避免同 nonce 跨版本 / 跨 epoch 冲突。
 - 时间窗建议：v2 **非对称** —— 过去 `pastSkew = 120s`、未来 `futureSkew = 60s`（可配置）；服务端在登录 / `/aes-key` / 可选 context
@@ -375,32 +376,32 @@ X-Response-Sign: v2.e20452.<64 hex HMAC>
 
 - 签名解决的是「这条请求是否持有对应密钥、是否被改动、是否是新鲜的」；不解决「操作者是不是人 / 是否有权限 / 数据是否应返回」。
 - 服务端密钥 / Redis 被攻陷、XSS 同源脚本、恶意扩展、被 root 的设备、持有合法会话的自动化，**都在边界外**；v2 只抬高成本、缩小暴露面。
-- 响应签名不是 E2E：服务端仍能读取明文；`sessionDataKey` 是 server-visible；不可宣称对服务端保密。
+- 响应签名不是 E2E：服务端仍能读取明文；服务端不持有客户端 `exportKey`（旧 `sessionDataKey` 已移除），但也不承诺对服务端保密。
 - 一次性 ticket 不是「防重放」的唯一手段（nonce + 时间窗已有）；它的主要收益是服务端发起挑战、内容绑定、短寿命与可审计。
 - 设备证明（P2）只对受支持平台 / 正规安装有效；Web / 小程序没有等价能力；不把「证明通过」当作身份或授权。
 
 ### 3.6 80% 范围 vs 超出
 
-| 能力                                                 | 80% 首版（P0）      | P1（视拍板）                        | P2 / 超出                     |
-| ---------------------------------------------------- | ------------------- | ----------------------------------- | ----------------------------- |
-| Canonical v2 + raw body hash + 去 UA                 | ✅                  | 匿名 v2 评估                        | —                             |
-| 版本头 + 双读 + 无静默降级                           | ✅                  | 收窄 `minVersion` / sunset          | —                             |
-| Epoch / purpose HKDF + kid                           | ✅                  | 设备 key 绑定                       | 非对称会话密钥 / DPoP         |
-| 高风险操作一次性 ticket（替代敏感 15 分钟重放）      | ✅                  | 批量 ticket                         | —                             |
-| CAP / Risk 结果绑定（ticket 签发前提 + 记录）        | ✅                  | 独立 `riskRef`                      | —                             |
-| 响应签名（成功 JSON）                                | ✅                  | 错误壳 / 全部 JSON                  | —                             |
-| 缩小时间窗（past 120s / future 60s）+ nonce 命名空间 | ✅                  | —                                   | —                             |
-| 端点保护清单 / sign tier                             | ✅                  | 扩展更多端点 / Policy 化            | —                             |
-| 灰度 / 回滚 / 指标                                   | ✅                  | 影子对拍 / 漂移告警 / Policy Center | —                             |
-| R2 残余闭合 / 旧钥 proof                             | ❌                  | ✅（拍板后）                        | —                             |
-| 独立 first-party riskRef                             | ❌（ticket 内已绑） | ✅                                  | —                             |
-| WebAuthn / passkey step-up                           | ❌                  | ✅（可复用现有设施）                | —                             |
-| 请求序列 / 业务幂等键                                | ❌                  | ✅（仅信号，不硬拒）                | —                             |
-| native browser-only / 退役 signKey                   | ✅（Round6 已落地） | 四端 v2 接入（P1）                  | —                             |
-| Play Integrity / App Attest                          | ❌                  | 接口预留                            | ✅ 需外部账号 / 真机          |
-| 第三方 WAF / Bot Mgmt / CAPTCHA                      | ❌                  | —                                   | ✅ 需预算 / 合规              |
-| WASM / native signer / 白盒                          | ❌                  | —                                   | 评估后可选；不做 1:1 复刻     |
-| 全量载荷加密 / 真 E2E                                | ❌                  | —                                   | 另立线（OPAQUE exportKey 等） |
+| 能力                                                 | 80% 首版（P0）      | P1（视拍板）                        | P2 / 超出                                             |
+| ---------------------------------------------------- | ------------------- | ----------------------------------- | ----------------------------------------------------- |
+| Canonical v2 + raw body hash + 去 UA                 | ✅                  | 匿名 v2 评估                        | —                                                     |
+| 版本头 + 双读 + 无静默降级                           | ✅                  | 收窄 `minVersion` / sunset          | —                                                     |
+| Epoch / purpose HKDF + kid                           | ✅                  | 设备 key 绑定                       | 非对称会话密钥 / DPoP                                 |
+| 高风险操作一次性 ticket（替代敏感 15 分钟重放）      | ✅                  | 批量 ticket                         | —                                                     |
+| CAP / Risk 结果绑定（ticket 签发前提 + 记录）        | ✅                  | 独立 `riskRef`                      | —                                                     |
+| 响应签名（成功 JSON）                                | ✅                  | 错误壳 / 全部 JSON                  | —                                                     |
+| 缩小时间窗（past 120s / future 60s）+ nonce 命名空间 | ✅                  | —                                   | —                                                     |
+| 端点保护清单 / sign tier                             | ✅                  | 扩展更多端点 / Policy 化            | —                                                     |
+| 灰度 / 回滚 / 指标                                   | ✅                  | 影子对拍 / 漂移告警 / Policy Center | —                                                     |
+| R2 残余闭合 / 旧钥 proof                             | ❌                  | ✅（拍板后）                        | —                                                     |
+| 独立 first-party riskRef                             | ❌（ticket 内已绑） | ✅                                  | —                                                     |
+| WebAuthn / passkey step-up                           | ❌                  | ✅（可复用现有设施）                | —                                                     |
+| 请求序列 / 业务幂等键                                | ❌                  | ✅（仅信号，不硬拒）                | —                                                     |
+| native browser-only / 退役 signKey                   | ✅（Round6 已落地） | 四端 v2 接入（P1）                  | —                                                     |
+| Play Integrity / App Attest                          | ❌                  | 接口预留                            | ✅ 需外部账号 / 真机                                  |
+| 第三方 WAF / Bot Mgmt / CAPTCHA                      | ❌                  | —                                   | ✅ 需预算 / 合规                                      |
+| WASM / native signer / 白盒                          | ❌                  | —                                   | 评估后可选；不做 1:1 复刻                             |
+| 全量载荷加密 / 真 E2E                                | ❌                  | —                                   | 另立线（客户端 `exportKey` 消费等；不按登录方式分叉） |
 
 ## 4. 分阶段落地
 
@@ -460,8 +461,8 @@ X-Response-Sign: v2.e20452.<64 hex HMAC>
 5. **WASM / native signer / 白盒**：若目标是「提高逆向成本」，可评估 WASM（Rust / AssemblyScript）或原生桥签名器 + 完整性校验；
    收益有限、持续维护成本高；不承诺防逆向；不 1:1 复刻 TikTok 自定义 VM / 白盒算法。商业加固 / RASP（如 Jscrambler、Guardsquare、AppSealing）
    同属 cost-raising，按逆向 / 合规预算评估，不作为安全边界。
-6. **全量载荷加密 / 真 E2E**：若威胁模型包含「服务端不可信」，需另立线：OPAQUE `exportKey`（client-only、稳定但可离线字典猜测）
-   / HPKE / KMS 混合信封；与请求签名不是同一问题。`sessionDataKey` 是 server-visible，不能冒充 E2E。
+6. **全量载荷加密 / 真 E2E**：若威胁模型包含「服务端不可信」，需另立线：客户端 `exportKey`（OPAQUE 口令派生 / 其他登录本地随机；服务端不可见但 OPAQUE 根可离线字典猜测；本地持久 vault 统一 app 级解锁 / 设备根，不按登录方式分叉）
+   / HPKE / KMS 混合信封；与请求签名不是同一问题。服务端不再签发会话加密 key（旧 `sessionDataKey` 已移除），不能把当前 v1 冒充 E2E。
 7. **服务端密钥托管（KMS / HSM）**：当前 v2 的 epoch 密钥由 `sessionKey` hash + `aesKey` 派生，**不新增服务端 master key**；
    若未来引入独立 master / epoch key（或 KMS 加密的签名密钥），再评估 AWS / GCP KMS、Vault 等，按密钥 / 请求计费，需云依赖与本地 dev fallback。
 
@@ -484,7 +485,7 @@ X-Response-Sign: v2.e20452.<64 hex HMAC>
 | Canonical v2         | 空 body / JSON / unicode / 嵌套 / `{"a.b":1}` vs `{"a":{"b":1}}` / `a[0]` / `__proto__` / query 特殊字符 / content-type 缺省·参数·大小写 | 跨端（Node / WebCrypto / 纯 JS）逐字节一致；P2-5 反例 hash 不同；不依赖 UA                   |
 | 版本 / 降级          | v1 无版本头；v2 正确；未知版本；v2 头 + `v1.` 信封 / 裸 hex；v2 失败后客户端不回落                                                       | 未知 / 前缀不一致 40112；v1 回归全绿；无静默降级；`minVersion` 生效                          |
 | 时间 / nonce         | 窗内 / 窗外 / 未来时间；同 nonce 并发 `Promise.all`；同 nonce 不同 kid；v1 / v2 隔离                                                     | 仅一路通过；窗口边界准确；40113 仅时间窗；TTL 与版本对应                                     |
-| Epoch / 分域         | 跨 epoch / 边界 / 错 kid；req 签成 resp / 反之；`sessionDataKey` 参与派生                                                                | 错 kid / 跨用途签拒绝；`sessionDataKey` 不影响签名；旧 epoch 在窗口外拒绝                    |
+| Epoch / 分域         | 跨 epoch / 边界 / 错 kid；req 签成 resp / 反之；`exportKey` 参与派生                                                                     | 错 kid / 跨用途签拒绝；`exportKey` 不影响签名；旧 epoch 在窗口外拒绝                         |
 | 一次性 ticket        | 并发同票；过期；错 route / bodyHash / sid / device；重放；未要求 ticket 的路由；未过 CAP/step-up 发票                                    | 仅一路成功；绑定不符 40112/40113；不破坏普通路由；未过挑战不发票；重试预算一次               |
 | 敏感操作 15 分钟替代 | 旧 `sensitive_op` 15 分钟授权后重放原请求 / 换 body；带 ticket 的新流程；旧端 / 回滚开关                                                 | 旧语义在开关打开时仍可回滚；新流程重放 / 换 body / 跨资源被拒；高敏缺失 → 40119 重新 step-up |
 | 响应签名             | 改 body / status / requestNonce；跨请求替换；缺头；SSE / 文件 / CAP / 错误壳；先高价值端点白名单再扩成功 JSON                            | 成功 JSON 篡改必拒；跨请求必拒；排除项不误伤；客户端 fail-closed                             |
@@ -543,8 +544,8 @@ native 四端 browser-only（Round6 已合并）；四端真机 / 真环境 E2E 
 ## 8. 与现有文档 / ADR 的关系
 
 - [ADR 0026](../adr/0026-shared-sign-raw-across-frontend-and-backend.md)：v1 原文同源；**v2 是新增 canonical，不改 v1 的共享函数结论**。
-- [ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)：四包分层、`sessionKey`（签名根）与 `sessionDataKey`（会话加密）用途分离继续有效；
-  v2 的 key 派生（`kReq` / `kResp`）复用 `sessionKey` hash + `aesKey`，不新增存储、不改 `sessionDataKey` 语义。
+- [ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)：四包分层、`sessionKey`（签名根）与 `exportKey`（客户端加密根）用途分离继续有效；
+  v2 的 key 派生（`kReq` / `kResp`）复用 `sessionKey` hash + `aesKey`，不新增存储、不消费 `exportKey`。
 - [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)：本计划对应的决策记录；状态 `Proposed` 期间不实施。
 - [ADR 0045](../adr/0045-internal-typed-policy-center-evolution.md) / [ADR 0047](../adr/0047-auth-multi-instance-readiness-shared-state.md)：v2 的 `acceptVersions` / 时间窗 / ticket 配置先走代码常量 / env，稳定后再评估 Policy Center；nonce / ticket 缓存必须走共享 Redis（多实例）。
 - [四端请求签名与字段加密覆盖矩阵](../shared/sign-four-end-coverage.md)、[请求签名 SDK](../shared/sign-sdk.md)、[接口签名安全防护](../shared/sign.md)：v1 / PoP 现状；
@@ -580,4 +581,4 @@ native 四端 browser-only（Round6 已合并）；四端真机 / 真环境 E2E 
   以及 Round6 gitignored 报告 `r2-sign-initial.md`、`session-export-key.md`、`r1b-r4.md`、`realm-shared-review.md`。
 - 本仓 v1 / PoP 单测：`apps/server/libs/guards/src/guards/__tests__/sign.guard.spec.ts`、
   `apps/server/apps/api/test/api/security/sign-guard.api-spec.ts`、`apps/server/apps/api/test/api/security/sign-initial-pop.api-spec.ts`。
-- `main` @ `314ec391`（Round6 收口；初始读码基线 `c9bbdb39`）；native browser-only 已合并（`ea4ae5dd` / `674037e5` / `544fd985` / `52d2c34f`），v2 未实现。
+- 最终主树 `fa6d86a3`（Round6 收口；初始读码基线 `c9bbdb39`，收口时 `314ec391`）；native browser-only 已合并（`ea4ae5dd` / `674037e5` / `544fd985` / `52d2c34f`），`exportKey` 客户端口径已合并（`48e50c47` 等），v2 未实现。
