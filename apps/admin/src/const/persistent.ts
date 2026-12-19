@@ -25,9 +25,7 @@ export const AppConstPersistKey = {
   // finger print
   FINGERPRINT: 'FINGERPRINT',
 
-  // signature
-  RSA_PRIVATE_KEY: 'RSA_PRIVATE_KEY',
-  RSA_PUBLIC_KEY: 'RSA_PUBLIC_KEY',
+  // signature（设备 RSA 私钥只在 IDB `rsa-key-pair-v2`，不在这里）
   SIGN_AES_KEY: 'SIGN_AES_KEY',
   AUTH_SESSION_KEY: 'AUTH_SESSION_KEY',
 
