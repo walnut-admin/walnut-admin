@@ -1,6 +1,7 @@
 import type {
   ClockPort,
   RefreshLockPort,
+  RefreshSharePort,
   RefreshTransportPort,
   SessionPersistencePort,
   SignMaterialProvider,
@@ -20,6 +21,7 @@ import type {
 } from './types'
 import {
   buildAuthSessionView,
+  decodeJwtPayload,
   isAccessTokenUsable,
   isSessionRecordForClientType,
   mergeAuthSessionRecord,
@@ -29,8 +31,6 @@ import { createSingleFlight } from './singleflight'
 import { AuthSessionError } from './types'
 
 export interface AuthClientPolicy {
-  /** AT 可用性提前量（restore 用；默认 60s）。 */
-  refreshSkewMs?: number
   /** 签名材料提前量（默认 0，由 adapter 显式传 native 60s）。 */
   signMaterialSkewMs?: number
   /**
@@ -59,18 +59,17 @@ export interface AuthClientOptions<TMaterial extends SignMaterial = SignMaterial
   signMaterialSkewMs?: number
   /** 跨实例刷新锁（Web Locks / no-op）。 */
   lock?: RefreshLockPort
+  /**
+   * 跨实例刷新结果共享（多标签 Web 去重；仅与 `lock` 同时注入时生效）。
+   * 同源内存通道，不落盘 AT；native 单实例不注入。
+   */
+  refreshShare?: RefreshSharePort
   /** MFA step-up 标记（可选；clearSession 会清）。 */
   stepUp?: StepUpTracker
   clock?: ClockPort
   policy?: AuthClientPolicy
   /** 事件订阅；不含凭据。 */
   onEvent?: (event: AuthEvent) => void
-  /**
-   * 这一条持久化记录是否具备可恢复的刷新凭据（restore 用）。
-   * 缺省 = record 模式（`refreshToken !== ''`）；admin 的 cookie RT 记录恒为空串 → 传 `() => true`。
-   * 只决定 restore 是否尝试刷新；**不**参与错误码 / 清态策略。
-   */
-  canRestore?: (record: AuthSessionRecord) => boolean
 }
 
 export interface CommitAuthResponseOptions {
@@ -97,13 +96,14 @@ export interface RefreshOptions {
    * 属于 adapter / 业务层的效果，SDK 自身不做任何导航 / 重拉 / 通知。
    */
   afterCommit?: (snapshot: AuthSnapshot) => Promise<void> | void
-}
-
-export interface RestoreOptions {
-  /** AT 可用性提前量；缺省 policy.refreshSkewMs ?? 60s。 */
-  skewMs?: number
-  /** 恢复触发的 refresh 是否必须回新 RT（缺省 true）；cookie RT 载体传 false。 */
-  requireRefreshToken?: boolean
+  /**
+   * 单次 refresh 的超时（毫秒，可选；覆盖等锁后的 transport 调用 + 提交）。
+   * 超时后 reject（`Error.name='TimeoutError'`），单飞 / 锁随之释放；是否重试 / 清态由
+   * `@walnut/request/refresh-policy` 分类决定。缺省不设超时（端 wrapper 注入默认值）。
+   */
+  timeoutMs?: number
+  /** 外部取消信号（可选）；abort 后 reject（`AbortError`），同样释放单飞 / 锁。 */
+  signal?: AbortSignal
 }
 
 /** 刷新提交的陈旧守卫快照：落盘前后都核对 version / 起始 AT。 */
@@ -117,8 +117,6 @@ interface CommitInternalResult {
   /** false = 响应在提交窗口内被更新的登录 / 清理作废，未发布 version / 事件。 */
   committed: boolean
 }
-
-export type SessionRestoreResult = 'anonymous' | 'restored' | 'expired' | 'offline'
 
 export interface AuthClient<TMaterial extends SignMaterial = SignMaterial> {
   getSnapshot: () => AuthSnapshot
@@ -134,7 +132,7 @@ export interface AuthClient<TMaterial extends SignMaterial = SignMaterial> {
     options?: CommitAuthResponseOptions,
   ) => Promise<AuthSnapshot>
 
-  /** 刷新：单飞 + 可选跨实例锁 + 版本/AT 守卫 + 一次 issue；不重试、不导航、不清态。 */
+  /** 刷新：单飞 + 可选跨实例锁/共享去重 + 版本/AT 守卫 + 一次 issue；不重试、不导航、不清态。 */
   refresh: (options?: RefreshOptions) => Promise<AuthSnapshot>
 
   /** 签名材料：单飞 + TTL skew + force + 过期作废旧在途。接受 boolean 以对齐 SessionPort。 */
@@ -144,9 +142,6 @@ export interface AuthClient<TMaterial extends SignMaterial = SignMaterial> {
 
   /** 本地清理：bump version → 清 signMaterial / session / step-up → await flush → emit；不发 HTTP / 不导航。 */
   clearSession: (reason?: SessionEndReason) => Promise<void>
-
-  /** 主动恢复（mobile 语义；admin 的「无 key 不刷新」恢复留 adapter）。 */
-  restore: (options?: RestoreOptions) => Promise<SessionRestoreResult>
 
   markStepUpVerified: () => boolean
   isStepUpVerified: (now?: number) => boolean
@@ -199,7 +194,6 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
 
   const refreshFlight = createSingleFlight<AuthSnapshot>()
   const clearFlight = createSingleFlight<void>()
-  const restoreFlight = createSingleFlight<SessionRestoreResult>()
 
   /**
    * 会话变更串行队列：login / refresh-commit / rotate-commit / clearSession 都入同一队列。
@@ -217,6 +211,63 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
       () => undefined,
     )
     return run
+  }
+
+  /** 丢弃跨实例共享缓存（登录 / 轮换 / 清理时；best-effort，不影响主流程）。 */
+  function clearRefreshShare(): void {
+    try {
+      options.refreshShare?.clear?.()
+    } catch {
+      // 共享通道清理失败不影响本地会话状态机
+    }
+  }
+
+  /** 刷新成功提交后发布给同源其它实例（best-effort；不落盘 AT）。 */
+  function publishRefreshedSession(): void {
+    const share = options.refreshShare
+    if (!share) return
+    const record = options.persistence.readSession()
+    if (record === null) return
+    try {
+      void Promise.resolve(share.publish(record)).catch(() => undefined)
+    } catch {
+      // 发布失败只影响跨实例去重，不影响本次刷新结果
+    }
+  }
+
+  /**
+   * 锁内读取其它实例的刷新结果：仅当同一会话（AT 的 `sid` 相同，且都有 userId 时一致）、
+   * 客户端类型合法、AT 仍在可用窗口内才采用。cookie RT 的多标签共享载体才有此端口；
+   * 读到不同登录会话 / 过期 / 串端一律忽略，走自己的 refresh。
+   */
+  async function readSharedRefresh(
+    startRecord: AuthSessionRecord | null,
+  ): Promise<AuthSessionRecord | null> {
+    const share = options.refreshShare
+    if (!share || !options.lock || startRecord === null) return null
+    const startClaims = decodeJwtPayload(startRecord.accessToken)
+    if (startClaims === null || typeof startClaims.sid !== 'string' || startClaims.sid === '') {
+      return null
+    }
+    try {
+      const shared = await share.readLatest()
+      if (shared === null || shared.accessToken === '') return null
+      if (shared.accessToken === startRecord.accessToken) return null
+      if (!isSessionRecordForClientType(shared, expectedClientType, allowedClientTypes)) return null
+      const claims = decodeJwtPayload(shared.accessToken)
+      if (claims === null || claims.sid !== startClaims.sid) return null
+      if (
+        typeof startClaims.userId === 'string' &&
+        typeof claims.userId === 'string' &&
+        startClaims.userId !== claims.userId
+      ) {
+        return null
+      }
+      if (!isAccessTokenUsable(shared.accessToken, 0, clock.now())) return null
+      return shared
+    } catch {
+      return null
+    }
   }
 
   /** 当前会话是否已偏离 guard（version 或 AT 被更新）。 */
@@ -296,12 +347,18 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
       version += 1
       const commitVersion = version
       refreshFlight.invalidate()
+      clearRefreshShare()
       // 登录与 clear / 其它提交串行：后发起者入队在后、最终生效；先前的旧刷新落盘后会被
       // guard 判 stale 而不再发布 version / 事件。
       return enqueueMutation(async () => {
         await options.persistence.clearSession()
         if (signCoordinator && policy.clearSignMaterialOnLogin !== false) {
-          await signCoordinator.invalidate()
+          // 签名材料清理 best-effort：端口 clear 失败不得阻断新登录 / 后续写会话。
+          try {
+            await signCoordinator.invalidate()
+          } catch {
+            // 旧材料是否清理成功不影响已校验通过的登录提交
+          }
         }
         options.stepUp?.clear()
         await options.persistence.writeSession(record)
@@ -323,6 +380,7 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
       if (guard && isGuardStale(guard)) {
         return { snapshot: snapshot(), committed: false }
       }
+      if (mode === 'rotate') clearRefreshShare()
       const record: AuthSessionRecord = mergeAuthSessionRecord(
         options.persistence.readSession(),
         payload,
@@ -366,11 +424,16 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
       version += 1
       const clearVersion = version
       refreshFlight.invalidate()
-      restoreFlight.invalidate()
+      clearRefreshShare()
       // 与 login / refresh-commit 串行：先入队的变更先完成；clear 之后再 login 时最终为新登录。
       return enqueueMutation(async () => {
         if (signCoordinator && policy.clearSignMaterialOnSessionEnd !== false) {
-          await signCoordinator.invalidate()
+          // 签名材料清理 best-effort：最需要清态的时候不能因 clear 端口异常阻断本地会话清理。
+          try {
+            await signCoordinator.invalidate()
+          } catch {
+            // 继续清会话 / step-up / flush
+          }
         }
         options.stepUp?.clear()
         await options.persistence.clearSession()
@@ -390,15 +453,93 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
       const isStale = (): boolean => isGuardStale(guard)
       let committedSnapshot: AuthSnapshot | null = null
 
+      /**
+       * 一次 bare refresh；可选超时 / 外部取消。transport 忽略 signal 时 Promise.race 也会及时拒绝并释放单飞 / 锁。
+       * 外部 `signal` 透传给 issueRefresh({ signal }) 并 abort transport；仅 `timeoutMs` 由 race 拒绝（不注入 signal）。
+       */
+      const issueOnce = async (refreshToken: string): Promise<AuthResponsePayload> => {
+        const timeoutMs = refreshOptions.timeoutMs
+        const outerSignal = refreshOptions.signal
+        const hasTimeout = timeoutMs !== undefined && timeoutMs > 0
+        if (!hasTimeout && outerSignal === undefined) {
+          return options.refreshTransport.issueRefresh({ refreshToken })
+        }
+        if (outerSignal?.aborted === true) throw createRefreshAbortError(outerSignal)
+
+        const controller =
+          outerSignal !== undefined && typeof AbortController !== 'undefined'
+            ? new AbortController()
+            : null
+        let timer: ReturnType<typeof setTimeout> | undefined
+        let onAbort: (() => void) | undefined
+        let rejectAbort!: (error: Error) => void
+        const abortPromise = new Promise<never>((_, reject) => {
+          rejectAbort = reject
+        })
+        if (hasTimeout) {
+          timer = setTimeout(() => {
+            rejectAbort(createRefreshTimeoutError(timeoutMs))
+          }, timeoutMs)
+        }
+        if (outerSignal !== undefined) {
+          onAbort = () => {
+            controller?.abort()
+            rejectAbort(createRefreshAbortError(outerSignal))
+          }
+          outerSignal.addEventListener('abort', onAbort, { once: true })
+        }
+        const transportPromise = options.refreshTransport.issueRefresh({
+          refreshToken,
+          ...(controller === null ? {} : { signal: controller.signal }),
+        })
+        try {
+          return await Promise.race([transportPromise, abortPromise])
+        } finally {
+          if (timer !== undefined) clearTimeout(timer)
+          if (outerSignal !== undefined && onAbort !== undefined) {
+            outerSignal.removeEventListener('abort', onAbort)
+          }
+        }
+      }
+
       const run = async (): Promise<AuthSnapshot> => {
         if (isStale()) return snapshot()
+
+        // A7：等锁期间另一实例已刷新并发布同一会话的 AT → 锁内直接采用，不二次打 /auth/refresh。
+        if (options.lock !== undefined && options.refreshShare !== undefined) {
+          const share = options.refreshShare
+          // 同步预检：没有共享缓存时不进入任何额外 await（保持既有刷新发起时序）。
+          if (share.peek === undefined || share.peek() !== null) {
+            const shared = await readSharedRefresh(startRecord)
+            if (shared !== null) {
+              const adopted = await enqueueMutation<AuthSnapshot | null>(async () => {
+                if (isGuardStale(guard)) return null
+                await options.persistence.writeSession(shared)
+                await options.persistence.flush?.()
+                if (options.persistence.readSession() === null) return null
+                if (version !== guard.version) return null
+                version += 1
+                status = 'authenticated'
+                emit({
+                  type: 'session:refreshed',
+                  version,
+                  reason: refreshOptions.reason ?? 'expired',
+                })
+                return snapshot()
+              })
+              if (adopted !== null) {
+                committedSnapshot = adopted
+                return adopted
+              }
+              if (isStale()) return snapshot()
+            }
+          }
+        }
 
         const current = options.persistence.readSession()
         // 一次 issue（预算 / 重试 / 失败分类在 `@walnut/request/refresh-policy` 的组合根外壳）；
         // 无刷新凭据时由 adapter 的 refreshTransport 决定抛错（如 AuthSessionError MISSING_REFRESH_TOKEN）。
-        const payload = await options.refreshTransport.issueRefresh({
-          refreshToken: current?.refreshToken ?? '',
-        })
+        const payload = await issueOnce(current?.refreshToken ?? '')
         // 迟到响应：刷新期间重新登录 / 清理 / 刷新被作废 → 丢弃，不覆盖新会话。
         if (isStale()) return snapshot()
         const result = await commitInternal(
@@ -410,7 +551,10 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
           refreshOptions.reason ?? 'expired',
           guard,
         )
-        if (result.committed) committedSnapshot = result.snapshot
+        if (result.committed) {
+          committedSnapshot = result.snapshot
+          publishRefreshedSession()
+        }
         return result.snapshot
       }
 
@@ -446,54 +590,6 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
     await signCoordinator.invalidate()
   }
 
-  async function restore(restoreOptions: RestoreOptions = {}): Promise<SessionRestoreResult> {
-    return restoreFlight.run(async () => {
-      const record = options.persistence.readSession()
-      if (record === null) {
-        status = 'anonymous'
-        return 'anonymous'
-      }
-
-      if (!isSessionRecordForClientType(record, expectedClientType, allowedClientTypes)) {
-        await clearSession('client-mismatch')
-        return 'expired'
-      }
-
-      const skewMs = restoreOptions.skewMs ?? policy.refreshSkewMs ?? 60_000
-      if (isAccessTokenUsable(record.accessToken, skewMs, clock.now())) {
-        version += 1
-        status = 'authenticated'
-        emit({ type: 'session:restored', version })
-        return 'restored'
-      }
-
-      const canRestore = options.canRestore ?? ((candidate) => candidate.refreshToken !== '')
-      if (!canRestore(record)) {
-        await clearSession('expired')
-        return 'expired'
-      }
-
-      status = 'restoring'
-      try {
-        await refresh({
-          reason: 'expired',
-          ...(restoreOptions.requireRefreshToken === undefined
-            ? {}
-            : { requireRefreshToken: restoreOptions.requireRefreshToken }),
-        })
-        status = 'authenticated'
-        if (options.persistence.readSession() === null) return 'expired'
-        emit({ type: 'session:restored', version })
-        return 'restored'
-      } catch {
-        // 刷新失败不在这里分类 / 清态（策略在 request / adapter 的 refresh 外壳）；会话仍在 → offline。
-        const alive = options.persistence.readSession() !== null
-        status = alive ? 'authenticated' : 'anonymous'
-        return alive ? 'offline' : 'expired'
-      }
-    })
-  }
-
   function stepUpSession(): { accessToken: string } | null {
     const record = options.persistence.readSession()
     return record === null ? null : { accessToken: record.accessToken }
@@ -515,7 +611,6 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
     ensureSignMaterial,
     invalidateSignMaterial,
     clearSession,
-    restore,
     markStepUpVerified: () => options.stepUp?.markVerified(stepUpSession()) ?? false,
     isStepUpVerified: (at?: number) => options.stepUp?.isVerified(stepUpSession(), at) ?? false,
     dispose() {
@@ -523,7 +618,23 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
       listeners.clear()
       refreshFlight.invalidate()
       clearFlight.invalidate()
-      restoreFlight.invalidate()
     },
   }
+}
+
+function createRefreshTimeoutError(timeoutMs: number): Error {
+  const error = new Error(`refresh request timed out after ${timeoutMs}ms`)
+  error.name = 'TimeoutError'
+  // 非业务码；request 外壳按网络 / 超时失败处理（不误判为终态 401xx）。
+  Object.assign(error, { code: 'ETIMEDOUT' })
+  return error
+}
+
+function createRefreshAbortError(signal: AbortSignal): Error {
+  const reason = (signal as AbortSignal & { reason?: unknown }).reason
+  if (reason instanceof Error) return reason
+  const error = new Error('refresh request was aborted')
+  error.name = 'AbortError'
+  Object.assign(error, { code: 'ABORT_ERR' })
+  return error
 }

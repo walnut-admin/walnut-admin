@@ -11,7 +11,7 @@ import {
 /**
  * auth-sdk 审计修复回归（A1/A2/A3/A4/A6/A8/A9/A10）。
  * 每个用例覆盖审计脚本中“预期失败”的对抗场景，现固定为通过回归；
- * A7（跨实例 Web Lock 去重）是已知未修限制，见报告，不在本文件断言。
+ * A7（跨实例 Web Lock 去重）见 Round6 `round6-p2.test.ts` 与 admin `refresh-share.test.ts`。
  */
 const NOW = 1_700_000_000_000
 const CLIENT = 'miniapp'

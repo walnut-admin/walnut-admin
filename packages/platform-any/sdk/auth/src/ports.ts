@@ -35,13 +35,41 @@ export interface RefreshTransportPort {
   /**
    * `refreshToken` 仅用于 body RT 的端（native）；浏览器 cookie RT 的端（admin）可为空串，
    * 由 adapter 的 bare 传输自行携带 cookie。
+   * `signal` 可选：SDK 的 `refresh({ timeoutMs, signal })` 会在超时 / 外部取消时 abort；
+   * 未实现 signal 的 transport 仍会被 SDK 的 Promise race 及时释放单飞 / 锁。
    */
-  issueRefresh: (input: { refreshToken: string }) => Promise<AuthResponsePayload>
+  issueRefresh: (input: {
+    refreshToken: string
+    signal?: AbortSignal
+  }) => Promise<AuthResponsePayload>
 }
 
 /** 跨实例刷新锁：Web 用 Web Locks；native 注入 no-op（单实例本身已单飞）。 */
 export interface RefreshLockPort {
   runExclusive: <T>(task: () => Promise<T>) => Promise<T>
+}
+
+/**
+ * 跨实例刷新结果共享（多标签 Web 去重）：Web Locks 只负责串行，等待锁的第二个实例
+ * 在锁内读共享结果，若同一会话已由其它实例刷新成功且 AT 可用 → 直接采用，不再二次 refresh。
+ * - 仅用于 cookie RT 的共享载体（admin 多标签）；native 单实例不注入。
+ * - 实现必须同源、内存级（BroadcastChannel / 同源事件），**不得持久化 AT**。
+ * - SDK 只在注入 `lock` 时读取共享结果；读到的记录还要通过客户端类型 + 同一会话（sid/userId）
+ *   + AT 未过期校验才会采用。
+ */
+export interface RefreshSharePort {
+  /**
+   * 可选同步预检：返回当前缓存的共享结果（没有 → null）。SDK 在非空时才 `await readLatest()`，
+   * 避免「本标签页还没见过任何共享结果」时给每次刷新增加异步等待（admin 多标签用缓存即可）。
+   * 未实现 peek 的端口每次都会走 readLatest。
+   */
+  peek?: () => AuthSessionRecord | null
+  /** 锁内读取其它实例最近一次 refresh 成功提交的会话记录；无 / 不可用 → null。 */
+  readLatest: () => Promise<AuthSessionRecord | null> | AuthSessionRecord | null
+  /** 本次 refresh 成功提交后发布（同源通道；不得落盘）。 */
+  publish: (record: AuthSessionRecord) => void | Promise<void>
+  /** 登录 / 轮换 / 清理时丢弃已缓存的共享结果（可选，best-effort）。 */
+  clear?: () => void
 }
 
 /** 无锁实现（native / 单实例）。 */

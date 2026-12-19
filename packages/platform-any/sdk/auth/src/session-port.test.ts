@@ -76,8 +76,6 @@ function setupAdmin(
     signMaterial: sign.provider,
     clock: { now: () => NOW },
     onEvent: collected.onEvent,
-    // cookie RT：记录里 refreshToken 恒空；restore 允许尝试刷新（admin adapter 注入）。
-    canRestore: () => true,
     policy: {
       clearSignMaterialOnLogin: false,
       clearSignMaterialOnSessionEnd: false,
@@ -148,7 +146,6 @@ describe('admin cookie refresh mode', () => {
       refreshTransport: transport.port,
       signMaterial: sign.provider,
       clock: { now: () => NOW },
-      canRestore: () => true,
     })
 
     // 刷新页后：AT 未恢复、sessionKey 还在 → 记录非空（adapter 语义），可走 cookie 刷新。
@@ -174,7 +171,6 @@ describe('admin afterCommit post-refresh effect', () => {
       persistence: persistence.port,
       refreshTransport: transport.port,
       clock: { now: () => NOW },
-      canRestore: () => true,
     })
 
     let afterCommitCalls = 0
@@ -213,7 +209,6 @@ describe('admin afterCommit post-refresh effect', () => {
       persistence: persistence.port,
       refreshTransport: transport.port,
       clock: { now: () => NOW },
-      canRestore: () => true,
     })
 
     let afterCommitCalls = 0
