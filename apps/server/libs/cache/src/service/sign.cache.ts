@@ -17,7 +17,10 @@ export class AppTechCacheSignService {
   ) {}
 
   async setSignTicketCache(deviceId: string, payload: string) {
-    this.logger.debug(`set sign ticket cache, deviceId: ${deviceId}, payload: ${payload}`)
+    // sign ticket 是会话绑定的 Cookie 凭据：payload 不进日志，只记长度便于排障。
+    this.logger.debug(
+      `set sign ticket cache, deviceId: ${deviceId}, payload length: ${payload.length}`,
+    )
     await this.cacheService.set(
       `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_TICKET}:${deviceId}`,
       payload,
@@ -36,7 +39,8 @@ export class AppTechCacheSignService {
   }
 
   async setAesKeyCache(deviceId: string, payload: string) {
-    this.logger.debug(`set aes key cache, deviceId: ${deviceId}, payload: ${payload}`)
+    // payload 是浏览器签名用的会话密钥（HMAC key / HKDF salt）：不进日志，只记长度。
+    this.logger.debug(`set aes key cache, deviceId: ${deviceId}, payload length: ${payload.length}`)
     await this.cacheService.set(
       `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_AES_KEY}:${deviceId}`,
       payload,
