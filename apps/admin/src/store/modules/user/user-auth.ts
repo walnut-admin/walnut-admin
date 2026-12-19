@@ -19,7 +19,7 @@ import { enhancedAesGcmLocalStorage } from '@walnut/client/persistent/enhance/in
 import { useAppStorageAsync } from '@walnut/client/persistent/storage/async'
 import { defineStore } from 'pinia'
 import { getCurrentInstance, ref } from 'vue'
-import { refreshTokenAPI, signoutAPI } from '@/api/auth'
+import { signoutAPI } from '@/api/auth'
 import { authWithGoogleAPI } from '@/api/auth/google'
 import {
   opaqueChangePasswordFinishAPI,
@@ -58,8 +58,8 @@ import {
   hydrateAccessTokenStorage,
 } from '@/store/modules/user/access-token'
 import { executeRoleModeSwitch, executeRoleSwitch } from '@/store/modules/user/role-switch'
-import { publishSessionKey, publishSignout } from '@/store/modules/user/session-key-sync'
-import { clearSessionMarker, setSessionMarker } from '@/store/modules/user/session-marker'
+import { publishSignout } from '@/store/modules/user/session-key-sync'
+import { clearSessionMarker } from '@/store/modules/user/session-marker'
 import { createSignoutSingleFlight } from '@/store/modules/user/signout-single-flight'
 import { useAppStoreUserPermission } from '@/store/modules/user/user-permission'
 import { useAppStoreUserPreference } from '@/store/modules/user/user-preference'
@@ -71,6 +71,7 @@ import {
   resetDesktopQrDeepLinkOnPrincipalChange,
   resetDesktopQrDeepLinkState,
 } from '@/utils/desktop/qr-deep-link-install'
+import { getAdminAuthClient } from '@/utils/http/business/auth-client'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
 
@@ -194,22 +195,14 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
     },
 
     /**
-     * @description get new access token use refresh token
+     * @description get new access token use refresh token（由 `@walnut/auth-sdk` 驱动：单飞 / Web Locks /
+     * 40102-rotate 重试 / 陈旧守卫 / 落盘广播都在 SDK；cookie RT，记录里 refreshToken 恒为空串）。
+     * `AppCoreFn1()` 不在这里：由 `SessionPort.refresh` 的 afterCommit / 旧拦截器在刷新后自行调用。
      */
     async GetNewATWithRT(): Promise<string> {
-      const { accessToken } = await refreshTokenAPI()
-
-      this.setAccessToken(accessToken)
-
-      // when refresh AT, also refresh session key sliding storage
-      const appStoreSecurity = useAppStoreSecurity()
-      appStoreSecurity.touchSessionKey()
-
-      // 刷新成功 = RT 仍现役：标记可恢复，并把（可能刚刚滑动过 TTL 的）sessionKey 广播给其它标签页。
-      setSessionMarker(true)
-      publishSessionKey(appStoreSecurity.getSessionKey)
-
-      return accessToken
+      const client = getAdminAuthClient()
+      await client.refresh()
+      return client.getAccessToken()
     },
 
     /**
@@ -271,32 +264,28 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
 
     /**
      * @description core function after signin to execute
+     * 会话建立先交 `@walnut/auth-sdk` 提交（校验 ct / 合并记录 / version++ / login 清旧会话）；
+     * 持久化端口把 AT 写回内存、sessionKey 写回 sessionStorage、置 `HAS_SESSION` 并广播。
      */
     async ExecuteCoreFnAfterAuth(at: string, sessionKey?: string) {
-      const appStoreSecurity = useAppStoreSecurity()
       const userStoreProfile = useAppStoreUserProfile()
       const appStoreMenu = useAppStoreMenu()
 
-      // set session key
-      if (sessionKey) {
-        appStoreSecurity.setSessionKey(sessionKey)
-        // 同源其它标签页要立刻拿到同一个 sessionKey（新标签页恢复 / 多标签签名一致）
-        publishSessionKey(sessionKey)
-      }
-
-      // 登录成功 = 存在可恢复会话；即使本次响应没带 sessionKey，也要留下线索让新标签页
-      // 走「向其它标签页请求 → 拿不到就回登录页」，而不是直接以为未登录。
-      setSessionMarker(true)
+      // 账号切换判断要用登录前的 AT 主体，必须在 commit 写回新 AT 之前取。
+      const previousAccessToken = getAccessTokenValue()
+      const sessionKeyIssued = typeof sessionKey === 'string' && sessionKey !== ''
+      await getAdminAuthClient().commitAuthResponse(
+        { accessToken: at, ...(sessionKeyIssued ? { sessionKey } : {}) },
+        // 登录响应带新 sessionKey → 新会话（不继承旧值）；MFA 轮换等只回 AT → rotate（保留旧 sessionKey / RT）
+        { mode: sessionKeyIssued ? 'login' : 'rotate' },
+      )
 
       // 账号切换（旧会话主体存在且与新 AT 不同）：登录前的深链待处理票 / 去重表
       // 属于上一个账号边界，不能带入新主体；首次登录（无旧主体）保留待处理票供接续。
       resetDesktopQrDeepLinkOnPrincipalChange(
-        decodeTokenUserId(getAccessTokenValue()),
+        decodeTokenUserId(previousAccessToken),
         decodeTokenUserId(at),
       )
-
-      // set tokens
-      this.setAccessToken(at)
 
       // 桌面壳：登录完成 = 可以带着 admin-desktop AT 处理冷启动排队的设备 intent。
       notifyDesktopDeviceLoginAuthReady()

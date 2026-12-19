@@ -7,21 +7,21 @@
 > 与 [四端客户端 JSSDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/client-sdk.md) 为准。
 > 现有子包事实（导出面 / 构建 / 安全边界）在各自 README，不在这里重复。
 >
-> **2026-12-19 Round3 状态**：本组已落地两个子包：`sign/`（`@walnut/sign-sdk`）与 `crypto/`
-> （`@walnut/crypto-sdk`，经用户明确批准作为准入例外先做内部 core，无状态机制层，admin 真实接入；见
-> [crypto README](./crypto/README.md)）。认证 SDK（目标 `sdk/auth`，候选名 `auth-sdk`）**原型已暂停并移出 workspace、未落地**；
-> `storage-sdk` 只有调研与计划（**未创建**）：`storage-sdk` 有 Web + 小程序多端需求可先立项；`crypto-sdk` 当前仅 admin 一个真实
-> 客户端消费者，**不严格满足准入第 1 条**，由用户批准例外；后续 storage / auth 按需复用。见
+> **2026-12-19 Round3 状态**：本组已落地三个子包：`sign/`（`@walnut/sign-sdk`）、`crypto/`
+> （`@walnut/crypto-sdk`，无状态机制层，admin 真实接入）与 `auth/`（`@walnut/auth-sdk`，认证 / 会话编排状态机，
+> 用户批准落地，**admin 真实接入**；见 [auth README](./auth/README.md)）。`storage-sdk` 只有调研与计划（**未创建**）：
+> `storage-sdk` 有 Web + 小程序多端需求可先立项；`crypto-sdk` 当前仅 admin 一个真实客户端消费者，**不严格满足准入第 1 条**，
+> 由用户批准例外；后续 storage / auth 按需复用。见
 > [存储 / 加密 / 密钥 SDK 计划](../../../apps/docs/src/zh-CN/content/plans/storage-crypto-sdk-plan.md) 与
 > [行业调研](../../../apps/docs/src/zh-CN/content/industry-research/storage-crypto-sdk-research.md)。本组不预占未创建包的 scope / 映射。
 
-|                |                                                                                                                                                                                        |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 目录           | `packages/platform-any/sdk`（容器；无 manifest，不参与 turbo / boundaries 的包图）                                                                                                     |
-| 子包           | [`sign/`](./sign/README.md) → `@walnut/sign-sdk`（请求签名 SDK，沿用包名，消费方零改动）；[`crypto/`](./crypto/README.md) → `@walnut/crypto-sdk`（无状态密码学机制 SDK，source-first） |
-| 组级文件       | `README.md`（本文件，规则真源）；**刻意没有** `tsconfig.json`（理由见 §3.3，与 UI 容器不同）                                                                                           |
-| workspace 登记 | `pnpm-workspace.yaml` 的 `packages` 必须含 `packages/platform-any/sdk/*` —— `packages/platform-any/*` 只覆盖下一级，匹配不到本组子包                                                   |
-| 平台 tag       | 本组每个子包的 `turbo.json` 必须是 `kind-lib` + `platform-any`（可带 `layer-infra`）；`lint:turbo-cache` 按目录前缀 `packages/platform-any/` 核对                                      |
+|                |                                                                                                                                                                                                                                                                                           |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 目录           | `packages/platform-any/sdk`（容器；无 manifest，不参与 turbo / boundaries 的包图）                                                                                                                                                                                                        |
+| 子包           | [`sign/`](./sign/README.md) → `@walnut/sign-sdk`（请求签名 SDK，沿用包名，消费方零改动）；[`crypto/`](./crypto/README.md) → `@walnut/crypto-sdk`（无状态密码学机制 SDK，source-first）；[`auth/`](./auth/README.md) → `@walnut/auth-sdk`（认证 / 会话编排 SDK，端口注入，admin 真实接入） |
+| 组级文件       | `README.md`（本文件，规则真源）；**刻意没有** `tsconfig.json`（理由见 §3.3，与 UI 容器不同）                                                                                                                                                                                              |
+| workspace 登记 | `pnpm-workspace.yaml` 的 `packages` 必须含 `packages/platform-any/sdk/*` —— `packages/platform-any/*` 只覆盖下一级，匹配不到本组子包                                                                                                                                                      |
+| 平台 tag       | 本组每个子包的 `turbo.json` 必须是 `kind-lib` + `platform-any`（可带 `layer-infra`）；`lint:turbo-cache` 按目录前缀 `packages/platform-any/` 核对                                                                                                                                         |
 
 ## 1. 为什么是目录组，而不是继续平铺 / 层级 package
 
@@ -91,13 +91,13 @@
 
 ### 3.4 现有子包
 
-| 子包                            | 包名                 | 说明                                                                                                                                                                                                             |
-| ------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`sign/`](./sign/README.md)     | `@walnut/sign-sdk`   | 请求签名 SDK：签名原文规范化、HMAC-SHA256（WebCrypto 优先 / 纯 JS 回退）、native 会话签名、浏览器 AES/HKDF 签名原语；多端 ESM/CJS + 单文件 IIFE；Round3 native 头收敛为 `X-Sign: v1.<kid>.<hmac>` 三头。         |
-| [`crypto/`](./crypto/README.md) | `@walnut/crypto-sdk` | 无状态密码学机制 SDK：AES-256-GCM、RSA-OAEP-SHA256、标准 Base64 / UTF-8、v1 字段信封编解码、混合信封 seal/open、单步握手命令、typed errors、KAT / 红线；无存储 / HTTP / 业务码 / 重试；source-first 无构建产物。 |
+| 子包                            | 包名                 | 说明                                                                                                                                                                                                                                                                                                        |
+| ------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`sign/`](./sign/README.md)     | `@walnut/sign-sdk`   | 请求签名 SDK：签名原文规范化、HMAC-SHA256（WebCrypto 优先 / 纯 JS 回退）、native 会话签名、浏览器 AES/HKDF 签名原语；多端 ESM/CJS + 单文件 IIFE；Round3 native 头收敛为 `X-Sign: v1.<kid>.<hmac>` 三头。                                                                                                    |
+| [`crypto/`](./crypto/README.md) | `@walnut/crypto-sdk` | 无状态密码学机制 SDK：AES-256-GCM、RSA-OAEP-SHA256、标准 Base64 / UTF-8、v1 字段信封编解码、混合信封 seal/open、单步握手命令、typed errors、KAT / 红线；无存储 / HTTP / 业务码 / 重试；source-first 无构建产物。                                                                                            |
+| [`auth/`](./auth/README.md)     | `@walnut/auth-sdk`   | 认证 / 会话编排 SDK（纯 TS）：会话凭据记录、版本 / 陈旧守卫、refresh 单飞（锁 / 40102-rotate 重试）、签名材料协调、清理顺序、step-up UX 标记、事件；存储 / 网络 / 时钟 / 锁端口注入，不含 HTTP / 路由 / UI / 错误码表；结构实现 `@walnut/request` 的 `SessionPort`；admin 真实接入，miniapp / mobile 未接。 |
 
-> **规划中 / 未创建（不在上表，不得写成已落地）**：`sdk/auth`（认证 / 会话编排，候选名 `auth-sdk`；**原型已暂停并移出
-> workspace**）；`sdk/storage`（`storage-sdk`，加密 KV / keyring / rotation）。二者均未建包、未登记 scope / 固定组 / knip；
+> **规划中 / 未创建（不在上表，不得写成已落地）**：`sdk/storage`（`storage-sdk`，加密 KV / keyring / rotation）。未建包、未登记 scope / 固定组 / knip；
 > 落点、准入与分期见 [存储 / 加密 / 密钥 SDK 计划](../../../apps/docs/src/zh-CN/content/plans/storage-crypto-sdk-plan.md)。
 
 ## 4. 新建本组子包必须过的登记面
@@ -128,15 +128,14 @@
    应删除对应豁免。
 7. **`tsconfig`**：子包 `extends: "@walnut/tsconfig/ts.json"`，`devDependencies` 加 `@walnut/tsconfig`。
 
-## 5. 后续 SDK 的放置约定与准入（认证 / 存储加密 / 日志，均未创建）
+## 5. 后续 SDK 的放置约定与准入（存储加密 / 日志未创建）
 
-> **2026-12-19 Round3 口径**：`sign/` 与 `crypto/` 已落地；其余为**规划 / 未创建**。`auth-sdk` 原型已暂停并移出 workspace
-> （原型仅存 gitignored，未提交、未接入三端）；`storage-sdk` 先调研后实施（[计划](../../../apps/docs/src/zh-CN/content/plans/storage-crypto-sdk-plan.md)）。
+> **2026-12-19 Round3 口径**：`sign/`、`crypto/` 与 `auth/` 已落地；其余为**规划 / 未创建**。`auth-sdk` 由用户批准落地，
+> **admin 真实接入**（miniapp / mobile 未接，见 [auth README](./auth/README.md)）；`storage-sdk` 先调研后实施（[计划](../../../apps/docs/src/zh-CN/content/plans/storage-crypto-sdk-plan.md)）。
 
-- **认证 / 会话编排**：目标落 `sdk/auth`（候选名 `auth-sdk`；原型暂停、未创建）。会话 / 刷新的「单飞签发 + 缓存 + 签名
-  材料编排」可作为端口编排进来，但具体存储（wxStorage / Keystore / localStorage）与 signKey 生命周期策略**仍留端**；
-  `@walnut/sign-sdk` 不因此改包名或挪位置，认证 SDK 可按需依赖它。认证 SDK 若恢复，应**实现 `@walnut/request` 定义的
-  `SessionPort`**（ADR 0052），不反向依赖 request，也不把 `sessionKey` / `signKey` / `aesKey` 放进本地 keyring。
+- **认证 / 会话编排**：`sdk/auth`（`@walnut/auth-sdk`，**已落地**；纯 TS 状态机 + 端口注入；结构实现 `@walnut/request` 的
+  `SessionPort`，不反向依赖 request；admin 真实接入，miniapp / mobile 未接）。具体存储（wxStorage / Keystore / localStorage）
+  与 signKey / aesKey 生命周期策略**仍留端 adapter**；`@walnut/sign-sdk` 不因此改包名或挪位置。
 - **加密 / 存储 / 密钥 SDK**：`sdk/crypto`（`@walnut/crypto-sdk`，**已落地**；无状态机制：AES-GCM / RSA-OAEP-SHA256 /
   编码 / v1 信封编解码 / 混合信封 / 单步握手 / KAT；不认识 40011 / 40012 / 40119 / 端点 / UI；见 [README](./crypto/README.md)）。
   `sdk/storage`（`storage-sdk`：加密 KV / keyring / 记录 v2 + AAD / `kid` / generation 轮换）仍规划未创建。
@@ -167,6 +166,7 @@
 ## 6. 相关
 
 - [sign 子包](./sign/README.md)（`@walnut/sign-sdk`） · [crypto 子包](./crypto/README.md)（`@walnut/crypto-sdk`）
+- [auth 子包](./auth/README.md)（`@walnut/auth-sdk`）
 - [请求签名 SDK（文档站）](../../../apps/docs/src/zh-CN/content/shared/sign-sdk.md)
 - [四端客户端 JSSDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/client-sdk.md) ·
   [日志与可观测 SDK 路线图](../../../apps/docs/src/zh-CN/content/roadmap/logging-sdk.md)

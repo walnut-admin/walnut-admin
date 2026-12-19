@@ -1,0 +1,276 @@
+# `@walnut/auth-sdk` —— 认证 / 会话编排 SDK（platform-any）
+
+> 纯 TypeScript、平台无关的**会话与签名材料状态机**：凭据记录、版本 / 陈旧守卫、refresh 单飞、
+> 签名材料单飞与失效、清理顺序、step-up 标记、生命周期事件。
+> 不含 HTTP / axios / fetch、路由、UI、i18n、wx / Capacitor / DOM / localStorage、密码学原语、
+> 401 错误码策略表；存储 / 网络 / 时钟 / 锁 / 事件全由宿主以端口注入。
+> 业务请求层（`@walnut/request`）仍是「响应码 → 动作 / 重试预算 / 重放 / endSession」的唯一 owner；
+> 本包**不 import request**，以结构兼容实现它的 `SessionPort`（见 §4）。
+
+目录：`packages/platform-any/sdk/auth` ｜ 包名：`@walnut/auth-sdk` ｜ source-first（无构建产物）
+｜ 运行时依赖：仅 `@walnut/contract`（type-only）。
+
+---
+
+## 1. 目录与导出面
+
+```
+packages/platform-any/sdk/auth/
+  package.json          # exports: "." / "./ports" / "./singleflight" / "./step-up" / "./session-port"
+  turbo.json            # kind-lib + platform-any + layer-infra；build = no-op
+  tsconfig.json         # extends @walnut/tsconfig/ts.json
+  vitest.config.ts
+  src/
+    index.ts            # 显式公共面（无 export *）
+    types.ts            # AuthSessionRecord / AuthResponsePayload / AuthSnapshot / AuthEvent / 错误 / 原因
+    ports.ts            # SessionPersistencePort / AuthStoragePort / RefreshTransportPort / RefreshLockPort / SignMaterialProvider
+    session-record.ts   # JWT 只解码不验签、AT 可用性、安全字符串、mergeAuthSessionRecord、视图
+    singleflight.ts     # createSingleFlight：并发复用 / 失败释放 / invalidate(generation) / flush
+    sign-material.ts    # createSignMaterialCoordinator：TTL skew + force + generation + invalidate
+    step-up.ts          # createStepUpTracker：sid + exp 的 UX 标记（非授权）
+    auth-client.ts      # createAuthClient：会话状态机（commit / refresh / ensureSignMaterial / clearSession / restore）
+    session-port.ts     # AuthSessionPort 结构镜像 + toSessionPort(client, overrides?)
+  src/*.test.ts         # 6 files / 65 tests（纯 fake 端口，无 DOM）
+```
+
+| 子路径                          | 内容                                                                                                                                                             |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@walnut/auth-sdk`              | 主入口：`createAuthClient`、`toSessionPort`、`mergeAuthSessionRecord`、`createSignMaterialCoordinator`、`createSingleFlight`、`createStepUpTracker`、端口 / 类型 |
+| `@walnut/auth-sdk/ports`        | 端口接口 + `createNoopLock` / `isRotateRaceError`                                                                                                                |
+| `@walnut/auth-sdk/singleflight` | 通用单飞                                                                                                                                                         |
+| `@walnut/auth-sdk/step-up`      | step-up 标记                                                                                                                                                     |
+| `@walnut/auth-sdk/session-port` | `AuthSessionPort` / `toSessionPort` / 覆盖选项                                                                                                                   |
+
+## 2. 分层与边界
+
+```
+apps/*（UI / 路由 / store / 登录协议 / 组合根）
+  └─ 端 adapter（如 apps/admin/src/utils/http/business/auth-client.ts）：
+        存储读写（AT / sessionKey / HAS_SESSION / 广播）、bare refresh 传输、
+        签名材料签发 / 落盘（admin AES key / native signKey）、post-refresh 效果、事件桥接
+               │ 注入 ports
+               ▼
+@walnut/auth-sdk（本包）：会话状态机 / 单飞 / 版本与陈旧守卫 / 清理顺序 / 事件
+               │ 依赖
+               ▼
+@walnut/contract（仅类型）
+```
+
+**本包不做**（确定不属于认证编排）：
+
+| 不属于本包                                                                                                                        | 归谁                                                            |
+| --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 响应码 → 动作表、每请求重试预算、重放、陈旧请求守卫（按请求的 `sentAccessToken` / `sentSessionVersion`）                          | `@walnut/request`                                               |
+| `40101/40120` 刷新、`40112/40113` 签名自愈、`40109` 自愈、`40121/40123/40124` 终态、`40122` capability 保留、`40119` step-up 挑战 | `@walnut/request` 码表 + 端 ports（SDK 不吞码、不按码清态）     |
+| `endSession` 的 revoke 单飞（revoke once → clear once → onSessionExpired once）                                                   | `@walnut/request/end-session` 协调器 + 端 `revokeServerSession` |
+| HTTP 传输、请求头组装、签名原文 / HMAC（`@walnut/sign-sdk`）、加密原语（`@walnut/crypto-sdk`）                                    | 端 adapter / sign-sdk / crypto-sdk                              |
+| 加密存储格式、keyring、vault、迁移（storage-sdk / 端）                                                                            | 端 secure store（未来接 storage-sdk 的 `StoragePort`）          |
+| 路由 / 弹窗 / i18n / 登录协议 / 错误文案 / store 清理 / socket / keep-alive                                                       | 端 UI / store / effect ports                                    |
+| 40119 授权（服务端挑战、弹窗、重放）                                                                                              | 端 `StepUpPort` + 服务端；SDK 只有 UX 标记（§6）                |
+
+**不依赖**：Vue / Pinia / vue-router / i18n / axios / `@walnut/http` / `@walnut/request` / wx / Capacitor / DOM /
+Node 内置 / `@walnut/crypto-sdk`（无密码学需求，不建可选依赖；需要原语的端在 adapter 里组合 crypto-sdk / sign-sdk）。
+
+## 3. 状态机与生命周期
+
+`AuthStatus = 'anonymous' | 'restoring' | 'authenticated'`；`version` 每次成功提交 / 清理 `+1`。
+快照（`getSnapshot()`）只含无密字段：`status / version / session{userName,userId,realm,clientType,sid,mfaVerified,accessTokenExpiresAt} / deviceId / signMaterialExpiresAt / storageDegraded`。
+含密凭据只走 `getCredentials()`（`accessToken / refreshToken / sessionKey / deviceId / version`，禁止日志 / 上报）。
+事件（`AuthEvent`）不含任何凭据 / raw / 签名：`session:login|refreshed|restored|cleared`、`sign-material:issued|invalidated`、
+`refresh:rotate-race`、`step-up:verified|cleared`。
+
+### 3.1 提交登录 / 轮换响应 —— `commitAuthResponse(payload, opts)`
+
+- `mode: 'login'`：**先校验**（`clientType` / AT 的 `ct` / 必填项），失败**不清旧会话**；成功则
+  `version++` → 作废在途 refresh → `persistence.clearSession()` → （可选）清 sign 材料 → 清 step-up →
+  `writeSession()` → `flush()` → 校验已落盘 → emit `session:login`。
+- `mode: 'rotate'`（MFA 等）：同会话内轮换，缺 sessionKey / RT 时保留旧值；`session:login reason='rotate'`。
+- `mode: 'refresh'`（默认）：`session:refreshed`。
+- 合并规则集中在 `mergeAuthSessionRecord`（`@walnut/auth-sdk` 导出）：`login` 不继承旧值；`refresh/rotate`
+  缺 RT / sessionKey 回落旧值；`requireRefreshToken` 要求**响应真的回新 RT**；`requireSessionKey`；
+  `userName` 优先级：显式 → AT claim → 旧值。安全字符串 / JWT 只解码（**不验签**，验签在服务端）。
+- `clientType` 不符 / 缺 AT → `AuthSessionError`（`CLIENT_MISMATCH` / `INVALID_TOKEN_PAYLOAD` / `MISSING_REFRESH_TOKEN`）。
+
+### 3.2 `refresh()` —— 单飞 + 锁 + 陈旧守卫 + 仅 rotate 宽限重试
+
+1. `createSingleFlight`：并发调用共享同一 promise；失败后释放，下次可重试。
+2. 进入前记 `startVersion` + 起始 AT；若注入 `RefreshLockPort`（web = `navigator.locks`），在锁内串行；
+   等锁期间版本已变 → 直接返回当前快照，不刷新。
+3. `RefreshTransportPort.issueRefresh({refreshToken})` 是 adapter 的 **bare** 通道
+   （admin：`refreshTokenAPI()` 走新 request 管线，`/auth/refresh` 端点策略 `refresh:'none'` 不会递归）。
+4. 成功：`merge`（`requireRefreshTokenOnRefresh` 默认 `record` 模式 true、`cookie` 模式 false）→ 版本 / 起始 AT
+   不一致则**丢弃旧响应**（刷新期间重新登录 / 清理不会覆盖新会话）→ `writeSession` + `flush` + `version++` →
+   可选 `afterCommit(snapshot)`（端 post-refresh 效果，单飞内只跑一次）→ emit。
+5. 失败：`40102 && meta.revokeReason === 'rotate'` 且 `retryRotateRace !== false` → emit `refresh:rotate-race`
+   → 等 `rotateRetryDelayMs`（默认 0；admin 60ms）重试**一次**；仍失败 / 其它错误原样抛。
+   **不内置错误码动作表**：是否清态由策略 `classifyRefreshFailure` 或 `clearOnRefreshFailure`（默认 false）
+   决定；请求层的 `handleRefreshFailure` 仍按 `DEFAULT_CODE_POLICY` 决定终态 / 保留。
+6. `RefreshOptions.afterCommit` 是 SDK 唯一「成功提交后等待的端侧钩子」；不参与失败分类。
+
+### 3.3 `ensureSignMaterial(force?)` / `invalidateSignMaterial()`
+
+`createSignMaterialCoordinator`（TTL skew + 单飞 + generation）：
+
+- 非 force：命中可用材料直接返回；有在途签发复用；否则 `issue → persist`（`flush` 由 adapter 的 `persist` 负责）。
+- `force=true`（也接受 `ensureSignMaterial(true)`）：`generation++`、作废旧在途结果（旧结果**不落盘 / 不返回**）、
+  新 flight 先 `clear()` 再 `issue()`；旧等待者跟随新 flight 或被 `invalidate()` 作废时抛
+  `SignMaterialInvalidatedError`（`code: 'SIGN_MATERIAL_INVALIDATED'`）。
+- `invalidateSignMaterial()`：递增 generation → `provider.clear()`（作废在途，不自动重签）；下一次 ensure 再签。
+- **40112 / 40113 的预算与重放归 request**：40112 → `invalidateSignMaterial()` → 重试时 ensure(force)；
+  40113 → 直接重放。40122 等错误原样抛，不清会话（由 request capability 策略保留）。
+- `provider.isUsable` 可覆盖默认（`expiresAt > now + skewMs`；无 `expiresAt` 视为可用）。
+
+### 3.4 `clearSession(reason?)` —— 本地清理（幂等 / 单飞）
+
+`version++` → 作废在途 refresh / restore → （可选）作废 sign 材料 → 清 step-up → `persistence.clearSession()`
+→ `flush()` → emit `session:cleared`。**不发 HTTP、不导航、不清业务 store**；重复调用无业务副作用（version 递增）。
+**revoke 不在 SDK**：`@walnut/request` 的 `SessionEndCoordinator` 已负责 `revoke once → clearSession once →
+onSessionExpired once`；SDK 不再做第二个 revoke 单飞（**避免双重单飞**：endSession 单飞归 request，
+refresh 单飞 / 本地 clear 合并归 SDK）。
+
+### 3.5 `restore()`（可选，mobile 语义）
+
+无记录 → `anonymous`；AT `ct` 串端 → 清态 + `expired`；AT 可用（默认 60s skew）→ `restored`；
+无 RT → 清态 + `expired`；否则 `refresh({clearOnFailure:false})` 成功 → `restored`；失败按
+`classifyRefreshFailure` 决定是否已清态 → 仍存活返回 `offline`（离线保留会话，后续 40101 再刷新）/
+已清态返回 `expired`。admin 的「无 sessionKey 不刷新 / 向其它标签页要 key」恢复策略仍留 admin
+（`restore-auth.guard.ts`），不走本方法。
+
+## 4. `SessionPort` 对接（request 层的形状真源）
+
+`@walnut/request` 的 `SessionPort`（`packages/business/request/src/types.ts`）是唯一形状真源；本包不 import 业务层，
+提供**结构镜像** `AuthSessionPort`：
+
+```ts
+interface AuthSessionPort {
+  getSnapshot: () => AuthSnapshot
+  getCredentials: () => { accessToken; refreshToken; deviceId: string | null; version }
+  refresh: () => Promise<unknown>
+  ensureSignMaterial: (force?: boolean) => Promise<unknown>
+  invalidateSignMaterial: () => Promise<void>
+  clearSession: (reason?: SessionEndReason) => Promise<void>
+  subscribe?: (listener: (event: unknown) => void) => () => void
+}
+```
+
+- `SessionEndReason` 是 request 取值的**超集**（`refresh-expired / client-not-allowed / session-absolute-expired /
+  unauthenticated / duplicate-auth / signature-invalid` + SDK 自身 `logout / expired / duplicate / absolute-expired /
+  restore-failed / manual`），所以 `client.clearSession(reason)` 可直接被 `SessionPort` 调用。
+- `AuthClient` 本身结构上就是 `AuthSessionPort`（`ensureSignMaterial` 接受 boolean）；`toSessionPort(client, overrides?)`
+  额外：裁掉 `sessionKey`、`deviceId: '' → null`、转发 `subscribe`、允许端覆盖个别方法。
+- **编译期核对**：admin `business/session.ts` 的 `createAdminSessionPort(): SessionPort` 直接返回由 SDK 驱动的实现，
+  `vue-tsc` 通过即证明结构兼容；本包 `session-port.test.ts` 另有类型级断言（`AuthClientAsSessionPort`）。
+- `getSnapshot().status` 对 admin 的「刷新后 AT 为空、sessionKey 还在」的可恢复记录显示 `authenticated`（记录存在）；
+  admin 的恢复决策仍在 `restore-auth.guard.ts`（看 AT / sessionKey / HAS_SESSION），不依赖该 status。
+
+## 5. 三端接入现状（如实）
+
+| 端                             | 状态                                    | 说明                                                                                                                                                                                                                                                                   |
+| ------------------------------ | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **admin（含 desktop 渲染层）** | **已接（真实消费）**                    | `apps/admin/src/utils/http/business/auth-client.ts`（SDK client + 端口 + 单例）、`business/session.ts`（`SessionPort` 薄适配）、`store/modules/user/user-auth.ts`（`ExecuteCoreFnAfterAuth` → `commitAuthResponse`；`GetNewATWithRT` → `client.refresh()`）。详见 §5.1 |
+| miniapp                        | **未接（已有 `SessionPort` 桥接保留）** | `apps/miniapp/src/http/business/session.ts` 仍是旧单飞实现；`@walnut/auth-sdk` 未加依赖、未 import。适配配方见 §5.2                                                                                                                                                    |
+| mobile-app                     | **未接（已有 `SessionPort` 桥接保留）** | `apps/mobile-app/src/http/business/session.ts` 仍是旧单飞实现；未加依赖、未 import。适配配方见 §5.2                                                                                                                                                                    |
+
+### 5.1 admin 接入映射（`apps/admin/src/utils/http/business/`）
+
+| SDK 端口 / 方法                         | admin adapter 实现                                                                                                                                                                                                                                                                                                                                     |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SessionPersistencePort.readSession`    | `user-auth.getAccessToken`（内存 AT）+ `app-security.getSessionKey`（sessionStorage）+ `user-profile.getUserName`；AT / sessionKey 任一存在即返回记录（刷新页后 AT 空、key 在 → 可 cookie 刷新）；`refreshToken: ''`                                                                                                                                   |
+| `writeSession`                          | `app-security.setSessionKey`（若变）+ `user-auth.setAccessToken` + `touchSessionKey()`（24h 滑动）+ `setSessionMarker(true)` + `publishSessionKey()`（同源多标签广播）                                                                                                                                                                                 |
+| `clearSession`（persistence）           | `user-auth.clearTokens()`（AT / HAS_SESSION / 桌面深链待处理票）+ `app-security.clearSessionKey()`                                                                                                                                                                                                                                                     |
+| `getDeviceId / isDegraded`              | `app-geo-ip.getDeviceId` / `false`                                                                                                                                                                                                                                                                                                                     |
+| `RefreshTransportPort.issueRefresh`     | `refreshTokenAPI()`（cookie RT；走新 request 管线，`/auth/refresh` 端点策略 `refresh:'none'`、`silent`）                                                                                                                                                                                                                                               |
+| `RefreshLockPort`                       | `navigator.locks.request('walnut-admin:refresh', task)`；不可用退回进程内单飞（旧实现同）                                                                                                                                                                                                                                                              |
+| `SignMaterialProvider`                  | 设备级 opaque `{kind:'admin-aes', value}`：`read` 读 `app-security.getSignAesSecretKey`；`issue` = 旧 `SingletonPromiseSign()`；`clear` = `clearSignAesKey()`；`persist` no-op（`getSignAesKey()` 已写 store）                                                                                                                                         |
+| `policy`                                | `refreshTokenMode:'cookie'`、`requireRefreshTokenOnRefresh:false`、`retryRotateRace:true`、`rotateRetryDelayMs:60`、`clearOnRefreshFailure:false`、`clearSignMaterialOnLogin:false`、`clearSignMaterialOnSessionEnd:false`、`expectedClientType:'admin-web'`、`allowedClientTypes:['admin-desktop']`（桌面壳同一份 admin 产物，AT `ct=admin-desktop`） |
+| `SessionPort.refresh`                   | `client.refresh({ afterCommit: async () => AppCoreFn1() })`：并发刷新只有一个 flight、`AppCoreFn1` 只跑一次；单飞 + 锁 + rotate 重试 + 陈旧守卫都在 SDK                                                                                                                                                                                                |
+| `SessionPort.ensureSignMaterial(false)` | **只读** `app-security.getSignAesSecretKey                                                                                                                                                                                                                                                                                                             |     | null`（不隐式发 `/security/sign/aes-key`，避免请求准备阶段自等待死锁）；`force=true`→`client.ensureSignMaterial(true)`→ 旧`SingletonPromiseSign()` |
+| `SessionPort.invalidateSignMaterial`    | `client.invalidateSignMaterial()` → `clearSignAesKey()`（40112/40113 自愈仍由 request 编排）                                                                                                                                                                                                                                                           |
+| `SessionPort.clearSession(reason)`      | `client.clearSession(reason)`（SDK 本地清 + 版本）→ 旧 `user-auth.Signout(false)`（业务 store / 路由 / 广播 / socket 收尾；revoke 已由 request 协调器先做）                                                                                                                                                                                            |
+
+`user-auth.ExecuteCoreFnAfterAuth(at, sessionKey?)`：先 `getAdminAuthClient().commitAuthResponse({accessToken, sessionKey?},
+{mode: sessionKey ? 'login' : 'rotate'})`（`login` 清旧会话，`rotate` 保留旧 sessionKey / RT —— MFA 轮换等只回 AT 的路径），
+再按原顺序做深链主体切换、`notifyDesktopDeviceLoginAuthReady`、`getProfile` / `AppCoreFn1` / 监控 beacon / 路由跳转。
+`user-auth.GetNewATWithRT()`：`client.refresh()` 后返回 `client.getAccessToken()`；`AppCoreFn1` 不在其中（保 restore guard /
+角色切换的既有顺序）。
+
+**行为差异（有意，均与共享层收紧一致）**：
+
+- 旧 admin 刷新无版本守卫（刷新期间重新登录可能被旧响应覆盖）→ 现在 SDK 按 `version` + 起始 AT 丢弃迟到响应；
+- 旧 `refreshQueue` 的进程内单飞 + Web Locks + 60ms rotate 重试 → 由 SDK `refreshFlight` + `RefreshLockPort` + 策略实现（语义保持）；
+- 登录提交先 `clearTokens` 再写回（HAS_SESSION 短暂清掉再置 true；同步操作，同一 tick 内完成）；
+- `getCredentials().deviceId` 由 `null` 变为真实 `geo.getDeviceId`（request 层未消费该字段）。
+- 设备级 `aesKey` **不**在登录 / 清理时清（`clearSignMaterialOn*: false`，与旧 `Signout` 不清 aesKey 一致）；只有 40112/40113 显式 invalidate。
+
+**回滚**：本次接入无 wire / DB 变更；回滚 = `git revert` 对应提交（旧 `GetNewATWithRT` / 手写 `refreshQueue` 在历史中）。
+旧拦截器回滚开关 `USE_LEGACY_INTERCEPTORS` 保留不变（其 `refreshToken.ts` 也走新的 `GetNewATWithRT`，即共用 SDK 单飞）。
+
+### 5.2 miniapp / mobile 适配配方（未做，勿写成已接）
+
+两者已有可用的旧 `SessionPort` 桥接；接入 auth-sdk 时按同型适配：
+
+- **持久化端口**：miniapp `api/auth-token.ts`（AT / RT 加密存储 + sessionKey 仅内存 + `prepareStorageVault` / `clearPersistedAuthCredentials` / signKey 三件套）；
+  mobile `session/session.ts` 的 `SessionStore`（`getSession/setSession/clearAuthSession` + `signKey` + secure storage `flush`）。
+  `readSession/writeSession/clearSession/flush` 要保留各自 vault 未就绪 / 不安全写失败 / 内存兜底语义。
+- **刷新传输**：miniapp `getClient().post({url: AuthRoutes.REFRESH})`；mobile `request({url: REFRESH, body:{refreshToken}, policy:{auth:'none',sign:'none',endSession:'none',notify:'none'}})`。
+  `refreshTokenMode:'record'`、`requireRefreshTokenOnRefresh:true`。
+- **签名材料**：miniapp `ensureSignKey`（`api/wechat-sign.ts`）→ `SignMaterialProvider`（`{kind:'native', signKey, signKeyId, expiresAt}`，skew 60s）；
+  mobile `store.getSignCredentials/setSignCredentials/clearSignCredentials` + signKey 请求。40122 → adapter 转 `SignChannelUnavailableError` 后抛。
+- **失败收口**：两端旧 `SessionPort` 在刷新 / 签发失败时直接调 `runtime.endSession(...)`（40122 保留，其余清态）——
+  接入时应把这段映射为 `classifyRefreshFailure` / 端 port 包装的 catch，或继续由 request 的 `handleRefreshFailure` 统一收口；不可两边都清。
+- **其它**：miniapp 的 `emitAuthSessionChange('logout')`、mobile 的 `onCleared` / `mfaStepUpTracker` 等用 SDK `subscribe` 或 `stepUp` 端口桥接。
+- 当前未做的原因：本轮优先保证 admin 真实接入与既有测试全绿；miniapp / mobile 各自还有 CAP / signKey / vault / MFA 等端内语义与 58 / 32 个测试文件，
+  需单独一轮适配与回归（不在本轮假接）。
+
+## 6. step-up（仅 UX 标记）
+
+`createStepUpTracker({storage, key, clock, onEvent})` 与 `AuthClient.markStepUpVerified()/isStepUpVerified()`：
+记录 `{sid, expiresAt(exp*1000)}`；`markVerified` 要求当前 AT 带 `sid + exp`；`isVerified` 校验 sid 匹配且未过期。
+**仅用于路由 UX 的 fail-closed 提示**；40119 的挑战 / 弹窗 / 重放 / 服务端授权缓存仍归 request + 端 `StepUpPort`。
+admin 未启用（无本地 step-up 标记，40119 弹窗仍走旧 `sensitiveVerify`）；mobile 的既有 `mfaStepUpTracker` 未迁。
+
+## 7. 与 request 层边界（决策）
+
+| 事项                                       | 归谁                                                                           | 本包行为                                                              |
+| ------------------------------------------ | ------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| 40101 / 40120 刷新重放                     | request 码表                                                                   | 只提供 `refresh()`；不读码                                            |
+| 40102 + `meta.revokeReason='rotate'`       | request 判 `refreshRace` 不终态；**refresh 原语内重试一次**                    | SDK `refresh()` 内重试一次（`retryRotateRace`），仍失败原样抛         |
+| 40102 其它 / 40121 / 40123 / 40124 / 40100 | request 终态 → `endSession` → `clearSession`                                   | 不自动清态；只执行显式 `clearSession`                                 |
+| 40122 capability                           | request 不终态、不 revoke、不清态                                              | SDK 不清、不吞；`SignMaterialProvider.issue` 的 40122 由 adapter 抛回 |
+| 40109                                      | request 单飞 endSession（revoke + clear + 回调）                               | 不参与                                                                |
+| 40112 / 40113                              | request 预算 + 重放；调 `invalidateSignMaterial` / `ensureSignMaterial(force)` | 只做材料协调                                                          |
+| 40119 step-up                              | request `StepUpPort` + 端 UI                                                   | 只有可选 UX 标记                                                      |
+| endSession revoke 单飞                     | request `SessionEndCoordinator`                                                | 不 revoke；本地 clear 单飞 / 幂等                                     |
+| 存储 / 时钟 / 锁 / 事件                    | 端注入                                                                         | 无平台全局                                                            |
+
+## 8. 安全边界与测试
+
+- 快照 / 事件 / `AuthSessionError` **不含** AT / RT / sessionKey / signKey / raw / 签名；`getCredentials()` 与 `ensureSignMaterial` 返回值是唯一含密出口，文档明确禁止日志 / 上报。
+- `AuthSessionRecord` 只在内存、持久化端口、merge 内部流转；`decodeJwtPayload` 只解码不验签（中文 / 非法输入不抛）。
+- SDK 无 `console.*`、无 `fetch` / `axios` / `wx` / `localStorage` / `window` / `document`；所有状态 per-client 实例（无模块级可变状态，单例在端 adapter）。
+- admin adapter 的 `aesKey` 以 opaque 材料透传（SDK 不打印 / 不进事件 / 不进 snapshot，只读 `.expiresAt`）。
+
+```bash
+pnpm --filter @walnut/auth-sdk test        # 6 files / 65 tests
+pnpm --filter @walnut/auth-sdk types:check
+```
+
+测试覆盖：单飞（并发复用 / 失败重试 / invalidate / flush）、会话记录合并与校验、JWT 解码、AT 可用性、
+签名材料（缓存 / skew / 并发 / force / 旧在途作废 / persist 中途 invalidate / flush）、step-up（sid+exp / 过期 / 清理）、
+refresh（并发 / 失败释放 / 40102-rotate 一次与两次 / 已登录重登丢弃旧响应 / clear 期间不复活 / 锁内版本变化跳过 /
+`afterCommit` 单飞一次 / cookie 模式 / 可恢复记录）、login / clear 顺序与幂等、restore 全分支、订阅 / dispose、
+`SessionPort` 结构兼容 / `toSessionPort` 裁剪与覆盖。
+
+## 9. 已知限制 / 未做
+
+- **miniapp / mobile 未接入**（§5.2 配方）；`SignMaterialCoordinator` 目前只在 admin 的 AES 材料上真实消费，native signKey 路径由单测覆盖。
+- **admin 恢复流程**仍是端内 `restore-auth.guard.ts` 的「无 sessionKey 不刷新 / 向其它标签页要 key」（未迁 `restore()`）；`session-key-sync` / `session-marker` / `HAS_SESSION` 未迁入 SDK。
+- admin `simple` 的 `getSnapshot().status` 在「AT 空、sessionKey 在」时显示 `authenticated`（可恢复记录语义），不是 SDK 缺陷；恢复决策仍看 guard。
+- 未做真实 Web / Desktop / 真机 E2E（本轮为单测 + 类型检查；真实回归留 lead 后续总回归）。
+- 未接 storage-sdk（尚未合并）：存储端口是 `SessionPersistencePort`，由端 adapter 包现有 secure store；后续可映射到 storage-sdk 的 `StoragePort`。
+- 未更新文档站页面 / ADR（仅本 README 与 SDK 组 README 轻量更新；详见实现报告）。
+
+## 10. 回滚
+
+- admin：`git revert` 本次 `feat(auth-sdk): …` 提交（无 wire / 契约 / 服务端 / DB 变更）；旧拦截器回滚开关 `USE_LEGACY_INTERCEPTORS` 保留。
+- 包整体：删除 `packages/platform-any/sdk/auth` + 还原登记面（workspace fixed / commitlint / attribution / knip / turbo 夹具 / admin 依赖）+ lock。

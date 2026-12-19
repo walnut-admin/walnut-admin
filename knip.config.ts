@@ -159,6 +159,10 @@ const config: KnipConfig = {
     'packages/platform-any/sdk/crypto': {
       project: ['src/**/*.ts'],
     },
+    // 认证 / 会话编排 SDK（纯 source-first；端口注入，无平台 API）。入口由 `exports` 推导。
+    'packages/platform-any/sdk/auth': {
+      project: ['src/**/*.ts'],
+    },
     // 纯 `.ts`（WithValue 的 `.tsx` 已于 删除）：不写 `entry`，
     // `./valueCodec` 与 `./*` 两个 exports 会按 client / http 口径推导公共面。
     'packages/platform-web/hoc': {
