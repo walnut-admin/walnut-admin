@@ -1,5 +1,6 @@
+import type { SyncRecordCipher } from './record'
 import { Buffer } from 'node:buffer'
-import { createCipheriv } from 'node:crypto'
+import { createCipheriv, createDecipheriv } from 'node:crypto'
 import {
   aesGcmEncrypt,
   base64ToBytes,
@@ -16,8 +17,10 @@ import {
   MAX_PLAINTEXT_BYTES,
   MAX_RECORD_CHARS,
   openRecord,
+  openRecordSync,
   parseRecord,
   sealRecord,
+  sealRecordSync,
   STORAGE_RECORD_ALG,
   STORAGE_RECORD_PREFIX,
   STORAGE_RECORD_VERSION,
@@ -458,5 +461,216 @@ describe('record v2: raw 32-byte key input (adapter key representation)', () => 
     await expect(
       openRecord({ encoded, namespace: NS, recordKey: RECORD_KEY, key: cryptoKey }),
     ).resolves.toBe('raw-key')
+  })
+})
+
+/** Minimal sync AES-256-GCM adapter for the injected-cipher record layer (Node only, test). */
+function nodeSyncCipher(): SyncRecordCipher {
+  return {
+    seal({ key, plaintext, iv, aad }) {
+      const cipher = createCipheriv('aes-256-gcm', key, iv)
+      cipher.setAAD(aad)
+      const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
+      return { ct: new Uint8Array(ct), tag: new Uint8Array(cipher.getAuthTag()) }
+    },
+    open({ key, iv, ct, tag, aad }) {
+      try {
+        const decipher = createDecipheriv('aes-256-gcm', key, iv)
+        decipher.setAAD(aad)
+        decipher.setAuthTag(tag)
+        return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8')
+      } catch {
+        return null
+      }
+    },
+  }
+}
+
+describe('record v2: sync record layer with injected AES-GCM cipher (miniapp)', () => {
+  const rawKey = Uint8Array.from({ length: 32 }, (_, index) => (index * 7 + 1) & 0xff)
+  const iv = Uint8Array.from({ length: 12 }, (_, index) => index + 1)
+  const cipher = nodeSyncCipher()
+
+  function syncError(run: () => unknown): { code: string; reason?: string } {
+    try {
+      run()
+      throw new Error('expected sync record operation to throw')
+    } catch (error) {
+      expect(isStorageError(error)).toBe(true)
+      const storageError = error as { code: string; reason?: string }
+      return { code: storageError.code, reason: storageError.reason }
+    }
+  }
+
+  it('sealRecordSync/openRecordSync interoperate byte-for-byte with async sealRecord/openRecord', async () => {
+    const encoded = sealRecordSync({
+      cipher,
+      key: rawKey,
+      kid: KID,
+      namespace: NS,
+      recordKey: RECORD_KEY,
+      plaintext: 'sync-secret',
+      iv,
+    })
+    expect(encoded.startsWith(STORAGE_RECORD_PREFIX)).toBe(true)
+    expect(encoded).not.toContain('sync-secret')
+    expect(parseRecord(encoded)).toMatchObject({
+      v: 2,
+      alg: STORAGE_RECORD_ALG,
+      kid: KID,
+      ns: NS,
+      exp: null,
+    })
+    // miniapp sync seal → storage-sdk async open (raw key + WebCrypto)
+    await expect(
+      openRecord({ encoded, namespace: NS, recordKey: RECORD_KEY, key: rawKey }),
+    ).resolves.toBe('sync-secret')
+    // storage-sdk async seal → miniapp sync open
+    const sealed = await sealRecord({
+      key: rawKey,
+      kid: KID,
+      namespace: NS,
+      recordKey: RECORD_KEY,
+      plaintext: 'async-secret',
+    })
+    expect(
+      openRecordSync({
+        cipher,
+        encoded: sealed,
+        namespace: NS,
+        recordKey: RECORD_KEY,
+        key: rawKey,
+      }),
+    ).toBe('async-secret')
+  })
+
+  it('sync open enforces namespace / recordKey / kid / exp AAD binding and rejects tampering', async () => {
+    const encoded = sealRecordSync({
+      cipher,
+      key: rawKey,
+      kid: KID,
+      namespace: NS,
+      recordKey: RECORD_KEY,
+      plaintext: 'bound',
+      iv,
+      exp: 4_000_000_000_000,
+    })
+    expect(
+      openRecordSync({ cipher, encoded, namespace: NS, recordKey: RECORD_KEY, key: rawKey }),
+    ).toBe('bound')
+    expect(
+      syncError(() =>
+        openRecordSync({
+          cipher,
+          encoded,
+          namespace: 'other.ns',
+          recordKey: RECORD_KEY,
+          key: rawKey,
+        }),
+      ),
+    ).toMatchObject({
+      code: 'corrupt',
+    })
+    expect(
+      syncError(() =>
+        openRecordSync({ cipher, encoded, namespace: NS, recordKey: 'other-key', key: rawKey }),
+      ),
+    ).toMatchObject({
+      code: 'corrupt',
+      reason: 'authentication-failed',
+    })
+
+    const record = parseRecord(encoded)
+    for (const patch of [
+      { kid: 'k9-deadbeefdeadbeef' },
+      { exp: 4_000_000_000_001 },
+      { ct: 'AAAA' },
+    ]) {
+      const tampered = encodeBody({ ...decodeBody(encoded), ...patch })
+      expect(
+        syncError(() =>
+          openRecordSync({
+            cipher,
+            encoded: tampered,
+            namespace: NS,
+            recordKey: RECORD_KEY,
+            key: rawKey,
+          }),
+        ),
+      ).toMatchObject({ code: 'corrupt' })
+    }
+    // Wrong key: cipher returns null → normalized authentication failure.
+    const wrongKey = Uint8Array.from(rawKey, (byte, index) => (index === 0 ? byte ^ 1 : byte))
+    expect(
+      syncError(() =>
+        openRecordSync({ cipher, encoded, namespace: NS, recordKey: RECORD_KEY, key: wrongKey }),
+      ),
+    ).toMatchObject({ code: 'corrupt', reason: 'authentication-failed' })
+    expect(record.exp).toBe(4_000_000_000_000)
+  })
+
+  it('sync seal shares validation: key/iv/plaintext/exp/max bounds; cipher failures normalize to StorageError', async () => {
+    const base = {
+      cipher,
+      key: rawKey,
+      kid: KID,
+      namespace: NS,
+      recordKey: RECORD_KEY,
+      plaintext: 'x',
+      iv,
+    }
+    expect(syncError(() => sealRecordSync({ ...base, key: new Uint8Array(16) }))).toMatchObject({
+      code: 'invalid-input',
+      reason: 'invalid-raw-key',
+    })
+    expect(syncError(() => sealRecordSync({ ...base, iv: new Uint8Array(8) }))).toMatchObject({
+      code: 'invalid-input',
+      reason: 'invalid-iv',
+    })
+    expect(syncError(() => sealRecordSync({ ...base, exp: 0 }))).toMatchObject({
+      code: 'invalid-input',
+      reason: 'invalid-exp',
+    })
+    expect(
+      syncError(() =>
+        sealRecordSync({ ...base, plaintext: 'a'.repeat(11), maxPlaintextBytes: 10 }),
+      ),
+    ).toMatchObject({ code: 'payload-too-large', reason: 'plaintext-too-large' })
+    expect(
+      syncError(() => sealRecordSync({ ...base, maxPlaintextBytes: MAX_PLAINTEXT_BYTES + 1 })),
+    ).toMatchObject({ code: 'invalid-input' })
+
+    const throwing: SyncRecordCipher = {
+      seal: () => {
+        throw new Error('cipher exploded')
+      },
+      open: () => {
+        throw new Error('cipher exploded')
+      },
+    }
+    expect(syncError(() => sealRecordSync({ ...base, cipher: throwing }))).toMatchObject({
+      code: 'unsupported',
+    })
+    const encoded = sealRecordSync(base)
+    expect(
+      syncError(() =>
+        openRecordSync({
+          cipher: throwing,
+          encoded,
+          namespace: NS,
+          recordKey: RECORD_KEY,
+          key: rawKey,
+        }),
+      ),
+    ).toMatchObject({ code: 'corrupt', reason: 'authentication-failed' })
+    // Invalid IV must not reach the cipher: open with a 12-byte IV only comes from the record;
+    // custom cipher returning non-16-byte tag is rejected as unsupported.
+    const badCipher: SyncRecordCipher = {
+      ...cipher,
+      seal: () => ({ ct: new Uint8Array(1), tag: new Uint8Array(8) }),
+    }
+    expect(syncError(() => sealRecordSync({ ...base, cipher: badCipher }))).toMatchObject({
+      code: 'unsupported',
+    })
   })
 })

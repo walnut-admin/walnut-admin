@@ -34,8 +34,10 @@ export {
   MAX_RECORD_CHARS,
   normalizeExpiration,
   openRecord,
+  openRecordSync,
   parseRecord,
   sealRecord,
+  sealRecordSync,
   STORAGE_IV_BYTES,
   STORAGE_KEY_BYTES,
   STORAGE_RECORD_AAD_DOMAIN,
@@ -47,8 +49,11 @@ export {
 export type {
   BuildRecordAadInput,
   OpenRecordInput,
+  OpenRecordSyncInput,
   SealRecordInput,
+  SealRecordSyncInput,
   StorageRecordV2,
+  SyncRecordCipher,
 } from './record'
 
 export { SecureVault } from './vault'

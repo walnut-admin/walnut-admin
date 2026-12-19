@@ -85,6 +85,48 @@ export interface OpenRecordInput {
   crypto?: CryptoProviderInput
 }
 
+/**
+ * Synchronous AES-256-GCM primitive for platforms without WebCrypto (the
+ * WeChat miniapp has only a pure-JS AES-GCM). The record layer owns
+ * serialization / AAD / sizes / expiry; the platform injects the cipher.
+ * `open` returns null on authentication failure (never a partial plaintext).
+ */
+export interface SyncRecordCipher {
+  seal: (input: { key: Uint8Array; plaintext: string; iv: Uint8Array; aad: Uint8Array }) => {
+    ct: Uint8Array
+    tag: Uint8Array
+  }
+  open: (input: {
+    key: Uint8Array
+    iv: Uint8Array
+    ct: Uint8Array
+    tag: Uint8Array
+    aad: Uint8Array
+  }) => string | null
+}
+
+export interface SealRecordSyncInput {
+  cipher: SyncRecordCipher
+  /** Raw 32-byte key from a sync keyring (miniapp: wx file keyring). */
+  key: Uint8Array
+  kid: string
+  namespace: string
+  recordKey: string
+  plaintext: string
+  /** Caller-provided fresh 12-byte IV (sync path cannot await WebCrypto RNG). */
+  iv: Uint8Array
+  exp?: number | null
+  maxPlaintextBytes?: number
+}
+
+export interface OpenRecordSyncInput {
+  cipher: SyncRecordCipher
+  encoded: string
+  namespace: string
+  recordKey: string
+  key: Uint8Array
+}
+
 export function assertNamespace(
   namespace: string,
   operation: StorageErrorOperation = 'record-seal',
@@ -289,6 +331,37 @@ export function isEncodedRecord(value: string): boolean {
   return typeof value === 'string' && value.startsWith(STORAGE_RECORD_PREFIX)
 }
 
+function readMaxPlaintextBytes(value: number | undefined): number {
+  // parseRecord 的 ct 硬上限固定为 MAX_PLAINTEXT_BYTES（512KiB）。若允许 seal 调高上限，
+  // 会产出自己永远读不回的记录；只能调低（maxPlaintextBytes 是收紧而非放宽）。
+  const maxPlaintextBytes = value ?? MAX_PLAINTEXT_BYTES
+  if (
+    !Number.isSafeInteger(maxPlaintextBytes) ||
+    maxPlaintextBytes < 0 ||
+    maxPlaintextBytes > MAX_PLAINTEXT_BYTES
+  ) {
+    throw new StorageError('invalid-input', {
+      operation: 'record-seal',
+      reason: 'invalid-max-plaintext-bytes',
+    })
+  }
+  return maxPlaintextBytes
+}
+
+function assertPlaintextWithinLimit(
+  plaintext: string,
+  maxPlaintextBytes: number,
+  recordKey: string,
+): void {
+  if (utf8ToBytes(plaintext).length > maxPlaintextBytes) {
+    throw new StorageError('payload-too-large', {
+      operation: 'record-seal',
+      reason: 'plaintext-too-large',
+      recordKey,
+    })
+  }
+}
+
 function toStorageError(error: unknown, operation: 'record-seal' | 'record-open'): StorageError {
   if (error instanceof StorageError) return error
   if (isCryptoError(error)) {
@@ -324,27 +397,9 @@ export async function sealRecord(input: SealRecordInput): Promise<string> {
       reason: 'invalid-plaintext',
     })
   }
-  // parseRecord 的 ct 硬上限固定为 MAX_PLAINTEXT_BYTES（512KiB）。若允许 seal 调高上限，
-  // 会产出自己永远读不回的记录；只能调低（maxPlaintextBytes 是收紧而非放宽）。
-  const maxPlaintextBytes = input.maxPlaintextBytes ?? MAX_PLAINTEXT_BYTES
-  if (
-    !Number.isSafeInteger(maxPlaintextBytes) ||
-    maxPlaintextBytes < 0 ||
-    maxPlaintextBytes > MAX_PLAINTEXT_BYTES
-  ) {
-    throw new StorageError('invalid-input', {
-      operation: 'record-seal',
-      reason: 'invalid-max-plaintext-bytes',
-    })
-  }
+  const maxPlaintextBytes = readMaxPlaintextBytes(input.maxPlaintextBytes)
   const plaintext = utf8ToBytes(input.plaintext)
-  if (plaintext.length > maxPlaintextBytes) {
-    throw new StorageError('payload-too-large', {
-      operation: 'record-seal',
-      reason: 'plaintext-too-large',
-      recordKey,
-    })
-  }
+  assertPlaintextWithinLimit(input.plaintext, maxPlaintextBytes, recordKey)
 
   const aad = buildRecordAad({ namespace, recordKey, kid, exp })
   try {
@@ -411,4 +466,129 @@ export async function openRecord(input: OpenRecordInput): Promise<string> {
   } catch (error) {
     throw toStorageError(error, 'record-open')
   }
+}
+
+function assertRawKeyAndIv(key: unknown, iv?: unknown): void {
+  if (!(key instanceof Uint8Array) || key.length !== STORAGE_KEY_BYTES) {
+    throw new StorageError('invalid-input', {
+      operation: 'record-seal',
+      reason: 'invalid-raw-key',
+    })
+  }
+  if (iv !== undefined && (!(iv instanceof Uint8Array) || iv.length !== STORAGE_IV_BYTES)) {
+    throw new StorageError('invalid-input', {
+      operation: 'record-seal',
+      reason: 'invalid-iv',
+    })
+  }
+}
+
+/**
+ * Synchronous twin of `sealRecord` for platforms without WebCrypto (miniapp).
+ * The caller supplies the AES-GCM primitive + fresh 12-byte IV; validation,
+ * AAD construction, base64 encoding and record envelope stay in this module so
+ * there is a single v2 format/AAD implementation across Web and miniapp.
+ */
+export function sealRecordSync(input: SealRecordSyncInput): string {
+  const namespace = assertNamespace(input.namespace)
+  const recordKey = assertRecordKey(input.recordKey)
+  const kid = assertKid(input.kid)
+  const exp = normalizeExpiration(input.exp)
+  if (typeof input.plaintext !== 'string') {
+    throw new StorageError('invalid-input', {
+      operation: 'record-seal',
+      reason: 'invalid-plaintext',
+    })
+  }
+  const maxPlaintextBytes = readMaxPlaintextBytes(input.maxPlaintextBytes)
+  assertPlaintextWithinLimit(input.plaintext, maxPlaintextBytes, recordKey)
+  assertRawKeyAndIv(input.key, input.iv)
+
+  const aad = buildRecordAad({ namespace, recordKey, kid, exp })
+  let parts: { ct: Uint8Array; tag: Uint8Array }
+  try {
+    parts = input.cipher.seal({
+      key: input.key,
+      plaintext: input.plaintext,
+      iv: input.iv,
+      aad,
+    })
+  } catch (error) {
+    throw toStorageError(error, 'record-seal')
+  }
+  if (
+    !(parts.ct instanceof Uint8Array) ||
+    parts.ct.length > MAX_PLAINTEXT_BYTES ||
+    !(parts.tag instanceof Uint8Array) ||
+    parts.tag.length !== STORAGE_TAG_BYTES
+  ) {
+    throw new StorageError('unsupported', { operation: 'record-seal' })
+  }
+  return encodeRecord({
+    v: STORAGE_RECORD_VERSION,
+    alg: STORAGE_RECORD_ALG,
+    kid,
+    ns: namespace,
+    iv: bytesToBase64(input.iv),
+    ct: bytesToBase64(parts.ct),
+    tag: bytesToBase64(parts.tag),
+    exp,
+  })
+}
+
+/**
+ * Synchronous twin of `openRecord`: same strict parse / namespace / AAD rules,
+ * with the AES-GCM open injected as `cipher.open`. Authentication failure
+ * (null or throw) is normalized to `corrupt/authentication-failed`.
+ */
+export function openRecordSync(input: OpenRecordSyncInput): string {
+  const record = parseRecord(input.encoded)
+  const namespace = assertNamespace(input.namespace)
+  const recordKey = assertRecordKey(input.recordKey)
+  if (record.ns !== namespace) {
+    throw new StorageError('corrupt', {
+      operation: 'record-open',
+      reason: 'namespace-mismatch',
+      recordKey,
+      kid: record.kid,
+    })
+  }
+  assertRawKeyAndIv(input.key)
+
+  const aad = buildRecordAad({
+    namespace,
+    recordKey,
+    kid: record.kid,
+    version: record.v,
+    alg: record.alg,
+    exp: record.exp,
+  })
+
+  let plaintext: string | null
+  try {
+    plaintext = input.cipher.open({
+      key: input.key,
+      iv: base64ToBytes(record.iv),
+      ct: base64ToBytes(record.ct),
+      tag: base64ToBytes(record.tag),
+      aad,
+    })
+  } catch (error) {
+    if (error instanceof StorageError) throw error
+    throw new StorageError('corrupt', {
+      operation: 'record-open',
+      reason: 'authentication-failed',
+      recordKey,
+      kid: record.kid,
+    })
+  }
+  if (plaintext === null) {
+    throw new StorageError('corrupt', {
+      operation: 'record-open',
+      reason: 'authentication-failed',
+      recordKey,
+      kid: record.kid,
+    })
+  }
+  return plaintext
 }

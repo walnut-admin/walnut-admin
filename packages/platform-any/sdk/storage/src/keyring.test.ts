@@ -302,4 +302,41 @@ describe('keyring: raw 32-byte key adapter (miniapp, Web default untouched)', ()
       }
     }
   })
+
+  it('raw keys are zeroized on retire and clearMemory (best-effort), persisted state untouched', async () => {
+    let stored: KeyringState<Uint8Array> | null = null
+    const port: KeyringPort<Uint8Array> = {
+      load: async () => stored,
+      createIfAbsent: async (candidate) => {
+        if (stored === null) stored = candidate
+        return stored
+      },
+      replace: async (expectedRevision, next) => {
+        if (stored === null || stored.revision !== expectedRevision) return false
+        stored = next
+        return true
+      },
+    }
+    let seed = 1
+    const readStored = (): KeyringState<Uint8Array> | null => stored
+    const ring = await Keyring.open<Uint8Array>({
+      port,
+      generateKey: async () => rawKey(seed++),
+      randomBytes: () => Uint8Array.from({ length: 8 }, (_, index) => index),
+    })
+    const firstKid = ring.currentKid
+    const firstKey = ring.currentKey()
+    expect(firstKey.some((byte) => byte !== 0)).toBe(true)
+
+    await ring.rotate()
+    await ring.retire(firstKid)
+    expect(Array.from(firstKey)).toEqual(Array.from({ length: 32 }).fill(0))
+    expect(readStored()?.keys).toHaveLength(1)
+
+    const currentKey = ring.currentKey()
+    expect(currentKey.some((byte) => byte !== 0)).toBe(true)
+    ring.clearMemory()
+    expect(Array.from(currentKey)).toEqual(Array.from({ length: 32 }).fill(0))
+    expect(readStored()?.keys).toHaveLength(1)
+  })
 })
