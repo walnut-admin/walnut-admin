@@ -117,6 +117,18 @@ export interface RestoreOptions {
   skewMs?: number
 }
 
+/** 刷新提交的陈旧守卫快照：落盘前后都核对 version / 起始 AT。 */
+interface SessionMutationGuard {
+  version: number
+  accessToken: string
+}
+
+interface CommitInternalResult {
+  snapshot: AuthSnapshot
+  /** false = 响应在提交窗口内被更新的登录 / 清理作废，未发布 version / 事件。 */
+  committed: boolean
+}
+
 export type SessionRestoreResult = 'anonymous' | 'restored' | 'expired' | 'offline'
 
 export interface AuthClient<TMaterial extends SignMaterial = SignMaterial> {
@@ -200,6 +212,32 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
   const clearFlight = createSingleFlight<void>()
   const restoreFlight = createSingleFlight<SessionRestoreResult>()
 
+  /**
+   * 会话变更串行队列：login / refresh-commit / rotate-commit / clearSession 都入同一队列。
+   * - 旧刷新在 writeSession 异步窗口内遇到新登录：新登录的 version 已同步递增，刷新落盘后
+   *   复核 guard 不再发布 version / 事件；新登录随后覆盖记录。
+   * - 旧 clear 挂起时新登录入队：clear 先完成，login 后完成，最终为新登录。
+   * - 并发 login：按调用顺序落盘，后发起者最终生效。
+   */
+  let mutationTail: Promise<unknown> = Promise.resolve()
+
+  function enqueueMutation<T>(task: () => Promise<T>): Promise<T> {
+    const run = mutationTail.then(task, task)
+    mutationTail = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }
+
+  /** 当前会话是否已偏离 guard（version 或 AT 被更新）。 */
+  function isGuardStale(guard: SessionMutationGuard): boolean {
+    return (
+      version !== guard.version ||
+      (options.persistence.readSession()?.accessToken ?? '') !== guard.accessToken
+    )
+  }
+
   function snapshot(): AuthSnapshot {
     const record = options.persistence.readSession()
     const effectiveStatus: AuthStatus =
@@ -230,8 +268,17 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
   }
 
   function mergeOptions(commitOptions: CommitAuthResponseOptions) {
+    // `commitOptions.clientType` 只允许收窄到 policy 已声明的端，不能借单次调用绕过
+    // expectedClientType / allowedClientTypes。未配置的请求值回落到 expectedClientType。
+    const requestedClientType = commitOptions.clientType
+    const clientType =
+      requestedClientType === undefined ||
+      requestedClientType === expectedClientType ||
+      allowedClientTypes.includes(requestedClientType)
+        ? (requestedClientType ?? expectedClientType)
+        : expectedClientType
     return {
-      clientType: commitOptions.clientType ?? expectedClientType,
+      clientType,
       allowedClientTypes,
       mode: commitOptions.mode ?? 'refresh',
       requireRefreshToken: commitOptions.requireRefreshToken,
@@ -246,7 +293,8 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
     payload: AuthResponsePayload,
     commitOptions: CommitAuthResponseOptions,
     refreshReason?: 'expired' | 'manual' | 'rotate-race',
-  ): Promise<AuthSnapshot> {
+    guard?: SessionMutationGuard,
+  ): Promise<CommitInternalResult> {
     const mode = commitOptions.mode ?? 'refresh'
 
     if (mode === 'login') {
@@ -257,68 +305,90 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
         mergeOptions(commitOptions),
       )
       version += 1
+      const commitVersion = version
       refreshFlight.invalidate()
-      await options.persistence.clearSession()
-      if (signCoordinator && policy.clearSignMaterialOnLogin !== false) {
-        await signCoordinator.invalidate()
+      // 登录与 clear / 其它提交串行：后发起者入队在后、最终生效；先前的旧刷新落盘后会被
+      // guard 判 stale 而不再发布 version / 事件。
+      return enqueueMutation(async () => {
+        await options.persistence.clearSession()
+        if (signCoordinator && policy.clearSignMaterialOnLogin !== false) {
+          await signCoordinator.invalidate()
+        }
+        options.stepUp?.clear()
+        await options.persistence.writeSession(record)
+        await options.persistence.flush?.()
+        if (options.persistence.readSession() === null) {
+          throw new AuthSessionError(
+            'INVALID_TOKEN_PAYLOAD',
+            'login response could not be persisted to session storage',
+          )
+        }
+        status = 'authenticated'
+        emit({ type: 'session:login', version: commitVersion, reason: 'login' })
+        return { snapshot: snapshot(), committed: true }
+      })
+    }
+
+    return enqueueMutation(async () => {
+      // 响应到达后到进入队列之间已有新登录 / 清理 → 不写、不发布。
+      if (guard && isGuardStale(guard)) {
+        return { snapshot: snapshot(), committed: false }
       }
-      options.stepUp?.clear()
+      const record: AuthSessionRecord = mergeAuthSessionRecord(
+        options.persistence.readSession(),
+        payload,
+        mergeOptions(commitOptions),
+      )
       await options.persistence.writeSession(record)
       await options.persistence.flush?.()
       if (options.persistence.readSession() === null) {
         throw new AuthSessionError(
           'INVALID_TOKEN_PAYLOAD',
-          'login response could not be persisted to session storage',
+          `${mode} response could not be persisted to session storage`,
         )
       }
+      // writeSession / flush 异步窗口内已有新登录 / clear（version 已同步递增）→ 不发布 version / 事件；
+      // 自己的写入已换掉 AT，不能再与起始 AT 比较；外部变更都在同步入口先递增 version。
+      // 新登录的队列任务随后覆盖本次旧记录。
+      if (guard && version !== guard.version) {
+        return { snapshot: snapshot(), committed: false }
+      }
+      version += 1
       status = 'authenticated'
-      emit({ type: 'session:login', version, reason: 'login' })
-      return snapshot()
-    }
-
-    const record: AuthSessionRecord = mergeAuthSessionRecord(
-      options.persistence.readSession(),
-      payload,
-      mergeOptions(commitOptions),
-    )
-    await options.persistence.writeSession(record)
-    await options.persistence.flush?.()
-    if (options.persistence.readSession() === null) {
-      throw new AuthSessionError(
-        'INVALID_TOKEN_PAYLOAD',
-        `${mode} response could not be persisted to session storage`,
-      )
-    }
-    version += 1
-    status = 'authenticated'
-    if (mode === 'rotate') {
-      emit({ type: 'session:login', version, reason: 'rotate' })
-    } else {
-      emit({ type: 'session:refreshed', version, reason: refreshReason ?? 'manual' })
-    }
-    return snapshot()
+      if (mode === 'rotate') {
+        emit({ type: 'session:login', version, reason: 'rotate' })
+      } else {
+        emit({ type: 'session:refreshed', version, reason: refreshReason ?? 'manual' })
+      }
+      return { snapshot: snapshot(), committed: true }
+    })
   }
 
   async function commitAuthResponse(
     payload: AuthResponsePayload,
     commitOptions: CommitAuthResponseOptions = {},
   ): Promise<AuthSnapshot> {
-    return commitInternal(payload, commitOptions)
+    const result = await commitInternal(payload, commitOptions)
+    return result.snapshot
   }
 
   async function clearSession(reason: SessionEndReason = 'manual'): Promise<void> {
     return clearFlight.run(async () => {
       version += 1
+      const clearVersion = version
       refreshFlight.invalidate()
       restoreFlight.invalidate()
-      if (signCoordinator && policy.clearSignMaterialOnSessionEnd !== false) {
-        await signCoordinator.invalidate()
-      }
-      options.stepUp?.clear()
-      await options.persistence.clearSession()
-      await options.persistence.flush?.()
-      status = 'anonymous'
-      emit({ type: 'session:cleared', reason, version })
+      // 与 login / refresh-commit 串行：先入队的变更先完成；clear 之后再 login 时最终为新登录。
+      return enqueueMutation(async () => {
+        if (signCoordinator && policy.clearSignMaterialOnSessionEnd !== false) {
+          await signCoordinator.invalidate()
+        }
+        options.stepUp?.clear()
+        await options.persistence.clearSession()
+        await options.persistence.flush?.()
+        status = 'anonymous'
+        emit({ type: 'session:cleared', reason, version: clearVersion })
+      })
     })
   }
 
@@ -327,10 +397,10 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
       const startVersion = version
       const startRecord = options.persistence.readSession()
       const startAccessToken = startRecord?.accessToken ?? ''
+      const guard: SessionMutationGuard = { version: startVersion, accessToken: startAccessToken }
       const clearOnFailure = refreshOptions.clearOnFailure ?? policy.clearOnRefreshFailure ?? false
-      const isStale = (): boolean =>
-        version !== startVersion ||
-        (options.persistence.readSession()?.accessToken ?? '') !== startAccessToken
+      const isStale = (): boolean => isGuardStale(guard)
+      let committedSnapshot: AuthSnapshot | null = null
 
       const run = async (): Promise<AuthSnapshot> => {
         if (isStale()) return snapshot()
@@ -352,13 +422,15 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
 
         let attempt = 0
         for (;;) {
+          // 等待 rotateRetryDelayMs 期间可能已经重新登录 / 清理：不得再发起下一次 refresh。
+          if (isStale()) return snapshot()
           try {
             const payload = await options.refreshTransport.issueRefresh({
               refreshToken: current?.refreshToken ?? '',
             })
             // 迟到响应：刷新期间重新登录 / 清理 / 刷新被作废 → 丢弃，不覆盖新会话。
             if (isStale()) return snapshot()
-            const committed = await commitInternal(
+            const result = await commitInternal(
               payload,
               {
                 mode: 'refresh',
@@ -366,9 +438,10 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
                   policy.requireRefreshTokenOnRefresh ?? policy.refreshTokenMode !== 'cookie',
               },
               refreshOptions.reason ?? 'expired',
+              guard,
             )
-            if (refreshOptions.afterCommit) await refreshOptions.afterCommit(committed)
-            return committed
+            if (result.committed) committedSnapshot = result.snapshot
+            return result.snapshot
           } catch (error) {
             const matchRotateRace = options.isRotateRaceError ?? isRotateRaceError
             if (matchRotateRace(error) && attempt === 0 && policy.retryRotateRace !== false) {
@@ -387,8 +460,9 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
         }
       }
 
+      let result: AuthSnapshot
       try {
-        return options.lock ? await options.lock.runExclusive(run) : await run()
+        result = options.lock ? await options.lock.runExclusive(run) : await run()
       } catch (error) {
         // 错误 → 动作表归业务层 / adapter（通过 classifyRefreshFailure 注入）；SDK 不内置码表。
         const reason: SessionEndReason | null = policy.classifyRefreshFailure
@@ -401,6 +475,18 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
         }
         throw error
       }
+      // afterCommit 是成功提交后的端侧副作用，不属于刷新失败 / rotate 重试分类：
+      // 放在分类 catch 之外，且只在真正提交（非 stale 丢弃）后执行。
+      if (committedSnapshot === null) {
+        // 被新登录 / clear 作废：等已入队的会话变更完成，返回的 snapshot 才是最终会话，
+        // 而不是「旧刷新刚写完、新登录尚未落盘」的中间态。
+        await mutationTail
+        return snapshot()
+      }
+      if (refreshOptions.afterCommit) {
+        await refreshOptions.afterCommit(committedSnapshot)
+      }
+      return result
     })
   }
 
