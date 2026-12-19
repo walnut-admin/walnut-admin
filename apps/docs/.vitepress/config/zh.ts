@@ -341,6 +341,14 @@ const sidebar: DefaultTheme.Sidebar = {
           text: '三端闭环验证手册（Web / Desktop / 小程序）',
           link: '/content/monorepo/three-end-closed-loop-verification',
         },
+        {
+          text: '四端基线截图与关键节点图库',
+          link: '/content/monorepo/four-end-screenshot-gallery',
+        },
+        {
+          text: '四端演示视频（Web / Desktop / 小程序 / Mobile）',
+          link: '/content/monorepo/four-end-video-demos',
+        },
         { text: '与参考仓 Z 的基建交叉对比', link: '/content/monorepo/reference-repo-comparison' },
         { text: '架构待办事项', link: '/content/monorepo/architecture-todo' },
         {
