@@ -58,6 +58,8 @@ const controller = createMfaController({
       rotation,
       resolveUserNameFromAccessToken(rotation.accessToken ?? '') || current?.userName || '',
       current?.sessionKey || '',
+      // MFA 轮换在服务端换锁旧 RT：响应必须回新 RT，缺 RT 时 fail-closed（与 mobile 对齐）。
+      { requireRefreshToken: true },
     )
     // MFA 通过后授权输入可能变化（管理员 MFA 已验证 / 角色权限），重拉导航投影。
     void refreshNavigation()

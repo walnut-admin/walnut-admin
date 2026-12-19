@@ -54,6 +54,11 @@ export interface ApplyAuthTokenPayloadOptions {
    * `rotate`（默认，MFA 第二因子等）：同一会话内轮换 AT / RT，响应缺 RT 时保留现有值。
    */
   mode?: 'login' | 'rotate'
+  /**
+   * 本次响应是否必须回新 RT（`requireRefreshToken`；缺省 false → rotate 缺 RT 回落旧值）。
+   * MFA 轮换会换锁旧 RT，必须传 true：响应缺 RT 时 fail-closed，不能保留已撤销的旧 RT。
+   */
+  requireRefreshToken?: boolean
 }
 
 function toMiniAppAuthError(error: unknown): unknown {
@@ -85,6 +90,9 @@ export async function applyAuthTokenPayload(
       clientType: ClientType.MINIAPP,
       fallbackSessionKey,
       userName,
+      ...(options.requireRefreshToken === undefined
+        ? {}
+        : { requireRefreshToken: options.requireRefreshToken }),
     })
   } catch (error) {
     throw toMiniAppAuthError(error)

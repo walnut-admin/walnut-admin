@@ -23,7 +23,7 @@ import {
   WalnutAdminConstAppResponseCode as Code,
   SecurityRoutes,
 } from '@walnut/contract'
-import { refreshWithPolicy } from '@walnut/request/refresh-policy'
+import { DEFAULT_REFRESH_TIMEOUT_MS, refreshWithPolicy } from '@walnut/request/refresh-policy'
 import {
   authCredentialStore,
   authTokenStore,
@@ -182,6 +182,8 @@ export async function refreshMiniAppAuth(
       client.refresh({
         ...sdkOptions,
         ...(afterCommit === undefined ? {} : { afterCommit }),
+        // 半死连接不长期占用单飞：默认 15s（调用方可传 timeoutMs / signal 覆盖）。
+        timeoutMs: sdkOptions.timeoutMs ?? DEFAULT_REFRESH_TIMEOUT_MS,
         requireRefreshToken: true,
       }),
     ...(sdkOptions.afterCommit === undefined ? {} : { afterCommit: sdkOptions.afterCommit }),
@@ -258,7 +260,7 @@ export function createMiniAppAuthClient(
     refreshTransport: {
       // bare refresh 仍走新 request 管线（refresh 端点 refresh:'none' 不递归、silent）；RT 在
       // `x-refresh-token` 头由 env 端口从 store 注入。失败原样抛（带 code / meta）。
-      async issueRefresh({ refreshToken }): Promise<AuthResponsePayload> {
+      async issueRefresh({ refreshToken, signal }): Promise<AuthResponsePayload> {
         // record 模式：没有 RT 时由传输层拒绝（旧 SDK 的 MISSING_REFRESH_TOKEN 前置检查迁到这里）。
         if (refreshToken === '') {
           throw new AuthSessionError(
@@ -266,7 +268,10 @@ export function createMiniAppAuthClient(
             'no refresh token available for this session',
           )
         }
-        return getClient().post<AuthResponsePayload>({ url: AuthRoutes.REFRESH })
+        return getClient().post<AuthResponsePayload>({
+          url: AuthRoutes.REFRESH,
+          ...(signal === undefined ? {} : { signal }),
+        })
       },
     },
     signMaterial: createMiniAppSignMaterialProvider(() => requester),

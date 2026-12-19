@@ -67,6 +67,26 @@ describe('applyAuthTokenPayload（登录响应落 AT + RT）', () => {
     expect(getRefreshToken()).toBe('existing-jti')
   })
 
+  it('mfa 轮换 requireRefreshToken:true：响应缺 RT 时拒绝，不保留已换锁的旧 RT', async () => {
+    setAuthSession({ accessToken: 'at-old', sessionKey: '', userName: 'carol' })
+    setRefreshToken('rotated-away-jti')
+
+    await expect(
+      applyAuthTokenPayload({ accessToken: 'at-mfa', sessionKey: '' }, 'carol', '', {
+        requireRefreshToken: true,
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_TOKEN_PAYLOAD' })
+    // SDK 校验发生在落盘前：旧记录未被半截覆盖（调用方按错误处理，不当作验证成功）。
+    expect(getAccessToken()).toBe('at-old')
+
+    // 响应带新 RT 时正常轮换。
+    await applyAuthTokenPayload({ accessToken: 'at-mfa-2', refreshToken: 'new-jti' }, 'carol', '', {
+      requireRefreshToken: true,
+    })
+    expect(getAccessToken()).toBe('at-mfa-2')
+    expect(getRefreshToken()).toBe('new-jti')
+  })
+
   it('login 模式换会话：响应缺 RT / signKey 时清掉旧凭据，不继承上一会话', async () => {
     setRefreshToken('old-rt')
     setSignCredentials({ signKey: 'old-key', signKeyId: 'old-id', expiresAt: 1 })

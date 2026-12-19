@@ -318,7 +318,7 @@ describe('miniapp auth-sdk 会话接入', () => {
     expect(client.getSnapshot().version).toBe(3)
   })
 
-  it('冷启动恢复：重建单例后从 wx 存储读回会话；AT 过期 → refresh → restored', async () => {
+  it('冷启动：重建单例后从 wx 存储读回会话；过期 AT 由端请求链 40101 → refresh（SDK 不再有 restore）', async () => {
     const first = getMiniAppAuthClient()
     const at = makeToken({ sid: 'sid-1' })
     await first.commitAuthResponse(
@@ -330,10 +330,9 @@ describe('miniapp auth-sdk 会话接入', () => {
     const restored = getMiniAppAuthClient()
     // 新实例 version 从 0 开始，但会话记录 / status 来自持久化端口。
     expect(restored.getSnapshot()).toMatchObject({ status: 'authenticated', version: 0 })
-    await expect(restored.restore()).resolves.toBe('restored')
-    expect(restored.getSnapshot().version).toBe(1)
+    expect('restore' in restored).toBe(false)
 
-    // 过期 AT：重建后 restore 走 SDK refresh（body RT / 本端 header RT）换新 AT。
+    // 过期 AT：生产恢复由请求层 40101 触发 refresh（body RT / 本端 header RT）换新 AT。
     setAuthSession({
       accessToken: makeToken({ exp: NOW_SEC - 10 }),
       sessionKey: '',
@@ -349,7 +348,7 @@ describe('miniapp auth-sdk 会话接入', () => {
     })
 
     const fresh = getMiniAppAuthClient()
-    await expect(fresh.restore()).resolves.toBe('restored')
+    await fresh.refresh()
     expect(postSpy).toHaveBeenCalledWith({ url: AuthRoutes.REFRESH })
     expect(getAccessToken()).toBe(nextAt)
     expect(getRefreshToken()).toBe('rt-2')
