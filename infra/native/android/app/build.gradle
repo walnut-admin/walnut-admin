@@ -35,6 +35,9 @@ dependencies {
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    // 指纹解锁：BiometricPrompt / BiometricManager（app-local 插件 WalnutBiometric 使用）。
+    // AAR 自带 USE_BIOMETRIC / USE_FINGERPRINT 权限声明；版本钉死，避免行为漂移。
+    implementation "androidx.biometric:biometric:1.4.0"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"

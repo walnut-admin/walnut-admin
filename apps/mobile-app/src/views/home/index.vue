@@ -4,6 +4,7 @@ import { Realm } from '@walnut/contract'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { http, sessionApi, sessionStore } from '@/api'
+import { appLock } from '@/app-lock'
 import { decodeAccessTokenPayload } from '@/session/jwt'
 import { canUseQrConfirm, getSessionRealm } from '@/session/session'
 
@@ -90,7 +91,8 @@ async function signout(): Promise<void> {
   info.value = ''
   busy.value = true
   try {
-    await sessionApi.signout()
+    // 显式登出同时清本机指纹锁（vault + key + enabled）并撤 RT / 清会话；由 controller 统一收口。
+    await appLock.logout()
   } finally {
     busy.value = false
     toLogin()

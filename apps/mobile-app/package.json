@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@capacitor/android": "catalog:",
+    "@capacitor/app": "catalog:",
     "@capacitor/camera": "catalog:",
     "@capacitor/core": "catalog:",
     "@walnut/api-types": "workspace:*",

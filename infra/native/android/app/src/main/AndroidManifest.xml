@@ -49,6 +49,14 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+        指纹解锁（L1 本机 App 锁）：
+        - USE_BIOMETRIC 是 normal 权限，androidx.biometric AAR 也会合并声明；这里显式写出便于审计。
+        - 指纹不是硬性硬件要求：无指纹/弱生物识别的设备仍可安装并用 OTP/OPAQUE 登录。
+        - 不使用 DEVICE_CREDENTIAL；设备 PIN 回退由「使用其他方式登录」→ 完整登录承担。
+    -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-feature android:name="android.hardware.fingerprint" android:required="false" />
 
     <!--
         M2 扫码确认（@capacitor/camera）：

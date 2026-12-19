@@ -19,6 +19,7 @@ import {
 } from '@/api'
 import { hasTotpChannel } from '@/api/mfa'
 import { isLoginIdentifierValid, OTP_RESEND_SECONDS, toMobileOtpError } from '@/api/otp'
+import { appLock } from '@/app-lock'
 import {
   getSessionStorageMode,
   getSessionStorageStatus,
@@ -69,6 +70,8 @@ const countdown = ref(0)
 const deviceReady = ref(false)
 const storageStatus = ref<SecureStorageStatus | 'pending'>('pending')
 const storageMode = ref<SecureStorageMode>('memory')
+/** 指纹失效 / lockout 走「其他方式登录」时由 app-lock controller 写入的一次性说明。 */
+const lockNotice = computed(() => appLock.state.notice)
 
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 let unsubscribeStorage: (() => void) | null = null
@@ -415,6 +418,11 @@ async function submitMfa(): Promise<void> {
         使用手机号或邮箱验证码登录，也可切换账号密码登录；管理员账号登录后按需完成两步验证。
       </p>
     </header>
+
+    <p v-if="lockNotice" class="warning lock-notice" role="status" data-testid="app-lock-notice">
+      <span>{{ lockNotice }}</span>
+      <button type="button" class="notice-dismiss" @click="appLock.dismissNotice()">知道了</button>
+    </p>
 
     <p
       v-if="storageStatus === 'unavailable'"
@@ -803,6 +811,24 @@ async function submitMfa(): Promise<void> {
   color: #fcd34d;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.lock-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.notice-dismiss {
+  flex: none;
+  padding: 4px 8px;
+  border: 1px solid #78350f;
+  border-radius: 7px;
+  background: transparent;
+  color: #fcd34d;
+  font-size: 11px;
+  cursor: pointer;
 }
 
 .foot {

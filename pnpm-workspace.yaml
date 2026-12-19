@@ -553,10 +553,12 @@ catalog:
   '@alicloud/tea-util': 1.4.11
   '@antfu/eslint-config': 10.0.0
   '@cap.js/server': 4.0.5
-  # 移动端原生壳（/M1；：web 内核在 apps/mobile-app，Android 工程落 infra/native/android）。
-  # 四条同版本锁 9.x 线；Capacitor CLI engines 要求 Node >= 24，与仓库基线一致。
-  # camera 用于 M2 扫码确认（拍照 / 相册取图，QR 解码由纯 JS 的 jsqr 完成）。
   '@capacitor/android': 9.0.0
+  # 移动端原生壳（/M1；：web 内核在 apps/mobile-app，Android 工程落 infra/native/android）。
+  # 同版本锁 9.x 线；Capacitor CLI engines 要求 Node >= 24，与仓库基线一致。
+  # app 用于 appStateChange（切后台 / 回前台计时），见 app-lock；9.0.0 与 core/android 对齐。
+  # camera 用于 M2 扫码确认（拍照 / 相册取图，QR 解码由纯 JS 的 jsqr 完成）。
+  '@capacitor/app': 9.0.0
   '@capacitor/camera': 9.0.0
   '@capacitor/cli': 9.0.0
   '@capacitor/core': 9.0.0

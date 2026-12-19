@@ -1,4 +1,5 @@
 import { createApp } from 'vue'
+import { appLock } from '@/app-lock'
 import { sessionStorageReady } from '@/http/http'
 import App from './App.vue'
 import { router } from './router'
@@ -16,6 +17,11 @@ async function bootstrap(): Promise<void> {
       setTimeout(resolve, BOOT_READY_TIMEOUT_MS)
     }),
   ])
+
+  // 指纹门禁必须先于 mount 完成 boot：冷启动若已启用指纹锁，App.vue 直接渲染锁屏，
+  // 业务路由（/home）不会 mount，restore() 也不会在解锁前发出。
+  // initialize 内部对 status 探测有 1.5s 超时并永不 reject；失败按 disabled 继续，不阻塞现有登录流程。
+  await appLock.initialize()
 
   createApp(App).use(router).mount('#app')
 }
