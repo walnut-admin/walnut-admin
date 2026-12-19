@@ -11,7 +11,7 @@ import type {
 import { createAuthClient } from '@walnut/auth-sdk'
 import { ClientType } from '@walnut/contract'
 import { isRotateRaceError } from '@walnut/request/code-policy'
-import { refreshWithPolicy } from '@walnut/request/refresh-policy'
+import { DEFAULT_REFRESH_TIMEOUT_MS, refreshWithPolicy } from '@walnut/request/refresh-policy'
 import { refreshTokenAPI } from '@/api/auth'
 import { useAppStoreGeoIP } from '@/store/modules/app/app-geo-ip'
 import { useAppStoreSecurity } from '@/store/modules/app/app-security'
@@ -20,6 +20,7 @@ import { setSessionMarker } from '@/store/modules/user/session-marker'
 import { useAppStoreUserAuth } from '@/store/modules/user/user-auth'
 import { useAppStoreUserProfile } from '@/store/modules/user/user-profile'
 import { SingletonPromiseSign } from '../interceptors/response/sign'
+import { createAdminRefreshShare } from './refresh-share'
 
 /**
  * admin 的 `@walnut/auth-sdk` 组合根（端口实现 + 懒创建单例）：SDK 拥有会话记录 / 版本 / refresh 单飞 +
@@ -148,6 +149,12 @@ export function createAdminRefreshLock(): RefreshLockPort {
 }
 
 let adminAuthClient: AuthClient<AdminSignMaterial> | null = null
+let adminRefreshShare: ReturnType<typeof createAdminRefreshShare> | null = null
+
+function getAdminRefreshShare(): ReturnType<typeof createAdminRefreshShare> {
+  adminRefreshShare ??= createAdminRefreshShare()
+  return adminRefreshShare
+}
 
 /**
  * admin 的 refresh 业务外壳（从 SDK 迁出）：40102-rotate 等 60ms 重试一次；失败不清态
@@ -162,6 +169,8 @@ export async function refreshAdminAuth(
       client.refresh({
         ...options,
         ...(afterCommit === undefined ? {} : { afterCommit }),
+        // 半死连接不长期占用单飞 / Web Lock：默认 15s（调用方可用 timeoutMs/signal 覆盖）。
+        timeoutMs: options.timeoutMs ?? DEFAULT_REFRESH_TIMEOUT_MS,
         // cookie RT：响应只回 AT，不要求回新 RT。
         requireRefreshToken: false,
       }),
@@ -187,15 +196,15 @@ export function getAdminAuthClient(): AuthClient<AdminSignMaterial> {
     refreshTransport: {
       // bare refresh：复用 `refreshTokenAPI()`（新 request 管线；`/auth/refresh` 端点策略 refresh:'none'
       // 不会递归、silent；cookie RT 由浏览器自动携带）。失败原样抛（含 40102 + meta.revokeReason）。
-      async issueRefresh() {
-        const { accessToken } = await refreshTokenAPI()
+      async issueRefresh({ signal }) {
+        const { accessToken } = await refreshTokenAPI(signal === undefined ? {} : { signal })
         return { accessToken }
       },
     },
     signMaterial: createAdminSignMaterialProvider(),
     lock: createAdminRefreshLock(),
-    // admin 的 RT 在 HttpOnly cookie，会话记录里的 refreshToken 恒为空串 → restore 可尝试刷新。
-    canRestore: () => true,
+    // A7：Web Locks 串行 + 同源 BroadcastChannel 共享刷新结果 → 等待锁的标签页不二次 refresh。
+    refreshShare: getAdminRefreshShare(),
     clock: { now: () => Date.now() },
     policy: {
       expectedClientType: ClientType.ADMIN_WEB,
@@ -218,4 +227,6 @@ export function getAdminAuthClient(): AuthClient<AdminSignMaterial> {
 /** 测试用：丢弃单例（下次调用重建）。生产代码不要调用。 */
 export function resetAdminAuthClientForTests(): void {
   adminAuthClient = null
+  adminRefreshShare?.dispose()
+  adminRefreshShare = null
 }

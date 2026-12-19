@@ -18,9 +18,10 @@ export function signoutAPI(config: AxiosRequestConfig = {}) {
 /**
  * @description Refresh accessToken use refreshToken
  */
-export function refreshTokenAPI() {
+export function refreshTokenAPI(config: AxiosRequestConfig = {}) {
   return getAppAxios().post<AuthTokenRotation>({
     url: AuthRoutes.REFRESH satisfies ApiPath,
+    ...config,
   })
 }
 
