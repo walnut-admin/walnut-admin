@@ -127,6 +127,27 @@ pnpm --filter @walnut/desktop dist:pack
 构建机首次打包会下载 Electron / NSIS / 7zip 资源；网络受限时只在**命令环境**里配镜像
 （例如 `ELECTRON_MIRROR`、`ELECTRON_BUILDER_BINARIES_MIRROR`），不要把镜像写进仓库配置。
 
+### 体积构成（为什么安装后 300+ MB）
+
+安装体积的大头是 **Electron 官方运行时本身**，不是业务代码：Electron 45.6.0 x64 解压后约
+357 MiB（`Walnut Admin.exe` 约 239 MiB + `dxcompiler.dll` 24.6 + `resources.pak` 12.8 +
+`icudtl.dat` 10.3 + 其余 DLL / Chromium 资源），应用增量（admin dist + `app.asar` + 托盘 /
+更新清单）仅约 22 MiB。所以安装包压缩后约 110–130 MiB、安装后约 320–380 MiB 是正常量级；
+要进一步显著降低，只能换 Electron 大版本或换运行时，靠打包配置做不到。
+
+当前打包已做的安全裁剪（见 `build/electron-builder.yml`）：
+
+- `electronLanguages` 只保留 `zh-CN` / `en-US`，去掉其余 53 份 Chromium 语言包（约 47.7 MiB）；
+- admin dist 作为 extraResources 进包时剔除 loopback 不会命中的 `.gz` / `.br` 预压缩兄弟文件与
+  `*.d.ts`（约 6.6 MiB）；
+- asar 剔除 source map、`js-yaml` 的浏览器/ESM 产物与 CLI（`dist/`、`bin/`、`argparse`），
+  这些都不在 `require()` 的运行时解析路径上（约 1.4 MiB）。
+
+`compression: maximum` 对当前 NSIS 目标**没有收益**，因此未配置：electron-builder 26.18.1 的
+NSIS 7z 载荷在 normal / maximum 下都走 `-mx=9`，实测同内容用 normal 重打包 NSIS 字节数不变。
+`dxcompiler.dll`、`vk_swiftshader.dll`、`d3dcompiler_47.dll` 等 Chromium 运行库与
+`LICENSES.chromium.html` 不建议删（可能影响渲染 / 硬件兼容或违反许可披露）。
+
 ### 自动更新（P4）
 
 **通道**：GitHub Releases（`electron-builder.yml` 的 `publish.provider: github`，

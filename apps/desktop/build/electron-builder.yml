@@ -16,21 +16,49 @@ directories:
   buildResources: build
 
 # 只把 electron-vite 的三段构建产物与清单打进 asar；生产依赖由 electron-builder 按
-# package.json 的 dependencies 单独收（当前只有 http-proxy，主进程里是外置 require）。
+# package.json 的 dependencies 单独收（当前只有 electron-updater / http-proxy，主进程里是外置 require）。
 files:
   - dist/**/*
   - package.json
+  # 体积：运行时用不到的调试/浏览器构建物不进 asar（规则同时作用于生产依赖，见
+  # electron-builder 的 nodeModuleFilePatterns）。均不改变 `require()` 的解析结果：
+  #   · source map 只在调试堆栈时有价值，Electron 不加载；electron-updater 等包自带约 1 MB；
+  #   · js-yaml 的 dist/* 是 ESM/浏览器打包物，electron-updater 是 CJS，走 exports.require → index.js；
+  #   · js-yaml 的 bin + argparse 只服务 js-yaml 命令行，当前生产依赖树里没有别处 require argparse。
+  - '!**/*.map'
+  - '!node_modules/js-yaml/dist/**'
+  - '!node_modules/js-yaml/bin/**'
+  - '!node_modules/argparse/**'
 
 # 站点产物与托盘图标都放 asar 外：loopback 静态服务直接读真实文件，路径在两种模式下都明确。
+# admin dist 为静态托管预生成了 .gz/.br 兄弟文件与 tinymce 类型声明；桌面端 loopback 只按请求
+# 路径精确读文件、不协商 Accept-Encoding（见 src/main/loopback.ts 的 serveStatic），这些文件
+# 在桌面端永远不会被请求，打包时剔除（原始 admin dist 不动，Web 部署照旧使用压缩版）。
 extraResources:
   - from: ../admin/dist
     to: admin/dist
     filter:
       - '**/*'
+      - '!**/*.gz'
+      - '!**/*.br'
+      - '!**/*.map'
+      - '!**/*.d.ts'
   - from: resources/tray.png
     to: tray.png
 
 asar: true
+
+# 体积：Chromium 自带 55 份界面语言包（约 48.8 MiB，占安装体积 12.9%）。应用实际只面向
+# 简体中文 / 英文，其余 53 份（约 47.7 MiB）在打包末尾由 electron-builder 从 win-unpacked
+# 的 locales/ 删除，NSIS 安装器也随之只收这两份。至少保留一份：locales 全空会让 Electron
+# 启动失败（electron-builder 也内置了同样的保护）。
+electronLanguages:
+  - zh-CN
+  - en-US
+
+# 注：`compression: maximum` 对当前 NSIS 目标没有收益，故不配置。electron-builder 26.18.1 的
+# NSIS 7z 载荷在 normal / maximum 下都走 `-mx=9`（见 app-builder-lib out/targets/archive.js）；
+# 实测同内容用 normal 重打包，NSIS 字节数完全相同。`maximum` 只影响 zip 目标（本包不产出 zip）。
 
 # 打包后、生成 NSIS 之前烧 Electron Fuses（只能对最终 exe 生效；安装器会原样收走 win-unpacked）。
 # 钩子同时校验 resources/admin/dist 是否真的拷进产物。
