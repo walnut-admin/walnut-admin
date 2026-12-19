@@ -861,3 +861,89 @@ describe('auth policy · assertLoginEntryAllowed（静态 + 策略行收窄，fa
     ).rejects.toBeInstanceOf(WalnutAdminExceptionIdentityRealmConflict)
   })
 })
+
+describe('auth policy · shared 端点跨 realm 准入（realm 是账号域，clientType 是载体）', () => {
+  const ALL_CLIENT_TYPES = [
+    ClientType.ADMIN_WEB,
+    ClientType.ADMIN_DESKTOP,
+    ClientType.MINIAPP,
+    ClientType.MOBILE_APP,
+  ] as const
+
+  it('shared 端点声明 [admin, app] 且不限端：两个账号域 × 四端全部放行', () => {
+    const metadata = {
+      realms: [Realm.ADMIN, Realm.APP],
+      clientTypes: [],
+      authenticatedOnly: false,
+      authFlow: null,
+    } as const
+
+    for (const realm of [Realm.ADMIN, Realm.APP] as const) {
+      for (const clientType of ALL_CLIENT_TYPES) {
+        expect(
+          createPolicy({ mode: 'all' }).evaluateAccess({
+            subject: { realm, clientType },
+            realmFacts: { consistent: true },
+            metadata,
+          }),
+          `${realm} × ${clientType} 应放行（权限 / 角色由 AuthorizationGuard 另行判定）`,
+        ).toEqual({ allow: true, reason: 'allowed' })
+      }
+    }
+  })
+
+  it('历史 @RequireRealm(ADMIN) 的 shared 端点：app realm 在准入层 40122(realm_not_allowed)，先于权限判定', () => {
+    // 对照：这不是 40109（同设备重复认证）也不是 40121（身份不一致），而是端点 realm 白名单拒绝。
+    const metadata = {
+      realms: [Realm.ADMIN],
+      clientTypes: [],
+      authenticatedOnly: false,
+      authFlow: null,
+    } as const
+
+    for (const clientType of ALL_CLIENT_TYPES) {
+      expect(
+        createPolicy({ mode: 'all' }).evaluateAccess({
+          subject: { realm: Realm.APP, clientType },
+          realmFacts: { consistent: true },
+          metadata,
+        }),
+        `app × ${clientType}`,
+      ).toEqual({ allow: false, code: 40122, reason: 'realm_not_allowed' })
+    }
+  })
+
+  it('若仅在「加密响应能力」上收窄 clientType：app realm 的 Web/Desktop 仍放行，native 被 40122(client_not_allowed)', () => {
+    // 证明 clientType 收窄与 realm 正交：app realm 不因账号域被拒；native 的拒绝理由是能力而非 realm。
+    const metadata = {
+      realms: [Realm.ADMIN, Realm.APP],
+      clientTypes: [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP],
+      authenticatedOnly: false,
+      authFlow: null,
+    } as const
+
+    for (const realm of [Realm.ADMIN, Realm.APP] as const) {
+      for (const clientType of [ClientType.ADMIN_WEB, ClientType.ADMIN_DESKTOP] as const) {
+        expect(
+          createPolicy({ mode: 'all' }).evaluateAccess({
+            subject: { realm, clientType },
+            realmFacts: { consistent: true },
+            metadata,
+          }),
+          `${realm} × ${clientType}`,
+        ).toEqual({ allow: true, reason: 'allowed' })
+      }
+
+      for (const clientType of [ClientType.MINIAPP, ClientType.MOBILE_APP] as const) {
+        expect(
+          createPolicy({ mode: 'all' }).evaluateAccess({
+            subject: { realm, clientType },
+            realmFacts: { consistent: true },
+            metadata,
+          }),
+          `${realm} × ${clientType}`,
+        ).toEqual({ allow: false, code: 40122, reason: 'client_not_allowed' })
+      }
+    }
+  })
+})

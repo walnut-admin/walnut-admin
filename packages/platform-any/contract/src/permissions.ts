@@ -227,6 +227,14 @@ export const AppPermissions = {
       CHILDREN_LIST: 'app:shared:area:children:list',
       FEEDBACK_LIST: 'app:shared:area:feedback:list',
     },
+    /**
+     * 厂商密钥（当前 vendor.baidu AK；`GET /auth/keys` 的 `B` 为 RSA 信封）。
+     * 独立于 `app:key:read`（那是 `/app/key/current/:type` 的服务端应用密钥公开面）：
+     * 读公钥不等于可读厂商密钥。权限码 realm 中立；授予走 realm 内菜单/角色。
+     */
+    VENDOR: {
+      KEYS: 'app:shared:vendor:keys',
+    },
   },
 
   HEALTH: {

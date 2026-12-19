@@ -150,6 +150,7 @@
 - **R2（既有设计）**：`/security/sign/initial` 为 Public + DeviceFree，按 deviceId 覆盖公钥、无 PoP；改需协议 v2 / 双读，不草率改。
 - **R3（native 交付差异）**：`signKey` 明文 JSON（TLS 内）；miniapp 本地为同沙箱 AES-GCM（非 OS Keystore），mobile 由 Keystore 保根。
 - **R4（加密端点）**：`/auth/keys`、`/shared/ali/sts`、锁屏口令等加密端点当前只有 admin 调用；native 无客户端 RSA 公钥，调加密响应端点会 40012；建议文档 / 后续策略标 browser-only；其中 `/auth/keys`、`/shared/ali/sts` 为 R1b 候选；锁屏 `@DecryptRequest` 不盲目收窄。
+- **Round6 修正（2026-12-19，方案 A 已实现）**：用户**否决**「把 `/auth/keys`、`/shared/ali/sts` 收窄为 admin-only / Web-Desktop-only 或按端拆 controller」——shared 是公用模块，后续端复用同一 controller。已落地：`/shared/ali/sts`、`/shared/area/*` → `@RequireRealm(admin, app)` + 既有权限点；`/auth/keys` → `@RequireRealm(admin, app)` + 独立权限 `app:shared:vendor:keys`（不再 root/developer 角色门）；三端点不加 clientType 白名单、不复制 controller；app realm 有 `is_show=false` 同权限菜单（可授予）但无默认角色授权 → 40105；app realm 的 visitor 不再自动获得 ALI STS。admin 行为保持（root/developer 20000，admin/visitor 拒绝）。加密响应能力仍 Web / Desktop-only（native → 40012）。详见 `realm-shared-review.md`（Round6 reports）。
 - **是否给 miniapp / mobile 补 RSA**：建议**不补**（至少先拍板威胁模型；纯 JS RSA / 原生 / 服务端 v2 任一都需另立 ADR，成本 ≥ 数人日）。**未做**，不是本轮默认后续。
 - **边界**：主收口未改 server wire / DB / 权限表 / 错误码；R1 只改 `@RequireClientType` 声明 + 非 AuthFlow Public 的 enforce（不改 wire / schema / 错误码表；openapi / api-types 无 diff）；真实多标签 + 真实后端新装唯一路径全链路 E2E 未跑；真实 desktop E2E 未跑（R1 未单独跑 Electron E2E；loopback `x-client-type: admin-desktop` 在允许集内）；Round4 能力 smoke 与 60/60 是历史证据，不能当本轮新装 E2E。
 

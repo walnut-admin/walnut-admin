@@ -4464,11 +4464,7 @@
           "mfa": "required",
           "lock": "required"
         },
-        "x-walnut-role": [
-          "root",
-          "developer"
-        ],
-        "x-walnut-role-mode": "or"
+        "x-walnut-permission": "app:shared:vendor:keys"
       }
     },
     "/auth/app/capabilities": {

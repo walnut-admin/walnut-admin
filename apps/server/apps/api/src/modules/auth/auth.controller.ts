@@ -4,7 +4,6 @@ import { AuthCorePermissionsDTO, AuthSecretKeysResponseDTO, AuthService } from '
 import { WalnutAdminConstCookieKeys } from '@walnut-server/const/app/cookie'
 
 import type { WalnutTxContext } from '@walnut-server/db'
-import { WalnutAdminConstDecoratorRoleMode } from '@walnut-server/const/decorator/role'
 import { AppTechCookieService } from '@walnut-server/cookie'
 import { WalnutTx, WalnutTxSession } from '@walnut-server/db'
 import { ApiWalnutOkResponse } from '@walnut-server/decorators/swagger'
@@ -15,14 +14,14 @@ import {
   RequireRealm,
   WalnutAdminDecoratorDeviceId,
   WalnutAdminDecoratorEncryptResponse,
-  WalnutAdminDecoratorHasRole,
+  WalnutAdminDecoratorHasPermission,
   WalnutAdminDecoratorJti,
   WalnutAdminDecoratorUser,
   WalnutAdminGuardCapFree,
   WalnutAdminGuardDeviceFree,
   WalnutAdminGuardSignFree,
 } from '@walnut-server/guards'
-import { AuthRoutes, ClientType, Realm, Role } from '@walnut/contract'
+import { AppPermissions, AuthRoutes, ClientType, Realm } from '@walnut/contract'
 import { AuthRequestOriginGuard } from './auth-request-origin.guard'
 import { JwtRefreshGuard } from './modules/refresh/refresh.guard'
 
@@ -87,17 +86,17 @@ export class AuthController {
     return true
   }
 
-  // vendor key 是服务端配置，不是「登录即可见」的前端配置。
-  // 旧实现无任何权限/角色元数据（permission.guard 无元数据即放行），visitor / OTP
-  // 自助注册用户都能拿到百度 AK。这里限制到 root / developer。
+  // vendor key 不是「登录即可见」也不是管理面专属：独立权限点 `app:shared:vendor:keys` + 双账号域，
+  // 默认拒绝（app realm 无权限点 → 40105），由 realm 内菜单/角色显式授予；不再用 root/developer
+  // 角色门（app realm 无这两个角色），不按端复制 controller；native 无 RSA 时加密响应 40012。
   @Get('keys')
   @HttpCode(HttpStatus.OK)
-  @WalnutAdminDecoratorHasRole([Role.ROOT, Role.DEVELOPER], WalnutAdminConstDecoratorRoleMode.OR)
+  @WalnutAdminDecoratorHasPermission(AppPermissions.SHARED.VENDOR.KEYS)
   @ApiWalnutOkResponse({
     description: 'get secret keys (B is an RSA envelope payload string)',
     DTO: AuthSecretKeysResponseDTO,
   })
-  @RequireRealm(Realm.ADMIN)
+  @RequireRealm(Realm.ADMIN, Realm.APP)
   @WalnutAdminDecoratorEncryptResponse('B')
   async getSecretKeys() {
     return this.authService.getSecretKeys()
