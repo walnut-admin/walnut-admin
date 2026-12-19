@@ -17,7 +17,7 @@ name: walnut-e2e
 
 services:
   postgres:
-    image: docker.io/library/postgres:18-alpine
+    image: docker.io/library/postgres:19-alpine
     container_name: e2e-postgres
     restart: unless-stopped
     environment:
@@ -28,7 +28,7 @@ services:
       # 宿主 5433 → 容器 5432（dev 栈占 5432，绝不能撞）
       - 5433:5432
     volumes:
-      # postgres 18+ 官方镜像的挂载点是 /var/lib/postgresql（不再是 .../data）
+      # postgres 18+（含 19）官方镜像的挂载点是 /var/lib/postgresql（不再是 .../data）
       - e2e_postgres_data:/var/lib/postgresql
     healthcheck:
       test: [CMD-SHELL, pg_isready -U walnut -d walnut_e2e]

@@ -4,6 +4,8 @@
 > **定位**：把 `apps/e2e` 从「本机能跑绿的全链路测试」推进成「有 CI 证据、失败可诊断、时长可扩展、断言可信」的长期工程。
 > **读者**：实施 Phase 2 / Phase 3 的人与 agent；评审 E2E 改造的人。
 > **权威边界**：现状与操作面以 [`apps/e2e/AGENTS.md`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/e2e/AGENTS.md)、[`apps/e2e/README.md`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/e2e/README.md) 为准；为什么这么定以[计划页](./e2e-sandbox-plan.md)与 [ADR 0009](../adr/0009-ci-quality-gates.md) 为准。与代码冲突时以代码为准，并把差异记进本篇第 7 节。
+>
+> **版本注记（2026-12-19 Round4 追记）**：E2E 本地 compose、CI services 与 `CI_PG_IMAGE` 已统一升至 `postgres:19-alpine`（生产仍 `postgres:18-alpine`）。本页是 2026-11-25 的历史计划与落地记录，正文中出现的 `postgres:18-alpine` / PG 18 保留当时原貌，不逐条改写；当前有效口径以 [`apps/e2e/README.md`](https://github.com/walnut-admin/walnut-admin/blob/main/apps/e2e/README.md) 与 [`backend/postgresql.md`](../backend/postgresql.md) 为准。
 
 **调查基线**：本页的现状证据来自 2026-11-25 的只读调查，行号以提交 `b21ac118` 为准（调查期间 `apps/e2e/lib/ui.ts`、`apps/e2e/tests/risk/device.spec.ts`、`turbo.json` 的未提交改动被提交为 `b21ac118`）。**定稿时 HEAD 已前进到 `d720c0d3`**，其间三个提交已消化一部分改造项（契约 bridge / 常量收口、CAP PoW 上界与静态代理加固、慢用例 `test.slow()`）；相关条目已按现状改写，未消化的仍保留。行号会漂移，引用以文件路径为锚。调查时点套件规模是 5 个 project、15 个用例、单 worker；后续新增用例后数字会变，**判断口径看结构，不看数字**。
 

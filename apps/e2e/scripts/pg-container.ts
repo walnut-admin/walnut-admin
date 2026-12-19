@@ -21,8 +21,9 @@ export const DEFAULT_PG_CONTAINER = 'e2e-wsl-postgres'
  * CI 的 services 容器名由 runner 生成、不可预知 —— 与 workflow 里给 Redis 设口令那一步
  * 同一手法：按镜像名找（`docker ps -q --filter ancestor=…`）。只在 `CI=true` 且非 WSL 投递时
  * 启用，本地永远不会因为默认容器不在就顺手挑一个别的 postgres 容器。
+ * 镜像必须与 `.github/workflows/{e2e,ci}.yml` 的 `postgres` service 同步（当前为 19）。
  */
-const CI_PG_IMAGE = 'postgres:18-alpine'
+const CI_PG_IMAGE = 'postgres:19-alpine'
 /** 命令兜底超时：正常是秒级；卡住时别让整轮无限等 */
 const PG_EXEC_TIMEOUT_MS = 120_000
 /** `docker inspect` 只需要秒级；容器在但 Docker 响应慢时也别拖住 preflight */
@@ -43,7 +44,7 @@ let cachedContainer: string | null = null
 /**
  * 容器名解析（优先级从高到低）：
  * 1. `E2E_PG_CONTAINER`（显式指定，永不做任何猜测）；
- * 2. `CI=true` + 非 WSL 投递：按镜像 `postgres:18-alpine` 找 service 容器（CI 上容器名是随机的）；
+ * 2. `CI=true` + 非 WSL 投递：按镜像 `postgres:19-alpine` 找 service 容器（CI 上容器名是随机的）；
  * 3. 默认 `e2e-wsl-postgres`（本机 WSL 栈）。
  */
 export function resolvePgContainer(): string {

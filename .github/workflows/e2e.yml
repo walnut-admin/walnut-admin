@@ -69,7 +69,7 @@ name: E2E (nightly)
 # - 缓存未命中（首跑必为 miss）⇒ `ensureTestDatabase` 的全量 prepare + seal 兜底路径自动工作；
 #   job 成功后 `actions/cache` 的 post 步骤自动保存这一份，下一轮起走 restore。
 # - 执行层是可移植的（apps/e2e/scripts/pg-container.ts）：`E2E_PG_CONTAINER` 未设时，
-#   `CI=true` 且非 WSL 投递会按镜像 `postgres:18-alpine` 解析 service 容器；Linux runner 直接
+#   `CI=true` 且非 WSL 投递会按镜像 `postgres:19-alpine` 解析 service 容器；Linux runner 直接
 #   `docker exec`（不经 WSL）；`pg_dump` / `pg_restore` 在 postgres 官方镜像里自带。
 #
 # **`.env.e2e` 的固定路径约束**：prepare-db 写给 typeorm CLI 的 `apps/server/env-local/.env.e2e` 是
@@ -212,8 +212,10 @@ jobs:
       # 独立数据栈：端口 / 凭据必须与 `apps/e2e/scripts/env.ts` **逐字一致**（那是唯一真源，
       # 两份 compose 也照它对齐）。这些是本机测试栈的固定明文，不是 secret。
       # `POSTGRES_DB` 只是 service 的初始库；prepare-db 会按 profile 建 `walnut_e2e_<profile>`。
+      # 镜像与 `apps/e2e/docker-compose*.yml`、`apps/e2e/scripts/pg-container.ts` 的 `CI_PG_IMAGE`
+      # 保持同步（当前为 PostgreSQL 19；生产编排仍是 18，不在此列）。
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: walnut
           POSTGRES_PASSWORD: e2e_dev_only
