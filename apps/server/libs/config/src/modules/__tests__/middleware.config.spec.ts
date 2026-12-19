@@ -94,4 +94,13 @@ describe('middleware.cors.allowOrigin：显式源白名单（F-43）', () => {
     expect(allowMethod).toEqual(['GET', 'POST', 'DELETE', 'PUT', 'PATCH'])
     expect(allowHeader).toContain('Authorization')
   })
+
+  it('native 会话签名的五个头都在 CORS allowHeader（Android stock preflight 不再拒签名头）', () => {
+    const { allowHeader } = loadCorsConfig()
+
+    // allowHeader 从 Object.values(RequestHeaders) 派生；缺常量就会在跨源 preflight 阶段被浏览器拒掉。
+    expect(allowHeader).toEqual(
+      expect.arrayContaining(['X-Sign-Mode', 'X-Sign-Key-Id', 'X-Sign', 'X-Nonce', 'X-Timestamp']),
+    )
+  })
 })

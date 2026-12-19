@@ -2,15 +2,18 @@ import type { AxiosRequestConfig } from 'axios'
 import type { Ref } from 'vue'
 import type { IStoreApp } from '@/store/types'
 import { generateRsaOaepKeyPair } from '@walnut/client/browser/crypto/asymmetric/rsa-oaep'
-import { deriveApiSignKey } from '@walnut/client/browser/crypto/derive/api-sign-key'
-import { hmacSha256 } from '@walnut/client/browser/crypto/mac/hmac-sha256'
 import { enhancedAesGcmLocalStorage } from '@walnut/client/persistent/enhance/index'
 import { getStorageKey } from '@walnut/client/persistent/shared'
 import { useAppStorageAsync } from '@walnut/client/persistent/storage/async'
 import { asyncSessionStorage } from '@walnut/client/persistent/storage/sessionStorage'
 import { SingletonPromise } from '@walnut/client/queue'
+import {
+  buildSignRaw,
+  deriveAdminSignKey,
+  signHmacSha256Hex,
+  splitPathAndQuery,
+} from '@walnut/sign-sdk'
 import { generateNonce } from '@walnut/utils/nonce'
-import { buildSignRaw, splitPathAndQuery } from '@walnut/utils/sign-raw'
 import { clone, isUndefined, omitBy } from 'lodash-es'
 import { defineStore } from 'pinia'
 import { getCurrentInstance, ref } from 'vue'
@@ -221,7 +224,7 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
      * 构建签名原文
      *
      * 格式: METHOD|PATH|BODY_PARAMS|timestamp=xxx|nonce=xxx|ua=xxx
-     * 与服务端验证侧同一纯函数 `@walnut/utils/sign-raw`（逐字节同源）。
+     * 与服务端验证侧同一纯函数（SDK 转出 `@walnut/utils/sign-raw`，逐字节同源）。
      */
     buildSignRaw(config: AxiosRequestConfig, timestamp: number, nonce: string) {
       const ua = navigator.userAgent
@@ -253,16 +256,15 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
      * 计算单因子签名（未登录模式）
      *
      * 公式：HMAC-SHA256(raw, aesKey)
+     * 纯签名原语走 `@walnut/sign-sdk`（WebCrypto 优先 / 纯 JS 回退，与服务端同口径）。
      */
     async computeSingleFactorSignature(raw: string, aesKey: string) {
-      return await hmacSha256(raw, aesKey)
+      return await signHmacSha256Hex(raw, aesKey)
     },
 
     /**
-     * 计算双因子签名（已登录模式）
-     *
-     * 公式：HMAC-SHA256(raw, derivedKey)
-     * 其中：derivedKey = HKDF(sessionKeyHash, aesKey, info)
+     * 计算双因子签名（已登录）：HMAC-SHA256(raw, HKDF(sessionKeyHash, aesKey, info))。
+     * 派生 + HMAC 走 `@walnut/sign-sdk`（与服务端 `deriveApiSignKey` 逐字节对齐，Node crypto 对拍）。
      */
     async computeDualFactorSignature(
       raw: string,
@@ -271,10 +273,10 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
       hkdfInfo: string,
     ) {
       // 1. 派生签名密钥
-      const derivedKey = await deriveApiSignKey(sessionKey, aesKey, hkdfInfo)
+      const derivedKey = deriveAdminSignKey(sessionKey, aesKey, hkdfInfo)
 
       // 2. 使用派生密钥计算 HMAC
-      return await hmacSha256(raw, derivedKey)
+      return await signHmacSha256Hex(raw, derivedKey)
     },
 
     /**

@@ -31,7 +31,8 @@ walnut-admin/
 │   ├── platform-any/                — 平台无关（CJS 双模构建 / 纯类型 / 纯工具）
 │   │   ├── contract/    @walnut/contract   — 类型与常量（响应码、枚举、分页、路由契约）
 │   │   ├── types/       @walnut/types      — 纯类型声明（只有前端消费）
-│   │   └── utils-core/  @walnut/utils      — 两端同源的纯函数（签名原文、对象扁平化）
+│   │   ├── utils-core/  @walnut/utils      — 两端同源的纯函数（签名原文、对象扁平化）
+│   │   └── sign-sdk/    @walnut/sign-sdk   — 请求签名 JS SDK（多端 ESM/CJS + 单文件 IIFE）
 │   ├── platform-web/                — 浏览器 / Vue（源码直消费，不构建）
 │   │   ├── client/      @walnut/client     — 浏览器工具 + Vue composables + store 工厂
 │   │   └── http/        @walnut/http       — HTTP 客户端框架（实例 + 适配器）

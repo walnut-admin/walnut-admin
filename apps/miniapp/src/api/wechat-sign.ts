@@ -1,39 +1,41 @@
 import type { components } from '@walnut/api-types'
+import type { NativeSignHeaders } from '@walnut/sign-sdk/native'
 import type { SignCredentials } from './auth-token'
-import { RequestHeaders, WalnutAdminConstAppResponseCode } from '@walnut/contract'
-import { buildSignRaw, MINIAPP_SIGN_UA, splitPathAndQuery } from '@walnut/utils/sign-raw'
+import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
+import {
+  buildNativeSignHeadersSync,
+  buildNativeSignRaw,
+  NATIVE_SIGN_KEY_ID_HEADER as SDK_SIGN_KEY_ID_HEADER,
+  NATIVE_SIGN_MODE_HEADER as SDK_SIGN_MODE_HEADER,
+  MINIAPP_SIGN_MODE_VALUE as SDK_SIGN_MODE_VALUE,
+} from '@walnut/sign-sdk/native'
+import { generateSignNonce } from '@walnut/sign-sdk/nonce'
+import { MINIAPP_SIGN_UA } from '@walnut/sign-sdk/sign-raw'
 import { MiniAppHttpError, MiniAppSignChannelUnavailableError } from '@/http/http-client'
-import { hmacSha256Hex } from '@/utils/hmac-sha256'
 import { prepareStorageVault } from '@/utils/storage-crypto'
 import { getSignCredentials, setSignCredentials } from './auth-token'
 
 /**
  * 小程序签名通道（D-MP-4）：per-session signKey + HMAC-SHA256。
- * 头：`X-Sign-Mode / X-Sign-Key-Id / X-Sign / X-Nonce / X-Timestamp`；raw 用
- * `buildSignRaw` + `MINIAPP_SIGN_UA`，与服务端 native 分支逐字节一致。
- *
- * 本模块**不 import axios-client**（避免循环依赖）：签发请求由调用方注入。
- * 签名 path 用业务路由（不含 `/api/v1` 前缀），与服务端剥离前缀后的 `req.url` 一致。
+ * 签名原语已收口到 `@walnut/sign-sdk`（与 mobile-app 同一份 raw / nonce / HMAC / 头）；本文件只保留
+ * 小程序侧密钥编排：ensureSignKey 单飞签发、加密存储、40122 能力拒绝包装错误。
+ * 头：X-Sign-Mode: miniapp（服务端 native 兼容别名）/ X-Sign-Key-Id / X-Sign / X-Nonce / X-Timestamp。
+ * 本模块不 import axios-client（防循环依赖）；path 用业务路由（不含 /api/v1），与服务端剥离前缀后口径一致。
  */
 
 /** 服务端 `AuthMiniAppSignKeyResponseDTO`（`POST /security/sign/miniapp/key`）。 */
 export type MiniAppSignKeyResponse = components['schemas']['AuthMiniAppSignKeyResponseDTO']
 
 /** native 签名分支要求的固定头名（guard 按小写读取，HTTP 头本身大小写不敏感）。 */
-export const MINIAPP_SIGN_MODE_HEADER = 'X-Sign-Mode'
-export const MINIAPP_SIGN_KEY_ID_HEADER = 'X-Sign-Key-Id'
-export const MINIAPP_SIGN_MODE_VALUE = 'miniapp'
+export const MINIAPP_SIGN_MODE_HEADER = SDK_SIGN_MODE_HEADER
+export const MINIAPP_SIGN_KEY_ID_HEADER = SDK_SIGN_KEY_ID_HEADER
+export const MINIAPP_SIGN_MODE_VALUE = SDK_SIGN_MODE_VALUE
 
 /** 距过期不足 1 分钟就提前重签：避免请求在途跨过 expiresAt 被 40112。 */
 export const SIGN_KEY_EXPIRY_SKEW_MS = 60_000
 
-export interface MiniAppSignHeaders {
-  [MINIAPP_SIGN_MODE_HEADER]: string
-  [MINIAPP_SIGN_KEY_ID_HEADER]: string
-  [RequestHeaders.SIGN]: string
-  [RequestHeaders.NONCE]: string
-  [RequestHeaders.TIMESTAMP]: string
-}
+/** 小程序签名头类型（与 SDK native 头逐字段一致，保留旧导出名）。 */
+export type MiniAppSignHeaders = NativeSignHeaders
 
 export interface SignableRequest {
   method?: string
@@ -46,79 +48,59 @@ export interface BuildSignHeadersInput extends SignableRequest {
   signKeyId: string
   /** 单测注入固定值；运行期省略 = `Date.now()` */
   timestamp?: number
-  /** 单测注入固定值；运行期省略 = `generateMiniAppNonce()` */
+  /** 单测注入固定值；运行期省略 = `generateMiniAppNonce()`（SDK `generateSignNonce`） */
   nonce?: string
 }
 
-let nonceSequence = 0
-
 /**
- * 生成 `X-Nonce`（32 位十六进制，服务端 `NONCE_REGEX` 要求）。nonce 不是秘密，
- * 只要求每次请求唯一；防重放由服务端 Redis 原子写入保证。这里用
- * 「毫秒时间戳 + 进程内自增 + 随机尾」——`wx.getRandomValues` 是异步 API，
- * 塞进每笔请求的同步签名路径只会增加复杂度；**签名密钥**仍只来自服务端。
+ * 生成 `X-Nonce`（32 位十六进制，服务端 `NONCE_REGEX` 要求）。
+ * 实现收口到 SDK：优先 `globalThis.crypto.getRandomValues`，缺失时回落 `Math.random`；
+ * `wx.getRandomValues` 的异步 API 仍不进入同步签名路径。
  */
 export function generateMiniAppNonce(now = Date.now()): string {
-  nonceSequence = (nonceSequence + 1) % 0xffffff
-  const timestampPart = Math.floor(now).toString(16)
-  const sequencePart = nonceSequence.toString(16).padStart(6, '0')
-  const randomPart = Math.floor(Math.random() * 0xffffff)
-    .toString(16)
-    .padStart(6, '0')
-
-  return `${timestampPart}${sequencePart}${randomPart}`.padEnd(32, '0').slice(-32)
-}
-
-function normalizeBody(data: unknown): unknown {
-  // axios 在请求拦截器阶段 `data` 一般仍是对象；显式传字符串时按 JSON 解析，
-  // 与服务端 express.json() 解析后的 `req.body` 对齐（admin 的 buildSignRaw 同款）。
-  if (typeof data !== 'string') return data
-
-  try {
-    return JSON.parse(data) as unknown
-  } catch {
-    return data
-  }
+  return generateSignNonce(now)
 }
 
 /**
  * 构造签名原文（纯函数）。`url` 期望是业务路由（contract 常量），不含 API 前缀。
+ * 适配小程序 axios 的 `{ method, url, data }` 形态 → SDK 的 `{ method, path, body }`。
  */
 export function buildMiniAppSignRaw(
   request: SignableRequest,
   timestamp: number,
   nonce: string,
 ): string {
-  const { path, query } = splitPathAndQuery(request.url ?? '/')
-
-  return buildSignRaw({
-    method: request.method ?? 'GET',
-    path: path || '/',
-    ...(query === undefined ? {} : { query }),
-    body: normalizeBody(request.data),
+  return buildNativeSignRaw(
+    {
+      method: request.method ?? 'GET',
+      path: request.url ?? '/',
+      body: request.data,
+    },
     timestamp,
     nonce,
-    ua: MINIAPP_SIGN_UA,
-  })
+    MINIAPP_SIGN_UA,
+  )
 }
 
 /**
  * 为单笔请求生成签名头（不碰存储，纯输入输出）。
+ * 小程序 axios 请求拦截器需要同步 headers，因此走 SDK 的同步纯 JS HMAC 入口；
+ * 签名结果与异步 WebCrypto 入口逐字节一致。
  * 调用方必须已持有 signKey；缺失时先走 `ensureSignKey`。
  */
 export function buildMiniAppSignHeaders(input: BuildSignHeadersInput): MiniAppSignHeaders {
-  const timestamp = input.timestamp ?? Date.now()
-  const nonce = input.nonce ?? generateMiniAppNonce(timestamp)
-  const raw = buildMiniAppSignRaw(input, timestamp, nonce)
-  const signature = hmacSha256Hex(raw, input.signKey)
-
-  return {
-    [MINIAPP_SIGN_MODE_HEADER]: MINIAPP_SIGN_MODE_VALUE,
-    [MINIAPP_SIGN_KEY_ID_HEADER]: input.signKeyId,
-    [RequestHeaders.SIGN]: signature,
-    [RequestHeaders.NONCE]: nonce,
-    [RequestHeaders.TIMESTAMP]: String(timestamp),
-  }
+  return buildNativeSignHeadersSync({
+    method: input.method ?? 'GET',
+    path: input.url ?? '/',
+    body: input.data,
+    signKey: input.signKey,
+    signKeyId: input.signKeyId,
+    ua: MINIAPP_SIGN_UA,
+    // 保持小程序既有头值 `miniapp`（服务端 native 通道的兼容别名）。
+    mode: MINIAPP_SIGN_MODE_VALUE,
+    timestamp: input.timestamp,
+    nonce: input.nonce,
+  })
 }
 
 /** signKey 是否仍可用（预留 1 分钟余量）。 */

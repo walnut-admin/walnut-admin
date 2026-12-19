@@ -544,6 +544,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '设备追踪', link: '/content/shared/device' },
         { text: 'Cap.js 简易人机验证', link: '/content/shared/capjs' },
         { text: '接口签名安全防护', link: '/content/shared/sign' },
+        { text: '请求签名 SDK', link: '/content/shared/sign-sdk' },
         { text: 'OPAQUE 认证', link: '/content/shared/opaque' },
         {
           text: 'Shared 文档编写规范',

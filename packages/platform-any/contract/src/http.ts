@@ -19,6 +19,10 @@ export const RequestHeaders = {
   REPO_VERSION: 'X-Repo-Version',
   FINGERPRINT: 'X-Fingerprint',
   SIGN: 'X-Sign',
+  // native 会话签名（miniapp / mobile-app）的额外头：必须进 RequestHeaders，CORS allowlist
+  // 由 `Object.values(RequestHeaders)` 派生，漏一个常量就会让跨源 preflight 拒掉签名头。
+  SIGN_MODE: 'X-Sign-Mode',
+  SIGN_KEY_ID: 'X-Sign-Key-Id',
   SERIAL: 'X-Serial',
   TIMESTAMP: 'X-Timestamp',
   NONCE: 'X-Nonce',

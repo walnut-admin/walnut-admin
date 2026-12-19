@@ -16,6 +16,7 @@ const SCOPES = [
   'utils',
   'contract',
   'types',
+  'sign-sdk',
   // platform-web
   'client',
   'http',

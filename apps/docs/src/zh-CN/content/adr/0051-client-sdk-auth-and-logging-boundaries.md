@@ -156,6 +156,28 @@
 - 完整调研证据（四端矩阵、接口草案、风险 / 测试 / ROI、行业来源）在 gitignored 的夜间留痕目录，不入库；
   可长期维护的结论同步在 `roadmap/client-sdk.md`、`roadmap/logging-sdk.md`、`roadmap/auth.md`。
 
+## Implementation Progress
+
+### 2026-12-19 · 签名 SDK 试点（用户直接要求；Status 仍为 Proposed）
+
+- **范围**：把「签名原文规范化 → HMAC-SHA256 → 协议头」抽成正式的 `@walnut/sign-sdk`（`packages/platform-any/sign-sdk`）：
+  native 会话签名（miniapp / mobile-app）与浏览器 admin 的单 / 双因子签名原语；仍不做风控 SDK、不做通用认证框架。
+- **触发条件**：Decision 5 写的「同一签名通道被 2+ 客户端复用且 header 组装高度重复」已成立 —— native 通道的
+  `X-Sign-Mode` / `X-Sign-Key-Id` / `X-Sign` / `X-Nonce` / `X-Timestamp` 与 HMAC/回退逻辑此前在 mobile-app、miniapp
+  各一份，admin 也有一份独立的 HKDF/HMAC 链路。用户据此要求以签名为试点跑通「TS 源码直用 + 多端产物 + 接入 + 文档 + 测试」。
+- **落地**：SDK 复用 `@walnut/utils/sign-raw`（wire 同源）与 `@walnut/contract/http` 的 header 常量，提供 `keyProvider` /
+  `signer` 端口；`tsdown` 产出 ESM / CJS / `.d.ts` / 单文件 IIFE，javascript-obfuscator 后处理出单行混淆 `.min.js`，
+  Node VM 实测无外部依赖、与 ESM / Node crypto 同向量。mobile-app 与 miniapp 的 sign 实现、admin 的纯签名原语已改为消费 SDK；
+  signKey 单飞 / 存储、admin 加密与拦截器、请求适配仍留端。
+- **CORS 契约头**：Android stock 实测发现 preflight 缺 `X-Sign-Mode` / `X-Sign-Key-Id`（原 `RequestHeaders` 无这两项，
+  CORS allowlist 由 `Object.values(RequestHeaders)` 派生）。已在 `RequestHeaders` 增加 `SIGN_MODE` / `SIGN_KEY_ID`，
+  SDK 与 CORS allowlist 同源；与另一批 `cors-fix-2` 的改动合并时以契约为唯一真源。
+- **对 Decision 5 的关系**：本试点**部分修订**了「不建独立请求签名 SDK」的结论：仅限 canonical 组装 + HMAC + 协议头，
+  「不建风控 SDK / 客户端不是安全判定方」不变；`Status` 保持 `Proposed`，是否把该试点升格为正式决策（或新增 ADR）待评审。
+  认证编排（A1/A2）、日志线（L1+）仍未开工。
+- **证据**：包 README 与文档站「请求签名 SDK」页；逐条测试 / 产物读数见 gitignored 的
+  `verification-artifacts/2026-12-18-overnight/reports/sign-sdk-round2.md`（不入库）。
+
 ## Related
 
 - [ADR 0001 包命名](./0001-package-naming.md) — 候选包名不使用 `core` / `shared`
