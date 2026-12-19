@@ -1,6 +1,6 @@
 # `@walnut/request` —— 客户端业务请求层
 
-> 放在 `@walnut/http`（axios 机制层）之上、各端 UI 之下的**跨端业务请求编排运行时**。
+> 放在传输机制（`@walnut/http` / 原生 fetch）之上、各端 UI 之下的**跨端业务请求编排运行时**。
 > 它认识业务码（`20000` / `40102` / `40122`…），负责「请求怎么组装、响应码变成什么动作、失败后怎么自愈/清态/提示」；
 > 它**不是** SDK、不打包、不含 UI，源码直消费（`exports: { "./*": "./src/*.ts" }`、`sideEffects: false`）。
 
@@ -19,16 +19,19 @@ apps/admin（UI：路由/通知/弹窗/store/i18n/登录协议/业务 API 函数
    │   core（transport-agnostic）：prepare / interpret / 码策略 / 重试预算 / 单飞 endSession /
    │   陈旧守卫 / 端点策略 / 错误归一 / 通知决策 / telemetry
    │   ./axios 适配器：建在 @walnut/http 的 Axios 上；重放走 replayWithoutDedup
+   │   ./fetch 适配器：注入 FetchLike / AbortController（缺省标准全局）；重放构造新 config
    ▼
 @walnut/http（机制层：Axios 实例 + 拦截器钩子 + id/cancel/cache/throttle + replayWithoutDedup；
               不认识任何业务码）
+原生 fetch（mobile WebView / Node；不认识任何业务码）
 ```
 
 - **只依赖** `@walnut/contract`（码 / 路由常量 / ResponseBase）、`@walnut/utils`（`http-envelope` 纯函数）、
   `@walnut/http`（仅 `./axios` 入口）。**不依赖** Vue / Naive UI / vue-router / Pinia / vue-i18n / `@walnut/client` /
   未来认证/会话 SDK（尚未落地）/ `@walnut/sign-sdk` / `apps/*`。
 - **core 零 axios / 零 DOM**：`code-policy / endpoints / envelope / request-state / errors / end-session / runtime` 不 import axios、
-  `@walnut/http` 或 DOM 全局；只有 `src/axios.ts` 接触 `@walnut/http` 与 axios 类型。
+  `@walnut/http` 或 DOM 全局；`src/axios.ts` 只接触 `@walnut/http` 与 axios 类型，`src/fetch.ts` 只用可注入的
+  `FetchLike` / `AbortController`（缺省时读标准 `globalThis.fetch` / `AbortController`，不依赖 DOM 对象模型）。
 - **无模块级可变状态**：`createBusinessRuntime` / `createSessionEndCoordinator` 都是 per-client 实例；
   刷新 / 签名材料的单飞在 `SessionPort` 实现里（admin 首版桥接旧 store 单飞；未来认证/会话 SDK 实现）。
 - **UI 副作用全部经 typed callbacks/ports**：通知文案、路由名、弹窗、i18n、CAP 交互、VerifyAuth、store 清理都在端；
@@ -36,17 +39,18 @@ apps/admin（UI：路由/通知/弹窗/store/i18n/登录协议/业务 API 函数
 
 ## 2. 导出面（子路径入口）
 
-| 子路径                                             | 内容                                                                                                                          |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `@walnut/request/axios`                            | `createBusinessAxiosClient(options): Axios`（返回 `@walnut/http` 的 `Axios`；`AppAxios` 形状不变）；axios 模块增强 `_walnut`  |
-| `@walnut/request/runtime`                          | `createBusinessRuntime(options)`（transport-agnostic 的 `prepare / interpret / handleTransportError / isStale / endSession`） |
-| `@walnut/request/code-policy`                      | `DEFAULT_CODE_POLICY`、`resolveCodePolicy`、`classifyHttpStatus`、`isSuccessEnvelope`、`errorKindForPolicy`                   |
-| `@walnut/request/endpoints`                        | `DEFAULT_ENDPOINT_RULES`、`createEndpointResolver`、`resolveEndpointPolicy`、`isRetryAllowed`                                 |
-| `@walnut/request/end-session`                      | `createSessionEndCoordinator`（单飞 revoke once → clear once → onSessionExpired once）                                        |
-| `@walnut/request/request-state`                    | `createRequestState` / `cloneRequestState` / `spendRetry` / `isStaleAttempt` / `withSentSession`                              |
-| `@walnut/request/envelope`                         | `decodeEnvelope`（复用 `@walnut/utils/http-envelope`；保留 `meta / requestId / hasEnvelope`）                                 |
-| `@walnut/request/errors`                           | `BusinessRequestError`、`isBusinessRequestError`、`isCanceledError`、`patchBusinessError`                                     |
-| `@walnut/request/types` / `ports` / `session-port` | `RequestPolicy` / `RequestState` / `SessionPort` / `EffectPorts` 等类型                                                       |
+| 子路径                                             | 内容                                                                                                                                                                                                            |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@walnut/request/axios`                            | `createBusinessAxiosClient(options): Axios`（返回 `@walnut/http` 的 `Axios`；`AppAxios` 形状不变）；axios 模块增强 `_walnut`                                                                                    |
+| `@walnut/request/fetch`                            | `createBusinessFetchClient(options): BusinessFetchClient`（`request/get/post/put/patch/delete` + `runtime`）；`FetchLike` / `AbortController` / `resolveUrl` / `serializeQuery` 可注入；`_walnut` 与 axios 同义 |
+| `@walnut/request/runtime`                          | `createBusinessRuntime(options)`（transport-agnostic 的 `prepare / interpret / handleTransportError / isStale / endSession`）                                                                                   |
+| `@walnut/request/code-policy`                      | `DEFAULT_CODE_POLICY`、`resolveCodePolicy`、`classifyHttpStatus`、`isSuccessEnvelope`、`errorKindForPolicy`                                                                                                     |
+| `@walnut/request/endpoints`                        | `DEFAULT_ENDPOINT_RULES`、`createEndpointResolver`、`resolveEndpointPolicy`、`isRetryAllowed`                                                                                                                   |
+| `@walnut/request/end-session`                      | `createSessionEndCoordinator`（单飞 revoke once → clear once → onSessionExpired once）                                                                                                                          |
+| `@walnut/request/request-state`                    | `createRequestState` / `cloneRequestState` / `spendRetry` / `isStaleAttempt` / `withSentSession`                                                                                                                |
+| `@walnut/request/envelope`                         | `decodeEnvelope`（复用 `@walnut/utils/http-envelope`；保留 `meta / requestId / hasEnvelope`）                                                                                                                   |
+| `@walnut/request/errors`                           | `BusinessRequestError`、`isBusinessRequestError`、`isCanceledError`、`patchBusinessError`                                                                                                                       |
+| `@walnut/request/types` / `ports` / `session-port` | `RequestPolicy` / `RequestState` / `SessionPort` / `EffectPorts` 等类型                                                                                                                                         |
 
 ## 3. 请求元数据（调用方 API）
 
@@ -162,12 +166,38 @@ getAppAxios().request({ url, _walnut: { policy: { response: 'raw', auth: 'none',
   `_duplicateAuthRetried` / `_carryToken`。
 - `main.ts` 的 `isAuthFlowSignal` 增加 `BusinessRequestError.kind` 判断（保留 message 集合过渡）。
 
+### 7.1 mobile-app 接入（fetch 适配器，默认启用）
+
+- 组合根：`apps/mobile-app/src/http/http.ts` → `createFetchHttpClient({ baseURL, sessionStore, capSolver })`；
+  `apps/mobile-app/src/http/fetch-client.ts` 只保留 fetch 传输 / mobile typed ports / 组合根。
+- 适配器：`createBusinessFetchClient`（`@walnut/request/fetch`）承接响应码 → 动作、每类一次重试预算、单飞
+  endSession、陈旧会话守卫、端点策略、错误归一、notify 决策；`refresh` / `signKey` 单飞在端 `SessionPort` 实现
+  （与 admin `business/session.ts` 同构），40101 的动作仍由 core 判定。
+- 端侧端口：`apps/mobile-app/src/http/business/session.ts`（SessionPort → 旧 session store / secure storage /
+  MFA step-up 标记）；`.../business/policy.ts`（unsigned 端点 → `sign:'none'`、CAP 例外、40100 legacy override）；
+  `src/http/errors.ts` 把 `BusinessRequestError` 出口归一为既有 `FetchHttpError`（仍是子类，保留 `kind/meta/...`）。
+- 保留：fetch 传输（无 cookie jar、JSON、`credentials: 'omit'`）、CAP token / 求解单飞、native signKey / 三头
+  `X-Sign v1` + `X-Nonce` + `X-Timestamp`、RT 只走 body（仅 MFA verify 三端点 `x-refresh-token`）、secure storage
+  flush、MFA step-up 标记、session restore、realm 端点准入；wire 不变（unsigned 端点仍不带 `X-Sign`，
+  `Authorization` 规则沿用旧行为）。
+- **默认启用，无 legacy 开关**：回滚 = `git revert` 本次移动端接入提交（新增 `./fetch` 为 additive；无 DB / 契约 /
+  服务端 / wire 变更）。接入深度 / 行为对照 / 未接点见报告
+  `verification-artifacts/2026-12-19-round3/reports/request-mobile-integration.md`。
+- 行为差异（共享层收紧，既有 mobile 用例全绿）：`40102 + meta.revokeReason='rotate'` 不再清态；40101 触发的 refresh
+  遇到 5xx / 网络错误保留会话（旧实现 `clearOnFailure:true` 会清）；`40100` 由 override 保留旧「只抛错不清态」；
+  直接 `client.refresh()` 仍保留旧 `clearOnFailure` 失败矩阵（restore 的 `clearOnFailure:false` 语义不变）。
+- 端上仍未接：`onNotify` 只提供可选回调（mobile 旧端没有 toast，默认不展示）；`onMfaRequired` 等 MFA 路由仍由
+  登录页按错误码分流；Android 真机 / 真后端 e2e 未在本轮重跑（见 §9）。
+
 ## 8. 测试与门禁
 
 ```bash
-pnpm --filter @walnut/request test        # 6 files / 147 tests：code-policy(42) · request-state(11) · endpoints(12)
-                                          # · end-session(9) · runtime(56) · axios(17)
+pnpm --filter @walnut/request test        # 7 files / 164 tests：code-policy(42) · request-state(11) · endpoints(12)
+                                          # · end-session(9) · runtime(56) · axios(17) · fetch(17)
 pnpm --filter @walnut/request types:check
+pnpm --filter @walnut/mobile-app test     # 32 files / 273 tests（基线 31/257 + fetch-client.request-layer 16）
+pnpm --filter @walnut/mobile-app types:check
+pnpm --filter @walnut/mobile-app build
 pnpm --filter @walnut/admin test          # 45 files / 401 tests（基线 42/377 + 新增 overrides 12 / request-40011 5 /
                                           # legacy-compat 2 + …）
 pnpm --filter @walnut/admin types:check
@@ -184,14 +214,18 @@ mock 传输）：首次 `enc:k0:p@ss` → 40011 → 重放 `enc:k1:p@ss`（新�
 
 ## 9. 未做 / 后续
 
-- **未接 miniapp / mobile**：本包 core 与 `./axios` 已 transport-agnostic；miniapp 二期复用 `./axios` + 自己的 ports；
-  mobile 三期需新增 `./fetch` 适配器（注入 `FetchLike`；不 import axios / `@walnut/http`）。首版**未实现** `./fetch`。
+- **miniapp / mobile 接入**：mobile 已接 `./fetch`（默认启用，见 §7.1）；miniapp 并行变更已接 `createBusinessRuntime`
+  - 端内 axios 拦截器胶水（不走 `./fetch`，详见其端内 README / AGENTS）。`./axios` 仍只被 admin 消费。
 - **未依赖未来认证/会话 SDK**：首版 `SessionPort` 由 admin 桥接旧 store；认证/会话 SDK 落地后替换 `business/session.ts`。
 - **未做真实 Web 28/28 回归**：本轮 PG 正在升级 / 数据库不可用；由后续 E2E Agent 用本分支复跑（登录/刷新/签名/角色切换/登出验证）。
+- **未做 mobile 真机 / 真后端 e2e**：本轮为 mobile 32/273 单测（含 `runtime.test.ts` 本地真实 HTTP server +
+  `fetch-client.request-layer.test.ts` 16 条）、`types:check`、`build`；Android 真机 / 真实后端登录→MFA→profile→
+  refresh→signout 留 follow-up（同一 3314/5214/5554 流程可复用）。
 - **未做**：网络瞬断自动重试（仅自愈重放）；notify 去重窗口（`dedupeMs` 可选项未实现，admin 保持每次失败一次 toast）；
   旧拦截器删除（E2E 绿后 C3）；`_autoEncrypt*` 等旧字段迁入 `_walnut.policy`；`apps/docs` 正文/ADR 0052 落盘；
-  miniapp/mobile 的 `sign-free`/RT 白名单端点表（默认表已含 refresh/signout/signKey/CAP 与 `refreshTokenHeader/capTokenHeader` 字段，但尚无消费端）。
+  共享默认表尚未含 mobile 的 unsigned / RT-header 白名单（mobile 端内 `business/policy.ts` 维护；miniapp 自有表）。
 - **已知边界**：无信封非 2xx 的展示文案由 admin `notify` 用 `msg`（`HTTP 502`）而非旧 i18n `app.ajax.502`（网关异常页路径；
   业务码信封路径文案不变）；40109 在 heal 被禁用时的 reject 文案统一为 `DUPLICATE_AUTH_HEALED_MESSAGE`（旧为 `[40109] msg`，
   当前无调用方依赖该字符串）；40116 交互取消 / 40011 自愈失败的 notify 时机较旧实现略保守（失败才提示）。
-- **回滚**：改 `USE_LEGACY_INTERCEPTORS = true` 重新构建；新包为 additive，无 DB / 契约 / 服务端变更。
+- **回滚**：admin 改 `USE_LEGACY_INTERCEPTORS = true` 重新构建；mobile `git revert` 本次接入提交。新包为 additive，
+  无 DB / 契约 / 服务端变更。
