@@ -141,7 +141,7 @@ export async function loginWithOtp(input: OtpLoginInput): Promise<AppLoginResult
       // 加密存储不可用：先显式清掉旧持久化凭据，登录态 fail-closed 退化为内存态。
       clearPersistedAuthCredentials()
     }
-    return applyAuthTokenPayload(
+    return await applyAuthTokenPayload(
       response,
       resolveUserNameFromAccessToken(response.accessToken),
       '',

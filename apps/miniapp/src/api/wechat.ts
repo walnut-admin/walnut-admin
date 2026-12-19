@@ -201,10 +201,12 @@ export function wechatStatusAPI() {
 
 // ============ 登录 / 绑定流程 ============
 
-function applyWechatLoginResponse(response: AuthWechatLoginResponse): AppLoginResult {
+async function applyWechatLoginResponse(
+  response: AuthWechatLoginResponse,
+): Promise<AppLoginResult> {
   // `status=bound` 的响应才有 token；缺 accessToken 说明服务端/网关异常，不伪造登录。
   // 微信登录 / 换绑手机号都是换会话：清旧 RT 与 signKey，不继承上一会话凭据。
-  return applyAuthTokenPayload(
+  return await applyAuthTokenPayload(
     response,
     resolveUserNameFromAccessToken(response.accessToken ?? ''),
     '',
@@ -254,7 +256,7 @@ export async function loginWithWechat(
 
     const vaultReady = await prepareStorageVault()
     if (!vaultReady) clearPersistedAuthCredentials()
-    return { status: 'bound', session: applyWechatLoginResponse(response) }
+    return { status: 'bound', session: await applyWechatLoginResponse(response) }
   } catch (error) {
     throw toMiniAppWechatError(error)
   }
@@ -299,7 +301,7 @@ export async function loginWithWechatPhone(input: WechatPhoneLoginInput): Promis
 
     const vaultReady = await prepareStorageVault()
     if (!vaultReady) clearPersistedAuthCredentials()
-    return applyWechatLoginResponse(response)
+    return await applyWechatLoginResponse(response)
   } catch (error) {
     throw toMiniAppWechatError(error)
   }
@@ -368,7 +370,7 @@ export async function changeWechatPhone(input: WechatPhoneChangeInput): Promise<
     // 换绑会撤销该用户全部会话（含旧 AT/RT/signKey）；按 login 模式落新三件套。
     const vaultReady = await prepareStorageVault()
     if (!vaultReady) clearPersistedAuthCredentials()
-    return applyWechatLoginResponse(response)
+    return await applyWechatLoginResponse(response)
   } catch (error) {
     throw toMiniAppWechatError(error)
   }

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { resetMiniAppAuthClientForTests } from '@/http/business/auth-client'
 import {
   applyAuthTokenPayload,
   MiniAppAuthError,
@@ -20,6 +21,9 @@ import {
  *
  * OPAQUE 登录已移除：小程序运行期没有标准 WebAssembly，服务端入口也不允许 miniapp；
  * 完整登录链分别由 `otp.test.ts` / `wechat.test.ts` 覆盖。
+ *
+ * 落盘现在由 `@walnut/auth-sdk` 的 `commitAuthResponse` 提交（校验 / 合并 / login 清旧会话 /
+ * 写加密存储 / version++）；本文件断言端侧可观察结果不变。
  */
 
 const JWT = 'header.eyJ1c2VyTmFtZSI6ImFsaWNlIiwidXNlcklkIjoidTEifQ.signature'
@@ -28,10 +32,11 @@ describe('applyAuthTokenPayload（登录响应落 AT + RT）', () => {
   afterEach(() => {
     clearAuthSession()
     clearDeviceId()
+    resetMiniAppAuthClientForTests()
   })
 
-  it('响应含 refreshToken ⇒ AT 与 RT 分键落存储', () => {
-    const session = applyAuthTokenPayload(
+  it('响应含 refreshToken ⇒ AT 与 RT 分键落存储', async () => {
+    const session = await applyAuthTokenPayload(
       { accessToken: 'at-1', sessionKey: 'sk-1', refreshToken: 'rt-1' },
       'alice',
     )
@@ -41,8 +46,8 @@ describe('applyAuthTokenPayload（登录响应落 AT + RT）', () => {
     expect(getRefreshToken()).toBe('rt-1')
   })
 
-  it('响应没有 sessionKey 时用调用方兜底值', () => {
-    const session = applyAuthTokenPayload(
+  it('响应没有 sessionKey 时用调用方兜底值', async () => {
+    const session = await applyAuthTokenPayload(
       { accessToken: 'at-2', sessionKey: '', refreshToken: 'rt-2' },
       'bob',
       'otp-session-key',
@@ -51,20 +56,22 @@ describe('applyAuthTokenPayload（登录响应落 AT + RT）', () => {
     expect(session.sessionKey).toBe('otp-session-key')
   })
 
-  it('响应没有 refreshToken 时保留已有 RT（不误清新值）', () => {
+  it('响应没有 refreshToken 时保留已有 RT（不误清新值）', async () => {
+    // 轮换（默认 mode）发生在已有会话内：缺 RT 时 SDK 合并回落旧 RT。
+    setAuthSession({ accessToken: 'at-old', sessionKey: '', userName: 'carol' })
     setRefreshToken('existing-jti')
 
-    applyAuthTokenPayload({ accessToken: 'at-3', sessionKey: '' }, 'carol')
+    await applyAuthTokenPayload({ accessToken: 'at-3', sessionKey: '' }, 'carol')
 
     expect(getAccessToken()).toBe('at-3')
     expect(getRefreshToken()).toBe('existing-jti')
   })
 
-  it('login 模式换会话：响应缺 RT / signKey 时清掉旧凭据，不继承上一会话', () => {
+  it('login 模式换会话：响应缺 RT / signKey 时清掉旧凭据，不继承上一会话', async () => {
     setRefreshToken('old-rt')
     setSignCredentials({ signKey: 'old-key', signKeyId: 'old-id', expiresAt: 1 })
 
-    applyAuthTokenPayload(
+    await applyAuthTokenPayload(
       { accessToken: 'at-login', sessionKey: 'new-sk', refreshToken: 'new-rt' },
       'new-user',
       '',
@@ -77,7 +84,7 @@ describe('applyAuthTokenPayload（登录响应落 AT + RT）', () => {
     expect(getSignCredentials()).toBeNull()
 
     // 响应也不带 refreshToken 的换会话（如换绑返回缺字段）：旧 RT 不复活。
-    applyAuthTokenPayload({ accessToken: 'at-login-2', sessionKey: 'sk' }, 'new-user', '', {
+    await applyAuthTokenPayload({ accessToken: 'at-login-2', sessionKey: 'sk' }, 'new-user', '', {
       mode: 'login',
     })
     expect(getRefreshToken()).toBe('')
@@ -87,12 +94,13 @@ describe('applyAuthTokenPayload（登录响应落 AT + RT）', () => {
 describe('applyAuthTokenPayload（clientType / signKey）', () => {
   afterEach(() => {
     clearAuthSession()
+    resetMiniAppAuthClientForTests()
   })
 
-  it('clientType=miniapp + signKey 三件套 ⇒ 写入签名凭据槽', () => {
+  it('clientType=miniapp + signKey 三件套 ⇒ 写入签名凭据槽', async () => {
     const expiresAt = Date.now() + 3_600_000
 
-    applyAuthTokenPayload(
+    await applyAuthTokenPayload(
       {
         accessToken: 'at-wechat',
         sessionKey: 'sk',
@@ -112,8 +120,8 @@ describe('applyAuthTokenPayload（clientType / signKey）', () => {
     })
   })
 
-  it('signKey 三件套不齐时跳过（不写半套凭据）', () => {
-    applyAuthTokenPayload(
+  it('signKey 三件套不齐时跳过（不写半套凭据）', async () => {
+    await applyAuthTokenPayload(
       { accessToken: 'at', clientType: 'miniapp', signKey: 'k', signKeyId: 'id' },
       'u',
     )
@@ -121,17 +129,17 @@ describe('applyAuthTokenPayload（clientType / signKey）', () => {
     expect(getSignCredentials()).toBeNull()
   })
 
-  it('clientType 非 miniapp ⇒ CLIENT_MISMATCH（不落任何 token）', () => {
-    expect(() =>
+  it('clientType 非 miniapp ⇒ CLIENT_MISMATCH（不落任何 token）', async () => {
+    await expect(
       applyAuthTokenPayload({ accessToken: 'at', clientType: 'admin-web' }, 'u'),
-    ).toThrowError(expect.objectContaining({ code: 'CLIENT_MISMATCH' }))
+    ).rejects.toMatchObject({ code: 'CLIENT_MISMATCH' })
     expect(getAccessToken()).toBe('')
   })
 
-  it('缺 accessToken ⇒ INVALID_TOKEN_PAYLOAD（不伪造登录态）', () => {
-    expect(() =>
+  it('缺 accessToken ⇒ INVALID_TOKEN_PAYLOAD（不伪造登录态）', async () => {
+    await expect(
       applyAuthTokenPayload({ sessionKey: 'sk', clientType: 'miniapp' }, 'u'),
-    ).toThrowError(expect.objectContaining({ code: 'INVALID_TOKEN_PAYLOAD' }))
+    ).rejects.toMatchObject({ code: 'INVALID_TOKEN_PAYLOAD' })
   })
 })
 

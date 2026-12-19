@@ -1510,6 +1510,9 @@ importers:
       '@walnut/api-types':
         specifier: workspace:*
         version: link:../../packages/generated/api-types
+      '@walnut/auth-sdk':
+        specifier: workspace:*
+        version: link:../../packages/platform-any/sdk/auth
       '@walnut/contract':
         specifier: workspace:*
         version: link:../../packages/platform-any/contract
@@ -1607,6 +1610,9 @@ importers:
       '@walnut/api-types':
         specifier: workspace:*
         version: link:../../packages/generated/api-types
+      '@walnut/auth-sdk':
+        specifier: workspace:*
+        version: link:../../packages/platform-any/sdk/auth
       '@walnut/client':
         specifier: workspace:*
         version: link:../../packages/platform-web/client

@@ -1,7 +1,13 @@
 import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
 import type { KeyValueStorage } from './storage'
+import { AuthSessionError } from '@walnut/auth-sdk'
 import { Realm } from '@walnut/contract'
+import { getMobileAuthClientForStore } from './auth-client'
+import { MobileSessionError } from './errors'
 import { decodeAccessTokenPayload } from './jwt'
+
+export { MobileSessionError } from './errors'
+export type { MobileSessionErrorCode } from './errors'
 
 /** 会话整体（AT/RT/sessionKey/userName 一起落盘，避免半截态）。 */
 export interface StoredAuthSession {
@@ -35,21 +41,6 @@ export interface AuthTokenResponseLike {
  */
 export interface ExpectedSessionIdentity {
   clientType: IWalnutAdminClientType
-}
-
-export type MobileSessionErrorCode =
-  | 'CLIENT_MISMATCH'
-  | 'INVALID_TOKEN_PAYLOAD'
-  | 'MISSING_REFRESH_TOKEN'
-
-export class MobileSessionError extends Error {
-  readonly code: MobileSessionErrorCode
-
-  constructor(code: MobileSessionErrorCode, message: string) {
-    super(message)
-    this.name = 'MobileSessionError'
-    this.code = code
-  }
 }
 
 export const SESSION_STORAGE_KEYS = {
@@ -239,11 +230,11 @@ export function createSessionStore(storage: KeyValueStorage) {
 export type SessionStore = ReturnType<typeof createSessionStore>
 
 /**
- * 校验登录 / 刷新响应的端一致性并落盘。
- * `login`：旧 RT / sessionKey / userName / signKey 一律不继承，写前清旧会话；
- * `refresh`（缺省）：缺 sessionKey 沿用旧值，RT 出现时轮换。
+ * 校验登录 / 刷新响应并落盘：由 `@walnut/auth-sdk` 的 `commitAuthResponse` 提交（校验 / 合并 /
+ * login 清旧会话 / `requireRefreshToken` / `requireSessionKey` / 写安全存储 + `await flush` + 回读 +
+ * `version++`）。SDK 的 `AuthSessionError` 归一为本端 `MobileSessionError`，既有异常分支不变。
  */
-export function applyAuthResponse(
+export async function applyAuthResponse(
   store: SessionStore,
   payload: AuthTokenResponseLike,
   expected: ExpectedSessionIdentity,
@@ -252,69 +243,33 @@ export function applyAuthResponse(
     requireSessionKey?: boolean
     mode?: 'login' | 'refresh'
   } = {},
-): StoredAuthSession {
-  const accessToken = typeof payload.accessToken === 'string' ? payload.accessToken : ''
-  if (!accessToken) {
+): Promise<StoredAuthSession> {
+  const client = getMobileAuthClientForStore(store, expected.clientType)
+  try {
+    await client.commitAuthResponse(payload, {
+      mode: options.mode ?? 'refresh',
+      clientType: expected.clientType,
+      ...(options.requireRefreshToken === undefined
+        ? {}
+        : { requireRefreshToken: options.requireRefreshToken }),
+      ...(options.requireSessionKey === undefined
+        ? {}
+        : { requireSessionKey: options.requireSessionKey }),
+    })
+  } catch (error) {
+    if (error instanceof AuthSessionError) {
+      throw new MobileSessionError(error.code, error.message)
+    }
+    throw error
+  }
+
+  const session = store.getSession()
+  if (session === null) {
     throw new MobileSessionError(
       'INVALID_TOKEN_PAYLOAD',
-      'login/refresh response is missing accessToken',
+      'login/refresh response could not be persisted to secure storage',
     )
   }
-
-  if (payload.clientType !== undefined && payload.clientType !== expected.clientType) {
-    throw new MobileSessionError(
-      'CLIENT_MISMATCH',
-      `${expected.clientType} client received a ${payload.clientType} token payload`,
-    )
-  }
-
-  const decoded = decodeAccessTokenPayload(accessToken)
-  if (decoded !== null) {
-    if (decoded.ct !== undefined && decoded.ct !== expected.clientType) {
-      throw new MobileSessionError(
-        'CLIENT_MISMATCH',
-        `${expected.clientType} client received an AT for ${decoded.ct}`,
-      )
-    }
-  }
-
-  const mode = options.mode ?? 'refresh'
-  // login 是「换会话」：旧值一律不参与合并，避免新账号继承旧 RT / sessionKey。
-  const current = mode === 'login' ? null : store.getSession()
-  const refreshToken =
-    payload.refreshToken && payload.refreshToken.length > 0
-      ? payload.refreshToken
-      : (current?.refreshToken ?? '')
-
-  if ((options.requireRefreshToken ?? false) && refreshToken === '') {
-    throw new MobileSessionError(
-      'MISSING_REFRESH_TOKEN',
-      'login response is missing refreshToken (non-browser clients must persist it)',
-    )
-  }
-
-  const sessionKey =
-    payload.sessionKey && payload.sessionKey.length > 0
-      ? payload.sessionKey
-      : (current?.sessionKey ?? '')
-
-  if ((options.requireSessionKey ?? false) && sessionKey === '') {
-    throw new MobileSessionError('INVALID_TOKEN_PAYLOAD', 'login response is missing sessionKey')
-  }
-
-  const session: StoredAuthSession = {
-    accessToken,
-    refreshToken,
-    sessionKey,
-    userName: decoded?.userName ?? current?.userName ?? '',
-  }
-
-  if (mode === 'login') {
-    // 写前清旧会话：旧 RT/sessionKey/signKey 不能与新账号并存。
-    store.clearAuthSession()
-  }
-
-  store.setSession(session)
   return session
 }
 

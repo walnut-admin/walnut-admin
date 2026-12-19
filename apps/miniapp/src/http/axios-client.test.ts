@@ -189,9 +189,10 @@ describe('迟到的 401 不清掉新会话（退出后快速重登 / signout 响
 
   it('40101 携带当前 AT ⇒ 刷新一次并用新 AT 重放请求', async () => {
     setAuthSession({ accessToken: 'expired-token', sessionKey: '', userName: 'me' })
+    setRefreshToken('current-jti')
     const postSpy = vi
       .spyOn(axiosInstance, 'post')
-      .mockResolvedValue({ accessToken: 'refreshed-token' })
+      .mockResolvedValue({ accessToken: 'refreshed-token', refreshToken: 'rotated-jti' })
     const requestSpy = vi.spyOn(axiosInstance, 'request').mockResolvedValue('replayed')
 
     await expect(
@@ -206,10 +207,12 @@ describe('迟到的 401 不清掉新会话（退出后快速重登 / signout 响
       expect.objectContaining({ url: '/x', __authRetried: true }),
     )
     expect(getAccessToken()).toBe('refreshed-token')
+    expect(getRefreshToken()).toBe('rotated-jti')
   })
 
   it('刷新失败且 AT 未变 ⇒ 清会话（下一次进入被守卫拦到登录页）', async () => {
     setAuthSession({ accessToken: 'expired-token', sessionKey: '', userName: 'me' })
+    setRefreshToken('current-jti')
     vi.spyOn(axiosInstance, 'post').mockRejectedValue(new Error('refresh failed'))
 
     await expect(

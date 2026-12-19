@@ -1,6 +1,5 @@
 import type { CapPort, EffectPorts } from '@walnut/request/types'
 import { capTokenClient } from '@/api/cap'
-import { getCurrentRoute, isLoginRoute, reLaunchToLogin } from '@/pages/login/guard'
 import { currentRequestContext } from './context'
 
 /**
@@ -32,15 +31,12 @@ export function createMiniAppCapPort(): CapPort {
 }
 
 /**
- * 小程序 typed effects：`notify` 保持 no-op（旧层从不弹全局 toast，文案由页面按 code 做 i18n 映射）；
- * `onSessionExpired` 在 `clearSession` 后不在登录页时 reLaunch（旧 `endAuthSession` 后半段）；
- * MFA / forbidden / capability / transport 旧层也只抛错给页面，不在此处路由 / 提示。
+ * 小程序 typed effects：`notify` 保持 no-op（旧层不弹全局 toast，文案由页面按 code 做 i18n 映射）；
+ * MFA / forbidden / capability / transport 也抛错给页面。会话清理后的 reLaunch 改由 auth-sdk
+ * `session:cleared` 事件桥接（`business/auth-client.ts`），避免 effect 与 SDK 各自 reLaunch 一次。
  */
 export function createMiniAppEffectPorts(): EffectPorts {
   return {
     notify: () => undefined,
-    onSessionExpired: () => {
-      if (!isLoginRoute(getCurrentRoute())) reLaunchToLogin()
-    },
   }
 }

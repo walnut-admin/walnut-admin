@@ -137,11 +137,39 @@ function toSignCredentials(response: MiniAppSignKeyResponse): SignCredentials {
   }
 }
 
+/** 40122 能力拒绝包装：保留会话与已有 signKey，交给上层展示明确的能力错误（对齐 mobile-app）。 */
+function toSignKeyIssueError(error: unknown): unknown {
+  if (
+    error instanceof MiniAppHttpError &&
+    error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED
+  ) {
+    return new MiniAppSignChannelUnavailableError(
+      error.code,
+      '当前端暂未开放签名通道，请稍后重试或更新版本',
+    )
+  }
+  return error
+}
+
 /**
- * 保证本会话有可用 signKey：命中存储（且未临近过期）直接复用；否则调签发端点并落盘。
- *
- * **单飞**：并发的多笔业务请求只发一次签发请求。`force=true` 用于 40112 重签
- * （调用方已先清掉旧凭据）。
+ * 签发一次 signKey 并校验响应（不读写存储、不做单飞）。
+ * 新层由 `@walnut/auth-sdk` 的签名材料协调器调用（单飞 / force / 代际作废在 SDK），
+ * 旧拦截器回滚路径的 `ensureSignKey` 复用它。
+ */
+export async function requestSignKeyCredentials(
+  requester: SignKeyRequester,
+): Promise<SignCredentials> {
+  try {
+    return toSignCredentials(await requester())
+  } catch (error) {
+    throw toSignKeyIssueError(error)
+  }
+}
+
+/**
+ * 旧拦截器回滚路径的 signKey 单飞入口：命中存储（且未临近过期）直接复用；否则签发并落盘。
+ * 新业务层（`@walnut/request`）不再走这里：`@walnut/auth-sdk` 的 `SignMaterialProvider` 自带
+ * 单飞 / force / generation，`issue` 复用上面的 `requestSignKeyCredentials`。
  */
 export async function ensureSignKey(
   requester: SignKeyRequester,
@@ -153,25 +181,10 @@ export async function ensureSignKey(
   }
 
   pendingIssue ??= (async () => {
-    try {
-      const credentials = toSignCredentials(await requester())
-      await prepareStorageVault()
-      setSignCredentials(credentials)
-      return credentials
-    } catch (error) {
-      if (
-        error instanceof MiniAppHttpError &&
-        error.code === WalnutAdminConstAppResponseCode.UNAUTHORIZED_CLIENT_NOT_ALLOWED
-      ) {
-        // 40122 = 服务端拒绝当前端的签名通道（端策略 / 白名单）：会话本身有效，
-        // 保留 AT/RT 与已有 signKey，交给上层展示明确的能力错误（对齐 mobile-app）。
-        throw new MiniAppSignChannelUnavailableError(
-          error.code,
-          '当前端暂未开放签名通道，请稍后重试或更新版本',
-        )
-      }
-      throw error
-    }
+    const credentials = await requestSignKeyCredentials(requester)
+    await prepareStorageVault()
+    setSignCredentials(credentials)
+    return credentials
   })().finally(() => {
     pendingIssue = null
   })

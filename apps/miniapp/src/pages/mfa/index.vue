@@ -54,7 +54,7 @@ const controller = createMfaController({
       // 无法加密写入旋转后的凭据：清掉旧持久化值，避免重启复活旧会话。
       clearPersistedAuthCredentials()
     }
-    applyAuthTokenPayload(
+    await applyAuthTokenPayload(
       rotation,
       resolveUserNameFromAccessToken(rotation.accessToken ?? '') || current?.userName || '',
       current?.sessionKey || '',

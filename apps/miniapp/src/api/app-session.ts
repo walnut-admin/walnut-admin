@@ -1,13 +1,7 @@
+import { AuthSessionError } from '@walnut/auth-sdk'
 import { ClientType } from '@walnut/contract'
-import {
-  clearRefreshToken,
-  clearSignCredentials,
-  decodeAccessTokenPayload,
-  getAuthSession,
-  setAuthSession,
-  setRefreshToken,
-  setSignCredentials,
-} from './auth-token'
+import { getMiniAppAuthClient } from '@/http/business/auth-client'
+import { decodeAccessTokenPayload, getAuthSession, setSignCredentials } from './auth-token'
 
 /**
  * 登录成功后的端侧会话落盘（OTP / 基础 openid 共用）。
@@ -62,45 +56,39 @@ export interface ApplyAuthTokenPayloadOptions {
   mode?: 'login' | 'rotate'
 }
 
+function toMiniAppAuthError(error: unknown): unknown {
+  if (!(error instanceof AuthSessionError)) return error
+  return new MiniAppAuthError(
+    error.code === 'CLIENT_MISMATCH' ? 'CLIENT_MISMATCH' : 'INVALID_TOKEN_PAYLOAD',
+    error.message,
+  )
+}
+
 /**
- * 把登录 / 刷新的 token 响应写进端侧凭证存储（纯函数，单测直接消费）。
- * `rotate` 模式响应没有 refreshToken 时保留已有 RT；`login` 模式先清旧 RT / signKey。
- * sessionKey 为空时用调用方兜底值；微信登录的 signKey 三件套齐全才写入；
- * `clientType` 存在时必须是 miniapp（防通道串端）。
+ * 登录 / 刷新 / MFA 轮换响应交给 `@walnut/auth-sdk` 的 `commitAuthResponse`：`clientType` / AT `ct`
+ * 校验、记录合并（`login` 不继承旧 RT / sessionKey；`rotate` 缺值回落）、`login` 清旧会话 + signKey、
+ * 写 wx 加密存储 + `version++` 全在 SDK；signKey 三件套（微信登录响应）在提交后写入签名凭据槽。
+ * `clientType` 存在时必须 miniapp；校验失败不清旧会话。
  */
-export function applyAuthTokenPayload(
+export async function applyAuthTokenPayload(
   payload: AuthTokenPayloadLike,
   userName: string,
   fallbackSessionKey = '',
   options: ApplyAuthTokenPayloadOptions = {},
-): AppLoginResult {
-  if (!payload.accessToken) {
-    throw new MiniAppAuthError('INVALID_TOKEN_PAYLOAD', 'login response is missing accessToken')
+): Promise<AppLoginResult> {
+  const client = getMiniAppAuthClient()
+  // 旧口径：默认（不传 mode）= 同会话轮换（缺 RT / sessionKey 保留旧值），事件仍是 `login`。
+  const mode = options.mode === 'login' ? 'login' : 'rotate'
+  try {
+    await client.commitAuthResponse(payload, {
+      mode,
+      clientType: ClientType.MINIAPP,
+      fallbackSessionKey,
+      userName,
+    })
+  } catch (error) {
+    throw toMiniAppAuthError(error)
   }
-
-  if (payload.clientType !== undefined && payload.clientType !== ClientType.MINIAPP) {
-    throw new MiniAppAuthError(
-      'CLIENT_MISMATCH',
-      `miniapp received a ${payload.clientType} token payload`,
-    )
-  }
-
-  const session: AppLoginResult = {
-    accessToken: payload.accessToken,
-    // 服务端 refresh 响应可能省略 sessionKey；空串按缺失处理，回落到登录握手值。
-    sessionKey: payload.sessionKey || fallbackSessionKey,
-    userName,
-  }
-
-  if (options.mode === 'login') {
-    // 新会话不继承旧 RT / signKey：避免换号或重新登录后把上一会话的凭据留在端上。
-    clearRefreshToken()
-    clearSignCredentials()
-  }
-
-  // login 模式先显式清掉旧持久化 AT：即便新值加密写入失败退化为内存态，重启后也读不到旧会话。
-  setAuthSession(session, { replacePersisted: options.mode === 'login' })
-  if (payload.refreshToken) setRefreshToken(payload.refreshToken)
 
   if (
     payload.signKey &&
@@ -115,7 +103,13 @@ export function applyAuthTokenPayload(
     })
   }
 
-  return session
+  const stored = getAuthSession()
+  const credentials = client.getCredentials()
+  return {
+    accessToken: credentials.accessToken,
+    sessionKey: stored?.sessionKey ?? credentials.sessionKey,
+    userName: stored?.userName ?? userName,
+  }
 }
 
 /**

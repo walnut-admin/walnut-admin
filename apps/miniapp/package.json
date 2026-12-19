@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@walnut/api-types": "workspace:*",
+    "@walnut/auth-sdk": "workspace:*",
     "@walnut/contract": "workspace:*",
     "@walnut/http": "workspace:*",
     "@walnut/request": "workspace:*",

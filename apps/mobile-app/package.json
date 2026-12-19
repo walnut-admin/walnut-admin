@@ -26,6 +26,7 @@
     "@capacitor/camera": "catalog:",
     "@capacitor/core": "catalog:",
     "@walnut/api-types": "workspace:*",
+    "@walnut/auth-sdk": "workspace:*",
     "@walnut/client": "workspace:*",
     "@walnut/contract": "workspace:*",
     "@walnut/request": "workspace:*",
