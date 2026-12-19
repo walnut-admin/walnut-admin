@@ -60,20 +60,23 @@ export function createSignMaterialCoordinator<TMaterial extends SignMaterial>(
   let latest: { generation: number; material: TMaterial } | null = null
   const active = new Set<Promise<TMaterial>>()
 
-  // clear 串行链：invalidate() 与 force 的 clearFirst 都经 runClear；非 force ensure 在 clear
-  // 仍在途时等待，避免「invalidate 的迟到 clear 抹掉并发 ensure 刚签发/落盘的新材料」。
-  let clearTail: Promise<void> = Promise.resolve()
+  // persist 串行（旧挂起 persist 之后才是新 persist）；clear 保持立即执行（invalidate 不被挂起阻塞）。
+  // 旧 flight persist 完成后若已被作废：只在没有更新 flight / 新材料时自行 clear，避免误清新材料。
+  // 非 force ensure 仍等待在途 clear，避免读到正在被清的材料。
+  let persistTail: Promise<void> = Promise.resolve()
   let clearInFlight: Promise<void> | null = null
 
+  function enqueuePersist<T>(task: () => T | Promise<T>): Promise<T> {
+    const run = persistTail.then(task, task)
+    persistTail = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }
+
   function runClear(): Promise<void> {
-    const clear = clearTail.then(
-      () => provider.clear(),
-      () => provider.clear(),
-    )
-    clearTail = clear.then(
-      () => undefined,
-      () => undefined,
-    )
+    const clear = Promise.resolve().then(() => provider.clear())
     clearInFlight = clear
     return clear
   }
@@ -122,11 +125,18 @@ export function createSignMaterialCoordinator<TMaterial extends SignMaterial>(
           throw new SignMaterialInvalidatedError()
         }
 
-        await provider.persist(material)
+        // persist 进入串行队列；排队期间被作废 / force 取代则不必落盘旧材料。
+        await enqueuePersist(async () => {
+          if (gen !== generation) return
+          await provider.persist(material)
+        })
 
         if (gen !== generation) {
-          // persist 期间被作废：把已写入的旧材料清掉，避免脏值残留。
-          await provider.clear()
+          // persist 期间被作废：有更新 flight / 新材料时不 clear（新 persist 排在本 persist 之后，
+          // 最终落盘新值）；仅「只有 invalidate、没有新 flight」时清掉自己的迟到写入。
+          if (inflight === null && (latest === null || latest.generation <= gen)) {
+            await provider.clear()
+          }
           if (inflight !== null) return await inflight.promise
           if (latest !== null && latest.generation > gen) return latest.material
           throw new SignMaterialInvalidatedError()

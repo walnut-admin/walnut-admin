@@ -293,6 +293,23 @@ export async function applyAuthResponse(
   return session
 }
 
+/**
+ * 登录 / MFA 轮换的 commit 失败收口：走 SDK `clearSession`（而非直接 `store.clearAuthSession()`），
+ * 保证 version 递增、step-up 清空、signKey 经协调器清理、`session:cleared` 事件与 onCleared 回调一致。
+ * 旧行为是 fail-closed 清掉半截会话；这里保留 fail-closed，但不再绕过 SDK。
+ */
+export async function clearMobileSessionAfterCommitFailure(
+  store: SessionStore,
+  expected: ExpectedSessionIdentity,
+  error: unknown,
+): Promise<void> {
+  const reason =
+    error instanceof MobileSessionError && error.code === 'CLIENT_MISMATCH'
+      ? 'client-mismatch'
+      : 'refresh-expired'
+  await getMobileAuthClientForStore(store, expected.clientType).clearSession(reason)
+}
+
 /** 本地已存 AT 的载体一致性（启动恢复时先判，避免拿着串端 AT 继续请求）。 */
 export function isStoredSessionForIdentity(
   session: StoredAuthSession,

@@ -10,8 +10,6 @@ export type {
   AuthClientPolicy,
   CommitAuthResponseOptions,
   RefreshOptions,
-  RestoreOptions,
-  SessionRestoreResult,
 } from './auth-client'
 
 export { createNoopLock } from './ports'
@@ -19,6 +17,7 @@ export type {
   AuthStoragePort,
   ClockPort,
   RefreshLockPort,
+  RefreshSharePort,
   RefreshTransportPort,
   SessionPersistencePort,
   SignMaterialProvider,

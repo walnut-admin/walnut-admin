@@ -314,6 +314,8 @@ export {
   WalnutAdminConstVerifyMethod,
 } from './security'
 
+export type { SessionEndReason } from './session-end'
+
 export {
   type IWalnutAdminConstAppSettingForceQuit,
   type IWalnutAdminConstAppSettingForceQuitStrategy,

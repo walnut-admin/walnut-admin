@@ -19,7 +19,11 @@ import {
   MOBILE_OPAQUE_SERVER_STATIC_PUBLIC_KEY,
 } from '@/const/auth'
 import { FetchHttpError } from '@/http/fetch-client'
-import { applyAuthResponse, MobileSessionError } from '@/session/session'
+import {
+  applyAuthResponse,
+  clearMobileSessionAfterCommitFailure,
+  MobileSessionError,
+} from '@/session/session'
 
 /**
  * 统一 OPAQUE 密码登录（mobile-app 载体；realm 由账号决定）。
@@ -234,9 +238,8 @@ export function createOpaqueApi(deps: {
           })
           return session
         } catch (error) {
-          // 端不一致 / 响应残缺：不留下半截会话。
-          deps.store.clearAuthSession()
-          await deps.store.flush()
+          // 端不一致 / 响应残缺：不留下半截会话；经 SDK clearSession 统一清理（version / 事件 / step-up）。
+          await clearMobileSessionAfterCommitFailure(deps.store, deps.identity, error)
           throw error
         }
       } catch (error) {

@@ -1,4 +1,6 @@
-import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract'
+import type { IWalnutAdminClientType, IWalnutAdminRealm, SessionEndReason } from '@walnut/contract'
+
+export type { SessionEndReason } from '@walnut/contract'
 
 /**
  * 会话记录（凭据载体）：AT / RT / sessionKey / userName。
@@ -44,32 +46,6 @@ export class AuthSessionError extends Error {
     this.code = code
   }
 }
-
-/**
- * 会话结束原因。
- *
- * 取值是 `@walnut/request` 的 `SessionEndReason`（业务层形状真源：refresh-expired /
- * client-mismatch / client-not-allowed / session-absolute-expired / rt-reuse / unauthenticated /
- * duplicate-auth / signature-invalid）的超集，并保留 SDK 自身的 `logout` / `expired` /
- * `duplicate` / `absolute-expired` / `restore-failed` / `manual`。
- * 这样 `clearSession(reason?)` 可被 request 的 `SessionPort` 直接调用（结构兼容），
- * 同时 SDK 不反向 import 业务层包。
- */
-export type SessionEndReason =
-  | 'logout'
-  | 'expired'
-  | 'duplicate'
-  | 'client-mismatch'
-  | 'absolute-expired'
-  | 'rt-reuse'
-  | 'restore-failed'
-  | 'manual'
-  | 'refresh-expired'
-  | 'client-not-allowed'
-  | 'session-absolute-expired'
-  | 'unauthenticated'
-  | 'duplicate-auth'
-  | 'signature-invalid'
 
 export type AuthStatus = 'anonymous' | 'restoring' | 'authenticated'
 

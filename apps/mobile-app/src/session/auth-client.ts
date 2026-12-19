@@ -20,7 +20,7 @@ import {
   SecurityRoutes,
 } from '@walnut/contract'
 import { resolveCodePolicy } from '@walnut/request/code-policy'
-import { refreshWithPolicy } from '@walnut/request/refresh-policy'
+import { DEFAULT_REFRESH_TIMEOUT_MS, refreshWithPolicy } from '@walnut/request/refresh-policy'
 import { MOBILE_CODE_OVERRIDES } from '@/http/business/policy'
 import { MOBILE_APP_CLIENT_TYPE } from '@/http/clientType'
 import { FetchHttpError, SignChannelUnavailableError } from '@/http/errors'
@@ -152,6 +152,8 @@ export async function refreshMobileAuth(
       client.refresh({
         ...sdkOptions,
         ...(afterCommit === undefined ? {} : { afterCommit }),
+        // 半死连接不长期占用单飞：默认 15s（调用方可传 timeoutMs / signal 覆盖）。
+        timeoutMs: sdkOptions.timeoutMs ?? DEFAULT_REFRESH_TIMEOUT_MS,
         requireRefreshToken: true,
       }),
     ...(sdkOptions.afterCommit === undefined ? {} : { afterCommit: sdkOptions.afterCommit }),
@@ -213,7 +215,7 @@ export function createMobileAuthClient(deps: MobileAuthClientDeps): MobileAuthCl
       isDegraded: () => false,
     },
     refreshTransport: {
-      async issueRefresh({ refreshToken }): Promise<AuthTokenResponseLike> {
+      async issueRefresh({ refreshToken, signal }): Promise<AuthTokenResponseLike> {
         // record 模式：没有 RT 时由传输层拒绝（旧 SDK 的 MISSING_REFRESH_TOKEN 前置检查迁到这里）。
         if (refreshToken === '') {
           throw new AuthSessionError(
@@ -226,6 +228,7 @@ export function createMobileAuthClient(deps: MobileAuthClientDeps): MobileAuthCl
           url: AuthRoutes.REFRESH,
           method: 'POST',
           data: { refreshToken },
+          ...(signal === undefined ? {} : { signal }),
           _walnut: {
             policy: { auth: 'none', sign: 'none', endSession: 'none', notify: 'none' },
           },
