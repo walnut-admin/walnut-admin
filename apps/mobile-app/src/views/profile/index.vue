@@ -5,6 +5,13 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { profileApi, sessionApi, sessionStore } from '@/api'
 import { describeMobileProfileError, profileToForm, validateMobileProfileForm } from '@/api/profile'
+import { appLock } from '@/app-lock'
+import {
+  APP_LOCK_GRACE_TEXT,
+  describeAvailability,
+  describeEnableFailure,
+} from '@/app-lock/messages'
+import { canEnableLock } from '@/app-lock/state'
 
 /**
  * 个人资料（app / admin 双域自助）：读取 / 更新 `nickName / description / age / avatar`。
@@ -26,6 +33,41 @@ const saving = ref(false)
 const error = ref('')
 const info = ref('')
 const avatarBroken = ref(false)
+
+/** 指纹解锁（L1 本机门禁）设置：开关 / 立即锁定 / 状态说明。 */
+const lockState = computed(() => appLock.state)
+const lockBusy = computed(
+  () => lockState.value.phase === 'enabling' || lockState.value.phase === 'disabling',
+)
+const lockEnabled = computed(() => lockState.value.enabled)
+const lockCanEnable = computed(() => canEnableLock(lockState.value))
+const lockBadge = computed(() =>
+  lockEnabled.value
+    ? '已开启'
+    : lockBusy.value
+      ? '处理中'
+      : lockCanEnable.value
+        ? '可开启'
+        : '不可用',
+)
+const lockMessage = ref('')
+const lockInfo = ref('')
+const lockHint = computed(() => {
+  if (lockState.value.enabled) {
+    return `已开启：冷启动或离开 App 超过 ${APP_LOCK_GRACE_TEXT}后，需要指纹解锁才能查看会话。`
+  }
+  if (lockCanEnable.value) {
+    return '开启后，每次冷启动或后台超时都会调用系统指纹验证；指纹模板不会离开系统安全区域。'
+  }
+  return describeAvailability(lockState.value.status)
+})
+/** 已支持强生物识别，但未录入指纹 / 未设安全锁屏：可跳系统设置。 */
+const lockCanOpenSettings = computed(() => {
+  const status = lockState.value.status
+  return (
+    lockState.value.initialized && status.supported && (!status.enrolled || !status.deviceSecure)
+  )
+})
 
 const avatarPreview = computed(() => {
   const value = form.value.avatar.trim()
@@ -117,8 +159,52 @@ async function saveProfile(): Promise<void> {
   }
 }
 
+async function enableBiometricLock(): Promise<void> {
+  if (lockBusy.value) return
+  lockMessage.value = ''
+  lockInfo.value = ''
+  const outcome = await appLock.enableLock()
+  if (!outcome.ok) {
+    lockMessage.value = describeEnableFailure(outcome.reason)
+    return
+  }
+  lockInfo.value = '指纹解锁已开启'
+}
+
+async function disableBiometricLock(): Promise<void> {
+  if (lockBusy.value) return
+  lockMessage.value = ''
+  lockInfo.value = ''
+  const outcome = await appLock.disableLock()
+  if (!outcome.ok) {
+    lockMessage.value = '关闭指纹解锁失败，请重试'
+    return
+  }
+  lockInfo.value = '指纹解锁已关闭'
+}
+
+async function lockNow(): Promise<void> {
+  lockMessage.value = ''
+  lockInfo.value = ''
+  await appLock.lockNow()
+}
+
+async function openBiometricSettings(): Promise<void> {
+  lockMessage.value = ''
+  lockInfo.value = ''
+  const outcome = await appLock.openEnrollmentSettings()
+  if (!outcome.ok) {
+    lockMessage.value = describeEnableFailure(outcome.reason)
+    return
+  }
+  if (outcome.opened === false) {
+    lockMessage.value = '无法打开系统设置，请手动前往「系统设置 → 安全 → 指纹」录入。'
+  }
+}
+
 onMounted(() => {
   void loadProfile()
+  void appLock.refreshStatus()
 })
 </script>
 
@@ -233,6 +319,72 @@ onMounted(() => {
           {{ saving ? '保存中…' : '保存资料' }}
         </button>
       </div>
+    </section>
+
+    <section class="card security" data-testid="app-lock-card">
+      <div class="security-head">
+        <div>
+          <h2 class="security-title">指纹解锁</h2>
+          <p class="hint">本机应用锁（Android）</p>
+        </div>
+        <span class="badge" :class="{ on: lockEnabled }" data-testid="app-lock-state">
+          {{ lockBadge }}
+        </span>
+      </div>
+
+      <p class="hint" data-testid="app-lock-hint">{{ lockHint }}</p>
+
+      <p v-if="lockMessage" class="error" role="alert" data-testid="app-lock-message">
+        {{ lockMessage }}
+      </p>
+      <p v-if="lockInfo" class="info" data-testid="app-lock-info">{{ lockInfo }}</p>
+
+      <div class="actions">
+        <button
+          v-if="lockEnabled"
+          type="button"
+          class="secondary"
+          :disabled="lockBusy"
+          data-testid="app-lock-lock-now"
+          @click="lockNow"
+        >
+          立即锁定
+        </button>
+        <button
+          v-if="lockEnabled"
+          type="button"
+          class="secondary"
+          :disabled="lockBusy"
+          data-testid="app-lock-disable"
+          @click="disableBiometricLock"
+        >
+          {{ lockBusy ? '处理中…' : '关闭指纹解锁' }}
+        </button>
+        <button
+          v-else-if="lockCanEnable"
+          type="button"
+          class="primary"
+          :disabled="lockBusy"
+          data-testid="app-lock-enable"
+          @click="enableBiometricLock"
+        >
+          {{ lockBusy ? '等待系统验证…' : '开启指纹解锁' }}
+        </button>
+        <button
+          v-else-if="lockCanOpenSettings"
+          type="button"
+          class="secondary"
+          data-testid="app-lock-open-settings"
+          @click="openBiometricSettings"
+        >
+          去系统设置录入指纹
+        </button>
+      </div>
+
+      <p class="security-note">
+        指纹解锁只保护「进入 App」这一步（本机 UX 门禁），不替代服务端认证；
+        AT/RT/sessionKey/signKey 仍在原安全存储中，不绑定生物识别。请妥善保留验证码 / 密码登录方式。
+      </p>
     </section>
   </main>
 </template>
@@ -411,5 +563,47 @@ onMounted(() => {
 .info {
   background: #0c2a38;
   color: #7dd3fc;
+}
+
+.security-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.security-title {
+  margin: 0 0 2px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.security-head .hint {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.badge {
+  flex: none;
+  padding: 4px 9px;
+  border: 1px solid #475569;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #94a3b8;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.badge.on {
+  border-color: #38bdf8;
+  background: #0c2a38;
+  color: #7dd3fc;
+}
+
+.security-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.65;
+  color: #64748b;
 }
 </style>

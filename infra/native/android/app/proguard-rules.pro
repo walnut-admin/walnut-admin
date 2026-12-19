@@ -25,3 +25,9 @@
 -keep class com.walnut.mobile.WalnutSecureStoragePlugin { *; }
 -keep class com.walnut.mobile.SecureStore { *; }
 -keep class com.walnut.mobile.SecureStoreException { *; }
+
+# 指纹解锁（app-local 插件）：Capacitor 反射调用方法；BiometricPrompt 的回调经 AndroidX 转发。
+-keep class com.walnut.mobile.WalnutBiometricPlugin { *; }
+-keep class com.walnut.mobile.BiometricVault { *; }
+-keep class com.walnut.mobile.BiometricVaultException { *; }
+-keep class com.walnut.mobile.BiometricPromptException { *; }

@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         // 必须在 super.onCreate 前注册：Bridge 在 super.onCreate 里创建。
         registerPlugin(WalnutSecureStoragePlugin.class);
+        registerPlugin(WalnutBiometricPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

@@ -122,6 +122,14 @@ export function createSessionStore(storage: KeyValueStorage) {
   let unsavedSignCredentials: SignCredentials | null = null
   let unsavedDeviceId: string | null = null
   let unsavedFingerprint: string | null = null
+  const sessionListeners = new Set<() => void>()
+
+  /** 只通知「会话出现 / 消失」的订阅者（app-lock 门禁用）；不暴露 session 内容。 */
+  function notifySessionChange(): void {
+    for (const listener of Array.from(sessionListeners)) {
+      listener()
+    }
+  }
 
   function readJson(key: string): unknown {
     const raw = storage.getItem(key)
@@ -146,11 +154,13 @@ export function createSessionStore(storage: KeyValueStorage) {
   function setSession(session: StoredAuthSession): void {
     const persisted = storage.setItem(SESSION_STORAGE_KEYS.SESSION, JSON.stringify(session))
     unsavedSession = persisted ? null : session
+    notifySessionChange()
   }
 
   function clearSession(): void {
     unsavedSession = null
     storage.removeItem(SESSION_STORAGE_KEYS.SESSION)
+    notifySessionChange()
   }
 
   function getDeviceId(): string {
@@ -232,6 +242,16 @@ export function createSessionStore(storage: KeyValueStorage) {
     /** 等待底层异步存储（安全存储）把排队中的写落盘；同步实现为 no-op。 */
     async flush(): Promise<void> {
       await storage.flush?.()
+    },
+    /**
+     * 订阅会话出现 / 消失（不暴露内容）。app-lock 用它感知「登出 / 401 清态 / 新登录」；
+     * 回调可能在一次 `applyAuthResponse(login)` 中先收到 false（清旧会话）再收到 true（写新会话）。
+     */
+    subscribe(listener: () => void): () => void {
+      sessionListeners.add(listener)
+      return () => {
+        sessionListeners.delete(listener)
+      }
     },
   }
 }

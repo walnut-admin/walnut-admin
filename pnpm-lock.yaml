@@ -204,6 +204,9 @@ catalogs:
     '@capacitor/android':
       specifier: 9.0.0
       version: 9.0.0
+    '@capacitor/app':
+      specifier: 9.0.0
+      version: 9.0.0
     '@capacitor/camera':
       specifier: 9.0.0
       version: 9.0.0
@@ -1593,6 +1596,9 @@ importers:
   apps/mobile-app:
     dependencies:
       '@capacitor/android':
+        specifier: 'catalog:'
+        version: 9.0.0(@capacitor/core@9.0.0)
+      '@capacitor/app':
         specifier: 'catalog:'
         version: 9.0.0(@capacitor/core@9.0.0)
       '@capacitor/camera':
@@ -4274,6 +4280,11 @@ packages:
     resolution: {integrity: sha512-Utw6UPfVUytTRgcaN7ijBci8YJGLqQnzpvfYIvmSwjm/3h4i9AHoUNlae+rlCoDbgXfVTYpoCkH9Z+hthLZDmQ==}
     peerDependencies:
       '@capacitor/core': ^9.0.0
+
+  '@capacitor/app@9.0.0':
+    resolution: {integrity: sha512-rMOPGU3PlRyq5Wv3PH6zrHSYKKbkFnTqR+4Zsxw9FCerpYZtt6Uw8LL57R6e+YIrMWYR74xcCLYJGIGMIC7o0w==}
+    peerDependencies:
+      '@capacitor/core': '>=9.0.0-beta.0'
 
   '@capacitor/camera@9.0.0':
     resolution: {integrity: sha512-Q4kC52z28+6GUTOc8UgM4gcCWvHnFNYRgeta2HbTbUvVO6DguRYhSK95n5EL7g83gKvgYHQzGYJPodckFLBfcg==}
@@ -19903,6 +19914,10 @@ snapshots:
   '@cap.js/server@4.0.5': {}
 
   '@capacitor/android@9.0.0(@capacitor/core@9.0.0)':
+    dependencies:
+      '@capacitor/core': 9.0.0
+
+  '@capacitor/app@9.0.0(@capacitor/core@9.0.0)':
     dependencies:
       '@capacitor/core': 9.0.0
 
