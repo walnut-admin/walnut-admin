@@ -17,6 +17,19 @@ import { resolvePostLoginMfaDecision } from '@/views/login/login-flow'
 export const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/login' },
   { path: '/login', name: 'login', component: LoginView },
+  {
+    // 40118（账号锁定）：请求层 onAccountLocked → replace 进入；只读本地服务端文案 + 返回登录。
+    path: '/account-locked',
+    name: 'account-locked',
+    component: () => import('@/views/account-locked/index.vue'),
+  },
+  {
+    // 40119（敏感操作 step-up）：StepUpPort push 进入；用户确认后重放原请求一次。
+    // 与登录 MFA（40114/40115）不共用页面 / 流程。
+    path: '/step-up',
+    name: 'step-up',
+    component: () => import('@/views/step-up/index.vue'),
+  },
   { path: '/home', name: 'home', component: HomeView },
   {
     path: '/profile',
