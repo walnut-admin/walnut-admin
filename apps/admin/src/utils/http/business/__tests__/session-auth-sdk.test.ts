@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => {
   const state = {
     accessToken: '',
     sessionKey: '',
-    sessionDataKey: '',
+    exportKey: '',
     signAesKey: 'aes-device-1',
     userName: 'admin',
     deviceId: 'd1_test',
@@ -38,11 +38,11 @@ const mocks = vi.hoisted(() => {
     setSessionKey: vi.fn((value: string) => {
       state.sessionKey = value
     }),
-    clearSessionDataKey: vi.fn(() => {
-      state.sessionDataKey = ''
+    clearExportKey: vi.fn(() => {
+      state.exportKey = ''
     }),
-    setSessionDataKey: vi.fn((value: string) => {
-      state.sessionDataKey = value
+    setExportKey: vi.fn((value: string) => {
+      state.exportKey = value
     }),
     clearTokens: vi.fn(() => {
       state.accessToken = ''
@@ -73,13 +73,13 @@ vi.mock('@/store/modules/app/app-security', () => ({
     get getSessionKey() {
       return mocks.state.sessionKey
     },
-    get getSessionDataKey() {
-      return mocks.state.sessionDataKey
+    get getExportKey() {
+      return mocks.state.exportKey
     },
     setSessionKey: mocks.setSessionKey,
     clearSessionKey: mocks.clearSessionKey,
-    setSessionDataKey: mocks.setSessionDataKey,
-    clearSessionDataKey: mocks.clearSessionDataKey,
+    setExportKey: mocks.setExportKey,
+    clearExportKey: mocks.clearExportKey,
     touchSessionKey: mocks.touchSessionKey,
     clearSignAesKey: mocks.clearSignAesKey,
   }),
@@ -333,7 +333,7 @@ describe('admin auth-sdk 会话接入', () => {
 
   it('clearSession：SDK 清本地凭据 → 旧 Signout(false) 收尾；设备级 AES 材料保留', async () => {
     const token = makeAccessToken()
-    mocks.state.sessionDataKey = 'export-key-session'
+    mocks.state.exportKey = 'export-key-session'
     await getAdminAuthClient().commitAuthResponse(
       { accessToken: token, sessionKey: 'sk-login' },
       { mode: 'login' },
@@ -345,8 +345,8 @@ describe('admin auth-sdk 会话接入', () => {
     expect(mocks.state.accessToken).toBe('')
     expect(mocks.state.sessionKey).toBe('')
     // 会话加密 key（内存态）随会话一起清；设备级 AES 材料保留
-    expect(mocks.state.sessionDataKey).toBe('')
-    expect(mocks.clearSessionDataKey).toHaveBeenCalled()
+    expect(mocks.state.exportKey).toBe('')
+    expect(mocks.clearExportKey).toHaveBeenCalled()
     expect(mocks.signout).toHaveBeenCalledWith(false)
     expect(mocks.clearSignAesKey).not.toHaveBeenCalled()
     expect(mocks.state.signAesKey).toBe('aes-device-1')

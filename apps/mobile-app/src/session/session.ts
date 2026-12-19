@@ -2,6 +2,7 @@ import type { IWalnutAdminClientType, IWalnutAdminRealm } from '@walnut/contract
 import type { KeyValueStorage } from './storage'
 import { AuthSessionError } from '@walnut/auth-sdk'
 import { Realm } from '@walnut/contract'
+import { generateExportKey } from '@walnut/sign-sdk'
 import { getMobileAuthClientForStore } from './auth-client'
 import { MobileSessionError } from './errors'
 import { decodeAccessTokenPayload } from './jwt'
@@ -32,8 +33,6 @@ export interface AuthTokenResponseLike {
   accessToken?: string
   refreshToken?: string
   sessionKey?: string
-  /** 所有登录方式（含 OPAQUE）统一由服务端登录响应下发的 per-session 加密 key。 */
-  sessionDataKey?: string
   clientType?: string
 }
 
@@ -50,10 +49,11 @@ export const SESSION_STORAGE_KEYS = {
   DEVICE_ID: 'WALNUT_MOBILE_APP_DEVICE_ID',
   SIGN_CREDENTIALS: 'WALNUT_MOBILE_APP_SIGN_KEY',
   /**
-   * 登录时下发 / 派生的 per-session 会话加密 key（与 AT/RT/sessionKey 分键；进安全存储）。
-   * 只在登录响应 / OPAQUE 派生时写入；refresh / MFA 不重发，保留原值；登出 / 清会话即删。
+   * 客户端加密根 `exportKey`（64B base64url；与 AT/RT/sessionKey 分键；进安全存储）。
+   * 登录时确定（OPAQUE 用 finishOpaqueLogin().exportKey；其他登录本地 CSPRNG 生成）；
+   * refresh / MFA 保留原值；登出 / 清会话即删。
    */
-  SESSION_DATA_KEY: 'WALNUT_MOBILE_APP_SESSION_DATA_KEY',
+  EXPORT_KEY: 'WALNUT_MOBILE_APP_EXPORT_KEY',
   FINGERPRINT: 'WALNUT_MOBILE_APP_FINGERPRINT',
 } as const
 
@@ -117,7 +117,7 @@ export function isSignCredentialsUsable(
  */
 export function createSessionStore(storage: KeyValueStorage) {
   let unsavedSession: StoredAuthSession | null = null
-  let unsavedSessionDataKey: string | null = null
+  let unsavedExportKey: string | null = null
   let unsavedSignCredentials: SignCredentials | null = null
   let unsavedDeviceId: string | null = null
   let unsavedFingerprint: string | null = null
@@ -158,30 +158,30 @@ export function createSessionStore(storage: KeyValueStorage) {
 
   function clearSession(): void {
     unsavedSession = null
-    unsavedSessionDataKey = null
+    unsavedExportKey = null
     storage.removeItem(SESSION_STORAGE_KEYS.SESSION)
-    storage.removeItem(SESSION_STORAGE_KEYS.SESSION_DATA_KEY)
+    storage.removeItem(SESSION_STORAGE_KEYS.EXPORT_KEY)
     notifySessionChange()
   }
 
   /** 会话加密 key（base64url）；未登录 / 旧响应 / 已清理时为空串。只从安全存储 / 内存读。 */
-  function getSessionDataKey(): string {
-    if (unsavedSessionDataKey !== null) {
-      return unsavedSessionDataKey
+  function getExportKey(): string {
+    if (unsavedExportKey !== null) {
+      return unsavedExportKey
     }
-    const raw = storage.getItem(SESSION_STORAGE_KEYS.SESSION_DATA_KEY)
+    const raw = storage.getItem(SESSION_STORAGE_KEYS.EXPORT_KEY)
     return raw && raw.length > 0 ? raw : ''
   }
 
   /** 登录时写入会话加密 key（空值 = 清除）；不参与会话存在性判断（仍以 SESSION 为准）。 */
-  function setSessionDataKey(value: string): void {
+  function setExportKey(value: string): void {
     if (!value) {
-      unsavedSessionDataKey = null
-      storage.removeItem(SESSION_STORAGE_KEYS.SESSION_DATA_KEY)
+      unsavedExportKey = null
+      storage.removeItem(SESSION_STORAGE_KEYS.EXPORT_KEY)
       return
     }
-    const persisted = storage.setItem(SESSION_STORAGE_KEYS.SESSION_DATA_KEY, value)
-    unsavedSessionDataKey = persisted ? null : value
+    const persisted = storage.setItem(SESSION_STORAGE_KEYS.EXPORT_KEY, value)
+    unsavedExportKey = persisted ? null : value
   }
 
   function getDeviceId(): string {
@@ -246,8 +246,8 @@ export function createSessionStore(storage: KeyValueStorage) {
     getSession,
     setSession,
     clearSession,
-    getSessionDataKey,
-    setSessionDataKey,
+    getExportKey,
+    setExportKey,
     getDeviceId,
     setDeviceId,
     getSignCredentials,
@@ -294,6 +294,11 @@ export async function applyAuthResponse(
     requireRefreshToken?: boolean
     requireSessionKey?: boolean
     mode?: 'login' | 'refresh'
+    /**
+     * OPAQUE 登录：客户端 `finishOpaqueLogin().exportKey`（client-only，不经服务端）。
+     * 其他登录方式不传 → 登录成功后本地 CSPRNG 生成；两种来源写入同一 exportKey 槽。
+     */
+    exportKey?: string
   } = {},
 ): Promise<StoredAuthSession> {
   const client = getMobileAuthClientForStore(store, expected.clientType)
@@ -323,11 +328,11 @@ export async function applyAuthResponse(
     )
   }
 
-  // 会话加密 key（与签名 sessionKey 用途分离）：只存安全存储 / 内存，不进日志。
-  // 所有登录方式（含 OPAQUE）统一取服务端 `sessionDataKey`（独立随机 per-session key）。
-  // refresh / rotate 响应无该字段 → 保留同会话已有值（不重发）。
-  if (typeof payload.sessionDataKey === 'string' && payload.sessionDataKey !== '') {
-    store.setSessionDataKey(payload.sessionDataKey)
+  // 客户端加密根 exportKey（与签名 sessionKey 分离）：只存安全存储 / 内存，不进日志。
+  // 登录：OPAQUE 传 options.exportKey；其他登录未传 → 本地 CSPRNG 生成 64B（同一路径、不发送服务端）。
+  // refresh / rotate：不重新生成 → 保留当前值（不重发）。
+  if ((options.mode ?? 'refresh') === 'login') {
+    store.setExportKey(options.exportKey ?? generateExportKey())
   }
 
   return session

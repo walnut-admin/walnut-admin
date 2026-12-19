@@ -1,7 +1,7 @@
 import { AuthSessionError } from '@walnut/auth-sdk'
 import { ClientType } from '@walnut/contract'
 import { getMiniAppAuthClient } from '@/http/business/auth-client'
-import { getSessionDataKey, setSessionDataKey } from '@/utils/session-data-key'
+import { createLocalExportKey, getExportKey, setExportKey } from '@/utils/export-key'
 import { decodeAccessTokenPayload, getAuthSession, setSignCredentials } from './auth-token'
 
 /**
@@ -19,8 +19,6 @@ import { decodeAccessTokenPayload, getAuthSession, setSignCredentials } from './
 export interface AuthTokenPayloadLike {
   accessToken?: string
   sessionKey?: string
-  /** 所有登录方式（含 OPAQUE）统一由服务端登录响应下发的 per-session 加密 key。 */
-  sessionDataKey?: string
   refreshToken?: string
   clientType?: string
   signKey?: string
@@ -33,8 +31,8 @@ export interface AppLoginResult {
   accessToken: string
   sessionKey: string
   userName: string
-  /** 当前会话的加密 key（base64url）；无（旧服务端 / 非登录轮换且尚无）时省略。 */
-  sessionDataKey?: string
+  /** 当前会话的客户端加密根（64B base64url）；未登录 / 尚无时省略。 */
+  exportKey?: string
 }
 
 export type AppSessionErrorCode = 'CLIENT_MISMATCH' | 'INVALID_TOKEN_PAYLOAD' | 'UNKNOWN'
@@ -64,6 +62,11 @@ export interface ApplyAuthTokenPayloadOptions {
    * MFA 轮换会换锁旧 RT，必须传 true：响应缺 RT 时 fail-closed，不能保留已撤销的旧 RT。
    */
   requireRefreshToken?: boolean
+  /**
+   * OPAQUE 登录：客户端 `finishOpaqueLogin().exportKey`（client-only，不经服务端）。
+   * 其他登录方式不传 → 登录成功后本地 CSPRNG 生成；两种来源写入同一 `exportKey` 状态。
+   */
+  exportKey?: string
 }
 
 function toMiniAppAuthError(error: unknown): unknown {
@@ -119,20 +122,19 @@ export async function applyAuthTokenPayload(
   const stored = getAuthSession()
   const credentials = client.getCredentials()
 
-  // 会话加密 key（与签名 sessionKey 用途分离）：只存内存模块态，不写 storage / 日志。
-  // - 登录：所有登录方式（含 OPAQUE）统一取服务端登录响应的 `sessionDataKey` → 写入 / 覆盖；
-  // - MFA / 刷新等 rotate：不传 / 响应无该字段 → 保留同会话已有值（refresh / rotate 不重发）。
-  const issuedExportKey = payload.sessionDataKey
-  if (typeof issuedExportKey === 'string' && issuedExportKey !== '') {
-    setSessionDataKey(issuedExportKey)
+  // 客户端加密根 exportKey（与签名 sessionKey 分离）：只存内存、不写 storage / 日志。
+  // 登录：OPAQUE 传 options.exportKey；其他登录未传 → 本地 CSPRNG 生成 64B（同一路径、不发送服务端）。
+  // MFA / 刷新等 rotate：不重新生成 → 保留当前值（refresh / rotate 不重发）。
+  if (mode === 'login') {
+    setExportKey(options.exportKey ?? (await createLocalExportKey()))
   }
 
-  const sessionDataKey = getSessionDataKey()
+  const issuedExportKey = getExportKey()
   return {
     accessToken: credentials.accessToken,
     sessionKey: stored?.sessionKey ?? credentials.sessionKey,
     userName: stored?.userName ?? userName,
-    ...(sessionDataKey === '' ? {} : { sessionDataKey }),
+    ...(issuedExportKey === '' ? {} : { exportKey: issuedExportKey }),
   }
 }
 

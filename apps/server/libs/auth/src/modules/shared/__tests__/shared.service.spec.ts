@@ -575,26 +575,22 @@ describe('authSharedService.generateAuthTokens：日志隐私', () => {
 })
 
 /**
- * 认证后「会话加密 key」（`sessionDataKey`）：
- * - **所有登录方式（含 OPAQUE）统一**：服务端签发独立随机 32B per-session key（与签名根
- *   authSessionKey 用途分离）；服务端可见（不是对服务端的 E2E 密钥）。
- * - 所有登录方式（含 OPAQUE）统一由服务端生成本字段；无 OPAQUE 专用分支。
- * 只在登录签发；refresh / MFA 轮换走 `AuthTokenRotationDTO`，不带该字段。
+ * 客户端加密根 `exportKey` **不由服务端签发**：`generateAuthTokens` 对任何登录方式都不得生成 /
+ * 返回 `exportKey`（或旧名 `sessionDataKey`）—— OPAQUE 用客户端 `finishOpaqueLogin().exportKey`，
+ * 其他登录方式登录成功后由客户端本地 CSPRNG 生成；服务端只保留签名根 `authSessionKey`。
  */
-describe('authSharedService.generateAuthTokens：sessionDataKey（会话加密 key）', () => {
-  it('非 OPAQUE 登录（未传 sessionKey）→ 随机 32B base64url，独立于签名 sessionKey 且每次不同', async () => {
+describe('authSharedService.generateAuthTokens：不签发 exportKey（客户端本地获取）', () => {
+  it('非 OPAQUE 登录（未传 sessionKey）→ 结果不含 exportKey / sessionDataKey', async () => {
     const mocks = makeService()
 
-    const first = await mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM)
-    const second = await mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM)
+    const result = await mocks.service.generateAuthTokens(PAYLOAD as never, DEVICE_ID, EM)
 
-    expect(first.sessionDataKey).toMatch(/^[\w-]{43}$/)
-    expect(Buffer.from(first.sessionDataKey ?? '', 'base64url')).toHaveLength(32)
-    expect(first.sessionDataKey).not.toBe(first.authSessionKey)
-    expect(second.sessionDataKey).not.toBe(first.sessionDataKey)
+    expect('exportKey' in result).toBe(false)
+    expect('sessionDataKey' in result).toBe(false)
+    expect('sessionExportKey' in result).toBe(false)
   })
 
-  it('opaque 登录（显式传 OPAQUE sessionKey）→ 同样返回独立随机 sessionDataKey（与会话共享 key 不同）', async () => {
+  it('opaque 登录（显式传 OPAQUE sessionKey）→ 同样不返回 exportKey（客户端用 exportKey；服务端不可知）', async () => {
     const mocks = makeService()
 
     const result = await mocks.service.generateAuthTokens(
@@ -611,9 +607,8 @@ describe('authSharedService.generateAuthTokens：sessionDataKey（会话加密 k
       'opaque-shared-session-key',
       expect.any(Object),
     )
-    expect(result.sessionDataKey).toMatch(/^[\w-]{43}$/)
-    expect(Buffer.from(result.sessionDataKey ?? '', 'base64url')).toHaveLength(32)
-    // 独立于 OPAQUE 共享 sessionKey（后者 base64 后是 32B 字节的 base64；不同编码/不同来源）
-    expect(result.sessionDataKey).not.toBe(result.authSessionKey)
+    expect('exportKey' in result).toBe(false)
+    expect('sessionDataKey' in result).toBe(false)
+    expect(result.authSessionKey).toBe(Buffer.from('session-key').toString('base64'))
   })
 })

@@ -293,9 +293,6 @@ export class DeviceController {
       state: 'CLAIMED',
       accessToken: result.accessToken,
       sessionKey: result.sessionKey,
-      ...(result.sessionDataKey === undefined
-        ? {}
-        : { sessionDataKey: result.sessionDataKey }),
       clientType: result.clientType,
     })
   }

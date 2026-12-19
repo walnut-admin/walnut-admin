@@ -15,6 +15,18 @@ export type {
 } from './browser-session'
 
 export {
+  bytesToBase64Url,
+  deriveExportKeySubkey,
+  EXPORT_KEY_BYTES,
+  EXPORT_KEY_LENGTH,
+  EXPORT_KEY_SUBKEY_BYTES,
+  EXPORT_KEY_SUBKEY_LENGTH,
+  generateExportKey,
+  isExportKey,
+} from './export-key'
+export type { ExportKeyRandomSource, ExportKeySubkeyContext } from './export-key'
+
+export {
   hmacSha256Bytes,
   hmacSha256Hex,
   sha256Bytes,
@@ -70,8 +82,6 @@ export { generateNonce, generateSignNonce, isValidSignNonce, SIGN_NONCE_PATTERN 
 
 export { buildRequestRaw, createRequestSigner } from './request-signer'
 export type { RequestSignerOptions } from './request-signer'
-
-export { bytesToBase64Url, isSessionDataKey, SESSION_DATA_KEY_BYTES, SESSION_DATA_KEY_LENGTH } from './session-key'
 
 /**
  * `@walnut/sign-sdk` 包入口（对外公共 API）。

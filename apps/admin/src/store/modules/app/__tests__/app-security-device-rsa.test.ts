@@ -298,18 +298,20 @@ describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径
   })
 })
 
-describe('sessionDataKey（会话加密 key：只内存态，与签名 sessionKey 用途分离）', () => {
-  it('set / get；clearSessionDataKey 只清它、不动签名 sessionKey / AES 材料', () => {
+describe('exportKey（客户端加密根：只内存态，与签名 sessionKey 用途分离）', () => {
+  const EXPORT_KEY = 'A'.repeat(86)
+
+  it('set / get；clearExportKey 只清它、不动签名 sessionKey / AES 材料', () => {
     const store = useAppStoreSecurity()
     const aesBefore = store.getSignAesSecretKey
     store.setSessionKey('signing-session-key')
-    store.setSessionDataKey('session-data-key')
+    store.setExportKey(EXPORT_KEY)
 
-    expect(store.getSessionDataKey).toBe('session-data-key')
+    expect(store.getExportKey).toBe(EXPORT_KEY)
     expect(store.getSessionKey).toBe('signing-session-key')
 
-    store.clearSessionDataKey()
-    expect(store.getSessionDataKey).toBe('')
+    store.clearExportKey()
+    expect(store.getExportKey).toBe('')
     // 签名根密钥不被会话加密 key 的清理误伤（两者用途分离）
     expect(store.getSessionKey).toBe('signing-session-key')
     expect(store.getSignAesSecretKey).toBe(aesBefore)
@@ -320,10 +322,10 @@ describe('sessionDataKey（会话加密 key：只内存态，与签名 sessionKe
 
   it('不写入 sessionStorage / localStorage（只活内存）', () => {
     const store = useAppStoreSecurity()
-    store.setSessionDataKey('session-data-key-memory-only')
+    store.setExportKey(EXPORT_KEY)
 
-    expect(JSON.stringify({ ...sessionStorage })).not.toContain('session-data-key-memory-only')
-    expect(JSON.stringify({ ...localStorage })).not.toContain('session-data-key-memory-only')
-    expect(store.getSessionDataKey).toBe('session-data-key-memory-only')
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain(EXPORT_KEY)
+    expect(JSON.stringify({ ...localStorage })).not.toContain(EXPORT_KEY)
+    expect(store.getExportKey).toBe(EXPORT_KEY)
   })
 })

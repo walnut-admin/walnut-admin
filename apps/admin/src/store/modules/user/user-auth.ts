@@ -57,6 +57,7 @@ import {
   getAccessTokenValue,
   hydrateAccessTokenStorage,
 } from '@/store/modules/user/access-token'
+import { commitAdminLoginExportKey } from '@/store/modules/user/login-export-key'
 import { executeRoleModeSwitch, executeRoleSwitch } from '@/store/modules/user/role-switch'
 import { publishSignout } from '@/store/modules/user/session-key-sync'
 import { clearSessionMarker } from '@/store/modules/user/session-marker'
@@ -276,7 +277,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
      * 会话建立先交 `@walnut/auth-sdk` 提交（校验 ct / 合并记录 / version++ / login 清旧会话）；
      * 持久化端口把 AT 写回内存、sessionKey 写回 sessionStorage、置 `HAS_SESSION` 并广播。
      */
-    async ExecuteCoreFnAfterAuth(at: string, sessionKey?: string, sessionDataKey?: string) {
+    async ExecuteCoreFnAfterAuth(at: string, sessionKey?: string, exportKey?: string) {
       const userStoreProfile = useAppStoreUserProfile()
       const appStoreMenu = useAppStoreMenu()
 
@@ -291,12 +292,10 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
         { mode: sessionKeyIssued ? 'login' : 'rotate' },
       )
 
-      // 会话加密 key（与签名 sessionKey 分离）：只存内存、不写 storage / 日志；登录统一传服务端
-      // `sessionDataKey`（含 OPAQUE；所有登录方式服务端统一生成）。rotate 不传 → 保留同会话值；
-      // 登出 / 清会话由 auth-client.clearSession 清空。
-      if (typeof sessionDataKey === 'string' && sessionDataKey !== '') {
-        useAppStoreSecurity().setSessionDataKey(sessionDataKey)
-      }
+      // 客户端加密根 exportKey（与签名 sessionKey 分离）：只存内存、不写 storage / 日志。
+      // 登录时确定：OPAQUE 传 finishOpaqueLogin().exportKey；其余登录方式未传 → 本地 CSPRNG 生成
+      // （同一状态/消费路径；不发送服务端）。rotate 不重新生成 → 保留当前值；登出清空。
+      commitAdminLoginExportKey(sessionKeyIssued, exportKey)
 
       // 账号切换（旧会话主体存在且与新 AT 不同）：登录前的深链待处理票 / 去重表
       // 属于上一个账号边界，不能带入新主体；首次登录（无旧主体）保留待处理票供接续。
@@ -348,7 +347,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       const res = await verifyWithOTPAPI(payload)
 
       // execute core fn
-      await this.ExecuteCoreFnAfterAuth(res.accessToken, res.sessionKey, res.sessionDataKey)
+      await this.ExecuteCoreFnAfterAuth(res.accessToken, res.sessionKey)
     },
 
     /**
@@ -358,7 +357,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       const res = await verifyWithOTPAPI(payload)
 
       // execute core fn
-      await this.ExecuteCoreFnAfterAuth(res.accessToken, res.sessionKey, res.sessionDataKey)
+      await this.ExecuteCoreFnAfterAuth(res.accessToken, res.sessionKey)
     },
 
     /**
@@ -371,7 +370,7 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
       })
 
       // execute core fn
-      await this.ExecuteCoreFnAfterAuth(res.accessToken, res.sessionKey, res.sessionDataKey)
+      await this.ExecuteCoreFnAfterAuth(res.accessToken, res.sessionKey)
     },
 
     /**
@@ -423,8 +422,9 @@ const useAppStoreUserAuthInside = defineStore(StoreKeys.USER_AUTH, {
         else this.setRemember(undefined)
 
         // execute core fn
-        // 所有登录方式统一消费服务端返回的 `sessionDataKey`（与签名 sessionKey 分离；server-visible，非 E2E）。
-        await this.ExecuteCoreFnAfterAuth(res.accessToken, res.sessionKey, res.sessionDataKey)
+        // OPAQUE 复用客户端 `finishOpaqueLogin().exportKey`（client-only，不发送服务端）；其他登录
+        // 方式不传 → ExecuteCoreFnAfterAuth 内本地生成，同一 exportKey 状态 / 消费路径。
+        await this.ExecuteCoreFnAfterAuth(res.accessToken, res.sessionKey, loginResult.exportKey)
       } catch (error: any) {
         console.error('Login failed:', error)
       }

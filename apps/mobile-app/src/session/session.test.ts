@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+import { isExportKey } from '@walnut/sign-sdk'
 import { describe, expect, it, vi } from 'vitest'
 import { accessTokenFor, makeJwt, TEST_NOW } from '@/http/__tests__/test-utils'
 import {
@@ -424,8 +425,8 @@ describe('会话 realm 驱动的能力', () => {
   })
 })
 
-describe('sessionDataKey（会话加密 key：安全存储槽，与 AT/RT/sessionKey 分键）', () => {
-  const EXPORT_KEY = Buffer.from(new Uint8Array(32).fill(5)).toString('base64url')
+describe('exportKey（客户端加密根：安全存储槽，与 AT/RT/sessionKey 分键）', () => {
+  const EXPORT_KEY = Buffer.from(new Uint8Array(64).fill(5)).toString('base64url')
 
   it('设置 → 重新打开可读；clearSession / clearAuthSession 清除', () => {
     const storage = createMemoryStorage()
@@ -436,19 +437,19 @@ describe('sessionDataKey（会话加密 key：安全存储槽，与 AT/RT/sessio
       sessionKey: 'sk',
       userName: 'alice',
     })
-    store.setSessionDataKey(EXPORT_KEY)
+    store.setExportKey(EXPORT_KEY)
 
     const reopened = createSessionStore(storage)
-    expect(reopened.getSessionDataKey()).toBe(EXPORT_KEY)
+    expect(reopened.getExportKey()).toBe(EXPORT_KEY)
     // 会话记录本身不混入派生 key
     expect(JSON.stringify(reopened.getSession())).not.toContain(EXPORT_KEY)
 
     reopened.clearAuthSession()
-    expect(reopened.getSessionDataKey()).toBe('')
-    expect(createSessionStore(storage).getSessionDataKey()).toBe('')
+    expect(reopened.getExportKey()).toBe('')
+    expect(createSessionStore(storage).getExportKey()).toBe('')
   })
 
-  it('applyAuthResponse(login) 写服务端 sessionDataKey；refresh 无字段时保留；新 login 无字段清空', async () => {
+  it('applyAuthResponse(login)：OPAQUE 传 options.exportKey 原样写入；refresh 保留；新 login 未传 → 本地 CSPRNG 生成', async () => {
     const store = createSessionStore(createMemoryStorage())
     const at1 = accessTokenFor({ clientType: 'mobile-app', realm: 'app' })
     const at2 = accessTokenFor({ clientType: 'mobile-app', realm: 'app' })
@@ -456,11 +457,11 @@ describe('sessionDataKey（会话加密 key：安全存储槽，与 AT/RT/sessio
 
     await applyAuthResponse(
       store,
-      { accessToken: at1, refreshToken: 'rt-1', sessionKey: 'sk-1', sessionDataKey: EXPORT_KEY },
+      { accessToken: at1, refreshToken: 'rt-1', sessionKey: 'sk-1' },
       MOBILE_APP_IDENTITY,
-      { mode: 'login', requireRefreshToken: true, requireSessionKey: true },
+      { mode: 'login', requireRefreshToken: true, requireSessionKey: true, exportKey: EXPORT_KEY },
     )
-    expect(store.getSessionDataKey()).toBe(EXPORT_KEY)
+    expect(store.getExportKey()).toBe(EXPORT_KEY)
 
     await applyAuthResponse(
       store,
@@ -468,7 +469,7 @@ describe('sessionDataKey（会话加密 key：安全存储槽，与 AT/RT/sessio
       MOBILE_APP_IDENTITY,
       { mode: 'refresh', requireRefreshToken: true },
     )
-    expect(store.getSessionDataKey()).toBe(EXPORT_KEY)
+    expect(store.getExportKey()).toBe(EXPORT_KEY)
 
     await applyAuthResponse(
       store,
@@ -476,6 +477,9 @@ describe('sessionDataKey（会话加密 key：安全存储槽，与 AT/RT/sessio
       MOBILE_APP_IDENTITY,
       { mode: 'login', requireRefreshToken: true, requireSessionKey: true },
     )
-    expect(store.getSessionDataKey()).toBe('')
+    const generated = store.getExportKey()
+    expect(isExportKey(generated)).toBe(true)
+    expect(generated).toHaveLength(86)
+    expect(generated).not.toBe(EXPORT_KEY)
   })
 })

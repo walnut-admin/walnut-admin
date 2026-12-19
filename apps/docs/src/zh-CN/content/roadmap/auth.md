@@ -296,28 +296,51 @@
 - **量级与排期**：C1 约 2–4 人日（含跨端决策矩阵、三端回归）；C2 约 3–5 天起（先一端试点，admin 可后接）；
   C3 只在触发条件成立时立项。**不追求三端一次性统一**，每端替换独立可回滚。
 
-### 2.9 S · 认证后会话数据密钥（`sessionDataKey`；2026-12-19 Round6 已落地）
+### 2.9 S · 客户端导出加密根 `exportKey`（2026-12-19 Round6 最终口径；本地 commit）
 
-**用户拍板**：所有认证方式在认证完成后返回**同一把**专属于当前 session 的数据密钥，用于会话内加密 / 派生；字段、语义、四端一致；**不保留 OPAQUE 专用的 exportKey 字段/分支，也不设“未来真 E2E”特殊路线**。
+**用户最终拍板**：**所有认证方式的 `exportKey` 都在客户端侧获得，服务端不签发 / 不返回 / 不参与**。
+OPAQUE 复用客户端 `finishOpaqueLogin().exportKey`；其他认证方式（OTP / Google / GitHub / Gitee / 微信 /
+QR exchange / 桌面 device claim）认证成功后由客户端本地 CSPRNG 生成随机 64B。所有 HTTP 登录响应 /
+SSE **不含** `exportKey`（也不含旧名 `sessionDataKey` / `sessionExportKey`）；登录后四端统一为同一个
+`exportKey` 字段（64B base64url / 86 字符），同一消费 / 派生路径，**不按登录方式分支**。
 
 **三个 key 的唯一语义（不要混用）**：
 
-- `sessionKey`（已有，不改）：会话**签名**根密钥；OPAQUE 为协议双方共享，其他登录服务端生成；服务端知道；refresh 不重发；用于既有签名派��。
-- `sessionDataKey`（新增；登录响应统一字段，base64url 32B）：服务端为**所有登录方式（含 OPAQUE）**生成独立随机 per-session data key；**服务端可见，不是对服务端的 E2E**；只在登录响应出现，refresh / MFA / TOTP / WebAuthn 轮换不重发；不落库、不写日志；**不能当持久本地存储 KEK 根**（下次登录变）。
-- OPAQUE 库内部计算的 `exportKey`：属于 OPAQUE 协议实现细节（client-only、账号+口令稳定）；**walnut 的登录响应、contract、密钥体系不使用、不暴露它**，不做 OPAQUE 特殊分支。
+- `sessionKey`（已有，不改）：会话**签名**根密钥；OPAQUE 为协议双方共享，其他登录服务端生成；服务端知道；
+  refresh 不重发；用于既有签名 / signKey 派生。
+- `exportKey`（客户端加密根；64B base64url）：OPAQUE = 客户端 `finishOpaqueLogin().exportKey`（client-only、
+  账号 + 口令稳定）；其他登录方式 = 登录成功后本地 CSPRNG 生成（per-session 随机）；**不发送服务端、不落库、
+  不写日志**；仅存客户端内存（mobile 进 Keystore 独立槽）；refresh / MFA / rotate 保留当前值，登出 / 清会话清空。
+- 不存在服务端签发的 `exportKey` / `sessionDataKey` 字段；服务端只保留 `sessionKey`。
 
-**已实现（Round6，本地 commit）**：
+**通用 helper（`@walnut/sign-sdk`，无 OPAQUE 特化）**：
 
-- `AuthSuccessDTO.sessionDataKey?: string`：所有登录方式统一由 `generateAuthTokens` 生成；OPAQUE 统一端点 + 旧别名、OTP、Google、GitHub/Gitee SSE、微信、QR exchange、桌面 device claim 全部返回；`sessionKey` 及签名派生零改动。
-- 四端统一消费并清理：admin `app-security` 内存态 + `ExecuteCoreFnAfterAuth` 第三参；miniapp 内存 `getSessionDataKey()`；mobile Keystore 独立槽；登出/清会话清空；refresh/rotate 保留；不写 storage/cookie/日志。
-- 字段语义/命名以本条为准：不再使用 `sessionExportKey` 或 OPAQUE 自算作为登录字段。
+- `EXPORT_KEY_BYTES = 64`、`EXPORT_KEY_LENGTH = 86`、`isExportKey(value)`（86 字符 / 64B base64url 校验）、
+  `generateExportKey()`（CSPRNG 64B → base64url；不回落 `Math.random`，CSPRNG 不可用 fail-closed；miniapp
+  可注入 `wx.getRandomValues` 随机池源）。
+- `deriveExportKeySubkey(exportKey, { purpose, sessionId?, realm?, userId?, deviceId? })`：通用 HKDF-SHA256
+  （`ikm=decode(exportKey)`；`salt="walnut:export-key:"+realm+":"+userId+":"+deviceId`；
+  `info="walnut:export-key-subkey:v1:"+purpose+":"+sessionId`；32B base64url）。会话内子密钥传 `sessionId`；
+  未来本地 KEK 传 `realm/userId/deviceId`；OPAQUE 与本地随机根走**同一 helper**、结果规则一致。
+
+**已实现（Round6 最终口径，本地 commit）**：
+
+- 服务端：`AuthSuccessDTO` / 各登录 controller / 微信 / device / QR / OAuth SSE / contract 均**不含**
+  `exportKey` / `sessionDataKey`；`generateAuthTokens` 不再生成；OpenAPI / `@walnut/api-types` 重新导出无该字段。
+- 四端：admin `app-security` 内存态（OPAQUE 传 `loginResult.exportKey`；其他登录在 `ExecuteCoreFnAfterAuth`
+  登录分支本地生成；rotate 保留；登出清空）；miniapp 内存 `getExportKey()`（`applyAuthTokenPayload`：OPAQUE
+  用 `options.exportKey`，其他登录本地生成）；mobile Keystore 独立槽 `EXPORT_KEY`（`applyAuthResponse` 同理）。
+  不写 storage / cookie / 日志；`@walnut/auth-sdk` 不改。
 
 **后续（未做 / 待拍板）**：
 
-- S1 消费方：业务端使用 `sessionDataKey` 的会话内加密 / 派生流程待按需求接入；本轮只交付“认证完成 → key 下发 → 客户端保存/清理”的契约与状态。
-- S2 本地持久 KEK：**不按认证方式分叉**；普通数据继续设备根（M1：Android Keystore / miniapp keyring / Web non-extractable）；高价值 vault 若需要用户秘密，统一采用 **app 级解锁**（本地 PIN/生物识别门禁 + 冷启动或超时后一次解锁、本次会话内不再问），不特化 OPAQUE。miniapp 无 OS Keystore、SOTER 只做门禁不做密钥的边界如实说明。
-- S3 改密/迁移：per-session key 随会话结束自然失效，无迁移负担；若未来启用持久 vault KEK，另设计改密重包 / crypto-erase。
-- 参考：[认证后加密 key 调研（OPAQUE/Signal/Telegram/WhatsApp）](../industry-research/auth-remember-me-credential-storage-research-2026-12-16.md) 与 Round6 调研报告（gitignored）。
+- S1 消费方：业务端使用 `exportKey` / `deriveExportKeySubkey` 的会话内加密流待按需求接入。
+- S2 本地持久 KEK：OPAQUE `exportKey` 稳定（可作未来 vault 稳定根：`deriveExportKeySubkey({ purpose, realm,
+  userId, deviceId })`）；非 OPAQUE 的本地随机 `exportKey` 每次登录变，**不能**做持久 keyring 根（沿用设备根
+  / Android Keystore / miniapp keyring / Web non-extractable，或待 app 级解锁方案）；冷启动 / 重验证待定。
+- S3 OPAQUE 改密 / 重注册：`exportKey` 变化 → 未来基于它的 vault 需重包 / crypto-erase；当前未接入无迁移负担。
+- 参考：[认证后加密 key 调研（OPAQUE/Signal/Telegram/WhatsApp）](../industry-research/auth-remember-me-credential-storage-research-2026-12-16.md)
+  与 Round6 调研报告（gitignored）。
 
 ## 3. 优先级矩阵
 
@@ -421,7 +444,7 @@
 14. **日志 / 可观测优先级与边界（2026-12-18，待裁）**：Sentry v11 的 `dataCollection` / `beforeSend` 未配置，
     建议先做隐私收紧小 PR；日志 SDK 建包、采集边界（假名 hash / 匿名登录前事件 / 保留期）与 owner 见
     [日志与可观测 SDK 路线图](./logging-sdk.md) §8。
-15. **认证后 `sessionDataKey` 的消费（2026-12-19 Round6 登记，待裁）**：统一 `sessionDataKey` 已落地（所有登录方式同一字段、服务端 per-session 随机 32B、server-visible，**非 E2E**）；OPAQUE 库的 `exportKey` 不进入本体系、不设特殊分支/字段。是否/何时消费 `sessionDataKey` 做会话内加密/派生、本地高价值 vault 的统一 app 级解锁方案，待后续需求；当前 keyring 用设备级根，不用 per-session key 当持久根。详见 §2.9。
+15. **客户端 `exportKey` 的消费与本地 KEK（2026-12-19 Round6 最终口径，待裁）**：`exportKey` 统一在客户端获得（OPAQUE 用 `finishOpaqueLogin().exportKey`；其他登录成功本地 CSPRNG 生成 64B），服务端不签发 / 不返回（DTO / SSE 无字段）；四端同字段同消费 / 派生（`deriveExportKeySubkey`）。是否 / 何时消费它做会话内加密、本地高价值 vault 的 KEK（OPAQUE 稳定根 vs 非 OPAQUE 每次登录随机 → 只能设备根 / 待 app 级解锁）、以及 OPAQUE 改密后的重包策略，待后续需求与用户拍板。详见 §2.9。
 
 ## 6. 里程碑与验收
 
