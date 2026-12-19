@@ -96,7 +96,6 @@ function randomHex(byteLength: number): string {
 export function createSessionStore(storage: KeyValueStorage) {
   let unsavedSession: StoredAuthSession | null = null
   let unsavedExportKey: string | null = null
-  let unsavedSignCredentials: SignCredentials | null = null
   let unsavedDeviceRsaKey: string | null = null
   let unsavedDeviceId: string | null = null
   let unsavedFingerprint: string | null = null
