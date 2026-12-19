@@ -182,7 +182,7 @@
   全链路复测通过（`cors-sign-headers-round2.md`）；`@walnut/sign-sdk` 单测 / 构建、mobile / miniapp / admin
   试点与全仓 build / types / test 在集成回归通过（`sign-sdk-round2.md`、`integration-round2.md`）。
   **`Status` 仍为 `Proposed`**：Decision 5 只被签名试点部分修订；认证编排 A1/A2 与日志 L1+ **没有开工**
-  （`auth-flow` / `logging` 候选包未创建），`40122` 终态语义仍未裁决。
+  （`auth-flow` / `logging` 候选包未创建）；`40122` 终态语义后由 2026-12-19 追记裁决（见文末）。
 - **证据**：包 README 与文档站「请求签名 SDK」页；逐条测试 / 产物读数见 gitignored 的
   `verification-artifacts/2026-12-18-overnight/reports/sign-sdk-round2.md`（不入库）。
 
@@ -209,13 +209,22 @@
   保留原生 Keystore、小程序首轮不做 RSA、40119 不进 crypto-sdk。前置已修：服务端 sign.cache 日志脱敏、响应解密
   fail-closed、IDB vault 初始化竞态、40011（request 层）；`extractable` / 存储 v2 / 密钥对单记录 / 小程序旧明文迁移未做。
   见 [计划](../plans/storage-crypto-sdk-plan.md) 与 [行业调研](../industry-research/storage-crypto-sdk-research.md)。
-- **日志可观测（L1+）与 `40122` 终态语义**：仍未开工 / 仍未裁决。`40122` canonical 已按「能力拒绝、保留会话」实现，
-  admin 暂用 override 保留 legacy 终态 + revoke（一处删除即切）；是否切换待所有者拍板。
+- **日志可观测（L1+）**：仍未开工。**`40122` 终态语义已由 2026-12-19 追记裁决**：admin 删除 legacy terminal override，
+  新管线走 canonical「能力拒绝、保留会话」（capability-denied）；旧回滚拦截器保留 legacy 终态 + revoke 为回滚窗口。
 - **Status 仍为 `Proposed` 的原因**：Decision 5 只被签名试点部分修订；Decision 1 / 2 的落地路径被 ADR 0052 部分取代；
-  A1 / L1 未落地、认证 SDK 暂停、存储加密仅调研；是否把签名 / 请求层试点升格为正式决策与 40122 裁决仍待评审。
+  A1 / L1 未落地、认证 SDK 暂停、存储加密仅调研；是否把签名 / 请求层试点升格为正式决策仍待评审（40122 已裁决，见文末追记）。
 - **证据**：gitignored 的 `verification-artifacts/2026-12-19-round3/reports/`（`sdk-layout.md`、`sign-headers.md`、
   `request-layer-implementation.md`、`e2e-round3-web.md`、`e2e-round3-desktop.md`、`e2e-round3-mobile.md`、
   `e2e-round3-miniapp.md`、`crypto-prefixes.md`、`storage-crypto-summary.md`、`final-round3-summary.md`）。
+
+### 2026-12-19 · 后续裁决（`40122`，Round3 追记）
+
+- 所有者拍板：`40122`（当前客户端类型或端策略不允许访问）统一为 **capability-denied** —— 只拒绝本次请求、保留会话
+  （不 refresh / 不重试 / 不 revoke / 不清态 / 不跳登录），与 miniapp / mobile-app 一致。Decision 3 的「待所有者裁决」由此关闭。
+- admin 删除 legacy terminal override，新管线走 canonical capability（`onCapabilityDenied` 显示服务端文案）；旧回滚拦截器
+  （`USE_LEGACY_INTERCEPTORS=true`）仍保留 40122 终态 + revoke 为回滚窗口，不回写 canonical 判定。
+  详见 [ADR 0052](./0052-client-business-request-layer-and-business-group.md) Decision 3 追记与
+  [认证台账](../plans/auth-module-audit-2026-12-15-ledger.md) §11。
 
 ## Related
 

@@ -77,7 +77,7 @@
 > 纯决策与端口编排**（错误语义 / 重试规划 / 认证守卫决策 / 刷新单飞），**不下沉**路由构造、传输、
 > 存储、加密与 UI；A1（`auth-flow` 候选包的 errors + retry）仍为「计划」，未开工。调研同时发现
 > **40122 终态语义在 admin 与 miniapp / mobile 之间不一致**（admin 清会话，miniapp / mobile 视为能力
-> 拒绝保留会话），共享前必须先裁决。详见 [四端客户端 JSSDK 路线图](./client-sdk.md) §3 / §5；
+> 拒绝保留会话）—— **2026-12-19 已裁决**：admin 对齐 capability-denied 并删除 legacy override（旧回滚拦截器保留 legacy 终态窗口），见 ADR 0052 追记。详见 [四端客户端 JSSDK 路线图](./client-sdk.md) §3 / §5；
 > 日志线见 [日志与可观测 SDK 路线图](./logging-sdk.md)。
 >
 > **2026-12-19 Round2 更新（Auth 审计收口）**：F-04 / F-05 / F-06 / F-08（`MfaGuard`）/ AUTH-SEC-03 已在 Round2 修复，
@@ -266,7 +266,7 @@
 > **2026-12-19 Round3 更新**：Track S 的签名 SDK（`@walnut/sign-sdk`）已落地并完成 native v1 头精简（`X-Sign: v1.<kid>.<hmac>` 三头 + 服务端双解析）；
 > 业务请求层 `@walnut/request`（`packages/business/request`）已落地（仅 admin；ADR 0052），承担响应码 / 重试 / 单飞 / 陈旧守卫 /
 > `40102-rotate` / `40122` 兼容 override；**认证 SDK 原型已暂停并移出 workspace（未落地）**，C1 不再另起 `auth-flow` 包；
-> C1–C4 未开工，`40122` 终态语义裁决仍未定（canonical 按能力拒绝实现；admin 暂用 override 保留 legacy 终态，一处删除即切）。
+> C1–C4 未开工；`40122` 终态语义 **2026-12-19 已裁决**（admin 新管线 capability-denied、删除 legacy override；旧回滚拦截器保留 legacy 终态窗口；见 ADR 0052 追记 / 台账 §11）。
 > 存储 / 加密 / 密钥 SDK 先调研后实施（[计划](../plans/storage-crypto-sdk-plan.md)）。签名 / 请求层落地不改变本节的认证编排批次状态。
 
 | 批次   | 目标                                                                                                    | 状态                           |
@@ -283,9 +283,9 @@
   baseURL / env / header 组装、存储与加密实现（cookie / 加密 storage / Keystore）、OPAQUE / RSA / HMAC
   密码学与 WASM 资产、CAP 求解与设备指纹、登录后的 profile / 菜单 / 权限 / socket / 深链 / 监控业务、
   弹窗 / toast / 按钮状态等 UI。**不建 UI port、不建通用事件总线、不做全量 auth-core 重写。**
-- **前置（必须先裁）**：`40122` 的终态语义。admin（`@walnut/client/auth-error.ts` + admin 拦截器）把 40122
-  与 40121 / 40123 / 40124 一起当会话终态并撤 RT；miniapp / mobile 明确按「能力拒绝、保留会话」处理。
-  建议统一为**能力拒绝（保留会话）**；admin 单独改并补回归。裁决前 C1 不开工，避免把漂移固化进共享表。
+- **前置（已裁决，2026-12-19）**：`40122` 统一为 **capability-denied（保留会话）**；admin 删除 legacy override，
+  `@walnut/client/auth-error.ts` canonical 终态收窄为 40121/40123/40124；仅旧回滚拦截器经 `LEGACY_*` 保留 40122 终态。
+  新管线与 miniapp / mobile 对齐；详见 ADR 0052 Decision 3 追记与台账 §11。
 - **建议包**：请求策略已由 `@walnut/request`（`packages/business/request`，ADR 0052）承担，不再另起 `auth-flow` 包；认证 SDK 目标落 `sdk/auth`（候选名 `auth-sdk`，原型暂停、未创建；命名避开 ADR 0001 反对的 `core` / `shared`）。边界见 [ADR 0051](../adr/0051-client-sdk-auth-and-logging-boundaries.md)（`Proposed`）；A1 起仍未落地。
 - **量级与排期**：C1 约 2–4 人日（含跨端决策矩阵、三端回归）；C2 约 3–5 天起（先一端试点，admin 可后接）；
   C3 只在触发条件成立时立项。**不追求三端一次性统一**，每端替换独立可回滚。
@@ -388,7 +388,7 @@
     [决策 O-11 / O-12](../plans/auth-module-audit-2026-12-15-decisions.md)、
     [app_setting 迁移计划](../plans/auth-config-policy-center-migration-plan.md) 与
     [env 治理计划](../plans/backend-env-config-governance-plan.md)（AU-28 / AU-29 / AU-31 / AU-32 / AU-33 关闭；AU-30 工程关闭、30 天观察待外部执行；多实例工程前置闭环，真机 / 旧行清理 / 实际多副本部署等外部门禁见台账与 [决策 O-13](../plans/auth-module-audit-2026-12-15-decisions.md#o-13)）。
-13. **40122 终态语义与客户端认证 SDK（2026-12-18 登记；2026-12-19 Round3 更新）**：canonical 已按「能力拒绝、保留会话」实现（miniapp / mobile 同口径）；**admin 暂用 `overrides.ts` 一处 override 保留 legacy「终态 + revoke」，删除即切 canonical**，是否切换待所有者裁决。认证 SDK 原型已暂停并移出 workspace（未落地）；请求策略由 `@walnut/request` 承担（[ADR 0052](../adr/0052-client-business-request-layer-and-business-group.md)），认证 SDK 目标落 `sdk/auth`（候选名 `auth-sdk`，未创建），不再另起 `auth-flow`。裁决前 C1 不恢复。边界见 [ADR 0051](../adr/0051-client-sdk-auth-and-logging-boundaries.md)（`Proposed`）。详见 [四端客户端 JSSDK 路线图](./client-sdk.md) §5。
+13. **40122 终态语义与客户端认证 SDK（2026-12-18 登记；2026-12-19 Round3 更新 + 后续裁决）**：canonical 按「能力拒绝、保留会话」实现；**2026-12-19 后续裁决：admin 删除 `overrides.ts` 的 40122 legacy terminal override，新管线走 capability-denied（保留会话、不 revoke/清态/跳登录）；仅 `USE_LEGACY_INTERCEPTORS=true` 旧回滚拦截器保留 legacy 终态 + revoke 窗口**（ADR 0052 追记 / 台账 §11）。认证 SDK 原型已暂停并移出 workspace（未落地）；请求策略由 `@walnut/request` 承担（[ADR 0052](../adr/0052-client-business-request-layer-and-business-group.md)），认证 SDK 目标落 `sdk/auth`（候选名 `auth-sdk`，未创建），不再另起 `auth-flow`。C1 仍暂停（40122 不再是阻塞项，认证 SDK 范围仍待拍板）。边界见 [ADR 0051](../adr/0051-client-sdk-auth-and-logging-boundaries.md)（`Proposed`）。详见 [四端客户端 JSSDK 路线图](./client-sdk.md) §5。
 14. **日志 / 可观测优先级与边界（2026-12-18，待裁）**：Sentry v11 的 `dataCollection` / `beforeSend` 未配置，
     建议先做隐私收紧小 PR；日志 SDK 建包、采集边界（假名 hash / 匿名登录前事件 / 保留期）与 owner 见
     [日志与可观测 SDK 路线图](./logging-sdk.md) §8。

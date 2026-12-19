@@ -434,7 +434,7 @@ admin / desktop / miniapp / mobile-app 客户端、真实后端测试与三端�
 2. **F-09 结构债务**：大文件拆分 / 去重未做；本轮只落边界登记 + drift spec。
 3. **monitor schema 方案**：`visitor_id` 去全局唯一（新 migration / entity / schema / 迁移边界 / 隔离 PG / auth manifest）未做；占位行房间指纹限制 / 心跳 `visitorId` 可选 / 40099 观测未做。
 4. **WebAuthn / 备用码审计残余**：未登录入口失败审计、`/auth/mfa/verify` 指标 factor 仍 unknown、未改 `sys_log_auth`。
-5. **request 层未覆盖的真实 E2E**：多标签 40102-rotate、40011 / 40012 注入、40122、陈旧守卫、legacy A/B；miniapp / mobile 未接入；`./fetch` 适配器 / notify 去重窗口未做；`40122` admin override 待裁决。
+5. **request 层未覆盖的真实 E2E**：多标签 40102-rotate、40011 / 40012 注入、40122、陈旧守卫、legacy A/B；miniapp / mobile 未接入；`./fetch` 适配器 / notify 去重窗口未做。**后续（2026-12-19）**：`40122` 已裁决为 capability-denied（admin 删除 legacy override；旧回滚拦截器保留 legacy 终态窗口）；同端新设备默认 `replace`（`same_client`）见台账 §11。
 6. **存储 / 加密前置残余**：`extractable=true`（**未改**；建议先做新安装 vault 主密钥 non-extractable 方案 A，设备 RSA 私钥方案 B 另专项）、密钥对单记录 / 原子写、存储 v2 / AAD / kid / rotation、小程序旧明文迁移、cache 面日志门禁、真实浏览器多标签。
 7. **auth-sdk 仍调研 / 暂停未落地**；认证编排 A1 / A2、日志 L1+ 未开工；存储 / 加密 / 密钥 SDK 只有计划（未创建）。
 8. **缓存**：cache-manager 7.2.12 龄期未满（12-20 08:39:48 +08 后）；cache-manager 8 未发布；升级后按 `cache-keyv-recheck.md` §7 重放。

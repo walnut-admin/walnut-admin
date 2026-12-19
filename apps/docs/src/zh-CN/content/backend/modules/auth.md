@@ -512,17 +512,22 @@ admin-web（审计是旁路写，不反向影响登录响应）。
 `allow`）、`replace_scope`（`same_client` / `all_clients`）、`absolute_ttl_seconds`、
 `allowed_login_channels`、`require_device/sign/cap/mfa`、`require_mfa_setup`、`status`。
 迁移内置各端初始行（`admin-web` / `admin-desktop` / `miniapp` / `mobile-app`，
-以 contract `ClientType` 为准；四端），有效默认 `on_new_login=reject`
-（与 P1 之前的 40109 语义一致；179350 起行内配置列可为 `NULL`，表示继承 contract / Policy Center 默认）。
+以 contract `ClientType` 为准；四端），**有效默认 `on_new_login=replace` + `replace_scope=same_client`**
+（2026-12-19 裁决：同账号同 `clientType` 的新设备登录直接替换旧设备，只保留最新会话；不同 `clientType`
+不受影响）。179350 起行内配置列可为 `NULL`，表示继承 contract / Policy Center 默认；旧策略选项
+`reject` / `allow` 不删除，可在 Policy Center 按端改回。`allow_concurrent` / `max_sessions` 保持旧默认
+`true` / `5`：`replace` 分支不消费它们；显式改回 `reject` / `allow` 时沿用原有语义。
 
 读取顺序：进程内缓存（60s）→ DB 行 → 内置契约 / Policy Center 默认（**`AUTH_CLIENT_*` /
 `AUTH_DEFAULT_ABSOLUTE_TTL_*` 与 `client-policy.env.ts` 的 env 兜底层已随 ADR 0046 移除**；旧 env 按
 未知键忽略）。`resolve()` 仍以内置默认作为「行缺失 / 读失败」的可用性兜底，但 **`readFailed=true` 不代表可以按默认放行（2026-12-19 Round2：F-04 / F-08 / AUTH-SEC-03）**：登录入口、CAP / Device / Sign 等义务面、AT 校验、refresh 轮换与 `isShareTokenAllowed` 全部消费 `resolveWithMeta.readFailed` —— 读失败按受控 **40122** 拒绝（CAP / Device / Sign 取最严默认）；MFA 读失败时所有 realm 要求 MFA + setup、visitor 不豁免（未装配 `AuthPolicyService` 同样），不再回落 `require_mfa=false` 的账号级基线；读失败不写 60s 缓存，恢复即回源。正常 `status=false` 仍 40122；正常可读的 `require_mfa=false` 仍按显式配置。`auth.client-policy` 族在 Policy Center 中为
 `enforce-only`（安全策略行不接受 observe）。**地板（第二轮复审）**：clientType 由客户端自报，未配置端会落到内置默认；因此同 realm 只要有任一策略行，未配置端也会被拉到已配置行的最严值（`max_sessions` / `absolute_ttl_seconds` 取最小，`on_new_login` 取最严，`require_*` 取或；`replace_scope` / `share_token` 不参与地板）。**地板只作用于未配置端**：已配置端保留自己的档位，`absolute_ttl_seconds=null` 继续按 `REALM_POLICY` 默认（admin 7 天 / app 30 天）解析。语义：
 
-- `reject`：同设备已有现役 RT → 40109；超过 `max_sessions` 或 `allow_concurrent=false`
+- `replace`（**默认**）：按 `replace_scope` 撤销旧会话（提交后精确删旧 sid 的会话键）再签发新会话；
+  `same_client` 撤该用户同端全部设备（含当前设备旧会话）——只保留最新一台设备；
+  `all_clients` 才撤该用户全部端（默认不得配成 `all_clients`）。
+- `reject`（显式选项，40109 旧流程保留）：同设备已有现役 RT → 40109；超过 `max_sessions` 或 `allow_concurrent=false`
   且其他设备有会话 → 40109。
-- `replace`：按 `replace_scope` 撤销旧会话（提交后精确删旧 sid 的会话键）再签发新会话。
 - `allow`：跨设备可并存（受 `max_sessions`），**同设备同端仍替换**（DB 不变量
   `uq_rt_active_device_user (user_id, device_id, client_type)` 只允许一条现役行）。
 - 刷新时再读一次 RT 行 `(realm, client_type)` 的策略：`status=false` → **40122**（端停用后旧 RT
@@ -619,15 +624,18 @@ socket 主动断开已落地：`AuthSessionService.revokeSession` 发 `AUTH_SESS
 
 #### 3.6.7 新增错误码与开关
 
-| 码    | 常量                                    | 语义                                            |
-| ----- | --------------------------------------- | ----------------------------------------------- |
-| 40121 | `UNAUTHORIZED_CLIENT_MISMATCH`          | token 的 realm/clientType 与会话/RT 行/端点不符 |
-| 40122 | `UNAUTHORIZED_CLIENT_NOT_ALLOWED`       | 当前入口不允许该 clientType                     |
-| 40123 | `UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED` | 会话达到绝对期限                                |
-| 40124 | `UNAUTHORIZED_RT_REUSE_DETECTED`        | 轮换旧 jti 在宽限外重放                         |
+| 码    | 常量                                    | 语义                                                                        |
+| ----- | --------------------------------------- | --------------------------------------------------------------------------- |
+| 40121 | `UNAUTHORIZED_CLIENT_MISMATCH`          | token 的 realm/clientType 与会话/RT 行/端点不符                             |
+| 40122 | `UNAUTHORIZED_CLIENT_NOT_ALLOWED`       | 当前入口/策略不允许该 clientType（**capability-denied**，保留会话、不终态） |
+| 40123 | `UNAUTHORIZED_SESSION_ABSOLUTE_EXPIRED` | 会话达到绝对期限                                                            |
+| 40124 | `UNAUTHORIZED_RT_REUSE_DETECTED`        | 轮换旧 jti 在宽限外重放                                                     |
 
-前端（admin）拦截器对 40121/40122/40123/40124 统一 `Signout(false)` 并跳登录页（40124 额外提示
-「RT 重用」）；40123 不再出现「toast 但永不登出」。
+前端（admin）新管线：40121 终态 + `Signout(true)` 撤 RT；40123 / 40124 终态本地登出（40124 额外提示
+「RT 重用」）；**40122 是能力拒绝（canonical capability-denied）** —— 只拒绝本次请求、保留登录态
+（不清态 / 不 revoke / 不跳登录页，与服务端文案一起抛错 + 端上提示），与 miniapp / mobile-app 一致。
+仅 `USE_LEGACY_INTERCEPTORS=true` 的旧回滚拦截器仍按 40121/40122/40123/40124 统一 `Signout` 并跳登录页
+（回滚窗口）。40123 不再出现「toast 但永不登出」。
 
 K6 起准入只有一个开关 `AUTH_ADMISSION_MODE`（`observe/entry/all/default-deny`）。
 **`NODE_ENV=production` 只接受 `all` / `default-deny`；未设置、显式 `observe` 或 `entry`

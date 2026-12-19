@@ -33,10 +33,10 @@
 - **`@walnut/request` 零 import 认证 / 会话 / 签名 SDK**：不 import `@walnut/sign-sdk`，也不依赖规划中的认证 SDK；认证 / 会话 SDK 若未来落地，应**实现 `SessionPort`**（依赖倒置），而不是让 request 反向依赖它。`@walnut/request` 仅依赖 `@walnut/contract` / `@walnut/utils` / `@walnut/http`（仅 `./axios`）；不依赖 `@walnut/client`、Vue、Naive、router、Pinia、i18n 或任何 `apps/*` 源码。
 - **端适配只做宿主能力**：加解密 / RSA 握手 / 40119 弹窗 / 登录跳转 / 权限重拉 / socket 广播仍留端或后续 SDK；request 层不实现密码学、存储、路由、UI，也不建通用事件总线。
 
-## Decision 3: 兼容与回滚——旧拦截器保留、`USE_LEGACY_INTERCEPTORS` 一行切回、`40122` 暂用 admin override
+## Decision 3: 兼容与回滚——旧拦截器保留、`USE_LEGACY_INTERCEPTORS` 一行切回、`40122` 已裁决走 canonical capability
 
 - **admin 默认启用新管线**：`AppAxios = createBusinessAxiosClient({ originalConfig, ...createAdminBusinessOptions() })`；旧拦截器全部保留。回滚开关 `USE_LEGACY_INTERCEPTORS` 在 `apps/admin/src/utils/http/index.ts`：改为 `true` 后重新构建即走旧 Axios + `AxiosTransform` 路径。旧回滚路径也同步修复了 40011（克隆 config 恢复 `_plainData` / `_encrypted=false`、共享 `_cryptoRetried` 预算）。
-- **`40122` 兼容 override**：canonical 表把 40122 定义为 **capability-denied（保留会话、不重试不清态）**，与 miniapp / mobile-app 现有语义一致；admin 目前用一处 override 保留 legacy「terminal + revoke + Session Ended」行为（`overrides.ts`），不污染 canonical 表。删除该 override 即可切到 canonical；是否切换仍待所有者拍板（ADR 0051 Decision 3 的裁决未因本 ADR 自动生效）。
+- **`40122` 已裁决（2026-12-19 追记）**：所有者拍板 admin 与 miniapp / mobile-app 对齐 —— 40122 是 **capability-denied**：只拒绝本次请求、保留会话（不 refresh / 不重试 / 不 revoke / 不清态 / 不跳登录页），错误提示保留服务端文案。admin 已**删除** `overrides.ts` 中的 40122 legacy terminal override；`@walnut/client/auth-error.ts` 的 canonical `TERMINAL_AUTH_ERROR_CODES` 收窄为 40121/40123/40124，`shouldRevokeServerSessionOnTerminalAuthError` 只对 40121 为 true。**回滚窗口**：旧拦截器（`USE_LEGACY_INTERCEPTORS=true`）仍保留 40122「terminal + revoke + Session Ended」legacy 行为（`LEGACY_TERMINAL_AUTH_ERROR_CODES` / `shouldRevokeServerSessionOnLegacyTerminalAuthError`，专属 legacy 判定，不污染 canonical）。原「待所有者拍板」的表述由本条追记取代。
 - **行为差异透明登记**：无信封非 2xx 的文案为 `HTTP 502`（不再映射 i18n `app.ajax.502`）；40116 / 40117 CAP 失败会按策略 notify；`40102-rotate` 在 `navigator.locks` 不可用时退回进程内单飞，多标签并发轮换的最坏结果是本次刷新失败（不再误登出）。这些差异在 `request-layer-implementation.md` §9 列明。
 - **回滚分支**：新包是 additive；如需整体回退可 `git revert` 对应提交（无 DB / 契约 / 服务端变更），或只切运行时开关。
 
@@ -45,7 +45,7 @@
 - **本期范围仅 admin（含 desktop 渲染层）**：miniapp / mobile-app **未接入** `@walnut/request`；`./fetch` 适配器未写；三者继续走各自既有请求链。跨端接线须另批，先验证本 ADR 的端口与策略在三端语义上可对齐。
 - **认证 SDK 不在本 ADR 落地**：`auth-sdk` 原型在 2026-12-19 已按新方向**暂停并移出 workspace**（原型仅存于 gitignored 的 `verification-artifacts/2026-12-19-round3/prototypes/auth-sdk/`，未提交、未接入任何端），SDK 组的 `sdk/auth` 目录不存在。认证 / 会话编排继续走调研与计划，不得写成已落地。
 - **存储 / 加密 / 密钥 SDK 先调研后实施**：加密与存储仍留端；`crypto-sdk` / `storage-sdk` 目前只是规划（另见 [存储 / 加密 / 密钥 SDK 计划](../plans/storage-crypto-sdk-plan.md) 与 [行业调研](../industry-research/storage-crypto-sdk-research.md)），不在本 ADR 中创建；40119 是敏感操作 step-up（服务端授权状态），不属密码学，不放进未来 crypto SDK。
-- **与 ADR 0051 的关系**：本 ADR **部分取代** ADR 0051 Decision 1 / 2 的落地路径——请求生命周期编排不再留端，也不再先落 `auth-flow` 包；改由 `@walnut/request`（业务层，不是 SDK）拥有策略与端口编排，认证 SDK 暂停。ADR 0051 的其余结论继续有效：认证 / 日志 / 存储 / 加密 / UI 不整体下沉；`40122` 终态语义仍待裁决；风控 SDK 不立项；签名 SDK 试点不因本 ADR 改变。ADR 0051 的 `Status` 仍为 `Proposed`，不因本 ADR 改写。
+- **与 ADR 0051 的关系**：本 ADR **部分取代** ADR 0051 Decision 1 / 2 的落地路径——请求生命周期编排不再留端，也不再先落 `auth-flow` 包；改由 `@walnut/request`（业务层，不是 SDK）拥有策略与端口编排，认证 SDK 暂停。ADR 0051 的其余结论继续有效：认证 / 日志 / 存储 / 加密 / UI 不整体下沉；**`40122` 终态语义已于 2026-12-19 裁决为 capability-denied（见 Decision 3 追记）**；风控 SDK 不立项；签名 SDK 试点不因本 ADR 改变。ADR 0051 的 `Status` 仍为 `Proposed`，不因本 ADR 改写。
 
 ## Alternatives considered
 
@@ -69,7 +69,7 @@
 
 **负面 / 代价**
 
-- 多了一套需要维护的编排层与两套并行路径（旧拦截器 + 新管线）直到观察期结束；`40122` 的 admin override 是明确的临时技术债，需所有者裁决后删除或保留。
+- 多了一套需要维护的编排层与两套并行路径（旧拦截器 + 新管线）直到观察期结束；`40122` 的 admin override 已按 2026-12-19 裁决删除（新管线 canonical capability），旧回滚窗口仍显式保留 legacy 终态，观察期结束后随旧拦截器一并退役。
 - `packages/business/` 新增目录组需要 README、workspace / fixed 组、commitlint、attribution、knip、cycles、turbo 夹具、文档与 ADR 登记面；后续子包必须走 `packages/business/README.md` 的清单。
 - 三端尚未统一：miniapp / mobile 仍走旧链，40102-rotate / 重放预算 / 陈旧守卫只在 admin 生效；跨端接线前不能宣称「三端请求层已统一」。
 - 部分真实路径仍只由单测覆盖：真实多标签 40102-rotate、40011 / 40012 注入、40122、陈旧守卫、legacy A/B 回滚未在本轮浏览器 E2E 中执行；`./fetch` 适配器与 notify 去重窗口未做。
@@ -84,7 +84,8 @@
 - **2026-12-19 · 落地**：`@walnut/request` @ `packages/business/request`（源码直消费；core 无 axios / DOM）；admin 接入默认启用，旧拦截器保留 + `USE_LEGACY_INTERCEPTORS` 回滚。提交：`491b5534 feat(request): add shared business request layer and wire admin http pipeline`、`9bef81e9 fix(admin): avoid sign-material self-wait on signed requests`（原 `8e368ca9` 后修复）；均在本地 `main`，未 push。
 - **测试**：request 6 files / 147 tests；admin 定向与新增回归通过；真实 Web 28/28 + probe 4/4 + analyzer 7/7；真实 Desktop 安装包 18/18 + 12/12。逐项命令 / 日志见 gitignored 的 `verification-artifacts/2026-12-19-round3/reports/request-layer-implementation.md`、`e2e-round3-web.md`、`e2e-round3-desktop.md` 及 `reports/final-round3-summary.md`。
 - **真实阻断与修复（如实记录，不是一次全绿）**：新管线首次真实 Web 运行卡在 splash——`ensureSignMaterial(false)` 在已有 aesKey 时仍 `SingletonPromiseSign()`，与嵌套 `/security/sign/aes-key` 自等待死锁，登录表单 30s 不出现（该次 0/1 fatal）；`9bef81e9` 改为只读 `getSignAesSecretKey || null` + 4 回归测试后 28/28。Desktop 缺该修复的首个安装包同样失败（归档 `pre-fix-build/`），重建 admin / desktop 后 18/18 + 12/12。旧拦截器与回滚开关保留；legacy A/B 未执行。
-- **未做**：miniapp / mobile 接入、`./fetch` 适配器、真实多标签与 40011 / 40012 / 40122 / legacy A/B E2E、notify 去重窗口；`40122` admin override 待裁决；auth-sdk 原型暂停（未落地）；存储 / 加密 / 密钥 SDK 仅调研 + 计划（未实施）。
+- **未做**：miniapp / mobile 接入、`./fetch` 适配器、真实多标签与 40011 / 40012 / 40122 / legacy A/B E2E、notify 去重窗口；`40122` admin override 已由下方后续裁决删除；auth-sdk 原型暂停（未落地）；存储 / 加密 / 密钥 SDK 仅调研 + 计划（未实施）。
+- **2026-12-19 · 后续裁决（D1：40122 对齐）**：删除 admin 的 40122 legacy terminal override → 新管线走 canonical `capability-denied`（只拒本次请求、保留会话；`onCapabilityDenied` 在 admin 端显示服务端文案；不清态 / 不 revoke / 不跳登录）。`@walnut/client/auth-error.ts` 的 canonical 终态集合改为 40121/40123/40124；旧回滚拦截器经 legacy 专属集合保留 40122 终态 + revoke（回滚窗口）。测试与证据：request 6 files / 147 tests（含 admin 同型 override 不再把 40122 改回终态）、client 18 files / 99 tests、admin http 7 files / 48 tests；详见 gitignored 报告 `policy-40122-replace.md`。**未做**：浏览器级 40122 真实注入 E2E。
 
 ## Related
 

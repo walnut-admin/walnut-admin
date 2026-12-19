@@ -112,7 +112,7 @@ docker compose logs backend --since 10m | grep -E '\[AuthConfig\]|\[AuthAdmissio
 
 ### 1.5 不可逆面
 
-- mode 本身可逆；**已被 40121 / 40122 拒绝的旧 AT / RT 不会被恢复**，受影响用户需要按提示换正确端重新登录或重登。
+- mode 本身可逆；**已被 40121 拒绝的旧 AT / RT 不会被恢复**，受影响用户需要按提示换正确端重新登录或重登。**40122 是能力拒绝（capability-denied）**：只拒本次请求、保留会话，不撤销 RT；端策略恢复后同一 AT / RT 可继续使用（端停用期间新登录 / 旧 RT 刷新才会 40122）。
 - 旧 `AUTH_REALM_ENFORCE` / `AUTH_CLIENT_ENFORCE` / `AUTH_ADMISSION_OBLIGATIONS` 不再生效；回滚它们不会改变行为，必须从部署 env 删除。
 - 不要把 `AUTH_ALLOW_OBSERVE_IN_PROD=1` 当长期方案；它只用于限时观察 / 回滚 / entry 过渡窗口（以及窗口内的清理 CLI 临时豁免），到期必须移除。
 

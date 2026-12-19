@@ -521,3 +521,39 @@
 
 - **待办 / 未决**（按优先级）：① miniapp 登出修复已提交 `28f339fd`（残余边界见 §10.2-1）；② `40122` admin override 裁决；③ storage / crypto SDK 用户拍板 D1–D14；④ F-09 结构整理另立项；⑤ request 层真实多标签 / 40011 / 40012 / legacy A/B E2E；⑥ monitor schema 去唯一；⑦ cache-manager 7.2.12 满龄后按路径 A / B 升级；⑧ 外部发布门禁。
 - **交接**：本节与收口计划 §10、kernel plan 的 Round3 口径、ADR 0051 / 0052、roadmap（client-sdk / auth / desktop / mobile-app / miniapp / index）、`backend/postgresql.md`、`apps/server/README.md`、`dependency-security.md`、`packages/platform-any/sdk/README.md`、`packages/business/README.md`、根 `AGENTS.md` / `README.md`、架构页与 `apps/e2e/README.md` 由 lead 一并提交；最终 HEAD 的 e2e 结果以 lead 汇总为准。
+
+## 11. 2026-12-19 Round3 后续裁决：40122 保留会话 + 同端新设备默认替换
+
+> 执行：`policy-40122-login-2`（主树，未 commit / 未 push）。基线 HEAD `4b3693d6`。
+> 证据与逐项文件见 gitignored `verification-artifacts/2026-12-19-round3/reports/policy-40122-replace.md`；本节优先于 §10 中「`40122` admin override 待裁决」等历史表述。
+
+### 11.1 决定一：40122 对齐 capability-denied（保留会话）
+
+- **语义**：`40122`（当前客户端类型或端策略不允许访问）在 admin 默认新管线 = **capability-denied**：只拒绝本次请求、**保留登录态**（不清本地会话 / 不 revoke RT / 不跳登录页 / 不误触发 refresh、sign 重放）；与 miniapp / mobile 一致；错误由 `BusinessRequestError{kind:'capability'}` 抛出，`onCapabilityDenied` effect 用服务端文案提示（`useAppMsgError(msg)`），业务失败仍可读。
+- **实现**：`apps/admin/src/utils/http/business/overrides.ts` 删除 40122 legacy terminal override（`auth-session-terminal` / `endReason:client-not-allowed` / `revoke:true` / `Session Ended`）；`effects.ts` 新增 `onCapabilityDenied`；`packages/platform-web/client/src/auth-error.ts` canonical `TERMINAL_AUTH_ERROR_CODES` = 40121/40123/40124（`shouldRevokeServerSessionOnTerminalAuthError` 只 40121），新增 `LEGACY_TERMINAL_AUTH_ERROR_CODES`（含 40122）/ `isLegacyTerminalAuthErrorCode` / `shouldRevokeServerSessionOnLegacyTerminalAuthError`；旧回滚拦截器（`USE_LEGACY_INTERCEPTORS=true`）改用 legacy 判定，**回滚窗口仍 terminal + 40121/40122 revoke + Session Ended**，不是默认。
+- **未动**：40121（终态 + revoke）、40123/40124（终态本地登出）语义不变。
+- **测试**：request 的 `code-policy.test.ts` / `runtime.test.ts` / `axios.test.ts` 去掉 admin 40122 override 假设并断言 canonical capability；admin `overrides.test.ts` 断言 admin 现行 override 不再含 40122；`legacy-compat.test.ts` 新增 2 例（真实 axios 适配器：40122 → capability + `onCapabilityDenied` 一次、不 revoke/清态/不跳登录/不 notify；40101→refresh 遇 40122 保留会话、refresh 只试一次）；`@walnut/client/auth-error.test.ts` 覆盖 canonical 3 码 + legacy 回滚集合。
+- **读数**：request 6 files / 147 tests；client 18 files / 99 tests；admin `src/utils/http` 7 files / 48 tests；server policy 定向 5 files / 126 tests；全部通过（`policy-40122-replace.md` §6）。
+- **文档**：`backend/permissions/error-codes.md`（40122 行 / §3.6 / §4 映射表）、`backend/modules/auth.md`（§3.6.7）、`backend/permissions/database-and-api-changes.md`、`token-session.md`、`login-account.md`、`runbook.md`、ADR 0051/0052 追记、`roadmap/auth.md` / `client-sdk.md` / `index.md` / `adr/index.md`。
+
+### 11.2 决定二：同端新设备默认替换旧设备
+
+- **默认**：`createDefaultClientPolicy` 的 `onNewLogin` 由 `reject` → **`replace`**；`replaceScope=same_client`；`allowConcurrent:true` / `maxSessions:5` 保留（`replace` 分支不消费；显式改回 `reject` / `allow` 沿用旧语义）。`ClientPolicyOnNewLogin` 枚举不删；`40109` 旧流程 / `allow` 并存仍为显式选项。
+- **实际库**：dev 只读核对 `auth_client_policy` 8 行：`on_new_login` 全 NULL（= 继承默认；仅 `app:miniapp` 显式 `replace`），`replace_scope` 全 NULL；改 contract 默认即生效，**未加迁移**（新日期迁移禁 DML；无显式 reject 行需 flip；`replace_scope` 行值 NULL 继承 same_client）。
+- **服务端语义**（未改 server 生产源码）：`applyNewLoginPolicy` 的 `replace` + `same_client` 撤该用户该端全部设备（含当前设备旧行）→ 新会话签发；`generateRefreshToken` 随后成功插入新行（旧 jti 不复活，`uq_rt_active_device_user` 仍守同设备同端一条现役）；`scheduleSessionCleanup` 删旧 sid 会话键；emit `session_replace` 审计；`replace` 分支先于 allowConcurrent/maxSessions 判定（不阻断替换）；不同 `clientType` 不在 `findActiveByUserIdAndClientType` 范围（不受影响）；同设备同端默认也成功替换（不再 40109）。`login-intent` 预检在非 reject 时放行（默认 replace 下不再同设备 40109）。
+- **测试修正**：`client-policy.service.spec` 默认断言 reject→replace；`client-policy-seed.parity` / `auth.policy-schema.pg.int-spec` / `auth-permission-real-scenario.server-e2e` 默认断言 → replace，e2e 新增默认 replace 场景与显式 reject 40109 场景；`auth-policy-live-session` 新增默认 replace 真实全链用例，原「默认 reject」多设备场景改显式 reject；`session-management` / `user-lock-password` / `auth.expiry-and-races` / `role-mode-matrix` / `guard-matrix` / `opaque-admin` 因需同端多设备并存改显式 `allow` 并还原基线（这些是测试假设，不是实现缺陷）。
+- **真实全链**（隔离 PG `walnut_admin_it_*` + 隔离 Redis 逻辑库 15 + 真实 HTTP）：`auth-policy-live-session.api-spec.ts` **11/11 通过**；新增默认 replace 用例实测：第二台设备登录成功；第一台旧 AT 40101、旧 RT 刷新 40102、activeRt=1、audit `session_replace` 增量 ≥1；admin-desktop 登录不撤 admin-web；同设备同端重登成功并替换旧会话。dev DB / Redis DB 0 未写、未 FLUSH。
+- **未做 / 风险**：未做浏览器级 40122 注入 E2E；未直接建 socket 验证 FORCE_QUIT（依赖既有 session revocation 事件链；API 用例已验旧 AT/RT 失效 + activeRt=1 + audit）；DDL 列默认 `on_new_login` 仍历史 `'reject'`（应用写路径显式 NULL；裸 SQL 省略该列会显式 reject，已登记）；显式 reject 的环境行不被自动 flip（用户可在 Policy Center 改回 replace）；全量 integration 首轮有 3 个 spec 的测试假设失败（已修，见报告 §6 最终读数）。
+
+### 11.3 验证读数（摘要）
+
+- 单元/包测试：request 6/147；client 18/99；contract 8/155；admin `src/utils/http` 7/48；server policy 定向 5/126。
+- 类型：contract / client / request / admin / server `types:check` 全部 exit 0；改动文件 eslint 0。
+- `pnpm walnut auth:manifest`：通过（`sourceDigest` 更新；handlers 258 / controllers 58 / missing 0 / allZero true）；`apps/server/auth-admission-coverage.json` 随 contract 改动一起提交。
+- docs：`lint:docs-refs` / `lint:adr` / `lint:doc-ts` / `lint:doc-budget` 通过；`build:docs` 见报告 §6。
+- 真实 HTTP：`auth-policy-live-session.api-spec.ts` 11/11（隔离 PG 库 + 隔离 Redis + 真实 HTTP；新增默认 replace 全链用例）。全量 `test:integration` 首轮（截至 14:55 收口仍在跑，已报告 133 passed / 9 failed，142/151 spec；收口时按 lead 要求停止等待）的 9 个失败：7 个是新默认 replace 下的测试假设（同端多设备并存 / 40109 默认）→ 改显式 allow / 显式 reject 并收尾恢复 NULL 基线，定向复跑：`session-management` 5、`user-lock-password` 15、`role-mode-matrix` 9、`auth.expiry-and-races` 11、`guard-matrix` 48、`opaque-admin` 8（6 files / 112 tests）→ 全过；`auth-r1-enforce` 8、`user-mfa-guard` 7、`qr-q3` 7（3 files / 22 tests）→ 全过。`monitor-user` B5（旧 40099 断言，HEAD `e5477cdc` 已改为不 40099，单测明确断言新行为）与 `cap-guard-header` 2 例（40112 Invalid Signature，无登录、与本裁决无关）**单独运行同样失败 → 既有问题**。**未再跑一遍完整 integration**（受时间约束；不写成全绿）。
+
+### 11.4 回滚
+
+- D1：恢复 admin 40122 legacy override 或切 `USE_LEGACY_INTERCEPTORS=true`（旧回滚拦截器已保留 legacy 40122 终态 + revoke）。
+- D2：contract `onNewLogin` 改回 `REJECT` + 测试；或在 Policy Center 按端把 `on_new_login` 显式设 `reject`（60s 缓存内生效 / invalidate 即时生效）。无 DB schema 变更，无新契约码。

@@ -153,11 +153,11 @@ ADR（Architecture Decision Record）记录 Walnut Admin monorepo 项目中的�
 > **2026-12-19 追记**：[0051](./0051-client-sdk-auth-and-logging-boundaries.md) 的 **Status 保持 `Proposed`**，
 > 但其「请求签名 SDK」试点已实现：新增 `@walnut/sign-sdk`（tsdown + obfuscator 单行 IIFE、mobile / miniapp /
 > admin 试点、文档页与 CORS 契约头 `RequestHeaders.SIGN_MODE` / `SIGN_KEY_ID`），是对 Decision 5 的
-> **部分修订**；认证编排（A1/A2）与日志可观测（L1+）仍是方向、未开工，`40122` 终态语义仍待裁决。
+> **部分修订**；认证编排（A1/A2）与日志可观测（L1+）仍是方向、未开工，`40122` 终态语义已裁决（2026-12-19：admin 对齐 capability-denied，删除 legacy override；见 0052 追记 / 台账 §11）。
 > 见 0051 的 `Implementation Progress` 与 [客户端 JSSDK 路线图](../roadmap/client-sdk.md)。[0050](./0050-database-data-planes-demo-prod-sync.md)
 > 补记持久 Demo 库与 `--privacy redact` 真实 apply、日期化 migration 的隔离库验证（状态仍 `Accepted`）。
 >
-> **2026-12-19 Round3 追记**：新增 [0052](./0052-client-business-request-layer-and-business-group.md)（**Accepted**）——客户端业务请求层与 `business` 目录组：`@walnut/http` → `@walnut/request`（`packages/business/request`）→ UI 三层、`packages/business/` 与 platform-any / platform-web 同级、不新增 platform tag、`SessionPort` 归业务层且零 import 认证 / 签名 SDK、40102-rotate / 重放预算 / 陈旧守卫 / 40122 兼容 override 与 `USE_LEGACY_INTERCEPTORS` 回滚；真实 Web 28/28、Desktop 安装版 18/18 + 12/12 验证。它**部分取代** 0051 Decision 1 / 2 的落地路径，0051 的 `Status` 保持 `Proposed`（签名 SDK 试点已实现；认证编排原型已暂停并移出 workspace、未落地；日志 / 存储加密未开工）。存储 / 加密 / 密钥 SDK 的行业调研与分期见 [计划](../plans/storage-crypto-sdk-plan.md) 与 [行业调研](../industry-research/storage-crypto-sdk-research.md)（均「先调研、未实施」）。
+> **2026-12-19 Round3 追记**：新增 [0052](./0052-client-business-request-layer-and-business-group.md)（**Accepted**）——客户端业务请求层与 `business` 目录组：`@walnut/http` → `@walnut/request`（`packages/business/request`）→ UI 三层、`packages/business/` 与 platform-any / platform-web 同级、不新增 platform tag、`SessionPort` 归业务层且零 import 认证 / 签名 SDK、40102-rotate / 重放预算 / 陈旧守卫 / 40122 兼容 override 与 `USE_LEGACY_INTERCEPTORS` 回滚；真实 Web 28/28、Desktop 安装版 18/18 + 12/12 验证。它**部分取代** 0051 Decision 1 / 2 的落地路径，0051 的 `Status` 保持 `Proposed`（签名 SDK 试点已实现；认证编排原型已暂停并移出 workspace、未落地；日志 / 存储加密未开工）。存储 / 加密 / 密钥 SDK 的行业调研与分期见 [计划](../plans/storage-crypto-sdk-plan.md) 与 [行业调研](../industry-research/storage-crypto-sdk-research.md)（均「先调研、未实施」）。**后续裁决**：40122 终态语义已拍板为 capability-denied（admin 已删 legacy override；旧回滚拦截器保留 legacy 终态窗口），详见 0052 Decision 3 追记 / 台账 §11。
 
 ## 补充文档
 
