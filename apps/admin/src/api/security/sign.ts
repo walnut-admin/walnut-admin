@@ -45,7 +45,7 @@ export async function signInitialAPI(input: SignInitialAPIInput) {
 }
 
 export interface SignResetAPIInput {
-  /** 内联高敏验证方式（mfa / sms / email）；已有 sensitive 授权或刚重新登录时可省略 */
+  /** 内联高敏验证方式（mfa / sms / email）；刚重新登录（窗口内）时可省略 */
   method?: IWalnutAdminConstVerifyMethod
   /** 验证凭据（TOTP / 备用码 / OTP）；只走请求体，不落日志 */
   credential?: string
@@ -65,10 +65,8 @@ export async function signResetAPI(input: SignResetAPIInput = {}) {
         ? {}
         : { credential: input.credential }),
     },
-    // 40119 由调用方（`sign-recovery` / `app-security.resetSignKey`）显式处理：弹窗式 VerifyAuth 会
-    // 调 `/security/sensitive/verify`（sign-required），而 reset 场景（旧钥丢失）签名通道可能正坏着。
-    // 跳过全局弹窗，把 `{code:40119, meta}` 原样交给 recovery UI 提示 TOTP。
-    _sensitiveVerifyRetried: true,
+    // reset 的 40119 没有 challengeId（不走一次性 ticket 弹窗）；调用方
+    // `sign-recovery` / `app-security.resetSignKey` 将 `{code:40119, meta}` 交给 recovery UI。
   })
 }
 
