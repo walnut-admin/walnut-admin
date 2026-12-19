@@ -195,9 +195,7 @@ describe('高敏端点清单（isSignV2RequiredPath）', () => {
 
   it('高敏清单用真实参数路由（`*` 通配），裸前缀不是漏网路由', () => {
     expect(isSignV2RequiredPath('/system/user/device/force-quit', dual)).toBe(false)
-    expect(
-      isSignV2RequiredPath('/system/user/device/force-quit/d1_abc', dual),
-    ).toBe(true)
+    expect(isSignV2RequiredPath('/system/user/device/force-quit/d1_abc', dual)).toBe(true)
     expect(isSignV2RequiredPath('/system/user/device/lock/d1_abc', dual)).toBe(true)
     expect(isSignV2RequiredPath('/system/user/mfa/webauthn/unbind/id1', dual)).toBe(true)
     expect(isSignV2RequiredPath('/system/user/lock/reset/u1', dual)).toBe(true)

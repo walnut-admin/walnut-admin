@@ -174,9 +174,7 @@ export function isSignV2RequiredPath(path: string, config: ISignV2Config): boole
   return config.requiredPaths.some((pattern) => {
     const normalizedPattern = normalizeSignV2PolicyPath(pattern)
     if (!normalizedPattern.includes('*')) return normalized === normalizedPattern
-    const regex = new RegExp(
-      `^${normalizedPattern.split('*').map(escapeRegExp).join('.*')}$`,
-    )
+    const regex = new RegExp(`^${normalizedPattern.split('*').map(escapeRegExp).join('.*')}$`)
     return regex.test(normalized)
   })
 }

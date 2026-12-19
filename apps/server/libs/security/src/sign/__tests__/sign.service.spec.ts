@@ -879,10 +879,7 @@ describe('r2-b sign/reset（已认证 + 高敏验证 / 重新登录证明）', (
       createdAt: Date.now() - 1000,
     })
     await expectCode(
-      service.reset(
-        { ...resetActor(), mfaVerified: false, mfaSetup: true },
-        {} as never,
-      ),
+      service.reset({ ...resetActor(), mfaVerified: false, mfaSetup: true }, {} as never),
       40119,
     )
     expect(rsa.keys.has(RESET_DEVICE)).toBe(true)
