@@ -219,25 +219,6 @@ describe('device login 状态机', () => {
     controller.dispose()
   })
 
-  it('claim 成功响应带 sessionDataKey → 作为第三参透传给 onAuthorized（旧响应无该字段时仍只传两参）', async () => {
-    const api = createApi({
-      claim: vi.fn(async () =>
-        claimResponse('CLAIMED', {
-          accessToken: 'at-export',
-          sessionKey: 'sk-export',
-          sessionDataKey: 'ek-export',
-        }),
-      ),
-    })
-    const { controller, onAuthorized } = createHarness({ api })
-
-    await controller.start()
-    await vi.advanceTimersByTimeAsync(1_500)
-
-    expect(onAuthorized).toHaveBeenCalledWith('at-export', 'sk-export', 'ek-export')
-    controller.dispose()
-  })
-
   it('服务端 pollAfterMs 覆盖默认间隔（且做安全钳制）', async () => {
     const api = createApi({
       create: vi.fn(async () => createResponse({ pollAfterMs: 2_500 })),

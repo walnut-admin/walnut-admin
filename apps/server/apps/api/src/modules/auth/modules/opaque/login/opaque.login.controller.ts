@@ -210,7 +210,6 @@ export class AuthOpaqueLoginController {
       return new AuthSuccessDTO({
         accessToken: tokens.accessToken,
         sessionKey: tokens.authSessionKey,
-        sessionDataKey: tokens.sessionDataKey,
         clientType: tokens.clientType,
         ...(shouldExposeRefreshTokenInBody(tokens.clientType)
           ? { refreshToken: tokens.refreshTokenJti }

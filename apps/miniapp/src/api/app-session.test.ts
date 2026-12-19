@@ -1,7 +1,8 @@
 import { Buffer } from 'node:buffer'
+import { isExportKey } from '@walnut/sign-sdk'
 import { afterEach, describe, expect, it } from 'vitest'
 import { resetMiniAppAuthClientForTests } from '@/http/business/auth-client'
-import { getSessionDataKey, setSessionDataKey } from '@/utils/session-data-key'
+import { getExportKey, setExportKey } from '@/utils/export-key'
 import {
   applyAuthTokenPayload,
   MiniAppAuthError,
@@ -186,13 +187,16 @@ describe('miniAppAuthError', () => {
 })
 
 /**
- * 认证后会话加密 key（`sessionDataKey`，所有登录方式统一由服务端下发）：
- * - 登录：服务端登录响应下发 → 只进内存会话态（不写 storage / 日志）；
- * - rotate / MFA：响应不带 → 保留同会话已有值（不重发）；
- * - login 换会话：旧值清空（旧服务端未返回该字段时也不继承上一会话 key）。
+ * 客户端加密根 `exportKey`（64B base64url / 86 字符；登录响应不含该字段，客户端本地获得）：
+ * - OPAQUE：loginWithOpaque 把 `finishOpaqueLogin().exportKey` 经 options 传入 → 原样写入；
+ * - 其他登录方式（OTP / 微信）：登录成功（mode=login）且未传 → 本地 CSPRNG 生成；
+ * - rotate / MFA：不重新生成 → 保留当前值；login 换会话 → 生成新的（不继承上一会话）；
+ * - 只存内存，不写 storage / 日志；clearAuthSession 清空。
  */
-describe('applyAuthTokenPayload（sessionDataKey：会话加密 key）', () => {
-  const SERVER_EXPORT_KEY = Buffer.from(new Uint8Array(32).fill(7)).toString('base64url')
+describe('applyAuthTokenPayload（exportKey：客户端加密根）', () => {
+  const OPAQUE_EXPORT_KEY = Buffer.from(
+    Uint8Array.from({ length: 64 }, (_, index) => (index * 17 + 9) & 0xff),
+  ).toString('base64url')
 
   afterEach(() => {
     clearAuthSession()
@@ -200,67 +204,75 @@ describe('applyAuthTokenPayload（sessionDataKey：会话加密 key）', () => {
     resetMiniAppAuthClientForTests()
   })
 
-  it('登录响应带 sessionDataKey → 写入内存会话态并从结果返回；不混入 AuthSession 落盘形状', async () => {
+  it('opaque：options.exportKey（finishOpaqueLogin().exportKey）原样写入统一状态并返回；不混入 AuthSession 落盘形状', async () => {
     const session = await applyAuthTokenPayload(
       {
-        accessToken: 'at-export',
-        sessionKey: 'sk-export',
-        refreshToken: 'rt-export',
-        sessionDataKey: SERVER_EXPORT_KEY,
+        accessToken: 'at-opaque',
+        sessionKey: 'sk-opaque',
+        refreshToken: 'rt-opaque',
       },
       'alice',
       '',
-      { mode: 'login' },
+      { mode: 'login', exportKey: OPAQUE_EXPORT_KEY },
     )
 
-    expect(session.sessionDataKey).toBe(SERVER_EXPORT_KEY)
-    expect(getSessionDataKey()).toBe(SERVER_EXPORT_KEY)
+    expect(isExportKey(OPAQUE_EXPORT_KEY)).toBe(true)
+    expect(session.exportKey).toBe(OPAQUE_EXPORT_KEY)
+    expect(getExportKey()).toBe(OPAQUE_EXPORT_KEY)
     // 会话落盘形状（AuthSession）不包含该字段；它只活在独立内存模块里
-    expect(JSON.stringify(getAuthSession())).not.toContain(SERVER_EXPORT_KEY)
+    expect(JSON.stringify(getAuthSession())).not.toContain(OPAQUE_EXPORT_KEY)
   })
 
-  it('rotate / MFA 响应不带 sessionDataKey → 保留同会话已有 key（不重发）', async () => {
-    await applyAuthTokenPayload(
-      {
-        accessToken: 'at-1',
-        sessionKey: 'sk',
-        sessionDataKey: SERVER_EXPORT_KEY,
-      },
+  it('其他登录方式（未传 exportKey）→ 登录成功本地生成 64B exportKey；两次登录不同', async () => {
+    const first = await applyAuthTokenPayload(
+      { accessToken: 'at-otp', sessionKey: 'sk-otp', refreshToken: 'rt-otp' },
       'alice',
       '',
       { mode: 'login' },
     )
+    expect(isExportKey(first.exportKey)).toBe(true)
+    expect(first.exportKey).toHaveLength(86)
+    expect(getExportKey()).toBe(first.exportKey)
+
+    const second = await applyAuthTokenPayload(
+      { accessToken: 'at-wechat', sessionKey: 'sk-wechat', refreshToken: 'rt-wechat' },
+      'alice',
+      '',
+      { mode: 'login' },
+    )
+    expect(isExportKey(second.exportKey)).toBe(true)
+    // 新登录 = 新随机会话根（OPAQUE 的稳定性来自其 client-only exportKey；非 OPAQUE 每次登录随机）
+    expect(second.exportKey).not.toBe(first.exportKey)
+  })
+
+  it('rotate / MFA 不重新生成 → 保留同会话已有 exportKey（不重发）', async () => {
+    await applyAuthTokenPayload({ accessToken: 'at-1', sessionKey: 'sk' }, 'alice', '', {
+      mode: 'login',
+      exportKey: OPAQUE_EXPORT_KEY,
+    })
 
     await applyAuthTokenPayload({ accessToken: 'at-2', sessionKey: '' }, 'alice', '', {
       mode: 'rotate',
     })
 
-    expect(getSessionDataKey()).toBe(SERVER_EXPORT_KEY)
+    expect(getExportKey()).toBe(OPAQUE_EXPORT_KEY)
   })
 
-  it('login 换会话但响应无 sessionDataKey（旧服务端）→ 清掉上一会话 key；带字段则写入新值', async () => {
-    setSessionDataKey(SERVER_EXPORT_KEY)
+  it('login 换会话但未传 exportKey → 生成新根替换上一会话（不继承旧值、也不留空）', async () => {
+    setExportKey(OPAQUE_EXPORT_KEY)
 
     await applyAuthTokenPayload({ accessToken: 'at-new', sessionKey: 'sk-new' }, 'bob', '', {
       mode: 'login',
     })
-    expect(getSessionDataKey()).toBe('')
-
-    const nextKey = Buffer.from(new Uint8Array(32).fill(9)).toString('base64url')
-    const session = await applyAuthTokenPayload(
-      { accessToken: 'at-opaque', sessionKey: 'sk-opaque', sessionDataKey: nextKey },
-      'bob',
-      '',
-      { mode: 'login' },
-    )
-    expect(session.sessionDataKey).toBe(nextKey)
-    expect(getSessionDataKey()).toBe(nextKey)
+    const generated = getExportKey()
+    expect(isExportKey(generated)).toBe(true)
+    expect(generated).not.toBe(OPAQUE_EXPORT_KEY)
   })
 
-  it('clearAuthSession → 清空内存会话加密 key', async () => {
-    setSessionDataKey(SERVER_EXPORT_KEY)
-    expect(getSessionDataKey()).toBe(SERVER_EXPORT_KEY)
+  it('clearAuthSession → 清空内存 exportKey', async () => {
+    setExportKey(OPAQUE_EXPORT_KEY)
+    expect(getExportKey()).toBe(OPAQUE_EXPORT_KEY)
     clearAuthSession()
-    expect(getSessionDataKey()).toBe('')
+    expect(getExportKey()).toBe('')
   })
 })

@@ -85,11 +85,7 @@ export interface IQrLoginApi {
 export interface IQrLoginControllerDeps {
   api: IQrLoginApi
   /** exchange 成功后的唯一会话入口（调用方接 `ExecuteCoreFnAfterAuth`） */
-  onAuthorized: (
-    accessToken: string,
-    sessionKey: string,
-    sessionDataKey?: string,
-  ) => void | Promise<void>
+  onAuthorized: (accessToken: string, sessionKey: string) => void | Promise<void>
   /** 40109 的「退出当前会话」入口（调用方接 signout API） */
   onExitOtherSession?: () => void | Promise<void>
   /** 创建失败时的「改用密码 / 验证码」入口 */
@@ -348,12 +344,7 @@ export function createQrLoginController(deps: IQrLoginControllerDeps): IQrLoginC
       if (disposed) return
 
       // 不自己写 token 存储：调用方必须走 `ExecuteCoreFnAfterAuth`（§3.3 第 5 条）。
-      // `sessionDataKey` 为新增可选字段：旧服务端响应没有它时不传第三参（保持旧行为 / 旧测试）。
-      if (typeof data.sessionDataKey === 'string' && data.sessionDataKey !== '') {
-        await deps.onAuthorized(data.accessToken, data.sessionKey, data.sessionDataKey)
-      } else {
-        await deps.onAuthorized(data.accessToken, data.sessionKey)
-      }
+      await deps.onAuthorized(data.accessToken, data.sessionKey)
     } catch (error) {
       if (disposed) return
 

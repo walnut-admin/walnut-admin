@@ -53,8 +53,8 @@ const {
     cancel: cancelQrTicketAPI,
     exchange: exchangeQrTicketAPI,
   },
-  onAuthorized: (accessToken, sessionKey, sessionDataKey) =>
-    userStoreAuth.ExecuteCoreFnAfterAuth(accessToken, sessionKey, sessionDataKey),
+  onAuthorized: (accessToken, sessionKey) =>
+    userStoreAuth.ExecuteCoreFnAfterAuth(accessToken, sessionKey),
   // 40109：只撤当前设备 RT，不做全局静默登出；随后由控制器重新建票。
   onExitOtherSession: async () => {
     try {

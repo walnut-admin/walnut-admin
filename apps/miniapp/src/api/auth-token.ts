@@ -2,7 +2,7 @@ import type { IWalnutAdminAccessTokenPayload } from '@walnut/contract'
 import type { KeyValueStorage } from '@/utils/storage'
 import { isWalnutAdminRootActor, WalnutAdminConstAppTokenKey } from '@walnut/contract'
 import { clearKeepAlive } from '@/composables/keep-alive'
-import { clearSessionDataKey } from '@/utils/session-data-key'
+import { clearExportKey } from '@/utils/export-key'
 import { wxStorage } from '@/utils/storage'
 import { wxEncryptedStorage } from '@/utils/storage-crypto'
 import { emitAuthSessionChange } from './session-events'
@@ -12,7 +12,7 @@ import { emitAuthSessionChange } from './session-events'
  * 安全口径（AU-12 / W-23）：AT/RT/sessionKey 走 `@/utils/storage-crypto` 的 AES-256-GCM
  * 加密适配层（密钥在独立文件、密文在 wx storage；失败 fail-closed，不写明文）。
  * Round6 起 `sessionKey` **随 ACCESS 记录整体加密持久化**（浏览器式双因子签名需要跨冷启动 /
- * 刷新可用；没有服务端 signKey 可替代）。`sessionDataKey` / `exportKey` 仍是独立内存态。
+ * 刷新可用；没有服务端 signKey 可替代）。`exportKey`（客户端加密根）仍是独立内存态。
  * 边界：keyring 与密文同在小程序沙箱（best-effort，不能防同沙箱 / root）；旧 per-session
  * signKey 槽只清理、不再读写。会话边界清 AT + RT + sessionKey；deviceId / 设备 RSA 登出不清。
  */
@@ -157,7 +157,7 @@ export function createAuthTokenStore(storage: AuthStorage) {
     clear(): void {
       unsavedSession = null
       // 会话加密 key（含 OPAQUE 稳定根 / 存储 KEK）只在内存态：会话边界一起清空并零化。
-      clearSessionDataKey()
+      clearExportKey()
       storage.removeItem(WalnutAdminConstAppTokenKey.ACCESS)
       // 旧装 per-session signKey 槽（Round6 已退役）：登出 / 换会话时一并清掉，避免残留密钥。
       storage.removeItem(LEGACY_SIGN_KEY_STORAGE_KEY)

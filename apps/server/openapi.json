@@ -64777,11 +64777,6 @@
           },
           "sessionKey": {
             "type": "string"
-          },
-          "sessionDataKey": {
-            "type": "string",
-            "title": "per-session data key for client-side encryption",
-            "description": "Independent 32-byte base64url per-session encryption key, separate from the signing sessionKey. Returned at login for every login method (OPAQUE, OTP, Google, GitHub/Gitee, WeChat, QR, device claim); server-visible (not end-to-end to the server). Never reissued on refresh/MFA/rotate."
           }
         },
         "required": [
@@ -65389,11 +65384,6 @@
           "sessionKey": {
             "type": "string",
             "title": "app session key (authSessionKey, never the WeChat session_key)"
-          },
-          "sessionDataKey": {
-            "type": "string",
-            "title": "per-session data key for client-side encryption",
-            "description": "Independent 32-byte base64url per-session encryption key, separate from the signing sessionKey. Returned for every login method (including OPAQUE); server-visible (not end-to-end to the server); never reissued on refresh/MFA/rotate."
           },
           "refreshToken": {
             "type": "string",
@@ -66285,10 +66275,6 @@
           },
           "sessionKey": {
             "type": "string"
-          },
-          "sessionDataKey": {
-            "type": "string",
-            "title": "per-session data key for client-side encryption"
           },
           "clientType": {
             "type": "string",

@@ -13,7 +13,7 @@ import { getAuthSession } from './auth-token'
  * native 的 `/sign/*` 需要 **AT + x-device-id**（server 校验 AT 绑定）；故先登录后握手。
  * 首次登记与 30d 换钥都写公钥缓存，统一 `force:true`（同钥 force 在 server 幂等）。
  * 40112/40113 → 清内存 aesKey → 重新握手；40012 → recoverCrypto 重新登记；失败不缓存半成品，
- * 不降级单因子 / 明文 / signKey；设备 RSA 不随登出清；不依赖 sessionDataKey/exportKey 字段。
+ * 不降级单因子 / 明文 / signKey；设备 RSA 不随登出清；不依赖 exportKey 字段。
  */
 
 export interface SignHandshakeTransport {
