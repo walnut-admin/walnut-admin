@@ -16,7 +16,7 @@ import { getRefreshToken } from '@/api/auth-token'
 import { MiniAppHttpError, MiniAppSignChannelUnavailableError } from '@/http/http-client'
 import { configureMiniAppAuthClient } from './auth-client'
 import { currentRequestContext, runWithRequestContext } from './context'
-import { createMiniAppCapPort, createMiniAppEffectPorts } from './effects'
+import { createMiniAppCapPort, createMiniAppEffectPorts, createMiniAppStepUpPort } from './effects'
 import { normalizeThrownError, toMiniAppHttpError } from './errors'
 import { MINIAPP_CODE_OVERRIDES, MINIAPP_ENDPOINTS } from './overrides'
 import {
@@ -181,6 +181,7 @@ export function createMiniAppBusinessLayer(getClient: () => Axios): MiniAppBusin
     env: createMiniAppEnvPort(),
     signer: createMiniAppSigner(),
     cap: createMiniAppCapPort(),
+    stepUp: createMiniAppStepUpPort(),
     effects: createMiniAppEffectPorts(),
     revokeServerSession,
     codeOverrides: MINIAPP_CODE_OVERRIDES,

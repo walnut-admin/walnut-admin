@@ -3,14 +3,15 @@ import { AuthRoutes, WalnutAdminConstAppResponseCode as Code } from '@walnut/con
 import { SIGN_FREE_URLS } from './routes'
 
 /**
- * miniapp 码策略兼容覆盖（`@walnut/request` canonical 码表之外的端差异）。
- *
- * 唯一覆盖：`40102 + meta.revokeReason='rotate'`。
- * 共享 canonical 把 rotate 视为「多标签宽限期刷新竞态」不终态；miniapp 是单端单实例（refresh 单飞），
- * 没有多标签，旧行为是任何 40102 都清态回登录。这里显式写回 terminal（`endReason: 'refresh-expired'`），
- * 保持 miniapp 语义；admin 的 `refreshRace` 不受影响（端覆盖只在 miniapp 组合根里传入）。
+ * miniapp 码策略兼容覆盖（canonical 码表之外的端差异）。
+ * 1) `40102 + meta.revokeReason='rotate'` → terminal(refresh-expired)：单端单实例无多标签宽限，
+ *    旧行为任何 40102 都清态回登录（admin 的 refreshRace 不受影响）。
+ * 2) `40100` → `business`：三端对齐（admin / mobile 同口径；canonical 是 terminal）。该码无生产
+ *    抛出点，统一 `business + notify:auto`（Web toast；native 页面 catch 内联），
+ *    保证 class / action / kind / notify 三端一致。见 error-code-matrix §3.2。
  */
 export const MINIAPP_CODE_OVERRIDES: readonly CodePolicyOverride[] = [
+  { code: Code.UNAUTHORIZED, class: 'business', action: 'business', notify: 'auto' },
   {
     code: Code.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED,
     when: ({ meta }) => meta?.revokeReason === 'rotate',

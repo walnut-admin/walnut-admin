@@ -128,6 +128,9 @@ getAppAxios().request({ url, _walnut: { policy: { response: 'raw', auth: 'none',
 **notify**：只在最终失败且策略允许时触发；中间重试 / stale / cancel / 端口已处理的 forbidden 一律不 notify。
 `notify: auto` 只表示策略允许调用 `effects.notify`：Web 的 `effects.notify` 是 toast（服务端 msg），
 miniapp 的 notify 是 no-op、mobile 的 `onNotify` 是可选宿主回调（默认未接）——「无全局 toast」由端端口决定。
+**notify 短窗口去重（Round6）**：`notify-dedupe.ts` 按 `METHOD + path + code` 分桶（默认 3000ms，`notifyDedupeMs` 可配 / `<=0` 关闭）；
+同桶同文案窗口内只提示一次，**文案变化**（含 `retryAfterSec` 倒计时）/ 窗口过期 / 强制操作类码（40122、40118、40119、40114、40115）
+不抑制；只作用于最终失败 notify。去重表是单 runtime 内存级（单标签 / 单端实例），不跨标签 / 跨端；40122 走 `onCapabilityDenied` 直接提示。
 **陈旧守卫**：`sentAccessToken`（与 `sentSessionVersion`）≠ 当前会话 → 迟到响应不做任何副作用（refresh / 重放 / 清态 / toast），
 以 `kind: 'stale-session'` 抛原 code/meta。匿名发出、当前仍匿名不 stale（40109 登录自愈 / 恢复期 40102 仍处理）。
 
@@ -150,7 +153,8 @@ miniapp 的 notify 是 no-op、mobile 的 `onNotify` 是可选宿主回调（默
 - `SignerPort`：`sign({ method, url, path, query, params, body, headers, material, now }) → headers`（admin 包旧 `axiosReqInterceptorBuildSign`）。
 - `RequestTransforms`：`beforeSign`（加密，先于签名）、`afterSign`（签名后遗留后处理：admin `_timestamp` 的 `t`）、
   `afterSuccess`（字段解密）、`recoverCrypto`（40011/40012：**改重放用的 state**，返回 true 才重放）。
-- `CapPort` / `StepUpPort` / `DeviceResetPort`：挑战求解 / 二次验证 / 设备重置（单飞在 admin 旧 helper）。
+- `CapPort` / `StepUpPort` / `DeviceResetPort`：挑战求解 / 二次验证 / 设备重置（单飞在 admin 旧 helper）；40119 `meta` 的
+  契约校验解析在 `sensitive-challenge.ts`（admin 另映射 VerifyAuth 组件词表；native 用来渲染 step-up 指引页）。
 - `EffectPorts`：`notify`、`onSessionExpired`、`onMfaRequired`、`onMfaVerifyFailed`、`onAccountLocked`、
   `onForbidden`（返回 true = 已处理，runtime 不再 toast）、`onCapabilityDenied`、`onTransportError`、`telemetry`。
 - `revokeServerSession`（`BusinessRuntimeOptions`）：endSession 的 best-effort 撤 RT 步骤；实现必须带 `endSession: 'none'`
@@ -212,6 +216,8 @@ miniapp 的 notify 是 no-op、mobile 的 `onNotify` 是可选宿主回调（默
   （与 admin `business/session.ts` 同构），40101 的动作仍由 core 判定。
 - 端侧端口：`apps/mobile-app/src/http/business/session.ts`（SessionPort → 旧 session store / secure storage /
   MFA step-up 标记）；`.../business/policy.ts`（unsigned 端点 → `sign:'none'`、CAP 例外、40100 legacy override）；
+  `.../business/flows.ts`（Round6：40118 `onAccountLocked` → `/account-locked`；40119 `StepUpPort` → `/step-up`；
+  导航由 `main.ts` 晚绑定 router，`http.ts` 注入 `onAccountLocked` / `stepUp`）；
   `src/http/errors.ts` 把 `BusinessRequestError` 出口归一为既有 `FetchHttpError`（仍是子类，保留 `kind/meta/...`）。
 - 保留：fetch 传输（无 cookie jar、JSON、`credentials: 'omit'`）、CAP token / 求解单飞、native signKey / 三头
   `X-Sign v1` + `X-Nonce` + `X-Timestamp`、RT 只走 body（仅 MFA verify 三端点 `x-refresh-token`）、secure storage
@@ -225,27 +231,32 @@ miniapp 的 notify 是 no-op、mobile 的 `onNotify` 是可选宿主回调（默
   遇到 5xx / 网络错误保留会话（旧实现 `clearOnFailure:true` 会清）；`40100` 由 override 保留旧「只抛错不清态」；
   直接 `client.refresh()` 现在**失败只抛错、不分类不清态**，恢复 / 刷新外壳由 `refreshMobileAuth` → `refreshWithPolicy` 负责（`bridge.refresh` 默认 `clearOnFailure:true`、`SessionPort.refresh` false）。
 - 端上仍未接：`onNotify` 只提供可选回调（mobile 旧端没有 toast，默认不展示）；`onMfaRequired` 等 MFA 路由仍由
-  登录页按错误码分流；Android 真机 / 真后端 e2e 未在本轮重跑（见 §9）。
+  登录页按错误码分流（`onMfaVerifyFailed` 同）；Round6 已接 `onAccountLocked` / `stepUp`。Android 真机 / 真后端 e2e
+  未在本轮重跑（见 §9）。
 
 ### 7.2 miniapp 接入（runtime + axios 胶水，默认启用）
 
 - 组合根：`apps/miniapp/src/http/business/layer.ts` 的 `createMiniAppBusinessLayer(getAxiosInstance)` →
   `createBusinessRuntime` + 请求 / 响应 / catch 三拦截器；`axios-client.ts` 默认启用，`USE_LEGACY_INTERCEPTORS` 改
   `true` 即走旧拦截器（回滚窗口保留全部旧实现）。
-- 端侧 ports：`business/{request,session,effects,overrides,routes,context,policy,errors}.ts`；
+- 端侧 ports：`business/{request,session,effects,overrides,routes,context,policy,errors,account-lock,step-up}.ts`；
   `session.ts` 现为 auth-sdk 驱动的 `SessionPort` 薄适配；`ensureSignKey` / CAP / 路由 / 页面文案仍在端。
-- `MINIAPP_CODE_OVERRIDES`：`40102 + revokeReason=rotate` 仍为单端 `terminal`（无宽限重试）；`40122` 保留会话；
+- `MINIAPP_CODE_OVERRIDES`：**`40100` Round6 补 `business`（三端对齐）**；`40102 + revokeReason=rotate` 仍为单端 `terminal`（无宽限重试）；`40122` 保留会话；
   `SIGNOUT` 走 `duplicateAuthHeal:'auto'`；`40112` / `40113` 预算与重签由 request 判定。
+- Round6：`effects.ts` 接 `onAccountLocked`（→ `reLaunch` `/pages/account-locked/index`，主操作 auth-sdk 清态回登录）与
+  `createMiniAppStepUpPort()`（→ `navigateTo` `/pages/step-up/index`；确认重放 1 次 / 取消不重放；`meta` 非法不弹页）；
+  `layer.ts` 传入 `stepUp`。
 - 与 mobile 的差别：miniapp 复用 `@walnut/http` 的 axios 实例、CAP raw 通道、`x-refresh-token` 头；不消费 `./fetch`。
   见 `request-miniapp-integration.md` / `auth-sdk-miniapp-mobile.md`（gitignored）。
 
 ## 8. 测试与门禁
 
 ```bash
-pnpm --filter @walnut/request test        # 8 files / 181 tests（2026-12-19 追补后口径；含 Round5 85 码 exhaustive、
-                                          # 类型 / login-intent / rotate 匹配器、refresh-policy 9 条、end-session / runtime 复核等）
+pnpm --filter @walnut/request test        # 10 files / 196 tests（2026-12-19 Round6 口径；含 Round5 85 码 exhaustive、
+                                          # 类型 / login-intent / rotate 匹配器、refresh-policy 9 条、notify-dedupe 6 条、
+                                          # sensitive-challenge 4 条、runtime 63 条等）
 pnpm --filter @walnut/request types:check
-pnpm --filter @walnut/mobile-app test     # 39 files / 390 tests（2026-12-19 最终口径）
+pnpm --filter @walnut/mobile-app test     # 40 files / 397 tests（2026-12-19 Round6 口径）
 pnpm --filter @walnut/mobile-app types:check
 pnpm --filter @walnut/mobile-app build
 pnpm --filter @walnut/admin test          # 52 files / 450 tests（2026-12-19 最终口径）
@@ -270,7 +281,7 @@ mock 传输）：首次 `enc:k0:p@ss` → 40011 → 重放 `enc:k1:p@ss`（新�
   `verification-artifacts/2026-12-19-round5/{scripts,reports}`。
 - **真实边界已补**：多标签 40102-rotate 23/23、40011 真实注入 22/22、40122 保留会话 15/15，合计 **60/60**
   （真实浏览器 + 真实 dev + 真实后端 + 隔离 PG / Redis；`real-boundary-integration.md`）；同端替换默认 + 40122 裁决见 `policy-40122-replace.md`。
-- **未做**：notify 去重窗口（`dedupeMs` 可选项未实现，admin 保持每次失败一次 toast）；旧拦截器删除与 legacy A/B；
+- **未做**：旧拦截器删除与 legacy A/B；notify 去重的跨标签 / 跨端共享存储（Round6 已实现单 runtime 3000ms 窗口，默认开启）；
   40012 / 40122 之外的注入矩阵与 stale-session 真实 E2E；`_autoEncrypt*` 等旧字段迁入 `_walnut.policy`；
   共享默认表尚未含 mobile 的 unsigned / RT-header 白名单（mobile 端内 `business/policy.ts` 维护；miniapp 自有表）；
   miniapp / mobile 真机与真实后端 E2E；桌面跨端 CUA（待报告）；`restore()` 移出 SDK / `SessionEndReason` 词表统一 / A7 跨实例锁去重（auth 侧，不属于本包）。

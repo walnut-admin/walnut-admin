@@ -480,6 +480,14 @@ export interface BusinessRuntimeOptions {
    * admin 首版 `'business'` 保留 legacy（只提示 + 抛错，不主动清态）。
    */
   signRetryExhausted?: 'terminal' | 'business'
+  /**
+   * notify 短窗口去重（毫秒，默认 3000；`<= 0` 关闭）。同一 `method + path + code` 在窗口内
+   * 只提示一次；文案变化 / 窗口过期 / 强制操作类码（40122、40118、40119、40114、40115）不抑制。
+   * 去重表是单 runtime（单标签 / 单端实例）内存级，不跨标签。见 `notify-dedupe.ts`。
+   */
+  notifyDedupeMs?: number
+  /** 覆盖不参与去重的码集合（默认 `NOTIFY_DEDUPE_EXEMPT_CODES`）；`[]` = 没有例外。 */
+  notifyDedupeExemptCodes?: readonly number[]
 }
 
 export interface TransportResponse {

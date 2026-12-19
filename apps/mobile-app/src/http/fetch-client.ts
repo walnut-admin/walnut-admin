@@ -4,11 +4,13 @@ import type {
   FetchRequestConfigWithoutMethod,
 } from '@walnut/request/fetch'
 import type {
+  AuthFlowEvent,
   CapPort,
   EffectPorts,
   NotifyInput,
   RequestEnvPort,
   SignerPort,
+  StepUpPort,
 } from '@walnut/request/types'
 import type { CapTokenSolver } from './cap'
 import type { SessionStore, SignCredentials } from '@/session/session'
@@ -62,6 +64,15 @@ export interface FetchHttpClientOptions {
    * 中间重试 / stale / cancel / 端口已处理的错误不会触发；只在最终失败且策略允许时一次。
    */
   onNotify?: (input: NotifyInput) => void
+  /**
+   * 40118 账号锁定的 UI 出口（默认不接；app 组合根接入锁定页，测试可注入 spy）。
+   * 错误本身仍以 `account-locked` 抛出，不清态、不重试。
+   */
+  onAccountLocked?: (input: AuthFlowEvent) => void | Promise<void>
+  /**
+   * 40119 敏感操作 step-up 端口（默认不接；app 组合根接可操作指引页）。不接时 40119 直接落回错误。
+   */
+  stepUp?: StepUpPort
 }
 
 export interface MobileHttpClient extends BaseAPIHttpClient {
@@ -212,6 +223,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     notify: (input) => {
       options.onNotify?.(input)
     },
+    onAccountLocked: (input) => options.onAccountLocked?.(input),
     // 会话被清后的 UI 回调（`onSessionCleared`）现在由 `@walnut/auth-sdk` 的 `session:cleared`
     // 事件驱动（bridge 的 `onCleared`）：endSession / 刷新失败收口 / 直接 refresh 共用同一出口，
     // 这里不再重复接 `onSessionExpired`（否则同一次清理会回调两次）。
@@ -230,6 +242,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     env,
     signer,
     ...(capSolver === null ? {} : { cap }),
+    ...(options.stepUp === undefined ? {} : { stepUp: options.stepUp }),
     effects,
     revokeServerSession: () => bridge!.revokeQuietly(),
     codeOverrides: MOBILE_CODE_OVERRIDES,

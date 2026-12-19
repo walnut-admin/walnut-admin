@@ -1264,3 +1264,141 @@ describe('runtime：prepare 组装顺序（env → auth → 加密 → 签名 �
     expect(runtime.isStale(prepared.state)).toBe(false)
   })
 })
+
+describe('runtime：notify 短窗口去重', () => {
+  const notifyOf = (h: ReturnType<typeof createHarness>) =>
+    h.effects.notify as ReturnType<typeof vi.fn>
+
+  it('同码同端点同文案连续两次 → 只 notify 一次；不同码 / 不同端点仍提示', async () => {
+    const h = createHarness({ runtime: { notifyDedupeMs: 60_000 } })
+
+    const first = await expectThrow(h.runtime.interpret(envelope(40000), context({ path: '/a' })))
+    const second = await expectThrow(h.runtime.interpret(envelope(40000), context({ path: '/a' })))
+    expect(first.code).toBe(40000)
+    expect(second.code).toBe(40000)
+    expect(notifyOf(h)).toHaveBeenCalledTimes(1)
+    expect(notifyOf(h)).toHaveBeenCalledWith(expect.objectContaining({ code: 40000, path: '/a' }))
+
+    // 不同码 → 另一个桶
+    await expectThrow(h.runtime.interpret(envelope(40001), context({ path: '/a' })))
+    expect(notifyOf(h)).toHaveBeenCalledTimes(2)
+    expect(notifyOf(h)).toHaveBeenLastCalledWith(expect.objectContaining({ code: 40001 }))
+
+    // 同码不同端点 → 另一个桶（两个页面各自提示一次）
+    await expectThrow(h.runtime.interpret(envelope(40000), context({ path: '/b' })))
+    expect(notifyOf(h)).toHaveBeenCalledTimes(3)
+    expect(notifyOf(h)).toHaveBeenLastCalledWith(
+      expect.objectContaining({ code: 40000, path: '/b' }),
+    )
+  })
+
+  it('同码同端点但文案变化 → 允许再次提示（重试提示 / retryAfterSec 不被吞）', async () => {
+    const h = createHarness({ runtime: { notifyDedupeMs: 60_000 } })
+
+    await expectThrow(
+      h.runtime.interpret(
+        envelope(42901, { msg: '请 30 秒后重试' }),
+        context({ path: '/otp/send' }),
+      ),
+    )
+    await expectThrow(
+      h.runtime.interpret(
+        envelope(42901, { msg: '请 29 秒后重试' }),
+        context({ path: '/otp/send' }),
+      ),
+    )
+    await expectThrow(
+      h.runtime.interpret(
+        envelope(42901, { msg: '请 29 秒后重试' }),
+        context({ path: '/otp/send' }),
+      ),
+    )
+
+    expect(notifyOf(h)).toHaveBeenCalledTimes(2)
+    expect(notifyOf(h)).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ code: 42901, message: '请 30 秒后重试' }),
+    )
+    expect(notifyOf(h)).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ code: 42901, message: '请 29 秒后重试' }),
+    )
+  })
+
+  it('窗口过期后再次提示；notifyDedupeMs<=0 关闭去重', async () => {
+    const h = createHarness({ runtime: { notifyDedupeMs: 10 } })
+    await expectThrow(h.runtime.interpret(envelope(40000), context()))
+    await expectThrow(h.runtime.interpret(envelope(40000), context()))
+    expect(notifyOf(h)).toHaveBeenCalledTimes(1)
+
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    await expectThrow(h.runtime.interpret(envelope(40000), context()))
+    expect(notifyOf(h)).toHaveBeenCalledTimes(2)
+
+    const disabled = createHarness({ runtime: { notifyDedupeMs: 0 } })
+    await expectThrow(disabled.runtime.interpret(envelope(40000), context()))
+    await expectThrow(disabled.runtime.interpret(envelope(40000), context()))
+    expect(notifyOf(disabled)).toHaveBeenCalledTimes(2)
+  })
+
+  it('强制操作 / 关键能力拒绝例外：40122 与 40118 即使 override 打开 notify 也不被去重', async () => {
+    // 以 override 打开 40122 / 40118 的 notify（canonical 分别是 capability / accountLocked，
+    // 不走 notify；这里验证「例外集合」在 runtime 里真实生效，而不是仅存在于 helper 中）。
+    const override = (code: number): CodePolicyOverride[] => [
+      { code, class: 'business', action: 'business', notify: 'auto' },
+    ]
+    const capability = createHarness({
+      runtime: {
+        notifyDedupeMs: 60_000,
+        codeOverrides: override(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED),
+      },
+    })
+    await expectThrow(capability.runtime.interpret(envelope(40122), context()))
+    await expectThrow(capability.runtime.interpret(envelope(40122), context()))
+    expect(notifyOf(capability)).toHaveBeenCalledTimes(2)
+
+    const locked = createHarness({
+      runtime: {
+        notifyDedupeMs: 60_000,
+        codeOverrides: override(Code.UNAUTHORIZED_ACCOUNT_LOCKED),
+      },
+    })
+    await expectThrow(locked.runtime.interpret(envelope(40118), context()))
+    await expectThrow(locked.runtime.interpret(envelope(40118), context()))
+    expect(notifyOf(locked)).toHaveBeenCalledTimes(2)
+
+    // 显式清空例外集合后，40122 也会被普通窗口抑制 —— 证明「不抑制」来自例外集合本身。
+    const noExempt = createHarness({
+      runtime: {
+        notifyDedupeMs: 60_000,
+        notifyDedupeExemptCodes: [],
+        codeOverrides: override(Code.UNAUTHORIZED_CLIENT_NOT_ALLOWED),
+      },
+    })
+    await expectThrow(noExempt.runtime.interpret(envelope(40122), context()))
+    await expectThrow(noExempt.runtime.interpret(envelope(40122), context()))
+    expect(notifyOf(noExempt)).toHaveBeenCalledTimes(1)
+  })
+
+  it('去重只作用于「最终失败 notify」：中间重试仍不提示，预算耗尽后的最终失败只提示一次', async () => {
+    const h = createHarness({ runtime: { notifyDedupeMs: 60_000 } })
+
+    // 首次 40101 → refresh 重放（不 notify）；重放返回 40000 → 最终失败 notify 一次。
+    const replay = expectReplay(await h.runtime.interpret(envelope(40101), context()))
+    expect(replay.kind).toBe('refresh')
+    expect(notifyOf(h)).not.toHaveBeenCalled()
+
+    // refresh 成功（AT1 → AT_NEW / version 2）：重放以新会话发出，避免命中陈旧守卫。
+    const replayState = withSentSession(replay.state, {
+      accessToken: 'AT_NEW',
+      sessionVersion: 2,
+    })
+    await expectThrow(
+      h.runtime.interpret(envelope(40000), {
+        ...context(),
+        state: replayState,
+      }),
+    )
+    expect(notifyOf(h)).toHaveBeenCalledTimes(1)
+  })
+})
