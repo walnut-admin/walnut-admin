@@ -524,6 +524,7 @@ const sidebar: DefaultTheme.Sidebar = {
         { text: '登录与账号域', link: '/content/backend/permissions/login-account' },
         { text: 'Token 与会话', link: '/content/backend/permissions/token-session' },
         { text: '认证与权限错误码目录', link: '/content/backend/permissions/error-codes' },
+        { text: '四端错误码决策矩阵', link: '/content/backend/permissions/error-code-matrix' },
         {
           text: '数据库与接口变更：多端认证改造到底改了什么',
           link: '/content/backend/permissions/database-and-api-changes',

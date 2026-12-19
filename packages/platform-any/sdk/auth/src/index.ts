@@ -14,7 +14,7 @@ export type {
   SessionRestoreResult,
 } from './auth-client'
 
-export { createNoopLock, isRotateRaceError } from './ports'
+export { createNoopLock } from './ports'
 export type {
   AuthStoragePort,
   ClockPort,

@@ -67,6 +67,8 @@ function setup(
     policy?: Parameters<typeof createAuthClient>[0]['policy']
     lock?: RefreshLockPort
     withStepUp?: boolean
+    /** 40102-rotate 匹配器：由端 / 业务层注入（SDK 不内置码表）。 */
+    isRotateRaceError?: (error: unknown) => boolean
   } = {},
 ) {
   const persistence = createFakePersistence(options.initial ?? null)
@@ -88,6 +90,7 @@ function setup(
     ...(options.lock ? { lock: options.lock } : {}),
     ...(stepUp ? { stepUp: stepUp.tracker } : {}),
     ...(options.policy ? { policy: options.policy } : {}),
+    ...(options.isRotateRaceError ? { isRotateRaceError: options.isRotateRaceError } : {}),
     clock: { now: () => NOW },
     onEvent: collected.onEvent,
   })
@@ -96,6 +99,12 @@ function setup(
 
 function errorCode(error: unknown): number | undefined {
   return (error as { code?: number } | null)?.code
+}
+
+/** 测试用的 rotate 匹配器；生产注入 `@walnut/request/code-policy#isRotateRaceError`。 */
+function isRotateRace(error: unknown): boolean {
+  const meta = (error as { meta?: { revokeReason?: unknown } } | null)?.meta
+  return errorCode(error) === 40102 && meta?.revokeReason === 'rotate'
 }
 
 describe('authClient commitAuthResponse', () => {
@@ -247,6 +256,7 @@ describe('authClient refresh single-flight / lock / races', () => {
     let call = 0
     const { client, transport, events, persistence } = setup({
       initial: { accessToken: freshAt(), refreshToken: 'rt-old', sessionKey: 'sk', userName: 'u' },
+      isRotateRaceError: isRotateRace,
       transport: async () => {
         call += 1
         if (call === 1) {
@@ -273,6 +283,7 @@ describe('authClient refresh single-flight / lock / races', () => {
     })
     const { client, transport, events, persistence } = setup({
       initial: { accessToken: freshAt(), refreshToken: 'rt-old', sessionKey: 'sk', userName: 'u' },
+      isRotateRaceError: isRotateRace,
       transport: async () => {
         throw rotateError
       },
@@ -282,6 +293,22 @@ describe('authClient refresh single-flight / lock / races', () => {
     expect(events.filter((event) => event.type === 'refresh:rotate-race')).toHaveLength(1)
     expect(events.some((event) => event.type === 'session:cleared')).toBe(false)
     expect(persistence.record).not.toBeNull()
+  })
+
+  it('auth-sdk 不内置 40102-rotate 码表：未注入匹配器时不重试（策略由 request/business 注入）', async () => {
+    const rotateError = Object.assign(new Error('rotate race'), {
+      code: 40102,
+      meta: { revokeReason: 'rotate' },
+    })
+    const { client, transport, events } = setup({
+      initial: { accessToken: freshAt(), refreshToken: 'rt-old', sessionKey: 'sk', userName: 'u' },
+      transport: async () => {
+        throw rotateError
+      },
+    })
+    await expect(client.refresh()).rejects.toBe(rotateError)
+    expect(transport.calls).toHaveLength(1)
+    expect(events.some((event) => event.type === 'refresh:rotate-race')).toBe(false)
   })
 
   it('plain 40102 / 40124 is not retried and not cleared by default; only an adapter classifier clears it', async () => {

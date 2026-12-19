@@ -19,7 +19,6 @@ import type {
   SessionEndReason,
   SignMaterial,
 } from './types'
-import { isRotateRaceError } from './ports'
 import {
   buildAuthSessionView,
   isAccessTokenUsable,
@@ -35,7 +34,7 @@ export interface AuthClientPolicy {
   refreshSkewMs?: number
   /** 签名材料提前量（默认 0，由 adapter 显式传 native 60s）。 */
   signMaterialSkewMs?: number
-  /** 并发 40102 + `meta.revokeReason === 'rotate'` 是否重试一次（默认 true）。 */
+  /** 并发 40102-rotate 是否重试一次（默认 true；需同时注入 `isRotateRaceError`，否则不重试）。 */
   retryRotateRace?: boolean
   /** 刷新失败时默认是否清本地（默认 false；由业务层 / adapter 决定）。 */
   clearOnRefreshFailure?: boolean
@@ -85,7 +84,10 @@ export interface AuthClientOptions<TMaterial extends SignMaterial = SignMaterial
   policy?: AuthClientPolicy
   /** 事件订阅；不含凭据。 */
   onEvent?: (event: AuthEvent) => void
-  /** 覆盖默认的 40102-rotate 判定（默认读 `error.code` + `error.meta.revokeReason`）。 */
+  /**
+   * 40102-rotate 判定（由端 / 业务层注入；如 `@walnut/request/code-policy` 的 `isRotateRaceError`）。
+   * SDK 不内置错误码表：未注入时视为「不是 rotate 竞态」，不会自动重试。
+   */
   isRotateRaceError?: (error: unknown) => boolean
 }
 
@@ -370,8 +372,11 @@ export function createAuthClient<TMaterial extends SignMaterial = SignMaterial>(
             if (refreshOptions.afterCommit) await refreshOptions.afterCommit(committed)
             return committed
           } catch (error) {
-            const matchRotateRace = options.isRotateRaceError ?? isRotateRaceError
-            if (matchRotateRace(error) && attempt === 0 && policy.retryRotateRace !== false) {
+            if (
+              options.isRotateRaceError?.(error) === true &&
+              attempt === 0 &&
+              policy.retryRotateRace !== false
+            ) {
               attempt += 1
               emit({ type: 'refresh:rotate-race', attempt })
               const retryDelayMs = policy.rotateRetryDelayMs ?? 0

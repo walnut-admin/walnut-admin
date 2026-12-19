@@ -3,7 +3,7 @@
 > 纯 TypeScript、平台无关的**会话与签名材料状态机**：凭据记录、版本 / 陈旧守卫、refresh 单飞、
 > 签名材料单飞与失效、清理顺序、step-up 标记、生命周期事件。
 > 不含 HTTP / axios / fetch、路由、UI、i18n、wx / Capacitor / DOM / localStorage、密码学原语、
-> 401 错误码策略表；存储 / 网络 / 时钟 / 锁 / 事件全由宿主以端口注入。
+> 错误码策略表（连同 40102-rotate 匹配器都由 `@walnut/request` / 端 adapter 注入）；存储 / 网络 / 时钟 / 锁 / 事件全由宿主以端口注入。
 > 业务请求层（`@walnut/request`）仍是「响应码 → 动作 / 重试预算 / 重放 / endSession」的唯一 owner；
 > 本包**不 import request**，以结构兼容实现它的 `SessionPort`（见 §4）。
 
@@ -36,7 +36,7 @@ packages/platform-any/sdk/auth/
 | 子路径                          | 内容                                                                                                                                                             |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@walnut/auth-sdk`              | 主入口：`createAuthClient`、`toSessionPort`、`mergeAuthSessionRecord`、`createSignMaterialCoordinator`、`createSingleFlight`、`createStepUpTracker`、端口 / 类型 |
-| `@walnut/auth-sdk/ports`        | 端口接口 + `createNoopLock` / `isRotateRaceError`                                                                                                                |
+| `@walnut/auth-sdk/ports`        | 端口接口 + `createNoopLock`（`isRotateRaceError` 2026-12-19 迁至 `@walnut/request/code-policy`，由端注入）                                                       |
 | `@walnut/auth-sdk/singleflight` | 通用单飞                                                                                                                                                         |
 | `@walnut/auth-sdk/step-up`      | step-up 标记                                                                                                                                                     |
 | `@walnut/auth-sdk/session-port` | `AuthSessionPort` / `toSessionPort` / 覆盖选项                                                                                                                   |
@@ -101,8 +101,10 @@ Node 内置 / `@walnut/crypto-sdk`（无密码学需求，不建可选依赖；�
 4. 成功：`merge`（`requireRefreshTokenOnRefresh` 默认 `record` 模式 true、`cookie` 模式 false）→ 版本 / 起始 AT
    不一致则**丢弃旧响应**（刷新期间重新登录 / 清理不会覆盖新会话）→ `writeSession` + `flush` + `version++` →
    可选 `afterCommit(snapshot)`（端 post-refresh 效果，单飞内只跑一次）→ emit。
-5. 失败：`40102 && meta.revokeReason === 'rotate'` 且 `retryRotateRace !== false` → emit `refresh:rotate-race`
-   → 等 `rotateRetryDelayMs`（默认 0；admin 60ms）重试**一次**；仍失败 / 其它错误原样抛。
+5. 失败：注入的 `isRotateRaceError(error)`（三端传入 `@walnut/request/code-policy#isRotateRaceError`）命中且
+   `retryRotateRace !== false` → emit `refresh:rotate-race` → 等 `rotateRetryDelayMs`（默认 0；admin 60ms）
+   重试**一次**；仍失败 / 其它错误原样抛。**SDK 不内置码值 / 默认匹配器**：未注入即不重试
+   （2026-12-19 迁出；此前默认读 `error.code === 40102` + `meta.revokeReason`）。
    **不内置错误码动作表**：是否清态由策略 `classifyRefreshFailure` 或 `clearOnRefreshFailure`（默认 false）
    决定；请求层的 `handleRefreshFailure` 仍按 `DEFAULT_CODE_POLICY` 决定终态 / 保留。
 6. `RefreshOptions.afterCommit` 是 SDK 唯一「成功提交后等待的端侧钩子」；不参与失败分类。
@@ -231,17 +233,17 @@ admin 未启用（无本地 step-up 标记，40119 弹窗仍走旧 `sensitiveVer
 
 ## 7. 与 request 层边界（决策）
 
-| 事项                                       | 归谁                                                                           | 本包行为                                                              |
-| ------------------------------------------ | ------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| 40101 / 40120 刷新重放                     | request 码表                                                                   | 只提供 `refresh()`；不读码                                            |
-| 40102 + `meta.revokeReason='rotate'`       | request 判 `refreshRace` 不终态；**refresh 原语内重试一次**                    | SDK `refresh()` 内重试一次（`retryRotateRace`），仍失败原样抛         |
-| 40102 其它 / 40121 / 40123 / 40124 / 40100 | request 终态 → `endSession` → `clearSession`                                   | 不自动清态；只执行显式 `clearSession`                                 |
-| 40122 capability                           | request 不终态、不 revoke、不清态                                              | SDK 不清、不吞；`SignMaterialProvider.issue` 的 40122 由 adapter 抛回 |
-| 40109                                      | request 单飞 endSession（revoke + clear + 回调）                               | 不参与                                                                |
-| 40112 / 40113                              | request 预算 + 重放；调 `invalidateSignMaterial` / `ensureSignMaterial(force)` | 只做材料协调                                                          |
-| 40119 step-up                              | request `StepUpPort` + 端 UI                                                   | 只有可选 UX 标记                                                      |
-| endSession revoke 单飞                     | request `SessionEndCoordinator`                                                | 不 revoke；本地 clear 单飞 / 幂等                                     |
-| 存储 / 时钟 / 锁 / 事件                    | 端注入                                                                         | 无平台全局                                                            |
+| 事项                                       | 归谁                                                                                             | 本包行为                                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| 40101 / 40120 刷新重放                     | request 码表                                                                                     | 只提供 `refresh()`；不读码                                                                             |
+| 40102 + `meta.revokeReason='rotate'`       | request 判 `refreshRace` 不终态；**refresh 原语内重试一次**；`isRotateRaceError` 由 request 提供 | SDK 提供重试机制（`retryRotateRace` / `rotateRetryDelayMs`），匹配器由端注入；不内置码值；仍失败原样抛 |
+| 40102 其它 / 40121 / 40123 / 40124 / 40100 | request 终态 → `endSession` → `clearSession`                                                     | 不自动清态；只执行显式 `clearSession`                                                                  |
+| 40122 capability                           | request 不终态、不 revoke、不清态                                                                | SDK 不清、不吞；`SignMaterialProvider.issue` 的 40122 由 adapter 抛回                                  |
+| 40109                                      | request 单飞 endSession（revoke + clear + 回调）                                                 | 不参与                                                                                                 |
+| 40112 / 40113                              | request 预算 + 重放；调 `invalidateSignMaterial` / `ensureSignMaterial(force)`                   | 只做材料协调                                                                                           |
+| 40119 step-up                              | request `StepUpPort` + 端 UI                                                                     | 只有可选 UX 标记                                                                                       |
+| endSession revoke 单飞                     | request `SessionEndCoordinator`                                                                  | 不 revoke；本地 clear 单飞 / 幂等                                                                      |
+| 存储 / 时钟 / 锁 / 事件                    | 端注入                                                                                           | 无平台全局                                                                                             |
 
 ## 8. 安全边界与测试
 
@@ -251,7 +253,7 @@ admin 未启用（无本地 step-up 标记，40119 弹窗仍走旧 `sensitiveVer
 - admin adapter 的 `aesKey` 以 opaque 材料透传（SDK 不打印 / 不进事件 / 不进 snapshot，只读 `.expiresAt`）。
 
 ```bash
-pnpm --filter @walnut/auth-sdk test        # 6 files / 65 tests
+pnpm --filter @walnut/auth-sdk test        # 6 files / 66 tests
 pnpm --filter @walnut/auth-sdk types:check
 ```
 

@@ -5,6 +5,7 @@ import {
   classifyHttpStatus,
   DEFAULT_CODE_POLICY,
   errorKindForPolicy,
+  isRotateRaceError,
   isSuccessEnvelope,
   resolveCodePolicy,
 } from './code-policy'
@@ -90,14 +91,82 @@ describe('canonical code policy', () => {
     ).toBe(false)
   })
 
-  it('未列出的新码默认 business：不自动清态 / 刷新 / 重试（新码不会把用户登出）', () => {
+  it('未列出的未来码默认 business：不自动清态 / 刷新 / 重试（新码不会把用户登出）', () => {
     const unknown = resolveCodePolicy(49999, 'admin-web')
     expect(unknown).toMatchObject({ class: 'business', action: 'business', notify: 'auto' })
     expect(DEFAULT_CODE_POLICY[49999]).toBeUndefined()
-    expect(resolveCodePolicy(40131, 'admin-web').action).toBe('business')
-    expect(resolveCodePolicy(40104, 'admin-web').action).toBe('business')
-    expect(resolveCodePolicy(40401, 'admin-web').action).toBe('business')
-    expect(resolveCodePolicy(50000, 'admin-web').action).toBe('business')
+  })
+
+  it('contract 的每个码都在 DEFAULT_CODE_POLICY 显式登记（exhaustive；禁止落到默认 business 无人管）', () => {
+    const contractCodes: number[] = Object.values(Code)
+    expect(contractCodes.length).toBe(85)
+    const missing = contractCodes.filter((code) => DEFAULT_CODE_POLICY[code] === undefined)
+    expect(missing).toEqual([])
+    const unknownKeys = Object.keys(DEFAULT_CODE_POLICY)
+      .map(Number)
+      .filter((code) => !contractCodes.includes(code))
+    expect(unknownKeys).toEqual([])
+    for (const code of contractCodes) {
+      const policy = resolveCodePolicy(code, 'admin-web')
+      expect(policy.source, String(code)).toBe('builtin')
+      expect(policy.action, String(code)).toBeTruthy()
+    }
+  })
+
+  it('细分类型：请求参数 / 登录意图 / not-found / 5xx / 503 / timeout 明确成 class + kind', () => {
+    expect(resolveCodePolicy(Code.BAD_REQUEST_DATA_STALE, 'admin-web')).toMatchObject({
+      class: 'request-invalid',
+      action: 'business',
+      notify: 'auto',
+    })
+    expect(errorKindForPolicy(resolveCodePolicy(Code.BAD_REQUEST_DATA_STALE, 'admin-web'))).toBe(
+      'request-invalid',
+    )
+    expect(resolveCodePolicy(Code.NOT_FOUND_DATA_NOT_FOUND, 'admin-web')).toMatchObject({
+      class: 'not-found',
+      action: 'business',
+    })
+    expect(errorKindForPolicy(resolveCodePolicy(Code.NOT_FOUND_DATA_NOT_FOUND, 'admin-web'))).toBe(
+      'not-found',
+    )
+    expect(resolveCodePolicy(Code.INTERNAL_SERVER_ERROR_DATABASE, 'admin-web')).toMatchObject({
+      class: 'server-error',
+      action: 'business',
+    })
+    expect(
+      errorKindForPolicy(resolveCodePolicy(Code.INTERNAL_SERVER_ERROR_DATABASE, 'admin-web')),
+    ).toBe('server-error')
+    expect(resolveCodePolicy(Code.SERVICE_UNAVAILABLE_ENDPOINT_DOWN, 'admin-web')).toMatchObject({
+      class: 'service-unavailable',
+      action: 'business',
+    })
+    expect(
+      errorKindForPolicy(resolveCodePolicy(Code.SERVICE_UNAVAILABLE_ENDPOINT_DOWN, 'admin-web')),
+    ).toBe('service-unavailable')
+    expect(resolveCodePolicy(Code.GATEWAY_TIMEOUT, 'admin-web')).toMatchObject({
+      class: 'timeout',
+      action: 'business',
+    })
+    expect(errorKindForPolicy(resolveCodePolicy(Code.GATEWAY_TIMEOUT, 'admin-web'))).toBe('timeout')
+  })
+
+  it('40050–40066 登录意图码全部 login-intent + notify never（由登录页 / 扫码页内联承接）', () => {
+    const codes = [
+      40050, 40051, 40052, 40053, 40054, 40055, 40056, 40057, 40060, 40061, 40062, 40063, 40064,
+      40065, 40066,
+    ]
+    for (const code of codes) {
+      const policy = resolveCodePolicy(code, 'admin-web')
+      expect(policy, String(code)).toMatchObject({
+        class: 'login-intent',
+        action: 'business',
+        notify: 'never',
+      })
+      expect(errorKindForPolicy(policy)).toBe('login-intent')
+    }
+    // 其它业务码仍保留默认自动提示
+    expect(resolveCodePolicy(Code.BAD_REQUEST, 'admin-web').notify).toBe('auto')
+    expect(resolveCodePolicy(Code.INTERNAL_SERVER_ERROR, 'admin-web').notify).toBe('auto')
   })
 
   it('自愈类码的兜底会 notify（预算耗尽 / 无端口时不是静默失败）', () => {
@@ -333,6 +402,24 @@ describe('isSuccessEnvelope（cache / throttle 与响应策略共享判据）', 
     expect(isSuccessEnvelope(null)).toBe(false)
     expect(isSuccessEnvelope(undefined)).toBe(false)
     expect(isSuccessEnvelope('<html>502</html>')).toBe(false)
+  })
+})
+
+describe('isRotateRaceError（从 auth-sdk 迁出的唯一判定）', () => {
+  it('仅 40102 + meta.revokeReason=rotate 为 true', () => {
+    expect(
+      isRotateRaceError({
+        code: Code.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED,
+        meta: { revokeReason: 'rotate' },
+      }),
+    ).toBe(true)
+    expect(isRotateRaceError({ code: Code.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED })).toBe(false)
+    expect(isRotateRaceError({ code: Code.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED, meta: {} })).toBe(
+      false,
+    )
+    expect(isRotateRaceError({ code: Code.UNAUTHORIZED_CLIENT_MISMATCH })).toBe(false)
+    expect(isRotateRaceError(null)).toBe(false)
+    expect(isRotateRaceError('40102')).toBe(false)
   })
 })
 

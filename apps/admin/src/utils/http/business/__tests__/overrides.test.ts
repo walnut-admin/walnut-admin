@@ -8,7 +8,12 @@ import { resolveCodePolicy } from '@walnut/request/code-policy'
 import { createEndpointResolver } from '@walnut/request/endpoints'
 import { describe, expect, it } from 'vitest'
 import { DUPLICATE_AUTH_HEALED_MESSAGE } from '../../interceptors/response/duplicateAuth'
-import { ADMIN_CODE_OVERRIDES, ADMIN_ENDPOINTS, ADMIN_NOT_ALLOWED_ROUTE_MAP } from '../overrides'
+import {
+  ADMIN_CODE_OVERRIDES,
+  ADMIN_ENDPOINTS,
+  ADMIN_NOT_ALLOWED_ROUTE_MAP,
+  ADMIN_PAGE_OWNED_ERROR_PATHS,
+} from '../overrides'
 
 describe('admin 兼容覆盖（ADMIN_CODE_OVERRIDES）与旧行为 parity', () => {
   const resolve = (code: number, meta?: Record<string, unknown>) =>
@@ -198,5 +203,113 @@ describe('admin 端点覆盖（ADMIN_ENDPOINTS）', () => {
       auth: 'none',
       sign: 'none',
     })
+  })
+
+  it('qr / device 页面自有错误态：端点 silent（不重复 toast），不影响普通端点', () => {
+    for (const path of [
+      AuthRoutes.QR_TICKET,
+      AuthRoutes.QR_STATUS,
+      AuthRoutes.QR_SCAN,
+      AuthRoutes.QR_CONFIRM,
+      AuthRoutes.QR_CANCEL,
+      AuthRoutes.QR_EXCHANGE,
+      AuthRoutes.DEVICE_INTENT,
+      AuthRoutes.DEVICE_INTENT_CLAIM,
+      AuthRoutes.DEVICE_KEY,
+      AuthRoutes.DEVICE_KEY_LIST,
+    ]) {
+      expect(resolver('POST', path).silent, path).toBe(true)
+      expect(ADMIN_PAGE_OWNED_ERROR_PATHS, path).toContain(path)
+    }
+    expect(resolver('GET', '/system/user/me/profile').silent).toBe(false)
+  })
+})
+
+describe('四端错误码矩阵：admin（Web；Desktop 同产物）的 canonical / override 决策', () => {
+  const resolve = (code: number, meta?: Record<string, unknown>) =>
+    resolveCodePolicy(code, 'admin-web', ADMIN_CODE_OVERRIDES, meta)
+
+  it('40050–40066 登录意图：canonical login-intent + notify never（二维码 / 设备页内联，不全局 toast）', () => {
+    for (let code = 40050; code <= 40057; code += 1) {
+      expect(resolve(code), String(code)).toMatchObject({
+        class: 'login-intent',
+        action: 'business',
+        notify: 'never',
+      })
+    }
+    for (let code = 40060; code <= 40066; code += 1) {
+      expect(resolve(code), String(code)).toMatchObject({
+        class: 'login-intent',
+        action: 'business',
+        notify: 'never',
+      })
+    }
+  })
+
+  it('显式业务类型：参数 / not-found / 5xx / 503 / timeout 都是 business + notify auto（toast 服务端文案）', () => {
+    for (const code of [
+      Code.BAD_REQUEST,
+      Code.BAD_REQUEST_DATA_EXISTS,
+      Code.BAD_REQUEST_INVALID_ID,
+      Code.BAD_REQUEST_DATA_STALE,
+      Code.BAD_REQUEST_DATA_ERROR,
+    ]) {
+      expect(resolve(code), String(code)).toMatchObject({
+        class: 'request-invalid',
+        action: 'business',
+        notify: 'auto',
+      })
+    }
+    expect(resolve(Code.NOT_FOUND_DATA_NOT_FOUND)).toMatchObject({
+      class: 'not-found',
+      notify: 'auto',
+    })
+    expect(resolve(Code.INTERNAL_SERVER_ERROR_DATABASE)).toMatchObject({
+      class: 'server-error',
+      notify: 'auto',
+    })
+    expect(resolve(Code.SERVICE_UNAVAILABLE_ENDPOINT_DOWN)).toMatchObject({
+      class: 'service-unavailable',
+      notify: 'auto',
+    })
+    expect(resolve(Code.GATEWAY_TIMEOUT)).toMatchObject({ class: 'timeout', notify: 'auto' })
+  })
+
+  it('登录 / 账号业务码仍是 business + toast（页面无自持错误态时由全局提示兜底）', () => {
+    for (const code of [
+      Code.UNAUTHORIZED_INVALID_CREDENTIALS,
+      Code.UNAUTHORIZED_ACCOUNT_BANNED,
+      Code.UNAUTHORIZED_OAUTH_FAILED,
+      Code.UNAUTHORIZED_SIGNUP_BANNED,
+      Code.UNAUTHORIZED_SIGNOUT_FAILED,
+      Code.UNAUTHORIZED_IDENTITY_REALM_CONFLICT,
+    ]) {
+      expect(resolve(code), String(code)).toMatchObject({
+        action: 'business',
+        notify: 'auto',
+      })
+    }
+  })
+
+  it('admin 保留的端差异仍成立：40100 business、40111/42900 not-allowed、40113 re-key、40102-rotate refreshRace', () => {
+    expect(resolve(Code.UNAUTHORIZED)).toMatchObject({
+      class: 'business',
+      action: 'business',
+      notify: 'auto',
+    })
+    expect(resolve(Code.UNAUTHORIZED_BOT_VERIFY_FAILED)).toMatchObject({
+      action: 'forbidden',
+      reason: 'capjsTokenInvalid',
+      notify: 'never',
+    })
+    expect(resolve(Code.TOO_MANY_REQUESTS)).toMatchObject({
+      action: 'forbidden',
+      reason: 'tooManyRequests',
+      notify: 'never',
+    })
+    expect(resolve(Code.UNAUTHORIZED_EXPIRED_SIGNATURE).invalidateSignMaterial).toBe(true)
+    expect(
+      resolve(Code.UNAUTHORIZED_REFRESH_TOKEN_EXPIRED, { revokeReason: 'rotate' }),
+    ).toMatchObject({ action: 'refreshRace', notify: 'never' })
   })
 })

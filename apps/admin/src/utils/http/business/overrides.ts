@@ -28,6 +28,34 @@ export const ADMIN_NOT_ALLOWED_ROUTE_MAP: Readonly<Record<number, string>> = {
 }
 
 /**
+ * 错误由页面状态机内联承接的端点（四端错误码矩阵）：
+ * - 扫码登录（`/auth/qr/*`）、本机一键登录 / 设备密钥对账（`/auth/device/*`）的错误由
+ *   二维码页 / 设备确认页 / 扫码确认页 catch 后映射成页面态（含 40109 / 42901 / 50301 与网络重试）；
+ * - 这些页面会自己展示 inline 文案，请求层再自动 toast 会重复（轮询失败尤其吵）。
+ * 因此端点级 `silent:true`（只压 notify；refresh / sign 重放 / 自愈预算不受影响）。
+ */
+export const ADMIN_PAGE_OWNED_ERROR_PATHS: readonly string[] = [
+  AuthRoutes.QR_TICKET,
+  AuthRoutes.QR_STATUS,
+  AuthRoutes.QR_SCAN,
+  AuthRoutes.QR_CONFIRM,
+  AuthRoutes.QR_CANCEL,
+  AuthRoutes.QR_EXCHANGE,
+  AuthRoutes.DEVICE_INTENT,
+  AuthRoutes.DEVICE_INTENT_STATUS,
+  AuthRoutes.DEVICE_INTENT_SUMMARY,
+  AuthRoutes.DEVICE_INTENT_DETAIL,
+  AuthRoutes.DEVICE_INTENT_ATTACH,
+  AuthRoutes.DEVICE_INTENT_APPROVE,
+  AuthRoutes.DEVICE_INTENT_DENY,
+  AuthRoutes.DEVICE_INTENT_CLAIM,
+  AuthRoutes.DEVICE_KEY,
+  AuthRoutes.DEVICE_KEY_ROTATE,
+  AuthRoutes.DEVICE_KEY_REVOKE,
+  AuthRoutes.DEVICE_KEY_LIST,
+]
+
+/**
  * admin 兼容覆盖（行为对齐优先；裁决后逐项删除）：
  * 40100 legacy（只提示，不清态）；40111 / 42900 → forbidden；40113 re-key；固定文案保持字符串信号兼容；
  * 40102-rotate / 陈旧守卫 / 40116+40011+40012 预算 / 中间重试不 notify 是共享层安全收紧。
@@ -82,6 +110,11 @@ export const ADMIN_CODE_OVERRIDES: readonly CodePolicyOverride[] = [
  * - aes-key（signKey）：保留旧语义 —— 可刷新（40101）、不自动 sign 重放（防死结）、正常签名、错误照旧提示。
  */
 export const ADMIN_ENDPOINTS: readonly EndpointRule[] = [
+  // 登录意图（QR / device）页面自己的 inline 错误态：不重复全局 toast。
+  ...ADMIN_PAGE_OWNED_ERROR_PATHS.map((path): EndpointRule => ({
+    path,
+    policy: { silent: true },
+  })),
   {
     path: AuthRoutes.REFRESH,
     policy: {

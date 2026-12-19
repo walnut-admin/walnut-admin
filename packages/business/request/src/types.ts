@@ -148,6 +148,18 @@ export interface EndpointRule {
 export type CodeClass =
   | 'success'
   | 'business'
+  /** 40000-40003 / 40099：请求参数、资源冲突、并发版本过期、通用数据错误。 */
+  | 'request-invalid'
+  /** 40050-40066：扫码 / 本机一键登录的 login-intent 流程码（由登录页状态机承接）。 */
+  | 'login-intent'
+  /** 40400-40402：资源 / 数据 / 路由不存在。 */
+  | 'not-found'
+  /** 50000-50003：服务端内部错误（数据库 / 缓存 / MQ 细分）。 */
+  | 'server-error'
+  /** 50300-50303：服务不可用（端点 / 依赖 / 维护）。 */
+  | 'service-unavailable'
+  /** 40800 / 50400：请求或网关超时。 */
+  | 'timeout'
   | 'auth-refresh'
   | 'auth-signature'
   | 'auth-refresh-race'
@@ -238,6 +250,12 @@ export interface CodePolicyOverride {
 
 export type ErrorKind =
   | 'business'
+  | 'request-invalid'
+  | 'login-intent'
+  | 'not-found'
+  | 'server-error'
+  | 'service-unavailable'
+  | 'timeout'
   | 'refresh'
   | 'signature'
   | 'refresh-race'
