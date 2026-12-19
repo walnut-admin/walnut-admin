@@ -114,6 +114,9 @@ export class SysUserDeviceRepositoryService {
 
   /**
    * @description check if device is trusted and valid
+   * fail-closed：trusted=true、trustedExpiredAt 存在且未过期、lastActiveAt 非空三者缺一不可
+   * （null / 无效到期时间不能按「未过期」放行）。授予信任时 updateTrustedStatus 会同步记
+   * lastActiveAt；旧数据 lastActiveAt=NULL 仍判不可信（重新 MFA 授予即修复），不放宽「从未活跃」。
    */
   isTrustedAndValid(device: SysUserDeviceEntity | null): boolean {
     if (!device) {
@@ -128,8 +131,15 @@ export class SysUserDeviceRepositoryService {
       return false
     }
 
-    // check if trusted expired
-    if (AppDayjs(device.trustedExpiredAt).isBefore(AppDayjs())) {
+    // check if trusted expired（null / Invalid Date 一律视为不可信：
+    // dayjs(null).isBefore(now) 返回 false，若不显式拦就会把「没有到期时间」放行成永久信任）
+    if (!device.trustedExpiredAt) {
+      return false
+    }
+
+    const trustedExpiredAt = AppDayjs(device.trustedExpiredAt)
+
+    if (!trustedExpiredAt.isValid() || trustedExpiredAt.isBefore(AppDayjs())) {
       return false
     }
 
@@ -238,6 +248,24 @@ export class SysUserDeviceRepositoryService {
   }
 
   /**
+   * @description touch last active at for the exact (user, device) row
+   * 精确按 (userId, deviceId) 更新，不改 trusted / 到期 / locked；供已证明设备活跃的写腿
+   * （QR exchange）调用，避免复用 updateUserDeviceLastActiveAt（userId 非 nil 仍只按 deviceId
+   * 取首行）误更新同设备其他用户的行。无行返回 null、不造行（首次设备由登录绑定 upsert 建立）。
+   */
+  async touchUserDeviceLastActiveAt(userId: string, deviceId: string, em?: EntityManager) {
+    const repository = this.getRepository(em)
+
+    const target = await repository.findOne({ where: { userId, deviceId } })
+    if (!target) {
+      return null
+    }
+
+    target.lastActiveAt = AppDayjs().toDate()
+    return repository.save(target)
+  }
+
+  /**
    * @description upsert device for user：check-then-insert 有并发首绑竞态（两请求同时 miss 后双插，
    * 一条撞 uq_user_device 拒绝）—— 改 `ON CONFLICT (user_id, device_id) DO UPDATE`
    * 幂等化：冲突即回写 device_name 并 RETURNING 既有行（TypeORM orUpdate + returning，
@@ -335,6 +363,9 @@ export class SysUserDeviceRepositoryService {
 
   /**
    * @description update trusted status for device
+   * 授予信任（trusted=true）时同步把 lastActiveAt 记为此刻：MFA 刚在这台设备通过，它必然活跃；
+   * 旧实现只写 trust 字段，Web 心跳缺失时 last_active_at 恒 NULL，isTrustedAndValid 永不成立。
+   * 取消信任只清信任字段，不动 lastActiveAt（活跃 ≠ 可信）。
    */
   async updateTrustedStatus(
     userId: string,
@@ -352,6 +383,9 @@ export class SysUserDeviceRepositoryService {
 
     doc.trusted = trusted
     doc.trustedExpiredAt = trustedExpiredAt!
+    if (trusted) {
+      doc.lastActiveAt = AppDayjs().toDate()
+    }
     await repository.save(doc)
     return true
   }

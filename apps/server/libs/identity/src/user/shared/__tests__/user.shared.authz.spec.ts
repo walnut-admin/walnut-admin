@@ -98,7 +98,7 @@ function makeService(options: { bumpError?: Error; defaultRole?: string } = {}) 
     dataScopeInvalidator,
   )
 
-  return { service, order, cacheAuthzService, sysUserRepoService }
+  return { service, order, cacheAuthzService, sysUserRepoService, userDevice }
 }
 
 describe('sysUserSharedService：av 读取顺序', () => {
@@ -120,6 +120,13 @@ describe('sysUserSharedService：av 读取顺序', () => {
 
     expect(mocks.order).toEqual(['version', 'roles', 'trusted', 'token'])
     expect(payload.av).toBe(1)
+    // trust 读取必须走调用方事务：QR exchange 在同一事务里先 touch last_active_at，
+    // 不传 em（池级 manager）看不到未提交写，会把刚活跃的已信任设备判回不可信。
+    expect(mocks.userDevice.getUserDeviceTrusted).toHaveBeenCalledExactlyOnceWith(
+      USER_ID,
+      'device-1',
+      EM,
+    )
   })
 })
 

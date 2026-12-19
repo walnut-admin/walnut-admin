@@ -19,7 +19,11 @@ import {
   WalnutAdminExceptionQrTicketScannerMismatch,
   WalnutAdminExceptionQrTicketStateConflict,
 } from '@walnut-server/exceptions/business/login-intent'
-import { SysUserRepositoryService, SysUserSharedService } from '@walnut-server/identity'
+import {
+  SysUserDeviceRepositoryService,
+  SysUserRepositoryService,
+  SysUserSharedService,
+} from '@walnut-server/identity'
 import {
   CARRIER_REALM_CEILING,
   DefaultClientType,
@@ -177,6 +181,7 @@ export class LoginIntentQrService {
     private readonly metricsService: LoginIntentMetricsService,
     private readonly preflightService: LoginIntentPreflightService,
     private readonly clientPolicyService: AuthClientPolicyService,
+    private readonly sysUserDeviceRepoService: SysUserDeviceRepositoryService,
   ) {}
 
   // ── 发起端（Web）──────────────────────────────────────────────────────────────
@@ -452,12 +457,21 @@ export class LoginIntentQrService {
           throw new WalnutAdminExceptionClientNotAllowed()
         }
 
+        // 兑换成功 = 这台 Web 设备此刻真实活跃：先 touch 该 (userId, webDeviceId) 行的
+        // last_active_at，再组装 AT 的 mfaVerified（否则 Web 心跳缺失会让已 trusted 且未过期
+        // 的设备 last_active_at 恒 NULL）。trusted/到期判定不变；无行不创建（首次设备仍走 MFA）。
+        await this.sysUserDeviceRepoService.touchUserDeviceLastActiveAt(
+          approve.userId,
+          input.webDeviceId,
+          input.em,
+        )
+
         // 用票内端重建上下文：不固定写 admin-web（桌面端兑换仍是 admin-desktop）。
         // payload.realm 取自用户行（账号域权威）；策略键与签发均按 (user.realm, web.clientType)。
         const payload = await this.sysUserSharedService.getAccessTokenPayloadWhenUserExisted(
           user,
           input.webDeviceId,
-          undefined,
+          input.em,
           view.web.clientType,
         )
 
