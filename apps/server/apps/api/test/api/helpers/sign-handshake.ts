@@ -145,6 +145,24 @@ export function decryptAesKeyEnvelope(privateKeyPem: string, envelopeBase64: str
   ]).toString('utf8')
 }
 
+/**
+ * 解 R2 `/security/sign/challenge` 下发的 RSA-OAEP-SHA256 挑战密文（新公钥 / 旧公钥同口径）。
+ * 伪客户端（测试 helper）用设备 RSA 私钥还原明文 nonce，再回传 `/security/sign/initial` 证明持有。
+ */
+export function decryptSignInitialChallenge(
+  privateKeyPem: string,
+  challengeBase64: string,
+): string {
+  return privateDecrypt(
+    {
+      key: privateKeyPem,
+      padding: constants.RSA_PKCS1_OAEP_PADDING,
+      oaepHash: 'sha256',
+    },
+    Buffer.from(challengeBase64, 'base64'),
+  ).toString('utf8')
+}
+
 /** cap.js prng 复刻：fnv1a 种子 + xorshift32，hex 拼接后截断 */
 function capPrng(seed: string, length: number): string {
   function fnv1a(str: string): number {

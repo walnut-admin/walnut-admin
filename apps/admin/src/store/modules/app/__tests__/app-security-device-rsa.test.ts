@@ -6,13 +6,13 @@ import { ResponseDecryptError } from '@/utils/http/interceptors/response/crypto-
 import { hydrateAppSecurityStorage, useAppStoreSecurity } from '../app-security'
 
 /**
- * admin 设备 RSA 唯一路径（无旧装迁移 / 无旧 PEM 双读）的组合根行为：
- * - 新装：生成 non-extractable keypair → 写 `rsa-key-pair-v2` → force=false 登记公钥；
- * - 已有槽位：prepare 不重复生成；40012 自愈重发当前公钥；force 重登记当前公钥；
+ * admin 设备 RSA 唯一路径（无旧装迁移 / 无旧 PEM 双读）+ R2 PoP 的组合根行为：
+ * - 新装：生成 non-extractable keypair → 写 `rsa-key-pair-v2` → challenge → 私钥解 nonce → initial；
+ * - 已有槽位：prepare 不重复生成；40012 自愈重发当前公钥（同样走 PoP）；force 重登记当前公钥；
  * - 生成 / 落盘失败：fail-closed 抛错，绝不回退可导出 PEM；
- * - `/security/sign/aes-key` 解密失败：force 重登记当前公钥后只重取一次。
+ * - `/security/sign/aes-key` 解密失败：force 走 PoP（证明持有当前/新私钥）。
  *
- * 真实 WebCrypto（Node 24）生成密钥；fake 槽位 + mock API；不触碰真实凭据 / 后端。
+ * 真实 WebCrypto（Node 24）生成密钥；fake 槽位 + mock API（challenge 用真 RSA-OAEP 加密）；不触碰真实凭据 / 后端。
  */
 
 const h = vi.hoisted(() => ({
@@ -21,15 +21,44 @@ const h = vi.hoisted(() => ({
   createCalls: 0,
   failGenerate: false,
   failCreate: false,
-  signInitialCalls: [] as Array<{ pub: string; force: boolean }>,
+  challengeCalls: [] as Array<{ pub: string; force: boolean }>,
+  signInitialCalls: [] as Array<{
+    rsaPubKey: string
+    force: boolean
+    challengeId: string
+    nonce: string
+    previousNonce?: string
+  }>,
+  issuedNonces: [] as string[],
   aesKeyQueue: [] as Array<{ ok: true; value: unknown } | { ok: false; error: unknown }>,
 }))
 
 vi.mock('@/api/security/sign', () => ({
-  signInitialAPI: vi.fn(async (pub: string, force = false) => {
-    h.signInitialCalls.push({ pub, force })
-    return true
+  signChallengeAPI: vi.fn(async (pub: string, force = false) => {
+    h.challengeCalls.push({ pub, force })
+    const { Buffer } = await import('node:buffer')
+    const { constants, publicEncrypt, randomBytes } = await import('node:crypto')
+    const oaep = {
+      padding: constants.RSA_PKCS1_OAEP_PADDING,
+      oaepHash: 'sha256',
+    }
+    const nonce = randomBytes(32).toString('base64url')
+    h.issuedNonces.push(nonce)
+    const challenge = publicEncrypt({ key: pub, ...oaep }, Buffer.from(nonce, 'utf8')).toString(
+      'base64',
+    )
+    return {
+      challengeId: `challenge-${h.challengeCalls.length}`,
+      challenge,
+      expiresAt: Date.now() + 120_000,
+    }
   }),
+  signInitialAPI: vi.fn(
+    async (input: { rsaPubKey: string; force: boolean; challengeId: string; nonce: string }) => {
+      h.signInitialCalls.push(input)
+      return true
+    },
+  ),
   signAesKeyAPI: vi.fn(async () => {
     const next = h.aesKeyQueue.shift()
     if (!next) throw new Error('unexpected signAesKeyAPI call')
@@ -84,14 +113,16 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  h.challengeCalls = []
   h.signInitialCalls = []
+  h.issuedNonces = []
   h.aesKeyQueue = []
   h.failGenerate = false
   h.failCreate = false
 })
 
-describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径）', () => {
-  it('新装：生成 non-extractable keypair → 写 v2 槽位 → force=false 登记公钥；无双读 / 无 PEM 字段', async () => {
+describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径）+ R2 PoP', () => {
+  it('新装：生成 non-extractable keypair → 写 v2 槽位 → challenge → 私钥解 nonce → force=false 登记公钥', async () => {
     // 先清空槽位，模拟新装。hydrate 发生在本文件 beforeAll（槽位为空）。
     h.record = null
     h.createCalls = 0
@@ -108,36 +139,61 @@ describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径
 
     expect(store.getClientRsaPubKey).toBe(record.publicKeyPem)
     expect(store.getClientResponsePrivateKey).toBe(record.privateKey)
-    expect(h.signInitialCalls).toEqual([{ pub: record.publicKeyPem, force: false }])
+
+    // R2 PoP：先申请挑战（被提交公钥加密），再用本机私钥解出 nonce 回传
+    expect(h.challengeCalls).toEqual([{ pub: record.publicKeyPem, force: false }])
+    expect(h.signInitialCalls).toHaveLength(1)
+    expect(h.signInitialCalls[0]).toMatchObject({
+      rsaPubKey: record.publicKeyPem,
+      force: false,
+      challengeId: 'challenge-1',
+    })
+    expect(h.signInitialCalls[0]?.nonce).toBe(h.issuedNonces[0])
   })
 
-  it('已有 v2 槽位：prepare 不重复生成 / 不重复登记；40012 自愈重发当前公钥', async () => {
+  it('已有 v2 槽位：prepare 不重复生成 / 不重复登记；40012 自愈重发当前公钥（也走 PoP）', async () => {
     const store = useAppStoreSecurity()
     const before = store.getClientRsaKeyPair!
     h.createCalls = 0
     h.signInitialCalls = []
+    h.challengeCalls = []
 
     await store.prepareDeviceRsaKeyPairForSign()
     expect(h.createCalls).toBe(0)
     expect(h.signInitialCalls).toEqual([])
+    expect(h.challengeCalls).toEqual([])
     expect(store.getClientRsaKeyPair?.kid).toBe(before.kid)
 
-    // 40012 自愈：重发当前公钥（force=false，幂等）
+    // 40012 自愈：重发当前公钥（force=false，幂等，带 PoP）
     await store.sendRsaPubKeyToServer(false)
-    expect(h.signInitialCalls).toEqual([{ pub: before.publicKeyPem, force: false }])
+    expect(h.challengeCalls).toEqual([{ pub: before.publicKeyPem, force: false }])
+    expect(h.signInitialCalls).toHaveLength(1)
+    expect(h.signInitialCalls[0]).toMatchObject({
+      rsaPubKey: before.publicKeyPem,
+      force: false,
+      challengeId: 'challenge-1',
+    })
+    expect(h.signInitialCalls[0]?.nonce).toBe(h.issuedNonces[0])
   })
 
-  it('force 重登记（aes-key 解密失败路径）：用当前公钥覆盖服务端缓存，不换本机密钥', async () => {
+  it('force 重登记（aes-key 解密失败路径）：用当前公钥走 PoP 覆盖服务端缓存，不换本机密钥', async () => {
     const store = useAppStoreSecurity()
     const before = store.getClientRsaKeyPair!
     h.signInitialCalls = []
     h.createCalls = 0
+    h.challengeCalls = []
 
     await store.sendRsaPubKeyToServer(true)
 
     expect(h.createCalls).toBe(0)
     expect(store.getClientRsaKeyPair?.kid).toBe(before.kid)
-    expect(h.signInitialCalls).toEqual([{ pub: before.publicKeyPem, force: true }])
+    expect(h.challengeCalls).toEqual([{ pub: before.publicKeyPem, force: true }])
+    expect(h.signInitialCalls).toHaveLength(1)
+    expect(h.signInitialCalls[0]).toMatchObject({
+      rsaPubKey: before.publicKeyPem,
+      force: true,
+    })
+    expect(h.signInitialCalls[0]?.nonce).toBe(h.issuedNonces[0])
   })
 
   it('另一标签新建 / 重建 key：refresh 采用新槽位，后续登记用新公钥', async () => {
@@ -153,7 +209,11 @@ describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径
     expect(store.getClientRsaKeyPair?.kid).not.toBe(before.kid)
 
     await store.sendRsaPubKeyToServer(false)
-    expect(h.signInitialCalls).toEqual([{ pub: candidate.publicKeyPem, force: false }])
+    expect(h.signInitialCalls).toHaveLength(1)
+    expect(h.signInitialCalls[0]).toMatchObject({
+      rsaPubKey: candidate.publicKeyPem,
+      force: false,
+    })
   })
 
   it('生成失败 ⇒ fail-closed 抛错；不产生可导出 PEM、不登记公钥', async () => {
@@ -193,7 +253,7 @@ describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径
     expect(h.signInitialCalls).toHaveLength(1)
   })
 
-  it('getSignAesKey：解密失败（ResponseDecryptError）⇒ force 重登记当前公钥 → 只重取一次成功', async () => {
+  it('getSignAesKey：解密失败（ResponseDecryptError）⇒ force PoP 重登记当前公钥 → 只重取一次成功', async () => {
     const store = useAppStoreSecurity()
     await store.prepareDeviceRsaKeyPairForSign()
     const current = store.getClientRsaKeyPair!
@@ -204,7 +264,8 @@ describe('设备 RSA 新装 / 复用 / 重登记（唯一 non-extractable 路径
     ]
 
     await expect(store.getSignAesKey()).resolves.toBe('unit-test-aes-key')
-    expect(h.signInitialCalls).toEqual([{ pub: current.publicKeyPem, force: true }])
+    expect(h.signInitialCalls).toHaveLength(1)
+    expect(h.signInitialCalls[0]).toMatchObject({ rsaPubKey: current.publicKeyPem, force: true })
     expect(store.getSignAesSecretKey).toBe('unit-test-aes-key')
     expect(store.getSignHKDFInfo).toBe('unit-test-hkdf-info')
   })

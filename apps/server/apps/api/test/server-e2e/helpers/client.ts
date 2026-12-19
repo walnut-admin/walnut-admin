@@ -6,6 +6,7 @@ import {
   computeDualFactorSign,
   computeSingleFactorSign,
   decryptAesKeyEnvelope,
+  decryptSignInitialChallenge,
   deriveApiSignKey,
   generateClientRsaKeyPair,
   generateNonce,
@@ -313,10 +314,35 @@ export class ServerE2eApiClient {
       )
     }
 
+    // R2 PoP：challenge → 私钥解出 nonce → initial 带证明
+    const signChallengeResponse = await client.request({
+      method: 'POST',
+      path: '/security/sign/challenge',
+      body: { rsaPubKey: client.rsa.publicKeyPem, force: false },
+      sign: false,
+    })
+    const signChallengeBody = envelopeOf<{ challengeId: string; challenge: string }>(
+      signChallengeResponse.body,
+    )
+    if (signChallengeBody.code !== 20000 || signChallengeBody.data === undefined) {
+      throw new Error(
+        `[server-e2e-client] sign challenge 失败：HTTP ${signChallengeResponse.status} ` +
+          `code=${String(signChallengeBody.code)}`,
+      )
+    }
+
     const signInitialResponse = await client.request({
       method: 'POST',
       path: '/security/sign/initial',
-      body: { rsaPubKey: client.rsa.publicKeyPem, force: false },
+      body: {
+        rsaPubKey: client.rsa.publicKeyPem,
+        force: false,
+        challengeId: signChallengeBody.data.challengeId,
+        nonce: decryptSignInitialChallenge(
+          client.rsa.privateKeyPem,
+          signChallengeBody.data.challenge,
+        ),
+      },
       sign: false,
     })
     const signInitialBody = envelopeOf(signInitialResponse.body)

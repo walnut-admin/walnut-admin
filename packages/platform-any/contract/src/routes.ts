@@ -258,6 +258,8 @@ export const SecurityRoutes = {
   CAP_CHALLENGE: '/security/cap/challenge',
   CAP_REDEEM: '/security/cap/redeem',
   RSA_PUBLIC_KEY: '/security/rsa/public-key',
+  // 请求签名握手 PoP：服务端签发一次性 challenge（新公钥 / 旧公钥各一份 RSA-OAEP 密文）
+  SIGN_CHALLENGE: '/security/sign/challenge',
   SIGN_INITIAL: '/security/sign/initial',
   SIGN_AES_KEY: '/security/sign/aes-key',
   // controller 前缀（@Controller('...')）

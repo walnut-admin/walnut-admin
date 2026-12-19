@@ -469,6 +469,12 @@ export const WALNUT_ADMIN_RISK_ROUTE_SENSITIVITY: readonly IWalnutAdminRiskRoute
   // ─── /security ────────────────────────────────────────────────────────────
   {
     method: 'POST',
+    path: SecurityRoutes.SIGN_CHALLENGE,
+    sensitivity: 'fail-close',
+    reason: '请求签名握手 R2 PoP：签发一次性挑战（新公钥 / 旧公钥 RSA-OAEP 密文），风控缺席即拒绝',
+  },
+  {
+    method: 'POST',
     path: SecurityRoutes.SIGN_INITIAL,
     sensitivity: 'fail-close',
     reason: '请求签名握手：登记客户端 RSA 公钥（Lead 明示 security/sign/* 一律 fail-close）',

@@ -6,10 +6,10 @@ import { resolveDeviceInitialIdentity } from '../device-id'
  * `POST /system/device/initial` 的设备 id 解析（纯函数）：
  * - 浏览器（admin-web / admin-desktop）**只认签名 cookie**，`x-device-id` header 不参与；
  * - 非浏览器（miniapp / mobile-app）没有 cookie jar：合法 `d1_...` header 且库内已有行 ⇒
- *   复用同一 deviceId，并标记「只复用不覆盖」（header 无持有证明，不能被用来改写别人
- *   设备的 IP / 定位 / 硬件信息）；
- * - 未知 / 非法 header ⇒ 返回「需要新签」，由 device.service 调 generateDeviceId；
- * - 复用只决定设备 id，不授予任何会话/令牌。
+ *   复用同一 deviceId，并标记「只复用不覆盖」（header 无持有证明，不写行 / 不签 cookie）；
+ * - `reuseExistingRow=true` → `issueDeviceCookie:false`（R2）：不得 set 签名 DEVICE_ID cookie，
+ *   否则匿名方声明 `x-client-type: miniapp` + 既有 deviceId 就能换到该设备的签名 cookie；
+ * - 未知 / 非法 header ⇒ 返回「需要新签」，由 device.service 调 generateDeviceId。
  */
 
 const COOKIE_DEVICE_ID = `d1_${'a'.repeat(32)}`

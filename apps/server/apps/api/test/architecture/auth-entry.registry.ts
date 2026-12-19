@@ -332,6 +332,12 @@ export const AUTH_PUBLIC_CLIENT_TYPE_EXEMPTIONS: readonly IAuthPublicClientTypeE
     expiresAt: '2027-12-31',
   },
   {
+    handler: 'SecuritySignController.getChallenge',
+    reason: '请求签名握手 R2 PoP：签发一次性挑战（匿名，但已收窄 Web / Desktop + 签名设备 cookie）',
+    owner: 'auth-kernel/security-sign',
+    expiresAt: '2027-12-31',
+  },
+  {
     handler: 'SecuritySignController.getAesKey',
     reason: '请求签名握手第二步',
     owner: 'auth-kernel/security-sign',
@@ -381,6 +387,7 @@ export const AUTH_ENTRY_NON_ENTRY_ROUTES = [
   '/system/device/initial',
   '/security/cap/challenge',
   '/security/cap/redeem',
+  '/security/sign/challenge',
   '/security/sign/initial',
   '/system/lang/list/public',
 ] as const
