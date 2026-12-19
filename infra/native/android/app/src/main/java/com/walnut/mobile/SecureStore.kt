@@ -17,7 +17,9 @@ import javax.crypto.spec.SecretKeySpec
  * Android Keystore 支撑的 AES-256-GCM 小值存储。
  *
  * - Key 驻留 AndroidKeyStore（不可导出），不做用户认证 / StrongBox 绑定；
- * - 12 字节随机 IV、128 bit tag，AAD = key 名（密文挪到别的 key 名下必然解密失败）；
+ * - 12 字节随机 IV、128 bit tag；AAD 默认是 key 名（旧 `walnut_secure_store_v1` 记录），
+ *   新记录由 JS adapter 传入 storage-sdk 记录 v2 的规范 AAD（namespace + recordKey + kid +
+ *   version + alg + exp），密文挪到别的 key 名下 / 改 AAD 元数据必然解密失败；
  * - 密文格式 `v1:` + Base64(iv || ciphertext || tag)；
  * - 解密失败：清 prefs + 删除 alias 后抛 `E_DECRYPT_FAILED`（fail-closed，不返回半截值）；
  * - 写入用 `commit()`，失败抛 `E_STORAGE_FAILED`；
@@ -84,13 +86,18 @@ class SecureStore(private val context: Context) {
             false
         }
 
-    /** 缺 key 返回 null；解密失败清空存储后抛 `E_DECRYPT_FAILED`。 */
+    /**
+     * 缺 key 返回 null；解密失败清空存储后抛 `E_DECRYPT_FAILED`。
+     * `aad` 为空时沿用旧口径 AAD = key 名（v1 记录 / 旧 JS 兼容）；非空时用调用方给的
+     * storage-sdk 记录 v2 规范 AAD（UTF-8 字节）。
+     */
     @Synchronized
-    fun get(key: String): String? {
+    fun get(key: String, aad: String? = null): String? {
         val encoded = prefs.getString(key, null) ?: return null
+        val aadBytes = (aad ?: key).toByteArray(Charsets.UTF_8)
 
         return try {
-            String(decrypt(encoded, key), Charsets.UTF_8)
+            String(decrypt(encoded, aadBytes), Charsets.UTF_8)
         } catch (error: Exception) {
             reset()
             throw SecureStoreException(
@@ -102,10 +109,11 @@ class SecureStore(private val context: Context) {
     }
 
     @Synchronized
-    fun set(key: String, value: String) {
+    fun set(key: String, value: String, aad: String? = null) {
+        val aadBytes = (aad ?: key).toByteArray(Charsets.UTF_8)
         val encoded =
             try {
-                encrypt(value.toByteArray(Charsets.UTF_8), key)
+                encrypt(value.toByteArray(Charsets.UTF_8), aadBytes)
             } catch (error: Exception) {
                 throw SecureStoreException(
                     SecureStoreException.CODE_STORAGE_FAILED,
@@ -134,10 +142,10 @@ class SecureStore(private val context: Context) {
         }
     }
 
-    private fun encrypt(plaintext: ByteArray, keyName: String): String {
+    private fun encrypt(plaintext: ByteArray, aad: ByteArray): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, ensureKey())
-        cipher.updateAAD(keyName.toByteArray(Charsets.UTF_8))
+        cipher.updateAAD(aad)
 
         val iv = cipher.iv
         require(iv.size == IV_BYTES) { "unexpected GCM IV length" }
@@ -151,7 +159,7 @@ class SecureStore(private val context: Context) {
         return CIPHERTEXT_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
     }
 
-    private fun decrypt(encoded: String, keyName: String): ByteArray {
+    private fun decrypt(encoded: String, aad: ByteArray): ByteArray {
         require(encoded.startsWith(CIPHERTEXT_PREFIX)) { "unsupported secure value version" }
         val combined = Base64.decode(encoded.removePrefix(CIPHERTEXT_PREFIX), Base64.NO_WRAP)
         require(combined.size > IV_BYTES) { "secure value is truncated" }
@@ -161,7 +169,7 @@ class SecureStore(private val context: Context) {
 
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, ensureKey(), GCMParameterSpec(TAG_BITS, iv))
-        cipher.updateAAD(keyName.toByteArray(Charsets.UTF_8))
+        cipher.updateAAD(aad)
         return cipher.doFinal(ciphertext)
     }
 

@@ -1,4 +1,4 @@
-import type { Bytes, CryptoProviderInput } from '@walnut/crypto-sdk'
+import type { AesGcmKeyInput, Bytes, CryptoProviderInput } from '@walnut/crypto-sdk'
 import type { StorageErrorOperation } from './errors'
 import {
   aesGcmDecrypt,
@@ -65,7 +65,8 @@ export interface BuildRecordAadInput {
 }
 
 export interface SealRecordInput {
-  key: CryptoKey
+  /** AES-256-GCM key: Web `CryptoKey` or raw 32-byte key (adapter-injected `crypto`). */
+  key: AesGcmKeyInput
   kid: string
   namespace: string
   recordKey: string
@@ -79,7 +80,8 @@ export interface OpenRecordInput {
   encoded: string
   namespace: string
   recordKey: string
-  key: CryptoKey
+  /** AES-256-GCM key: Web `CryptoKey` or raw 32-byte key (adapter-injected `crypto`). */
+  key: AesGcmKeyInput
   crypto?: CryptoProviderInput
 }
 

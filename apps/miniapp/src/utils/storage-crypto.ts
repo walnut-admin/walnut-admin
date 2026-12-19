@@ -1,37 +1,99 @@
+import type { KeyringOptions, KeyringPort, KeyringState } from '@walnut/storage-sdk'
+import type { SyncRandomSource } from './random-pool'
 import type { KeyValueStorage } from './storage'
 import { AES_GCM_WIRE } from '@walnut/contract/crypto-wire'
+import {
+  assertKeyringState,
+  assertKid,
+  assertRecordKey,
+  buildRecordAad,
+  encodeRecord,
+  isEncodedRecord,
+  Keyring,
+  MAX_PLAINTEXT_BYTES,
+  parseRecord,
+  STORAGE_RECORD_ALG,
+  STORAGE_RECORD_VERSION,
+  StorageError,
+} from '@walnut/storage-sdk'
 import { getRuntimeStateSlot } from '@/runtime-state'
-import { aesGcmDecrypt, aesGcmEncrypt } from './aes-gcm'
-import { hmacSha256Hex } from './hmac-sha256'
+import {
+  aesGcmDecrypt,
+  aesGcmOpenParts,
+  aesGcmSealParts,
+  base64ToBytes,
+  bytesToBase64,
+} from './aes-gcm'
+import { utf8Bytes } from './hmac-sha256'
+import { createSyncRandomSource } from './random-pool'
 import { wxStorage } from './storage'
 
 /**
- * 小程序凭据存储加密层（AU-12 / W-23），仿照前端「独立密钥库 + AES-GCM 透明装饰器」。
- *
- * 密钥边界：随机 32 字节主密钥落在小程序文件系统（USER_DATA_PATH 独立文件，对应前端
- * IndexedDB vault），密文落在 wx storage（对应 localStorage）；读写仍同步。密钥生成 /
- * 每进程 IV salt 用 `wx.getRandomValues`（异步 CSPRNG；不用 `crypto` polyfill 的
- * Math.random fallback）；IV 由 HMAC(key, domain|salt|counter) 派生，salt 每次启动随机。
- * 残余风险：文件与 storage 同属小程序沙箱，root / 运行时 hook / 脚本注入仍可同时拿到
- * 密钥与密文——这是防「只拿到 storage 快照」的纵深防御，不是 OS Keystore 级隔离。
+ * 小程序凭据存储加密层（storage-sdk v2）：记录 `encodeRecord`/`parseRecord` + `buildRecordAad`
+ * （namespace + 存储键 + kid）+ raw 32B key 的 `Keyring`（wx.getRandomValues 生成；keyring 状态落
+ * `walnut-mini-vault.keyring`，回读校验；旧 v1 key 文件只读保留）。旧 v1 `WALNUT_MINI_ENC_V1:` 值
+ * 双读并迁移为 v2；旧明文仅在 vault 可用且写后回读成功时迁移并返回，否则 fail-closed 返回 null
+ * 且**不删除**旧值（恢复后下次读取重试）；新写只写 v2，永不写明文。同步 API 用纯 JS AES-GCM
+ * （支持 AAD）；storage-sdk `sealRecord`/`openRecord`（Promise）仅测试互操作对拍。
+ * 密钥边界不变：raw key / 密文同在小程序沙箱（文件 + wx storage），防「只拿到 storage 快照」，
+ * 不是 OS Keystore 级隔离；存储键语义（AT / RT / signKey）不变。
  */
 
 export const ENCRYPTED_VALUE_PREFIX = 'WALNUT_MINI_ENC_V1:'
+/** 旧 v1 文件密钥（64 hex）；新安装不再写，旧安装只读并迁入 keyring。 */
 export const VAULT_KEY_FILE_NAME = 'walnut-mini-vault.key'
+/** storage-sdk v2 keyring 状态文件（JSON：revision / kid / generation / raw key hex）。 */
+export const VAULT_KEYRING_FILE_NAME = 'walnut-mini-vault.keyring'
+/** v2 记录 AAD 域（记录 / AAD 的 namespace）。 */
+export const STORAGE_NAMESPACE = 'walnut-miniapp.credential-store'
 const KEY_HEX_RE = /^[0-9a-f]{64}$/
-const IV_DOMAIN = 'walnut-mini-storage-v1'
-const IV_SALT_LENGTH = 32
+const STORED_KEYRING_VERSION = 1
 
 export interface VaultHost {
   readKeyHex: () => string | null
   writeKeyHex: (hex: string) => boolean
+  /** 新 keyring 状态文件（stdlib JSON）；缺失返回 null，读失败可抛（vault 会 fail-closed）。 */
+  readKeyring: () => string | null
+  /** 写 keyring 状态文件；实现方必须做回读校验，返回是否确实落盘。 */
+  writeKeyring: (json: string) => boolean
   randomBytes: (length: number) => Promise<Uint8Array | null>
 }
 
 export interface StorageVault {
   prepare: () => Promise<boolean>
-  encrypt: (plaintext: string) => string | null
-  decrypt: (encoded: string) => string | null
+  /** 用当前 kid 加密为 storage-sdk v2 记录（含 AAD）；未就绪 / 失败返回 null。 */
+  encrypt: (recordKey: string, plaintext: string) => string | null
+  /** 读 v2 记录（按记录 kid 找 key；AAD 绑定 recordKey）；失败返回 null（不抛）。 */
+  decrypt: (recordKey: string, encoded: string) => string | null
+  /** 旧 v1（`WALNUT_MINI_ENC_V1:` 之后的部分）解密；旧 key 缺失 / 损坏返回 null。 */
+  decryptLegacy: (encoded: string) => string | null
+  /** 轮换根密钥（保留旧 generation 供双读）；新写使用新 kid。 */
+  rotate: () => Promise<boolean>
+  currentKid: () => string | null
+}
+
+export interface EncryptedStorage extends KeyValueStorage {
+  /** 尽力批量迁移旧明文 / v1 值（读取即迁移）；返回各状态计数。 */
+  migrateLegacyKeys: (keys: readonly string[]) => {
+    migrated: number
+    failed: number
+    missing: number
+  }
+}
+
+interface StoredKeyringKey {
+  kid: string
+  generation: number
+  createdAt: number
+  keyHex: string
+}
+
+interface StoredKeyringState {
+  v: typeof STORED_KEYRING_VERSION
+  revision: number
+  currentKid: string
+  nextGeneration: number
+  keys: StoredKeyringKey[]
 }
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -51,7 +113,17 @@ function hexToBytes(hex: string): Uint8Array | null {
   return bytes
 }
 
-function resolveKeyFilePath(): string | null {
+function keyringPath(): string | null {
+  try {
+    const base = wx.env?.USER_DATA_PATH
+    if (typeof base !== 'string' || base.length === 0) return null
+    return `${base}/${VAULT_KEYRING_FILE_NAME}`
+  } catch {
+    return null
+  }
+}
+
+function legacyKeyPath(): string | null {
   try {
     const base = wx.env?.USER_DATA_PATH
     if (typeof base !== 'string' || base.length === 0) return null
@@ -61,11 +133,16 @@ function resolveKeyFilePath(): string | null {
   }
 }
 
-/** wx 运行期 host：密钥文件走 FileSystemManager 同步 API，随机数走 wx.getRandomValues。 */
+function isMissingFileError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return /no such file|not exist|ENOENT|does not exist/i.test(message)
+}
+
+/** wx 运行期 host：keyring / 旧 key 走 FileSystemManager 同步 API，随机数走 wx.getRandomValues。 */
 export function createWxVaultHost(): VaultHost {
   return {
     readKeyHex() {
-      const path = resolveKeyFilePath()
+      const path = legacyKeyPath()
       if (path === null) return null
       try {
         const fs = wx.getFileSystemManager()
@@ -77,13 +154,40 @@ export function createWxVaultHost(): VaultHost {
     },
 
     writeKeyHex(hex) {
-      const path = resolveKeyFilePath()
+      const path = legacyKeyPath()
       if (path === null) return false
       try {
         const fs = wx.getFileSystemManager()
         fs.writeFileSync(path, hex, 'utf8')
         const stored: unknown = fs.readFileSync(path, 'utf8')
         return typeof stored === 'string' && stored.trim().toLowerCase() === hex
+      } catch {
+        return false
+      }
+    },
+
+    readKeyring() {
+      const path = keyringPath()
+      if (path === null) return null
+      try {
+        const fs = wx.getFileSystemManager()
+        const value: unknown = fs.readFileSync(path, 'utf8')
+        return typeof value === 'string' && value.length > 0 ? value : null
+      } catch (error) {
+        // 文件不存在 = 首次安装（可生成）；其它读错误必须抛给 vault（fail-closed，不能覆盖旧 keyring）。
+        if (isMissingFileError(error)) return null
+        throw new Error('vault keyring read failed')
+      }
+    },
+
+    writeKeyring(json) {
+      const path = keyringPath()
+      if (path === null) return false
+      try {
+        const fs = wx.getFileSystemManager()
+        fs.writeFileSync(path, json, 'utf8')
+        const stored: unknown = fs.readFileSync(path, 'utf8')
+        return stored === json
       } catch {
         return false
       }
@@ -116,25 +220,219 @@ export function createWxVaultHost(): VaultHost {
   }
 }
 
+function serializeKeyring(state: KeyringState<Uint8Array>): string {
+  const stored: StoredKeyringState = {
+    v: STORED_KEYRING_VERSION,
+    revision: state.revision,
+    currentKid: state.currentKid,
+    nextGeneration: state.nextGeneration,
+    keys: state.keys.map((entry) => ({
+      kid: entry.kid,
+      generation: entry.generation,
+      createdAt: entry.createdAt,
+      keyHex: bytesToHex(entry.key),
+    })),
+  }
+  return JSON.stringify(stored)
+}
+
+/** 解析 + 校验 keyring 文件；任何畸形 / 越界 / 坏 key 都抛 typed StorageError（不覆盖坏状态）。 */
+function deserializeKeyring(raw: string): KeyringState<Uint8Array> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new StorageError('corrupt', { operation: 'keyring-load', reason: 'malformed-json' })
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new StorageError('corrupt', { operation: 'keyring-load', reason: 'not-an-object' })
+  }
+  const stored = parsed as Partial<StoredKeyringState>
+  if (stored.v !== STORED_KEYRING_VERSION) {
+    throw new StorageError('version', { operation: 'keyring-load', reason: 'unsupported-version' })
+  }
+  if (!Array.isArray(stored.keys)) {
+    throw new StorageError('corrupt', { operation: 'keyring-load', reason: 'invalid-keys' })
+  }
+  const keys = stored.keys.map((entry: unknown) => {
+    if (typeof entry !== 'object' || entry === null) {
+      throw new StorageError('corrupt', { operation: 'keyring-load', reason: 'invalid-key-entry' })
+    }
+    const record = entry as Partial<StoredKeyringKey>
+    if (typeof record.keyHex !== 'string' || !KEY_HEX_RE.test(record.keyHex)) {
+      throw new StorageError('corrupt', { operation: 'keyring-load', reason: 'invalid-key-hex' })
+    }
+    const key = hexToBytes(record.keyHex)
+    if (key === null || key.length !== AES_GCM_WIRE.KEY_LENGTH) {
+      throw new StorageError('corrupt', { operation: 'keyring-load', reason: 'invalid-key-length' })
+    }
+    return {
+      kid: record.kid,
+      generation: record.generation,
+      createdAt: record.createdAt,
+      key,
+    }
+  })
+  // 形状校验交给 storage-sdk：revision / currentKid / generation / 重复 kid / raw key 长度。
+  return assertKeyringState<Uint8Array>({
+    revision: stored.revision,
+    currentKid: stored.currentKid,
+    nextGeneration: stored.nextGeneration,
+    keys,
+  })
+}
+
+function assertRawAesKey(value: unknown): Uint8Array {
+  if (!(value instanceof Uint8Array) || value.length !== AES_GCM_WIRE.KEY_LENGTH) {
+    throw new StorageError('missing-key', { operation: 'record-seal', reason: 'raw-key-required' })
+  }
+  return value
+}
+
+interface StorageVaultState {
+  vault?: StorageVault
+}
+
+function isStorageVaultSlot(value: unknown): value is StorageVaultState {
+  return typeof value === 'object' && value !== null
+}
+
+/**
+ * 构造小程序 vault：storage-sdk keyring + 记录 v2 + AAD + 双读。
+ * 保留旧 `createStorageVault(host)` 调用形状；`encrypt/decrypt` 改为带 recordKey（AAD 绑定需要）。
+ */
 export function createStorageVault(host: VaultHost): StorageVault {
-  let key: Uint8Array | null = null
-  let keyLoaded = false
-  let ivSalt: Uint8Array | null = null
-  let ivCounter = 0
+  let keyring: Keyring<Uint8Array> | null = null
+  let keyringLoadAttempted = false
+  let legacyKey: Uint8Array | null = null
+  let legacyKeyLoaded = false
+  let legacyKeyCorrupt = false
   let preparePromise: Promise<boolean> | null = null
 
-  function loadKey(): Uint8Array | null {
-    if (keyLoaded) return key
-    keyLoaded = true
+  // 同步随机数池（wx.getRandomValues 异步预取）：IV 12B 与 kid 8B 都从池里取；耗尽 fail-closed。
+  const randomSource: SyncRandomSource = createSyncRandomSource(
+    { getRandomValues: (length) => host.randomBytes(length) },
+    { poolSize: 4096, lowWater: 256 },
+  )
+
+  function randomBytesSync(length: number): Uint8Array {
+    const bytes = new Uint8Array(length)
+    randomSource.fillRandom(bytes)
+    return bytes
+  }
+
+  function loadLegacyKey(): Uint8Array | null {
+    if (legacyKeyLoaded) return legacyKey
+    legacyKeyLoaded = true
 
     const stored = host.readKeyHex()
     if (stored === null) return null
     const normalized = stored.trim().toLowerCase()
-    if (!KEY_HEX_RE.test(normalized)) return null
+    if (!KEY_HEX_RE.test(normalized)) {
+      legacyKeyCorrupt = true
+      return null
+    }
     const parsed = hexToBytes(normalized)
-    if (parsed === null || parsed.length !== AES_GCM_WIRE.KEY_LENGTH) return null
-    key = parsed
-    return key
+    if (parsed === null || parsed.length !== AES_GCM_WIRE.KEY_LENGTH) {
+      legacyKeyCorrupt = true
+      return null
+    }
+    legacyKey = parsed
+    return legacyKey
+  }
+
+  function loadKeyringState(): KeyringState<Uint8Array> | null {
+    let raw: string | null
+    try {
+      raw = host.readKeyring()
+    } catch {
+      throw new StorageError('unavailable', {
+        operation: 'keyring-load',
+        reason: 'keyring-read-failed',
+      })
+    }
+    if (raw === null) return null
+    return deserializeKeyring(raw)
+  }
+
+  const keyringOptions: KeyringOptions<Uint8Array> = {
+    port: {
+      load: async () => loadKeyringState(),
+      createIfAbsent: async (candidate) => {
+        const existing = loadKeyringState()
+        if (existing !== null) return existing
+        const json = serializeKeyring(candidate)
+        if (!host.writeKeyring(json)) {
+          throw new StorageError('write-failed', {
+            operation: 'keyring-load',
+            reason: 'keyring-write-failed',
+          })
+        }
+        let readback: string | null
+        try {
+          readback = host.readKeyring()
+        } catch {
+          readback = null
+        }
+        if (readback !== json) {
+          throw new StorageError('write-failed', {
+            operation: 'keyring-load',
+            reason: 'keyring-readback-failed',
+          })
+        }
+        return deserializeKeyring(readback)
+      },
+      replace: async (expectedRevision, next) => {
+        const existing = loadKeyringState()
+        if (existing === null || existing.revision !== expectedRevision) return false
+        const json = serializeKeyring(next)
+        if (!host.writeKeyring(json)) {
+          throw new StorageError('write-failed', {
+            operation: 'keyring-rotate',
+            reason: 'keyring-write-failed',
+          })
+        }
+        let readback: string | null
+        try {
+          readback = host.readKeyring()
+        } catch {
+          readback = null
+        }
+        if (readback !== json) {
+          throw new StorageError('write-failed', {
+            operation: 'keyring-rotate',
+            reason: 'keyring-readback-failed',
+          })
+        }
+        return true
+      },
+    } satisfies KeyringPort<Uint8Array>,
+    generateKey: async () => {
+      const generated = await host.randomBytes(AES_GCM_WIRE.KEY_LENGTH)
+      if (generated === null || generated.length < AES_GCM_WIRE.KEY_LENGTH) {
+        throw new StorageError('missing-key', {
+          operation: 'keyring-load',
+          reason: 'random-unavailable',
+        })
+      }
+      return generated.slice(0, AES_GCM_WIRE.KEY_LENGTH)
+    },
+    randomBytes: randomBytesSync,
+    now: () => Date.now(),
+  }
+
+  /** 冷启动同步恢复 keyring（不依赖 prepare）：读文件 → storage-sdk 校验 → Keyring.restore。 */
+  function getKeyring(): Keyring<Uint8Array> | null {
+    if (keyring !== null) return keyring
+    if (keyringLoadAttempted) return null
+    keyringLoadAttempted = true
+    try {
+      const state = loadKeyringState()
+      if (state !== null) keyring = Keyring.restore<Uint8Array>(keyringOptions, state)
+    } catch {
+      keyring = null
+    }
+    return keyring
   }
 
   function prepare(): Promise<boolean> {
@@ -142,25 +440,35 @@ export function createStorageVault(host: VaultHost): StorageVault {
 
     preparePromise = (async () => {
       try {
-        if (loadKey() === null) {
-          const generated = await host.randomBytes(AES_GCM_WIRE.KEY_LENGTH)
-          if (generated === null || generated.length < AES_GCM_WIRE.KEY_LENGTH) return false
-          const candidate = generated.slice(0, AES_GCM_WIRE.KEY_LENGTH)
-          const hex = bytesToHex(candidate)
-          if (!host.writeKeyHex(hex)) return false
-          const stored = host.readKeyHex()
-          if (stored === null || stored.trim().toLowerCase() !== hex) return false
-          key = candidate
-          keyLoaded = true
-        }
+        let ring = getKeyring()
+        if (ring === null) {
+          const legacy = loadLegacyKey()
+          if (legacyKeyCorrupt) return false
 
-        if (ivSalt === null) {
-          const salt = await host.randomBytes(IV_SALT_LENGTH)
-          if (salt === null || salt.length < IV_SALT_LENGTH) return false
-          ivSalt = salt.slice(0, IV_SALT_LENGTH)
-          ivCounter = 0
+          // 生成 kid（8B）需要随机池；先预取，失败则 prepare false（不落半截状态）。
+          await randomSource.ensureCapacity(64)
+
+          if (legacy !== null) {
+            // 旧安装：把旧 v1 文件 key 作为 generation 1 的根密钥迁入 keyring（不换 key，
+            // 旧 v1 密文继续可读）；keyring 文件不存在才写。
+            const kid = `k1-${bytesToHex(randomBytesSync(8))}`
+            assertKid(kid)
+            const candidate: KeyringState<Uint8Array> = {
+              revision: 1,
+              currentKid: kid,
+              nextGeneration: 2,
+              keys: [{ kid, generation: 1, createdAt: Date.now(), key: legacy }],
+            }
+            const winner = await keyringOptions.port.createIfAbsent(candidate)
+            ring = Keyring.restore<Uint8Array>(keyringOptions, winner)
+          } else {
+            ring = await Keyring.open<Uint8Array>(keyringOptions)
+          }
+          keyring = ring
         }
-        return true
+        // 预热随机池：后续同步 encrypt 从池里取 12B IV（不阻塞同步写）。
+        await randomSource.ensureCapacity(64)
+        return keyring !== null
       } catch {
         return false
       }
@@ -172,33 +480,110 @@ export function createStorageVault(host: VaultHost): StorageVault {
     return preparePromise
   }
 
-  function encrypt(plaintext: string): string | null {
-    const currentKey = loadKey()
-    if (currentKey === null || ivSalt === null) return null
-    if (!Number.isSafeInteger(ivCounter) || ivCounter >= Number.MAX_SAFE_INTEGER) return null
-
-    ivCounter += 1
-    const digest = hmacSha256Hex(
-      `${IV_DOMAIN}|${bytesToHex(ivSalt)}|${ivCounter.toString(16)}`,
-      currentKey,
-    )
-    const iv = hexToBytes(digest.slice(0, AES_GCM_WIRE.IV_LENGTH * 2))
-    if (iv === null) return null
+  function encrypt(recordKey: string, plaintext: string): string | null {
+    const ring = getKeyring()
+    if (ring === null) return null
+    if (utf8Bytes(plaintext).length > MAX_PLAINTEXT_BYTES) return null
 
     try {
-      return aesGcmEncrypt(currentKey, plaintext, iv)
+      assertRecordKey(recordKey, 'record-seal')
+      const key = assertRawAesKey(ring.currentKey())
+      const kid = ring.currentKid
+      const iv = randomBytesSync(AES_GCM_WIRE.IV_LENGTH)
+      const aad = buildRecordAad({
+        namespace: STORAGE_NAMESPACE,
+        recordKey,
+        kid,
+        version: STORAGE_RECORD_VERSION,
+        alg: STORAGE_RECORD_ALG,
+        exp: null,
+      })
+      const parts = aesGcmSealParts(key, plaintext, iv, aad)
+      return encodeRecord({
+        v: STORAGE_RECORD_VERSION,
+        alg: STORAGE_RECORD_ALG,
+        kid,
+        ns: STORAGE_NAMESPACE,
+        iv: bytesToBase64(parts.iv),
+        ct: bytesToBase64(parts.ct),
+        tag: bytesToBase64(parts.tag),
+        exp: null,
+      })
     } catch {
       return null
     }
   }
 
-  function decrypt(encoded: string): string | null {
-    const currentKey = loadKey()
-    if (currentKey === null) return null
-    return aesGcmDecrypt(currentKey, encoded)
+  function decrypt(recordKey: string, encoded: string): string | null {
+    const ring = getKeyring()
+    if (ring === null) return null
+    try {
+      const record = parseRecord(encoded)
+      if (record.ns !== STORAGE_NAMESPACE) return null
+      if (record.exp !== null && Date.now() > record.exp) return null
+      const key = ring.getKey(record.kid)
+      if (key === undefined) return null
+      const rawKey = assertRawAesKey(key)
+      const aad = buildRecordAad({
+        namespace: STORAGE_NAMESPACE,
+        recordKey,
+        kid: record.kid,
+        version: record.v,
+        alg: record.alg,
+        exp: record.exp,
+      })
+      const iv = base64ToBytes(record.iv)
+      const ct = base64ToBytes(record.ct)
+      const tag = base64ToBytes(record.tag)
+      if (iv === null || ct === null || tag === null) return null
+      return aesGcmOpenParts(rawKey, { iv, ct, tag }, aad)
+    } catch {
+      return null
+    }
   }
 
-  return { prepare, encrypt, decrypt }
+  function decryptLegacy(encoded: string): string | null {
+    let key = loadLegacyKey()
+    if (key === null) {
+      // 旧 key 文件已不在时，退回 keyring 的 generation 1（旧 key 迁入时的同一把 key）。
+      const ring = getKeyring()
+      if (ring !== null) {
+        const first = [...ring.state.keys].sort((left, right) => left.generation - right.generation)
+        const oldest = first[0]
+        if (oldest !== undefined) {
+          try {
+            key = assertRawAesKey(oldest.key)
+          } catch {
+            key = null
+          }
+        }
+      }
+    }
+    if (key === null) return null
+    return aesGcmDecrypt(key, encoded)
+  }
+
+  async function rotate(): Promise<boolean> {
+    const ring = getKeyring()
+    if (ring === null) return false
+    try {
+      await randomSource.ensureCapacity(64)
+      const result = await ring.rotate()
+      if (result.rotated) keyring = ring
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  return {
+    prepare,
+    encrypt,
+    decrypt,
+    decryptLegacy,
+    rotate,
+    currentKid: () => getKeyring()?.currentKid ?? null,
+  }
 }
 
 interface CachedValue {
@@ -207,92 +592,159 @@ interface CachedValue {
 }
 
 /**
- * 透明加密 Storage 装饰器（对应 `@walnut/client/persistent/enhance`）：
- * · 新值写为 `prefix + base64(iv|ct|tag)`；加密不可用时返回 false，绝不回退写明文；
- * · 解密/认证失败视为无值并删除脏条目；兼容旧版本 / e2e 明文并在可加密时迁移；
- * · 按密文原文缓存解密结果：每次仍读底层 storage，外部清 cache 仍立即未登录。
+ * 透明加密 Storage 装饰器（v2 + 双读 / 迁移）：新写只写 v2（失败不写明文）；v2 读失败返回
+ * null 且保留旧值；旧 v1 解密后写 v2 校验（写失败保留 v1）；旧明文仅 vault 可用且迁移写 +
+ * 回读校验成功时返回并落 v2，否则 fail-closed 返回 null 且保留旧值；缓存按密文原文校验。
  */
 export function createEncryptedStorage(
   storage: KeyValueStorage,
   vault: StorageVault,
-): KeyValueStorage {
+): EncryptedStorage {
   const cache = new Map<string, CachedValue>()
 
-  function migrateLegacy(key: string, raw: string): void {
-    const encrypted = vault.encrypt(raw)
-    if (encrypted === null) return
-    const nextRaw = `${ENCRYPTED_VALUE_PREFIX}${encrypted}`
-    if (storage.setItem(key, nextRaw)) cache.set(key, { raw: nextRaw, plain: raw })
+  /** 写入 v2 并回读 / 解密校验；失败时尽力恢复 previous（旧 v1 / 旧明文 / null）。 */
+  function writeVerified(key: string, previous: string | null, plain: string): string | null {
+    const encrypted = vault.encrypt(key, plain)
+    if (encrypted === null || !isEncodedRecord(encrypted)) return null
+    if (!storage.setItem(key, encrypted)) return null
+    const readback = storage.getItem(key)
+    if (readback !== encrypted) return null
+    if (vault.decrypt(key, encrypted) !== plain) return null
+    cache.set(key, { raw: encrypted, plain })
+    return encrypted
   }
 
-  return {
-    getItem(key) {
+  function restorePrevious(key: string, previous: string | null): void {
+    try {
+      const current = storage.getItem(key)
+      if (previous === null) {
+        if (current !== null) storage.removeItem(key)
+        return
+      }
+      if (current !== previous) storage.setItem(key, previous)
+    } catch {
+      // 恢复是尽力而为；原始失败已经是权威信号。
+    }
+  }
+
+  function readV2(key: string, raw: string): string | null {
+    const cached = cache.get(key)
+    if (cached !== undefined && cached.raw === raw) return cached.plain
+
+    const plain = vault.decrypt(key, raw)
+    if (plain === null) {
+      cache.delete(key)
+      return null
+    }
+    cache.set(key, { raw, plain })
+    return plain
+  }
+
+  function migrateKey(key: string, raw: string): string | null {
+    // 旧明文：vault 不可用 / 写入或回读校验失败 → fail-closed（不返回明文，保留旧值）。
+    const encrypted = writeVerified(key, raw, raw)
+    if (encrypted === null) {
+      cache.delete(key)
+      restorePrevious(key, raw)
+      return null
+    }
+    return raw
+  }
+
+  function migrateV1(key: string, raw: string): string | null {
+    const plain = vault.decryptLegacy(raw.slice(ENCRYPTED_VALUE_PREFIX.length))
+    if (plain === null) {
+      cache.delete(key)
+      return null
+    }
+
+    // 迁移为 v2（写后回读 + 解密校验）；失败保留旧 v1，本次仍返回已解出的明文（下次重试）。
+    const encrypted = writeVerified(key, raw, plain)
+    if (encrypted === null) {
+      cache.delete(key)
+      restorePrevious(key, raw)
+    }
+    return plain
+  }
+
+  function getItem(key: string): string | null {
+    const raw = storage.getItem(key)
+    if (raw === null) {
+      cache.delete(key)
+      return null
+    }
+    if (isEncodedRecord(raw)) return readV2(key, raw)
+    if (raw.startsWith(ENCRYPTED_VALUE_PREFIX)) return migrateV1(key, raw)
+    return migrateKey(key, raw)
+  }
+
+  function setItem(key: string, value: string): boolean {
+    const previous = storage.getItem(key)
+    const encrypted = writeVerified(key, previous, value)
+    if (encrypted === null) {
+      cache.delete(key)
+      // 写入失败（配额 / 回读不一致）不能留下半截新值，也不能丢旧值。
+      restorePrevious(key, previous)
+      return false
+    }
+    return true
+  }
+
+  function removeItem(key: string): void {
+    cache.delete(key)
+    storage.removeItem(key)
+  }
+
+  /** 尽力迁移旧 v1 / 旧明文（读即迁移）；vault 不可用时保持旧值不动。 */
+  function migrateLegacyKeys(keys: readonly string[]): {
+    migrated: number
+    failed: number
+    missing: number
+  } {
+    let migrated = 0
+    let failed = 0
+    let missing = 0
+    for (const key of keys) {
       const raw = storage.getItem(key)
       if (raw === null) {
-        cache.delete(key)
-        return null
+        missing += 1
+        continue
       }
-
-      if (!raw.startsWith(ENCRYPTED_VALUE_PREFIX)) {
-        migrateLegacy(key, raw)
-        return raw
+      if (isEncodedRecord(raw)) {
+        // 已是 v2：校验可解（损坏不吞）。
+        if (vault.decrypt(key, raw) === null) failed += 1
+        else migrated += 1
+        continue
       }
-
-      const cached = cache.get(key)
-      if (cached !== undefined && cached.raw === raw) return cached.plain
-
-      const plain = vault.decrypt(raw.slice(ENCRYPTED_VALUE_PREFIX.length))
-      if (plain === null) {
-        cache.delete(key)
-        storage.removeItem(key)
-        return null
-      }
-      cache.set(key, { raw, plain })
-      return plain
-    },
-
-    setItem(key, value) {
-      const encrypted = vault.encrypt(value)
-      if (encrypted === null) {
-        cache.delete(key)
-        return false
-      }
-
-      const raw = `${ENCRYPTED_VALUE_PREFIX}${encrypted}`
-      if (!storage.setItem(key, raw)) {
-        cache.delete(key)
-        return false
-      }
-      cache.set(key, { raw, plain: value })
-      return true
-    },
-
-    removeItem(key) {
-      cache.delete(key)
-      storage.removeItem(key)
-    },
+      const plain = getItem(key)
+      const after = storage.getItem(key)
+      if (plain !== null && after !== null && isEncodedRecord(after)) migrated += 1
+      else failed += 1
+    }
+    return { migrated, failed, missing }
   }
+
+  return { getItem, setItem, removeItem, migrateLegacyKeys }
 }
 
-interface StorageVaultSlot {
-  vault?: StorageVault
-}
-
-function isStorageVaultSlot(value: unknown): value is StorageVaultSlot {
-  return typeof value === 'object' && value !== null
-}
-
-/** 运行期唯一 vault（挂 AppService 全局 slot，避免多 chunk 各自生成密钥 / 复用 IV）。 */
+/** 运行期唯一 vault（挂 AppService 全局 slot，避免多 chunk 各自加载 / 生成 keyring 与随机池）。 */
 export function getStorageVault(): StorageVault {
-  const slot = getRuntimeStateSlot<StorageVaultSlot>('storageVault', isStorageVaultSlot, () => ({}))
+  const slot = getRuntimeStateSlot<StorageVaultState>(
+    'storageVault',
+    isStorageVaultSlot,
+    () => ({}),
+  )
   slot.vault ??= createStorageVault(createWxVaultHost())
   return slot.vault
 }
 
-/** 预热 / 生成密钥与 IV salt；失败不抛（加密不可用时写入 fail-closed 退化为内存态）。 */
+/** 预热 / 生成 keyring 并预取随机池；失败不抛（vault 不可用时读写 fail-closed）。 */
 export function prepareStorageVault(): Promise<boolean> {
   return getStorageVault().prepare()
 }
 
 /** 凭据存储用的加密适配层（AT / RT / signKey；deviceId 等非敏感项仍走明文 wxStorage）。 */
-export const wxEncryptedStorage = createEncryptedStorage(wxStorage, getStorageVault())
+export const wxEncryptedStorage: EncryptedStorage = createEncryptedStorage(
+  wxStorage,
+  getStorageVault(),
+)

@@ -13,8 +13,8 @@
 | 层             | 导出                                                                                                                                                                                      | 说明                                                                                                                                                                                                                            |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 错误           | `StorageError`、`isStorageError`、`StorageErrorCode`、`StorageErrorOperation`                                                                                                             | typed、无密（不含明文 / 密文 / key 字节 / PEM / 底层异常 message）；`code`: `corrupt` / `missing-key` / `unsupported` / `version` / `invalid-input` / `payload-too-large` / `write-failed` / `keyring-conflict` / `unavailable` |
-| 记录 v2        | `sealRecord`、`openRecord`、`parseRecord`、`encodeRecord`、`buildRecordAad`、`normalizeExpiration`、`assertNamespace`、`assertRecordKey`、`assertKid`、`isEncodedRecord`、常量            | 格式与 AAD 见 §2                                                                                                                                                                                                                |
-| Keyring        | `Keyring`、`assertKeyringState`、`zeroizeBytes`；类型 `KeyringPort` / `KeyringState` / `KeyringKeyRecord` / `RotateResult`                                                                | `open` / `currentKid` / `currentKey` / `getKey` / `resolveKey` / `refresh` / `rotate` / `retire` / `list` / `clearMemory`                                                                                                       |
+| 记录 v2        | `sealRecord`、`openRecord`、`parseRecord`、`encodeRecord`、`buildRecordAad`、`normalizeExpiration`、`assertNamespace`、`assertRecordKey`、`assertKid`、`isEncodedRecord`、常量            | 格式与 AAD 见 §2；`key` 可为 Web `CryptoKey` 或 raw 32B `Uint8Array`（经注入 `crypto` 或默认 WebCrypto import）                                                                                                                |
+| Keyring        | `Keyring`、`assertKeyringState`、`zeroizeBytes`；类型 `KeyringPort` / `KeyringState` / `KeyringKeyRecord` / `KeyringOptions` / `RotateResult` / `StorageKey`                                  | `open` / `restore` / `currentKid` / `currentKey` / `getKey` / `resolveKey` / `refresh` / `rotate` / `retire` / `list` / `clearMemory`；默认生成 non-extractable `CryptoKey`，适配器可用 `generateKey` 注入 raw 32B key（见 §10） |
 | Vault          | `SecureVault`；类型 `VaultStoragePort` / `SecureVaultOptions` / `VaultSetOptions` / `ReencryptSummary`                                                                                    | `get / getJson / has / set / setJson / remove / clear / keys / reencryptAll`                                                                                                                                                    |
 | Web adapter    | `openWebStorageVault`、`WebStorageVault`、`createNonExtractableVaultKey`；类型 `WebStorageVaultOptions` / `WebVaultKeyringPort` / `WebLockRunner` / `MigrationResult` / `WebRotateResult` | §3 迁移状态机                                                                                                                                                                                                                   |
 | 旧格式（只读） | `decryptLegacyValue`                                                                                                                                                                      | 仅迁移期解旧 `base64(iv\|ct\|tag)`（无 AAD）；不再写回                                                                                                                                                                          |
@@ -126,8 +126,8 @@ await vault.reencryptAll()                         // 渐进轮换：旧 kid 记
 
 - **不是 XSS 边界**：non-extractable 只降低离线导出面；同源脚本 / XSS 仍可调用 `CryptoKey` 解密（CryptoKey handle 存 IDB 的可用性正是 XSS 模型）。真正边界是 CSP / 依赖治理 / 服务端撤销 / 短 TTL；Android Keystore 是 OS 级，Web 不是。
 - **Phase B 未做**：设备 RSA 私钥仍是 master key 加密的 PEM 两字段（`app-security` 形状保持），未迁到 non-extractable `CryptoKey` 新 IDB 槽位；因此也未做 RSA 双读 / `force` 重登记。原因：需改登记时序 / 多标签 / 回滚策略，风险与时间大；见计划 §6.1 方案 B（另立专项）。本轮完成的是 **A：master key + 旧数据可读迁移**。
-- **小程序 adapter 未做**：没有改 `apps/miniapp/src/utils/storage-crypto.ts`（v1 AES-GCM/HMAC IV/文件 key 原样保留）。计划：以 `VaultStoragePort` 接 wx storage、纯 JS AES-GCM 实现 `KeyCipherPort`（需 KAT/AAD 评审）、旧 v1 只读 + 新 v2 + 旧明文迁移；本轮未动，避免破坏小程序稳定性。
-- **mobile / Android 未改**：`SecureStore.kt`、`secure-storage.ts` 原样保留；`SecureVault` / `KeyCipherPort` 的 Keystore 包装未实现（保留 native，不重写 JS 加密、不改 AAD / RT 绑定）。
+- **小程序 adapter 已接**（`apps/miniapp/src/utils/storage-crypto.ts`）：记录 v2 + AAD + raw-key `Keyring`（文件 keyring / 旧 v1 key 只读迁移）+ v1 双读 + 旧明文 fail-closed 迁移；纯 JS AES-GCM 增加 AAD 并与 Node / storage-sdk `sealRecord`/`openRecord` 对拍。`KeyValueStorage` 仍是同步 API，所以同步路径用 storage-sdk 的记录层函数 + 纯 JS AES；`SecureVault`/`sealRecord`（Promise）未在同步路径使用。详见 §10。
+- **mobile 已做 native adapter**（`apps/mobile-app/src/session/secure-storage.ts` + `SecureStore.kt` / `WalnutSecureStoragePlugin.kt` 可选 AAD）：**不重写 Keystore**、根 key 仍不可导出、JS 不接触 key/密文；GCM AAD 从 key 名升级为 storage-sdk 记录 v2 规范 AAD（经 Capacitor 端口可选字段传给原生）；旧 v1 记录可读并回写迁移；未做原生 kid 轮换（另立）、未重打 APK / 真机回归。详见 §10。
 - **无 escrow / 备份**：根密钥丢失（IDB 清空）→ 旧 v2 记录不可读 → 重建设备密钥 / 重登；与既有约束一致（不做 key escrow）。
 - **无 BroadcastChannel 失效**：跨标签新鲜度由「读/写时刷新 keyring + Web Locks」保证；没有单独的失效广播。`navigator.locks` 缺失时只有进程内队列 + IDB CAS（跨标签写竞争最后写者胜；初始化 / 轮换 CAS 仍安全，迁移在无锁多标签同时首启下有竞争窗口，建议生产浏览器保持 Web Locks）。
 - **IDB `CryptoKey` 句柄**依赖浏览器 structured clone（Chromium / Firefox / Safari 现代版本支持）；老浏览器无能力探测降级（失败会抛 typed error / 不静默退回可导出 key）。
@@ -137,7 +137,7 @@ await vault.reencryptAll()                         // 渐进轮换：旧 kid 记
 ## 8. 测试与门禁（worktree 内实测）
 
 ```bash
-pnpm --filter @walnut/storage-sdk test        # 5 files / 54 tests
+pnpm --filter @walnut/storage-sdk test        # 5 files / 57 tests（raw-key / restore 用例 +3）
 pnpm --filter @walnut/storage-sdk types:check
 pnpm --filter @walnut/client test             # 19 files / 103 tests（含 storage 接入 6+3）
 pnpm --filter @walnut/client types:check
@@ -154,3 +154,19 @@ pnpm --filter @walnut/admin types:check
 - **旧 key 删除时机**：只在所有 allowlist 键验证为 v2 后删；失败保留 → 双读安全。旧 key 删除后旧格式值 fail-closed。
 - **why `ns` 同时写记录与 AAD**：AAD 绑定是防替换的核心；记录里带 `ns` 才能让 `clear()` / `keys()` 在共享 KV 上按 namespace 收口（即便 `ns` 被改，AAD 也会拒绝）。
 - **`refresh()` 每次 resolve 读 IDB**：换取「跨标签轮换 / 退役立即生效」；本项目加密读写频率低（启动 3 个字段，RSA 不常写），代价可接受。
+
+## 10. 平台适配（miniapp / mobile）
+
+**miniapp（真实接入，`apps/miniapp/src/utils/storage-crypto.ts`）**
+
+- 值：`walnut-storage:v2:{v,alg,kid,ns,iv,ct,tag}`，`ns = 'walnut-miniapp.credential-store'`，`recordKey = 原 storage key`（AT / RT / signKey 不变）；AAD 由 `buildRecordAad` 绑定 ns + recordKey + kid + v + alg + exp。
+- keyring：raw 32B 根 key（`wx.getRandomValues` 生成）经 `Keyring`（`Keyring.open` / `Keyring.restore` + raw `Uint8Array`）管理 generation / kid；状态落 `walnut-mini-vault.keyring`（写后回读校验、`assertKeyringState` 校验）；旧 `walnut-mini-vault.key` 只读保留，首次 prepare 以旧 key 建 generation 1（不换 key，旧 v1 可读）；`rotate()` 保留旧 generation 双读。
+- 双读：`WALNUT_MINI_ENC_V1:` 旧 v1 → 旧 key 解密 → 写 v2 + 回读校验（失败保留 v1）；旧明文仅 vault 可用且迁移写 + 回读成功时返回，vault 不可用 → `null` 且保留旧值（fail-closed，不再长期返回明文，计划 §6.2）。损坏 v2 / 认证失败返回 `null` 且不删除旧值。
+- 同步 API：`KeyValueStorage` 同步契约不变，用纯 JS AES-GCM（`aes-gcm.ts` 增加 AAD；KAT 对拍 Node `setAAD`）+ storage-sdk 记录层（`encodeRecord`/`parseRecord`/`buildRecordAad`/`StorageError`）；`sealRecord`/`openRecord` 仅测试互操作对拍。随机 IV 从 `wx.getRandomValues` 预取池同步切片，耗尽 fail-closed。
+
+**mobile（native adapter，Android 仍由 Keystore 保根）**
+
+- 加密仍是原生 `SecureStore.kt`（AndroidKeyStore AES-256-GCM，不可导出 key；JS 不接触 key/密文，**不做 JS 加密 / 双层加密**）。`SecureStoragePort.get/set` 增加可选 `aad`：原生用它作为 GCM AAD；缺省保持旧口径 AAD = key 名。
+- AAD = storage-sdk `buildRecordAad({ namespace:'walnut-mobile.secure-store', recordKey: <SESSION|SIGN_CREDENTIALS>, kid:'k1-android-keystore', version:2, alg:'AES-256-GCM', exp:null })`；旧 `walnut_secure_store_v1` 记录（AAD = key 名）仍可读：v2 AAD 读失败 → legacy 读 → 回写 v2 AAD + 回读校验；迁移失败保留旧值并本次返回已解出的旧值、`degraded`，下次重试。
+- 旧原生插件忽略 `aad` 字段时行为不变（前向兼容）；新原生 + 旧 JS 仍走 key 名 AAD。**迁移后降级到旧原生**会解不开 v2 AAD 记录（fail-closed → 重登），发布策略由 lead 评估。
+- 存储 key / 值形状 / 刷新协议不变（仍 `WALNUT_MOBILE_APP_SESSION` / `WALNUT_MOBILE_APP_SIGN_KEY`，RT 不绑生物识别）；未做 kid 轮换（需原生 alias 迭代）与 APK 重打 / 真机回归。

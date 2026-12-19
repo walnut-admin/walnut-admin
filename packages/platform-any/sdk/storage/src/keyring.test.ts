@@ -1,3 +1,4 @@
+import type { KeyringPort, KeyringState } from './keyring'
 import { generateAes256Key } from '@walnut/crypto-sdk'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -179,5 +180,84 @@ describe('keyring: generation rotation + retire + zeroization', () => {
     await expectCode(keyring.rotate(), 'missing-key')
     await expectCode(keyring.refresh(), 'missing-key')
     expect(shared.keyring?.keys).toHaveLength(1)
+  })
+})
+
+describe('keyring: raw 32-byte key adapter (miniapp, Web default untouched)', () => {
+  function rawKey(seed: number): Uint8Array {
+    return Uint8Array.from({ length: 32 }, (_, index) => (seed + index) & 0xff)
+  }
+
+  it('generateKey may return raw bytes; restore() loads synchronously; rotate keeps both generations', async () => {
+    let stored: KeyringState<Uint8Array> | null = null
+    const port: KeyringPort<Uint8Array> = {
+      load: async () => stored,
+      createIfAbsent: async (candidate) => {
+        if (stored === null) stored = candidate
+        return stored
+      },
+      replace: async (expectedRevision, next) => {
+        if (stored === null || stored.revision !== expectedRevision) return false
+        stored = next
+        return true
+      },
+    }
+    let seed = 1
+    const opened = await Keyring.open<Uint8Array>({
+      port,
+      generateKey: async () => rawKey(seed),
+      randomBytes: () => Uint8Array.from({ length: 8 }, (_, index) => index),
+    })
+    expect(opened.currentKey()).toBeInstanceOf(Uint8Array)
+    expect(opened.currentKey()).toHaveLength(32)
+    expect(opened.currentKid).toBe('k1-0001020304050607')
+    const firstKey = opened.currentKey()
+    const firstKid = opened.currentKid
+
+    // 冷启动：已加载的 state 可同步 restore（不触端口），仍走同一套校验。
+    const restored = Keyring.restore<Uint8Array>({ port }, stored!)
+    expect(restored.currentKid).toBe(firstKid)
+    expect(restored.getKey(firstKid)).toEqual(firstKey)
+    expect(restored.getKey('k9-ffffffffffffffff')).toBeUndefined()
+
+    seed = 2
+    const rotation = await restored.rotate()
+    expect(rotation.rotated).toBe(true)
+    expect(rotation.generation).toBe(2)
+    expect(restored.currentKid).toBe(rotation.kid)
+    expect(restored.getKey(firstKid)).toEqual(firstKey)
+    expect(restored.currentKey()).not.toEqual(firstKey)
+    const persisted = stored as KeyringState<Uint8Array> | null
+    expect(persisted?.keys).toHaveLength(2)
+    expect(persisted?.revision).toBe(2)
+  })
+
+  it('assertKeyringState accepts raw 32-byte keys but rejects wrong lengths / CryptoKey default still enforced', () => {
+    const base = {
+      revision: 1,
+      currentKid: 'k1-0001020304050607',
+      nextGeneration: 2,
+      keys: [
+        {
+          kid: 'k1-0001020304050607',
+          generation: 1,
+          createdAt: 1,
+          key: rawKey(1),
+        },
+      ],
+    }
+    expect(assertKeyringState<Uint8Array>(base).keys[0]?.key).toBeInstanceOf(Uint8Array)
+    expect(() =>
+      assertKeyringState({
+        ...base,
+        keys: [{ ...base.keys[0]!, key: new Uint8Array(16) }],
+      }),
+    ).toThrow()
+    expect(() =>
+      assertKeyringState({
+        ...base,
+        keys: [{ ...base.keys[0]!, key: { type: 'secret' } }],
+      }),
+    ).toThrow()
   })
 })

@@ -19,6 +19,7 @@ export type {
   KeyringPort,
   KeyringState,
   RotateResult,
+  StorageKey,
 } from './keyring'
 
 export { decryptLegacyValue } from './legacy'

@@ -59,10 +59,12 @@ class WalnutSecureStoragePlugin : Plugin() {
             call.reject("missing key", SecureStoreException.CODE_INVALID_ARGS)
             return
         }
+        // 可选：storage-sdk 记录 v2 的规范 AAD；缺省时 SecureStore 用 key 名（旧记录兼容）。
+        val aad = call.getString("aad")
 
         executor.execute {
             try {
-                call.resolve(JSObject().put("value", store.get(key) ?: JSONObject.NULL))
+                call.resolve(JSObject().put("value", store.get(key, aad) ?: JSONObject.NULL))
             } catch (error: SecureStoreException) {
                 call.reject(error.message, error.code, error)
             } catch (error: Exception) {
@@ -83,10 +85,11 @@ class WalnutSecureStoragePlugin : Plugin() {
             call.reject("missing key or value", SecureStoreException.CODE_INVALID_ARGS)
             return
         }
+        val aad = call.getString("aad")
 
         executor.execute {
             try {
-                store.set(key, value)
+                store.set(key, value, aad)
                 call.resolve(JSObject())
             } catch (error: SecureStoreException) {
                 call.reject(error.message, error.code, error)

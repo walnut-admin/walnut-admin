@@ -1,8 +1,9 @@
 import type { AuthStorage } from './auth-token'
 import { WalnutAdminConstAppTokenKey } from '@walnut/contract'
+import { isEncodedRecord } from '@walnut/storage-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clearKeepAlive, readKeepAlive, writeKeepAlive } from '@/composables/keep-alive'
-import { ENCRYPTED_VALUE_PREFIX, prepareStorageVault } from '@/utils/storage-crypto'
+import { prepareStorageVault } from '@/utils/storage-crypto'
 import {
   clearAuthSession,
   clearDeviceId,
@@ -497,15 +498,13 @@ describe('clearAuthSession 与 wx 适配层集成（fail-closed / 会话边界�
       setDeviceId('d1_keep')
       setRememberedUserName('admin')
 
-      // 凭据落盘为加密信封，不含明文 / sessionKey；设备与偏好保持明文。
+      // 凭据落盘为 storage-sdk v2 记录（AAD + kid），不含明文 / sessionKey；设备与偏好保持明文。
       const accessRaw = map.get(WalnutAdminConstAppTokenKey.ACCESS) ?? ''
-      expect(accessRaw.startsWith(ENCRYPTED_VALUE_PREFIX)).toBe(true)
+      expect(isEncodedRecord(accessRaw)).toBe(true)
       expect(accessRaw).not.toContain('at-logout')
       expect(accessRaw).not.toContain('sk-only-memory')
-      expect(map.get(WalnutAdminConstAppTokenKey.REFRESH)?.startsWith(ENCRYPTED_VALUE_PREFIX)).toBe(
-        true,
-      )
-      expect(map.get(SIGN_KEY_STORAGE_KEY)?.startsWith(ENCRYPTED_VALUE_PREFIX)).toBe(true)
+      expect(isEncodedRecord(map.get(WalnutAdminConstAppTokenKey.REFRESH) ?? '')).toBe(true)
+      expect(isEncodedRecord(map.get(SIGN_KEY_STORAGE_KEY) ?? '')).toBe(true)
       expect(map.has(WalnutAdminConstAppTokenKey.REFRESH)).toBe(true)
       expect(map.has(SIGN_KEY_STORAGE_KEY)).toBe(true)
       expect(getAccessToken()).toBe('at-logout')
@@ -530,7 +529,7 @@ describe('clearAuthSession 与 wx 适配层集成（fail-closed / 会话边界�
     }
   })
 
-  it('wx 删除 / 覆写都失败时，clearAuthSession 后旧凭据也不会从 storage 读回', () => {
+  it('vault 不可用且 wx 删除 / 覆写都失败时：旧明文 fail-closed（不返回、不丢旧值），clearAuthSession 后仍为空', () => {
     const oldAccess = JSON.stringify({
       accessToken: 'failclosed-old-at',
       sessionKey: '',
@@ -557,9 +556,13 @@ describe('clearAuthSession 与 wx 适配层集成（fail-closed / 会话边界�
     })
 
     try {
-      expect(getAccessToken()).toBe('failclosed-old-at')
-      expect(getRefreshToken()).toBe('failclosed-old-rt')
-      expect(getSignCredentials()?.signKey).toBe('failclosed-old-sign-key')
+      // 旧明文迁移路径不再因 vault 不可用而长期返回明文（计划 §6.2）：fail-closed 且不删除旧值。
+      expect(getAccessToken()).toBe('')
+      expect(getRefreshToken()).toBe('')
+      expect(getSignCredentials()).toBeNull()
+      expect(map.get(WalnutAdminConstAppTokenKey.ACCESS)).toBe(oldAccess)
+      expect(map.get(WalnutAdminConstAppTokenKey.REFRESH)).toBe('failclosed-old-rt')
+      expect(map.get(SIGN_KEY_STORAGE_KEY)).toBe(oldSign)
 
       clearAuthSession()
 
