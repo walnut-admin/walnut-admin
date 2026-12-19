@@ -20,15 +20,6 @@ export interface StoredAuthSession {
   userName: string
 }
 
-/** per-session native 签名凭据（服务端 signKey 端点签发）。 */
-export interface SignCredentials {
-  /** hex(authSessionKeyHash)，HMAC-SHA256 的 key（utf8 串） */
-  signKey: string
-  signKeyId: string
-  /** epoch 毫秒 */
-  expiresAt: number
-}
-
 export interface AuthTokenResponseLike {
   accessToken?: string
   refreshToken?: string
@@ -47,7 +38,17 @@ export interface ExpectedSessionIdentity {
 export const SESSION_STORAGE_KEYS = {
   SESSION: 'WALNUT_MOBILE_APP_SESSION',
   DEVICE_ID: 'WALNUT_MOBILE_APP_DEVICE_ID',
+  /**
+   * 旧 native per-session signKey 安全槽：Round6 起 `/sign/miniapp/key` 与 signKey 通道退役，
+   * 客户端不再读写该键；键名与安全槽登记保留，仅用于旧记录兼容（不参与签名）。
+   */
   SIGN_CREDENTIALS: 'WALNUT_MOBILE_APP_SIGN_KEY',
+  /**
+   * 设备级 RSA 私钥记录（PKCS#8 PEM + SPKI PEM，JSON；Keystore AES-GCM 包裹的安全槽，
+   * 见 secure-storage.ts）。**登出 / 清会话不清**；仅显式 reset 或损坏时重新生成。
+   * 与 SESSION / SIGN_CREDENTIALS / EXPORT_KEY 分键，不混用。
+   */
+  DEVICE_RSA_KEY: 'WALNUT_MOBILE_APP_DEVICE_RSA_KEY',
   /**
    * 客户端加密根 `exportKey`（64B base64url；与 AT/RT/sessionKey 分键；进安全存储）。
    * 登录时确定（OPAQUE 用 finishOpaqueLogin().exportKey；其他登录本地 CSPRNG 生成）；
@@ -56,9 +57,6 @@ export const SESSION_STORAGE_KEYS = {
   EXPORT_KEY: 'WALNUT_MOBILE_APP_EXPORT_KEY',
   FINGERPRINT: 'WALNUT_MOBILE_APP_FINGERPRINT',
 } as const
-
-/** 距过期不足 1 分钟就提前重签：避免请求在途跨过 expiresAt 被 40112。 */
-export const SIGN_KEY_EXPIRY_SKEW_MS = 60_000
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -73,19 +71,6 @@ function isStoredAuthSession(value: unknown): value is StoredAuthSession {
     typeof value.refreshToken === 'string' &&
     typeof value.sessionKey === 'string' &&
     typeof value.userName === 'string'
-  )
-}
-
-function isSignCredentials(value: unknown): value is SignCredentials {
-  if (!isRecord(value)) return false
-
-  return (
-    typeof value.signKey === 'string' &&
-    value.signKey.length > 0 &&
-    typeof value.signKeyId === 'string' &&
-    value.signKeyId.length > 0 &&
-    typeof value.expiresAt === 'number' &&
-    Number.isFinite(value.expiresAt)
   )
 }
 
@@ -104,13 +89,6 @@ function randomHex(byteLength: number): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export function isSignCredentialsUsable(
-  credentials: SignCredentials | null,
-  now = Date.now(),
-): boolean {
-  return credentials !== null && credentials.expiresAt > now + SIGN_KEY_EXPIRY_SKEW_MS
-}
-
 /**
  * 会话 / 设备 / 签名凭据的统一存储。正常情况下 storage 是唯一真源（每次读取都走存储，
  * 不做模块级缓存）；写失败时当前进程优先用内存态，避免「刚登录就不能用」。
@@ -119,6 +97,7 @@ export function createSessionStore(storage: KeyValueStorage) {
   let unsavedSession: StoredAuthSession | null = null
   let unsavedExportKey: string | null = null
   let unsavedSignCredentials: SignCredentials | null = null
+  let unsavedDeviceRsaKey: string | null = null
   let unsavedDeviceId: string | null = null
   let unsavedFingerprint: string | null = null
   const sessionListeners = new Set<() => void>()
@@ -204,26 +183,32 @@ export function createSessionStore(storage: KeyValueStorage) {
     unsavedDeviceId = persisted ? null : deviceId
   }
 
-  function getSignCredentials(): SignCredentials | null {
-    if (unsavedSignCredentials !== null) {
-      return unsavedSignCredentials
+  /**
+   * 设备级 RSA 密钥记录（Keystore 包裹后的 JSON 文本）。**不随登出 / 清会话清除**；
+   * 只有设备身份显式 reset 或记录损坏重建才覆盖 / 删除。
+   */
+  function getDeviceRsaKey(): string | null {
+    if (unsavedDeviceRsaKey !== null) {
+      return unsavedDeviceRsaKey
     }
 
-    const parsed = readJson(SESSION_STORAGE_KEYS.SIGN_CREDENTIALS)
-    return isSignCredentials(parsed) ? parsed : null
+    const raw = storage.getItem(SESSION_STORAGE_KEYS.DEVICE_RSA_KEY)
+    return raw && raw.length > 0 ? raw : null
   }
 
-  function setSignCredentials(credentials: SignCredentials): void {
-    const persisted = storage.setItem(
-      SESSION_STORAGE_KEYS.SIGN_CREDENTIALS,
-      JSON.stringify(credentials),
-    )
-    unsavedSignCredentials = persisted ? null : credentials
+  function setDeviceRsaKey(value: string): boolean {
+    if (!value) {
+      clearDeviceRsaKey()
+      return false
+    }
+    const persisted = storage.setItem(SESSION_STORAGE_KEYS.DEVICE_RSA_KEY, value)
+    unsavedDeviceRsaKey = persisted ? null : value
+    return persisted
   }
 
-  function clearSignCredentials(): void {
-    unsavedSignCredentials = null
-    storage.removeItem(SESSION_STORAGE_KEYS.SIGN_CREDENTIALS)
+  function clearDeviceRsaKey(): void {
+    unsavedDeviceRsaKey = null
+    storage.removeItem(SESSION_STORAGE_KEYS.DEVICE_RSA_KEY)
   }
 
   function getFingerprint(): string {
@@ -250,14 +235,16 @@ export function createSessionStore(storage: KeyValueStorage) {
     setExportKey,
     getDeviceId,
     setDeviceId,
-    getSignCredentials,
-    setSignCredentials,
-    clearSignCredentials,
+    getDeviceRsaKey,
+    setDeviceRsaKey,
+    clearDeviceRsaKey,
     getFingerprint,
-    /** 会话边界：清 AT/RT/sessionKey + signKey；deviceId / fingerprint 是设备级身份，保留。 */
+    /**
+     * 会话边界：清 AT/RT/sessionKey + exportKey；deviceId / fingerprint / 设备 RSA 私钥
+     * 是设备级身份与密钥，**保留**（登出不清设备密钥）。
+     */
     clearAuthSession(): void {
       clearSession()
-      clearSignCredentials()
     },
     hasSession(): boolean {
       return getSession() !== null

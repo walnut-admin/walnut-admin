@@ -20,8 +20,8 @@ import { MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
 export const MOBILE_APP_CLIENT_TYPE: IWalnutAdminClientType = ClientType.MOBILE_APP
 
 /**
- * native 签名通道 UA：mobile-app 与 miniapp 共用服务端同一条 native signKey 通道
- * （SignGuard 按 AT `ct` 选择 `MINIAPP_SIGN_UA` 与服务）。
+ * native 端浏览器式签名 raw 的固定 UA：mobile-app 与 miniapp 共用 `MINIAPP_SIGN_UA`
+ * （server SignGuard 对 native 按 clientType 固定选它；不是 HTTP User-Agent 头）。
  */
 export const MOBILE_APP_SIGN_UA: string = MINIAPP_SIGN_UA
 

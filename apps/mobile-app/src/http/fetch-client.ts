@@ -13,31 +13,31 @@ import type {
   StepUpPort,
 } from '@walnut/request/types'
 import type { CapTokenSolver } from './cap'
-import type { SessionStore, SignCredentials } from '@/session/session'
+import type { MobileSigningPort } from '@/crypto/mobile-crypto-session'
+import type { SessionStore } from '@/session/session'
 import { Locale, RequestHeaders, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
 import { createBusinessFetchClient } from '@walnut/request/fetch'
-import { splitPathAndQuery } from '@walnut/utils/sign-raw'
+import { createMobileCryptoSession } from '@/crypto/mobile-crypto-session'
 import { createSessionStore, getSessionRealm } from '@/session/session'
 import { createBrowserStorage } from '@/session/storage'
 import {
   isMobileCapBypassPath,
   isMobileRefreshTokenHeaderPath,
-  isMobileUnsignedPath,
   MOBILE_CODE_OVERRIDES,
   MOBILE_ENDPOINT_RULES,
 } from './business/policy'
 import { createMobileSessionBridge } from './business/session'
-import { assertRealmAllowsRequest, MOBILE_APP_CLIENT_TYPE, MOBILE_APP_SIGN_UA } from './clientType'
+import { assertRealmAllowsRequest, MOBILE_APP_CLIENT_TYPE } from './clientType'
 import { toMobileRequestError } from './errors'
-import { buildNativeSignHeaders } from './sign'
 
 /**
  * 移动壳的真实 HTTP 客户端（fetch，无 cookie jar）。
  * 业务请求层用 `@walnut/request` 的 fetch 适配器：本文件只留 fetch 传输、mobile typed ports
  * 与组合根；响应码策略 / 重试预算 / 单飞 endSession / 陈旧守卫 / 端点策略 / 错误归一在共享 core。
- * wire 不变：固定 x-client-type / device / fingerprint / Accept-Language，RT 只走 body（仅 MFA verify
- * 三端点走 x-refresh-token），native 签名 X-Sign v1 + X-Nonce + X-Timestamp，端点准入按会话 realm；
- * 40112/40113 重签与 40109/40121/40102/40123/40124 清态由 core 判定，`onSessionCleared` 与旧一致。
+ * wire：固定 x-client-type / device / fingerprint / Accept-Language，RT 只走 body（仅 MFA verify
+ * 三端点走 x-refresh-token）；登录后 RSA 握手 + 浏览器式签名（裸 hex X-Sign、双因子 HKDF、
+ * raw UA 固定 MINIAPP_SIGN_UA）；旧 native signKey 通道不再调用。
+ * 40112/40113 重签与 40109/40121/40102/40123/40124 清态由 core 判定。
  * LINK: self-built-qr-device-login-plan.md §5.2/§5.3 ｜ auth-realm-from-account-plan.md §2
  */
 
@@ -73,6 +73,13 @@ export interface FetchHttpClientOptions {
    * 40119 敏感操作 step-up 端口（默认不接；app 组合根接可操作指引页）。不接时 40119 直接落回错误。
    */
   stepUp?: StepUpPort
+  /**
+   * 单测注入点：替换真实 RSA 握手 / 浏览器式签名管理器（缺省按 WebCrypto 探测结果创建，
+   * 含设备 RSA 生成 / 恢复 / Keystore 包裹与 40112/40113/40012 自愈）。
+   */
+  signing?: MobileSigningPort
+  /** 单测强制 crypto 模式（缺省探测）；仅在使用默认 signing 时生效。 */
+  cryptoMode?: 'webcrypto' | 'pure-js'
 }
 
 export interface MobileHttpClient extends BaseAPIHttpClient {
@@ -81,16 +88,13 @@ export interface MobileHttpClient extends BaseAPIHttpClient {
   refresh: (options?: { clearOnFailure?: boolean }) => Promise<void>
   /** 撤服务端 RT（body 回传）并清本地会话；网络失败也保证本地清态。 */
   signout: () => Promise<void>
+  /** 显式重置设备 RSA 身份（清安全槽 + 内存材料；下次带签请求重新生成并 force 登记）。 */
+  resetDeviceRsa: () => Promise<void>
 }
 
 function detectLanguage(): string {
   const language = globalThis.navigator?.language ?? ''
   return language.toLowerCase().startsWith('en') ? Locale.en_US : Locale.zh_CN
-}
-
-/** 已解析的路由 path（去掉 `?query`）：端点策略 / 签名 / CAP 判断共用。 */
-function routePath(url: string): string {
-  return splitPathAndQuery(url).path
 }
 
 export function createFetchHttpClient(options: FetchHttpClientOptions = {}): MobileHttpClient {
@@ -105,27 +109,14 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
   let bridge: ReturnType<typeof createMobileSessionBridge> | undefined
 
   /**
-   * 端侧唯一请求入口：先做 realm 准入与「签名材料预热」，再交给业务层 fetch 适配器。
-   *
-   * 预热（ensureSignKey）必须在业务请求 prepare 读取 AT 之前完成：signKey 端点自身若
-   * 40101 会触发单飞 refresh，否则外层 prepare 会用旧 AT 发出并被陈旧守卫判 stale。
+   * 端侧唯一请求入口：先做 realm 准入，再交给业务层 fetch 适配器。
+   * 登录后 RSA 握手 / 签名材料预热在业务层 `prepare` 的 `session.ensureSignMaterial` 内完成
+   * （先于读取 sent 凭据 / 写 Authorization，refresh 后的新 AT 会被统一复核）。
    */
   async function call<T = unknown>(config: BusinessFetchRequestConfig): Promise<T> {
     try {
-      // 单载体 + 会话 realm：绝对 URL / 跨 realm 端点直接拒绝，绝不带出去（也不发 signKey 请求）。
+      // 单载体 + 会话 realm：绝对 URL / 跨 realm 端点直接拒绝，绝不带出去。
       assertRealmAllowsRequest(getSessionRealm(store.getSession()), config.url)
-
-      const path = routePath(config.url)
-      const session = store.getSession()
-      if (
-        bridge !== undefined &&
-        session !== null &&
-        session.accessToken !== '' &&
-        !isMobileUnsignedPath(path)
-      ) {
-        await bridge.ensureSignKey()
-      }
-
       if (client === undefined) throw new Error('[mobile-app] http client is not ready')
       return await client.request<T>(config)
     } catch (error) {
@@ -178,30 +169,20 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     },
   }
 
+  // 登录后 RSA 握手 + 浏览器式签名管理器（与业务共用同一 call / refresh；默认真实实现）。
+  const signing: MobileSigningPort =
+    options.signing ??
+    createMobileCryptoSession({
+      store,
+      request: (config) => call(config),
+      refreshSession: () => bridge!.refresh({ clearOnFailure: false }),
+      now,
+      ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
+      ...(options.cryptoMode === undefined ? {} : { mode: options.cryptoMode }),
+    })
+
   const signer: SignerPort = {
-    async sign(input) {
-      const session = store.getSession()
-      if (session === null || session.accessToken === '') return {}
-      if (isMobileUnsignedPath(input.path)) return {}
-
-      const credentials = input.material as SignCredentials | null | undefined
-      if (credentials === null || credentials === undefined) {
-        throw new Error('[mobile-app] sign credentials are unavailable')
-      }
-
-      const signHeaders = await buildNativeSignHeaders({
-        method: input.method,
-        path: input.path,
-        ...(input.query === undefined ? {} : { query: input.query }),
-        body: input.body,
-        signKey: credentials.signKey,
-        signKeyId: credentials.signKeyId,
-        ua: MOBILE_APP_SIGN_UA,
-        timestamp: now(),
-        ...(options.nonce === undefined ? {} : { nonce: options.nonce() }),
-      })
-      return signHeaders
-    },
+    sign: (input) => signing.sign(input),
   }
 
   const cap: CapPort = {
@@ -233,6 +214,7 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     store,
     now,
     request: call,
+    signing,
     ...(options.onSessionCleared === undefined ? {} : { onCleared: options.onSessionCleared }),
   })
 
@@ -241,6 +223,10 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
     session: bridge.port,
     env,
     signer,
+    // 40012（服务端无该设备 RSA 公钥）→ 重新握手（force）后重放一次；字段加密未接，40011 不假恢复。
+    transforms: {
+      recoverCrypto: (input) => signing.recoverCrypto(input),
+    },
     ...(capSolver === null ? {} : { cap }),
     ...(options.stepUp === undefined ? {} : { stepUp: options.stepUp }),
     effects,
@@ -268,5 +254,8 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
       call<T>({ ...config, method: 'DELETE' }),
     refresh: (input = {}) => bridge!.refresh(input),
     signout: () => bridge!.signout(),
+    resetDeviceRsa: async () => {
+      await signing.resetDeviceIdentity?.()
+    },
   }
 }

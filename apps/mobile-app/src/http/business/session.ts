@@ -5,8 +5,9 @@ import type {
   SessionPort,
   SessionSnapshot,
 } from '@walnut/request/types'
+import type { MobileSigningPort } from '@/crypto/mobile-crypto-session'
 import type { MobileAuthClient, MobileSessionClearedReason } from '@/session/auth-client'
-import type { SessionStore, SignCredentials } from '@/session/session'
+import type { SessionStore } from '@/session/session'
 import { AuthRoutes } from '@walnut/contract'
 import {
   createMobileAuthClient,
@@ -19,8 +20,10 @@ export type SessionClearedReason = MobileSessionClearedReason
 export interface MobileSessionBridgeDeps {
   store: SessionStore
   now: () => number
-  /** 已归一的请求函数（同一个 fetch 适配器客户端）；refresh / signKey / signout 也走它。 */
+  /** 已归一的请求函数（同一个 fetch 适配器客户端）；refresh / signout 也走它。 */
   request: <T = unknown>(config: BusinessFetchRequestConfig) => Promise<T>
+  /** Round6 登录后 RSA 握手 + 浏览器式签名材料端口（替代旧 signKey 协调器）。 */
+  signing: MobileSigningPort
   onCleared?: (reason: SessionClearedReason) => void
 }
 
@@ -28,8 +31,6 @@ export interface MobileSessionBridge {
   port: SessionPort
   /** `@walnut/auth-sdk` 会话状态机（测试 / 诊断用；页面不要直接消费）。 */
   authClient: MobileAuthClient
-  /** 单飞签发 / 复用 signKey（SDK 签名材料协调器）；40122 转 `SignChannelUnavailableError`。 */
-  ensureSignKey: (force?: boolean) => Promise<SignCredentials>
   /** 直接刷新：SDK 单飞 / 陈旧守卫 + 旧 `clearOnFailure` 失败矩阵（能力拒绝保留、终态清态）。 */
   refresh: (options?: { clearOnFailure?: boolean }) => Promise<void>
   /** body RT 撤服务端会话（best-effort）后清本地。 */
@@ -41,13 +42,13 @@ export interface MobileSessionBridge {
 }
 
 /**
- * mobile-app `SessionPort`：由 auth-sdk 会话状态机驱动（薄适配）。旧 pendingRefresh / pendingSignKey /
- * 手写 version / settleLegacyRefreshFailure 已在 SDK；响应码 → 动作 / 重试 / endSession 单飞仍归
- * request（40122 / 40114·40115 / 40112·40113 / 40109·40121 不变）。端侧保留 body RT（非 MFA）、
- * signKey 签发 + flush、直接 refresh 终态在 clearOnFailure:false 时仍清态。
+ * mobile-app `SessionPort`：由 auth-sdk 会话状态机驱动（薄适配）；响应码 → 动作 / 重试 /
+ * endSession 单飞仍归 request（40122 / 40114·40115 / 40112·40113 / 40109·40121 不变）。
+ * 端侧保留 body RT 与直接 refresh 终态清态；签名材料由 `crypto/mobile-crypto-session` 提供，
+ * 这里只把 SessionPort 的 ensureSignMaterial / invalidateSignMaterial 转发过去。
  */
 export function createMobileSessionBridge(deps: MobileSessionBridgeDeps): MobileSessionBridge {
-  const { store, now, request, onCleared } = deps
+  const { store, now, request, signing, onCleared } = deps
 
   const authClient = createMobileAuthClient({
     store,
@@ -56,12 +57,8 @@ export function createMobileSessionBridge(deps: MobileSessionBridgeDeps): Mobile
     ...(onCleared === undefined ? {} : { onCleared }),
   })
   // 登录提交（`applyAuthResponse` → `session/auth-client`）与 SessionPort / 直接 refresh 共用同一实例，
-  // 这样 `version` / 在途 refresh 作废 / signKey 单飞跨「登录 + 请求层」一致。
+  // 这样 `version` / 在途 refresh 作废跨「登录 + 请求层」一致。
   registerMobileAuthClient(store, authClient)
-
-  function ensureSignKey(force = false): Promise<SignCredentials> {
-    return authClient.ensureSignMaterial(force)
-  }
 
   async function revokeQuietly(): Promise<void> {
     const refreshToken = store.getSession()?.refreshToken ?? ''
@@ -103,8 +100,10 @@ export function createMobileSessionBridge(deps: MobileSessionBridgeDeps): Mobile
 
   async function signout(): Promise<void> {
     await revokeQuietly()
-    // `'logout'`：SDK 清 step-up / signKey / 会话记录 + flush；事件不触发 onCleared（旧 signout 语义）。
+    // `'logout'`：SDK 清 step-up / 会话记录 + flush；事件不触发 onCleared（旧 signout 语义）。
     await authClient.clearSession('logout')
+    // 设备 RSA 私钥保留（设备级）；只清内存 aesKey / 签名状态。
+    await signing.invalidateSignMaterial()
   }
 
   const port: SessionPort = {
@@ -129,19 +128,20 @@ export function createMobileSessionBridge(deps: MobileSessionBridgeDeps): Mobile
     },
 
     async ensureSignMaterial(force = false): Promise<unknown> {
+      // 无会话 / 无 AT 时不做 RSA 握手（登录前入口由 server @NativePreAuth 免签）。
       const session = store.getSession()
-      // 旧 shouldSign：无会话 / 无 AT 时不签发 signKey（匿名请求不猜签名通道）。
       if (session === null || session.accessToken === '') return null
-      return authClient.ensureSignMaterial(force)
+      return signing.ensureSignMaterial(force)
     },
 
     async invalidateSignMaterial(): Promise<void> {
-      await authClient.invalidateSignMaterial()
+      await signing.invalidateSignMaterial()
     },
 
     clearSession: async (reason?: SessionEndReason): Promise<void> => {
-      // SDK：signKey + step-up + 会话记录 → await store.flush()；事件桥接 onCleared（logout 除外）。
+      // SDK：step-up + 会话记录 → await store.flush()；事件桥接 onCleared（logout 除外）。
       await authClient.clearSession(reason)
+      await signing.invalidateSignMaterial()
     },
 
     subscribe(listener) {
@@ -162,7 +162,6 @@ export function createMobileSessionBridge(deps: MobileSessionBridgeDeps): Mobile
   return {
     port,
     authClient,
-    ensureSignKey,
     refresh,
     signout,
     revokeQuietly,

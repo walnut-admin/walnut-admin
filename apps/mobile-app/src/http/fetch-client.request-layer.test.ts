@@ -2,6 +2,7 @@ import { AuthRoutes } from '@walnut/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { createSessionStore } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
+import { createTestSigningPort } from './__tests__/test-signing'
 import {
   accessTokenFor,
   authSuccess,
@@ -18,11 +19,6 @@ import { createFetchHttpClient } from './fetch-client'
 
 const BASE_URL = 'https://api.example/w/v1'
 const FIXED_NONCE = 'f'.repeat(32)
-const SIGN_KEY = 'e'.repeat(64)
-
-function signKeyPayload(keyId = 'kid-1') {
-  return { signKey: SIGN_KEY, signKeyId: keyId, expiresAt: TEST_NOW + 3_600_000 }
-}
 
 function nextAccessToken(realm: 'admin' | 'app' = 'admin', expSeconds = 7_200): string {
   return accessTokenFor({
@@ -39,26 +35,31 @@ function createClient(
   extra: {
     onSessionCleared?: (reason: 'duplicate' | 'client-mismatch' | 'expired') => void
     onNotify?: (input: unknown) => void
+    nonce?: () => string
   } = {},
 ) {
   const recording = createRecordingFetch(handler)
+  const nonce = extra.nonce ?? (() => FIXED_NONCE)
+  const signing = createTestSigningPort({ store, now: () => TEST_NOW, nonce })
   const client = createFetchHttpClient({
     baseURL: BASE_URL,
     sessionStore: store,
     fetch: recording.fetch,
     now: () => TEST_NOW,
-    nonce: () => FIXED_NONCE,
+    nonce,
+    signing,
     language: () => 'zh_CN',
     ...(extra.onSessionCleared === undefined ? {} : { onSessionCleared: extra.onSessionCleared }),
     ...(extra.onNotify === undefined ? {} : { onNotify: extra.onNotify }),
   })
-  return { client, calls: recording.calls }
+  return { client, calls: recording.calls, signing }
 }
 
 function createFlushStore(realm: 'admin' | 'app' = 'admin') {
   const flush = vi.fn(async () => undefined)
   const store = createSessionStore({ ...createMemoryStorage(), flush })
   store.setDeviceId(`d1_${'a'.repeat(32)}`)
+  store.setDeviceRsaKey('device-rsa-record')
   store.setSession({
     accessToken: accessTokenFor({ clientType: 'mobile-app', realm, userName: 'tester' }),
     refreshToken: 'rt-1',
@@ -76,23 +77,17 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve }
 }
 
-function isSignKey(call: { url: string }): boolean {
-  return call.url.includes('/security/sign/miniapp/key')
-}
-
 describe('fetch-client × @walnut/request：响应码策略对齐', () => {
   it('40102 + meta.revokeReason=rotate → 保留会话、不回调、不 notify（共享层收紧，多端宽限语义）', async () => {
     const { store } = createTestStore({ realm: 'admin', withSession: true })
     const cleared = vi.fn()
     const { client, calls } = createClient(
       store,
-      ({ url }) =>
-        isSignKey({ url })
-          ? jsonResponse(success(signKeyPayload()))
-          : jsonResponse(
-              { code: 40102, msg: 'rotate grace', data: null, meta: { revokeReason: 'rotate' } },
-              401,
-            ),
+      () =>
+        jsonResponse(
+          { code: 40102, msg: 'rotate grace', data: null, meta: { revokeReason: 'rotate' } },
+          401,
+        ),
       { onSessionCleared: cleared },
     )
 
@@ -103,7 +98,7 @@ describe('fetch-client × @walnut/request：响应码策略对齐', () => {
 
     expect(store.getSession()).not.toBeNull()
     expect(cleared).not.toHaveBeenCalled()
-    expect(calls.filter((call) => !isSignKey(call))).toHaveLength(1)
+    expect(calls).toHaveLength(1)
   })
 
   it('40100 保留 mobile legacy：只抛错、不清态（canonical terminal 被 override 为 business）', async () => {
@@ -133,10 +128,7 @@ describe('fetch-client × @walnut/request：响应码策略对齐', () => {
       const notify = vi.fn()
       const { client } = createClient(
         store,
-        ({ url }) =>
-          isSignKey({ url })
-            ? jsonResponse(success(signKeyPayload()))
-            : jsonResponse(failure(code, `signal ${code}`), 401),
+        () => jsonResponse(failure(code, `signal ${code}`), 401),
         { onSessionCleared: cleared, onNotify: notify },
       )
 
@@ -156,35 +148,27 @@ describe('fetch-client × @walnut/request：响应码策略对齐', () => {
       const cleared = vi.fn()
       const { client } = createClient(
         store,
-        ({ url }) =>
-          isSignKey({ url })
-            ? jsonResponse(success(signKeyPayload()))
-            : jsonResponse(failure(code, 'session ended'), 401),
+        () => jsonResponse(failure(code, 'session ended'), 401),
         { onSessionCleared: cleared },
       )
 
       await expect(client.get({ url: '/system/user/me' })).rejects.toMatchObject({ code })
 
       expect(store.getSession()).toBeNull()
-      expect(store.getSignCredentials()).toBeNull()
+      expect(store.getDeviceRsaKey()).toBe('device-rsa-record')
       expect(flush).toHaveBeenCalled()
       expect(cleared).toHaveBeenCalledWith('expired')
     },
   )
 
-  it('40112 耗尽：mobile legacy signRetryExhausted=business → 保留会话、notify 一次、不再重签', async () => {
+  it('40112 耗尽：mobile legacy signRetryExhausted=business → 保留会话、notify 一次、只重签重放一次', async () => {
     const { store } = createTestStore({ realm: 'admin', withSession: true })
     const cleared = vi.fn()
     const notify = vi.fn()
-    let keyIssues = 0
     let businessCalls = 0
-    const { client, calls } = createClient(
+    const { client, calls, signing } = createClient(
       store,
-      ({ url }) => {
-        if (isSignKey({ url })) {
-          keyIssues += 1
-          return jsonResponse(success(signKeyPayload(`kid-${keyIssues}`)))
-        }
+      () => {
         businessCalls += 1
         return jsonResponse(failure(40112, 'invalid signature'), 401)
       },
@@ -194,8 +178,10 @@ describe('fetch-client × @walnut/request：响应码策略对齐', () => {
     await expect(client.get({ url: '/system/user/me' })).rejects.toMatchObject({ code: 40112 })
 
     expect(businessCalls).toBe(2) // 首次 + 一次重签重放
-    expect(keyIssues).toBe(2) // 初始 + 40112 强制重签
-    expect(calls.filter((call) => !isSignKey(call))).toHaveLength(2)
+    expect(calls).toHaveLength(2)
+    // 首次 ensure(false) → 40113 invalidate + ensure(true) → 重放 prepare 再 ensure(false)（缓存命中）。
+    expect(signing.calls.ensure).toEqual([false, true, false])
+    expect(signing.calls.invalidate).toBe(1)
     expect(store.getSession()).not.toBeNull()
     expect(cleared).not.toHaveBeenCalled()
     expect(notify).toHaveBeenCalledTimes(1)
@@ -203,13 +189,12 @@ describe('fetch-client × @walnut/request：响应码策略对齐', () => {
 })
 
 describe('fetch-client × @walnut/request：单飞 refresh / 陈旧守卫 / 预热点', () => {
-  it('并发 40101（40120 同类）只 refresh 一次、只签一次 signKey，全部用新 AT 重放成功', async () => {
+  it('并发 40101（40120 同类）只 refresh 一次，全部用新 AT 重放成功', async () => {
     const realm = 'admin'
     const { store } = createTestStore({ realm, withSession: true, refreshToken: 'rt-1' })
     const nextAt = nextAccessToken(realm)
     const cleared = vi.fn()
     let refreshCalls = 0
-    let signKeyCalls = 0
     let initialFailures = 0
     const refreshGate = deferred()
     const { client, calls } = createClient(
@@ -220,10 +205,6 @@ describe('fetch-client × @walnut/request：单飞 refresh / 陈旧守卫 / 预�
           // 等两个并发请求的 40101 都进入单飞刷新后再放行，避免“刷新先完成 → 另一笔被陈旧守卫判 stale”的时序。
           await refreshGate.promise
           return jsonResponse(success(authSuccess(nextAt, 'rt-2')))
-        }
-        if (isSignKey({ url })) {
-          signKeyCalls += 1
-          return jsonResponse(success(signKeyPayload()))
         }
         const auth = headerOf({ url, init }, 'Authorization')
         if (auth === `Bearer ${nextAt}`) {
@@ -248,7 +229,6 @@ describe('fetch-client × @walnut/request：单飞 refresh / 陈旧守卫 / 预�
     expect(first.at).toBe('new')
     expect(second.at).toBe('new')
     expect(refreshCalls).toBe(1)
-    expect(signKeyCalls).toBe(1)
     expect(store.getSession()?.refreshToken).toBe('rt-2')
     expect(store.getSession()?.accessToken).toBe(nextAt)
     expect(cleared).not.toHaveBeenCalled()
@@ -272,7 +252,6 @@ describe('fetch-client × @walnut/request：单飞 refresh / 陈旧守卫 / 预�
     const { client } = createClient(
       store,
       ({ url }) => {
-        if (isSignKey({ url })) return jsonResponse(success(signKeyPayload()))
         if (url.endsWith('/auth/refresh')) {
           refreshCalls += 1
           return jsonResponse(failure(50301, 'refresh backend down'), 500)
@@ -298,7 +277,6 @@ describe('fetch-client × @walnut/request：单飞 refresh / 陈旧守卫 / 预�
     const { client } = createClient(
       store,
       async ({ url }) => {
-        if (isSignKey({ url })) return jsonResponse(success(signKeyPayload()))
         if (url.endsWith('/auth/refresh')) {
           return jsonResponse(success(authSuccess(nextAt, 'rt-2')))
         }
@@ -318,38 +296,6 @@ describe('fetch-client × @walnut/request：单飞 refresh / 陈旧守卫 / 预�
     expect(error).toMatchObject({ code: 40102, kind: 'stale-session' })
     expect(store.getSession()?.accessToken).toBe(nextAt)
     expect(cleared).not.toHaveBeenCalled()
-  })
-
-  it('signKey 签发本身 40101：先 refresh 再重签，外层业务请求直接带新 AT（不被陈旧守卫误伤）', async () => {
-    const { store } = createTestStore({ realm: 'admin', withSession: true, refreshToken: 'rt-1' })
-    const nextAt = nextAccessToken('admin')
-    let refreshCalls = 0
-    const signKeyAuth: Array<string | undefined> = []
-    let businessAuth: string | undefined
-    const { client } = createClient(store, ({ url, init }) => {
-      if (url.endsWith('/auth/refresh')) {
-        refreshCalls += 1
-        return jsonResponse(success(authSuccess(nextAt, 'rt-2')))
-      }
-      const auth = headerOf({ url, init }, 'Authorization')
-      if (isSignKey({ url })) {
-        signKeyAuth.push(auth)
-        return auth === `Bearer ${nextAt}`
-          ? jsonResponse(success(signKeyPayload('kid-new')))
-          : jsonResponse(failure(40101, 'AT expired'), 401)
-      }
-      businessAuth = auth
-      return jsonResponse(success({ ok: true }))
-    })
-
-    await expect(client.get({ url: '/system/user/me' })).resolves.toEqual({ ok: true })
-
-    expect(refreshCalls).toBe(1)
-    expect(signKeyAuth).toHaveLength(2)
-    expect(signKeyAuth[0]).not.toBe(`Bearer ${nextAt}`)
-    expect(signKeyAuth[1]).toBe(`Bearer ${nextAt}`)
-    expect(businessAuth).toBe(`Bearer ${nextAt}`)
-    expect(store.getSession()?.accessToken).toBe(nextAt)
   })
 
   it('直接 client.refresh：网络错误按 clearOnFailure 决定清态/保留（旧失败矩阵保留）', async () => {
@@ -389,9 +335,9 @@ describe('fetch-client × @walnut/request：单飞 refresh / 陈旧守卫 / 预�
 })
 
 describe('fetch-client × @walnut/request：端点策略 / wire 保真', () => {
-  it('已有会话时 unsigned 端点（OTP send）仍带 Authorization，但不签 X-Sign、不签发 signKey', async () => {
+  it('已有会话时 unsigned 端点（OTP send）仍带 Authorization，但不签 X-Sign、不发 RSA 握手', async () => {
     const { store } = createTestStore({ realm: 'admin', withSession: true })
-    const { client, calls } = createClient(store, () => jsonResponse(success(true)))
+    const { client, calls, signing } = createClient(store, () => jsonResponse(success(true)))
 
     await expect(
       client.post({
@@ -406,30 +352,36 @@ describe('fetch-client × @walnut/request：端点策略 / wire 保真', () => {
     expect(headerOf(call, 'Authorization')).toMatch(/^Bearer /)
     expect(headerOf(call, 'X-Sign')).toBeUndefined()
     expect(headerOf(call, 'x-client-type')).toBe('mobile-app')
+    expect(signing.calls.ensure).toEqual([])
+    expect(calls.some((item) => item.url.startsWith('/w/v1/security/sign'))).toBe(false)
   })
 
-  it('40113 只重放（不失效 signKey）：两次请求都用同一 kid；不额外签发 signKey', async () => {
+  it('40113（缺 aesKey）→ 失效本地材料 + 重新握手后重放一次（新 nonce，裸 hex 签名）', async () => {
     const { store } = createTestStore({ realm: 'admin', withSession: true })
     let businessCalls = 0
-    let keyIssues = 0
-    const { client, calls } = createClient(store, ({ url }) => {
-      if (isSignKey({ url })) {
-        keyIssues += 1
-        return jsonResponse(success(signKeyPayload('kid-1')))
-      }
-      businessCalls += 1
-      return businessCalls === 1
-        ? jsonResponse(failure(40113, 'expired signature'), 401)
-        : jsonResponse(success({ ok: true }))
-    })
+    let nonceCounter = 0
+    const { client, calls, signing } = createClient(
+      store,
+      () => {
+        businessCalls += 1
+        return businessCalls === 1
+          ? jsonResponse(failure(40113, 'missing aesKey'), 401)
+          : jsonResponse(success({ ok: true }))
+      },
+      { nonce: () => `${'b'.repeat(31)}${nonceCounter++}` },
+    )
 
     await expect(client.get({ url: '/system/user/me' })).resolves.toEqual({ ok: true })
 
-    expect(keyIssues).toBe(1)
-    const business = calls.filter((call) => !isSignKey(call))
-    expect(business).toHaveLength(2)
-    expect(headerOf(business[0]!, 'X-Sign')).toMatch(/^v1\.kid-1\.[0-9a-f]{64}$/)
-    expect(headerOf(business[1]!, 'X-Sign')).toMatch(/^v1\.kid-1\.[0-9a-f]{64}$/)
+    // mobile override：40113 也 invalidateSignMaterial=true（server 语义 = 缺 aesKey）→ ensure(true)。
+    expect(signing.calls.ensure).toEqual([false, true, false])
+    expect(signing.calls.invalidate).toBe(1)
+    expect(calls).toHaveLength(2)
+    expect(headerOf(calls[0]!, 'X-Sign')).toMatch(/^[0-9a-f]{64}$/)
+    expect(headerOf(calls[1]!, 'X-Sign')).toMatch(/^[0-9a-f]{64}$/)
+    expect(headerOf(calls[0]!, 'X-Sign-Key-Id')).toBeUndefined()
+    expect(headerOf(calls[0]!, 'X-Sign-Mode')).toBeUndefined()
+    expect(headerOf(calls[1]!, 'X-Nonce')).not.toBe(headerOf(calls[0]!, 'X-Nonce'))
     expect(store.getSession()).not.toBeNull()
   })
 

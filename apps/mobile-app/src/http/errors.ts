@@ -43,10 +43,8 @@ export class FetchHttpError extends BusinessRequestError {
 }
 
 /**
- * 服务端还没有该端的 native sign 通道（`/security/sign/miniapp/key` → 40122）。
- * 会话本身有效，**不能**按 40122 清态；上层展示「签名通道未就绪」即可。
- * 同时是 `BusinessRequestError`（kind=capability），在 40112 re-key 重试路径里
- * 能被业务层识别并原样透传。
+ * @deprecated Round6：旧 `/security/sign/miniapp/key` 通道已退役（调用一律 40122），
+ * 本类不再由 mobile 运行时抛出，仅保留导出以兼容旧调用方 / 旧测试编译。
  */
 export class SignChannelUnavailableError extends BusinessRequestError {
   constructor(code: number, message: string) {
