@@ -15,8 +15,8 @@ import { createPureJsRsaProvider } from '@walnut/crypto-sdk/rsa-purejs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearCachedServerRsaPubKey,
-  createMiniAppTransforms as createTransforms,
   createServerRsaPubKeyLoader,
+  createMiniAppTransforms as createTransforms,
 } from '../transforms'
 
 /**
