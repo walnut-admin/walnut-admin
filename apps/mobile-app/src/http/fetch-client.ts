@@ -28,9 +28,9 @@ import { joinApiUrl } from './url'
 
 /**
  * 移动壳的真实 HTTP 客户端（fetch，无 cookie jar）。
- *
- * 固定 x-client-type=mobile-app / device / fingerprint；登录后 Authorization + native 签名；
- * RT 只走 body。端点准入按会话 realm（AT claim），登录前不用构建形态猜。
+ * 固定 x-client-type=mobile-app / device / fingerprint；登录后 Authorization + native 签名
+ * （最小三头 X-Sign: v1.<kid>.<hmac> / X-Nonce / X-Timestamp）。RT 只走 body（refresh / signout）；
+ * 仅 MFA verify 三端点走 `x-refresh-token` header。端点准入按会话 realm（AT claim），登录前不猜形态。
  * 401：40101/40120 刷新；40112/40113 重签；40109/40121/40123/40124/40102 清态；
  * 40122 是能力拒绝，不清会话；40114/40115 交给登录页 MFA。
  * LINK: self-built-qr-device-login-plan.md §5.2/§5.3 ｜ auth-realm-from-account-plan.md §2
@@ -101,21 +101,22 @@ const UNSIGNED_PATHS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * 需要随请求带 `x-refresh-token`（RT jti）的端点（对齐 miniapp REFRESH_TOKEN_URLS）：
- *   · refresh / signout：body RT 仍是协议真源，同时带 header 保持原生端通道一致；
- *   · 第二因子验证三端点：服务端 `AuthRefreshEntryGuard` 在轮换前校验并换锁 RT 行，
- *     原生端没有 cookie jar，必须走 `x-refresh-token` header。
+ * 需要随请求带 `x-refresh-token`（RT jti）的端点：**仅第二因子验证三端点**。
+ * 服务端 `AuthRefreshEntryGuard` 在轮换前校验并换锁 RT 行；原生端没有 cookie jar，
+ * 且这三个端点的 body 是 `{ code, trusted }`（没有 refreshToken 字段），必须走 header。
+ *
+ * refresh / signout **只走 body.refreshToken**（服务端三通道 cookie → header → body，
+ * body 是原生端协议真源）：不再同时发 header，避免同一 RT 在一条请求里出现两次。
+ * `AuthRefreshEntryGuard` 与 `JwtRefreshGuard` 都从 body 回落到同一 jti。
  */
-const REFRESH_TOKEN_PATHS: ReadonlySet<string> = new Set([
-  AuthRoutes.REFRESH,
-  AuthRoutes.SIGNOUT,
+const REFRESH_TOKEN_HEADER_PATHS: ReadonlySet<string> = new Set([
   AuthRoutes.MFA_VERIFY,
   SystemEndpointRoutes.USER_MFA_TOTP_VERIFY,
   SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_VERIFY,
 ])
 
-function isRefreshTokenPath(path: string): boolean {
-  return REFRESH_TOKEN_PATHS.has(splitPathAndQuery(path).path)
+function isRefreshTokenHeaderPath(path: string): boolean {
+  return REFRESH_TOKEN_HEADER_PATHS.has(splitPathAndQuery(path).path)
 }
 
 /** CAP challenge / redeem 自身不参与 CAP 重试（避免求解递归） */
@@ -254,9 +255,9 @@ export function createFetchHttpClient(options: FetchHttpClientOptions = {}): Mob
 
       const session = store.getSession()
 
-      // RT jti 只发给换新 AT / 撤会话 / 第二因子验证（AuthRefreshEntryGuard 入口闸）
-      // 的端点，避免刷新凭据出现在无关请求的日志里。
-      if (session !== null && session.refreshToken !== '' && isRefreshTokenPath(path)) {
+      // RT jti 只发给第二因子验证三端点（AuthRefreshEntryGuard 入口闸；body 里没有 RT）；
+      // refresh / signout 只走 body.refreshToken，避免同一凭据在 header + body 重复出现。
+      if (session !== null && session.refreshToken !== '' && isRefreshTokenHeaderPath(path)) {
         headers[WalnutAdminConstAuthHeaderKeys.REFRESH_TOKEN] = session.refreshToken
       }
 

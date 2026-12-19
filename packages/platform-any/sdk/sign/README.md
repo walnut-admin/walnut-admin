@@ -20,8 +20,10 @@
 - 与服务端 `SignGuard` **逐字节同源**的签名原文构造：直接复用 `@walnut/utils/sign-raw`（不复制实现），
   只在其上补 body JSON 归一、path/query 合并、时钟 / nonce 与协议头。
 - 两套**现行协议**的可复用实现：
-  1. **native 会话签名**（miniapp / mobile-app）：固定 UA `walnut-miniapp`、`X-Sign-Mode`、
-     `X-Sign-Key-Id`、`X-Sign`、`X-Nonce`、`X-Timestamp`；`X-Sign = hex(HMAC-SHA256(raw, signKey))`；
+  1. **native 会话签名**（miniapp / mobile-app）：固定 UA `walnut-miniapp`；默认最小三头
+     `X-Sign: v1.<kid>.<hmac>`（`kid` = `signKeyId`，`hmac = hex(HMAC-SHA256(raw, signKey))`）/
+     `X-Nonce` / `X-Timestamp`，不再发送 `X-Sign-Mode` / `X-Sign-Key-Id`；
+     旧五头构造器（`buildNativeSignHeadersLegacy*` / `format: 'legacy'`）仅保留给兼容窗口与迁移测试；
   2. **浏览器 admin 形态**（AES key + sessionKey）：未登录单因子 `HMAC(raw, aesKey)`、已登录双因子
      `HMAC(raw, HKDF-SHA256(SHA256(sessionKey), aesKey, hkdfInfo))`，头为 `X-Sign` / `X-Nonce` / `X-Timestamp`。
 - 可插拔的 **`keyProvider` + `signer` 端口**（`createRequestSigner`），以及 native / browser 两个端口版工厂；
@@ -42,14 +44,14 @@
 
 `exports` 提供根入口（SDK 公共 API，有真实消费者，保留桶）与按协议裁剪的子路径：
 
-| 入口                        | 源码                     | 内容                                                                                                                                                       |
-| --------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@walnut/sign-sdk`          | `src/index.ts`           | 全部公共 API / 类型的桶（SDK 的稳定公共面；不使用 `export *`）                                                                                             |
-| `@walnut/sign-sdk/native`   | `src/native-session.ts`  | native 会话签名：`buildNativeSignRaw`、`buildNativeSignHeaders`、`buildNativeSignHeadersSync`、`signNativeSession`、`createNativeSessionSigner`、头常量    |
-| `@walnut/sign-sdk/browser`  | `src/browser-session.ts` | admin / 浏览器形态：`signBrowserSession`、`buildBrowserSignHeaders`、`createBrowserSessionSigner`、`resolveBrowserSignKey`、类型                           |
-| `@walnut/sign-sdk/hmac`     | `src/hmac-sha256.ts`     | 纯 JS `sha256Bytes` / `utf8Bytes` / `hmacSha256Hex`、`hmacSha256Bytes`、WebCrypto 优先 `signHmacSha256Hex`                                                 |
-| `@walnut/sign-sdk/nonce`    | `src/nonce.ts`           | `generateSignNonce`（native 口径）、`generateNonce`（admin 口径）、`isValidSignNonce`、`SIGN_NONCE_PATTERN`                                                |
-| `@walnut/sign-sdk/sign-raw` | `src/sign-raw.ts`        | `buildSignRaw` / `splitPathAndQuery` / `stripApiPrefix`（委托 `@walnut/utils/sign-raw`）、`MINIAPP_SIGN_UA`、`normalizeSignBody`、`normalizeRequestTarget` |
+| 入口                        | 源码                     | 内容                                                                                                                                                                                                                                                     |
+| --------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@walnut/sign-sdk`          | `src/index.ts`           | 全部公共 API / 类型的桶（SDK 的稳定公共面；不使用 `export *`）                                                                                                                                                                                           |
+| `@walnut/sign-sdk/native`   | `src/native-session.ts`  | native 会话签名：`buildNativeSignRaw`、`buildNativeSignHeaders`、`buildNativeSignHeadersSync`、`signNativeSession`、`createNativeSessionSigner`、v1 信封常量 / `formatNativeSignHeaderValue` / `parseNativeSignHeaderValue`、legacy 五头构造器与旧头常量 |
+| `@walnut/sign-sdk/browser`  | `src/browser-session.ts` | admin / 浏览器形态：`signBrowserSession`、`buildBrowserSignHeaders`、`createBrowserSessionSigner`、`resolveBrowserSignKey`、类型                                                                                                                         |
+| `@walnut/sign-sdk/hmac`     | `src/hmac-sha256.ts`     | 纯 JS `sha256Bytes` / `utf8Bytes` / `hmacSha256Hex`、`hmacSha256Bytes`、WebCrypto 优先 `signHmacSha256Hex`                                                                                                                                               |
+| `@walnut/sign-sdk/nonce`    | `src/nonce.ts`           | `generateSignNonce`（native 口径）、`generateNonce`（admin 口径）、`isValidSignNonce`、`SIGN_NONCE_PATTERN`                                                                                                                                              |
+| `@walnut/sign-sdk/sign-raw` | `src/sign-raw.ts`        | `buildSignRaw` / `splitPathAndQuery` / `stripApiPrefix`（委托 `@walnut/utils/sign-raw`）、`MINIAPP_SIGN_UA`、`normalizeSignBody`、`normalizeRequestTarget`                                                                                               |
 
 `package.json` 的每个入口都同时给 `source`、`types`（→ `src/*.ts`）与 `import` / `require` / `default`（→ `dist/*.js` / `dist/*.cjs`）。
 `dist` 的 `.d.ts` / `.d.cts` 是给独立消费方的可选产物；本仓 `types:check` 仍走 `types` → `src`（ADR 0002 口径）。
@@ -105,7 +107,7 @@ const headers = await buildNativeSignHeaders({
   signKey: credentials.signKey,
   signKeyId: credentials.signKeyId,
   ua: 'walnut-miniapp', // 可省略，缺省即 MINIAPP_SIGN_UA
-  // mode 缺省 'native'；小程序传 'miniapp' 保持既有头值
+  // 默认 v1 最小三头；mode 入参仅 legacy 构造器使用（v1 不发 X-Sign-Mode）
 })
 
 // 同步（小程序 axios 请求拦截器；纯 JS HMAC，结果与异步逐字节一致）
@@ -115,16 +117,33 @@ const syncHeaders = buildNativeSignHeadersSync({
   body: { a: 1, b: '中文' },
   signKey: credentials.signKey,
   signKeyId: credentials.signKeyId,
+})
+
+// 旧五头（仅兼容窗口 / 迁移测试；新代码不要用）
+const legacyHeaders = await buildNativeSignHeadersLegacy({
+  method: 'POST',
+  path: '/auth/wechat/status',
+  body: { a: 1, b: '中文' },
+  signKey: credentials.signKey,
+  signKeyId: credentials.signKeyId,
   mode: 'miniapp',
 })
 ```
+
+`X-Sign` wire 格式（`v1.<kid>.<hmac>`）的常量 / 格式化 / 解析放在 `@walnut/utils/sign-header`
+（客户端 `sign-sdk` 与服务端 `SignGuard` 同源），SDK 在 native 入口薄转发并导出：
+`NATIVE_SIGN_V1_PREFIX`、`NATIVE_SIGN_KID_PATTERN`、`NATIVE_SIGN_HMAC_PATTERN`、
+`formatNativeSignHeaderValue`、`parseNativeSignHeaderValue`、`isNativeSignV1Value`。
+`kid` 仅允许 `[A-Za-z0-9_-]{1,64}`（`.` 是段分隔符；非法 / 超长直接 `RangeError`，不发送畸形头）；
+`hmac` 必须是 64 位 hex（规范小写，读取兼容大写）；`signer` 端口在 v1 下也必须产出 64 位 hex。
 
 ## 多端接入
 
 ### mobile-app（已接入）
 
 - `apps/mobile-app/src/http/sign.ts` 保留既有导出名，内部 re-export `@walnut/sign-sdk/native`；
-  `fetch-client.ts` 的调用点（`buildNativeSignHeaders`）与 `ensureSignKey` 单飞签发 / 安全存储不变。
+  `fetch-client.ts` 的调用点（`buildNativeSignHeaders`，默认 v1 最小三头）与 `ensureSignKey` 单飞签发 / 安全存储不变；
+  `NATIVE_SIGN_MODE_HEADER` / `NATIVE_SIGN_KEY_ID_HEADER` 等旧常量仍导出但不再发送。
 - `apps/mobile-app/src/utils/hmac-sha256.ts` 改为 `@walnut/sign-sdk/hmac` 的兼容 re-export（删除重复实现）。
 - 顺带修正一个潜在缺陷：旧 `buildNativeSignRaw` 会忽略调用方单独传入的 `query`（fetch-client 已先
   `splitPathAndQuery` 再传）；现在 path 自带 query 与显式 `query` 按 `&` 合并，与服务端 `req.url` 同口径（SDK 单测覆盖）。
@@ -133,7 +152,8 @@ const syncHeaders = buildNativeSignHeadersSync({
 
 - `apps/miniapp/src/api/wechat-sign.ts` 只保留**密钥编排**（`ensureSignKey` 单飞、加密存储、40122 包装）；
   `buildMiniAppSignRaw` / `buildMiniAppSignHeaders` 改为适配到 SDK native（同步纯 JS 入口），
-  `generateMiniAppNonce` 委托 `generateSignNonce`；既有导出名、常量、`MiniAppSignHeaders` 类型保持兼容。
+  `generateMiniAppNonce` 委托 `generateSignNonce`；既有导出名、常量、`MiniAppSignHeaders` 类型保持兼容
+  （旧头常量保留导出，但默认头已是 v1 最小三头，不再发 `X-Sign-Mode` / `X-Sign-Key-Id`）。
 - `apps/miniapp/src/utils/hmac-sha256.ts` 改为 `@walnut/sign-sdk/hmac` 的 re-export
   （`aes-gcm` / `sha1` / `storage-crypto` / `cap_wasm_glue` 的旧导入路径不动；小程序侧不再维护第二份 SHA-256/HMAC）。
 - 请求与密钥仍由端侧负责：`axios-client.ts` 的 `SIGN_FREE_URLS`、`ensureSignKey`、40112 重签逻辑不变。
@@ -168,7 +188,7 @@ const syncHeaders = buildNativeSignHeadersSync({
     timestamp: 1760000000000,
     nonce: 'd'.repeat(32),
   }).then((headers) => {
-    // headers: X-Sign-Mode / X-Sign-Key-Id / X-Sign / X-Nonce / X-Timestamp
+    // headers: X-Sign（v1.<kid>.<hmac>）/ X-Nonce / X-Timestamp
   })
 </script>
 ```
@@ -180,11 +200,12 @@ const syncHeaders = buildNativeSignHeadersSync({
   `objectToPaths` 比较 `Object.prototype`），请在同 realm 构造输入或先 `JSON.parse(JSON.stringify(...))`。
 - 混淆只提高逆向成本，**不是安全边界**；密钥、签名仍是可被有决心攻击者观察的客户端材料。
 
-### CORS：native 签名头是正式契约常量
+### CORS：旧 native 头常量暂留（兼容窗口），新格式不新增头名
 
-Android stock 实测曾出现 CORS preflight 缺 `X-Sign-Mode` / `X-Sign-Key-Id`：服务端 CORS `allowHeader`
-由 `Object.values(RequestHeaders)` 派生，而这两个头不在 `RequestHeaders` 里。本批已把它们加入
-`@walnut/contract/http` 的 `RequestHeaders`（`SIGN_MODE` / `SIGN_KEY_ID`），SDK 的 native 头常量直接取自契约：
+新格式 `X-Sign: v1.<kid>.<hmac>` 只使用既有 `X-Sign` 头，**不需要新增任何请求头**。
+旧头 `X-Sign-Mode` / `X-Sign-Key-Id` 仍保留在 `@walnut/contract/http` 的 `RequestHeaders`
+（`SIGN_MODE` / `SIGN_KEY_ID`）与 CORS `allowHeader` 里 —— 旧客户端在兼容窗口内仍发送它们，
+此时删常量会让 preflight 失败。SDK 仍从契约取旧头常量（仅 legacy 构造器使用）：
 
 ```ts
 import { RequestHeaders } from '@walnut/contract/http'
@@ -194,9 +215,10 @@ RequestHeaders.SIGN_KEY_ID // 'X-Sign-Key-Id'
 ```
 
 - CORS allowlist（`apps/server/libs/config/src/modules/middleware.config.ts` 的 `...Object.values(RequestHeaders)`）
-  自动带出五个 native 头，无需再在 middleware 手抄一份；
-- `apps/server/libs/config/src/modules/__tests__/middleware.config.spec.ts` 已加断言；
-- SDK 的 `NATIVE_SIGN_MODE_HEADER` / `NATIVE_SIGN_KEY_ID_HEADER` 来自同一契约常量（单测断言相等）；
+  仍在带出旧的 `X-Sign-Mode` / `X-Sign-Key-Id`（兼容旧客户端 preflight），无需在 middleware 手抄；
+- `apps/server/libs/config/src/modules/__tests__/middleware.config.spec.ts` 继续钉住这两个旧头在 allowHeader 中；
+- **sunset**：等最低支持客户端版本都已不发旧头、线上旧格式流量归零后，才删服务端 legacy 解析分支、
+  `RequestHeaders.SIGN_MODE` / `SIGN_KEY_ID` 常量与 CORS 头；顺序不能反（先删 CORS 会预检失败）。
 - 若与另一批 `cors-fix-2` 的 allowlist 修改重叠，合并时以 `RequestHeaders` 为唯一真源统一。
 
 ## 构建（tsdown + 后处理）
@@ -239,7 +261,8 @@ tsdown 的能力边界：**能出 IIFE（`format: 'iife'` + `globalName`），�
   `Buffer` / `fetch` / `TextEncoder` 的 Node `vm` 沙箱里加载（若引外部模块会直接抛错）。
 - **单行**：`walnut-sign-sdk.min.js`（与 tsdown 压缩 IIFE）去掉末尾换行后不得含 CR/LF。
 - **同向量**：VM IIFE（无 crypto 回退 / 注入 `crypto.subtle` 两条路径）、ESM dist、Node crypto 参考实现三方对比：
-  native 会话（async / sync / `mode=miniapp`）、浏览器单因子、浏览器双因子、`signNativeSession`、`buildNativeSignRaw`。
+  native 会话默认 v1（async / sync；`mode=miniapp` 在 v1 下被忽略）、legacy 五头（async / sync）、
+  浏览器单因子、浏览器双因子、`signNativeSession`（v1 + legacy）、`buildNativeSignRaw`、v1 格式化 / 解析。
 - **WebCrypto**：VM 注入带计数的 `crypto.subtle`，断言 `importKey` / `sign` 实际成功调用（非只走纯 JS 回退）。
 - **混淆**：公开全局名 `WalnutSignSdk` 与公开 API 属性名保留；存在 `_0x…` 改名标识符；内联常量
   `walnut-miniapp` / `walnut-admin-api-sign-v1` 不再明文出现；内部函数名消失；与 tsdown IIFE 字节不同。
@@ -257,7 +280,8 @@ tsdown 的能力边界：**能出 IIFE（`format: 'iife'` + `globalName`），�
    加密存储仍在各端；SDK 不含这些策略（避免把安全边界藏进通用层）。
 6. **admin 兼容**：`aesKey` 为空时 admin 既有行为是 `X-Sign = ''`；该守卫留在宿主拦截器（SDK 的 `signBrowserSession`
    按传入 key 计算，不替宿主决定是否发请求）。双因子 `sessionKey` 为空串时走单因子（与 admin `if (sessionKey)` 一致）。
-7. **CORS 契约**：两个 native 头进 `RequestHeaders` 后由 allowlist 自动派生；新增签名头时先改契约常量，再改 SDK。
+7. **CORS 契约 / 兼容窗口**：v1 不再新增头名；旧 `X-Sign-Mode` / `X-Sign-Key-Id` 常量与 allowHeader 暂留到旧客户端退场
+   （sunset 顺序：服务端双解析 → 客户端停发 → 观测归零 → 删解析 / 常量 / CORS）。新增签名头时先改契约常量，再改 SDK。
 
 ## 版本与发布
 
@@ -269,6 +293,8 @@ tsdown 的能力边界：**能出 IIFE（`format: 'iife'` + `globalName`），�
 ## 已知限制与后续
 
 - **没有 axios / fetch / wx 适配器**：本包只产出 headers / 签名结果；请求挂载、拦截器、重试标记仍在各端（`@walnut/http` 是机制层）。
+- **旧五头格式处于兼容窗口**：`buildNativeSignHeadersLegacy*` / `format: 'legacy'` / `signNativeSession({format:'legacy'})`
+  只给旧客户端 / 迁移测试用；等服务端 legacy 分支下线时一并移除（旧 `X-Sign-Mode` / `X-Sign-Key-Id` 常量同批删）。
 - **admin 只统一了纯签名原语**：请求加密 / 解密 / RSA 握手 / 拦截器未迁移（避免回归）；`signBrowserSession` / 端口版已可用，
   后续可把整个 `axiosReqInterceptorBuildSign` 切过来。`aesKey` 缺失降级仍留宿主。
 - **signKey 单飞与存储未下沉**：miniapp / mobile 仍各自 `ensureSignKey`；后续认证 SDK 可把「签发单飞 + 缓存」作为端口编排，

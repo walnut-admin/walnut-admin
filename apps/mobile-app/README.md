@@ -50,15 +50,17 @@ OTP 后进入 admin realm 会话（完成 MFA 后才能进业务端点），扫�
   每笔请求固定 `x-client-type` + `x-device-id` + `x-fingerprint` + `Accept-Language`；
   登录后带 `Authorization: Bearer <AT>`。
 - 业务请求（非 SignFree 路由）先按需取 `POST /security/sign/miniapp/key` 的 per-session
-  signKey，再构造 `X-Sign-Mode: native` / `X-Sign-Key-Id` / `X-Sign` / `X-Nonce` /
-  `X-Timestamp`。原文复用 `@walnut/utils/sign-raw` 的 `buildSignRaw`，HMAC 优先 WebCrypto，
-  非安全上下文（live reload 的 http LAN 地址）回落纯 JS 实现。
+  signKey，再构造最小三头 `X-Sign: v1.<kid>.<hmac>` / `X-Nonce` / `X-Timestamp`
+  （不再发 `X-Sign-Mode` / `X-Sign-Key-Id`；旧头常量仍导出，仅供兼容窗口）。原文复用
+  `@walnut/utils/sign-raw` 的 `buildSignRaw`，HMAC 优先 WebCrypto，非安全上下文（live reload
+  的 http LAN 地址）回落纯 JS 实现；v1 信封格式与解析在 `@walnut/utils/sign-header`。
 - CAP / Sign 预认证：服务端按「声明 native + device verified」走原生策略；本端**不实现
   cap.js 求解**，也不伪造 DEVICE_ID cookie。设备登记走匿名
   `POST /system/device/initial`，`d1_...` 落本地后跨会话复用。
 - RT 主要在 `/auth/refresh` / `/auth/signout` 的 **body** 回传（`{ refreshToken }`），
-  不进 URL / 日志；`x-refresh-token` header 同时随 refresh / signout 与三个 MFA verify
-  端点发送（服务端 `AuthRefreshEntryGuard` 的 RT 入口闸，对齐 miniapp）。401 分流：
+  不进 URL / 日志，且**只走 body**（不再同时发 `x-refresh-token` header）；`x-refresh-token`
+  header 仅在三个 MFA verify 端点发送（服务端 `AuthRefreshEntryGuard` 的 RT 入口闸，端点 body
+  里没有 RT）。401 分流：
   40101/40120 刷新一次；40112/40113 重签一次；40109/40121/40123/40124/40102 清本地会话
   （40109/40121 先 best-effort 撤服务端 RT）；MFA 步骤遇到 40102 退回登录步骤并提示重新登录；
   **40122 是载体 / 能力拒绝（例如 app 会话访问 admin 端点，或端策略 `status=false`），保留

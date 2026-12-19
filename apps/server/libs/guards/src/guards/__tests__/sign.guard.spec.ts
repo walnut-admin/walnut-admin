@@ -281,11 +281,20 @@ describe('sign guard native：miniapp signKey / nonce / 时间戳', () => {
     options: {
       timestamp?: number
       nonce?: string
+      /** 覆盖原始 X-Sign 头（畸形格式测试；给了就不按 signFormat 自动组签名） */
       sign?: string
+      /** 'v1'（默认）：X-Sign=v1.<kid>.<hmac>，默认不发 Mode / KeyId；'legacy'：旧五头 */
+      signFormat?: 'v1' | 'legacy'
+      /** 信封 / 旧头使用的 kid；缺省 'native-key-id' */
+      signKeyId?: string
+      /** 额外发送的 X-Sign-Key-Id 头（v1 下用于「一致 / 冲突」测试；null = 不发） */
+      legacyKeyId?: string | null
+      /** legacy 格式是否发送 X-Sign-Key-Id（默认 true；false = 缺旧 KeyId 测试） */
       withKeyId?: boolean
       withUser?: boolean
       clientType?: 'miniapp' | 'mobile-app' | 'admin-web' | 'admin-desktop'
-      signMode?: 'miniapp' | 'native'
+      /** X-Sign-Mode 头值；undefined = 按格式默认（v1 不发 / legacy 发 miniapp），null = 显式不发 */
+      signMode?: 'miniapp' | 'native' | 'browser' | 'other' | null
       ua?: string
       signKey?: string
       path?: string
@@ -295,6 +304,14 @@ describe('sign guard native：miniapp signKey / nonce / 时间戳', () => {
     const nonce = options.nonce ?? NATIVE_NONCE
     const path = options.path ?? '/auth/wechat/status'
     const ua = options.ua ?? MINIAPP_SIGN_UA
+    const signFormat = options.signFormat ?? 'v1'
+    const signKeyId = options.signKeyId ?? 'native-key-id'
+    const signMode =
+      options.signMode === undefined
+        ? signFormat === 'legacy'
+          ? 'miniapp'
+          : null
+        : options.signMode
     const raw = buildSignRaw({
       method: 'GET',
       path,
@@ -302,21 +319,26 @@ describe('sign guard native：miniapp signKey / nonce / 时间戳', () => {
       nonce,
       ua,
     })
-    const sign =
-      options.sign ??
-      createHmac('sha256', options.signKey ?? NATIVE_SIGN_KEY)
-        .update(raw, 'utf8')
-        .digest('hex')
+    const hmac = createHmac('sha256', options.signKey ?? NATIVE_SIGN_KEY)
+      .update(raw, 'utf8')
+      .digest('hex')
+    const sign = options.sign ?? (signFormat === 'v1' ? `v1.${signKeyId}.${hmac}` : hmac)
 
     const headers: Record<string, string> = {
-      'x-sign-mode': options.signMode ?? 'miniapp',
       'x-sign': sign,
       'x-nonce': nonce,
       'x-timestamp': String(timestamp),
       'x-device-id': NATIVE_DEVICE_ID,
     }
-    if (options.withKeyId !== false) {
-      headers['x-sign-key-id'] = 'native-key-id'
+    if (signMode !== null) {
+      headers['x-sign-mode'] = signMode
+    }
+    if (options.legacyKeyId !== undefined) {
+      if (options.legacyKeyId !== null) {
+        headers['x-sign-key-id'] = options.legacyKeyId
+      }
+    } else if (signFormat === 'legacy' && options.withKeyId !== false) {
+      headers['x-sign-key-id'] = signKeyId
     }
 
     const request = {
@@ -338,10 +360,16 @@ describe('sign guard native：miniapp signKey / nonce / 时间戳', () => {
     } as unknown as ExecutionContext
   }
 
-  it('有效 signKey + HMAC → 通过，并消费 nonce（校验绑定 user/device/session）', async () => {
+  it('v1 最小三头（无 Mode / 无 KeyId）→ 通过，kid 取自信封并消费 nonce', async () => {
     const { guard, mocks } = createGuard({ nativeKeyValid: true })
 
-    await expect(guard.canActivate(createNativeContext())).resolves.toBe(true)
+    const context = createNativeContext()
+    const headers = context.switchToHttp().getRequest<{ headers: Record<string, string> }>().headers
+    expect(headers['x-sign-mode']).toBeUndefined()
+    expect(headers['x-sign-key-id']).toBeUndefined()
+    expect(headers['x-sign']).toMatch(/^v1\.native-key-id\.[0-9a-f]{64}$/)
+
+    await expect(guard.canActivate(context)).resolves.toBe(true)
 
     expect(mocks.verifySignKey).toHaveBeenCalledWith({
       signKeyId: 'native-key-id',
@@ -354,11 +382,11 @@ describe('sign guard native：miniapp signKey / nonce / 时间戳', () => {
     expect(mocks.setNonceCache).toHaveBeenCalledWith(NATIVE_NONCE)
   })
 
-  it('缺 X-Sign-Key-Id → 40112（不落浏览器分支）', async () => {
+  it('旧格式缺 X-Sign-Key-Id → 40112（不落浏览器分支）', async () => {
     const { guard, mocks } = createGuard({ nativeKeyValid: true })
 
     await expect(
-      guard.canActivate(createNativeContext({ withKeyId: false })),
+      guard.canActivate(createNativeContext({ signFormat: 'legacy', withKeyId: false })),
     ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
     expect(mocks.verifySignKey).not.toHaveBeenCalled()
   })
@@ -527,5 +555,141 @@ describe('sign guard native：miniapp signKey / nonce / 时间戳', () => {
         expect(mocks.verifySignKey).not.toHaveBeenCalled()
       },
     )
+  })
+
+  /**
+   * 请求头精简（Round 3）：默认最小三头 `X-Sign: v1.<kid>.<hmac>` / `X-Nonce` / `X-Timestamp`；
+   * 旧五头（`X-Sign-Mode` + `X-Sign-Key-Id` + 裸 hex `X-Sign`）在兼容窗口继续接受。
+   */
+  describe('x-Sign 双解析（v1 信封 / 旧格式兼容窗口）', () => {
+    it.each(['miniapp', 'mobile-app'] as const)(
+      'v1 无 X-Sign-Mode 无 X-Sign-Key-Id：%s AT 通过（通道仍由 AT ct 决定）',
+      async (clientType) => {
+        const { guard, mocks } = createGuard({ nativeSignKey: NATIVE_SIGN_KEY })
+
+        await expect(
+          guard.canActivate(
+            createNativeContext({
+              clientType,
+              signKey: NATIVE_SIGN_KEY,
+              ua: MINIAPP_SIGN_UA,
+            }),
+          ),
+        ).resolves.toBe(true)
+
+        expect(mocks.verifySignKey).toHaveBeenCalledTimes(1)
+        expect(mocks.verifySignKey.mock.calls[0]?.[0]).toMatchObject({
+          signKeyId: 'native-key-id',
+          signature: expect.stringMatching(/^[0-9a-f]{64}$/),
+        })
+        expect(mocks.setNonceCache).toHaveBeenCalledWith(NATIVE_NONCE)
+      },
+    )
+
+    it.each([
+      { label: 'X-Sign-Mode=miniapp', signMode: 'miniapp' as const },
+      { label: 'X-Sign-Mode=native', signMode: 'native' as const },
+      { label: 'X-Sign-Mode 缺失（旧模式头可省）', signMode: null },
+    ])('旧格式（裸 hex + X-Sign-Key-Id，$label）仍通过', async ({ signMode }) => {
+      const { guard, mocks } = createGuard({ nativeSignKey: NATIVE_SIGN_KEY })
+
+      await expect(
+        guard.canActivate(
+          createNativeContext({
+            signFormat: 'legacy',
+            signMode,
+            signKey: NATIVE_SIGN_KEY,
+          }),
+        ),
+      ).resolves.toBe(true)
+
+      expect(mocks.verifySignKey).toHaveBeenCalledWith({
+        signKeyId: 'native-key-id',
+        signature: expect.stringMatching(/^[0-9a-f]{64}$/),
+        raw: expect.stringContaining('ua=walnut-miniapp'),
+        userId: 'native-user',
+        deviceId: NATIVE_DEVICE_ID,
+        sessionId: 'native-sid',
+      })
+    })
+
+    it('v1 信封 + 同时带一致的旧 X-Sign-Key-Id → 通过（双发窗口）', async () => {
+      const { guard, mocks } = createGuard({ nativeSignKey: NATIVE_SIGN_KEY })
+
+      await expect(
+        guard.canActivate(
+          createNativeContext({
+            legacyKeyId: 'native-key-id',
+            signKey: NATIVE_SIGN_KEY,
+          }),
+        ),
+      ).resolves.toBe(true)
+      expect(mocks.verifySignKey).toHaveBeenCalledTimes(1)
+    })
+
+    it('v1 信封 + 旧 X-Sign-Key-Id 不一致 → 40112（fail-closed，不调用 verify / 不消费 nonce）', async () => {
+      const { guard, mocks } = createGuard({ nativeKeyValid: true })
+
+      await expect(
+        guard.canActivate(createNativeContext({ legacyKeyId: 'another-kid' })),
+      ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+
+      expect(mocks.verifySignKey).not.toHaveBeenCalled()
+      expect(mocks.setNonceCache).not.toHaveBeenCalled()
+    })
+
+    it('非法 X-Sign-Mode 值 → 40112（即使 v1 信封本身有效）', async () => {
+      const { guard, mocks } = createGuard({ nativeKeyValid: true })
+
+      await expect(
+        guard.canActivate(createNativeContext({ signMode: 'browser' })),
+      ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+
+      expect(mocks.verifySignKey).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      { label: '空串', sign: '' },
+      { label: '过短裸 hex', sign: 'deadbeef' },
+      { label: '带额外段的裸 hex', sign: `${'a'.repeat(64)}.kid-1` },
+      { label: 'v1 缺 kid（v1..<hmac>）', sign: `v1..${'a'.repeat(64)}` },
+      { label: 'v1 kid 含空格', sign: `v1.bad kid.${'a'.repeat(64)}` },
+      { label: 'v1 kid 超长', sign: `v1.${'a'.repeat(65)}.${'a'.repeat(64)}` },
+      { label: 'v1 kid 含点导致多段', sign: `v1.kid.1.${'a'.repeat(64)}` },
+      { label: 'v1 缺 hmac 段', sign: 'v1.kid-1' },
+      { label: 'v1 hmac 为空', sign: 'v1.kid-1.' },
+      { label: 'v1 hmac 长度不足', sign: `v1.kid-1.${'a'.repeat(63)}` },
+      { label: 'v1 hmac 非 hex', sign: `v1.kid-1.${'z'.repeat(64)}` },
+      { label: 'v1 hmac 带额外段', sign: `v1.kid-1.${'a'.repeat(64)}.extra` },
+      { label: '不支持的版本前缀 v2', sign: `v2.kid-1.${'a'.repeat(64)}` },
+    ])('畸形 X-Sign（$label）→ 40112，不调用 verify / 不消费 nonce', async ({ sign }) => {
+      const { guard, mocks } = createGuard({ nativeKeyValid: true })
+
+      await expect(
+        guard.canActivate(createNativeContext({ sign, signMode: null })),
+      ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+
+      expect(mocks.verifySignKey).not.toHaveBeenCalled()
+      expect(mocks.setNonceCache).not.toHaveBeenCalled()
+    })
+
+    it('旧格式裸 hex 非 hex 签名（带 X-Sign-Key-Id）→ 40112，不调用 verify', async () => {
+      const { guard, mocks } = createGuard({ nativeKeyValid: true })
+
+      await expect(
+        guard.canActivate(createNativeContext({ signFormat: 'legacy', sign: 'z'.repeat(64) })),
+      ).rejects.toBeInstanceOf(WalnutAdminExceptionInvalidSignature)
+      expect(mocks.verifySignKey).not.toHaveBeenCalled()
+    })
+
+    it('v1 信封但签名验不过（verify=false）→ 40112，40112/40113/nonce 语义不变', async () => {
+      const { guard, mocks } = createGuard({ nativeKeyValid: false })
+
+      await expect(guard.canActivate(createNativeContext())).rejects.toBeInstanceOf(
+        WalnutAdminExceptionInvalidSignature,
+      )
+      expect(mocks.verifySignKey).toHaveBeenCalledTimes(1)
+      expect(mocks.setNonceCache).not.toHaveBeenCalled()
+    })
   })
 })

@@ -123,8 +123,15 @@ describe('mobile-app native 签名通道（M1：与 miniapp 共用 UA / signKey�
     )
   }
 
-  /** 已登录 mobile-app 的 native 签名 GET /auth/permissions（无 cookie，仅 header） */
-  async function signedPermissions(): ReturnType<WalnutApiClient['unsigned']> {
+  /**
+   * 已登录 mobile-app 的 native 签名头（GET /auth/permissions，无 cookie）。
+   * 默认新格式最小三头：`X-Sign: v1.<kid>.<hmac>` / `X-Nonce` / `X-Timestamp`；
+   * 传 `sign` 可覆盖 X-Sign（畸形 / 冲突用例），`extra` 追加旧头（兼容窗口用例）。
+   */
+  function nativeSignHeaders(
+    sign?: string,
+    extra: Record<string, string> = {},
+  ): Record<string, string> {
     const timestamp = Date.now()
     const nonce = generateNonce()
     const raw = buildSignRaw({
@@ -134,16 +141,20 @@ describe('mobile-app native 签名通道（M1：与 miniapp 共用 UA / signKey�
       nonce,
       ua: MINIAPP_SIGN_UA,
     })
-    const sign = createHmac('sha256', signKey!.signKey).update(raw, 'utf8').digest('hex')
+    const hmac = createHmac('sha256', signKey!.signKey).update(raw, 'utf8').digest('hex')
 
-    return mobileRequest('GET', '/auth/permissions', undefined, {
+    return {
       authorization: `Bearer ${session!.accessToken}`,
-      'x-sign-mode': 'native',
-      'x-sign-key-id': signKey!.signKeyId,
-      'x-sign': sign,
+      'x-sign': sign ?? `v1.${signKey!.signKeyId}.${hmac}`,
       'x-nonce': nonce,
       'x-timestamp': String(timestamp),
-    })
+      ...extra,
+    }
+  }
+
+  /** 已登录 mobile-app 的 native 签名 GET /auth/permissions（无 cookie，仅 header） */
+  async function signedPermissions(): ReturnType<WalnutApiClient['unsigned']> {
+    return mobileRequest('GET', '/auth/permissions', undefined, nativeSignHeaders())
   }
 
   beforeAll(async () => {
@@ -257,7 +268,80 @@ describe('mobile-app native 签名通道（M1：与 miniapp 共用 UA / signKey�
     signKey = data
   })
 
-  it('mobile-app + miniapp UA + x-sign-mode=native → 受保护端点 20000', async () => {
+  it('v1 最小三头（无 X-Sign-Mode / 无 X-Sign-Key-Id）→ 受保护端点 20000', async () => {
+    expect(session, '登录用例必须先通过').not.toBeNull()
+    expect(signKey, 'signKey 用例必须先通过').not.toBeNull()
+
+    const res = await mobileRequest('GET', '/auth/permissions', undefined, nativeSignHeaders())
+
+    expectOk(res, 'mobile-app v1 minimal headers GET /auth/permissions')
+  })
+
+  it('v1 信封 + 同时带一致的旧 X-Sign-Key-Id → 20000（双发窗口）', async () => {
+    expect(session, '登录用例必须先通过').not.toBeNull()
+    expect(signKey, 'signKey 用例必须先通过').not.toBeNull()
+
+    const res = await mobileRequest(
+      'GET',
+      '/auth/permissions',
+      undefined,
+      nativeSignHeaders(undefined, { 'x-sign-key-id': signKey!.signKeyId }),
+    )
+
+    expectOk(res, 'mobile-app v1 + matching legacy X-Sign-Key-Id')
+  })
+
+  it('v1 信封 + 旧 X-Sign-Key-Id 不一致 → 40112（fail-closed）', async () => {
+    expect(session, '登录用例必须先通过').not.toBeNull()
+    expect(signKey, 'signKey 用例必须先通过').not.toBeNull()
+
+    const res = await mobileRequest(
+      'GET',
+      '/auth/permissions',
+      undefined,
+      nativeSignHeaders(undefined, { 'x-sign-key-id': 'another-key-id' }),
+    )
+
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
+  })
+
+  it('v1 畸形信封（缺 kid / kid 多段 / hmac 非 hex / 缺 hmac 段）→ 40112', async () => {
+    expect(session, '登录用例必须先通过').not.toBeNull()
+    expect(signKey, 'signKey 用例必须先通过').not.toBeNull()
+
+    const kid = signKey!.signKeyId
+    for (const sign of [
+      `v1..${'a'.repeat(64)}`,
+      `v1.bad.kid.${'a'.repeat(64)}`,
+      `v1.${kid}.nothex`,
+      `v1.${kid}`,
+    ]) {
+      const res = await mobileRequest(
+        'GET',
+        '/auth/permissions',
+        undefined,
+        nativeSignHeaders(sign),
+      )
+
+      expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
+    }
+  })
+
+  it('X-Sign-Mode 非法非空值 → 40112（即使 v1 信封有效）', async () => {
+    expect(session, '登录用例必须先通过').not.toBeNull()
+    expect(signKey, 'signKey 用例必须先通过').not.toBeNull()
+
+    const res = await mobileRequest(
+      'GET',
+      '/auth/permissions',
+      undefined,
+      nativeSignHeaders(undefined, { 'x-sign-mode': 'browser' }),
+    )
+
+    expect(bodyOf(res).code).toBe(WalnutAdminConstAppResponseCode.UNAUTHORIZED_INVALID_SIGNATURE)
+  })
+
+  it('旧格式（X-Sign-Mode: native + X-Sign-Key-Id + 裸 hex）仍通过 → 20000（兼容窗口）', async () => {
     expect(session, '登录用例必须先通过').not.toBeNull()
     expect(signKey, 'signKey 用例必须先通过').not.toBeNull()
 

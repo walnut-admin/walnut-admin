@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { AppTechCacheService } from '@walnut-server/cache'
 import { WalnutAdminConstAppCacheKeys } from '@walnut-server/const/app/cache'
 import { WalnutAdminExceptionAccessTokenExpired } from '@walnut-server/exceptions/business/auth'
+import { NATIVE_SIGN_HMAC_PATTERN, NATIVE_SIGN_KID_PATTERN } from '@walnut/utils/sign-header'
 import { AuthSessionService } from '../session/session.service'
 
 /** 签发结果：signKey 原文只在签发响应里出现一次 */
@@ -33,7 +34,10 @@ export interface INativeSignKeyRecord {
 
 export interface INativeSignKeyVerifyInput {
   signKeyId: string
-  /** 客户端 `X-Sign`（hex(HMAC-SHA256(raw, signKey))) */
+  /**
+   * 客户端 `X-Sign` 解析出的签名段：hex(HMAC-SHA256(raw, signKey))。
+   * 新客户端来自 `X-Sign: v1.<kid>.<hmac>` 的第三段；旧客户端是裸 `X-Sign` 值。
+   */
   signature: string
   /** 与客户端逐字节一致的签名原文 */
   raw: string
@@ -150,7 +154,12 @@ export class NativeSignService {
    * guard 需要区分「时间戳过期」（40113）与「签名无效」（40112）。
    */
   async verify(input: INativeSignKeyVerifyInput): Promise<boolean> {
-    if (input.signKeyId === '' || input.signature === '') {
+    // 格式校验在 service 层兜底（guard 已解析信封，但 service 也被单测 / 其它通道直接调用）：
+    // kid 必须是协议安全字符集（防 Redis key 拼接歧义），signature 必须是 64 位 hex。
+    if (
+      !NATIVE_SIGN_KID_PATTERN.test(input.signKeyId) ||
+      !NATIVE_SIGN_HMAC_PATTERN.test(input.signature)
+    ) {
       return false
     }
 

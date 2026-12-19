@@ -237,7 +237,7 @@ function createStringCredentialSlot(storage: AuthStorage, key: string, maxLength
 export interface SignCredentials {
   /** hex(authSessionKeyHash)，HMAC-SHA256 的 key */
   signKey: string
-  /** `X-Sign-Key-Id` */
+  /** 签名密钥 ID：新格式嵌入 `X-Sign: v1.<kid>.<hmac>` 的 kid（旧版单独走 `X-Sign-Key-Id`） */
   signKeyId: string
   /** epoch 毫秒 */
   expiresAt: number

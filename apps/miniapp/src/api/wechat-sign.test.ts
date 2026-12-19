@@ -1,4 +1,5 @@
 import { RequestHeaders } from '@walnut/contract'
+import { NATIVE_SIGN_V1_PREFIX } from '@walnut/sign-sdk/native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearSignCredentials,
@@ -39,11 +40,13 @@ const FIXED_NONCE = '0123456789abcdef0123456789abcdef'
 const SIGN_KEY = 'sign-key-测试'
 
 describe('原生签名头名（与 CORS allowHeader 同一真源）', () => {
-  it('签名头 X-Sign-Mode / X-Sign-Key-Id 取自 @walnut/contract RequestHeaders', () => {
+  it('旧头名常量 X-Sign-Mode / X-Sign-Key-Id 仍取自 @walnut/contract RequestHeaders（兼容导出 / CORS 保留）', () => {
     expect(MINIAPP_SIGN_MODE_HEADER).toBe(RequestHeaders.SIGN_MODE)
     expect(MINIAPP_SIGN_KEY_ID_HEADER).toBe(RequestHeaders.SIGN_KEY_ID)
     expect(MINIAPP_SIGN_MODE_HEADER).toBe('X-Sign-Mode')
     expect(MINIAPP_SIGN_KEY_ID_HEADER).toBe('X-Sign-Key-Id')
+    expect(MINIAPP_SIGN_MODE_VALUE).toBe('miniapp')
+    expect(NATIVE_SIGN_V1_PREFIX).toBe('v1.')
   })
 })
 
@@ -86,7 +89,7 @@ describe('buildMiniAppSignRaw（与服务端 buildSignRaw 同口径）', () => {
 })
 
 describe('buildMiniAppSignHeaders（固定向量，Node crypto 生成）', () => {
-  it('x-sign = HMAC-SHA256(raw, signKey) 的 hex', () => {
+  it('默认最小三头：x-sign = v1.<kid>.<HMAC-SHA256(raw, signKey) hex>，不发 Mode / KeyId', () => {
     const headers = buildMiniAppSignHeaders({
       method: 'POST',
       url: '/auth/wechat/status',
@@ -98,12 +101,13 @@ describe('buildMiniAppSignHeaders（固定向量，Node crypto 生成）', () =>
     })
 
     expect(headers).toEqual({
-      [MINIAPP_SIGN_MODE_HEADER]: MINIAPP_SIGN_MODE_VALUE,
-      [MINIAPP_SIGN_KEY_ID_HEADER]: 'key-id-1',
-      'X-Sign': 'a26b3151d60866a7e30a3fea538eff590281bc1bdf35ebaa3a287f0de9149d9a',
+      'X-Sign': 'v1.key-id-1.a26b3151d60866a7e30a3fea538eff590281bc1bdf35ebaa3a287f0de9149d9a',
       'X-Nonce': FIXED_NONCE,
       'X-Timestamp': String(FIXED_TIMESTAMP),
     })
+    expect(Object.keys(headers).sort()).toEqual(['X-Nonce', 'X-Sign', 'X-Timestamp'])
+    expect(headers).not.toHaveProperty(MINIAPP_SIGN_MODE_HEADER)
+    expect(headers).not.toHaveProperty(MINIAPP_SIGN_KEY_ID_HEADER)
   })
 
   it('get 无 body（手机号登录端点向量）', () => {
@@ -118,7 +122,7 @@ describe('buildMiniAppSignHeaders（固定向量，Node crypto 生成）', () =>
     })
 
     expect(headers['X-Sign']).toBe(
-      '438d6fbff999ffb9f48cd61a8e9825746b3a65e3f02c926e3a630c7f4b426868',
+      'v1.key-id-1.438d6fbff999ffb9f48cd61a8e9825746b3a65e3f02c926e3a630c7f4b426868',
     )
   })
 
@@ -132,7 +136,9 @@ describe('buildMiniAppSignHeaders（固定向量，Node crypto 生成）', () =>
 
     expect(headers['X-Nonce']).toMatch(/^[0-9a-f]{32}$/)
     expect(Number(headers['X-Timestamp'])).toBeGreaterThan(0)
-    expect(headers['X-Sign']).toMatch(/^[0-9a-f]{64}$/)
+    expect(headers['X-Sign']).toMatch(/^v1\.k\.[0-9a-f]{64}$/)
+    expect(headers).not.toHaveProperty(MINIAPP_SIGN_MODE_HEADER)
+    expect(headers).not.toHaveProperty(MINIAPP_SIGN_KEY_ID_HEADER)
   })
 })
 

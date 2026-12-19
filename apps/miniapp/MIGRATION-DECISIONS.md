@@ -643,6 +643,8 @@ D23 的「登录路线 A–E 待拍板」已有完整调研支撑，报告落在
   `clientType` 非 `miniapp` 或缺 `accessToken` 时拒绝，不伪造登录态。
 - **签名**：`src/api/wechat-sign.ts` 生成 `X-Sign-Mode/X-Sign-Key-Id/X-Sign/X-Nonce/X-Timestamp`，
   raw 用 `buildSignRaw` + `MINIAPP_SIGN_UA`（**不用网络 UA**）；HMAC-SHA256 是本地纯函数
+  （Round 3 起默认改为最小三头 `X-Sign: v1.<kid>.<hmac>` / `X-Nonce` / `X-Timestamp`，不再发
+  `X-Sign-Mode` / `X-Sign-Key-Id`；旧头常量保留导出，服务端兼容旧五头）
   （`src/utils/hmac-sha256.ts`，无新依赖，RFC 4231 + Node 向量交叉验证）。nonce 不要求保密，
   用时间戳+自增+随机尾（`wx.getRandomValues` 是异步 API，塞进同步签名路径无收益）。
 - **拦截器**：已登录业务请求自动签名；登录/手机号/刷新/登出/设备登记/signKey 签发/OPAQUE

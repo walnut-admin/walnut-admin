@@ -733,7 +733,7 @@ describe('miniapp 签名通道（自动签名 / signKey 单飞 / 40112·40113 �
     vi.unstubAllGlobals()
   })
 
-  it('已登录业务请求自动带签名头，X-Sign 与服务端 HMAC 规则一致', async () => {
+  it('已登录业务请求只带最小三头（X-Sign 为 v1.<kid>.<hmac>），不发 Mode / KeyId', async () => {
     setSignCredentials({
       signKey: 'cached-sign-key',
       signKeyId: 'cached-key-id',
@@ -751,14 +751,18 @@ describe('miniapp 签名通道（自动签名 / signKey 单飞 / 40112·40113 �
     const request = captured[0]
     if (!request) throw new Error('request not captured')
 
-    expect(request.headers[MINIAPP_SIGN_MODE_HEADER]).toBe('miniapp')
-    expect(request.headers[MINIAPP_SIGN_KEY_ID_HEADER]).toBe('cached-key-id')
+    expect(request.headers[MINIAPP_SIGN_MODE_HEADER]).toBeUndefined()
+    expect(request.headers[MINIAPP_SIGN_KEY_ID_HEADER]).toBeUndefined()
     expect(request.headers['X-Nonce']).toMatch(/^[0-9a-f]{32}$/)
 
     const timestamp = Number(request.headers['X-Timestamp'])
     const nonce = String(request.headers['X-Nonce'])
     const raw = buildMiniAppSignRaw({ method: request.method, url: request.url }, timestamp, nonce)
-    expect(request.headers['X-Sign']).toBe(hmacSha256Hex(raw, 'cached-sign-key'))
+    expect(request.headers['X-Sign']).toBe(
+      `v1.cached-key-id.${hmacSha256Hex(raw, 'cached-sign-key')}`,
+    )
+    // 与签名相关的头只有 X-Sign（旧 X-Sign-Mode / X-Sign-Key-Id 不再发送）。
+    expect(Object.keys(request.headers).filter((key) => /^x-sign/i.test(key))).toEqual(['X-Sign'])
   })
 
   it('signFree 端点（登录 / 刷新 / 设备登记 / 签发 key）不加签名头', async () => {
@@ -781,6 +785,7 @@ describe('miniapp 签名通道（自动签名 / signKey 单飞 / 40112·40113 �
     for (const request of captured) {
       expect(request.headers['X-Sign']).toBeUndefined()
       expect(request.headers[MINIAPP_SIGN_MODE_HEADER]).toBeUndefined()
+      expect(request.headers[MINIAPP_SIGN_KEY_ID_HEADER]).toBeUndefined()
       // OTP send/verify / capabilities 也逐笔声明端（服务端据此推导 realm / 白名单）。
       expect(request.headers[WalnutAdminConstAuthHeaderKeys.CLIENT_TYPE]).toBe(ClientType.MINIAPP)
     }
@@ -802,7 +807,11 @@ describe('miniapp 签名通道（自动签名 / signKey 单飞 / 40112·40113 �
 
     expect(captured).toHaveLength(2)
     for (const request of captured) {
-      expect(request.headers[MINIAPP_SIGN_KEY_ID_HEADER]).toBe(issued.signKeyId)
+      expect(request.headers[MINIAPP_SIGN_KEY_ID_HEADER]).toBeUndefined()
+      expect(request.headers[MINIAPP_SIGN_MODE_HEADER]).toBeUndefined()
+      expect(String(request.headers['X-Sign'])).toMatch(
+        new RegExp(`^v1\\.${issued.signKeyId}\\.[0-9a-f]{64}$`),
+      )
     }
   })
 

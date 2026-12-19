@@ -34,6 +34,7 @@ import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
 import { AppTokenService } from '@walnut-server/token'
 import { ClientType, isBrowserClientType, Realm } from '@walnut/contract'
 import { RequestHeaders } from '@walnut/contract/http'
+import { parseNativeSignHeaderValue } from '@walnut/utils/sign-header'
 import {
   buildSignRaw,
   MINIAPP_SIGN_UA,
@@ -220,27 +221,56 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * 3'. 非浏览器端签名校验（miniapp / mobile-app，admin 与 app 会话共用）。
-   * `X-Sign-Mode: native`（`miniapp` 为兼容别名）+ keyId/sign/nonce/timestamp + device；
-   * raw 用 `buildSignRaw` + native 通道固定 UA。失败一律 40112，时间戳越窗 40113；
-   * **不回落浏览器分支**（不允许无签名继续）。
+   * 3'. 非浏览器端签名校验（miniapp / mobile-app，admin 与 app 会话共用）；通道由 AT `ct` 决定。
+   * `X-Sign` 双解析：新 `v1.<kid>.<hmac>`（kid 在信封内、默认最小三头、无 Mode）与旧裸 hex +
+   * `X-Sign-Key-Id`（`X-Sign-Mode: native|miniapp` 可选，缺失视同 native）。
+   * 其它非空 mode / 畸形或冲突信封 40112、时间戳越窗 40113；**不回落浏览器分支**。
    */
   private async canActivateNative(
     req: IWalnutAdminExpressRequest,
     clientType: IWalnutAdminClientType,
   ): Promise<boolean> {
     const signMode = this.readHeader(req, 'x-sign-mode')
-    const signKeyId = this.readHeader(req, 'x-sign-key-id')
-    const sign = this.readHeader(req, 'x-sign')
+    const legacyKeyId = this.readHeader(req, 'x-sign-key-id')
+    const signValue = this.readHeader(req, 'x-sign')
     const nonce = this.readHeader(req, 'x-nonce')
     const timestamp = this.readHeader(req, 'x-timestamp')
     const deviceId = getWalnutAdminDeviceId(req)
     const user = req.user
 
+    // 新/旧格式只按 `X-Sign` 值区分（`v1.` 前缀 vs 裸 hex），不依赖 UA / 路径 / 声明头。
+    const parsedSign = signValue === undefined ? undefined : parseNativeSignHeaderValue(signValue)
+    let signKeyId: string | undefined
+    let signature: string | undefined
+
+    if (parsedSign?.format === 'v1') {
+      signKeyId = parsedSign.kid
+      signature = parsedSign.hmac
+      // 双发窗口内若旧头仍在：必须与信封 kid 一致，否则 fail-closed（不静默择一）。
+      if (legacyKeyId !== undefined && legacyKeyId !== parsedSign.kid) {
+        this.logger.error(
+          `Sign guard (native): X-Sign-Key-Id conflicts with v1 X-Sign kid (client=${clientType})`,
+        )
+        throw new WalnutAdminExceptionInvalidSignature()
+      }
+    } else if (parsedSign?.format === 'legacy') {
+      // 旧客户端：裸 hex 签名 + X-Sign-Key-Id（缺 kid 由下面元数据检查拒绝）。
+      signKeyId = legacyKeyId
+      signature = parsedSign.hmac
+    } else if (parsedSign?.format === 'invalid') {
+      this.logger.error(
+        `Sign guard (native): malformed X-Sign (client=${clientType}, reason=${parsedSign.reason})`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // 新客户端停发 X-Sign-Mode（缺失 = native）；旧值 native / miniapp 继续接受，其它非空值拒绝。
+    const signModeValid = signMode === undefined || signMode === 'native' || signMode === 'miniapp'
+
     if (
-      (signMode !== 'native' && signMode !== 'miniapp') ||
+      !signModeValid ||
       signKeyId === undefined ||
-      sign === undefined ||
+      signature === undefined ||
       nonce === undefined ||
       timestamp === undefined ||
       deviceId === undefined ||
@@ -251,9 +281,9 @@ export class WalnutAdminGuardSign implements CanActivate {
       user.sid === ''
     ) {
       this.logger.error(
-        `Sign guard (native): missing metadata (client=${clientType}, ` +
-          `signMode=${String(signMode)}, hasKeyId=${signKeyId !== undefined}, ` +
-          `hasSign=${sign !== undefined}, hasNonce=${nonce !== undefined}, ` +
+        `Sign guard (native): missing or invalid metadata (client=${clientType}, ` +
+          `signMode=${String(signMode)}, signFormat=${parsedSign?.format ?? 'missing'}, ` +
+          `hasKeyId=${signKeyId !== undefined}, hasNonce=${nonce !== undefined}, ` +
           `hasTimestamp=${timestamp !== undefined}, hasDevice=${deviceId !== undefined}, ` +
           `hasUser=${user !== null && user !== undefined})`,
       )
@@ -309,7 +339,7 @@ export class WalnutAdminGuardSign implements CanActivate {
     // signKey 归属 + HMAC 一起在服务内校验（Redis 不存明文 key；signKey 由会话 hash 派生）
     const keyValid = await channel.service.verify({
       signKeyId,
-      signature: sign,
+      signature,
       raw,
       userId: user.userId,
       deviceId,

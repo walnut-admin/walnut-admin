@@ -5,13 +5,22 @@ import { RequestHeaders } from '@walnut/contract/http'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildNativeSignHeaders,
+  buildNativeSignHeadersLegacy,
+  buildNativeSignHeadersLegacySync,
   buildNativeSignHeadersSync,
   buildNativeSignRaw,
   createNativeSessionSigner,
+  formatNativeSignHeaderValue,
+  isNativeSignV1Value,
   MINIAPP_SIGN_MODE_VALUE,
+  NATIVE_SIGN_FORMAT_VERSION,
+  NATIVE_SIGN_HMAC_PATTERN,
   NATIVE_SIGN_KEY_ID_HEADER,
+  NATIVE_SIGN_KID_PATTERN,
   NATIVE_SIGN_MODE_HEADER,
   NATIVE_SIGN_MODE_VALUE,
+  NATIVE_SIGN_V1_PREFIX,
+  parseNativeSignHeaderValue,
   signNativeSession,
 } from './native-session'
 import { MINIAPP_SIGN_UA } from './sign-raw'
@@ -21,6 +30,10 @@ const FIXED_NONCE = 'd'.repeat(32)
 
 function nodeHmac(raw: string, key: string): string {
   return createHmac('sha256', Buffer.from(key, 'utf8')).update(raw, 'utf8').digest('hex')
+}
+
+function envelope(kid: string, hmac: string): string {
+  return `v1.${kid}.${hmac}`
 }
 
 describe('buildNativeSignRaw（mobile-app 现行向量）', () => {
@@ -85,13 +98,12 @@ describe('buildNativeSignRaw（mobile-app 现行向量）', () => {
   })
 })
 
-describe('native 签名头契约常量', () => {
-  it('x-Sign-Mode / X-Sign-Key-Id 来自 @walnut/contract RequestHeaders（CORS allowlist 自动带出）', () => {
+describe('native 签名头契约常量与 v1 wire 格式', () => {
+  it('legacy 头名常量仍来自 @walnut/contract RequestHeaders（CORS allowlist 自动带出，旧客户端兼容窗口）', () => {
     expect(NATIVE_SIGN_MODE_HEADER).toBe(RequestHeaders.SIGN_MODE)
     expect(NATIVE_SIGN_KEY_ID_HEADER).toBe(RequestHeaders.SIGN_KEY_ID)
     expect(NATIVE_SIGN_MODE_HEADER).toBe('X-Sign-Mode')
     expect(NATIVE_SIGN_KEY_ID_HEADER).toBe('X-Sign-Key-Id')
-    // 五个 native 头都在 RequestHeaders 里：Object.values(RequestHeaders) 才是 CORS allowHeader 的真源。
     for (const header of [
       NATIVE_SIGN_MODE_HEADER,
       NATIVE_SIGN_KEY_ID_HEADER,
@@ -102,12 +114,30 @@ describe('native 签名头契约常量', () => {
       expect(Object.values(RequestHeaders)).toContain(header)
     }
   })
+
+  it('v1 格式常量/解析从 SDK 导出，且与 @walnut/utils/sign-header 同源', () => {
+    expect(NATIVE_SIGN_V1_PREFIX).toBe('v1.')
+    expect(NATIVE_SIGN_FORMAT_VERSION).toBe('v1')
+    expect(isNativeSignV1Value(`v1.kid-1.${'a'.repeat(64)}`)).toBe(true)
+    expect(isNativeSignV1Value('a'.repeat(64))).toBe(false)
+    expect(NATIVE_SIGN_KID_PATTERN.test('kid-1')).toBe(true)
+    expect(NATIVE_SIGN_KID_PATTERN.test('kid.1')).toBe(false)
+    expect(NATIVE_SIGN_HMAC_PATTERN.test('a'.repeat(64))).toBe(true)
+    expect(formatNativeSignHeaderValue({ kid: 'kid-1', hmac: 'b'.repeat(64) })).toBe(
+      `v1.kid-1.${'b'.repeat(64)}`,
+    )
+    expect(parseNativeSignHeaderValue(`v1.kid-1.${'b'.repeat(64)}`)).toEqual({
+      format: 'v1',
+      kid: 'kid-1',
+      hmac: 'b'.repeat(64),
+    })
+  })
 })
 
-describe('buildNativeSignHeaders（与 miniapp / mobile 固定向量一致）', () => {
+describe('buildNativeSignHeaders（默认 v1 最小三头）', () => {
   const SIGN_KEY = 'c'.repeat(64)
 
-  it('mobile 口径：native 模式头 + HMAC-SHA256(raw, signKey)', async () => {
+  it('mobile 口径：只发 X-Sign（v1.kid.hmac）/ X-Nonce / X-Timestamp，不发 Mode / KeyId', async () => {
     const headers = await buildNativeSignHeaders({
       method: 'GET',
       path: '/auth/permissions',
@@ -124,56 +154,74 @@ describe('buildNativeSignHeaders（与 miniapp / mobile 固定向量一致）', 
       FIXED_NONCE,
       MINIAPP_SIGN_UA,
     )
+    const hmac = nodeHmac(raw, SIGN_KEY)
 
     expect(headers).toEqual({
-      [NATIVE_SIGN_MODE_HEADER]: NATIVE_SIGN_MODE_VALUE,
-      [NATIVE_SIGN_KEY_ID_HEADER]: 'kid-1',
-      'X-Sign': nodeHmac(raw, SIGN_KEY),
+      'X-Sign': envelope('kid-1', hmac),
       'X-Nonce': FIXED_NONCE,
       'X-Timestamp': String(FIXED_TIMESTAMP),
     })
-    expect(headers['X-Sign']).toMatch(/^[0-9a-f]{64}$/)
+    expect(Object.keys(headers).sort()).toEqual(['X-Nonce', 'X-Sign', 'X-Timestamp'])
+    expect(headers).not.toHaveProperty('X-Sign-Mode')
+    expect(headers).not.toHaveProperty('X-Sign-Key-Id')
+    expect(headers['X-Sign'].startsWith('v1.kid-1.')).toBe(true)
+    expect(headers['X-Sign'].slice('v1.kid-1.'.length)).toMatch(/^[0-9a-f]{64}$/)
   })
 
-  it('miniapp 固定向量 1：UTF-8 key + 中文 body', async () => {
+  it('miniapp 固定向量 1：UTF-8 key + 中文 body → v1.key-id-1.<原 hmac>', async () => {
     const headers = await buildNativeSignHeaders({
       method: 'POST',
       path: '/auth/wechat/status',
       body: { a: 1, b: '中文' },
       signKey: 'sign-key-测试',
       signKeyId: 'key-id-1',
-      mode: MINIAPP_SIGN_MODE_VALUE,
       timestamp: 1_700_000_000_000,
       nonce: '0123456789abcdef0123456789abcdef',
     })
 
     expect(headers).toEqual({
-      [NATIVE_SIGN_MODE_HEADER]: MINIAPP_SIGN_MODE_VALUE,
-      [NATIVE_SIGN_KEY_ID_HEADER]: 'key-id-1',
-      'X-Sign': 'a26b3151d60866a7e30a3fea538eff590281bc1bdf35ebaa3a287f0de9149d9a',
+      'X-Sign': 'v1.key-id-1.a26b3151d60866a7e30a3fea538eff590281bc1bdf35ebaa3a287f0de9149d9a',
       'X-Nonce': '0123456789abcdef0123456789abcdef',
       'X-Timestamp': '1700000000000',
     })
   })
 
-  it('miniapp 固定向量 2：手机号登录端点', async () => {
+  it('miniapp 固定向量 2：手机号登录端点（raw 与 HMAC 不变，仅信封包装）', async () => {
     const headers = await buildNativeSignHeaders({
       method: 'POST',
       path: '/auth/wechat/phone',
       body: { phoneCode: 'p1' },
       signKey: 'sign-key-测试',
       signKeyId: 'key-id-1',
-      mode: MINIAPP_SIGN_MODE_VALUE,
       timestamp: 1_700_000_000_000,
       nonce: '0123456789abcdef0123456789abcdef',
     })
 
     expect(headers['X-Sign']).toBe(
-      '438d6fbff999ffb9f48cd61a8e9825746b3a65e3f02c926e3a630c7f4b426868',
+      'v1.key-id-1.438d6fbff999ffb9f48cd61a8e9825746b3a65e3f02c926e3a630c7f4b426868',
     )
   })
 
-  it('缺省 ua = MINIAPP_SIGN_UA、缺省 mode = native；同步 / 异步结果逐字节一致', async () => {
+  it('传入 mode（旧调用方兼容）不影响 v1 头：仍只有三头、值逐字节相同', async () => {
+    const base = {
+      method: 'POST' as const,
+      path: '/x',
+      body: { b: 2, a: 1 },
+      signKey: SIGN_KEY,
+      signKeyId: 'kid-1',
+      timestamp: FIXED_TIMESTAMP,
+      nonce: FIXED_NONCE,
+    }
+    const defaultHeaders = await buildNativeSignHeaders(base)
+    const nativeHeaders = await buildNativeSignHeaders({ ...base, mode: 'native' })
+    const miniappHeaders = await buildNativeSignHeaders({ ...base, mode: 'miniapp' })
+
+    expect(nativeHeaders).toEqual(defaultHeaders)
+    expect(miniappHeaders).toEqual(defaultHeaders)
+    expect(Object.keys(miniappHeaders).sort()).toEqual(['X-Nonce', 'X-Sign', 'X-Timestamp'])
+  })
+
+  it('缺省 ua = MINIAPP_SIGN_UA；同步 / 异步结果逐字节一致且为 v1 信封', async () => {
     const input = {
       method: 'POST',
       path: '/x',
@@ -188,22 +236,25 @@ describe('buildNativeSignHeaders（与 miniapp / mobile 固定向量一致）', 
     const asyncHeaders = await buildNativeSignHeaders(input)
 
     expect(syncHeaders).toEqual(asyncHeaders)
-    expect(syncHeaders['X-Sign-Mode']).toBe('native')
-    expect(syncHeaders['X-Sign-Key-Id']).toBe('kid-1')
-    expect(syncHeaders['X-Sign']).toBe(
-      nodeHmac(
-        buildNativeSignRaw(
-          { method: 'POST', path: '/x', body: { b: 2, a: 1 } },
-          FIXED_TIMESTAMP,
-          FIXED_NONCE,
-          MINIAPP_SIGN_UA,
+    expect(syncHeaders).toEqual({
+      'X-Sign': envelope(
+        'kid-1',
+        nodeHmac(
+          buildNativeSignRaw(
+            { method: 'POST', path: '/x', body: { b: 2, a: 1 } },
+            FIXED_TIMESTAMP,
+            FIXED_NONCE,
+            MINIAPP_SIGN_UA,
+          ),
+          SIGN_KEY,
         ),
-        SIGN_KEY,
       ),
-    )
+      'X-Nonce': FIXED_NONCE,
+      'X-Timestamp': String(FIXED_TIMESTAMP),
+    })
   })
 
-  it('生产路径自动生成 32 位 hex nonce 与当前时间戳', async () => {
+  it('生产路径自动生成 32 位 hex nonce 与当前时间戳；X-Sign 符合 v1.kid.hmac', async () => {
     const headers = await buildNativeSignHeaders({
       method: 'GET',
       path: '/x',
@@ -213,18 +264,132 @@ describe('buildNativeSignHeaders（与 miniapp / mobile 固定向量一致）', 
 
     expect(headers['X-Nonce']).toMatch(/^[0-9a-f]{32}$/)
     expect(Number(headers['X-Timestamp'])).toBeGreaterThan(0)
-    expect(headers['X-Sign']).toMatch(/^[0-9a-f]{64}$/)
+    expect(headers['X-Sign']).toMatch(/^v1\.k\.[0-9a-f]{64}$/)
+    expect(Object.keys(headers).sort()).toEqual(['X-Nonce', 'X-Sign', 'X-Timestamp'])
+  })
+
+  it('kid 含分隔符 / 空白 / 控制字符或超长 → fail-closed（RangeError，不产出畸形头）', async () => {
+    for (const signKeyId of ['kid.1', 'kid 1', 'kid\r\nX-Evil: 1', 'a'.repeat(65), '']) {
+      await expect(
+        buildNativeSignHeaders({
+          method: 'GET',
+          path: '/x',
+          signKey: SIGN_KEY,
+          signKeyId,
+        }),
+      ).rejects.toBeInstanceOf(RangeError)
+      expect(() =>
+        buildNativeSignHeadersSync({ method: 'GET', path: '/x', signKey: SIGN_KEY, signKeyId }),
+      ).toThrow(RangeError)
+    }
+  })
+})
+
+describe('legacy 五头构造器（仅兼容窗口 / 迁移测试）', () => {
+  const SIGN_KEY = 'c'.repeat(64)
+
+  it('buildNativeSignHeadersLegacy：旧 X-Sign-Mode / X-Sign-Key-Id / 裸 hex X-Sign 等五头不变', async () => {
+    const raw = buildNativeSignRaw(
+      { method: 'POST', path: '/x', body: { a: 1 } },
+      FIXED_TIMESTAMP,
+      FIXED_NONCE,
+      MINIAPP_SIGN_UA,
+    )
+    const hmac = nodeHmac(raw, SIGN_KEY)
+
+    const mobileHeaders = await buildNativeSignHeadersLegacy({
+      method: 'POST',
+      path: '/x',
+      body: { a: 1 },
+      signKey: SIGN_KEY,
+      signKeyId: 'kid-1',
+      ua: MINIAPP_SIGN_UA,
+      timestamp: FIXED_TIMESTAMP,
+      nonce: FIXED_NONCE,
+    })
+    expect(mobileHeaders).toEqual({
+      [NATIVE_SIGN_MODE_HEADER]: NATIVE_SIGN_MODE_VALUE,
+      [NATIVE_SIGN_KEY_ID_HEADER]: 'kid-1',
+      'X-Sign': hmac,
+      'X-Nonce': FIXED_NONCE,
+      'X-Timestamp': String(FIXED_TIMESTAMP),
+    })
+    expect(isNativeSignV1Value(mobileHeaders['X-Sign'])).toBe(false)
+    expect(parseNativeSignHeaderValue(mobileHeaders['X-Sign'])).toEqual({
+      format: 'legacy',
+      hmac,
+    })
+
+    const miniappHeaders = await buildNativeSignHeadersLegacy({
+      method: 'POST',
+      path: '/x',
+      body: { a: 1 },
+      signKey: SIGN_KEY,
+      signKeyId: 'kid-1',
+      ua: MINIAPP_SIGN_UA,
+      mode: MINIAPP_SIGN_MODE_VALUE,
+      timestamp: FIXED_TIMESTAMP,
+      nonce: FIXED_NONCE,
+    })
+    expect(miniappHeaders).toEqual({
+      ...mobileHeaders,
+      [NATIVE_SIGN_MODE_HEADER]: MINIAPP_SIGN_MODE_VALUE,
+    })
+  })
+
+  it('legacy 同步 / 异步逐字节一致', async () => {
+    const input = {
+      method: 'POST',
+      path: '/x',
+      body: { b: 2, a: 1 },
+      signKey: SIGN_KEY,
+      signKeyId: 'kid-1',
+      timestamp: FIXED_TIMESTAMP,
+      nonce: FIXED_NONCE,
+    }
+
+    expect(buildNativeSignHeadersLegacySync(input)).toEqual(
+      await buildNativeSignHeadersLegacy(input),
+    )
   })
 })
 
 describe('signNativeSession / createNativeSessionSigner', () => {
   const credentials = { signKey: 'c'.repeat(64), signKeyId: 'kid-1' }
 
-  it('显式凭据：headers 与明细一致，mode 可切 miniapp', async () => {
+  it('默认 v1：headers 三头且与明细一致；signature 仍是裸 hmac', async () => {
     const result = await signNativeSession(
       { method: 'POST', path: '/x', body: { a: 1 } },
       credentials,
       {
+        ua: MINIAPP_SIGN_UA,
+        timestamp: FIXED_TIMESTAMP,
+        nonce: FIXED_NONCE,
+      },
+    )
+
+    expect(result).toMatchObject({
+      timestamp: FIXED_TIMESTAMP,
+      nonce: FIXED_NONCE,
+      keyId: 'kid-1',
+      mode: 'native',
+      format: 'v1',
+    })
+    expect(result.signature).toBe(nodeHmac(result.raw, credentials.signKey))
+    expect(result.headers).toEqual({
+      'X-Sign': envelope('kid-1', result.signature),
+      'X-Nonce': FIXED_NONCE,
+      'X-Timestamp': String(FIXED_TIMESTAMP),
+    })
+    expect(Object.keys(result.headers).sort()).toEqual(['X-Nonce', 'X-Sign', 'X-Timestamp'])
+  })
+
+  it('format=legacy 仍可输出旧五头（mode 可切 miniapp）', async () => {
+    const result = await signNativeSession(
+      { method: 'POST', path: '/x', body: { a: 1 } },
+      credentials,
+      {
+        format: 'legacy',
         mode: 'miniapp',
         ua: MINIAPP_SIGN_UA,
         timestamp: FIXED_TIMESTAMP,
@@ -237,6 +402,7 @@ describe('signNativeSession / createNativeSessionSigner', () => {
       nonce: FIXED_NONCE,
       keyId: 'kid-1',
       mode: 'miniapp',
+      format: 'legacy',
     })
     expect(result.headers).toEqual({
       'X-Sign-Mode': 'miniapp',
@@ -260,7 +426,6 @@ describe('signNativeSession / createNativeSessionSigner', () => {
     let tick = 0
     const signer = createNativeSessionSigner({
       keyProvider,
-      mode: 'native',
       now: () => FIXED_TIMESTAMP + tick,
       nonce: () => FIXED_NONCE,
     })
@@ -276,16 +441,71 @@ describe('signNativeSession / createNativeSessionSigner', () => {
     expect(first.signature).not.toBe(second.signature)
     expect(first.timestamp).toBe(FIXED_TIMESTAMP)
     expect(second.timestamp).toBe(FIXED_TIMESTAMP + 1)
-    expect(first.headers['X-Sign-Key-Id']).toBe('kid-1')
-    expect(second.headers['X-Sign-Key-Id']).toBe('kid-2')
-    // 头与明细同源
-    expect(first.headers['X-Sign']).toBe(first.signature)
-    expect(second.headers['X-Sign']).toBe(second.signature)
+    // kid 折叠进 X-Sign：每笔按自己的 kid 组信封，不再有独立的 X-Sign-Key-Id 头
+    expect(first.headers).toEqual({
+      'X-Sign': envelope('kid-1', first.signature),
+      'X-Nonce': FIXED_NONCE,
+      'X-Timestamp': String(FIXED_TIMESTAMP),
+    })
+    expect(second.headers).toEqual({
+      'X-Sign': envelope('kid-2', second.signature),
+      'X-Nonce': FIXED_NONCE,
+      'X-Timestamp': String(FIXED_TIMESTAMP + 1),
+    })
+    expect(first.headers).not.toHaveProperty('X-Sign-Key-Id')
+    expect(second.headers).not.toHaveProperty('X-Sign-Key-Id')
     // 每笔 payload 按自己的 timestamp 重算（第二笔不能复用第一笔 raw）
     expect(second.raw).toContain(`timestamp=${FIXED_TIMESTAMP + 1}`)
   })
 
+  it('createNativeSessionSigner({ format: legacy }) 输出旧五头', async () => {
+    const signer = createNativeSessionSigner({
+      keyProvider: () => credentials,
+      format: 'legacy',
+      mode: 'miniapp',
+      now: () => FIXED_TIMESTAMP,
+      nonce: () => FIXED_NONCE,
+    })
+
+    const result = await signer.signDetailed({ method: 'GET', path: '/a' })
+    expect(result.format).toBe('legacy')
+    expect(result.headers).toEqual({
+      'X-Sign-Mode': 'miniapp',
+      'X-Sign-Key-Id': 'kid-1',
+      'X-Sign': result.signature,
+      'X-Nonce': FIXED_NONCE,
+      'X-Timestamp': String(FIXED_TIMESTAMP),
+    })
+  })
+
   it('sign() 只返回 headers；可注入自定义 signer（算法端口）', async () => {
+    const seen: Array<{ raw: string; key: string }> = []
+    const signer = createNativeSessionSigner({
+      keyProvider: () => credentials,
+      now: () => FIXED_TIMESTAMP,
+      nonce: () => FIXED_NONCE,
+      signer: (raw, key) => {
+        seen.push({ raw, key })
+        return '9'.repeat(64)
+      },
+    })
+
+    const headers = await signer.sign({ method: 'GET', path: '/a' })
+    expect(seen).toEqual([
+      {
+        raw: buildNativeSignRaw({ method: 'GET', path: '/a' }, FIXED_TIMESTAMP, FIXED_NONCE),
+        key: credentials.signKey,
+      },
+    ])
+    expect(headers).toEqual({
+      'X-Sign': envelope('kid-1', '9'.repeat(64)),
+      'X-Nonce': FIXED_NONCE,
+      'X-Timestamp': String(FIXED_TIMESTAMP),
+    })
+    expect(headers).not.toHaveProperty('X-Sign-Mode')
+  })
+
+  it('自定义 signer 产出非 64 hex → RangeError（v1 只承载 HMAC-SHA256 hex）', async () => {
     const signer = createNativeSessionSigner({
       keyProvider: () => credentials,
       now: () => FIXED_TIMESTAMP,
@@ -293,10 +513,6 @@ describe('signNativeSession / createNativeSessionSigner', () => {
       signer: (raw, key) => `custom:${raw.length}:${key.length}`,
     })
 
-    const headers = await signer.sign({ method: 'GET', path: '/a' })
-    expect(headers['X-Sign']).toBe(
-      `custom:${buildNativeSignRaw({ method: 'GET', path: '/a' }, FIXED_TIMESTAMP, FIXED_NONCE).length}:64`,
-    )
-    expect(headers['X-Sign-Mode']).toBe('native')
+    await expect(signer.sign({ method: 'GET', path: '/a' })).rejects.toBeInstanceOf(RangeError)
   })
 })

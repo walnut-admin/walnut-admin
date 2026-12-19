@@ -31,13 +31,22 @@ export {
 
 export {
   buildNativeSignHeaders,
+  buildNativeSignHeadersLegacy,
+  buildNativeSignHeadersLegacySync,
   buildNativeSignHeadersSync,
   buildNativeSignRaw,
   createNativeSessionSigner,
+  formatNativeSignHeaderValue,
+  isNativeSignV1Value,
   MINIAPP_SIGN_MODE_VALUE,
+  NATIVE_SIGN_FORMAT_VERSION,
+  NATIVE_SIGN_HMAC_PATTERN,
   NATIVE_SIGN_KEY_ID_HEADER,
+  NATIVE_SIGN_KID_PATTERN,
   NATIVE_SIGN_MODE_HEADER,
   NATIVE_SIGN_MODE_VALUE,
+  NATIVE_SIGN_V1_PREFIX,
+  parseNativeSignHeaderValue,
   signNativeSession,
 } from './native-session'
 
@@ -47,7 +56,13 @@ export type {
   NativeSessionSigner,
   NativeSessionSignerOptions,
   NativeSessionSignOptions,
+  NativeSignEnvelope,
+  NativeSignHeaderFormat,
+  NativeSignHeaderInvalidReason,
+  NativeSignHeaderParseResult,
   NativeSignHeaders,
+  NativeSignHeadersLegacy,
+  NativeSignLegacyHeader,
   NativeSignMode,
   NativeSignResult,
 } from './native-session'

@@ -16,6 +16,10 @@ export default defineWalnutVitestConfig({
     alias: {
       // 本包在目录组容器内（`packages/platform-any/sdk/sign`），依赖仍是 platform-any 下一级。
       '@walnut/utils/sign-raw': resolve(import.meta.dirname, '../../utils-core/src/sign-raw.ts'),
+      '@walnut/utils/sign-header': resolve(
+        import.meta.dirname,
+        '../../utils-core/src/sign-header.ts',
+      ),
       '@walnut/contract/http': resolve(import.meta.dirname, '../../contract/src/http.ts'),
     },
   },

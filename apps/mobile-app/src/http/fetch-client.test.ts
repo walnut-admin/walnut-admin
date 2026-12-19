@@ -137,11 +137,14 @@ describe('fetch-client：单载体固定头与无 cookie', () => {
     expect(headerOf(signKeyCall, 'X-Sign')).toBeUndefined()
     expect(headerOf(signKeyCall, 'Authorization')).toMatch(/^Bearer /)
 
-    expect(headerOf(businessCall, 'X-Sign-Mode')).toBe('native')
-    expect(headerOf(businessCall, 'X-Sign-Key-Id')).toBe('kid-1')
+    // 新格式默认最小三头：Mode / KeyId 不再发送（kid 折叠进 X-Sign 信封）
+    expect(headerOf(businessCall, 'X-Sign-Mode')).toBeUndefined()
+    expect(headerOf(businessCall, 'X-Sign-Key-Id')).toBeUndefined()
     expect(headerOf(businessCall, 'X-Nonce')).toBe(FIXED_NONCE)
     expect(headerOf(businessCall, 'X-Timestamp')).toBe(String(TEST_NOW))
-    expect(headerOf(businessCall, 'X-Sign')).toBe(expectedSign(businessCall, MINIAPP_SIGN_UA))
+    expect(headerOf(businessCall, 'X-Sign')).toBe(
+      `v1.kid-1.${expectedSign(businessCall, MINIAPP_SIGN_UA)}`,
+    )
 
     expect(store.getSignCredentials()?.signKeyId).toBe('kid-1')
   })
@@ -417,8 +420,8 @@ describe('fetch-client：body RT 与刷新', () => {
   })
 })
 
-describe('fetch-client：x-refresh-token（MFA verify / AuthRefreshEntryGuard 入口闸）', () => {
-  it('第二因子验证三端点与 refresh/signout 带 RT jti；普通请求与状态查询不带', async () => {
+describe('fetch-client：x-refresh-token（仅 MFA verify / AuthRefreshEntryGuard 入口闸）', () => {
+  it('第二因子验证三端点带 RT jti（header）；refresh/signout 只走 body；普通请求与状态查询不带', async () => {
     const { store } = createTestStore({
       realm: 'admin',
       withSession: true,
@@ -455,8 +458,15 @@ describe('fetch-client：x-refresh-token（MFA verify / AuthRefreshEntryGuard �
     expect(rtHeader(AuthRoutes.MFA_VERIFY)).toBe('rt-jti-1')
     expect(rtHeader(SystemEndpointRoutes.USER_MFA_TOTP_VERIFY)).toBe('rt-jti-1')
     expect(rtHeader(SystemEndpointRoutes.USER_MFA_WEBAUTHN_AUTHENTICATE_VERIFY)).toBe('rt-jti-1')
-    expect(rtHeader(AuthRoutes.REFRESH)).toBe('rt-jti-1')
-    expect(rtHeader(AuthRoutes.SIGNOUT)).toBe('rt-jti-1')
+    // refresh / signout 的 RT 只在 body，不再重复发 header（服务端 cookie → header → body 回落）
+    expect(rtHeader(AuthRoutes.REFRESH)).toBeUndefined()
+    expect(rtHeader(AuthRoutes.SIGNOUT)).toBeUndefined()
+    expect(bodyOf(calls.find((call) => call.url.endsWith(AuthRoutes.REFRESH))!)).toEqual({
+      refreshToken: 'rt-jti-1',
+    })
+    expect(bodyOf(calls.find((call) => call.url.endsWith(AuthRoutes.SIGNOUT))!)).toEqual({
+      refreshToken: 'rt-jti-1',
+    })
 
     // MFA verify 的 body 不变（RT 在 header，不在 body）。
     expect(bodyOf(calls.find((call) => call.url.endsWith(AuthRoutes.MFA_VERIFY))!)).toEqual({
@@ -577,8 +587,12 @@ describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
 
     expect(keyIssues).toBe(2)
     const businessCallList = calls.filter((call) => call.url.endsWith('/system/user/me'))
-    expect(headerOf(businessCallList[0]!, 'X-Sign-Key-Id')).toBe('kid-1')
-    expect(headerOf(businessCallList[1]!, 'X-Sign-Key-Id')).toBe('kid-2')
+    expect(headerOf(businessCallList[0]!, 'X-Sign')).toMatch(/^v1\.kid-1\.[0-9a-f]{64}$/)
+    expect(headerOf(businessCallList[1]!, 'X-Sign')).toMatch(/^v1\.kid-2\.[0-9a-f]{64}$/)
+    expect(headerOf(businessCallList[0]!, 'X-Sign-Key-Id')).toBeUndefined()
+    expect(headerOf(businessCallList[1]!, 'X-Sign-Key-Id')).toBeUndefined()
+    expect(headerOf(businessCallList[0]!, 'X-Sign-Mode')).toBeUndefined()
+    expect(headerOf(businessCallList[1]!, 'X-Sign-Mode')).toBeUndefined()
     expect(store.getSignCredentials()?.signKeyId).toBe('kid-2')
   })
 

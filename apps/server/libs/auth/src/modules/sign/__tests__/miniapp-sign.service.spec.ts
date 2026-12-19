@@ -190,6 +190,72 @@ describe('miniAppSignService.verify', () => {
       }),
     ).resolves.toBe(false)
   })
+
+  it('kid / signature 格式非法 → false 且不查缓存（防 Redis key 拼接歧义 / 非 hex 签名）', async () => {
+    const { service, cache } = makeService()
+    const issued = await issue(service)
+    const raw = 'GET|/x||timestamp=1|nonce=abc|ua=walnut-miniapp'
+    const validSignature = createHmac('sha256', SESSION_HASH.toString('hex'))
+      .update(raw, 'utf8')
+      .digest('hex')
+    cache.get.mockClear()
+
+    const base = {
+      raw,
+      userId: USER_ID,
+      deviceId: DEVICE_ID,
+      sessionId: SESSION_ID,
+    }
+
+    for (const signKeyId of [
+      '',
+      'bad.kid',
+      'bad kid',
+      'kid\r\nX-Evil: 1',
+      'a'.repeat(65),
+      '密钥',
+    ]) {
+      await expect(service.verify({ ...base, signKeyId, signature: validSignature })).resolves.toBe(
+        false,
+      )
+    }
+
+    for (const signature of [
+      '',
+      'not-hex',
+      'a'.repeat(63),
+      'a'.repeat(65),
+      `${validSignature}.extra`,
+      'g'.repeat(64),
+    ]) {
+      await expect(
+        service.verify({ ...base, signKeyId: issued.signKeyId, signature }),
+      ).resolves.toBe(false)
+    }
+
+    expect(cache.get).not.toHaveBeenCalled()
+  })
+
+  it('signature 大小写 hex 均按同一字节比对（旧客户端 / 迁移容忍）', async () => {
+    const { service } = makeService()
+    const issued = await issue(service)
+    const raw = 'GET|/x||timestamp=1|nonce=abc|ua=walnut-miniapp'
+    const signature = createHmac('sha256', SESSION_HASH.toString('hex'))
+      .update(raw, 'utf8')
+      .digest('hex')
+      .toUpperCase()
+
+    await expect(
+      service.verify({
+        signKeyId: issued.signKeyId,
+        signature,
+        raw,
+        userId: USER_ID,
+        deviceId: DEVICE_ID,
+        sessionId: SESSION_ID,
+      }),
+    ).resolves.toBe(true)
+  })
 })
 
 describe('miniAppSignService.revokeForSession', () => {

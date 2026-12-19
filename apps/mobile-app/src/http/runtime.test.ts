@@ -49,11 +49,20 @@ function header(headers: HeaderBag, name: string): string {
 }
 
 function verifyNativeSignature(req: RuntimeRequest): boolean {
-  if (header(req.headers, 'x-sign-mode') !== 'native') return false
+  // Round 3 新格式：默认只发 X-Sign（v1.<kid>.<hmac>）/ X-Nonce / X-Timestamp；
+  // Mode 与 KeyId 两个旧头必须缺席，否则本地校验器直接拒绝。
+  if (header(req.headers, 'x-sign-mode') !== '' || header(req.headers, 'x-sign-key-id') !== '') {
+    return false
+  }
   const timestamp = header(req.headers, 'x-timestamp')
   const nonce = header(req.headers, 'x-nonce')
-  const signature = header(req.headers, 'x-sign')
-  const signKeyId = header(req.headers, 'x-sign-key-id')
+  const signHeader = header(req.headers, 'x-sign')
+  if (!signHeader.startsWith('v1.')) return false
+  const rest = signHeader.slice('v1.'.length)
+  const separator = rest.indexOf('.')
+  if (separator === -1) return false
+  const signKeyId = rest.slice(0, separator)
+  const signature = rest.slice(separator + 1)
 
   if (signKeyId !== 'runtime-kid' || timestamp === '' || nonce === '' || signature === '') {
     return false
@@ -302,7 +311,9 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     expect(me).toEqual({ id: 'u1', userName: 'runtime-user' })
 
     const meCall = requests.find((request) => request.url === '/w/v1/system/user/me')!
-    expect(header(meCall.headers, 'x-sign-mode')).toBe('native')
+    expect(header(meCall.headers, 'x-sign-mode')).toBe('')
+    expect(header(meCall.headers, 'x-sign-key-id')).toBe('')
+    expect(header(meCall.headers, 'x-sign')).toMatch(/^v1\.runtime-kid\.[0-9a-f]{64}$/)
     expect(header(meCall.headers, 'x-client-type')).toBe('mobile-app')
     expect(header(meCall.headers, 'cookie')).toBe('')
 
@@ -314,6 +325,7 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     const refreshCall = requests.find((request) => request.url === '/w/v1/auth/refresh')!
     expect(refreshCall.body).toEqual({ refreshToken: 'rt-login-admin' })
     expect(refreshCall.url).not.toContain('rt-login-admin')
+    expect(header(refreshCall.headers, 'x-refresh-token')).toBe('')
 
     await client.signout()
     expect(store.getSession()).toBeNull()
@@ -322,6 +334,7 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
       refreshToken: 'rt-rotated-from-rt-login-admin',
     })
     expect(signoutCall.url).not.toContain('rt-rotated-from-rt-login-admin')
+    expect(header(signoutCall.headers, 'x-refresh-token')).toBe('')
   })
 
   it('app realm：OTP 登录固定 mobile-app 端，MFA 自助端点可用，body RT 刷新可用', async () => {
@@ -399,7 +412,9 @@ describe('runtime：真实 fetch + 本地 HTTP server（无真实后端）', () 
     )!
     expect(header(verifyCall.headers, 'x-refresh-token')).toBe('rt-login-admin')
     expect(header(verifyCall.headers, 'cookie')).toBe('')
-    expect(header(verifyCall.headers, 'x-sign-mode')).toBe('native')
+    expect(header(verifyCall.headers, 'x-sign-mode')).toBe('')
+    expect(header(verifyCall.headers, 'x-sign-key-id')).toBe('')
+    expect(header(verifyCall.headers, 'x-sign')).toMatch(/^v1\.runtime-kid\.[0-9a-f]{64}$/)
     expect(verifyCall.body).toEqual({ code: '123456', trusted: true })
 
     // 验证失败（40115）：保留会话，留在 MFA 步骤重试。

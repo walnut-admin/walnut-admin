@@ -14,7 +14,7 @@ import {
 } from './sign'
 
 describe('原生签名头名（与 CORS allowHeader 同一真源）', () => {
-  it('签名头 X-Sign-Mode / X-Sign-Key-Id 取自 @walnut/contract RequestHeaders', () => {
+  it('旧头名常量 X-Sign-Mode / X-Sign-Key-Id 仍取自 @walnut/contract RequestHeaders（仅为兼容导出 / CORS 保留）', () => {
     expect(NATIVE_SIGN_MODE_HEADER).toBe(RequestHeaders.SIGN_MODE)
     expect(NATIVE_SIGN_KEY_ID_HEADER).toBe(RequestHeaders.SIGN_KEY_ID)
     expect(NATIVE_SIGN_MODE_HEADER).toBe('X-Sign-Mode')
@@ -93,7 +93,7 @@ describe('buildNativeSignRaw', () => {
 })
 
 describe('buildNativeSignHeaders', () => {
-  it('输出 native 模式头，签名与服务端同一 raw/HMAC 口径', async () => {
+  it('默认只输出最小三头：X-Sign: v1.<kid>.<hmac> / X-Nonce / X-Timestamp', async () => {
     const signKey = 'c'.repeat(64)
     const nonce = 'd'.repeat(32)
     const timestamp = 1_760_000_000_000
@@ -117,13 +117,16 @@ describe('buildNativeSignHeaders', () => {
       ua: MINIAPP_SIGN_UA,
     })
 
-    expect(headers).toMatchObject({
-      [NATIVE_SIGN_MODE_HEADER]: NATIVE_SIGN_MODE_VALUE,
-      'X-Sign-Key-Id': 'kid-1',
+    expect(headers).toEqual({
+      'X-Sign': `v1.kid-1.${createHmac('sha256', signKey).update(raw, 'utf8').digest('hex')}`,
       'X-Nonce': nonce,
       'X-Timestamp': String(timestamp),
-      'X-Sign': createHmac('sha256', signKey).update(raw, 'utf8').digest('hex'),
     })
+    expect(Object.keys(headers).sort()).toEqual(['X-Nonce', 'X-Sign', 'X-Timestamp'])
+    expect(headers).not.toHaveProperty(NATIVE_SIGN_MODE_HEADER)
+    expect(headers).not.toHaveProperty('X-Sign-Key-Id')
+    // 旧常量仍导出（兼容旧调用方 / CORS 常量保留），但默认头不再使用。
+    expect(NATIVE_SIGN_MODE_VALUE).toBe('native')
   })
 
   it('签名：WebCrypto 与纯 JS 结果一致', async () => {

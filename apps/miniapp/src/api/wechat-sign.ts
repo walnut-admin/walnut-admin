@@ -19,14 +19,15 @@ import { getSignCredentials, setSignCredentials } from './auth-token'
  * 小程序签名通道（D-MP-4）：per-session signKey + HMAC-SHA256。
  * 签名原语已收口到 `@walnut/sign-sdk`（与 mobile-app 同一份 raw / nonce / HMAC / 头）；本文件只保留
  * 小程序侧密钥编排：ensureSignKey 单飞签发、加密存储、40122 能力拒绝包装错误。
- * 头：X-Sign-Mode: miniapp（服务端 native 兼容别名）/ X-Sign-Key-Id / X-Sign / X-Nonce / X-Timestamp。
+ * 默认最小三头：`X-Sign: v1.<kid>.<hmac>`（kid = signKeyId）/ X-Nonce / X-Timestamp；
+ * 不再发送 X-Sign-Mode / X-Sign-Key-Id（两常量仍导出，仅兼容旧调用方 / CORS 常量保留）。
  * 本模块不 import axios-client（防循环依赖）；path 用业务路由（不含 /api/v1），与服务端剥离前缀后口径一致。
  */
 
 /** 服务端 `AuthMiniAppSignKeyResponseDTO`（`POST /security/sign/miniapp/key`）。 */
 export type MiniAppSignKeyResponse = components['schemas']['AuthMiniAppSignKeyResponseDTO']
 
-/** native 签名分支要求的固定头名（guard 按小写读取，HTTP 头本身大小写不敏感）。 */
+/** 旧版 native 头名常量（兼容导出；默认 v1 不再发送 X-Sign-Mode / X-Sign-Key-Id）。 */
 export const MINIAPP_SIGN_MODE_HEADER = SDK_SIGN_MODE_HEADER
 export const MINIAPP_SIGN_KEY_ID_HEADER = SDK_SIGN_KEY_ID_HEADER
 export const MINIAPP_SIGN_MODE_VALUE = SDK_SIGN_MODE_VALUE
@@ -96,8 +97,6 @@ export function buildMiniAppSignHeaders(input: BuildSignHeadersInput): MiniAppSi
     signKey: input.signKey,
     signKeyId: input.signKeyId,
     ua: MINIAPP_SIGN_UA,
-    // 保持小程序既有头值 `miniapp`（服务端 native 通道的兼容别名）。
-    mode: MINIAPP_SIGN_MODE_VALUE,
     timestamp: input.timestamp,
     nonce: input.nonce,
   })

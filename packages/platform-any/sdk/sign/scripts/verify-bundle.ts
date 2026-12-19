@@ -55,6 +55,7 @@ interface NativeResult {
   nonce: string
   keyId: string
   mode: string
+  format?: string
   raw: string
   signature: string
   headers: Record<string, string>
@@ -73,6 +74,10 @@ interface SdkShape {
   buildNativeSignRaw: (request: unknown, timestamp: number, nonce: string, ua?: string) => string
   buildNativeSignHeaders: (input: unknown) => Promise<Record<string, string>>
   buildNativeSignHeadersSync: (input: unknown) => Record<string, string>
+  buildNativeSignHeadersLegacy?: (input: unknown) => Promise<Record<string, string>>
+  buildNativeSignHeadersLegacySync?: (input: unknown) => Record<string, string>
+  formatNativeSignHeaderValue?: (input: { kid: string; hmac: string }) => string
+  parseNativeSignHeaderValue?: (value: string) => { format: string }
   signNativeSession: (
     request: unknown,
     credentials: unknown,
@@ -138,10 +143,18 @@ function dualKey(): Buffer {
   )
 }
 
+const NATIVE_HMAC = hmac(REQUEST_RAW, SIGN_KEY)
+/** 默认 v1：只发 X-Sign（`v1.<kid>.<hmac>`）/ X-Nonce / X-Timestamp。 */
 const expectedNativeHeaders = {
+  'X-Sign': `v1.${SIGN_KEY_ID}.${NATIVE_HMAC}`,
+  'X-Nonce': NONCE,
+  'X-Timestamp': String(TIMESTAMP),
+}
+/** 旧五头（仅 legacy 构造器 / 旧客户端兼容窗口）。 */
+const expectedLegacyNativeHeaders = {
   'X-Sign-Mode': 'native',
   'X-Sign-Key-Id': SIGN_KEY_ID,
-  'X-Sign': hmac(REQUEST_RAW, SIGN_KEY),
+  'X-Sign': NATIVE_HMAC,
   'X-Nonce': NONCE,
   'X-Timestamp': String(TIMESTAMP),
 }
@@ -351,10 +364,34 @@ async function main(): Promise<void> {
       impl.buildNativeSignHeadersSync(nativeInput),
       expectedNativeHeaders,
     )
-    sameHeaders(`${label} native mode=miniapp`, await impl.buildNativeSignHeaders(miniappInput), {
-      ...expectedNativeHeaders,
-      'X-Sign-Mode': 'miniapp',
-    })
+    // v1 默认头与旧 mode 入参无关：传 miniapp 仍是同一套最小三头（不发 X-Sign-Mode）。
+    sameHeaders(
+      `${label} native mode=miniapp（v1 忽略 mode）`,
+      await impl.buildNativeSignHeaders(miniappInput),
+      expectedNativeHeaders,
+    )
+    // 旧五头构造器仍可显式产出（兼容窗口 / 迁移测试）。
+    sameHeaders(
+      `${label} legacy async`,
+      await impl.buildNativeSignHeadersLegacy?.(nativeInput),
+      expectedLegacyNativeHeaders,
+    )
+    sameHeaders(
+      `${label} legacy sync`,
+      impl.buildNativeSignHeadersLegacySync?.(nativeInput),
+      expectedLegacyNativeHeaders,
+    )
+    check(
+      impl.formatNativeSignHeaderValue?.({
+        kid: SIGN_KEY_ID,
+        hmac: NATIVE_HMAC,
+      }) === expectedNativeHeaders['X-Sign'],
+      `${label} formatNativeSignHeaderValue 与 v1 向量一致`,
+    )
+    check(
+      impl.parseNativeSignHeaderValue?.(expectedNativeHeaders['X-Sign'])?.format === 'v1',
+      `${label} parseNativeSignHeaderValue 识别 v1 信封`,
+    )
     sameHeaders(
       `${label} browser single-factor`,
       await impl.buildBrowserSignHeaders(
@@ -379,10 +416,30 @@ async function main(): Promise<void> {
       toRealm({ ua: NATIVE_UA, timestamp: TIMESTAMP, nonce: NONCE }),
     )
     check(result.raw === REQUEST_RAW, `${label} signNativeSession raw 与参考一致`)
+    check(result.signature === NATIVE_HMAC, `${label} signNativeSession signature 与参考一致`)
     check(
-      result.signature === expectedNativeHeaders['X-Sign'],
-      `${label} signNativeSession signature 与参考一致`,
+      result.headers['X-Sign'] === expectedNativeHeaders['X-Sign'],
+      `${label} signNativeSession 默认 v1 信封与参考一致`,
     )
+    const legacyResult = await impl.signNativeSession(
+      request,
+      toRealm({ signKey: SIGN_KEY, signKeyId: SIGN_KEY_ID }),
+      toRealm({
+        format: 'legacy',
+        mode: 'miniapp',
+        ua: NATIVE_UA,
+        timestamp: TIMESTAMP,
+        nonce: NONCE,
+      }),
+    )
+    check(
+      legacyResult.signature === NATIVE_HMAC && legacyResult.format === 'legacy',
+      `${label} signNativeSession legacy 仍为裸 hmac 且 format=legacy`,
+    )
+    sameHeaders(`${label} signNativeSession legacy`, legacyResult.headers, {
+      ...expectedLegacyNativeHeaders,
+      'X-Sign-Mode': 'miniapp',
+    })
     check(
       impl.buildNativeSignRaw(request, TIMESTAMP, NONCE) === REQUEST_RAW,
       `${label} buildNativeSignRaw 与参考一致`,
@@ -396,6 +453,10 @@ async function main(): Promise<void> {
     'buildNativeSignRaw',
     'buildNativeSignHeaders',
     'buildNativeSignHeadersSync',
+    'buildNativeSignHeadersLegacy',
+    'buildNativeSignHeadersLegacySync',
+    'formatNativeSignHeaderValue',
+    'parseNativeSignHeaderValue',
     'signNativeSession',
     'createNativeSessionSigner',
     'signBrowserSession',
@@ -419,8 +480,10 @@ async function main(): Promise<void> {
   )
   check(!minText.includes('walnut-admin-api-sign-v1'), '混淆产物不再以明文包含 HKDF info 常量')
   check(
-    !minText.includes('toNativeHeaders') && !minText.includes('toBrowserHeaders'),
-    '混淆产物不再保留内部函数名（toNativeHeaders/toBrowserHeaders）',
+    !minText.includes('toNativeHeaders') &&
+      !minText.includes('toLegacyNativeHeaders') &&
+      !minText.includes('toBrowserHeaders'),
+    '混淆产物不再保留内部函数名（toNativeHeaders/toLegacyNativeHeaders/toBrowserHeaders）',
   )
   check(
     minText !== iifeText && minText.length !== iifeText.length,
