@@ -16,7 +16,10 @@
 > Web Locks、Android Keystore / SecureStore、小程序存储、OWASP / MASVS / MSTG、混合信封 / HPKE 等），工程落点为
 > [存储 / 加密 / 密钥 SDK 计划](../plans/storage-crypto-sdk-plan.md)；Round4 已按该调研落地 crypto / storage / auth 三包（见 [ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)）。
 > 同日新增 [Electron 体积与运行时选型调研](./electron-size-and-runtime-research-2026-12-19.md) 与
-> [移动端一号码与指纹调研](./mobile-number-auth-and-biometric-research-2026-12-19.md)。本目录其余为历史 / 阶段语料，不按现状口径重写。
+> [移动端一号码与指纹调研](./mobile-number-auth-and-biometric-research-2026-12-19.md)。
+> 另新增 [请求签名与反爬行业调研（2026-12-19）](./request-signing-and-anti-abuse-research-2026-12-19.md)（TikTok / 抖音、淘宝 / 京东 / 小红书、
+> 海外大厂 / Bot Management / 设备证明 / DPoP / RFC 9421 等），工程落点为 [请求签名加固与 Sign v2 简化目标计划](../plans/request-signing-hardening-plan.md)
+> 与 [ADR 0054](../adr/0054-request-signing-hardening-v2-and-device-proof.md)（Proposed，仅方案）。本目录其余为历史 / 阶段语料，不按现状口径重写。
 
 ## 概述
 
@@ -55,6 +58,7 @@
 | [存储 / 加密 / 密钥 SDK 行业调研（2026-12-19）](./storage-crypto-sdk-research.md)                                    | WebCrypto / non-extractable / IndexedDB / Web Locks、Android Keystore / Capacitor / SecureStore、小程序存储与随机数、TLS / 混合信封 / HPKE / pinning / 后量子、密钥轮换与记录格式、OWASP / MASVS / MSTG 依据；结论：四包 + 业务层、加密机制 vs 策略两层、密钥 L1/L2 两层、40119 不进 crypto、Android 保留原生、小程序首轮不做 RSA、先调研后实施（对应[计划](../plans/storage-crypto-sdk-plan.md)） |
 | [Electron 体积与运行时选型调研（2026-12-19）](./electron-size-and-runtime-research-2026-12-19.md)                    | Electron 45 / 46 支持线、本机应用体积对照（本仓已属精简档：约 309 MiB 壳 / 111 MiB NSIS）、可省项（Brotli 约 9.5 MiB 上限）、Tauri / WebView2 离线成本与重写量；结论：保持 Electron、升 45.8.2、不为体积升 46、不启动 Tauri 迁移（对应[桌面端路线图](../roadmap/desktop.md)）                                                                                                                      |
 | [移动端一号码与指纹调研（2026-12-19）](./mobile-number-auth-and-biometric-research-2026-12-19.md)                    | 本机号码一键登录只能走运营商号码认证（阿里云 PNVS + 真实 SIM / 移动数据 + 正式签名，AVD 不可测；本仓未做、需外部）；指纹解锁 = androidx.biometric + AndroidKeyStore auth-per-use AES 解封本机令牌（L1 App 锁，已实现并 AVD 实测；AT/RT 留在 WalnutSecureStorage；真机 / OEM 未验证）（对应[移动端路线图](../roadmap/mobile-app.md)）                                                               |
+| [请求签名与反爬行业调研（2026-12-19）](./request-signing-and-anti-abuse-research-2026-12-19.md)                      | TikTok / 抖音多签名层、淘宝 / 京东 / 小红书、海外大厂 Bot Management 与设备证明（Play Integrity / App Attest）、DPoP / RFC 9421 / mTLS；结论：分层加固 + 服务端风险 + 可选第三方，**不 1:1 复刻白盒 / VM**；80% 简化目标见 [计划](../plans/request-signing-hardening-plan.md) / [ADR 0054](../adr/0054-request-signing-hardening-v2-and-device-proof.md)（Proposed，仅方案）                       |
 | [Auth 权限模块架构与加固行业调研（2026-12-15）](./auth-module-architecture-research-2026-12-15.md)                   | PEP/PDP/PIP、RBAC/ABAC/ReBAC、policy-as-code、RLS、JWT BCP/DPoP/mTLS/RT 轮换、OPAQUE/passkeys/MFA/恢复与 OTP 滥用、Redis 限流/审计/指标基数、NestJS 模块/事务/真实链测试与 Walnut 对账                                                                                                                                                                                                             |
 | [Auth 策略引擎与策略中心调研评估（2026-12-16）](./auth-policy-engine-research-2026-12-16.md)                         | 本仓策略 / 配置层盘点、OPA / Cedar / Cerbos / Casbin / OpenFGA / SpiceDB / Oso / AuthZEN 对照、内部有类型策略中心分阶段建议与外部 PDP 触发条件（决策见 ADR 0045）                                                                                                                                                                                                                                  |
 | [客户端「记住我」与口令留存行业调研评估（2026-12-16）](./auth-remember-me-credential-storage-research-2026-12-16.md) | 记住我的语义拆解、应用内保存口令的风险边界、浏览器密码管理器 / 持久会话 / passkey / OPAQUE 对照与分层建议（所有者 2026-12-16 决定保留既有加密保存口令、所有用户一致并接受残余风险，见决策 O-10；调研推荐保留）                                                                                                                                                                                     |

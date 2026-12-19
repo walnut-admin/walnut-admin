@@ -8,6 +8,17 @@
 >
 > 旧装 RSA 迁移 / 旧 PEM 双读已按用户口径（开发阶段不考虑旧装）**整体删除**：admin 只剩新装 non-extractable 唯一路径，
 > 详见 [§6](#_6-去-rsa-旧装legacyround5-变更) 与 [ADR 0053](../adr/0053-client-sdk-four-packages-and-session-key-policies.md)。
+>
+> **2026-12-19 Round6 追记（正文 §4/§5 的 R1/R2 等时点口径以此为准）**：R1 已落地（`2d0f8b16`：三个握手 / 公钥端点收窄
+> admin-web / admin-desktop；非 AuthFlow Public 声明端 enforce）；**R2 PoP 已合并**（`8a158302`：`POST /security/sign/challenge` →
+> `/security/sign/initial`，首次登记与 `force` 覆盖都要新私钥 PoP，challenge 120s / `GETDEL` 一次性；`challenge` / `initial` / `aes-key`
+> 的 deviceId 只认签名 `DEVICE_ID` cookie；`/system/device/initial` 对 header 复用者不再签 cookie）。PoP-A **不防**持签名 cookie + 自有 keypair
+> 的 force 覆盖（B 类旧钥 proof / 设备绑定未做）；R3 native `signKey` 交付差异、R4 加密响应仍 Web / Desktop-only 未变。
+> `sessionDataKey` 由 `sessionExportKey` 更名（`82c4c38f` / `c9bbdb39`；server-visible per-session 加密 key，不参与签名）。
+> **native browser-only（`feat/native-browser-sign6`）仍在途、未合并** —— 本页正文「native `signKey` 通道」仍是当前 main 的运行事实，
+> 待该分支合并后再统一更新。后续签名 v2 / 一次性 ticket / 响应签名 / 设备证明方向见
+> [请求签名加固与 Sign v2 简化目标计划](../plans/request-signing-hardening-plan.md) 与 [ADR 0054（Proposed）](../adr/0054-request-signing-hardening-v2-and-device-proof.md)
+> （仅方案，未实施）。
 
 ## 1. 四端通道总表
 

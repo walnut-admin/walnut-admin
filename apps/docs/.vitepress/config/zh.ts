@@ -520,6 +520,10 @@ const sidebar: DefaultTheme.Sidebar = {
           text: '0053 客户端 SDK 四包与会话 / 密钥策略',
           link: '/content/adr/0053-client-sdk-four-packages-and-session-key-policies',
         },
+        {
+          text: '0054 请求签名 v2 与设备证明方向',
+          link: '/content/adr/0054-request-signing-hardening-v2-and-device-proof',
+        },
         { text: 'Zod vs class-validator 评估', link: '/content/adr/zod-evaluation' },
       ],
     },
@@ -677,6 +681,10 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '存储 / 加密 / 密钥 SDK 调研结论与实施计划',
           link: '/content/plans/storage-crypto-sdk-plan',
+        },
+        {
+          text: '请求签名加固与 Sign v2 简化目标计划（2026-12-19）',
+          link: '/content/plans/request-signing-hardening-plan',
         },
         {
           text: 'F-09 大文件清单与 @Optional 边界',
@@ -907,6 +915,10 @@ const sidebar: DefaultTheme.Sidebar = {
         {
           text: '移动端一号码与指纹调研（2026-12-19）',
           link: '/content/industry-research/mobile-number-auth-and-biometric-research-2026-12-19',
+        },
+        {
+          text: '请求签名与反爬行业调研（2026-12-19）',
+          link: '/content/industry-research/request-signing-and-anti-abuse-research-2026-12-19',
         },
       ],
     },
