@@ -54,7 +54,7 @@ function seedSession(accessToken = 'current-token') {
 }
 
 describe('miniapp 业务层策略（@walnut/request core + 端覆盖）', () => {
-  it('四端错误码矩阵：登录意图静默、5xx 分类、40100 终态（miniapp 无 override）', () => {
+  it('四端错误码矩阵：登录意图静默、5xx 分类、40100 三端对齐 business override', () => {
     for (const code of [
       Code.QR_TICKET_INVALID,
       Code.QR_TICKET_EXPIRED,
@@ -87,11 +87,12 @@ describe('miniapp 业务层策略（@walnut/request core + 端覆盖）', () => 
         MINIAPP_CODE_OVERRIDES,
       ),
     ).toMatchObject({ action: 'business', notify: 'auto' })
-    // 40100 在 miniapp 走 canonical 终态（清态 reLaunch 登录）；admin / mobile 才 override 成 business。
+    // 40100 三端对齐：miniapp 也 override 成 business（canonical 仍是 terminal）。
     expect(resolveCodePolicy(Code.UNAUTHORIZED, 'miniapp', MINIAPP_CODE_OVERRIDES)).toMatchObject({
-      action: 'terminal',
-      endReason: 'unauthenticated',
-      notify: 'never',
+      class: 'business',
+      action: 'business',
+      notify: 'auto',
+      source: 'override',
     })
   })
 
@@ -242,7 +243,7 @@ describe('miniapp business adapter：响应码 → 动作（新层默认启用�
     expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
   })
 
-  it('40100：canonical terminal 清态回登录（旧层同口径）', async () => {
+  it('40100：三端对齐 override 为 business（只抛错、不清态、不 reLaunch）', async () => {
     seedSession()
     const reLaunch = vi.fn()
     vi.stubGlobal('wx', { reLaunch })
@@ -254,12 +255,12 @@ describe('miniapp business adapter：响应码 → 动作（新层默认启用�
 
     expect(error).toMatchObject({
       code: Code.UNAUTHORIZED,
-      kind: 'session-terminal',
-      sessionEnded: true,
+      kind: 'business',
       message: 'unauthorized',
     })
-    expect(getAccessToken()).toBe('')
-    expect(reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
+    expect(getAccessToken()).toBe('current-token')
+    expect(getRefreshToken()).toBe('current-jti')
+    expect(reLaunch).not.toHaveBeenCalled()
   })
 
   it('40122：能力拒绝保留会话；错误归一带 capability（不 toast / 不重试）', async () => {
