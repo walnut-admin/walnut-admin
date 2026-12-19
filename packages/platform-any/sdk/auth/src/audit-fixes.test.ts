@@ -41,6 +41,7 @@ function makeClient(
     issueRefresh: (input: { refreshToken: string }) => Promise<Record<string, unknown>>
   },
   policy: Record<string, unknown> = {},
+  extra: Record<string, unknown> = {},
 ) {
   return createAuthClient({
     clientType: CLIENT,
@@ -48,6 +49,7 @@ function makeClient(
     refreshTransport: transport as never,
     clock: { now: () => NOW },
     policy: policy as never,
+    ...extra,
   })
 }
 
@@ -172,6 +174,10 @@ describe('a3 · 40102-rotate 宽限等待期间重新登录', () => {
         },
       },
       { retryRotateRace: true, rotateRetryDelayMs: 30 },
+      {
+        // 40102-rotate 判定已上移业务层（`@walnut/request/code-policy`）；单测显式注入匹配器。
+        isRotateRaceError: (error: unknown) => (error as { code?: number }).code === 40102,
+      },
     )
 
     const refreshing = client.refresh()
