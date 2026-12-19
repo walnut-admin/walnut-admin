@@ -14,7 +14,6 @@ import {
   CARRIER_REALM_CEILING,
   carrierSupportsCap,
   carrierSupportsCapability,
-  CLIENT_CAPABILITIES,
   getCarrierCapabilities,
   getDefaultAllowedLoginChannels,
   isChannelAllowedForRealm,
@@ -541,12 +540,15 @@ export function resolveObligationDecision(input: {
   }
 }
 
-/** Sign 通道模式：由载体能力声明决定（browser / session），默认拒绝未知端为 browser? */
+/**
+ * Sign 通道模式：Round6 起四端统一 browser-style，返回 `'anonymous'`（历史命名，即浏览器
+ * 分支：X-Sign 裸 hex + X-Timestamp + X-Nonce）。旧 native per-session signKey 的 `'session'`
+ * 已退役，本函数永不返回它 —— 保留联合类型只为读取端兼容与旧测试断言迁移。
+ */
 export function resolveSignChannelMode(
-  clientType: IWalnutAdminClientType,
+  _clientType: IWalnutAdminClientType,
 ): 'anonymous' | 'session' {
-  if (!isWalnutAdminClientType(clientType)) return 'anonymous'
-  return CLIENT_CAPABILITIES[clientType].sign === 'session' ? 'session' : 'anonymous'
+  return 'anonymous'
 }
 
 /**

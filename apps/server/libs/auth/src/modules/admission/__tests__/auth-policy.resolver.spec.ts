@@ -487,11 +487,11 @@ describe('resolver · MFA floor / visitor / require_mfa_setup / failure mode', (
 })
 
 describe('resolver · CAP / Sign / Device 义务与能力', () => {
-  it('签名通道按载体能力声明：浏览器 anonymous，原生 session', () => {
+  it('签名通道四端统一 browser-style（匿名/已登录同一 browser 分支；旧 session 不再返回）', () => {
     expect(resolveSignChannelMode(ClientType.ADMIN_WEB)).toBe('anonymous')
     expect(resolveSignChannelMode(ClientType.ADMIN_DESKTOP)).toBe('anonymous')
-    expect(resolveSignChannelMode(ClientType.MINIAPP)).toBe('session')
-    expect(resolveSignChannelMode(ClientType.MOBILE_APP)).toBe('session')
+    expect(resolveSignChannelMode(ClientType.MINIAPP)).toBe('anonymous')
+    expect(resolveSignChannelMode(ClientType.MOBILE_APP)).toBe('anonymous')
     expect(resolveSignChannelMode('bogus' as never)).toBe('anonymous')
   })
 

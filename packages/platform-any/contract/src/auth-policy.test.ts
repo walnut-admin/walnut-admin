@@ -8,6 +8,7 @@ import {
   ClientTypeList,
   getDefaultAllowedLoginChannels,
   isChannelAllowedOnCarrier,
+  isNativeCapability,
   LOGIN_CHANNEL_ALLOWED_REALMS,
   LOGIN_CHANNEL_POLICY,
   LoginChannel,
@@ -66,14 +67,14 @@ describe('cLIENT_CAPABILITIES / CARRIER_REALM_CEILING：载体能力与静态上
     expect(CLIENT_CAPABILITIES[ClientType.MINIAPP]).toMatchObject({
       refreshToken: 'body',
       capSolver: 'cap-wx',
-      sign: 'session',
+      sign: 'browser',
       opaqueClient: true,
       qrConfirmUi: true,
     })
     expect(CLIENT_CAPABILITIES[ClientType.MOBILE_APP]).toMatchObject({
       refreshToken: 'body',
       capSolver: 'cap-js',
-      sign: 'session',
+      sign: 'browser',
       opaqueClient: true,
     })
 
@@ -89,6 +90,18 @@ describe('cLIENT_CAPABILITIES / CARRIER_REALM_CEILING：载体能力与静态上
     expect(carrierSupportsCapability(ClientType.MINIAPP, 'qrConfirmUi')).toBe(true)
     expect(carrierSupportsCapability('bogus' as never, 'qrConfirmUi')).toBe(false)
     expect(carrierSupportsCapability('bogus' as never, 'opaqueClient')).toBe(false)
+  })
+
+  it('isNativeCapability：miniapp / mobile-app 为原生端（无 cookie jar）；admin 两端与未知端为 false', () => {
+    expect(isNativeCapability(ClientType.MINIAPP)).toBe(true)
+    expect(isNativeCapability(ClientType.MOBILE_APP)).toBe(true)
+    expect(isNativeCapability(ClientType.ADMIN_WEB)).toBe(false)
+    expect(isNativeCapability(ClientType.ADMIN_DESKTOP)).toBe(false)
+    expect(isNativeCapability('bogus' as never)).toBe(false)
+    // 判据不依赖已退役的 sign 值：四端 sign 都是 browser。
+    expect(
+      ClientTypeList.every((clientType) => CLIENT_CAPABILITIES[clientType].sign === 'browser'),
+    ).toBe(true)
   })
 })
 

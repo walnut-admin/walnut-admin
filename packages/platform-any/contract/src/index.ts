@@ -39,6 +39,7 @@ export {
   isBrowserCapability,
   isChannelAllowedForRealm,
   isChannelAllowedOnCarrier,
+  isNativeCapability,
   isValidAllowedLoginChannels,
   isWalnutAdminClientType,
   isWalnutAdminLoginChannel,
