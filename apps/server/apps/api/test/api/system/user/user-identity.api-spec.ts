@@ -100,8 +100,13 @@ describe('C 段：system/user/identity 状态机（check/bind/verify/unbind）�
     api = await WalnutApiClient.create(app)
     verifyCodeService = app.get(AppTechCacheVerifyCodeService)
 
-    fixture = await registerRootUserFixture(app, api.pgDataSource, `uid-a-${seed8}`)
-    fixtureB = await registerRootUserFixture(app, api.pgDataSource, `uid-b-${seed8}`)
+    // 本 spec 断言 email/phone 初始未绑定并以 TOTP 作 step-up 锚点 → 不挂默认 security email。
+    fixture = await registerRootUserFixture(app, api.pgDataSource, `uid-a-${seed8}`, {
+      seedSecurityEmail: false,
+    })
+    fixtureB = await registerRootUserFixture(app, api.pgDataSource, `uid-b-${seed8}`, {
+      seedSecurityEmail: false,
+    })
 
     const tokens = await performHttpOpaqueLogin(api, app, fixture)
     api.setAuth(tokens)
