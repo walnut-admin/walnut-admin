@@ -60,22 +60,6 @@ beforeAll(async () => {
           // 返回 JSON 文本；wevu 的 fetch shim 会把它包成 Response，再按 text 读取。
           response: () => JSON.stringify(LOCALE_RESPONSE),
         },
-        {
-          // 已登录会话的业务请求需先签发 per-session signKey（HMAC 签名通道）。
-          url: /\/security\/sign\/miniapp\/key$/,
-          method: 'POST',
-          statusCode: 200,
-          response: () =>
-            JSON.stringify({
-              code: WalnutAdminConstAppResponseCode.SUCCESS,
-              msg: 'ok',
-              data: {
-                signKey: 'test-sign-key',
-                signKeyId: 'test-sign-key-id',
-                expiresAt: Date.now() + 60 * 60 * 1000,
-              },
-            }),
-        },
       ],
     },
   })

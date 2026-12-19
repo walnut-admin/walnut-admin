@@ -1,5 +1,4 @@
 import type { DeviceRsaKeyPairRecord } from '@walnut/client/persistent/rsa-keypair/index'
-import type { AxiosRequestConfig } from 'axios'
 import type { Ref } from 'vue'
 import type { IStoreApp } from '@/store/types'
 import {
@@ -11,25 +10,16 @@ import { getStorageKey } from '@walnut/client/persistent/shared'
 import { useAppStorageAsync } from '@walnut/client/persistent/storage/async'
 import { asyncSessionStorage } from '@walnut/client/persistent/storage/sessionStorage'
 import { SingletonPromise } from '@walnut/client/queue'
-import {
-  buildSignRaw,
-  deriveAdminSignKey,
-  signHmacSha256Hex,
-  splitPathAndQuery,
-} from '@walnut/sign-sdk'
-import { generateNonce } from '@walnut/utils/nonce'
-import { clone, isUndefined, omitBy } from 'lodash-es'
+import { clone } from 'lodash-es'
 import { defineStore } from 'pinia'
 import { getCurrentInstance, ref, shallowRef } from 'vue'
 import { rsaPublicKeyAPI } from '@/api/security/rsa'
 import { signAesKeyAPI, signChallengeAPI, signInitialAPI, signResetAPI } from '@/api/security/sign'
-import { AppConstRequestHeaders } from '@/const/app'
 import { AppConstPersistKey } from '@/const/persistent'
 import { migrateLegacySessionKeyStorage } from '@/store/modules/app/session-key-storage'
 import { fetchSignAesKeyPayload } from '@/store/modules/app/sign-aes-key-recovery'
 import { registerSignPublicKeyWithProof } from '@/store/modules/app/sign-initial-pop'
 import { setSessionMarker } from '@/store/modules/user/session-marker'
-import { AxiosQsParamsSerializer } from '@/utils/http/params'
 import { StoreKeys } from '../../constant'
 import { store } from '../../pinia'
 
@@ -415,106 +405,6 @@ const useAppStoreSecurityInside = defineStore(StoreKeys.APP_SECURITY, {
       this.signAesSecretKey = payload.aesKey
       this.signHKDFInfo = payload.hkdfInfo!
       return payload.aesKey
-    },
-
-    /**
-     * 构建签名原文
-     *
-     * 格式: METHOD|PATH|BODY_PARAMS|timestamp=xxx|nonce=xxx|ua=xxx
-     * 与服务端验证侧同一纯函数（SDK 转出 `@walnut/utils/sign-raw`，逐字节同源）。
-     */
-    buildSignRaw(config: AxiosRequestConfig, timestamp: number, nonce: string) {
-      const ua = navigator.userAgent
-
-      // fix request again would cause sign `config.data` error
-      const bodyData = typeof config.data === 'string' ? JSON.parse(config.data) : config.data
-
-      // need to manually put the query string params after url（与真正发出的 query 字节一致）
-      const cleanParams = omitBy(config.params, isUndefined)
-      const paramsStr = Object.keys(cleanParams).length ? AxiosQsParamsSerializer(cleanParams) : ''
-
-      // config.url 理论上可能自带 query（如 logger 的 ?page=N）：先拆开，
-      // 与 params 序列化结果合并，避免「path 含 ? 又拼 query」的双 ? 签名错位
-      const { path: rawPath, query: urlQuery } = splitPathAndQuery(config.url!)
-      const mergedQuery = [urlQuery, paramsStr].filter(Boolean).join('&')
-
-      return buildSignRaw({
-        method: config.method!,
-        path: rawPath,
-        query: mergedQuery || undefined,
-        body: bodyData,
-        timestamp,
-        nonce,
-        ua,
-      })
-    },
-
-    /**
-     * 计算单因子签名（未登录模式）
-     *
-     * 公式：HMAC-SHA256(raw, aesKey)
-     * 纯签名原语走 `@walnut/sign-sdk`（WebCrypto 优先 / 纯 JS 回退，与服务端同口径）。
-     */
-    async computeSingleFactorSignature(raw: string, aesKey: string) {
-      return await signHmacSha256Hex(raw, aesKey)
-    },
-
-    /**
-     * 计算双因子签名（已登录）：HMAC-SHA256(raw, HKDF(sessionKeyHash, aesKey, info))。
-     * 派生 + HMAC 走 `@walnut/sign-sdk`（与服务端 `deriveApiSignKey` 逐字节对齐，Node crypto 对拍）。
-     */
-    async computeDualFactorSignature(
-      raw: string,
-      sessionKey: string,
-      aesKey: string,
-      hkdfInfo: string,
-    ) {
-      // 1. 派生签名密钥
-      const derivedKey = deriveAdminSignKey(sessionKey, aesKey, hkdfInfo)
-
-      // 2. 使用派生密钥计算 HMAC
-      return await signHmacSha256Hex(raw, derivedKey)
-    },
-
-    /**
-     * Axios 请求拦截器：自动添加签名
-     */
-    async axiosReqInterceptorBuildSign(config: AxiosRequestConfig) {
-      // 1. 生成时间戳和 Nonce
-      const timestamp = Date.now()
-      const nonce = generateNonce()
-      config.headers![AppConstRequestHeaders.TIMESTAMP] = timestamp
-      config.headers![AppConstRequestHeaders.NONCE] = nonce
-
-      // 2. 构建签名原文
-      const raw = this.buildSignRaw(config, timestamp, nonce)
-
-      // 3. 获取 AES Key
-      const aesKey = this.getSignAesSecretKey
-
-      // 3.1. 如果没有 AES Key，直接返回空字符串
-      if (!aesKey) {
-        return ''
-      }
-
-      // 4. 判断签名模式
-      const sessionKey = this.getSessionKey
-      let signature: string
-
-      if (sessionKey) {
-        // 【已登录】双因子签名
-        signature = await this.computeDualFactorSignature(
-          raw,
-          sessionKey,
-          aesKey,
-          this.getSignHKDFInfo,
-        )
-      } else {
-        // 【未登录】单因子签名
-        signature = await this.computeSingleFactorSignature(raw, aesKey)
-      }
-
-      return signature
     },
   },
 })

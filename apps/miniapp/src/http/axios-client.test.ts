@@ -1034,6 +1034,98 @@ describe('miniapp 浏览器式签名通道（自动握手 / 40112·40113 自愈 
     ])
     expect(getAccessToken()).toBe('at-sign')
   })
+
+  it('r2-B 丢钥：old-key-proof-required → SIGN_RESET 走真实握手层且不自等待（reset 免签、不 step-up）', async () => {
+    // 握手 transport 真的走 business 层（同 layer.ts 的 getClient().post）；reset 若仍走签名
+    // 策略，prepare 会再 ensureSignMaterial → 等外层仍在飞的握手 → 自死锁（F2 前会超时）。
+    const captured: CapturedRequest[] = []
+    let challengeCount = 0
+    let resetCount = 0
+
+    const client = new Axios({
+      originalConfig: {
+        baseURL: 'http://miniapp.test',
+        validateStatus: () => true,
+        adapter: async (config) => {
+          captured.push({
+            url: config.url,
+            method: config.method,
+            headers: { ...(config.headers as unknown as Record<string, unknown>) },
+            data: config.data,
+          })
+          let data: string
+          if (config.url === SecurityRoutes.SIGN_CHALLENGE) {
+            challengeCount += 1
+            data = envelope({
+              challengeId: `ch_${challengeCount}`,
+              challenge: 'Y2hhbGxlbmdl',
+              expiresAt: Date.now() + 60_000,
+              // 首次 challenge：服务端仍登记旧公钥 → 要求旧私钥 proof；reset 后的登记不再带。
+              ...(challengeCount === 1 ? { previousChallenge: 'b2xkLWNoYWxsZW5nZQ==' } : {}),
+            })
+          } else if (config.url === SecurityRoutes.SIGN_RESET) {
+            resetCount += 1
+            data = envelope(true)
+          } else if (config.url === SecurityRoutes.SIGN_INITIAL) {
+            data = envelope(true)
+          } else if (config.url === SecurityRoutes.SIGN_AES_KEY) {
+            data = envelope({ aesKey: 'ZW5jcnlwdGVk', hkdfInfo: HKDF_INFO })
+          } else {
+            data = envelope('old-key-recovered')
+          }
+          return { status: 200, statusText: 'OK', headers: {}, config, data }
+        },
+      },
+      transformers: miniappAxiosConfig.transformers,
+    })
+
+    // 与 createSigningClient 相同的单例接线：layer 里的 getClient() 单例被指到本测试 client。
+    vi.spyOn(axiosInstance, 'request').mockImplementation(((config: { url?: string }) =>
+      client.request(config as never)) as never)
+    configureMiniAppSignHandshake({
+      post: (config) => axiosInstance.post(config as never),
+      devicePort: {
+        ensure: async () => ({
+          publicKeyPem: '-----BEGIN PUBLIC KEY-----\nFAKE\n-----END PUBLIC KEY-----',
+          decryptChallenge: async (challenge: string) => {
+            if (challenge === 'b2xkLWNoYWxsZW5nZQ==') throw new Error('old private key is gone')
+            return 'nonce-from-challenge'
+          },
+          decryptResponseField: async () => AES_KEY,
+        }),
+      },
+    })
+
+    // 回归（reset 走签名策略）时这里会自等待超时；给 15s 上限让根因可读。
+    await expect(client.get({ url: AuthRoutes.WECHAT_STATUS })).resolves.toBe('old-key-recovered')
+
+    expect(resetCount).toBe(1) // old-key-proof-required → 只 reset 一次，不循环
+    expect(challengeCount).toBe(2) // 丢钥登记失败 + reset 后首次登记
+    const headerOf = (headers: Record<string, unknown>, name: string): unknown => {
+      const entry = Object.entries(headers).find(
+        ([key]) => key.toLowerCase() === name.toLowerCase(),
+      )
+      return entry?.[1]
+    }
+
+    const resets = captured.filter((request) => request.url === SecurityRoutes.SIGN_RESET)
+    expect(resets).toHaveLength(1)
+    // reset 必须免签：签名通道正坏着；但仍带当前 AT（服务端校验 AT + 设备绑定 + 高敏验证）。
+    expect(headerOf(resets[0]!.headers, 'x-sign')).toBeUndefined()
+    expect(headerOf(resets[0]!.headers, 'x-sign-version')).toBeUndefined()
+    expect(headerOf(resets[0]!.headers, 'authorization')).toBe('Bearer at-sign')
+    // 不能因为 reset 的 40119 走通用 step-up 页（无 challengeId）：reset 响应是 20000 成功；
+    // policy 断言在 miniapp-business.test / 此处的 stepUpRetry 由端点表直接覆盖。
+
+    const business = captured.filter((request) => request.url === AuthRoutes.WECHAT_STATUS)
+    expect(business).toHaveLength(1)
+    expect(headerOf(business[0]!.headers, 'x-sign-version')).toBe('2')
+    expect(headerOf(business[0]!.headers, 'x-sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
+    // reset 后重新拿 aesKey（只取一次）→ 业务请求签名成功。
+    expect(captured.filter((request) => request.url === SecurityRoutes.SIGN_AES_KEY)).toHaveLength(
+      1,
+    )
+  }, 15_000)
 })
 
 function dualFactorSign(raw: string, sessionKey: string, aesKey: string, epoch: number): string {

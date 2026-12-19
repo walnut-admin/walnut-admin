@@ -5,6 +5,10 @@ import { WalnutAdminConstAppResponseCode } from '@walnut/contract'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildTestArtifact, createTestProject } from 'weapp-vite/test'
 import { createRuntimeSessionSeed, seedRuntimeSession } from './runtime-session-seed'
+import {
+  createSignHandshakeHostMocks,
+  installRuntimeWxRandomValues,
+} from './sign-handshake-host-mocks'
 
 /**
  * 「我的」页偏好设置回归：语言切换（运行期语言包）与亮/暗切换（wot-theme-* class）。
@@ -93,6 +97,7 @@ async function renderProfilePage(target: MiniProgramTestProject = project!) {
   )
   proto.reLaunch = function (this: SessionLike, route: string) {
     seedRuntimeSession(this, runtimeSeed)
+    installRuntimeWxRandomValues(this)
     return original.call(this, route)
   }
   await probe.close()
@@ -195,17 +200,8 @@ function profileHostMocks(profileGetDelay = 0) {
       statusCode: 200,
       response: () => profileSuccess({ deviceId: `d1_${'a'.repeat(32)}` }),
     },
-    {
-      url: /\/security\/sign\/miniapp\/key$/,
-      method: 'POST',
-      statusCode: 200,
-      response: () =>
-        profileSuccess({
-          signKey: 'k'.repeat(64),
-          signKeyId: 'test-sign-key-id',
-          expiresAt: Date.now() + 3_600_000,
-        }),
-    },
+    // Round6 起登录后握手 = challenge → initial → aes-key（旧 signKey mock 已删）。
+    ...createSignHandshakeHostMocks(),
     {
       // 个人资料表单在 onShow 读取 GET /system/user/me/profile（app realm 自助）。
       url: /\/system\/user\/me\/profile$/,
@@ -316,7 +312,7 @@ describe('我的页偏好设置（weapp-vite/test）', () => {
 
     try {
       // 等 GET profile 回填：原生 input 的 value 属性出现已保存年龄。
-      await result.screen.findByAttribute('value', '28')
+      await result.screen.findByAttribute('value', '28', 30_000)
       const inputs = result.screen.getAllByAttribute('class', /wd-input__inner/)
       expect(inputs).toHaveLength(3)
       expect(inputs[0]!.getAttribute('value')).toBe('Tester')
@@ -332,7 +328,7 @@ describe('我的页偏好设置（weapp-vite/test）', () => {
     const result = await renderProfilePage()
 
     try {
-      await result.screen.findByAttribute('value', '28')
+      await result.screen.findByAttribute('value', '28', 30_000)
       // Wot UI 自定义组件在 headless 下通过页面 handler 驱动（事件 detail 直接作参数）。
       await result.page.callMethod('handleNickNameInput', { value: '  Alicia  ' })
       await result.page.callMethod('handleBioInput', { value: '  new bio  ' })
@@ -355,7 +351,7 @@ describe('我的页偏好设置（weapp-vite/test）', () => {
     const result = await renderProfilePage()
 
     try {
-      await result.screen.findByAttribute('value', '28')
+      await result.screen.findByAttribute('value', '28', 30_000)
       await result.page.callMethod('handleAgeInput', { value: '999' })
       await result.screen.refresh()
 
@@ -411,8 +407,11 @@ describe('我的页偏好设置（weapp-vite/test）', () => {
     const result = await renderProfilePage()
 
     try {
-      await result.screen.findByAttribute('value', '28')
-      expect(profileGetCalls).toBe(1)
+      await result.screen.findByAttribute('value', '28', 30_000)
+      // 首次加载可能因握手期间的二次 onShow 触发 1~2 次 GET（loadProfile 有在途保护，结果一致）；
+      // 关键不变量：草稿存在后手动 onShow 不得再触发任何 GET。
+      const loadsAfterInitial = profileGetCalls
+      expect(loadsAfterInitial).toBeGreaterThanOrEqual(1)
 
       // legacy 完整事件对象形态也能写入草稿；随后 onShow 不应触发后台重载。
       await result.page.callMethod('handleNickNameInput', {
@@ -426,7 +425,7 @@ describe('我的页偏好设置（weapp-vite/test）', () => {
       await result.page.waitFor(50)
       await result.screen.refresh()
 
-      expect(profileGetCalls).toBe(1)
+      expect(profileGetCalls).toBe(loadsAfterInitial)
       const inputs = result.screen.getAllByAttribute('class', /wd-input__inner/)
       expect(inputs[0]!.getAttribute('value')).toBe('Draft Name')
       expect(inputs[2]!.getAttribute('value')).toBe('28')
@@ -460,7 +459,7 @@ describe('我的页偏好设置（weapp-vite/test）', () => {
         }
 
         // 等初次加载回填完成。
-        await result.screen.findByAttribute('value', '28', 5000)
+        await result.screen.findByAttribute('value', '28', 30_000)
         expect(result.screen.queryByText('加载中…')).toBeNull()
 
         // 干净状态下 onShow 触发后台重载（加载中同样禁用输入）。

@@ -15,14 +15,12 @@ import {
 import { useStoreCompVerifyAuth } from '@/store/modules/component/comp-verify-auth'
 
 /**
- * 40119（敏感操作需要二次验证）→ 全局 VerifyAuth 弹窗 → 重放原请求的接线。
+ * 40119 敏感操作 → 全局 VerifyAuth 弹窗 → 一次性 step-up ticket → 重放原请求的接线。
  *
- * ### 服务端契约（写这段代码前已对照 `sensitive.guard.ts` / `sensitive.controller.ts`）
- *
- * 1. 守卫挂在受保护端点上（`DELETE /system/user/identity/unbind/:type/:purpose` 等），
- *    本设备在 `sensitive_op:<userId>:<deviceId>:<level>` 没有授权时抛 40119；
- * 2. 40119 的 `meta` 是**挑战描述符**：`needsVerification` / `availableMethods` /
- * `preferredMethod`，外加 `level` 与 `operationType`（补：verify 端点两个都必填，
+ * 服务端 40119 的 `meta` 是挑战描述符（level / operationType / availableMethods /
+ * challengeId）；弹窗验证成功后 `POST /security/sensitive/verify` 签发短时一次性 ticket，
+ * 本端口交给 runtime 写 `X-Sign-Ticket` 重放，目标守卫原子消费（一次重放后 state 不再有票）。
+ * 旧 `sensitive_op:<userId>:<deviceId>:<level>` 15 分钟设备级授权键已下线；无票不重放。
  */
 const sensitiveVerifyQueue = new SingletonPromise<StepUpTicket | null>()
 
@@ -136,10 +134,8 @@ export function parseSensitiveChallenge(meta: unknown): SensitiveChallengeDescri
 }
 
 /**
- * 打开全局二次验证弹窗并等结果（true = 已通过，可以重放原请求）。
- *
- * 描述符不可用时返回 false 且不弹窗 —— 拦截器会落到统一错误提示，而不是让用户在一个
- * 无法完成的弹窗里空转。
+ * 打开全局二次验证弹窗并等结果：成功返回一次性 step-up ticket（runtime 用它重放原请求）。
+ * 返回 `null` = 取消 / 未通过 / 描述符不可用（不弹窗）→ 不重放（宁可失败提示，不做无票重放）。
  */
 export function SingletonPromiseSensitiveVerify(meta: unknown): Promise<StepUpTicket | null> {
   const compStoreVerifyAuth = useStoreCompVerifyAuth()

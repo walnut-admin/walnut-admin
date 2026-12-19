@@ -16,8 +16,8 @@ describe('mobile R2-B reset endpoint policy', () => {
   })
 
   it('其他已登录业务端点仍签名', () => {
-    expect(resolveEndpointPolicy('GET', '/auth/permissions', MOBILE_ENDPOINT_RULES)).toMatchObject(
-      { sign: 'auto' },
-    )
+    expect(resolveEndpointPolicy('GET', '/auth/permissions', MOBILE_ENDPOINT_RULES)).toMatchObject({
+      sign: 'auto',
+    })
   })
 })

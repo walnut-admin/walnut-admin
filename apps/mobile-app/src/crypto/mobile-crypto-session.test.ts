@@ -392,6 +392,66 @@ describe('rSA 握手 + 浏览器式签名（fake server / fake runtime）', () =
     expect(headers['X-Sign-Key-Id']).toBeUndefined()
   })
 
+  it('ticket 头（X-Sign-Ticket）：ticketId 进 v2 canonical（与 Node 独立重算一致）；无 ticket 签名不同；不回显 ticket 头', async () => {
+    const { session } = createHarness()
+    const material = await session.ensureSignMaterial(false)
+    if (material === null) throw new Error('expected signing material after login')
+
+    const base: SignerInput = {
+      method: 'DELETE',
+      url: 'https://api.example/w/v1/system/user/identity/unbind/emailAddress/security',
+      path: '/system/user/identity/unbind/emailAddress/security',
+      headers: {},
+      material,
+      now: TEST_NOW,
+    }
+    const ticket = 'st_mobile_ticket'
+    const withTicket: SignerInput = { ...base, headers: { 'X-Sign-Ticket': ticket } }
+
+    const signed = await session.sign(withTicket)
+    const kid = `e${signV2EpochForTimestamp(TEST_NOW)}`
+
+    // 独立重算：buildSignV2Raw 显式带 ticketId → HKDF(sha256(sessionKey), aesKey, req:<epoch>) →
+    // HMAC。与端上输出逐字节对拍（证明 X-Sign-Ticket 真的进了 canonical，不是只透传头）。
+    const raw = buildSignV2Raw({
+      method: base.method,
+      path: base.path,
+      bodySha256Hex: createHash('sha256').update('', 'utf8').digest('hex'),
+      timestamp: TEST_NOW,
+      nonce: NONCE,
+      kid,
+      ticketId: ticket,
+      ua: MINIAPP_SIGN_UA,
+    })
+    expect(raw).toContain(`\n${Buffer.byteLength(ticket, 'utf8')}:${ticket}\n`)
+    const sessionKeyHash = createHash('sha256').update(Buffer.from(SESSION_KEY, 'base64')).digest()
+    const key = Buffer.from(
+      hkdfSync(
+        'sha256',
+        sessionKeyHash,
+        Buffer.from(material.aesKey, 'utf8'),
+        Buffer.from(`walnut-reqsign-v2:req:${signV2EpochForTimestamp(TEST_NOW)}`, 'utf8'),
+        32,
+      ),
+    )
+    const independent = `v2.${kid}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`
+    expect(signed['X-Sign']).toBe(independent)
+    expect(signed['X-Sign']).toBe(
+      `v2.${kid}.${expectedSignature(withTicket, SESSION_KEY, material)}`,
+    )
+
+    // 不带 ticket 的同一请求：canonical 少一行 → 签名必须不同（防止移动端签了一个不含 ticket 的原文）。
+    const unsigned = await session.sign(base)
+    expect(signed['X-Sign']).not.toBe(unsigned['X-Sign'])
+    // ticket 只进 canonical，不回显到签名头（一次性 ticket 由 runtime 写进原始请求头）。
+    expect(Object.keys(signed).sort()).toEqual([
+      'X-Nonce',
+      'X-Sign',
+      'X-Sign-Version',
+      'X-Timestamp',
+    ])
+  })
+
   it('并发 ensure 单飞：只跑一轮 challenge/initial/aes-key', async () => {
     const { server, session } = createHarness()
     const [first, second] = await Promise.all([
