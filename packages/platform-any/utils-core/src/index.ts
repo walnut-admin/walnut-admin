@@ -55,9 +55,43 @@ export type {
   NativeSignLegacyHeader,
 } from './sign-header'
 
-// 签名原文构造（双端逐字节同源）
-export { buildSignRaw, MINIAPP_SIGN_UA, splitPathAndQuery, stripApiPrefix } from './sign-raw'
-export type { SignRawParts } from './sign-raw'
+// 签名原文构造（双端逐字节同源）：v1 扁平化 + v2 长度前缀 canonical / epoch / kid
+export {
+  buildSignRaw,
+  buildSignV2Info,
+  buildSignV2Raw,
+  formatSignV2Envelope,
+  MINIAPP_SIGN_UA,
+  normalizeSignV2ContentType,
+  parseSignV2Envelope,
+  resolveSignV2WireBody,
+  SIGN_V2_BODY_SHA256_PATTERN,
+  SIGN_V2_ENVELOPE_PREFIX,
+  SIGN_V2_EPOCH_MS,
+  SIGN_V2_FUTURE_SKEW_MS,
+  SIGN_V2_HMAC_PATTERN,
+  SIGN_V2_INFO_NAMESPACE,
+  SIGN_V2_KID_PATTERN,
+  SIGN_V2_NONCE_TTL_SECONDS,
+  SIGN_V2_PAST_SKEW_MS,
+  SIGN_V2_RAW_PREFIX,
+  SIGN_V2_VERSION,
+  signV2EpochForKid,
+  signV2EpochForTimestamp,
+  signV2EpochsForVerification,
+  signV2KidForEpoch,
+  splitPathAndQuery,
+  stripApiPrefix,
+  utf8ByteLength,
+} from './sign-raw'
+export type {
+  ParsedSignV2Envelope,
+  SignRawParts,
+  SignV2Purpose,
+  SignV2RawParts,
+  SignV2WireBody,
+  SignV2WireBodyResolution,
+} from './sign-raw'
 
 // 前端过渡名（web 动效层与小程序共用同一份清单，上收）
 export { transitionNames } from './transition-names'

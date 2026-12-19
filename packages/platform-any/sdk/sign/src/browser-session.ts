@@ -13,7 +13,17 @@ import { DEFAULT_BROWSER_SIGN_HKDF_INFO, deriveAdminSignKey } from './kdf'
 import { generateNonce } from './nonce'
 import { buildRequestRaw } from './request-signer'
 
-export type { SignableRequest } from './types'
+export {
+  buildBrowserSignHeadersV2,
+  createBrowserSessionSignerV2,
+  deriveSignV2AnonymousRequestKey,
+  deriveSignV2RequestKey,
+  deriveSignV2ResponseKey,
+  prepareSignV2Request,
+  readSignV2Header,
+  resolveSignV2Key,
+  signBrowserSessionV2,
+} from './sign-v2'
 
 /** admin 现行单 / 双因子的算法顺序。 */
 export type BrowserSignFactor = 'single-factor' | 'dual-factor'
@@ -173,3 +183,21 @@ export function createBrowserSessionSigner<
     sign: async (request: SignableRequest) => (await signDetailed(request)).headers,
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Sign v2：同一 `./browser` 子路径也导出 v2 入口（v1 入口原样保留）。          */
+/* -------------------------------------------------------------------------- */
+
+export type {
+  BrowserSessionSignerV2,
+  BrowserSessionSignerV2Options,
+  BrowserSignV2Credentials,
+  BrowserSignV2Headers,
+  BrowserSignV2Options,
+  BrowserSignV2Result,
+  PreparedSignV2Request,
+  SignableRequestV2,
+  SignV2Factor,
+  SignV2RequestContext,
+} from './sign-v2'
+export type { SignableRequest } from './types'

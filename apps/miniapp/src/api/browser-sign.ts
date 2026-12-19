@@ -1,24 +1,28 @@
-import type { BrowserSignHeaders } from '@walnut/sign-sdk/browser'
+import type { BrowserSignV2Headers, SignableRequestV2 } from '@walnut/sign-sdk/browser'
 import { buildRequestRaw } from '@walnut/sign-sdk'
-import { buildBrowserSignHeaders } from '@walnut/sign-sdk/browser'
+import { buildBrowserSignHeadersV2 } from '@walnut/sign-sdk/browser'
 import { hmacSha256Hex } from '@walnut/sign-sdk/hmac'
 import { MINIAPP_SIGN_UA } from '@walnut/sign-sdk/sign-raw'
 import { fillDeviceRandomBytes } from '@/utils/device-rsa'
 
 /**
- * 小程序浏览器式请求签名（R6 四端统一；替换旧 per-session signKey）：
- * raw = buildRequestRaw({method,path,query?,body?}, {timestamp,nonce}, MINIAPP_SIGN_UA)；
- * 双因子 key = HKDF-SHA256(SHA256(base64decode(sessionKey)), UTF8(aesKey), UTF8(hkdfInfo))；
- * `X-Sign` 裸 64 hex + `X-Timestamp` + `X-Nonce`（无 X-Sign-Mode / X-Sign-Key-Id）。
- * raw UA 固定 `MINIAPP_SIGN_UA`；deviceId 走 `x-device-id` header（env 端口）。
- * 纯 JS：`@walnut/sign-sdk` 纯 JS HMAC（显式注入，不依赖 `crypto.subtle`）；nonce 来自 wx
- * 随机池 16B。本模块只产 raw / 头/ 因子；不发请求、不读写存储、不缓存密钥。
+ * 小程序请求签名（Sign v2）：`X-Sign-Version: 2` + `X-Sign: v2.<kid>.<hmac>` +
+ * `X-Timestamp` + `X-Nonce`。canonical = 长度前缀字段序列，body 只以实际 wire 字节 SHA-256
+ * 出现（消息层已归一 wireBody）；双因子 key = HKDF(SHA256(sessionKey), aesKey, req:epoch)，
+ * 匿名 = anon:req 域（不降级 v1）。raw UA 固定 `MINIAPP_SIGN_UA`；纯 JS HMAC（显式注入）、
+ * nonce 来自 wx 随机池 16B。只产 raw / 头 / 因子，不发请求、不读写存储、不缓存密钥。
+ * 旧 v1 裸 hex 只在 `buildMiniAppSignRaw`（legacy 对比用）保留，线上 signer 不再调用。
  */
 
-export type MiniAppSignHeaders = BrowserSignHeaders
+export type MiniAppSignHeaders = BrowserSignV2Headers
 
-/** 服务端 `X-Sign` 头口径：裸 64 位小写 hex。 */
+/** v1 旧口径（裸 64 位小写 hex）——仅 legacy / 回滚对拍用。 */
 export const MINIAPP_SIGN_HEX_PATTERN = /^[0-9a-f]{64}$/
+
+/** v2 信封：`v2.<kid>.<hmac64hex>`。 */
+export const MINIAPP_SIGN_V2_ENVELOPE_PATTERN = /^v2\.e\d+\.[0-9a-f]{64}$/
+
+export const MINIAPP_SIGN_VERSION = '2'
 
 export interface SignableMiniAppRequest {
   method?: string
@@ -27,14 +31,18 @@ export interface SignableMiniAppRequest {
   /** 显式 query（通常 `serializeMiniAppQuery(params)` 的 wire 结果，与真实请求同一份）。 */
   query?: string
   data?: unknown
+  /** 请求层已归一的实际 wire body 文本（`null` = 无 body；省略 = 从 data 自行归一）。 */
+  wireBody?: string | null
+  /** 实际发送的请求头（content-type / X-Sign-Ticket）。 */
+  headers?: Record<string, string>
 }
 
 export interface BuildMiniAppSignHeadersInput extends SignableMiniAppRequest {
-  /** 设备握手得到的 AES key（明文，仅内存；单因子已不再用于 miniapp 业务请求）。 */
+  /** 设备握手得到的 AES key（明文，仅内存）。 */
   aesKey: string
   /** 登录响应下发的签名根 sessionKey（base64，已落加密存储）。 */
   sessionKey: string
-  /** 服务端 `/sign/aes-key` 下发的 HKDF info；缺省用 SDK 的 `walnut-admin-api-sign-v1`。 */
+  /** 旧 v1 HKDF info（v2 不消费；保留入参只为宿主兼容）。 */
   hkdfInfo?: string
   /** 单测注入固定值；运行期省略 = `Date.now()`。 */
   timestamp?: number
@@ -52,7 +60,10 @@ export async function generateMiniAppSignNonce(): Promise<string> {
   return hex
 }
 
-/** 构造浏览器式签名原文（含 `MINIAPP_SIGN_UA`）；与 server `buildSignRaw` 同源。 */
+/**
+ * v1 canonical（扁平化 body + `|` 拼接）legacy 导出：只为 v1 兼容窗口对拍 / 旧测试保留。
+ * 线上 miniapp signer 已全部走 v2（`buildMiniAppSignHeaders` → `buildBrowserSignHeadersV2`）。
+ */
 export function buildMiniAppSignRaw(
   request: SignableMiniAppRequest,
   timestamp: number,
@@ -72,8 +83,9 @@ export function buildMiniAppSignRaw(
 }
 
 /**
- * 为单笔请求生成浏览器式签名头（纯输入输出，不碰存储）。
- * `input.query` 必须是 axios 真实 wire 的 query 序列化结果（见 `http/params.ts`）。
+ * 为单笔请求生成 Sign v2 签名头（纯输入输出，不碰存储）。
+ * `input.wireBody` 必须是请求层已归一的实际发送 body 文本（或 null = 无 body）；
+ * `input.query` 必须是真实 wire 的 query 序列化结果（见 `http/params.ts`）。
  */
 export async function buildMiniAppSignHeaders(
   input: BuildMiniAppSignHeadersInput,
@@ -83,18 +95,22 @@ export async function buildMiniAppSignHeaders(
   }
   const timestamp = input.timestamp ?? Date.now()
   const nonce = input.nonce ?? (await generateMiniAppSignNonce())
-  return buildBrowserSignHeaders(
-    {
-      method: input.method ?? 'GET',
-      path: input.url ?? '/',
-      ...(input.query === undefined ? {} : { query: input.query }),
-      ...(input.data === undefined ? {} : { body: input.data }),
-    },
-    {
-      aesKey: input.aesKey,
-      sessionKey: input.sessionKey,
-      ...(input.hkdfInfo === undefined ? {} : { hkdfInfo: input.hkdfInfo }),
-    },
+
+  const request: SignableRequestV2 = {
+    method: input.method ?? 'GET',
+    path: input.url ?? '/',
+    ...(input.query === undefined ? {} : { query: input.query }),
+    ...(input.wireBody === undefined
+      ? input.data === undefined
+        ? {}
+        : { body: input.data }
+      : { wireBody: input.wireBody }),
+    ...(input.headers === undefined ? {} : { headers: input.headers }),
+  }
+
+  return buildBrowserSignHeadersV2(
+    request,
+    { aesKey: input.aesKey, sessionKey: input.sessionKey },
     {
       ua: MINIAPP_SIGN_UA,
       timestamp,

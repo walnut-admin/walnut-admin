@@ -46,6 +46,10 @@ import { SocketIoAdapter } from './socket/socket.adapter'
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: WalnutAdminLogger,
+    // Sign v2：Nest body parser 的 verify hook 把解析前原始字节挂到 `req.rawBody`；body hash
+    // 基于实际 wire 字节，不改 DTO / ValidationPipe / 加密拦截器顺序。拿不到 rawBody 的
+    // 非空 body v2 请求一律 40112，不降级 v1。
+    rawBody: true,
   })
 
   // 启动摘要统一走 Nest Logger（Winston 终端 + logs/application / error 文件），

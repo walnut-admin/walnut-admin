@@ -1,11 +1,10 @@
-import { createHmac } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { AuthRoutes, SystemEndpointRoutes, WalnutAdminConstAuthHeaderKeys } from '@walnut/contract'
-import { deriveAdminSignKey } from '@walnut/sign-sdk'
-import { buildSignRaw, MINIAPP_SIGN_UA } from '@walnut/utils/sign-raw'
+import { buildSignV2Raw, deriveSignV2RequestKey, MINIAPP_SIGN_UA } from '@walnut/sign-sdk'
 import { describe, expect, it, vi } from 'vitest'
 import { createSessionStore, getSessionRealm } from '@/session/session'
 import { createMemoryStorage } from '@/session/storage'
-import { createTestSigningPort, TEST_AES_KEY, TEST_HKDF_INFO } from './__tests__/test-signing'
+import { createTestSigningPort, TEST_AES_KEY } from './__tests__/test-signing'
 import {
   accessTokenFor,
   authSuccess,
@@ -79,30 +78,40 @@ function createFlushStore(
 }
 
 /**
- * 独立重算浏览器式签名：`HKDF(SHA256(base64(sessionKey)), utf8(aesKey), utf8(hkdfInfo))`
- * → HMAC-SHA256(raw, key)；raw 与 `@walnut/utils/sign-raw` 同源、UA 固定 MINIAPP_SIGN_UA。
+ * 独立重算 Sign v2：`v2.<kid>.<hmac>`；canonical 与 `@walnut/utils/sign-raw` 同源、
+ * key = HKDF(SHA256(base64(sessionKey)), aesKey, info="walnut-reqsign-v2:req:<epoch>")、
+ * UA 固定 MINIAPP_SIGN_UA、body 以实际 wire 字节 SHA-256 出现。
  */
 function expectedBrowserSign(
   call: { url: string; init: RequestInit },
-  options: { sessionKey?: string; aesKey?: string; hkdfInfo?: string } = {},
+  options: { sessionKey?: string; aesKey?: string } = {},
 ): string {
-  const path = new URL(call.url).pathname.replace('/w/v1', '')
   const url = new URL(call.url)
-  const raw = buildSignRaw({
+  const path = url.pathname.replace('/w/v1', '')
+  const timestamp = Number(headerOf(call, 'X-Timestamp'))
+  const nonce = String(headerOf(call, 'X-Nonce'))
+  const epoch = Math.floor(timestamp / (12 * 60 * 60 * 1000))
+  const kid = `e${epoch}`
+  const wireBody = typeof call.init.body === 'string' ? call.init.body : null
+  const raw = buildSignV2Raw({
     method: String(call.init.method ?? 'GET'),
     path,
     ...(url.search === '' ? {} : { query: url.search.slice(1) }),
-    body: typeof call.init.body === 'string' ? JSON.parse(call.init.body) : undefined,
-    timestamp: Number(headerOf(call, 'X-Timestamp')),
-    nonce: String(headerOf(call, 'X-Nonce')),
+    ...(wireBody === null ? {} : { contentType: 'application/json' }),
+    bodySha256Hex: createHash('sha256')
+      .update(wireBody ?? '', 'utf8')
+      .digest('hex'),
+    timestamp,
+    nonce,
+    kid,
     ua: MINIAPP_SIGN_UA,
   })
-  const key = deriveAdminSignKey(
+  const key = deriveSignV2RequestKey(
     options.sessionKey ?? TEST_SESSION_KEY,
     options.aesKey ?? TEST_AES_KEY,
-    options.hkdfInfo ?? TEST_HKDF_INFO,
+    epoch,
   )
-  return createHmac('sha256', key).update(raw, 'utf8').digest('hex')
+  return `v2.${kid}.${createHmac('sha256', key).update(raw, 'utf8').digest('hex')}`
 }
 
 describe('fetch-client：单载体固定头与无 cookie', () => {
@@ -129,7 +138,7 @@ describe('fetch-client：单载体固定头与无 cookie', () => {
     expect(headerOf(call, 'X-Sign')).toBeUndefined()
   })
 
-  it('admin realm 会话的业务请求走浏览器式签名：裸 64hex X-Sign + 固定 MINIAPP_SIGN_UA（双因子 HKDF）', async () => {
+  it('admin realm 会话的业务请求走 Sign v2：X-Sign-Version: 2 + v2.<kid>.<hmac>（双因子 HKDF）', async () => {
     const { store } = createTestStore({ realm: 'admin', withSession: true })
 
     const { client, calls, signing } = createClient(store, () =>
@@ -148,8 +157,9 @@ describe('fetch-client：单载体固定头与无 cookie', () => {
     expect(headerOf(businessCall, 'X-Sign-Key-Id')).toBeUndefined()
     expect(headerOf(businessCall, 'X-Nonce')).toBe(FIXED_NONCE)
     expect(headerOf(businessCall, 'X-Timestamp')).toBe(String(TEST_NOW))
+    expect(headerOf(businessCall, 'X-Sign-Version')).toBe('2')
     expect(headerOf(businessCall, 'X-Sign')).toBe(expectedBrowserSign(businessCall))
-    expect(headerOf(businessCall, 'X-Sign')).toMatch(/^[0-9a-f]{64}$/)
+    expect(headerOf(businessCall, 'X-Sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
     expect(headerOf(businessCall, 'Authorization')).toMatch(/^Bearer /)
     expect(signing.calls.ensure).toEqual([false])
   })
@@ -168,16 +178,8 @@ describe('fetch-client：单载体固定头与无 cookie', () => {
     const wireQuery = requestUrl.search.slice(1)
     expect(wireQuery).toBe('page=1&q=x+y')
 
-    const raw = buildSignRaw({
-      method: 'GET',
-      path: requestUrl.pathname.replace('/w/v1', ''),
-      query: wireQuery,
-      timestamp: Number(headerOf(businessCall, 'X-Timestamp')),
-      nonce: String(headerOf(businessCall, 'X-Nonce')),
-      ua: MINIAPP_SIGN_UA,
-    })
-    expect(raw.split('|')[1]).toBe('/system/user/list?page=1&q=x+y')
     expect(headerOf(businessCall, 'X-Sign')).toBe(expectedBrowserSign(businessCall))
+    expect(headerOf(businessCall, 'X-Sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
   })
 
   it('绝对 URL 与跨 realm 端点直接拒绝（fetch 不会被调用）', async () => {
@@ -579,8 +581,8 @@ describe('fetch-client：40109 / 40121 / 40112 / 40122 处理', () => {
     expect(signing.calls.invalidate).toBe(1)
     const businessCallList = calls.filter((call) => call.url.endsWith('/system/user/me'))
     expect(businessCallList).toHaveLength(2)
-    expect(headerOf(businessCallList[0]!, 'X-Sign')).toMatch(/^[0-9a-f]{64}$/)
-    expect(headerOf(businessCallList[1]!, 'X-Sign')).toMatch(/^[0-9a-f]{64}$/)
+    expect(headerOf(businessCallList[0]!, 'X-Sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
+    expect(headerOf(businessCallList[1]!, 'X-Sign')).toMatch(/^v2\.e\d+\.[0-9a-f]{64}$/)
     expect(headerOf(businessCallList[0]!, 'X-Sign')).toBe(expectedBrowserSign(businessCallList[0]!))
     expect(headerOf(businessCallList[1]!, 'X-Sign')).toBe(expectedBrowserSign(businessCallList[1]!))
     expect(headerOf(businessCallList[0]!, 'X-Sign-Key-Id')).toBeUndefined()

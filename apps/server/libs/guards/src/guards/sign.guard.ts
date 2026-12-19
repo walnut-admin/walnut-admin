@@ -1,4 +1,5 @@
 import type { WalnutLockService } from '@walnut-server/lock'
+import type { ISignV2Config, IWalnutSignV2RequestContext } from '@walnut-server/security'
 import type { IWalnutAdminClientType } from '@walnut/contract'
 import type { ISignRequestProfile } from './sign-device-source'
 import { Buffer } from 'node:buffer'
@@ -26,11 +27,23 @@ import {
   WalnutAdminExceptionInvalidSignature,
 } from '@walnut-server/exceptions/business/auth'
 import { WALNUT_ADMIN_LOCK } from '@walnut-server/lock'
+import {
+  deriveSignV2AnonymousRequestKey,
+  deriveSignV2RequestKey,
+  isSignV2RequiredPath,
+  resolveSignV2Config,
+} from '@walnut-server/security'
 import { AppTokenService } from '@walnut-server/token'
 import { Realm } from '@walnut/contract'
 import {
   buildSignRaw,
+  buildSignV2Raw,
   MINIAPP_SIGN_UA,
+  normalizeSignV2ContentType,
+  parseSignV2Envelope,
+  SIGN_V2_FUTURE_SKEW_MS,
+  SIGN_V2_PAST_SKEW_MS,
+  signV2EpochsForVerification,
   splitPathAndQuery,
   stripApiPrefix,
 } from '@walnut/utils/sign-raw'
@@ -44,27 +57,32 @@ export function WalnutAdminGuardSignFree() {
   return SetMetadata(WalnutAdminConstDecoratorSignFreeKey, true)
 }
 
+type WalnutAdminSignV2ExpressRequest = IWalnutAdminExpressRequest & {
+  rawBody?: Buffer
+  walnutSignV2?: IWalnutSignV2RequestContext
+}
+
 /**
- * 签名验证守卫（Round6 四端统一 browser-style 单/双因子 HMAC）。
- * - 未登录：HMAC-SHA256(raw, aesKey)；已登录：HMAC-SHA256(raw, HKDF(sessionKeyHash, aesKey, info))。
- * - 四端同一套 X-Sign（裸 64hex）/ X-Timestamp / X-Nonce；差异仅在 deviceId 来源、raw 的 UA 段、
- *   是否校验 signTicket（admin/desktop：cookie + 请求 UA + signTicket；native：AT 绑定的
- *   x-device-id header + 固定 MINIAPP_SIGN_UA，无 signTicket）。
- * - 旧 native signKey（v1.<kid>.<hmac> / X-Sign-Key-Id / X-Sign-Mode）已退役：统一 40112，不回落。
- * 安全特性：RSA 握手防中间人；timestamp ±5min + nonce 去重防重放；HMAC 覆盖 METHOD/PATH/BODY/
- * timestamp/nonce/ua。
+ * 签名验证守卫：v1 短双读 + v2 显式版本分派（不静默降级）。
+ * - v1（缺省 / `X-Sign-Version: 1`）：裸 64hex；±5min（越窗 40112）；nonce TTL 660s；旧 signKey 头 40112。
+ * - v2：`X-Sign-Version: 2` + `v2.<kid>.<hmac>`；长度前缀 canonical + rawBody SHA-256；仅 JSON /
+ *   空 body；kid 只接受 current/previous（+ 时间窗内 timestamp epoch）；双因子 HKDF req:epoch /
+ *   匿名 anon:req:epoch；past 120s / future 60s（越窗 40113）；nonce `...:V2:<kid>:<nonce>` TTL 240s。
+ * - 灰度：`SIGN_V2_MODE=off|observe|dual（默认）|required` + `SIGN_V2_REQUIRED_PATHS`。
+ * - 成功后挂 `req.walnutSignV2`（kid/epoch/factor/ticketId/aesKey/sessionKeyHash/nonce）；日志只打
+ *   version/kid/端/端点/摘要，不打 raw / 签名 / 密钥。
  */
 @Injectable()
 export class WalnutAdminGuardSign implements CanActivate {
   private readonly logger = new Logger(WalnutAdminGuardSign.name)
 
-  // 时间戳容差（毫秒）
+  // v1 时间戳容差（毫秒）
   private readonly TIMESTAMP_TOLERANCE_MS = 5 * 60 * 1000 // 5 分钟
 
   // Nonce 格式正则（32 位十六进制）
   private readonly NONCE_REGEX = /^[0-9a-f]{32}$/i
 
-  // browser-style 签名格式（64 位十六进制；非此形态一律 40112，含旧 native v1 信封）
+  // v1 browser-style 签名格式（64 位十六进制；非此形态一律 40112，含旧 native v1 信封）
   private readonly SIGNATURE_HEX_REGEX = /^[0-9a-f]{64}$/i
 
   constructor(
@@ -141,16 +159,117 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * 统一 browser-style 校验：四端同一套 HMAC/HKDF；deviceId/UA/ticket 按载体解析
-   * （native：AT 绑定 header + 固定 MINIAPP_SIGN_UA + 跳过 signTicket；浏览器：cookie + 请求 UA +
-   * signTicket）。旧 native v1 / X-Sign-Key-Id / X-Sign-Mode 一律 40112 不回落。
+   * 版本分派 + 端点保护清单：`X-Sign-Version` 缺省 / `1` → v1；`2` → v2；其它 → 40112。
+   * `SIGN_V2_MODE`：off 仅 v1（回滚）/ observe 双读不强制 / dual（默认）高敏清单 required v2 /
+   * required 全量 v2。v1 命中 required 清单 → 40112；切 v2 后不得再降级回 v1。
    */
   private async canActivateBrowserStyle(
     req: IWalnutAdminExpressRequest,
     clientType: IWalnutAdminClientType,
   ): Promise<boolean> {
     const profile = resolveSignRequestProfile(req)
+    const config = this.getSignV2Config()
+    const path = this.businessPath(req)
+    const versionHeader = this.readHeader(req, 'x-sign-version')
+    const version = versionHeader ?? '1'
 
+    if (version !== '1' && version !== '2') {
+      this.logReject(
+        req,
+        'unsupported_version',
+        versionHeader ?? '-',
+        clientType,
+        path,
+        profile.native,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    if (version === '2' && config.mode === 'off') {
+      this.logReject(req, 'v2_disabled', version, clientType, path, profile.native)
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    if (version === '1' && isSignV2RequiredPath(path, config)) {
+      this.logReject(
+        req,
+        'v1_rejected_required_v2_endpoint',
+        version,
+        clientType,
+        path,
+        profile.native,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    try {
+      if (version === '1') {
+        return await this.verifyV1(req, clientType, profile, config)
+      }
+      return await this.verifyV2(req, clientType, profile, path)
+    } catch (error) {
+      if (error instanceof WalnutAdminExceptionExpiredSignature) {
+        this.logReject(req, 'expired_or_time_window', version, clientType, path, profile.native)
+      } else if (error instanceof WalnutAdminExceptionInvalidSignature) {
+        this.logReject(req, 'invalid_signature', version, clientType, path, profile.native)
+      }
+      throw error
+    }
+  }
+
+  /** 业务路径（剥离 `/{prefix}/v{version}`、无 query；与 canonical path 同口径）。 */
+  private businessPath(req: IWalnutAdminExpressRequest): string {
+    const APIPrefix = this.configService.get<string>('app.api.prefix')!
+    const APIVersion = this.configService.get<string>('app.api.version')!
+    return splitPathAndQuery(stripApiPrefix(req.url, APIPrefix, APIVersion)).path
+  }
+
+  private getSignV2Config(): ISignV2Config {
+    return resolveSignV2Config(
+      this.configService.get<{
+        mode?: unknown
+        requiredPaths?: unknown
+        shadowSampleRate?: unknown
+      }>('app.signV2'),
+    )
+  }
+
+  /**
+   * 40112 / 40113 按版本分类的结构化摘要日志（不写 raw / 签名 / 密钥 / query 原值；
+   * endpoint 只打剥离前缀后的 path）。`reason=invalid_signature` 是所有 40112 的统一归类，
+   * 细分原因仍在各自 error 日志里（v2 kid / body / nonce / version 等）。
+   */
+  private logReject(
+    req: IWalnutAdminExpressRequest,
+    reason: string,
+    version: string | undefined,
+    clientType: IWalnutAdminClientType,
+    path: string,
+    native: boolean,
+  ): void {
+    let kid = '-'
+    const sign = this.readHeader(req, 'x-sign')
+    if (sign !== undefined) {
+      const parsed = parseSignV2Envelope(sign)
+      if (parsed !== null) kid = parsed.kid
+    }
+    const endpoint = `${(req.method ?? 'GET').toUpperCase()} ${path === '' ? '/' : path}`
+    this.logger.warn(
+      `Sign guard reject: reason=${reason} version=${version ?? '1'} kid=${kid} ` +
+        `client=${clientType} native=${native} endpoint=${endpoint}`,
+    )
+  }
+
+  /**
+   * v1 校验（Round6 语义原样保留）：裸 64hex `X-Sign` / ±5min / 660s nonce / signTicket。
+   * 不被 v2 复用；v1 失败不自动切 v2，v2 失败也不回落到这里。
+   */
+  private async verifyV1(
+    req: IWalnutAdminExpressRequest,
+    clientType: IWalnutAdminClientType,
+    profile: ISignRequestProfile,
+    config: ISignV2Config,
+  ): Promise<boolean> {
     // 0. 旧 native signKey 通道的显式标记：native 请求带任一旧头即拒绝（不解析 / 不回落）。
     if (profile.native) {
       const legacyKeyId = this.readHeader(req, 'x-sign-key-id')
@@ -208,7 +327,7 @@ export class WalnutAdminGuardSign implements CanActivate {
     // 原文（含 body 中的 ticket / 口令 / PII）不入日志：只打长度 + 摘要，
     // 与下面 signature mismatch 的摘要口径一致，排障可对账且不可重放。
     this.logger.debug(
-      `Sign guard: raw length=${raw.length}, raw digest=${this.secretDigest(raw)} ` +
+      `Sign guard: v1 raw length=${raw.length}, raw digest=${this.secretDigest(raw)} ` +
         `(client=${profile.clientType}, native=${profile.native})`,
     )
 
@@ -244,7 +363,7 @@ export class WalnutAdminGuardSign implements CanActivate {
       // 验证码、PII），签名本身泄漏则 attacker 可直接重放。改打摘要：同一 raw 在两侧算出的
       // 摘要一致即可判定「原文一致但密钥不同」，排障信息不丢。
       this.logger.error(
-        `Sign guard: signature mismatch (${signMode})\n` +
+        `Sign guard: v1 signature mismatch (${signMode})\n` +
           `  Client digest: ${this.secretDigest(sign)}\n` +
           `  Server digest: ${this.secretDigest(serverSign)}\n` +
           `  Raw length: ${raw.length}, raw digest: ${this.secretDigest(raw)}`,
@@ -252,9 +371,316 @@ export class WalnutAdminGuardSign implements CanActivate {
       throw new WalnutAdminExceptionInvalidSignature()
     }
 
-    this.logger.debug(`Sign guard: signature verified (${signMode}, client=${profile.clientType})`)
+    this.logger.debug(
+      `Sign guard: v1 signature verified (${signMode}, client=${profile.clientType})`,
+    )
+
+    // 影子采样（不阻塞、不改变放行结果）：统计 v1 流量里「若切 v2 前置条件是否就绪」，
+    // 供灰度 / sunset 判断（rawBody 可用性 / JSON-only / v2 时间窗）。默认采样率 0 关闭。
+    this.maybeShadowV1Readiness(req, path, profile, config)
 
     return true
+  }
+
+  /**
+   * v2 校验（`X-Sign-Version: 2` + `v2.<kid>.<hmac>`）：
+   * 时间窗 → kid 白名单 → nonce（v2 命名空间）→ signTicket（browser）→ aesKey → 双/单因子 HKDF
+   * → 基于 rawBody 的 canonical v2 → 常量时间比对 → 挂 `req.walnutSignV2`。
+   */
+  private async verifyV2(
+    req: IWalnutAdminExpressRequest,
+    clientType: IWalnutAdminClientType,
+    profile: ISignRequestProfile,
+    path: string,
+  ): Promise<boolean> {
+    const v2Req = req as WalnutAdminSignV2ExpressRequest
+    const sign = this.readHeader(req, 'x-sign')
+    const nonce = this.readHeader(req, 'x-nonce')
+    const timestamp = this.readHeader(req, 'x-timestamp')
+    const ua = profile.native ? MINIAPP_SIGN_UA : this.readHeader(req, 'user-agent')
+
+    if (sign === undefined || nonce === undefined || timestamp === undefined || ua === undefined) {
+      this.logger.error(
+        `Sign guard: v2 missing required metadata (client=${clientType}, native=${profile.native}, ` +
+          `hasSign=${sign !== undefined}, hasNonce=${nonce !== undefined}, ` +
+          `hasTimestamp=${timestamp !== undefined}, hasUa=${ua !== undefined})`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // 版本头与信封形态必须一致：v2 verifier 只认 `v2.<kid>.<hmac>`（裸 hex / v1.* / 畸形 → 40112）。
+    const envelope = parseSignV2Envelope(sign)
+    if (envelope === null) {
+      this.logger.error(
+        `Sign guard: v2 X-Sign must be v2.<kid>.<hmac> envelope ` +
+          `(client=${clientType}, native=${profile.native})`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // 旧 native signKey 头（X-Sign-Key-Id / X-Sign-Mode）不与 v2 混用：任一带上即拒（不解析 / 不回落）。
+    const legacyKeyId = this.readHeader(req, 'x-sign-key-id')
+    const legacyMode = this.readHeader(req, 'x-sign-mode')
+    if (legacyKeyId !== undefined || legacyMode !== undefined) {
+      this.logger.error(
+        `Sign guard: retired signKey headers are not allowed with v2 ` +
+          `(client=${clientType}, hasKeyId=${legacyKeyId !== undefined}, hasMode=${legacyMode !== undefined})`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // 1. 时间戳：格式错 40112；越窗 40113（仅时间窗 —— 客户端只重签一次，不丢 aesKey）。
+    const ts = Number(timestamp)
+    if (!Number.isFinite(ts)) {
+      this.logger.error(`Sign guard: v2 invalid timestamp format (client=${clientType})`)
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+    const now = Date.now()
+    const age = now - ts
+    if (age > SIGN_V2_PAST_SKEW_MS || age < -SIGN_V2_FUTURE_SKEW_MS) {
+      this.logger.warn(
+        `Sign guard: v2 timestamp outside window (kid=${envelope.kid}, client=${clientType}, ` +
+          `age=${age}ms, allowed past=${SIGN_V2_PAST_SKEW_MS}ms future=${SIGN_V2_FUTURE_SKEW_MS}ms)`,
+      )
+      throw new WalnutAdminExceptionExpiredSignature()
+    }
+
+    // 2. kid / epoch 白名单：current + previous（+ 已通过时间窗的 timestamp epoch）。
+    //    客户端不能自选任意 kid；跨 epoch / 错 kid → 40112。
+    const allowedEpochs = signV2EpochsForVerification(now, ts)
+    if (!allowedEpochs.includes(envelope.epoch)) {
+      this.logger.error(
+        `Sign guard: v2 kid not allowed (kid=${envelope.kid}, allowed=${allowedEpochs.join(',')}, ` +
+          `client=${clientType}, native=${profile.native})`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // 3. nonce 格式 + v2 命名空间原子判重（同 kid 重放被拒；与 v1 / 其它 kid 隔离）。
+    if (!this.NONCE_REGEX.test(nonce)) {
+      this.logger.error(`Sign guard: v2 invalid nonce format (client=${clientType})`)
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // 4. deviceId 来源（cookie 载体只认 cookie；native 只认 AT 绑定 header）
+    const deviceResolution = resolveSignDeviceSource(req)
+    if (!deviceResolution.ok) {
+      this.logger.error(
+        `Sign guard: v2 device identity rejected ` +
+          `(reason=${deviceResolution.reason}, client=${clientType}, native=${profile.native})`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+    const { deviceId } = deviceResolution
+
+    // 5. RSA 证书（确保已完成握手）
+    await this.cacheRsaService.getRsaPubKeyCache(deviceId)
+
+    // 6. 记录 nonce（先记后验，与 v1 口径一致；失败原因区分 duplicate / format / kid / window）
+    const recorded = await this.cacheSignService.setNonceCacheV2(envelope.kid, nonce)
+    if (!recorded) {
+      this.logger.error(
+        `Sign guard: v2 duplicate nonce detected (kid=${envelope.kid}, client=${clientType})`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // 7. SIGN_TICKET（仅 cookie 载体；v2 不依赖它做会话绑定，但浏览器双读期保持既有语义）
+    if (!profile.native) {
+      const signTicket = getWalnutAdminCookieString(req, WalnutAdminConstCookieKeys.SIGN_TICKET)
+      await this.validateSignTicket(deviceId, signTicket, req)
+    }
+
+    // 8. AES Key（握手协商；缺失 → 40113，与 v1 同语义）
+    const aesKey = await this.getAesKey(deviceId)
+
+    // 9. canonical v2：body hash 必须基于实际 wire 字节（rawBody）+ 归一 content-type。
+    const { bodySha256Hex, contentType } = this.resolveV2Body(req, v2Req, clientType, path)
+    const APIPrefix = this.configService.get<string>('app.api.prefix')!
+    const APIVersion = this.configService.get<string>('app.api.version')!
+    const { query } = splitPathAndQuery(stripApiPrefix(req.url, APIPrefix, APIVersion))
+    const ticketId = this.readHeader(req, 'x-sign-ticket') ?? ''
+
+    const raw = buildSignV2Raw({
+      method: req.method,
+      path,
+      ...(query === undefined ? {} : { query }),
+      ...(contentType === '' ? {} : { contentType }),
+      bodySha256Hex,
+      timestamp: ts,
+      nonce,
+      kid: envelope.kid,
+      ...(ticketId === '' ? {} : { ticketId }),
+      ua,
+    })
+
+    this.logger.debug(
+      `Sign guard: v2 raw length=${raw.length}, raw digest=${this.secretDigest(raw)}, ` +
+        `bodySha256=${bodySha256Hex.slice(0, 8)}, kid=${envelope.kid}, ` +
+        `client=${profile.clientType}, native=${profile.native}`,
+    )
+
+    // 10. 双因子（已登录，req.user 存在）/ 单因子匿名（未登录）：purpose 域分离，均不回落 v1。
+    let serverSign: string
+    let factor: 'single-factor' | 'dual-factor'
+    let sessionKeyHash: Buffer | null = null
+
+    if (req.user) {
+      factor = 'dual-factor'
+      sessionKeyHash = await this.authSessionService.getAuthSessionKeyHash(
+        req.user.userId,
+        deviceId,
+        req.user.sid!,
+      )
+      if (sessionKeyHash === null) {
+        this.logger.error(
+          `Sign guard: v2 session not found for authenticated request, rejecting ` +
+            `(user=${req.user.userId}, device=${deviceId}, session=${req.user.sid})`,
+        )
+        throw new WalnutAdminExceptionInvalidSignature()
+      }
+      const key = deriveSignV2RequestKey({
+        authSessionKeyHash: sessionKeyHash,
+        aesKey,
+        epoch: envelope.epoch,
+      })
+      serverSign = createHmac('sha256', key).update(raw, 'utf8').digest('hex')
+    } else {
+      factor = 'single-factor'
+      const key = deriveSignV2AnonymousRequestKey(aesKey, envelope.epoch)
+      serverSign = createHmac('sha256', key).update(raw, 'utf8').digest('hex')
+    }
+
+    // 11. 常量时间比对
+    if (!this.timingSafeCompare(envelope.hmac, serverSign)) {
+      this.logger.error(
+        `Sign guard: v2 signature mismatch (${factor}, kid=${envelope.kid}, ` +
+          `client=${clientType}, native=${profile.native})\n` +
+          `  Client digest: ${this.secretDigest(envelope.hmac)}\n` +
+          `  Server digest: ${this.secretDigest(serverSign)}\n` +
+          `  Raw length: ${raw.length}, raw digest: ${this.secretDigest(raw)}`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    // 12. 验签成功：挂无敏感上下文供响应签名 / ticket / 审计；不写日志（aesKey/sessionKeyHash 是密钥材料）。
+    v2Req.walnutSignV2 = {
+      version: 2,
+      kid: envelope.kid,
+      epoch: envelope.epoch,
+      factor,
+      ticketId,
+      aesKey,
+      sessionKeyHash,
+      nonce,
+    }
+
+    this.logger.debug(
+      `Sign guard: v2 signature verified (kid=${envelope.kid}, factor=${factor}, ` +
+        `client=${profile.clientType}, native=${profile.native})`,
+    )
+
+    return true
+  }
+
+  /**
+   * v2 body：以 `req.rawBody`（Nest `rawBody: true` 在 JSON parser 前捕获的实际 wire 字节）算 hash。
+   * 空 body → SHA-256(空) + content-type 空串；非空 body 必须 rawBody 可用且为 `application/json`，
+   * 拿不到 rawBody 但声明了 body（content-length > 0 / chunked）→ 40112（不猜 / 不重新 stringify）。
+   */
+  private resolveV2Body(
+    req: IWalnutAdminExpressRequest,
+    v2Req: WalnutAdminSignV2ExpressRequest,
+    clientType: IWalnutAdminClientType,
+    path: string,
+  ): { bodySha256Hex: string; contentType: string } {
+    const rawBody = v2Req.rawBody
+    let bodyBytes: Buffer
+
+    if (rawBody !== undefined) {
+      bodyBytes = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody)
+    } else {
+      const contentLength = Number(this.readHeader(req, 'content-length') ?? '0')
+      const hasDeclaredBody =
+        (Number.isFinite(contentLength) && contentLength > 0) ||
+        this.readHeader(req, 'transfer-encoding') !== undefined
+      if (hasDeclaredBody) {
+        this.logger.error(
+          `Sign guard: v2 raw body unavailable (client=${clientType}, endpoint=${path}); ` +
+            'refusing to hash a reconstructed body (no v1 downgrade)',
+        )
+        throw new WalnutAdminExceptionInvalidSignature()
+      }
+      bodyBytes = Buffer.alloc(0)
+    }
+
+    if (bodyBytes.length === 0) {
+      return {
+        bodySha256Hex: createHash('sha256').update(bodyBytes).digest('hex'),
+        contentType: '',
+      }
+    }
+
+    const headerContentType = this.readHeader(req, 'content-type')
+    const normalized = normalizeSignV2ContentType(headerContentType)
+    if (normalized !== 'application/json') {
+      this.logger.error(
+        `Sign guard: v2 only supports application/json bodies ` +
+          `(got=${normalized === '' ? 'empty' : normalized}, client=${clientType}, endpoint=${path})`,
+      )
+      throw new WalnutAdminExceptionInvalidSignature()
+    }
+
+    return {
+      bodySha256Hex: createHash('sha256').update(bodyBytes).digest('hex'),
+      contentType: 'application/json',
+    }
+  }
+
+  /**
+   * 影子对拍（非阻塞、可采样、默认关闭）：v1 请求通过后，若命中 `SIGN_V2_SHADOW_SAMPLE_RATE`，
+   * 评估「同一请求切到 v2 的前置条件是否就绪」并记一条日志（rawBody 是否存在 / 是否 JSON /
+   * 是否落在 v2 时间窗）。**不改变放行结果、不二次验签、不阻塞**；观测分支异常全吞掉。
+   */
+  private maybeShadowV1Readiness(
+    req: IWalnutAdminExpressRequest,
+    path: string,
+    profile: ISignRequestProfile,
+    config: ISignV2Config,
+  ): void {
+    if (config.shadowSampleRate <= 0) return
+    if (Math.random() >= config.shadowSampleRate) return
+
+    try {
+      const v2Req = req as WalnutAdminSignV2ExpressRequest
+      const ts = Number(this.readHeader(req, 'x-timestamp'))
+      const now = Date.now()
+      const contentLength = Number(this.readHeader(req, 'content-length') ?? '0')
+      const hasDeclaredBody =
+        (Number.isFinite(contentLength) && contentLength > 0) ||
+        this.readHeader(req, 'transfer-encoding') !== undefined
+      const rawBody = v2Req.rawBody
+
+      let reason = 'ok'
+      if (!Number.isFinite(ts)) reason = 'invalid_timestamp'
+      else if (now - ts > SIGN_V2_PAST_SKEW_MS || ts - now > SIGN_V2_FUTURE_SKEW_MS)
+        reason = 'timestamp_outside_v2_window'
+      else if (hasDeclaredBody && rawBody === undefined) reason = 'raw_body_unavailable'
+      else if (
+        rawBody !== undefined &&
+        rawBody.length > 0 &&
+        normalizeSignV2ContentType(this.readHeader(req, 'content-type')) !== 'application/json'
+      )
+        reason = 'unsupported_content_type'
+
+      this.logger.log(
+        `Sign guard shadow: version=1 wouldPassV2=${reason === 'ok'} reason=${reason} ` +
+          `client=${profile.clientType} native=${profile.native} ` +
+          `endpoint=${(req.method ?? 'GET').toUpperCase()} ${path === '' ? '/' : path}`,
+      )
+    } catch {
+      // 影子观测永不改变主路径结论。
+    }
   }
 
   /** 只读取字符串 header（数组取首项；空串视同缺失） */
@@ -271,9 +697,9 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * 提取请求元数据：deviceId 由 `resolveSignDeviceSource` 统一裁决（cookie 载体只认 cookie；
+   * 提取请求元数据（v1）：deviceId 由 `resolveSignDeviceSource` 统一裁决（cookie 载体只认 cookie；
    * 原生只认 AT 绑定的 header）；native 的 raw UA 固定 `MINIAPP_SIGN_UA`、不读请求 UA、跳过
-   * SIGN_TICKET；浏览器用请求 UA + signTicket。X-Sign 必须是 64hex（旧 v1 在此 40112）。
+   * SIGN_TICKET；浏览器用请求 UA + signTicket。X-Sign 必须是 64hex（v2 信封 / 旧 v1 在此 40112）。
    */
   private extractRequestMetadata(req: IWalnutAdminExpressRequest, profile: ISignRequestProfile) {
     const sign = this.readHeader(req, 'x-sign')
@@ -311,11 +737,11 @@ export class WalnutAdminGuardSign implements CanActivate {
       throw new WalnutAdminExceptionInvalidSignature()
     }
 
-    // 四端统一：X-Sign 必须是 64 位 hex（browser-style HMAC-SHA256）。旧 native
-    // `v1.<kid>.<hmac>` 信封/旧裸 hex 在此格式闸即拒绝（不解析、不回落）。
+    // v1：X-Sign 必须是 64 位 hex（browser-style HMAC-SHA256）。旧 native
+    // `v1.<kid>.<hmac>` 信封 / v2 信封在此格式闸即拒绝（v2 须显式 X-Sign-Version: 2）。
     if (!this.SIGNATURE_HEX_REGEX.test(sign)) {
       this.logger.error(
-        `Sign guard: X-Sign is not a 64-hex browser-style signature ` +
+        `Sign guard: X-Sign is not a 64-hex v1 browser-style signature ` +
           `(client=${profile.clientType}, native=${profile.native})`,
       )
       throw new WalnutAdminExceptionInvalidSignature()
@@ -325,7 +751,7 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * 验证时间戳
+   * 验证时间戳（v1）
    */
   private validateTimestamp(timestamp: string) {
     const ts = Number(timestamp)
@@ -349,7 +775,7 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * 验证并记录 Nonce（：SET NX EX 原子判重）
+   * 验证并记录 Nonce（v1：`SET NX EX` 原子判重，TTL 660s）
    */
   private async validateAndRecordNonce(nonce: string) {
     // 验证格式
@@ -458,7 +884,7 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * 计算单因子签名（未登录模式）公式：HMAC-SHA256(raw, aesKey)
+   * 计算单因子签名（v1 未登录模式）公式：HMAC-SHA256(raw, aesKey)
    * @param raw 签名原文
    * @param aesKey 设备握手时协商的 AES 密钥
    * @returns 签名（hex 编码）
@@ -468,7 +894,7 @@ export class WalnutAdminGuardSign implements CanActivate {
   }
 
   /**
-   * 计算双因子签名（已登录）：HMAC-SHA256(raw, HKDF(sessionKeyHash, aesKey, info))。
+   * 计算双因子签名（v1 已登录）：HMAC-SHA256(raw, HKDF(sessionKeyHash, aesKey, info))。
    * 结合用户会话与设备密钥：AES key 泄露也无法伪造其他用户签名，且支持按用户吊销。
    */
   private async computeDualFactorSignature(

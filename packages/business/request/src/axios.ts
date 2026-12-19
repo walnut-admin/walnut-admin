@@ -88,7 +88,14 @@ function createDraft(config: AxiosRequestConfig, policy: RequestPolicy): Request
 }
 
 function applyDraft(config: InternalAxiosRequestConfig, draft: RequestDraft): void {
-  config.data = draft.data
+  // Sign v2：签名与发送必须是同一份 wire 字节 —— 请求层已归一 `wireBody` 时，
+  // axios 发送它（axios 对 string data 原样发送），不再由 transformRequest 重新 JSON.stringify。
+  // 未归一（未签名 / 无签名材料 / 旧路径）时保持原 data 对象，行为不变。
+  if (draft.wireBody !== undefined) {
+    config.data = draft.wireBody === null ? undefined : draft.wireBody
+  } else {
+    config.data = draft.data
+  }
   config.params = draft.params
   const target = config.headers as unknown as Record<string, unknown> | undefined
   if (target) {

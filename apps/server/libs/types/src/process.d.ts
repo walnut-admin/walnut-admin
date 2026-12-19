@@ -28,6 +28,11 @@ declare global {
       METRICS_ENABLED?: string
       METRICS_TOKEN?: string
 
+      /* 可选：Sign v2 灰度（off / observe / dual 默认 / required）；高敏清单覆盖；影子采样率 0..1 */
+      SIGN_V2_MODE?: string
+      SIGN_V2_REQUIRED_PATHS?: string
+      SIGN_V2_SHADOW_SAMPLE_RATE?: string
+
       APP_I18N_FALLBACK: string
 
       APP_NAME: string

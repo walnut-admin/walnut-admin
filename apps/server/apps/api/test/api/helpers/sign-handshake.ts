@@ -12,6 +12,12 @@ import {
 
 import type { CipherResponseEnvelope } from '@walnut/contract/crypto-wire'
 import { objectToPaths } from '@walnut-server/utils/general'
+import {
+  buildSignV2Raw,
+  SIGN_V2_EPOCH_MS,
+  splitPathAndQuery,
+  stripApiPrefix,
+} from '@walnut/utils/sign-raw'
 
 /**
  * 签名握手与 HMAC 计算的**客户端侧复刻**（API 级测试助手）。
@@ -111,6 +117,123 @@ export function computeDualFactorSign(raw: string, derivedKey: Buffer): string {
   return createHmac('sha256', Buffer.from(new Uint8Array(derivedKey)))
     .update(raw, 'utf8')
     .digest('hex')
+}
+
+/* -------------------------------------------------------------------------- */
+/* Sign v2 测试侧复刻（与 `@walnut/utils/sign-raw` + 服务端 sign-v2.ts 同口径）    */
+/* -------------------------------------------------------------------------- */
+
+/** v2 的 body 文本（与 supertest / axios 的 JSON wire 一致：普通对象/数组 → JSON.stringify；字符串原样）。 */
+export function signV2BodyText(body: unknown): string | null {
+  if (body === undefined || body === null || body === '') return null
+  return typeof body === 'string' ? body : JSON.stringify(body)
+}
+
+export function signV2BodySha256Hex(body: unknown): string {
+  return createHash('sha256')
+    .update(signV2BodyText(body) ?? '', 'utf8')
+    .digest('hex')
+}
+
+/**
+ * v2 请求签名 key（Node crypto 独立实现，不与服务端代码共享）：
+ * - 已登录：HKDF(ikm=sha256(sessionKeyBytes), salt=UTF8(aesKey), info="walnut-reqsign-v2:req:<epoch>")
+ * - 未登录：HKDF(ikm=sha256(UTF8(aesKey)), salt=UTF8(aesKey), info="...anon:req:<epoch>")
+ */
+export function deriveSignV2TestKey(
+  sessionKeyBase64: string | null | undefined,
+  aesKey: string,
+  epoch: number,
+): Buffer {
+  const dual = typeof sessionKeyBase64 === 'string' && sessionKeyBase64 !== ''
+  const info = dual ? `walnut-reqsign-v2:req:${epoch}` : `walnut-reqsign-v2:anon:req:${epoch}`
+  if (dual) {
+    const sessionKeyHash = createHash('sha256')
+      .update(Buffer.from(sessionKeyBase64, 'base64'))
+      .digest()
+    return Buffer.from(
+      hkdfSync(
+        'sha256',
+        sessionKeyHash,
+        Buffer.from(aesKey, 'utf8'),
+        Buffer.from(info, 'utf8'),
+        32,
+      ),
+    )
+  }
+  const aesKeyBytes = Buffer.from(aesKey, 'utf8')
+  const ikm = createHash('sha256').update(aesKeyBytes).digest()
+  return Buffer.from(hkdfSync('sha256', ikm, aesKeyBytes, Buffer.from(info, 'utf8'), 32))
+}
+
+export function computeSignV2Sign(
+  raw: string,
+  sessionKeyBase64: string | null | undefined,
+  aesKey: string,
+  epoch: number,
+): string {
+  return createHmac('sha256', deriveSignV2TestKey(sessionKeyBase64, aesKey, epoch))
+    .update(raw, 'utf8')
+    .digest('hex')
+}
+
+export interface SignV2TestHeaders {
+  headers: Record<string, string>
+  raw: string
+  epoch: number
+  kid: string
+}
+
+/**
+ * 手工构造 v2 签名头（API spec 负路径 / 自定义 UA / 指定 timestamp 用）。
+ * `url` 传完整 URL（含 API 前缀与 query）；`ua` 必须与真正发出的 User-Agent 一致。
+ */
+export function buildSignV2TestHeaders(options: {
+  method: string
+  url: string
+  body?: unknown
+  sessionKey?: string | null
+  aesKey: string
+  timestamp?: number
+  nonce?: string
+  ticketId?: string
+  ua: string
+  apiPrefix: string
+  apiVersion: string | number
+}): SignV2TestHeaders {
+  const timestamp = options.timestamp ?? Date.now()
+  const nonce = options.nonce ?? generateNonce()
+  const routePath = stripApiPrefix(options.url, options.apiPrefix, options.apiVersion) || '/'
+  const { path, query } = splitPathAndQuery(routePath)
+  const epoch = Math.floor(timestamp / SIGN_V2_EPOCH_MS)
+  const kid = `e${epoch}`
+  const bodyText = signV2BodyText(options.body)
+  const raw = buildSignV2Raw({
+    method: options.method,
+    path: path || '/',
+    ...(query === undefined ? {} : { query }),
+    ...(bodyText === null ? {} : { contentType: 'application/json' }),
+    bodySha256Hex: signV2BodySha256Hex(options.body),
+    timestamp,
+    nonce,
+    kid,
+    ...(options.ticketId === undefined ? {} : { ticketId: options.ticketId }),
+    ua: options.ua,
+  })
+  const signature = computeSignV2Sign(raw, options.sessionKey ?? null, options.aesKey, epoch)
+
+  return {
+    raw,
+    epoch,
+    kid,
+    headers: {
+      'X-Sign-Version': '2',
+      'X-Sign': `v2.${kid}.${signature}`,
+      'X-Timestamp': String(timestamp),
+      'X-Nonce': nonce,
+      ...(options.ticketId === undefined ? {} : { 'X-Sign-Ticket': options.ticketId }),
+    },
+  }
 }
 
 /**

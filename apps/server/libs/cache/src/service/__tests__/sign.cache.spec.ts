@@ -5,7 +5,11 @@ import {
 } from '@walnut-server/const/app/cache'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { AppTechCacheSignService, SIGN_NONCE_TTL_SECONDS } from '../sign.cache'
+import {
+  AppTechCacheSignService,
+  SIGN_NONCE_TTL_SECONDS,
+  SIGN_V2_NONCE_TTL_SECONDS,
+} from '../sign.cache'
 
 /**
  * 签名缓存日志脱敏回归：修复前 `setSignTicketCache` / `setAesKeyCache` 把 payload
@@ -186,5 +190,45 @@ describe('sign.cache：凭据 / 密钥不进日志', () => {
     // 请求在 t1 到达：未来时间戳最晚接受至 ts+300s ≤ t1+600s → nonce 必须至少活到 t1+600s。
     expect(SIGN_NONCE_TTL_SECONDS).toBeGreaterThanOrEqual(2 * TIMESTAMP_TOLERANCE_SECONDS)
     expect(SIGN_NONCE_TTL_SECONDS).toBe(11 * 60)
+  })
+})
+
+describe('sign.cache：v2 nonce 命名空间 / TTL / 原子性', () => {
+  it('v2 key = SECURITY:SIGN:NONCE:V2:<kid>:<nonce>，TTL 240s（与 v1 660s 隔离）', async () => {
+    const { service, setIfAbsentSpy, store } = createService()
+
+    await expect(service.setNonceCacheV2('e41614', NONCE_VALUE)).resolves.toBe(true)
+    expect(setIfAbsentSpy).toHaveBeenNthCalledWith(
+      1,
+      `${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_NONCE}:V2:e41614:${NONCE_VALUE}`,
+      1,
+      { t: WalnutAdminConstAppCacheType.AUTH, ttl: SIGN_V2_NONCE_TTL_SECONDS },
+    )
+    expect(
+      store.get(`${WalnutAdminConstAppCacheKeys.SECURITY_SIGN_NONCE}:V2:e41614:${NONCE_VALUE}`),
+    ).toBe(1)
+    expect(SIGN_V2_NONCE_TTL_SECONDS).toBe(240)
+    // v2 TTL 必须覆盖 v2 时间窗（past 120s + future 60s + grace 60s）。
+    expect(SIGN_V2_NONCE_TTL_SECONDS).toBeGreaterThanOrEqual(120 + 60)
+  })
+
+  it('同 kid+nonce 第二次写入失败（并发 / 重放只有一路）；不同 kid / v1 同 nonce 互不冲突', async () => {
+    const { service } = createService()
+
+    await expect(service.setNonceCacheV2('e41614', NONCE_VALUE)).resolves.toBe(true)
+    await expect(service.setNonceCacheV2('e41614', NONCE_VALUE)).resolves.toBe(false)
+    // 同 nonce 不同 kid：独立命名空间，通过。
+    await expect(service.setNonceCacheV2('e41615', NONCE_VALUE)).resolves.toBe(true)
+    // 同 nonce 在 v1 命名空间：独立，通过。
+    await expect(service.setNonceCache(NONCE_VALUE)).resolves.toBe(true)
+  })
+
+  it('v2 nonce 日志只含 kid / nonce，不含任何密钥材料', async () => {
+    const readLogs = spyAllLoggerLevels()
+    const { service } = createService()
+    await service.setNonceCacheV2('e41614', NONCE_VALUE)
+    const logs = readLogs()
+    expect(logs).toContain('set v2 nonce cache')
+    expect(logs).toContain('kid: e41614')
   })
 })

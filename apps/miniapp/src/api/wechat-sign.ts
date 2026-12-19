@@ -9,6 +9,8 @@ export {
   buildMiniAppSignRaw,
   generateMiniAppSignNonce,
   MINIAPP_SIGN_HEX_PATTERN,
+  MINIAPP_SIGN_V2_ENVELOPE_PATTERN,
+  MINIAPP_SIGN_VERSION,
 } from './browser-sign'
 export type {
   BuildMiniAppSignHeadersInput,
